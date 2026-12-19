@@ -4,7 +4,7 @@
 
 A reimplementation of the Virtools CK2 runtime for Ballance: every CK API kept at source level, with behaviour graphs held as an editable bytecode, a new state store underneath, and a tiered VM (faithful interpreter, lean interpreter, JIT) that must stay bit-exact with the original game.
 
-**现在的状态：刚开始实现。** 第一轮做核心库，分步计划在 [`docs/impl/n1-core.md`](docs/impl/n1-core.md)；目前只有构建和测试的骨架。仓库里另有设计文档、规格草稿、调研笔记、实测结果，以及在 Ballanced 上做的原型和测量脚本。
+**现在的状态：刚开始实现。** 第一轮做核心库，分步计划在 [`docs/impl/n1-core.md`](docs/impl/n1-core.md)；目前有构建和测试的骨架，和图字节码的程序部分（S2）。仓库里另有设计文档、规格草稿、调研笔记、实测结果，以及在 Ballanced 上做的原型和测量脚本。
 
 ## 构建和测试
 

@@ -5,4 +5,4 @@ function(reck2_add_test name)
     add_test(NAME ${name} COMMAND ${name})
 endfunction()
 
-reck2_add_test(core_test)
+reck2_add_test(program_test)

@@ -1,0 +1,241 @@
+#pragma once
+
+// The program part of the graph bytecode (docs/spec/graph-bytecode.md sections
+// 2-4): every entry with its program fields and ordered lists. State (active
+// bits, link countdowns, parameter values) is not here; it belongs to the state
+// store.
+//
+// This file gives read access and the lowest-level constructors. The
+// constructors only create an entry and append it to its owner's list: no
+// re-sorting, no side effects on other fields, no structure version. Those
+// rules belong to the edit operations, which are built on top of this layer.
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "reck2/program/ids.hpp"
+
+namespace reck2::program {
+
+// CKCID_BEOBJECT (CKDefines.h), the compatible class a new CKBehavior gets.
+inline constexpr std::uint32_t ClassIdBeObject = 19;
+
+enum class BehaviorKind : std::uint8_t { Graph, Function };
+
+// A parameter that holds a value: an output parameter (has destinations) or a
+// local parameter (has none). CKParameterOut and CKParameterLocal share every
+// other program field.
+enum class ParamClass : std::uint8_t { Out, Local };
+
+// CKBehavior.
+struct Behavior {
+    std::string name;
+    std::uint32_t object_flags = 0;  // program bits of CKObject::m_ObjectFlags
+    BehaviorKind kind = BehaviorKind::Graph;
+    std::uint32_t flags = 0;  // program bits of m_Flags (behavior_flags::ProgramMask)
+    std::int32_t priority = 0;
+    std::uint32_t compatible_class = ClassIdBeObject;
+    std::uint32_t owner_object = 0;  // CK_ID of the owning CKBeObject, 0 = none; a world object
+    BehaviorId parent;               // enclosing graph, none for a root
+    ParamInId target;                // m_InputTargetParam: an input parameter outside input_params
+
+    std::vector<IoId> inputs;
+    std::vector<IoId> outputs;
+    std::vector<ParamInId> input_params;
+    std::vector<ParamId> output_params;
+    std::vector<ParamId> local_params;
+
+    // Graph only (BehaviorGraphData).
+    std::vector<BehaviorId> children;
+    std::vector<LinkId> links;
+    std::vector<OperationId> operations;
+
+    // Function block only (BehaviorBlockData): GUID and version through the
+    // prototype import. The callback mask is not a program field: its only
+    // writer is prototype binding (CKBehavior::InitFctPtrFromPrototype), so it
+    // follows from the prototype, like an operation's function.
+    PrototypeId prototype;
+};
+
+// CKBehaviorIO. The direction is in object_flags (object_flags::IoIn / IoOut).
+struct Io {
+    std::string name;
+    std::uint32_t object_flags = 0;
+    BehaviorId owner;
+    // CKBehaviorIO::m_Links: the links that start at this IO, in CK's order.
+    // Same-frame propagation walks this list, and its order does not follow from
+    // the graph's link list (CKBehaviorLink::SetInBehaviorIO appends).
+    std::vector<LinkId> links;
+
+    bool is_input() const;
+    bool is_output() const;
+};
+
+// CKBehaviorLink. CK names the ends m_InIO (start) and m_OutIO (end).
+struct Link {
+    std::string name;
+    std::uint32_t object_flags = 0;
+    IoId start;
+    IoId end;
+    std::int16_t initial_delay = 1;  // short in CK; the CKBehaviorLink constructor sets 1
+};
+
+// CKParameterIn. It has no value; reads go to its source.
+struct ParamIn {
+    std::string name;
+    std::uint32_t object_flags = 0;
+    Guid type;
+    Ref owner;  // a behaviour or an operation
+    // Like CK's union m_OutSource / m_InShared: a parameter (output or local)
+    // when object_flags::ParamInShared is clear, another input parameter when it
+    // is set; none when empty.
+    Ref source;
+
+    bool is_shared() const;
+};
+
+// CKParameterOut or CKParameterLocal.
+struct Param {
+    std::string name;
+    std::uint32_t object_flags = 0;
+    ParamClass cls = ParamClass::Out;
+    Guid type;
+    Ref owner;  // a behaviour or an operation
+    // CKParameterOut::m_Destinations, in propagation order. Always empty for a
+    // local parameter. A destination is an output or local parameter, never an
+    // input parameter (AddDestination takes a CKParameter).
+    std::vector<ParamId> destinations;
+};
+
+// CKParameterOperation. Its function is not a program field: CK looks it up
+// from the operation GUID and the three parameter types (Update).
+struct Operation {
+    std::string name;
+    std::uint32_t object_flags = 0;
+    Guid operation;
+    ParamInId in1;
+    ParamInId in2;
+    ParamId out;
+    BehaviorId owner;
+};
+
+// Prototype import: one per (GUID, version).
+struct Prototype {
+    Guid guid;
+    std::uint32_t version = 0;
+};
+
+class Module {
+public:
+    // Read access. A handle that is empty, out of range, stale or of another
+    // kind gives nullptr. Handles are only meaningful in the module that issued
+    // them: nothing tells a handle from another module apart.
+    const Behavior* behavior(BehaviorId id) const;
+    const Io* io(IoId id) const;
+    const Link* link(LinkId id) const;
+    const ParamIn* param_in(ParamInId id) const;
+    const Param* param(ParamId id) const;
+    const Operation* operation(OperationId id) const;
+    const Prototype* prototype(PrototypeId id) const;
+
+    // Kind of the entry a handle names; nullopt when the handle is not valid.
+    std::optional<Kind> kind(Ref ref) const;
+
+    // Typed handle for an untyped one (for owners and sources); empty when the
+    // handle is not valid or names another kind.
+    BehaviorId as_behavior(Ref ref) const;
+    ParamInId as_param_in(Ref ref) const;
+    ParamId as_param(Ref ref) const;
+    OperationId as_operation(Ref ref) const;
+
+    // Number of entry numbers handed out, and the live handle for a number
+    // (empty when out of range). Together they walk every entry, e.g. to find
+    // the roots: behaviours without a parent.
+    std::uint32_t entry_count() const;
+    Ref entry(std::uint32_t index) const;
+
+    // Lowest-level mutable access, for edit operations and importers. Nothing
+    // keeps the entries consistent with each other here. The pointer is valid
+    // until the next constructor call.
+    Behavior* behavior_mut(BehaviorId id);
+    Io* io_mut(IoId id);
+    Link* link_mut(LinkId id);
+    ParamIn* param_in_mut(ParamInId id);
+    Param* param_mut(ParamId id);
+    Operation* operation_mut(OperationId id);
+
+    // Constructors. Each creates one entry and appends it to the end of its
+    // owner's list. An empty handle comes back when an argument is not valid;
+    // an empty handle passed where CK accepts NULL is valid.
+
+    // The import for (guid, version); the existing one if there is one.
+    PrototypeId add_prototype(Guid guid, std::uint32_t version);
+
+    // A graph, or a function block using prototype `proto`. With a parent graph
+    // it is appended to the parent's children; without one it is a root.
+    // A function block gets behavior_flags::BuildingBlock | UseFunction, as
+    // CKBehavior::UseFunction sets them.
+    BehaviorId add_graph(BehaviorId parent, std::string_view name);
+    BehaviorId add_block(BehaviorId parent, PrototypeId proto, std::string_view name);
+
+    IoId add_input(BehaviorId owner, std::string_view name);
+    IoId add_output(BehaviorId owner, std::string_view name);
+
+    ParamInId add_input_param(BehaviorId owner, Guid type, std::string_view name);
+    ParamId add_output_param(BehaviorId owner, Guid type, std::string_view name);
+    ParamId add_local_param(BehaviorId owner, Guid type, std::string_view name);
+    // Creates the target parameter and sets it as the behaviour's target.
+    ParamInId add_target_param(BehaviorId owner, Guid type, std::string_view name);
+
+    // A link in `graph`, appended to the graph's links and, when start is
+    // given, to start's links. Either end may be empty, as in CK (a new
+    // CKBehaviorLink has null ends).
+    LinkId add_link(BehaviorId graph, IoId start, IoId end, std::int16_t initial_delay);
+
+    // An operation in `graph` with its two inputs and its output, named and
+    // flagged as CKParameterOperation::Update does ("Pin 0", "Pin 1", "Pout 0";
+    // the output gets object_flags::ParamOutParamOp).
+    OperationId add_operation(BehaviorId graph, Guid operation, Guid out_type, Guid in1_type,
+                              Guid in2_type);
+
+    // Source of an input parameter: a parameter, or sharing another input's
+    // source. set_direct_source clears object_flags::ParamInShared and
+    // share_source sets it, also with an empty source: CK's SetDirectSource(NULL)
+    // unplugs the input, ShareSourceWith(NULL) shares with nothing. False on an
+    // invalid handle; an empty source is valid.
+    bool set_direct_source(ParamInId in, ParamId source);
+    bool share_source(ParamInId in, ParamInId other);
+
+    // Appends `dest` to an output parameter's destinations. False when `out`
+    // is a local parameter or a handle is not valid.
+    bool add_destination(ParamId out, ParamId dest);
+
+private:
+    struct Slot {
+        Kind kind;
+        std::uint32_t generation;
+        std::uint32_t index;  // into the vector of its kind
+    };
+
+    std::uint32_t find(Ref ref, Kind kind) const;
+    Ref new_slot(Kind kind, std::uint32_t index);
+    BehaviorId add_behavior(BehaviorId parent, BehaviorKind kind, std::string_view name);
+    IoId add_io(BehaviorId owner, std::uint32_t direction, std::string_view name);
+    ParamInId new_param_in(Ref owner, Guid type, std::string_view name);
+    ParamId new_param(Ref owner, ParamClass cls, Guid type, std::string_view name);
+
+    std::vector<Slot> slots_;
+    std::vector<Behavior> behaviors_;
+    std::vector<Io> ios_;
+    std::vector<Link> links_;
+    std::vector<ParamIn> param_ins_;
+    std::vector<Param> params_;
+    std::vector<Operation> operations_;
+    std::vector<Prototype> prototypes_;
+    std::vector<PrototypeId> prototype_ids_;  // entry handle of prototypes_[i]
+};
+
+}  // namespace reck2::program

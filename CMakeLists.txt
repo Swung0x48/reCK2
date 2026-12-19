@@ -20,7 +20,7 @@ else()
 endif()
 
 add_library(reck2
-    src/core/version.cpp
+    src/program/program.cpp
 )
 target_include_directories(reck2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(reck2 PRIVATE reck2_warnings)
