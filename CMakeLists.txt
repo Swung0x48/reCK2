@@ -20,6 +20,8 @@ else()
 endif()
 
 add_library(reck2
+    src/program/classes.cpp
+    src/program/edit.cpp
     src/program/program.cpp
 )
 target_include_directories(reck2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)

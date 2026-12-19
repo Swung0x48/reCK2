@@ -7,9 +7,10 @@
 // CK_OBJECT_FLAGS). A bit is "state" when CK writes it while scripts run;
 // every other bit, named or not, is "program": it changes only through edits,
 // loading, copying or prototype binding. One exception: the link bit
-// ACTIVATEDLASTFRAME has no writer and is state by its CKEnums.h description. For each word the two masks are disjoint and cover all 32
-// bits, so CK's whole-word GetFlags / SetFlags / ModifyFlags split into the two
-// parts and join back without loss. Evidence per bit: the flag-word table at the
+// ACTIVATEDLASTFRAME has no writer and is state by its CKEnums.h description.
+// For each word the two masks are disjoint and cover all 32 bits, so CK's
+// whole-word GetFlags / SetFlags / ModifyFlags split into the two parts and
+// join back without loss. Evidence per bit: the flag-word table at the
 // end of section 2 of docs/spec/graph-bytecode.md.
 
 #include <array>
@@ -66,6 +67,14 @@ inline constexpr std::uint32_t ProgramMask = ~StateMask;
 // things on different classes (0x10000000 is CK_BEHAVIORIO_IN on an IO and
 // CKBEHAVIORLINK_RESERVED on a link), so the masks are per entry kind.
 namespace object_flags {
+// Generic CKObject bits the edit operations touch.
+inline constexpr std::uint32_t Visible = 0x00000040;  // every new CKObject (CKObject::CKObject)
+inline constexpr std::uint32_t NameShared = 0x00000080;
+inline constexpr std::uint32_t HierarchicalHide = 0x00000200;
+inline constexpr std::uint32_t Dynamic = 0x00000108;  // CK_OBJECT_DYNAMIC, includes CK_OBJECT_FREEID
+inline constexpr std::uint32_t ParamMask = 0x0FC00000;  // CK_OBJECT_PARAMMASK
+inline constexpr std::uint32_t IoMask = 0xF0000000;     // CK_OBJECT_IOMASK
+
 inline constexpr std::uint32_t ParamOutSettings = 0x00400000;
 inline constexpr std::uint32_t ParamOutParamOp = 0x00800000;
 inline constexpr std::uint32_t ParamDisabled = 0x01000000;

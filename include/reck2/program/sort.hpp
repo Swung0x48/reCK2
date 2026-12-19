@@ -1,0 +1,172 @@
+#pragma once
+
+// The two sorts CK uses on behaviour lists. Each follows a VxMath function step
+// for step, because the order of equal keys is part of the program:
+//
+// - quick_sort: XArray::Sort, which in Ballanced is XDeterministicQSort
+//   (VxMath/include/XDeterministicSort.h), a reimplementation of the Microsoft C
+//   runtime's qsort. Unstable. Used for a graph's sub-behaviours
+//   (CKBehavior::AddSubBehavior, SortSubs).
+// - bubble_sort: XArray::BubbleSort (VxMath/include/XArray.h). Stable. Used for
+//   an object's scripts (CKBeObject::SortScripts).
+//
+// `compare(a, b)` returns an int like a qsort comparison: negative, zero or
+// positive. The original qsort written for the 2002 runtime has not been
+// compared with XDeterministicQSort (graph-bytecode.md section 9).
+
+#include <cstddef>
+#include <utility>
+#include <vector>
+
+namespace reck2::program {
+
+namespace detail {
+
+// XDeterministicShortSort: selection sort of [lo, hi], moving the largest
+// element to the end of the range on every pass.
+template <typename T, typename Compare>
+void short_sort(std::vector<T>& a, std::size_t lo, std::size_t hi, Compare& compare) {
+    while (hi > lo) {
+        std::size_t max = lo;
+        for (std::size_t p = lo + 1; p <= hi; ++p) {
+            if (compare(a[p], a[max]) > 0)
+                max = p;
+        }
+        std::swap(a[max], a[hi]);
+        --hi;
+    }
+}
+
+}  // namespace detail
+
+// XDeterministicQSort, step for step: median of three around the middle element,
+// selection sort below 9 elements, the smaller part pushed on an explicit stack.
+// Element pointers become indices; the pointer comparisons keep their order.
+template <typename T, typename Compare>
+void quick_sort(std::vector<T>& a, Compare compare) {
+    constexpr std::size_t Cutoff = 8;
+    // The smaller part goes on the stack, so its depth stays below log2 of the
+    // size; 62 covers any vector on 32-bit and 64-bit targets alike.
+    constexpr std::size_t StackSize = 62;
+    if (a.size() < 2)
+        return;
+
+    std::size_t lostk[StackSize];
+    std::size_t histk[StackSize];
+    int stkptr = 0;
+    std::size_t lo = 0;
+    std::size_t hi = a.size() - 1;
+
+    for (;;) {
+        const std::size_t size = hi - lo + 1;
+        if (size <= Cutoff) {
+            detail::short_sort(a, lo, hi, compare);
+        } else {
+            std::size_t mid = lo + size / 2;
+            if (compare(a[lo], a[mid]) > 0)
+                std::swap(a[lo], a[mid]);
+            if (compare(a[lo], a[hi]) > 0)
+                std::swap(a[lo], a[hi]);
+            if (compare(a[mid], a[hi]) > 0)
+                std::swap(a[mid], a[hi]);
+
+            // loguy and higuy as in the original. higuy can step to lo - 1
+            // only when lo is 0 in the second scan below, which the original
+            // also allows (it stops at lo); signed indices keep that exact.
+            std::ptrdiff_t loguy = static_cast<std::ptrdiff_t>(lo);
+            std::ptrdiff_t higuy = static_cast<std::ptrdiff_t>(hi);
+            const auto at = [&a](std::ptrdiff_t i) -> T& { return a[static_cast<std::size_t>(i)]; };
+            const auto smid = [&mid]() { return static_cast<std::ptrdiff_t>(mid); };
+            const auto shi = static_cast<std::ptrdiff_t>(hi);
+            const auto slo = static_cast<std::ptrdiff_t>(lo);
+
+            for (;;) {
+                if (smid() > loguy) {
+                    do {
+                        ++loguy;
+                    } while (loguy < smid() && compare(at(loguy), at(smid())) <= 0);
+                }
+                if (smid() <= loguy) {
+                    do {
+                        ++loguy;
+                    } while (loguy <= shi && compare(at(loguy), at(smid())) <= 0);
+                }
+                do {
+                    --higuy;
+                } while (higuy > smid() && compare(at(higuy), at(smid())) > 0);
+
+                if (higuy < loguy)
+                    break;
+                std::swap(at(loguy), at(higuy));
+                // If the partition element moved, follow it.
+                if (smid() == higuy)
+                    mid = static_cast<std::size_t>(loguy);
+            }
+
+            // Skip the elements equal to the partition element.
+            ++higuy;
+            if (smid() < higuy) {
+                do {
+                    --higuy;
+                } while (higuy > smid() && compare(at(higuy), at(smid())) == 0);
+            }
+            if (smid() >= higuy) {
+                do {
+                    --higuy;
+                } while (higuy > slo && compare(at(higuy), at(smid())) == 0);
+            }
+
+            // Sort [lo, higuy] and [loguy, hi], the smaller one first.
+            if (higuy - slo >= shi - loguy) {
+                if (slo < higuy) {
+                    lostk[stkptr] = lo;
+                    histk[stkptr] = static_cast<std::size_t>(higuy);
+                    ++stkptr;
+                }
+                if (loguy < shi) {
+                    lo = static_cast<std::size_t>(loguy);
+                    continue;
+                }
+            } else {
+                if (loguy < shi) {
+                    lostk[stkptr] = static_cast<std::size_t>(loguy);
+                    histk[stkptr] = hi;
+                    ++stkptr;
+                }
+                if (slo < higuy) {
+                    hi = static_cast<std::size_t>(higuy);
+                    continue;
+                }
+            }
+        }
+
+        // Pending parts on the stack.
+        --stkptr;
+        if (stkptr < 0)
+            return;
+        lo = lostk[stkptr];
+        hi = histk[stkptr];
+    }
+}
+
+// XArray::BubbleSort, step for step: passes from the end towards it1, swapping
+// neighbours that compare below zero; stops after a pass without a swap.
+template <typename T, typename Compare>
+void bubble_sort(std::vector<T>& a, Compare compare) {
+    if (a.size() <= 1)
+        return;
+    bool noswap = true;
+    for (std::size_t it1 = 1; it1 < a.size(); ++it1) {
+        for (std::size_t it2 = a.size() - 1; it2 >= it1; --it2) {
+            if (compare(a[it2], a[it2 - 1]) < 0) {
+                std::swap(a[it2], a[it2 - 1]);
+                noswap = false;
+            }
+        }
+        if (noswap)
+            break;
+        noswap = true;
+    }
+}
+
+}  // namespace reck2::program

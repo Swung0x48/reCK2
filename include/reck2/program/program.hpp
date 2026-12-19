@@ -8,14 +8,23 @@
 // This file gives read access and the lowest-level constructors. The
 // constructors only create an entry and append it to its owner's list: no
 // re-sorting, no side effects on other fields, no structure version. Those
-// rules belong to the edit operations, which are built on top of this layer.
+// rules belong to the edit operations (edit.hpp), which are built on top of
+// this layer.
+//
+// Every entry but a prototype import is a CKObject in CK. Such an entry starts
+// with object_flags::Visible set, as CKObject::CKObject sets it, and carries
+// the CK_ID the world gave it (object_id, 0 until given): the module does not
+// allocate CK_IDs.
 
+#include <array>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "reck2/program/classes.hpp"
 #include "reck2/program/ids.hpp"
 
 namespace reck2::program {
@@ -30,9 +39,23 @@ enum class BehaviorKind : std::uint8_t { Graph, Function };
 // other program field.
 enum class ParamClass : std::uint8_t { Out, Local };
 
+// A function block's function or callback. CK stores a raw pointer
+// (BehaviorBlockData::m_Function, m_Callback); here it is named by the
+// prototype import whose function (or callback) it is, or by a number the host
+// registered with the interpreter for a function no prototype gives (for
+// example a function swapped in with SetFunction). Both empty: no function.
+// The interpreter resolves it (S7).
+struct Kernel {
+    PrototypeId prototype;
+    std::uint32_t host = 0;
+
+    bool operator==(const Kernel&) const = default;
+};
+
 // CKBehavior.
 struct Behavior {
     std::string name;
+    std::uint32_t object_id = 0;
     std::uint32_t object_flags = 0;  // program bits of CKObject::m_ObjectFlags
     BehaviorKind kind = BehaviorKind::Graph;
     std::uint32_t flags = 0;  // program bits of m_Flags (behavior_flags::ProgramMask)
@@ -53,16 +76,29 @@ struct Behavior {
     std::vector<LinkId> links;
     std::vector<OperationId> operations;
 
-    // Function block only (BehaviorBlockData): GUID and version through the
-    // prototype import. The callback mask is not a program field: its only
-    // writer is prototype binding (CKBehavior::InitFctPtrFromPrototype), so it
-    // follows from the prototype, like an operation's function.
+    // Function block only (BehaviorBlockData).
+    // - prototype: the GUID and version the block reports (m_Guid, m_Version),
+    //   empty for GUID 0 and version 0. SetPrototypeGuid and SetVersion change
+    //   it without rebinding anything.
+    // - binding: the import InitFctPtrFromPrototype last bound the block from.
+    //   It gives the callback mask (m_CallbackMask has no other writer) and the
+    //   callback argument.
+    // - function, callback: m_Function and m_Callback; binding sets them, and
+    //   SetFunction / SetCallbackFunction replace them one by one.
     PrototypeId prototype;
+    PrototypeId binding;
+    Kernel function;
+    Kernel callback;
+
+    // Structure version (graph-bytecode.md section 3). Meaningful on a root;
+    // it only grows, also across the times the behaviour is not a root.
+    std::uint32_t structure_version = 0;
 };
 
 // CKBehaviorIO. The direction is in object_flags (object_flags::IoIn / IoOut).
 struct Io {
     std::string name;
+    std::uint32_t object_id = 0;
     std::uint32_t object_flags = 0;
     BehaviorId owner;
     // CKBehaviorIO::m_Links: the links that start at this IO, in CK's order.
@@ -77,6 +113,7 @@ struct Io {
 // CKBehaviorLink. CK names the ends m_InIO (start) and m_OutIO (end).
 struct Link {
     std::string name;
+    std::uint32_t object_id = 0;
     std::uint32_t object_flags = 0;
     IoId start;
     IoId end;
@@ -86,6 +123,7 @@ struct Link {
 // CKParameterIn. It has no value; reads go to its source.
 struct ParamIn {
     std::string name;
+    std::uint32_t object_id = 0;
     std::uint32_t object_flags = 0;
     Guid type;
     Ref owner;  // a behaviour or an operation
@@ -100,6 +138,7 @@ struct ParamIn {
 // CKParameterOut or CKParameterLocal.
 struct Param {
     std::string name;
+    std::uint32_t object_id = 0;
     std::uint32_t object_flags = 0;
     ParamClass cls = ParamClass::Out;
     Guid type;
@@ -114,6 +153,7 @@ struct Param {
 // from the operation GUID and the three parameter types (Update).
 struct Operation {
     std::string name;
+    std::uint32_t object_id = 0;
     std::uint32_t object_flags = 0;
     Guid operation;
     ParamInId in1;
@@ -126,6 +166,18 @@ struct Operation {
 struct Prototype {
     Guid guid;
     std::uint32_t version = 0;
+};
+
+// What the program needs to know about a world object (a CKBeObject) that owns
+// behaviours: its class, for the compatible-class checks, and the parameter
+// type a "myself" local parameter takes for it (CKParameterLocal::
+// SetAsMyselfParameter: CKParameterManager::ClassIDToType of the class, or
+// CKPGUID_BEOBJECT when that gives no type). The world declares its objects;
+// an owner CK_ID that is not declared counts as no object, as
+// CKContext::GetObject gives NULL for it.
+struct WorldObject {
+    std::uint32_t class_id = 0;
+    Guid this_type;
 };
 
 class Module {
@@ -147,15 +199,33 @@ public:
     // Typed handle for an untyped one (for owners and sources); empty when the
     // handle is not valid or names another kind.
     BehaviorId as_behavior(Ref ref) const;
+    IoId as_io(Ref ref) const;
+    LinkId as_link(Ref ref) const;
     ParamInId as_param_in(Ref ref) const;
     ParamId as_param(Ref ref) const;
     OperationId as_operation(Ref ref) const;
 
     // Number of entry numbers handed out, and the live handle for a number
-    // (empty when out of range). Together they walk every entry, e.g. to find
-    // the roots: behaviours without a parent.
+    // (empty when out of range or freed). Together they walk every entry, e.g.
+    // to find the roots: behaviours without a parent.
     std::uint32_t entry_count() const;
     Ref entry(std::uint32_t index) const;
+
+    // The root above a behaviour: the last one up the parent chain (the
+    // behaviour itself when it has no parent). Empty for an invalid handle.
+    BehaviorId root_of(BehaviorId id) const;
+
+    // The scripts of a world object (CKBeObject::m_ScriptArray), in order;
+    // nullptr when it has none. The list belongs to the program because its
+    // order is execution order; the object itself is the world's.
+    const std::vector<BehaviorId>* scripts(std::uint32_t object) const;
+
+    // A declared world object; nullptr for 0 or an undeclared CK_ID.
+    const WorldObject* object(std::uint32_t id) const;
+
+    // CK class hierarchy used by the edit operations (classes.hpp).
+    const ClassHierarchy& classes() const { return classes_; }
+    ClassHierarchy& classes() { return classes_; }
 
     // Lowest-level mutable access, for edit operations and importers. Nothing
     // keeps the entries consistent with each other here. The pointer is valid
@@ -167,9 +237,47 @@ public:
     Param* param_mut(ParamId id);
     Operation* operation_mut(OperationId id);
 
+    // Declares or redeclares a world object. forget_object also drops its
+    // script list; behaviours that name it as owner keep the CK_ID, as CK
+    // keeps m_Owner.
+    void declare_object(std::uint32_t id, const WorldObject& object);
+    void forget_object(std::uint32_t id);
+
+    // The script list of `object`, created empty when missing.
+    std::vector<BehaviorId>& scripts_mut(std::uint32_t object);
+    // Forgets the script list of `object` (CKBeObject deletes its array when
+    // it becomes empty or the object goes away).
+    void drop_scripts(std::uint32_t object);
+
+    // Frees an entry: its number can be reused, with the generation raised so
+    // old handles stay invalid. References to it elsewhere are left as they
+    // are; they become stale handles. Prototype imports are never freed.
+    bool free_entry(Ref ref);
+
+    // Structure versions. touch() records that an edit changed the program
+    // under the root of `id` (looked up now). Outside a batch the root's
+    // version goes up at once; inside one, every root touched goes up once
+    // when the outermost batch ends. Batches nest.
+    void touch(BehaviorId id);
+    void begin_batch();
+    void end_batch();
+
+    // Constructors of floating entries, as CKContext::CreateObject makes them:
+    // no owner, in no list. A new CKBehavior is a function block without a
+    // prototype, flagged BUILDINGBLOCK | TOPMOST | USEFUNCTION
+    // (CKBehavior::CKBehavior). A new operation has no parameters yet.
+    BehaviorId new_behavior(std::string_view name);
+    IoId new_io(std::string_view name);
+    LinkId new_link();
+    ParamInId new_param_in(Guid type, std::string_view name);
+    ParamId new_param(ParamClass cls, Guid type, std::string_view name);
+    OperationId new_operation(std::string_view name);
+
     // Constructors. Each creates one entry and appends it to the end of its
     // owner's list. An empty handle comes back when an argument is not valid;
-    // an empty handle passed where CK accepts NULL is valid.
+    // an empty handle passed where CK accepts NULL is valid. A behaviour made
+    // without a parent is a root and keeps TOPMOST, as a fresh CKBehavior has
+    // it; with a parent it is cleared, as AddSubBehavior does.
 
     // The import for (guid, version); the existing one if there is one.
     PrototypeId add_prototype(Guid guid, std::uint32_t version);
@@ -216,16 +324,20 @@ public:
 private:
     struct Slot {
         Kind kind;
+        bool live;
         std::uint32_t generation;
         std::uint32_t index;  // into the vector of its kind
     };
 
     std::uint32_t find(Ref ref, Kind kind) const;
-    Ref new_slot(Kind kind, std::uint32_t index);
+    Ref new_slot(Kind kind);
+    template <Kind K, typename T>
+    Id<K> push(std::vector<T>& store, T value);
+    void bump(BehaviorId root);
     BehaviorId add_behavior(BehaviorId parent, BehaviorKind kind, std::string_view name);
     IoId add_io(BehaviorId owner, std::uint32_t direction, std::string_view name);
-    ParamInId new_param_in(Ref owner, Guid type, std::string_view name);
-    ParamId new_param(Ref owner, ParamClass cls, Guid type, std::string_view name);
+    ParamInId make_param_in(Ref owner, Guid type, std::string_view name);
+    ParamId make_param(Ref owner, ParamClass cls, Guid type, std::string_view name);
 
     std::vector<Slot> slots_;
     std::vector<Behavior> behaviors_;
@@ -236,6 +348,16 @@ private:
     std::vector<Operation> operations_;
     std::vector<Prototype> prototypes_;
     std::vector<PrototypeId> prototype_ids_;  // entry handle of prototypes_[i]
+
+    std::vector<std::uint32_t> free_slots_;                 // freed numbers, reused last-in first-out
+    std::array<std::vector<std::uint32_t>, KindCount> free_storage_;  // per kind: freed vector indices
+
+    std::map<std::uint32_t, WorldObject> objects_;              // by CK_ID
+    std::map<std::uint32_t, std::vector<BehaviorId>> scripts_;  // by object CK_ID
+    ClassHierarchy classes_;
+
+    int batch_depth_ = 0;
+    std::vector<BehaviorId> batch_roots_;  // roots touched in the open batch, in first-touch order
 };
 
 }  // namespace reck2::program

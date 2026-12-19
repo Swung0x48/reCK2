@@ -1,9 +1,9 @@
 class	method	parameters	kind	maps to
 CKBehavior	GetType		sread	
 CKBehavior	SetType	CK_BEHAVIOR_TYPE type	edit	block.set_meta
-CKBehavior	SetFlags	CK_BEHAVIOR_FLAGS flags	edit+write	flags (program bits and state bits)
+CKBehavior	SetFlags	CK_BEHAVIOR_FLAGS flags	edit+write	block.set_flags (program bits) + state bits
 CKBehavior	GetFlags		sread+read	flags (program bits and state bits)
-CKBehavior	ModifyFlags	CKDWORD Add, CKDWORD Remove	edit+write	flags (program bits and state bits)
+CKBehavior	ModifyFlags	CKDWORD Add, CKDWORD Remove	edit+write	block.set_flags (program bits) + state bits
 CKBehavior	UseGraph		edit	block.set_kind
 CKBehavior	UseFunction		edit	block.set_kind
 CKBehavior	IsUsingFunction		sread	
@@ -142,8 +142,8 @@ CKBehaviorIO	IsActive		read	activation
 CKBehaviorIO	GetOwner		sread	
 CKBehaviorIO	SetOwner	CKBehavior *b	edit	set_owner
 CKBehaviorIO	Cast	CKObject *iO	other	
-CKBehaviorIO	SetOldFlags	CKDWORD flags	write	io / link bookkeeping
-CKBehaviorIO	GetOldFlags		read	io / link bookkeeping
+CKBehaviorIO	SetOldFlags	CKDWORD flags	edit+write	io.set_type (IN / OUT bits) + active bit (state)
+CKBehaviorIO	GetOldFlags		sread+read	IN / OUT bits (program) + active bit (state)
 CKBehaviorLink	SetInBehaviorIO	CKBehaviorIO *ckbioin	edit	link.set_ends
 CKBehaviorLink	SetOutBehaviorIO	CKBehaviorIO *ckbioout	edit	link.set_ends
 CKBehaviorLink	GetOutBehaviorIO		sread	
@@ -153,8 +153,8 @@ CKBehaviorLink	SetActivationDelay	int delay	write	link delay counter
 CKBehaviorLink	ResetActivationDelay		write	link delay counter
 CKBehaviorLink	SetInitialActivationDelay	int delay	edit	link.set_delay
 CKBehaviorLink	GetInitialActivationDelay		sread	
-CKBehaviorLink	GetFlags		read	flags (program bits and state bits)
-CKBehaviorLink	SetFlags	CKDWORD flags	write	flags (program bits and state bits)
+CKBehaviorLink	GetFlags		sread+read	RESERVED bit (program) + ACTIVATEDLASTFRAME (state)
+CKBehaviorLink	SetFlags	CKDWORD flags	edit+write	link.set_flags (program bits) + ACTIVATEDLASTFRAME (state)
 CKBehaviorLink	Cast	CKObject *iO	other	
 CKParameter	GetValueObject	CKBOOL update = TRUE	read	value (may evaluate an operation)
 CKParameter	GetValue	void *buf, CKBOOL update = TRUE	read	value (may evaluate an operation)
@@ -176,7 +176,7 @@ CKParameter	GetOwner		sread
 CKParameter	Enable	CKBOOL act = TRUE	write	enabled bit
 CKParameter	IsEnabled		read	enabled bit
 CKParameter	Cast	CKObject *iO	other	
-CKParameter	MessageDeleteAfterUse	CKBOOL act	other	
+CKParameter	MessageDeleteAfterUse	CKBOOL act	write	DELETEAFTERUSE bit
 CKParameter	GetParameterType		sread	
 CKParameterIn	GetValue	void *buf	read	value (may evaluate an operation)
 CKParameterIn	GetReadDataPtr		ptr	value (may evaluate an operation)

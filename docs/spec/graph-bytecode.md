@@ -1,6 +1,6 @@
 # 图字节码规格（草稿 0，2026-12-19）
 
-> 状态：草稿。§2–§4 的程序部分已经实现（`include/reck2/program/`，第一轮 S2）；其余没有实现。设计文档 `../design.md` §3 的展开。
+> 状态：草稿。§2–§4 的程序部分已经实现（`include/reck2/program/`，第一轮 S2），§6 的编辑操作也已实现（`edit.hpp`，第一轮 S3）；其余没有实现。设计文档 `../design.md` §3 的展开。
 > 依据：Ballanced 的 CK2 头文件（CK2 子模块提交 `18ad761`，没打过补丁的版本）里脚本这一侧 8 个类**自己声明的**公开方法，逐个归类的结果在 [`ck-api-map.tsv`](ck-api-map.tsv)。继承来的和 context 上的接口还没有归类，见 §7 和 §9。
 > 范围：行为、行为 IO、链接、参数（输入、输出、局部）、参数运算。数组、实体、消息这些世界对象不在这份里。
 
@@ -42,12 +42,18 @@ flowchart TB
 
 下面“程序”指只有编辑操作能改的字段，“状态”指放在状态库、执行时会变的字段。除了原型导入，每个条目在 CK 里都是一个 `CKObject`，所以都另有名字和对象标志字里属于程序的位（见本节末尾的标志字拆分）。
 
+每个 `CKObject` 条目另有一个程序字段：世界给的 `CK_ID`（`object_id`，世界没给时为 0）。模块不分配 `CK_ID`。新建的条目带对象标志的“可见”位（`CKObject::CKObject` 设上，`CKObject.cpp:64`）；新建的行为是没有原型的函数块，带 `BUILDINGBLOCK | TOPMOST | USEFUNCTION`（`CKBehavior.cpp:1530`），进父图时 `TOPMOST` 被清掉。S2 的底层构造函数原先不设这两样，S3 补上了。对象标志的“名字共享”位（`NAMESHARED`）跟着 `CKObject::SetName(name, shared)` 走：`InitFromPrototype` 给块、IO、参数起名和 `CKParameterOperation::Update` 给运算及其参数起名都用共享名字，会设上它；`CKParameterIn::SetType` 带新名字时用不共享的名字，会清掉它；复制时跟着源条目。
+
 **行为**
 - 程序：
   - 种类（图 / 函数块）、原型 GUID 和版本、兼容的类、优先级、所属对象、父图、目标参数；
   - 有序列表：输入 IO、输出 IO、输入参数、输出参数、局部参数；
   - 图：有序的子行为、有序的链接、有序的参数运算；
-  - 函数块：原型导入（GUID 和版本，`BehaviorBlockData::m_Guid` / `m_Version`）。回调掩码、执行函数和回调都由原型绑定给出（`CKBehavior::InitFctPtrFromPrototype`；回调掩码只有这一处写，`CKBehavior.cpp:558`，存盘也不写它），所以和参数运算的函数一样不是程序字段。执行函数和回调被 `SetFunction` / `SetCallbackFunction` 换掉的情况怎么表示，见 §9；
+  - 函数块：四项（S3 定下）。
+    - **报出的原型**：GUID 和版本（`BehaviorBlockData::m_Guid` / `m_Version`），引用一个原型导入；GUID 为 0、版本为 0 时为空。`SetPrototypeGuid`、`SetVersion` 只改它，不重新绑定（`CKBehavior.cpp:2379-2382`、`:605-608`）。
+    - **绑定**：`InitFctPtrFromPrototype` 最后一次从哪个原型导入绑定的。回调掩码只有这一处写（`CKBehavior.cpp:558`，存盘也不写它），回调参数也是，所以它们由“绑定”推出来，不单独存。
+    - **执行函数、回调**：各是一个“核”引用（`Kernel`）：要么是某个原型导入的函数（或回调），要么是宿主向解释器登记的编号（不是任何原型给的函数，比如 BallanceMMO 运行时换掉的随机数块函数），两者都空就是没有。绑定把它们设成该原型的（原型没有函数时执行函数不变，`:574-577`）；`SetFunction` / `SetCallbackFunction` 逐个替换。所以报出的原型、绑定、执行函数、回调四者可以互不相同。
+    - 回调参数 `m_CallbackArg` 是宿主指针，不进程序。
   - 标志里属于程序的位：是脚本、有优先级、用函数、有兼容类、可变输入 / 输出 / 参数、顶层、是积木块、发消息 / 收消息、可指定目标、各种“内部创建”、锁定、自定义对话框。
 - 状态：
   - 标志里属于状态的位：活着、在等消息、在栈里、上一帧执行过、下一帧激活 / 停用 / 重置、启动过一次；
@@ -119,9 +125,13 @@ flowchart TB
 
 ## 3. 编号
 
-- 每个条目在模块里有一个 u32 编号和一个代号（删掉再建时代号加一，防止拿旧编号访问新条目）。
+- 每个条目在模块里有一个 u32 编号和一个代号（删掉再建时代号加一，防止拿旧编号访问新条目）。删掉的编号后进先出地重用；还指着它的地方留下一个失效的把手，对应 CK 里的悬空指针或悬空 `CK_ID`。列表里的失效把手按 CK 的悬空指针算：它不是空，按位置摘下或替换的操作（`RemoveInput`、`RemoveOutputParameter`、`ReplaceInputParameter` ……，CK 里只判空，`CKBehavior.cpp`）照样摘下或替换它，并把这个失效把手还回去；只有空槽（比如 `ReplaceInput` 放进去的 NULL）被拒绝。CK 存 `CK_ID` 的地方（目标参数）用 `GetObject` 取回，失效时还回空。
 - CK 的对象编号（`CK_ID`）不是这里的编号。它的分配和回收顺序是必须照原样保留的语义，由状态库的对象表管；对象表里记着每个 `CK_ID` 对应哪个条目。
-- 每个根脚本有一个结构版本号。任何编辑操作让它所在的根脚本的版本号加一。
+- 每个根脚本有一个结构版本号。任何编辑操作让它所在的根脚本的版本号加一。（S3）具体是：
+  - 版本号存在每个行为上，只增不减；行为不是根的时候也不清零，所以一个行为离开父图、以后再成为根时，不会和它以前当根时的版本号撞上。
+  - “所在的根”顺着父图字段往上找到最上面那个。操作在改动之前和之后各记一次涉及的根：把子行为从图里拿出来，原来的根和新成了根的那个子行为都加一。
+  - 链接没有所属字段，按起点 IO（没有起点就按终点 IO）的所属行为找根；参数按所属行为，属于参数运算的按运算的所属行为。
+  - 被拒绝的操作不加；整字写标志（`SetFlags`、`ModifyFlags`、IO 的 `SetOldFlags`、链接的 `SetFlags`）只有改到程序位才加；其余成功的调用一般也只在改到程序时加（链接已经在列表里、没有目标可摘、IO 类型没变都不加），换所属对象（`SetOwner`、`SetSubBehaviorOwner`，要走整棵子树）总是加。
 
 ## 4. 顺序就是语义
 
@@ -136,9 +146,12 @@ flowchart TB
 
 **操作之后的顺序不是调用者给的，是 CK 那套算法算出来的。** 看了 Ballanced 的实现：
 
-- 加子行为：追加到末尾，然后把整个子行为列表按优先级重排（`AddSubBehavior`）；改优先级也会让父图重排（`SetPriority`）；加载之后还会排一次。
-- 删 IO、删参数、删子行为：按位置删，其余的相对顺序不变。
-- 加子行为还有附带改动：清掉“顶层”位、把所属对象改成父图的、可能改父图的兼容类。
+- 加子行为：不在就追加到末尾（`AddIfNotHere`），然后把整个子行为列表按优先级重排（`AddSubBehavior`）；改优先级也会让父图重排（`SetPriority`）；加载之后还会排一次。重排用的是 `XArray::Sort`，在这棵 Ballanced 里就是 `XDeterministicQSort`（`VxMath/include/XDeterministicSort.h`），**不稳定**：两个同优先级的子行为每排一次就对调一次（9 个以下用选择排序，把最大的换到末尾）。实现逐步照搬了它（`include/reck2/program/sort.hpp` 的 `quick_sort`），并在本机和参考头文件做过随机对拍（0 到 70 个元素、带重复键、含溢出的优先级，21.3 万组，排列全同）。
+- 对象的脚本列表按优先级用 `XArray::BubbleSort` 排（`CKBeObject::SortScripts`），这个是**稳定**的（`bubble_sort`）。
+- 加子行为**不会**把子行为从原来的父图列表里拿掉，只改它的父图字段。
+- 删 IO、删参数、删子行为：按位置删，其余的相对顺序不变。按把手删的接口删第一个匹配的。
+- 加子行为还有附带改动：清掉“顶层”位、把所属对象改成父图的（连同整棵子树和“就是所属对象”的局部参数的类型）、可能改父图的兼容类。
+- 从图里删链接（`RemoveSubBehaviorLink`）不动起点 IO 的链接列表；只有销毁链接时才从那里拿掉。改链接起点（`SetInBehaviorIO`）从旧起点的列表删掉、在新起点的列表里不在才追加。
 
 所以编辑操作的定义是“做完之后的程序等于 CK 的实现做完之后的样子”，包括重排和附带改动。重排用的排序是不是稳定的会影响同优先级子块的先后，这要作为一致性测试项逐个核对。
 
@@ -179,23 +192,41 @@ behavior %12 graph "Timer" owner=@All_Gameplay priority=0 {
 行为    block.add / block.remove          子行为进出一张图（带位置）
         block.init                        按原型建好 IO 和参数
         block.set_kind                    图 / 函数块
-        block.set_kernel                  执行函数、回调
+        block.set_kernel                  执行函数、回调、绑定
         block.set_meta                    类型、版本、原型 GUID、兼容类、可指定目标
         block.set_target                  目标参数
         block.set_priority                优先级
+        block.set_flags                   行为标志字的程序位（S3 加上）
 IO      io.add / io.remove / io.replace / io.set_type
 链接    link.add / link.remove / link.set_ends / link.set_delay
+        link.set_flags                    链接对象标志的程序位（S3 加上）
 参数    param.add / param.remove / param.replace / param.export
         param.set_type / param.set_meta
         param.set_source / param.share_source
         param.add_dest / param.remove_dest
 运算    op.add / op.remove / op.rebuild
 通用    set_owner                         换所属对象或所属行为
-生命周期（还没有逐个接口对上，见 §9）
-        create / destroy                  新建、销毁一个条目；新建会分配对象编号
+生命周期
+        create / destroy                  新建、销毁条目
         script.attach / script.detach     把一个行为挂成某个对象的根脚本 / 摘下来
-        copy                              复制（模块按摆放位置整份复制时用）
+        copy                              复制一组条目
 ```
+
+实现在 `include/reck2/program/edit.hpp`：**每个函数对应 CK 的一个方法**，注释里写着是哪个；表里同一个操作名下常有几个函数（比如 `io.remove` 有只摘下的 `remove_io` 和摘下再销毁的 `delete_io`，对应 `RemoveInput` 和 `DeleteInput`）。CK 自己的拒绝照样拒绝，包括 `AddDestination` 的空、“就是所属对象”、成环、重复，`ShareSourceWith` 的成环和 1024 层上限，`SetInBehaviorIO` / `SetOutBehaviorIO` 的空端点，`ReplaceInputParameter` 的空（`ReplaceInput` 却收空），`AddSubBehavior` 的“加自己”和兼容类。
+
+**程序里没有、由调用者给的东西**（S3 定下）：
+- 类的继承关系：每个模块一张类表（`ClassHierarchy`），默认是 CK2 和 CK2_3D 的类（按 CK2 头文件里的类声明；`CKDefines.h` 的缩进把 `CK3dEntity`、`CKPlace` 放错了层），插件注册的类用 `add` 补进来。
+- 拥有脚本的世界对象：世界向模块声明（`declare_object`），给出它的类和“就是所属对象”的局部参数对它该取的类型（`ClassIDToType` 的结果，取不到时是 `CKPGUID_BEOBJECT`）。没声明的 `CK_ID` 当作没有对象，和 `CKContext::GetObject` 返回空一样。对象的脚本列表在模块里，因为它的顺序就是执行顺序。
+- 原型的内容：`PrototypeDesc`（名字、标志、适用类、有没有函数和回调、IO 和参数的描述）。
+- 参数类型之间的兼容（`IsDerivedFrom` 和类型的类）和类型 GUID 是否注册：调用者在调用前检查；编辑层不检查。
+- 行为回调（`SetOwner` 里的 ATTACH / DETACH、删除和复制时的回调）由解释器调；回调拒绝时 CK 的回滚不在这里表示。
+- 参数的值（原型给的初值、`SetType` 重置的值、“就是所属对象”局部参数里存的 `CK_ID`）是状态，S5 的事。
+
+**生命周期的确切定义**（S3 定下）：
+- **新建**：`Module::new_*` 照 `CKContext::CreateObject` 建一个游离的条目（不属于谁，不在任何列表里）；`set_object_id` 记下世界给的 `CK_ID`。会建条目的复合接口（`CreateInput`、`InitFromPrototype`、`UseTarget`、`Reconstruct` ……）按 CK 的建立顺序把新条目放进列表，世界照这个顺序给编号。
+- **销毁**：`dependencies` 给出 CK 销毁（或复制）时连带的条目，就是各类 `PrepareDependencies` 的闭包，按 CK 第一次走到它们的顺序（行为：目标参数、输入、输出、链接、子行为、参数运算、输入参数、输出参数、局部参数；参数运算：两个输入、输出；静态条目挂在动态条目下面时不连带）。CK 随后按 `CK_ID` 哈希表的遍历顺序处理这一组，这个顺序只有世界能复现，所以 `destroy` 收调用者排好的整组。`destroy` 照 `CKObjectManager::DeleteObjects`：先把整组标成要删；不是 `CK_DESTROY_NONOTIFY` 时，每个输入参数丢掉要删的来源（共享位不动），每个输出参数丢掉要删的去向；再逐个做各类的 `PreDelete`（所属者也要删时不动它）；最后全部释放。几个容易想错的地方：IO 和它的所属行为一起删时，图里连到它的链接**不会**断开端点（悬空）；输出参数只有在一个不删的脚本里才从列表里拿掉；链接从起点 IO 所属行为的链接列表里拿掉，那未必是装着它的图。
+- **挂成根脚本 / 摘下**：`CKBeObject::AddScript` / `RemoveScript` / `RemoveAllScripts`。挂上：拒绝重复和不兼容的类，换所属对象（整棵子树），追加后稳定排序；摘下：所属对象清空，列表空了就去掉。场景是世界的事。
+- **复制**：`CKDependenciesContext::Copy` 对程序条目的部分。调用者给出要复制的条目和每个副本的 `CK_ID`，按 CK 哈希表的顺序。先按顺序逐个建副本并照各类的 `Copy` 抄字段（对象标志只抄“可见”“层级隐藏”两位，再加各类自己的掩码），再按顺序逐个重映射：指向复制组内条目的引用换成副本，指向组外的保持原样（CK 的 `Remap` 就是这样）；世界对象的映射（所属对象）由调用者给。副本链接按重映射的顺序追加到起点 IO 的列表里，起点可以是组外的原 IO；行为的局部参数，复制了没复制的，都交给副本所属。名字照抄，名字去重和对象脚本列表的复制是世界的事。输出参数的副本照 `CKParameterOut::Copy` 用 `AddDestination(param, TRUE)` 重新加去向，丢掉“就是所属对象”的局部参数和重复的；它同时丢掉类型不兼容的去向（`Load` 用 `CheckType` FALSE 加、`SetType` 之后都可能有），这一条要参数类型的知识，编辑层不做，复制时调用者也没有机会检查，是已知的缺口。副本在重映射之前还带着源条目的所属，建副本这一步不给源条目的根加版本号；交给副本的局部参数不在复制组里时，它原来的根加一。
 
 - **一批操作可以一起提交**，所在的根脚本的版本号只加一次。BML+ 的“编辑 + 提交”接口对应一批；单个 CK 接口调用就是只有一个操作的一批。
 - **程序允许处在没搭完的状态**。CK 的图是一步一步搭出来的（先建行为，再加 IO，再连线），中间状态必须能表示。所以结构校验不在每次编辑时做，在编译前做；0 档对任何 CK 自己能执行的图都照样执行。
@@ -208,13 +239,15 @@ IO      io.add / io.remove / io.replace / io.set_type
 ```
 改程序（编辑操作）                 77
 读程序（把手、数量、常量）           64
-写状态                           27
-读状态                           27
+写状态                           26
+读状态                           25
 交出指向状态库的裸指针               9
 执行代码（块函数、回调、求值）        7
-程序位和状态位混在一起（标志字）       3
-其它（编辑器数据、类型转换、报错）     13
+程序位和状态位混在一起（标志字）       7
+其它（编辑器数据、类型转换、报错）     12
 ```
+
+S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBehaviorLink::SetFlags` / `GetFlags` 从“写状态 / 读状态”改成“混在一起”（前者写 IO 的方向位，`CKBehaviorIO.cpp:138-143`；后者清掉链接掩码的两位再把整个参数或进去，`CKBehaviorLink.h:105-109`；两者都会改到程序位）；`CKParameter::MessageDeleteAfterUse` 从“其它”改成“写状态”（它只写用后删除位，§2 已把这一位算作状态）；`CKBehavior::SetFlags` / `ModifyFlags` 的去向写成 `block.set_flags`。其余 77 个编辑类接口的去向和实现一致。
 
 几处要注意的：
 
@@ -235,12 +268,14 @@ IO      io.add / io.remove / io.replace / io.set_type
 ## 9. 没定的
 
 - ~~标志字里“锁定”“启动过一次”两位算程序还是状态~~：已定（S2），锁定是程序位，启动过一次是状态位，依据见 §2 的标志字拆分。
-- 执行函数和回调被 `SetFunction` / `SetCallbackFunction` 换成不是原型给的那个时（BallanceMMO 运行时换过随机数块的函数），程序里怎么表示：和核函数接口一起定（第一轮 S3 的 `block.set_kernel`、S7）。回调参数 `m_CallbackArg` 是宿主指针，不进程序。
+- ~~执行函数和回调被换掉时程序里怎么表示~~：已定（S3），见 §2 函数块的四项。宿主编号怎么登记、怎么解析，S7 和核函数接口一起定。
 - 行为的编辑器数据（`m_InterfaceChunk`）不进程序。
 - 名字为 NULL 和名字为空串：CK 分得开（`CKObject::SetName` 存 `CKStrdup(Name)`，`CKStrdup` 只对 NULL 返回 NULL，`CKGlobals.cpp:763-771`），链接和参数运算的参数建出来名字是 NULL（`CKParameterOperation.cpp:60-75`）。S2 的条目名字是 `std::string`，分不开。S4 的编码定字符串表时一起定。
-- §7 里缺的三类接口的归类，以及生命周期那几个编辑操作的确切定义。
+- §7 里缺的三类接口的归类。~~生命周期那几个编辑操作的确切定义~~：已定（S3），见 §6。
+- 销毁和复制处理一组条目的顺序是 CK `CK_ID` 哈希表（`XHashID`）的遍历顺序，模块不复现，由世界排好给进来；世界那一侧怎么复现它还没做。
+- CK 的延迟销毁（`m_DeferDestroyObjects`）、复制时的创建选项（动态对象）和名字规则没有进编辑层。
 - 指针类型和原始缓冲区类型的参数值在状态库里是什么。它们指向堆上的东西（粒子发射器等），N0 里这类原型占块耗时的 58%。按字节拷贝不能当快照，要按原型定“怎么拍、怎么还原”。
-- 各处重排用的排序对同优先级的条目怎么排。这棵 Ballanced 里是 BallanceMMO 换上的确定性快排（各平台结果相同）；原版用的是 2002 年 C 运行库的 `qsort`，两者是否一致没有核对。
+- 各处重排用的排序对同优先级的条目怎么排：这棵 Ballanced 里的确定性快排已经照搬并对拍（§4）；原版用的是 2002 年 C 运行库的 `qsort`，两者是否一致没有核对。
 - 文本语法；二进制的具体字段布局。
 - 对象引用类型的参数值（指向实体、数组等）怎么编码：这要等世界对象进状态库那一步的设计。
 - 条目的“路径键”（跨进程、跨引擎认同一个条目用的名字）：前两版草稿里有过设想，没有并进来。
