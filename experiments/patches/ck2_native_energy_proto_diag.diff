@@ -1,0 +1,1769 @@
+diff --git a/include/CKBehavior.h b/include/CKBehavior.h
+index edf47fb..886dbdb 100644
+--- a/include/CKBehavior.h
++++ b/include/CKBehavior.h
+@@ -34,6 +34,9 @@ struct BehaviorBlockData
+     }
+ };
+ 
++struct BehaviorLinkPlan;   // BallanceMMO: src/CKBehaviorPlan.h
++struct BehaviorNative;     // BallanceMMO: src/CKBehaviorPlan.h
++
+ struct BehaviorGraphData
+ {
+     XObjectPointerArray m_Operations;
+@@ -43,9 +46,15 @@ struct BehaviorGraphData
+     CKBehavior **m_BehaviorIterators;
+     CKWORD m_BehaviorIteratorCount;
+     CKWORD m_BehaviorIteratorIndex;
++    BehaviorLinkPlan *m_LinkPlan;   // BallanceMMO: built by CheckIOsActivation (CKContext::SetBehaviorPlanMode)
++    BehaviorNative *m_Native;       // BallanceMMO: the compiled frame (CKContext::m_NativeMode)
++    CKBOOL m_NativeTried;           // BallanceMMO: looked for one since the last structure change
+ 
+     BehaviorGraphData()
+     {
++        m_LinkPlan = nullptr;
++        m_Native = nullptr;
++        m_NativeTried = FALSE;
+         m_BehaviorIterators = nullptr;
+         m_BehaviorIteratorCount = 0;
+         m_BehaviorIteratorIndex = 0;
+@@ -57,6 +66,9 @@ struct BehaviorGraphData
+         m_SubBehaviors = data.m_SubBehaviors;
+         m_SubBehaviorLinks = data.m_SubBehaviorLinks;
+         m_Links = data.m_Links;
++        m_LinkPlan = nullptr;
++        m_Native = nullptr;
++        m_NativeTried = FALSE;
+         m_BehaviorIterators = nullptr;
+         m_BehaviorIteratorCount = 0;
+         m_BehaviorIteratorIndex = 0;
+@@ -173,6 +185,39 @@ class CKBehavior : public CKSceneObject
+     friend class CKDebugContext;
+ 
+ public:
++    // BallanceMMO: the static execution plan (CKContext::SetBehaviorPlanMode).
++    void PlanInvalidate();                           // the graph's link plan is dropped; rebuilt at its next scan
++    void PlanSourceActivated(CKBehaviorIO *io);      // a mapped source IO became active
++    void PlanLinkTriggered(CKBehaviorLink *link);    // a mapped link got CKBL_OLD_TRIGGERED_THIS_FRAME
++    void PlanFire(BehaviorLinkPlan *plan, CKBOOL check);   // CheckIOsActivation's link phase from the plan
++    void BuildIteratorStack();                           // CheckIOsActivation's stack of active sub-behaviours
++    BehaviorLinkPlan *PlanBuild();                       // the graph's link plan (or a fallback one)
++    static void PlanSetLinkTriggered(CKBehaviorLink *link);   // sets the TRIGGERED bit, tracked for a planned graph
++    int RunIteratorStack(float delta, int iterationCount);    // Execute's loop over the queued sub-behaviours
++
++    // BallanceMMO: compiled frames (CKBehaviorNative.cpp, CKContext::m_NativeMode).
++    CKBOOL NativeRun(float delta);                            // the graph's compiled frame ran (else interpret)
++    void NativeDrop();                                        // structure changed: compile again when next run
++    CKBOOL NativeQuiet(BehaviorLinkPlan *plan);               // guard: plan current, no source active, no delayed link
++    CKBOOL NativeSubsAre(CKBehavior *const *subs, const CKDWORD *active, int count);
++    void NativePreamble(BehaviorLinkPlan *plan);              // CheckIOsActivation when the guard holds
++    void NativeExecSub(CKBehavior *sub, float delta);         // a popped sub-behaviour runs
++    void NativeQueueDelayed(CKBehaviorLink *link);            // FindNext: a delayed link fires
++    void NativeFireToIdle(CKBehaviorLink *link);              // FindNext: delay 0 into an idle sub, empty stack
++    void NativeDeopt(CKBehavior *const *rest, int restCount, CKBehavior *current, int pops, float delta);
++    static CKDWORD NativeActiveOutputs(CKBehavior *beh);
++    static CKDWORD NativeActiveInputs(CKBehavior *beh);
++    static CKBehaviorLink *NativeOnlyLink(CKBehaviorIO *io);
++    void NativeEnd() { CheckBehaviorActivity(); }             // the end of the graph's Execute
++    BehaviorLinkPlan *NativePlan();                           // the graph's plan if it is usable (no fallback)
++    // Tier 2 (m_NativeMode 2): a building block's body runs inline between these.
++    void NativeEnterSub(CKBehavior *sub);                     // Execute + ExecuteFunction before the function
++    void NativeLeaveSub(CKBehavior *sub, int result);         // ... after it
++    int NativeCallFunction(CKBehavior *sub);                  // the block's own function (as ExecuteFunction calls it)
++    static CKBOOL NativeHasFunction(CKBehavior *beh);         // a building block with a function
++    void NativeEndOne(CKBehaviorLink *link);                  // CheckBehaviorActivity: only `link` queued, delay 1
++    void DiagHashState(void *hash);                           // DIAG ONLY (BMMO_DIAG_STATE_HASH)
++
+     //----------------------------------------------------------------
+     // Behavior Typage
+     DLL_EXPORT CK_BEHAVIOR_TYPE GetType();
+diff --git a/include/CKBehaviorIO.h b/include/CKBehaviorIO.h
+index 206c5a7..5ca2dd2 100644
+--- a/include/CKBehaviorIO.h
++++ b/include/CKBehaviorIO.h
+@@ -55,7 +55,14 @@ public:
+     void Activate(CKBOOL Active = TRUE)
+     {
+         if (Active)
+-            m_ObjectFlags |= CK_BEHAVIORIO_ACTIVE;
++        {
++            if (!(m_ObjectFlags & CK_BEHAVIORIO_ACTIVE))
++            {
++                m_ObjectFlags |= CK_BEHAVIORIO_ACTIVE;
++                if (m_PlanGraph)
++                    PlanActivated();
++            }
++        }
+         else
+             m_ObjectFlags &= ~CK_BEHAVIORIO_ACTIVE;
+     }
+@@ -118,9 +125,20 @@ public:
+     void SetOldFlags(CKDWORD flags);
+     CKDWORD GetOldFlags();
+ 
++    void PlanActivated();   // BallanceMMO: see m_PlanGraph
++
+ protected:
+     XSObjectPointerArray m_Links;
+     CKBehavior *m_OwnerBehavior;
++
++public:
++    // BallanceMMO: the static execution plan (CKContext::SetBehaviorPlanMode),
++    // after the retail fields.  While the graph whose links read this IO has
++    // a link plan: that graph, this IO's index among the plan's sources, and
++    // whether it is in the plan's pending list (every active source is).
++    CKBehavior *m_PlanGraph;
++    int m_PlanSource;
++    CKBOOL m_PlanPending;
+ };
+ 
+ #endif // CKBEHAVIORIO_H
+\ No newline at end of file
+diff --git a/include/CKBehaviorLink.h b/include/CKBehaviorLink.h
+index beacc3b..d67bb77 100644
+--- a/include/CKBehaviorLink.h
++++ b/include/CKBehaviorLink.h
+@@ -154,6 +154,12 @@ protected:
+     CKBOOL HasOldFlag(CKDWORD mask) const { return (m_OldFlags & mask) != 0; }
+     void SetOldFlag(CKDWORD mask) { m_OldFlags |= mask; }
+     void ClearOldFlag(CKDWORD mask) { m_OldFlags &= ~mask; }
++
++public:
++    // BallanceMMO: the graph whose link plan lists this link (its source IO
++    // is mapped there); a change of the link drops that plan.  After the
++    // retail fields.
++    CKBehavior *m_PlanGraph;
+ };
+ 
+ #endif // CKBEHAVIORLINK_H
+diff --git a/include/CKContext.h b/include/CKContext.h
+index 94641cc..dac192f 100644
+--- a/include/CKContext.h
++++ b/include/CKContext.h
+@@ -151,6 +151,15 @@ public:
+ 
+     CKERROR RegisterNewManager(CKBaseManager *manager);
+ 
++    //---------------------------------------------------------------
++    // BallanceMMO: the static execution plan (CKBehavior::CheckIOsActivation).
++    // 0: every graph scans all of its links (the original), 1: a graph reads
++    // only the link sources activated since its last scan, 2: as 1, checked
++    // against a full scan every time (mismatches counted, printed to stderr,
++    // and the full scan's result used).
++    void SetBehaviorPlanMode(int mode) { m_BehaviorPlanMode = mode; }
++    int GetBehaviorPlanMode() { return m_BehaviorPlanMode; }
++
+     //---------------------------------------------------------------
+     // Profiling functions
+     void EnableProfiling(CKBOOL enable);
+@@ -339,6 +348,27 @@ public:
+     CKBOOL m_InDynamicCreationMode;
+     XObjectArray m_CopyObjects;
+     XObjectPointerArray m_ObjectsUnused;
++
++public:
++    // BallanceMMO: the static execution plan (SetBehaviorPlanMode), after
++    // every retail field so the class layout before them is unchanged.
++    int m_BehaviorPlanMode;
++    int m_PlanBuilds;      // link plans built (a graph's first scan, then after each structure change)
++    int m_PlanFallbacks;   // builds that found an IO read by another graph's plan: full scans
++    int m_PlanMismatches;  // mode 2: scans where the plan disagreed with the full scan
++    // BallanceMMO: compiled frames (CKBehaviorNative.cpp): 0 off, 1 compiled
++    // scheduling with the building blocks' own functions, 2 also the hot blocks
++    // inline.  Needs m_BehaviorPlanMode 1.
++    int m_NativeMode;
++    int m_NativeBinds;     // compiled frames bound to a graph
++    int m_NativeFrames;    // graph Executes run by a compiled frame
++    int m_NativeMisses;    // ... where the guard sent the frame to the interpreter
++    int m_NativeDeopts;    // ... handed to the interpreter in the middle
++    // DIAG ONLY: BMMO_DIAG_TIME_ROOT
++    const char *m_DiagTimedName;
++    CKBehavior *m_DiagTimedRoot;
++    unsigned long long m_DiagTimedCycles;
++    long long m_DiagTimedCalls;
+ };
+ 
+ #endif // CKCONTEXT_H
+diff --git a/src/CKBehavior.cpp b/src/CKBehavior.cpp
+index 139e0ce..d96eeb0 100644
+--- a/src/CKBehavior.cpp
++++ b/src/CKBehavior.cpp
+@@ -16,11 +16,117 @@
+ #include "CKDependencies.h"
+ #include "CKDebugContext.h"
+ #include "CKProfileTimer.h"
++#include "CKBehaviorPlan.h"
++#include <intrin.h>
++#include "CKDataArray.h"
++#include "CKParameterOperation.h"
++#include <cstdlib>
++namespace {
++FILE *g_diagDump = nullptr;
++struct DiagHash {
++    unsigned long long h = 1469598103934665603ull;
++    void Bytes(const void *p, size_t n) {
++        const unsigned char *b = (const unsigned char *)p;
++        for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ull;
++    }
++    template <class T> void Mix(T v) { Bytes(&v, sizeof(v)); }
++};
++void DiagHashParam(DiagHash &d, CKParameter *p) {
++    if (!p) { d.Mix(0); return; }
++    const CKGUID g = p->GetGUID();
++    d.Mix(g.d1); d.Mix(g.d2);
++    if (g == CKPGUID_POINTER || g == CKPGUID_VOIDBUF || g == CKPGUID_OBJECTARRAY || g == CKPGUID_2DCURVE ||
++        g == CKPGUID_COPYDEPENDENCIES || g == CKPGUID_DELETEDEPENDENCIES || g == CKPGUID_REPLACEDEPENDENCIES ||
++        g == CKPGUID_SAVEDEPENDENCIES) return;   // pointers
++    const int size = p->GetDataSize();
++    void *data = p->GetReadDataPtr(FALSE);
++    d.Mix(size);
++    if (data && size > 0) d.Bytes(data, (size_t)size);
++    if (g_diagDump) {
++        fprintf(g_diagDump, "  param #%u %s guid=%08x size=%d :", (unsigned)p->GetID(), p->GetName() ? p->GetName() : "?", (unsigned)g.d1, size);
++        for (int i = 0; data && i < size && i < 64; ++i) fprintf(g_diagDump, " %02x", ((unsigned char *)data)[i]);
++        fprintf(g_diagDump, "\n");
++    }
++}
++void DiagHashArray(DiagHash &d, CKContext *ctx, const char *name) {
++    CKDataArray *a = (CKDataArray *)ctx->GetObjectByNameAndClass((CKSTRING)name, CKCID_DATAARRAY);
++    if (!a) { d.Mix(-1); return; }
++    const int rows = a->GetRowCount(), cols = a->GetColumnCount();
++    d.Mix(rows); d.Mix(cols);
++    for (int r = 0; r < rows; ++r)
++        for (int c = 0; c < cols; ++c) {
++            CKUINTPTR *e = a->GetElement(r, c);
++            if (!e) { d.Mix(-2); continue; }
++            switch (a->GetColumnType(c)) {
++            case CKARRAYTYPE_INT: case CKARRAYTYPE_FLOAT: case CKARRAYTYPE_OBJECT: d.Mix((CKDWORD)*e); break;
++            case CKARRAYTYPE_STRING: { const char *s = (const char *)*e; if (s) d.Bytes(s, strlen(s)); d.Mix(0); } break;
++            default: d.Mix(-3); break;
++            }
++        }
++}
++}
++
++void CKBehavior::DiagHashState(void *hashPtr) {
++    DiagHash &d = *(DiagHash *)hashPtr;
++    d.Mix(GetID()); d.Mix(m_Flags);
++    if (g_diagDump) {
++        fprintf(g_diagDump, "beh #%u %s flags=%08x in:", (unsigned)GetID(), GetName() ? GetName() : "?", (unsigned)m_Flags);
++        for (int i = 0; i < m_InputArray.Size(); ++i) { CKBehaviorIO *io = (CKBehaviorIO *)m_InputArray[i]; fprintf(g_diagDump, " %08x", io ? (unsigned)io->m_ObjectFlags : 0u); }
++        fprintf(g_diagDump, " out:");
++        for (int i = 0; i < m_OutputArray.Size(); ++i) { CKBehaviorIO *io = (CKBehaviorIO *)m_OutputArray[i]; fprintf(g_diagDump, " %08x", io ? (unsigned)io->m_ObjectFlags : 0u); }
++        fprintf(g_diagDump, "\n");
++    }
++    for (int i = 0; i < m_InputArray.Size(); ++i) { CKBehaviorIO *io = (CKBehaviorIO *)m_InputArray[i]; d.Mix(io ? io->m_ObjectFlags : 0); }
++    for (int i = 0; i < m_OutputArray.Size(); ++i) { CKBehaviorIO *io = (CKBehaviorIO *)m_OutputArray[i]; d.Mix(io ? io->m_ObjectFlags : 0); }
++    for (int i = 0; i < GetLocalParameterCount(); ++i) DiagHashParam(d, GetLocalParameter(i));
++    for (int i = 0; i < GetOutputParameterCount(); ++i) DiagHashParam(d, GetOutputParameter(i));
++    if (!m_GraphData) return;
++    BehaviorGraphData *g = m_GraphData;
++    for (int i = 0; i < g->m_SubBehaviorLinks.Size(); ++i) {
++        CKBehaviorLink *l = (CKBehaviorLink *)g->m_SubBehaviorLinks[i];
++        if (!l) { d.Mix(0); continue; }
++        d.Mix(l->GetID()); d.Mix(l->GetActivationDelay()); d.Mix(l->GetInitialActivationDelay()); d.Mix(l->GetOldFlags());
++        if (g_diagDump) fprintf(g_diagDump, "  link #%u delay=%d init=%d old=%x\n", (unsigned)l->GetID(), l->GetActivationDelay(), l->GetInitialActivationDelay(), (unsigned)l->GetOldFlags());
++    }
++    d.Mix(g->m_Links.Size());
++    for (int i = 0; i < g->m_Links.Size(); ++i) d.Mix(g->m_Links[i] ? g->m_Links[i]->GetID() : 0);
++    d.Mix(g->m_BehaviorIteratorIndex);
++    for (int i = 0; i < g->m_Operations.Size(); ++i) {
++        CKParameterOperation *op = (CKParameterOperation *)g->m_Operations[i];
++        if (op) DiagHashParam(d, op->GetOutParameter());
++    }
++    for (int i = 0; i < g->m_SubBehaviors.Size(); ++i) {
++        CKBehavior *sub = (CKBehavior *)g->m_SubBehaviors[i];
++        if (sub && sub != this) sub->DiagHashState(hashPtr);
++    }
++}
++
++static void DiagWriteStateHash(CKBehavior *root, CKContext *ctx, long long call) {
++    static FILE *out = nullptr;
++    static bool opened = false;
++    if (!opened) {
++        opened = true;
++        if (const char *f = std::getenv("BMMO_DIAG_STATE_HASH")) out = fopen(f, "w");
++    }
++    if (!out) return;
++    DiagHash d;
++    static long long dumpAt = -2;
++    if (dumpAt == -2) { const char *e = std::getenv("BMMO_DIAG_STATE_DUMP_AT"); dumpAt = e ? atoll(e) : -1; }
++    if (call == dumpAt) if (const char *f = std::getenv("BMMO_DIAG_STATE_DUMP_FILE")) g_diagDump = fopen(f, "w");
++    root->DiagHashState(&d);
++    DiagHashArray(d, ctx, "Energy");
++    DiagHashArray(d, ctx, "LifeBalls");
++    if (g_diagDump) { fprintf(g_diagDump, "total %016llx\n", d.h); fclose(g_diagDump); g_diagDump = nullptr; }
++    fprintf(out, "%lld %016llx\n", call, d.h);
++}
+ 
+ #if defined(_MSC_VER)
+ #include <excpt.h>
+ #endif
+ 
++#include <algorithm>
++#include <vector>
++
+ static CKBehaviorIO **g_IosToDeactivate = nullptr;
+ static CKBehaviorIO **g_IosToActivate = nullptr;
+ static int g_IosBufferCapacity = 0;
+@@ -61,10 +167,128 @@ static void EnsureIoBuffers(int neededCount) {
+     g_IosBufferCapacity = neededCount;
+ }
+ 
++
++// ---------------------------------------------------------------------------
++// BallanceMMO: the static execution plan, link part (CKContext::SetBehaviorPlanMode).
++//
++// The original CheckIOsActivation walks every link of the graph each time the
++// graph executes: it clears CKBL_OLD_TRIGGERED_THIS_FRAME on each, and every
++// link whose source IO is active fires (in link order: sources deactivated,
++// then targets activated, delayed links queued).  The plan maps each source IO
++// to its links' positions; an IO that turns active puts itself in the graph's
++// pending list (CKBehaviorIO::Activate, Load, Copy), so a scan visits only
++// the pending sources, sorts their links into link order and fires exactly
++// those.  The TRIGGERED bits set since the last scan are tracked and cleared,
++// so every link's flags end as the full scan leaves them.  Any change to the
++// links, their sources or the graph drops the plan (PlanInvalidate) and the
++// next scan rebuilds it; an IO already mapped by another graph's plan makes
++// this graph scan in full (fallback).
++
++static void DestroyLinkPlan(BehaviorLinkPlan *&plan) {
++    if (!plan)
++        return;
++    for (CKBehaviorIO *io : plan->sources) {
++        io->m_PlanGraph = nullptr;
++        io->m_PlanSource = -1;
++        io->m_PlanPending = FALSE;
++    }
++    for (CKBehaviorLink *link : plan->links)
++        link->m_PlanGraph = nullptr;
++    delete plan;
++    plan = nullptr;
++}
++
++void CKBehavior::PlanInvalidate() {
++    if (m_GraphData)
++        DestroyLinkPlan(m_GraphData->m_LinkPlan);
++    NativeDrop();
++}
++
++void CKBehavior::PlanSourceActivated(CKBehaviorIO *io) {
++    if (m_GraphData && m_GraphData->m_LinkPlan)
++        m_GraphData->m_LinkPlan->pending.push_back(io);
++}
++
++void CKBehavior::PlanLinkTriggered(CKBehaviorLink *link) {
++    if (m_GraphData && m_GraphData->m_LinkPlan)
++        m_GraphData->m_LinkPlan->triggered.push_back(link);
++}
++
++// The bit set on a link outside CheckIOsActivation (FindNextBehaviorsToExecute,
++// CheckBehaviorActivity): a planned graph's next scan must clear it.
++void CKBehavior::PlanSetLinkTriggered(CKBehaviorLink *link) {
++    const CKDWORD flags = link->GetOldFlags();
++    if (!(flags & CKBL_OLD_TRIGGERED_THIS_FRAME) && link->m_PlanGraph)
++        link->m_PlanGraph->PlanLinkTriggered(link);
++    link->SetOldFlags(flags | CKBL_OLD_TRIGGERED_THIS_FRAME);
++}
++
++BehaviorLinkPlan *CKBehavior::PlanBuild() {
++    CKBehavior *graph = this;
++    BehaviorGraphData *data = m_GraphData;
++    CKContext *context = m_Context;
++    BehaviorLinkPlan *plan = new BehaviorLinkPlan;
++    data->m_LinkPlan = plan;
++    ++context->m_PlanBuilds;
++    XObjectPointerArray &links = data->m_SubBehaviorLinks;
++    const int n = links.Size();
++    plan->linkCount = n;
++    for (int idx = 0; idx < n; ++idx) {
++        CKBehaviorLink *link = (CKBehaviorLink *)links[idx];
++        if (!link)
++            continue;
++        CKBehaviorIO *io = link->GetInBehaviorIO();
++        if ((link->m_PlanGraph && link->m_PlanGraph != graph) || (io && io->m_PlanGraph && io->m_PlanGraph != graph)) {
++            plan->fallback = true;
++            ++context->m_PlanFallbacks;
++            return plan;
++        }
++    }
++    std::vector<std::vector<int>> perSource;
++    for (int idx = 0; idx < n; ++idx) {
++        CKBehaviorLink *link = (CKBehaviorLink *)links[idx];
++        if (!link)
++            continue;
++        // As the full scan this build stands in for: every link's bit cleared.
++        link->SetOldFlags(link->GetOldFlags() & ~CKBL_OLD_TRIGGERED_THIS_FRAME);
++        if (link->m_PlanGraph != graph) {
++            link->m_PlanGraph = graph;
++            plan->links.push_back(link);
++        }
++        CKBehaviorIO *io = link->GetInBehaviorIO();
++        if (!io)
++            continue;
++        if (io->m_PlanGraph != graph) {
++            io->m_PlanGraph = graph;
++            io->m_PlanSource = (int)plan->sources.size();
++            io->m_PlanPending = FALSE;
++            plan->sources.push_back(io);
++            perSource.emplace_back();
++        }
++        perSource[io->m_PlanSource].push_back(idx);
++    }
++    plan->first.reserve(perSource.size() + 1);
++    for (const std::vector<int> &v : perSource) {
++        plan->first.push_back((int)plan->linkIndex.size());
++        plan->linkIndex.insert(plan->linkIndex.end(), v.begin(), v.end());
++    }
++    plan->first.push_back((int)plan->linkIndex.size());
++    for (CKBehaviorIO *io : plan->sources) {
++        if (io->IsActive()) {
++            io->m_PlanPending = TRUE;
++            plan->pending.push_back(io);
++        }
++    }
++    return plan;
++}
++
+ CK_CLASSID CKBehavior::m_ClassID = CKCID_BEHAVIOR;
+ 
+ BehaviorGraphData::~BehaviorGraphData()
+ {
++    DestroyLinkPlan(m_LinkPlan);
++    delete m_Native;
++    m_Native = nullptr;
+     delete[] m_BehaviorIterators;
+     m_BehaviorIterators = nullptr;
+     m_BehaviorIteratorCount = 0;
+@@ -359,30 +583,24 @@ int CKBehavior::Execute(float delta) {
+     if ((m_Flags & CKBEHAVIOR_USEFUNCTION) != 0) {
+         retVal = ExecuteFunction();
+     } else {
+-        CheckIOsActivation();
+-
+-        int iterationCount = 0;
+-        int maxIterations = behaviorManager->GetBehaviorMaxIteration();
+-
+-        while (m_GraphData->m_BehaviorIteratorIndex > 0) {
+-            if (iterationCount > maxIterations) {
+-                WarnInfiniteLoop();
+-                retVal = CKBR_INFINITELOOP;
+-                break;
+-            }
+-            ++iterationCount;
+-
+-            --m_GraphData->m_BehaviorIteratorIndex;
+-            CKBehavior *subBehavior = m_GraphData->m_BehaviorIterators[m_GraphData->m_BehaviorIteratorIndex];
+-
+-            subBehavior->m_Flags &= ~CKBEHAVIOR_RESERVED0;
+-
+-            subBehavior->Execute(delta);
+-
+-            behaviorManager->m_CurrentBehavior = this;
+-            FindNextBehaviorsToExecute(subBehavior);
++        // BallanceMMO: a compiled frame (CKBehaviorNative.cpp) when the graph
++        // has one and is in the state it was compiled for.
++        // DIAG ONLY (BMMO_DIAG_TIME_ROOT)
++        if (m_Context->m_DiagTimedName && !m_Context->m_DiagTimedRoot && !GetParent() && GetName() &&
++            strcmp(GetName(), m_Context->m_DiagTimedName) == 0)
++            m_Context->m_DiagTimedRoot = this;
++        const bool diagTimed = m_Context->m_DiagTimedRoot == this;
++        const unsigned long long diagT0 = diagTimed ? __rdtsc() : 0;
++        if (!(m_Context->m_NativeMode && NativeRun(delta))) {
++            CheckIOsActivation();
++            retVal = RunIteratorStack(delta, 0);
++            CheckBehaviorActivity();
++        }
++        if (diagTimed) {
++            m_Context->m_DiagTimedCycles += __rdtsc() - diagT0;
++            ++m_Context->m_DiagTimedCalls;
++            DiagWriteStateHash(this, m_Context, m_Context->m_DiagTimedCalls);
+         }
+-        CheckBehaviorActivity();
+     }
+ 
+     behaviorManager->m_CurrentBehavior = nullptr;
+@@ -1312,6 +1530,7 @@ int CKBehavior::GetSubBehaviorCount() {
+ CKERROR CKBehavior::AddSubBehaviorLink(CKBehaviorLink *cbkl) {
+     if (!m_GraphData || !cbkl)
+         return CKERR_INVALIDPARAMETER;
++    PlanInvalidate();
+     cbkl->SetOldFlags(cbkl->GetOldFlags() & ~CKBL_OLD_IN_DELAYED_LIST);
+     m_GraphData->m_SubBehaviorLinks.AddIfNotHere(cbkl);
+     return CK_OK;
+@@ -1320,6 +1539,7 @@ CKERROR CKBehavior::AddSubBehaviorLink(CKBehaviorLink *cbkl) {
+ CKBehaviorLink *CKBehavior::RemoveSubBehaviorLink(CKBehaviorLink *cbkl) {
+     if (!m_GraphData)
+         return nullptr;
++    PlanInvalidate();
+     if (!m_GraphData->m_SubBehaviorLinks.Remove(cbkl))
+         return nullptr;
+     m_GraphData->m_Links.Remove(cbkl);
+@@ -1330,6 +1550,7 @@ CKBehaviorLink *CKBehavior::RemoveSubBehaviorLink(int pos) {
+     if (!m_GraphData)
+         return nullptr;
+ 
++    PlanInvalidate();
+     XObjectPointerArray &subBehaviorLinks = m_GraphData->m_SubBehaviorLinks;
+     if (pos < 0 || pos >= subBehaviorLinks.Size())
+         return nullptr;
+@@ -1759,6 +1980,7 @@ CKStateChunk *CKBehavior::Save(CKFile *file, CKDWORD flags) {
+ CKERROR CKBehavior::Load(CKStateChunk *chunk, CKFile *file) {
+     if (!chunk)
+         return CKERR_INVALIDPARAMETER;
++    PlanInvalidate();
+ 
+     // Load base object data
+     CKObject::Load(chunk, file);
+@@ -1962,6 +2184,7 @@ CKERROR CKBehavior::Load(CKStateChunk *chunk, CKFile *file) {
+ }
+ 
+ void CKBehavior::PostLoad() {
++    PlanInvalidate();
+     if ((m_Flags & (CKBEHAVIOR_SCRIPT | CKBEHAVIOR_TOPMOST)) != 0)
+         HierarchyPostLoad();
+     CKObject::PostLoad();
+@@ -2155,6 +2378,7 @@ CKERROR CKBehavior::Copy(CKObject &o, CKDependenciesContext &context) {
+     CKBehavior *src = (CKBehavior *) &o;
+     if (!src)
+         return CKERR_INVALIDPARAMETER;
++    PlanInvalidate();
+ 
+     // Copy simple members
+     m_InputTargetParam = src->m_InputTargetParam;
+@@ -2513,6 +2737,26 @@ void CKBehavior::CheckIOsActivation() {
+     if (!m_GraphData)
+         return;
+ 
++    // BallanceMMO: the plan (CKContext::SetBehaviorPlanMode).
++    const int planMode = m_Context->m_BehaviorPlanMode;
++    BehaviorLinkPlan *plan = m_GraphData->m_LinkPlan;
++    if (planMode) {
++        if (plan && plan->linkCount != m_GraphData->m_SubBehaviorLinks.Size()) {
++            PlanInvalidate();
++            plan = nullptr;
++        }
++        if (!plan)
++            plan = PlanBuild();
++    } else if (plan) {
++        PlanInvalidate();
++        plan = nullptr;
++    }
++    if (plan && !plan->fallback) {
++        PlanFire(plan, planMode == 2);
++        BuildIteratorStack();
++        return;
++    }
++
+     int deactivateCount = 0;
+     int activateCount = 0;
+ 
+@@ -2569,6 +2813,12 @@ void CKBehavior::CheckIOsActivation() {
+         }
+     }
+ 
++    BuildIteratorStack();
++}
++
++// The stack of active sub-behaviours CheckIOsActivation leaves for Execute
++// (m_SubBehaviors[0] on top), and the plan's link phase.
++void CKBehavior::BuildIteratorStack() {
+     m_GraphData->m_BehaviorIteratorIndex = 0;
+     const int subBehaviorCount = m_GraphData->m_SubBehaviors.Size();
+     if (subBehaviorCount > m_GraphData->m_BehaviorIteratorCount) {
+@@ -2588,6 +2838,93 @@ void CKBehavior::CheckIOsActivation() {
+     }
+ }
+ 
++
++void CKBehavior::PlanFire(BehaviorLinkPlan *plan, CKBOOL check) {
++    XObjectPointerArray &links = m_GraphData->m_SubBehaviorLinks;
++
++    // The full scan clears every link's TRIGGERED bit: the ones set since.
++    for (CKBehaviorLink *link : plan->triggered)
++        link->SetOldFlags(link->GetOldFlags() & ~CKBL_OLD_TRIGGERED_THIS_FRAME);
++    plan->triggered.clear();
++
++    // The pending sources still active, their links in link order.
++    plan->snapshot.swap(plan->pending);
++    plan->fired.clear();
++    for (CKBehaviorIO *io : plan->snapshot) {
++        io->m_PlanPending = FALSE;
++        if (!io->IsActive())
++            continue;
++        const int s = io->m_PlanSource;
++        plan->fired.insert(plan->fired.end(), plan->linkIndex.begin() + plan->first[s],
++                           plan->linkIndex.begin() + plan->first[s + 1]);
++    }
++    plan->snapshot.clear();
++    std::sort(plan->fired.begin(), plan->fired.end());
++
++    if (check) {
++        plan->expected.clear();
++        for (int idx = 0; idx < plan->linkCount; ++idx) {
++            CKBehaviorLink *link = (CKBehaviorLink *)links[idx];
++            CKBehaviorIO *inIO = link ? link->GetInBehaviorIO() : nullptr;
++            if (inIO && inIO->IsActive())
++                plan->expected.push_back(idx);
++        }
++        if (plan->expected != plan->fired) {
++            if (++m_Context->m_PlanMismatches <= 20) {
++                fprintf(stderr, "ck plan mismatch: graph %s (#%u): plan fires %d link(s), the full scan %d\n",
++                        GetName() ? GetName() : "?", (unsigned)GetID(), (int)plan->fired.size(),
++                        (int)plan->expected.size());
++            }
++            // The full scan's result is used, so a miss does not carry on
++            // into later frames (its sources are deactivated below).
++            plan->fired.swap(plan->expected);
++        }
++    }
++
++    plan->toDeactivate.clear();
++    plan->toActivate.clear();
++    for (int idx : plan->fired) {
++        ++m_Context->m_Stats.BehaviorLinksParsed;
++        CKBehaviorLink *link = (CKBehaviorLink *)links[idx];
++        CKBehaviorIO *inIO = link->GetInBehaviorIO();
++        plan->toDeactivate.push_back(inIO);
++
++        const int initialDelay = link->GetInitialActivationDelay();
++        link->SetOldFlags(link->GetOldFlags() | CKBL_OLD_TRIGGERED_THIS_FRAME);
++        plan->triggered.push_back(link);
++
++        if (initialDelay) {
++            if (link->GetActivationDelay() == 0)
++                link->SetActivationDelay(initialDelay);
++
++            if ((link->GetOldFlags() & CKBL_OLD_IN_DELAYED_LIST) == 0) {
++                link->SetOldFlags(link->GetOldFlags() | CKBL_OLD_IN_DELAYED_LIST);
++                m_GraphData->m_Links.PushBack(link);
++                ++m_Context->m_Stats.BehaviorDelayedLinks;
++            }
++        } else {
++            plan->toActivate.push_back(link->GetOutBehaviorIO());
++        }
++    }
++
++    for (CKBehaviorIO *io : plan->toDeactivate) {
++        if (io)
++            io->Activate(FALSE);
++    }
++
++    for (CKBehaviorIO *io : plan->toActivate) {
++        if (!io)
++            continue;
++
++        io->Activate(TRUE);
++        if (io->GetType() == CK_BEHAVIORIO_IN) {
++            CKBehavior *owner = io->GetOwner();
++            if (owner)
++                owner->ModifyFlags(CKBEHAVIOR_ACTIVE, 0);
++        }
++    }
++}
++
+ void CKBehavior::CheckBehaviorActivity() {
+     XObjectPointerArray remaining;
+ 
+@@ -2596,7 +2933,7 @@ void CKBehavior::CheckBehaviorActivity() {
+         if (!link)
+             continue;
+ 
+-        link->SetOldFlags(link->GetOldFlags() | CKBL_OLD_TRIGGERED_THIS_FRAME);
++        PlanSetLinkTriggered(link);
+         link->SetActivationDelay(link->GetActivationDelay() - 1);
+ 
+         if (link->GetActivationDelay() > 0) {
+@@ -2715,7 +3052,7 @@ void CKBehavior::FindNextBehaviorsToExecute(CKBehavior *beh) {
+             if (!link)
+                 continue;
+ 
+-            link->SetOldFlags(link->GetOldFlags() | CKBL_OLD_TRIGGERED_THIS_FRAME);
++            PlanSetLinkTriggered(link);
+ 
+             const int initialDelay = link->GetInitialActivationDelay();
+             const CKDWORD oldFlags = link->GetOldFlags();
+@@ -2948,3 +3285,264 @@ void CKBehavior::ApplyPatchLoad() {
+         }
+     }
+ }
++
++// The sub-behaviours CheckIOsActivation or FindNextBehaviorsToExecute queued,
++// run until the stack is empty (CKBehavior::Execute's loop); iterationCount
++// is the number of pops this Execute already did.
++int CKBehavior::RunIteratorStack(float delta, int iterationCount) {
++    CKBehaviorManager *behaviorManager = m_Context->GetBehaviorManager();
++    const int maxIterations = behaviorManager->GetBehaviorMaxIteration();
++    int retVal = 0;
++    while (m_GraphData->m_BehaviorIteratorIndex > 0) {
++        if (iterationCount > maxIterations) {
++            WarnInfiniteLoop();
++            retVal = CKBR_INFINITELOOP;
++            break;
++        }
++        ++iterationCount;
++
++        --m_GraphData->m_BehaviorIteratorIndex;
++        CKBehavior *subBehavior = m_GraphData->m_BehaviorIterators[m_GraphData->m_BehaviorIteratorIndex];
++
++        subBehavior->m_Flags &= ~CKBEHAVIOR_RESERVED0;
++
++        subBehavior->Execute(delta);
++
++        behaviorManager->m_CurrentBehavior = this;
++        FindNextBehaviorsToExecute(subBehavior);
++    }
++    return retVal;
++}
++
++// ---- BallanceMMO: compiled frames (CKBehaviorNative.cpp) --------------------
++
++CKBOOL CKBehavior::NativeRun(float delta) {
++    BehaviorGraphData *data = m_GraphData;
++    BehaviorNative *native = data->m_Native;
++    if (!native) {
++        if (data->m_NativeTried || m_Context->m_BehaviorPlanMode != 1 || !data->m_LinkPlan)
++            return FALSE;
++        CKBehavior *parent = GetParent();
++        if (parent) {
++            // A sub-graph is compiled by its parent's compiled frame.
++            BehaviorGraphData *parentData = parent->m_GraphData;
++            if (!parentData || !parentData->m_Native)
++                return FALSE;
++            native = parentData->m_Native->BindChild(this);
++        } else {
++            native = BindNativeScript(this);
++        }
++        data->m_NativeTried = TRUE;
++        if (!native)
++            return FALSE;
++        data->m_Native = native;
++        ++m_Context->m_NativeBinds;
++    }
++    if (native->Run(this, delta)) {
++        ++m_Context->m_NativeFrames;
++        return TRUE;
++    }
++    ++m_Context->m_NativeMisses;
++    return FALSE;
++}
++
++void CKBehavior::NativeDrop() {
++    if (!m_GraphData)
++        return;
++    delete m_GraphData->m_Native;
++    m_GraphData->m_Native = nullptr;
++    m_GraphData->m_NativeTried = FALSE;
++}
++
++BehaviorLinkPlan *CKBehavior::NativePlan() {
++    if (!m_GraphData || !m_GraphData->m_LinkPlan || m_GraphData->m_LinkPlan->fallback)
++        return nullptr;
++    return m_GraphData->m_LinkPlan;
++}
++
++// The guard every compiled frame starts with: the plan it was compiled
++// against is still the graph's, no link source is active (CheckIOsActivation
++// would fire nothing) and no delayed link is in flight.
++CKBOOL CKBehavior::NativeQuiet(BehaviorLinkPlan *plan) {
++    BehaviorGraphData *data = m_GraphData;
++    if (m_Context->m_BehaviorPlanMode != 1 || m_Context->m_ProfilingEnabled)
++        return FALSE;
++    if (!plan || data->m_LinkPlan != plan || plan->fallback || plan->linkCount != data->m_SubBehaviorLinks.Size())
++        return FALSE;
++    if (!data->m_Links.IsEmpty())
++        return FALSE;
++    for (CKBehaviorIO *io : plan->pending)
++        if (io->IsActive())
++            return FALSE;
++    return TRUE;
++}
++
++// The sub-behaviours are the ones compiled for, in that order, and exactly
++// the expected ones are ACTIVE (none queued).
++CKBOOL CKBehavior::NativeSubsAre(CKBehavior *const *subs, const CKDWORD *active, int count) {
++    XObjectPointerArray &list = m_GraphData->m_SubBehaviors;
++    if (list.Size() != count)
++        return FALSE;
++    for (int i = 0; i < count; ++i) {
++        CKBehavior *sub = (CKBehavior *)list[i];
++        if (sub != subs[i])
++            return FALSE;
++        if ((sub->m_Flags & (CKBEHAVIOR_ACTIVE | CKBEHAVIOR_RESERVED0)) != active[i])
++            return FALSE;
++    }
++    return TRUE;
++}
++
++// CheckIOsActivation when the guard holds: PlanFire with nothing to fire,
++// then the stack BuildIteratorStack would fill (the compiled frame keeps it
++// in its own order instead).
++void CKBehavior::NativePreamble(BehaviorLinkPlan *plan) {
++    for (CKBehaviorLink *link : plan->triggered)
++        link->SetOldFlags(link->GetOldFlags() & ~CKBL_OLD_TRIGGERED_THIS_FRAME);
++    plan->triggered.clear();
++    for (CKBehaviorIO *io : plan->pending)
++        io->m_PlanPending = FALSE;
++    plan->pending.clear();
++    m_GraphData->m_BehaviorIteratorIndex = 0;
++}
++
++// One queued sub-behaviour popped and run (the loop body of Execute, without
++// the FindNextBehaviorsToExecute that follows).
++void CKBehavior::NativeExecSub(CKBehavior *sub, float delta) {
++    sub->Execute(delta);
++    m_Context->GetBehaviorManager()->m_CurrentBehavior = this;
++}
++
++CKDWORD CKBehavior::NativeActiveOutputs(CKBehavior *beh) {
++    CKDWORD mask = 0;
++    const int count = beh->m_OutputArray.Size();
++    for (int i = 0; i < count && i < 32; ++i) {
++        CKBehaviorIO *io = (CKBehaviorIO *)beh->m_OutputArray[i];
++        if (io && io->IsActive())
++            mask |= 1u << i;
++    }
++    return mask;
++}
++
++CKDWORD CKBehavior::NativeActiveInputs(CKBehavior *beh) {
++    CKDWORD mask = 0;
++    const int count = beh->m_InputArray.Size();
++    for (int i = 0; i < count && i < 32; ++i) {
++        CKBehaviorIO *io = (CKBehaviorIO *)beh->m_InputArray[i];
++        if (io && io->IsActive())
++            mask |= 1u << i;
++    }
++    return mask;
++}
++
++// The single link leaving an IO (nullptr if it has none or several).
++CKBehaviorLink *CKBehavior::NativeOnlyLink(CKBehaviorIO *io) {
++    if (!io || io->m_Links.Size() != 1)
++        return nullptr;
++    return (CKBehaviorLink *)io->m_Links[0];
++}
++
++// FindNextBehaviorsToExecute for a delayed link of an active output.
++void CKBehavior::NativeQueueDelayed(CKBehaviorLink *link) {
++    PlanSetLinkTriggered(link);
++    const int initialDelay = link->GetInitialActivationDelay();
++    const CKDWORD oldFlags = link->GetOldFlags();
++    if (!link->GetActivationDelay())
++        link->SetActivationDelay(initialDelay);
++    if ((oldFlags & 1u) == 0) {
++        link->SetOldFlags(oldFlags | CKBL_OLD_IN_DELAYED_LIST);
++        m_GraphData->m_Links.PushBack(link);
++        ++m_Context->m_Stats.BehaviorDelayedLinks;
++    }
++}
++
++// FindNextBehaviorsToExecute for a delay-0 link into a sub-behaviour's input,
++// when that sub-behaviour is not queued and the stack is empty: it becomes
++// the only entry and runs next (the caller runs it).
++void CKBehavior::NativeFireToIdle(CKBehaviorLink *link) {
++    PlanSetLinkTriggered(link);
++    CKBehaviorIO *dstIO = link->GetOutBehaviorIO();
++    dstIO->Activate(TRUE);
++    dstIO->GetOwner()->ModifyFlags(CKBEHAVIOR_ACTIVE, 0);
++}
++
++// Hand the rest of the frame to the interpreter: `current` just ran and its
++// outputs are not the compiled ones; `rest` (in run order) were still queued.
++void CKBehavior::NativeDeopt(CKBehavior *const *rest, int restCount, CKBehavior *current, int pops, float delta) {
++    BehaviorGraphData *data = m_GraphData;
++    const int subCount = data->m_SubBehaviors.Size();
++    if (subCount > data->m_BehaviorIteratorCount) {
++        delete[] data->m_BehaviorIterators;
++        data->m_BehaviorIterators = new CKBehavior *[subCount];
++        data->m_BehaviorIteratorCount = (CKWORD)subCount;
++    }
++    int index = 0;
++    for (int k = restCount - 1; k >= 0; --k) {
++        rest[k]->ModifyFlags(CKBEHAVIOR_RESERVED0, 0);
++        data->m_BehaviorIterators[index++] = rest[k];
++    }
++    data->m_BehaviorIteratorIndex = (CKWORD)index;
++    ++m_Context->m_NativeDeopts;
++    if (current)
++        FindNextBehaviorsToExecute(current);
++    RunIteratorStack(delta, pops);
++    CheckBehaviorActivity();
++}
++
++// ---- Tier 2 helpers ----------------------------------------------------------
++
++void CKBehavior::NativeEnterSub(CKBehavior *sub) {
++    CKBehaviorManager *behaviorManager = m_Context->GetBehaviorManager();
++    behaviorManager->m_CurrentBehavior = sub;
++    ++m_Context->m_Stats.BehaviorsExecuted;
++    if ((sub->m_Flags & CKBEHAVIOR_EXECUTEDLASTFRAME) == 0) {
++        sub->m_Flags |= CKBEHAVIOR_EXECUTEDLASTFRAME;
++        behaviorManager->m_Behaviors.PushBack(sub);
++    }
++    m_Context->m_Stats.BuildingBlockExecuted++;
++    m_Context->m_BehaviorContext.Behavior = sub;
++}
++
++void CKBehavior::NativeLeaveSub(CKBehavior *sub, int result) {
++    if (!(result & CKBR_ACTIVATENEXTFRAME))
++        sub->m_Flags &= ~CKBEHAVIOR_ACTIVE;
++    m_Context->GetBehaviorManager()->m_CurrentBehavior = this;
++}
++
++CKBOOL CKBehavior::NativeHasFunction(CKBehavior *beh) {
++    return beh && (beh->m_Flags & CKBEHAVIOR_USEFUNCTION) && beh->m_BlockData && beh->m_BlockData->m_Function;
++}
++
++int CKBehavior::NativeCallFunction(CKBehavior *sub) {
++    int result = 0;
++#if defined(_MSC_VER)
++    __try {
++        result = sub->m_BlockData->m_Function(m_Context->m_BehaviorContext);
++    } __except (EXCEPTION_EXECUTE_HANDLER) {
++        ErrorMessage("Error", "Execution", 1, 1);
++        result = CKBR_OK;
++    }
++#else
++    result = sub->m_BlockData->m_Function(m_Context->m_BehaviorContext);
++#endif
++    return result;
++}
++
++// CheckBehaviorActivity when the compiled frame queued exactly `link` (delay
++// 1, into a sub-behaviour's input) and nothing else: it fires, the list
++// empties and its target keeps the graph active.
++void CKBehavior::NativeEndOne(CKBehaviorLink *link) {
++    XObjectPointerArray &list = m_GraphData->m_Links;
++    if (list.Size() != 1 || list[0] != link || link->GetActivationDelay() != 1) {
++        CheckBehaviorActivity();
++        return;
++    }
++    PlanSetLinkTriggered(link);
++    link->SetActivationDelay(0);
++    link->SetOldFlags(link->GetOldFlags() & ~CKBL_OLD_IN_DELAYED_LIST);
++    CKBehaviorIO *outIO = link->GetOutBehaviorIO();
++    outIO->GetOwner()->ModifyFlags(CKBEHAVIOR_ACTIVE, 0);
++    outIO->Activate(TRUE);
++    list.Resize(0);
++    m_Flags |= CKBEHAVIOR_ACTIVE;
++}
+diff --git a/src/CKBehaviorIO.cpp b/src/CKBehaviorIO.cpp
+index 3d98e8f..3ec6f2e 100644
+--- a/src/CKBehaviorIO.cpp
++++ b/src/CKBehaviorIO.cpp
+@@ -8,9 +8,24 @@ CK_CLASSID CKBehaviorIO::m_ClassID = CKCID_BEHAVIORIO;
+ 
+ CKBehaviorIO::CKBehaviorIO(CKContext *Context, CKSTRING name) : CKObject(Context, name) {
+     m_OwnerBehavior = nullptr;
++    m_PlanGraph = nullptr;
++    m_PlanSource = -1;
++    m_PlanPending = FALSE;
+ }
+ 
+-CKBehaviorIO::~CKBehaviorIO() {}
++CKBehaviorIO::~CKBehaviorIO() {
++    if (m_PlanGraph)
++        m_PlanGraph->PlanInvalidate();
++}
++
++// BallanceMMO: an inactive source became active (Activate, a load, a copy):
++// into its graph's pending list, once.
++void CKBehaviorIO::PlanActivated() {
++    if (!m_PlanPending) {
++        m_PlanPending = TRUE;
++        m_PlanGraph->PlanSourceActivated(this);
++    }
++}
+ 
+ CK_CLASSID CKBehaviorIO::GetClassID() {
+     return m_ClassID;
+@@ -50,6 +65,9 @@ CKERROR CKBehaviorIO::Load(CKStateChunk *chunk, CKFile *file) {
+ void CKBehaviorIO::PreDelete() {
+     CKObject::PreDelete();
+ 
++    if (m_PlanGraph)
++        m_PlanGraph->PlanInvalidate();
++
+     CKBehavior *owner = m_OwnerBehavior;
+     if (owner && !owner->IsToBeDeleted()) {
+         XSObjectPointerArray &array = (m_ObjectFlags & CK_BEHAVIORIO_IN) ? owner->m_InputArray : owner->m_OutputArray;
+@@ -109,6 +127,8 @@ CKERROR CKBehaviorIO::Copy(CKObject &o, CKDependenciesContext &context) {
+ 
+     m_ObjectFlags &= ~CK_OBJECT_IOMASK;
+     m_ObjectFlags |= o.m_ObjectFlags & CK_OBJECT_IOMASK;
++    if ((m_ObjectFlags & CK_BEHAVIORIO_ACTIVE) && m_PlanGraph)
++        PlanActivated();
+ 
+     CKBehaviorIO *io = (CKBehaviorIO *)&o;
+     m_OwnerBehavior = io->m_OwnerBehavior;
+@@ -140,6 +160,8 @@ void CKBehaviorIO::SetOldFlags(CKDWORD flags) {
+     if (flags & 0x01) m_ObjectFlags |= CK_BEHAVIORIO_IN;
+     if (flags & 0x02) m_ObjectFlags |= CK_BEHAVIORIO_OUT;
+     if (flags & 0x100) m_ObjectFlags |= CK_BEHAVIORIO_ACTIVE;
++    if ((m_ObjectFlags & CK_BEHAVIORIO_ACTIVE) && m_PlanGraph)
++        PlanActivated();
+ }
+ 
+ CKDWORD CKBehaviorIO::GetOldFlags() {
+diff --git a/src/CKBehaviorLink.cpp b/src/CKBehaviorLink.cpp
+index 2f6f379..f7d1a41 100644
+--- a/src/CKBehaviorLink.cpp
++++ b/src/CKBehaviorLink.cpp
+@@ -10,6 +10,8 @@ CKERROR CKBehaviorLink::SetInBehaviorIO(CKBehaviorIO *ckbioin) {
+     if (!ckbioin)
+         return CKERR_INVALIDPARAMETER;
+ 
++    if (m_PlanGraph)
++        m_PlanGraph->PlanInvalidate();
+     if (m_InIO) {
+         m_InIO->m_Links.RemoveObject(this);
+     }
+@@ -32,9 +34,13 @@ CKBehaviorLink::CKBehaviorLink(CKContext *Context, CKSTRING name) : CKObject(Con
+     m_OutIO = nullptr;
+     m_ActivationDelay = 1;
+     m_InitialActivationDelay = 1;
++    m_PlanGraph = nullptr;
+ }
+ 
+-CKBehaviorLink::~CKBehaviorLink() {}
++CKBehaviorLink::~CKBehaviorLink() {
++    if (m_PlanGraph)
++        m_PlanGraph->PlanInvalidate();
++}
+ 
+ CK_CLASSID CKBehaviorLink::GetClassID() {
+     return m_ClassID;
+@@ -68,6 +74,8 @@ CKERROR CKBehaviorLink::Load(CKStateChunk *chunk, CKFile *file) {
+ 
+     CKObject::Load(chunk, file);
+ 
++    if (m_PlanGraph)
++        m_PlanGraph->PlanInvalidate();
+     if (m_InIO) {
+         m_InIO->m_Links.RemoveObject(this);
+     }
+@@ -106,6 +114,9 @@ void CKBehaviorLink::PostLoad() {
+ void CKBehaviorLink::PreDelete() {
+     CKObject::PreDelete();
+ 
++    if (m_PlanGraph)
++        m_PlanGraph->PlanInvalidate();
++
+     if (m_InIO) {
+         if (!m_InIO->IsToBeDeleted()) {
+             m_InIO->m_Links.RemoveObject(this);
+@@ -135,6 +146,8 @@ CKERROR CKBehaviorLink::RemapDependencies(CKDependenciesContext &context) {
+     if (err != CK_OK)
+         return err;
+ 
++    if (m_PlanGraph)
++        m_PlanGraph->PlanInvalidate();
+     m_InIO = (CKBehaviorIO *)context.Remap(m_InIO);
+     m_OutIO = (CKBehaviorIO *)context.Remap(m_OutIO);
+     if (m_InIO)
+diff --git a/src/CKContext.cpp b/src/CKContext.cpp
+index df78897..1ced863 100644
+--- a/src/CKContext.cpp
++++ b/src/CKContext.cpp
+@@ -1722,6 +1722,19 @@ void CKContext::ReleaseMemoryPool(int index) {
+ }
+ 
+ CKContext::CKContext(WIN_HANDLE iWin, int iRenderEngine, CKDWORD Flags) : m_DependenciesContext(this) {
++    m_BehaviorPlanMode = 0;
++    m_PlanBuilds = 0;
++    m_PlanFallbacks = 0;
++    m_PlanMismatches = 0;
++    m_NativeMode = 0;
++    m_NativeBinds = 0;
++    m_NativeFrames = 0;
++    m_NativeMisses = 0;
++    m_NativeDeopts = 0;
++    m_DiagTimedName = nullptr;
++    m_DiagTimedRoot = nullptr;
++    m_DiagTimedCycles = 0;
++    m_DiagTimedCalls = 0;
+     field_498 = 0;
+     field_494 = nullptr;
+     field_4A0 = 0;
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 2fd4591..f340b0f 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -150,6 +150,7 @@ set(CK2_SOURCES
+         CKBehaviorLink.cpp
+         CKBehaviorPrototype.cpp
+         CKBehavior.cpp
++        CKBehaviorNative.cpp
+         CKMessage.cpp
+         CKObjectDeclaration.cpp
+ 
+diff --git a/src/CKBehaviorPlan.h b/src/CKBehaviorPlan.h
+new file mode 100644
+index 0000000..ad74365
+--- /dev/null
++++ b/src/CKBehaviorPlan.h
+@@ -0,0 +1,44 @@
++// BallanceMMO: the static execution plan of a behaviour graph (CKContext::SetBehaviorPlanMode)
++// and the compiled frames built on it (CKBehaviorNative.cpp).  Private to CK2.
++#ifndef CKBEHAVIORPLAN_H
++#define CKBEHAVIORPLAN_H
++
++#include <vector>
++
++class CKBehavior;
++class CKBehaviorIO;
++class CKBehaviorLink;
++
++struct BehaviorLinkPlan {
++    std::vector<CKBehaviorIO *> sources;      // IOs that are the source of a link of this graph
++    std::vector<int> first;                   // per source, its first entry in linkIndex (size sources + 1)
++    std::vector<int> linkIndex;               // per source, its links' positions in m_SubBehaviorLinks, ascending
++    std::vector<CKBehaviorLink *> links;      // the links carrying m_PlanGraph = this graph
++    std::vector<CKBehaviorIO *> pending;      // sources activated since the last scan (every active source)
++    std::vector<CKBehaviorLink *> triggered;  // links whose TRIGGERED bit was set since the last scan
++    std::vector<CKBehaviorIO *> snapshot;     // scratch
++    std::vector<int> fired;                   // scratch
++    std::vector<int> expected;                // scratch (mode 2)
++    std::vector<CKBehaviorIO *> toDeactivate; // scratch
++    std::vector<CKBehaviorIO *> toActivate;   // scratch
++    int linkCount = 0;
++    bool fallback = false;
++};
++
++// A graph's compiled frame: Run does the whole of CKBehavior::Execute's graph
++// branch (link phase, sub-behaviours, end of graph) when the graph is in the
++// state it was compiled for, and returns FALSE without touching anything
++// otherwise, so the interpreter runs the frame.  Every state it changes is
++// the interpreter's own (flags, IOs, links, parameters), so it can hand over
++// to the interpreter in the middle of a frame (CKBehavior::NativeDeopt).
++struct BehaviorNative {
++    virtual ~BehaviorNative() {}
++    virtual CKBOOL Run(CKBehavior *graph, float delta) = 0;
++    // A sub-graph of this graph asks for its own compiled frame (nullptr: none).
++    virtual BehaviorNative *BindChild(CKBehavior *child) { return nullptr; }
++};
++
++// The compiled scripts: root script name -> binder (nullptr: not this script).
++BehaviorNative *BindNativeScript(CKBehavior *root);
++
++#endif // CKBEHAVIORPLAN_H
+diff --git a/src/CKBehaviorNative.cpp b/src/CKBehaviorNative.cpp
+new file mode 100644
+index 0000000..0b4821a
+--- /dev/null
++++ b/src/CKBehaviorNative.cpp
+@@ -0,0 +1,612 @@
++// BallanceMMO prototype: compiled frames of behaviour graphs (CKContext::m_NativeMode).
++//
++// A compiled frame replaces CKBehavior::Execute's graph branch for one graph
++// in one state: the steady per-frame path the graph takes almost every frame.
++// It checks that state first (NativeQuiet + NativeSubsAre + the IOs it relies
++// on) and returns FALSE without touching anything when it does not hold, so
++// the interpreter runs that frame.  After every sub-behaviour it checks the
++// outputs it compiled for; anything else hands the rest of the frame to the
++// interpreter (NativeDeopt), which is exact because the compiled frame keeps
++// every state in the interpreter's own objects.
++//
++// Binding (Bind*) checks the graph's structure: prototypes by GUID, the links
++// the frame follows, their delays.  Any later structure change drops the plan
++// and with it the compiled frame (CKBehavior::PlanInvalidate).
++
++#include "CKBehavior.h"
++#include "CKBehaviorIO.h"
++#include "CKBehaviorLink.h"
++#include "CKContext.h"
++#include "CKBehaviorPlan.h"
++#include "CKBeObject.h"
++#include "CKDataArray.h"
++#include "CKParameterIn.h"
++#include "CKParameterOut.h"
++#include "CKParameterLocal.h"
++#include "CKParameterManager.h"
++
++#include <cstring>
++#include <cstdio>
++#include <cstdlib>
++#include <intrin.h>
++#include <vector>
++
++namespace {
++
++// DIAG ONLY (BMMO_DIAG_NATIVE_STEPS=FILE): cycles per step of the tier-2 frames.
++struct DiagSteps {
++    unsigned long long cycles[16] = {}, count[16] = {};
++    ~DiagSteps() {
++        const char *f = std::getenv("BMMO_DIAG_NATIVE_STEPS");
++        if (!f) return;
++        FILE *o = fopen(f, "w");
++        if (!o) return;
++        static const char *names[16] = {"root preamble", "root step 1", "root step 2", "root step 3", "root step 4",
++                                        "root step 5 (Timer graph)", "root end", "", "timer guard+preamble", "timer op",
++                                        "timer test", "timer end", "root guard (first)", "root guard (repeat)", "", ""};
++        for (int i = 0; i < 16; ++i)
++            if (count[i]) fprintf(o, "%-28s n=%llu cycles/call=%.1f\n", names[i], count[i], double(cycles[i]) / double(count[i]));
++        fclose(o);
++    }
++};
++DiagSteps g_diagSteps;
++struct DiagClock {
++    unsigned long long t = __rdtsc();
++    void Lap(int step) { const unsigned long long now = __rdtsc(); g_diagSteps.cycles[step] += now - t; ++g_diagSteps.count[step]; t = now; }
++};
++
++const CKGUID kGetCellGuid(0x33b99f51, 0x7d95c45);
++const CKGUID kText2DGuid(0x55b29fe, 0x662d5ca0);
++const CKGUID kTTTimerGuid(0x6ac67901, 0x7d2a6059);
++const CKGUID kSwitchOnMessageGuid(0x1bb23f1d, 0x17ff14b9);
++const CKGUID kOpGuid(0x2d5d6d01, 0x6a353eb0);
++const CKGUID kTestGuid(0x17d66d26, 0x726b7dec);
++
++// The graph's sub-behaviours in m_SubBehaviors order with the ACTIVE flag each
++// must have at the start of a compiled frame.
++struct SubState {
++    std::vector<CKBehavior *> subs;
++    std::vector<CKDWORD> active;
++
++    void Capture(CKBehavior *graph) {
++        const int count = graph->GetSubBehaviorCount();
++        subs.resize(count);
++        active.assign(count, 0);
++        for (int i = 0; i < count; ++i)
++            subs[i] = graph->GetSubBehavior(i);
++    }
++    int IndexOf(CKBehavior *sub) const {
++        for (size_t i = 0; i < subs.size(); ++i)
++            if (subs[i] == sub)
++                return (int)i;
++        return -1;
++    }
++    void ExpectActive(CKBehavior *sub) { active[IndexOf(sub)] = CKBEHAVIOR_ACTIVE; }
++    CKBOOL Holds(CKBehavior *graph) const {
++        return graph->NativeSubsAre(subs.data(), active.data(), (int)subs.size());
++    }
++};
++
++// The only sub-behaviour of `graph` built from prototype `guid` (nullptr if none or several).
++CKBehavior *UniqueSub(CKBehavior *graph, const CKGUID &guid) {
++    CKBehavior *found = nullptr;
++    const int count = graph->GetSubBehaviorCount();
++    for (int i = 0; i < count; ++i) {
++        CKBehavior *sub = graph->GetSubBehavior(i);
++        if (!sub || !sub->IsUsingFunction() || sub->GetPrototypeGuid() != guid)
++            continue;
++        if (found)
++            return nullptr;
++        found = sub;
++    }
++    return found;
++}
++
++// The only sub-graph of `graph` with this name.
++CKBehavior *UniqueSubGraph(CKBehavior *graph, const char *name) {
++    CKBehavior *found = nullptr;
++    const int count = graph->GetSubBehaviorCount();
++    for (int i = 0; i < count; ++i) {
++        CKBehavior *sub = graph->GetSubBehavior(i);
++        if (!sub || sub->IsUsingFunction() || !sub->GetName() || strcmp(sub->GetName(), name) != 0)
++            continue;
++        if (found)
++            return nullptr;
++        found = sub;
++    }
++    return found;
++}
++
++// The single link leaving `io` if it goes to input `input` of `target` with
++// a delay that is zero (wantDelayed FALSE) or not (TRUE).
++CKBehaviorLink *LinkTo(CKBehaviorIO *io, CKBehavior *target, int input, CKBOOL wantDelayed) {
++    CKBehaviorLink *link = CKBehavior::NativeOnlyLink(io);
++    if (!link || !target || link->GetOutBehaviorIO() != target->GetInput(input))
++        return nullptr;
++    if ((link->GetInitialActivationDelay() != 0) != (wantDelayed != 0))
++        return nullptr;
++    return link;
++}
++
++BehaviorLinkPlan *UsablePlan(CKBehavior *graph) {
++    return graph->NativePlan();
++}
++
++// ---- Tier 2: building-block bodies inline ------------------------------------
++//
++// Each inline body does what the block's own function does on its common path,
++// through the same CK calls that have side effects (SetValue, DataChanged, IO
++// activation).  Every input it reads has a source that is not an operation
++// output, checked at bind and that it is still the source at every frame
++// (Holds), so its reads have no side effects: on an uncommon path it can still
++// call the block's own function, which then reads them again.
++
++// An input parameter and the real source it had at bind.
++struct PinSource {
++    CKParameterIn *pin = nullptr;
++    CKParameter *src = nullptr;
++
++    CKBOOL Bind(CKParameterIn *p) {
++        pin = p;
++        if (!p)
++            return FALSE;
++        src = p->GetRealSource();
++        if (src && CKIsChildClassOf(src, CKCID_PARAMETEROUT) && (src->GetObjectFlags() & CK_PARAMETEROUT_PARAMOP))
++            return FALSE;
++        return TRUE;
++    }
++    CKBOOL Holds() const { return pin->GetRealSource() == src; }
++    // CKParameterIn::GetValue: nothing written without a source.
++    void Read(void *buf) const {
++        if (src)
++            src->GetValue(buf, TRUE);
++    }
++};
++
++// "Get Cell" (ArrayGetElement): an INT cell into an INT output.
++struct GetCellInline {
++    CKBehavior *beh = nullptr;
++    PinSource target, row, col;
++    CK_CLASSID targetCid = 0;
++    CKParameterOut *out = nullptr;
++    CKBehaviorIO *in = nullptr, *found = nullptr, *notFound = nullptr;
++
++    CKBOOL Bind(CKBehavior *b) {
++        beh = b;
++        CKContext *ctx = b->GetCKContext();
++        if (!CKBehavior::NativeHasFunction(b) || b->GetInputParameterCount() < 2 || b->GetOutputParameterCount() < 1 ||
++            b->GetInputCount() != 1 || b->GetOutputCount() != 2)
++            return FALSE;
++        CKParameterIn *targetPin = b->GetTargetParameter();
++        if (!targetPin || !target.Bind(targetPin) || !row.Bind(b->GetInputParameter(0)) || !col.Bind(b->GetInputParameter(1)))
++            return FALSE;
++        targetCid = ctx->GetParameterManager()->TypeToClassID(targetPin->GetType());
++        out = b->GetOutputParameter(0);
++        in = b->GetInput(0);
++        found = b->GetOutput(0);
++        notFound = b->GetOutput(1);
++        return out && in && found && notFound;
++    }
++    CKBOOL Holds() const { return target.Holds() && row.Holds() && col.Holds(); }
++
++    int Run(CKBehavior *graph) {
++        // CKBehavior::GetTarget
++        CK_ID id = 0;
++        target.Read(&id);
++        CKObject *obj = beh->GetCKContext()->GetObject(id);
++        CKDataArray *array = CKIsChildClassOf(obj, targetCid) ? (CKDataArray *)obj : nullptr;
++        if (!array)
++            return graph->NativeCallFunction(beh);
++        int line = 0, column = 0;
++        row.Read(&line);
++        col.Read(&column);
++        CKUINTPTR *e = array->GetElement(line, column);
++        if (!e) {
++            in->Activate(FALSE);
++            notFound->Activate(TRUE);
++            return CKBR_OK;
++        }
++        if (array->GetColumnType(column) != CKARRAYTYPE_INT || out->GetGUID() != CKPGUID_INT)
++            return graph->NativeCallFunction(beh);
++        out->SetValue(e);
++        in->Activate(FALSE);
++        found->Activate(TRUE);
++        return CKBR_OK;
++    }
++};
++
++// "Switch On Message": active, no input, no message this frame.
++struct SwitchInline {
++    CKBehavior *beh = nullptr;
++    CKBehaviorIO *on = nullptr, *off = nullptr;
++
++    CKBOOL Bind(CKBehavior *b) {
++        beh = b;
++        if (!CKBehavior::NativeHasFunction(b) || b->GetInputCount() != 2)
++            return FALSE;
++        on = b->GetInput(0);
++        off = b->GetInput(1);
++        return on && off;
++    }
++    int Run(CKBehavior *graph) {
++        if (on->IsActive() || off->IsActive())
++            return graph->NativeCallFunction(beh);
++        CKBeObject *beo = beh->GetOwner();
++        if (!beo || beo->GetLastFrameMessageCount())
++            return graph->NativeCallFunction(beh);
++        return CKBR_ACTIVATENEXTFRAME;
++    }
++};
++
++// "Op" (DoOpera) whose operation is float subtraction (TIME - TIME here).
++struct OpSubtractInline {
++    struct LocalOpStruct {   // DoOp.cpp A_LocalOpStruct
++        CK_PARAMETEROPERATION opfct;
++        CKBOOL swap;
++    };
++    CKBehavior *beh = nullptr;
++    PinSource p1, p2;
++    CKParameterOut *res = nullptr;
++    CKParameterLocal *opLocal = nullptr;
++    CK_PARAMETEROPERATION subtractFloat = nullptr;
++    CKBehaviorIO *in = nullptr, *out = nullptr;
++
++    CKBOOL Bind(CKBehavior *b) {
++        beh = b;
++        if (!CKBehavior::NativeHasFunction(b) || b->GetInputParameterCount() < 2 || b->GetLocalParameterCount() < 1)
++            return FALSE;
++        if (!p1.Bind(b->GetInputParameter(0)) || !p2.Bind(b->GetInputParameter(1)))
++            return FALSE;
++        res = b->GetOutputParameter(0);
++        opLocal = b->GetLocalParameter(0);
++        subtractFloat = b->GetCKContext()->GetParameterManager()->GetOperationFunction(
++            CKGUID(0x67641171, 0x6499077A), CKPGUID_FLOAT, CKPGUID_FLOAT, CKPGUID_FLOAT);
++        in = b->GetInput(0);
++        out = b->GetOutput(0);
++        return res && opLocal && subtractFloat && in && out;
++    }
++    CKBOOL Holds() const { return p1.Holds() && p2.Holds(); }
++
++    int Run(CKBehavior *graph) {
++        LocalOpStruct *os = (LocalOpStruct *)opLocal->GetReadDataPtr();
++        if (!os || os->opfct != subtractFloat || os->swap)
++            return graph->NativeCallFunction(beh);
++        // CKFloatSubtractFloatFloat (its ReadFloat also sets the module's _p scratch pointer).
++        float *f1 = p1.src ? (float *)p1.src->GetReadDataPtr(TRUE) : nullptr;
++        const float v1 = f1 ? *f1 : 0.0f;
++        float *f2 = p2.src ? (float *)p2.src->GetReadDataPtr(TRUE) : nullptr;
++        const float v2 = f2 ? *f2 : 0.0f;
++        *(float *)res->GetWriteDataPtr() = v1 - v2;
++        res->DataChanged();
++        in->Activate(FALSE);
++        out->Activate(TRUE);
++        return CKBR_OK;
++    }
++};
++
++// "Test" on numbers (no string operand).
++struct TestInline {
++    CKBehavior *beh = nullptr;
++    PinSource op, operand[2];
++    int kind[2] = {0, 0};   // 0 float-derived, 1 bool, 2 other (read as int)
++    CKBehaviorIO *in = nullptr, *isTrue = nullptr, *isFalse = nullptr;
++
++    CKBOOL Bind(CKBehavior *b) {
++        beh = b;
++        if (!CKBehavior::NativeHasFunction(b) || b->GetInputParameterCount() < 3 || b->GetOutputCount() != 2)
++            return FALSE;
++        if (!op.Bind(b->GetInputParameter(0)) || (op.src && op.src->GetDataSize() != 4))
++            return FALSE;
++        CKParameterManager *pm = b->GetCKContext()->GetParameterManager();
++        for (int a = 0; a < 2; ++a) {
++            CKParameterIn *pin = b->GetInputParameter(a + 1);
++            if (!operand[a].Bind(pin) || (operand[a].src && operand[a].src->GetDataSize() != 4))
++                return FALSE;
++            const CKGUID guid = pin->GetGUID();
++            if (pm->IsDerivedFrom(guid, CKPGUID_FLOAT))
++                kind[a] = 0;
++            else if (guid == CKPGUID_STRING)
++                return FALSE;
++            else
++                kind[a] = guid == CKPGUID_BOOL ? 1 : 2;
++        }
++        in = b->GetInput(0);
++        isTrue = b->GetOutput(0);
++        isFalse = b->GetOutput(1);
++        return in && isTrue && isFalse;
++    }
++    CKBOOL Holds() const { return op.Holds() && operand[0].Holds() && operand[1].Holds(); }
++
++    int Run(CKBehavior *graph) {
++        in->Activate(FALSE);
++        int test = 1;   // CKEQUAL
++        op.Read(&test);
++        float val[2] = {0.0f, 0.0f};
++        for (int a = 0; a < 2; ++a) {
++            if (kind[a] == 0) {
++                operand[a].Read(&val[a]);
++            } else {
++                int intval = 0;
++                operand[a].Read(&intval);
++                val[a] = kind[a] == 1 ? (intval ? 1.0f : 0.0f) : (float)intval;
++            }
++        }
++        if (test > 0) {
++            CKBOOL k;
++            switch (test) {
++            case 1: k = val[0] == val[1]; break;
++            case 2: k = val[0] != val[1]; break;
++            case 3: k = val[0] < val[1]; break;
++            case 4: k = val[0] <= val[1]; break;
++            case 5: k = val[0] > val[1]; break;
++            case 6: k = val[0] >= val[1]; break;
++            default: return graph->NativeCallFunction(beh);
++            }
++            if (k)
++                isTrue->Activate(TRUE);
++            else
++                isFalse->Activate(TRUE);
++        }
++        return CKBR_OK;
++    }
++};
++
++// A building block run inline (tier 2): Execute's and ExecuteFunction's
++// bookkeeping around the body.
++template <class Body>
++void RunInline(CKBehavior *graph, CKBehavior *sub, Body &&body) {
++    graph->NativeEnterSub(sub);
++    const int result = body();
++    graph->NativeLeaveSub(sub, result);
++}
++
++// ---- Gameplay_Energy ----------------------------------------------------------
++//
++// Steady frame (every frame of play, from the census of 2026-12-18):
++//   root:  Get Cell (In active; Found -> Get Cell.In, delay 1: reads the points
++//          every frame), 2D Text, TT_Timer, Switch On Message, Timer (graph),
++//          in m_SubBehaviors order; only Get Cell has an output.
++//   Timer: Op (In active from last frame: res = elapsed - last tick time),
++//          Op.Out -> Test.In (delay 0), Test.False -> Op.In (delay 1).
++// Test.True (a point is due), a message, a pause, a life lost or gained all
++// leave this path and go to the interpreter.
++
++struct EnergyTimerNative : BehaviorNative {
++    BehaviorLinkPlan *plan = nullptr;
++    SubState state;
++    CKBehavior *op = nullptr, *test = nullptr;
++    CKBehaviorIO *opOut = nullptr, *testFalse = nullptr;
++    CKBehaviorLink *opToTest = nullptr, *testLoop = nullptr;
++    OpSubtractInline opInline;
++    TestInline testInline;
++    bool opInlined = false, testInlined = false;
++
++    static EnergyTimerNative *Bind(CKBehavior *timer) {
++        BehaviorLinkPlan *plan = UsablePlan(timer);
++        if (!plan || timer->GetInputCount() < 1)
++            return nullptr;
++        CKBehaviorLink *entry = CKBehavior::NativeOnlyLink(timer->GetInput(0));
++        if (!entry || !entry->GetOutBehaviorIO())
++            return nullptr;
++        CKBehavior *op = entry->GetOutBehaviorIO()->GetOwner();
++        if (!op || op == timer || !op->IsUsingFunction() || op->GetPrototypeGuid() != kOpGuid)
++            return nullptr;
++        if (op->GetInputCount() != 1 || op->GetOutputCount() != 1 || entry->GetOutBehaviorIO() != op->GetInput(0))
++            return nullptr;
++        CKBehaviorLink *opToTest = CKBehavior::NativeOnlyLink(op->GetOutput(0));
++        if (!opToTest || !opToTest->GetOutBehaviorIO())
++            return nullptr;
++        CKBehavior *test = opToTest->GetOutBehaviorIO()->GetOwner();
++        if (!test || test == timer || !test->IsUsingFunction() || test->GetPrototypeGuid() != kTestGuid)
++            return nullptr;
++        if (test->GetOutputCount() != 2 || !LinkTo(op->GetOutput(0), test, 0, FALSE))
++            return nullptr;
++        CKBehaviorLink *testLoop = LinkTo(test->GetOutput(1), op, 0, TRUE);
++        if (!testLoop)
++            return nullptr;
++        if (!CKBehavior::NativeHasFunction(op) || !CKBehavior::NativeHasFunction(test))
++            return nullptr;
++
++        EnergyTimerNative *native = new EnergyTimerNative;
++        native->plan = plan;
++        native->state.Capture(timer);
++        if (native->state.IndexOf(op) < 0 || native->state.IndexOf(test) < 0) {
++            delete native;
++            return nullptr;
++        }
++        native->state.ExpectActive(op);
++        native->op = op;
++        native->test = test;
++        native->opOut = op->GetOutput(0);
++        native->testFalse = test->GetOutput(1);
++        native->opToTest = opToTest;
++        native->testLoop = testLoop;
++        native->opInlined = native->opInline.Bind(op) != FALSE;
++        native->testInlined = native->testInline.Bind(test) != FALSE;
++        return native;
++    }
++
++    CKBOOL Run(CKBehavior *graph, float delta) override {
++        DiagClock clock;
++        if (!graph->NativeQuiet(plan) || !state.Holds(graph))
++            return FALSE;
++        if (CKBehavior::NativeActiveInputs(op) != 1)
++            return FALSE;
++        const bool tier2 = graph->GetCKContext()->m_NativeMode == 2;
++        if (tier2 && ((opInlined && !opInline.Holds()) || (testInlined && !testInline.Holds())))
++            return FALSE;
++        graph->NativePreamble(plan);
++        clock.Lap(8);
++
++        if (!tier2)
++            graph->NativeExecSub(op, delta);
++        else if (opInlined)
++            RunInline(graph, op, [&] { return opInline.Run(graph); });
++        else
++            RunInline(graph, op, [&] { return graph->NativeCallFunction(op); });
++        if (CKBehavior::NativeActiveOutputs(op) != 1) {
++            graph->NativeDeopt(nullptr, 0, op, 1, delta);
++            return TRUE;
++        }
++        opOut->Activate(FALSE);
++        graph->NativeFireToIdle(opToTest);
++        clock.Lap(9);
++
++        if (!tier2)
++            graph->NativeExecSub(test, delta);
++        else if (testInlined)
++            RunInline(graph, test, [&] { return testInline.Run(graph); });
++        else
++            RunInline(graph, test, [&] { return graph->NativeCallFunction(test); });
++        if (CKBehavior::NativeActiveOutputs(test) != 2) {   // False only
++            graph->NativeDeopt(nullptr, 0, test, 2, delta);
++            return TRUE;
++        }
++        testFalse->Activate(FALSE);
++        graph->NativeQueueDelayed(testLoop);
++        clock.Lap(10);
++
++        if (tier2)
++            graph->NativeEndOne(testLoop);
++        else
++            graph->NativeEnd();
++        clock.Lap(11);
++        return TRUE;
++    }
++};
++
++struct EnergyRootNative : BehaviorNative {
++    enum { kSteps = 5 };
++    BehaviorLinkPlan *plan = nullptr;
++    SubState state;
++    CKBehavior *timer = nullptr;
++    // The steady frame's sub-behaviours in run order (m_SubBehaviors order),
++    // the outputs each leaves active and, for Get Cell, the link that follows.
++    CKBehavior *run[kSteps] = {};
++    CKDWORD expectInputs[kSteps] = {};
++    CKDWORD expectOutputs[kSteps] = {};
++    CKBehaviorLink *follow[kSteps] = {};
++    GetCellInline cellInline;
++    SwitchInline switchInline;
++    bool cellInlined = false, switchInlined = false;
++    CKBehaviorLink *cellLoop = nullptr;
++
++    static EnergyRootNative *Bind(CKBehavior *root) {
++        BehaviorLinkPlan *plan = UsablePlan(root);
++        if (!plan)
++            return nullptr;
++        CKBehavior *getCell = UniqueSub(root, kGetCellGuid);
++        CKBehavior *text = UniqueSub(root, kText2DGuid);
++        CKBehavior *ttTimer = UniqueSub(root, kTTTimerGuid);
++        CKBehavior *switchMsg = UniqueSub(root, kSwitchOnMessageGuid);
++        CKBehavior *timer = UniqueSubGraph(root, "Timer");
++        if (!getCell || !text || !ttTimer || !switchMsg || !timer)
++            return nullptr;
++        if (getCell->GetOutputCount() != 2)
++            return nullptr;
++        if (!CKBehavior::NativeHasFunction(getCell) || !CKBehavior::NativeHasFunction(text) ||
++            !CKBehavior::NativeHasFunction(ttTimer) || !CKBehavior::NativeHasFunction(switchMsg))
++            return nullptr;
++        CKBehaviorLink *cellLoop = LinkTo(getCell->GetOutput(0), getCell, 0, TRUE);
++        if (!cellLoop)
++            return nullptr;
++
++        EnergyRootNative *native = new EnergyRootNative;
++        native->plan = plan;
++        native->timer = timer;
++        native->cellLoop = cellLoop;
++        native->cellInlined = native->cellInline.Bind(getCell) != FALSE;
++        native->switchInlined = native->switchInline.Bind(switchMsg) != FALSE;
++        native->state.Capture(root);
++        CKBehavior *steady[kSteps] = {getCell, text, ttTimer, switchMsg, timer};
++        // Run order = m_SubBehaviors order (BuildIteratorStack puts index 0 on top).
++        int order[kSteps];
++        for (int i = 0; i < kSteps; ++i) {
++            order[i] = native->state.IndexOf(steady[i]);
++            if (order[i] < 0) {
++                delete native;
++                return nullptr;
++            }
++            native->state.ExpectActive(steady[i]);
++        }
++        for (int i = 0; i < kSteps; ++i) {
++            int rank = 0;
++            for (int j = 0; j < kSteps; ++j)
++                if (order[j] < order[i])
++                    ++rank;
++            native->run[rank] = steady[i];
++            if (steady[i] == getCell) {
++                native->expectInputs[rank] = 1;    // In
++                native->expectOutputs[rank] = 1;   // Found
++                native->follow[rank] = cellLoop;
++            }
++        }
++        return native;
++    }
++
++    BehaviorNative *BindChild(CKBehavior *child) override {
++        return child == timer ? EnergyTimerNative::Bind(child) : nullptr;
++    }
++
++    CKBOOL Run(CKBehavior *graph, float delta) override {
++        DiagClock clock;
++        if (!graph->NativeQuiet(plan) || !state.Holds(graph))
++            return FALSE;
++        for (int i = 0; i < kSteps; ++i)
++            if (CKBehavior::NativeActiveInputs(run[i]) != expectInputs[i])
++                return FALSE;
++        const bool tier2 = graph->GetCKContext()->m_NativeMode == 2;
++        if (tier2 && cellInlined && !cellInline.Holds())
++            return FALSE;
++        clock.Lap(12);
++        {   // DIAG: the same read-only guard again, caches now warm
++            volatile CKBOOL again = graph->NativeQuiet(plan) && state.Holds(graph);
++            for (int i = 0; i < kSteps; ++i)
++                again = again && CKBehavior::NativeActiveInputs(run[i]) == expectInputs[i];
++            if (tier2 && cellInlined)
++                again = again && cellInline.Holds();
++            (void)again;
++        }
++        clock.Lap(13);
++        graph->NativePreamble(plan);
++        clock.Lap(0);
++
++        for (int i = 0; i < kSteps; ++i) {
++            CKBehavior *sub = run[i];
++            if (!tier2 || sub == timer)
++                graph->NativeExecSub(sub, delta);
++            else if (sub == cellInline.beh && cellInlined)
++                RunInline(graph, sub, [&] { return cellInline.Run(graph); });
++            else if (sub == switchInline.beh && switchInlined)
++                RunInline(graph, sub, [&] { return switchInline.Run(graph); });
++            else
++                RunInline(graph, sub, [&] { return graph->NativeCallFunction(sub); });
++            if (CKBehavior::NativeActiveOutputs(sub) != expectOutputs[i]) {
++                graph->NativeDeopt(run + i + 1, kSteps - 1 - i, sub, i + 1, delta);
++                return TRUE;
++            }
++            if (follow[i]) {
++                sub->GetOutput(0)->Activate(FALSE);
++                graph->NativeQueueDelayed(follow[i]);
++            }
++            clock.Lap(1 + i);
++        }
++        if (tier2)
++            graph->NativeEndOne(cellLoop);
++        else
++            graph->NativeEnd();
++        clock.Lap(6);
++        return TRUE;
++    }
++};
++
++} // namespace
++
++BehaviorNative *BindNativeScript(CKBehavior *root) {
++    const char *name = root->GetName();
++    if (!name)
++        return nullptr;
++    if (strcmp(name, "Gameplay_Energy") == 0)
++        return EnergyRootNative::Bind(root);
++    return nullptr;
++}

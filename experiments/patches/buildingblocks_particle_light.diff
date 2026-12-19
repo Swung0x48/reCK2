@@ -1,0 +1,109 @@
+diff --git a/TT_ParticleSystems_RT/ParticleEmitter.cpp b/TT_ParticleSystems_RT/ParticleEmitter.cpp
+index 67a0d91..228338f 100644
+--- a/TT_ParticleSystems_RT/ParticleEmitter.cpp
++++ b/TT_ParticleSystems_RT/ParticleEmitter.cpp
+@@ -138,6 +138,12 @@ void ParticleEmitter::UpdateParticles(float rdeltat)
+     if (!particles)
+         return;
+ 
++    if (pm->IsBmmoLightUpdate() && !m_DeflectorsFlags && !(m_InteractorsFlags & PI_DISRUPTIONBOX))
++    {
++        UpdateParticlesLight(rdeltat);
++        return;
++    }
++
+     VxVector minv(100000, 100000, 100000), maxv(-100000, -100000, -100000);
+     g_Min[0] = g_Min[1] = g_Min[2] = g_Min[3] = 1e6f;
+     g_Max[0] = g_Max[1] = g_Max[2] = g_Max[3] = -1e6f;
+@@ -374,6 +380,48 @@ void ParticleEmitter::UpdateParticles(float rdeltat)
+         pm->ManageObjectDeflectors(this, rdeltat);
+ }
+ 
++// BallanceMMO (ParticleManager::SetBmmoLightUpdate): UpdateParticles' lifetime
++// and pool arithmetic alone, operation for operation, so the list holds the
++// same particles every frame and GeneralParticleSystem finishes on the same
++// frame; positions, colours, sizes, angles, texture frames, the interactors
++// that move particles and the entity's bounding box are left as they are.
++void ParticleEmitter::UpdateParticlesLight(float rdeltat)
++{
++    float deltat;
++    Particle *particle = particles;
++    while (particle)
++    {
++        if (particle->m_Life > 0)
++        {
++            if (particle->m_Life < rdeltat)
++            {
++                deltat = particle->m_Life;
++            }
++            else
++            {
++                deltat = rdeltat;
++            }
++            particle->m_Life -= deltat;
++            particle->m_DeltaTime = deltat;
++            particle = particle->next;
++        }
++        else
++        {
++            Particle *tmp = particle->next;
++            if (particle->prev)
++                particle->prev->next = particle->next;
++            else
++                particles = particle->next;
++            if (particle->next)
++                particle->next->prev = particle->prev;
++            particle->next = m_Pool;
++            m_Pool = particle;
++            particleCount--;
++            particle = tmp;
++        }
++    }
++}
++
+ void ParticleEmitter::UpdateParticles2(float rdeltat)
+ {
+     ParticleManager *pm = (ParticleManager *)m_Context->GetManagerByGuid(PARTICLE_MANAGER_GUID);
+diff --git a/TT_ParticleSystems_RT/ParticleEmitter.h b/TT_ParticleSystems_RT/ParticleEmitter.h
+index ae6923a..5747437 100644
+--- a/TT_ParticleSystems_RT/ParticleEmitter.h
++++ b/TT_ParticleSystems_RT/ParticleEmitter.h
+@@ -18,6 +18,7 @@ public:
+     void InitParticleSystem();
+     // Updates the particles
+     void UpdateParticles(float deltat);
++    void UpdateParticlesLight(float deltat);   // BallanceMMO: ParticleManager::SetBmmoLightUpdate
+     void UpdateParticles2(float deltat);
+     // Add new particles
+     void AddParticles();
+diff --git a/TT_ParticleSystems_RT/ParticleManager.h b/TT_ParticleSystems_RT/ParticleManager.h
+index 1016e8c..54fb4bb 100644
+--- a/TT_ParticleSystems_RT/ParticleManager.h
++++ b/TT_ParticleSystems_RT/ParticleManager.h
+@@ -42,6 +42,18 @@ public:
+ 
+     // Methods
+ 
++    // BallanceMMO: light updates for a context that never renders (the
++    // server's worlds).  A particle's position, direction, colour, size,
++    // angle and texture frame are read only by the render callbacks and the
++    // deflectors; in light mode ParticleEmitter::UpdateParticles keeps what a
++    // script can observe - births (unchanged, with their rand() draws),
++    // lifetimes, deaths and so the moment the block finishes - and skips the
++    // rest, unless the emitter has deflectors (they kill particles and set
++    // outputs by position) or a disruption box (it draws rand()).  Off by
++    // default: the retail behaviour.
++    void SetBmmoLightUpdate(CKBOOL on) { m_BmmoLightUpdate = on; }
++    CKBOOL IsBmmoLightUpdate() const { return m_BmmoLightUpdate; }
++
+     // Particle System Creation
+     ParticleEmitter *CreateNewEmitter(CKGUID guid, CK_ID entity);
+     void DeleteEmitter(ParticleEmitter *iEmitter);
+@@ -74,6 +86,7 @@ public:
+ 
+     ///
+     // Members
++    CKBOOL m_BmmoLightUpdate = FALSE;
+     // Particle Systems Attributes
+     // Interactors
+     int m_GravityAttribute;

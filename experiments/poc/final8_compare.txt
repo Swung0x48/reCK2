@@ -1,0 +1,24 @@
+== level6_20261108121950: 36123 calls hashed
+  m3_o0_e0: hash same; ticks 36131 differing 0; opt=0 compact=36035 deducts=1086 enters=8 leaves=0 violations=0
+  m6_o0_e0: hash same; ticks 36131 differing 0; opt=0 compact=36035 deducts=1086 enters=8 leaves=0 violations=0
+  m7_o0_e0: hash same; ticks 36131 differing 0; opt=0 compact=36035 deducts=1086 enters=8 leaves=0 violations=0
+  m7_o0_e7: hash same; ticks 36131 differing 0; opt=0 compact=26262 deducts=40 enters=4380 leaves=4374 violations=0
+  m7_o32_e0: hash same; ticks 36131 differing 0; opt=32 compact=36035 deducts=1086 enters=8 leaves=0 violations=0
+== level7_20261108123101: 44106 calls hashed
+  m3_o0_e0: hash same; ticks 44114 differing 0; opt=0 compact=43978 deducts=1327 enters=9 leaves=0 violations=0
+  m6_o0_e0: hash same; ticks 44114 differing 0; opt=0 compact=43978 deducts=1327 enters=9 leaves=0 violations=0
+  m7_o0_e0: hash same; ticks 44114 differing 0; opt=0 compact=43978 deducts=1327 enters=9 leaves=0 violations=0
+  m7_o0_e7: hash same; ticks 44114 differing 0; opt=0 compact=32118 deducts=130 enters=5358 leaves=5349 violations=0
+  m7_o32_e0: hash same; ticks 44114 differing 0; opt=32 compact=43978 deducts=1327 enters=9 leaves=0 violations=0
+== level8_20261108124602: 103754 calls hashed
+  m3_o0_e0: hash same; ticks 103762 differing 0; opt=0 compact=103665 deducts=3130 enters=8 leaves=0 violations=0
+  m6_o0_e0: hash same; ticks 103762 differing 0; opt=0 compact=103665 deducts=3130 enters=8 leaves=0 violations=0
+  m7_o0_e0: hash same; ticks 103762 differing 0; opt=0 compact=103665 deducts=3130 enters=8 leaves=0 violations=0
+  m7_o0_e7: hash same; ticks 103762 differing 0; opt=0 compact=76066 deducts=742 enters=12681 leaves=12674 violations=0
+  m7_o32_e0: hash same; ticks 103762 differing 0; opt=32 compact=103665 deducts=3130 enters=8 leaves=0 violations=0
+== level13_20261108143350: 130481 calls hashed
+  m3_o0_e0: hash same; ticks 130489 differing 0; opt=0 compact=130393 deducts=3941 enters=8 leaves=0 violations=0
+  m6_o0_e0: hash same; ticks 130489 differing 0; opt=0 compact=130393 deducts=3941 enters=8 leaves=0 violations=0
+  m7_o0_e0: hash same; ticks 130489 differing 0; opt=0 compact=130393 deducts=3941 enters=8 leaves=0 violations=0
+  m7_o0_e7: hash same; ticks 130489 differing 0; opt=0 compact=95762 deducts=1037 enters=15964 leaves=15956 violations=0
+  m7_o32_e0: hash same; ticks 130489 differing 0; opt=32 compact=130393 deducts=3941 enters=8 leaves=0 violations=0

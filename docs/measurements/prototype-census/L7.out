@@ -1,0 +1,48 @@
+random block: 0 instances patched
+ignored player command type 1533
+random block: 8 instances patched
+level 7 requested through the menus
+menu: pressed Start in Menu_Main at tick 400
+menu: selected level 7 in Menu_Start at tick 403
+world: 14 proximity countdown(s) recorded from the level file (P_Extra_Life_MF=1/1, P_Extra_Life_MF=1/1, P_Extra_Point_MF=2/1, P_Modul_01_MF=2/1, P_Modul_03_MF=2/1, P_Modul_18_MF=2/1, P_Modul_18_MF=2/1, P_Modul_18_MF=2/1, P_Modul_25_MF=2/1, P_Modul_29_MF=2/1, P_Modul_29_MF=2/1, P_Modul_30_MF=2/1, P_Modul_34_MF=2/1, P_Modul_37_MF=2/1)
+world: 3 proximity countdown(s) recorded from the level file (P_Extra_Life_MF=1/1, P_Extra_Life_MF=1/1, P_Extra_Point_MF=2/1, P_Modul_01_MF=2/1, P_Modul_03_MF=2/1, P_Modul_18_MF=2/1, P_Modul_18_MF=2/1, P_Modul_18_MF=2/1, P_Modul_25_MF=2/1, P_Modul_29_MF=2/1, P_Modul_29_MF=2/1, P_Modul_30_MF=2/1, P_Modul_34_MF=2/1, P_Modul_37_MF=2/1, PC_TwoFlames_MF=2/1, PC_TwoFlames_MF=2/1, PC_TwoFlames_MF=2/1)
+world: 3 proximity countdown(s) recorded from the level file (P_Extra_Life_MF=1/1, P_Extra_Life_MF=1/1, P_Extra_Point_MF=2/1, P_Modul_01_MF=2/1, P_Modul_03_MF=2/1, P_Modul_18_MF=2/1, P_Modul_18_MF=2/1, P_Modul_18_MF=2/1, P_Modul_25_MF=2/1, P_Modul_29_MF=2/1, P_Modul_29_MF=2/1, P_Modul_30_MF=2/1, P_Modul_34_MF=2/1, P_Modul_37_MF=2/1, PC_TwoFlames_MF=2/1, PC_TwoFlames_MF=2/1, PC_TwoFlames_MF=2/1, PC_TwoFlames_MF001=2/1, PC_TwoFlames_MF001=2/1, PC_TwoFlames_MF001=2/1)
+world: 1 proximity countdown(s) recorded from the level file (P_Extra_Life_MF=1/1, P_Extra_Life_MF=1/1, P_Extra_Point_MF=2/1, P_Modul_01_MF=2/1, P_Modul_03_MF=2/1, P_Modul_18_MF=2/1, P_Modul_18_MF=2/1, P_Modul_18_MF=2/1, P_Modul_25_MF=2/1, P_Modul_29_MF=2/1, P_Modul_29_MF=2/1, P_Modul_30_MF=2/1, P_Modul_34_MF=2/1, P_Modul_37_MF=2/1, PC_TwoFlames_MF=2/1, PC_TwoFlames_MF=2/1, PC_TwoFlames_MF=2/1, PC_TwoFlames_MF001=2/1, PC_TwoFlames_MF001=2/1, PC_TwoFlames_MF001=2/1, PS_FourFlames_MF=2/1)
+world: 2 proximity countdown(s) recorded from the level file (P_Extra_Life_MF=1/1, P_Extra_Life_MF=1/1, P_Extra_Point_MF=2/1, P_Modul_01_MF=2/1, P_Modul_03_MF=2/1, P_Modul_18_MF=2/1, P_Modul_18_MF=2/1, P_Modul_18_MF=2/1, P_Modul_25_MF=2/1, P_Modul_29_MF=2/1, P_Modul_29_MF=2/1, P_Modul_30_MF=2/1, P_Modul_34_MF=2/1, P_Modul_37_MF=2/1, PC_TwoFlames_MF=2/1, PC_TwoFlames_MF=2/1, PC_TwoFlames_MF=2/1, PC_TwoFlames_MF001=2/1, PC_TwoFlames_MF001=2/1, PC_TwoFlames_MF001=2/1, PS_FourFlames_MF=2/1, PE_Balloon_MF=1/1, PE_Balloon_MF=1/10)
+world: 16 proximity countdown(s) recorded from the level file (P_Extra_Life_MF=1/1, P_Extra_Life_MF=1/1, P_Extra_Point_MF=2/1, P_Modul_01_MF=2/1, P_Modul_03_MF=2/1, P_Modul_18_MF=2/1, P_Modul_18_MF=2/1, P_Modul_18_MF=2/1, P_Modul_25_MF=2/1, P_Modul_29_MF=2/1, P_Modul_29_MF=2/1, P_Modul_30_MF=2/1, P_Modul_34_MF=2/1, P_Modul_37_MF=2/1, PC_TwoFlames_MF=2/1, PC_TwoFlames_MF=2/1, PC_TwoFlames_MF=2/1, PC_TwoFlames_MF001=2/1, PC_TwoFlames_MF001=2/1, PC_TwoFlames_MF001=2/1, PS_FourFlames_MF=2/1, PE_Balloon_MF=1/1, PE_Balloon_MF=1/10, P_Extra_Point_MF001=2/1, P_Extra_Point_MF002=2/1, P_Modul_18_MF001=2/1, P_Modul_18_MF001=2/1, P_Modul_18_MF001=2/1, P_Modul_18_MF002=2/1, P_Modul_18_MF002=2/1, P_Modul_18_MF002=2/1, P_Modul_18_MF003=2/1, P_Modul_18_MF003=2/1, P_Modul_18_MF003=2/1, P_Modul_29_MF001=2/1, P_Modul_29_MF001=2/1, P_Modul_30_MF001=2/1, P_Modul_34_MF001=2/1, P_Modul_34_MF002=2/1)
+world: anchor reached after 142 ticks (engine tick 542)
+world: hull template: Ball_Paper_Mesh built from the template at the anchor (hull bbd5631496ea2326, 7564 bytes)
+world: 0 of 0 mechanism Sequencer counter(s) restored to the level file's ()
+world: 39 of 39 proximity countdown(s) restored to the level file's (21 differed)
+world: placement signature e87fb5c2290101e1 (placement off, 0 copies)
+world: ball type 0 = Ball_Paper (friction 0.5000 elasticity 0.4000 mass 0.2000 linear damp 1.5000 rot damp 0.1000 force 0.0650)
+world: ball type 1 = Ball_Stone (friction 0.5000 elasticity 0.1000 mass 10.0000 linear damp 0.3000 rot damp 0.1000 force 0.9200)
+world: ball type 2 = Ball_Wood (friction 0.8000 elasticity 0.2000 mass 1.9000 linear damp 0.9000 rot damp 0.1000 force 0.4300)
+world: airship zone on (the box is taken once the platform has its body)
+world: spawn ghost on: 5 spawn areas of 12.000 m, respawns included
+world: 39 proximity blocks rewired to per-player frames
+world: 6 ball identity reads rewired to per-player copies (P_Modul_18_MF Script (body) x4, P_Modul_29_MF Script (Get Name) x2); left on the retail array: Ball_Shadow x1, Event_handler x1, Sound_Manager x2
+world: proximity union: 39 blocks (mechanism 25), 6 identity reads (mechanism 6), signature mechanism 72b3926dc08e669a all 6baf1304986b2eb2, bit set
+world: force block aliases: 31 named, 0 duplicated, 5 outside (Gameplay_Ingame), 0 unnamed
+world: the level's checkpoint sector activation is held; update_sectors() alone runs the sector manager
+world: the chains' sector deactivation (IngameParameter[0][2]) pinned to 0 in 2 of 2 (Gameplay_Events/activate Sektor: pinned; Event_handler/reset Level: pinned)
+world: the depth test runs as a rule at one tick in every world: Gameplay_Ingame/DepthTest: Test's B (threshold, <) pinned; the group 'DepthTest' holds 3 member(s)
+world: the checkpoint chain's phase cell is split: 2 Set Cells of Gameplay_Events/activate next Checkpoint, 3 of Event_handler/deact. Checkpoints and 2 Get Cells in 2 checkpoint script(s) now use a private copy of CurrentLevel[0][4] (1; the cell is 0 now); left on CurrentLevel: Gameplay_Events x2, Gameplay_Ingame/Init Ingame x1, Gameplay_SectorManager x2, Levelinit_build/init Placeholders x2
+world: the checkpoint chain's sector cell is split: the Set Cell of Gameplay_Events/activate Sektor writes a private copy of IngameParameter[0][1] (from 1); the sector manager reads only the union's passes there
+world: array-reads level=7 scope=server selected=27 keep_local=8 blocks=388 entries=54 recorded=38 private=6 load-time=6 unwritten=2 sound=0 collectible=2 unrecorded=0
+world: array-reads keep-local All_Balls/Ball_Explosion_Wood
+world: array-reads keep-local All_Balls/Ball_Explosion_Paper
+world: array-reads keep-local All_Balls/Ball_Explosion_Stone
+world: array-reads keep-local All_Balls/Ball_ResetPieces_Wood
+world: array-reads keep-local All_Balls/Ball_ResetPieces_Paper
+world: array-reads keep-local All_Balls/Ball_ResetPieces_Stone
+world: array-reads keep-local All_Balls/Ball_PaperWind
+world: array-reads keep-local PE_Balloon_MF/PE_Balloon Script
+world: array-read collectible read All_Gameplay/Gameplay_SectorManager #4 [Iterator If] PH[*][*] id=30773 path=Gameplay_SectorManager/Deactivate Sector/Iterator If (key column 0, outputs the row) (writers: Event_handler [Set Cell] col 4 x1, Levelinit_build [Add Row] col * x3, Levelinit_build [Restore IC] col * x1, Levelinit_build [Set Cell] col 3 x1, Levelinit_build [Sort Rows] col * x1, P_Extra_Point_MF Script [Set Cell] col 4 x3) (per-world collectible state: column 4 written in play only by P_Extra_* scripts on their own rows and Event_handler's level reset, all outside the selection)
+world: array-read collectible read All_Gameplay/Gameplay_SectorManager #26 [Iterator If] PH[*][*] id=31032 path=Gameplay_SectorManager/Activate Sector/Iterator If (key column 0, outputs the row) (writers: Event_handler [Set Cell] col 4 x1, Levelinit_build [Add Row] col * x3, Levelinit_build [Restore IC] col * x1, Levelinit_build [Set Cell] col 3 x1, Levelinit_build [Sort Rows] col * x1, P_Extra_Point_MF Script [Set Cell] col 4 x3) (per-world collectible state: column 4 written in play only by P_Extra_* scripts on their own rows and Event_handler's level reset, all outside the selection)
+world: array-reads written-cells P_Modul18_ActiveSounds[*][1] (4 rows)
+world: ARRAY-READS: level=7 scope=server unrecorded=0 sound=0 unwritten=2 written_columns=1 collectible=2
+world: anchored, hash=a8c7f832281a39c5 surfaces=984c0fdcdaabd3eb leaves=4 balls=3
+world: anchor state: cktime=186.022 dt=15.1515 frames=542 cores=0 ivp_time=0.000000 seed=1 mc=10 psi=0.000000/0.015152 delta=15.1515 pdelta=0.015152 factor=0.001000 movable=
+world: anchor bodies: calls=156/138 fpu=0008001f:A01_Modul16[8](248.9888,4.7270,-60.2338);A01_Modul15[8](201.9012,10.0021,-67.5548);FixCube[8](0.0000,0.0000,0.0000);A01_Floor_02[8](349.7781,4.7304,-62.7675);A04_Modul_11[8](1029.3259,49.5223,199.6821);A04_Modul42_02[8](1066.2572,30.5155,135.4092);A04_Modul42_01[8](992.4968,48.2181,162.0202);A04_Modul27[8](895.4870,34.9558,162.0419);A02_Modul42[8](631.1845,-3.0000,-35.3778);A01_Modul11[8](385.8656,10.4221,-37.0637);A01_Rail_001[8](33.9394,13.2347,1.5525);A05_Rail_02[8](1254.7261,2.7739,55.7231);A05_Rail_01[8](1175.3828,-0.7725,50.7702);A04_Rail_04[8](1029.3269,49.2176,200.5403);A04_Rail_03[8](996.3235,51.7208,152.3903);A04_Rail_02[8](980.3565,55.5367,111.7459);A04_Rail_01[8](925.5417,44.3875,158.0834);A03_Rail_03[8](865.9416,39.2899,139.7606);A03_Rail_02[8](845.4231,34.4200,47.9074);A03_Rail_01[8](733.0974,22.7582,70.4523);A02_Rail_01[8](566.7554,-8.9804,-86.54
+proto-census: level 7 roots 143 blocks 4695 behaviors 4695 unreached 0 -> D:/repos/BallanceMMO/.local-tools/work/SENG/census/L7.tsv

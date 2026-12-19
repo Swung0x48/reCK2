@@ -1,0 +1,36 @@
+diff --git a/BallanceMMOServer/sim/headless_engine.cpp b/BallanceMMOServer/sim/headless_engine.cpp
+index 0c279fe3..7ba4bb28 100644
+--- a/BallanceMMOServer/sim/headless_engine.cpp
++++ b/BallanceMMOServer/sim/headless_engine.cpp
+@@ -20,6 +20,7 @@ bool EditScript(CKLevel* level, const CGameConfig& config, const char* resolvedF
+ #include <chrono>
+ #include <cmath>
+ #include <cstdio>
++#include <cstdlib>
+ #include <cstring>
+ #include <fstream>
+ #include <mutex>
+@@ -202,6 +203,13 @@ namespace bmmo::sim {
+             return nullptr;
+         }
+         CKContext* context = engine->context_;
++        // The CK static execution plan (CKContext::SetBehaviorPlanMode): on
++        // unless BMMO_CK_PLAN says 0 (the original full link scans) or 2 (the
++        // plan checked against a full scan, a summary at the engine's end).
++        {
++            const char* mode = std::getenv("BMMO_CK_PLAN");
++            context->SetBehaviorPlanMode(mode && *mode ? std::atoi(mode) : 1);
++        }
+         context->SetVirtoolsVersion(CK_VIRTOOLS_DEV, 0x2000043);
+         context->SetInterfaceMode(FALSE, log_redirect, engine.get());
+ 
+@@ -273,6 +281,9 @@ namespace bmmo::sim {
+     }
+ 
+     headless_engine::~headless_engine() {
++        if (context_ && context_->GetBehaviorPlanMode() == 2)
++            std::fprintf(stderr, "ck plan: builds=%d fallbacks=%d mismatches=%d\n", context_->m_PlanBuilds,
++                         context_->m_PlanFallbacks, context_->m_PlanMismatches);
+         if (context_) {
+             context_->Reset();
+             context_->ClearAll();

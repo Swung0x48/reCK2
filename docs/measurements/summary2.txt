@@ -1,0 +1,24 @@
+SR01  Ballanced x64 + x87-soft physics       total   1789.0  scripts    709.2 (39.6%)  physics    708.1 (39.6%)  other    371.7 (20.8%)
+SR01  Ballanced x86 + 2002 physics_RT        total   1138.0  scripts    946.2 (83.1%)  physics     63.7 ( 5.6%)  other    128.1 (11.3%)
+SR01  retail 2002 (Player + BML+ + mod)      total   2002.8  scripts    745.1 (37.2%)  physics     83.2 ( 4.2%)  other   1174.5 (58.6%)
+SR01    retail sample shares %               {'Process: BML+ / mod': 23.5, 'Process: sound manager': 35.1, 'outside: BML+ / mod': 0.0, 'physics step': 4.2, 'scripts: other': 14.0, 'scripts: particle blocks': 3.7, 'scripts: physics blocks': 0.4, 'scripts: sound blocks': 19.1}
+SR01  ballance-tas native (profiled build)   total    267.6  scripts     44.4 (16.6%)  physics    218.2 (81.6%)  other      4.9 ( 1.8%)
+SR01    ballance-tas native plain build loop 259.39820000000003
+SR01  ballance-tas Virtools interpreter (profiled build) total   4898.7  scripts   4483.6 (91.5%)  physics    359.0 ( 7.3%)  other     56.1 ( 1.1%)
+SR01    ballance-tas Virtools interpreter plain build loop 4837.1917
+HS01  Ballanced x64 + x87-soft physics       total   2259.0  scripts    906.2 (40.1%)  physics    876.9 (38.8%)  other    475.9 (21.1%)
+HS01  Ballanced x86 + 2002 physics_RT        total   1402.0  scripts   1167.3 (83.3%)  physics     79.1 ( 5.6%)  other    155.5 (11.1%)
+HS01  retail 2002 (Player + BML+ + mod)      total   3010.3  scripts   1204.4 (40.0%)  physics     91.9 ( 3.1%)  other   1714.0 (56.9%)
+HS01    retail sample shares %               {'Process: BML+ / mod': 21.6, 'Process: sound manager': 35.4, 'physics step': 3.1, 'scripts: other': 10.4, 'scripts: particle blocks': 4.3, 'scripts: physics blocks': 0.5, 'scripts: sound blocks': 24.8}
+HS01  ballance-tas native (profiled build)   total    327.8  scripts     50.7 (15.5%)  physics    271.5 (82.8%)  other      5.6 ( 1.7%)
+HS01    ballance-tas native plain build loop 319.04949999999997
+HS01  ballance-tas Virtools interpreter (profiled build) total   6296.5  scripts   5765.6 (91.6%)  physics    461.3 ( 7.3%)  other     69.6 ( 1.1%)
+HS01    ballance-tas Virtools interpreter plain build loop 6230.0558
+HS12  Ballanced x64 + x87-soft physics       total  11765.0  scripts   2954.2 (25.1%)  physics   7531.7 (64.0%)  other   1279.1 (10.9%)
+HS12  Ballanced x86 + 2002 physics_RT        total   4861.0  scripts   3862.6 (79.5%)  physics    569.9 (11.7%)  other    428.5 ( 8.8%)
+HS12  retail 2002 (Player + BML+ + mod)      total   8882.0  scripts   4029.3 (45.4%)  physics    306.4 ( 3.5%)  other   4546.3 (51.2%)
+HS12    retail sample shares %               {'Process: BML+ / mod': 19.8, 'Process: sound manager': 31.4, 'outside: BML+ / mod': 0.0, 'physics step': 3.5, 'scripts: other': 11.7, 'scripts: particle blocks': 6.8, 'scripts: physics blocks': 0.8, 'scripts: sound blocks': 26.0}
+HS12  ballance-tas native (profiled build)   total   2449.1  scripts    171.9 ( 7.0%)  physics   2261.4 (92.3%)  other     15.8 ( 0.6%)
+HS12    ballance-tas native plain build loop 2395.9082
+HS12  ballance-tas Virtools interpreter (profiled build) total  21809.7  scripts  18700.4 (85.7%)  physics   2941.4 (13.5%)  other    167.9 ( 0.8%)
+HS12    ballance-tas Virtools interpreter plain build loop 21559.3937

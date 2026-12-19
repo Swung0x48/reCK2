@@ -1,0 +1,41 @@
+diff --git a/BallanceMMOServer/sim/physics_world.cpp b/BallanceMMOServer/sim/physics_world.cpp
+index 21706b23..aba15b36 100644
+--- a/BallanceMMOServer/sim/physics_world.cpp
++++ b/BallanceMMOServer/sim/physics_world.cpp
+@@ -2,6 +2,7 @@
+ 
+ #include "CKAll.h"
+ #include "CKIpionManager.h"
++#include "ParticleManager.h"
+ #include "PhysicsCallback.h"
+ 
+ #include <game/array_reads.hpp>
+@@ -126,6 +127,10 @@ namespace bmmo::sim {
+         eo.log = options_.log;
+         engine_ = headless_engine::create(eo, error);
+         if (!engine_) return false;
++        // The server's world never renders: particles update their lifetimes
++        // only (ParticleManager::SetBmmoLightUpdate).
++        if (auto* particles = ParticleManager::GetManager(engine_->context())) particles->SetBmmoLightUpdate(TRUE);
++        else warn("world: no particle manager - particles update in full");
+         if (!engine_->load_composition(error)) return false;
+         // The sets' force controllers in the savestate by the names every
+         // world gives them (step T3's fix-up): the resync and join states'
+diff --git a/cmake/BallancedHeadless.cmake b/cmake/BallancedHeadless.cmake
+index 5ae9dfc0..9548efc6 100644
+--- a/cmake/BallancedHeadless.cmake
++++ b/cmake/BallancedHeadless.cmake
+@@ -197,6 +197,7 @@ function(bmmo_add_ballanced_headless BALLANCED_ROOT OUT_TARGET)
+         "${_generated_dir}"
+         "${_src}/BuildingBlocks/physics_RT"
+         "${_src}/BuildingBlocks/TT_InterfaceManager_RT"
++        "${_src}/BuildingBlocks/TT_ParticleSystems_RT"
+         ${_ivp_include_dirs})
+     target_link_libraries(BallanceMMO_BallancedHeadless INTERFACE
+         ${_link_targets}
+diff --git a/submodule/Ballanced b/submodule/Ballanced
+--- a/submodule/Ballanced
++++ b/submodule/Ballanced
+@@ -1 +1 @@
+-Subproject commit c7e22e0d9700ba4c1f5328149c88212b184508e0
++Subproject commit c7e22e0d9700ba4c1f5328149c88212b184508e0-dirty

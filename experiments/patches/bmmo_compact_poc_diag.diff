@@ -1,0 +1,122 @@
+diff --git a/BallanceMMOServer/sim/headless_engine.cpp b/BallanceMMOServer/sim/headless_engine.cpp
+index 0c279fe3..8d404aa7 100644
+--- a/BallanceMMOServer/sim/headless_engine.cpp
++++ b/BallanceMMOServer/sim/headless_engine.cpp
+@@ -1,3 +1,6 @@
++#if defined(_MSC_VER)
++#include <intrin.h>
++#endif
+ #include "headless_engine.hpp"
+ #include "null_managers.hpp"
+ 
+@@ -20,6 +23,7 @@ bool EditScript(CKLevel* level, const CGameConfig& config, const char* resolvedF
+ #include <chrono>
+ #include <cmath>
+ #include <cstdio>
++#include <cstdlib>
+ #include <cstring>
+ #include <fstream>
+ #include <mutex>
+@@ -202,6 +206,20 @@ namespace bmmo::sim {
+             return nullptr;
+         }
+         CKContext* context = engine->context_;
++        // The CK static execution plan (CKContext::SetBehaviorPlanMode): on
++        // unless BMMO_CK_PLAN says 0 (the original full link scans) or 2 (the
++        // plan checked against a full scan, a summary at the engine's end).
++        {
++            const char* mode = std::getenv("BMMO_CK_PLAN");
++            context->SetBehaviorPlanMode(mode && *mode ? std::atoi(mode) : 1);
++            // BallanceMMO prototype: compiled frames (BMMO_CK_NATIVE 1 / 2), off by default.
++            const char* native = std::getenv("BMMO_CK_NATIVE");
++            context->m_NativeMode = native && *native ? std::atoi(native) : 0;
++            if (const char* opt = std::getenv("BMMO_CK_NATIVE_OPT")) context->m_NativeOpt = std::atoi(opt);
++            if (const char* every = std::getenv("BMMO_CK_NATIVE_EXIT_EVERY")) context->m_NativeExitEvery = std::atoi(every);   // DIAG ONLY
++            context->m_DiagTimedName = std::getenv("BMMO_DIAG_TIME_ROOT");   // DIAG ONLY
++            context->m_DiagRepeat = std::getenv("BMMO_DIAG_NATIVE_REPEAT") ? 1 : 0;   // DIAG ONLY
++        }
+         context->SetVirtoolsVersion(CK_VIRTOOLS_DEV, 0x2000043);
+         context->SetInterfaceMode(FALSE, log_redirect, engine.get());
+ 
+@@ -273,6 +291,40 @@ namespace bmmo::sim {
+     }
+ 
+     headless_engine::~headless_engine() {
++        if (context_ && context_->GetBehaviorPlanMode() == 2)
++            std::fprintf(stderr, "ck plan: builds=%d fallbacks=%d mismatches=%d\n", context_->m_PlanBuilds,
++                         context_->m_PlanFallbacks, context_->m_PlanMismatches);
++        if (context_ && context_->m_NativeMode)
++            std::fprintf(stderr, "ck native: mode=%d binds=%d frames=%d misses=%d deopts=%d\n",
++                         context_->m_NativeMode, context_->m_NativeBinds, context_->m_NativeFrames,
++                         context_->m_NativeMisses, context_->m_NativeDeopts);
++        if (context_ && context_->m_NativeMode >= 3) {
++            const long long* st = context_->m_NativeStat;
++            std::fprintf(stderr, "ck compact: opt=%d compact=%lld deducts=%lld enters=%lld leaves=%lld violations=%lld guardfails=%lld touched=%lld fallbacks=%lld\n",
++                         context_->m_NativeOpt, st[0], st[1], st[2], st[3], st[4], st[5], st[6], st[7]);
++        }
++        if (context_ && context_->m_DiagTimedCompactCalls)   // DIAG ONLY
++            std::fprintf(stderr, "diag root compact: calls=%lld per_call=%.1f other_calls=%lld other_per_call=%.1f\n",
++                         context_->m_DiagTimedCompactCalls, (double)context_->m_DiagTimedCompactCycles / (double)context_->m_DiagTimedCompactCalls,
++                         context_->m_DiagTimedCalls - context_->m_DiagTimedCompactCalls,
++                         (double)(context_->m_DiagTimedCycles - context_->m_DiagTimedCompactCycles) /
++                             (double)(context_->m_DiagTimedCalls - context_->m_DiagTimedCompactCalls > 0 ? context_->m_DiagTimedCalls - context_->m_DiagTimedCompactCalls : 1));
++        if (context_ && context_->m_DiagRepeat && context_->m_DiagTimedCompactCalls)   // DIAG ONLY
++            std::fprintf(stderr, "diag repeat: per_call=%.1f\n", (double)context_->m_DiagRepeatCycles / (double)context_->m_DiagTimedCompactCalls);
++        if (context_ && context_->m_DiagTimedName) {   // DIAG ONLY: what one timer pair costs
++            unsigned long long best = ~0ull, sum = 0;
++            for (int k = 0; k < 100000; ++k) {
++                const unsigned long long t0 = __rdtsc();
++                const unsigned long long t1 = __rdtsc();
++                sum += t1 - t0;
++                if (t1 - t0 < best) best = t1 - t0;
++            }
++            std::fprintf(stderr, "diag tsc pair: min=%llu avg=%.1f\n", best, (double)sum / 100000.0);
++        }
++        if (context_ && context_->m_DiagTimedName)   // DIAG ONLY
++            std::fprintf(stderr, "diag root: %s calls=%lld cycles=%llu per_call=%.1f\n", context_->m_DiagTimedName,
++                         context_->m_DiagTimedCalls, context_->m_DiagTimedCycles,
++                         context_->m_DiagTimedCalls ? double(context_->m_DiagTimedCycles) / double(context_->m_DiagTimedCalls) : 0.0);
+         if (context_) {
+             context_->Reset();
+             context_->ClearAll();
+diff --git a/BallanceMMOServer/sim/physics_world.cpp b/BallanceMMOServer/sim/physics_world.cpp
+index 21706b23..aba15b36 100644
+--- a/BallanceMMOServer/sim/physics_world.cpp
++++ b/BallanceMMOServer/sim/physics_world.cpp
+@@ -2,6 +2,7 @@
+ 
+ #include "CKAll.h"
+ #include "CKIpionManager.h"
++#include "ParticleManager.h"
+ #include "PhysicsCallback.h"
+ 
+ #include <game/array_reads.hpp>
+@@ -126,6 +127,10 @@ namespace bmmo::sim {
+         eo.log = options_.log;
+         engine_ = headless_engine::create(eo, error);
+         if (!engine_) return false;
++        // The server's world never renders: particles update their lifetimes
++        // only (ParticleManager::SetBmmoLightUpdate).
++        if (auto* particles = ParticleManager::GetManager(engine_->context())) particles->SetBmmoLightUpdate(TRUE);
++        else warn("world: no particle manager - particles update in full");
+         if (!engine_->load_composition(error)) return false;
+         // The sets' force controllers in the savestate by the names every
+         // world gives them (step T3's fix-up): the resync and join states'
+diff --git a/cmake/BallancedHeadless.cmake b/cmake/BallancedHeadless.cmake
+index 5ae9dfc0..9548efc6 100644
+--- a/cmake/BallancedHeadless.cmake
++++ b/cmake/BallancedHeadless.cmake
+@@ -197,6 +197,7 @@ function(bmmo_add_ballanced_headless BALLANCED_ROOT OUT_TARGET)
+         "${_generated_dir}"
+         "${_src}/BuildingBlocks/physics_RT"
+         "${_src}/BuildingBlocks/TT_InterfaceManager_RT"
++        "${_src}/BuildingBlocks/TT_ParticleSystems_RT"
+         ${_ivp_include_dirs})
+     target_link_libraries(BallanceMMO_BallancedHeadless INTERFACE
+         ${_link_targets}
+diff --git a/submodule/Ballanced b/submodule/Ballanced
+--- a/submodule/Ballanced
++++ b/submodule/Ballanced
+@@ -1 +1 @@
+-Subproject commit c7e22e0d9700ba4c1f5328149c88212b184508e0
++Subproject commit c7e22e0d9700ba4c1f5328149c88212b184508e0-dirty

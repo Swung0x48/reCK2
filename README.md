@@ -1,0 +1,48 @@
+# reCK2
+
+对 Virtools `CK2.dll` 的重新实现，目标是 Ballance：保留全部 CK API（源码级），内部换成“图字节码 + 状态库 + VM + JIT”，行为和原版逐位一致。
+
+A reimplementation of the Virtools CK2 runtime for Ballance: every CK API kept at source level, with behaviour graphs held as an editable bytecode, a new state store underneath, and a tiered VM (faithful interpreter, lean interpreter, JIT) that must stay bit-exact with the original game.
+
+**现在的状态：设计阶段，没有产品代码。** 仓库里是设计文档、调研笔记、实测结果，以及在 Ballanced 上做的原型和测量脚本。
+
+## 从哪看起
+
+- [`HANDOFF.md`](HANDOFF.md)：做到哪了、已定的决定、还开着的问题、下一步。
+- [`docs/script-engine-design-v3.md`](docs/script-engine-design-v3.md)：当前的设计（第三版）。
+- [`docs/script-engine-design.md`](docs/script-engine-design.md)、[`docs/script-engine-design-v1.md`](docs/script-engine-design-v1.md)：前两版。骨架已被取代，其中的 CK 语义规则、前端、效果签名、补丁、接入清单仍被第三版引用。
+
+## 目录
+
+```
+docs/
+  script-engine-design-v3.md      当前设计
+  script-engine-design.md         第二版（顶部有“已被取代”的说明）
+  script-engine-design-v1.md      第一版
+  notes/                          调研和原型记录
+    ck-scheduling.md                CK 的调度规则（Ballanced CK2 源码，带文件:行）
+    script-walks-inventory.md       BallanceMMO 现有的脚本遍历和补丁清单
+    ck-static-plan.md               加载时静态执行计划（S1）的记录
+    native-energy-prototype.md      Gameplay_Energy 原生原型（第 1、2 档）
+    compact-energy-poc.md           Gameplay_Energy 手写紧凑帧：结果和拆解
+    server-particle-light.md        服务端粒子轻量更新的记录
+  measurements/                   实测
+    RESULTS.md / COMPARE.md / PROFILE.md / summary2.txt   和 ballance-tas、原版的耗时对比
+    prototype-census/               L1–L13 用到的积木块原型普查
+experiments/                      在 Ballanced / BallanceMMO 实验树上做的东西，不是产品代码
+  patches/                          原型和诊断的补丁（对 Ballanced CK2、BuildingBlocks、BallanceMMO）
+  poc/                              手写紧凑帧的源码和核对结果
+  scripts/                          打补丁、构建、跑测量、汇总用的脚本
+```
+
+`experiments/scripts` 里的脚本带着写死的本机路径（`D:\repos\...`、`C:\Users\USERNAME\...`），是做过什么的记录，换机器要改路径才能跑。运行输出、二进制、公测 journal 不在仓库里。
+
+## 相关项目和许可
+
+- [Ballanced](https://github.com/doyaGu/Ballanced)（MIT）及其 CK2、BuildingBlocks（Apache-2.0）：现有的 CK2 源码级重建。`experiments/patches` 里对它们的补丁含有它们的源码片段，按各自的许可使用。
+- [BallanceMMO](https://github.com/Swung0x48/BallanceMMO)（BSD-3-Clause）。
+- [BallanceModLoaderPlus](https://github.com/doyaGu/BallanceModLoaderPlus)：mod 加载器，新的 CK / BML SDK 要对接它。
+- [libnmo](https://github.com/doyaGu/libnmo)（MIT）：`.nmo` 文件读写，计划用作文件前端。
+- [ballance-tas](https://github.com/bzy-nya/ballance-tas)：没有许可证文件。这里只记录从它的文档和结构读到的事实，没有使用它的代码。
+
+本仓库自己的许可证还没有定。
