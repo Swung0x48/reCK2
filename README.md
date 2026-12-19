@@ -16,6 +16,8 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
+用多配置的生成器（Visual Studio）时，构建加 `--config <配置>`，测试加 `-C <配置>`。
+
 ## 从哪看起
 
 - [`HANDOFF.md`](HANDOFF.md)：做到哪了、已定的决定、还开着的问题、下一步。
