@@ -359,7 +359,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 
 ### 8.2 图状态镜像
 
-按固定的顺序把一个根脚本的状态逐项列出来，每项一个值（`include/reck2/state/mirror.hpp`）。它是和 Ballanced 对照的共同语言：Ballanced 里的导出器（第一轮 S8）照同样的顺序列出同样的项，两边逐项比。
+按固定的顺序把一个根脚本的状态逐项列出来，每项一个值（`include/reck2/state/mirror.hpp`）。它是和 Ballanced 对照的共同语言：Ballanced 里的导出器（第一轮 S8，`tools/oracle/CKDiagOracle.cpp`，文件格式见 [`oracle-trace.md`](oracle-trace.md)）照同样的顺序列出同样的项，两边逐项比。
 
 **顺序。** 从根脚本开始，对每个行为依次列：
 
@@ -471,7 +471,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - **走法之外、调度能碰到的条目**（S7 定）：状态库只给走法走到的条目状态（§8.1）。CK 的调度会写到走法之外：`FindNextBehaviorsToExecute` 激活链接的终点 IO，给它的所属行为设 ACTIVE 和 RESERVED0 并压栈，不看它在不在 `m_SubBehaviors` 里，图循环随后执行它（整棵子树）；`CheckBehaviorActivity` 设终点 IO 所属行为的 ACTIVE；`CheckIOsActivation` 读并清 `m_SubBehaviorLinks` 里每个链接的起点 IO，激活没有延迟的链接的终点 IO，终点是输入 IO 时给它的所属行为设 ACTIVE（都在 `CKBehavior.cpp`）。`RemoveSubBehavior(int)` 只从子行为列表拿掉，留下指向它的链接，所以这些条目可以不在任何走法里。S7 定下的是最保守的做法（§8.4）：没有状态的链接跳过，没有状态的行为不入栈、不执行，状态读作全清、写被丢掉；这和 CK 不同。要照 CK 做，得让状态库在调度第一次碰到这样的条目时给它状态（放在当前根脚本的块里、不进镜像），等 S9 的真实数据说明这种图是否出现再定。
 - **运算函数什么时候绑定**（S6）：CK 在 `CKParameterOperation::Update`（加载时 `HierarchyPostLoad`、`Reconstruct`）查一次函数并记下，之后 `DoOperation` 只用记下的；值模块每次求值时重新查。之后改了参数类型（`SetType`）或登记表时两者不同。每次查也有代价：查不到时的回退是类型链深度的指数，CK 每次 `Update` 付一次，这里每次读都付（对调的运算先完整地查不到一次，没有函数的运算两次都查不到）；没登记过的运算 GUID 两边都马上返回。真实的积木跑起来以前，绑定要挪到加载时。要不要在程序或状态里记下绑定，等有真实数据再定。
 - **值模块没做的**（S6）：`GetStringValue` / `SetStringValue`（每个类型的字符串函数）、`CreateDefaultFunction` / `DeleteFunction`、`SetType` 重置值、`Custom` 以外的那几种复制函数（结构、集合、曲线、存读）的内容、对象参数的 `GetValueObject`。参数的禁用位只是状态库里的一位，值模块不看它（CK 也不看，`IsInputParameterEnabled` 由积木块自己查）。
-- 镜像里加的种类 8–10（输入参数、目标参数、参数运算的两个输入的禁用位）超出了第一轮计划写的顺序；S8 的导出器要照 §8.2 列出它们。
+- ~~镜像里加的种类 8–10（输入参数、目标参数、参数运算的两个输入的禁用位）超出了第一轮计划写的顺序；S8 的导出器要照 §8.2 列出它们~~：已做（S8），导出器照 §8.2 的走法和编码列出全部 11 种项，只有一处不同：值是宿主指针或原始缓冲区的参数（不透明类型）只写状态位和长度，见 [`oracle-trace.md`](oracle-trace.md) §4.1。
 - ~~二进制的具体字段布局~~：已定（S4），见 §5。文本转储只输出，没有语法和解析器；要不要能读回来，等有用的地方再定。
 - 每个根脚本、和编号无关的结构哈希（设计文档“编译单元”要的那个）：§5 的哈希是整个模块的，和编号有关，不能直接当它用。
 - 对象引用类型的参数值（指向实体、数组等）怎么编码：这要等世界对象进状态库那一步的设计。

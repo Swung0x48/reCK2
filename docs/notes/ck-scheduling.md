@@ -227,8 +227,9 @@ set; `CheckBehaviorActivity` still runs. The stack index is reset at the next `C
 `RESERVED0` is only cleared when they are popped again, so a block left queued and **not** active next frame will
 not be queued by `FindNextBehaviorsToExecute` until something re-pushes it via `CheckIOsActivation` (Ballanced
 behaviour; edge case). `maxIterations = m_BehaviorMaxIteration`, default 8000 (`CKBehaviorManager.cpp:249`), loaded
-from the file's manager chunk if present (`:192-202`; Ballance's value **not determined**, the chunk is only saved
-when it differs from 8000, `:181-183`). BallanceMMO never sets it (grep).
+from the file's manager chunk if present (`:192-202`; the chunk is only saved when it differs from 8000, `:181-183`).
+BallanceMMO never sets it (grep), but Ballance's files do: the S8 oracle trace reads a value other than 8000 after the
+level loads (its `max_iteration` line, docs/spec/oracle-trace.md section 3), so a replay takes it from there.
 
 ### 2.5 `CheckBehaviorActivity` (`:2591-2647`) - end-of-graph delayed links and activity
 

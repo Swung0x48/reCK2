@@ -1,0 +1,821 @@
+// DIAG ONLY (BMMO_DIAG_ORACLE): the reCK2 oracle trace.
+//
+// This file is copied into a Ballanced CK2 source tree by reCK2's
+// tools/oracle/apply_oracle_trace.py; it is not part of reCK2's own build. The
+// file it writes is described in reCK2's docs/spec/oracle-trace.md. Off unless
+// the host calls CKContext::DiagOracleEnable.
+//
+// For every root script (a behaviour without a parent) and every
+// CKBehavior::Execute on it, the trace has one record: what changed in the
+// root's graph state mirror (reCK2 docs/spec/graph-bytecode.md section 8.2)
+// since its last execution, every building-block function call with its
+// return value and the mirror items it changed, and what the whole execution
+// changed. The structure of a root is written when it is first executed and
+// again before any execution at which it differs from the last one written.
+
+#include "CKContext.h"
+#include "CKBehavior.h"
+#include "CKBehaviorIO.h"
+#include "CKBehaviorLink.h"
+#include "CKBehaviorManager.h"
+#include "CKBehaviorPrototype.h"
+#include "CKBeObject.h"
+#include "CKGlobals.h"
+#include "CKParameter.h"
+#include "CKParameterIn.h"
+#include "CKParameterOut.h"
+#include "CKParameterLocal.h"
+#include "CKParameterOperation.h"
+#include "CKParameterManager.h"
+#include "CKTimeManager.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+namespace {
+
+// State-bit masks of the two flag words (graph-bytecode.md section 2, the flag
+// split; reCK2 include/reck2/program/flags.hpp). The mirror holds only state
+// bits; the structure only program bits.
+const CKDWORD kBehaviorState = 0x90F00041;  // ACTIVE, WAITSFORMESSAGE, RESERVED0, EXECUTEDLASTFRAME, next-frame bits, LAUNCHEDONCE
+const CKDWORD kIoState = 0x40000000;        // CK_BEHAVIORIO_ACTIVE
+const CKDWORD kLinkState = 0x20000000;      // CK_BEHAVIORLINK_ACTIVATEDLASTFRAME
+const CKDWORD kParamInState = 0x01000000;   // CK_PARAMETERIN_DISABLED
+const CKDWORD kParamState = 0x09000000;     // CK_PARAMETEROUT_DISABLED | CK_PARAMETEROUT_DELETEAFTERUSE
+
+// Mirror item kinds (reCK2 include/reck2/state/mirror.hpp ItemKind).
+enum : unsigned char {
+    kFlags = 0, kInIo = 1, kOutIo = 2, kLocal = 3, kOut = 4, kLink = 5, kOpOut = 6, kBook = 7,
+    kParamIn = 8, kTarget = 9, kOpIn = 10
+};
+
+// Parameter types whose value is a host pointer or a raw buffer: the trace
+// gives such a value only as its state bits and its length (n1-core.md S8).
+// A type derived from one of these counts too.
+const CKGUID kOpaqueTypes[] = {
+    CKPGUID_POINTER, CKPGUID_VOIDBUF, CKPGUID_STATECHUNK, CKPGUID_OBJECTARRAY, CKPGUID_2DCURVE,
+    CKPGUID_COPYDEPENDENCIES, CKPGUID_DELETEDEPENDENCIES, CKPGUID_REPLACEDEPENDENCIES, CKPGUID_SAVEDEPENDENCIES,
+};
+
+struct Item {
+    unsigned char kind;
+    const void *ptr;     // the entry at this position (null for an empty slot); only compared, never followed
+    unsigned off, len;   // value bytes in Mirror::bytes
+};
+
+struct Mirror {
+    std::vector<Item> items;
+    std::vector<unsigned char> bytes;
+    void clear() { items.clear(); bytes.clear(); }
+};
+
+bool SameLayout(const Mirror &a, const Mirror &b) {
+    if (a.items.size() != b.items.size()) return false;
+    for (size_t i = 0; i < a.items.size(); ++i)
+        if (a.items[i].kind != b.items[i].kind || a.items[i].ptr != b.items[i].ptr) return false;
+    return true;
+}
+
+bool SameValue(const Mirror &a, const Mirror &b, size_t i) {
+    const Item &x = a.items[i], &y = b.items[i];
+    return x.len == y.len && (x.len == 0 || memcmp(&a.bytes[x.off], &b.bytes[y.off], x.len) == 0);
+}
+
+void AppendHex(std::string &out, const unsigned char *p, unsigned n) {
+    static const char digits[] = "0123456789abcdef";
+    if (!n) { out += '-'; return; }
+    for (unsigned i = 0; i < n; ++i) { out += digits[p[i] >> 4]; out += digits[p[i] & 15]; }
+}
+
+void AppendF(std::string &out, const char *fmt, ...) {
+    char buf[256];
+    va_list ap;
+    va_start(ap, fmt);
+    const int n = vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    if (n > 0) out.append(buf, (size_t)std::min(n, (int)sizeof(buf) - 1));
+}
+
+// A name: "-" for NULL, else quoted with every byte outside 0x21-0x7E, '%'
+// and '"' written as %XX.
+void AppendName(std::string &out, const char *name) {
+    if (!name) { out += '-'; return; }
+    out += '"';
+    for (const unsigned char *p = (const unsigned char *)name; *p; ++p) {
+        if (*p < 0x21 || *p > 0x7E || *p == '%' || *p == '"') AppendF(out, "%%%02X", *p);
+        else out += (char)*p;
+    }
+    out += '"';
+}
+
+void AppendGuid(std::string &out, CKGUID g) { AppendF(out, "%08x:%08x", (unsigned)g.d1, (unsigned)g.d2); }
+
+struct Root {
+    int num = 0;
+    CK_ID id = 0;
+    CKBehavior *beh = nullptr;   // only compared, never followed after the root is gone
+    long long execs = 0;
+    std::string structure;       // the structure text of the last struct block (or the last comparison)
+    bool hasStruct = false;
+    Mirror post;                 // the mirror after the last complete execution
+    bool hasPost = false;
+    bool force = false;          // the next record must start with a full structure and mirror
+    bool dropped = false;
+    bool open = false;
+};
+
+struct Open {
+    Root *root;
+    CKBehavior *beh;
+    long long seq;
+    std::string buf;
+    std::string startStruct;
+    Mirror pre, cur, tmp;
+    Mirror recon;     // pre with every recorded call change applied: what the records say so far
+    int depth = 0;    // block calls open in this record (only depth 0 -> 1 is recorded)
+    int calls = 0;
+    bool broken = false;
+    int dropRoot = -1;  // the root number to drop after this record's end line
+};
+
+}  // namespace
+
+// Friend of CKBehavior, CKBehaviorIO and CKBehaviorLink (the patch adds the declarations).
+struct CKDiagOracle {
+    CKContext *ctx = nullptr;
+    FILE *f = nullptr;
+    std::map<CK_ID, Root> roots;
+    std::vector<Open> stack;
+    std::vector<size_t> callRecords;   // per open block call: the record count when it began
+    std::unordered_set<CKParameterTypeDesc *> typesWritten;
+    std::unordered_map<CKParameterTypeDesc *, bool> opaque;
+    int nextRoot = 0;
+    int maxIteration = -1;   // the behaviour manager's iteration limit last written
+    long long seq = 0;
+    long long nExecs = 0, nCalls = 0, nRewrites = 0, nBreaks = 0, nEdited = 0, nDrops = 0, nGone = 0, nUntraced = 0;
+
+    // scratch for the walks
+    std::unordered_set<CKBehavior *> reached;
+    std::vector<std::pair<const void *, char>> entries;
+    std::unordered_map<const void *, int> numbers;
+    std::vector<CKObject *> externals;
+    std::unordered_set<CKObject *> externalSet;
+    std::vector<CKParameterTypeDesc *> typesSeen;
+
+    bool IsOpaque(CKParameterTypeDesc *t);
+    void Walk(CKBehavior *root, Mirror &m);
+    void WalkBehavior(CKBehavior *b, Mirror &m);
+    void PushU32(Mirror &m, CKDWORD v) { for (int i = 0; i < 4; ++i) m.bytes.push_back((unsigned char)(v >> (8 * i))); }
+    void Begin(Mirror &m, unsigned char kind, const void *ptr) { m.items.push_back({kind, ptr, (unsigned)m.bytes.size(), 0}); }
+    void End(Mirror &m) { m.items.back().len = (unsigned)m.bytes.size() - m.items.back().off; }
+    void ParamItem(Mirror &m, unsigned char kind, CKParameter *p);
+    void ParamInItem(Mirror &m, unsigned char kind, CKParameterIn *p);
+
+    void Structure(CKBehavior *root, std::string &out);
+    void Collect(CKBehavior *b);
+    void Add(const void *p, char type) { if (p && numbers.emplace(p, (int)entries.size()).second) entries.push_back({p, type}); }
+    void Ref(std::string &out, CKObject *o);
+    void RefList(std::string &out, const char *key, XSObjectPointerArray &list);
+    void RefList(std::string &out, const char *key, XObjectPointerArray &list);
+    void Type(std::string &out, CKParameterTypeDesc *t, CKGUID g);
+    void Common(std::string &out, CKObject *o, CKDWORD programFlags);
+
+    void WriteMirror(std::string &out, const char *tag, const Mirror &m);
+    void WriteDiff(std::string &out, char tag, const Mirror &from, const Mirror &to, Mirror *recon = nullptr);
+    void WriteTypes();
+    void WriteFinal(Root &r, const char *how);
+    void Break(Open &x, const char *reason);
+    void Finish(bool returned, int result);
+    Root *Find(CKBehavior *beh);
+    unsigned Tick();
+};
+
+bool CKDiagOracle::IsOpaque(CKParameterTypeDesc *t) {
+    if (!t) return false;
+    auto it = opaque.find(t);
+    if (it != opaque.end()) return it->second;
+    CKParameterManager *pm = ctx->GetParameterManager();
+    bool v = false;
+    for (const CKGUID &g : kOpaqueTypes)
+        if (t->Guid == g || pm->IsDerivedFrom(t->Guid, g)) v = true;
+    opaque[t] = v;
+    return v;
+}
+
+// Item values of graph-bytecode.md section 8.2, kinds 3, 4, 6: the u32 state
+// bits, then the value bytes (CKParameter::m_Buffer, m_Size), read without
+// update so no operation runs. An opaque type gives the length instead.
+void CKDiagOracle::ParamItem(Mirror &m, unsigned char kind, CKParameter *p) {
+    Begin(m, kind, p);
+    if (p) {
+        PushU32(m, p->GetObjectFlags() & kParamState);
+        const int size = p->GetDataSize();
+        if (IsOpaque(p->GetParameterType())) {
+            PushU32(m, (CKDWORD)size);
+        } else {
+            const unsigned char *data = (const unsigned char *)p->GetReadDataPtr(FALSE);
+            if (data && size > 0) m.bytes.insert(m.bytes.end(), data, data + size);
+        }
+    }
+    End(m);
+}
+
+void CKDiagOracle::ParamInItem(Mirror &m, unsigned char kind, CKParameterIn *p) {
+    Begin(m, kind, p);
+    if (p) PushU32(m, p->GetObjectFlags() & kParamInState);
+    End(m);
+}
+
+// Position of the first `p` in `list`, 0xFFFFFFFF when it is not there.
+static_assert(sizeof(CKDWORD) == 4, "u32");
+template <class List> static CKDWORD PositionIn(List &list, const void *p) {
+    for (int i = 0; i < list.Size(); ++i)
+        if ((const void *)list[i] == p) return (CKDWORD)i;
+    return 0xFFFFFFFF;
+}
+
+// The walk of graph-bytecode.md section 8.2 (reCK2 src/state/mirror.cpp),
+// step by step: each behaviour once (the root counts as reached), empty slots
+// as empty items, the graph part only when there is m_GraphData.
+void CKDiagOracle::WalkBehavior(CKBehavior *b, Mirror &m) {
+    Begin(m, kFlags, b); PushU32(m, b->m_Flags & kBehaviorState); End(m);
+    for (int i = 0; i < b->m_InputArray.Size(); ++i) {
+        CKBehaviorIO *io = (CKBehaviorIO *)b->m_InputArray[i];
+        Begin(m, kInIo, io); if (io) PushU32(m, io->GetObjectFlags() & kIoState); End(m);
+    }
+    for (int i = 0; i < b->m_OutputArray.Size(); ++i) {
+        CKBehaviorIO *io = (CKBehaviorIO *)b->m_OutputArray[i];
+        Begin(m, kOutIo, io); if (io) PushU32(m, io->GetObjectFlags() & kIoState); End(m);
+    }
+    for (int i = 0; i < b->m_LocalParameter.Size(); ++i) ParamItem(m, kLocal, (CKParameter *)b->m_LocalParameter[i]);
+    for (int i = 0; i < b->m_OutParameter.Size(); ++i) ParamItem(m, kOut, (CKParameter *)b->m_OutParameter[i]);
+    for (int i = 0; i < b->m_InParameter.Size(); ++i) ParamInItem(m, kParamIn, (CKParameterIn *)b->m_InParameter[i]);
+    if (b->m_InputTargetParam) ParamInItem(m, kTarget, (CKParameterIn *)ctx->GetObject(b->m_InputTargetParam));
+    BehaviorGraphData *g = b->m_GraphData;
+    if (!g) return;
+    for (int i = 0; i < g->m_SubBehaviorLinks.Size(); ++i) {
+        CKBehaviorLink *l = (CKBehaviorLink *)g->m_SubBehaviorLinks[i];
+        Begin(m, kLink, l);
+        if (l) {
+            const unsigned short countdown = (unsigned short)(short)l->GetActivationDelay();
+            m.bytes.push_back((unsigned char)countdown);
+            m.bytes.push_back((unsigned char)(countdown >> 8));
+            PushU32(m, l->GetOldFlags());
+            PushU32(m, l->GetObjectFlags() & kLinkState);
+        }
+        End(m);
+    }
+    Begin(m, kBook, b);
+    PushU32(m, (CKDWORD)g->m_Links.Size());
+    for (int i = 0; i < g->m_Links.Size(); ++i) PushU32(m, PositionIn(g->m_SubBehaviorLinks, g->m_Links[i]));
+    PushU32(m, (CKDWORD)g->m_BehaviorIteratorIndex);
+    for (int i = 0; i < (int)g->m_BehaviorIteratorIndex; ++i) PushU32(m, PositionIn(g->m_SubBehaviors, g->m_BehaviorIterators[i]));
+    End(m);
+    for (int i = 0; i < g->m_Operations.Size(); ++i) {
+        CKParameterOperation *op = (CKParameterOperation *)g->m_Operations[i];
+        if (!op) {
+            Begin(m, kOpOut, nullptr); End(m);
+            Begin(m, kOpIn, nullptr); End(m);
+            Begin(m, kOpIn, nullptr); End(m);
+            continue;
+        }
+        ParamItem(m, kOpOut, op->GetOutParameter());
+        ParamInItem(m, kOpIn, op->GetInParameter1());
+        ParamInItem(m, kOpIn, op->GetInParameter2());
+    }
+    for (int i = 0; i < g->m_SubBehaviors.Size(); ++i) {
+        CKBehavior *sub = (CKBehavior *)g->m_SubBehaviors[i];
+        if (sub && reached.insert(sub).second) WalkBehavior(sub, m);
+    }
+}
+
+void CKDiagOracle::Walk(CKBehavior *root, Mirror &m) {
+    m.clear();
+    reached.clear();
+    reached.insert(root);
+    WalkBehavior(root, m);
+}
+
+// ---- structure -----------------------------------------------------------------
+// One line per entry in the order the walk meets them (each entry once), then
+// one line per object outside the walk that an entry refers to.
+
+void CKDiagOracle::Collect(CKBehavior *b) {
+    Add(b, 'B');
+    for (int i = 0; i < b->m_InputArray.Size(); ++i) Add(b->m_InputArray[i], 'I');
+    for (int i = 0; i < b->m_OutputArray.Size(); ++i) Add(b->m_OutputArray[i], 'I');
+    for (int i = 0; i < b->m_LocalParameter.Size(); ++i) Add(b->m_LocalParameter[i], 'l');
+    for (int i = 0; i < b->m_OutParameter.Size(); ++i) Add(b->m_OutParameter[i], 'o');
+    for (int i = 0; i < b->m_InParameter.Size(); ++i) Add(b->m_InParameter[i], 'i');
+    if (b->m_InputTargetParam) Add(ctx->GetObject(b->m_InputTargetParam), 'i');
+    BehaviorGraphData *g = b->m_GraphData;
+    if (!g) return;
+    for (int i = 0; i < g->m_SubBehaviorLinks.Size(); ++i) Add(g->m_SubBehaviorLinks[i], 'L');
+    for (int i = 0; i < g->m_Operations.Size(); ++i) {
+        CKParameterOperation *op = (CKParameterOperation *)g->m_Operations[i];
+        if (!op) continue;
+        Add(op, 'O');
+        Add(op->GetOutParameter(), 'o');
+        Add(op->GetInParameter1(), 'i');
+        Add(op->GetInParameter2(), 'i');
+    }
+    for (int i = 0; i < g->m_SubBehaviors.Size(); ++i) {
+        CKBehavior *sub = (CKBehavior *)g->m_SubBehaviors[i];
+        if (sub && reached.insert(sub).second) Collect(sub);
+    }
+}
+
+// "#n" for an entry of this structure, "x<CK_ID>" for an object outside it,
+// "0" for NULL.
+void CKDiagOracle::Ref(std::string &out, CKObject *o) {
+    if (!o) { out += '0'; return; }
+    auto it = numbers.find(o);
+    if (it != numbers.end()) { AppendF(out, "#%d", it->second); return; }
+    AppendF(out, "x%u", (unsigned)o->GetID());
+    if (externalSet.insert(o).second) externals.push_back(o);
+}
+
+void CKDiagOracle::RefList(std::string &out, const char *key, XSObjectPointerArray &list) {
+    AppendF(out, "\t%s=", key);
+    if (!list.Size()) { out += '-'; return; }
+    for (int i = 0; i < list.Size(); ++i) { if (i) out += ','; Ref(out, list[i]); }
+}
+
+void CKDiagOracle::RefList(std::string &out, const char *key, XObjectPointerArray &list) {
+    AppendF(out, "\t%s=", key);
+    if (!list.Size()) { out += '-'; return; }
+    for (int i = 0; i < list.Size(); ++i) { if (i) out += ','; Ref(out, list[i]); }
+}
+
+void CKDiagOracle::Type(std::string &out, CKParameterTypeDesc *t, CKGUID g) {
+    out += "\ttype=";
+    AppendGuid(out, g);
+    if (t && std::find(typesSeen.begin(), typesSeen.end(), t) == typesSeen.end()) typesSeen.push_back(t);
+}
+
+void CKDiagOracle::Common(std::string &out, CKObject *o, CKDWORD programFlags) {
+    AppendF(out, "\tid=%u\tname=", (unsigned)o->GetID());
+    AppendName(out, o->GetName());
+    AppendF(out, "\toflags=%08x", (unsigned)programFlags);
+}
+
+void CKDiagOracle::Structure(CKBehavior *root, std::string &out) {
+    entries.clear(); numbers.clear(); externals.clear(); externalSet.clear(); typesSeen.clear();
+    reached.clear();
+    reached.insert(root);
+    Collect(root);
+    for (size_t n = 0; n < entries.size(); ++n) {
+        CKObject *o = (CKObject *)entries[n].first;
+        switch (entries[n].second) {
+        case 'B': {
+            CKBehavior *b = (CKBehavior *)o;
+            AppendF(out, "B\t#%d", (int)n);
+            Common(out, b, b->GetObjectFlags());
+            const char *kind = b->m_GraphData ? "graph" : b->m_BlockData ? "function" : "none";
+            AppendF(out, "\tkind=%s\tflags=%08x\tprio=%d\tcclass=%d\towner=%u\tparent=", kind,
+                    (unsigned)(b->m_Flags & ~kBehaviorState), b->m_Priority, (int)b->m_CompatibleClassID, (unsigned)b->m_Owner);
+            Ref(out, ctx->GetObject(b->m_BehParent));
+            out += "\ttarget=";
+            if (b->m_InputTargetParam) {
+                CKObject *t = ctx->GetObject(b->m_InputTargetParam);
+                if (t) Ref(out, t); else out += "stale";
+            } else out += '0';
+            BehaviorBlockData *d = b->m_BlockData;
+            out += "\tproto=";
+            AppendGuid(out, d ? d->m_Guid : CKGUID());
+            AppendF(out, "\tver=%x", d ? (unsigned)d->m_Version : 0u);
+            // Which function the block calls (CKBehavior::ExecuteFunction calls
+            // nothing when there is none): its prototype's, none, or another
+            // one set with SetFunction ("host").
+            CKBehaviorPrototype *proto = d ? CKGetPrototypeFromGuid(d->m_Guid) : nullptr;
+            const char *fn = !d || !d->m_Function ? "none" : proto && proto->GetFunction() == d->m_Function ? "proto" : "host";
+            const char *cb = !d || !d->m_Callback ? "none" : proto && proto->GetBehaviorCallbackFct() == d->m_Callback ? "proto" : "host";
+            AppendF(out, "\tfn=%s\tcb=%s\tcbmask=%x", fn, cb, d ? (unsigned)d->m_CallbackMask : 0u);
+            RefList(out, "in", b->m_InputArray);
+            RefList(out, "out", b->m_OutputArray);
+            RefList(out, "pin", b->m_InParameter);
+            RefList(out, "pout", b->m_OutParameter);
+            RefList(out, "loc", b->m_LocalParameter);
+            if (BehaviorGraphData *g = b->m_GraphData) {
+                RefList(out, "subs", g->m_SubBehaviors);
+                RefList(out, "links", g->m_SubBehaviorLinks);
+                RefList(out, "ops", g->m_Operations);
+            } else {
+                out += "\tsubs=-\tlinks=-\tops=-";
+            }
+            break;
+        }
+        case 'I': {
+            CKBehaviorIO *io = (CKBehaviorIO *)o;
+            AppendF(out, "I\t#%d", (int)n);
+            Common(out, io, io->GetObjectFlags() & ~kIoState);
+            out += "\towner=";
+            Ref(out, io->m_OwnerBehavior);
+            RefList(out, "links", io->m_Links);
+            break;
+        }
+        case 'L': {
+            CKBehaviorLink *l = (CKBehaviorLink *)o;
+            AppendF(out, "L\t#%d", (int)n);
+            Common(out, l, l->GetObjectFlags() & ~kLinkState);
+            out += "\tstart=";
+            Ref(out, l->GetInBehaviorIO());
+            out += "\tend=";
+            Ref(out, l->GetOutBehaviorIO());
+            AppendF(out, "\tdelay=%d", l->GetInitialActivationDelay());
+            break;
+        }
+        case 'i': {
+            CKParameterIn *p = (CKParameterIn *)o;
+            AppendF(out, "Pi\t#%d", (int)n);
+            Common(out, p, p->GetObjectFlags() & ~kParamInState);
+            Type(out, ctx->GetParameterManager()->GetParameterTypeDescription(p->GetGUID()), p->GetGUID());
+            out += "\towner=";
+            Ref(out, p->GetOwner());
+            out += "\tsource=";
+            if (p->GetSharedSource()) Ref(out, p->GetSharedSource());
+            else Ref(out, p->GetDirectSource());
+            break;
+        }
+        case 'o':
+        case 'l': {
+            CKParameter *p = (CKParameter *)o;
+            const bool isOut = p->GetClassID() == CKCID_PARAMETEROUT;
+            AppendF(out, "%s\t#%d", isOut ? "Po" : "Pl", (int)n);
+            Common(out, p, p->GetObjectFlags() & ~kParamState);
+            Type(out, p->GetParameterType(), p->GetGUID());
+            out += "\towner=";
+            Ref(out, p->GetOwner());
+            if (isOut) {
+                CKParameterOut *po = (CKParameterOut *)p;
+                out += "\tdests=";
+                if (!po->GetDestinationCount()) out += '-';
+                for (int k = 0; k < po->GetDestinationCount(); ++k) { if (k) out += ','; Ref(out, po->GetDestination(k)); }
+            }
+            break;
+        }
+        case 'O': {
+            CKParameterOperation *op = (CKParameterOperation *)o;
+            AppendF(out, "O\t#%d", (int)n);
+            Common(out, op, op->GetObjectFlags());
+            out += "\top=";
+            AppendGuid(out, op->GetOperationGuid());
+            out += "\tin1=";
+            Ref(out, op->GetInParameter1());
+            out += "\tin2=";
+            Ref(out, op->GetInParameter2());
+            out += "\tout=";
+            Ref(out, op->GetOutParameter());
+            out += "\towner=";
+            Ref(out, op->GetOwner());
+            break;
+        }
+        }
+        out += '\n';
+    }
+    for (size_t k = 0; k < externals.size(); ++k) {
+        CKObject *o = externals[k];
+        AppendF(out, "X\tx%u\tclass=%d\tname=", (unsigned)o->GetID(), (int)o->GetClassID());
+        AppendName(out, o->GetName());
+        out += '\n';
+    }
+}
+
+// ---- writing -------------------------------------------------------------------
+
+void CKDiagOracle::WriteTypes() {
+    std::string out;
+    for (CKParameterTypeDesc *t : typesSeen) {
+        if (!typesWritten.insert(t).second) continue;
+        out += "type\t";
+        AppendGuid(out, t->Guid);
+        out += "\tname=";
+        AppendName(out, t->TypeName.Str());
+        AppendF(out, "\tsize=%d\tflags=%x\tderived=", t->DefaultSize, (unsigned)t->dwFlags);
+        AppendGuid(out, t->DerivedFrom);
+        AppendF(out, "\topaque=%d\n", IsOpaque(t) ? 1 : 0);
+    }
+    if (!out.empty()) fwrite(out.data(), 1, out.size(), f);
+}
+
+void CKDiagOracle::WriteMirror(std::string &out, const char *tag, const Mirror &m) {
+    AppendF(out, "%s\t%u\n", tag, (unsigned)m.items.size());
+    for (size_t i = 0; i < m.items.size(); ++i) {
+        AppendF(out, "m\t%u\t%u\t", (unsigned)i, (unsigned)m.items[i].kind);
+        AppendHex(out, m.bytes.data() + m.items[i].off, m.items[i].len);
+        out += '\n';
+    }
+    out += "endmirror\n";
+}
+
+// Lines for the items whose value in `to` differs from `from`. With `recon`,
+// each such item also gets the new value there.
+void CKDiagOracle::WriteDiff(std::string &out, char tag, const Mirror &from, const Mirror &to, Mirror *recon) {
+    for (size_t i = 0; i < to.items.size(); ++i) {
+        if (SameValue(from, to, i)) continue;
+        const Item &it = to.items[i];
+        AppendF(out, "%c\t%u\t", tag, (unsigned)i);
+        AppendHex(out, to.bytes.data() + it.off, it.len);
+        out += '\n';
+        if (recon) {
+            recon->items[i].off = (unsigned)recon->bytes.size();
+            recon->items[i].len = it.len;
+            recon->bytes.insert(recon->bytes.end(), to.bytes.begin() + it.off, to.bytes.begin() + it.off + it.len);
+        }
+    }
+}
+
+void CKDiagOracle::WriteFinal(Root &r, const char *how) {
+    if (r.dropped) return;
+    std::string out;
+    AppendF(out, "final\t%d\t%s\n", r.num, r.hasPost ? how : "none");
+    if (r.hasPost) WriteMirror(out, "mirror", r.post);
+    fwrite(out.data(), 1, out.size(), f);
+}
+
+// The record cannot be compared from here on: a `break` line at this point of
+// the record, and nothing more but its `end`.
+void CKDiagOracle::Break(Open &x, const char *reason) {
+    if (x.broken) return;
+    x.broken = true;
+    ++nBreaks;
+    AppendF(x.buf, "break\t%s\n", reason);
+}
+
+// Closes the top record and writes it. `returned` is false for a record whose
+// Execute never reached its end hook: an exception unwound it and was caught
+// further out (CKBehavior::ExecuteFunction catches every exception of a block
+// function).
+void CKDiagOracle::Finish(bool returned, int result) {
+    Open x = std::move(stack.back());
+    stack.pop_back();
+    Root *r = x.root;
+    if (r) r->open = false;
+    if (!returned) Break(x, "the execution left Execute without passing its end");
+    if (!x.broken) {
+        Walk(x.beh, x.tmp);
+        if (!SameLayout(x.pre, x.tmp)) {
+            Break(x, "the structure changed outside the block calls");
+        } else {
+            // Against what the records say so far (pre and the call changes),
+            // so that applying every line of the record gives the post state.
+            WriteDiff(x.buf, 'p', x.recon, x.tmp);
+            std::string endStruct;
+            Structure(x.beh, endStruct);
+            WriteTypes();
+            if (endStruct != x.startStruct) {
+                x.buf += "edited\n";
+                ++nEdited;
+                if (r) r->force = true;
+            }
+            if (r) { r->post = std::move(x.tmp); r->hasPost = true; }
+        }
+    }
+    if (x.broken && r) { r->force = true; r->hasPost = false; }
+    if (returned) AppendF(x.buf, "end\t%x\n", (unsigned)result);
+    else x.buf += "end\t-\n";
+    if (x.dropRoot >= 0) AppendF(x.buf, "drop\t%d\tthe script ran again inside its own execution\n", x.dropRoot);
+    fwrite(x.buf.data(), 1, x.buf.size(), f);
+    if (stack.empty()) fflush(f);
+}
+
+Root *CKDiagOracle::Find(CKBehavior *beh) {
+    auto it = roots.find(beh->GetID());
+    if (it != roots.end() && it->second.beh == beh) return &it->second;
+    if (it != roots.end()) {   // the CK_ID went to another object without the old one's destructor being seen
+        if (it->second.open) {
+            // The old root's record is still open: this execution is not traced.
+            ++nUntraced;
+            std::string out;
+            AppendF(out, "untraced\tid=%u\tthe CK_ID belongs to another object while the old root's record is open\n",
+                    (unsigned)beh->GetID());
+            fwrite(out.data(), 1, out.size(), f);
+            return nullptr;
+        }
+        WriteFinal(it->second, "last");
+        roots.erase(it);
+    }
+    Root &r = roots[beh->GetID()];
+    r.num = nextRoot++;
+    r.id = beh->GetID();
+    r.beh = beh;
+    std::string out;
+    AppendF(out, "root\t%d\tid=%u\tname=", r.num, (unsigned)r.id);
+    AppendName(out, beh->GetName());
+    CKBeObject *owner = beh->GetOwner();
+    AppendF(out, "\towner=%u\townername=", owner ? (unsigned)owner->GetID() : 0u);
+    AppendName(out, owner ? owner->GetName() : nullptr);
+    out += '\n';
+    fwrite(out.data(), 1, out.size(), f);
+    return &r;
+}
+
+unsigned CKDiagOracle::Tick() {
+    CKTimeManager *tm = ctx->GetTimeManager();
+    return tm ? (unsigned)tm->GetMainTickCount() : 0u;
+}
+
+static CKDiagOracle *Get(CKContext *ctx) { return (CKDiagOracle *)ctx->m_DiagOracle; }
+
+// ---- hooks (CKBehavior.cpp) ------------------------------------------------------
+
+// The top of CKBehavior::Execute on a behaviour without a parent: opens a
+// record. False when the root is not traced (dropped, or already open).
+bool CKDiagOracleRootBegin(CKBehavior *beh) {
+    CKDiagOracle *o = Get(beh->GetCKContext());
+    Root *r = o->Find(beh);
+    if (!r || r->dropped) return false;
+    if (r->open) {
+        // The script runs again inside its own execution (a block calls it):
+        // the outer record cannot say which changes are whose.
+        // The record carries a `break`; the `drop` follows its `end`.
+        for (Open &x : o->stack)
+            if (x.root == r) { o->Break(x, "the script ran again inside its own execution"); x.dropRoot = r->num; }
+        r->dropped = true;
+        ++o->nDrops;
+        return false;
+    }
+    if (CKBehaviorManager *bm = o->ctx->GetBehaviorManager()) {
+        // The limit of CKBehavior::RunIteratorStack's loop; a level can change it (CKBehaviorManager::LoadData).
+        const int limit = bm->GetBehaviorMaxIteration();
+        if (limit != o->maxIteration) {
+            o->maxIteration = limit;
+            fprintf(o->f, "max_iteration\t%d\n", limit);
+        }
+    }
+    o->stack.emplace_back();
+    Open &x = o->stack.back();
+    x.root = r;
+    x.beh = beh;
+    x.seq = ++o->seq;
+    r->open = true;
+    ++r->execs;
+    ++o->nExecs;
+    AppendF(x.buf, "exec\t%d\t%lld\tseq=%lld\ttick=%u\tin=", r->num, r->execs, x.seq, o->Tick());
+    if (o->stack.size() > 1) {
+        const Open &parent = o->stack[o->stack.size() - 2];
+        AppendF(x.buf, "%lld/%d\n", parent.seq, parent.depth > 0 ? parent.calls + 1 : -1);   // the call in progress gets the next number
+    } else {
+        x.buf += "-\n";
+    }
+    o->Walk(beh, x.pre);
+    o->Structure(beh, x.startStruct);
+    o->WriteTypes();
+    if (!r->hasStruct || r->force || x.startStruct != r->structure) {
+        AppendF(x.buf, "struct\t%s\n", r->hasStruct ? "rewrite" : "first");
+        if (r->hasStruct) ++o->nRewrites;
+        x.buf += x.startStruct;
+        x.buf += "endstruct\n";
+        o->WriteMirror(x.buf, "mirror", x.pre);
+    } else {
+        o->WriteDiff(x.buf, 'x', r->post, x.pre);
+    }
+    x.recon = x.pre;
+    r->structure = x.startStruct;
+    r->hasStruct = true;
+    r->force = false;
+    return true;
+}
+
+// The bottom of CKBehavior::Execute, after a RootBegin that returned true.
+void CKDiagOracleRootEnd(CKBehavior *beh, int result) {
+    CKDiagOracle *o = Get(beh->GetCKContext());
+    if (!o) return;
+    size_t k = o->stack.size();
+    while (k && o->stack[k - 1].beh != beh) --k;
+    if (!k) return;
+    while (o->stack.size() > k) o->Finish(false, 0);   // records above it that never reached their end
+    o->Finish(true, result);
+}
+
+// Around the block function call in CKBehavior::ExecuteFunction. True when a
+// record is open (the matching CallEnd must then be called).
+bool CKDiagOracleCallBegin(CKBehavior *beh) {
+    CKDiagOracle *o = Get(beh->GetCKContext());
+    if (o->stack.empty()) return false;
+    o->callRecords.push_back(o->stack.size());
+    Open &x = o->stack.back();
+    if (x.depth++ > 0 || x.broken) return true;   // part of an outer call, or nothing more is recorded
+    o->Walk(x.beh, x.cur);
+    return true;
+}
+
+void CKDiagOracleCallEnd(CKBehavior *beh, int result) {
+    CKDiagOracle *o = Get(beh->GetCKContext());
+    if (o->callRecords.empty()) return;
+    const size_t n = o->callRecords.back();
+    o->callRecords.pop_back();
+    while (o->stack.size() > n) o->Finish(false, 0);   // an exception inside the call unwound a nested Execute
+    if (o->stack.size() < n) return;
+    Open &x = o->stack.back();
+    if (--x.depth > 0 || x.broken) return;
+    ++x.calls;
+    ++o->nCalls;
+    int item = -1;
+    for (size_t i = 0; i < x.cur.items.size(); ++i)
+        if (x.cur.items[i].kind == kFlags && x.cur.items[i].ptr == beh) { item = (int)i; break; }
+    AppendF(x.buf, "call\t%d\t%d\tret=%x", x.calls, item, (unsigned)result);
+    if (item < 0) AppendF(x.buf, "\tid=%u", (unsigned)beh->GetID());
+    x.buf += '\n';
+    o->Walk(x.beh, x.tmp);
+    if (!SameLayout(x.cur, x.tmp)) {
+        o->Break(x, "the structure changed in this block call");
+        return;
+    }
+    o->WriteDiff(x.buf, 'c', x.cur, x.tmp, &x.recon);
+}
+
+// The top of CKBehavior::~CKBehavior: a traced root that goes away ends with
+// the mirror after its last execution. A record of it still open gets a
+// `break` and is written after this `final`.
+void CKDiagOracleDestroyed(CKBehavior *beh) {
+    CKDiagOracle *o = Get(beh->GetCKContext());
+    auto it = o->roots.find(beh->GetID());
+    if (it == o->roots.end() || it->second.beh != beh) return;
+    Root &r = it->second;
+    for (Open &x : o->stack)
+        if (x.root == &r) { o->Break(x, "the script was destroyed during its execution"); x.root = nullptr; }
+    // The number of `final gone` lines: a root with no comparable state (a
+    // break since its last clean execution) gets `final <n> none` instead.
+    if (!r.dropped && r.hasPost) ++o->nGone;
+    o->WriteFinal(r, "gone");
+    o->roots.erase(it);
+}
+
+// ---- CKContext -------------------------------------------------------------------
+
+void CKContext::DiagOracleEnable(const char *path) {
+    if (m_DiagOracle || !path || !*path) return;
+    const int plan = GetBehaviorPlanMode(), native = m_NativeMode;
+    if (plan != 0 || native != 0) {
+        fprintf(stderr, "oracle trace refused: it needs the plain interpreter (plan mode %d, native mode %d; "
+                        "set BMMO_CK_PLAN=0 and BMMO_CK_NATIVE=0)\n", plan, native);
+        return;
+    }
+    static std::atomic<int> contexts(0);   // a second context in the process writes <path>.<n>
+    const int n = contexts++;
+    std::string name = path;
+    if (n) name += "." + std::to_string(n);
+    FILE *f = fopen(name.c_str(), "wb");
+    if (!f) { fprintf(stderr, "oracle trace: cannot open %s\n", name.c_str()); return; }
+    setvbuf(f, nullptr, _IOFBF, 1 << 20);
+    CKDiagOracle *o = new CKDiagOracle;
+    o->ctx = this;
+    o->f = f;
+    std::string out = "reck2-oracle-trace\t1\n";
+    AppendF(out, "switch\tplan_mode=%d\tnative_mode=%d\n", plan, native);
+    const char *envs[] = {"BMMO_CK_PLAN", "BMMO_CK_NATIVE", "BMMO_CK_NATIVE_OPT", "BMMO_WORK_CUTS", "BMMO_REUSE_KEPT", "BMMO_DIAG_SRAND"};
+    for (const char *e : envs) {
+        const char *v = getenv(e);
+        AppendF(out, "env\t%s\t", e);
+        AppendName(out, v);
+        out += '\n';
+    }
+    out += "sort\toriginal\tXDeterministicQSort\n";
+    fwrite(out.data(), 1, out.size(), f);
+    m_DiagOracle = o;
+}
+
+void CKContext::DiagOracleClose() {
+    CKDiagOracle *o = Get(this);
+    if (!o) return;
+    std::vector<Root *> order;
+    for (auto &it : o->roots) order.push_back(&it.second);
+    std::sort(order.begin(), order.end(), [](const Root *a, const Root *b) { return a->num < b->num; });
+    for (Root *r : order) {
+        if (r->dropped) continue;
+        // Changes since the last execution, so that applying every record
+        // reaches the closing mirror; not possible when the structure changed.
+        CKBehavior *beh = (CKBehavior *)GetObject(r->id);
+        if (r->hasPost && beh == r->beh) {
+            std::string now;
+            o->Structure(beh, now);
+            if (now == r->structure) {
+                Mirror m;
+                o->Walk(beh, m);
+                std::string out;
+                AppendF(out, "tail\t%d\n", r->num);
+                o->WriteDiff(out, 'x', r->post, m);
+                fwrite(out.data(), 1, out.size(), o->f);
+                r->post = std::move(m);
+                o->WriteFinal(*r, "alive");
+                continue;
+            }
+        }
+        o->WriteFinal(*r, "last");
+    }
+    fprintf(o->f, "stats\troots=%d\texecs=%lld\tcalls=%lld\trewrites=%lld\tbreaks=%lld\tedited=%lld\tdrops=%lld\tgone=%lld\tuntraced=%lld\nendtrace\n",
+            o->nextRoot, o->nExecs, o->nCalls, o->nRewrites, o->nBreaks, o->nEdited, o->nDrops, o->nGone, o->nUntraced);
+    fclose(o->f);
+    delete o;
+    m_DiagOracle = nullptr;
+}
