@@ -17,6 +17,7 @@ A reimplementation of the Virtools CK2 runtime for Ballance: every CK API kept a
 ```
 docs/
   design.md                       设计文档
+  spec/                           规格草稿：图字节码、CK 接口逐个方法的归类
   notes/                          调研和原型记录
     ck-scheduling.md                CK 的调度规则（Ballanced CK2 源码，带文件:行）
     script-walks-inventory.md       BallanceMMO 现有的脚本遍历和补丁清单

@@ -1,0 +1,228 @@
+class	method	parameters	kind	maps to
+CKBehavior	GetType		sread	
+CKBehavior	SetType	CK_BEHAVIOR_TYPE type	edit	block.set_meta
+CKBehavior	SetFlags	CK_BEHAVIOR_FLAGS flags	edit+write	flags (program bits and state bits)
+CKBehavior	GetFlags		sread+read	flags (program bits and state bits)
+CKBehavior	ModifyFlags	CKDWORD Add, CKDWORD Remove	edit+write	flags (program bits and state bits)
+CKBehavior	UseGraph		edit	block.set_kind
+CKBehavior	UseFunction		edit	block.set_kind
+CKBehavior	IsUsingFunction		sread	
+CKBehavior	IsTargetable		sread	
+CKBehavior	GetTarget		read	value of the target parameter
+CKBehavior	UseTarget	CKBOOL Use = TRUE	edit	block.set_target
+CKBehavior	IsUsingTarget		sread	
+CKBehavior	GetTargetParameter		sread	
+CKBehavior	SetAsTargetable	CKBOOL target = TRUE	edit	block.set_meta
+CKBehavior	ReplaceTargetParameter	CKParameterIn *targetParam	edit	block.set_target
+CKBehavior	RemoveTargetParameter		edit	block.set_target
+CKBehavior	GetCompatibleClassID		sread	
+CKBehavior	SetCompatibleClassID	CK_CLASSID cid	edit	block.set_meta
+CKBehavior	SetFunction	CKBEHAVIORFCT fct	edit	block.set_kernel
+CKBehavior	GetFunction		sread	
+CKBehavior	SetCallbackFunction	CKBEHAVIORCALLBACKFCT fct	edit	block.set_kernel
+CKBehavior	CallCallbackFunction	CKDWORD Message	exec	calls the block's callback
+CKBehavior	CallSubBehaviorsCallbackFunction	CKDWORD Message, CKGUID *behguid = NULL	exec	calls callbacks
+CKBehavior	IsActive		read	activation
+CKBehavior	Execute	float delta	exec	runs the behaviour
+CKBehavior	IsParentScriptActiveInScene	CKScene *scn	read	scene activity (world)
+CKBehavior	GetShortestDelay	CKBehavior *beh	sread	
+CKBehavior	GetOwner		sread	
+CKBehavior	GetParent		sread	
+CKBehavior	GetOwnerScript		sread	
+CKBehavior	InitFromPrototype	CKBehaviorPrototype *proto	edit	block.init
+CKBehavior	InitFromGuid	CKGUID Guid	edit	block.init
+CKBehavior	InitFctPtrFromGuid	CKGUID Guid	edit	block.set_kernel
+CKBehavior	InitFctPtrFromPrototype	CKBehaviorPrototype *proto	edit	block.set_kernel
+CKBehavior	GetPrototypeGuid		sread	
+CKBehavior	GetPrototype		sread	
+CKBehavior	GetPrototypeName		sread	
+CKBehavior	GetVersion		sread	
+CKBehavior	SetVersion	CKDWORD version	edit	block.set_meta
+CKBehavior	ActivateOutput	int pos, CKBOOL active = TRUE	write	io bit
+CKBehavior	IsOutputActive	int pos	read	io bit
+CKBehavior	RemoveOutput	int pos	edit	io.remove
+CKBehavior	DeleteOutput	int pos	edit	io.remove
+CKBehavior	GetOutput	int pos	sread	
+CKBehavior	GetOutputCount		sread	
+CKBehavior	GetOutputPosition	CKBehaviorIO *io	sread	
+CKBehavior	AddOutput	CKSTRING name	edit	io.add
+CKBehavior	ReplaceOutput	int pos, CKBehaviorIO *io	edit	io.replace
+CKBehavior	CreateOutput	CKSTRING name	edit	io.add
+CKBehavior	ActivateInput	int pos, CKBOOL active = TRUE	write	io bit
+CKBehavior	IsInputActive	int pos	read	io bit
+CKBehavior	RemoveInput	int pos	edit	io.remove
+CKBehavior	DeleteInput	int pos	edit	io.remove
+CKBehavior	GetInput	int pos	sread	
+CKBehavior	GetInputCount		sread	
+CKBehavior	GetInputPosition	CKBehaviorIO *io	sread	
+CKBehavior	AddInput	CKSTRING name	edit	io.add
+CKBehavior	ReplaceInput	int pos, CKBehaviorIO *io	edit	io.replace
+CKBehavior	CreateInput	CKSTRING name	edit	io.add
+CKBehavior	ExportInputParameter	CKParameterIn *p	edit	param.export
+CKBehavior	CreateInputParameter	CKSTRING name, CKParameterType type	edit	param.add
+CKBehavior	CreateInputParameter	CKSTRING name, CKGUID guid	edit	param.add
+CKBehavior	InsertInputParameter	int pos, CKSTRING name, CKParameterType type	edit	param.add
+CKBehavior	AddInputParameter	CKParameterIn *in	edit	param.add
+CKBehavior	GetInputParameterPosition	CKParameterIn *in	sread	
+CKBehavior	GetInputParameter	int pos	sread	
+CKBehavior	RemoveInputParameter	int pos	edit	param.remove
+CKBehavior	ReplaceInputParameter	int pos, CKParameterIn *param	edit	param.replace
+CKBehavior	GetInputParameterCount		sread	
+CKBehavior	GetInputParameterValue	int pos, void *buf	read	value (may evaluate an operation)
+CKBehavior	GetInputParameterReadDataPtr	int pos	ptr	value (may evaluate an operation)
+CKBehavior	GetInputParameterObject	int pos	read	value (may evaluate an operation)
+CKBehavior	IsInputParameterEnabled	int pos	read	enabled bit
+CKBehavior	EnableInputParameter	int pos, CKBOOL enable	write	enabled bit
+CKBehavior	ExportOutputParameter	CKParameterOut *p	edit	param.export
+CKBehavior	CreateOutputParameter	CKSTRING name, CKParameterType type	edit	param.add
+CKBehavior	CreateOutputParameter	CKSTRING name, CKGUID guid	edit	param.add
+CKBehavior	InsertOutputParameter	int pos, CKSTRING name, CKParameterType type	edit	param.add
+CKBehavior	GetOutputParameter	int pos	sread	
+CKBehavior	GetOutputParameterPosition	CKParameterOut *p	sread	
+CKBehavior	ReplaceOutputParameter	int pos, CKParameterOut *p	edit	param.replace
+CKBehavior	RemoveOutputParameter	int pos	edit	param.remove
+CKBehavior	AddOutputParameter	CKParameterOut *out	edit	param.add
+CKBehavior	GetOutputParameterCount		sread	
+CKBehavior	GetOutputParameterValue	int pos, void *buf	read	value
+CKBehavior	SetOutputParameterValue	int pos, const void *buf, int size = 0	write	value (propagates to destinations)
+CKBehavior	GetOutputParameterWriteDataPtr	int pos	ptr	value, no propagation
+CKBehavior	SetOutputParameterObject	int pos, CKObject *obj	write	value (propagates to destinations)
+CKBehavior	GetOutputParameterObject	int pos	read	value
+CKBehavior	IsOutputParameterEnabled	int pos	read	enabled bit
+CKBehavior	EnableOutputParameter	int pos, CKBOOL enable	write	enabled bit
+CKBehavior	SetInputParameterDefaultValue	CKParameterIn *pin, CKParameter *plink	write	value
+CKBehavior	CreateLocalParameter	CKSTRING name, CKParameterType type	edit	param.add
+CKBehavior	CreateLocalParameter	CKSTRING name, CKGUID guid	edit	param.add
+CKBehavior	GetLocalParameter	int pos	sread	
+CKBehavior	RemoveLocalParameter	int pos	edit	param.remove
+CKBehavior	AddLocalParameter	CKParameterLocal *loc	edit	param.add
+CKBehavior	GetLocalParameterPosition	CKParameterLocal *	sread	
+CKBehavior	GetLocalParameterCount		sread	
+CKBehavior	GetLocalParameterValue	int pos, void *buf	read	value
+CKBehavior	SetLocalParameterValue	int pos, const void *buf, int size = 0	write	value
+CKBehavior	GetLocalParameterWriteDataPtr	int pos	ptr	value, no propagation
+CKBehavior	GetLocalParameterReadDataPtr	int pos	ptr	value
+CKBehavior	GetLocalParameterObject	int pos	read	value
+CKBehavior	SetLocalParameterObject	int pos, CKObject *obj	write	value
+CKBehavior	IsLocalParameterSetting	int pos	sread	
+CKBehavior	Activate	CKBOOL Active = TRUE, CKBOOL breset = FALSE	write	activation
+CKBehavior	AddSubBehavior	CKBehavior *cbk	edit	block.add
+CKBehavior	RemoveSubBehavior	CKBehavior *cbk	edit	block.remove
+CKBehavior	RemoveSubBehavior	int pos	edit	block.remove
+CKBehavior	GetSubBehavior	int pos	sread	
+CKBehavior	GetSubBehaviorCount		sread	
+CKBehavior	AddSubBehaviorLink	CKBehaviorLink *cbkl	edit	link.add
+CKBehavior	RemoveSubBehaviorLink	CKBehaviorLink *cbkl	edit	link.remove
+CKBehavior	RemoveSubBehaviorLink	int pos	edit	link.remove
+CKBehavior	GetSubBehaviorLink	int pos	sread	
+CKBehavior	GetSubBehaviorLinkCount		sread	
+CKBehavior	AddParameterOperation	CKParameterOperation *op	edit	op.add
+CKBehavior	GetParameterOperation	int pos	sread	
+CKBehavior	RemoveParameterOperation	int pos	edit	op.remove
+CKBehavior	RemoveParameterOperation	CKParameterOperation *op	edit	op.remove
+CKBehavior	GetParameterOperationCount		sread	
+CKBehavior	GetPriority		sread	
+CKBehavior	SetPriority	int priority	edit	block.set_priority
+CKBehavior	GetLastExecutionTime		read	profile time
+CKBehavior	SetOwner	CKBeObject *owner, CKBOOL callback = TRUE	edit	set_owner
+CKBehavior	SetSubBehaviorOwner	CKBeObject *owner, CKBOOL callback = TRUE	edit	set_owner
+CKBehavior	NotifyEdition		exec	calls callbacks
+CKBehavior	NotifySettingsEdition		exec	calls callbacks
+CKBehavior	GetInterfaceChunk		other	
+CKBehavior	SetInterfaceChunk	CKStateChunk *state	other	
+CKBehavior	Cast	CKObject *iO	other	
+CKBehavior	Reset		write	activation + all block state
+CKBehavior	ErrorMessage	CKSTRING Error, CKSTRING Context, CKBOOL ShowOwner = TRUE, CKBOOL ShowScript = TRUE	other	
+CKBehavior	ErrorMessage	CKSTRING Error, CKDWORD Context, CKBOOL ShowOwner = TRUE, CKBOOL ShowScript = TRUE	other	
+CKBehavior	SetPrototypeGuid	CKGUID ckguid	edit	block.set_meta
+CKBehaviorIO	SetType	int Type	edit	io.set_type
+CKBehaviorIO	GetType		sread	
+CKBehaviorIO	Activate	CKBOOL Active = TRUE	write	activation
+CKBehaviorIO	IsActive		read	activation
+CKBehaviorIO	GetOwner		sread	
+CKBehaviorIO	SetOwner	CKBehavior *b	edit	set_owner
+CKBehaviorIO	Cast	CKObject *iO	other	
+CKBehaviorIO	SetOldFlags	CKDWORD flags	write	io / link bookkeeping
+CKBehaviorIO	GetOldFlags		read	io / link bookkeeping
+CKBehaviorLink	SetInBehaviorIO	CKBehaviorIO *ckbioin	edit	link.set_ends
+CKBehaviorLink	SetOutBehaviorIO	CKBehaviorIO *ckbioout	edit	link.set_ends
+CKBehaviorLink	GetOutBehaviorIO		sread	
+CKBehaviorLink	GetInBehaviorIO		sread	
+CKBehaviorLink	GetActivationDelay		read	link delay counter
+CKBehaviorLink	SetActivationDelay	int delay	write	link delay counter
+CKBehaviorLink	ResetActivationDelay		write	link delay counter
+CKBehaviorLink	SetInitialActivationDelay	int delay	edit	link.set_delay
+CKBehaviorLink	GetInitialActivationDelay		sread	
+CKBehaviorLink	GetFlags		read	flags (program bits and state bits)
+CKBehaviorLink	SetFlags	CKDWORD flags	write	flags (program bits and state bits)
+CKBehaviorLink	Cast	CKObject *iO	other	
+CKParameter	GetValueObject	CKBOOL update = TRUE	read	value (may evaluate an operation)
+CKParameter	GetValue	void *buf, CKBOOL update = TRUE	read	value (may evaluate an operation)
+CKParameter	SetValue	const void *buf, int size = 0	write	value (propagates to destinations)
+CKParameter	CopyValue	CKParameter *param, CKBOOL UpdateParam = TRUE	write	value (propagates to destinations)
+CKParameter	IsCompatibleWith	CKParameter *param	sread	
+CKParameter	GetDataSize		read	value size
+CKParameter	GetReadDataPtr	CKBOOL update = TRUE	ptr	value (may evaluate an operation)
+CKParameter	GetWriteDataPtr		ptr	value, no propagation
+CKParameter	SetStringValue	CKSTRING Value	write	value (propagates to destinations)
+CKParameter	GetStringValue	char *Value, CKBOOL update = TRUE	read	value (may evaluate an operation)
+CKParameter	GetType		sread	
+CKParameter	SetType	CKParameterType type	edit	param.set_type
+CKParameter	GetGUID		sread	
+CKParameter	SetGUID	CKGUID guid	edit	param.set_type
+CKParameter	GetParameterClassID		sread	
+CKParameter	SetOwner	CKObject *o	edit	set_owner
+CKParameter	GetOwner		sread	
+CKParameter	Enable	CKBOOL act = TRUE	write	enabled bit
+CKParameter	IsEnabled		read	enabled bit
+CKParameter	Cast	CKObject *iO	other	
+CKParameter	MessageDeleteAfterUse	CKBOOL act	other	
+CKParameter	GetParameterType		sread	
+CKParameterIn	GetValue	void *buf	read	value (may evaluate an operation)
+CKParameterIn	GetReadDataPtr		ptr	value (may evaluate an operation)
+CKParameterIn	GetSharedSource		sread	
+CKParameterIn	GetRealSource		sread	
+CKParameterIn	GetDirectSource		sread	
+CKParameterIn	SetDirectSource	CKParameter *param	edit	param.set_source
+CKParameterIn	ShareSourceWith	CKParameterIn *param	edit	param.share_source
+CKParameterIn	SetType	CKParameterType type, CKBOOL UpdateSource = FALSE, CKSTRING NewName = NULL	edit	param.set_type
+CKParameterIn	SetGUID	CKGUID guid, CKBOOL UpdateSource = FALSE, CKSTRING NewName = NULL	edit	param.set_type
+CKParameterIn	GetType		sread	
+CKParameterIn	GetGUID		sread	
+CKParameterIn	SetOwner	CKObject *o	edit	set_owner
+CKParameterIn	GetOwner		sread	
+CKParameterIn	Cast	CKObject *iO	other	
+CKParameterIn	Enable	CKBOOL act = TRUE	write	enabled bit
+CKParameterIn	IsEnabled		read	enabled bit
+CKParameterOut	GetValue	void *buf, CKBOOL update = TRUE	read	value (may evaluate an operation)
+CKParameterOut	SetValue	const void *buf, int size = 0	write	value (propagates to destinations)
+CKParameterOut	CopyValue	CKParameter *param, CKBOOL UpdateParam = TRUE	write	value (propagates to destinations)
+CKParameterOut	GetReadDataPtr	CKBOOL update = TRUE	ptr	value (may evaluate an operation)
+CKParameterOut	GetStringValue	char *Value, CKBOOL update = TRUE	read	value (may evaluate an operation)
+CKParameterOut	DataChanged		write	propagation to destinations
+CKParameterOut	AddDestination	CKParameter *param, CKBOOL CheckType = TRUE	edit	param.add_dest
+CKParameterOut	RemoveDestination	CKParameter *param	edit	param.remove_dest
+CKParameterOut	GetDestinationCount		sread	
+CKParameterOut	GetDestination	int pos	sread	
+CKParameterOut	RemoveAllDestinations		edit	param.remove_dest
+CKParameterOut	Cast	CKObject *iO	other	
+CKParameterOut	Update		exec	evaluates the owning operation
+CKParameterLocal	SetAsMyselfParameter	CKBOOL act	edit	param.set_meta
+CKParameterLocal	IsMyselfParameter		sread	
+CKParameterLocal	SetOwner	CKObject *o	edit	set_owner
+CKParameterLocal	SetValue	const void *buf, int size = 0	write	value (propagates to destinations)
+CKParameterLocal	CopyValue	CKParameter *param, CKBOOL UpdateParam = TRUE	write	value (propagates to destinations)
+CKParameterLocal	GetWriteDataPtr		ptr	value, no propagation
+CKParameterLocal	SetStringValue	CKSTRING Value	write	value (propagates to destinations)
+CKParameterLocal	Cast	CKObject *iO	other	
+CKParameterOperation	GetInParameter1		sread	
+CKParameterOperation	GetInParameter2		sread	
+CKParameterOperation	GetOutParameter		sread	
+CKParameterOperation	GetOwner		sread	
+CKParameterOperation	SetOwner	CKBehavior *beh	edit	set_owner
+CKParameterOperation	DoOperation		exec	evaluates the operation
+CKParameterOperation	GetOperationGuid		sread	
+CKParameterOperation	Reconstruct	CKSTRING Name, CKGUID opguid, CKGUID ResGuid, CKGUID p1Guid, CKGUID p2Guid	edit	op.rebuild
+CKParameterOperation	Update		edit	op.rebuild
+CKParameterOperation	GetOperationFunction		sread	
+CKParameterOperation	Cast	CKObject *iO	other	
