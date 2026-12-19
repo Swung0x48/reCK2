@@ -7,3 +7,4 @@ endfunction()
 
 reck2_add_test(codec_test)
 reck2_add_test(program_test)
+reck2_add_test(state_test)

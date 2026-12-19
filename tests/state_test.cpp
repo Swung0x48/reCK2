@@ -1,0 +1,234 @@
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+#include "reck2/program/flags.hpp"
+#include "reck2/program/program.hpp"
+#include "reck2/state/mirror.hpp"
+#include "reck2/state/store.hpp"
+#include "test.hpp"
+
+using namespace reck2::program;
+using namespace reck2::state;
+
+namespace {
+
+constexpr Guid Float{0x47884c3f, 0x432c2c20};
+constexpr Guid Str{0x6e2c6a7e, 0x2a5a1f49};
+constexpr Guid OpGuid{0x1a2b3c4d, 0x00000001};
+constexpr Guid AddGuid{0x5e6f7081, 0x00000003};
+constexpr std::uint32_t Owner = 12;
+
+using Bytes = std::vector<std::uint8_t>;
+
+//   graph "G": in, out, local "count", input param "limit"
+//     block "A": in, out0, out1, output param "r", target param
+//     graph "S": in, local "me" (myself), child A again and S itself
+//     link G.in -> A.in, link A.out1 -> S.in (delay 3); operation "add"
+struct Example {
+    Module m;
+    BehaviorId g, a, s;
+    IoId g_in, g_out, a_in, a_out0, a_out1, s_in;
+    ParamId count, r, me;
+    ParamInId limit, target;
+    LinkId first, delayed;
+    OperationId add;
+
+    Example() {
+        m.declare_object(Owner, WorldObject{33, Float});
+        g = m.add_graph({}, "G");
+        m.behavior_mut(g)->owner_object = Owner;
+        g_in = m.add_input(g, "In");
+        g_out = m.add_output(g, "Out");
+        count = m.add_local_param(g, Float, "count");
+        limit = m.add_input_param(g, Float, "limit");
+
+        a = m.add_block(g, m.add_prototype(OpGuid, 1), "A");
+        a_in = m.add_input(a, "In");
+        a_out0 = m.add_output(a, "Out 0");
+        a_out1 = m.add_output(a, "Out 1");
+        r = m.add_output_param(a, Str, "r");
+        target = m.add_target_param(a, Float, "target");
+
+        s = m.add_graph(g, "S");
+        m.behavior_mut(s)->owner_object = Owner;
+        s_in = m.add_input(s, "In");
+        me = m.add_local_param(s, Float, "me");
+        m.param_mut(me)->object_flags |= object_flags::ParamThis;
+        m.behavior_mut(s)->children = {a, s};  // reached again: walked once
+
+        first = m.add_link(g, g_in, a_in, 0);
+        delayed = m.add_link(g, a_out1, s_in, 3);
+        add = m.add_operation(g, AddGuid, Float, Float, Float);
+    }
+
+    // Floats start as four zero bytes, the string as "ab\0" (variable).
+    InitialValue init(ParamId, const Param& p) const {
+        if (p.type == Str)
+            return {{'a', 'b', 0}, true};
+        return {{0, 0, 0, 0}, false};
+    }
+};
+
+Bytes u32(std::uint32_t v) {
+    return {static_cast<std::uint8_t>(v), static_cast<std::uint8_t>(v >> 8), static_cast<std::uint8_t>(v >> 16),
+            static_cast<std::uint8_t>(v >> 24)};
+}
+
+Bytes cat(Bytes a, const Bytes& b) {
+    a.insert(a.end(), b.begin(), b.end());
+    return a;
+}
+
+}  // namespace
+
+int main() {
+    reck2::test::Suite suite;
+
+    suite.run("mirror order: per behaviour, then the graph part, then children once each (8.2)",
+              [](reck2::test::Suite& t) {
+                  Example e;
+                  const Operation& op = *e.m.operation(e.add);
+                  const std::vector<ItemRef> expect = {
+                      {ItemKind::BehaviorFlags, e.g, e.g},
+                      {ItemKind::InputIo, e.g_in, e.g},
+                      {ItemKind::OutputIo, e.g_out, e.g},
+                      {ItemKind::LocalParam, e.count, e.g},
+                      {ItemKind::InputParam, e.limit, e.g},
+                      {ItemKind::Link, e.first, e.g},
+                      {ItemKind::Link, e.delayed, e.g},
+                      {ItemKind::GraphBookkeeping, e.g, e.g},
+                      {ItemKind::OperationOutput, op.out, e.g},
+                      {ItemKind::OperationInput, op.in1, e.g},
+                      {ItemKind::OperationInput, op.in2, e.g},
+                      // A: a function block, so no graph part.
+                      {ItemKind::BehaviorFlags, e.a, e.a},
+                      {ItemKind::InputIo, e.a_in, e.a},
+                      {ItemKind::OutputIo, e.a_out0, e.a},
+                      {ItemKind::OutputIo, e.a_out1, e.a},
+                      {ItemKind::OutputParam, e.r, e.a},
+                      {ItemKind::TargetParam, e.target, e.a},
+                      // S: its children A and S were reached before.
+                      {ItemKind::BehaviorFlags, e.s, e.s},
+                      {ItemKind::InputIo, e.s_in, e.s},
+                      {ItemKind::LocalParam, e.me, e.s},
+                      {ItemKind::GraphBookkeeping, e.s, e.s},
+                  };
+                  RECK2_CHECK(t, walk(e.m, e.g) == expect);
+              });
+
+    suite.run("mirror content: initial state, then each kind of state written", [](reck2::test::Suite& t) {
+        Example e;
+        Store store;
+        const ParamInit init = [&e](ParamId id, const Param& p) { return e.init(id, p); };
+        if (!RECK2_CHECK(t, store.add_script(e.m, e.g, init)))
+            return;
+        RECK2_CHECK(t, !store.add_script(e.m, e.g, init));
+        RECK2_CHECK(t, !store.add_script(e.m, e.a, init));  // not a root
+
+        std::optional<std::vector<Item>> before = mirror(e.m, store, e.g);
+        if (!RECK2_CHECK(t, before && before->size() == 21))
+            return;
+        const std::vector<Item>& b = *before;
+        RECK2_CHECK(t, b[0].value == u32(0));
+        RECK2_CHECK(t, b[3].value == cat(u32(0), Bytes{0, 0, 0, 0}));
+        RECK2_CHECK(t, b[5].value == (Bytes{1, 0, 0, 0, 0, 0, 0, 0, 0, 0}));  // countdown 1 (constructor)
+        RECK2_CHECK(t, b[7].value == cat(u32(0), u32(0)));
+        RECK2_CHECK(t, b[15].value == cat(u32(0), Bytes{'a', 'b', 0}));
+        RECK2_CHECK(t, b[19].value == cat(u32(0), u32(Owner)));  // myself local holds the owner's CK_ID
+
+        // A run's worth of state: A active and queued, its out1 active, the
+        // delay-3 link in flight, A's string grown, A's target disabled.
+        store.behavior(e.a)->flags = behavior_flags::Active | behavior_flags::Reserved0;
+        *store.io(e.a_out1) = object_flags::IoActive;
+        *store.link(e.delayed) = LinkState{2, link_old_flags::InDelayedList | link_old_flags::TriggeredThisFrame, 0};
+        store.behavior(e.g)->delayed = {e.delayed};
+        store.behavior(e.g)->stack = {e.a};
+        const Bytes text{'a', 'b', 'c', 'd', 0};
+        RECK2_CHECK(t, store.set_value_raw(e.r, text));
+        *store.param_in(e.target) = object_flags::ParamDisabled;
+        const Bytes wide{0, 0, 0x80, 0x3f, 9, 8};  // a fixed value that changes size moves
+        RECK2_CHECK(t, store.set_value_raw(e.count, wide));
+
+        std::optional<std::vector<Item>> after = mirror(e.m, store, e.g);
+        if (!RECK2_CHECK(t, after && after->size() == 21))
+            return;
+        const std::vector<Item>& a = *after;
+        RECK2_CHECK(t, a[3].value == cat(u32(0), wide));
+        RECK2_CHECK(t, a[19].value == b[19].value);  // its neighbour in the fixed area is untouched
+        RECK2_CHECK(t, a[6].value == (Bytes{2, 0, 3, 0, 0, 0, 0, 0, 0, 0}));
+        // Delayed list and stack as positions: link 1 of G, child 0 of G.
+        RECK2_CHECK(t, a[7].value == cat(cat(u32(1), u32(1)), cat(u32(1), u32(0))));
+        RECK2_CHECK(t, a[11].value == u32(behavior_flags::Active | behavior_flags::Reserved0));
+        RECK2_CHECK(t, a[14].value == u32(object_flags::IoActive));
+        RECK2_CHECK(t, a[15].value == cat(u32(0), text));
+        RECK2_CHECK(t, a[16].value == u32(object_flags::ParamDisabled));
+        int changed = 0;
+        for (std::size_t i = 0; i < a.size(); ++i)
+            changed += a[i].value != b[i].value;
+        RECK2_CHECK(t, changed == 7);
+    });
+
+    suite.run("copy and compare a block; a changed program has no mirror", [](reck2::test::Suite& t) {
+        Example e;
+        Store store;
+        if (!RECK2_CHECK(t, store.add_script(e.m, e.g)))
+            return;
+        const Store fresh = store;
+        const ScriptState saved = *store.script(e.g);
+        store.behavior(e.s)->flags = behavior_flags::Active;
+        store.link(e.first)->old_flags = link_old_flags::TriggeredThisFrame;
+        RECK2_CHECK(t, !(store == fresh));
+        ScriptState other = saved;
+        other.links.pop_back();
+        RECK2_CHECK(t, !store.restore(other));  // another layout
+        RECK2_CHECK(t, store.restore(saved));
+        RECK2_CHECK(t, store == fresh);
+        RECK2_CHECK(t, mirror(e.m, store, e.g) == mirror(e.m, fresh, e.g));
+
+        e.m.touch(e.a);  // an edit under G
+        RECK2_CHECK(t, !mirror(e.m, store, e.g));
+    });
+
+    suite.run("an entry in two roots has one state; empty and stale positions have no value; only walked entries have state",
+              [](reck2::test::Suite& t) {
+                  Example e;
+                  const BehaviorId h = e.m.add_graph({}, "H");
+                  e.m.behavior_mut(h)->children = {e.a};  // A sits in G and in H
+                  e.m.behavior_mut(h)->inputs = {IoId{}};
+                  const IoId gone = e.m.add_input(h, "gone");
+                  e.m.free_entry(gone);
+                  // Taken out of G's list but still in A.out0's (RemoveSubBehaviorLink).
+                  const LinkId loose = e.m.add_link(e.g, e.a_out0, e.g_out, 0);
+                  e.m.behavior_mut(e.g)->links.pop_back();
+                  Store store;
+                  if (!RECK2_CHECK(t, store.add_script(e.m, e.g) && store.add_script(e.m, h)))
+                      return;
+                  store.behavior(e.a)->flags = behavior_flags::Active;
+                  const std::optional<std::vector<Item>> mh = mirror(e.m, store, h);
+                  if (!RECK2_CHECK(t, mh && mh->size() == 10))
+                      return;
+                  RECK2_CHECK(t, (*mh)[1].value.empty() && (*mh)[2].value.empty());  // empty, stale
+                  RECK2_CHECK(t, (*mh)[4].kind == ItemKind::BehaviorFlags && (*mh)[4].entry == Ref(e.a));
+                  RECK2_CHECK(t, (*mh)[4].value == u32(behavior_flags::Active));
+                  RECK2_CHECK(t, store.script(h)->behaviors.size() == 1);  // H only; A is in G's block
+                  RECK2_CHECK(t, store.link(loose) == nullptr);  // outside every walk (spec section 9)
+                  RECK2_CHECK(t, mirror(e.m, store, e.g)->size() == 21);
+
+                  // A behaviour whose parent was freed is a root (CKBehavior::GetParent gives NULL).
+                  const BehaviorId p = e.m.add_graph({}, "P");
+                  const BehaviorId c = e.m.add_graph(p, "C");
+                  e.m.free_entry(p);
+                  RECK2_CHECK(t, e.m.root_of(c) == c && store.add_script(e.m, c));
+                  // A parent cycle or a self-parent: GetParent is non-NULL, so no root.
+                  const BehaviorId x = e.m.add_graph({}, "X");
+                  const BehaviorId y = e.m.add_graph(x, "Y");
+                  e.m.behavior_mut(x)->parent = y;
+                  RECK2_CHECK(t, !store.add_script(e.m, x) && !store.add_script(e.m, y));
+                  e.m.behavior_mut(x)->parent = x;
+                  RECK2_CHECK(t, !store.add_script(e.m, x));
+              });
+
+    return suite.finish();
+}
