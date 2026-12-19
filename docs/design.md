@@ -292,7 +292,7 @@ L1–L13 用到 181 种原型。升档的顺序按“执行次数 × 周围省�
 ```mermaid
 flowchart TB
   N0["N0 普查（已完成，结果在 measurements/n0）<br/>其余玩法脚本的帧差；按执行次数排原型；<br/>哪些调用者跨帧持有裸指针；哪些结构编辑发生在运行时"]
-  N1["N1 图字节码 + 脚本状态进状态库 + 0 档<br/>CKBehavior / 链接 / 参数的 API 改成把手<br/>完成：和没改的 Ballanced 每次调用的图状态哈希相同"]
+  N1["N1 图字节码 + 脚本状态 + 0 档（核心库，轨迹回放对照）<br/>然后 CKBehavior / 链接 / 参数的 API 把手层<br/>完成：和没改的 Ballanced 每次执行后的图状态逐项相同"]
   N2["N2 数组、消息、激活账本和对象编号、实体变换进状态库<br/>（实体变换要改到渲染引擎里的 RCK3dEntity）<br/>完成：同上，加 API 一致性测试"]
   N3["N3 降级 + 优化 ①–④ + 假设 / 作废 / 去优化 + 1 档<br/>连同 Gameplay_Energy 用到的那几种原型的签名或内建<br/>完成：Gameplay_Energy 自动得出的每帧改动 = 帧差普查；1 档 ≡ 0 档"]
   N4["N4 原型升档（按 N0 的排序）+ ⑤ 轮询变等待 + ⑥ 按效果类别删<br/>完成：每个内建逐次对照；无头服务端逐 tick 世界状态不变"]
@@ -304,7 +304,7 @@ flowchart TB
 
 §12 的头文件一致性检查从 N1 就开始用（每换掉一个类的内部都要过它）；SDK 打包和重编工具在 N6。
 
-N1 是最大的一步：它把 Ballanced 的 `CKBehavior`、`CKBehaviorLink`、`CKParameterIn/Out/Local`、`CKParameterOperation` 的内部整个换掉，对外接口不变。
+N1 是最大的一步。按“从空仓库重建”的决定，它不是在 Ballanced 里换类的内部，而是在本仓库新写：先是核心库（图字节码、脚本状态、参数语义、0 档），再是 `CKBehavior`、`CKBehaviorLink`、`CKParameterIn/Out/Local`、`CKParameterOperation` 这些类的把手层，对外接口和 Ballanced 的头文件一致。核心库没有把手层时跑不了真实的积木块，所以第一轮的对照方式是“轨迹回放”：Ballanced 记下每次函数块调用的效果，核心库的调度器照着重放，逐项比图状态。分步见 [`impl/n1-core.md`](impl/n1-core.md)。
 
 N3 的验收需要 Gameplay_Energy 里的块都有签名（否则按 §6 的规则它只能留在 0 档），所以那几种原型（Get Cell、Set Cell、Op、Test、TT_Timer、Switch On Message、2D Text 等）的签名或内建提前到 N3 做，其余的在 N4。
 
@@ -383,7 +383,7 @@ flowchart LR
 
 **Q5 无头配置下，显示块自己拥有的状态停在旧值。** 这是和原版行为唯一的有意差别，只在声明了“没人看显示”的宿主上出现，对所有档一样。接受的话，服务端和客户端之间的任何状态比较都要排除这部分（包括 BallanceMMO 的分叉检测）。
 
-**Q6 代码放哪。** 已定一半（用户 2026-12-19）：新工程开在 reCK2 这个仓库。还没定的是起步方式：把 Ballanced 的 CK2 拿进来逐个类换内部，还是从空仓库重建、把 Ballanced 的 CK2 当参照。N1 之前要定。
+**Q6 代码放哪。** 已定（用户 2026-12-19）：新工程开在 reCK2 这个仓库，“从空仓库重建”，Ballanced 的 CK2 只当行为的参照。因此 N1 分成两半：先做不依赖 CK API 的核心库，用 Ballanced 导出的执行轨迹对照调度器（`impl/n1-core.md`）；再做 CK API 的把手层。
 
 ---
 

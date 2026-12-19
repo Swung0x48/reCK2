@@ -19,6 +19,7 @@
 - 2026-12-19：“我希望编译的终产物，在运行时的样子就像ballance-tas里那样（只不过不需要全部手写，而是自动化这个‘编译’过程）。只需要服务端跑就可以，另外需要一个Ballance客户端，完全使用新的这个runtime来运行，需要和原版bit exact的行为（像ballance-tas那样），可以丢掉原版的CK2.dll，或者可以认为是对CK2.dll的重新实现。另外由于CK本身也有修改脚本的接口，因此重写版的CK2内部也需要包括这套CK图到IR的编译/lowering的设施”
 - 2026-12-19：“要保留所有的CK API。但是，实现上需要‘新建世界’。你应该要想象那个IR是一种VM bytecode，然后用原来的CK API操作的话，就是映射成修改这个IR bytecode，然后runtime VM再JIT成‘最快的那个native实现’”
 - 2026-12-19：“保留 CK API 是到源码级。需要重编译，但是需要提供工具链来从源码重编mod”，“应该是需要一个新的ck/bml sdk”
+- 2026-12-19：N1 的起步方式：“从空仓库重建。”实现方式：“你可以开workflow开始实现，让opus实现，fable审计。”
 - 2026-12-19：开 reCK2 仓库（公开），“我们的新工程就开在那边”。许可证：BSD（按 BallanceMMO 的做法用 BSD 3-Clause）。
 
 ## 3. 设计第三版的要点
@@ -57,7 +58,6 @@ flowchart TB
 ## 5. 还开着的问题
 
 - JIT 会生成机器码，和之前给 x87 性能工作定的“只写可移植 C++、不加新的汇编和 intrinsics”冲突。要用户确认那条不适用于这里。
-- 起步方式：把 Ballanced 的 CK2 拿进这个仓库逐个类换内部，还是从空仓库重建、把 Ballanced 的 CK2 当参照。N1 之前要定。
 - JIT 后端选哪个（等 1 档做完，用 Gameplay_Energy 小试再定）。
 
 ## 6. 已有的实测结论
@@ -95,7 +95,9 @@ flowchart TB
 
 怎么重跑：`experiments/scripts/apply_n0_census.py` 打诊断补丁（可重复执行），构建实验树，把 `build-agent\BallanceMMOServer\BallanceMMOSimTool.exe` 拷到 `D:\repos\ck-engine-perf\n0_census\`（DLL 从 `native_p8` 拿），跑 `run_n0.ps1`，再用 `n0_summary.py`、`n0_protos.py` 汇总。五个场景一起约十分钟。
 
-接下来可以做、不受“起步方式”那个决定阻塞的：
+第一轮实现的分步计划在 `docs/impl/n1-core.md`（S1–S9：骨架、程序、编辑操作、编码、脚本状态、参数语义、0 档调度器、Ballanced 里的对照导出器、重放对照），代码约定在 `docs/impl/conventions.md`。工作流脚本和本机构建脚本在 `.local-tools/`（不进仓库）；Ballanced 的干净参照副本在 `D:\repos\reck2-ref`，对照数据放 `D:\repos\reck2-data`。
+
+另外还可以做的：
 
 - 图字节码的规格：草稿 0 已写（`docs/spec/graph-bytecode.md`，2026-12-19），脚本这一侧 8 个类自己声明的 227 个方法已逐个归类（`docs/spec/ck-api-map.tsv`）。还缺：从 `CKObject` 继承来的接口（对象标志字也是程序位和状态位混着的）、生命周期接口（创建、销毁、复制、挂脚本）、管理器上的接口；编辑之后的顺序由 CK 的排序算法决定，不是调用者给位置；
 - 验证子图之间是否真的互不相干（一个子图的输出喂另一个子图的情况）。
