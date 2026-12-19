@@ -9,16 +9,14 @@ A reimplementation of the Virtools CK2 runtime for Ballance: every CK API kept a
 ## 从哪看起
 
 - [`HANDOFF.md`](HANDOFF.md)：做到哪了、已定的决定、还开着的问题、下一步。
-- [`docs/script-engine-design-v3.md`](docs/script-engine-design-v3.md)：当前的设计（第三版）。
-- [`docs/script-engine-design.md`](docs/script-engine-design.md)、[`docs/script-engine-design-v1.md`](docs/script-engine-design-v1.md)：前两版。骨架已被取代，其中的 CK 语义规则、前端、效果签名、补丁、接入清单仍被第三版引用。
+- [`docs/design.md`](docs/design.md)：设计文档（只保留最新的一版；早先的草稿在仓库历史里）。
+- [`docs/measurements/n0/README.md`](docs/measurements/n0/README.md)：第一步普查的结果。
 
 ## 目录
 
 ```
 docs/
-  script-engine-design-v3.md      当前设计
-  script-engine-design.md         第二版（顶部有“已被取代”的说明）
-  script-engine-design-v1.md      第一版
+  design.md                       设计文档
   notes/                          调研和原型记录
     ck-scheduling.md                CK 的调度规则（Ballanced CK2 源码，带文件:行）
     script-walks-inventory.md       BallanceMMO 现有的脚本遍历和补丁清单
@@ -28,7 +26,8 @@ docs/
     server-particle-light.md        服务端粒子轻量更新的记录
   measurements/                   实测
     RESULTS.md / COMPARE.md / PROFILE.md / summary2.txt   和 ballance-tas、原版的耗时对比
-    prototype-census/               L1–L13 用到的积木块原型普查
+    prototype-census/               L1–L13 用到的积木块原型普查（静态）
+    n0/                             运行时普查：每次执行改多少、时间花在哪、原型、改图
 experiments/                      在 Ballanced / BallanceMMO 实验树上做的东西，不是产品代码
   patches/                          原型和诊断的补丁（对 Ballanced CK2、BuildingBlocks、BallanceMMO）
   poc/                              手写紧凑帧的源码和核对结果
