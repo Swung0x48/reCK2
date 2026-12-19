@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "reck2/program/ids.hpp"
@@ -60,5 +61,17 @@ std::vector<ItemRef> walk(const program::Module& m, program::BehaviorId root);
 // differs).
 std::optional<std::vector<Item>> mirror(const program::Module& m, const Store& store,
                                         program::BehaviorId root);
+
+// The inverse of one item's value: writes `value` (encoded as mirror() gives
+// it) into the state of the entry at `item`, a position of walk(). Raw
+// writes, no propagation and no CK refusals: this loads a state someone else
+// listed (the oracle trace of Ballanced, a saved mirror). True when the value
+// was taken: an empty value at a position without state, or a value of the
+// right form at a position with state. False, with nothing changed, for a
+// value of the wrong length, flag bits outside the state mask, a
+// bookkeeping position (spec section 8.2, kind 7) that is not in its list
+// (0xFFFFFFFF or out of range), or a value at a position without state and
+// the other way round.
+bool load_item(const program::Module& m, Store& store, const ItemRef& item, std::span<const std::uint8_t> value);
 
 }  // namespace reck2::state

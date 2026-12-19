@@ -18,6 +18,8 @@ ctest --test-dir build --output-on-failure
 
 用多配置的生成器（Visual Studio）时，构建加 `--config <配置>`，测试加 `-C <配置>`。
 
+构建选项 `RECK2_SORT`：CK 用不稳定排序的地方用哪个排序，`original`（默认，和原版一样）或 `stable`。只有 `original` 的构建能和 Ballanced 对照（`reck2-oracle-replay` 在别的取值下拒绝运行）。
+
 ## 从哪看起
 
 - [`HANDOFF.md`](HANDOFF.md)：做到哪了、已定的决定、还开着的问题、下一步。
@@ -30,7 +32,7 @@ ctest --test-dir build --output-on-failure
 include/reck2/                    公开头文件
 src/                              库的源码
 tests/                            测试，每个文件是一个由 CTest 运行的程序
-tools/                            命令行工具（reck2-dump）
+tools/                            命令行工具：reck2-dump；oracle/ 是 Ballanced 里的对照导出器，oracle-replay/ 在 reCK2 上重放它的轨迹
 .github/workflows/                CI：Windows MSVC、Linux GCC 和 Clang
 docs/
   design.md                       设计文档

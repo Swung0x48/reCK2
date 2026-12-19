@@ -170,6 +170,35 @@ int main() {
         RECK2_CHECK(t, changed == 7);
     });
 
+    suite.run("load_item undoes the item encoding; malformed values are refused", [](reck2::test::Suite& t) {
+        Example e;
+        Store from;
+        Store to;
+        if (!RECK2_CHECK(t, from.add_script(e.m, e.g) && to.add_script(e.m, e.g)))
+            return;
+        from.behavior(e.a)->flags = behavior_flags::Active | behavior_flags::Reserved0;
+        *from.link(e.delayed) = LinkState{-2, link_old_flags::InDelayedList, object_flags::LinkActivatedLastFrame};
+        from.behavior(e.g)->delayed = {e.delayed};
+        from.behavior(e.g)->stack = {e.s, e.a};
+        RECK2_CHECK(t, from.set_value_raw(e.r, Bytes{'x', 'y', 'z', 0}));
+        *from.param_flags(e.r) = object_flags::ParamDisabled;
+        const std::vector<ItemRef> items = walk(e.m, e.g);
+        const std::vector<Item> want = *mirror(e.m, from, e.g);
+        bool all = true;
+        for (std::size_t i = 0; i < items.size(); ++i)
+            all = load_item(e.m, to, items[i], want[i].value) && all;
+        RECK2_CHECK(t, all);
+        RECK2_CHECK(t, mirror(e.m, to, e.g) == want);
+
+        const ItemRef& g_flags = items[0];
+        const ItemRef& book = items[7];
+        RECK2_CHECK(t, !load_item(e.m, to, g_flags, u32(behavior_flags::Script)));  // a program bit
+        RECK2_CHECK(t, !load_item(e.m, to, g_flags, Bytes{1, 0, 0}));              // too short
+        RECK2_CHECK(t, !load_item(e.m, to, g_flags, Bytes{}));                     // the entry has state
+        RECK2_CHECK(t, !load_item(e.m, to, book, cat(cat(u32(1), u32(7)), u32(0))));  // no link 7 in G
+        RECK2_CHECK(t, mirror(e.m, to, e.g) == want);
+    });
+
     suite.run("copy and compare a block; a changed program has no mirror", [](reck2::test::Suite& t) {
         Example e;
         Store store;

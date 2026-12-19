@@ -1,6 +1,6 @@
 # 图字节码规格（草稿 0，2026-12-19）
 
-> 状态：草稿。§2–§4 的程序部分已经实现（`include/reck2/program/`，第一轮 S2），§6 的编辑操作也已实现（`edit.hpp`，第一轮 S3），§5 的编码也已实现（`include/reck2/codec/`，第一轮 S4），§8 的状态库和图状态镜像也已实现（`include/reck2/state/`，第一轮 S5），§8.3 的参数值语义也已实现（`include/reck2/value/`，第一轮 S6），§8.4 的 0 档调度器和核函数接口也已实现（`include/reck2/interp/`，第一轮 S7）；其余没有实现。设计文档 `../design.md` §3 的展开。
+> 状态：草稿。§2–§4 的程序部分已经实现（`include/reck2/program/`，第一轮 S2），§6 的编辑操作也已实现（`edit.hpp`，第一轮 S3），§5 的编码也已实现（`include/reck2/codec/`，第一轮 S4），§8 的状态库和图状态镜像也已实现（`include/reck2/state/`，第一轮 S5），§8.3 的参数值语义也已实现（`include/reck2/value/`，第一轮 S6），§8.4 的 0 档调度器和核函数接口也已实现（`include/reck2/interp/`，第一轮 S7），并用 Ballanced 的对照轨迹逐次重放过（`tools/oracle-replay`，第一轮 S9，见 [`oracle-trace.md`](oracle-trace.md) §8）；其余没有实现。设计文档 `../design.md` §3 的展开。
 > 依据：Ballanced 的 CK2 头文件（CK2 子模块提交 `18ad761`，没打过补丁的版本）里脚本这一侧 8 个类**自己声明的**公开方法，逐个归类的结果在 [`ck-api-map.tsv`](ck-api-map.tsv)。继承来的和 context 上的接口还没有归类，见 §7 和 §9。
 > 范围：行为、行为 IO、链接、参数（输入、输出、局部）、参数运算。数组、实体、消息这些世界对象不在这份里。
 
@@ -393,6 +393,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 
 - 值里不出现编号、代号和 `CK_ID`（“就是所属对象”的局部参数的值本身就是一个 `CK_ID`，例外），引用一律写成列表里的位置，所以两边的值能直接比。
 - 迭代栈只有循环上限打断时才会在两次执行之间留下东西（`ck-scheduling.md` §2.4），平时是空的。
+- **反过来写**：`load_item` 把一项的值写回状态库（第一轮 S9 加的，给重放装入 Ballanced 列出的状态用）。原样写入，不传播，不管 CK 的拒绝；值的长短不对、标志字带了状态位以外的位、簿记项里的位置不在列表里（包括 `0xFFFFFFFF`）、没有状态的位置给了值或者反过来，都拒绝，什么都不改。
 
 ### 8.3 参数的值：类型、读、写、求值
 
@@ -468,7 +469,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - 指针类型和原始缓冲区类型的参数值：状态库（§8.1）只存它们的字节，不解释。它们指向堆上的东西（粒子发射器等），N0 里这类原型占块耗时的 58%。按字节拷贝不能当快照，要按原型定“怎么拍、怎么还原”。
 - ~~各处重排用的排序对同优先级的条目怎么排~~：已定（S7b）。这棵 Ballanced 里的确定性快排已经照搬并对拍（§4）。原版 2002 年的 `CK2.dll` 从系统的 `MSVCRT.dll` 导入 `qsort`；主会话 2026-12-19 在 Windows 11 上核对：32 位程序调用它，和 `XDeterministicQSort` 对拍 20 万组带重复键的随机数组（长度 2 到 5000），零差异；64 位 2 万组，零差异。旧版 Windows 的 `msvcrt.dll` 没有核对。要别的顺序时用构建选项 `RECK2_SORT`（§4）。
 - **编辑之后状态怎么跟着变**（第一轮 S5 没做）：状态块按建立时的程序摆放，程序改了（结构版本号变了）镜像就拒绝。新条目的初始状态、删掉的条目（比如在途的延迟链接）、`SetOwner` 改写“就是所属对象”的值、`SetType` 重置值、`AddSubBehaviorLink` 清掉 `IN_DELAYED_LIST`，都要按 Ballanced 逐个定下来，再让块跟着改或重建。
-- **走法之外、调度能碰到的条目**（S7 定）：状态库只给走法走到的条目状态（§8.1）。CK 的调度会写到走法之外：`FindNextBehaviorsToExecute` 激活链接的终点 IO，给它的所属行为设 ACTIVE 和 RESERVED0 并压栈，不看它在不在 `m_SubBehaviors` 里，图循环随后执行它（整棵子树）；`CheckBehaviorActivity` 设终点 IO 所属行为的 ACTIVE；`CheckIOsActivation` 读并清 `m_SubBehaviorLinks` 里每个链接的起点 IO，激活没有延迟的链接的终点 IO，终点是输入 IO 时给它的所属行为设 ACTIVE（都在 `CKBehavior.cpp`）。`RemoveSubBehavior(int)` 只从子行为列表拿掉，留下指向它的链接，所以这些条目可以不在任何走法里。S7 定下的是最保守的做法（§8.4）：没有状态的链接跳过，没有状态的行为不入栈、不执行，状态读作全清、写被丢掉；这和 CK 不同。要照 CK 做，得让状态库在调度第一次碰到这样的条目时给它状态（放在当前根脚本的块里、不进镜像），等 S9 的真实数据说明这种图是否出现再定。
+- **走法之外、调度能碰到的条目**（S7 定）：状态库只给走法走到的条目状态（§8.1）。CK 的调度会写到走法之外：`FindNextBehaviorsToExecute` 激活链接的终点 IO，给它的所属行为设 ACTIVE 和 RESERVED0 并压栈，不看它在不在 `m_SubBehaviors` 里，图循环随后执行它（整棵子树）；`CheckBehaviorActivity` 设终点 IO 所属行为的 ACTIVE；`CheckIOsActivation` 读并清 `m_SubBehaviorLinks` 里每个链接的起点 IO，激活没有延迟的链接的终点 IO，终点是输入 IO 时给它的所属行为设 ACTIVE（都在 `CKBehavior.cpp`）。`RemoveSubBehavior(int)` 只从子行为列表拿掉，留下指向它的链接，所以这些条目可以不在任何走法里。S7 定下的是最保守的做法（§8.4）：没有状态的链接跳过，没有状态的行为不入栈、不执行，状态读作全清、写被丢掉；这和 CK 不同。要照 CK 做，得让状态库在调度第一次碰到这样的条目时给它状态（放在当前根脚本的块里、不进镜像），等 S9 的真实数据说明这种图是否出现再定。S9 的两份轨迹（安静的第 1 关、L6 公测回放的前 3000 tick）里没有出现：没有块调用落在走法之外（`call -1`），每个 IO 的链接列表里的链接都在某个图的链接列表里，走法之外的引用只有输入参数的来源和输出参数的去向指向别的脚本的局部参数，调度器不碰它们。所以这些数据既不支持也不反对现在的做法，问题仍然开着。
 - **运算函数什么时候绑定**（S6）：CK 在 `CKParameterOperation::Update`（加载时 `HierarchyPostLoad`、`Reconstruct`）查一次函数并记下，之后 `DoOperation` 只用记下的；值模块每次求值时重新查。之后改了参数类型（`SetType`）或登记表时两者不同。每次查也有代价：查不到时的回退是类型链深度的指数，CK 每次 `Update` 付一次，这里每次读都付（对调的运算先完整地查不到一次，没有函数的运算两次都查不到）；没登记过的运算 GUID 两边都马上返回。真实的积木跑起来以前，绑定要挪到加载时。要不要在程序或状态里记下绑定，等有真实数据再定。
 - **值模块没做的**（S6）：`GetStringValue` / `SetStringValue`（每个类型的字符串函数）、`CreateDefaultFunction` / `DeleteFunction`、`SetType` 重置值、`Custom` 以外的那几种复制函数（结构、集合、曲线、存读）的内容、对象参数的 `GetValueObject`。参数的禁用位只是状态库里的一位，值模块不看它（CK 也不看，`IsInputParameterEnabled` 由积木块自己查）。
 - ~~镜像里加的种类 8–10（输入参数、目标参数、参数运算的两个输入的禁用位）超出了第一轮计划写的顺序；S8 的导出器要照 §8.2 列出它们~~：已做（S8），导出器照 §8.2 的走法和编码列出全部 11 种项，只有一处不同：值是宿主指针或原始缓冲区的参数（不透明类型）只写状态位和长度，见 [`oracle-trace.md`](oracle-trace.md) §4.1。

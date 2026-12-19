@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <span>
+#include <utility>
 
 #include "reck2/program/flags.hpp"
 
@@ -136,7 +137,137 @@ std::vector<std::uint8_t> value_of(const Module& m, const Store& store, const It
     return v;
 }
 
+// Little-endian reader over one item's value; every read fails once past the end.
+struct Reader {
+    std::span<const std::uint8_t> bytes;
+    std::size_t pos = 0;
+    bool ok = true;
+
+    std::uint32_t u32() {
+        if (bytes.size() - pos < 4) {
+            ok = false;
+            return 0;
+        }
+        std::uint32_t v = 0;
+        for (int i = 0; i < 4; ++i)
+            v |= static_cast<std::uint32_t>(bytes[pos++]) << (8 * i);
+        return v;
+    }
+    std::int16_t i16() {
+        if (bytes.size() - pos < 2) {
+            ok = false;
+            return 0;
+        }
+        const auto u = static_cast<std::uint16_t>(bytes[pos] | (bytes[pos + 1] << 8));
+        pos += 2;
+        return static_cast<std::int16_t>(u);
+    }
+    // Flag bits that must lie inside `mask`.
+    std::uint32_t flags(std::uint32_t mask) {
+        const std::uint32_t v = u32();
+        ok = ok && (v & ~mask) == 0;
+        return v;
+    }
+    bool at_end() const { return ok && pos == bytes.size(); }
+};
+
+// The entries a bookkeeping value lists, by their positions in `list`.
+template <typename T>
+bool entries_at(Reader& r, const std::vector<T>& list, std::vector<T>& out) {
+    const std::uint32_t n = r.u32();
+    if (!r.ok || n > (r.bytes.size() - r.pos) / 4)
+        return false;
+    for (std::uint32_t i = 0; i < n; ++i) {
+        const std::uint32_t at = r.u32();
+        if (at >= list.size())
+            return false;
+        out.push_back(list[at]);
+    }
+    return true;
+}
+
 }  // namespace
+
+// Each case undoes the matching case of value_of.
+bool load_item(const Module& m, Store& store, const ItemRef& item, std::span<const std::uint8_t> value) {
+    namespace of = program::object_flags;
+    Reader r{value};
+    switch (item.kind) {
+    case ItemKind::BehaviorFlags: {
+        BehaviorState* s = store.behavior(m.as_behavior(item.entry));
+        if (!s)
+            return value.empty();
+        const std::uint32_t flags = r.flags(program::behavior_flags::StateMask);
+        if (!r.at_end())
+            return false;
+        s->flags = flags;
+        return true;
+    }
+    case ItemKind::InputIo:
+    case ItemKind::OutputIo: {
+        std::uint32_t* s = store.io(m.as_io(item.entry));
+        if (!s)
+            return value.empty();
+        const std::uint32_t flags = r.flags(of::state_mask(program::Kind::Io));
+        if (!r.at_end())
+            return false;
+        *s = flags;
+        return true;
+    }
+    case ItemKind::LocalParam:
+    case ItemKind::OutputParam:
+    case ItemKind::OperationOutput: {
+        const program::ParamId p = m.as_param(item.entry);
+        std::uint32_t* flags = store.param_flags(p);
+        if (!flags)
+            return value.empty();
+        const std::uint32_t f = r.flags(of::state_mask(program::Kind::Param));
+        if (!r.ok)
+            return false;
+        *flags = f;
+        return store.set_value_raw(p, value.subspan(4));
+    }
+    case ItemKind::InputParam:
+    case ItemKind::TargetParam:
+    case ItemKind::OperationInput: {
+        std::uint32_t* s = store.param_in(m.as_param_in(item.entry));
+        if (!s)
+            return value.empty();
+        const std::uint32_t flags = r.flags(of::state_mask(program::Kind::ParamIn));
+        if (!r.at_end())
+            return false;
+        *s = flags;
+        return true;
+    }
+    case ItemKind::Link: {
+        LinkState* s = store.link(m.as_link(item.entry));
+        if (!s)
+            return value.empty();
+        LinkState v;
+        v.countdown = r.i16();
+        v.old_flags = r.u32();
+        v.object_flags = r.flags(of::state_mask(program::Kind::Link));
+        if (!r.at_end())
+            return false;
+        *s = v;
+        return true;
+    }
+    case ItemKind::GraphBookkeeping: {
+        BehaviorState* s = store.behavior(item.behavior);
+        const program::Behavior* b = m.behavior(item.behavior);
+        if (!s || !b)
+            return value.empty();
+        std::vector<program::LinkId> delayed;
+        std::vector<BehaviorId> stack;
+        if (!entries_at(r, b->links, delayed) || !entries_at(r, b->children, stack) || !r.at_end())
+            return false;
+        s->delayed = std::move(delayed);
+        s->stack = std::move(stack);
+        return true;
+    }
+    }
+    return false;
+}
 
 std::vector<ItemRef> walk(const Module& m, BehaviorId root) {
     std::vector<ItemRef> out;
