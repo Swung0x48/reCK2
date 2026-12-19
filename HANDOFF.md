@@ -6,9 +6,18 @@
 
 写一套新的 CK2：保留全部 CK API（源码级），内部是可编辑的图字节码、新建的状态库和分档执行的 VM（忠实解释、精简解释、JIT）。只需要服务端跑；另外要一个完全用它运行的 Ballance 客户端，行为和原版逐位一致，原版 `CK2.dll` 可以丢掉。编译的终产物在运行时要像 ballance-tas 的原生运行时那样（状态是普通字段、直接的函数），但靠自动“编译”得到，不靠手写。
 
-**状态（2026-12-19 晚）：第一轮实现（核心库，计划在 `docs/impl/n1-core.md`）做到 S7。** 已有模块：`reck2::program`（条目、编辑操作、排序、类表）、`reck2::codec`（二进制编码、哈希、文本输出）、`reck2::state`（每个 VM 一份的状态库、图状态镜像）、`reck2::value`（类型登记、参数读写和传播、参数运算求值）、`reck2::interp`（0 档调度器、核函数登记）。三个编译器的 CI 都通过。
+**状态（2026-12-19 夜）：第一轮实现（核心库，计划在 `docs/impl/n1-core.md`）做完了，S1–S9 全部推送，CI 四个任务通过。** 已有模块：`reck2::program`（条目、编辑操作、排序、类表）、`reck2::codec`（二进制编码、哈希、文本输出）、`reck2::state`（每个 VM 一份的状态库、图状态镜像和它的反向装载）、`reck2::value`（类型登记、参数读写和传播、参数运算求值）、`reck2::interp`（0 档调度器、核函数登记）。工具：`tools/oracle`（加在 Ballanced 实验树里的对照导出器）、`tools/oracle-replay`（重放对照）。构建选项 `RECK2_SORT`（`original` 默认 / `stable`）。
 
-到这里为止，“和 Ballanced 一致”全部来自读源码和单元测试，**还没有和任何真实数据对过**；那是 S8（导出器）和 S9（重放对照）的事。剩下：S7b（排序选项）、S8、S9。
+**和真实数据对过的只有一件事：“执行一个根脚本”（`Interpreter::execute`）。** 两份本机轨迹（安静的第 1 关 3000 tick；L6 公测回放的前 3000 tick）上，每个根脚本每次执行之后的整份图状态和 Ballanced 逐项相同，零差异，调度器一处没改。故意改错调度规则的反证做了六次（实现者三次、审计者三次），五次被报出来；没报出来的那次是把迭代上限改差一，因为数据从没撞到上限。
+
+**没有和真实数据对过的：**
+
+- 激活、重置、下一帧激活、每帧开头的清理、一帧里执行哪些根脚本和顺序：轨迹把它们都当作“外面改的”。
+- 参数的传播和运算求值、`BlockContext`（积木块能对自己做的事）：重放时块的效果是照抄记录，没有经过这些代码。只有单元测试。
+- 两份轨迹里一次都没出现的情况：块里同步执行别的根脚本、执行当中结构被改、被调度到的条目不在遍历范围里、没有函数的块、迭代上限。
+- 轨迹不能逐字节复现（实验树里 CRT 随机数的种子取自时间）；重放用的是固定的两份文件。
+
+下一步是 N1 的后半：CK API 的把手层（设计 §11），让真实的积木块能跑。**还没有计划文档，也还没有开始。**
 
 ## 2. 用户的决定（原话，按时间）
 
@@ -62,7 +71,9 @@ flowchart TB
 ## 5. 还开着的问题
 
 - JIT 会生成机器码，和之前给 x87 性能工作定的“只写可移植 C++、不加新的汇编和 intrinsics”冲突。要用户确认那条不适用于这里。
-- 没有状态的条目（比如 `RemoveSubBehaviorLink` 留在 IO 链接表里的链接、被按位置摘掉的子块）：0 档现在跳过它们，CK 会照常触发和执行。这是已知偏差，等 S9 的真实数据看它出不出现再定（规格 §9）。
+- 没有状态的条目（比如 `RemoveSubBehaviorLink` 留在 IO 链接表里的链接、被按位置摘掉的子块）：0 档现在跳过它们，CK 会照常触发和执行。这是已知偏差。S9 的两份轨迹里这种条目一次都没出现，所以数据既不支持也不反对，问题还开着（规格 §9）。
+- 排序选项现在只有 `original` 和 `stable` 两个取值；用户说的是“一个顺序/稳定的排序/已知的排序实现”，要不要第三个取值（比如同优先级按固定的键排）没有问过。
+- 对照轨迹不能逐字节复现：要复现得给实验树打固定随机数种子的补丁（现有的那个补丁脚本不能重复执行）。
 - 销毁和拷贝一组对象时的处理顺序：CK 用它内部哈希表的遍历顺序，现在由调用方给，没有复现（规格 §9）。
 - 参数运算的函数现在每次求值都查一次表，CK 是在 `Update` 时绑定一次；跑真实积木块之前要改成加载时绑定（规格 §9）。
 - JIT 后端选哪个（等 1 档做完，用 Gameplay_Energy 小试再定）。
@@ -102,7 +113,7 @@ flowchart TB
 
 怎么重跑：`experiments/scripts/apply_n0_census.py` 打诊断补丁（可重复执行），构建实验树，把 `build-agent\BallanceMMOServer\BallanceMMOSimTool.exe` 拷到 `D:\repos\ck-engine-perf\n0_census\`（DLL 从 `native_p8` 拿），跑 `run_n0.ps1`，再用 `n0_summary.py`、`n0_protos.py` 汇总。五个场景一起约十分钟。
 
-第一轮实现的分步计划在 `docs/impl/n1-core.md`（S1–S9：骨架、程序、编辑操作、编码、脚本状态、参数语义、0 档调度器、Ballanced 里的对照导出器、重放对照），代码约定在 `docs/impl/conventions.md`。工作流脚本和本机构建脚本在 `.local-tools/`（不进仓库）；Ballanced 的干净参照副本在 `D:\repos\reck2-ref`，对照数据放 `D:\repos\reck2-data`。
+第一轮实现的分步计划在 `docs/impl/n1-core.md`（S1–S9：骨架、程序、编辑操作、编码、脚本状态、参数语义、0 档调度器、排序选项、Ballanced 里的对照导出器、重放对照；轨迹格式和重放规则在 `docs/spec/oracle-trace.md`），代码约定在 `docs/impl/conventions.md`。工作流脚本和本机构建脚本在 `.local-tools/`（不进仓库）；Ballanced 的干净参照副本在 `D:\repos\reck2-ref`，对照数据放 `D:\repos\reck2-data`。
 
 另外还可以做的：
 
@@ -113,7 +124,8 @@ flowchart TB
 
 不在仓库里的：
 
-- `D:\repos\BallanceMMO-strip`：实验树（分支 `strip-presentation`，**全部未提交**）。里面混着静态执行计划 S1、粒子轻量更新、原生原型、紧凑帧 PoC、N0 诊断，都在环境变量开关后面，默认关闭。`experiments/patches` 里的补丁是 N0 之前的状态。
+- `D:\repos\BallanceMMO-strip`：实验树（分支 `strip-presentation`，**全部未提交**）。对照导出器也打在这棵树上（`tools/oracle/apply_oracle_trace.py`，可重复执行）。**不要在这棵树上重跑 `apply_n0_census.py`**：`apply_n0_regions.py` 打过之后它不能重复执行，会把自己的代码块再插一遍（S8 时发生过一次，手工删掉了多出来的那份）。
+- `D:\repos\reck2-data`：对照轨迹和重放输出（`s8/final2` 是现用的两份轨迹，`s8/final` 是作废的旧版）。不进仓库。里面混着静态执行计划 S1、粒子轻量更新、原生原型、紧凑帧 PoC、N0 诊断，都在环境变量开关后面，默认关闭。`experiments/patches` 里的补丁是 N0 之前的状态。
 - `D:\repos\ck-engine-perf`：测量用的工作目录（本仓库 `experiments/` 的来源）。里面有约 1.7 GB 的运行输出和旧二进制，没有清理。
 - `D:\repos\bmmo-pubtest1\sessions\...`：公测的服务端 journal（回放输入）。
 - `D:\repos\ballance-tas`：本地克隆，有别人未提交的改动；读它要用 `git show origin/main:<路径>`。
