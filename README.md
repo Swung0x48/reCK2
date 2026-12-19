@@ -45,4 +45,4 @@ experiments/                      在 Ballanced / BallanceMMO 实验树上做的
 - [libnmo](https://github.com/doyaGu/libnmo)（MIT）：`.nmo` 文件读写，计划用作文件前端。
 - [ballance-tas](https://github.com/bzy-nya/ballance-tas)：没有许可证文件。这里只记录从它的文档和结构读到的事实，没有使用它的代码。
 
-本仓库自己的许可证还没有定。
+本仓库自己的内容按 BSD 3-Clause 许可，见 [`LICENSE`](LICENSE)。`experiments/patches` 里来自其它项目的源码片段仍按它们各自的许可。
