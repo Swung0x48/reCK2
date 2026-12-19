@@ -1,0 +1,953 @@
+root	28328	Gameplay_Init	All_Gameplay	execs=1	compared=0	cycles=466277	items=373	struct=0	foreign_execs=0	foreign_items=0	changed=0	hist=0,0,0,0,0,0	kcount=39,39,40,176,36,40,0,3	kchanged=0,0,0,0,0,0,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=0	overflow=0	sigs=
+region	28328	Gameplay_Init	0	(root graph)	items=94	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	1	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	2	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	3	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	4	Get Cell	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	5	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	6	get Sound	items=15	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	7	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	8	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	9	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	10	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	11	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	12	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	13	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	14	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	15	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	16	get Camdata	items=65	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	17	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	18	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	19	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	20	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	21	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	22	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	23	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	24	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	25	Get Cell	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	26	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	27	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	28	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	29	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	30	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28328	Gameplay_Init	31	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	29890	Gameplay_Refresh	All_Gameplay	execs=1	compared=0	cycles=48471	items=127	struct=0	foreign_execs=0	foreign_items=0	changed=0	hist=0,0,0,0,0,0	kcount=16,18,24,24,22,20,1,2	kchanged=0,0,0,0,0,0,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=0	overflow=0	sigs=
+region	29890	Gameplay_Refresh	0	(root graph)	items=27	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	29890	Gameplay_Refresh	1	Binary Switch	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	29890	Gameplay_Refresh	2	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	29890	Gameplay_Refresh	3	Tutorial freeze/unfreeze 	items=56	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	29890	Gameplay_Refresh	4	Identity	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	29890	Gameplay_Refresh	5	Get Row	items=10	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	29890	Gameplay_Refresh	6	Get Cell	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	29890	Gameplay_Refresh	7	Get Key Row	items=12	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	29890	Gameplay_Refresh	8	Identity	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	7469	Sound_Manager	All_Sound	execs=19983	compared=19982	cycles=247885143	items=939	struct=0	foreign_execs=4	foreign_items=10	changed=71429	hist=2173,17793,10,2,2,2	kcount=109,166,173,265,60,149,2,15	kchanged=82,16,0,17806,53416,107,2,0	kforeign=2,0,4,0,4,0,0,0	nsigs=20	overflow=0	sigs=45afe40209211619:1:5;14650fb0739d0383:2173:0;975db63b74d5134a:1:6;8ed2c825961e7ae8:1:5;c33c6bb722918ead:2:1;341bc4fd15f59549:1:97;2a986cbae73bab41:1:41;08702ffc36094cc3:1:1;0e9a16ff9abdab3b:1:5;5135aaa3132ccde2:1:4;4b9baa58ba3a6660:1:6;85232268b664fc97:1:11;02d06c09956299e4:1:5;bce1042dc809690b:17789:4;f5b3f92d1ed2b0ab:1:27;64275494e1b45da4:1:18;99df3a9c190b5b13:1:5;c6ffa33f5891f327:1:15;4963477ad7b1b50e:1:8;753e2dad620435d4:2:6
+region	7469	Sound_Manager	0	(root graph)	items=76	changed_execs=5	changed_items=55	nsigs=5	overflow=0	top3=3
+region	7469	Sound_Manager	1	Op	items=7	changed_execs=2	changed_items=3	nsigs=2	overflow=0	top3=2
+region	7469	Sound_Manager	2	Hit Sounds	items=188	changed_execs=4	changed_items=28	nsigs=4	overflow=0	top3=3
+region	7469	Sound_Manager	3	MultiRollSoundControl	items=58	changed_execs=17798	changed_items=71220	nsigs=3	overflow=0	top3=17798
+region	7469	Sound_Manager	4	Roll Paper	items=35	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	7469	Sound_Manager	5	Roll Wood/Stone	items=55	changed_execs=4	changed_items=8	nsigs=3	overflow=0	top3=4
+region	7469	Sound_Manager	6	Get Key Row	items=12	changed_execs=2	changed_items=10	nsigs=2	overflow=0	top3=2
+region	7469	Sound_Manager	7	Nop	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	7469	Sound_Manager	8	Op	items=7	changed_execs=2	changed_items=3	nsigs=2	overflow=0	top3=2
+region	7469	Sound_Manager	9	Op	items=7	changed_execs=2	changed_items=3	nsigs=2	overflow=0	top3=2
+region	7469	Sound_Manager	10	Test	items=4	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	7469	Sound_Manager	11	Op	items=7	changed_execs=2	changed_items=3	nsigs=2	overflow=0	top3=2
+region	7469	Sound_Manager	12	Op	items=7	changed_execs=2	changed_items=3	nsigs=2	overflow=0	top3=2
+region	7469	Sound_Manager	13	Op	items=7	changed_execs=2	changed_items=3	nsigs=2	overflow=0	top3=2
+region	7469	Sound_Manager	14	Op	items=7	changed_execs=2	changed_items=3	nsigs=2	overflow=0	top3=2
+region	7469	Sound_Manager	15	TT_Debug	items=3	changed_execs=2	changed_items=3	nsigs=2	overflow=0	top3=2
+region	7469	Sound_Manager	16	Wait Message	items=4	changed_execs=5	changed_items=7	nsigs=2	overflow=0	top3=5
+region	7469	Sound_Manager	17	Wait Message	items=4	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	7469	Sound_Manager	18	TT_Debug	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	7469	Sound_Manager	19	Get Cell	items=5	changed_execs=1	changed_items=3	nsigs=1	overflow=0	top3=1
+region	7469	Sound_Manager	20	Get Cell	items=5	changed_execs=2	changed_items=3	nsigs=2	overflow=0	top3=2
+region	7469	Sound_Manager	21	Test	items=4	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	7469	Sound_Manager	22	Identity	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	7469	Sound_Manager	23	Fade Out Music	items=47	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	7469	Sound_Manager	24	Switch On Message	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	7469	Sound_Manager	25	Simple Sound Messages	items=215	changed_execs=10	changed_items=47	nsigs=9	overflow=0	top3=4
+region	7469	Sound_Manager	26	Wait Message	items=4	changed_execs=4	changed_items=6	nsigs=2	overflow=0	top3=4
+region	7469	Sound_Manager	27	Extrapoint HitPieces	items=45	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	7469	Sound_Manager	28	HitSound Woodenflaps	items=61	changed_execs=4	changed_items=13	nsigs=4	overflow=0	top3=3
+region	7469	Sound_Manager	29	Extrapoint HitStart	items=33	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	7469	Sound_Manager	30	Donner	items=15	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	2179	Default Level	Level	execs=62	compared=61	cycles=8652676	items=1379	struct=0	foreign_execs=1	foreign_items=2	changed=402	hist=2,39,12,3,3,2	kcount=163,210,261,407,83,229,8,18	kchanged=123,7,0,41,112,104,13,2	kforeign=1,0,1,0,0,0,0,0	nsigs=23	overflow=0	sigs=acb23e925ca25e6c:1:67;223eed319b730ae8:1:5;a1dd23e537ea051e:1:5;6a981d3f9593d958:1:5;2f3312cd9b933fd2:1:5;71a3816ed51e44a8:1:5;eb8666f142c50c46:1:5;b9fcb17ccf3f1318:1:5;9a54a620b1cb8a72:1:5;e063f80d8dce6a0e:1:5;99a7ff568dec0be3:1:5;6eef0d634e2446ad:1:5;f882781b1602457e:1:5;a153971696658105:1:43;a3e96d8d9143086d:1:20;14650fb0739d0383:2:0;bc1428a594615575:1:29;c3dc5139a3c756d7:1:15;d2da8c285c31a85b:37:3;28a4fee42636e4fa:2:4;177d5a52411a3b1d:1:24;4b8b2f3bd94c5425:1:14;88b840bc9025621f:1:11
+region	2179	Default Level	0	(root graph)	items=30	changed_execs=8	changed_items=24	nsigs=5	overflow=0	top3=6
+region	2179	Default Level	1	Main Loading	items=30	changed_execs=4	changed_items=17	nsigs=4	overflow=0	top3=3
+region	2179	Default Level	2	Screen Modes	items=187	changed_execs=1	changed_items=17	nsigs=1	overflow=0	top3=1
+region	2179	Default Level	3	Activate Script	items=4	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	2179	Default Level	4	Set Background Color	items=3	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	2179	Default Level	5	Set Language	items=57	changed_execs=1	changed_items=3	nsigs=1	overflow=0	top3=1
+region	2179	Default Level	6	Player Active?	items=70	changed_execs=1	changed_items=7	nsigs=1	overflow=0	top3=1
+region	2179	Default Level	7	Register & Save DB Arrays	items=90	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	2179	Default Level	8	Load Database	items=128	changed_execs=15	changed_items=89	nsigs=15	overflow=0	top3=3
+region	2179	Default Level	9	Preload Sound	items=89	changed_execs=43	changed_items=181	nsigs=6	overflow=0	top3=40
+region	2179	Default Level	10	Activate Script	items=4	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	2179	Default Level	11	set DebugMode	items=154	changed_execs=1	changed_items=3	nsigs=1	overflow=0	top3=1
+region	2179	Default Level	12	Synch to Screen	items=155	changed_execs=2	changed_items=31	nsigs=2	overflow=0	top3=2
+region	2179	Default Level	13	Send Message	items=3	changed_execs=2	changed_items=4	nsigs=1	overflow=0	top3=2
+region	2179	Default Level	14	Intro Start	items=68	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	2179	Default Level	15	Intro Ende	items=50	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	2179	Default Level	16	GetSystemVersion	items=161	changed_execs=1	changed_items=15	nsigs=1	overflow=0	top3=1
+region	2179	Default Level	17	Show Evaluation Copy ?	items=88	changed_execs=1	changed_items=6	nsigs=1	overflow=0	top3=1
+region	2179	Default Level	18	Delayer	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	2179	Default Level	19	Wait For All	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	50012	P_Extra_Point_MF Script	P_Extra_Point_MF002	execs=19660	compared=19659	cycles=11824620	items=277	struct=0	foreign_execs=6	foreign_items=14	changed=20366	hist=3,19649,1,2,4,0	kcount=32,40,43,97,23,39,0,3	kchanged=52,7,0,19665,600,42,0,0	kforeign=7,5,0,0,0,2,0,0	nsigs=12	overflow=0	sigs=321730e76b47dd1b:1:23;bc797ad711320dbd:1:11;769da27056f3dd2a:1:4;bc1090d86da9653d:1:31;14650fb0739d0383:3:0;2be540d6f014d83f:1:19;91670115787c2be7:1:19;27897036f7bb1211:1:10;53e39e9f1ad09788:19053:1;5f1f7801a945555f:1:5;12953bac0070f85a:1:3;c82fbbf2fd81aef7:594:2
+region	50012	P_Extra_Point_MF Script	0	(root graph)	items=74	changed_execs=9	changed_items=37	nsigs=8	overflow=0	top3=4
+region	50012	P_Extra_Point_MF Script	1	TT Extra	items=20	changed_execs=8	changed_items=18	nsigs=3	overflow=0	top3=8
+region	50012	P_Extra_Point_MF Script	2	Binary Switch	items=4	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+region	50012	P_Extra_Point_MF Script	3	Ray Intersection	items=12	changed_execs=5	changed_items=9	nsigs=3	overflow=0	top3=5
+region	50012	P_Extra_Point_MF Script	4	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	50012	P_Extra_Point_MF Script	5	Set Cell	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	50012	P_Extra_Point_MF Script	6	Parameter Selector	items=5	changed_execs=4	changed_items=5	nsigs=2	overflow=0	top3=4
+region	50012	P_Extra_Point_MF Script	7	Op	items=7	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+region	50012	P_Extra_Point_MF Script	8	TT Scaleable Proximity	items=11	changed_execs=19655	changed_items=20260	nsigs=7	overflow=0	top3=19651
+region	50012	P_Extra_Point_MF Script	9	Get Cell	items=5	changed_execs=4	changed_items=5	nsigs=3	overflow=0	top3=4
+region	50012	P_Extra_Point_MF Script	10	Parameter Selector	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	50012	P_Extra_Point_MF Script	11	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	50012	P_Extra_Point_MF Script	12	Deactivate Scripts	items=43	changed_execs=2	changed_items=26	nsigs=2	overflow=0	top3=2
+region	50012	P_Extra_Point_MF Script	13	Get Cell	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	50012	P_Extra_Point_MF Script	14	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	50012	P_Extra_Point_MF Script	15	Update Array	items=41	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	50012	P_Extra_Point_MF Script	16	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	50012	P_Extra_Point_MF Script	17	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	50012	P_Extra_Point_MF Script	18	Create String	items=15	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	50012	P_Extra_Point_MF Script	19	TT_Debug	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	40015	Levelinit_Init	All_Levelinit	execs=1	compared=0	cycles=97240	items=73	struct=0	foreign_execs=0	foreign_items=0	changed=0	hist=0,0,0,0,0,0	kcount=8,8,7,35,7,7,0,1	kchanged=0,0,0,0,0,0,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=0	overflow=0	sigs=
+region	40015	Levelinit_Init	0	(root graph)	items=24	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	40015	Levelinit_Init	1	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	40015	Levelinit_Init	2	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	40015	Levelinit_Init	3	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	40015	Levelinit_Init	4	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	40015	Levelinit_Init	5	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	40015	Levelinit_Init	6	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	40015	Levelinit_Init	7	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	35504	AnimTrafo_Init	All_AnimTrafo	execs=1	compared=0	cycles=17028	items=13	struct=0	foreign_execs=0	foreign_items=0	changed=0	hist=0,0,0,0,0,0	kcount=2,2,1,5,1,1,0,1	kchanged=0,0,0,0,0,0,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=0	overflow=0	sigs=
+region	35504	AnimTrafo_Init	0	(root graph)	items=6	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	35504	AnimTrafo_Init	1	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	370	Loading_Manager	Level	execs=24	compared=23	cycles=233783868	items=162	struct=0	foreign_execs=7	foreign_items=24	changed=493	hist=0,0,8,0,8,7	kcount=19,24,26,43,21,23,3,3	kchanged=263,16,0,0,65,113,21,15	kforeign=7,7,0,0,3,7,0,0	nsigs=8	overflow=0	sigs=95501ea3cf31a2be:8:24;a0260d0e779f5934:8:5;de08b13948c121ec:1:41;2191968e5bb1f44c:1:44;f51046baf87c64b5:1:34;e29722c19f45bf7e:1:36;045cf01722d414b0:2:35;55356a4a045a06b6:1:36
+region	370	Loading_Manager	0	(root graph)	items=6	changed_execs=23	changed_items=60	nsigs=3	overflow=0	top3=23
+region	370	Loading_Manager	1	Load_Object	items=97	changed_execs=23	changed_items=265	nsigs=7	overflow=0	top3=19
+region	370	Loading_Manager	2	Register & Activate Init_Script	items=59	changed_execs=15	changed_items=168	nsigs=3	overflow=0	top3=15
+root	40271	Balls_Init	All_Balls	execs=7	compared=6	cycles=23584723	items=140	struct=0	foreign_execs=0	foreign_items=0	changed=84	hist=0,2,1,0,3,0	kcount=15,20,22,45,11,23,2,2	kchanged=30,4,0,1,0,46,0,3	kforeign=0,0,0,0,0,0,0,0	nsigs=5	overflow=0	sigs=cd874ebb7e92ec73:1:29;d63b335b579aeac9:2:4;5b14488b01cb632f:1:22;d4692b555ba96390:1:19;0077e5bfd801077b:1:6
+region	40271	Balls_Init	0	(root graph)	items=19	changed_execs=2	changed_items=7	nsigs=2	overflow=0	top3=2
+region	40271	Balls_Init	1	Init Ballpieces	items=86	changed_execs=6	changed_items=72	nsigs=5	overflow=0	top3=4
+region	40271	Balls_Init	2	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	40271	Balls_Init	3	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	40271	Balls_Init	4	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	40271	Balls_Init	5	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	40271	Balls_Init	6	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+root	7526	Sound_Init	All_Sound	execs=1	compared=0	cycles=43103	items=50	struct=0	foreign_execs=0	foreign_items=0	changed=0	hist=0,0,0,0,0,0	kcount=6,6,5,23,4,5,0,1	kchanged=0,0,0,0,0,0,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=0	overflow=0	sigs=
+region	7526	Sound_Init	0	(root graph)	items=18	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	7526	Sound_Init	1	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	7526	Sound_Init	2	Activate Script	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	7526	Sound_Init	3	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	7526	Sound_Init	4	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	7526	Sound_Init	5	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	28529	Gameplay_Sky	All_Gameplay	execs=19651	compared=19650	cycles=49080226	items=157	struct=0	foreign_execs=0	foreign_items=0	changed=30	hist=19648,1,0,0,1,0	kcount=21,24,27,40,18,25,0,2	kchanged=15,1,0,0,0,14,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=3	overflow=0	sigs=9487315f4e7b1151:1:28;fec79e67e03b4a8e:1:2;14650fb0739d0383:19648:0
+region	28529	Gameplay_Sky	0	(root graph)	items=42	changed_execs=1	changed_items=13	nsigs=1	overflow=0	top3=1
+region	28529	Gameplay_Sky	1	Wait Message	items=4	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	28529	Gameplay_Sky	2	animate SkyLayer	items=41	changed_execs=2	changed_items=6	nsigs=2	overflow=0	top3=2
+region	28529	Gameplay_Sky	3	TT Sky	items=9	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	28529	Gameplay_Sky	4	Get Row	items=9	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	28529	Gameplay_Sky	5	Get Cell	items=5	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	28529	Gameplay_Sky	6	Get Cell	items=5	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	28529	Gameplay_Sky	7	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	28529	Gameplay_Sky	8	Get Row	items=11	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	28529	Gameplay_Sky	9	Set Light Color	items=3	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	28529	Gameplay_Sky	10	Test	items=4	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	28529	Gameplay_Sky	11	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	28529	Gameplay_Sky	12	Nop	items=3	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	28529	Gameplay_Sky	13	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+root	46454	PS_FourFlames_Init	All_PS_FourFlames	execs=1	compared=0	cycles=16881	items=22	struct=0	foreign_execs=0	foreign_items=0	changed=0	hist=0,0,0,0,0,0	kcount=3,3,3,8,2,2,0,1	kchanged=0,0,0,0,0,0,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=0	overflow=0	sigs=
+region	46454	PS_FourFlames_Init	0	(root graph)	items=10	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	46454	PS_FourFlames_Init	1	Get Cell	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	46454	PS_FourFlames_Init	2	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	10760	Menu_Init	All_Menu	execs=8	compared=7	cycles=1939051	items=1190	struct=0	foreign_execs=1	foreign_items=3	changed=203	hist=0,0,5,1,0,1	kcount=134,153,218,401,99,165,5,15	kchanged=124,1,0,3,13,56,6,0	kforeign=0,0,0,3,0,0,0,0	nsigs=7	overflow=0	sigs=602828a66871f4b5:1:167;cd4439d844a53dcc:1:5;a62dd899482cd626:1:5;b74fee2757957d80:1:5;42ed0efa3d764eb6:1:5;2960e300d52d47ec:1:5;565dc251927d8777:1:11
+region	10760	Menu_Init	0	(root graph)	items=92	changed_execs=2	changed_items=41	nsigs=2	overflow=0	top3=2
+region	10760	Menu_Init	1	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	2	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	3	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	4	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	5	Get Cell	items=5	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	6	Strings Start Menu	items=109	changed_execs=1	changed_items=14	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	7	Strings YesNo Menu	items=45	changed_execs=1	changed_items=6	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	8	Strings Score /Highscore	items=69	changed_execs=1	changed_items=9	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	9	Strings Pause Menu	items=21	changed_execs=1	changed_items=3	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	10	Strings Dead/End Menu	items=21	changed_execs=1	changed_items=3	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	11	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	12	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	13	Update Keyboard Array	items=79	changed_execs=1	changed_items=10	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	14	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	15	Strings Main Menu	items=45	changed_execs=1	changed_items=6	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	16	fill Highscore Array	items=58	changed_execs=1	changed_items=7	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	17	Object Delete	items=3	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	18	Strings Options Menu	items=141	changed_execs=1	changed_items=18	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	19	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	20	Object Delete	items=3	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	21	Get Cell	items=5	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	22	Get Cell	items=5	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	23	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	24	Object Delete	items=3	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	25	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	26	Fonts	items=170	changed_execs=1	changed_items=13	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	27	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	28	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	29	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	30	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	31	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	32	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	33	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	34	Fullversion?	items=45	changed_execs=1	changed_items=3	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	35	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	36	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	10760	Menu_Init	37	extra Levels	items=138	changed_execs=7	changed_items=45	nsigs=7	overflow=0	top3=3
+root	46856	PS_FourFlames_Flame_B script	PS_FourFlames_Flame_B	execs=19560	compared=19559	cycles=117848485	items=60	struct=0	foreign_execs=0	foreign_items=0	changed=19560	hist=0,19559,0,0,0,0	kcount=2,4,3,49,0,1,0,1	kchanged=0,0,0,19559,0,1,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=2	overflow=0	sigs=8347854b5858cf96:1:2;30548830b0b58c63:19558:1
+region	46856	PS_FourFlames_Flame_B script	0	(root graph)	items=39	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	46856	PS_FourFlames_Flame_B script	1	Point Particle System	items=21	changed_execs=19559	changed_items=19559	nsigs=1	overflow=0	top3=19559
+root	4699	Event_handler	Level	execs=19940	compared=19939	cycles=36772193	items=1970	struct=0	foreign_execs=6	foreign_items=14	changed=1021	hist=19796,4,118,12,9,0	kcount=280,317,382,491,94,367,3,36	kchanged=163,20,0,0,693,145,0,0	kforeign=7,0,7,0,0,0,0,0	nsigs=24	overflow=7	sigs=6a6a4f341c36aeb4:1:32;a062a37dc72fe872:1:10;f5e2c0c8ac67202a:1:9;14650fb0739d0383:19796:0;c300a139f49ec97d:1:20;8c7725405a7ae76a:1:28;5a46630664e7155e:1:28;127505cf7f0236cb:1:6;e01141ca103e8de4:56:6;09b1ed4f789dcbd9:33:5;6e7e6bcbca5368f2:2:17;d42f496f6765d419:2:15;48522f95f24fc822:1:7;8a333263d67accd2:1:12;af7cbcda03d07a23:1:17;690d1e8d886840f9:9:5;7232a25a5b894617:16:6;64528ce3a20c96b4:1:15;9a105015b95e7dae:1:10;34a741b110b5b3a8:2:1;1954e5d89d8d2eb8:1:12;0f0da3aeb4707e19:1:10;d16d7ae5552cf13d:1:16;05df89c918b2092d:1:19
+region	4699	Event_handler	0	(root graph)	items=117	changed_execs=14	changed_items=36	nsigs=9	overflow=0	top3=6
+region	4699	Event_handler	1	Unpause Level	items=143	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	2	Nop	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	3	Nop	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	4	Activate Script	items=4	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	4699	Event_handler	5	fill logic_ScriptArray	items=153	changed_execs=1	changed_items=18	nsigs=1	overflow=0	top3=1
+region	4699	Event_handler	6	Nop	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	7	Nop	items=3	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	4699	Event_handler	8	Nop	items=3	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	4699	Event_handler	9	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	10	Exit Level	items=343	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	11	Nop	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	12	Activate Script	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	13	Nop	items=3	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	4699	Event_handler	14	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	15	reset Level	items=337	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	16	Switch On Message	items=14	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	17	Nop	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	18	Delete Dynamic Objects	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	19	Nop	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	20	Nop	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	21	TT Exit to System	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	22	Nop	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	23	Send Message	items=3	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	4699	Event_handler	24	next Level	items=29	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	25	Activate Script	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	26	Show Cursor	items=27	changed_execs=2	changed_items=13	nsigs=2	overflow=0	top3=2
+region	4699	Event_handler	27	Load Level	items=33	changed_execs=4	changed_items=22	nsigs=4	overflow=0	top3=3
+region	4699	Event_handler	28	Highscore	items=230	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	29	Pause Level	items=51	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	30	Cursor On/Off	items=75	changed_execs=7	changed_items=51	nsigs=7	overflow=0	top3=3
+region	4699	Event_handler	31	Execute Script	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	32	Show Cursor	items=27	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	33	Show Cursor	items=27	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	34	Blend black	items=115	changed_execs=128	changed_items=781	nsigs=13	overflow=0	top3=106
+region	4699	Event_handler	35	Send Message	items=3	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	4699	Event_handler	36	Delayer	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	37	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	38	Delayer	items=4	changed_execs=34	changed_items=36	nsigs=3	overflow=0	top3=34
+region	4699	Event_handler	39	Send Message	items=3	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	4699	Event_handler	40	Delayer	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	41	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	42	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	43	Load Level	items=33	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	44	load Menu_level	items=30	changed_execs=4	changed_items=17	nsigs=4	overflow=0	top3=3
+region	4699	Event_handler	45	unload Menu_Level	items=27	changed_execs=4	changed_items=17	nsigs=4	overflow=0	top3=3
+region	4699	Event_handler	46	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	47	Delayer	items=4	changed_execs=2	changed_items=3	nsigs=2	overflow=0	top3=2
+region	4699	Event_handler	48	Set Fog	items=4	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	4699	Event_handler	49	DeleteCollisionSurfaces	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	50	Binary Memory	items=6	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	51	Binary Switch	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	52	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	53	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	54	start Level	items=20	changed_execs=2	changed_items=9	nsigs=2	overflow=0	top3=2
+region	4699	Event_handler	55	Activate Script	items=4	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	4699	Event_handler	56	Activate Script	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	57	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	58	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	4699	Event_handler	59	Set Cell	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	5182	Level_Init	Level	execs=1	compared=0	cycles=703315	items=353	struct=0	foreign_execs=0	foreign_items=0	changed=0	hist=0,0,0,0,0,0	kcount=36,36,35,175,35,35,0,1	kchanged=0,0,0,0,0,0,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=0	overflow=0	sigs=
+region	5182	Level_Init	0	(root graph)	items=108	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	1	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	2	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	3	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	4	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	5	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	6	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	7	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	8	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	9	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	10	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	11	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	12	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	13	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	14	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	15	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	16	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	17	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	18	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	19	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	20	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	21	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	22	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	23	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	24	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	25	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	26	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	27	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	28	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	29	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	30	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	31	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	32	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	33	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	34	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	5182	Level_Init	35	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	8289	Music_Init	All_Sound	execs=1	compared=0	cycles=53098	items=123	struct=0	foreign_execs=0	foreign_items=0	changed=0	hist=0,0,0,0,0,0	kcount=13,13,12,60,12,12,0,1	kchanged=0,0,0,0,0,0,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=0	overflow=0	sigs=
+region	8289	Music_Init	0	(root graph)	items=39	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	8289	Music_Init	1	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	8289	Music_Init	2	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	8289	Music_Init	3	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	8289	Music_Init	4	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	8289	Music_Init	5	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	8289	Music_Init	6	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	8289	Music_Init	7	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	8289	Music_Init	8	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	8289	Music_Init	9	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	8289	Music_Init	10	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	8289	Music_Init	11	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	8289	Music_Init	12	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	42907	MenuLevel_Init	All_MenuLevel	execs=174	compared=173	cycles=1890745	items=400	struct=0	foreign_execs=0	foreign_items=0	changed=904	hist=0,16,156,0,0,1	kcount=44,63,68,131,29,62,0,3	kchanged=37,0,0,0,849,18,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=4	overflow=0	sigs=e146d9afb51319aa:1:59;e4dc115fc5c37693:155:5;de3b1bcd3fc7a710:16:4;5a2e0577bdfeedcb:1:6
+region	42907	MenuLevel_Init	0	(root graph)	items=81	changed_execs=1	changed_items=18	nsigs=1	overflow=0	top3=1
+region	42907	MenuLevel_Init	1	Position On Curve	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	42907	MenuLevel_Init	2	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	42907	MenuLevel_Init	3	Activate Script	items=4	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	42907	MenuLevel_Init	4	Load Sky-Textures	items=177	changed_execs=1	changed_items=19	nsigs=1	overflow=0	top3=1
+region	42907	MenuLevel_Init	5	Activate Script	items=4	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	42907	MenuLevel_Init	6	Activate Script	items=4	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	42907	MenuLevel_Init	7	Get Row	items=9	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	42907	MenuLevel_Init	8	TT Sky	items=9	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	42907	MenuLevel_Init	9	Bezier Progression	items=10	changed_execs=173	changed_items=676	nsigs=2	overflow=0	top3=173
+region	42907	MenuLevel_Init	10	Set As Active Camera	items=3	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	42907	MenuLevel_Init	11	Activate Script	items=4	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	42907	MenuLevel_Init	12	Activate Script	items=4	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	42907	MenuLevel_Init	13	Set Fog	items=4	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	42907	MenuLevel_Init	14	Wave Player	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	42907	MenuLevel_Init	15	Delayer	items=4	changed_execs=173	changed_items=173	nsigs=1	overflow=0	top3=173
+region	42907	MenuLevel_Init	16	Random	items=4	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	42907	MenuLevel_Init	17	Full Version?	items=40	changed_execs=1	changed_items=5	nsigs=1	overflow=0	top3=1
+region	42907	MenuLevel_Init	18	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	42907	MenuLevel_Init	19	Set Light Color	items=3	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	42907	MenuLevel_Init	20	Switch On Message	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	42907	MenuLevel_Init	21	Parameter Selector	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	43088	PS_FourFlames_Flame_D  script	FourFlames_Flame_D	execs=173	compared=172	cycles=786986	items=61	struct=0	foreign_execs=0	foreign_items=0	changed=173	hist=0,172,0,0,0,0	kcount=2,4,3,50,0,1,0,1	kchanged=0,0,0,172,0,1,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=2	overflow=0	sigs=c6518f19a30d1284:1:2;9059dc285a7fcfd2:171:1
+region	43088	PS_FourFlames_Flame_D  script	0	(root graph)	items=40	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	43088	PS_FourFlames_Flame_D  script	1	Point Particle System	items=21	changed_execs=172	changed_items=172	nsigs=1	overflow=0	top3=172
+root	42125	Ball_Shadow	All_Balls	execs=17795	compared=17794	cycles=48870246	items=40	struct=0	foreign_execs=0	foreign_items=0	changed=5	hist=17793,0,1,0,0,0	kcount=5,7,8,10,1,8,0,1	kchanged=1,1,0,0,0,3,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=2	overflow=0	sigs=e4410387aa7590b7:1:5;14650fb0739d0383:17793:0
+region	42125	Ball_Shadow	0	(root graph)	items=20	changed_execs=1	changed_items=3	nsigs=1	overflow=0	top3=1
+region	42125	Ball_Shadow	1	Switch On Message	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	42125	Ball_Shadow	2	TT Simple Shadow	items=6	changed_execs=1	changed_items=2	nsigs=1	overflow=0	top3=1
+region	42125	Ball_Shadow	3	Test	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	42125	Ball_Shadow	4	Get Cell	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	43185	PS_FourFlames_Flame_C  script	FourFlames_Flame_C	execs=173	compared=172	cycles=616513	items=61	struct=0	foreign_execs=0	foreign_items=0	changed=173	hist=0,172,0,0,0,0	kcount=2,4,3,50,0,1,0,1	kchanged=0,0,0,172,0,1,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=2	overflow=0	sigs=c6518f19a30d1284:1:2;9059dc285a7fcfd2:171:1
+region	43185	PS_FourFlames_Flame_C  script	0	(root graph)	items=40	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	43185	PS_FourFlames_Flame_C  script	1	Point Particle System	items=21	changed_execs=172	changed_items=172	nsigs=1	overflow=0	top3=172
+root	43282	PS_FourFlames_Flame_B script	FourFlames_Flame_B	execs=173	compared=172	cycles=567359	items=61	struct=0	foreign_execs=0	foreign_items=0	changed=173	hist=0,172,0,0,0,0	kcount=2,4,3,50,0,1,0,1	kchanged=0,0,0,172,0,1,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=2	overflow=0	sigs=c6518f19a30d1284:1:2;9059dc285a7fcfd2:171:1
+region	43282	PS_FourFlames_Flame_B script	0	(root graph)	items=40	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	43282	PS_FourFlames_Flame_B script	1	Point Particle System	items=21	changed_execs=172	changed_items=172	nsigs=1	overflow=0	top3=172
+root	47078	PE_Balloon_Init	All_PE_Balloon	execs=1	compared=0	cycles=57151	items=102	struct=0	foreign_execs=0	foreign_items=0	changed=0	hist=0,0,0,0,0,0	kcount=11,11,11,48,10,10,0,1	kchanged=0,0,0,0,0,0,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=0	overflow=0	sigs=
+region	47078	PE_Balloon_Init	0	(root graph)	items=34	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	47078	PE_Balloon_Init	1	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	47078	PE_Balloon_Init	2	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	47078	PE_Balloon_Init	3	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	47078	PE_Balloon_Init	4	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	47078	PE_Balloon_Init	5	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	47078	PE_Balloon_Init	6	Get Cell	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	47078	PE_Balloon_Init	7	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	47078	PE_Balloon_Init	8	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	47078	PE_Balloon_Init	9	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	47078	PE_Balloon_Init	10	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	43379	PS_FourFlames_Flame_A  script	FourFlames_Flame_A	execs=173	compared=172	cycles=568689	items=61	struct=0	foreign_execs=0	foreign_items=0	changed=173	hist=0,172,0,0,0,0	kcount=2,4,3,50,0,1,0,1	kchanged=0,0,0,172,0,1,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=2	overflow=0	sigs=c6518f19a30d1284:1:2;9059dc285a7fcfd2:171:1
+region	43379	PS_FourFlames_Flame_A  script	0	(root graph)	items=40	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	43379	PS_FourFlames_Flame_A  script	1	Point Particle System	items=21	changed_execs=172	changed_items=172	nsigs=1	overflow=0	top3=172
+root	43469	Ball_Stone Script	I_Ball_Stone	execs=173	compared=172	cycles=439422	items=14	struct=0	foreign_execs=0	foreign_items=0	changed=345	hist=0,172,0,0,0,0	kcount=2,3,1,5,1,1,0,1	kchanged=0,0,0,172,172,1,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=2	overflow=0	sigs=09b4affa5c0b00a4:1:3;9c04a57ed20b3812:171:2
+region	43469	Ball_Stone Script	0	(root graph)	items=8	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	43469	Ball_Stone Script	1	Play Animation 3D Entity	items=6	changed_execs=172	changed_items=344	nsigs=1	overflow=0	top3=172
+root	46664	PS_FourFlames_Flame_D  script	PS_FourFlames_Flame_D	execs=19560	compared=19559	cycles=90058276	items=60	struct=0	foreign_execs=0	foreign_items=0	changed=19560	hist=0,19559,0,0,0,0	kcount=2,4,3,49,0,1,0,1	kchanged=0,0,0,19559,0,1,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=2	overflow=0	sigs=8347854b5858cf96:1:2;30548830b0b58c63:19558:1
+region	46664	PS_FourFlames_Flame_D  script	0	(root graph)	items=39	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	46664	PS_FourFlames_Flame_D  script	1	Point Particle System	items=21	changed_execs=19559	changed_items=19559	nsigs=1	overflow=0	top3=19559
+root	9184	Menu_Main	All_Menu	execs=135	compared=134	cycles=1795140	items=668	struct=0	foreign_execs=1	foreign_items=2	changed=120	hist=129,1,0,2,1,1	kcount=80,110,132,159,48,127,0,12	kchanged=43,7,0,1,3,66,0,0	kforeign=1,1,0,0,0,0,0,0	nsigs=6	overflow=0	sigs=04ab1da416ce21dc:1:72;3866904e4cd5265d:1:23;62724e9a01980d39:1:2;14650fb0739d0383:129:0;2cf57b28910b3b6e:1:9;4241dac48c778228:1:14
+region	9184	Menu_Main	0	(root graph)	items=14	changed_execs=3	changed_items=4	nsigs=3	overflow=0	top3=3
+region	9184	Menu_Main	1	Credits	items=12	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	9184	Menu_Main	2	Options	items=21	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	9184	Menu_Main	3	Exit	items=55	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	9184	Menu_Main	4	Start	items=12	changed_execs=2	changed_items=6	nsigs=2	overflow=0	top3=2
+region	9184	Menu_Main	5	Highscore	items=30	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	9184	Menu_Main	6	Exit	items=27	changed_execs=2	changed_items=14	nsigs=2	overflow=0	top3=2
+region	9184	Menu_Main	7	Main Menu	items=497	changed_execs=3	changed_items=96	nsigs=3	overflow=0	top3=3
+root	12413	Menu_Start	All_Menu	execs=4	compared=3	cycles=540044	items=1274	struct=0	foreign_execs=1	foreign_items=2	changed=269	hist=0,0,0,0,1,2	kcount=141,221,260,291,85,255,0,21	kchanged=84,7,0,1,3,174,0,0	kforeign=1,1,0,0,0,0,0,0	nsigs=3	overflow=0	sigs=a1f96c2bd3e9b085:1:205;86cd4adfa52cd83a:1:38;72521c41aadccf77:1:26
+region	12413	Menu_Start	0	(root graph)	items=29	changed_execs=3	changed_items=13	nsigs=3	overflow=0	top3=3
+region	12413	Menu_Start	1	Exit	items=44	changed_execs=2	changed_items=17	nsigs=2	overflow=0	top3=2
+region	12413	Menu_Start	2	Send Message	items=3	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	12413	Menu_Start	3	Set Cell	items=4	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	12413	Menu_Start	4	Hide	items=3	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	12413	Menu_Start	5	Update Start Array	items=24	changed_execs=1	changed_items=3	nsigs=1	overflow=0	top3=1
+region	12413	Menu_Start	6	Op	items=7	changed_execs=2	changed_items=3	nsigs=2	overflow=0	top3=2
+region	12413	Menu_Start	7	Activate Script	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	12413	Menu_Start	8	Start Menu	items=1145	changed_execs=3	changed_items=225	nsigs=3	overflow=0	top3=3
+region	12413	Menu_Start	9	Send Message	items=3	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	12413	Menu_Start	10	Test	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	12413	Menu_Start	11	Activate Script	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	4795	Delete_LoadID	Level	execs=2	compared=1	cycles=169312	items=75	struct=0	foreign_execs=0	foreign_items=0	changed=24	hist=0,0,0,0,1,0	kcount=10,13,14,15,10,12,0,1	kchanged=10,1,0,0,1,12,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=1	overflow=0	sigs=5f935dd7e1f5db8d:1:24
+region	4795	Delete_LoadID	0	(root graph)	items=30	changed_execs=1	changed_items=13	nsigs=1	overflow=0	top3=1
+region	4795	Delete_LoadID	1	Deactivate Object	items=3	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	4795	Delete_LoadID	2	Group Iterator	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	4795	Delete_LoadID	3	Broadcast Message	items=3	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	4795	Delete_LoadID	4	Deactivate Object	items=3	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	4795	Delete_LoadID	5	Get Cell	items=5	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	4795	Delete_LoadID	6	Iterator If	items=8	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	4795	Delete_LoadID	7	Iterator If	items=8	changed_execs=1	changed_items=3	nsigs=1	overflow=0	top3=1
+region	4795	Delete_LoadID	8	Object Delete	items=3	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	4795	Delete_LoadID	9	Remove Row If	items=5	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+root	45286	P_Modul_34_Init	All_P_Modul_34	execs=1	compared=0	cycles=12846	items=32	struct=0	foreign_execs=0	foreign_items=0	changed=0	hist=0,0,0,0,0,0	kcount=4,4,4,13,3,3,0,1	kchanged=0,0,0,0,0,0,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=0	overflow=0	sigs=
+region	45286	P_Modul_34_Init	0	(root graph)	items=13	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	45286	P_Modul_34_Init	1	Get Cell	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	45286	P_Modul_34_Init	2	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	45286	P_Modul_34_Init	3	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	5282	Loading_Screen	Level	execs=51	compared=50	cycles=215832	items=79	struct=0	foreign_execs=8	foreign_items=16	changed=287	hist=26,8,0,7,9,0	kcount=11,12,11,25,6,13,0,1	kchanged=124,15,0,8,24,116,0,0	kforeign=8,0,8,0,0,0,0,0	nsigs=6	overflow=0	sigs=96664b9b13785977:1:22;30548830b0b58c63:8:1;14650fb0739d0383:26:0;20608ca133df772e:7:19;b76cb04d68a834db:7:15;08b6bce543f6c73e:1:19
+region	5282	Loading_Screen	0	(root graph)	items=32	changed_execs=16	changed_items=125	nsigs=4	overflow=0	top3=15
+region	5282	Loading_Screen	1	Set Component	items=5	changed_execs=16	changed_items=24	nsigs=2	overflow=0	top3=16
+region	5282	Loading_Screen	2	TT Set_2DSprite	items=4	changed_execs=16	changed_items=16	nsigs=1	overflow=0	top3=16
+region	5282	Loading_Screen	3	Op	items=7	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	5282	Loading_Screen	4	Wait Message	items=4	changed_execs=24	changed_items=39	nsigs=2	overflow=0	top3=24
+region	5282	Loading_Screen	5	Op	items=7	changed_execs=16	changed_items=24	nsigs=2	overflow=0	top3=16
+region	5282	Loading_Screen	6	Interpolator	items=5	changed_execs=16	changed_items=24	nsigs=2	overflow=0	top3=16
+region	5282	Loading_Screen	7	Set Diffuse	items=3	changed_execs=16	changed_items=16	nsigs=1	overflow=0	top3=16
+region	5282	Loading_Screen	8	Identity	items=5	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	5282	Loading_Screen	9	Test	items=4	changed_execs=16	changed_items=16	nsigs=1	overflow=0	top3=16
+region	5282	Loading_Screen	10	Show	items=3	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+root	39936	Levelinit_build	All_Levelinit	execs=98	compared=97	cycles=144209442	items=3029	struct=0	foreign_execs=4	foreign_items=18	changed=1719	hist=6,67,0,4,6,14	kcount=366,465,536,814,277,501,20,50	kchanged=687,12,0,85,377,538,18,2	kforeign=0,0,0,2,15,0,1,0	nsigs=24	overflow=68	sigs=84c96a139085e78c:1:25;14650fb0739d0383:6:0;d8eae72a737b6359:1:67;bfc6d178de42e57e:1:26;16f1e4fb7473f778:1:18;d075007d558b3422:1:14;35af0b308031d1e0:1:145;f2733dc3d3d9e473:1:62;e2c411d4cef56151:1:39;195f6880b10970a9:1:24;7db0f361c86ebc9c:1:142;17dace795d518289:1:62;df1b3b17fbadc6a0:1:60;e2fbb3a9f2e4480a:1:34;7b685a301ec1045a:1:216;3cda6af68340c1c2:1:78;9505dd229c0bde28:1:1;00b179c7039f0546:1:4;a0d1c8acdafe3cfa:1:49;93c15af8339c97c7:1:16;ef3d7531fbe90073:1:3;68034c3dec3edf79:1:15;461013793e013d7f:1:13;146819814cd40cb2:1:56
+region	39936	Levelinit_build	0	(root graph)	items=17	changed_execs=10	changed_items=20	nsigs=6	overflow=0	top3=6
+region	39936	Levelinit_build	1	load Music	items=310	changed_execs=5	changed_items=103	nsigs=5	overflow=0	top3=3
+region	39936	Levelinit_build	2	Load LevelXX	items=101	changed_execs=1	changed_items=10	nsigs=1	overflow=0	top3=1
+region	39936	Levelinit_build	3	set CurrentLevel	items=45	changed_execs=2	changed_items=22	nsigs=2	overflow=0	top3=2
+region	39936	Levelinit_build	4	Init Arrays	items=25	changed_execs=1	changed_items=5	nsigs=1	overflow=0	top3=1
+region	39936	Levelinit_build	5	set Mapping and Textures	items=367	changed_execs=19	changed_items=176	nsigs=5	overflow=0	top3=17
+region	39936	Levelinit_build	6	Process Placeholder	items=1705	changed_execs=19	changed_items=987	nsigs=19	overflow=0	top3=3
+region	39936	Levelinit_build	7	init Level	items=289	changed_execs=2	changed_items=148	nsigs=2	overflow=0	top3=2
+region	39936	Levelinit_build	8	load Tutorial.nmo	items=59	changed_execs=4	changed_items=33	nsigs=4	overflow=0	top3=3
+region	39936	Levelinit_build	9	Send Message	items=3	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	39936	Levelinit_build	10	Send Message	items=3	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	39936	Levelinit_build	11	Preload Sound	items=90	changed_execs=52	changed_items=206	nsigs=4	overflow=0	top3=51
+region	39936	Levelinit_build	12	Preload Textures	items=15	changed_execs=1	changed_items=6	nsigs=1	overflow=0	top3=1
+root	45229	P_Modul_01_MF Script	P_Modul_01_MF	execs=9	compared=8	cycles=57456	items=122	struct=0	foreign_execs=2	foreign_items=4	changed=51	hist=0,5,0,2,1,0	kcount=9,13,13,71,2,13,0,1	kchanged=22,2,0,6,1,20,0,0	kforeign=3,1,0,0,0,0,0,0	nsigs=5	overflow=0	sigs=b30981a9c0f9c493:1:12;0eef8e5f40c5e656:4:1;2798d21d158b50a6:1:2;0d2b3dbacdd6642b:1:17;67158de1e3a312b1:1:16
+region	45229	P_Modul_01_MF Script	0	(root graph)	items=70	changed_execs=4	changed_items=23	nsigs=3	overflow=0	top3=4
+region	45229	P_Modul_01_MF Script	1	Get Cell	items=5	changed_execs=3	changed_items=4	nsigs=2	overflow=0	top3=3
+region	45229	P_Modul_01_MF Script	2	Physicalize	items=9	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+region	45229	P_Modul_01_MF Script	3	Physics WakeUp	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	45229	P_Modul_01_MF Script	4	Physicalize	items=9	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+region	45229	P_Modul_01_MF Script	5	Physicalize	items=9	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+region	45229	P_Modul_01_MF Script	6	Binary Switch	items=4	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+region	45229	P_Modul_01_MF Script	7	TT Restore IC	items=3	changed_execs=2	changed_items=4	nsigs=1	overflow=0	top3=2
+region	45229	P_Modul_01_MF Script	8	TT Scaleable Proximity	items=10	changed_execs=8	changed_items=8	nsigs=2	overflow=0	top3=8
+root	43268	P_Extra_Point_Init	All_P_Extra_Point	execs=1	compared=0	cycles=36187	items=72	struct=0	foreign_execs=0	foreign_items=0	changed=0	hist=0,0,0,0,0,0	kcount=8,8,8,33,7,7,0,1	kchanged=0,0,0,0,0,0,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=0	overflow=0	sigs=
+region	43268	P_Extra_Point_Init	0	(root graph)	items=25	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	43268	P_Extra_Point_Init	1	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	43268	P_Extra_Point_Init	2	Get Cell	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	43268	P_Extra_Point_Init	3	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	43268	P_Extra_Point_Init	4	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	43268	P_Extra_Point_Init	5	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	43268	P_Extra_Point_Init	6	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	43268	P_Extra_Point_Init	7	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	45051	P_Modul_01_Init	All_P_Modul_01	execs=1	compared=0	cycles=7735	items=22	struct=0	foreign_execs=0	foreign_items=0	changed=0	hist=0,0,0,0,0,0	kcount=3,3,3,8,2,2,0,1	kchanged=0,0,0,0,0,0,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=0	overflow=0	sigs=
+region	45051	P_Modul_01_Init	0	(root graph)	items=10	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	45051	P_Modul_01_Init	1	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	45051	P_Modul_01_Init	2	Get Cell	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	42955	P_Extra_Life_Init	All_P_Extra_Life	execs=1	compared=0	cycles=12641	items=42	struct=0	foreign_execs=0	foreign_items=0	changed=0	hist=0,0,0,0,0,0	kcount=5,5,5,18,4,4,0,1	kchanged=0,0,0,0,0,0,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=0	overflow=0	sigs=
+region	42955	P_Extra_Life_Init	0	(root graph)	items=16	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	42955	P_Extra_Life_Init	1	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	42955	P_Extra_Life_Init	2	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	42955	P_Extra_Life_Init	3	Get Cell	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	42955	P_Extra_Life_Init	4	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	45864	PC_TwoFlames_MF Script	PC_TwoFlames_MF	execs=19650	compared=19649	cycles=12039830	items=133	struct=0	foreign_execs=0	foreign_items=0	changed=19836	hist=0,19648,0,1,0,0	kcount=16,19,19,51,4,23,0,1	kchanged=4,0,0,19649,178,5,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=3	overflow=0	sigs=9e9264c03ed93cb1:1:10;6f9f614c23d897a5:19470:1;727249527f185b6f:178:2
+region	45864	PC_TwoFlames_MF Script	0	(root graph)	items=59	changed_execs=1	changed_items=5	nsigs=1	overflow=0	top3=1
+region	45864	PC_TwoFlames_MF Script	1	Activate Script	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	45864	PC_TwoFlames_MF Script	2	TT Scaleable Proximity	items=10	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	45864	PC_TwoFlames_MF Script	3	Activate Script	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	45864	PC_TwoFlames_MF Script	4	Deactivate Script	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	45864	PC_TwoFlames_MF Script	5	TT Scaleable Proximity	items=11	changed_execs=19649	changed_items=19827	nsigs=2	overflow=0	top3=19649
+region	45864	PC_TwoFlames_MF Script	6	Deactivate Script	items=3	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	45864	PC_TwoFlames_MF Script	7	TT Scaleable Proximity	items=11	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	45864	PC_TwoFlames_MF Script	8	Activate Script	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	45864	PC_TwoFlames_MF Script	9	Deactivate Script	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	45864	PC_TwoFlames_MF Script	10	Deactivate Script	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	45864	PC_TwoFlames_MF Script	11	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	45864	PC_TwoFlames_MF Script	12	Get Cell	items=5	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	45864	PC_TwoFlames_MF Script	13	Binary Switch	items=4	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	45864	PC_TwoFlames_MF Script	14	Deactivate Script	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	45864	PC_TwoFlames_MF Script	15	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	45495	PC_TwoFlames_Init	All_PC_TwoFlames	execs=1	compared=0	cycles=21756	items=42	struct=0	foreign_execs=0	foreign_items=0	changed=0	hist=0,0,0,0,0,0	kcount=5,5,5,18,4,4,0,1	kchanged=0,0,0,0,0,0,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=0	overflow=0	sigs=
+region	45495	PC_TwoFlames_Init	0	(root graph)	items=16	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	45495	PC_TwoFlames_Init	1	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	45495	PC_TwoFlames_Init	2	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	45495	PC_TwoFlames_Init	3	Get Cell	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	45495	PC_TwoFlames_Init	4	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	31289	Gameplay_SectorManager	All_Gameplay	execs=5	compared=4	cycles=452409	items=431	struct=0	foreign_execs=0	foreign_items=0	changed=137	hist=0,2,0,0,1,1	kcount=50,60,78,108,51,74,2,8	kchanged=51,2,0,5,31,45,2,1	kforeign=0,0,0,0,0,0,0,0	nsigs=4	overflow=0	sigs=a3dd9ae2dbb9baff:1:24;70f45f3696697365:1:1;f549fdabc336d6fc:1:4;b39fdc4db63a7a7f:1:108
+region	31289	Gameplay_SectorManager	0	(root graph)	items=25	changed_execs=4	changed_items=11	nsigs=4	overflow=0	top3=3
+region	31289	Gameplay_SectorManager	1	Deactivate Sector	items=141	changed_execs=1	changed_items=16	nsigs=1	overflow=0	top3=1
+region	31289	Gameplay_SectorManager	2	Set Cell	items=4	changed_execs=2	changed_items=4	nsigs=1	overflow=0	top3=2
+region	31289	Gameplay_SectorManager	3	Activate Sector	items=247	changed_execs=1	changed_items=103	nsigs=1	overflow=0	top3=1
+region	31289	Gameplay_SectorManager	4	Set Cell	items=4	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	31289	Gameplay_SectorManager	5	Get Cell	items=5	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	31289	Gameplay_SectorManager	6	Get Cell	items=5	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+root	50883	P_Extra_Point_MF Script	P_Extra_Point_MF003	execs=19660	compared=19659	cycles=17060622	items=277	struct=0	foreign_execs=6	foreign_items=14	changed=20366	hist=3,19649,1,2,4,0	kcount=32,40,43,97,23,39,0,3	kchanged=52,7,0,19665,600,42,0,0	kforeign=7,5,0,0,0,2,0,0	nsigs=12	overflow=0	sigs=321730e76b47dd1b:1:23;bc797ad711320dbd:1:11;769da27056f3dd2a:1:4;bc1090d86da9653d:1:31;14650fb0739d0383:3:0;2be540d6f014d83f:1:19;91670115787c2be7:1:19;27897036f7bb1211:1:10;53e39e9f1ad09788:19053:1;5f1f7801a945555f:1:5;12953bac0070f85a:1:3;c82fbbf2fd81aef7:594:2
+region	50883	P_Extra_Point_MF Script	0	(root graph)	items=74	changed_execs=9	changed_items=37	nsigs=8	overflow=0	top3=4
+region	50883	P_Extra_Point_MF Script	1	TT Extra	items=20	changed_execs=8	changed_items=18	nsigs=3	overflow=0	top3=8
+region	50883	P_Extra_Point_MF Script	2	Binary Switch	items=4	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+region	50883	P_Extra_Point_MF Script	3	Ray Intersection	items=12	changed_execs=5	changed_items=9	nsigs=3	overflow=0	top3=5
+region	50883	P_Extra_Point_MF Script	4	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	50883	P_Extra_Point_MF Script	5	Set Cell	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	50883	P_Extra_Point_MF Script	6	Parameter Selector	items=5	changed_execs=4	changed_items=5	nsigs=2	overflow=0	top3=4
+region	50883	P_Extra_Point_MF Script	7	Op	items=7	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+region	50883	P_Extra_Point_MF Script	8	TT Scaleable Proximity	items=11	changed_execs=19655	changed_items=20260	nsigs=7	overflow=0	top3=19651
+region	50883	P_Extra_Point_MF Script	9	Get Cell	items=5	changed_execs=4	changed_items=5	nsigs=3	overflow=0	top3=4
+region	50883	P_Extra_Point_MF Script	10	Parameter Selector	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	50883	P_Extra_Point_MF Script	11	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	50883	P_Extra_Point_MF Script	12	Deactivate Scripts	items=43	changed_execs=2	changed_items=26	nsigs=2	overflow=0	top3=2
+region	50883	P_Extra_Point_MF Script	13	Get Cell	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	50883	P_Extra_Point_MF Script	14	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	50883	P_Extra_Point_MF Script	15	Update Array	items=41	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	50883	P_Extra_Point_MF Script	16	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	50883	P_Extra_Point_MF Script	17	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	50883	P_Extra_Point_MF Script	18	Create String	items=15	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	50883	P_Extra_Point_MF Script	19	TT_Debug	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	49141	P_Extra_Point_MF Script	P_Extra_Point_MF001	execs=19659	compared=19658	cycles=12062858	items=277	struct=0	foreign_execs=5	foreign_items=12	changed=20366	hist=2,19649,1,2,4,0	kcount=32,40,43,97,23,39,0,3	kchanged=52,7,0,19665,600,42,0,0	kforeign=6,4,0,0,0,2,0,0	nsigs=12	overflow=0	sigs=321730e76b47dd1b:1:23;bc797ad711320dbd:1:11;769da27056f3dd2a:1:4;bc1090d86da9653d:1:31;14650fb0739d0383:2:0;2be540d6f014d83f:1:19;2fd4e9630f55cd13:1:19;f563b6b90bbee610:1:10;53e39e9f1ad09788:19053:1;5f1f7801a945555f:1:5;12953bac0070f85a:1:3;c82fbbf2fd81aef7:594:2
+region	49141	P_Extra_Point_MF Script	0	(root graph)	items=74	changed_execs=9	changed_items=37	nsigs=7	overflow=0	top3=5
+region	49141	P_Extra_Point_MF Script	1	TT Extra	items=20	changed_execs=8	changed_items=18	nsigs=3	overflow=0	top3=8
+region	49141	P_Extra_Point_MF Script	2	Binary Switch	items=4	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+region	49141	P_Extra_Point_MF Script	3	Ray Intersection	items=12	changed_execs=5	changed_items=10	nsigs=3	overflow=0	top3=5
+region	49141	P_Extra_Point_MF Script	4	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	49141	P_Extra_Point_MF Script	5	Set Cell	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	49141	P_Extra_Point_MF Script	6	Parameter Selector	items=5	changed_execs=4	changed_items=4	nsigs=1	overflow=0	top3=4
+region	49141	P_Extra_Point_MF Script	7	Op	items=7	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+region	49141	P_Extra_Point_MF Script	8	TT Scaleable Proximity	items=11	changed_execs=19655	changed_items=20260	nsigs=7	overflow=0	top3=19651
+region	49141	P_Extra_Point_MF Script	9	Get Cell	items=5	changed_execs=4	changed_items=5	nsigs=3	overflow=0	top3=4
+region	49141	P_Extra_Point_MF Script	10	Parameter Selector	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	49141	P_Extra_Point_MF Script	11	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	49141	P_Extra_Point_MF Script	12	Deactivate Scripts	items=43	changed_execs=2	changed_items=26	nsigs=2	overflow=0	top3=2
+region	49141	P_Extra_Point_MF Script	13	Get Cell	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	49141	P_Extra_Point_MF Script	14	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	49141	P_Extra_Point_MF Script	15	Update Array	items=41	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	49141	P_Extra_Point_MF Script	16	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	49141	P_Extra_Point_MF Script	17	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	49141	P_Extra_Point_MF Script	18	Create String	items=15	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	49141	P_Extra_Point_MF Script	19	TT_Debug	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	43677	P_Extra_Life_MF Script	P_Extra_Life_MF	execs=19660	compared=19659	cycles=13429098	items=163	struct=0	foreign_execs=6	foreign_items=13	changed=20666	hist=3,19648,1,4,3,0	kcount=20,23,24,58,11,26,0,1	kchanged=55,3,0,19658,897,53,0,0	kforeign=7,5,0,0,0,1,0,0	nsigs=12	overflow=0	sigs=0946e0eb05278ce9:1:29;223cd68213aac503:1:15;e6f8fb172fd769a4:1:2;c3ad2a6be408b358:1:19;14650fb0739d0383:3:0;a7de57bd3a7fcfcb:1:19;92bc3c6d86369f20:1:16;b0563a16571a0cc1:1:5;cfa4b543cda2db14:18757:1;b24447a27832199b:1:13;a07973b8d6008346:1:11;f41cad4703a73bbf:890:2
+region	43677	P_Extra_Life_MF Script	0	(root graph)	items=69	changed_execs=9	changed_items=57	nsigs=8	overflow=0	top3=4
+region	43677	P_Extra_Life_MF Script	1	Show	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	43677	P_Extra_Life_MF Script	2	Get Cell	items=5	changed_execs=4	changed_items=5	nsigs=3	overflow=0	top3=4
+region	43677	P_Extra_Life_MF Script	3	Binary Switch	items=4	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+region	43677	P_Extra_Life_MF Script	4	TT Scaleable Proximity	items=11	changed_execs=19656	changed_items=20553	nsigs=6	overflow=0	top3=19653
+region	43677	P_Extra_Life_MF Script	5	Activate Script	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	43677	P_Extra_Life_MF Script	6	Hide	items=3	changed_execs=6	changed_items=6	nsigs=1	overflow=0	top3=6
+region	43677	P_Extra_Life_MF Script	7	Hide	items=3	changed_execs=6	changed_items=6	nsigs=1	overflow=0	top3=6
+region	43677	P_Extra_Life_MF Script	8	Hide	items=3	changed_execs=6	changed_items=6	nsigs=1	overflow=0	top3=6
+region	43677	P_Extra_Life_MF Script	9	TT Scaleable Proximity	items=10	changed_execs=6	changed_items=6	nsigs=1	overflow=0	top3=6
+region	43677	P_Extra_Life_MF Script	10	Activate Script	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	43677	P_Extra_Life_MF Script	11	Show	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	43677	P_Extra_Life_MF Script	12	Ray Intersection	items=12	changed_execs=5	changed_items=10	nsigs=3	overflow=0	top3=5
+region	43677	P_Extra_Life_MF Script	13	Op	items=7	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+region	43677	P_Extra_Life_MF Script	14	Binary Memory	items=6	changed_execs=4	changed_items=5	nsigs=2	overflow=0	top3=4
+region	43677	P_Extra_Life_MF Script	15	Deactivate Script	items=3	changed_execs=6	changed_items=6	nsigs=1	overflow=0	top3=6
+region	43677	P_Extra_Life_MF Script	16	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	43677	P_Extra_Life_MF Script	17	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	43677	P_Extra_Life_MF Script	18	Hide	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	43677	P_Extra_Life_MF Script	19	Activate Script	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	51583	P_Modul_01_MF Script	P_Modul_01_MF001	execs=9	compared=8	cycles=1476391	items=122	struct=0	foreign_execs=2	foreign_items=4	changed=51	hist=0,5,0,2,1,0	kcount=9,13,13,71,2,13,0,1	kchanged=22,2,0,6,1,20,0,0	kforeign=3,1,0,0,0,0,0,0	nsigs=5	overflow=0	sigs=b30981a9c0f9c493:1:12;0eef8e5f40c5e656:4:1;2798d21d158b50a6:1:2;0d2b3dbacdd6642b:1:17;67158de1e3a312b1:1:16
+region	51583	P_Modul_01_MF Script	0	(root graph)	items=70	changed_execs=4	changed_items=23	nsigs=3	overflow=0	top3=4
+region	51583	P_Modul_01_MF Script	1	Get Cell	items=5	changed_execs=3	changed_items=4	nsigs=2	overflow=0	top3=3
+region	51583	P_Modul_01_MF Script	2	Physicalize	items=9	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+region	51583	P_Modul_01_MF Script	3	Physics WakeUp	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	51583	P_Modul_01_MF Script	4	Physicalize	items=9	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+region	51583	P_Modul_01_MF Script	5	Physicalize	items=9	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+region	51583	P_Modul_01_MF Script	6	Binary Switch	items=4	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+region	51583	P_Modul_01_MF Script	7	TT Restore IC	items=3	changed_execs=2	changed_items=4	nsigs=1	overflow=0	top3=2
+region	51583	P_Modul_01_MF Script	8	TT Scaleable Proximity	items=10	changed_execs=8	changed_items=8	nsigs=2	overflow=0	top3=8
+root	45440	P_Modul_34_MF Script	P_Modul_34_MF	execs=9	compared=8	cycles=471061	items=108	struct=0	foreign_execs=2	foreign_items=4	changed=51	hist=0,5,0,2,1,0	kcount=9,13,13,57,2,13,0,1	kchanged=22,2,0,6,1,20,0,0	kforeign=3,1,0,0,0,0,0,0	nsigs=5	overflow=0	sigs=ef3928ea9ae5614d:1:12;2fff48b614115573:4:1;46a90f943cfd7623:1:2;1ecc681eae8b1e81:1:17;372884c0d5482448:1:16
+region	45440	P_Modul_34_MF Script	0	(root graph)	items=59	changed_execs=4	changed_items=23	nsigs=3	overflow=0	top3=4
+region	45440	P_Modul_34_MF Script	1	TT Scaleable Proximity	items=10	changed_execs=8	changed_items=8	nsigs=2	overflow=0	top3=8
+region	45440	P_Modul_34_MF Script	2	Get Cell	items=5	changed_execs=3	changed_items=4	nsigs=2	overflow=0	top3=3
+region	45440	P_Modul_34_MF Script	3	Physicalize	items=9	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+region	45440	P_Modul_34_MF Script	4	Binary Switch	items=4	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+region	45440	P_Modul_34_MF Script	5	TT Restore IC	items=3	changed_execs=2	changed_items=4	nsigs=1	overflow=0	top3=2
+region	45440	P_Modul_34_MF Script	6	Set Physics Slider	items=6	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+region	45440	P_Modul_34_MF Script	7	Physics WakeUp	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	45440	P_Modul_34_MF Script	8	Physicalize	items=9	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+root	35346	Gameplay_Tutorial	All_Gameplay	execs=1689	compared=1688	cycles=19485198	items=3261	struct=0	foreign_execs=0	foreign_items=0	changed=2223	hist=0,1645,22,12,5,4	kcount=386,501,524,837,291,670,2,50	kchanged=139,13,0,1,1947,123,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=23	overflow=0	sigs=85b1859f9615708a:1:35;4accd069657c2aab:4:1;27de94bc0808b029:1:63;8c618df331c9d653:1:57;d21cb305b38abd1a:1:24;0e18c84aea489232:5:11;fb6f4a960854e4af:3:10;9d17527fe484cfe3:2:10;71ed8345b3b6a161:1:25;9b90b20d5865b3d6:1:9;e0f92afd6bc97b55:1635:1;e5a0deca67e6c2d3:1:48;c3dfbb6c1836e694:1:27;ab2c6fbd7e8022ae:8:6;0558e13935d2dce9:3:5;66bab5c54f274f2e:1:15;2b210c286f4eb5fb:1:6;ac6c5e099482a9ca:4:1;b33af6f79fc4ee23:1:18;eda0f8910d6e4893:1:8;f57b0c7d984e0706:9:5;7bd6a6690384ff7a:2:4;75ecb1c70bac5d77:1:24
+region	35346	Gameplay_Tutorial	0	(root graph)	items=29	changed_execs=4	changed_items=13	nsigs=3	overflow=0	top3=4
+region	35346	Gameplay_Tutorial	1	Deactivate Script	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	35346	Gameplay_Tutorial	2	Init	items=282	changed_execs=1	changed_items=30	nsigs=1	overflow=0	top3=1
+region	35346	Gameplay_Tutorial	3	Send Message	items=3	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	35346	Gameplay_Tutorial	4	Kapitel Wait	items=346	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	35346	Gameplay_Tutorial	5	Tutorial Text	items=95	changed_execs=15	changed_items=104	nsigs=6	overflow=0	top3=12
+region	35346	Gameplay_Tutorial	6	Kapitel Aktion	items=2411	changed_execs=1683	changed_items=1957	nsigs=16	overflow=0	top3=1664
+region	35346	Gameplay_Tutorial	7	set Ballarrows	items=36	changed_execs=2	changed_items=13	nsigs=2	overflow=0	top3=2
+region	35346	Gameplay_Tutorial	8	Set Cell	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	35346	Gameplay_Tutorial	9	show Interface_Back	items=48	changed_execs=15	changed_items=97	nsigs=6	overflow=0	top3=12
+region	35346	Gameplay_Tutorial	10	Delayer	items=4	changed_execs=7	changed_items=8	nsigs=3	overflow=0	top3=7
+root	43856	P_Extra_Point_MF Script	P_Extra_Point_MF	execs=19659	compared=19658	cycles=12157575	items=277	struct=0	foreign_execs=5	foreign_items=12	changed=20365	hist=2,19649,1,2,4,0	kcount=32,40,43,97,23,39,0,3	kchanged=52,7,0,19665,599,42,0,0	kforeign=6,4,0,0,0,2,0,0	nsigs=12	overflow=0	sigs=1a865f606bc4bb2f:1:23;4637cf32882a1f0c:1:11;769da27056f3dd2a:1:4;bc1090d86da9653d:1:31;14650fb0739d0383:2:0;2be540d6f014d83f:1:19;b4a153e85df803da:1:18;27897036f7bb1211:1:10;53e39e9f1ad09788:19053:1;5f1f7801a945555f:1:5;12953bac0070f85a:1:3;c82fbbf2fd81aef7:594:2
+region	43856	P_Extra_Point_MF Script	0	(root graph)	items=74	changed_execs=9	changed_items=37	nsigs=7	overflow=0	top3=5
+region	43856	P_Extra_Point_MF Script	1	TT Extra	items=20	changed_execs=8	changed_items=18	nsigs=3	overflow=0	top3=8
+region	43856	P_Extra_Point_MF Script	2	Binary Switch	items=4	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+region	43856	P_Extra_Point_MF Script	3	Ray Intersection	items=12	changed_execs=5	changed_items=8	nsigs=2	overflow=0	top3=5
+region	43856	P_Extra_Point_MF Script	4	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	43856	P_Extra_Point_MF Script	5	Set Cell	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	43856	P_Extra_Point_MF Script	6	Parameter Selector	items=5	changed_execs=4	changed_items=5	nsigs=2	overflow=0	top3=4
+region	43856	P_Extra_Point_MF Script	7	Op	items=7	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+region	43856	P_Extra_Point_MF Script	8	TT Scaleable Proximity	items=11	changed_execs=19655	changed_items=20260	nsigs=7	overflow=0	top3=19651
+region	43856	P_Extra_Point_MF Script	9	Get Cell	items=5	changed_execs=4	changed_items=5	nsigs=3	overflow=0	top3=4
+region	43856	P_Extra_Point_MF Script	10	Parameter Selector	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	43856	P_Extra_Point_MF Script	11	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	43856	P_Extra_Point_MF Script	12	Deactivate Scripts	items=43	changed_execs=2	changed_items=26	nsigs=2	overflow=0	top3=2
+region	43856	P_Extra_Point_MF Script	13	Get Cell	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	43856	P_Extra_Point_MF Script	14	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	43856	P_Extra_Point_MF Script	15	Update Array	items=41	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	43856	P_Extra_Point_MF Script	16	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	43856	P_Extra_Point_MF Script	17	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	43856	P_Extra_Point_MF Script	18	Create String	items=15	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	43856	P_Extra_Point_MF Script	19	TT_Debug	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	48697	PE_Balloon Script	PE_Balloon_MF	execs=11	compared=10	cycles=14215631	items=1120	struct=0	foreign_execs=2	foreign_items=4	changed=274	hist=0,7,0,0,0,3	kcount=100,171,177,434,32,191,4,11	kchanged=151,2,0,9,1,111,0,0	kforeign=3,1,0,0,0,0,0,0	nsigs=5	overflow=0	sigs=dcb9d4ca38947e37:1:48;e2f72823834c220a:6:1;f64c74378dce1d5a:1:2;c3259d13eaa016d6:1:145;f9c15a1d47194f25:1:73
+region	48697	PE_Balloon Script	0	(root graph)	items=67	changed_execs=4	changed_items=39	nsigs=4	overflow=0	top3=3
+region	48697	PE_Balloon Script	1	Platform Hinges	items=120	changed_execs=3	changed_items=45	nsigs=2	overflow=0	top3=3
+region	48697	PE_Balloon Script	2	Bridge Hinges	items=140	changed_execs=3	changed_items=53	nsigs=3	overflow=0	top3=3
+region	48697	PE_Balloon Script	3	SetPhysicsForce	items=6	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	48697	PE_Balloon Script	4	Slider and Springs	items=55	changed_execs=3	changed_items=20	nsigs=2	overflow=0	top3=3
+region	48697	PE_Balloon Script	5	Phys. Bridge	items=87	changed_execs=3	changed_items=26	nsigs=2	overflow=0	top3=3
+region	48697	PE_Balloon Script	6	Phys. Platform	items=140	changed_execs=3	changed_items=36	nsigs=2	overflow=0	top3=3
+region	48697	PE_Balloon Script	7	Balloon Forces	items=111	changed_execs=2	changed_items=27	nsigs=2	overflow=0	top3=2
+region	48697	PE_Balloon Script	8	Get Cell	items=5	changed_execs=3	changed_items=4	nsigs=2	overflow=0	top3=3
+region	48697	PE_Balloon Script	9	Binary Switch	items=4	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+region	48697	PE_Balloon Script	10	TT Restore IC	items=3	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	48697	PE_Balloon Script	11	Physics WakeUp	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	48697	PE_Balloon Script	12	TT Scaleable Proximity	items=10	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	48697	PE_Balloon Script	13	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	48697	PE_Balloon Script	14	TT Scaleable Proximity	items=10	changed_execs=10	changed_items=10	nsigs=2	overflow=0	top3=10
+region	48697	PE_Balloon Script	15	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	48697	PE_Balloon Script	16	Last Level or Twilight Zone	items=20	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	48697	PE_Balloon Script	17	TT Restore IC	items=3	changed_execs=2	changed_items=4	nsigs=1	overflow=0	top3=2
+region	48697	PE_Balloon Script	18	Deactivate Script	items=3	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	48697	PE_Balloon Script	19	UFO	items=264	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	48697	PE_Balloon Script	20	Deactivate Script	items=3	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	48697	PE_Balloon Script	21	Hyperspace	items=60	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	46569	PS_FourFlames_MF Script	PS_FourFlames_MF	execs=19663	compared=19662	cycles=15331919	items=90	struct=0	foreign_execs=4	foreign_items=8	changed=23274	hist=1,19655,2,4,0,0	kcount=13,14,15,31,3,13,0,1	kchanged=26,0,0,19662,3560,26,0,0	kforeign=5,3,0,0,0,0,0,0	nsigs=10	overflow=0	sigs=f52c033a4c1f1c43:1:16;6ff4a0c6c07cce95:16097:1;869e67a4e968ef45:1:2;1ceec107156e8811:1:8;14650fb0739d0383:1:0;b0a8775a75b5a01f:1:9;fed458e06d9088b8:1:8;39510c04a1010e7a:1:11;fd4c08535331de45:1:9;831b183c6cc7f04f:3557:2
+region	46569	PS_FourFlames_MF Script	0	(root graph)	items=35	changed_execs=7	changed_items=29	nsigs=6	overflow=0	top3=4
+region	46569	PS_FourFlames_MF Script	1	Deactivate Script	items=3	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	46569	PS_FourFlames_MF Script	2	Activate Script	items=4	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	46569	PS_FourFlames_MF Script	3	Activate Script	items=4	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	46569	PS_FourFlames_MF Script	4	Op	items=7	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+region	46569	PS_FourFlames_MF Script	5	Activate Script	items=4	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	46569	PS_FourFlames_MF Script	6	Activate Script	items=4	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	46569	PS_FourFlames_MF Script	7	Deactivate Script	items=3	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	46569	PS_FourFlames_MF Script	8	TT Scaleable Proximity	items=11	changed_execs=19661	changed_items=23222	nsigs=5	overflow=0	top3=19659
+region	46569	PS_FourFlames_MF Script	9	Deactivate Script	items=3	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	46569	PS_FourFlames_MF Script	10	Deactivate Script	items=3	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	46569	PS_FourFlames_MF Script	11	Get Cell	items=5	changed_execs=4	changed_items=5	nsigs=3	overflow=0	top3=4
+region	46569	PS_FourFlames_MF Script	12	Binary Switch	items=4	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+root	27901	Gameplay_Ingame	All_Gameplay	execs=19660	compared=19659	cycles=307250442	items=2415	struct=0	foreign_execs=2	foreign_items=6	changed=238056	hist=4,921,2569,14374,1782,9	kcount=302,372,429,636,168,469,4,35	kchanged=14414,23055,0,67886,95265,37433,2,1	kforeign=3,0,3,0,0,0,0,0	nsigs=24	overflow=17794	sigs=c2ce564d1f15b13f:1:35;2be0d9e80e897237:1:66;b94acd3f9b4aa21a:1:37;14650fb0739d0383:4:0;bc4ed994fb81bbb7:1:196;639555994249bc2d:1:110;046501f382b9a1c6:1:6;a2e846e0255dcd9d:41:4;917ac304a0394a4d:25:6;b8bcb3b25418d99a:5:9;dd5fe0425759cbf2:5:14;d37248c3dc309643:528:5;ae77482b4713ccb3:841:3;dd2c7e98a21f5e84:105:8;bdcd148a89210f3c:105:13;da8fcd0d3f6d9bc8:1:37;1a3de1642e90e92a:1:29;da0984337e8f2c9c:39:4;c9467f4d32b3172c:130:6;f75905d9490bc6db:13:9;302bd3fa135fe9c3:13:14;dd915d9b9d7bc5a2:1:42;ed482a53de2b65bf:1:51;e781d443db124f1a:1:44
+region	27901	Gameplay_Ingame	0	(root graph)	items=64	changed_execs=8	changed_items=31	nsigs=7	overflow=0	top3=4
+region	27901	Gameplay_Ingame	1	Trafo Manager	items=664	changed_execs=17788	changed_items=17819	nsigs=3	overflow=0	top3=17788
+region	27901	Gameplay_Ingame	2	Identity	items=4	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	27901	Gameplay_Ingame	3	Init Ingame	items=524	changed_execs=5	changed_items=215	nsigs=5	overflow=0	top3=3
+region	27901	Gameplay_Ingame	4	Ball Navigation	items=137	changed_execs=2	changed_items=21	nsigs=2	overflow=0	top3=2
+region	27901	Gameplay_Ingame	5	get maxDepth	items=59	changed_execs=2	changed_items=33	nsigs=2	overflow=0	top3=2
+region	27901	Gameplay_Ingame	6	DepthTest	items=83	changed_execs=19652	changed_items=103726	nsigs=6	overflow=0	top3=18340
+region	27901	Gameplay_Ingame	7	Cam Navigation	items=213	changed_execs=4	changed_items=35	nsigs=3	overflow=0	top3=4
+region	27901	Gameplay_Ingame	8	BallManager	items=572	changed_execs=17996	changed_items=80461	nsigs=11	overflow=0	top3=17794
+region	27901	Gameplay_Ingame	9	Set As Active Camera	items=3	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	27901	Gameplay_Ingame	10	TT Set Dynamic Position	items=11	changed_execs=17872	changed_items=17874	nsigs=3	overflow=0	top3=17872
+region	27901	Gameplay_Ingame	11	TT Set Dynamic Position	items=11	changed_execs=17798	changed_items=17802	nsigs=4	overflow=0	top3=17797
+region	27901	Gameplay_Ingame	12	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	27901	Gameplay_Ingame	13	Binary Switch	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	27901	Gameplay_Ingame	14	CamNav On/Off	items=20	changed_execs=4	changed_items=12	nsigs=4	overflow=0	top3=3
+region	27901	Gameplay_Ingame	15	BallNav On/Off	items=33	changed_execs=4	changed_items=21	nsigs=4	overflow=0	top3=3
+region	27901	Gameplay_Ingame	16	Identity	items=4	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	27901	Gameplay_Ingame	17	Binary Memory	items=6	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	8155	Music_Manager	All_Sound	execs=19659	compared=19658	cycles=48036989	items=518	struct=0	foreign_execs=0	foreign_items=0	changed=1529	hist=18974,610,66,3,5,0	kcount=67,98,102,87,47,108,0,9	kchanged=60,6,0,2,1395,66,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=16	overflow=0	sigs=1f52d1f629e85bdb:1:19;0bcced6144a67f52:1:32;640a05a9ef0a5ad2:1:15;9d6214fd02d01d7a:36:6;262552903600d137:28:5;c6277ca04d4d763e:1:15;022645a04176be8e:1:4;0d4211139166520e:392:2;bec977ce1eecc53a:1:19;b73853d8f3a10c9f:1:23;8cca925966b4652d:1:7;6f1f821438e2453d:217:1;bf65b3cc3234a780:1:13;46a3f569e9a0a3e4:1:19;b12c230d2daef3e8:1:6;14650fb0739d0383:18974:0
+region	8155	Music_Manager	0	(root graph)	items=22	changed_execs=5	changed_items=11	nsigs=4	overflow=0	top3=4
+region	8155	Music_Manager	1	get lastStage	items=30	changed_execs=1	changed_items=3	nsigs=1	overflow=0	top3=1
+region	8155	Music_Manager	2	Music_Atmo	items=90	changed_execs=684	changed_items=724	nsigs=5	overflow=0	top3=682
+region	8155	Music_Manager	3	Music_Theme	items=90	changed_execs=3	changed_items=41	nsigs=3	overflow=0	top3=3
+region	8155	Music_Manager	4	Switch On Message	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	8155	Music_Manager	5	Fade In Music	items=63	changed_execs=68	changed_items=283	nsigs=6	overflow=0	top3=65
+region	8155	Music_Manager	6	Last Stage	items=170	changed_execs=1	changed_items=2	nsigs=1	overflow=0	top3=1
+region	8155	Music_Manager	7	Fade Out Music	items=36	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	8155	Music_Manager	8	Identity	items=4	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	8155	Music_Manager	9	Wait Message	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	8155	Music_Manager	10	Delayer	items=4	changed_execs=463	changed_items=464	nsigs=3	overflow=0	top3=463
+root	29742	Gameplay_Energy	All_Gameplay	execs=19651	compared=19650	cycles=95051449	items=955	struct=0	foreign_execs=1	foreign_items=1	changed=87403	hist=1854,16717,0,0,1078,1	kcount=116,136,151,285,92,158,4,13	kchanged=5424,0,0,36667,37743,7569,0,0	kforeign=0,0,0,1,0,0,0,0	nsigs=7	overflow=0	sigs=692ef11f71579cf8:1:61;14650fb0739d0383:1854:0;0fef4ccf16b28b26:2:1;7828a3d74f66e96c:16715:4;a14b8fc174435e24:1:19;e72af92ec9d45fee:539:17;7fc99c34ba741437:538:21
+region	29742	Gameplay_Energy	0	(root graph)	items=75	changed_execs=17796	changed_items=18349	nsigs=4	overflow=0	top3=17795
+region	29742	Gameplay_Energy	1	Hide	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	29742	Gameplay_Energy	2	Wait Message	items=4	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	29742	Gameplay_Energy	3	Init	items=59	changed_execs=540	changed_items=545	nsigs=2	overflow=0	top3=540
+region	29742	Gameplay_Energy	4	Init Startlifes	items=106	changed_execs=1	changed_items=15	nsigs=1	overflow=0	top3=1
+region	29742	Gameplay_Energy	5	FadeIn Lifeball	items=48	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	29742	Gameplay_Energy	6	Move LifeEnd	items=74	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	29742	Gameplay_Energy	7	add Life	items=77	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	29742	Gameplay_Energy	8	sub Life	items=71	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	29742	Gameplay_Energy	9	FadeOut  Lifeball	items=48	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	29742	Gameplay_Energy	10	Move LifeEnd	items=75	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	29742	Gameplay_Energy	11	Delayer	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	29742	Gameplay_Energy	12	Wait Message	items=4	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	29742	Gameplay_Energy	13	Wait Message	items=4	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	29742	Gameplay_Energy	14	Show	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	29742	Gameplay_Energy	15	Wait Message	items=4	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	29742	Gameplay_Energy	16	Interpolator	items=5	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	29742	Gameplay_Energy	17	Set Diffuse	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	29742	Gameplay_Energy	18	Get Cell	items=5	changed_execs=540	changed_items=540	nsigs=1	overflow=0	top3=540
+region	29742	Gameplay_Energy	19	2D Text	items=8	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	29742	Gameplay_Energy	20	Bezier Progression	items=10	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	29742	Gameplay_Energy	21	TT_Timer	items=10	changed_execs=17794	changed_items=17794	nsigs=1	overflow=0	top3=17794
+region	29742	Gameplay_Energy	22	Switch On Message	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	29742	Gameplay_Energy	23	LevelInfo	items=109	changed_execs=1	changed_items=4	nsigs=1	overflow=0	top3=1
+region	29742	Gameplay_Energy	24	Timer	items=62	changed_execs=17794	changed_items=50152	nsigs=5	overflow=0	top3=17792
+region	29742	Gameplay_Energy	25	Timer_subpoints	items=77	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	30723	Gameplay_Events	All_Gameplay	execs=19651	compared=19650	cycles=39534078	items=654	struct=0	foreign_execs=2	foreign_items=2	changed=44	hist=19645,2,0,2,1,0	kcount=92,108,119,170,36,120,1,8	kchanged=15,0,0,4,2,23,0,0	kforeign=0,0,0,2,0,0,0,0	nsigs=6	overflow=0	sigs=fce09b4bbb78fb43:1:23;14650fb0739d0383:19645:0;46ab414859841b04:1:9;1a40b76a7d3456d3:1:2;5c617fbf398698e7:1:9;8f84bd75d2e5467a:1:1
+region	30723	Gameplay_Events	0	(root graph)	items=141	changed_execs=5	changed_items=25	nsigs=5	overflow=0	top3=3
+region	30723	Gameplay_Events	1	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	2	activate next Checkpoint	items=93	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	3	activate Sektor	items=37	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	4	Wait Message	items=4	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	30723	Gameplay_Events	5	set Resetpoint	items=20	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	6	Identity	items=4	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	30723	Gameplay_Events	7	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	8	Wait Message	items=4	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	30723	Gameplay_Events	9	Wait Message	items=4	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	30723	Gameplay_Events	10	Binary Switch	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	11	Key Event	items=6	changed_execs=3	changed_items=3	nsigs=1	overflow=0	top3=3
+region	30723	Gameplay_Events	12	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	13	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	14	Delayer	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	15	Identity	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	16	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	17	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	18	Identity	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	19	Test	items=4	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	30723	Gameplay_Events	20	set first Checkpoint	items=38	changed_execs=1	changed_items=6	nsigs=1	overflow=0	top3=1
+region	30723	Gameplay_Events	21	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	22	Key Event	items=6	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	23	Set Parent	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	24	Streaming Event	items=9	changed_execs=2	changed_items=4	nsigs=1	overflow=0	top3=2
+region	30723	Gameplay_Events	25	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	26	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	27	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	28	Delayer	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	29	Set Cell	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	30	Activate Script	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	31	Set Cell	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	32	Physicalize	items=9	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	33	Restore IC	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	34	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	35	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	36	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	37	Wait	items=101	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	38	Set Parent	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	39	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	40	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	41	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	42	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	43	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	44	fadeout Sky	items=42	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	45	Key Event	items=6	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	46	Test	items=4	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	30723	Gameplay_Events	47	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	48	Send Message	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	49	Identity	items=4	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	50	Set Clipping Planes	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	51	TT_Debug	items=3	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	30723	Gameplay_Events	52	Op	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+root	46760	PS_FourFlames_Flame_A  script	PS_FourFlames_Flame_A	execs=19560	compared=19559	cycles=78791640	items=60	struct=0	foreign_execs=0	foreign_items=0	changed=19560	hist=0,19559,0,0,0,0	kcount=2,4,3,49,0,1,0,1	kchanged=0,0,0,19559,0,1,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=2	overflow=0	sigs=8347854b5858cf96:1:2;30548830b0b58c63:19558:1
+region	46760	PS_FourFlames_Flame_A  script	0	(root graph)	items=39	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	46760	PS_FourFlames_Flame_A  script	1	Point Particle System	items=21	changed_execs=19559	changed_items=19559	nsigs=1	overflow=0	top3=19559
+root	46952	PS_FourFlames_Flame_C  script	PS_FourFlames_Flame_C	execs=19560	compared=19559	cycles=78790302	items=60	struct=0	foreign_execs=0	foreign_items=0	changed=19560	hist=0,19559,0,0,0,0	kcount=2,4,3,49,0,1,0,1	kchanged=0,0,0,19559,0,1,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=2	overflow=0	sigs=8347854b5858cf96:1:2;30548830b0b58c63:19558:1
+region	46952	PS_FourFlames_Flame_C  script	0	(root graph)	items=39	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	46952	PS_FourFlames_Flame_C  script	1	Point Particle System	items=21	changed_execs=19559	changed_items=19559	nsigs=1	overflow=0	top3=19559
+root	40534	Ball_LightningSphere	All_Balls	execs=17993	compared=17992	cycles=18171860	items=209	struct=0	foreign_execs=0	foreign_items=0	changed=2983	hist=17728,0,65,194,5,0	kcount=26,35,32,56,21,35,0,4	kchanged=38,5,0,0,2510,430,0,0	kforeign=0,0,0,0,0,0,0,0	nsigs=24	overflow=17795	sigs=61bd2bbf42eaaf20:1:25;81b572f2674395de:3:13;af41e66dadebeb8f:3:13;b31cc1e00563dd30:2:13;5c424c9550b8b3bd:27:16;a973d9a6baefb5b3:24:16;b789aa8eea285f82:24:16;8d368ad811373f78:6:15;07112d14349cf429:5:15;564566f9b1f8e1d6:3:15;908f8700ac7062d9:1:21;52c78d599d6f1889:1:14;9e2056553e0859d9:18:11;b6de169101c7e1a8:16:11;dbdf2ec67aa7574c:7:10;a7d678878c3ea7d7:14:11;17937217f41d81f3:5:10;25a9430023562bc2:3:10;fea505b2b8883373:1:32;f282d80d10d2e18c:1:19;23215fe74eccee13:11:10;e984ec8695cfc21d:10:10;0242acc2598f49ec:10:10;d15a632d6d89ec8f:1:23
+region	40534	Ball_LightningSphere	0	(root graph)	items=21	changed_execs=5	changed_items=10	nsigs=3	overflow=0	top3=5
+region	40534	Ball_LightningSphere	1	Light  Anim	items=75	changed_execs=264	changed_items=1297	nsigs=9	overflow=0	top3=251
+region	40534	Ball_LightningSphere	2	Hide	items=3	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	40534	Ball_LightningSphere	3	Delayer	items=4	changed_execs=165	changed_items=166	nsigs=3	overflow=0	top3=165
+region	40534	Ball_LightningSphere	4	Show	items=3	changed_execs=1	changed_items=1	nsigs=1	overflow=0	top3=1
+region	40534	Ball_LightningSphere	5	Wave Player	items=7	changed_execs=0	changed_items=0	nsigs=0	overflow=0	top3=0
+region	40534	Ball_LightningSphere	6	Scale Lighting Sphere	items=35	changed_execs=100	changed_items=506	nsigs=4	overflow=0	top3=99
+region	40534	Ball_LightningSphere	7	Activate Script	items=4	changed_execs=2	changed_items=2	nsigs=1	overflow=0	top3=2
+region	40534	Ball_LightningSphere	8	Rotate Lighting Sphere	items=57	changed_execs=198	changed_items=999	nsigs=6	overflow=0	top3=195
+root	42344	BallParticle_Frame script	Ball_Particle_Frame	execs=171	compared=170	cycles=639831	items=62	struct=0	foreign_execs=0	foreign_items=0	changed=183	hist=0,170,0,0,0,0	kcount=2,4,3,50,0,2,0,1	kchanged=2,2,0,171,0,7,0,1	kforeign=0,0,0,0,0,0,0,0	nsigs=6	overflow=0	sigs=dae0942de3eba640:1:3;869c4d3461769036:3:2;d7b3054ae6811d75:1:4;85b4f871f12a339c:1:4;f05f3020044a1341:163:1;7db4df3c41e10408:1:3
+region	42344	BallParticle_Frame script	0	(root graph)	items=41	changed_execs=7	changed_items=9	nsigs=4	overflow=0	top3=6
+region	42344	BallParticle_Frame script	1	SphericalParticleSystem	items=21	changed_execs=170	changed_items=174	nsigs=4	overflow=0	top3=169
+proto	d02d67dd,10211fdd	Binary Memory	calls=25	cycles=12021
+proto	f5faaaaa,fdd5bd00	Set Background Color	calls=1	cycles=9232
+proto	151aaaaa,ffd5bdbc	Set Fog	calls=2	cycles=6152
+proto	3c392558,419d2680	TT Set_2DSprite	calls=13	cycles=40606
+proto	30ed1c6d,4a3b7067	Set Cell	calls=680	cycles=747541
+proto	4bcd2f9d,382652e2	Create String	calls=56	cycles=201568
+proto	998f000f,f000f899	Counter	calls=275	cycles=57143
+proto	0694658d,7ffd236f	TT Player Active	calls=1	cycles=1756
+proto	a20e8d5b,df002150	Send Message	calls=29	cycles=72485
+proto	16f6368f,506b60fc	Show Mouse Cursor	calls=3	cycles=9282
+proto	014d010b,015d010b	Mouse Waiter	calls=174	cycles=117385
+proto	15d472a5,3bea409f	Delayer	calls=1744	cycles=703878
+proto	63eb2b0c,27e2767e	Parameter Selector	calls=313	cycles=151802
+proto	36691920,3b261630	TT Sky	calls=19825	cycles=41205961
+proto	02bc537c,147c22e0	Sound Load	calls=3	cycles=8484180
+proto	33b99f51,07d95c45	Get Cell	calls=57823	cycles=38557265
+proto	9d9d9d98,7e7a7f75	Set Parent	calls=1	cycles=4824
+proto	1c7e5dc6,3f6423c2	Add Row	calls=185	cycles=431932
+proto	79d72fde,2e9d0912	Random Switch	calls=2	cycles=11511
+proto	eb506901,984afccc	Binary Switch	calls=82254	cycles=15474036
+proto	07253edb,4d1237ed	Change Value If	calls=1	cycles=2721
+proto	17d66d26,726b7dec	Test	calls=95864	cycles=40836764
+proto	302561c4,0d282980	Nop	calls=168	cycles=32835
+proto	419602ec,7822779e	Collection Iterator	calls=357	cycles=62566
+proto	4c94621d,24fe2cf3	TT OperationSystem	calls=1	cycles=12009
+proto	3b826e04,6e764285	TT GetMemoryStatus	calls=1	cycles=12569
+proto	05cb7802,04a64a58	Insert Column	calls=1	cycles=14831
+proto	4a446c43,66fa2375	TT_Debug	calls=17	cycles=12348
+proto	368f0ab1,2d8957e4	Set As Active Camera	calls=2	cycles=5861
+proto	10b16051,26173b39	Get SubString	calls=97	cycles=58643
+proto	2d5d6d01,6a353eb0	Op	calls=61341	cycles=30449634
+proto	62d00456,30eb4245	TT List Driver	calls=1	cycles=18259
+proto	4e7a0194,040328fd	TT List ScreenModes	calls=1	cycles=11473
+proto	198f0af9,0268249f	Iterator	calls=414	cycles=436830
+proto	7435488d,201d1188	PhysicsCollDetection	calls=71180	cycles=7359293
+proto	55bc3115,1dfe1e40	Mini Calculator	calls=18	cycles=11183
+proto	46f71e13,13d26f61	Get Highest	calls=2	cycles=11549
+proto	5bde0e45,2e2107d5	Wave Player	calls=112117	cycles=30324821
+proto	655e6af4,08c0596f	Threshold	calls=18	cycles=3743
+proto	eb123eb5,5be321be	Set Texture	calls=207	cycles=124386
+proto	4587ffee,4587ffdd	Wait Message	calls=40	cycles=38861
+proto	57865622,662d2fee	Remove Row If	calls=5	cycles=20314
+proto	260e4eb0,0e256b90	TT CreateFontEx	calls=9	cycles=373113
+proto	3f377888,128a7767	Remove Column	calls=1	cycles=3465
+proto	05441494,38ac7789	Load Database	calls=22	cycles=3015644
+proto	448e54ce,75a655c5	Per Second	calls=197	cycles=109604
+proto	1436624f,34e1290a	Set Database Properties	calls=1	cycles=2361
+proto	38b851b5,72ca74ac	Physics WakeUp	calls=1	cycles=2743
+proto	f56d92ef,41eb20c1	Change Texture Video Format	calls=10	cycles=22332
+proto	1cb5661e,5b5d3fda	Set Alpha Test	calls=1	cycles=1677
+proto	42530844,257b6053	Sequencer	calls=310	cycles=133058
+proto	060a0f8c,09203b5f	Time Settings	calls=1	cycles=1946
+proto	38b84d97,13932f28	TT Change ScreenMode	calls=1	cycles=6032212
+proto	00e85ab1,312a731c	Texture Load	calls=10	cycles=1880325
+proto	62e87901,2df007dd	Set Row	calls=16	cycles=43568
+proto	4c7e7bc3,0b693155	Activate Script	calls=106	cycles=518863
+proto	33b77f41,07b95c45	Get Row	calls=17	cycles=40196
+proto	6bb8699a,29fb6a4b	Bezier Progression	calls=688	cycles=629303
+proto	7bd977d7,26396c0c	Object Load	calls=26	cycles=249208388
+proto	74120ded,76524673	Object Delete	calls=78	cycles=89048
+proto	15151652,aeefffd5	Identity	calls=30	cycles=25282
+proto	6050252f,3aa82d40	Group Iterator	calls=39144	cycles=21849140
+proto	6e800755,57b64acb	Set Component	calls=9	cycles=19841
+proto	7522370e,37ec15ec	Physicalize	calls=260	cycles=138809744
+proto	dacfbd61,7a6e65e7	Set Font Properties	calls=35	cycles=57285
+proto	271538e6,2fae49ac	Object Create	calls=18	cycles=115368
+proto	30fa6a70,3b3f728a	TT_GetSoundProperties	calls=92	cycles=60214
+proto	3d6c4ae1,72ae2cd6	Broadcast Message	calls=9	cycles=33098
+proto	534377de,75fd478a	Value Count	calls=92	cycles=46667
+proto	1bb23f1d,17ff14b9	Switch On Message	calls=136845	cycles=17110771
+proto	33613f21,776b185b	Volume Control	calls=59758	cycles=19727845
+proto	0c622386,1c3054f7	Random	calls=2	cycles=8143
+proto	7b7c731e,175b27a3	Pitch Control	calls=59164	cycles=13173251
+proto	6a5f17af,63480864	Panning Control	calls=184	cycles=45063
+proto	766e4e44,4fac6d52	Restore IC	calls=54	cycles=260935
+proto	4c42aace,1da45635	Switch On Parameter	calls=347	cycles=122567
+proto	00024125,785420ab	Add To Group	calls=399	cycles=150020
+proto	32115590,78951230	Set Light Color	calls=267	cycles=124022
+proto	676776d0,20d457bd	Position On Curve	calls=174	cycles=161048
+proto	085207eb,584950d8	Get Nearest In Group	calls=19652	cycles=29436416
+proto	506b40f7,30852e46	Particle Systems	calls=78932	cycles=342783690
+proto	64221225,769a143f	Play Animation 3D Entity	calls=173	cycles=379732
+proto	a85a213a,ef78d52a	Show	calls=100	cycles=78635
+proto	3f7e5bff,02326a71	Set 2D Material	calls=19	cycles=8180
+proto	055b29fe,662d5ca0	2D Text	calls=22065	cycles=11563999
+proto	14d325d1,6748654e	TT PushButton2	calls=731	cycles=977068
+proto	35503950,2dde7a65	Interpolator	calls=645	cycles=202463
+proto	4bc209b8,5b3679b0	Calculator	calls=19661	cycles=17146828
+proto	e1e1e1e1,1e1e1e1e	Set Diffuse	calls=252	cycles=133939
+proto	1af2274b,6b8c1524	Key Event	calls=137103	cycles=32844145
+proto	31d97d82,78d54d98	Hide	calls=88	cycles=67990
+proto	14367c05,635b24f9	Deactivate Script	calls=114	cycles=129037
+proto	6bec4be6,12d64c7c	Iterator If	calls=176	cycles=181898
+proto	160f4b7d,67de224e	Deactivate Object	calls=175	cycles=43426
+proto	706c5a40,5bb31a0b	Execute Script	calls=134	cycles=134531
+proto	35c9352f,7b1a193b	Clear Array	calls=10	cycles=40577
+proto	373040f2,05e01b34	Set Attribute	calls=139	cycles=681101
+proto	25b54079,6ff90545	Has Attribute	calls=49	cycles=10868
+proto	4e6c6da8,636904fc	Test Cell	calls=92	cycles=19986
+proto	6f623e68,62bb5a98	Sort Rows	calls=1	cycles=7104
+proto	3f6b0ac7,47d20f78	Object Copy	calls=18	cycles=9522832
+proto	4afa2f11,034872e2	Scan String	calls=7	cycles=34891
+proto	30362f34,1935316f	TT Save IC	calls=14	cycles=149776
+proto	49064205,10e72f7a	Get Key Row	calls=165	cycles=182436
+proto	aa4aa6f0,ddefdef4	Set World Matrix	calls=72	cycles=97429
+proto	2a2a63ca,00826175	TT Scaleable Proximity	calls=137621	cycles=35599792
+proto	2973360e,23d31aa7	Set Physics Slider	calls=6	cycles=84615
+proto	2f572a66,6a9a0088	Set Blend Modes	calls=2	cycles=7373
+proto	24a06a3a,07100fce	Set Physics Spring	calls=2	cycles=41692
+proto	6bc1494c,0c816ad3	Objects With Attribute Iterator	calls=3	cycles=5605
+proto	41cd3653,0de60c1d	Set Physics Hinge	calls=34	cycles=124517
+proto	671e4a87,383b2912	Ray Intersection	calls=10	cycles=431964
+proto	36106bd9,51813906	TT Extra	calls=30	cycles=182397
+proto	7e0f2f58,232d3109	TT Restore IC	calls=30	cycles=343903
+proto	7e212b2f,24db67c6	TT_ReflectionMapping	calls=34	cycles=399249
+proto	56e20c57,0b926068	SetPhysicsForce	calls=9	cycles=4546
+proto	1144022f,68fd055c	Set Material Z Buffer	calls=2	cycles=3117
+proto	60415d44,0d0174ea	Set Prelit Color	calls=2	cycles=9821
+proto	4445257b,70016c57	Fill Group By Class	calls=1	cycles=14458
+proto	734f73b4,01fc79ac	TT_FlushTextures	calls=1	cycles=12501
+proto	416b4f0e,192d339a	TT_PreloadTextures	calls=1	cycles=3374
+proto	51bd5521,672c67bf	TT SpeedOMeter	calls=19660	cycles=13972082
+proto	72af347c,03da71e1	Set Physics Globals	calls=4	cycles=29154
+proto	09b335b3,12d17cdc	TT_LinearVolume	calls=1	cycles=34434
+proto	fff45680,aa512a39	Linear Progression	calls=95	cycles=41312
+proto	0fd4755f,7de22dc8	TT Set Dynamic Position	calls=39302	cycles=46832357
+proto	6ac67901,7d2a6059	TT_Timer	calls=19653	cycles=4811523
+proto	f22d010a,f2cd010a	Text Display	calls=1	cycles=1889
+proto	1f0b52bf,4c3342dd	Streaming Event	calls=19652	cycles=4146366
+proto	aaaa213a,eaa8d52a	Set Current Slot	calls=1	cycles=944
+proto	391555d6,42f2500e	Load String	calls=1	cycles=505558
+proto	5ae74e2f,799c49b5	TT_SplitString	calls=1	cycles=18759
+proto	3d4861f8,2861703d	TT LookAt	calls=1683	cycles=4438732
+proto	e456e78a,456789aa	Set Position	calls=1683	cycles=1233308
+proto	a2a5a63a,e4e7e8e5	Timer	calls=1848	cycles=731287
+proto	41236987,a54a87a6	Scale	calls=100	cycles=89450
+proto	ffffffee,eeffffff	Rotate	calls=197	cycles=180334
+proto	67c88f47,8880721e	Particle Systems	calls=171	cycles=543751
+proto	64154401,76cf37af	Box Box Intersection	calls=13347	cycles=20413977
+proto	199e4cf1,545a78fe	PhysicsContinuousContact	calls=17795	cycles=2112035
+proto	7f0517c2,52cc76bb	TT Simple Shadow	calls=17794	cycles=8476902
+proto	00283a35,38ef6b48	Play Sound Instance	calls=1	cycles=6814
+edits	0	total=0	in_behavior=0
+edits	1	total=0	in_behavior=0
+edits	2	total=0	in_behavior=0
+edits	3	total=2	in_behavior=0
+edits	4	total=0	in_behavior=0
+edits	5	total=119	in_behavior=118
+edits	6	total=1	in_behavior=0
+edits	7	total=212	in_behavior=212
+edits	8	total=1	in_behavior=0
+edits	9	total=708	in_behavior=635
+edits	10	total=5	in_behavior=0
+edits	11	total=11939	in_behavior=10228
+edit_tick	0	1794
+edit_tick	16	9874
+edit_tick	64	207
+edit_tick	250	457
+edit_tick	253	93
+edit_tick	255	18
+edit_tick	256	87
+edit_tick	259	328
+edit_tick	261	129
+edit_ticks_dropped	0
+overhead_cycles	13187793414
