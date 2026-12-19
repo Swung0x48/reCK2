@@ -1,0 +1,109 @@
+#pragma once
+
+// Parameter types and parameter operations, as a VM registers them with its
+// parameter manager (CKParameterManager in Ballanced's CK2). One TypeRegistry
+// per VM; nothing here is global. This round only needs registration: the CK
+// types themselves are filled in by the caller.
+//
+// Spec: docs/spec/graph-bytecode.md section 8.3.
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <optional>
+#include <tuple>
+
+#include "reck2/program/ids.hpp"
+#include "reck2/state/store.hpp"
+
+namespace reck2::value {
+
+class Values;
+
+// CKPGUID_NONE (CKEnums.h). An operation input of this type needs no source
+// (CKParameterOperation::DoOperation).
+inline constexpr program::Guid GuidNone{0x1cb10760, 0x419f50c5};
+
+// How CopyValue copies a value into a parameter of this type
+// (CKParameterTypeDesc::CopyFunction; the copiers are in
+// CKCallbackFunctions.cpp).
+enum class CopyKind : std::uint8_t {
+    SetValue,  // CK_ParameterCopier_SetValue: dest->SetValue(src bytes, src size); CK's default
+               // when a type has neither a CopyFunction nor a SaveLoadFunction
+    Dword,     // CK_ParameterCopier_Dword: the first four bytes (float, int, bool, enums, objects)
+    Memcpy,    // CK_ParameterCopier_Memcpy: dest-size bytes (vectors, matrices, colours)
+    Nope,      // CK_ParameterCopier_Nope: nothing (pointer)
+    Custom,    // TypeDesc::custom_copy (struct, collection, curve, dependencies, state chunk and
+               // save/load copiers; CK gives a type with a SaveLoadFunction and no CopyFunction
+               // the save/load copier, RegisterParameterType)
+};
+
+// A copier for CopyKind::Custom: copies `src` into `dest`.
+using CopyFn = std::function<void(Values& v, program::ParamId dest, program::ParamId src)>;
+
+// CKParameterTypeDesc, the fields the value rules use.
+struct TypeDesc {
+    program::Guid guid;
+    program::Guid derived_from;  // DerivedFrom; zero for none
+    std::uint32_t default_size = 0;  // DefaultSize: a new parameter has this many zero bytes
+    bool variable = false;           // CKPARAMETERTYPE_VARIABLESIZE (strings, buffers)
+    CopyKind copy = CopyKind::SetValue;
+    CopyFn custom_copy;
+};
+
+// CK_PARAMETEROPERATION: computes `out` from `in1` and `in2`. It reads its
+// inputs itself, through Values: CK's operation functions read
+// GetRealSource()->GetReadDataPtr(TRUE), so a chain of operations runs
+// recursively (docs/notes/ck-scheduling.md section 3; in the reference tree,
+// BuildingBlocks/Grids/Grids.cpp LayerTypeGetLayerByNameString reads
+// p1->GetReadDataPtr() and writes res->SetValue). Any handle may be empty.
+// Host state goes into the captures.
+using OperationFn =
+    std::function<void(Values& v, program::ParamId out, program::ParamInId in1, program::ParamInId in2)>;
+
+class TypeRegistry {
+public:
+    // CKParameterManager::RegisterParameterType. False when the GUID is
+    // already registered, as CK refuses it, and when the new type would end a
+    // derivation cycle (CK's IsDerivedFromIntern would recurse forever on one).
+    bool add_type(TypeDesc desc);
+    // The registered type, nullptr when the GUID is not registered.
+    const TypeDesc* type(program::Guid guid) const;
+
+    // CKParameterManager::IsDerivedFrom by GUID: equal types, or `parent` is
+    // on the DerivedFrom chain of `child`. Two unregistered GUIDs are the same
+    // type (both are index -1 in CK).
+    bool is_derived_from(program::Guid child, program::Guid parent) const;
+    // CKParameterManager::IsTypeCompatible: one is derived from the other.
+    bool is_compatible(program::Guid a, program::Guid b) const;
+
+    // The GUID a parameter of `type` reports (CKParameter::GetGUID,
+    // CKParameterIn::GetGUID): the type's GUID, zero when it is not
+    // registered (m_ParamType is NULL then).
+    program::Guid reported(program::Guid type) const;
+
+    // The value a new parameter of `type` starts with (CKParameter's
+    // constructor): default_size zero bytes; empty for an unregistered type.
+    // CreateDefaultFunction is not modelled. Fits state::ParamInit.
+    state::InitialValue initial_value(program::Guid type) const;
+
+    // CKParameterManager::RegisterOperationFunction, without the separate
+    // RegisterOperationType step: registers (or replaces) the function for an
+    // operation and the result and input types.
+    void add_operation(program::Guid operation, program::Guid res, program::Guid p1, program::Guid p2,
+                       OperationFn fn);
+    // CKParameterManager::GetOperationFunction: the exact entry, then the
+    // parent-type fallbacks in CK's order; nullptr when none matches.
+    const OperationFn* find_operation(program::Guid operation, program::Guid res, program::Guid p1,
+                                      program::Guid p2) const;
+
+private:
+    using GuidKey = std::uint64_t;
+    static GuidKey key(program::Guid g) { return (std::uint64_t{g.d1} << 32) | g.d2; }
+    std::optional<program::Guid> parent(program::Guid type) const;
+
+    std::map<GuidKey, TypeDesc> types_;
+    std::map<std::tuple<GuidKey, GuidKey, GuidKey, GuidKey>, OperationFn> operations_;
+};
+
+}  // namespace reck2::value

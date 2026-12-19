@@ -158,13 +158,13 @@ CKBehaviorLink	SetFlags	CKDWORD flags	edit+write	link.set_flags (program bits) +
 CKBehaviorLink	Cast	CKObject *iO	other	
 CKParameter	GetValueObject	CKBOOL update = TRUE	read	value (may evaluate an operation)
 CKParameter	GetValue	void *buf, CKBOOL update = TRUE	read	value (may evaluate an operation)
-CKParameter	SetValue	const void *buf, int size = 0	write	value (propagates to destinations)
-CKParameter	CopyValue	CKParameter *param, CKBOOL UpdateParam = TRUE	write	value (propagates to destinations)
+CKParameter	SetValue	const void *buf, int size = 0	write	value, no propagation here; only the CKParameterOut override propagates
+CKParameter	CopyValue	CKParameter *param, CKBOOL UpdateParam = TRUE	write	value, no propagation here; only the CKParameterOut override propagates
 CKParameter	IsCompatibleWith	CKParameter *param	sread	
 CKParameter	GetDataSize		read	value size
 CKParameter	GetReadDataPtr	CKBOOL update = TRUE	ptr	value (may evaluate an operation)
 CKParameter	GetWriteDataPtr		ptr	value, no propagation
-CKParameter	SetStringValue	CKSTRING Value	write	value (propagates to destinations)
+CKParameter	SetStringValue	CKSTRING Value	write	value through the type's string function, which calls the virtual SetValue (propagates only for an output)
 CKParameter	GetStringValue	char *Value, CKBOOL update = TRUE	read	value (may evaluate an operation)
 CKParameter	GetType		sread	
 CKParameter	SetType	CKParameterType type	edit	param.set_type
@@ -210,10 +210,10 @@ CKParameterOut	Update		exec	evaluates the owning operation
 CKParameterLocal	SetAsMyselfParameter	CKBOOL act	edit	param.set_meta
 CKParameterLocal	IsMyselfParameter		sread	
 CKParameterLocal	SetOwner	CKObject *o	edit	set_owner
-CKParameterLocal	SetValue	const void *buf, int size = 0	write	value (propagates to destinations)
-CKParameterLocal	CopyValue	CKParameter *param, CKBOOL UpdateParam = TRUE	write	value (propagates to destinations)
+CKParameterLocal	SetValue	const void *buf, int size = 0	write	value, no propagation; refused for a myself parameter
+CKParameterLocal	CopyValue	CKParameter *param, CKBOOL UpdateParam = TRUE	write	value, no propagation; refused for a myself parameter
 CKParameterLocal	GetWriteDataPtr		ptr	value, no propagation
-CKParameterLocal	SetStringValue	CKSTRING Value	write	value (propagates to destinations)
+CKParameterLocal	SetStringValue	CKSTRING Value	write	value through the type's string function, no propagation; refused for a myself parameter
 CKParameterLocal	Cast	CKObject *iO	other	
 CKParameterOperation	GetInParameter1		sread	
 CKParameterOperation	GetInParameter2		sread	

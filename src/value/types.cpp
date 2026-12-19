@@ -1,0 +1,117 @@
+#include "reck2/value/types.hpp"
+
+#include <utility>
+#include <vector>
+
+namespace reck2::value {
+
+using program::Guid;
+
+bool TypeRegistry::add_type(TypeDesc desc) {
+    if (types_.count(key(desc.guid)))
+        return false;
+    // The registered types have no cycle, so this walk ends.
+    for (std::optional<Guid> g = desc.derived_from; g && (g->d1 || g->d2); g = parent(*g))
+        if (*g == desc.guid)
+            return false;
+    const GuidKey k = key(desc.guid);
+    types_.emplace(k, std::move(desc));
+    return true;
+}
+
+const TypeDesc* TypeRegistry::type(Guid guid) const {
+    const auto it = types_.find(key(guid));
+    return it == types_.end() ? nullptr : &it->second;
+}
+
+// CKParameterManager::GetParameterGuidParentGuid: the DerivedFrom of a
+// registered type, when it is not zero (CKGUID::IsValid; CKPGUID_NONE counts).
+std::optional<Guid> TypeRegistry::parent(Guid type) const {
+    const TypeDesc* t = this->type(type);
+    if (!t || (!t->derived_from.d1 && !t->derived_from.d2))
+        return std::nullopt;
+    return t->derived_from;
+}
+
+// CKParameterManager::IsDerivedFrom and IsDerivedFromIntern: equal type
+// indices (two unregistered GUIDs are both -1), else the child must be
+// registered and the parent registered and on its DerivedFrom chain; the walk
+// stops at a zero DerivedFrom, at CKPGUID_NONE and at an unregistered type.
+bool TypeRegistry::is_derived_from(Guid child, Guid parent) const {
+    const TypeDesc* c = type(child);
+    const TypeDesc* p = type(parent);
+    if (child == parent || (!c && !p))
+        return true;
+    if (!p)
+        return false;
+    while (c) {
+        if (c->derived_from == parent)
+            return true;
+        if ((!c->derived_from.d1 && !c->derived_from.d2) || c->derived_from == GuidNone)
+            return false;
+        c = type(c->derived_from);
+    }
+    return false;
+}
+
+// CKParameterManager::IsTypeCompatible.
+bool TypeRegistry::is_compatible(Guid a, Guid b) const {
+    const bool ra = type(a) != nullptr;
+    const bool rb = type(b) != nullptr;
+    if (a == b || (!ra && !rb))
+        return true;
+    if (!ra || !rb)
+        return false;
+    return is_derived_from(a, b) || is_derived_from(b, a);
+}
+
+Guid TypeRegistry::reported(Guid type) const {
+    return this->type(type) ? type : Guid{};
+}
+
+state::InitialValue TypeRegistry::initial_value(Guid type) const {
+    const TypeDesc* t = this->type(type);
+    if (!t)
+        return {};
+    return {std::vector<std::uint8_t>(t->default_size, 0), t->variable};
+}
+
+void TypeRegistry::add_operation(Guid operation, Guid res, Guid p1, Guid p2, OperationFn fn) {
+    operations_[{key(operation), key(p1), key(p2), key(res)}] = std::move(fn);
+}
+
+// CKParameterManager::GetOperationFunction, step by step: the exact entry
+// (tree order p1, p2, result), then the parents in CK's seven combinations, in
+// CK's order, each a full recursive lookup.
+const OperationFn* TypeRegistry::find_operation(Guid operation, Guid res, Guid p1, Guid p2) const {
+    // CK returns at once for an operation that was never registered
+    // (OperationGuidToCode < 0); this also spares the fallback walk.
+    const auto first = operations_.lower_bound({key(operation), 0, 0, 0});
+    if (first == operations_.end() || std::get<0>(first->first) != key(operation))
+        return nullptr;
+    const auto it = operations_.find({key(operation), key(p1), key(p2), key(res)});
+    if (it != operations_.end() && it->second)
+        return &it->second;
+
+    const std::optional<Guid> pr = parent(res);
+    const std::optional<Guid> pp1 = parent(p1);
+    const std::optional<Guid> pp2 = parent(p2);
+    const OperationFn* f = nullptr;
+    if (pp1 && pp2 && pr && (f = find_operation(operation, *pr, *pp1, *pp2)))
+        return f;
+    if (pp1 && pp2 && (f = find_operation(operation, res, *pp1, *pp2)))
+        return f;
+    if (pp1 && pr && (f = find_operation(operation, *pr, *pp1, p2)))
+        return f;
+    if (pp1 && (f = find_operation(operation, res, *pp1, p2)))
+        return f;
+    if (pp2 && pr && (f = find_operation(operation, *pr, p1, *pp2)))
+        return f;
+    if (pp2 && (f = find_operation(operation, res, p1, *pp2)))
+        return f;
+    if (pr)
+        return find_operation(operation, *pr, p1, p2);
+    return nullptr;
+}
+
+}  // namespace reck2::value

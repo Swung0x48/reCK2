@@ -27,6 +27,8 @@ add_library(reck2
     src/program/program.cpp
     src/state/mirror.cpp
     src/state/store.cpp
+    src/value/types.cpp
+    src/value/values.cpp
 )
 target_include_directories(reck2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(reck2 PRIVATE reck2_warnings)

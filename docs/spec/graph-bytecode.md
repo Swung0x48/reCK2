@@ -1,6 +1,6 @@
 # 图字节码规格（草稿 0，2026-12-19）
 
-> 状态：草稿。§2–§4 的程序部分已经实现（`include/reck2/program/`，第一轮 S2），§6 的编辑操作也已实现（`edit.hpp`，第一轮 S3），§5 的编码也已实现（`include/reck2/codec/`，第一轮 S4），§8 的状态库和图状态镜像也已实现（`include/reck2/state/`，第一轮 S5）；其余没有实现。设计文档 `../design.md` §3 的展开。
+> 状态：草稿。§2–§4 的程序部分已经实现（`include/reck2/program/`，第一轮 S2），§6 的编辑操作也已实现（`edit.hpp`，第一轮 S3），§5 的编码也已实现（`include/reck2/codec/`，第一轮 S4），§8 的状态库和图状态镜像也已实现（`include/reck2/state/`，第一轮 S5），§8.3 的参数值语义也已实现（`include/reck2/value/`，第一轮 S6）；其余没有实现。设计文档 `../design.md` §3 的展开。
 > 依据：Ballanced 的 CK2 头文件（CK2 子模块提交 `18ad761`，没打过补丁的版本）里脚本这一侧 8 个类**自己声明的**公开方法，逐个归类的结果在 [`ck-api-map.tsv`](ck-api-map.tsv)。继承来的和 context 上的接口还没有归类，见 §7 和 §9。
 > 范围：行为、行为 IO、链接、参数（输入、输出、局部）、参数运算。数组、实体、消息这些世界对象不在这份里。
 
@@ -85,7 +85,7 @@ flowchart TB
 
 **参数运算**
 - 程序：运算 GUID、两个输入、一个输出、所属行为。三个参数不在任何行为的列表里。
-  - 运算函数不是程序字段：`CKParameterOperation::Update` 每次按运算 GUID 和三个参数的类型向参数管理器查（找不到再把两个输入对调查一次，并记下对调），CK 没有直接设它的接口。所以它由程序推出来（第一轮 S6）。
+  - 运算函数不是程序字段：`CKParameterOperation::Update` 每次按运算 GUID 和三个参数的类型向参数管理器查（找不到再把两个输入对调查一次，并记下对调），CK 没有直接设它的接口。所以它由程序推出来：值模块每次求值时按运算 GUID 和三个参数当时的类型向类型登记表查（§8.3）。CK 只在 `Update` 时查一次并记下，两者只在之后改了类型或登记表时不同（§9）。
 - 状态：没有自己的；结果在它的输出参数里。
 
 **原型导入**
@@ -322,7 +322,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 几处要注意的：
 
 - **读参数的值可能触发求值。** 来源是参数运算的输出时，`GetValue`、`GetReadDataPtr` 会先算一遍运算并写它的去向。所以这几个“读”接口在这种来源上等于一次执行，次数和顺序都是语义。
-- **写值有两种。** `SetValue`、`CopyValue` 会按顺序传播给去向；`GetWriteDataPtr` 拿指针直接写，不传播。两种都要保留。
+- **写值有两种。** 输出参数的 `SetValue`、`CopyValue` 会按顺序传播给去向（局部参数的不传播，§8.3）；`GetWriteDataPtr` 拿指针直接写，不传播。两种都要保留。
 - **优先级算程序。** `SetPriority` 会改变调度顺序，优化时对栈顺序做的证明依赖它，所以算一次编辑。
 - **`Replace*` 和 `Export*`** 是把已有的 IO 或参数对象换进、挂到别处，对应 `io.replace`、`param.replace`、`param.export`。它们在运行时是否真的被调用，N0 的计数里没有单独看。
 - **裸指针 9 个**：参数的读指针和写指针，以及 `CKBehavior` 上按位置取的几个。规则见设计文档 §5。
@@ -348,9 +348,9 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
   - **不存** `m_LastExecutionTime`：只用于性能统计，取决于时钟。
 - **初始状态**由程序和初值建立（`Store::add_script`）：
   - 状态位全清；链接的倒数计数是 1，这是 `CKBehaviorLink` 构造函数留下的值（`CKBehaviorLink.cpp`），和初始延迟无关；从文件加载的链接两个值都来自文件（`Load`），由调用者写进去。
-  - 参数值由调用者给（`ParamInit`：每个参数的字节和是否变长）。参数类型表不在这一层（第一轮 S6），所以定长还是变长也由调用者说。不给时值是空的，和参数管理器不认识的类型一样（`CKParameter::CKParameter`：`m_Size` 为 0，没有缓冲区）。
+  - 参数值由调用者给（`ParamInit`：每个参数的字节和是否变长）。参数类型表不在这一层，所以定长还是变长也由调用者说；用类型登记表时，`TypeRegistry::initial_value` 给出的就是一个合用的初值（§8.3）。不给时值是空的，和参数管理器不认识的类型一样（`CKParameter::CKParameter`：`m_Size` 为 0，没有缓冲区）。
   - “就是所属对象”的局部参数（`ParamThis`，只看局部参数：输出参数上这一位只是个标志，值不动）随后在前 4 个字节写上所属对象的 `CK_ID`（小端），只在值至少 4 个字节时写，照 `CKParameterLocal::SetAsMyselfParameter`；所属者不是行为、或对象没有声明（`CKContext::GetObject` 给空）时写 0。
-- **写值**：`set_value_raw` 是原始一层：换掉整个值，不传播，任何大小都收（空的就把值清空）；定长的值变了大小就搬到变长区，字节区里别的值不动，指向它们的指针仍然有效。`value_mut` 给出原地写的原始字节（没有状态和值为空都给空，用 `value` 区分）。CK 在这上面的规则归第一轮 S6 的值模块：`CKParameter::SetValue` 只在新大小大于 0 且和原来不同时重新分配（`CKParameter.cpp`）；“就是所属对象”的局部参数拒绝 `GetWriteDataPtr`、`SetValue`、`CopyValue`、`SetStringValue`（`CKParameterLocal.cpp`）。
+- **写值**：`set_value_raw` 是原始一层：换掉整个值，不传播，任何大小都收（空的就把值清空）；定长的值变了大小就搬到变长区，字节区里别的值不动，指向它们的指针仍然有效。`value_mut` 给出原地写的原始字节（没有状态和值为空都给空，用 `value` 区分）。CK 在这上面的规则归值模块（§8.3）：`CKParameter::SetValue` 只在新大小大于 0 且和原来不同时重新分配（`CKParameter.cpp`）；“就是所属对象”的局部参数拒绝 `GetWriteDataPtr`、`SetValue`、`CopyValue`、`SetStringValue`（`CKParameterLocal.cpp`）。
 - **块记下建立时根脚本的结构版本号。** 程序之后改过（版本号不同）时，这个根脚本没有镜像（`mirror` 拒绝）。编辑之后状态怎么跟着变（新条目的状态、删掉的在途链接、`SetOwner` 改写“就是所属对象”的值……）还没做，见 §9。
 
 ### 8.2 图状态镜像
@@ -390,6 +390,46 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - 值里不出现编号、代号和 `CK_ID`（“就是所属对象”的局部参数的值本身就是一个 `CK_ID`，例外），引用一律写成列表里的位置，所以两边的值能直接比。
 - 迭代栈只有循环上限打断时才会在两次执行之间留下东西（`ck-scheduling.md` §2.4），平时是空的。
 
+### 8.3 参数的值：类型、读、写、求值
+
+实现在 `include/reck2/value/`（第一轮 S6）。每条规则对应 CK 的一个方法，依据是 `ck-scheduling.md` §3 和 Ballanced 的 `CKParameter.cpp`、`CKParameterOut.cpp`、`CKParameterLocal.cpp`、`CKParameterIn.h`、`CKParameterOperation.cpp`、`CKParameterManager.cpp`、`CKCallbackFunctions.cpp`；代码注释里逐个写着。
+
+**类型登记表**（`types.hpp` 的 `TypeRegistry`，每个 VM 一份）：
+- 一个类型登记 GUID、`DerivedFrom`、默认大小、是否变长、复制方式（`CKParameterTypeDesc` 里值规则用得到的几项）。重复的 GUID 拒绝（`RegisterParameterType`）；会让 `DerivedFrom` 成环的也拒绝（CK 的 `IsDerivedFromIntern` 遇到环会无限递归）。这一轮只要求能登记，CK 的类型由调用者填。
+- 新参数的初值是默认大小个 0 字节（`CKParameter` 的构造函数；`CreateDefaultFunction` 不模拟）；没登记的类型初值为空。
+- 派生和兼容照 `IsDerivedFrom` / `IsTypeCompatible`：类型下标相同算兼容，**两个没登记的 GUID 下标都是 -1，也算兼容**；否则沿 `DerivedFrom` 链找，遇到 0、`CKPGUID_NONE` 或没登记的类型停。
+- 复制方式就是 `CopyFunction`，按**目标**的类型选：`SetValue`（字符串、缓冲区；没给复制函数也没有存读函数时 CK 默认用它）、`Dword`（前 4 个字节：浮点、整数、布尔、枚举、对象）、`Memcpy`（目标大小的字节：向量、矩阵、颜色）、`Nope`（指针）、`Custom`（调用者给的函数：结构、集合、曲线、依赖、状态块、存读那几种）。CK 给有 `SaveLoadFunction`、没有 `CopyFunction` 的类型默认用存读复制（`RegisterParameterType`：`CK_ParameterCopier_SaveLoad`），登记这样的类型要用 `Custom`。
+- 参数运算按运算 GUID 和结果、两个输入的类型登记一个函数（`RegisterOperationFunction`，不单独登记运算类型）。查找照 `GetOperationFunction` 逐步做：先查精确的一项，再按 CK 的顺序试七种“换成父类型”的组合（三个都换；两个输入；输入 1 和结果；输入 1；输入 2 和结果；输入 2；结果），每种都是一次完整的递归查找。
+
+**读**（`values.hpp` 的 `Values`，作用在一个模块、一个状态库、一个登记表上）：
+- 真正的来源（`GetRealSource`）：没有共享位时就是直接来源；有共享位时沿共享链走到第一个没有共享位的输入参数，取它的直接来源。链成环、走到空把手或失效把手时没有来源。
+- 读输入参数（`GetReadDataPtr`、`GetValue`）就是带更新地读真正的来源。**只有输出参数、带“是运算输出”位、而且带更新地读时才先求值**（`CKParameterOut` 的重载）；局部参数用 `CKParameter` 的版本，不管更新。不带更新地读给出上次求值留下的字节。
+- `GetValue`：值为空时 `NOTINITIALIZED`；缓冲区比值短时这里返回 `INVALIDPARAMETER`（CK 写过界）。
+
+**写**：
+- 带传播的写：输出参数的 `SetValue`、`CopyValue` 成功后调 `DataChanged`，按去向列表的顺序对每个去向做 `CopyValue(this, FALSE)`；去向自己是输出参数时接着传下去，所以是深度优先。去向拒绝（“就是所属对象”的局部参数、类型不兼容）就跳过。
+- 复制方式是 `SetValue` 的类型，复制时调的是去向自己的 `SetValue`（虚函数）：去向是输出参数时它在复制里传播一次，`CopyValue` 返回前又传播一次。这是 CK 的行为，照做。
+- 不传播的写：`GetWriteDataPtr` 给出原地写的字节；局部参数的 `SetValue` 也不传播。
+- `SetValue(buf, size)`：`size` 大于 0 且和原来不同才重新分配；否则保持原来的大小，从 `buf` 读那么多字节；`buf` 为空时不复制。值为空又不重新分配时 `NOTINITIALIZED`，不传播。
+- `CopyValue(src, update)`：源为空 `INVALIDPARAMETER`；类型不兼容 `INVALIDPARAMETERTYPE`；带更新且源有“是运算输出”位时先求值（CK 看的是这一位，不看源是哪一类）；然后用目标类型的复制方式复制。
+- “就是所属对象”的局部参数拒绝 `SetValue`、`CopyValue`、`GetWriteDataPtr`。
+
+**求值**（`DoOperation`）：
+- 函数查找照 `Update`：先按（结果、输入 1、输入 2）的类型查，查不到再按（结果、输入 2、输入 1）查，查到了调用时把两个输入对调。没有的参数报 `CKPGUID_NONE`，类型没登记的报 0 GUID（`GetGUID` 在 `m_ParamType` 为空时）。
+- 没有函数：输入 1 和输出都在时，把输入 1 的真正来源带更新地 `CopyValue` 到输出（成功就传播），返回 `NOTINITIALIZED`。
+- 有函数：哪个输入的类型不是 `CKPGUID_NONE` 却没有真正的来源，就不调用、不传播，返回 `NOTINITIALIZED`；否则调用函数，再对输出 `DataChanged`。
+- 函数自己读输入（CK 的运算函数读 `GetRealSource()->GetReadDataPtr(TRUE)`），所以运算链递归求值，**读几次就算几次**；没有人读的运算从不执行。
+
+**CK 里没定义、这里定下的**（都写在 `values.hpp` 开头）：
+- 没有状态的参数（没有哪个根脚本的走法走到它，§8.1）：读给空，写返回 `NOTINITIALIZED`，不改这个参数。`CopyValue` 照 CK 的顺序（`IsCompatibleWith`、`Update`、复制函数）先带更新地求值有“是运算输出”位的源，再发现目标没有状态（目标类型没登记时也一样，先求值再返回 `INVALIDPARAMETERTYPE`），所以源的运算照样执行、写它的去向。
+- 去向或运算成环：CK 递归到栈溢出。没有环时，同一个参数的 `DataChanged` 不会套在它自己的 `DataChanged` 里面，同一个运算的 `DoOperation` 也不会（`SetValue` 复制方式的第二次传播在第一次之后，不在里面）；所以这里遇到正在进行的同一个参数或运算就什么都不做（`DoOperation` 返回 `NOTINITIALIZED`）。
+- `Dword`、`Memcpy` 在源比要读的短时 CK 读过界：这里 `Memcpy` 只复制两边都有的字节；`Dword` 任一边不到 4 个字节就不复制。
+- `GetValue` 的缓冲区比值短：CK 写过界，这里返回 `INVALIDPARAMETER`。
+- 共享链或直接来源是失效把手（CK 删对象时会清掉指向它的引用，碰不到这种情况）：当作没有来源。
+- `IsDerivedFrom` 遇到登记了的子类型和没登记的父类型：CK 读 `DerivationMask` 的第 -1 位（`XBitArray::IsSet(-1)` 读 `m_Data[-1]`），这里是“不派生”。
+- `SetValue` 换了大小又没给数据时 CK 的新缓冲区没有初始化：这里是 0。
+- 目标类型没登记时 CK 的 `CopyValue` 调空的复制函数：这里返回 `INVALIDPARAMETERTYPE`。
+
 ## 9. 没定的
 
 - ~~标志字里“锁定”“启动过一次”两位算程序还是状态~~：已定（S2），锁定是程序位，启动过一次是状态位，依据见 §2 的标志字拆分。
@@ -403,6 +443,8 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - 各处重排用的排序对同优先级的条目怎么排：这棵 Ballanced 里的确定性快排已经照搬并对拍（§4）；原版用的是 2002 年 C 运行库的 `qsort`，两者是否一致没有核对。
 - **编辑之后状态怎么跟着变**（第一轮 S5 没做）：状态块按建立时的程序摆放，程序改了（结构版本号变了）镜像就拒绝。新条目的初始状态、删掉的条目（比如在途的延迟链接）、`SetOwner` 改写“就是所属对象”的值、`SetType` 重置值、`AddSubBehaviorLink` 清掉 `IN_DELAYED_LIST`，都要按 Ballanced 逐个定下来，再让块跟着改或重建。
 - **走法之外、调度能碰到的条目**（S7 定）：状态库只给走法走到的条目状态（§8.1）。CK 的调度会写到走法之外：`FindNextBehaviorsToExecute` 激活链接的终点 IO，给它的所属行为设 ACTIVE 和 RESERVED0 并压栈，不看它在不在 `m_SubBehaviors` 里，图循环随后执行它（整棵子树）；`CheckBehaviorActivity` 设终点 IO 所属行为的 ACTIVE；`CheckIOsActivation` 读并清 `m_SubBehaviorLinks` 里每个链接的起点 IO，激活没有延迟的链接的终点 IO，终点是输入 IO 时给它的所属行为设 ACTIVE（都在 `CKBehavior.cpp`）。`RemoveSubBehavior(int)` 只从子行为列表拿掉，留下指向它的链接，所以这些条目可以不在任何走法里。调度遇到没有状态的条目时怎么做（比如第一次碰到时在当前根脚本的块里给它状态，要不要进镜像），S7 按它要的定。
+- **运算函数什么时候绑定**（S6）：CK 在 `CKParameterOperation::Update`（加载时 `HierarchyPostLoad`、`Reconstruct`）查一次函数并记下，之后 `DoOperation` 只用记下的；值模块每次求值时重新查。之后改了参数类型（`SetType`）或登记表时两者不同。每次查也有代价：查不到时的回退是类型链深度的指数，CK 每次 `Update` 付一次，这里每次读都付（对调的运算先完整地查不到一次，没有函数的运算两次都查不到）；没登记过的运算 GUID 两边都马上返回。真实的积木跑起来以前，绑定要挪到加载时。要不要在程序或状态里记下绑定，等有真实数据再定。
+- **值模块没做的**（S6）：`GetStringValue` / `SetStringValue`（每个类型的字符串函数）、`CreateDefaultFunction` / `DeleteFunction`、`SetType` 重置值、`Custom` 以外的那几种复制函数（结构、集合、曲线、存读）的内容、对象参数的 `GetValueObject`。参数的禁用位只是状态库里的一位，值模块不看它（CK 也不看，`IsInputParameterEnabled` 由积木块自己查）。
 - 镜像里加的种类 8–10（输入参数、目标参数、参数运算的两个输入的禁用位）超出了第一轮计划写的顺序；S8 的导出器要照 §8.2 列出它们。
 - ~~二进制的具体字段布局~~：已定（S4），见 §5。文本转储只输出，没有语法和解析器；要不要能读回来，等有用的地方再定。
 - 每个根脚本、和编号无关的结构哈希（设计文档“编译单元”要的那个）：§5 的哈希是整个模块的，和编号有关，不能直接当它用。
