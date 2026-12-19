@@ -6,6 +6,7 @@ function(reck2_add_test name)
 endfunction()
 
 reck2_add_test(codec_test)
+reck2_add_test(interp_test)
 reck2_add_test(program_test)
 reck2_add_test(state_test)
 reck2_add_test(value_test)

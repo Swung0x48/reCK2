@@ -13,8 +13,7 @@
 // the scheduler can reach outside every walk have none: a link
 // RemoveSubBehaviorLink left in an IO's list, a walked link whose end IO and
 // its owner RemoveSubBehavior(int) took out of the children list, and what
-// such links lead to. What the scheduler does with them is open (spec
-// section 9).
+// such links lead to. The scheduler skips them (spec sections 8.4 and 9).
 //
 // Not stored: CKBehavior::m_LastExecutionTime (profiling only, depends on the
 // clock). The graph's iterator stack is stored as the queued entries; its size

@@ -1,6 +1,6 @@
 # 图字节码规格（草稿 0，2026-12-19）
 
-> 状态：草稿。§2–§4 的程序部分已经实现（`include/reck2/program/`，第一轮 S2），§6 的编辑操作也已实现（`edit.hpp`，第一轮 S3），§5 的编码也已实现（`include/reck2/codec/`，第一轮 S4），§8 的状态库和图状态镜像也已实现（`include/reck2/state/`，第一轮 S5），§8.3 的参数值语义也已实现（`include/reck2/value/`，第一轮 S6）；其余没有实现。设计文档 `../design.md` §3 的展开。
+> 状态：草稿。§2–§4 的程序部分已经实现（`include/reck2/program/`，第一轮 S2），§6 的编辑操作也已实现（`edit.hpp`，第一轮 S3），§5 的编码也已实现（`include/reck2/codec/`，第一轮 S4），§8 的状态库和图状态镜像也已实现（`include/reck2/state/`，第一轮 S5），§8.3 的参数值语义也已实现（`include/reck2/value/`，第一轮 S6），§8.4 的 0 档调度器和核函数接口也已实现（`include/reck2/interp/`，第一轮 S7）；其余没有实现。设计文档 `../design.md` §3 的展开。
 > 依据：Ballanced 的 CK2 头文件（CK2 子模块提交 `18ad761`，没打过补丁的版本）里脚本这一侧 8 个类**自己声明的**公开方法，逐个归类的结果在 [`ck-api-map.tsv`](ck-api-map.tsv)。继承来的和 context 上的接口还没有归类，见 §7 和 §9。
 > 范围：行为、行为 IO、链接、参数（输入、输出、局部）、参数运算。数组、实体、消息这些世界对象不在这份里。
 
@@ -430,10 +430,32 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - `SetValue` 换了大小又没给数据时 CK 的新缓冲区没有初始化：这里是 0。
 - 目标类型没登记时 CK 的 `CopyValue` 调空的复制函数：这里返回 `INVALIDPARAMETERTYPE`。
 
+### 8.4 0 档：调度器和核函数接口
+
+实现在 `include/reck2/interp/`（第一轮 S7）。调度规则全文在 `../notes/ck-scheduling.md` §2，每个函数的注释写着它照的是 Ballanced `CKBehavior.cpp` 里的哪个方法。
+
+**解释器**（`interpreter.hpp` 的 `Interpreter`，每个 VM 一个）作用在一个模块、一个状态库、一个类型登记表和一个核函数登记表上，自己只记三样：共享的 `CKBehaviorContext`（帧时长 `DeltaTime`，由调用者每帧设一次，和 `CKBehaviorManager::Execute` 一样；一个给核函数的宿主指针）、循环上限（默认 8000，`CKBehaviorManager` 的 `m_BehaviorMaxIteration`）、行为管理器的“本帧执行过”列表（`m_Behaviors`）。迭代栈和延迟链接表在状态库里（§8.1），所以循环上限打断后留下的栈项和它们的 `RESERVED0` 跨帧保留。
+
+- `execute`：`CKBehavior::Execute`。设 `EXECUTEDLASTFRAME` 并记进列表；按行为标志的 `USEFUNCTION` 分派：函数块调核函数，图做一遍 `CheckIOsActivation`、出栈循环（`FindNextBehaviorsToExecute`）、`CheckBehaviorActivity`。不看 `ACTIVE`：`CKBeObject::ExecuteBehaviors` 只执行活着的脚本，这一检查由调用者做（`is_active`）。返回函数块核函数的返回值；图返回 0 或循环上限的 `CKBR_INFINITELOOP`（`WarnInfiniteLoop` 的控制台消息不输出）。
+- `begin_frame`：`CKBehaviorManager::PreProcess`，清掉列表里各行为的 `EXECUTEDLASTFRAME`。
+- `activate`、`reset`：`CKBehavior::Activate`（`reset` 为真或整个标志字——程序位和状态位合起来——为 0 时先 `Reset`）和 `CKBehavior::Reset`。
+- `request_activation`：`CKScene::ActivateScript` 在当前场景上改的那几个标志位（只对带 `SCRIPT` 位的行为）；`apply_next_frame`：`CKBehaviorManager::Execute` 激活轮对一个脚本做的事。对象表、场景描述符、`ACTIVATESCRIPT` / `DEACTIVATESCRIPT` 回调属于世界，不在这里；`CheckBehaviorActivity` 给脚本清场景描述符的 `CK_SCENEOBJECT_ACTIVE` 也不做。
+
+**核函数**（`kernel.hpp`）：`KernelFn` 收一个 `BlockContext`，返回 CK 的 `CK_BEHAVIOR_RETURN` 值；调度器只看第 0 位（`CKBehavior::ExecuteFunction`）。登记表按原型 GUID 加版本登记，或按宿主编号登记（§2 函数块的“执行函数”）。解析的是函数块的“执行函数”这一项，不是报出的原型或绑定：宿主编号不为 0 时用宿主函数（同一个 `Kernel` 里同时有原型引用也是宿主编号优先），否则用原型导入的 GUID 和版本查；查不到就是 CK 里没有函数的块：返回 `CKBR_GENERICERROR`，`ACTIVE` 不动。
+
+**`BlockContext`** 是积木块对自己做的 `CKBehavior` 调用，按位置，返回值照 CK：输入输出 IO 的 `IsInputActive` / `ActivateInput` / `IsOutputActive` / `ActivateOutput`；输入参数的读（`GetInputParameterReadDataPtr`、`GetInputParameterValue`）和禁用位；输出参数的读、写（带传播）、写指针（不传播）和禁用位；局部参数的读、写、写指针。位置越界时照 CK：什么都不做、假、空或 `CKERR_INVALIDPARAMETER`。另给出块的把手、按位置的条目把手、值模块（别的参数操作、`DataChanged`）、解释器本身（同步执行别的脚本，“Call Script”）、帧时长和宿主指针。
+
+**CK 里没定义、这里定下的**（都写在 `interpreter.hpp` 开头）：
+- 没有状态的条目（没有哪个根脚本的走法走到它，§8.1、§9）：读它的状态位得到全清，写它被丢掉；没有状态的链接像 CK 的空链接一样被跳过，没有状态的行为不入栈、不执行。**CK 会触发这样的链接、执行这样的行为**，这里不做，是已知的偏差。
+- `USEFUNCTION` 和种类不一致：有这一位的图按没有函数的块处理（`CKBR_GENERICERROR`，和 CK 一样：图没有 `BehaviorBlockData`）；没有这一位的函数块走图的路径，CK 在那里解引用空的 `m_GraphData`，这里什么都不做。
+- `Execute` 嵌套超过 1024 层（子行为成环且停不下来，CK 递归到栈溢出）：更深的那次什么都不做、返回 0。能停下来的重入（经子行为又走到一个正在执行的图，或块同步执行自己所在的脚本）照 CK：里面那次重建共用的迭代栈。
+- `Reset` 每次调用对每个行为只做一次（CK 遇到子行为成环会递归到栈溢出；不成环时走到两次结果相同）。
+- 核函数不得出错崩溃，也不得抛异常。CK 在 MSVC 上用 `__try`/`__except` 包住块函数、把 SEH 异常变成 `CKBR_OK`（`CKBehavior::ExecuteFunction`），这里不照做。登记表里的空函数算没有函数。
+
 ## 9. 没定的
 
 - ~~标志字里“锁定”“启动过一次”两位算程序还是状态~~：已定（S2），锁定是程序位，启动过一次是状态位，依据见 §2 的标志字拆分。
-- ~~执行函数和回调被换掉时程序里怎么表示~~：已定（S3），见 §2 函数块的四项。宿主编号怎么登记、怎么解析，S7 和核函数接口一起定。
+- ~~执行函数和回调被换掉时程序里怎么表示~~：已定（S3），见 §2 函数块的四项。宿主编号的登记和解析也已定（S7），见 §8.4。
 - 行为的编辑器数据（`m_InterfaceChunk`）不进程序。
 - ~~名字为 NULL 和名字为空串~~：已定（S4），条目的名字可以是 NULL，见 §2；编码里 NULL 是字符串下标 `0xFFFFFFFF`（§5）。
 - §7 里缺的三类接口的归类。~~生命周期那几个编辑操作的确切定义~~：已定（S3），见 §6。
@@ -442,7 +464,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - 指针类型和原始缓冲区类型的参数值：状态库（§8.1）只存它们的字节，不解释。它们指向堆上的东西（粒子发射器等），N0 里这类原型占块耗时的 58%。按字节拷贝不能当快照，要按原型定“怎么拍、怎么还原”。
 - 各处重排用的排序对同优先级的条目怎么排：这棵 Ballanced 里的确定性快排已经照搬并对拍（§4）；原版用的是 2002 年 C 运行库的 `qsort`，两者是否一致没有核对。
 - **编辑之后状态怎么跟着变**（第一轮 S5 没做）：状态块按建立时的程序摆放，程序改了（结构版本号变了）镜像就拒绝。新条目的初始状态、删掉的条目（比如在途的延迟链接）、`SetOwner` 改写“就是所属对象”的值、`SetType` 重置值、`AddSubBehaviorLink` 清掉 `IN_DELAYED_LIST`，都要按 Ballanced 逐个定下来，再让块跟着改或重建。
-- **走法之外、调度能碰到的条目**（S7 定）：状态库只给走法走到的条目状态（§8.1）。CK 的调度会写到走法之外：`FindNextBehaviorsToExecute` 激活链接的终点 IO，给它的所属行为设 ACTIVE 和 RESERVED0 并压栈，不看它在不在 `m_SubBehaviors` 里，图循环随后执行它（整棵子树）；`CheckBehaviorActivity` 设终点 IO 所属行为的 ACTIVE；`CheckIOsActivation` 读并清 `m_SubBehaviorLinks` 里每个链接的起点 IO，激活没有延迟的链接的终点 IO，终点是输入 IO 时给它的所属行为设 ACTIVE（都在 `CKBehavior.cpp`）。`RemoveSubBehavior(int)` 只从子行为列表拿掉，留下指向它的链接，所以这些条目可以不在任何走法里。调度遇到没有状态的条目时怎么做（比如第一次碰到时在当前根脚本的块里给它状态，要不要进镜像），S7 按它要的定。
+- **走法之外、调度能碰到的条目**（S7 定）：状态库只给走法走到的条目状态（§8.1）。CK 的调度会写到走法之外：`FindNextBehaviorsToExecute` 激活链接的终点 IO，给它的所属行为设 ACTIVE 和 RESERVED0 并压栈，不看它在不在 `m_SubBehaviors` 里，图循环随后执行它（整棵子树）；`CheckBehaviorActivity` 设终点 IO 所属行为的 ACTIVE；`CheckIOsActivation` 读并清 `m_SubBehaviorLinks` 里每个链接的起点 IO，激活没有延迟的链接的终点 IO，终点是输入 IO 时给它的所属行为设 ACTIVE（都在 `CKBehavior.cpp`）。`RemoveSubBehavior(int)` 只从子行为列表拿掉，留下指向它的链接，所以这些条目可以不在任何走法里。S7 定下的是最保守的做法（§8.4）：没有状态的链接跳过，没有状态的行为不入栈、不执行，状态读作全清、写被丢掉；这和 CK 不同。要照 CK 做，得让状态库在调度第一次碰到这样的条目时给它状态（放在当前根脚本的块里、不进镜像），等 S9 的真实数据说明这种图是否出现再定。
 - **运算函数什么时候绑定**（S6）：CK 在 `CKParameterOperation::Update`（加载时 `HierarchyPostLoad`、`Reconstruct`）查一次函数并记下，之后 `DoOperation` 只用记下的；值模块每次求值时重新查。之后改了参数类型（`SetType`）或登记表时两者不同。每次查也有代价：查不到时的回退是类型链深度的指数，CK 每次 `Update` 付一次，这里每次读都付（对调的运算先完整地查不到一次，没有函数的运算两次都查不到）；没登记过的运算 GUID 两边都马上返回。真实的积木跑起来以前，绑定要挪到加载时。要不要在程序或状态里记下绑定，等有真实数据再定。
 - **值模块没做的**（S6）：`GetStringValue` / `SetStringValue`（每个类型的字符串函数）、`CreateDefaultFunction` / `DeleteFunction`、`SetType` 重置值、`Custom` 以外的那几种复制函数（结构、集合、曲线、存读）的内容、对象参数的 `GetValueObject`。参数的禁用位只是状态库里的一位，值模块不看它（CK 也不看，`IsInputParameterEnabled` 由积木块自己查）。
 - 镜像里加的种类 8–10（输入参数、目标参数、参数运算的两个输入的禁用位）超出了第一轮计划写的顺序；S8 的导出器要照 §8.2 列出它们。

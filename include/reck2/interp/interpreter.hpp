@@ -1,0 +1,193 @@
+#pragma once
+
+// Tier 0: the faithful scheduler (docs/notes/ck-scheduling.md section 2; spec
+// docs/spec/graph-bytecode.md section 8.4). It executes the graphs of a
+// program module on the state in a state store exactly as Ballanced's
+// CKBehavior does; each function names the CK method it follows.
+//
+// One Interpreter per VM; it holds no global state. The world part of a
+// frame (the object list, its order, the activation pass over all objects,
+// the scene descriptors, callbacks, messages) is not here: the caller drives
+// one root script at a time.
+//
+// What CK leaves undefined is defined here, and listed in the spec:
+// - an entry without state in the store (no root's walk reached it, spec
+//   sections 8.1 and 9): reads see all state bits clear, writes to it are
+//   dropped; a link without state is passed over as CK passes over a NULL
+//   one, and a behaviour without state is never queued and never executed
+//   (execute returns Ok and does nothing). CK would fire such a link and run
+//   such a behaviour;
+// - a behaviour whose USEFUNCTION flag disagrees with its kind: a function
+//   block without USEFUNCTION runs as a graph without graph data (CK
+//   dereferences NULL) and does nothing; a graph with USEFUNCTION runs as a
+//   block without a function (GenericError, ACTIVE kept), as CK does;
+// - Execute calls nested more than 1024 deep (a cycle of children that
+//   never ends; CK recurses until the stack overflows): the deeper call does
+//   nothing and returns Ok. A re-entrant Execute that ends (a graph reached
+//   again through its children, or a script run by a block of its own) runs
+//   as in CK: the inner call rebuilds the shared iterator stack;
+// - reset reaches each behaviour once per call (CK recurses into a cycle of
+//   children until the stack overflows; a behaviour reached twice without a
+//   cycle ends the same either way).
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+#include "reck2/interp/kernel.hpp"
+#include "reck2/program/ids.hpp"
+#include "reck2/program/program.hpp"
+#include "reck2/state/store.hpp"
+#include "reck2/value/types.hpp"
+#include "reck2/value/values.hpp"
+
+namespace reck2::interp {
+
+// CKBehaviorManager's default m_BehaviorMaxIteration (CKBehaviorManager.cpp).
+inline constexpr std::int32_t DefaultMaxIterations = 8000;
+
+class Interpreter {
+public:
+    Interpreter(const program::Module& m, state::Store& store, const value::TypeRegistry& types,
+                const KernelRegistry& kernels)
+        : m_(m), store_(store), values_(m, store, types), kernels_(kernels) {}
+
+    const program::Module& module() const { return m_; }
+    state::Store& store() { return store_; }
+    value::Values& values() { return values_; }
+
+    // The shared CKBehaviorContext: DeltaTime (set once per frame by
+    // CKBehaviorManager::Execute, read by every block) and a host pointer for
+    // the kernels.
+    void set_delta_time(float delta) { delta_time_ = delta; }
+    float delta_time() const { return delta_time_; }
+    void set_host(void* host) { host_ = host; }
+    void* host() const { return host_; }
+
+    // CKBehaviorManager::SetBehaviorMaxIteration: a graph Execute stops after
+    // max + 1 pops.
+    void set_max_iterations(std::int32_t max) { max_iterations_ = max; }
+    std::int32_t max_iterations() const { return max_iterations_; }
+
+    // CKBehaviorManager::PreProcess: clears EXECUTEDLASTFRAME on the
+    // behaviours executed since the last call, and forgets them.
+    void begin_frame();
+
+    // CKBehavior::Execute: runs a function block's kernel, or one pass of a
+    // graph. Returns the kernel's value for a block, Ok or InfiniteLoop for a
+    // graph. It does not look at ACTIVE: CKBeObject::ExecuteBehaviors only
+    // executes a script that is_active, and the caller does that check.
+    std::int32_t execute(program::BehaviorId b);
+
+    // CKBehavior::IsActive.
+    bool is_active(program::BehaviorId b) const;
+
+    // CKBehavior::Activate(active, reset): resets when `reset` or the whole
+    // flag word (program and state bits) is 0, then sets or clears ACTIVE.
+    void activate(program::BehaviorId b, bool active, bool reset);
+
+    // CKBehavior::Reset.
+    void reset(program::BehaviorId b);
+
+    // The flag part of CKScene::ActivateScript on the current scene: a script
+    // (SCRIPT flag) asks to be activated (with or without reset) or
+    // deactivated at the next frame's activation pass. Adding the owner to
+    // the object list, the scene descriptor and the ACTIVATESCRIPT /
+    // DEACTIVATESCRIPT callbacks are the world's.
+    void request_activation(program::BehaviorId script, bool activate, bool reset);
+
+    // The activation pass of CKBehaviorManager::Execute for one script: when
+    // ACTIVATENEXTFRAME or DEACTIVATENEXTFRAME is set, Activate with them and
+    // clear the three next-frame flags.
+    void apply_next_frame(program::BehaviorId script);
+
+private:
+    friend class BlockContext;
+
+    std::uint32_t state_flags(program::BehaviorId b) const;
+    void modify_flags(program::BehaviorId b, std::uint32_t add, std::uint32_t remove);
+    bool io_active(program::IoId io) const;
+    void set_io_active(program::IoId io, bool active);
+
+    std::int32_t execute_function(program::BehaviorId b);
+    void check_ios_activation(program::BehaviorId graph);
+    void find_next_behaviors(program::BehaviorId graph, program::BehaviorId beh);
+    void check_behavior_activity(program::BehaviorId graph);
+    void queue_link(program::BehaviorId graph, program::LinkId l, state::LinkState& ls, std::int16_t initial);
+    void reset_once(program::BehaviorId b, std::vector<bool>& reached);
+
+    const program::Module& m_;
+    state::Store& store_;
+    value::Values values_;
+    const KernelRegistry& kernels_;
+
+    float delta_time_ = 0.0f;
+    void* host_ = nullptr;
+    std::int32_t max_iterations_ = DefaultMaxIterations;
+    std::vector<program::BehaviorId> executed_;   // CKBehaviorManager::m_Behaviors
+    std::size_t depth_ = 0;                       // nested Execute calls in progress
+};
+
+// What a kernel can do with its block while it runs: the CKBehavior calls a
+// building block makes on itself, by position, with CK's return values. The
+// wrappers follow CKBehavior.cpp; a position out of range does what CK does
+// for it (nothing, FALSE, NULL or CKERR_INVALIDPARAMETER).
+class BlockContext {
+public:
+    BlockContext(Interpreter& interp, program::BehaviorId block) : interp_(interp), block_(block) {}
+
+    program::BehaviorId block() const { return block_; }
+    Interpreter& interpreter() { return interp_; }
+    value::Values& values() { return interp_.values(); }
+    float delta_time() const { return interp_.delta_time(); }
+    void* host() const { return interp_.host(); }
+
+    // Entries by position (CKBehavior::GetInput, GetOutput,
+    // GetInputParameter, GetOutputParameter, GetLocalParameter); empty when
+    // out of range.
+    program::IoId input(std::int32_t pos) const;
+    program::IoId output(std::int32_t pos) const;
+    program::ParamInId input_param(std::int32_t pos) const;
+    program::ParamId output_param(std::int32_t pos) const;
+    program::ParamId local_param(std::int32_t pos) const;
+    std::int32_t input_count() const;
+    std::int32_t output_count() const;
+
+    // CKBehavior::IsInputActive, ActivateInput, IsOutputActive, ActivateOutput.
+    bool is_input_active(std::int32_t pos) const;
+    void activate_input(std::int32_t pos, bool active = true);
+    bool is_output_active(std::int32_t pos) const;
+    void activate_output(std::int32_t pos, bool active = true);
+
+    // CKBehavior::GetInputParameterReadDataPtr, GetInputParameterValue,
+    // IsInputParameterEnabled, EnableInputParameter.
+    std::span<const std::uint8_t> read_input(std::int32_t pos);
+    value::Result get_input_value(std::int32_t pos, std::span<std::uint8_t> buf);
+    bool is_input_param_enabled(std::int32_t pos) const;
+    void enable_input_param(std::int32_t pos, bool enable = true);
+
+    // CKBehavior::GetOutputParameterValue, SetOutputParameterValue,
+    // GetOutputParameterWriteDataPtr, IsOutputParameterEnabled,
+    // EnableOutputParameter.
+    value::Result get_output_value(std::int32_t pos, std::span<std::uint8_t> buf);
+    value::Result set_output_value(std::int32_t pos, const std::uint8_t* buf, std::int32_t size);
+    std::span<std::uint8_t> output_write_ptr(std::int32_t pos);
+    bool is_output_param_enabled(std::int32_t pos) const;
+    void enable_output_param(std::int32_t pos, bool enable = true);
+
+    // CKBehavior::GetLocalParameterValue, SetLocalParameterValue,
+    // GetLocalParameterWriteDataPtr, GetLocalParameterReadDataPtr.
+    value::Result get_local_value(std::int32_t pos, std::span<std::uint8_t> buf);
+    value::Result set_local_value(std::int32_t pos, const std::uint8_t* buf, std::int32_t size);
+    std::span<std::uint8_t> local_write_ptr(std::int32_t pos);
+    std::span<const std::uint8_t> local_read(std::int32_t pos);
+
+private:
+    const program::Behavior& self() const;
+
+    Interpreter& interp_;
+    program::BehaviorId block_;
+};
+
+}  // namespace reck2::interp
