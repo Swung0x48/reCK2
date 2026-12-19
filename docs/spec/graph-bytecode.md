@@ -1,6 +1,6 @@
 # 图字节码规格（草稿 0，2026-12-19）
 
-> 状态：草稿。§2–§4 的程序部分已经实现（`include/reck2/program/`，第一轮 S2），§6 的编辑操作也已实现（`edit.hpp`，第一轮 S3）；其余没有实现。设计文档 `../design.md` §3 的展开。
+> 状态：草稿。§2–§4 的程序部分已经实现（`include/reck2/program/`，第一轮 S2），§6 的编辑操作也已实现（`edit.hpp`，第一轮 S3），§5 的编码也已实现（`include/reck2/codec/`，第一轮 S4）；其余没有实现。设计文档 `../design.md` §3 的展开。
 > 依据：Ballanced 的 CK2 头文件（CK2 子模块提交 `18ad761`，没打过补丁的版本）里脚本这一侧 8 个类**自己声明的**公开方法，逐个归类的结果在 [`ck-api-map.tsv`](ck-api-map.tsv)。继承来的和 context 上的接口还没有归类，见 §7 和 §9。
 > 范围：行为、行为 IO、链接、参数（输入、输出、局部）、参数运算。数组、实体、消息这些世界对象不在这份里。
 
@@ -42,7 +42,9 @@ flowchart TB
 
 下面“程序”指只有编辑操作能改的字段，“状态”指放在状态库、执行时会变的字段。除了原型导入，每个条目在 CK 里都是一个 `CKObject`，所以都另有名字和对象标志字里属于程序的位（见本节末尾的标志字拆分）。
 
-每个 `CKObject` 条目另有一个程序字段：世界给的 `CK_ID`（`object_id`，世界没给时为 0）。模块不分配 `CK_ID`。新建的条目带对象标志的“可见”位（`CKObject::CKObject` 设上，`CKObject.cpp:64`）；新建的行为是没有原型的函数块，带 `BUILDINGBLOCK | TOPMOST | USEFUNCTION`（`CKBehavior.cpp:1530`），进父图时 `TOPMOST` 被清掉。S2 的底层构造函数原先不设这两样，S3 补上了。对象标志的“名字共享”位（`NAMESHARED`）跟着 `CKObject::SetName(name, shared)` 走：`InitFromPrototype` 给块、IO、参数起名和 `CKParameterOperation::Update` 给运算及其参数起名都用共享名字，会设上它；`CKParameterIn::SetType` 带新名字时用不共享的名字，会清掉它；复制时跟着源条目。
+每个 `CKObject` 条目另有一个程序字段：世界给的 `CK_ID`（`object_id`，世界没给时为 0）。模块不分配 `CK_ID`。新建的条目带对象标志的“可见”位（`CKObject::CKObject` 设上，`CKObject.cpp:64`）；新建的行为是没有原型的函数块，带 `BUILDINGBLOCK | TOPMOST | USEFUNCTION`（`CKBehavior.cpp:1530`），进父图时 `TOPMOST` 被清掉。S2 的底层构造函数原先不设这两样，S3 补上了。对象标志的“名字共享”位（`NAMESHARED`）跟着 `CKObject::SetName(name, shared)` 走（`CKObject.cpp`）：新名字和旧名字是同一个指针时什么都不变（这里只看得出两个都是 NULL 的情形）；新名字是 NULL 时名字成 NULL，这一位清掉；否则按 `shared` 设上或清掉。`InitFromPrototype` 给块、IO、参数起名和 `CKParameterOperation::Update` 给运算及其参数起名都用共享名字，名字不是 NULL 时会设上它；`CKParameterIn::SetType` 带新名字时用不共享的名字，会清掉它；复制时跟着源条目。
+
+名字可以是 NULL，和空串不同（S4 定下）。CK 分得开：`CKObject::SetName` 存 `CKStrdup(Name)`，`CKStrdup` 只对 NULL 返回 NULL（`CKGlobals.cpp:763-771`）；读的一方也看得出：对象参数的字符串函数遇到 NULL 名字写空串并返回 0，遇到空串返回 1（`CKCallbackFunctions.cpp:969`），`CKContext::GetObjectSecureName` 给名字编号时跳过 NULL 名字（`CKContext.cpp:1572`）。链接和 `CKParameterOperation::Reconstruct` 新建的参数名字是 NULL（`CKParameterOperation.cpp:60-75`）。原型里 IO 和参数的描述也可以没有名字：`CKBehaviorPrototype::DeclareLocalParameter` 只在 `name` 非空时才存它，`CKPARAMETER_DESC` 和 `CKBEHAVIORIO_DESC` 的名字默认是 NULL（`CKBehaviorPrototype.cpp`），积木里 `DeclareLocalParameter(NULL, ...)` 很常见；`InitFromPrototype` 用 `SetName(NULL, TRUE)` 给这样的条目起名，名字留 NULL，`NAMESHARED` 不设。`CKParameterManager::OperationCodeToName` 遇到不认识的代码返回 NULL，`Update` 照样交给 `SetName`。块自己的名字是原型的 `XString`，从不是 NULL。所以条目的名字是 `Name`（`std::optional<std::string>`，`std::nullopt` 就是 NULL），构造函数和建条目的编辑操作收 `NameView`；S2 原先用 `std::string`，分不开。
 
 **行为**
 - 程序：
@@ -155,34 +157,102 @@ flowchart TB
 
 所以编辑操作的定义是“做完之后的程序等于 CK 的实现做完之后的样子”，包括重排和附带改动。重排用的排序是不是稳定的会影响同优先级子块的先后，这要作为一致性测试项逐个核对。
 
-## 5. 编码（草案）
+## 5. 编码
 
-二进制是 u32 字流，另有一一对应的文本形式。参照 SPIR-V 的做法：每条记录的第一个字是“种类（低 16 位）+ 这条记录的字数（高 16 位）”，后面是字段，条目之间按编号引用。
+实现在 `include/reck2/codec/`（第一轮 S4）：`binary.hpp` 是二进制和哈希，`text.hpp` 是文本转储；命令行工具 `reck2-dump` 读二进制、输出文本和哈希。
+
+### 5.1 编码的是什么
+
+二进制编码整个模块，解码回来和原来**逐字段相同**（`codec_test` 逐条目用 `==` 比，再比编号、空闲表、对象、脚本列表、类表）：
+
+- 每个条目的全部字段，包括 `object_id`、对象标志的程序位、函数块的四项、结构版本号；
+- 编号：每个编号的代号（活着的和释放了的）、释放了的编号、空闲表的顺序（决定下一个新条目拿哪个编号）；列表和字段里的失效把手原样保留；
+- 世界声明的对象（`declare_object`）、各对象的脚本列表、插件加进类表的类（内建的类每个模块都有，不写）。
+
+不编码的：
+- 批的状态。批打开时 `encode` 拒绝（它记着的根不是程序）。
+- 参数的值。值是状态（§2），由状态库（第一轮 S5）管；草稿里的“初值”一节和“类型表”都去掉了，类型 GUID 直接写在用到它的记录里。
+- 存储下标（条目在各类数组里的位置）：外面看不到，解码时紧密排放。
+
+### 5.2 字流和记录
+
+- 字流是 u32 的序列；落到文件里每个字按**小端**写成 4 个字节，和平台无关。
+- 每条记录的第一个字：低 16 位是记录种类，高 16 位是这条记录的字数（含这个字）。所以一条记录最多 65535 个字；超长时 `encode` 失败，不截断。这限制了一个名字（约 256 KB）和一个行为的列表（全部列表合起来约 32000 个把手）；Ballance 的图远小于此。
+- **引用**一律两个字：编号、代号，照原样写。空把手是编号 `0xFFFFFFFF`（代号照写，通常是 0）。失效把手就是代号和那个编号现在的代号不同（或编号已释放）。编号必须在模块的编号数之内：模块发出过的把手都满足，只有手工造的把手不满足，这样的模块 `encode` 拒绝。
+- **列表**：一个字的个数，后面每项一个引用（两个字）。
+- **名字**：字符串表的下标；`0xFFFFFFFF` 是 NULL。
+- **GUID**：两个字（`d1`、`d2`）。有符号数（优先级、初始延迟）按补码写成一个字；初始延迟解码时必须在 16 位有符号数的范围里。枚举（行为种类、参数类别）写成一个字，解码检查取值。
+
+记录按下面的顺序排，每一段的条数写在头里（所以截断的字流一定解不出来）：
+
+| 段 | 记录种类 | 字段（头字之后） |
+|---|---|---|
+| 头 | `1` Header | 魔数 `0x324B4352`（小端字节是 `RCK2`）、格式版本 `1`、编号数 N、字符串数 S、对象数、脚本列表数、类数 |
+| 字符串表 | `2` String，S 条 | 字节长度、字节（每字 4 个，低字节在前，最后一个字用 0 补齐） |
+| 条目 | `3`–`10`，N 条，第 i 条就是编号 i | 见下表 |
+| 对象 | `11` Object | `CK_ID`（递增，非 0）、类、“就是所属对象”的局部参数的类型（GUID） |
+| 脚本列表 | `12` Scripts | 对象 `CK_ID`（递增）、列表 |
+| 类 | `13` Class | 类编号（递增，不超过 `0xFFFF`；超过时 `encode` 拒绝）、父类编号 |
+
+条目记录（每条的第一个字段都是代号；除原型导入外，接着是 `CKObject` 的三项：名字、`object_id`、对象标志）：
+
+| 种类 | 记录 | 其余字段，按顺序 |
+|---|---|---|
+| `3` | 行为 | 种类（0 图、1 函数块）、行为标志（程序位）、优先级、兼容类、所属对象 `CK_ID`、父图、目标参数、报出的原型、绑定、执行函数（原型引用 + 宿主编号）、回调（同上）、结构版本号；列表：输入 IO、输出 IO、输入参数、输出参数、局部参数、子行为、链接、参数运算 |
+| `4` | IO | 所属行为；列表：从它出发的链接 |
+| `5` | 链接 | 起点 IO、终点 IO、初始延迟 |
+| `6` | 输入参数 | 类型、所属者、来源（共享与否看对象标志的共享位） |
+| `7` | 输出 / 局部参数 | 类别（0 输出、1 局部）、类型、所属者；列表：去向 |
+| `8` | 参数运算 | 运算 GUID、输入 1、输入 2、输出、所属行为 |
+| `9` | 原型导入 | GUID、版本（同一个 GUID 和版本只能有一条） |
+| `10` | 释放了的编号 | 代号、它在空闲表里的位置（0 起；空闲表的最后一个最先被重用） |
+
+图和函数块用同一种记录，两边的字段都写：`UseGraph` / `UseFunction` 会清掉另一边，但底层访问能在那里留下值，编码要一字不丢。
+
+**一个模块只有一种编码**：条目按编号排；字符串表按“按编号走条目时第一次用到”的顺序，不重复、没有不用的；对象、脚本列表、类按键递增；补齐字节为 0。解码时逐条检查边界、取值和个数（不按没检查过的个数分配内存），建好模块后再编码一遍，和输入不是逐字相同就失败。所以解得出来的字流一定是它那个模块的唯一编码，文件的哈希就是模块的哈希。失败都是返回值，不抛异常。
+
+### 5.3 哈希
+
+模块的哈希是它的编码按小端字节算的 64 位 FNV-1a（偏移基数 `0xcbf29ce484222325`，乘数 `0x100000001b3`）。同一个模块在各平台、各次运行得到同一个值；`codec_test` 钉了一个固定模块的值，CI 在 MSVC、GCC、Clang 上各跑一遍。
+
+它覆盖编码里的一切，所以**和编号、代号、结构版本号有关**：两个图一样、编辑历史不同的模块哈希不同。设计文档里“编译单元按结构哈希去重”要的是每个根脚本、和编号无关、不含名字和对象引用的结构哈希，那是另一个东西，还没做。
+
+### 5.4 文本转储
+
+只要求能输出，没有解析器。按编号逐条列出（不嵌套：`AddSubBehavior` 不把子行为从原来的父图列表里拿掉，一个行为可以出现在几个列表里，甚至自己的列表里，嵌套着列会停不下来），然后是对象、脚本列表、加进来的类，例如（`codec_test` 的模块，节选）：
 
 ```
-头      魔数、格式版本、各类条目的数量
-字符串表  名字（UTF-8，按 4 字节对齐）
-类型表    用到的参数类型（GUID）
-原型导入  GUID、版本
-条目记录  行为、IO、链接、输入参数、输出参数、局部参数、参数运算
-初值      输出参数和局部参数的初始字节
+module numbers=32 free=[%30 %29]
+%0 graph "Timer" id=0 oflags=0x00000040 flags=0x00004000 priority=0 class=19 owner=12 version=5 parent=- target=-
+    inputs=[%1] outputs=[%2 %31] pins=[%3] pouts=[] locals=[%4]
+    children=[%13 %6] links=[%23 %24] operations=[%19]
+    prototype=- binding=- function=- callback=-
+%1 io "In" id=0 oflags=0x10000040 owner=%0 links=[%23]
+%4 local "verifyTime" id=102 oflags=0x00000040 type={0x47884c3f,0x432c2c20} owner=%0
+%5 prototype {0x1a2b3c4d,0x00000001} version=0x00000001
+%6 function "Op \xb2\xe2" id=101 oflags=0x00000040 flags=0x00008008 priority=-5 class=19 owner=12 version=0 parent=%0 target=-
+    inputs=[%7] outputs=[%8] pins=[%9 %10] pouts=[%11] locals=[]
+    children=[] links=[] operations=[]
+    prototype=%5 binding=%5 function=%5 callback=%5+host:9
+%13 function "Test" id=0 oflags=0x00000040 flags=0x00008008 priority=0 class=19 owner=12 version=0 parent=%0 target=%25
+    inputs=[%14] outputs=[%15 %16 %29!g1] pins=[%17 %18] pouts=[] locals=[]
+    children=[] links=[] operations=[]
+    prototype=%12 binding=- function=host:7 callback=-
+%18 pin "B" id=0 oflags=0x04000040 type={0x47884c3f,0x432c2c20} owner=%13 shares=%3
+%22 pout "Pout 0" id=0 oflags=0x008000c0 type={0x47884c3f,0x432c2c20} owner=%19 destinations=[]
+%24 link null id=0 oflags=0x00000040 start=%16 end=%7 delay=-3
+%29 free gen=2
+%31 io "" gen=2 id=0 oflags=0x00000040 owner=- links=[]
+object 12 class=33 this={0x5b8a05d5,0x31ea28d4}
+scripts 12 list=[%0 %28]
+class 60 parent=19
 ```
 
-文本形式（示意，语法没有定）：
-
-```
-behavior %12 graph "Timer" owner=@All_Gameplay priority=0 {
-  in   %13 "In"
-  out  %14 "Out"
-  local %15 f32 "verifyTime" = 0x00000000
-  block %20 proto=@Op v1 { pin %21 f32 <- %15 ; pin %22 f32 <- %30 ; pout %23 f32 -> %15 }
-  block %24 proto=@Test v1 { pin %25 f32 <- %23 ; out %26 "True" ; out %27 "False" }
-  link %28 %13 -> %20.in0  delay=0
-  link %29 %27 -> %20.in0  delay=1
-}
-```
-
-要求：二进制、文本、内存里的结构三者互转不丢东西；同一份程序算出同一个哈希（派生代码的缓存键要用）。
+- `%n` 是活着的条目；`%n!gG` 是失效把手（G 是它的代号）；`-` 是空。代号不是 1 时写 `gen=`。
+- 名字 `null` 是 NULL；引号里，可打印 ASCII 以外的字节写成 `\xHH`（CK 的名字是游戏代码页的字节，不一定是 UTF-8）。
+- 输入参数的来源写 `source=`，共享另一个输入参数的来源时写 `shares=`。
+- 输出参数总写 `destinations=`；局部参数在 CK 里没有去向，只有底层操作放进去时才写。
+- `reck2-dump` 在最后加一行 `hash` 和十六进制的哈希。
 
 ## 6. 编辑操作
 
@@ -270,13 +340,14 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - ~~标志字里“锁定”“启动过一次”两位算程序还是状态~~：已定（S2），锁定是程序位，启动过一次是状态位，依据见 §2 的标志字拆分。
 - ~~执行函数和回调被换掉时程序里怎么表示~~：已定（S3），见 §2 函数块的四项。宿主编号怎么登记、怎么解析，S7 和核函数接口一起定。
 - 行为的编辑器数据（`m_InterfaceChunk`）不进程序。
-- 名字为 NULL 和名字为空串：CK 分得开（`CKObject::SetName` 存 `CKStrdup(Name)`，`CKStrdup` 只对 NULL 返回 NULL，`CKGlobals.cpp:763-771`），链接和参数运算的参数建出来名字是 NULL（`CKParameterOperation.cpp:60-75`）。S2 的条目名字是 `std::string`，分不开。S4 的编码定字符串表时一起定。
+- ~~名字为 NULL 和名字为空串~~：已定（S4），条目的名字可以是 NULL，见 §2；编码里 NULL 是字符串下标 `0xFFFFFFFF`（§5）。
 - §7 里缺的三类接口的归类。~~生命周期那几个编辑操作的确切定义~~：已定（S3），见 §6。
 - 销毁和复制处理一组条目的顺序是 CK `CK_ID` 哈希表（`XHashID`）的遍历顺序，模块不复现，由世界排好给进来；世界那一侧怎么复现它还没做。
 - CK 的延迟销毁（`m_DeferDestroyObjects`）、复制时的创建选项（动态对象）和名字规则没有进编辑层。
 - 指针类型和原始缓冲区类型的参数值在状态库里是什么。它们指向堆上的东西（粒子发射器等），N0 里这类原型占块耗时的 58%。按字节拷贝不能当快照，要按原型定“怎么拍、怎么还原”。
 - 各处重排用的排序对同优先级的条目怎么排：这棵 Ballanced 里的确定性快排已经照搬并对拍（§4）；原版用的是 2002 年 C 运行库的 `qsort`，两者是否一致没有核对。
-- 文本语法；二进制的具体字段布局。
+- ~~二进制的具体字段布局~~：已定（S4），见 §5。文本转储只输出，没有语法和解析器；要不要能读回来，等有用的地方再定。
+- 每个根脚本、和编号无关的结构哈希（设计文档“编译单元”要的那个）：§5 的哈希是整个模块的，和编号有关，不能直接当它用。
 - 对象引用类型的参数值（指向实体、数组等）怎么编码：这要等世界对象进状态库那一步的设计。
 - 条目的“路径键”（跨进程、跨引擎认同一个条目用的名字）：前两版草稿里有过设想，没有并进来。
 - 复制一个根脚本（模块按摆放位置整份复制）是一个编辑操作，还是在更上一层表达。

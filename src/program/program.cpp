@@ -76,6 +76,82 @@ Id<K> Module::push(std::vector<T>& store, T value) {
     return typed<K>(ref);
 }
 
+std::uint32_t Module::generation(std::uint32_t number) const {
+    return number < slots_.size() ? slots_[number].generation : 0;
+}
+
+// Restoring: each call takes the next number. Storage indices are laid out
+// densely; they are not observable.
+template <Kind K, typename T>
+Ref Module::restore_entry(std::vector<T>& store, std::uint32_t generation, T value) {
+    if (generation == 0)
+        return {};
+    const auto number = static_cast<std::uint32_t>(slots_.size());
+    slots_.push_back(Slot{K, true, generation, static_cast<std::uint32_t>(store.size())});
+    store.push_back(std::move(value));
+    return Ref{number, generation};
+}
+
+Ref Module::restore(std::uint32_t generation, Behavior entry) {
+    return restore_entry<Kind::Behavior>(behaviors_, generation, std::move(entry));
+}
+
+Ref Module::restore(std::uint32_t generation, Io entry) {
+    return restore_entry<Kind::Io>(ios_, generation, std::move(entry));
+}
+
+Ref Module::restore(std::uint32_t generation, Link entry) {
+    return restore_entry<Kind::Link>(links_, generation, std::move(entry));
+}
+
+Ref Module::restore(std::uint32_t generation, ParamIn entry) {
+    return restore_entry<Kind::ParamIn>(param_ins_, generation, std::move(entry));
+}
+
+Ref Module::restore(std::uint32_t generation, Param entry) {
+    return restore_entry<Kind::Param>(params_, generation, std::move(entry));
+}
+
+Ref Module::restore(std::uint32_t generation, Operation entry) {
+    return restore_entry<Kind::Operation>(operations_, generation, std::move(entry));
+}
+
+Ref Module::restore(std::uint32_t generation, Prototype entry) {
+    // add_prototype keeps one import per (GUID, version); so must a decoder.
+    for (const Prototype& p : prototypes_) {
+        if (p == entry)
+            return {};
+    }
+    const Ref ref = restore_entry<Kind::Prototype>(prototypes_, generation, entry);
+    if (ref)
+        prototype_ids_.push_back(PrototypeId{ref.index, ref.generation});
+    return ref;
+}
+
+bool Module::restore_free(std::uint32_t generation) {
+    if (generation == 0)
+        return false;
+    // The kind of a freed number does not matter: the next entry sets it.
+    slots_.push_back(Slot{Kind::Behavior, false, generation, 0});
+    return true;
+}
+
+bool Module::set_free_order(std::vector<std::uint32_t> order) {
+    std::vector<bool> seen(slots_.size(), false);
+    std::size_t freed = 0;
+    for (const Slot& slot : slots_)
+        freed += slot.live ? 0 : 1;
+    if (order.size() != freed)
+        return false;
+    for (const std::uint32_t number : order) {
+        if (number >= slots_.size() || slots_[number].live || seen[number])
+            return false;
+        seen[number] = true;
+    }
+    free_slots_ = std::move(order);
+    return true;
+}
+
 bool Module::free_entry(Ref ref) {
     const std::optional<Kind> k = kind(ref);
     if (!k || *k == Kind::Prototype)
@@ -280,7 +356,7 @@ void Module::end_batch() {
 
 // Floating constructors.
 
-BehaviorId Module::new_behavior(std::string_view name) {
+BehaviorId Module::new_behavior(NameView name) {
     Behavior b;
     b.name = name;
     b.object_flags = object_flags::Visible;
@@ -289,25 +365,25 @@ BehaviorId Module::new_behavior(std::string_view name) {
     return push<Kind::Behavior>(behaviors_, std::move(b));
 }
 
-IoId Module::new_io(std::string_view name) {
-    return push<Kind::Io>(ios_, Io{std::string(name), 0, object_flags::Visible, {}, {}});
+IoId Module::new_io(NameView name) {
+    return push<Kind::Io>(ios_, Io{to_name(name), 0, object_flags::Visible, {}, {}});
 }
 
 LinkId Module::new_link() {
     return push<Kind::Link>(links_, Link{{}, 0, object_flags::Visible, {}, {}, 1});
 }
 
-ParamInId Module::new_param_in(Guid type, std::string_view name) {
+ParamInId Module::new_param_in(Guid type, NameView name) {
     return make_param_in({}, type, name);
 }
 
-ParamId Module::new_param(ParamClass cls, Guid type, std::string_view name) {
+ParamId Module::new_param(ParamClass cls, Guid type, NameView name) {
     return make_param({}, cls, type, name);
 }
 
-OperationId Module::new_operation(std::string_view name) {
+OperationId Module::new_operation(NameView name) {
     return push<Kind::Operation>(operations_,
-                                 Operation{std::string(name), 0, object_flags::Visible, {}, {}, {}, {}, {}});
+                                 Operation{to_name(name), 0, object_flags::Visible, {}, {}, {}, {}, {}});
 }
 
 // Constructors.
@@ -322,7 +398,7 @@ PrototypeId Module::add_prototype(Guid guid, std::uint32_t version) {
     return id;
 }
 
-BehaviorId Module::add_behavior(BehaviorId parent, BehaviorKind kind, std::string_view name) {
+BehaviorId Module::add_behavior(BehaviorId parent, BehaviorKind kind, NameView name) {
     if (parent) {
         // Only a graph has children (CKBehavior::AddSubBehavior: !m_GraphData).
         const Behavior* p = behavior(parent);
@@ -342,11 +418,11 @@ BehaviorId Module::add_behavior(BehaviorId parent, BehaviorKind kind, std::strin
     return id;
 }
 
-BehaviorId Module::add_graph(BehaviorId parent, std::string_view name) {
+BehaviorId Module::add_graph(BehaviorId parent, NameView name) {
     return add_behavior(parent, BehaviorKind::Graph, name);
 }
 
-BehaviorId Module::add_block(BehaviorId parent, PrototypeId proto, std::string_view name) {
+BehaviorId Module::add_block(BehaviorId parent, PrototypeId proto, NameView name) {
     if (prototype(proto) == nullptr)
         return {};
     const BehaviorId id = add_behavior(parent, BehaviorKind::Function, name);
@@ -357,32 +433,32 @@ BehaviorId Module::add_block(BehaviorId parent, PrototypeId proto, std::string_v
     return id;
 }
 
-IoId Module::add_io(BehaviorId owner, std::uint32_t direction, std::string_view name) {
+IoId Module::add_io(BehaviorId owner, std::uint32_t direction, NameView name) {
     if (behavior(owner) == nullptr)
         return {};
-    const IoId id = push<Kind::Io>(ios_, Io{std::string(name), 0, object_flags::Visible | direction, owner, {}});
+    const IoId id = push<Kind::Io>(ios_, Io{to_name(name), 0, object_flags::Visible | direction, owner, {}});
     Behavior& b = *behavior_mut(owner);
     (direction == object_flags::IoIn ? b.inputs : b.outputs).push_back(id);
     return id;
 }
 
-IoId Module::add_input(BehaviorId owner, std::string_view name) {
+IoId Module::add_input(BehaviorId owner, NameView name) {
     return add_io(owner, object_flags::IoIn, name);
 }
 
-IoId Module::add_output(BehaviorId owner, std::string_view name) {
+IoId Module::add_output(BehaviorId owner, NameView name) {
     return add_io(owner, object_flags::IoOut, name);
 }
 
-ParamInId Module::make_param_in(Ref owner, Guid type, std::string_view name) {
-    return push<Kind::ParamIn>(param_ins_, ParamIn{std::string(name), 0, object_flags::Visible, type, owner, {}});
+ParamInId Module::make_param_in(Ref owner, Guid type, NameView name) {
+    return push<Kind::ParamIn>(param_ins_, ParamIn{to_name(name), 0, object_flags::Visible, type, owner, {}});
 }
 
-ParamId Module::make_param(Ref owner, ParamClass cls, Guid type, std::string_view name) {
-    return push<Kind::Param>(params_, Param{std::string(name), 0, object_flags::Visible, cls, type, owner, {}});
+ParamId Module::make_param(Ref owner, ParamClass cls, Guid type, NameView name) {
+    return push<Kind::Param>(params_, Param{to_name(name), 0, object_flags::Visible, cls, type, owner, {}});
 }
 
-ParamInId Module::add_input_param(BehaviorId owner, Guid type, std::string_view name) {
+ParamInId Module::add_input_param(BehaviorId owner, Guid type, NameView name) {
     if (behavior(owner) == nullptr)
         return {};
     const ParamInId id = make_param_in(owner, type, name);
@@ -390,7 +466,7 @@ ParamInId Module::add_input_param(BehaviorId owner, Guid type, std::string_view 
     return id;
 }
 
-ParamId Module::add_output_param(BehaviorId owner, Guid type, std::string_view name) {
+ParamId Module::add_output_param(BehaviorId owner, Guid type, NameView name) {
     if (behavior(owner) == nullptr)
         return {};
     const ParamId id = make_param(owner, ParamClass::Out, type, name);
@@ -398,7 +474,7 @@ ParamId Module::add_output_param(BehaviorId owner, Guid type, std::string_view n
     return id;
 }
 
-ParamId Module::add_local_param(BehaviorId owner, Guid type, std::string_view name) {
+ParamId Module::add_local_param(BehaviorId owner, Guid type, NameView name) {
     if (behavior(owner) == nullptr)
         return {};
     const ParamId id = make_param(owner, ParamClass::Local, type, name);
@@ -406,7 +482,7 @@ ParamId Module::add_local_param(BehaviorId owner, Guid type, std::string_view na
     return id;
 }
 
-ParamInId Module::add_target_param(BehaviorId owner, Guid type, std::string_view name) {
+ParamInId Module::add_target_param(BehaviorId owner, Guid type, NameView name) {
     if (behavior(owner) == nullptr)
         return {};
     const ParamInId id = make_param_in(owner, type, name);
@@ -456,7 +532,7 @@ OperationId Module::add_operation(BehaviorId graph, Guid operation, Guid out_typ
 
 // CKParameterIn::SetDirectSource: a null source is allowed and unplugs the
 // input; SHARED is cleared either way.
-bool Module::set_direct_source(ParamInId in, ParamId source) {
+bool Module::set_source_raw(ParamInId in, ParamId source) {
     ParamIn* p = param_in_mut(in);
     if (p == nullptr || (source && param(source) == nullptr))
         return false;
@@ -467,7 +543,7 @@ bool Module::set_direct_source(ParamInId in, ParamId source) {
 
 // CKParameterIn::ShareSourceWith: a null source is allowed; SHARED is set
 // either way.
-bool Module::share_source(ParamInId in, ParamInId other) {
+bool Module::share_source_raw(ParamInId in, ParamInId other) {
     ParamIn* p = param_in_mut(in);
     if (p == nullptr || (other && param_in(other) == nullptr))
         return false;
@@ -476,7 +552,7 @@ bool Module::share_source(ParamInId in, ParamInId other) {
     return true;
 }
 
-bool Module::add_destination(ParamId out, ParamId dest) {
+bool Module::add_destination_raw(ParamId out, ParamId dest) {
     // A local parameter has no destinations: CKParameterLocal derives from
     // CKParameter, not CKParameterOut, so it has no m_Destinations.
     Param* p = param_mut(out);

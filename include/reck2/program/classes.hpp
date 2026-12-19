@@ -84,6 +84,11 @@ public:
     // classes are nobody's child and have no children.
     bool is_child_of(std::uint32_t child, std::uint32_t parent) const;
 
+    // The registered parent of `cid` (a root class is its own parent); 0 when
+    // `cid` is not registered. Every registered class is below end().
+    std::uint32_t parent_of(std::uint32_t cid) const { return cid < parent_.size() ? parent_[cid] : 0; }
+    std::uint32_t end() const { return static_cast<std::uint32_t>(parent_.size()); }
+
 private:
     std::vector<std::uint32_t> parent_;  // by class id; 0 = not registered; Object is its own parent
 };

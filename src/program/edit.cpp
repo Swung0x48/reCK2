@@ -204,6 +204,19 @@ bool set_owner_impl(Module& m, BehaviorId id, std::uint32_t object, std::size_t 
     return set_sub_owner_impl(m, id, target, depth);
 }
 
+// CKObject::SetName(Name, shared), followed step by step (CKObject.cpp). CK
+// returns at once when the new pointer equals the old one; of that case only
+// NULL == NULL can be told apart here. A NULL name clears NAMESHARED.
+void set_name(Name& field, std::uint32_t& flags, NameView value, bool shared) {
+    if (!value && !field)
+        return;
+    field = to_name(value);
+    if (value && shared)
+        flags |= object_flags::NameShared;
+    else
+        flags &= ~object_flags::NameShared;
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------- behaviour
@@ -268,10 +281,13 @@ bool init_from_prototype(Module& m, BehaviorId block, PrototypeId import, const 
         return false;
     Batch batch(m);
     m.touch(block);
-    // SetName(name, TRUE) marks the name as shared (CKObject::SetName); the
-    // block, its IOs and its parameters get their names that way.
-    m.behavior_mut(block)->name = proto.name;
-    m.behavior_mut(block)->object_flags |= object_flags::NameShared;
+    // The block, its IOs and its parameters are named with SetName(name, TRUE)
+    // (CKBehavior::InitFromPrototype): NAMESHARED set, or cleared for a NULL
+    // description name.
+    {
+        Behavior& b = *m.behavior_mut(block);
+        set_name(b.name, b.object_flags, proto.name, true);
+    }
     init_fct_ptr_from_prototype(m, block, import, proto);
     Behavior& b = *m.behavior_mut(block);
     b.prototype = import;  // m_Guid, and m_Version from the object declaration
@@ -282,21 +298,27 @@ bool init_from_prototype(Module& m, BehaviorId block, PrototypeId import, const 
     // description; likewise outputs.
     const auto add_ios = [&](IoDirection dir, const std::vector<IoDesc>& descs) {
         for (const IoDesc& d : descs) {
-            const IoId id = create_io(m, block, dir, "");
+            const IoId id = create_io(m, block, dir, std::nullopt);
             Io& io = *m.io_mut(id);
-            io.name = d.name;
-            io.object_flags = (d.flags | object_flags::NameShared | (io.object_flags & ~object_flags::IoTypeMask)) &
+            set_name(io.name, io.object_flags, d.name, true);
+            io.object_flags = (d.flags | (io.object_flags & ~object_flags::IoTypeMask)) &
                               object_flags::program_mask(Kind::Io);
         }
     };
     add_ios(IoDirection::In, proto.inputs);
     add_ios(IoDirection::Out, proto.outputs);
-    for (const ParamDesc& d : proto.input_params)
-        m.param_in_mut(create_input_param(m, block, d.type, d.name))->object_flags |= object_flags::NameShared;
-    for (const ParamDesc& d : proto.output_params)
-        m.param_mut(create_output_param(m, block, d.type, d.name))->object_flags |= object_flags::NameShared;
-    for (const ParamDesc& d : proto.local_params)
-        m.param_mut(create_local_param(m, block, d.type, d.name))->object_flags |= object_flags::NameShared;
+    for (const ParamDesc& d : proto.input_params) {
+        ParamIn& p = *m.param_in_mut(create_input_param(m, block, d.type, std::nullopt));
+        set_name(p.name, p.object_flags, d.name, true);
+    }
+    for (const ParamDesc& d : proto.output_params) {
+        Param& p = *m.param_mut(create_output_param(m, block, d.type, std::nullopt));
+        set_name(p.name, p.object_flags, d.name, true);
+    }
+    for (const ParamDesc& d : proto.local_params) {
+        Param& p = *m.param_mut(create_local_param(m, block, d.type, std::nullopt));
+        set_name(p.name, p.object_flags, d.name, true);
+    }
     return true;
 }
 
@@ -561,7 +583,7 @@ bool set_sub_behavior_owner(Module& m, BehaviorId id, std::uint32_t object) {
 
 // ---------------------------------------------------------------------- IO
 
-IoId create_io(Module& m, BehaviorId owner, IoDirection dir, std::string_view name) {
+IoId create_io(Module& m, BehaviorId owner, IoDirection dir, NameView name) {
     if (m.behavior(owner) == nullptr)
         return {};
     const IoId id = m.new_io(name);
@@ -739,7 +761,7 @@ bool set_link_flags(Module& m, LinkId id, std::uint32_t flags) {
 
 // --------------------------------------------------------------- parameters
 
-ParamInId create_input_param(Module& m, BehaviorId b, Guid type, std::string_view name) {
+ParamInId create_input_param(Module& m, BehaviorId b, Guid type, NameView name) {
     const ParamInId id = m.add_input_param(b, type, name);
     if (id)
         m.touch(b);
@@ -748,7 +770,7 @@ ParamInId create_input_param(Module& m, BehaviorId b, Guid type, std::string_vie
 
 // The new parameter gets its owner even when `pos` is out of range and
 // XArray::Insert leaves the list alone.
-ParamInId insert_input_param(Module& m, BehaviorId b, std::ptrdiff_t pos, Guid type, std::string_view name) {
+ParamInId insert_input_param(Module& m, BehaviorId b, std::ptrdiff_t pos, Guid type, NameView name) {
     if (m.behavior(b) == nullptr)
         return {};
     const ParamInId id = m.new_param_in(type, name);
@@ -771,14 +793,14 @@ bool add_input_param(Module& m, BehaviorId b, ParamInId in) {
     return true;
 }
 
-ParamId create_output_param(Module& m, BehaviorId b, Guid type, std::string_view name) {
+ParamId create_output_param(Module& m, BehaviorId b, Guid type, NameView name) {
     const ParamId id = m.add_output_param(b, type, name);
     if (id)
         m.touch(b);
     return id;
 }
 
-ParamId insert_output_param(Module& m, BehaviorId b, std::ptrdiff_t pos, Guid type, std::string_view name) {
+ParamId insert_output_param(Module& m, BehaviorId b, std::ptrdiff_t pos, Guid type, NameView name) {
     if (m.behavior(b) == nullptr)
         return {};
     const ParamId id = m.new_param(ParamClass::Out, type, name);
@@ -802,7 +824,7 @@ bool add_output_param(Module& m, BehaviorId b, ParamId out) {
     return true;
 }
 
-ParamId create_local_param(Module& m, BehaviorId b, Guid type, std::string_view name) {
+ParamId create_local_param(Module& m, BehaviorId b, Guid type, NameView name) {
     const ParamId id = m.add_local_param(b, type, name);
     if (id)
         m.touch(b);
@@ -957,7 +979,7 @@ bool set_as_myself_parameter(Module& m, ParamId local, bool myself) {
 }
 
 bool set_direct_source(Module& m, ParamInId in, ParamId source) {
-    if (!m.set_direct_source(in, source))
+    if (!m.set_source_raw(in, source))
         return false;
     touch_entry(m, in);
     return true;
@@ -978,7 +1000,7 @@ bool share_source_with(Module& m, ParamInId in, ParamInId other) {
         if (++depth > 1024)
             return false;
     }
-    m.share_source(in, other);
+    m.share_source_raw(in, other);
     touch_entry(m, in);
     return true;
 }
@@ -1108,7 +1130,7 @@ OperationId remove_parameter_operation(Module& m, BehaviorId graph, OperationId 
 }
 
 bool reconstruct_operation(Module& m, OperationId id, Guid operation, Guid out_type, Guid in1_type,
-                           Guid in2_type, std::string_view name) {
+                           Guid in2_type, NameView name) {
     if (m.operation(id) == nullptr)
         return false;
     Batch batch(m);
@@ -1123,21 +1145,21 @@ bool reconstruct_operation(Module& m, OperationId id, Guid operation, Guid out_t
     if (m.param_in(m.operation(id)->in1) != nullptr) {
         set_param_in_type(m, m.operation(id)->in1, in1_type, false, std::nullopt);
     } else {
-        const ParamInId in1 = m.new_param_in(in1_type, "");
+        const ParamInId in1 = m.new_param_in(in1_type, std::nullopt);
         mark(m.param_in_mut(in1)->object_flags);
         m.operation_mut(id)->in1 = in1;
     }
     if (m.param_in(m.operation(id)->in2) != nullptr) {
         set_param_in_type(m, m.operation(id)->in2, in2_type, false, std::nullopt);
     } else {
-        const ParamInId in2 = m.new_param_in(in2_type, "");
+        const ParamInId in2 = m.new_param_in(in2_type, std::nullopt);
         mark(m.param_in_mut(in2)->object_flags);
         m.operation_mut(id)->in2 = in2;
     }
     if (m.param(m.operation(id)->out) != nullptr) {
         set_param_type(m, m.operation(id)->out, out_type);
     } else {
-        const ParamId out = m.new_param(ParamClass::Out, out_type, "");
+        const ParamId out = m.new_param(ParamClass::Out, out_type, std::nullopt);
         mark(m.param_mut(out)->object_flags);
         m.operation_mut(id)->out = out;
     }
@@ -1147,15 +1169,15 @@ bool reconstruct_operation(Module& m, OperationId id, Guid operation, Guid out_t
 // CKParameterOperation::Update: the operation's name, and its three
 // parameters owned by it with the fixed names; the output flagged PARAMOP.
 // The function lookup is not a program field (S6).
-bool update_operation(Module& m, OperationId id, std::string_view name) {
+bool update_operation(Module& m, OperationId id, NameView name) {
     Operation* op = m.operation_mut(id);
     if (op == nullptr)
         return false;
-    // Names are set shared (SetName(..., TRUE)); a parameter that already has
-    // its fixed name is left alone.
-    const auto name_shared = [](std::string& field, std::uint32_t& flags, std::string_view value) {
-        field = value;
-        flags |= object_flags::NameShared;
+    // Names are set with SetName(..., TRUE) (a NULL operation name, from an
+    // unknown code, clears NAMESHARED); a parameter that already has its
+    // fixed name is left alone.
+    const auto name_shared = [](Name& field, std::uint32_t& flags, NameView value) {
+        set_name(field, flags, value, true);
     };
     name_shared(op->name, op->object_flags, name);
     if (ParamIn* in1 = m.param_in_mut(op->in1)) {
@@ -1724,7 +1746,7 @@ std::vector<Ref> copy(Module& m, std::span<const CopyItem> items, std::span<cons
             op.in2 = remap_as(op.in2);
             op.out = remap_as(op.out);
             op.owner = remap_as(op.owner);
-            const std::string name = op.name;
+            const Name name = op.name;
             update_operation(m, id, name);
             break;
         }

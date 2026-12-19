@@ -32,6 +32,20 @@ namespace reck2::program {
 // CKCID_BEOBJECT (CKDefines.h), the compatible class a new CKBehavior gets.
 inline constexpr std::uint32_t ClassIdBeObject = 19;
 
+// CKObject::m_Name. CK tells a NULL name from an empty one (CKStrdup keeps
+// NULL, CKGlobals.cpp), and readers see the difference: the object parameter's
+// string function and the unique-name numbering skip a NULL name but not an
+// empty one (CKCallbackFunctions.cpp CKObjectStringFunc, CKContext.cpp
+// CKContext::GetObjectSecureName). Links and the parameters
+// CKParameterOperation::Reconstruct creates start with a NULL name. So a name
+// is nullable here: std::nullopt is NULL.
+using Name = std::optional<std::string>;
+using NameView = std::optional<std::string_view>;
+
+inline Name to_name(NameView name) {
+    return name ? Name(std::string(*name)) : Name();
+}
+
 enum class BehaviorKind : std::uint8_t { Graph, Function };
 
 // A parameter that holds a value: an output parameter (has destinations) or a
@@ -54,7 +68,7 @@ struct Kernel {
 
 // CKBehavior.
 struct Behavior {
-    std::string name;
+    Name name;
     std::uint32_t object_id = 0;
     std::uint32_t object_flags = 0;  // program bits of CKObject::m_ObjectFlags
     BehaviorKind kind = BehaviorKind::Graph;
@@ -93,11 +107,13 @@ struct Behavior {
     // Structure version (graph-bytecode.md section 3). Meaningful on a root;
     // it only grows, also across the times the behaviour is not a root.
     std::uint32_t structure_version = 0;
+
+    bool operator==(const Behavior&) const = default;
 };
 
 // CKBehaviorIO. The direction is in object_flags (object_flags::IoIn / IoOut).
 struct Io {
-    std::string name;
+    Name name;
     std::uint32_t object_id = 0;
     std::uint32_t object_flags = 0;
     BehaviorId owner;
@@ -108,21 +124,25 @@ struct Io {
 
     bool is_input() const;
     bool is_output() const;
+
+    bool operator==(const Io&) const = default;
 };
 
 // CKBehaviorLink. CK names the ends m_InIO (start) and m_OutIO (end).
 struct Link {
-    std::string name;
+    Name name;
     std::uint32_t object_id = 0;
     std::uint32_t object_flags = 0;
     IoId start;
     IoId end;
     std::int16_t initial_delay = 1;  // short in CK; the CKBehaviorLink constructor sets 1
+
+    bool operator==(const Link&) const = default;
 };
 
 // CKParameterIn. It has no value; reads go to its source.
 struct ParamIn {
-    std::string name;
+    Name name;
     std::uint32_t object_id = 0;
     std::uint32_t object_flags = 0;
     Guid type;
@@ -133,11 +153,13 @@ struct ParamIn {
     Ref source;
 
     bool is_shared() const;
+
+    bool operator==(const ParamIn&) const = default;
 };
 
 // CKParameterOut or CKParameterLocal.
 struct Param {
-    std::string name;
+    Name name;
     std::uint32_t object_id = 0;
     std::uint32_t object_flags = 0;
     ParamClass cls = ParamClass::Out;
@@ -147,12 +169,14 @@ struct Param {
     // local parameter. A destination is an output or local parameter, never an
     // input parameter (AddDestination takes a CKParameter).
     std::vector<ParamId> destinations;
+
+    bool operator==(const Param&) const = default;
 };
 
 // CKParameterOperation. Its function is not a program field: CK looks it up
 // from the operation GUID and the three parameter types (Update).
 struct Operation {
-    std::string name;
+    Name name;
     std::uint32_t object_id = 0;
     std::uint32_t object_flags = 0;
     Guid operation;
@@ -160,12 +184,16 @@ struct Operation {
     ParamInId in2;
     ParamId out;
     BehaviorId owner;
+
+    bool operator==(const Operation&) const = default;
 };
 
 // Prototype import: one per (GUID, version).
 struct Prototype {
     Guid guid;
     std::uint32_t version = 0;
+
+    bool operator==(const Prototype&) const = default;
 };
 
 // What the program needs to know about a world object (a CKBeObject) that owns
@@ -178,6 +206,8 @@ struct Prototype {
 struct WorldObject {
     std::uint32_t class_id = 0;
     Guid this_type;
+
+    bool operator==(const WorldObject&) const = default;
 };
 
 class Module {
@@ -266,12 +296,12 @@ public:
     // no owner, in no list. A new CKBehavior is a function block without a
     // prototype, flagged BUILDINGBLOCK | TOPMOST | USEFUNCTION
     // (CKBehavior::CKBehavior). A new operation has no parameters yet.
-    BehaviorId new_behavior(std::string_view name);
-    IoId new_io(std::string_view name);
+    BehaviorId new_behavior(NameView name);
+    IoId new_io(NameView name);
     LinkId new_link();
-    ParamInId new_param_in(Guid type, std::string_view name);
-    ParamId new_param(ParamClass cls, Guid type, std::string_view name);
-    OperationId new_operation(std::string_view name);
+    ParamInId new_param_in(Guid type, NameView name);
+    ParamId new_param(ParamClass cls, Guid type, NameView name);
+    OperationId new_operation(NameView name);
 
     // Constructors. Each creates one entry and appends it to the end of its
     // owner's list. An empty handle comes back when an argument is not valid;
@@ -286,17 +316,17 @@ public:
     // it is appended to the parent's children; without one it is a root.
     // A function block gets behavior_flags::BuildingBlock | UseFunction, as
     // CKBehavior::UseFunction sets them.
-    BehaviorId add_graph(BehaviorId parent, std::string_view name);
-    BehaviorId add_block(BehaviorId parent, PrototypeId proto, std::string_view name);
+    BehaviorId add_graph(BehaviorId parent, NameView name);
+    BehaviorId add_block(BehaviorId parent, PrototypeId proto, NameView name);
 
-    IoId add_input(BehaviorId owner, std::string_view name);
-    IoId add_output(BehaviorId owner, std::string_view name);
+    IoId add_input(BehaviorId owner, NameView name);
+    IoId add_output(BehaviorId owner, NameView name);
 
-    ParamInId add_input_param(BehaviorId owner, Guid type, std::string_view name);
-    ParamId add_output_param(BehaviorId owner, Guid type, std::string_view name);
-    ParamId add_local_param(BehaviorId owner, Guid type, std::string_view name);
+    ParamInId add_input_param(BehaviorId owner, Guid type, NameView name);
+    ParamId add_output_param(BehaviorId owner, Guid type, NameView name);
+    ParamId add_local_param(BehaviorId owner, Guid type, NameView name);
     // Creates the target parameter and sets it as the behaviour's target.
-    ParamInId add_target_param(BehaviorId owner, Guid type, std::string_view name);
+    ParamInId add_target_param(BehaviorId owner, Guid type, NameView name);
 
     // A link in `graph`, appended to the graph's links and, when start is
     // given, to start's links. Either end may be empty, as in CK (a new
@@ -310,16 +340,50 @@ public:
                               Guid in2_type);
 
     // Source of an input parameter: a parameter, or sharing another input's
-    // source. set_direct_source clears object_flags::ParamInShared and
-    // share_source sets it, also with an empty source: CK's SetDirectSource(NULL)
-    // unplugs the input, ShareSourceWith(NULL) shares with nothing. False on an
-    // invalid handle; an empty source is valid.
-    bool set_direct_source(ParamInId in, ParamId source);
-    bool share_source(ParamInId in, ParamInId other);
+    // source. set_source_raw clears object_flags::ParamInShared and
+    // share_source_raw sets it, also with an empty source: CK's
+    // SetDirectSource(NULL) unplugs the input, ShareSourceWith(NULL) shares with
+    // nothing. False on an invalid handle; an empty source is valid. None of
+    // CK's refusals and no structure version: the edit operations
+    // set_direct_source and share_source_with (edit.hpp) add those.
+    bool set_source_raw(ParamInId in, ParamId source);
+    bool share_source_raw(ParamInId in, ParamInId other);
 
     // Appends `dest` to an output parameter's destinations. False when `out`
-    // is a local parameter or a handle is not valid.
-    bool add_destination(ParamId out, ParamId dest);
+    // is a local parameter or a handle is not valid. None of CK's refusals:
+    // add_destination (edit.hpp) adds them.
+    bool add_destination_raw(ParamId out, ParamId dest);
+
+    // Numbering and the rest of the module, for the codec (codec/binary.hpp).
+    //
+    // generation(n): the generation number n has now, live or freed (0 when n
+    // was never handed out). free_numbers(): the freed numbers in the order
+    // the free list holds them; the next new entry takes the last one.
+    // in_batch(): a batch is open (the codec refuses to encode then, because
+    // the roots it has touched are not part of the program).
+    std::uint32_t generation(std::uint32_t number) const;
+    const std::vector<std::uint32_t>& free_numbers() const { return free_slots_; }
+    const std::map<std::uint32_t, WorldObject>& objects() const { return objects_; }
+    const std::map<std::uint32_t, std::vector<BehaviorId>>& all_scripts() const { return scripts_; }
+    bool in_batch() const { return batch_depth_ > 0; }
+
+    // Restoring a module number by number, for decoders. On a module that has
+    // handed out no number yet, call one restore per number in increasing
+    // order (each takes the next number), then set_free_order once. A restored
+    // entry is stored as given: references in it are not checked, as a decoded
+    // program may hold stale handles. restore_free leaves the number freed
+    // with the given generation; set_free_order gives the free list, which
+    // must hold each freed number once. A prototype import that repeats an
+    // existing (GUID, version) is refused, as is a generation of 0.
+    Ref restore(std::uint32_t generation, Behavior entry);
+    Ref restore(std::uint32_t generation, Io entry);
+    Ref restore(std::uint32_t generation, Link entry);
+    Ref restore(std::uint32_t generation, ParamIn entry);
+    Ref restore(std::uint32_t generation, Param entry);
+    Ref restore(std::uint32_t generation, Operation entry);
+    Ref restore(std::uint32_t generation, Prototype entry);
+    bool restore_free(std::uint32_t generation);
+    bool set_free_order(std::vector<std::uint32_t> order);
 
 private:
     struct Slot {
@@ -333,11 +397,13 @@ private:
     Ref new_slot(Kind kind);
     template <Kind K, typename T>
     Id<K> push(std::vector<T>& store, T value);
+    template <Kind K, typename T>
+    Ref restore_entry(std::vector<T>& store, std::uint32_t generation, T value);
     void bump(BehaviorId root);
-    BehaviorId add_behavior(BehaviorId parent, BehaviorKind kind, std::string_view name);
-    IoId add_io(BehaviorId owner, std::uint32_t direction, std::string_view name);
-    ParamInId make_param_in(Ref owner, Guid type, std::string_view name);
-    ParamId make_param(Ref owner, ParamClass cls, Guid type, std::string_view name);
+    BehaviorId add_behavior(BehaviorId parent, BehaviorKind kind, NameView name);
+    IoId add_io(BehaviorId owner, std::uint32_t direction, NameView name);
+    ParamInId make_param_in(Ref owner, Guid type, NameView name);
+    ParamId make_param(Ref owner, ParamClass cls, Guid type, NameView name);
 
     std::vector<Slot> slots_;
     std::vector<Behavior> behaviors_;

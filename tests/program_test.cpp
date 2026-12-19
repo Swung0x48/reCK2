@@ -61,11 +61,11 @@ struct Example {
 
         add = m.add_operation(timer, AddGuid, Float, Float, Float);
 
-        m.set_direct_source(op_pin0, verify_time);
-        m.set_direct_source(op_pin1, m.operation(add)->out);
-        m.add_destination(op_pout, verify_time);
-        m.set_direct_source(test_pin0, op_pout);
-        m.share_source(test_pin1, limit);
+        m.set_source_raw(op_pin0, verify_time);
+        m.set_source_raw(op_pin1, m.operation(add)->out);
+        m.add_destination_raw(op_pout, verify_time);
+        m.set_source_raw(test_pin0, op_pout);
+        m.share_source_raw(test_pin1, limit);
 
         first = m.add_link(timer, timer_in, op_in, 0);
         loop = m.add_link(timer, test_false, op_in, 1);
@@ -188,8 +188,8 @@ int main() {
                   // A local parameter has no destinations.
                   const ParamId local = m.add_local_param(block, Float, "l");
                   const ParamId out = m.add_output_param(block, Float, "o");
-                  RECK2_CHECK(t, !m.add_destination(local, out));
-                  RECK2_CHECK(t, m.add_destination(out, local));
+                  RECK2_CHECK(t, !m.add_destination_raw(local, out));
+                  RECK2_CHECK(t, m.add_destination_raw(out, local));
 
                   // A link with null ends (CKBehaviorLink's constructor) is in the
                   // graph's list and in no IO's list.
@@ -202,15 +202,15 @@ int main() {
                   // ShareSourceWith(NULL) sets SHARED with no source.
                   const ParamInId pin = m.add_input_param(block, Float, "p");
                   const ParamInId other = m.add_input_param(block, Float, "q");
-                  RECK2_CHECK(t, m.share_source(pin, other));
-                  RECK2_CHECK(t, m.set_direct_source(pin, {}));
+                  RECK2_CHECK(t, m.share_source_raw(pin, other));
+                  RECK2_CHECK(t, m.set_source_raw(pin, {}));
                   RECK2_CHECK(t, !m.param_in(pin)->source && !m.param_in(pin)->is_shared());
-                  RECK2_CHECK(t, m.share_source(pin, {}));
+                  RECK2_CHECK(t, m.share_source_raw(pin, {}));
                   RECK2_CHECK(t, !m.param_in(pin)->source && m.param_in(pin)->is_shared());
                   // A non-empty handle that is not valid is still refused.
                   ParamId stale = out;
                   ++stale.generation;
-                  RECK2_CHECK(t, !m.set_direct_source(pin, stale));
+                  RECK2_CHECK(t, !m.set_source_raw(pin, stale));
               });
 
     suite.run("each IO keeps its own links in the order they were added", [](reck2::test::Suite& t) {
@@ -387,7 +387,7 @@ int main() {
         d.outputs = {{"Out", object_flags::IoOut}};
         d.input_params = {{"Time", Float}};
         d.output_params = {{"Elapsed", Float}};
-        d.local_params = {{"t", Float}};
+        d.local_params = {{"t", Float}, {std::nullopt, Float}};  // DeclareLocalParameter(NULL, ...)
         const PrototypeId timer = m.add_prototype(TestGuid, 0x10000);
         RECK2_CHECK(t, init_from_prototype(m, block, timer, d));
         const Behavior& b = *m.behavior(block);
@@ -404,6 +404,9 @@ int main() {
         RECK2_CHECK(t, (b.object_flags & object_flags::NameShared) != 0);
         RECK2_CHECK(t, (m.io(b.inputs[0])->object_flags & object_flags::NameShared) != 0);
         RECK2_CHECK(t, m.param(b.output_params[0])->name == "Elapsed" && m.param(b.local_params[0])->name == "t");
+        // SetName(NULL, TRUE) keeps the name NULL and NAMESHARED clear.
+        RECK2_CHECK(t, !m.param(b.local_params[1])->name &&
+                           (m.param(b.local_params[1])->object_flags & object_flags::NameShared) == 0);
         // A graph has no block data: nothing to init or bind.
         RECK2_CHECK(t, !init_from_prototype(m, g, timer, d));
     });
@@ -689,7 +692,7 @@ int main() {
                   const IoId bin = m.add_input(b, "In");
                   const ParamId out = m.add_output_param(b, Float, "o");
                   const ParamId dest = m.add_local_param(g, Float, "d");
-                  m.add_destination(out, dest);
+                  m.add_destination_raw(out, dest);
                   const LinkId inner = m.add_link(b, bin, bin, 1);
 
                   // Copy b with its IO, link and output; g and its IO stay.

@@ -53,13 +53,16 @@ enum class IoDirection : std::uint8_t { In, Out };
 
 // The parts of a CKBehaviorPrototype the program reads (CKBehaviorPrototype,
 // CKBEHAVIORIO_DESC, CKPARAMETER_DESC). The world holds the prototypes.
+// An IO or parameter description may have a NULL name (DeclareLocalParameter
+// (NULL, ...) is common in the building blocks); the prototype's own name is
+// an XString and never NULL.
 struct IoDesc {
-    std::string name;
+    Name name;
     std::uint32_t flags = 0;  // CKBEHAVIORIO_DESC::Flags: the direction bits
 };
 
 struct ParamDesc {
-    std::string name;
+    Name name;
     Guid type;
 };
 
@@ -146,7 +149,7 @@ bool set_sub_behavior_owner(Module& m, BehaviorId b, std::uint32_t object);
 // ---------------------------------------------------------------------- IO
 
 // io.add: CKBehavior::CreateInput / CreateOutput (AddInput / AddOutput).
-IoId create_io(Module& m, BehaviorId b, IoDirection dir, std::string_view name);
+IoId create_io(Module& m, BehaviorId b, IoDirection dir, NameView name);
 // io.remove: RemoveInput / RemoveOutput (detach only) and DeleteInput /
 // DeleteOutput (detach and destroy).
 IoId remove_io(Module& m, BehaviorId b, IoDirection dir, std::size_t pos);
@@ -180,13 +183,13 @@ bool set_link_flags(Module& m, LinkId link, std::uint32_t flags);
 
 // param.add: CreateInputParameter, InsertInputParameter, AddInputParameter and
 // the same for output and local parameters.
-ParamInId create_input_param(Module& m, BehaviorId b, Guid type, std::string_view name);
-ParamInId insert_input_param(Module& m, BehaviorId b, std::ptrdiff_t pos, Guid type, std::string_view name);
+ParamInId create_input_param(Module& m, BehaviorId b, Guid type, NameView name);
+ParamInId insert_input_param(Module& m, BehaviorId b, std::ptrdiff_t pos, Guid type, NameView name);
 bool add_input_param(Module& m, BehaviorId b, ParamInId in);
-ParamId create_output_param(Module& m, BehaviorId b, Guid type, std::string_view name);
-ParamId insert_output_param(Module& m, BehaviorId b, std::ptrdiff_t pos, Guid type, std::string_view name);
+ParamId create_output_param(Module& m, BehaviorId b, Guid type, NameView name);
+ParamId insert_output_param(Module& m, BehaviorId b, std::ptrdiff_t pos, Guid type, NameView name);
 bool add_output_param(Module& m, BehaviorId b, ParamId out);
-ParamId create_local_param(Module& m, BehaviorId b, Guid type, std::string_view name);
+ParamId create_local_param(Module& m, BehaviorId b, Guid type, NameView name);
 bool add_local_param(Module& m, BehaviorId b, ParamId local);
 
 // param.remove: RemoveInputParameter, RemoveOutputParameter, RemoveLocalParameter.
@@ -238,8 +241,8 @@ OperationId remove_parameter_operation(Module& m, BehaviorId graph, OperationId 
 // CKParameterManager::OperationGuidToName of the operation GUID; Reconstruct's
 // own Name argument is unused in CK.
 bool reconstruct_operation(Module& m, OperationId op, Guid operation, Guid out_type, Guid in1_type,
-                           Guid in2_type, std::string_view name);
-bool update_operation(Module& m, OperationId op, std::string_view name);
+                           Guid in2_type, NameView name);
+bool update_operation(Module& m, OperationId op, NameView name);
 
 // set_owner: CKParameterOperation::SetOwner.
 bool set_operation_owner(Module& m, OperationId op, BehaviorId owner);
