@@ -5,16 +5,25 @@
 //
 // - quick_sort: XArray::Sort, which in Ballanced is XDeterministicQSort
 //   (VxMath/include/XDeterministicSort.h), a reimplementation of the Microsoft C
-//   runtime's qsort. Unstable. Used for a graph's sub-behaviours
-//   (CKBehavior::AddSubBehavior, SortSubs).
+//   runtime's qsort. Unstable. Used, under the default RECK2_SORT, for a
+//   graph's sub-behaviours (CKBehavior::AddSubBehavior, SortSubs).
 // - bubble_sort: XArray::BubbleSort (VxMath/include/XArray.h). Stable. Used for
 //   an object's scripts (CKBeObject::SortScripts).
 //
 // `compare(a, b)` returns an int like a qsort comparison: negative, zero or
-// positive. The original qsort written for the 2002 runtime has not been
-// compared with XDeterministicQSort (graph-bytecode.md section 9).
+// positive.
+//
+// Where CK uses its unstable quicksort, code calls ck_qsort, which the build
+// option RECK2_SORT points at one of the sorts here (SortOptions, at the end;
+// graph-bytecode.md section 4). The default, "original", is quick_sort: the
+// retail CK2.dll calls qsort from the system MSVCRT.dll, and that qsort gave the
+// same permutations as XDeterministicQSort on random arrays with ties
+// (graph-bytecode.md section 9).
 
 #include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -167,6 +176,58 @@ void bubble_sort(std::vector<T>& a, Compare compare) {
             break;
         noswap = true;
     }
+}
+
+// The values of the build option RECK2_SORT. Adding a value means adding one
+// row here (and its name to RECK2_SORT_VALUES in CMakeLists.txt).
+enum class SortAlgorithm : std::uint8_t { QuickSort, BubbleSort };
+
+struct SortOption {
+    std::string_view name;
+    SortAlgorithm algorithm;
+};
+
+inline constexpr SortOption SortOptions[] = {
+    // The original game's order: equal priorities swap on every sort.
+    {"original", SortAlgorithm::QuickSort},
+    // Equal keys keep the order they had before the sort. bubble_sort rather
+    // than std::stable_sort: priority_sort wraps on extreme priorities, and only
+    // a fixed algorithm gives every platform the same order for such a compare.
+    {"stable", SortAlgorithm::BubbleSort},
+};
+
+namespace detail {
+
+constexpr std::size_t sort_option_index(std::string_view name) {
+    std::size_t i = 0;
+    while (i < std::size(SortOptions) && SortOptions[i].name != name)
+        ++i;
+    return i;
+}
+
+#ifndef RECK2_SORT
+#error "RECK2_SORT is not defined; the reck2 CMake target defines it"
+#endif
+// The only place that reads the build option.
+inline constexpr std::size_t SelectedSort = sort_option_index(RECK2_SORT);
+static_assert(SelectedSort < std::size(SortOptions), "RECK2_SORT names no row of SortOptions");
+
+}  // namespace detail
+
+// The sort for the places where CK sorts with XArray::Sort (its unstable
+// quicksort), as chosen by RECK2_SORT.
+template <typename T, typename Compare>
+void ck_qsort(std::vector<T>& a, Compare compare) {
+    constexpr SortAlgorithm algorithm = SortOptions[detail::SelectedSort].algorithm;
+    if constexpr (algorithm == SortAlgorithm::QuickSort)
+        quick_sort(a, compare);
+    else
+        bubble_sort(a, compare);
+}
+
+// The name of the RECK2_SORT value this library was built with.
+constexpr std::string_view sort_option_name() {
+    return SortOptions[detail::SelectedSort].name;
 }
 
 }  // namespace reck2::program

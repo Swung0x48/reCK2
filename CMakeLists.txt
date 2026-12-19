@@ -33,6 +33,17 @@ add_library(reck2
     src/value/values.cpp
 )
 target_include_directories(reck2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+
+# Which sort stands where CK sorts with its unstable quicksort (sort.hpp, the
+# table SortOptions; keep this list equal to it). "original" is the order of
+# the original game; "stable" keeps equal keys in their order before the sort.
+set(RECK2_SORT_VALUES original stable)
+set(RECK2_SORT original CACHE STRING "Sort used where CK uses its unstable quicksort: ${RECK2_SORT_VALUES}")
+set_property(CACHE RECK2_SORT PROPERTY STRINGS ${RECK2_SORT_VALUES})
+if(NOT RECK2_SORT IN_LIST RECK2_SORT_VALUES)
+    message(FATAL_ERROR "RECK2_SORT is '${RECK2_SORT}'; allowed values: ${RECK2_SORT_VALUES}")
+endif()
+target_compile_definitions(reck2 PUBLIC RECK2_SORT="${RECK2_SORT}")
 target_link_libraries(reck2 PRIVATE reck2_warnings)
 
 enable_testing()

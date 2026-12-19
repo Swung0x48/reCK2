@@ -28,15 +28,21 @@ jobs:
         include:
           - compiler: gcc
             cxx: g++
+            sort: original
           - compiler: clang
             cxx: clang++
-    name: linux-${{ matrix.compiler }}
+            sort: original
+          # The other value of the sort option, so that it keeps building.
+          - compiler: gcc
+            cxx: g++
+            sort: stable
+    name: linux-${{ matrix.compiler }}${{ matrix.sort != 'original' && format('-sort-{0}', matrix.sort) || '' }}
     env:
       CXX: ${{ matrix.cxx }}
     steps:
       - uses: actions/checkout@v7
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DRECK2_SORT=${{ matrix.sort }}
       - name: Build
         run: cmake --build build
       - name: Test

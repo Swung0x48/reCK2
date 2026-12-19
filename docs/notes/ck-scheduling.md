@@ -495,8 +495,9 @@ Source comments are sparse: the only CK2 markers are `CKBehavior.cpp:1276` ("CK2
 5. SEH wrapper in `ExecuteFunction` (`:2658-2681`), and non-MSVC builds have none; retail not determined.
 6. BallanceMMO engine changes in CK2: #21 local object accessors on 64-bit (`CKBehavior.cpp:1137-1184`, no effect on
    x86), #26 profiler clock reads (no scheduling effect). VxMath #2: `XArray::Sort` is `XDeterministicQSort`, verified
-   against the modern MSVC `qsort` (`docs/engine-changes.md:70-103`); equality with the 2002 DLL's CRT qsort is not
-   determined directly (the bit-exact replay is indirect evidence).
+   against the modern MSVC `qsort` (`docs/engine-changes.md:70-103`); the retail CK2.dll imports `qsort`
+   from the system `MSVCRT.dll`, and on Windows 11 that `qsort` gave the same permutations as `XDeterministicQSort`
+   on random arrays with ties (checked 2026-12-19, `graph-bytecode.md` section 9; older Windows not checked).
 7. Activation pass re-reads the script count per iteration (`CKBehaviorManager.cpp:26-27`) while `ExecuteBehaviors`
    snapshots it (`CKBeObject.cpp:25`); which one retail does: not determined.
 8. `Activate` resets when `m_Flags == CKBEHAVIOR_NONE` (`CKBehavior.cpp:1205`) - odd condition, retail not determined.

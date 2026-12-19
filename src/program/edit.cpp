@@ -60,13 +60,13 @@ int priority_sort(const Module& m, BehaviorId a, BehaviorId b) {
     return static_cast<int>(static_cast<std::uint32_t>(y->priority) - static_cast<std::uint32_t>(x->priority));
 }
 
-// CKBehavior::SortSubs.
+// CKBehavior::SortSubs (XArray::Sort, so the sort RECK2_SORT picks).
 void sort_subs(Module& m, BehaviorId graph) {
     Behavior* g = m.behavior_mut(graph);
     if (!is_graph(g))
         return;
     std::vector<BehaviorId> subs = std::move(g->children);
-    quick_sort(subs, [&m](BehaviorId a, BehaviorId b) { return priority_sort(m, a, b); });
+    ck_qsort(subs, [&m](BehaviorId a, BehaviorId b) { return priority_sort(m, a, b); });
     m.behavior_mut(graph)->children = std::move(subs);
 }
 

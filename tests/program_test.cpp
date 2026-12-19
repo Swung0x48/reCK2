@@ -265,6 +265,11 @@ int main() {
         std::vector<std::pair<int, int>> v{{0, 0}, {5, 1}, {0, 2}, {5, 3}};
         bubble_sort(v, [](auto a, auto b) { return b.first - a.first; });
         RECK2_CHECK(t, (v == std::vector<std::pair<int, int>>{{5, 1}, {5, 3}, {0, 0}, {0, 2}}));
+        // ck_qsort is the sort RECK2_SORT names.
+        std::vector<int> pair{1, 2};
+        ck_qsort(pair, [](int, int) { return 0; });
+        const bool original = sort_option_name() == "original";
+        RECK2_CHECK(t, pair == (original ? std::vector<int>{2, 1} : std::vector<int>{1, 2}));
     });
 
     suite.run("the class table follows the CK2 headers", [](reck2::test::Suite& t) {
@@ -290,8 +295,10 @@ int main() {
         set_compatible_class_id(m, b, class_id::Entity3d);
         RECK2_CHECK(t, add_sub_behavior(m, g, a));
         RECK2_CHECK(t, add_sub_behavior(m, g, b));
-        // Equal priorities: the selection sort swaps a and b.
-        RECK2_CHECK(t, (m.behavior(g)->children == std::vector<BehaviorId>{b, a}));
+        // Equal priorities: under the original sort the selection sort swaps a
+        // and b; the stable sort keeps them (next case).
+        if constexpr (sort_option_name() == "original")
+            RECK2_CHECK(t, (m.behavior(g)->children == std::vector<BehaviorId>{b, a}));
         RECK2_CHECK(t, add_sub_behavior(m, g, c));
         RECK2_CHECK(t, m.behavior(g)->children.front() == c);
         RECK2_CHECK(t, (m.behavior(a)->flags & behavior_flags::Topmost) == 0);
@@ -307,6 +314,25 @@ int main() {
         RECK2_CHECK(t, add_sub_behavior(m, h, a));
         RECK2_CHECK(t, m.behavior(a)->parent == h);
         RECK2_CHECK(t, std::count(m.behavior(g)->children.begin(), m.behavior(g)->children.end(), a) == 1);
+    });
+
+    suite.run("RECK2_SORT=stable: equal priorities keep their order on every sort", [](reck2::test::Suite& t) {
+        if constexpr (sort_option_name() == "stable") {
+            Module m;
+            const BehaviorId g = m.add_graph({}, "g");
+            const BehaviorId a = m.new_behavior("a");
+            const BehaviorId b = m.new_behavior("b");
+            const BehaviorId c = m.new_behavior("c");
+            add_sub_behavior(m, g, a);
+            add_sub_behavior(m, g, b);
+            RECK2_CHECK(t, (m.behavior(g)->children == std::vector<BehaviorId>{a, b}));
+            // Two more sorts of g: c goes in, then its priority moves it first.
+            add_sub_behavior(m, g, c);
+            set_priority(m, c, 5);
+            RECK2_CHECK(t, (m.behavior(g)->children == std::vector<BehaviorId>{c, a, b}));
+        } else {
+            (void)t;
+        }
     });
 
     suite.run("RemoveSubBehavior: TOPMOST back, parent cleared, class recomputed", [](reck2::test::Suite& t) {
