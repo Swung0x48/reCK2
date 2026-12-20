@@ -58,6 +58,21 @@ target_compile_definitions(reck2_ck_headers INTERFACE CK_LIB VX_LIB $<$<PLATFORM
 target_compile_options(reck2_ck_headers INTERFACE
     $<$<CXX_COMPILER_ID:MSVC>:/FI${CMAKE_CURRENT_SOURCE_DIR}/same_cplusplus.h>)
 
+# The building blocks of this round (RealBlocks, blocks.cpp), each compiled
+# unchanged.
+set(RECK2_CK_BLOCK_SOURCES
+    ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/BinarySwitch.cpp
+    ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/Counter.cpp
+    ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/Identity.cpp
+    ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/Nop.cpp
+    ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/ParameterSelector.cpp
+    ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/sequencer.cpp
+    ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/StreamingEvent.cpp
+    ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/SwitchOnParameter.cpp
+    ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/Test.cpp
+    ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/Threshold.cpp
+)
+
 # The outside sources, compiled unchanged with the trace build's options: on
 # MSVC those are CMake's defaults for RelWithDebInfo (/DWIN32 /D_WINDOWS
 # /EHsc /Zi /O2 /Ob1 /DNDEBUG /MD, C++20; /GR is the compiler's default), the
@@ -68,7 +83,7 @@ target_compile_options(reck2_ck_headers INTERFACE
 add_library(reck2_ck_outside OBJECT
     ${RECK2_VXMATH_DIR}/src/XString.cpp
     ${RECK2_VXMATH_DIR}/src/VxQuaternion.cpp
-    ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/BinarySwitch.cpp
+    ${RECK2_CK_BLOCK_SOURCES}
 )
 target_link_libraries(reck2_ck_outside PRIVATE reck2_ck_headers)
 if(MSVC)
@@ -98,7 +113,30 @@ add_library(reck2_ck STATIC
     fatal_stubs.cpp
     layout.cpp
     objects.cpp
+    parameter.cpp
+    types.cpp
     vx_time.cpp
     $<TARGET_OBJECTS:reck2_ck_outside>
 )
 target_link_libraries(reck2_ck PUBLIC reck2 reck2_ck_headers PRIVATE reck2_ck_warnings)
+
+# The inline check (n1-handles.md H5, the field rule): the handle layer never
+# writes a state bit into a handle's m_ObjectFlags, so no block of this round
+# may use an inline member of the headers that writes m_ObjectFlags or reads
+# a state bit out of it (inline_check.cmake has the list). The block sources
+# are compiled once more without inlining, so that every inline member a
+# block uses is emitted into its object, and tests/CMakeLists.txt runs the
+# check on those objects. Nothing links them. On MSVC /Ob0 overrides the
+# configuration's /Ob1, and cl says so once per object (warning D9025).
+add_library(reck2_ck_inline_check OBJECT ${RECK2_CK_BLOCK_SOURCES})
+target_link_libraries(reck2_ck_inline_check PRIVATE reck2_ck_headers)
+if(MSVC)
+    target_compile_options(reck2_ck_inline_check PRIVATE /w /Ob0)
+    get_filename_component(reck2_linker_dir ${CMAKE_LINKER} DIRECTORY)
+    find_program(reck2_dumpbin dumpbin HINTS ${reck2_linker_dir} REQUIRED)
+    set(RECK2_SYMBOL_LISTER ${reck2_dumpbin} /symbols PARENT_SCOPE)
+else()
+    target_compile_options(reck2_ck_inline_check PRIVATE -w -fno-inline)
+    set(RECK2_SYMBOL_LISTER ${CMAKE_NM} -C PARENT_SCOPE)
+endif()
+set_target_properties(reck2_ck_inline_check PROPERTIES COMPILE_WARNING_AS_ERROR OFF)

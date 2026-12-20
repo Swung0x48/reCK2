@@ -67,4 +67,12 @@ if(RECK2_CK)
         COMMAND reck2-oracle-replay ${PROJECT_SOURCE_DIR}/tests/data/binary_switch.trace)
     set_tests_properties(reck2_oracle_replay_real PROPERTIES PASS_REGULAR_EXPRESSION
         "real: \"Binary Switch\" [^\n]*: 1 replayed calls, 1 run real, 1 same, 0 different.*RESULT: ZERO-DIFFERENCES")
+
+    # A value block through the handles (n1-handles.md H5): Threshold reads
+    # three locals of its graph and writes its output, which propagates to a
+    # fourth local, an item of another entry.
+    add_test(NAME reck2_oracle_replay_threshold
+        COMMAND reck2-oracle-replay ${PROJECT_SOURCE_DIR}/tests/data/threshold.trace)
+    set_tests_properties(reck2_oracle_replay_threshold PROPERTIES PASS_REGULAR_EXPRESSION
+        "real: \"Threshold\" [^\n]*: 1 replayed calls, 1 run real, 1 same, 0 different.*changed 1 items of other entries.*RESULT: ZERO-DIFFERENCES")
 endif()

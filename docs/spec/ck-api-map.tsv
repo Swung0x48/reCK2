@@ -43,17 +43,17 @@ CKBehavior	IsOutputActive	int pos	read	io bit
 CKBehavior	RemoveOutput	int pos	edit	io.remove
 CKBehavior	DeleteOutput	int pos	edit	io.remove
 CKBehavior	GetOutput	int pos	sread	
-CKBehavior	GetOutputCount		sread	
+CKBehavior	GetOutputCount		sread	(handle: src/ck/behavior.cpp)
 CKBehavior	GetOutputPosition	CKBehaviorIO *io	sread	
 CKBehavior	AddOutput	CKSTRING name	edit	io.add
 CKBehavior	ReplaceOutput	int pos, CKBehaviorIO *io	edit	io.replace
 CKBehavior	CreateOutput	CKSTRING name	edit	io.add
 CKBehavior	ActivateInput	int pos, CKBOOL active = TRUE	write	io bit (handle: src/ck/behavior.cpp)
-CKBehavior	IsInputActive	int pos	read	io bit
+CKBehavior	IsInputActive	int pos	read	io bit (handle: src/ck/behavior.cpp)
 CKBehavior	RemoveInput	int pos	edit	io.remove
 CKBehavior	DeleteInput	int pos	edit	io.remove
 CKBehavior	GetInput	int pos	sread	
-CKBehavior	GetInputCount		sread	
+CKBehavior	GetInputCount		sread	(handle: src/ck/behavior.cpp)
 CKBehavior	GetInputPosition	CKBehaviorIO *io	sread	
 CKBehavior	AddInput	CKSTRING name	edit	io.add
 CKBehavior	ReplaceInput	int pos, CKBehaviorIO *io	edit	io.replace
@@ -64,10 +64,10 @@ CKBehavior	CreateInputParameter	CKSTRING name, CKGUID guid	edit	param.add
 CKBehavior	InsertInputParameter	int pos, CKSTRING name, CKParameterType type	edit	param.add
 CKBehavior	AddInputParameter	CKParameterIn *in	edit	param.add
 CKBehavior	GetInputParameterPosition	CKParameterIn *in	sread	
-CKBehavior	GetInputParameter	int pos	sread	
+CKBehavior	GetInputParameter	int pos	sread	the input parameter's handle (src/ck/behavior.cpp)
 CKBehavior	RemoveInputParameter	int pos	edit	param.remove
 CKBehavior	ReplaceInputParameter	int pos, CKParameterIn *param	edit	param.replace
-CKBehavior	GetInputParameterCount		sread	
+CKBehavior	GetInputParameterCount		sread	(handle: src/ck/behavior.cpp)
 CKBehavior	GetInputParameterValue	int pos, void *buf	read	value (may evaluate an operation) (handle: src/ck/behavior.cpp)
 CKBehavior	GetInputParameterReadDataPtr	int pos	ptr	value (may evaluate an operation)
 CKBehavior	GetInputParameterObject	int pos	read	value (may evaluate an operation)
@@ -77,14 +77,14 @@ CKBehavior	ExportOutputParameter	CKParameterOut *p	edit	param.export
 CKBehavior	CreateOutputParameter	CKSTRING name, CKParameterType type	edit	param.add
 CKBehavior	CreateOutputParameter	CKSTRING name, CKGUID guid	edit	param.add
 CKBehavior	InsertOutputParameter	int pos, CKSTRING name, CKParameterType type	edit	param.add
-CKBehavior	GetOutputParameter	int pos	sread	
+CKBehavior	GetOutputParameter	int pos	sread	the output parameter's handle (src/ck/behavior.cpp)
 CKBehavior	GetOutputParameterPosition	CKParameterOut *p	sread	
 CKBehavior	ReplaceOutputParameter	int pos, CKParameterOut *p	edit	param.replace
 CKBehavior	RemoveOutputParameter	int pos	edit	param.remove
 CKBehavior	AddOutputParameter	CKParameterOut *out	edit	param.add
-CKBehavior	GetOutputParameterCount		sread	
-CKBehavior	GetOutputParameterValue	int pos, void *buf	read	value
-CKBehavior	SetOutputParameterValue	int pos, const void *buf, int size = 0	write	value (propagates to destinations)
+CKBehavior	GetOutputParameterCount		sread	(handle: src/ck/behavior.cpp)
+CKBehavior	GetOutputParameterValue	int pos, void *buf	read	value (handle: through the parameter's GetValue)
+CKBehavior	SetOutputParameterValue	int pos, const void *buf, int size = 0	write	value (propagates to destinations) (handle: through the parameter's SetValue)
 CKBehavior	GetOutputParameterWriteDataPtr	int pos	ptr	value, no propagation
 CKBehavior	SetOutputParameterObject	int pos, CKObject *obj	write	value (propagates to destinations)
 CKBehavior	GetOutputParameterObject	int pos	read	value
@@ -93,13 +93,13 @@ CKBehavior	EnableOutputParameter	int pos, CKBOOL enable	write	enabled bit
 CKBehavior	SetInputParameterDefaultValue	CKParameterIn *pin, CKParameter *plink	write	value
 CKBehavior	CreateLocalParameter	CKSTRING name, CKParameterType type	edit	param.add
 CKBehavior	CreateLocalParameter	CKSTRING name, CKGUID guid	edit	param.add
-CKBehavior	GetLocalParameter	int pos	sread	
+CKBehavior	GetLocalParameter	int pos	sread	the local parameter's handle (src/ck/behavior.cpp)
 CKBehavior	RemoveLocalParameter	int pos	edit	param.remove
 CKBehavior	AddLocalParameter	CKParameterLocal *loc	edit	param.add
 CKBehavior	GetLocalParameterPosition	CKParameterLocal *	sread	
 CKBehavior	GetLocalParameterCount		sread	
-CKBehavior	GetLocalParameterValue	int pos, void *buf	read	value
-CKBehavior	SetLocalParameterValue	int pos, const void *buf, int size = 0	write	value
+CKBehavior	GetLocalParameterValue	int pos, void *buf	read	value (handle: through the parameter's GetValue)
+CKBehavior	SetLocalParameterValue	int pos, const void *buf, int size = 0	write	value (handle: through the parameter's SetValue)
 CKBehavior	GetLocalParameterWriteDataPtr	int pos	ptr	value, no propagation
 CKBehavior	GetLocalParameterReadDataPtr	int pos	ptr	value
 CKBehavior	GetLocalParameterObject	int pos	read	value
@@ -157,13 +157,13 @@ CKBehaviorLink	GetFlags		sread+read	RESERVED bit (program) + ACTIVATEDLASTFRAME 
 CKBehaviorLink	SetFlags	CKDWORD flags	edit+write	link.set_flags (program bits) + ACTIVATEDLASTFRAME (state)
 CKBehaviorLink	Cast	CKObject *iO	other	
 CKParameter	GetValueObject	CKBOOL update = TRUE	read	value (may evaluate an operation)
-CKParameter	GetValue	void *buf, CKBOOL update = TRUE	read	value (may evaluate an operation)
-CKParameter	SetValue	const void *buf, int size = 0	write	value, no propagation here; only the CKParameterOut override propagates
-CKParameter	CopyValue	CKParameter *param, CKBOOL UpdateParam = TRUE	write	value, no propagation here; only the CKParameterOut override propagates
+CKParameter	GetValue	void *buf, CKBOOL update = TRUE	read	value (may evaluate an operation) (handle: src/ck/parameter.cpp, value::Values)
+CKParameter	SetValue	const void *buf, int size = 0	write	value, no propagation here; only the CKParameterOut override propagates (handle: src/ck/parameter.cpp)
+CKParameter	CopyValue	CKParameter *param, CKBOOL UpdateParam = TRUE	write	value, no propagation here; only the CKParameterOut override propagates (handle: src/ck/parameter.cpp)
 CKParameter	IsCompatibleWith	CKParameter *param	sread	
-CKParameter	GetDataSize		read	value size
-CKParameter	GetReadDataPtr	CKBOOL update = TRUE	ptr	value (may evaluate an operation)
-CKParameter	GetWriteDataPtr		ptr	value, no propagation
+CKParameter	GetDataSize		read	value size (handle: src/ck/parameter.cpp)
+CKParameter	GetReadDataPtr	CKBOOL update = TRUE	ptr	value (may evaluate an operation) (handle: a pointer into the store)
+CKParameter	GetWriteDataPtr		ptr	value, no propagation (handle: a pointer into the store)
 CKParameter	SetStringValue	CKSTRING Value	write	value through the type's string function, which calls the virtual SetValue (propagates only for an output)
 CKParameter	GetStringValue	char *Value, CKBOOL update = TRUE	read	value (may evaluate an operation)
 CKParameter	GetType		sread	
@@ -178,28 +178,28 @@ CKParameter	IsEnabled		read	enabled bit
 CKParameter	Cast	CKObject *iO	other	
 CKParameter	MessageDeleteAfterUse	CKBOOL act	write	DELETEAFTERUSE bit
 CKParameter	GetParameterType		sread	
-CKParameterIn	GetValue	void *buf	read	value (may evaluate an operation)
-CKParameterIn	GetReadDataPtr		ptr	value (may evaluate an operation)
+CKParameterIn	GetValue	void *buf	read	value (may evaluate an operation) (header inline, through the handles' fields)
+CKParameterIn	GetReadDataPtr		ptr	value (may evaluate an operation) (header inline, through the handles' fields)
 CKParameterIn	GetSharedSource		sread	
-CKParameterIn	GetRealSource		sread	
+CKParameterIn	GetRealSource		sread	header inline: m_OutSource / m_InShared of the handles (field rule)
 CKParameterIn	GetDirectSource		sread	
 CKParameterIn	SetDirectSource	CKParameter *param	edit	param.set_source
 CKParameterIn	ShareSourceWith	CKParameterIn *param	edit	param.share_source
 CKParameterIn	SetType	CKParameterType type, CKBOOL UpdateSource = FALSE, CKSTRING NewName = NULL	edit	param.set_type
 CKParameterIn	SetGUID	CKGUID guid, CKBOOL UpdateSource = FALSE, CKSTRING NewName = NULL	edit	param.set_type
-CKParameterIn	GetType		sread	
-CKParameterIn	GetGUID		sread	
+CKParameterIn	GetType		sread	header inline: m_ParamType (field rule)
+CKParameterIn	GetGUID		sread	header inline: m_ParamType (field rule)
 CKParameterIn	SetOwner	CKObject *o	edit	set_owner
 CKParameterIn	GetOwner		sread	
 CKParameterIn	Cast	CKObject *iO	other	
 CKParameterIn	Enable	CKBOOL act = TRUE	write	enabled bit
 CKParameterIn	IsEnabled		read	enabled bit
-CKParameterOut	GetValue	void *buf, CKBOOL update = TRUE	read	value (may evaluate an operation)
-CKParameterOut	SetValue	const void *buf, int size = 0	write	value (propagates to destinations)
-CKParameterOut	CopyValue	CKParameter *param, CKBOOL UpdateParam = TRUE	write	value (propagates to destinations)
-CKParameterOut	GetReadDataPtr	CKBOOL update = TRUE	ptr	value (may evaluate an operation)
+CKParameterOut	GetValue	void *buf, CKBOOL update = TRUE	read	value (may evaluate an operation) (handle: src/ck/parameter.cpp)
+CKParameterOut	SetValue	const void *buf, int size = 0	write	value (propagates to destinations) (handle: src/ck/parameter.cpp)
+CKParameterOut	CopyValue	CKParameter *param, CKBOOL UpdateParam = TRUE	write	value (propagates to destinations) (handle: src/ck/parameter.cpp)
+CKParameterOut	GetReadDataPtr	CKBOOL update = TRUE	ptr	value (may evaluate an operation) (handle: src/ck/parameter.cpp)
 CKParameterOut	GetStringValue	char *Value, CKBOOL update = TRUE	read	value (may evaluate an operation)
-CKParameterOut	DataChanged		write	propagation to destinations
+CKParameterOut	DataChanged		write	propagation to destinations (handle: value::Values::data_changed)
 CKParameterOut	AddDestination	CKParameter *param, CKBOOL CheckType = TRUE	edit	param.add_dest
 CKParameterOut	RemoveDestination	CKParameter *param	edit	param.remove_dest
 CKParameterOut	GetDestinationCount		sread	
@@ -210,9 +210,9 @@ CKParameterOut	Update		exec	evaluates the owning operation
 CKParameterLocal	SetAsMyselfParameter	CKBOOL act	edit	param.set_meta
 CKParameterLocal	IsMyselfParameter		sread	
 CKParameterLocal	SetOwner	CKObject *o	edit	set_owner
-CKParameterLocal	SetValue	const void *buf, int size = 0	write	value, no propagation; refused for a myself parameter
-CKParameterLocal	CopyValue	CKParameter *param, CKBOOL UpdateParam = TRUE	write	value, no propagation; refused for a myself parameter
-CKParameterLocal	GetWriteDataPtr		ptr	value, no propagation
+CKParameterLocal	SetValue	const void *buf, int size = 0	write	value, no propagation; refused for a myself parameter (handle: src/ck/parameter.cpp)
+CKParameterLocal	CopyValue	CKParameter *param, CKBOOL UpdateParam = TRUE	write	value, no propagation; refused for a myself parameter (handle: src/ck/parameter.cpp)
+CKParameterLocal	GetWriteDataPtr		ptr	value, no propagation (handle: src/ck/parameter.cpp)
 CKParameterLocal	SetStringValue	CKSTRING Value	write	value through the type's string function, no propagation; refused for a myself parameter
 CKParameterLocal	Cast	CKObject *iO	other	
 CKParameterOperation	GetInParameter1		sread	
@@ -262,3 +262,18 @@ CKBehaviorPrototype	SetFlags	CK_BEHAVIORPROTOTYPE_FLAGS flags	decl	prototype fla
 CKBehaviorPrototype	SetApplyToClassID	CK_CLASSID cid	decl	prototype class (from the declaration)
 CKBehaviorPrototype	SetFunction	CKBEHAVIORFCT fct	decl	prototype function
 CKBehaviorPrototype	GetFunction		decl	prototype function (the real kernel, reck2::ck::Context::kernel)
+CKParameterIn	CKParameterIn	CKContext *Context, CKSTRING name = NULL, int type = 0	other	handle of an input parameter entry, fields by the field rule (Context::param_in)
+CKParameter	CKParameter	CKContext *Context, CKSTRING name = NULL, int type = -1	other	handle construction; the value stays in the store (m_Buffer, m_Size not kept)
+CKParameterOut	CKParameterOut	CKContext *Context, CKSTRING name = NULL	other	handle of an output parameter entry (Context::param)
+CKParameterLocal	CKParameterLocal	CKContext *Context, CKSTRING name = NULL, int type = -1	other	handle of a local parameter entry (Context::param)
+CKContext	GetParameterManager		sread	the context's parameter manager
+CKParameterManager	CKParameterManager	CKContext *Context	other	type records made from the VM's registry, CK's own types (src/ck/types.cpp)
+CKParameterManager	ParameterGuidToType	CKGUID guid	sread	value::TypeRegistry::index_of
+CKParameterManager	IsDerivedFrom	CKGUID guid1, CKGUID parent	sread	value::TypeRegistry::is_derived_from
+CKParameterManager	IsDerivedFrom	CKParameterType child, CKParameterType parent	sread	value::TypeRegistry::is_derived_from
+CKParameterManager	GetParameterTypeDescription	int type	sread	the type's record (m_ParamType of a handle)
+CKParameterManager	GetParameterTypeDescription	CKGUID guid	sread	the type's record
+CKBehaviorPrototype	DeclareLocalParameter	CKSTRING name, CKGUID guid_type, CKSTRING defaultval = NULL	decl	prototype local parameter
+CKBehaviorPrototype	DeclareSetting	CKSTRING name, CKGUID guid_type, CKSTRING defaultval = NULL	decl	prototype setting (a local parameter)
+CKBehaviorPrototype	SetBehaviorFlags	CK_BEHAVIOR_FLAGS flags	decl	prototype behaviour flags
+CKBehaviorPrototype	SetBehaviorCallbackFct	CKBEHAVIORCALLBACKFCT fct, CKDWORD CallbackMask = CKCB_BEHAVIORALL, void *param = NULL	decl	prototype callback, mask and argument

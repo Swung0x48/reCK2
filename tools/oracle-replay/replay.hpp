@@ -41,15 +41,20 @@
 namespace reck2::oracle {
 
 // Why a call of a prototype with a real kernel keeps the replay kernel
-// (real_gate, real.cpp), in the order the gate tests them.
+// (real_gate, real.cpp). When several hold, the first in this order counts.
 enum class Gate : std::uint8_t {
     FunctionNotPrototype,  // the block runs another function than its prototype's (fn=host)
     SourceOtherRoot,       // an input parameter, its shared chain or its real source is outside the
                            // executing root's walk, in another live root's walk
     SourceUntraced,        // ... outside every live root's walk (the trace records no state of it)
-    SourceOperation,       // the real source is an operation output
-    SourceOpaque,          // the real source has an opaque type (oracle-trace.md 4.1)
-    SourceSize,            // the real source's value is not the size of the input parameter's type
+    SourceOperation,       // a real source is an operation output
+    Opaque,                // a real source, or a parameter the call may write, has an opaque type
+                           // (oracle-trace.md 4.1)
+    TypeUnregistered,      // a parameter the call reads or may write has a type this build does not
+                           // register (CK's own types only, n1-handles.md H5)
+    SizeMismatch,          // a value the call reads or may write is not the size of its fixed-size type,
+                           // or a source's not the size of its input parameter's type
+    BlockRule,             // the block's own rule (reck2::ck::RealBlock::ready) does not hold
     Count,
 };
 
@@ -149,10 +154,11 @@ struct Summary {
     std::uint64_t table_entries_checked = 0;  // live entries found to be their CK_ID's table entry, summed over
                                               // the scans at the end of every pass 0 that got that far
 
-    // Real kernels (docs/impl/n1-handles.md H4): one row per prototype this
-    // build compiled (RealBlocks), none in a build without the handle layer.
+    // Real kernels (docs/impl/n1-handles.md H4, H5): one row per prototype
+    // this build compiled (RealBlocks), none in a build without the handle
+    // layer.
     struct Real {
-        std::string name;  // the declaration's name
+        std::string name;  // the prototype's name
         std::uint32_t guid1 = 0;
         std::uint32_t guid2 = 0;
         std::uint32_t version = 0;
@@ -163,7 +169,25 @@ struct Summary {
     };
     std::vector<Real> real;
     std::uint64_t real_not_listed = 0;  // replayed calls of prototypes without a real kernel
-    std::uint64_t diff_real = 0;        // real calls that differ from their record
+    // Around the real calls: the handles against their entries before and
+    // after each call (check_fields), and what the calls changed outside the
+    // block's own entries (the block, its IOs and its parameters): items of
+    // the root's mirror (propagation inside the walk), and parameters a
+    // destination chain reaches outside it, in another live root's walk
+    // (that root's next start shows whether CK wrote the same) or in none.
+    std::uint64_t field_checks = 0;     // handles checked, summed over the checks
+    std::uint64_t field_differing = 0;  // ... that differed from their entry
+    std::uint64_t propagated_items = 0;
+    std::uint64_t outside_other_root = 0;
+    std::uint64_t outside_untraced = 0;
+
+    // Type lines against the VM's registry (CK's own types), in a build that
+    // registers types: equal in name, size, flags and DerivedFrom; differing
+    // (a problem); or not registered (a type a plug-in registers), by name.
+    std::uint64_t type_lines = 0;
+    std::uint64_t types_same = 0;
+    std::uint64_t types_differ = 0;
+    std::vector<std::string> types_not_builtin;
 
     // The first problems (reader, pass 0, pass 1) and differences (pass 2),
     // in file order; the counts above count all of them.

@@ -1,0 +1,41 @@
+#pragma once
+
+// The handle classes of parameters (n1-handles.md H5). A handle is an object
+// of the header class itself; these final classes add no member and no
+// virtual function, only reCK2's access to the protected fields the field
+// rule writes (Context::sync, context.cpp). A building block sees the header
+// class and its layout.
+
+#include "CKAll.h"
+
+namespace reck2::ck {
+
+class ParamInHandle final : public CKParameterIn {
+public:
+    ParamInHandle(CKContext* context, CKSTRING name) : CKParameterIn(context, name, -1) {}
+
+    CKObject*& owner() { return m_Owner; }
+    CKParameterTypeDesc*& type() { return m_ParamType; }
+    // The union m_OutSource / m_InShared, as the shared bit of m_ObjectFlags
+    // says which member it is (CKParameterIn.h).
+    CKParameter*& out_source() { return m_OutSource; }
+    CKParameterIn*& in_shared() { return m_InShared; }
+    const CKObject* source() const {
+        return (m_ObjectFlags & CK_PARAMETERIN_SHARED) ? static_cast<const CKObject*>(m_InShared) : m_OutSource;
+    }
+};
+
+// CKParameterOut or CKParameterLocal.
+template <class Base>
+class ParamHandle final : public Base {
+public:
+    ParamHandle(CKContext* context, CKSTRING name) : Base(context, name) {}
+
+    CKObject*& owner() { return this->m_Owner; }
+    CKParameterTypeDesc*& type() { return this->m_ParamType; }
+};
+
+using ParamOutHandle = ParamHandle<CKParameterOut>;
+using ParamLocalHandle = ParamHandle<CKParameterLocal>;
+
+}  // namespace reck2::ck

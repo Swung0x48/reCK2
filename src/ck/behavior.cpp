@@ -1,8 +1,8 @@
-// CKBehavior members a building block calls on itself (n1-handles.md H4): each
-// goes from the handle to its entry (m_Context, m_ID) and does there what the
-// interpreter's BlockContext does for the same CK member, on the VM's store.
-
-#include <cstring>
+// CKBehavior members a building block calls on itself (n1-handles.md H4, H5),
+// in CKBehavior.cpp's way: positions go to the entry's lists (m_Context,
+// m_ID), IO bits to the VM's store through the interpreter's BlockContext,
+// parameters to their handles, whose virtual functions read and write the
+// store (parameter.cpp).
 
 #include "CKAll.h"
 #include "reck2/ck/context.hpp"
@@ -11,21 +11,30 @@ namespace {
 
 using reck2::program::BehaviorId;
 
+reck2::ck::Context& context_of(CKBehavior& beh) {
+    return reck2::ck::context_of(*beh.GetCKContext());
+}
+
 // The block a handle stands for. A handle without an entry gives an empty
 // block, on which every position is out of range: CK's GetInput and the like
 // give NULL there.
 reck2::interp::BlockContext block_of(CKBehavior& beh) {
-    reck2::ck::Context& context = reck2::ck::context_of(*beh.GetCKContext());
+    reck2::ck::Context& context = context_of(beh);
     const auto entry = context.entry_of(beh);
     reck2::vm::Vm& vm = context.vm();
     return {vm.interp, entry ? vm.module.as_behavior(*entry) : BehaviorId{}};
+}
+
+const reck2::program::Behavior* entry_of(CKBehavior& beh) {
+    reck2::interp::BlockContext block = block_of(beh);
+    return block.interpreter().module().behavior(block.block());
 }
 
 }  // namespace
 
 // CKBehavior.cpp ActivateInput / ActivateOutput: a negative or missing
 // position does nothing, else CKBehaviorIO::Activate (any non-zero value
-// activates).
+// activates). IsInputActive: FALSE for a negative or missing position.
 void CKBehavior::ActivateInput(int pos, CKBOOL active) {
     block_of(*this).activate_input(pos, active != FALSE);
 }
@@ -34,27 +43,75 @@ void CKBehavior::ActivateOutput(int pos, CKBOOL active) {
     block_of(*this).activate_output(pos, active != FALSE);
 }
 
-// CKBehavior.cpp GetInputParameterValue, CKParameterIn::GetValue and the
-// source's CKParameter(Out)::GetValue, in their order: no input parameter at
-// pos gives CKERR_INVALIDPARAMETER, no real source CKERR_NOTINITIALIZED; then
-// an operation output is evaluated (CKParameterOut::Update), and only after
-// that a NULL buf gives CKERR_INVALIDPARAMETER and no value
-// CKERR_NOTINITIALIZED; else the value is copied whole into buf, whose size
-// CK takes on trust.
+CKBOOL CKBehavior::IsInputActive(int pos) {
+    return block_of(*this).is_input_active(pos) ? TRUE : FALSE;
+}
+
+int CKBehavior::GetInputCount() {
+    return block_of(*this).input_count();
+}
+
+int CKBehavior::GetOutputCount() {
+    return block_of(*this).output_count();
+}
+
+int CKBehavior::GetInputParameterCount() {
+    const reck2::program::Behavior* b = entry_of(*this);
+    return b ? static_cast<int>(b->input_params.size()) : 0;
+}
+
+int CKBehavior::GetOutputParameterCount() {
+    const reck2::program::Behavior* b = entry_of(*this);
+    return b ? static_cast<int>(b->output_params.size()) : 0;
+}
+
+// GetInputParameter, GetOutputParameter, GetLocalParameter: NULL out of
+// range; CK casts the list's object to the class the member names.
+CKParameterIn* CKBehavior::GetInputParameter(int pos) {
+    return context_of(*this).param_in(block_of(*this).input_param(pos));
+}
+
+CKParameterOut* CKBehavior::GetOutputParameter(int pos) {
+    return static_cast<CKParameterOut*>(context_of(*this).param(block_of(*this).output_param(pos)));
+}
+
+CKParameterLocal* CKBehavior::GetLocalParameter(int pos) {
+    return static_cast<CKParameterLocal*>(context_of(*this).param(block_of(*this).local_param(pos)));
+}
+
+// CKBehavior.cpp GetInputParameterValue: no input parameter gives
+// CKERR_INVALIDPARAMETER, no real source CKERR_NOTINITIALIZED (the inline
+// CKParameterIn::GetRealSource walks the handles' pointers), else the
+// source's GetValue.
 CKERROR CKBehavior::GetInputParameterValue(int pos, void* buf) {
-    reck2::interp::BlockContext block = block_of(*this);
-    reck2::value::Values& values = block.values();
-    const reck2::program::ParamInId in = block.input_param(pos);
-    if (!block.interpreter().module().param_in(in))
+    CKParameterIn* in = GetInputParameter(pos);
+    if (!in)
         return CKERR_INVALIDPARAMETER;
-    const reck2::program::ParamId source = values.real_source(in);
+    CKParameter* source = in->GetRealSource();
     if (!source)
         return CKERR_NOTINITIALIZED;
-    const auto value = values.read(source);
-    if (!buf)
-        return CKERR_INVALIDPARAMETER;
-    if (value.empty())
-        return CKERR_NOTINITIALIZED;
-    std::memcpy(buf, value.data(), value.size());
-    return CK_OK;
+    return source->GetValue(buf);
+}
+
+// GetOutputParameterValue, SetOutputParameterValue, GetLocalParameterValue,
+// SetLocalParameterValue: CKERR_INVALIDPARAMETER without the parameter, else
+// its GetValue or SetValue.
+CKERROR CKBehavior::GetOutputParameterValue(int pos, void* buf) {
+    CKParameterOut* p = GetOutputParameter(pos);
+    return p ? p->GetValue(buf) : CKERR_INVALIDPARAMETER;
+}
+
+CKERROR CKBehavior::SetOutputParameterValue(int pos, const void* buf, int size) {
+    CKParameterOut* p = GetOutputParameter(pos);
+    return p ? p->SetValue(buf, size) : CKERR_INVALIDPARAMETER;
+}
+
+CKERROR CKBehavior::GetLocalParameterValue(int pos, void* buf) {
+    CKParameterLocal* p = GetLocalParameter(pos);
+    return p ? p->GetValue(buf) : CKERR_INVALIDPARAMETER;
+}
+
+CKERROR CKBehavior::SetLocalParameterValue(int pos, const void* buf, int size) {
+    CKParameterLocal* p = GetLocalParameter(pos);
+    return p ? p->SetValue(buf, size) : CKERR_INVALIDPARAMETER;
 }

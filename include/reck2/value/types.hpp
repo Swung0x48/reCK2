@@ -11,7 +11,9 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <string>
 #include <tuple>
+#include <vector>
 
 #include "reck2/program/classes.hpp"
 #include "reck2/program/ids.hpp"
@@ -42,7 +44,9 @@ enum class CopyKind : std::uint8_t {
 // A copier for CopyKind::Custom: copies `src` into `dest`.
 using CopyFn = std::function<void(Values& v, program::ParamId dest, program::ParamId src)>;
 
-// CKParameterTypeDesc, the fields the value rules use.
+// CKParameterTypeDesc, the fields the value rules use, and its name and
+// flags (what the handle layer's CKParameterTypeDesc and the oracle's type
+// lines carry).
 struct TypeDesc {
     program::Guid guid;
     program::Guid derived_from;  // DerivedFrom; zero for none
@@ -50,6 +54,8 @@ struct TypeDesc {
     CopyKind copy = CopyKind::SetValue;
     CopyFn custom_copy;
     std::uint32_t class_id = 0;  // Cid: the CK class of an object type, 0 for none
+    std::string name{};          // TypeName
+    std::uint32_t flags = 0;     // dwFlags (CK_PARAMETERTYPE_FLAGS)
 };
 
 // What CKParameter::SetType does to a parameter whose type changes
@@ -78,6 +84,15 @@ public:
     bool add_type(TypeDesc desc);
     // The registered type, nullptr when the GUID is not registered.
     const TypeDesc* type(program::Guid guid) const;
+
+    // CK's type index (CKParameterType): the registration order, as
+    // RegisterParameterType takes the next slot when none was freed (nothing
+    // is unregistered here). index_of is CKParameterManager::
+    // ParameterGuidToType, -1 for an unregistered GUID; type_at is nullptr
+    // out of range.
+    std::int32_t index_of(program::Guid guid) const;
+    const TypeDesc* type_at(std::int32_t index) const;
+    std::int32_t count() const { return static_cast<std::int32_t>(order_.size()); }
 
     // CKParameterManager::IsDerivedFrom by GUID: equal types, or `parent` is
     // on the DerivedFrom chain of `child`. Two unregistered GUIDs are the same
@@ -122,6 +137,7 @@ private:
     std::optional<program::Guid> parent(program::Guid type) const;
 
     std::map<GuidKey, TypeDesc> types_;
+    std::vector<GuidKey> order_;  // by type index
     std::map<std::tuple<GuidKey, GuidKey, GuidKey, GuidKey>, OperationFn> operations_;
 };
 

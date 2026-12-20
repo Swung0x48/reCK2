@@ -71,6 +71,7 @@ struct RootState {
     std::vector<bool> opaque;              // per item: an opaque parameter type (oracle-trace.md 4.1)
     std::vector<std::int32_t> flags_item;  // per entry number: its BehaviorFlags item, -1 for none
     std::vector<bool> in_walk;             // per entry number: an entry of its walk
+    std::vector<std::vector<std::uint32_t>> items_of;  // per entry number: its items in the walk
     std::vector<std::uint32_t> walk_ids;   // CK_IDs it holds, from its last structure block
     std::vector<std::uint32_t> ref_ids;
 
@@ -86,6 +87,13 @@ struct RootState {
 struct TypeLine {
     bool opaque = false;
     std::uint32_t size = 0;  // DefaultSize
+};
+
+// What a call of a block reaches through its parameters (real.cpp).
+struct Reach {
+    std::vector<program::Ref> chain;  // the input parameters and every one of their shared chains
+    std::vector<std::pair<program::ParamInId, program::ParamId>> sources;  // an input with a real source, and it
+    std::vector<program::ParamId> writes;  // what it may write: outputs, locals and their destination chains
 };
 
 // --- the replay ------------------------------------------------------------------
@@ -104,6 +112,8 @@ private:
     bool read_record(const std::vector<std::string_view>& head, Record& r);
     void process(Record& r);
     void frame_start(const Record& r);
+    void check_type(program::Guid g, Fields& f);
+    void sync_handles();
     bool install(const Record& r, int num, RootState& rs);
     void hold(const std::vector<std::uint32_t>& walk, const std::vector<std::uint32_t>& refs, int delta);
     void release(RootState& rs);
@@ -118,7 +128,9 @@ private:
 
     // real.cpp
     std::optional<std::int32_t> call_real(interp::BlockContext& ctx, const Call& c);
-    std::optional<Gate> real_gate(const program::Behavior& block);
+    std::optional<Gate> real_gate(program::BehaviorId id, const program::Behavior& block, const RealKernel& kernel,
+                                  const Reach& reach);
+    Reach reach(const program::Behavior& block) const;
     std::optional<Gate> outside(program::Ref entry) const;
 
     std::istream& in_;

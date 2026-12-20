@@ -1,5 +1,6 @@
 #include "reck2/value/types.hpp"
 
+#include <algorithm>
 #include <utility>
 #include <vector>
 
@@ -16,12 +17,24 @@ bool TypeRegistry::add_type(TypeDesc desc) {
             return false;
     const GuidKey k = key(desc.guid);
     types_.emplace(k, std::move(desc));
+    order_.push_back(k);
     return true;
 }
 
 const TypeDesc* TypeRegistry::type(Guid guid) const {
     const auto it = types_.find(key(guid));
     return it == types_.end() ? nullptr : &it->second;
+}
+
+std::int32_t TypeRegistry::index_of(Guid guid) const {
+    const auto it = std::find(order_.begin(), order_.end(), key(guid));
+    return it == order_.end() ? -1 : static_cast<std::int32_t>(it - order_.begin());
+}
+
+const TypeDesc* TypeRegistry::type_at(std::int32_t index) const {
+    if (index < 0 || index >= count())
+        return nullptr;
+    return &types_.at(order_[static_cast<std::size_t>(index)]);
 }
 
 // CKParameterManager::GetParameterGuidParentGuid: the DerivedFrom of a

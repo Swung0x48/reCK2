@@ -1,4 +1,5 @@
-// RealKernels in a build without the handle layer: a plain VM, no real kernel.
+// RealKernels in a build without the handle layer: a plain VM, no real kernel,
+// no handle.
 
 #include "real_kernels.hpp"
 
@@ -19,6 +20,16 @@ vm::Vm& RealKernels::vm() {
 
 const std::vector<RealKernel>& RealKernels::kernels() const {
     return impl_->kernels;
+}
+
+void RealKernels::sync() {}
+
+FieldCheck RealKernels::check_fields() {
+    return {};
+}
+
+FieldCheck RealKernels::check_fields(std::span<const program::Ref>) {
+    return {};
 }
 
 }  // namespace reck2::oracle

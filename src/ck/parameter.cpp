@@ -1,0 +1,182 @@
+// The parameter handles (n1-handles.md H5): CKParameterIn, CKParameter,
+// CKParameterOut and CKParameterLocal. Construction follows the reference's
+// constructors; the value functions go from the handle to its entry
+// (m_Context, m_ID) and do there what value::Values does for the same CK
+// member, on the VM's store, so a value never lives in the handle
+// (CKParameter.cpp, CKParameterOut.cpp, CKParameterLocal.cpp; Values follows
+// them step by step and names each). The virtual functions no block of this
+// round calls are in fatal_stubs.cpp.
+
+#include <cstring>
+
+#include "CKAll.h"
+#include "reck2/ck/context.hpp"
+
+CK_CLASSID CKParameterIn::m_ClassID = CKCID_PARAMETERIN;
+CK_CLASSID CKParameter::m_ClassID = CKCID_PARAMETER;
+CK_CLASSID CKParameterOut::m_ClassID = CKCID_PARAMETEROUT;
+CK_CLASSID CKParameterLocal::m_ClassID = CKCID_PARAMETERLOCAL;
+
+namespace {
+
+namespace pg = reck2::program;
+
+reck2::vm::Vm& vm_of(CKObject& handle) {
+    return reck2::ck::context_of(*handle.GetCKContext()).vm();
+}
+
+// The parameter entry a handle stands for; empty for a handle without one.
+pg::ParamId param_of(CKObject& handle) {
+    const auto entry = reck2::ck::context_of(*handle.GetCKContext()).entry_of(handle);
+    return entry ? vm_of(handle).module.as_param(*entry) : pg::ParamId{};
+}
+
+reck2::value::Values& values_of(CKObject& handle) {
+    return vm_of(handle).interp.values();
+}
+
+CKERROR error(reck2::value::Result r) {
+    return static_cast<CKERROR>(r);
+}
+
+// CKParameter::GetValue, after CKParameterOut::GetValue's Update (Values::read
+// updates only an operation output, and only when asked): a NULL buf, then
+// no value, then the whole value into buf, whose size CK takes on trust.
+CKERROR get_value(CKParameter& p, void* buf, CKBOOL update) {
+    const auto value = values_of(p).read(param_of(p), update != FALSE);
+    if (!buf)
+        return CKERR_INVALIDPARAMETER;
+    if (value.empty())
+        return CKERR_NOTINITIALIZED;
+    std::memcpy(buf, value.data(), value.size());
+    return CK_OK;
+}
+
+CKERROR set_value(CKParameter& p, const void* buf, int size) {
+    return error(values_of(p).set_value(param_of(p), static_cast<const std::uint8_t*>(buf), size));
+}
+
+CKERROR copy_value(CKParameter& p, CKParameter* source, CKBOOL update) {
+    if (!source)
+        return CKERR_INVALIDPARAMETER;
+    const pg::ParamId from = param_of(*source);
+    if (!from)
+        return CKERR_INVALIDPARAMETER;
+    return error(values_of(p).copy_value(param_of(p), from, update != FALSE));
+}
+
+void* read_ptr(CKParameter& p, CKBOOL update) {
+    const auto value = values_of(p).read(param_of(p), update != FALSE);
+    return value.empty() ? nullptr : const_cast<std::uint8_t*>(value.data());
+}
+
+}  // namespace
+
+// ---- CKParameterIn: the inline readers are the header's; m_Owner, the source
+// and m_ParamType follow the field rule (Context::sync).
+
+CKParameterIn::CKParameterIn(CKContext* Context, CKSTRING name, int type)
+    : CKObject(Context, name),
+      m_Owner(nullptr),
+      m_OutSource(nullptr),
+      m_ParamType(Context->GetParameterManager()->GetParameterTypeDescription(type)) {}
+
+CKParameterIn::~CKParameterIn() = default;
+
+CK_CLASSID CKParameterIn::GetClassID() {
+    return m_ClassID;
+}
+
+// ---- CKParameter. The reference's constructor also allocates the type's
+// default size; here the value is the store's.
+
+CKParameter::CKParameter(CKContext* Context, CKSTRING name, int type)
+    : CKObject(Context, name),
+      m_Owner(nullptr),
+      m_ParamType(Context->GetParameterManager()->GetParameterTypeDescription(type)),
+      m_Size(0),
+      m_Buffer(nullptr) {}
+
+CKParameter::~CKParameter() = default;
+
+CK_CLASSID CKParameter::GetClassID() {
+    return m_ClassID;
+}
+
+CKERROR CKParameter::GetValue(void* buf, CKBOOL update) {
+    return get_value(*this, buf, update);
+}
+
+CKERROR CKParameter::SetValue(const void* buf, int size) {
+    return set_value(*this, buf, size);
+}
+
+CKERROR CKParameter::CopyValue(CKParameter* param, CKBOOL UpdateParam) {
+    return copy_value(*this, param, UpdateParam);
+}
+
+void* CKParameter::GetReadDataPtr(CKBOOL update) {
+    return read_ptr(*this, update);
+}
+
+void* CKParameter::GetWriteDataPtr() {
+    const auto bytes = values_of(*this).write_ptr(param_of(*this));
+    return bytes.empty() ? nullptr : bytes.data();
+}
+
+int CKParameter::GetDataSize() {
+    const auto value = vm_of(*this).store.value(param_of(*this));
+    return value ? static_cast<int>(value->size()) : 0;
+}
+
+// ---- CKParameterOut
+
+CKParameterOut::CKParameterOut(CKContext* Context, CKSTRING name) : CKParameter(Context, name) {}
+
+CKParameterOut::~CKParameterOut() = default;
+
+CK_CLASSID CKParameterOut::GetClassID() {
+    return m_ClassID;
+}
+
+CKERROR CKParameterOut::GetValue(void* buf, CKBOOL update) {
+    return get_value(*this, buf, update);
+}
+
+CKERROR CKParameterOut::SetValue(const void* buf, int size) {
+    return set_value(*this, buf, size);
+}
+
+CKERROR CKParameterOut::CopyValue(CKParameter* param, CKBOOL UpdateParam) {
+    return copy_value(*this, param, UpdateParam);
+}
+
+void* CKParameterOut::GetReadDataPtr(CKBOOL update) {
+    return read_ptr(*this, update);
+}
+
+void CKParameterOut::DataChanged() {
+    values_of(*this).data_changed(param_of(*this));
+}
+
+// ---- CKParameterLocal
+
+CKParameterLocal::CKParameterLocal(CKContext* Context, CKSTRING name, int type) : CKParameter(Context, name, type) {}
+
+CKParameterLocal::~CKParameterLocal() = default;
+
+CK_CLASSID CKParameterLocal::GetClassID() {
+    return m_ClassID;
+}
+
+CKERROR CKParameterLocal::SetValue(const void* buf, int size) {
+    return set_value(*this, buf, size);
+}
+
+CKERROR CKParameterLocal::CopyValue(CKParameter* param, CKBOOL UpdateParam) {
+    return copy_value(*this, param, UpdateParam);
+}
+
+void* CKParameterLocal::GetWriteDataPtr() {
+    return CKParameter::GetWriteDataPtr();  // Values::write_ptr refuses a "myself" local
+}

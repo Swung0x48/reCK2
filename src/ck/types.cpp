@@ -1,0 +1,282 @@
+// CK's own parameter types (n1-handles.md H5) and the parameter manager that
+// answers for them.
+//
+// The table follows CKCallbackFunctions.cpp CKInitializeParameterTypes, in its
+// order: the fixed types, the enumerations and flags it registers through
+// CKParameterManager::RegisterNewEnum and RegisterNewFlags, the object types
+// of the classes CK2 itself gives a parameter (CKPARAMETERFROMCLASS in their
+// Register functions), then the two enumerations it registers last. Types a
+// plug-in registers (the render engine's classes, managers, building block
+// DLLs) are not here. The registration order gives the type index: it is
+// CK's up to the class types; from there CK's indices also count the render
+// engine's classes, whose types the class loop meets in between.
+//
+// One table fills the VM's TypeRegistry (add_builtin_types); the parameter
+// manager makes its CKParameterTypeDesc records from that registry, so the
+// two cannot differ. A record's functions stay NULL: values are copied by the
+// value module (value::Values), never through a CopyFunction.
+
+#include <cstddef>
+#include <optional>
+#include <string>
+
+#include "CKAll.h"
+#include "reck2/ck/context.hpp"
+#include "reck2/program/classes.hpp"
+
+namespace reck2::ck {
+
+namespace {
+
+using value::CopyKind;
+
+program::Guid guid_of(CKGUID g) {
+    return {g.d1, g.d2};
+}
+
+struct BuiltinType {
+    CKGUID guid;
+    const char* name;
+    CKGUID derived_from;
+    std::uint32_t size;
+    CKDWORD flags;
+    CopyKind copy;  // CopyFunction; Custom: a copier the value module has no function for
+    CK_CLASSID cid;
+};
+
+constexpr std::uint32_t Dword = sizeof(CKDWORD);
+constexpr std::uint32_t Pointer = sizeof(void*);
+
+// RegisterNewEnum / RegisterNewFlags: derived from CKPGUID_INT or
+// CKPGUID_FLAGS, one CKDWORD, the Dword copier.
+BuiltinType enumeration(CKGUID guid, const char* name) {
+    return {guid, name, CKPGUID_INT, Dword, CKPARAMETERTYPE_ENUMS, CopyKind::Dword, 0};
+}
+
+BuiltinType flags(CKGUID guid, const char* name) {
+    return {guid, name, CKPGUID_FLAGS, Dword, CKPARAMETERTYPE_FLAGS, CopyKind::Dword, 0};
+}
+
+// The classes CK2 registers with a parameter type (CKObject.cpp ...
+// CKDataArray.cpp, CKPARAMETERFROMCLASS / CKClassRegisterAssociatedParameter),
+// with their GetClassName, in class id order as the loop of
+// CKInitializeParameterTypes meets them.
+struct ClassType {
+    CK_CLASSID cid;
+    CKGUID guid;
+    const char* name;
+};
+
+// The object type of a class: CKInitializeParameterTypes' class loop. It is
+// derived from the type of the nearest ancestor class that has one, else from
+// nothing; an object parameter holds a CK_ID (Dword copier).
+BuiltinType class_type(const ClassType& c, const ClassType* all, std::size_t count,
+                       const program::ClassHierarchy& classes) {
+    CKGUID derived(0, 0);
+    for (std::uint32_t cid = static_cast<std::uint32_t>(c.cid);;) {
+        const std::uint32_t up = classes.parent_of(cid);
+        if (up == 0 || up == cid)
+            break;
+        cid = up;
+        std::size_t i = 0;
+        while (i < count && static_cast<std::uint32_t>(all[i].cid) != cid)
+            ++i;
+        if (i < count) {
+            derived = all[i].guid;
+            break;
+        }
+    }
+    return {c.guid, c.name, derived, Dword, 0, CopyKind::Dword, c.cid};
+}
+
+}  // namespace
+
+void add_builtin_types(value::TypeRegistry& types) {
+    const BuiltinType fixed[] = {
+        {CKPGUID_NONE, "None", CKGUID(0, 0), 0, 0, CopyKind::SetValue, 0},
+        {CKPGUID_POINTER, "Pointer", CKGUID(0, 0), Pointer, CKPARAMETERTYPE_HIDDEN, CopyKind::Nope, 0},
+        {CKPGUID_VOIDBUF, "Buffer", CKGUID(0, 0), 10,
+         CKPARAMETERTYPE_VARIABLESIZE | CKPARAMETERTYPE_HIDDEN | CKPARAMETERTYPE_NOENDIANCONV, CopyKind::SetValue, 0},
+        {CKPGUID_COPYDEPENDENCIES, "Copy Dependencies", CKGUID(0, 0), Pointer, 0, CopyKind::Custom, 0},
+        {CKPGUID_DELETEDEPENDENCIES, "Delete Dependencies", CKGUID(0, 0), Pointer, 0, CopyKind::Custom, 0},
+        {CKPGUID_REPLACEDEPENDENCIES, "Replace Dependencies", CKGUID(0, 0), Pointer, 0, CopyKind::Custom, 0},
+        {CKPGUID_SAVEDEPENDENCIES, "Save Dependencies", CKGUID(0, 0), Pointer, 0, CopyKind::Custom, 0},
+        {CKPGUID_STATECHUNK, "State Chunk", CKGUID(0, 0), Pointer, 0, CopyKind::Custom, 0},
+        {CKPGUID_FLOAT, "Float", CKGUID(0, 0), sizeof(float), 0, CopyKind::Dword, 0},
+        {CKPGUID_PERCENTAGE, "Percentage", CKPGUID_FLOAT, sizeof(float), 0, CopyKind::Dword, 0},
+        {CKPGUID_ANGLE, "Angle", CKPGUID_FLOAT, sizeof(float), 0, CopyKind::Dword, 0},
+        {CKPGUID_INT, "Integer", CKGUID(0, 0), sizeof(int), 0, CopyKind::Dword, 0},
+        {CKPGUID_TIME, "Time", CKPGUID_FLOAT, sizeof(float), 0, CopyKind::Dword, 0},
+        {CKPGUID_BOOL, "Boolean", CKPGUID_INT, sizeof(int), 0, CopyKind::Dword, 0},
+        {CKPGUID_STRING, "String", CKGUID(0, 0), 64, CKPARAMETERTYPE_VARIABLESIZE | CKPARAMETERTYPE_NOENDIANCONV,
+         CopyKind::SetValue, 0},
+        {CKPGUID_VECTOR, "Vector", CKGUID(0, 0), sizeof(VxVector), 0, CopyKind::Memcpy, 0},
+        {CKPGUID_QUATERNION, "Quaternion", CKGUID(0, 0), sizeof(VxQuaternion), 0, CopyKind::Memcpy, 0},
+        {CKPGUID_EULERANGLES, "Euler Angles", CKPGUID_VECTOR, sizeof(VxVector), 0, CopyKind::Memcpy, 0},
+        {CKPGUID_RECT, "Rectangle", CKGUID(0, 0), sizeof(VxRect), 0, CopyKind::Memcpy, 0},
+        {CKPGUID_2DVECTOR, "Vector 2D", CKGUID(0, 0), sizeof(Vx2DVector), 0, CopyKind::Memcpy, 0},
+        {CKPGUID_MATRIX, "Matrix", CKGUID(0, 0), sizeof(VxMatrix), 0, CopyKind::Memcpy, 0},
+        {CKPGUID_COLOR, "Color", CKGUID(0, 0), sizeof(VxColor), 0, CopyKind::Memcpy, 0},
+        {CKPGUID_BOX, "Box", CKGUID(0, 0), sizeof(VxBbox), 0, CopyKind::Memcpy, 0},
+        {CKPGUID_OBJECTARRAY, "Collection", CKGUID(0, 0), Pointer, 0, CopyKind::Custom, 0},
+        {CKPGUID_MESSAGE, "Message", CKGUID(0, 0), Dword, 0, CopyKind::Dword, 0},
+        {CKPGUID_ATTRIBUTE, "Attribute", CKGUID(0, 0), Dword, 0, CopyKind::Dword, 0},
+        {CKPGUID_2DCURVE, "2D Curve", CKGUID(0, 0), Pointer, 0, CopyKind::Custom, 0},
+        {CKPGUID_SCRIPT, "Script", CKPGUID_OBJECT, Dword, 0, CopyKind::Dword, CKCID_BEHAVIOR},
+        enumeration(CKPGUID_DIRECTION, "Direction"),
+        enumeration(CKPGUID_BLENDMODE, "Texture Blend Mode"),
+        enumeration(CKPGUID_FILTERMODE, "Filter Mode"),
+        enumeration(CKPGUID_BLENDFACTOR, "Blend Factor"),
+        enumeration(CKPGUID_FILLMODE, "Fill Mode"),
+        enumeration(CKPGUID_LITMODE, "Lit Mode"),
+        enumeration(CKPGUID_SHADEMODE, "Shade Mode"),
+        enumeration(CKPGUID_GLOBALEXMODE, "Global Shade Mode"),
+        enumeration(CKPGUID_ZFUNC, "Z Compare Function"),
+        enumeration(CKPGUID_ADDRESSMODE, "Address Mode"),
+        enumeration(CKPGUID_WRAPMODE, "Wrap Mode"),
+        enumeration(CKPGUID_3DSPRITEMODE, "3DSprite Mode"),
+        enumeration(CKPGUID_FOGMODE, "Fog Mode"),
+        enumeration(CKPGUID_LIGHTTYPE, "Light Type"),
+        enumeration(CKPGUID_COMPOPERATOR, "Comparison Operator"),
+        enumeration(CKPGUID_BINARYOPERATOR, "Binary Operator"),
+        enumeration(CKPGUID_SETOPERATOR, "Sets Operator"),
+        enumeration(CKPGUID_SPRITETEXTALIGNMENT, "Sprite Text Alignment"),
+        enumeration(CKPGUID_ARRAYTYPE, "Array Column Type"),
+        flags(CKPGUID_FILTER, "Filter"),
+        enumeration(CKPGUID_SCENEACTIVITYFLAGS, "Scene Activity Options"),
+        enumeration(CKPGUID_SCENERESETFLAGS, "Scene Reset Options"),
+        flags(CKPGUID_RENDEROPTIONS, "Render Options"),
+    };
+    const ClassType classes[] = {
+        {CKCID_OBJECT, CKPGUID_OBJECT, "Basic Object"},
+        {CKCID_STATE, CKPGUID_STATE, "State"},
+        {CKCID_BEHAVIOR, CKPGUID_BEHAVIOR, "Behavior"},
+        {CKCID_SCENE, CKPGUID_SCENE, "Scene"},
+        {CKCID_SCENEOBJECT, CKPGUID_SCENEOBJECT, "Scene Object"},
+        {CKCID_BEOBJECT, CKPGUID_BEOBJECT, "Behavioral Object"},
+        {CKCID_SYNCHRO, CKPGUID_SYNCHRO, "Synchronization Object"},
+        {CKCID_LEVEL, CKPGUID_LEVEL, "Level"},
+        {CKCID_GROUP, CKPGUID_GROUP, "Group"},
+        {CKCID_SOUND, CKPGUID_SOUND, "Sound"},
+        {CKCID_WAVESOUND, CKPGUID_WAVESOUND, "Wave Sound"},
+        {CKCID_MIDISOUND, CKPGUID_MIDISOUND, "Midi Sound"},
+        {CKCID_CRITICALSECTION, CKPGUID_CRITICALSECTION, "Critical Section"},
+        {CKCID_DATAARRAY, CKPGUID_DATAARRAY, "Array"},
+    };
+    const BuiltinType last[] = {
+        enumeration(CKPGUID_CLASSID, "Registered Class"),
+        enumeration(CKPGUID_PARAMETERTYPE, "Registered Parameter"),
+    };
+
+    const auto add = [&types](const BuiltinType& t) {
+        value::TypeDesc d;
+        d.guid = guid_of(t.guid);
+        d.derived_from = guid_of(t.derived_from);
+        d.default_size = t.size;
+        d.copy = t.copy;
+        d.class_id = static_cast<std::uint32_t>(t.cid);
+        d.name = t.name;
+        d.flags = t.flags;
+        types.add_type(std::move(d));
+    };
+    for (const BuiltinType& t : fixed)
+        add(t);
+    const program::ClassHierarchy hierarchy;
+    for (const ClassType& c : classes)
+        add(class_type(c, classes, std::size(classes), hierarchy));
+    for (const BuiltinType& t : last)
+        add(t);
+}
+
+}  // namespace reck2::ck
+
+// ---- The managers
+
+// CKBaseManager.cpp: the name is a copy. The reference's destructor also takes
+// the manager out of the context's tables; reCK2's context keeps none.
+CKBaseManager::CKBaseManager(CKContext* Context, CKGUID guid, CKSTRING Name)
+    : m_ManagerGuid(guid), m_ManagerName(CKStrdup(Name)), m_Context(Context), m_ProcessingTime(0.0f) {}
+
+CKBaseManager::~CKBaseManager() {
+    delete[] m_ManagerName;
+}
+
+namespace {
+
+const reck2::value::TypeRegistry& registry_of(CKContext* context) {
+    return reck2::ck::context_of(*context).vm().types;
+}
+
+}  // namespace
+
+// CKParameterManager.cpp's constructor, without RegisterNewManager (the
+// context keeps no manager tables) and with the type records made from the
+// VM's registry instead of CKInitializeParameterTypes (which add_builtin_types
+// follows): one record per type, in index order, as RegisterParameterType
+// makes it (Index, Valid). No operation is registered (H8).
+CKParameterManager::CKParameterManager(CKContext* Context)
+    : CKBaseManager(Context, PARAMETER_MANAGER_GUID, "Parameter Manager"),
+      m_ParameterTypeEnumUpToDate(FALSE),
+      m_NbOperations(0),
+      m_NbAllocatedOperations(0),
+      m_OperationTree(nullptr),
+      m_DerivationMasksUpToDate(FALSE),
+      m_NbFlagsDefined(0),
+      m_Flags(nullptr),
+      m_NbStructDefined(0),
+      m_Structs(nullptr) {
+    const reck2::value::TypeRegistry& types = registry_of(Context);
+    for (std::int32_t i = 0; i < types.count(); ++i) {
+        const reck2::value::TypeDesc& t = *types.type_at(i);
+        auto* d = new CKParameterTypeDesc();
+        d->Index = i;
+        d->Guid = CKGUID(t.guid.d1, t.guid.d2);
+        d->DerivedFrom = CKGUID(t.derived_from.d1, t.derived_from.d2);
+        d->TypeName = t.name.c_str();
+        d->Valid = TRUE;
+        d->DefaultSize = static_cast<int>(t.default_size);
+        d->dwFlags = t.flags;
+        d->Cid = t.class_id;
+        m_RegisteredTypes.PushBack(d);
+    }
+}
+
+CKParameterManager::~CKParameterManager() {
+    for (int i = 0; i < m_RegisteredTypes.Size(); ++i)
+        delete m_RegisteredTypes[i];
+}
+
+// CKParameterManager.cpp GetParameterTypeDescription: the record, NULL out of
+// range or for an unregistered GUID.
+CKParameterTypeDesc* CKParameterManager::GetParameterTypeDescription(int type) {
+    if (type < 0 || type >= m_RegisteredTypes.Size())
+        return nullptr;
+    return m_RegisteredTypes[type];
+}
+
+CKParameterTypeDesc* CKParameterManager::GetParameterTypeDescription(CKGUID guid) {
+    return GetParameterTypeDescription(ParameterGuidToType(guid));
+}
+
+// CKParameterManager.cpp ParameterGuidToType: the type index, -1 for none.
+CKParameterType CKParameterManager::ParameterGuidToType(CKGUID guid) {
+    return registry_of(m_Context).index_of({guid.d1, guid.d2});
+}
+
+// CKParameterManager.cpp IsDerivedFrom: equal indices (-1 included), else the
+// child's derivation mask, which IsDerivedFromIntern fills by walking
+// DerivedFrom (value::TypeRegistry::is_derived_from). An unregistered parent
+// with a registered child reads bit -1 of the mask in CK; not derived here.
+CKBOOL CKParameterManager::IsDerivedFrom(CKParameterType child, CKParameterType parent) {
+    if (child == parent)
+        return TRUE;
+    const reck2::value::TypeRegistry& types = registry_of(m_Context);
+    const reck2::value::TypeDesc* c = types.type_at(child);
+    const reck2::value::TypeDesc* p = types.type_at(parent);
+    return c && p && types.is_derived_from(c->guid, p->guid) ? TRUE : FALSE;
+}
+
+CKBOOL CKParameterManager::IsDerivedFrom(CKGUID guid1, CKGUID parent) {
+    return IsDerivedFrom(ParameterGuidToType(guid1), ParameterGuidToType(parent));
+}
+

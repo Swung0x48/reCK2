@@ -83,9 +83,11 @@ std::uint32_t position(const std::vector<T>& list, T id) {
     return program::NoIndex;
 }
 
+}  // namespace
+
 // The value of one item. Positions instead of numbers, so the value means the
 // same in Ballanced, where objects have CK_IDs instead.
-std::vector<std::uint8_t> value_of(const Module& m, const Store& store, const ItemRef& item) {
+std::vector<std::uint8_t> item_value(const Module& m, const Store& store, const ItemRef& item) {
     std::vector<std::uint8_t> v;
     switch (item.kind) {
     case ItemKind::BehaviorFlags:
@@ -138,6 +140,8 @@ std::vector<std::uint8_t> value_of(const Module& m, const Store& store, const It
     return v;
 }
 
+namespace {
+
 // Little-endian reader over one item's value; every read fails once past the end.
 struct Reader {
     std::span<const std::uint8_t> bytes;
@@ -189,7 +193,7 @@ bool entries_at(Reader& r, const std::vector<T>& list, std::vector<T>& out) {
 
 }  // namespace
 
-// Each case undoes the matching case of value_of.
+// Each case undoes the matching case of item_value.
 bool load_item(const Module& m, Store& store, const ItemRef& item, std::span<const std::uint8_t> value) {
     namespace of = program::object_flags;
     Reader r{value};
@@ -285,7 +289,7 @@ std::optional<std::vector<Item>> mirror(const Module& m, const Store& store, Beh
         return std::nullopt;
     std::vector<Item> items;
     for (const ItemRef& ref : walk(m, root))
-        items.push_back({ref.kind, ref.entry, value_of(m, store, ref)});
+        items.push_back({ref.kind, ref.entry, item_value(m, store, ref)});
     return items;
 }
 

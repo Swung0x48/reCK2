@@ -3,7 +3,7 @@ switch	plan_mode=0	native_mode=0
 sort	original	XDeterministicQSort
 root	0	id=300	name="Switch%20test"	owner=50	ownername="Owner"
 max_iteration	8000
-type	1ad52a8e:5e741920	name="Boolean"	size=4	flags=0	derived=00000000:00000000	opaque=0
+type	1ad52a8e:5e741920	name="Boolean"	size=4	flags=0	derived=5a5716fd:44e276d7	opaque=0
 exec	0	1	seq=1	tick=1	in=-
 struct	first
 B	#0	id=300	name="Switch%20test"	oflags=00000040	kind=graph	flags=00004002	prio=0	cclass=19	owner=50	parent=0	target=0	proto=00000000:00000000	ver=0	fn=none	cb=none	cbmask=0	in=-	out=-	pin=-	pout=-	loc=-	subs=#1,#6	links=-	ops=-

@@ -23,4 +23,12 @@ if(RECK2_CK)
     add_executable(ck_test ck_test.cpp)
     target_link_libraries(ck_test PRIVATE reck2_ck reck2_ck_warnings)
     add_test(NAME ck_test COMMAND ck_test)
+
+    # The blocks of this round use no inline member that writes or reads a
+    # state bit of m_ObjectFlags (src/ck/inline_check.cmake).
+    # Lists go in joined with "|", so that no step splits them.
+    string(REPLACE ";" "|" reck2_lister "${RECK2_SYMBOL_LISTER}")
+    add_test(NAME ck_inline_check COMMAND ${CMAKE_COMMAND} "-DLISTER=${reck2_lister}"
+        "-DOBJECTS=$<JOIN:$<TARGET_OBJECTS:reck2_ck_inline_check>,|>"
+        -P ${PROJECT_SOURCE_DIR}/src/ck/inline_check.cmake)
 endif()

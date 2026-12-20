@@ -87,9 +87,8 @@ CKBEHAVIORIO_DESC::~CKBEHAVIORIO_DESC() {
 
 namespace {
 
-// CKPARAMETER_DESC::Type, as CKBehaviorPrototype.cpp writes it (local 0 and
-// setting 3 come with DeclareLocalParameter / DeclareSetting).
-enum ParameterKind : int { In = 1, Out = 2 };
+// CKPARAMETER_DESC::Type, as CKBehaviorPrototype.cpp writes it.
+enum ParameterKind : int { Local = 0, In = 1, Out = 2, Setting = 3 };
 
 // CK keeps each list of a prototype as a counted array of pointers that grows
 // by one at every declaration; a block reads it back through the inline
@@ -203,8 +202,25 @@ int CKBehaviorPrototype::DeclareOutParameter(CKSTRING name, CKGUID guid_type, vo
     return append(m_OutParameterList, m_OutParameterCount, parameter(name, guid_type, Out, defaultval, valsize));
 }
 
+// A setting is a local parameter whose description says so (Type 3); both go
+// to the local list.
+int CKBehaviorPrototype::DeclareLocalParameter(CKSTRING name, CKGUID guid_type, CKSTRING defaultval) {
+    return append(m_LocalParameterList, m_LocalParameterCount, parameter(name, guid_type, Local, defaultval));
+}
+
+int CKBehaviorPrototype::DeclareSetting(CKSTRING name, CKGUID guid_type, CKSTRING defaultval) {
+    return append(m_LocalParameterList, m_LocalParameterCount, parameter(name, guid_type, Setting, defaultval));
+}
+
 void CKBehaviorPrototype::SetGuid(CKGUID guid) { m_Guid = guid; }
 void CKBehaviorPrototype::SetFlags(CK_BEHAVIORPROTOTYPE_FLAGS flags) { m_bFlags = flags; }
 void CKBehaviorPrototype::SetApplyToClassID(CK_CLASSID cid) { m_ApplyTo = cid; }
+void CKBehaviorPrototype::SetBehaviorFlags(CK_BEHAVIOR_FLAGS flags) { m_BehaviorFlags = flags; }
 void CKBehaviorPrototype::SetFunction(CKBEHAVIORFCT fct) { m_FctPtr = fct; }
+
+void CKBehaviorPrototype::SetBehaviorCallbackFct(CKBEHAVIORCALLBACKFCT fct, CKDWORD CallbackMask, void* param) {
+    m_CallbackFctPtr = fct;
+    m_CallBackMask = CallbackMask;
+    m_CallBackParam = param;
+}
 CKBEHAVIORFCT CKBehaviorPrototype::GetFunction() { return m_FctPtr; }

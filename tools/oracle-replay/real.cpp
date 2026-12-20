@@ -1,15 +1,17 @@
-// The real kernels in the replay (docs/impl/n1-handles.md H4). real_gate
+// The real kernels in the replay (docs/impl/n1-handles.md H4, H5). real_gate
 // decides from the structure and the state in the store, never from the call
 // line, whether a call may run its block's real kernel; call_real runs it and
 // compares what it changed with the record (the plan's rule for every claim
 // checked against real data: the state before and after the call, the
 // difference must equal the record).
 
+#include <algorithm>
 #include <cstddef>
 #include <iterator>
 #include <map>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "reck2/program/flags.hpp"
 #include "replayer.hpp"
@@ -20,28 +22,24 @@ namespace pg = reck2::program;
 
 namespace {
 
-struct GateText {
-    Gate gate;
-    const char* text;
-};
-
-constexpr GateText GateTexts[] = {
-    {Gate::FunctionNotPrototype, "function not the prototype's"},
-    {Gate::SourceOtherRoot, "source in another root's walk"},
-    {Gate::SourceUntraced, "source outside every walk"},
-    {Gate::SourceOperation, "source an operation output"},
-    {Gate::SourceOpaque, "source of an opaque type"},
-    {Gate::SourceSize, "source not of the input's type size"},
+constexpr const char* GateTexts[] = {
+    "function not the prototype's",
+    "source in another root's walk",
+    "source outside every walk",
+    "source an operation output",
+    "opaque type",
+    "type not registered",
+    "size not the type's",
+    "the block's rule",
 };
 static_assert(std::size(GateTexts) == static_cast<std::size_t>(Gate::Count));
+
+constexpr std::uint32_t VariableSize = 0x1;  // CKPARAMETERTYPE_VARIABLESIZE
 
 }  // namespace
 
 const char* gate_name(Gate g) {
-    for (const GateText& t : GateTexts)
-        if (t.gate == g)
-            return t.text;
-    return "?";
+    return GateTexts[static_cast<std::size_t>(g)];
 }
 
 // An entry the executing root's walk does not have: the store does not hold
@@ -59,62 +57,126 @@ std::optional<Gate> Replayer::outside(pg::Ref entry) const {
     return held != holding_.end() && held->second.walk > 0 ? Gate::SourceOtherRoot : Gate::SourceUntraced;
 }
 
-// real_gate: whether a call of `block`, whose prototype has a real kernel, may
-// run it; the first reason in the order of Gate when it may not. Every input
-// parameter counts, read or not: the parameter itself, each one of its shared
-// chain (CKParameterIn::GetRealSource) and its real source must be entries of
-// the executing root's walk; the source must not be an operation output (no
-// operation runs here yet, H8), not of an opaque type (the trace keeps only its
-// length), and its value, when it has one, must be the size of the input
-// parameter's type (the type line's DefaultSize; a block copies the value into
-// a variable of that size, CKBehavior::GetInputParameterValue takes no size).
-// An input without a real source passes: CK reads nothing there.
-std::optional<Gate> Replayer::real_gate(const pg::Behavior& block) {
+// What a call of `block` reaches: each input parameter, the shared chain
+// CKParameterIn::GetRealSource walks from it and its real source; and what it
+// may write, its output and local parameters and every parameter their
+// destination chains reach (CKParameterOut::DataChanged copies into each
+// destination, and an output destination passes it on), each once.
+Reach Replayer::reach(const pg::Behavior& block) const {
     const pg::Module& m = vm_.module;
-    if (block.function.host != 0 || !(block.function.prototype == block.prototype))
-        return Gate::FunctionNotPrototype;
+    Reach r;
     for (const pg::ParamInId in : block.input_params) {
         const pg::ParamIn* p = m.param_in(in);
-        if (!p)
-            continue;
         pg::Ref at = in;
         for (std::uint32_t steps = 0; p && steps <= m.entry_count(); ++steps) {
-            if (const std::optional<Gate> g = outside(at))
-                return g;
+            r.chain.push_back(at);
             if (!p->is_shared())
                 break;
             at = p->source;
             p = m.param_in(m.as_param_in(at));
         }
-        const pg::ParamId source = vm_.interp.values().real_source(in);
-        const pg::Param* q = m.param(source);
-        if (!q)
-            continue;
-        if (const std::optional<Gate> g = outside(source))
-            return g;
-        if (q->cls == pg::ParamClass::Out && (q->object_flags & pg::object_flags::ParamOutParamOp) != 0)
-            return Gate::SourceOperation;
-        if (const auto t = types_.find({q->type.d1, q->type.d2}); t != types_.end() && t->second.opaque)
-            return Gate::SourceOpaque;
-        const pg::Guid want = m.param_in(in)->type;
-        const auto t = types_.find({want.d1, want.d2});
-        const auto value = vm_.store.value(source);
-        if (value && !value->empty() && (t == types_.end() || value->size() != t->second.size))
-            return Gate::SourceSize;
+        if (const pg::ParamId source = vm_.interp.values().real_source(in); m.param(source))
+            r.sources.emplace_back(in, source);
     }
-    return std::nullopt;
+    for (const pg::ParamId p : block.output_params)
+        if (m.param(p))
+            r.writes.push_back(p);
+    for (const pg::ParamId p : block.local_params)
+        if (m.param(p))
+            r.writes.push_back(p);
+    for (std::size_t i = 0; i < r.writes.size(); ++i)
+        for (const pg::ParamId d : m.param(r.writes[i])->destinations)
+            if (m.param(d) && std::find(r.writes.begin(), r.writes.end(), d) == r.writes.end())
+                r.writes.push_back(d);
+    return r;
+}
+
+// real_gate: whether a call of `block`, whose prototype has a real kernel, may
+// run it; when it may not, the first reason in the order of Gate among all
+// that hold. Of what it reaches (Reach): every input parameter, each one of
+// its shared chain and its real source must be an entry of the executing
+// root's walk; a source must not be an operation output (no operation runs
+// here yet, H8). Of what it reads and may write: no opaque type (the trace
+// keeps only its length), every type registered (an unregistered one has a
+// NULL m_ParamType, and CK's own types are all this build registers), every
+// value the size of its type when the type has a fixed size (no
+// CKPARAMETERTYPE_VARIABLESIZE), a source's value also the size of its input
+// parameter's type. Then the block's own rule (RealBlock::ready): what its
+// code takes for granted.
+std::optional<Gate> Replayer::real_gate(pg::BehaviorId id, const pg::Behavior& block, const RealKernel& kernel,
+                                        const Reach& reach) {
+    const pg::Module& m = vm_.module;
+    if (block.function.host != 0 || !(block.function.prototype == block.prototype))
+        return Gate::FunctionNotPrototype;
+    std::optional<Gate> first;
+    const auto note = [&first](Gate g) {
+        if (!first || g < *first)
+            first = g;
+    };
+    const auto opaque = [this](pg::Guid type) {
+        const auto t = types_.find({type.d1, type.d2});
+        return t != types_.end() && t->second.opaque;
+    };
+    const auto sized = [this](pg::Guid type, std::size_t size) {
+        const value::TypeDesc* t = vm_.types.type(type);
+        return !t || (t->flags & VariableSize) != 0 || size == t->default_size;
+    };
+    const auto value_size = [this](pg::ParamId p) -> std::optional<std::size_t> {
+        const auto v = vm_.store.value(p);
+        return v && !v->empty() ? std::optional<std::size_t>(v->size()) : std::nullopt;
+    };
+
+    for (const pg::Ref at : reach.chain)
+        if (const std::optional<Gate> g = outside(at))
+            note(*g);
+    for (const pg::ParamInId in : block.input_params)
+        if (const pg::ParamIn* p = m.param_in(in); p && !vm_.types.type(p->type))
+            note(Gate::TypeUnregistered);
+    for (const auto& [in, source] : reach.sources) {
+        const pg::Param& q = *m.param(source);
+        if (const std::optional<Gate> g = outside(source))
+            note(*g);
+        if (q.cls == pg::ParamClass::Out && (q.object_flags & pg::object_flags::ParamOutParamOp) != 0)
+            note(Gate::SourceOperation);
+        if (opaque(q.type))
+            note(Gate::Opaque);
+        if (!vm_.types.type(q.type))
+            note(Gate::TypeUnregistered);
+        if (const auto n = value_size(source); n && (!sized(q.type, *n) || !sized(m.param_in(in)->type, *n)))
+            note(Gate::SizeMismatch);
+    }
+    for (const pg::ParamId w : reach.writes) {
+        const pg::Param& q = *m.param(w);
+        if (opaque(q.type))
+            note(Gate::Opaque);
+        if (!vm_.types.type(q.type))
+            note(Gate::TypeUnregistered);
+        if (const auto n = value_size(w); n && !sized(q.type, *n))
+            note(Gate::SizeMismatch);
+    }
+    if (!first && kernel.ready && !kernel.ready(vm_, id))
+        note(Gate::BlockRule);
+    return first;
 }
 
 // A call of a prototype with a real kernel: nullopt when it keeps the replay
 // kernel (no real kernel, or real_gate says no; counted), else the real
-// kernel runs between two mirrors of the root. The items whose value changed
-// must be exactly the call's c lines, with their values, and the return value
-// the call's. A call that differs is counted and listed (the first reason),
-// then the state the record gives is put back, so that one wrong call leads
-// to no others, and the record's return value goes to the scheduler.
+// kernel runs. Before and after it the replay takes the state of every item
+// the call can change (those of the block itself, its IOs and parameters, and
+// of what it may write, in the root's walk) and of the parameters it may
+// write outside the walk, and checks the handles of everything it reaches
+// against their entries. The items whose value changed must be exactly the
+// call's c lines, with their values, the return value the call's, and the
+// handles must agree. Items the call cannot reach are not looked at per call:
+// the whole mirror at the end of the record covers them. A call that differs
+// is counted and listed (the first reason), then the state the record gives
+// is put back (the items, and the parameters outside the walk the call
+// wrote), so that one wrong call leads to no others, and the record's return
+// value goes to the scheduler.
 std::optional<std::int32_t> Replayer::call_real(interp::BlockContext& ctx, const Call& c) {
     const pg::Module& m = vm_.module;
-    const pg::Behavior* b = m.behavior(ctx.block());
+    const pg::BehaviorId id = ctx.block();
+    const pg::Behavior* b = m.behavior(id);
     const pg::Prototype* proto = b ? m.prototype(b->prototype) : nullptr;
     const std::vector<RealKernel>& kernels = real_.kernels();
     std::size_t k = 0;
@@ -126,60 +188,116 @@ std::optional<std::int32_t> Replayer::call_real(interp::BlockContext& ctx, const
     }
     Summary::Real& stats = s_.real[k];
     ++stats.calls;
-    if (const std::optional<Gate> g = real_gate(*b)) {
+    const Reach r = reach(*b);
+    if (const std::optional<Gate> g = real_gate(id, *b, kernels[k], r)) {
         ++stats.gated[static_cast<std::size_t>(*g)];
         return std::nullopt;
     }
     ++stats.run;
 
-    const RootState& rs = *root_;
-    const std::optional<std::vector<state::Item>> before = state::mirror(m, vm_.store, rs.root);
-    const std::int32_t ret = kernels[k].fn(ctx);
-    const std::optional<std::vector<state::Item>> after = state::mirror(m, vm_.store, rs.root);
+    // The block's own entries; what can change (they and what it may write);
+    // whose handles are checked (those and what it reads).
+    std::vector<pg::Ref> own{id};
+    own.insert(own.end(), b->inputs.begin(), b->inputs.end());
+    own.insert(own.end(), b->outputs.begin(), b->outputs.end());
+    own.insert(own.end(), b->input_params.begin(), b->input_params.end());
+    own.insert(own.end(), b->output_params.begin(), b->output_params.end());
+    own.insert(own.end(), b->local_params.begin(), b->local_params.end());
+    std::vector<pg::Ref> changing = own;
+    changing.insert(changing.end(), r.writes.begin(), r.writes.end());
+    std::vector<pg::Ref> checked = changing;
+    checked.insert(checked.end(), r.chain.begin(), r.chain.end());
+    for (const auto& [in, source] : r.sources)
+        checked.push_back(source);
 
-    std::map<std::size_t, const Bytes*> want;  // item -> the record's value after the call
-    for (const Change& ch : c.changes)
-        want[ch.item] = &ch.value;
+    const RootState& rs = *root_;
+    std::vector<std::uint32_t> items;
+    for (const pg::Ref e : changing)
+        if (e.index < rs.items_of.size() && rs.in_walk[e.index])
+            items.insert(items.end(), rs.items_of[e.index].begin(), rs.items_of[e.index].end());
+    std::sort(items.begin(), items.end());
+    items.erase(std::unique(items.begin(), items.end()), items.end());
+    std::vector<std::pair<pg::ParamId, Bytes>> kept;  // what it may write outside the walk, before the call
+    for (const pg::ParamId w : r.writes) {
+        if (!outside(w))
+            continue;
+        const auto v = vm_.store.value(w);
+        kept.emplace_back(w, v ? Bytes(v->begin(), v->end()) : Bytes());
+    }
+    const auto values = [&] {
+        std::vector<Bytes> v;
+        for (const std::uint32_t i : items)
+            v.push_back(state::item_value(m, vm_.store, rs.items[i]));
+        return v;
+    };
+
+    const FieldCheck fields_before = real_.check_fields(checked);
+    const std::vector<Bytes> before = values();
+    const std::int32_t ret = kernels[k].fn(ctx);
+    const std::vector<Bytes> after = values();
+    const FieldCheck fields_after = real_.check_fields(checked);
+    s_.field_checks += fields_before.checked + fields_after.checked;
+    s_.field_differing += fields_before.differing + fields_after.differing;
+
     std::string first;
     const auto differ = [&first](const std::string& what) {
         if (first.empty())
             first = what;
     };
-    if (!before || !after || before->size() != after->size()) {
-        differ("no mirror around the call");
-    } else {
-        for (std::size_t i = 0; i < after->size(); ++i) {
-            const bool changed = (*after)[i].value != (*before)[i].value;
-            const auto w = want.find(i);
-            if (!changed && w == want.end())
-                continue;
-            const Bytes have = as_file_value(rs, i, (*after)[i].value);
-            if (changed && w != want.end() && have == *w->second)
-                continue;
-            differ("item " + std::to_string(i) + " (kind " + std::to_string(rs.kinds[i]) + ") becomes " +
-                   (changed ? hex_text(have) : std::string("nothing new")) + ", the record " +
-                   (w != want.end() ? hex_text(*w->second) : std::string("leaves it")));
+    if (fields_before.differing)
+        differ("before the call a handle differs from its entry, " + fields_before.first);
+    if (fields_after.differing)
+        differ("after the call a handle differs from its entry, " + fields_after.first);
+    std::map<std::size_t, const Bytes*> want;  // item -> the record's value after the call
+    for (const Change& ch : c.changes) {
+        want[ch.item] = &ch.value;
+        if (!std::binary_search(items.begin(), items.end(), ch.item))
+            differ("the record changes item " + std::to_string(ch.item) + ", which the call cannot reach");
+    }
+    std::uint64_t propagated = 0;
+    for (std::size_t n = 0; n < items.size(); ++n) {
+        const std::uint32_t i = items[n];
+        const bool changed = after[n] != before[n];
+        const auto w = want.find(i);
+        if (!changed && w == want.end())
+            continue;
+        const Bytes have = as_file_value(rs, i, after[n]);
+        if (changed && w != want.end() && have == *w->second) {
+            if (std::find(own.begin(), own.end(), rs.items[i].entry) == own.end())
+                ++propagated;
+            continue;
         }
-        if (!want.empty() && want.rbegin()->first >= after->size())
-            differ("the record changes item " + std::to_string(want.rbegin()->first) + ", outside the mirror");
+        differ("item " + std::to_string(i) + " (kind " + std::to_string(rs.kinds[i]) + ") becomes " +
+               (changed ? hex_text(have) : std::string("nothing new")) + ", the record " +
+               (w != want.end() ? hex_text(*w->second) : std::string("leaves it")));
     }
     if (ret != c.ret)
         differ("returns " + std::to_string(ret) + ", the record " + std::to_string(c.ret));
+    std::uint64_t other_root = 0;
+    std::uint64_t untraced = 0;
+    for (const auto& [w, value] : kept) {
+        const auto now = vm_.store.value(w);
+        if (now && std::equal(now->begin(), now->end(), value.begin(), value.end()))
+            continue;
+        ++(outside(w) == Gate::SourceOtherRoot ? other_root : untraced);
+    }
     if (first.empty()) {
         ++stats.same;
+        s_.propagated_items += propagated;
+        s_.outside_other_root += other_root;
+        s_.outside_untraced += untraced;
         return ret;
     }
 
-    ++s_.diff_real;
     real_differs_ = true;
     difference(where(*rec_) + ": real call " + std::to_string(cursor_) + " (\"" + kernels[k].name + "\"): " + first);
-    if (before && after && before->size() == after->size()) {
-        for (std::size_t i = 0; i < after->size(); ++i)
-            if ((*after)[i].value != (*before)[i].value)
-                load(rs, i, as_file_value(rs, i, (*before)[i].value));
-    }
+    for (std::size_t n = 0; n < items.size(); ++n)
+        if (after[n] != before[n])
+            load(rs, items[n], as_file_value(rs, items[n], before[n]));
     for (const Change& ch : c.changes)
         load(rs, ch.item, ch.value);
+    for (const auto& [w, value] : kept)
+        vm_.store.set_value_raw(w, value);
     return c.ret;
 }
 

@@ -63,6 +63,10 @@ std::vector<ItemRef> walk(const program::Module& m, program::BehaviorId root);
 std::optional<std::vector<Item>> mirror(const program::Module& m, const Store& store,
                                         program::BehaviorId root);
 
+// The value of one position of walk(), as mirror() gives it: what the oracle
+// replay compares when it looks at a few items only.
+std::vector<std::uint8_t> item_value(const program::Module& m, const Store& store, const ItemRef& item);
+
 // The inverse of one item's value: writes `value` (encoded as mirror() gives
 // it) into the state of the entry at `item`, a position of walk(). Raw
 // writes, no propagation and no CK refusals: this loads a state someone else

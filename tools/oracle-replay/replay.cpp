@@ -258,6 +258,47 @@ std::int32_t Replayer::on_call(interp::BlockContext& ctx) {
     return c.ret;
 }
 
+// The field rule after the replay edited the module (a structure block, a
+// release): every handle's fields written again, then every handle checked
+// against its entry. A difference is a problem of the edit.
+void Replayer::sync_handles() {
+    real_.sync();
+    const FieldCheck f = real_.check_fields();
+    s_.field_checks += f.checked;
+    s_.field_differing += f.differing;
+    if (f.differing)
+        problem("after the field rule a handle differs from its entry, " + f.first);
+}
+
+// A type line against the VM's registry, in a build that registers types
+// (CK's own, n1-handles.md H5): the same name, DefaultSize, dwFlags and
+// DerivedFrom, or a difference (a problem); a GUID the registry does not
+// have is a type a plug-in registers, listed by name.
+void Replayer::check_type(pg::Guid g, Fields& f) {
+    if (vm_.types.count() == 0)
+        return;
+    ++s_.type_lines;
+    pg::Name nm;
+    name(f.get("name"), nm);
+    const value::TypeDesc* t = vm_.types.type(g);
+    if (!t) {
+        s_.types_not_builtin.push_back(nm ? *nm : std::string("NULL"));
+        return;
+    }
+    std::uint32_t size = 0;
+    std::uint32_t flags = 0;
+    pg::Guid derived;
+    if (dec(f.get("size"), size) && hex(f.get("flags"), flags) && guid(f.get("derived"), derived) && nm &&
+        *nm == t->name && size == t->default_size && flags == t->flags && derived == t->derived_from) {
+        ++s_.types_same;
+        return;
+    }
+    ++s_.types_differ;
+    char id[24];
+    std::snprintf(id, sizeof id, "%08x:%08x", g.d1, g.d2);
+    problem(std::string("type ") + id + " (\"" + t->name + "\") differs from CK's own: name, size, flags or DerivedFrom");
+}
+
 // The start of a CK frame: CKBehaviorManager::PreProcess clears
 // EXECUTEDLASTFRAME on the behaviours executed since its last call
 // (Interpreter::begin_frame). Called once when a record's tick (CK's main
@@ -303,6 +344,7 @@ void Replayer::hold(const std::vector<std::uint32_t>& walk, const std::vector<st
 void Replayer::release(RootState& rs) {
     hold(rs.walk_ids, rs.ref_ids, -1);
     vm_.store.sync(vm_.module);
+    sync_handles();
     rs.walk_ids.clear();
     rs.ref_ids.clear();
     rs.installed = false;
@@ -337,6 +379,7 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
     StructureWriter writer(vm_, stale_, s_, kernel_, holding_, {rs.walk_ids, rs.ref_ids});
     if (!writer.write(r.struct_lines, got, error)) {
         vm_.store.sync(vm_.module);  // a half-written module still gets its state
+        sync_handles();
         problem(head + error);
         return false;
     }
@@ -347,6 +390,7 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
     rs.walk_ids = got.walk_ids;
     rs.ref_ids = got.ref_ids;
     vm_.store.sync(vm_.module);
+    sync_handles();
     const std::optional<std::uint64_t> refs = read_back(vm_.module, vm_.objects, r.struct_lines, got.entries, error);
     if (!refs) {
         problem(head + error);
@@ -370,11 +414,14 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
     std::vector<bool> seen(got.entries.size(), false);
     rs.flags_item.assign(vm_.module.entry_count(), -1);
     rs.in_walk.assign(vm_.module.entry_count(), false);
+    rs.items_of.assign(vm_.module.entry_count(), {});
     rs.opaque.assign(rs.items.size(), false);
     for (std::size_t i = 0; i < rs.items.size(); ++i) {
         const state::ItemRef& it = rs.items[i];
-        if (vm_.module.kind(it.entry))
+        if (vm_.module.kind(it.entry)) {
             rs.in_walk[it.entry.index] = true;
+            rs.items_of[it.entry.index].push_back(static_cast<std::uint32_t>(i));
+        }
         const auto n = line_of.find(it.entry.index);
         if (!vm_.module.kind(it.entry) || n == line_of.end())
             continue;  // empty, stale, or an object outside the block
@@ -780,6 +827,7 @@ void Replayer::run() {
             TypeLine& type = types_[{g.d1, g.d2}];
             type.opaque = f.get("opaque") == "1";
             dec(f.get("size"), type.size);
+            check_type(g, f);
         } else if (tag == "root") {
             std::int32_t n = 0;
             if (parts.size() < 2 || !dec(parts[1], n) || roots_.count(n)) {
@@ -960,21 +1008,36 @@ std::string format(const Summary& s) {
          "in pass 0, %llu entries checked against the object table",
          ull(s.calls_other_ret), ull(s.end_nonzero), ull(s.fn_none_blocks), ull(s.outside_refs),
          ull(s.outside_refs_unbuilt), ull(s.refs_read_back), ull(s.table_entries_checked));
+    // Built as std::string: a line with every gate reason outgrows buf.
+    std::uint64_t real_different = 0;
     for (const Summary::Real& r : s.real) {
-        std::string gated;
-        for (std::size_t g = 0; g < static_cast<std::size_t>(Gate::Count); ++g) {
-            std::snprintf(buf, sizeof buf, "%s%s %llu", gated.empty() ? "" : ", ", gate_name(static_cast<Gate>(g)),
-                          ull(r.gated[g]));
-            gated += buf;
-        }
-        line("real: \"%s\" %08x:%08x version %x: %llu replayed calls, %llu run real, %llu same, %llu different; "
-             "kept on the replay kernel: %s",
-             r.name.c_str(), r.guid1, r.guid2, r.version, ull(r.calls), ull(r.run), ull(r.same), ull(r.run - r.same),
-             gated.c_str());
+        std::snprintf(buf, sizeof buf, "%08x:%08x version %x", r.guid1, r.guid2, r.version);
+        std::string text = "real: \"" + r.name + "\" " + buf + ": " + std::to_string(r.calls) + " replayed calls, " +
+                           std::to_string(r.run) + " run real, " + std::to_string(r.same) + " same, " +
+                           std::to_string(r.run - r.same) + " different; kept on the replay kernel: ";
+        for (std::size_t g = 0; g < static_cast<std::size_t>(Gate::Count); ++g)
+            text += std::string(g ? ", " : "") + gate_name(static_cast<Gate>(g)) + " " + std::to_string(r.gated[g]);
+        out += text + '\n';
+        real_different += r.run - r.same;
     }
-    if (!s.real.empty())
+    if (!s.real.empty()) {
         line("real: %llu replayed calls of prototypes without a real kernel; %llu real calls differ from their record",
-             ull(s.real_not_listed), ull(s.diff_real));
+             ull(s.real_not_listed), ull(real_different));
+        line("real: %llu handle checks (after every edit and around every real call), %llu differed; calls equal "
+             "to their record changed %llu items of other entries in the mirror, and %llu parameters outside the "
+             "walk (%llu in another live root's walk, %llu in none)",
+             ull(s.field_checks), ull(s.field_differing), ull(s.propagated_items),
+             ull(s.outside_other_root + s.outside_untraced), ull(s.outside_other_root), ull(s.outside_untraced));
+    }
+    if (s.type_lines) {
+        std::string names;
+        for (const std::string& n : s.types_not_builtin)
+            names += (names.empty() ? "\"" : ", \"") + n + "\"";
+        out += "types: " + std::to_string(s.type_lines) + " type lines: " + std::to_string(s.types_same) +
+               " equal CK's own, " + std::to_string(s.types_differ) + " differ; " +
+               std::to_string(s.types_not_builtin.size()) + " not CK's own (registered by a plug-in)" +
+               (names.empty() ? std::string() : ": " + names) + '\n';
+    }
     for (const std::string& p : s.problems)
         out += "problem: " + p + '\n';
     if (s.problem_count > s.problems.size())

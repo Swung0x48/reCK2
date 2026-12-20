@@ -1,9 +1,8 @@
 // Construction of the handle objects: CKObject, CKSceneObject, CKBehavior
-// (n1-handles.md H3). What is true from construction: m_Context, m_Name and,
-// set by the context right after (Context::add_behavior), m_ID. The other
-// fields of a handle get their rules with the steps that read them (H5 on);
-// until then they are zero. The virtual functions no step needs yet are in
-// fatal_stubs.cpp.
+// (n1-handles.md H3). What is true from construction: m_Context and m_Name;
+// the context then writes the fields the program decides (the field rule at
+// the head of include/reck2/ck/context.hpp). The virtual functions no step
+// needs yet are in fatal_stubs.cpp.
 
 #include <cstring>
 

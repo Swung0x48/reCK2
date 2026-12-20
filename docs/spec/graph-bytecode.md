@@ -411,7 +411,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 实现在 `include/reck2/value/`（第一轮 S6）。每条规则对应 CK 的一个方法，依据是 `ck-scheduling.md` §3 和 Ballanced 的 `CKParameter.cpp`、`CKParameterOut.cpp`、`CKParameterLocal.cpp`、`CKParameterIn.h`、`CKParameterOperation.cpp`、`CKParameterManager.cpp`、`CKCallbackFunctions.cpp`；代码注释里逐个写着。
 
 **类型登记表**（`types.hpp` 的 `TypeRegistry`，每个 VM 一份）：
-- 一个类型登记 GUID、`DerivedFrom`、默认大小、复制方式、类（`CKParameterTypeDesc` 里值规则用得到的几项；“是否变长”第二轮 H2 去掉了：状态库不再按它摆放值，别的地方也不读它）。重复的 GUID 拒绝（`RegisterParameterType`）；会让 `DerivedFrom` 成环的也拒绝（CK 的 `IsDerivedFromIntern` 遇到环会无限递归）。这一轮只要求能登记，CK 的类型由调用者填。
+- 一个类型登记 GUID、`DerivedFrom`、默认大小、复制方式、类（`CKParameterTypeDesc` 里值规则用得到的几项；“是否变长”第二轮 H2 起不再作为单独的一项：状态库不再按它摆放值，值规则也不读它；它作为 `CKPARAMETERTYPE_VARIABLESIZE` 留在下面的标志里，对照重放的大小门读它）。重复的 GUID 拒绝（`RegisterParameterType`）；会让 `DerivedFrom` 成环的也拒绝（CK 的 `IsDerivedFromIntern` 遇到环会无限递归）。类型另记名字和标志（`TypeName`、`dwFlags`，值规则不读，把手层的类型记录和对照轨迹的类型行要）；登记的先后就是 CK 的类型下标（`index_of` 即 `ParameterGuidToType`，没登记的是 -1；没有注销，所以总是取下一个位置）。核心不带 CK 的类型：CK 自己登记的那些（`CKCallbackFunctions.cpp` 的 `CKInitializeParameterTypes`，按它的顺序）由把手层在建 `CKContext` 时登记进这个 VM（第二轮 H5，`src/ck/types.cpp`），插件登记的类型不在里面。
 - 新参数的初值是默认大小个 0 字节（`CKParameter` 的构造函数；`CreateDefaultFunction` 不模拟）；没登记的类型初值为空。
 - 类型另记它的类（`Cid`，对象类型的 CK 类，别的是 0），给 `SetType` 用：`retype` 照 `CKParameter::SetType` 一步一步决定类型变了时值留着还是重置（§8.1 的“编辑之后的状态”）。`CreateDefaultFunction`、`DeleteFunction` 不模拟，每个类型都当作两者都没有，这正是 CK 走“兼容”那条路的条件之一。
 - 派生和兼容照 `IsDerivedFrom` / `IsTypeCompatible`：类型下标相同算兼容，**两个没登记的 GUID 下标都是 -1，也算兼容**；否则沿 `DerivedFrom` 链找，遇到 0、`CKPGUID_NONE` 或没登记的类型停。
