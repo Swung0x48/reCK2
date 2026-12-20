@@ -363,7 +363,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
   - 销毁一条在途的链接：`CKBehaviorLink::PreDelete` 把它从起点 IO 的列表和起点 IO 所属行为的链接列表里拿掉，不动 `m_Links`，CK 留下一个悬空指针。这里留下一个失效的把手，调度器在那张图下一次 `CheckBehaviorActivity` 时丢掉它，别的什么都不做。
   - `CKParameter::SetType` / `SetGUID`：新类型没登记或就是原来的类型时什么都不变（程序也不变）；原来的类型登记了、两个类型一个派生自另一个（`DerivationMask` 两个方向）、而且原来的类型的类是 0 或是新类型的类的子类（`CKIsChildClassOf`）时只换类型，值留着；否则（原来的类型没登记也算）值换成新类型的初值。决定在 `TypeRegistry::retype`（§8.3）。
   - “就是所属对象”的局部参数：`SetAsMyselfParameter(TRUE)` 先 `SetType` 到所属对象的类型（值可能按上一条重置），再写 `CK_ID`；`CKParameterLocal::SetOwner` 每次都这样做，所属者没变也做；`CKBehavior::SetOwner` 只对所属对象真变了的那些行为（沿子图往下）调它们局部参数的 `SetOwner`。
-  - 还没有状态规则的编辑（状态照旧，CK 会改；按 `edit.cpp` 里每个改参数类型、改行为或局部参数所属者的调用数出来的）：`AddSubBehavior`、`AddLocalParameter`、`AddScript`、`RemoveScript`、`SetSubBehaviorOwner`、复制都会走到 `CKParameterLocal::SetOwner` 而不改写“就是所属对象”的值；带 `UpdateSource` 的 `CKParameterIn::SetType` 调来源局部参数的 `CKParameter::SetType`，值不按上面的规则重置；`UseFunction` 删掉图数据（延迟链接表、迭代栈）；复制带着状态（`CKBehaviorLink::Copy` 抄倒数计数和去掉 `IN_DELAYED_LIST` 的旧标志；参数抄值；`CKBehavior::Copy` 抄去掉 `RESERVED0` 和 `EXECUTEDLASTFRAME` 的行为标志，所以 `ACTIVE`、`WAITSFORMESSAGE` 跟着走，图还拷贝整个 `BehaviorGraphData`，即延迟链接表、迭代栈和它的下标；`CKBehaviorIO::Copy` 抄 `CK_OBJECT_IOMASK`，里面有活跃位；`CKParameter::Copy` 和 `CKParameterIn::Copy` 抄 `CK_OBJECT_PARAMMASK`，里面有禁用位）。
+  - 还没有状态规则的编辑（状态照旧，CK 会改；按 `edit.cpp` 里每个改参数类型、改行为或局部参数所属者的调用数出来的）：`AddSubBehavior`、`AddLocalParameter`、`AddScript`、`RemoveScript`、`SetSubBehaviorOwner`、复制都会走到 `CKParameterLocal::SetOwner` 而不改写“就是所属对象”的值；带 `UpdateSource` 的 `CKParameterIn::SetType` 调来源局部参数的 `CKParameter::SetType`，值不按上面的规则重置；`UseFunction` 删掉图数据（延迟链接表、迭代栈）；复制带着状态（`CKBehaviorLink::Copy` 抄倒数计数和去掉 `IN_DELAYED_LIST` 的旧标志；参数抄值；`CKBehavior::Copy` 抄去掉 `RESERVED0` 和 `EXECUTEDLASTFRAME` 的行为标志，所以 `ACTIVE`、`WAITSFORMESSAGE` 跟着走，图还拷贝整个 `BehaviorGraphData`，即延迟链接表、迭代栈和它的下标；`CKBehaviorIO::Copy` 抄 `CK_OBJECT_IOMASK`，里面有活跃位；`CKParameter::Copy` 和 `CKParameterIn::Copy` 抄 `CK_OBJECT_PARAMMASK`，里面有禁用位，参数上还有“用后删除”位）。
   - 一处不同：“就是所属对象”要的类型登记表里没有时，CK 的 `SetType` 直接返回、类型不变，这里的程序编辑照样换上新类型（`edit.cpp` 的 `myself_type`）；值两边一样：不重置，再写上 `CK_ID`。CK 里这个类型来自 `ClassIDToType`（只给登记过的类型）或是 `CKPGUID_BEOBJECT`。
 
 ### 8.2 图状态镜像
@@ -466,7 +466,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - `USEFUNCTION` 和种类不一致：有这一位的图按没有函数的块处理（`CKBR_GENERICERROR`，和 CK 一样：图没有 `BehaviorBlockData`）；没有这一位的函数块走图的路径，CK 在那里解引用空的 `m_GraphData`，这里什么都不做。
 - `Execute` 嵌套超过 1024 层（子行为成环且停不下来，CK 递归到栈溢出）：更深的那次什么都不做、返回 0。能停下来的重入（经子行为又走到一个正在执行的图，或块同步执行自己所在的脚本）照 CK：里面那次重建共用的迭代栈。
 - `Reset` 每次调用对每个行为只做一次（CK 遇到子行为成环会递归到栈溢出；不成环时走到两次结果相同）。
-- 迭代栈没有容量，按需增长。CK 的缓冲区 `m_BehaviorIterators` 只在 `CheckIOsActivation` 发现子行为数比它大时重新分配成子行为数那么大（只增不减），`FindNextBehaviorsToExecute` 往里插入时不查边界（都在 `CKBehavior.cpp`）。子行为因为 `RESERVED0` 每个最多在栈上一次，单靠它们不会超出；压进不在子行为列表里的行为（§9 走法之外的条目）让栈比缓冲区深时，CK 写到缓冲区外面，这里照常压栈。
+- 迭代栈没有容量，按需增长。CK 的缓冲区 `m_BehaviorIterators` 只在 `CheckIOsActivation` 发现子行为数比它大时重新分配成子行为数那么大（只增不减），`FindNextBehaviorsToExecute` 往里插入时不查边界（都在 `CKBehavior.cpp`）。那次 `CheckIOsActivation` 时已有的子行为因为 `RESERVED0` 每个最多在栈上一次，单靠它们不会超出；之后才加进来的子行为和不在列表里的行为一样算；压进不在子行为列表里的行为（§9 走法之外的条目）让栈比缓冲区深时，CK 写到缓冲区外面，这里照常压栈。
 - 核函数不得出错崩溃，也不得抛异常。CK 在 MSVC 上用 `__try`/`__except` 包住块函数、把 SEH 异常变成 `CKBR_OK`（`CKBehavior::ExecuteFunction`），这里不照做。登记表里的空函数算没有函数。
 
 ## 9. 没定的

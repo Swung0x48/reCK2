@@ -23,7 +23,8 @@
 //   and WAITSFORMESSAGE go along) and the whole BehaviorGraphData (delayed
 //   list, iterator stack and its index); CKBehaviorIO::Copy CK_OBJECT_IOMASK
 //   (the active bit); CKParameter::Copy and CKParameterIn::Copy
-//   CK_OBJECT_PARAMMASK (the disabled bit).
+//   CK_OBJECT_PARAMMASK (the disabled bit and, on a parameter,
+//   delete-after-use).
 // And one difference: a "myself" type the registry does not know. CK's
 // SetType then returns and keeps the old type; the program edit takes the
 // new one (edit.cpp myself_type). The value is the same either way: not

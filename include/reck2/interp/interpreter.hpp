@@ -22,9 +22,10 @@
 //   m_BehaviorIterators holds as many entries as the graph had children at
 //   a CheckIOsActivation (it only grows), and FindNextBehaviorsToExecute
 //   inserts without a bound check (CKBehavior.cpp, both functions).
-//   Children alone never exceed it (RESERVED0 keeps each on the stack
-//   once); queued non-children can make the stack deeper, and CK then
-//   writes past the buffer;
+//   The children present at that CheckIOsActivation never exceed it
+//   (RESERVED0 keeps each on the stack once); children added later and
+//   queued non-children can make the stack deeper, and CK then writes
+//   past the buffer;
 // - a behaviour whose USEFUNCTION flag disagrees with its kind: a function
 //   block without USEFUNCTION runs as a graph without graph data (CK
 //   dereferences NULL) and does nothing; a graph with USEFUNCTION runs as a
