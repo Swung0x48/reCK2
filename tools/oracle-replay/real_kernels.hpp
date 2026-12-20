@@ -32,7 +32,15 @@ struct RealKernel {
     bool (*ready)(vm::Vm&, program::BehaviorId) = nullptr;
     // It keeps state the trace records only the length of (RealBlock::own_state).
     bool own_state = false;
+    // Its load callback rebuilds that state (RealBlock::state_from_load).
+    bool state_from_load = false;
+    // What else it reads (reck2::ck::RealBlock::needs; NeedsFrameTime ...).
+    std::uint32_t needs = 0;
 };
+
+// RealKernel::needs, as reck2::ck::needs (no CK header is included here).
+inline constexpr std::uint32_t NeedsFrameTime = 1u << 0;
+inline constexpr std::uint32_t NeedsLastFrameMessages = 1u << 1;
 
 // The CK function a block's program::Kernel names, as a kernel, and the name
 // and rule the block's row gives it (empty and nullptr when the row names
@@ -78,6 +86,14 @@ public:
     // (CallCallbackFunction). The caller syncs the store and the handles.
     // False when the binding fails.
     bool load(program::BehaviorId block, program::Guid guid);
+    // CKM_BEHAVIORLOAD sent again to a loaded block, without binding it
+    // (a block whose row rebuilds its own state so, state_from_load). The
+    // caller syncs the store and the handles.
+    void reload(program::BehaviorId block);
+    // The messages the world object `owner` received last frame
+    // (reck2::ck::Context::set_last_frame_messages); nothing without the
+    // handle layer.
+    void set_last_frame_messages(std::uint32_t owner, std::span<const std::int32_t> types);
     // The callback mask a block bound from `import` took (Context::
     // callback_mask); std::nullopt for none.
     std::optional<std::uint32_t> callback_mask(program::PrototypeId import) const;

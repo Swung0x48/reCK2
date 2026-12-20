@@ -26,7 +26,7 @@ CKBehavior	IsActive		read	activation
 CKBehavior	Execute	float delta	exec	runs the behaviour
 CKBehavior	IsParentScriptActiveInScene	CKScene *scn	read	scene activity (world)
 CKBehavior	GetShortestDelay	CKBehavior *beh	sread	
-CKBehavior	GetOwner		sread	
+CKBehavior	GetOwner		sread	the world object of block.owner_object (Context::world_object, H9)
 CKBehavior	GetParent		sread	
 CKBehavior	GetOwnerScript		sread	
 CKBehavior	InitFromPrototype	CKBehaviorPrototype *proto	edit	block.init; in the handle layer also the new objects' CK_IDs and rows and the output and local defaults (Context::init_from_prototype)
@@ -167,9 +167,9 @@ CKParameter	GetWriteDataPtr		ptr	value, no propagation (handle: a pointer into t
 CKParameter	SetStringValue	CKSTRING Value	write	value through the type's string function, which calls the virtual SetValue (propagates only for an output)
 CKParameter	GetStringValue	char *Value, CKBOOL update = TRUE	read	value (may evaluate an operation)
 CKParameter	GetType		sread	
-CKParameter	SetType	CKParameterType type	edit	param.set_type
+CKParameter	SetType	CKParameterType type	edit	param.set_type (state::set_param_type; Context::set_param_type, H9)
 CKParameter	GetGUID		sread	m_ParamType's GUID (field rule)
-CKParameter	SetGUID	CKGUID guid	edit	param.set_type
+CKParameter	SetGUID	CKGUID guid	edit	param.set_type through ParameterGuidToType (H9)
 CKParameter	GetParameterClassID		sread	
 CKParameter	SetOwner	CKObject *o	edit	set_owner
 CKParameter	GetOwner		sread	
@@ -235,6 +235,12 @@ CKParameterOperation	Cast	CKObject *iO	other
 (global)	CreateCKBehaviorPrototype	CKSTRING Name	decl	prototype of a compiled block
 CKObject	CKObject	CKContext *Context, CKSTRING name = NULL	other	handle construction: m_Context, m_Name; m_ID from Context::behavior
 CKObject	GetClassID		other	class id constant
+CKObject	SetName	CKSTRING Name, CKBOOL shared = FALSE	edit	program::set_name on the handle's entry, then the field rule (Context::set_name, H9)
+CKBeObject	CKBeObject	CKContext *Context, CKSTRING name = NULL	other	world object handle (WorldObjectHandle, H9): no scripts, no messages, not waiting
+CKBeObject	GetLastFrameMessageCount		sread	the messages the replay gave the world object (Context::set_last_frame_messages, H9)
+CKBeObject	GetLastFrameMessage	int pos	sread	the messages the replay gave the world object (H9)
+CKBeObject	SetAsWaitingForMessages	CKBOOL wait = TRUE	other	the world object's waiting count (H9)
+CKMessage	CKMessage	CKContext *context	other	a message of no type with one reference (H9); AddRef / Release as CKMessage.cpp
 CKSceneObject	CKSceneObject	CKContext *Context, CKSTRING name = NULL	other	handle construction
 CKSceneObject	GetClassID		other	class id constant
 CKBehavior	CKBehavior	CKContext *Context, CKSTRING name = NULL	other	handle of a behaviour entry, owned by its object table row (Context::behavior)

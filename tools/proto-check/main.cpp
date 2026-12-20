@@ -10,7 +10,11 @@
 // (n1-handles.md H6 gives the reasons):
 // - the block: name, kind, version (the one InitFromPrototype gave the new
 //   instance), behaviour flags without TOPMOST (cleared when the block is put
-//   in a graph), compatible class, fn, cb, cbmask, object flags;
+//   in a graph), compatible class, fn, cb, cbmask, object flags; fn not
+//   for a prototype whose row lists the functions its callback may swap in
+//   (its load callback decides fn, and the replay compares fn of every
+//   structure line after the load, a stronger check; the main session's
+//   ruling on H7);
 // - each list (in, out, pin, pout, loc): the count, and per item its name,
 //   its object flags and, for a parameter, its type;
 // - object flags without the bits the creation path or the graph decides
@@ -165,6 +169,7 @@ struct PerPrototype {
     std::uint64_t same = 0;
     std::uint64_t exempted = 0;
     std::uint64_t different = 0;
+    std::uint64_t fn_not_compared = 0;  // lines whose fn the load callback decides
     std::map<std::string, std::uint64_t> exempted_kinds;  // instance lines per kind of exempted difference
 };
 
@@ -207,7 +212,10 @@ struct Checker {
             differ("oflags " + std::string(b.field("oflags")) + ", built " + hex(want.object_flags));
         if (number(b.field("cclass"), 10) != want.compatible_class)
             differ("cclass " + std::string(b.field("cclass")));
-        if (b.field("fn") != want.fn) differ("fn " + std::string(b.field("fn")) + ", built " + want.fn);
+        if (!want.declared->block->functions.empty())
+            ++p.fn_not_compared;
+        else if (b.field("fn") != want.fn)
+            differ("fn " + std::string(b.field("fn")) + ", built " + want.fn);
         if (b.field("cb") != want.cb) differ("cb " + std::string(b.field("cb")) + ", built " + want.cb);
         if (!want.callback_mask || number(b.field("cbmask"), 16) != *want.callback_mask)
             differ("cbmask " + std::string(b.field("cbmask")));
@@ -351,6 +359,9 @@ int main(int argc, char** argv) {
                     n.c_str(), static_cast<unsigned long long>(p.lines), static_cast<unsigned long long>(p.other_version),
                     static_cast<unsigned long long>(p.same), static_cast<unsigned long long>(p.exempted),
                     static_cast<unsigned long long>(p.different));
+        if (p.fn_not_compared)
+            std::printf("    not compared: fn (decided by the load callback) on %llu\n",
+                        static_cast<unsigned long long>(p.fn_not_compared));
         for (const auto& [k, count] : p.exempted_kinds)
             std::printf("    exempted for %s: %llu\n", k.c_str(), static_cast<unsigned long long>(count));
         other += p.other_version;

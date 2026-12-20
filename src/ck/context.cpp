@@ -509,6 +509,40 @@ void Context::set_param_in_type(pg::ParamInId in, CKParameterType type, bool upd
     sync();
 }
 
+// CKParameter::SetType on a parameter entry (state::set_param_type), then
+// Store::sync and the field rule.
+void Context::set_param_type(pg::ParamId p, CKParameterType type) {
+    const CKParameterTypeDesc* d = parameters_->GetParameterTypeDescription(type);
+    if (!d)
+        return;  // CK returns at once for an unknown type
+    state::set_param_type(vm_.module, vm_.store, vm_.types, p, pg::Guid{d->Guid.d1, d->Guid.d2});
+    vm_.store.sync(vm_.module);
+    sync();
+}
+
+// CKObject::SetName on an entry (program::set_name), then the field rule.
+void Context::set_name(pg::Ref entry, CKSTRING name, bool shared) {
+    pg::set_name(vm_.module, entry, name ? std::optional<std::string_view>(name) : std::nullopt, shared);
+    sync();
+}
+
+// CKBehavior::GetOwner's object: a world object of that CK_ID, made when
+// first asked for. No world object for 0, nor for a CK_ID the object table
+// gives an entry (no entry kind is a CKBeObject).
+CKBeObject* Context::world_object(CK_ID id) {
+    if (id == 0 || vm_.objects.count(id))
+        return nullptr;
+    std::unique_ptr<WorldObjectHandle>& o = world_[id];
+    if (!o)
+        o = std::make_unique<WorldObjectHandle>(this, id);
+    return o.get();
+}
+
+void Context::set_last_frame_messages(CK_ID owner, std::span<const CKMessageType> types) {
+    if (CKBeObject* o = world_object(owner))
+        static_cast<WorldObjectHandle*>(o)->set_last_frame_messages(types.data(), types.size());
+}
+
 // The object table's row of an entry, when the row holds this very entry.
 vm::Object* Context::row_of(pg::Ref entry) {
     const std::optional<Common> c = common_of(vm_.module, entry);
@@ -553,9 +587,9 @@ CKParameter* Context::param(pg::ParamId entry) {
 
 // The field rule (head comment of context.hpp). An owner is a behaviour or
 // an operation (an operation's parameters point at its OperationHandle).
-// m_ParamType is the parameter manager's
-// record of the type, NULL for an unregistered one (CKParameter's and
-// CKParameterIn's constructors take it from GetParameterTypeDescription).
+// m_ParamType is the parameter manager's record of the type, NULL for an
+// unregistered one (CKParameter's and CKParameterIn's constructors take it
+// from GetParameterTypeDescription).
 void Context::write_fields(pg::Ref entry, CKObject& h) {
     const pg::Module& m = vm_.module;
     const std::optional<Common> found = common_of(m, entry);
@@ -744,6 +778,10 @@ interp::KernelFn Context::kernel(CKBEHAVIORFCT function) {
         if (!handle || !function)
             return CKBR_GENERICERROR;
         m_BehaviorContext.Behavior = handle;
+        // The frame time is the VM's (Interpreter::set_delta_time), never a
+        // clock's: CKBehaviorManager::Execute writes the time manager's
+        // delta before its pass, and blocks read it here.
+        m_BehaviorContext.DeltaTime = block.delta_time();
         return function(m_BehaviorContext);
     };
 }

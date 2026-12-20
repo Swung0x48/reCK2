@@ -53,9 +53,13 @@ namespace reck2::oracle {
 enum class Gate : std::uint8_t {
     FunctionNotListed,     // the block's function is not one its row runs (fn=host its load did not give)
     OwnStateLost,          // the block keeps state the trace does not record, and it may no longer be CK's (H7)
+    NoFrameTime,           // the block reads the frame time, which the record does not give (H9)
+    NoMessages,            // the block reads its owner's last frame messages, which the call does not give (H9)
     SourceOtherRoot,       // an input parameter, its shared chain or its real source is outside the
-                           // executing root's walk, in another live root's walk
-    SourceUntraced,        // ... outside every live root's walk (the trace records no state of it)
+                           // executing root's walk, in another live root's walk, and the call records
+                           // no value of it (an s line, H9)
+    SourceUntraced,        // ... outside every live root's walk (the trace records no state of it), and
+                           // the call records none, or one the replay cannot use there (H9)
     OperationRule,         // an operation the call evaluates is bound to a function RealOperations lists,
                            // whose rule does not hold (reck2::ck::RealOperation::ready; H8)
     Opaque,                // a real source, or a parameter the call may write, has an opaque type
@@ -208,6 +212,19 @@ struct Summary {
     std::uint64_t propagated_items = 0;
     std::uint64_t outside_other_root = 0;
     std::uint64_t outside_untraced = 0;
+    // What the real calls took from the call lines (H9): values of objects
+    // outside the walk loaded before the call and put back after it, in
+    // another live root's walk (equal to the store's value or not: the store
+    // holds that root's last record's) or in none; owners given last frame
+    // messages; calls with a frame time of their own (a dt line); blocks whose
+    // own state was rebuilt by a second load message after a rewrite
+    // (RealKernel::state_from_load).
+    std::uint64_t reads_other_root_same = 0;
+    std::uint64_t reads_other_root_differ = 0;
+    std::uint64_t reads_untraced = 0;
+    std::uint64_t messages_given = 0;
+    std::uint64_t call_times = 0;
+    std::uint64_t own_state_rebuilt = 0;
 
     // Parameter operations (H8). Each operation is bound once, when its entry
     // first appears in a structure block (CKBehavior::HierarchyPostLoad calls
@@ -233,10 +250,15 @@ struct Summary {
     // Type lines against the VM's registry (CK's own types), in a build that
     // registers types: equal in name, size, flags and DerivedFrom; differing
     // (a problem); or not registered (a type a plug-in registers), by name.
+    // The type index (CKParameterManager::ParameterGuidToType) of a line that
+    // has one (H9) against the registry's, for the registered types: equal,
+    // or differing (a problem).
     std::uint64_t type_lines = 0;
     std::uint64_t types_same = 0;
     std::uint64_t types_differ = 0;
     std::vector<std::string> types_not_builtin;
+    std::uint64_t type_index_same = 0;
+    std::uint64_t type_index_differ = 0;
 
     // The first problems (reader, pass 0, pass 1) and differences (pass 2),
     // in file order; the counts above count all of them.

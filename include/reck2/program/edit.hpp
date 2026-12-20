@@ -94,6 +94,13 @@ private:
     Module& m_;
 };
 
+// --------------------------------------------------------------- any entry
+
+// CKObject::SetName on any entry (CKObject.cpp): the name becomes `name`,
+// shared (NAMESHARED) or a copy of its own; a NULL name clears NAMESHARED.
+// False for a stale handle.
+bool set_name(Module& m, Ref entry, NameView name, bool shared);
+
 // ---------------------------------------------------------------- behaviour
 
 // block.add / block.remove: CKBehavior::AddSubBehavior, RemoveSubBehavior.

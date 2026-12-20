@@ -48,9 +48,11 @@ pg::Id<K> typed(pg::Ref r) {
 }
 
 // A new entry of `kind` that has only a name and a CK_ID: an object outside
-// the walk, of which nothing else is known. A parameter of class 3 is an
+// the walk, of which nothing else is known but, for a parameter, the type
+// its X line gives (H9; none in older files). A parameter of class 3 is an
 // output parameter, any other a local.
-pg::Ref new_named_entry(pg::Module& m, pg::Kind kind, std::uint32_t cls, const pg::Name& nm, std::uint32_t id) {
+pg::Ref new_named_entry(pg::Module& m, pg::Kind kind, std::uint32_t cls, const pg::Name& nm, std::uint32_t id,
+                        pg::Guid type) {
     const pg::Ref e = new_entry(m, kind);
     const auto name_it = [&nm, id](auto* entry) {
         *entry = {};  // nothing of what new_entry put in is known
@@ -61,10 +63,14 @@ pg::Ref new_named_entry(pg::Module& m, pg::Kind kind, std::uint32_t cls, const p
     case pg::Kind::Behavior: name_it(m.behavior_mut(typed<pg::Kind::Behavior>(e))); break;
     case pg::Kind::Io: name_it(m.io_mut(typed<pg::Kind::Io>(e))); break;
     case pg::Kind::Link: name_it(m.link_mut(typed<pg::Kind::Link>(e))); break;
-    case pg::Kind::ParamIn: name_it(m.param_in_mut(typed<pg::Kind::ParamIn>(e))); break;
+    case pg::Kind::ParamIn:
+        name_it(m.param_in_mut(typed<pg::Kind::ParamIn>(e)));
+        m.param_in_mut(typed<pg::Kind::ParamIn>(e))->type = type;
+        break;
     case pg::Kind::Param:
         name_it(m.param_mut(typed<pg::Kind::Param>(e)));
         m.param_mut(typed<pg::Kind::Param>(e))->cls = cls == 3 ? pg::ParamClass::Out : pg::ParamClass::Local;
+        m.param_mut(typed<pg::Kind::Param>(e))->type = type;
         break;
     case pg::Kind::Operation: name_it(m.operation_mut(typed<pg::Kind::Operation>(e))); break;
     case pg::Kind::Prototype: break;
@@ -341,8 +347,10 @@ bool StructureWriter::write(const std::vector<std::string>& text, Installed& out
             std::uint32_t cls = 0;
             Fields f = fields(parts, 2);
             pg::Name nm;
+            pg::Guid type;
+            const std::optional<std::string_view> type_text = f.find("type");
             if (parts[1].size() < 2 || !dec(parts[1].substr(1), id) || !dec(f.get("class"), cls) ||
-                !name(f.get("name"), nm)) {
+                !name(f.get("name"), nm) || (type_text && !guid(*type_text, type))) {
                 error = "bad X line";
                 return false;
             }
@@ -418,7 +426,7 @@ bool StructureWriter::write(const std::vector<std::string>& text, Installed& out
         if (it == vm_.objects.end()) {
             // The CK_ID goes in at once: a line fill() refuses below leaves
             // no live entry without its CK_ID's table row.
-            entry_.push_back(new_named_entry(vm_.module, kinds[n], 0, {}, id));
+            entry_.push_back(new_named_entry(vm_.module, kinds[n], 0, {}, id, {}));
             vm_.objects[id] = {entry_.back(), nullptr};
             continue;
         }
@@ -451,8 +459,12 @@ bool StructureWriter::write(const std::vector<std::string>& text, Installed& out
         if (!kind)
             continue;
         pg::Name nm;
-        name(fields(outside[k], 2).get("name"), nm);
-        const pg::Ref e = new_named_entry(vm_.module, *kind, cls, nm, id);
+        pg::Guid type;
+        Fields f = fields(outside[k], 2);
+        name(f.get("name"), nm);
+        if (const std::optional<std::string_view> t = f.find("type"))
+            guid(*t, type);
+        const pg::Ref e = new_named_entry(vm_.module, *kind, cls, nm, id, type);
         vm_.objects[id] = {e, nullptr};
         out.ref_ids.push_back(id);
     }

@@ -10,7 +10,9 @@ unless the plain interpreter is on (BMMO_CK_PLAN=0, BMMO_CK_NATIVE=0).
 The tree is a BallanceMMO checkout whose submodule/Ballanced is Ballanced with
 the experiment code of the strip-presentation branch (headless engine,
 CKContext::SetBehaviorPlanMode, native tiers). The format of the trace is in
-docs/spec/oracle-trace.md.
+docs/spec/oracle-trace.md. It also gives physics_world.cpp the switch
+BMMO_PARTICLE_LIGHT (0: no particle light update), so that run_trace.ps1 can
+export a level and a public-test replay with the same host switches.
 """
 import argparse
 import io
@@ -73,7 +75,7 @@ def main():
     root = os.path.abspath(args.tree)
     ck2 = os.path.join(root, "submodule", "Ballanced", "Source", "CK2")
     engine = os.path.join(root, "BallanceMMOServer", "sim", "headless_engine.cpp")
-    for p in (ck2, engine):
+    for p in (ck2, engine, os.path.join(root, "BallanceMMOServer", "sim", "physics_world.cpp")):
         if not os.path.exists(p):
             sys.exit("not an experiment tree (missing %s)" % p)
 
@@ -133,6 +135,22 @@ def main():
                "    if (oracleCall) CKDiagOracleCallEnd(this, result);   // DIAG ONLY: BMMO_DIAG_ORACLE\n\n"),
         after("CKBehavior::~CKBehavior() {\n",
               "    if (m_Context && m_Context->m_DiagOracle) CKDiagOracleDestroyed(this);   // DIAG ONLY: BMMO_DIAG_ORACLE\n"),
+    ])
+
+    # The public-test replay boots through physics_world, which turns the
+    # particle manager's light update on; a --level run never does. With
+    # BMMO_PARTICLE_LIGHT=0 (run_trace.ps1 sets it) both keep the full update,
+    # so the two levels are exported with the same host switches.
+    world = os.path.join(root, "BallanceMMOServer", "sim", "physics_world.cpp")
+    light = "        if (auto* particles = ParticleManager::GetManager(engine_->context())) particles->SetBmmoLightUpdate(TRUE);\n"
+    patch(world, [
+        after("#include <cstring>\n", "#include <cstdlib>   // DIAG ONLY: BMMO_PARTICLE_LIGHT\n"),
+        (light,
+         "        // DIAG ONLY (reCK2 oracle trace): BMMO_PARTICLE_LIGHT=0 keeps the full update, as a --level run has.\n"
+         "        const char* bmmoLight = std::getenv(\"BMMO_PARTICLE_LIGHT\");\n"
+         "        if (bmmoLight && std::strcmp(bmmoLight, \"0\") == 0) log(\"world: particle light update off (BMMO_PARTICLE_LIGHT=0)\");\n"
+         "        else" + light[7:],
+         "std::getenv(\"BMMO_PARTICLE_LIGHT\")"),
     ])
 
     patch(engine, [

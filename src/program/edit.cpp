@@ -219,6 +219,50 @@ void set_name(Name& field, std::uint32_t& flags, NameView value, bool shared) {
 
 }  // namespace
 
+// --------------------------------------------------------------- any entry
+
+bool set_name(Module& m, Ref entry, NameView name, bool shared) {
+    const std::optional<Kind> kind = m.kind(entry);
+    if (!kind)
+        return false;
+    switch (*kind) {
+    case Kind::Behavior: {
+        Behavior& b = *m.behavior_mut(m.as_behavior(entry));
+        set_name(b.name, b.object_flags, name, shared);
+        break;
+    }
+    case Kind::Io: {
+        Io& io = *m.io_mut(m.as_io(entry));
+        set_name(io.name, io.object_flags, name, shared);
+        break;
+    }
+    case Kind::Link: {
+        Link& l = *m.link_mut(m.as_link(entry));
+        set_name(l.name, l.object_flags, name, shared);
+        break;
+    }
+    case Kind::ParamIn: {
+        ParamIn& p = *m.param_in_mut(m.as_param_in(entry));
+        set_name(p.name, p.object_flags, name, shared);
+        break;
+    }
+    case Kind::Param: {
+        Param& p = *m.param_mut(m.as_param(entry));
+        set_name(p.name, p.object_flags, name, shared);
+        break;
+    }
+    case Kind::Operation: {
+        Operation& o = *m.operation_mut(m.as_operation(entry));
+        set_name(o.name, o.object_flags, name, shared);
+        break;
+    }
+    case Kind::Prototype:
+        return false;
+    }
+    touch_entry(m, entry);
+    return true;
+}
+
 // ---------------------------------------------------------------- behaviour
 
 bool add_sub_behavior(Module& m, BehaviorId graph, BehaviorId child) {

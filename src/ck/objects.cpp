@@ -1,12 +1,15 @@
 // Construction of the handle objects: CKObject, CKSceneObject, CKBehavior
-// (n1-handles.md H3), CKParameterOperation (H8). What is true from construction: m_Context and m_Name;
-// the context then writes the fields the program decides (the field rule at
-// the head of include/reck2/ck/context.hpp). The virtual functions no step
-// needs yet are in fatal_stubs.cpp.
+// (n1-handles.md H3), CKParameterOperation (H8), CKBeObject and CKMessage
+// (H9: a behaviour's owner, which brings its last frame messages). What is
+// true from construction: m_Context and m_Name; the context then writes the
+// fields the program decides (the field rule at the head of
+// include/reck2/ck/context.hpp). The virtual functions no step needs yet are
+// in fatal_stubs.cpp.
 
 #include <cstring>
 
 #include "CKAll.h"
+#include "reck2/ck/context.hpp"
 
 // The class ids of CKDefines.h. The headers declare these as mutable statics;
 // they are constant-initialised here and never written (CK writes them at
@@ -14,6 +17,7 @@
 CK_CLASSID CKObject::m_ClassID = CKCID_OBJECT;
 CK_CLASSID CKSceneObject::m_ClassID = CKCID_SCENEOBJECT;
 CK_CLASSID CKBehavior::m_ClassID = CKCID_BEHAVIOR;
+CK_CLASSID CKBeObject::m_ClassID = CKCID_BEOBJECT;
 CK_ID CKParameterOperation::m_ClassID = CKCID_PARAMETEROPERATION;  // the header declares it a CK_ID
 
 // CKGlobals.cpp CKStrdup / CKDeletePointer: a NULL string stays NULL, and
@@ -53,12 +57,108 @@ CK_CLASSID CKObject::GetClassID() {
     return m_ClassID;
 }
 
+// CKObject.cpp SetName, on a handle: its entry's name (Context::set_name;
+// the field rule writes m_Name back). CK returns at once when the new
+// pointer is the old one.
+void CKObject::SetName(CKSTRING Name, CKBOOL shared) {
+    if (Name == m_Name)
+        return;
+    reck2::ck::Context& context = reck2::ck::context_of(*m_Context);
+    if (const auto entry = context.entry_of(*this))
+        context.set_name(*entry, Name, shared != FALSE);
+}
+
 CKSceneObject::CKSceneObject(CKContext* Context, CKSTRING name) : CKObject(Context, name) {}
 
 CKSceneObject::~CKSceneObject() = default;
 
 CK_CLASSID CKSceneObject::GetClassID() {
     return m_ClassID;
+}
+
+// CKBeObject.cpp: no scripts, no messages, not waiting for any.
+CKBeObject::CKBeObject(CKContext* Context, CKSTRING name)
+    : CKSceneObject(Context, name),
+      m_ScriptArray(nullptr),
+      m_LastFrameMessages(nullptr),
+      m_Waiting(0),
+      m_Priority(0),
+      m_LastExecutionTime(0.0f) {}
+
+CKBeObject::~CKBeObject() {
+    RemoveAllLastFrameMessage();
+    delete m_LastFrameMessages;
+}
+
+CK_CLASSID CKBeObject::GetClassID() {
+    return m_ClassID;
+}
+
+// CKBeObject.cpp: the messages CKMessageManager delivered to the object last
+// frame, each held by one reference; whether it waits for messages is a
+// count of SetAsWaitingForMessages(TRUE) less those of FALSE, never below 0.
+int CKBeObject::GetLastFrameMessageCount() {
+    return m_LastFrameMessages ? m_LastFrameMessages->Size() : 0;
+}
+
+CKMessage* CKBeObject::GetLastFrameMessage(int pos) {
+    if (m_LastFrameMessages && pos >= 0 && pos < m_LastFrameMessages->Size())
+        return (*m_LastFrameMessages)[pos];
+    return nullptr;
+}
+
+void CKBeObject::SetAsWaitingForMessages(CKBOOL wait) {
+    if (wait)
+        ++m_Waiting;
+    else if (--m_Waiting < 0)
+        m_Waiting = 0;
+}
+
+CKERROR CKBeObject::AddLastFrameMessage(CKMessage* msg) {
+    if (!msg)
+        return CKERR_INVALIDPARAMETER;
+    if (!m_LastFrameMessages)
+        m_LastFrameMessages = new XArray<CKMessage*>();
+    if (!m_LastFrameMessages->IsHere(msg)) {
+        m_LastFrameMessages->PushBack(msg);
+        msg->AddRef();
+    }
+    return CK_OK;
+}
+
+CKERROR CKBeObject::RemoveAllLastFrameMessage() {
+    if (m_LastFrameMessages) {
+        for (XArray<CKMessage*>::Iterator it = m_LastFrameMessages->Begin(); it != m_LastFrameMessages->End(); ++it)
+            if (*it)
+                (*it)->Release();
+        m_LastFrameMessages->Resize(0);
+    }
+    return CK_OK;
+}
+
+// CKMessage.cpp: a message of no type, sent to a single object, with one
+// reference, freed by its last Release. No parameters are ever attached here.
+CKMessage::CKMessage(CKContext* context)
+    : m_RefCount(1),
+      m_MessageType(-1),
+      m_Parameters(nullptr),
+      m_SendingType(CK_MESSAGE_SINGLE),
+      m_Sender(0),
+      m_BroadcastCid(0),
+      m_Context(context) {}
+
+CKMessage::~CKMessage() = default;
+
+int CKMessage::AddRef() {
+    return ++m_RefCount;
+}
+
+int CKMessage::Release() {
+    if (--m_RefCount <= 0) {
+        delete this;
+        return 0;
+    }
+    return m_RefCount;
 }
 
 CKBehavior::CKBehavior(CKContext* Context, CKSTRING name)

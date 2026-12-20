@@ -41,10 +41,27 @@ struct MirrorItem {
     Bytes value;
 };
 
+// What a call could read outside the record (oracle-trace.md 4.2, H9): an
+// object outside the root's walk with its value when the call began, encoded
+// as its mirror item would be; the messages the block's owner received last
+// frame.
+struct Read {
+    std::uint32_t id = 0;  // CK_ID
+    Bytes value;
+};
+
+struct Messages {
+    std::uint32_t owner = 0;  // CK_ID
+    std::vector<std::int32_t> types;
+};
+
 struct Call {
     std::int32_t block = -1;  // flags item of the block; -1: outside the walk
     std::int32_t ret = 0;
     std::vector<Change> changes;
+    std::optional<std::uint32_t> dt;  // the frame time's bits, when not the record's
+    std::vector<Read> reads;
+    std::optional<Messages> messages;
 };
 
 struct Record {
@@ -52,6 +69,7 @@ struct Record {
     std::int64_t number = 0;
     std::int64_t seq = 0;
     std::uint32_t tick = 0;  // CK's main tick count when it started
+    std::optional<std::uint32_t> dt;  // the bits of CKBehaviorContext::DeltaTime (H9; none in older files)
     std::string in;
     bool has_struct = false;
     bool rewrite = false;
@@ -148,9 +166,14 @@ private:
     // real.cpp
     std::optional<std::int32_t> call_real(interp::BlockContext& ctx, const Call& c);
     std::optional<Gate> real_gate(program::BehaviorId id, const program::Behavior& block, const RealKernel& kernel,
-                                  const RealFunction& function, const Reach& reach);
+                                  const RealFunction& function, const Reach& reach, const Call& c,
+                                  const std::vector<program::Ref>& loaded);
     Reach reach(const program::Behavior& block) const;
     std::optional<Gate> outside(program::Ref entry) const;
+    std::vector<std::pair<state::ItemRef, Bytes>> load_reads(const Reach& reach, const Call& c);
+    void put_back_reads(const std::vector<std::pair<state::ItemRef, Bytes>>& reads,
+                        const std::vector<program::ParamId>& kept);
+    void rebuild_own_state(RootState& rs);
     void bind_operations(const Installed& got);
     void play_operation(value::Values& v, program::ParamId out, program::ParamInId in1, program::ParamInId in2);
     std::uint32_t bound_function(program::ParamId out) const;

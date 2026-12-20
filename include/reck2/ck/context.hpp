@@ -62,6 +62,15 @@
 // read by call_callback through the block's binding. A block whose import
 // no block of this context was bound from has no mask, so no message reaches
 // its callback.
+//
+// The world (H9). The objects that own behaviours are outside the VM; a
+// behaviour's owner (CKBehavior::GetOwner) is a world object made when first
+// asked for, a CKBeObject without an entry that holds only the messages it
+// received last frame, which whoever drives the VM gives it
+// (set_last_frame_messages), and its waiting count. The frame time blocks
+// read (CKBehaviorContext::DeltaTime) is the interpreter's
+// (Interpreter::set_delta_time), written into the shared behaviour context
+// before every block call; no clock is read.
 
 #include <cstddef>
 #include <cstdint>
@@ -79,6 +88,8 @@
 #include "reck2/vm/vm.hpp"
 
 namespace reck2::ck {
+
+class WorldObjectHandle;  // handles.hpp
 
 class Context : public CKContext {
 public:
@@ -144,6 +155,19 @@ public:
     // of type index `type`, GUID 0 for an index the manager does not have),
     // then Store::sync and the field rule.
     void set_param_in_type(program::ParamInId in, CKParameterType type, bool update_source, CKSTRING new_name);
+    // CKParameter::SetType on `p`: nothing for a type index the manager does
+    // not have; else state::set_param_type, then Store::sync and the field
+    // rule.
+    void set_param_type(program::ParamId p, CKParameterType type);
+    // CKObject::SetName on `entry` (program::set_name), then the field rule.
+    void set_name(program::Ref entry, CKSTRING name, bool shared);
+
+    // The world object of a CK_ID (see the head comment); nullptr for 0 and
+    // for a CK_ID the object table gives an entry.
+    CKBeObject* world_object(CK_ID id);
+    // CKMessageManager's delivery to `owner`'s world object: the messages it
+    // received last frame are now new ones of `types`, in that order.
+    void set_last_frame_messages(CK_ID owner, std::span<const CKMessageType> types);
 
     // The handle of an entry, made when first asked for, its fields written
     // (the field rule above). nullptr if the entry is not live, not of that
@@ -210,6 +234,7 @@ private:
     };
     std::vector<OperationType> operation_types_;                // by code
     std::map<std::uint32_t, CK_PARAMETEROPERATION> operations_;  // registry number -> the CK function
+    std::map<CK_ID, std::unique_ptr<WorldObjectHandle>> world_;  // by CK_ID, made when first asked for
 };
 
 // The reCK2 context behind a CKContext (see the head comment).

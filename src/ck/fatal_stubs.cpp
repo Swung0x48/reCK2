@@ -55,6 +55,20 @@ CKERROR CKBehavior::PrepareDependencies(CKDependenciesContext&) { fatal_stub("CK
 CKERROR CKBehavior::RemapDependencies(CKDependenciesContext&) { fatal_stub("CKBehavior::RemapDependencies"); }
 CKERROR CKBehavior::Copy(CKObject&, CKDependenciesContext&) { fatal_stub("CKBehavior::Copy"); }
 
+// CKBeObject (a world object, H9: only its last frame messages are real)
+void CKBeObject::ApplyPatchForOlderVersion(int, CKFileObject*) { fatal_stub("CKBeObject::ApplyPatchForOlderVersion"); }
+void CKBeObject::PreSave(CKFile*, CKDWORD) { fatal_stub("CKBeObject::PreSave"); }
+CKStateChunk* CKBeObject::Save(CKFile*, CKDWORD) { fatal_stub("CKBeObject::Save"); }
+CKERROR CKBeObject::Load(CKStateChunk*, CKFile*) { fatal_stub("CKBeObject::Load"); }
+void CKBeObject::PreDelete() { fatal_stub("CKBeObject::PreDelete"); }
+int CKBeObject::GetMemoryOccupation() { fatal_stub("CKBeObject::GetMemoryOccupation"); }
+CKBOOL CKBeObject::IsObjectUsed(CKObject*, CK_CLASSID) { fatal_stub("CKBeObject::IsObjectUsed"); }
+CKERROR CKBeObject::PrepareDependencies(CKDependenciesContext&) { fatal_stub("CKBeObject::PrepareDependencies"); }
+CKERROR CKBeObject::RemapDependencies(CKDependenciesContext&) { fatal_stub("CKBeObject::RemapDependencies"); }
+CKERROR CKBeObject::Copy(CKObject&, CKDependenciesContext&) { fatal_stub("CKBeObject::Copy"); }
+void CKBeObject::AddToScene(CKScene*, CKBOOL) { fatal_stub("CKBeObject::AddToScene"); }
+void CKBeObject::RemoveFromScene(CKScene*, CKBOOL) { fatal_stub("CKBeObject::RemoveFromScene"); }
+
 // CKParameterIn
 void CKParameterIn::PreSave(CKFile*, CKDWORD) { fatal_stub("CKParameterIn::PreSave"); }
 CKStateChunk* CKParameterIn::Save(CKFile*, CKDWORD) { fatal_stub("CKParameterIn::Save"); }
@@ -124,13 +138,14 @@ CKERROR CKParameterOperation::Copy(CKObject&, CKDependenciesContext&) { fatal_st
 int CKBehavior::AddOutput(CKSTRING) { fatal_stub("CKBehavior::AddOutput"); }
 CKERROR CKBehavior::DeleteOutput(int) { fatal_stub("CKBehavior::DeleteOutput"); }
 CKParameterIn* CKBehavior::CreateInputParameter(CKSTRING, CKParameterType) { fatal_stub("CKBehavior::CreateInputParameter"); }
+CKParameterIn* CKBehavior::CreateInputParameter(CKSTRING, CKGUID) { fatal_stub("CKBehavior::CreateInputParameter"); }
 CKParameterIn* CKBehavior::RemoveInputParameter(int) { fatal_stub("CKBehavior::RemoveInputParameter"); }
 CKParameterOut* CKBehavior::CreateOutputParameter(CKSTRING, CKParameterType) { fatal_stub("CKBehavior::CreateOutputParameter"); }
 CKParameterOut* CKBehavior::RemoveOutputParameter(int) { fatal_stub("CKBehavior::RemoveOutputParameter"); }
-void CKObject::SetName(CKSTRING, CKBOOL) { fatal_stub("CKObject::SetName"); }
 CKParameterType CKParameter::GetType() { fatal_stub("CKParameter::GetType"); }
-void CKParameter::SetType(CKParameterType) { fatal_stub("CKParameter::SetType"); }
-void CKParameter::SetGUID(CKGUID) { fatal_stub("CKParameter::SetGUID"); }
+// Timer's and Linear Progression's load callbacks on an instance saved by an
+// older version (none in the traces).
+void CKBehavior::SetVersion(CKDWORD) { fatal_stub("CKBehavior::SetVersion"); }
 void CKDestroyObject(CKObject*, CKDWORD, CKDependencies*) { fatal_stub("CKDestroyObject"); }
 // Op's callback (DoOp.cpp): the edited message, and the load of an instance
 // saved with two locals (none in the traces), which creates the third.
@@ -139,6 +154,7 @@ CKObject* CKContext::CreateObject(CK_CLASSID, CKSTRING, CK_OBJECTCREATION_OPTION
     fatal_stub("CKContext::CreateObject");
 }
 CKERROR CKContext::DestroyObject(CK_ID, CKDWORD, CKDependencies*) { fatal_stub("CKContext::DestroyObject"); }
+CKERROR CKContext::DestroyObject(CKObject*, CKDWORD, CKDependencies*) { fatal_stub("CKContext::DestroyObject"); }
 CKDWORD CKContext::SendInterfaceMessage(CKDWORD, CKDWORD, CKDWORD) { fatal_stub("CKContext::SendInterfaceMessage"); }
 CKGUID CKParameterOperation::GetOperationGuid() { fatal_stub("CKParameterOperation::GetOperationGuid"); }
 void CKParameterOperation::Reconstruct(CKSTRING, CKGUID, CKGUID, CKGUID, CKGUID) {
@@ -165,7 +181,6 @@ CKTimeManager* CKContext::GetTimeManager() { fatal_stub("CKContext::GetTimeManag
 CKERROR CKContext::OutputToConsoleEx(CKSTRING, ...) { fatal_stub("CKContext::OutputToConsoleEx"); }
 CKObject* CKParameter::GetOwner() { fatal_stub("CKParameter::GetOwner"); }
 CK_CLASSID CKParameterManager::TypeToClassID(CKParameterType) { fatal_stub("CKParameterManager::TypeToClassID"); }
-CKBeObject* CKBehavior::GetOwner() { fatal_stub("CKBehavior::GetOwner"); }
 CKBOOL CKBehavior::IsActive() { fatal_stub("CKBehavior::IsActive"); }
 CKBOOL CKSceneObject::IsActiveInCurrentScene() { fatal_stub("CKSceneObject::IsActiveInCurrentScene"); }
 CKBehavior* CKBeObject::GetScript(int) { fatal_stub("CKBeObject::GetScript"); }

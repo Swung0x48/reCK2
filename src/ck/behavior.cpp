@@ -143,6 +143,14 @@ CKDWORD CKBehavior::GetVersion() {
     return p ? p->version : 0;
 }
 
+// CKBehavior.cpp GetOwner: the object of m_Owner, here the world object of
+// the entry's owner CK_ID (Context::world_object; the program keeps the
+// owner, the field rule does not write m_Owner).
+CKBeObject* CKBehavior::GetOwner() {
+    const reck2::program::Behavior* b = entry_of(*this);
+    return b ? context_of(*this).world_object(b->owner_object) : nullptr;
+}
+
 int CKBehavior::CallCallbackFunction(CKDWORD Message) {
     return context_of(*this).call_callback(block_of(*this).block(), Message);
 }

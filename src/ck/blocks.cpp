@@ -18,17 +18,23 @@ CKObjectDeclaration* FillBehaviorCounterDecl();
 CKObjectDeclaration* FillBehaviorDoOperaDecl();
 CKObjectDeclaration* FillBehaviorIdentityDecl();
 CKObjectDeclaration* FillBehaviorInterpolatorDecl();
+CKObjectDeclaration* FillBehaviorLinearProgressionDecl();
 CKObjectDeclaration* FillBehaviorMiniCalculatorDecl();
 CKObjectDeclaration* FillBehaviorNopDecl();
 CKObjectDeclaration* FillBehaviorParameterSelectorDecl();
+CKObjectDeclaration* FillBehaviorPerSecondDecl();
 CKObjectDeclaration* FillBehaviorSequencerDecl();
 CKObjectDeclaration* FillBehaviorStreamingEventDecl();
+CKObjectDeclaration* FillBehaviorSwitchOnMessageDecl();
 CKObjectDeclaration* FillBehaviorSwitchOnParameterDecl();
 CKObjectDeclaration* FillBehaviorTestDecl();
 CKObjectDeclaration* FillBehaviorThresholdDecl();
+CKObjectDeclaration* FillBehaviorTimerMiniDecl();
+CKObjectDeclaration* FillBehaviorTimeTimerDecl();
 
 // Functions the callbacks swap in (Counter.cpp CounterCallBack,
-// Interpolator.cpp InterpolatorCallBack).
+// Interpolator.cpp InterpolatorCallBack, LinearProgression.cpp
+// LinearProgressionCallBack, TimeTimer.cpp TimeTimerCallBack).
 int Counter(const CKBehaviorContext& behcontext);
 int CounterV2(const CKBehaviorContext& behcontext);
 int ColorHSVInterpolator(const CKBehaviorContext& behcontext);
@@ -40,6 +46,11 @@ int InterpolatorVector(const CKBehaviorContext& behcontext);
 int Interpolator2DVector(const CKBehaviorContext& behcontext);
 int InterpolatorQuaternion(const CKBehaviorContext& behcontext);
 int InterpolatorRectangle(const CKBehaviorContext& behcontext);
+int LinearProgression(const CKBehaviorContext& behcontext);
+int LinearProgressionTimeBased(const CKBehaviorContext& behcontext);
+int LinearProgressionTimeBasedOld(const CKBehaviorContext& behcontext);
+int TimeTimer(const CKBehaviorContext& behcontext);
+int TimeTimerOld(const CKBehaviorContext& behcontext);
 
 // The operation functions RealOperations lists (ParameterOperationFunctions.cpp).
 void CKFloatAddFloatFloat(CKContext*, CKParameterOut*, CKParameterIn*, CKParameterIn*);
@@ -270,6 +281,30 @@ bool interpolates(vm::Vm& vm, pg::BehaviorId b) {
     return fits(output(vm, b, 0), Size);
 }
 
+// LinearProgression.cpp, each of its three functions: Time is copied into a
+// float or an int that starts at 0, A and B into floats that are not
+// initialised; output 0 is read into a variable that starts at 0, output 1
+// into one that is not; outputs 0 to 3 are written from variables of four
+// bytes by SetOutputParameterValue, which copies each output's own size.
+bool linear_progression_ready(vm::Vm& vm, pg::BehaviorId b) {
+    const pg::Behavior& beh = *vm.module.behavior(b);
+    if (!params_live(vm, b) || beh.input_params.size() < 3 || beh.output_params.size() < 4 ||
+        !fits(input(vm, b, 0), sizeof(float)))
+        return false;
+    for (std::size_t i = 1; i < 3; ++i) {
+        const std::optional<Bytes> v = input(vm, b, i);
+        if (!v || v->size() != sizeof(float))
+            return false;
+    }
+    const std::optional<Bytes> old = output(vm, b, 1);
+    if (!old || old->size() != sizeof(float))
+        return false;
+    for (std::size_t i = 0; i < 4; ++i)
+        if (!fits(output(vm, b, i), sizeof(float)))
+            return false;
+    return true;
+}
+
 // Mini Calculator.cpp MiniCalculator: input 0 is used without a test; a and
 // b are not initialised before inputs 1 and 2 are copied into them, as
 // floats; x is not initialised unless the operator is one of the four (a
@@ -304,6 +339,23 @@ bool parameter_selector_ready(vm::Vm& vm, pg::BehaviorId b) {
     return params_live(vm, b) && !beh.output_params.empty() && beh.inputs.size() <= beh.input_params.size();
 }
 
+// PerSecond.cpp PerSecond: for every output b, input parameter b is used
+// without a test; its real source's data is read as as many floats as output
+// b holds (GetDataSize / 4), written through output b's GetWriteDataPtr.
+bool per_second_ready(vm::Vm& vm, pg::BehaviorId b) {
+    const pg::Behavior& beh = *vm.module.behavior(b);
+    if (!params_live(vm, b) || beh.input_params.size() < beh.output_params.size())
+        return false;
+    for (std::size_t i = 0; i < beh.output_params.size(); ++i) {
+        const std::optional<Bytes> out = output(vm, b, i);
+        const std::optional<Bytes> in = input(vm, b, i);
+        const std::size_t floats = out ? out->size() / sizeof(float) : 0;
+        if (source(vm, b, i) && (!in || in->size() < floats * sizeof(float)))
+            return false;
+    }
+    return true;
+}
+
 // sequencer.cpp Sequencer2: `current` is not initialised before output 0 is
 // read into it.
 bool sequencer_ready(vm::Vm& vm, pg::BehaviorId b) {
@@ -317,6 +369,24 @@ bool sequencer_ready(vm::Vm& vm, pg::BehaviorId b) {
 bool streaming_event_ready(vm::Vm& vm, pg::BehaviorId b) {
     return vm.module.behavior(b)->inputs.size() < 32 && fits(local(vm, b, 0), sizeof(int)) &&
            fits(output(vm, b, 0), sizeof(int));
+}
+
+// SwitchOnMessage.cpp SwitchOnMessage: the owner (GetOwner) is used without
+// a test, so it must be a world object (Context::world_object: a CK_ID with
+// no row in the object table); when it received messages last frame, every
+// input parameter is copied into an int that is not initialised, so each
+// must have a source of that size (the rule does not see whether there are
+// messages).
+bool switch_on_message_ready(vm::Vm& vm, pg::BehaviorId b) {
+    const pg::Behavior& beh = *vm.module.behavior(b);
+    if (!params_live(vm, b) || beh.owner_object == 0 || vm.objects.count(beh.owner_object))
+        return false;
+    for (std::size_t i = 0; i < beh.input_params.size(); ++i) {
+        const std::optional<Bytes> v = input(vm, b, i);
+        if (!v || v->size() != sizeof(int))
+            return false;
+    }
+    return true;
 }
 
 // SwitchOnParameter.cpp SwitchOnParameter: the tester (input 0) and its real
@@ -383,6 +453,20 @@ bool threshold_ready(vm::Vm& vm, pg::BehaviorId b) {
     return fits(output(vm, b, 0), sizeof(float));
 }
 
+// TimerMini.cpp TimerMini (Delayer): Time to Wait is copied into a float
+// that starts at 0, output 0 read into one and written from one.
+bool delayer_ready(vm::Vm& vm, pg::BehaviorId b) {
+    return fits(input(vm, b, 0), sizeof(float)) && fits(output(vm, b, 0), sizeof(float));
+}
+
+// TimeTimer.cpp TimeTimer and TimeTimerOld: Duration is copied into a float
+// or an int that starts at 0; output 0 is read into a variable that starts at
+// 0 and, as output 1, written from a variable of four bytes.
+bool timer_ready(vm::Vm& vm, pg::BehaviorId b) {
+    return fits(input(vm, b, 0), sizeof(float)) && fits(output(vm, b, 0), sizeof(float)) &&
+           fits(output(vm, b, 1), sizeof(float));
+}
+
 constexpr NamedFunction CounterFunctions[] = {
     {"CounterV2", CounterV2},
     {"Counter", Counter},
@@ -400,21 +484,42 @@ constexpr NamedFunction InterpolatorFunctions[] = {
     {"InterpolatorRectangle", InterpolatorRectangle, interpolates<sizeof(VxRect)>},
 };
 
+constexpr NamedFunction LinearProgressionFunctions[] = {
+    {"LinearProgressionTimeBased", LinearProgressionTimeBased},
+    {"LinearProgressionTimeBasedOld", LinearProgressionTimeBasedOld},
+    {"LinearProgression", LinearProgression},
+};
+
+constexpr NamedFunction TimerFunctions[] = {
+    {"TimeTimer", TimeTimer},
+    {"TimeTimerOld", TimeTimerOld},
+};
+
 constexpr RealBlock RealBlockTable[] = {
     {"Logics/Behaviors/BinarySwitch.cpp", FillBehaviorBinarySwitchDecl, binary_switch_ready, {}, false},
     {"Logics/Behaviors/Calculator.cpp", FillBehaviorCalculatorDecl, calculator_ready, {}, true},
     {"Logics/Behaviors/Counter.cpp", FillBehaviorCounterDecl, counter_ready, CounterFunctions, false},
-    {"Logics/Behaviors/DoOp.cpp", FillBehaviorDoOperaDecl, op_ready, {}, true},
+    {"Logics/Behaviors/DoOp.cpp", FillBehaviorDoOperaDecl, op_ready, {}, true, true},
     {"Logics/Behaviors/Identity.cpp", FillBehaviorIdentityDecl, identity_ready, {}, false},
     {"Logics/Behaviors/Interpolator.cpp", FillBehaviorInterpolatorDecl, interpolator_ready, InterpolatorFunctions, false},
+    {"Logics/Behaviors/LinearProgression.cpp", FillBehaviorLinearProgressionDecl, linear_progression_ready,
+     LinearProgressionFunctions, false, false, needs::FrameTime},
     {"Logics/Behaviors/Mini Calculator.cpp", FillBehaviorMiniCalculatorDecl, mini_calculator_ready, {}, false},
     {"Logics/Behaviors/Nop.cpp", FillBehaviorNopDecl, nullptr, {}, false},
     {"Logics/Behaviors/ParameterSelector.cpp", FillBehaviorParameterSelectorDecl, parameter_selector_ready, {}, false},
+    {"Logics/Behaviors/PerSecond.cpp", FillBehaviorPerSecondDecl, per_second_ready, {}, false, false,
+     needs::FrameTime},
     {"Logics/Behaviors/sequencer.cpp", FillBehaviorSequencerDecl, sequencer_ready, {}, false},
     {"Logics/Behaviors/StreamingEvent.cpp", FillBehaviorStreamingEventDecl, streaming_event_ready, {}, false},
+    {"Logics/Behaviors/SwitchOnMessage.cpp", FillBehaviorSwitchOnMessageDecl, switch_on_message_ready, {}, false,
+     false, needs::LastFrameMessages},
     {"Logics/Behaviors/SwitchOnParameter.cpp", FillBehaviorSwitchOnParameterDecl, switch_on_parameter_ready, {}, false},
     {"Logics/Behaviors/Test.cpp", FillBehaviorTestDecl, test_ready, {}, false},
     {"Logics/Behaviors/Threshold.cpp", FillBehaviorThresholdDecl, threshold_ready, {}, false},
+    {"Logics/Behaviors/TimerMini.cpp", FillBehaviorTimerMiniDecl, delayer_ready, {}, false, false,
+     needs::FrameTime},
+    {"Logics/Behaviors/TimeTimer.cpp", FillBehaviorTimeTimerDecl, timer_ready, TimerFunctions, false,
+     false, needs::FrameTime},
 };
 
 // ---- RealOperations: what an operation function takes for granted, on the

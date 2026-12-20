@@ -1,9 +1,10 @@
-// The real kernels in the replay (docs/impl/n1-handles.md H4 to H7). real_gate
-// decides from the structure and the state in the store, never from the call
-// line, whether a call may run its block's real kernel; call_real runs it and
-// compares what it changed with the record (the plan's rule for every claim
-// checked against real data: the state before and after the call, the
-// difference must equal the record).
+// The real kernels in the replay (docs/impl/n1-handles.md H4 to H9). real_gate
+// decides from the structure, the state in the store and the call's input
+// lines (dt, s, msg; H9), never from its result (ret, c lines), whether a
+// call may run its block's real kernel; call_real runs it and compares what
+// it changed with the record (the plan's rule for every claim checked
+// against real data: the state before and after the call, the difference
+// must equal the record).
 
 #include <algorithm>
 #include <cstddef>
@@ -28,6 +29,8 @@ namespace {
 constexpr const char* GateTexts[] = {
     "function not listed",
     "own state lost",
+    "no frame time",
+    "no messages",
     "source in another root's walk",
     "source outside every walk",
     "an operation's rule",
@@ -59,6 +62,66 @@ std::optional<Gate> Replayer::outside(pg::Ref entry) const {
     const std::optional<std::uint32_t> id = object_id_of(vm_.module, entry);
     const auto held = id ? holding_.find(*id) : holding_.end();
     return held != holding_.end() && held->second.walk > 0 ? Gate::SourceOtherRoot : Gate::SourceUntraced;
+}
+
+// The values a call's s lines give (oracle-trace.md 4.2, H9) that the replay
+// can use, loaded into the store before the call; the store's values before
+// them are returned, so that the caller puts them back after the call. The
+// store follows a root's state only between that root's records, so a
+// call-time value left in another root's entry would show at that root's
+// next start as a change no x line explains. A value is used for an entry of
+// the call's Reach outside the executing root's walk: in another live root's
+// walk any parameter whose type is not opaque and that is not an operation's
+// output (an operation's output is what the read evaluates, not what the line
+// gives); outside every walk only such an output or local parameter (a
+// floating input parameter's own source is not known). A value the store
+// refuses is a reader problem. The X
+// line of a floating output parameter does not say who owns it: one that is
+// in fact an operation's output would give its pre-call value here, and the
+// call would then differ from its record rather than pass unseen.
+std::vector<std::pair<state::ItemRef, Bytes>> Replayer::load_reads(const Reach& reach, const Call& c) {
+    const pg::Module& m = vm_.module;
+    std::vector<pg::Ref> entries(reach.chain.begin(), reach.chain.end());
+    for (const auto& [in, source] : reach.sources)
+        entries.push_back(source);
+    std::vector<std::pair<state::ItemRef, Bytes>> before;
+    for (const pg::Ref e : entries) {
+        const std::optional<Gate> where = outside(e);
+        const std::optional<std::uint32_t> id = object_id_of(m, e);
+        if (!where || !id ||
+            std::any_of(before.begin(), before.end(), [e](const auto& b) { return b.first.entry == e; }))
+            continue;
+        const auto read = std::find_if(c.reads.begin(), c.reads.end(), [&id](const Read& r) { return r.id == *id; });
+        if (read == c.reads.end())
+            continue;
+        const pg::Param* q = m.param(m.as_param(e));
+        const auto type = q ? types_.find({q->type.d1, q->type.d2}) : types_.end();
+        const bool opaque = type != types_.end() && type->second.opaque;
+        const bool operation_output = q && (q->object_flags & pg::object_flags::ParamOutParamOp) != 0;
+        if (opaque || operation_output || (where == Gate::SourceUntraced && !q))
+            continue;
+        const state::ItemRef item{q ? (q->cls == pg::ParamClass::Out ? state::ItemKind::OutputParam
+                                                                     : state::ItemKind::LocalParam)
+                                    : state::ItemKind::InputParam,
+                                  e, {}};
+        Bytes old = state::item_value(m, vm_.store, item);
+        if (!state::load_item(m, vm_.store, item, read->value)) {
+            problem("s line of object " + std::to_string(*id) + ": the store refuses its value");
+            continue;
+        }
+        before.emplace_back(item, std::move(old));
+    }
+    return before;
+}
+
+// The values load_reads replaced, back into the store, except into `kept`:
+// after a real call, the entries it may have written (its Reach's writes),
+// which the comparison after the call covers; after a gated call nothing.
+void Replayer::put_back_reads(const std::vector<std::pair<state::ItemRef, Bytes>>& reads,
+                              const std::vector<pg::ParamId>& kept) {
+    for (const auto& [item, old] : reads)
+        if (std::find(kept.begin(), kept.end(), item.entry) == kept.end())
+            state::load_item(vm_.module, vm_.store, item, old);
 }
 
 // What a call of `block` reaches: each input parameter, the shared chain
@@ -119,10 +182,13 @@ Reach Replayer::reach(const pg::Behavior& block) const {
 // run it; when it may not, the first reason in the order of Gate among all
 // that hold. The block's function must be one its row runs (`function`: the
 // prototype's, or one the row lists, which a callback may give it, H7), and
-// its own state, if its row keeps one, must still be kept (mark_own). Of
-// what it reaches (Reach, operations included): every input parameter, each
-// one of its shared chain and its real source must be an entry of the
-// executing root's walk; an operation whose output is a source and that is
+// its own state, if its row keeps one, must still be kept (mark_own). What
+// else its row says it reads must be in the record (H9): the frame time, the
+// owner's last frame messages (for the block's own owner). Of what it
+// reaches (Reach, operations included): every input parameter, each one of
+// its shared chain and its real source must be an entry of the executing
+// root's walk, or one whose call-time value the call's s lines gave
+// (`loaded`, load_reads); an operation whose output is a source and that is
 // bound to a function RealOperations lists must meet that function's rule
 // (reck2::ck::RealOperation::ready). Of what it reads and may write: no
 // opaque type (the trace keeps only its length), every type registered (an
@@ -133,12 +199,17 @@ Reach Replayer::reach(const pg::Behavior& block) const {
 // block's own rule and that of the function it has (RealBlock::ready,
 // NamedFunction::ready): what its code takes for granted.
 std::optional<Gate> Replayer::real_gate(pg::BehaviorId id, const pg::Behavior& block, const RealKernel& kernel,
-                                        const RealFunction& function, const Reach& reach) {
+                                        const RealFunction& function, const Reach& reach, const Call& c,
+                                        const std::vector<pg::Ref>& loaded_reads) {
     const pg::Module& m = vm_.module;
     if (!function.fn)
         return Gate::FunctionNotListed;
     if (const Loaded* l = loaded(id); l && l->lost)
         return Gate::OwnStateLost;
+    if ((kernel.needs & NeedsFrameTime) && !rec_->dt)
+        return Gate::NoFrameTime;
+    if ((kernel.needs & NeedsLastFrameMessages) && (!c.messages || c.messages->owner != block.owner_object))
+        return Gate::NoMessages;
     std::optional<Gate> first;
     const auto note = [&first](Gate g) {
         if (!first || g < *first)
@@ -157,15 +228,20 @@ std::optional<Gate> Replayer::real_gate(pg::BehaviorId id, const pg::Behavior& b
         return v && !v->empty() ? std::optional<std::size_t>(v->size()) : std::nullopt;
     };
 
+    const auto away = [this, &loaded_reads](pg::Ref e) -> std::optional<Gate> {
+        if (std::find(loaded_reads.begin(), loaded_reads.end(), e) != loaded_reads.end())
+            return std::nullopt;
+        return outside(e);
+    };
     for (const pg::Ref at : reach.chain)
-        if (const std::optional<Gate> g = outside(at))
+        if (const std::optional<Gate> g = away(at))
             note(*g);
     for (const pg::ParamInId in : block.input_params)
         if (const pg::ParamIn* p = m.param_in(in); p && !vm_.types.type(p->type))
             note(Gate::TypeUnregistered);
     for (const auto& [in, source] : reach.sources) {
         const pg::Param& q = *m.param(source);
-        if (const std::optional<Gate> g = outside(source))
+        if (const std::optional<Gate> g = away(source))
             note(*g);
         if (const pg::Operation* o = m.operation(m.as_operation(q.owner));
             o && q.cls == pg::ParamClass::Out && (q.object_flags & pg::object_flags::ParamOutParamOp) != 0) {
@@ -226,9 +302,29 @@ std::optional<std::int32_t> Replayer::call_real(interp::BlockContext& ctx, const
     ++stats.calls;
     const Reach r = reach(*b);
     const RealFunction function = real_.function(k, b->function);
-    if (const std::optional<Gate> g = real_gate(id, *b, kernels[k], function, r)) {
+    // The call-time values first, so that the gate and the block's rule see
+    // what the call reads; put back after the call, or at once when it stays
+    // on the replay kernel.
+    const std::vector<std::pair<state::ItemRef, Bytes>> reads = load_reads(r, c);
+    std::vector<pg::Ref> read_entries;
+    for (const auto& [item, old] : reads)
+        read_entries.push_back(item.entry);
+    if (const std::optional<Gate> g = real_gate(id, *b, kernels[k], function, r, c, read_entries)) {
         ++stats.gated[static_cast<std::size_t>(*g)];
+        put_back_reads(reads, {});
         return std::nullopt;
+    }
+    for (const auto& [item, old] : reads) {
+        if (outside(item.entry) == Gate::SourceUntraced)
+            ++s_.reads_untraced;
+        else if (old == state::item_value(m, vm_.store, item))
+            ++s_.reads_other_root_same;
+        else
+            ++s_.reads_other_root_differ;
+    }
+    if (kernels[k].needs & NeedsLastFrameMessages) {
+        real_.set_last_frame_messages(c.messages->owner, c.messages->types);
+        ++s_.messages_given;
     }
     ++stats.run;
     auto& named = stats.functions[function.name];
@@ -346,6 +442,7 @@ std::optional<std::int32_t> Replayer::call_real(interp::BlockContext& ctx, const
         s_.propagated_items += propagated;
         s_.outside_other_root += other_root;
         s_.outside_untraced += untraced;
+        put_back_reads(reads, r.writes);
         return ret;
     }
 
@@ -358,6 +455,7 @@ std::optional<std::int32_t> Replayer::call_real(interp::BlockContext& ctx, const
         load(rs, ch.item, ch.value);
     for (const auto& [w, value] : kept)
         vm_.store.set_value_raw(w, value);
+    put_back_reads(reads, r.writes);
     return c.ret;
 }
 

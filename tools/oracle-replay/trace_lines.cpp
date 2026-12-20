@@ -121,6 +121,13 @@ std::string_view Fields::get(std::string_view key) {
     return {};
 }
 
+std::optional<std::string_view> Fields::find(std::string_view key) const {
+    for (const auto& [k, v] : kv)
+        if (k == key)
+            return v;
+    return std::nullopt;
+}
+
 Fields fields(const std::vector<std::string_view>& parts, std::size_t from) {
     Fields f;
     for (std::size_t i = from; i < parts.size(); ++i) {

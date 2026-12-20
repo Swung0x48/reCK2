@@ -30,6 +30,10 @@ bool RealKernels::load(program::BehaviorId, program::Guid) {
     return false;
 }
 
+void RealKernels::reload(program::BehaviorId) {}
+
+void RealKernels::set_last_frame_messages(std::uint32_t, std::span<const std::int32_t>) {}
+
 std::optional<std::uint32_t> RealKernels::callback_mask(program::PrototypeId) const {
     return std::nullopt;
 }

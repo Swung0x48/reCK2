@@ -66,14 +66,19 @@ set(RECK2_CK_BLOCK_SOURCES
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/hsv_rgb.cpp
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/Identity.cpp
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/Interpolator.cpp
+    ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/LinearProgression.cpp
     "${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/Mini Calculator.cpp"
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/Nop.cpp
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/ParameterSelector.cpp
+    ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/PerSecond.cpp
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/sequencer.cpp
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/StreamingEvent.cpp
+    ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/SwitchOnMessage.cpp
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/SwitchOnParameter.cpp
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/Test.cpp
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/Threshold.cpp
+    ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/TimerMini.cpp
+    ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/TimeTimer.cpp
 )
 
 # The standard operation library (n1-handles.md H8), compiled unchanged; its
@@ -131,6 +136,10 @@ add_library(reck2_ck STATIC
     $<TARGET_OBJECTS:reck2_ck_outside>
 )
 target_link_libraries(reck2_ck PUBLIC reck2 reck2_ck_headers PRIVATE reck2_ck_warnings)
+# Its own floating point (the string functions in types.cpp) unfused too.
+if(NOT MSVC)
+    target_compile_options(reck2_ck PRIVATE -ffp-contract=off)
+endif()
 
 # The inline check (n1-handles.md H5, the field rule): the handle layer never
 # writes a state bit into a handle's m_ObjectFlags, so no block of this round

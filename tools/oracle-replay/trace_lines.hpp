@@ -4,6 +4,7 @@
 // section 2). Shared by reck2-oracle-replay and reck2-proto-check.
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -40,12 +41,14 @@ std::string hex_text(std::span<const std::uint8_t> v);
 std::uint32_t u32_at(std::span<const std::uint8_t> v, std::size_t pos);
 
 // The key=value fields of a line, from position `from`, in their fixed order.
-// get() of a missing key gives an empty view and clears ok.
+// get() of a missing key gives an empty view and clears ok; find() is for a
+// key a newer exporter adds (H9), absent from older files: nullopt, ok kept.
 struct Fields {
     std::vector<std::pair<std::string_view, std::string_view>> kv;
     bool ok = true;
 
     std::string_view get(std::string_view key);
+    std::optional<std::string_view> find(std::string_view key) const;
 };
 
 Fields fields(const std::vector<std::string_view>& parts, std::size_t from);

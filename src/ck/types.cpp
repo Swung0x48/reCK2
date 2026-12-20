@@ -6,11 +6,11 @@
 // CKParameterManager::RegisterNewEnum and RegisterNewFlags, the object types
 // of the classes that give a parameter (CKPARAMETERFROMCLASS in their
 // Register functions: CK2's own and some of the render engine's,
-// n1-handles.md H8), in class id order as its class loop meets them, then the
-// two enumerations it registers last. The registration order gives the type
-// index; it is CK's up to the first render engine class left out. Types that
-// managers and building block DLLs register are not here, nor classes of
-// other plug-ins (none is known).
+// n1-handles.md H8, H9), in class id order as its class loop meets them, then
+// the two enumerations it registers last. The registration order gives the
+// type index, as CK's (the oracle traces' type lines carry CK's index, H9).
+// Types that managers and building block DLLs register are not here, nor
+// classes of other plug-ins (none is known).
 //
 // One table fills the VM's TypeRegistry (add_builtin_types); the parameter
 // manager makes its CKParameterTypeDesc records from that registry, so the
@@ -25,6 +25,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 #include "CKAll.h"
 #include "reck2/ck/context.hpp"
@@ -95,25 +96,49 @@ BuiltinType class_type(const ClassType& c, const ClassType* all, std::size_t cou
     return {c.guid, c.name, derived, Dword, 0, CopyKind::Dword, c.cid};
 }
 
-// What a sscanf "%d" or "%f" in the C locale reads at the start of `text`:
-// white space skipped, then a sign and a number in range; 0 when there is
-// none (the reference's value starts at 0). Read with std::from_chars, which
-// takes no locale; it takes no '+', so that is skipped here first. Hexadecimal
-// floats, which sscanf would read, are not; only the texts of compiled
-// blocks' defaults come here.
-template <class T>
-T scan(const char* text) {
-    std::string_view s(text);
+// White space as a sscanf format's blank or a conversion skips it (the C
+// locale's isspace).
+void skip_space(std::string_view& s) {
     while (!s.empty() && std::string_view(" \t\n\v\f\r").find(s.front()) != std::string_view::npos)
         s.remove_prefix(1);
+}
+
+// What one sscanf "%d" or "%f" in the C locale reads at the start of `s`:
+// white space skipped, then a sign and a number in range, `s` left after it;
+// nullopt when there is none (sscanf stops there). Read with std::from_chars,
+// which takes no locale; it takes no '+', so that is skipped here first.
+// Hexadecimal floats, which sscanf would read, are not; only the texts of
+// compiled blocks' defaults come here.
+template <class T>
+std::optional<T> scan_number(std::string_view& s) {
+    skip_space(s);
     if (!s.empty() && s.front() == '+') {
         s.remove_prefix(1);
         if (!s.empty() && s.front() == '-')
-            return T{};
+            return std::nullopt;
     }
     T value{};
-    std::from_chars(s.data(), s.data() + s.size(), value);  // leaves value as it is when nothing is read
+    const auto [end, error] = std::from_chars(s.data(), s.data() + s.size(), value);
+    if (error != std::errc())
+        return std::nullopt;
+    s.remove_prefix(static_cast<std::size_t>(end - s.data()));
     return value;
+}
+
+// A literal character of a sscanf format: it must come next.
+bool literal(std::string_view& s, char c) {
+    if (s.empty() || s.front() != c)
+        return false;
+    s.remove_prefix(1);
+    return true;
+}
+
+// sscanf(text, "%d") or "%f": the value read, 0 when there is none (the
+// reference's value starts at 0).
+template <class T>
+T scan(const char* text) {
+    std::string_view s(text);
+    return scan_number<T>(s).value_or(T{});
 }
 
 // CKCallbackFunctions.cpp CKIntStringFunc and CKFloatStringFunc, the reading
@@ -126,6 +151,44 @@ int scan_string_function(CKParameter* param, char* text, CKBOOL read) {
         return 0;
     if (text) {
         const T value = scan<T>(text);
+        param->SetValue(&value, 0);
+    }
+    return 0;
+}
+
+// CKCallbackFunctions.cpp CKTimeStringFunc, the reading side: sscanf(text,
+// "%fm %fs %fms") into three floats that start at 0, then
+// (minutes * 60 + seconds) * 1000 + milliseconds, written with
+// SetValue(&value, 0); no text writes nothing.
+int time_string_function(CKParameter* param, char* text, CKBOOL read) {
+    if (!param || !read)
+        return 0;
+    if (text) {
+        std::string_view s(text);
+        float part[3] = {0.0f, 0.0f, 0.0f};
+        const char units[2] = {'m', 's'};
+        for (std::size_t i = 0; i < 3; ++i) {
+            const std::optional<float> v = scan_number<float>(s);
+            if (!v)
+                break;
+            part[i] = *v;
+            if (i == 2 || !literal(s, units[i]))
+                break;
+        }
+        const float ms = (part[0] * 60.0f + part[1]) * 1000.0f + part[2];
+        param->SetValue(&ms, 0);
+    }
+    return 0;
+}
+
+// CKCallbackFunctions.cpp CKPercentageStringFunc, the reading side:
+// sscanf(text, "%f%%") into a float that starts at 0, times 0.01f, written
+// with SetValue(&value, 0); no text writes nothing.
+int percentage_string_function(CKParameter* param, char* text, CKBOOL read) {
+    if (!param || !read)
+        return 0;
+    if (text) {
+        const float value = scan<float>(text) * 0.01f;
         param->SetValue(&value, 0);
     }
     return 0;
@@ -156,12 +219,15 @@ struct StringFunction {
 };
 
 // The types a compiled block's prototype gives a default text for (an output
-// or local parameter of Counter, Streaming Event, Switch On Parameter, and
-// Interpolator's setting).
+// or local parameter of Counter, Streaming Event, Switch On Parameter,
+// Interpolator's and Linear Progression's settings, the outputs of Delayer,
+// Timer and Linear Progression).
 const StringFunction StringFunctions[] = {
     {CKPGUID_INT, scan_string_function<int>},
     {CKPGUID_FLOAT, scan_string_function<float>},
     {CKPGUID_BOOL, bool_string_function},
+    {CKPGUID_TIME, time_string_function},
+    {CKPGUID_PERCENTAGE, percentage_string_function},
 };
 
 }  // namespace
@@ -233,23 +299,24 @@ void add_builtin_types(value::TypeRegistry& types) {
     // engine class registers its parameter type with the same macro in its
     // Register (Ballanced's RenderEngine, RCK*::Register; its name is its
     // GetClassName); the class ids, parents and GUIDs are the headers'
-    // (CKDefines.h, CKEnums.h). Of the render engine's classes only those
-    // whose type the oracle traces show (n1-handles.md H8: a row is written
-    // from the headers and the macro, and registered once a type line agrees
-    // with it field by field) and the two ancestors their DerivedFrom names
-    // (Render Object, Sprite) are here; CK's loop also meets the others, so
-    // from Kinematic Chain on the type indices are not CK's.
+    // (CKDefines.h, CKEnums.h). All of the render engine's classes with a
+    // parameter type are here (n1-handles.md H8, H9) except Keyed Animation
+    // and Grid: they register the GUID of Animation and of 3D Entity, which
+    // CKParameterManager::RegisterParameterType refuses before it takes a
+    // slot, so they have no type and take no index.
     const ClassType classes[] = {
         {CKCID_OBJECT, CKPGUID_OBJECT, "Basic Object"},
         {CKCID_STATE, CKPGUID_STATE, "State"},
         {CKCID_BEHAVIOR, CKPGUID_BEHAVIOR, "Behavior"},
         {CKCID_SCENE, CKPGUID_SCENE, "Scene"},
         {CKCID_SCENEOBJECT, CKPGUID_SCENEOBJECT, "Scene Object"},
+        {CKCID_KINEMATICCHAIN, CKPGUID_KINEMATICCHAIN, "Kinematic Chain"},
         {CKCID_OBJECTANIMATION, CKPGUID_OBJECTANIMATION, "ObjectAnimation"},
         {CKCID_ANIMATION, CKPGUID_ANIMATION, "Animation"},
         {CKCID_BEOBJECT, CKPGUID_BEOBJECT, "Behavioral Object"},
         {CKCID_SYNCHRO, CKPGUID_SYNCHRO, "Synchronization Object"},
         {CKCID_LEVEL, CKPGUID_LEVEL, "Level"},
+        {CKCID_PLACE, CKPGUID_PLACE, "Place"},
         {CKCID_GROUP, CKPGUID_GROUP, "Group"},
         {CKCID_SOUND, CKPGUID_SOUND, "Sound"},
         {CKCID_WAVESOUND, CKPGUID_WAVESOUND, "Wave Sound"},
@@ -262,12 +329,19 @@ void add_builtin_types(value::TypeRegistry& types) {
         {CKCID_MESH, CKPGUID_MESH, "Mesh"},
         {CKCID_3DENTITY, CKPGUID_3DENTITY, "3D Entity"},
         {CKCID_CAMERA, CKPGUID_CAMERA, "Camera"},
+        {CKCID_TARGETCAMERA, CKPGUID_TARGETCAMERA, "Target Camera"},
+        {CKCID_CURVEPOINT, CKPGUID_CURVEPOINT, "Curve Point"},
+        {CKCID_SPRITE3D, CKPGUID_SPRITE3D, "3D Sprite"},
         {CKCID_LIGHT, CKPGUID_LIGHT, "Light"},
+        {CKCID_TARGETLIGHT, CKPGUID_TARGETLIGHT, "Target Light"},
+        {CKCID_CHARACTER, CKPGUID_CHARACTER, "Character"},
         {CKCID_3DOBJECT, CKPGUID_OBJECT3D, "3D Object"},
+        {CKCID_BODYPART, CKPGUID_BODYPART, "BodyPart"},
         {CKCID_CURVE, CKPGUID_CURVE, "Curve"},
         {CKCID_RENDEROBJECT, CKPGUID_RENDEROBJECT, "Render Object"},
         {CKCID_CRITICALSECTION, CKPGUID_CRITICALSECTION, "Critical Section"},
         {CKCID_DATAARRAY, CKPGUID_DATAARRAY, "Array"},
+        {CKCID_PATCHMESH, CKPGUID_PATCHMESH, "Patch Mesh"},
     };
     const BuiltinType last[] = {
         enumeration(CKPGUID_CLASSID, "Registered Class"),

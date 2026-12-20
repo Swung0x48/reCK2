@@ -6,6 +6,8 @@
 // rule writes (Context::sync, context.cpp). A building block sees the header
 // class and its layout.
 
+#include <cstddef>
+
 #include "CKAll.h"
 
 namespace reck2::ck {
@@ -48,6 +50,28 @@ public:
     CKParameterIn*& in2() { return m_In2; }
     CKParameterOut*& out() { return m_Out; }
     CKGUID& guid() { return m_OperationGuid; }
+};
+
+// A world object a behaviour names as its owner (H9; CKBehavior::GetOwner,
+// Context::world_object): a CKBeObject with no entry, whose only state is the
+// messages it received last frame, which whoever drives the VM gives it
+// (CKMessageManager delivers them in CK: RemoveAllLastFrameMessage, then
+// AddLastFrameMessage per message), and the waiting count of
+// SetAsWaitingForMessages.
+class WorldObjectHandle final : public CKBeObject {
+public:
+    WorldObjectHandle(CKContext* context, CK_ID id) : CKBeObject(context, nullptr) { m_ID = id; }
+
+    // The message types of last frame, in their order, each a new message.
+    void set_last_frame_messages(const CKMessageType* types, std::size_t count) {
+        RemoveAllLastFrameMessage();
+        for (std::size_t i = 0; i < count; ++i) {
+            CKMessage* msg = new CKMessage(m_Context);
+            msg->SetMsgType(types[i]);
+            AddLastFrameMessage(msg);
+            msg->Release();
+        }
+    }
 };
 
 }  // namespace reck2::ck

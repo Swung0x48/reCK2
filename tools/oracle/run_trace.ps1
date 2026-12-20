@@ -8,7 +8,8 @@
 # The SimTool and its DLLs are copied to <OutDir>\bin first, because other work rebuilds the tree. The trace
 # is <OutDir>\<Name>.trace, the tool's output <Name>.out / .err. The plain interpreter is switched on
 # (BMMO_CK_PLAN=0, BMMO_CK_NATIVE=0). BMMO_DIAG_SRAND=12345 asks for a fixed CRT rand seed; it only takes effect
-# in a tree that has that diagnostic.
+# in a tree that has that diagnostic. BMMO_PARTICLE_LIGHT=0 keeps the particles' full update in both kinds of run
+# (apply_oracle_trace.py), so a level and a public-test replay are exported with the same host switches.
 param([Parameter(Mandatory)][string]$Tree,
       [Parameter(Mandatory)][string]$GameRoot,
       [Parameter(Mandatory)][string]$OutDir,
@@ -30,12 +31,13 @@ $exe = Join-Path $bin 'BallanceMMOSimTool.exe'
 $trace = Join-Path $OutDir "$Name.trace"
 if ($Level -gt 0) { $a = "--root `"$GameRoot`" --level $Level --ticks $Ticks" }
 else { $a = "--root `"$GameRoot`" --replay-session `"$Journal`" --ticks $Ticks --report-every 50000" }
-$env:BMMO_CK_PLAN = '0'; $env:BMMO_CK_NATIVE = '0'; $env:BMMO_DIAG_SRAND = '12345'; $env:BMMO_DIAG_ORACLE = $trace
+$env:BMMO_CK_PLAN = '0'; $env:BMMO_CK_NATIVE = '0'; $env:BMMO_DIAG_SRAND = '12345'; $env:BMMO_PARTICLE_LIGHT = '0'
+$env:BMMO_DIAG_ORACLE = $trace
 try {
   $p = Start-Process -FilePath $exe -ArgumentList $a -WorkingDirectory $OutDir -NoNewWindow -PassThru `
          -RedirectStandardOutput (Join-Path $OutDir "$Name.out") -RedirectStandardError (Join-Path $OutDir "$Name.err")
 } finally {
-  Remove-Item Env:BMMO_CK_PLAN, Env:BMMO_CK_NATIVE, Env:BMMO_DIAG_SRAND, Env:BMMO_DIAG_ORACLE -ErrorAction SilentlyContinue
+  Remove-Item Env:BMMO_CK_PLAN, Env:BMMO_CK_NATIVE, Env:BMMO_DIAG_SRAND, Env:BMMO_PARTICLE_LIGHT, Env:BMMO_DIAG_ORACLE -ErrorAction SilentlyContinue
 }
 $null = $p.Handle
 if ($Cpu -ge 0) { $p.ProcessorAffinity = [IntPtr](1L -shl $Cpu) }

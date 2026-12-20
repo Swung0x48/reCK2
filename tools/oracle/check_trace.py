@@ -7,7 +7,9 @@ For every root: start from the mirror of its struct block, apply every
 recorded change in order (x, c, p and tail lines), and compare with the
 closing mirror. A difference means the exporter or this reader is wrong, not
 the scheduler (n1-core.md S9). Also compares its own counts with the stats
-line. Prints the counts and every problem found.
+line. The lines a newer exporter adds after a call line (dt, s, msg; H9) must
+follow a call, and an s line must name an object outside the root's current
+structure. Prints the counts and every problem found.
 Format: docs/spec/oracle-trace.md.
 """
 import sys
@@ -21,7 +23,9 @@ def main():
     dropped = set()
     finished = set()    # roots that had their final
     counts = dict(roots=0, execs=0, calls=0, calls_outside=0, rewrites=0, breaks=0, edited=0,
-                  drops=0, gone=0, untraced=0, finals=0, finals_ok=0, finals_none=0, changes=0)
+                  drops=0, gone=0, untraced=0, finals=0, finals_ok=0, finals_none=0, changes=0,
+                  reads=0, messages=0, calltimes=0)
+    walk_ids = {}   # root -> CK_IDs of the entries of its last structure block
     problems = []
     header = []
     stats = None
@@ -39,6 +43,7 @@ def main():
     cur = None          # root of the open record
     cur_kind = None     # 'exec', 'tail' or 'final'
     cur_broken = False  # the open record had a break line
+    after_call = False  # the last line of the open record was a call line or one that follows it
     final_root = None
     final_items = None
 
@@ -80,6 +85,8 @@ def main():
             continue
         parts = line.split("\t")
         tag = parts[0]
+        follows_call = after_call
+        after_call = tag in ("call", "dt", "s", "msg")
         if tag in ("reck2-oracle-trace", "switch", "env", "sort"):
             header.append(line)
         elif tag == "max_iteration":
@@ -100,8 +107,13 @@ def main():
         elif tag == "struct":
             if parts[1] == "rewrite":
                 counts["rewrites"] += 1
+            ids = set()
             while lines[i] != "endstruct":
                 i += 1
+                f = lines[i].split("\t")
+                if len(f) > 2 and f[0] != "X" and f[2].startswith("id="):
+                    ids.add(int(f[2][3:]))
+            walk_ids[cur] = ids
             vals, ks, nxt = read_mirror(i + 1, i + 2)
             state[cur], kinds[cur] = vals, ks
             i = nxt
@@ -117,6 +129,12 @@ def main():
                 counts["calls_outside"] += 1
             elif state.get(cur) is not None and kinds[cur][item] != 0:
                 problem(lineno, "call names item %d, which is not a behaviour" % item)
+        elif tag in ("dt", "s", "msg"):
+            if not follows_call or cur_kind != "exec":
+                problem(lineno, "%s line not after a call line" % tag)
+            counts[{"dt": "calltimes", "s": "reads", "msg": "messages"}[tag]] += 1
+            if tag == "s" and int(parts[1]) in walk_ids.get(cur, ()):
+                problem(lineno, "s line for CK_ID %s, an entry of the root's structure" % parts[1])
         elif tag == "break":
             counts["breaks"] += 1
             cur_broken = True

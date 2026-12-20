@@ -12,6 +12,10 @@
 // return value and the mirror items it changed, and what the whole execution
 // changed. The structure of a root is written when it is first executed and
 // again before any execution at which it differs from the last one written.
+// Each record also carries the frame time the blocks read
+// (CKBehaviorContext::DeltaTime), and each block call the values it can read
+// from outside the root's walk and, for a message receiver, the types of the
+// messages its owner received last frame.
 
 #include "CKContext.h"
 #include "CKBehavior.h"
@@ -20,6 +24,7 @@
 #include "CKBehaviorManager.h"
 #include "CKBehaviorPrototype.h"
 #include "CKBeObject.h"
+#include "CKMessage.h"
 #include "CKGlobals.h"
 #include "CKParameter.h"
 #include "CKParameterIn.h"
@@ -119,6 +124,12 @@ void AppendName(std::string &out, const char *name) {
 
 void AppendGuid(std::string &out, CKGUID g) { AppendF(out, "%08x:%08x", (unsigned)g.d1, (unsigned)g.d2); }
 
+CKDWORD FloatBits(float f) {
+    CKDWORD v;
+    memcpy(&v, &f, 4);
+    return v;
+}
+
 struct Root {
     int num = 0;
     CK_ID id = 0;
@@ -139,6 +150,10 @@ struct Open {
     long long seq;
     std::string buf;
     std::string startStruct;
+    std::unordered_set<const void *> walk;   // the entries of startStruct (only compared, never followed)
+    CKDWORD dt = 0;                          // the bits of DeltaTime when the record began
+    std::string callExtra;                   // the lines of the open block call that follow its call line
+    int extraReads = 0, extraMessages = 0, extraTimes = 0;   // ... by kind, counted when written
     Mirror pre, cur, tmp;
     Mirror recon;     // pre with every recorded call change applied: what the records say so far
     int depth = 0;    // block calls open in this record (only depth 0 -> 1 is recorded)
@@ -162,6 +177,7 @@ struct CKDiagOracle {
     int maxIteration = -1;   // the behaviour manager's iteration limit last written
     long long seq = 0;
     long long nExecs = 0, nCalls = 0, nRewrites = 0, nBreaks = 0, nEdited = 0, nDrops = 0, nGone = 0, nUntraced = 0;
+    long long nReads = 0, nMessages = 0, nCallTimes = 0;
 
     // scratch for the walks
     std::unordered_set<CKBehavior *> reached;
@@ -188,6 +204,9 @@ struct CKDiagOracle {
     void RefList(std::string &out, const char *key, XObjectPointerArray &list);
     void Type(std::string &out, CKParameterTypeDesc *t, CKGUID g);
     void Common(std::string &out, CKObject *o, CKDWORD programFlags);
+
+    void CallLines(Open &x, CKBehavior *b);
+    void ReadLine(Open &x, CKObject *o, std::vector<CKObject *> &seen);
 
     void WriteMirror(std::string &out, const char *tag, const Mirror &m);
     void WriteDiff(std::string &out, char tag, const Mirror &from, const Mirror &to, Mirror *recon = nullptr);
@@ -486,7 +505,89 @@ void CKDiagOracle::Structure(CKBehavior *root, std::string &out) {
         CKObject *o = externals[k];
         AppendF(out, "X\tx%u\tclass=%d\tname=", (unsigned)o->GetID(), (int)o->GetClassID());
         AppendName(out, o->GetName());
+        // A parameter's type, which a reader cannot learn from any walk when
+        // no root's walk has the object.
+        if (o->GetClassID() == CKCID_PARAMETERIN) {
+            CKParameterIn *p = (CKParameterIn *)o;
+            Type(out, ctx->GetParameterManager()->GetParameterTypeDescription(p->GetGUID()), p->GetGUID());
+        } else if (CKIsChildClassOf(o, CKCID_PARAMETER)) {
+            CKParameter *p = (CKParameter *)o;
+            Type(out, p->GetParameterType(), p->GetGUID());
+        }
         out += '\n';
+    }
+}
+
+// ---- what a block call reads from outside the record ----------------------------
+
+// One `s` line: an object a call can read that the root's walk does not have,
+// with its value when the call begins, encoded as its mirror item would be
+// (the state bits of an input parameter; the state bits and value bytes, or
+// the length for an opaque type, of an output or local parameter).
+void CKDiagOracle::ReadLine(Open &x, CKObject *o, std::vector<CKObject *> &seen) {
+    if (!o || x.walk.count(o) || std::find(seen.begin(), seen.end(), o) != seen.end()) return;
+    seen.push_back(o);
+    Mirror m;
+    if (o->GetClassID() == CKCID_PARAMETERIN) ParamInItem(m, kParamIn, (CKParameterIn *)o);
+    else ParamItem(m, kOut, (CKParameter *)o);
+    AppendF(x.callExtra, "s\t%u\t", (unsigned)o->GetID());
+    AppendHex(x.callExtra, m.bytes.data(), (unsigned)m.bytes.size());
+    x.callExtra += '\n';
+    ++x.extraReads;
+}
+
+// The lines that follow a block call's `call` line, taken when the call
+// begins: the frame time when it is not the record's; every object the call
+// can read outside the root's walk (`s`): each input parameter, the shared
+// chain CKParameterIn::GetRealSource walks from it and its real source, and,
+// for a real source that is an operation's output, the same for the
+// operation's two inputs (the read evaluates the operation, whose function
+// reads its inputs this way); and for a message receiver
+// (CKBEHAVIOR_MESSAGERECEIVER), the types of the messages its owner received
+// last frame (`msg`; CKBeObject::GetLastFrameMessage). Values are read
+// without update, so no operation runs.
+void CKDiagOracle::CallLines(Open &x, CKBehavior *b) {
+    x.callExtra.clear();
+    x.extraReads = x.extraMessages = x.extraTimes = 0;
+    const CKDWORD dt = FloatBits(ctx->m_BehaviorContext.DeltaTime);
+    if (dt != x.dt) {
+        x.callExtra += "dt\t";
+        AppendHex(x.callExtra, (const unsigned char *)&dt, 4);
+        x.callExtra += '\n';
+        ++x.extraTimes;
+    }
+    std::vector<CKParameterIn *> inputs;
+    for (int i = 0; i < b->m_InParameter.Size(); ++i)
+        if (b->m_InParameter[i]) inputs.push_back((CKParameterIn *)b->m_InParameter[i]);
+    std::vector<CKObject *> seen, ops;
+    for (size_t i = 0; i < inputs.size(); ++i) {
+        CKParameterIn *p = inputs[i];
+        for (int steps = 0; p && steps < 1000; ++steps) {
+            ReadLine(x, p, seen);
+            p = p->GetSharedSource();
+        }
+        CKParameter *source = inputs[i]->GetRealSource();
+        if (!source) continue;
+        ReadLine(x, source, seen);
+        CKObject *owner = source->GetClassID() == CKCID_PARAMETEROUT ? source->GetOwner() : nullptr;
+        if (!owner || owner->GetClassID() != CKCID_PARAMETEROPERATION) continue;
+        if (std::find(ops.begin(), ops.end(), owner) != ops.end()) continue;
+        ops.push_back(owner);
+        CKParameterOperation *op = (CKParameterOperation *)owner;
+        if (op->GetInParameter1()) inputs.push_back(op->GetInParameter1());
+        if (op->GetInParameter2()) inputs.push_back(op->GetInParameter2());
+    }
+    if (b->m_Flags & CKBEHAVIOR_MESSAGERECEIVER) {
+        CKBeObject *owner = b->GetOwner();
+        const int n = owner ? owner->GetLastFrameMessageCount() : 0;
+        AppendF(x.callExtra, "msg\t%u\t", owner ? (unsigned)owner->GetID() : 0u);
+        if (!n) x.callExtra += '-';
+        for (int i = 0; i < n; ++i) {
+            CKMessage *msg = owner->GetLastFrameMessage(i);
+            AppendF(x.callExtra, i ? ",%d" : "%d", msg ? (int)msg->GetMsgType() : -1);
+        }
+        x.callExtra += '\n';
+        ++x.extraMessages;
     }
 }
 
@@ -502,7 +603,7 @@ void CKDiagOracle::WriteTypes() {
         AppendName(out, t->TypeName.Str());
         AppendF(out, "\tsize=%d\tflags=%x\tderived=", t->DefaultSize, (unsigned)t->dwFlags);
         AppendGuid(out, t->DerivedFrom);
-        AppendF(out, "\topaque=%d\n", IsOpaque(t) ? 1 : 0);
+        AppendF(out, "\topaque=%d\tindex=%d\n", IsOpaque(t) ? 1 : 0, (int)ctx->GetParameterManager()->ParameterGuidToType(t->Guid));
     }
     if (!out.empty()) fwrite(out.data(), 1, out.size(), f);
 }
@@ -663,13 +764,21 @@ bool CKDiagOracleRootBegin(CKBehavior *beh) {
     AppendF(x.buf, "exec\t%d\t%lld\tseq=%lld\ttick=%u\tin=", r->num, r->execs, x.seq, o->Tick());
     if (o->stack.size() > 1) {
         const Open &parent = o->stack[o->stack.size() - 2];
-        AppendF(x.buf, "%lld/%d\n", parent.seq, parent.depth > 0 ? parent.calls + 1 : -1);   // the call in progress gets the next number
+        AppendF(x.buf, "%lld/%d", parent.seq, parent.depth > 0 ? parent.calls + 1 : -1);   // the call in progress gets the next number
     } else {
-        x.buf += "-\n";
+        x.buf += '-';
     }
+    // The frame time every block of this execution reads (CKBehaviorManager
+    // writes it before its pass; a root the host executes itself sees the
+    // last value written), as the bytes of the float.
+    x.dt = FloatBits(o->ctx->m_BehaviorContext.DeltaTime);
+    x.buf += "\tdt=";
+    AppendHex(x.buf, (const unsigned char *)&x.dt, 4);
+    x.buf += '\n';
     o->Walk(beh, x.pre);
     o->Structure(beh, x.startStruct);
     o->WriteTypes();
+    for (const auto &e : o->entries) x.walk.insert(e.first);
     if (!r->hasStruct || r->force || x.startStruct != r->structure) {
         AppendF(x.buf, "struct\t%s\n", r->hasStruct ? "rewrite" : "first");
         if (r->hasStruct) ++o->nRewrites;
@@ -706,6 +815,7 @@ bool CKDiagOracleCallBegin(CKBehavior *beh) {
     Open &x = o->stack.back();
     if (x.depth++ > 0 || x.broken) return true;   // part of an outer call, or nothing more is recorded
     o->Walk(x.beh, x.cur);
+    o->CallLines(x, beh);
     return true;
 }
 
@@ -726,6 +836,10 @@ void CKDiagOracleCallEnd(CKBehavior *beh, int result) {
     AppendF(x.buf, "call\t%d\t%d\tret=%x", x.calls, item, (unsigned)result);
     if (item < 0) AppendF(x.buf, "\tid=%u", (unsigned)beh->GetID());
     x.buf += '\n';
+    x.buf += x.callExtra;
+    o->nReads += x.extraReads;
+    o->nMessages += x.extraMessages;
+    o->nCallTimes += x.extraTimes;
     o->Walk(x.beh, x.tmp);
     if (!SameLayout(x.cur, x.tmp)) {
         o->Break(x, "the structure changed in this block call");
@@ -773,7 +887,8 @@ void CKContext::DiagOracleEnable(const char *path) {
     o->f = f;
     std::string out = "reck2-oracle-trace\t1\n";
     AppendF(out, "switch\tplan_mode=%d\tnative_mode=%d\n", plan, native);
-    const char *envs[] = {"BMMO_CK_PLAN", "BMMO_CK_NATIVE", "BMMO_CK_NATIVE_OPT", "BMMO_WORK_CUTS", "BMMO_REUSE_KEPT", "BMMO_DIAG_SRAND"};
+    const char *envs[] = {"BMMO_CK_PLAN", "BMMO_CK_NATIVE", "BMMO_CK_NATIVE_OPT", "BMMO_WORK_CUTS", "BMMO_REUSE_KEPT", "BMMO_DIAG_SRAND",
+                          "BMMO_PARTICLE_LIGHT"};
     for (const char *e : envs) {
         const char *v = getenv(e);
         AppendF(out, "env\t%s\t", e);
@@ -813,8 +928,9 @@ void CKContext::DiagOracleClose() {
         }
         o->WriteFinal(*r, "last");
     }
-    fprintf(o->f, "stats\troots=%d\texecs=%lld\tcalls=%lld\trewrites=%lld\tbreaks=%lld\tedited=%lld\tdrops=%lld\tgone=%lld\tuntraced=%lld\nendtrace\n",
-            o->nextRoot, o->nExecs, o->nCalls, o->nRewrites, o->nBreaks, o->nEdited, o->nDrops, o->nGone, o->nUntraced);
+    fprintf(o->f, "stats\troots=%d\texecs=%lld\tcalls=%lld\trewrites=%lld\tbreaks=%lld\tedited=%lld\tdrops=%lld\tgone=%lld\tuntraced=%lld\treads=%lld\tmessages=%lld\tcalltimes=%lld\nendtrace\n",
+            o->nextRoot, o->nExecs, o->nCalls, o->nRewrites, o->nBreaks, o->nEdited, o->nDrops, o->nGone, o->nUntraced,
+            o->nReads, o->nMessages, o->nCallTimes);
     fclose(o->f);
     delete o;
     m_DiagOracle = nullptr;

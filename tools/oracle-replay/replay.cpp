@@ -1,6 +1,7 @@
 #include "replay.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <cstdio>
 #include <map>
@@ -28,6 +29,48 @@ namespace {
 // Mirror item kinds whose value is a parameter value (graph-bytecode.md 8.2).
 bool is_value_kind(int kind) {
     return kind == 3 || kind == 4 || kind == 6;
+}
+
+// A frame time as the file writes it: the four bytes of the float.
+bool frame_time(std::string_view s, std::uint32_t& bits) {
+    Bytes b;
+    if (!bytes(s, b) || b.size() != 4)
+        return false;
+    bits = u32_at(b, 0);
+    return true;
+}
+
+// A line a newer exporter writes after a call line (H9: dt, s, msg), into
+// that call; false when it is malformed.
+bool read_call_input(const std::vector<std::string_view>& parts, Call& c) {
+    const std::string_view tag = parts[0];
+    if (tag == "dt") {
+        std::uint32_t bits = 0;
+        if (parts.size() != 2 || !frame_time(parts[1], bits))
+            return false;
+        c.dt = bits;
+        return true;
+    }
+    if (tag == "s") {
+        Read read;
+        if (parts.size() != 3 || !dec(parts[1], read.id) || !bytes(parts[2], read.value))
+            return false;
+        c.reads.push_back(std::move(read));
+        return true;
+    }
+    Messages msg;
+    if (parts.size() != 3 || !dec(parts[1], msg.owner))
+        return false;
+    if (parts[2] != "-") {
+        for (const std::string_view t : split(parts[2], ',')) {
+            std::int32_t type = 0;
+            if (!dec(t, type))
+                return false;
+            msg.types.push_back(type);
+        }
+    }
+    c.messages = std::move(msg);
+    return true;
 }
 
 }  // namespace
@@ -112,6 +155,14 @@ bool Replayer::read_record(const std::vector<std::string_view>& head, Record& r)
     }
     r.root = static_cast<int>(root);
     r.in = std::string(f.get("in"));
+    if (const std::optional<std::string_view> dt = f.find("dt")) {
+        std::uint32_t bits = 0;
+        if (!frame_time(*dt, bits)) {
+            problem("bad exec line");
+            return false;
+        }
+        r.dt = bits;
+    }
     while (next()) {
         const std::vector<std::string_view> parts = split(line_, '\t');
         const std::string_view tag = parts[0];
@@ -149,6 +200,11 @@ bool Replayer::read_record(const std::vector<std::string_view>& head, Record& r)
             if (c.ret != 0 && c.ret != 1)
                 ++s_.calls_other_ret;
             r.calls.push_back(std::move(c));
+        } else if (tag == "dt" || tag == "s" || tag == "msg") {
+            if (r.calls.empty() || !read_call_input(parts, r.calls.back())) {
+                problem("bad " + std::string(tag) + " line, or one before any call");
+                return false;
+            }
         } else if (tag == "break") {
             r.broken = true;
         } else if (tag == "edited") {
@@ -259,8 +315,15 @@ std::int32_t Replayer::on_call(interp::BlockContext& ctx) {
     }
     ++cursor_;
     ++s_.calls_checked;
-    if (const std::optional<std::int32_t> ret = call_real(ctx, c))
-        return *ret;
+    if (c.dt) {
+        ++s_.call_times;
+        vm_.interp.set_delta_time(std::bit_cast<float>(*c.dt));
+    }
+    const std::optional<std::int32_t> real = call_real(ctx, c);
+    if (c.dt)
+        vm_.interp.set_delta_time(std::bit_cast<float>(rec_->dt.value_or(0)));
+    if (real)
+        return *real;
     for (const Change& ch : c.changes) {
         if (!load(*root_, ch.item, ch.value)) {
             diverged_ = true;
@@ -287,7 +350,8 @@ void Replayer::sync_handles() {
 // A type line against the VM's registry, in a build that registers types
 // (CK's own, n1-handles.md H5): the same name, DefaultSize, dwFlags and
 // DerivedFrom, or a difference (a problem); a GUID the registry does not
-// have is a type a plug-in registers, listed by name.
+// have is a type a plug-in registers, listed by name. A line with an index
+// (H9) also has CK's type index, which must be the registry's.
 void Replayer::check_type(pg::Guid g, Fields& f) {
     if (vm_.types.count() == 0)
         return;
@@ -299,6 +363,18 @@ void Replayer::check_type(pg::Guid g, Fields& f) {
         s_.types_not_builtin.push_back(nm ? *nm : std::string("NULL"));
         return;
     }
+    char id[24];
+    std::snprintf(id, sizeof id, "%08x:%08x", g.d1, g.d2);
+    if (const std::optional<std::string_view> index_text = f.find("index")) {
+        std::int32_t index = -1;
+        if (dec(*index_text, index) && index == vm_.types.index_of(g)) {
+            ++s_.type_index_same;
+        } else {
+            ++s_.type_index_differ;
+            problem(std::string("type ") + id + " (\"" + t->name + "\") has CK's index " + std::string(*index_text) +
+                    ", the registry's " + std::to_string(vm_.types.index_of(g)));
+        }
+    }
     std::uint32_t size = 0;
     std::uint32_t flags = 0;
     pg::Guid derived;
@@ -308,8 +384,6 @@ void Replayer::check_type(pg::Guid g, Fields& f) {
         return;
     }
     ++s_.types_differ;
-    char id[24];
-    std::snprintf(id, sizeof id, "%08x:%08x", g.d1, g.d2);
     problem(std::string("type ") + id + " (\"" + t->name + "\") differs from CK's own: name, size, flags or DerivedFrom");
 }
 
@@ -486,11 +560,13 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
 
     // Own state of blocks loaded before (n1-handles.md H7): after a rewrite of
     // the root it is not trusted (Calculator rebuilds its tree only when the
-    // expression changes, so restored state would never rebuild it).
+    // expression changes, so restored state would never rebuild it), unless
+    // its row rebuilds it with a second load message (H9, below).
     mark_own(rs);
     if (r.rewrite)
         for (const pg::BehaviorId b : rs.own_of)
-            if (vm_.module.behavior(b))
+            if (const pg::Behavior* beh = vm_.module.behavior(b);
+                beh && !real_.kernels()[*row_of(*beh)].state_from_load)
                 lose_own_state(b);
 
     if (!vm_.store.has_script(rs.root) && !vm_.store.add_script(vm_.module, rs.root)) {
@@ -522,6 +598,8 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
         problem(head + v);
         return false;
     }
+    if (r.rewrite)
+        rebuild_own_state(rs);
     bind_operations(got);
     if (!load_blocks(r, rs, got, head))
         return false;
@@ -602,6 +680,32 @@ void Replayer::mark_own(RootState& rs) {
         const std::optional<std::size_t> row = b && loaded(owner) ? row_of(*b) : std::nullopt;
         if (row && real_.kernels()[*row].own_state && is_value_kind(static_cast<int>(rs.items[i].kind)))
             rs.own_of[i] = owner;
+    }
+}
+
+// After a rewrite of its root, the own state of a loaded block whose row
+// rebuilds it from its locals and parameter types (state_from_load: Op)
+// is rebuilt the way the load built it: CKM_BEHAVIORLOAD again, with the
+// mirror loaded. CK loads a block once and kept that state all along; what
+// the replay rebuilds is the same function of the same locals and types
+// (DoOp.cpp DoOperaCallBack, the instance with three locals). The block keeps
+// its state from here on, whatever it was before.
+void Replayer::rebuild_own_state(RootState& rs) {
+    std::vector<pg::BehaviorId> blocks;
+    for (const pg::BehaviorId b : rs.own_of) {
+        const pg::Behavior* beh = vm_.module.behavior(b);
+        if (beh && real_.kernels()[*row_of(*beh)].state_from_load &&
+            std::find(blocks.begin(), blocks.end(), b) == blocks.end())
+            blocks.push_back(b);
+    }
+    for (const pg::BehaviorId b : blocks) {
+        real_.reload(b);
+        loaded(b)->lost = false;
+        ++s_.own_state_rebuilt;
+    }
+    if (!blocks.empty()) {
+        vm_.store.sync(vm_.module);
+        sync_handles();
     }
 }
 
@@ -877,6 +981,11 @@ void Replayer::replay(Record& r, RootState& rs, const std::map<std::uint32_t, By
     // (CKBehaviorManager::m_Behaviors) runs across records and is cleared by
     // frame_start.
     vm_.interp.set_max_iterations(limit_for(r.seq));
+    // The frame time is the record's (CKBehaviorManager::Execute writes it
+    // into the shared behaviour context before its pass); a record of an
+    // older file has none, and the blocks that read it stay on the replay
+    // kernel (Gate::NoFrameTime).
+    vm_.interp.set_delta_time(std::bit_cast<float>(r.dt.value_or(0)));
     rec_ = &r;
     root_ = &rs;
     cursor_ = 0;
@@ -1298,6 +1407,12 @@ std::string format(const Summary& s) {
              "walk (%llu in another live root's walk, %llu in none)",
              ull(s.field_checks), ull(s.field_differing), ull(s.propagated_items),
              ull(s.outside_other_root + s.outside_untraced), ull(s.outside_other_root), ull(s.outside_untraced));
+        line("real: the real calls took %llu call-time values from s lines (%llu in another live root's walk equal "
+             "to the store's value, %llu not; %llu outside every walk); %llu owners given last frame messages; "
+             "%llu calls with a frame time of their own; %llu blocks' own state rebuilt by a second load message",
+             ull(s.reads_other_root_same + s.reads_other_root_differ + s.reads_untraced),
+             ull(s.reads_other_root_same), ull(s.reads_other_root_differ), ull(s.reads_untraced),
+             ull(s.messages_given), ull(s.call_times), ull(s.own_state_rebuilt));
     }
     if (s.type_lines) {
         std::string names;
@@ -1307,6 +1422,9 @@ std::string format(const Summary& s) {
                " equal CK's own, " + std::to_string(s.types_differ) + " differ; " +
                std::to_string(s.types_not_builtin.size()) + " not CK's own (registered by a plug-in)" +
                (names.empty() ? std::string() : ": " + names) + '\n';
+        if (s.type_index_same + s.type_index_differ)
+            line("types: CK's type index on %llu lines of registered types: %llu equal the registry's, %llu differ",
+                 ull(s.type_index_same + s.type_index_differ), ull(s.type_index_same), ull(s.type_index_differ));
     }
     for (const std::string& p : s.problems)
         out += "problem: " + p + '\n';

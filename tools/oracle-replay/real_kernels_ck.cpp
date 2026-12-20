@@ -5,6 +5,7 @@
 
 #include "real_kernels.hpp"
 
+#include <type_traits>
 #include <utility>
 
 #include "reck2/ck/blocks.hpp"
@@ -23,6 +24,8 @@ struct RealKernels::Impl {
     }
 };
 
+static_assert(NeedsFrameTime == ck::needs::FrameTime && NeedsLastFrameMessages == ck::needs::LastFrameMessages);
+
 RealKernels::RealKernels() : impl_(std::make_unique<Impl>()) {
     CKCreateContext(&impl_->context, nullptr, 0, 0);
     ck::Context& context = ck::context_of(*impl_->context);
@@ -32,7 +35,8 @@ RealKernels::RealKernels() : impl_(std::make_unique<Impl>()) {
         const CKGUID g = d.declaration->GetGuid();
         const char* name = d.prototype->GetName();
         impl_->kernels.push_back({program::Guid{g.d1, g.d2}, d.declaration->GetVersion(), name ? name : "",
-                                  d.block->ready, d.block->own_state});
+                                  d.block->ready, d.block->own_state, d.block->state_from_load,
+                                  d.block->needs});
         impl_->rows.push_back(&d);
     }
 }
@@ -64,6 +68,16 @@ bool RealKernels::load(program::BehaviorId block, program::Guid guid) {
         return false;
     handle->CallCallbackFunction(CKM_BEHAVIORLOAD);
     return true;
+}
+
+void RealKernels::reload(program::BehaviorId block) {
+    if (CKBehavior* handle = ck::context_of(*impl_->context).behavior(block))
+        handle->CallCallbackFunction(CKM_BEHAVIORLOAD);
+}
+
+void RealKernels::set_last_frame_messages(std::uint32_t owner, std::span<const std::int32_t> types) {
+    static_assert(std::is_same_v<CKMessageType, std::int32_t>);
+    ck::context_of(*impl_->context).set_last_frame_messages(owner, types);
 }
 
 std::optional<std::uint32_t> RealKernels::callback_mask(program::PrototypeId import) const {

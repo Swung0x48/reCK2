@@ -124,6 +124,18 @@ CKGUID CKParameter::GetGUID() {
     return m_ParamType ? m_ParamType->Guid : CKGUID();
 }
 
+// CKParameter.cpp SetType and SetGUID (the GUID through ParameterGuidToType):
+// Context::set_param_type, whose value rule is state::set_param_type's.
+void CKParameter::SetType(CKParameterType type) {
+    reck2::ck::Context& context = reck2::ck::context_of(*m_Context);
+    if (context.entry_of(*this))
+        context.set_param_type(param_of(*this), type);
+}
+
+void CKParameter::SetGUID(CKGUID guid) {
+    SetType(m_Context->GetParameterManager()->ParameterGuidToType(guid));
+}
+
 CKERROR CKParameter::GetValue(void* buf, CKBOOL update) {
     return get_value(*this, buf, update);
 }

@@ -108,4 +108,16 @@ if(RECK2_CK)
         COMMAND reck2-oracle-replay ${PROJECT_SOURCE_DIR}/tests/data/operation.trace)
     set_tests_properties(reck2_oracle_replay_operation PROPERTIES PASS_REGULAR_EXPRESSION
         "real: \"Op\" [^\n]*: 1 replayed calls, 1 run real, 1 same, 0 different.*real: \"Identity\" [^\n]*: 2 replayed calls, 2 run real, 2 same, 0 different.*ops: 1 operations bound to the playback function, 0 to none[^\n]*1 playback evaluations, 2 operation outputs changed as the record \\(explained by a fetch; 1 by a real operation function\\), 0 not.*bound to a real operation function: CKFloatAddFloatFloat 1;.*RESULT: ZERO-DIFFERENCES")
+
+    # The records of H9 (hand-written, values made up): the frame time of the
+    # record and, different from it, that of the Delayer's call (a dt line),
+    # which the Delayer adds to its elapsed time; the call-time value of
+    # its Time to Wait, a local outside every walk (s line; its type from its
+    # X line); and the messages the owner received last frame, one of which a
+    # Switch On Message waits for. Both blocks run real and match; the type
+    # lines carry CK's type index.
+    add_test(NAME reck2_oracle_replay_time_messages
+        COMMAND reck2-oracle-replay ${PROJECT_SOURCE_DIR}/tests/data/time_messages.trace)
+    set_tests_properties(reck2_oracle_replay_time_messages PROPERTIES PASS_REGULAR_EXPRESSION
+        "real: \"Switch On Message\" [^\n]*: 1 replayed calls, 1 run real, 1 same, 0 different.*real: \"Delayer\" [^\n]*: 1 replayed calls, 1 run real, 1 same, 0 different.*took 1 call-time values[^\n]*1 outside every walk\\); 1 owners given last frame messages; 1 calls with a frame time of their own.*type index on 2 lines of registered types: 2 equal.*RESULT: ZERO-DIFFERENCES")
 endif()

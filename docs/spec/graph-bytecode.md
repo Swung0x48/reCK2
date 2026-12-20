@@ -85,7 +85,7 @@ flowchart TB
 
 **参数运算**
 - 程序：运算 GUID、两个输入、一个输出、所属行为。三个参数不在任何行为的列表里。
-  - 运算函数不是程序字段：`CKParameterOperation::Update` 按运算 GUID 和三个参数当时的类型向参数管理器查一次（找不到再把两个输入对调查一次，并记下对调），记在对象自己身上（`m_OperationFunction`、`m_HasOperationFunction`），CK 没有直接设它的接口，也不存进文件。`Update` 只在加载时（`CKBehavior::HierarchyPostLoad`）和 `Reconstruct` 里调，之后改了类型或登记表，绑定都不变。
+  - 运算函数不是程序字段：`CKParameterOperation::Update` 按运算 GUID 和三个参数当时的类型向参数管理器查一次（找不到再把两个输入对调查一次，并记下对调），记在对象自己身上（`m_OperationFunction`、`m_HasOperationFunction`），CK 没有直接设它的接口，也不存进文件。`Update` 只在四个地方调（`CKParameterOperation.cpp`、`CKBehavior.cpp`）：加载时（`CKBehavior::HierarchyPostLoad`）、`Reconstruct`、不带文件的 `Load`（从一个状态块装回，`file` 为 NULL）和 `RemapDependencies`（复制之后把引用换成副本时）；之后改了类型或登记表，绑定都不变。
 - 状态：绑定（第二轮 H8）：`Values::bind` 照 `Update` 查一次，把查到的函数在类型登记表里的编号和“对调”记进状态库（§8.1）；求值只用记下的（§8.3）。结果在它的输出参数里。
 
 **原型导入**
@@ -435,7 +435,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - “就是所属对象”的局部参数拒绝 `SetValue`、`CopyValue`、`GetWriteDataPtr`。
 
 **绑定和求值**（`Update` 的查找、`DoOperation`）：
-- 绑定（`Values::bind`）照 `Update`：先按（结果、输入 1、输入 2）的类型查，查不到再按（结果、输入 2、输入 1）查，查到了记下对调，调用时把两个输入对调。没有的参数报 `CKPGUID_NONE`，类型没登记的报 0 GUID（`GetGUID` 在 `m_ParamType` 为空时）。绑定由编辑的一方在 CK 调 `Update` 的地方调（加载、`Reconstruct`）；没有绑定过的运算就是没有函数的运算。
+- 绑定（`Values::bind`）照 `Update`：先按（结果、输入 1、输入 2）的类型查，查不到再按（结果、输入 2、输入 1）查，查到了记下对调，调用时把两个输入对调。没有的参数报 `CKPGUID_NONE`，类型没登记的报 0 GUID（`GetGUID` 在 `m_ParamType` 为空时）。绑定由编辑的一方在 CK 调 `Update` 的地方调（加载、`Reconstruct`、不带文件的 `Load`、`RemapDependencies`，§2；`copy()` 复制运算对应的是后一个）；没有绑定过的运算就是没有函数的运算。
 - 求值用绑定记下的函数和对调，不再查表。运算的条目不在或者状态库里还没有它的状态（编辑之后还没有 `sync`）时返回 `INVALIDPARAMETER`，什么都不做。
 - 没有函数：输入 1 和输出都在时，把输入 1 的真正来源带更新地 `CopyValue` 到输出（成功就传播），返回 `NOTINITIALIZED`。
 - 有函数：哪个输入的类型不是 `CKPGUID_NONE` 却没有真正的来源，就不调用、不传播，返回 `NOTINITIALIZED`；否则调用函数，再对输出 `DataChanged`。

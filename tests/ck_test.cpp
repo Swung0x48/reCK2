@@ -247,10 +247,20 @@ int main() {
                       RECK2_CHECK(t, m.prototype(m.behavior(b)->prototype)->version == 0x20000);
                   }
 
+                  // Delayer's Elapsed Time is a Time, read as sscanf "%fm %fs %fms" reads it.
+                  CKBehavior* delayer = build(CKGUID(0x15d472a5, 0x3bea409f));
+                  CKParameterOut* elapsed = delayer ? delayer->GetOutputParameter(0) : nullptr;
+                  float ms = 0.0f;
+                  RECK2_CHECK(t, elapsed && elapsed->SetStringValue("1m 2s 3ms") == 0 && elapsed->GetValue(&ms) == CK_OK &&
+                                     ms == 62003.0f);
+                  RECK2_CHECK(t, elapsed && elapsed->SetStringValue("4m x") == 0 && elapsed->GetValue(&ms) == CK_OK &&
+                                     ms == 240000.0f);
+
                   RECK2_CHECK(t, CKCloseContext(ctx) == CK_OK);
               });
 
-    suite.run("Load callbacks: Counter takes its function by version, Interpolator by its output's type",
+    suite.run("Load callbacks: Counter takes its function by version, Interpolator by its output's type, "
+              "Linear Progression by its setting",
               [](reck2::test::Suite& t) {
                   namespace pg = reck2::program;
                   CKContext* ctx = nullptr;
@@ -299,6 +309,23 @@ int main() {
                   RECK2_CHECK(t, interpolator->GetInputParameter(0)->GetGUID() == CKPGUID_VECTOR);
                   RECK2_CHECK(t, interpolator->GetInputParameter(1)->GetGUID() == CKPGUID_VECTOR);
                   RECK2_CHECK(t, interpolator->GetInputParameter(2)->GetGUID() == CKPGUID_PERCENTAGE);
+                  RECK2_CHECK(t, context.check_fields().differing == 0);
+
+                  // A Linear Progression that is not time based counts frames:
+                  // its callback renames and retypes input 0 and output 0.
+                  const CKGUID progression_guid(0xfff45680, 0xaa512a39);
+                  CKBehavior* progression = build(progression_guid);
+                  if (!RECK2_CHECK(t, progression != nullptr)) return;
+                  const CKBOOL time_based = FALSE;
+                  RECK2_CHECK(t, progression->SetLocalParameterValue(0, &time_based) == CK_OK);
+                  progression->CallCallbackFunction(CKM_BEHAVIORLOAD);
+                  RECK2_CHECK(t, name_of(progression, progression_guid) == "LinearProgression");
+                  CKParameterIn* frames = progression->GetInputParameter(0);
+                  CKParameterOut* current = progression->GetOutputParameter(0);
+                  RECK2_CHECK(t, std::strcmp(frames->GetName(), "Number of Frame") == 0);
+                  RECK2_CHECK(t, frames->GetGUID() == CKPGUID_INT);
+                  RECK2_CHECK(t, std::strcmp(current->GetName(), "Current Frame") == 0);
+                  RECK2_CHECK(t, current->GetGUID() == CKPGUID_INT);
                   RECK2_CHECK(t, context.check_fields().differing == 0);
 
                   // No message reaches a callback whose mask lacks it: a block

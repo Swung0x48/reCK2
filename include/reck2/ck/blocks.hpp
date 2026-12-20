@@ -7,6 +7,7 @@
 // name; the GUID, version and everything else come from the declaration
 // itself.
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <span>
@@ -53,7 +54,26 @@ struct RealBlock {
     // load). A block with such a local and without this stays on the replay
     // kernel (the opaque gate).
     bool own_state = false;
+    // That state is what its load callback computes from its locals and
+    // parameter types alone (Op: DoOp.cpp DoOperaCallBack, the operation
+    // function GetOperationFunction finds for locals 1 and 2), so sending
+    // CKM_BEHAVIORLOAD again rebuilds it after a rewrite of its root.
+    bool state_from_load = false;
+    // What else the block reads from outside its graph, beyond its row's
+    // rule (H9; Needs, or-ed): the replay runs it only where the trace
+    // records that.
+    std::uint32_t needs = 0;
 };
+
+// RealBlock::needs.
+namespace needs {
+// The frame time, CKBehaviorContext::DeltaTime (Delayer, Timer, Per Second,
+// Linear Progression).
+inline constexpr std::uint32_t FrameTime = 1u << 0;
+// The messages its owner received last frame, CKBeObject::GetLastFrameMessage
+// (Switch On Message).
+inline constexpr std::uint32_t LastFrameMessages = 1u << 1;
+}  // namespace needs
 
 std::span<const RealBlock> real_blocks();
 
