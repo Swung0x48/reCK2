@@ -1,6 +1,6 @@
 # 第二轮实现：CK API 的把手层（N1 的后半）
 
-> 状态（2026-12-20）：**H1、H2、H3、H4 做完并推送，两份轨迹仍然三遍零差异，Binary Switch 没改过的函数在重放里经把手执行、每次调用和记录相同；下一步是 H5 和 H6。** 用户 2026-12-19：“开始，以后没有这个规矩了，自己开始已经准备好了的任务”，后面的批次由主会话自己启动。
+> 状态（2026-12-20）：**H1 到 H6 做完并推送，两份轨迹仍然三遍零差异；十种块没改过的函数在重放里经把手执行，过了门的每次调用和记录相同；从原型建出的实例和轨迹里的实例对过；下一步是 H7 和 H8。** 用户 2026-12-19：“开始，以后没有这个规矩了，自己开始已经准备好了的任务”，后面的批次由主会话自己启动。
 > 用户已经回答了四个问题（见“用户的决定”）：头文件用 Ballanced 的；外面的输入可以按固定提交拉取；积木块、运算库、VxMath 的源码可以作构建输入；可以给导出器加记录、重新导出两份轨迹。下面的步骤已经按这些回答改过；按 Ballanced 头文件重做的事实调查做完了，结果在“调查的结果”一节，并已写进各步。
 > 计划来自一次只读的调查：六份事实调查、三份互相独立的分步方案、一份审查；主会话又核对了其中的关键结论。标着“（调查报告的）”的是没有再核对过的。
 
@@ -181,13 +181,16 @@ flowchart LR
   - `real:` 行经一个 512 字节的定长缓冲区输出，再加原因会被悄悄截断：加原因时改成 `std::string`。
   - `RealKernel::name` 的注释说是声明的名字，代码取的是原型的名字，取之前没有判空；`GateTexts` 可以是按枚举下标的数组；`Summary::diff_real` 和各行的“真跑减相同”重复；自由函数 `reck2::ck::entry_of` 只剩测试在用。碰到这些文件时顺手理掉，不为它们单独改。
 - 完成：名单里的块零差异；每一条类型行和内置类型表相同，或者列为“由插件登记，不在内置表里”；`check_fields` 干净；落在别的块的项上的改动（传播）数目大于零，才能说“传播已验证”；反证（把去向的顺序倒过来）被报出来。
+- 主会话 2026-12-20 对这条完成标准的裁定（依据是实现和两次审计的报告，主会话自己重放核对过）：
+  - “把去向的顺序倒过来被报出来”用这两份数据做不到：被检验到的传播里每个输出只有一个去向。去向的顺序列为“没有用数据验证”，只由 `value_test` 检验；等有多个去向的输出被真块写到时（H8、H9 之后）再做一次这个反证。换成的反证（去掉每个输出的最后一个去向）被报出来了。
+  - 计划里“真块返回之后从把手收回状态位”换成了“状态位从不写到把手上，把手上出现状态位就算不一致”；`check_fields` 每次真调用只比这次调用够得着的把手，每次编辑之后比全部把手。两条都接受。
 
 - 结果（H5 实现时）：
   - 名单：九个候选块全部不改地编进来、链接通过，加上 Binary Switch 一共十个 `RealBlocks` 行（`src/ck/blocks.cpp`）。执行时用到的 CK 成员都是真的：`CKBehavior` 的 `IsInputActive`、`GetInputCount`、`GetOutputCount`、三种参数的个数和按位置取把手、`Get/SetOutputParameterValue`、`Get/SetLocalParameterValue`，`GetInputParameterValue` 改成照 `CKBehavior.cpp` 经把手走（`GetInputParameter` → 内联的 `GetRealSource` → 来源的 `GetValue`）；原型这边加了 `DeclareLocalParameter`、`DeclareSetting`、`SetBehaviorFlags`、`SetBehaviorCallbackFct`。只有回调里才调的成员（`SetFunction`、`GetVersion`、增删 IO 和参数、`SetName`、`SetType`、`CKDestroyObject` 等）进了 `FatalStubs`，等 H7 的回调。
   - 参数把手（`src/ck/parameter.cpp`）：`CKParameterIn`、`CKParameterOut`、`CKParameterLocal` 的对象就是头文件的类（`src/ck/handles.hpp` 里不加成员、不加虚函数的最终派生类，只为了写受保护的字段）。取值、写值、拷贝、取数据指针都经条目到 `value::Values`，值留在状态库里，数据指针指进状态库（H2 的地址规则）；`m_Buffer`、`m_Size` 不维护（没有内联的读者）。
   - 类型：CK 自己登记的参数类型按 `CKCallbackFunctions.cpp` 的 `CKInitializeParameterTypes` 列成一张表（`src/ck/types.cpp`：固定的类型、它登记的枚举和标志、CK2 自己给了参数类型的类、最后两个枚举，按它的顺序），建 `CKContext` 时登记进这个 VM 的 `TypeRegistry`（新加名字、标志和类型下标）；`CKParameterManager` 的类型记录由登记表生成，所以两边不会不同。`ParameterGuidToType`、两种 `IsDerivedFrom`、`GetParameterTypeDescription` 是真的；运算没有登记（H8）。渲染引擎、管理器和积木块 DLL 登记的类型不在表里。不带把手层的构建照旧不登记任何类型，输出不变。
   - 字段规则（`include/reck2/ck/context.hpp` 开头）：把手做出来时、以及每次编辑模块之后的 `Context::sync`（和 `Store::sync` 一样由编辑的人调），按条目写 `m_ID`、`m_Name`、`m_ObjectFlags`（条目的程序位，去掉 `NAMESHARED`：把手自己拥有名字的拷贝）、`m_Context`，参数再写 `m_Owner`、`m_ParamType`（类型记录，没登记的类型是 NULL），输入参数再按共享位写 `m_OutSource` 或 `m_InShared`；指针指向那个条目的把手，没有就当场做出来，所以内联的 `GetRealSource` 走到的整条链在块运行之前都在。运算还没有把手类（H8），运算的参数的 `m_Owner` 是 NULL。状态位不发布：IO 激活位和参数禁用位只经非内联的成员在状态库里读写，计划里说的“收回”就不需要了；代之以 `check_fields` 把把手的 `m_ObjectFlags` 和条目的程序位整个比，把手上出现的状态位就是差异（`ck_test` 里有这一例：状态库里置了禁用位而把手上没有，干净；把手上用内联的 `ModifyObjectFlags` 置了，报一处）。
-  - 构建期的内联检查（`src/ck/inline_check.cmake`，CTest `ck_inline_check`；本机 MSVC（Ninja 和 Visual Studio 两种生成器）和 WSL 的 GCC、Clang 上跑过，三个带把手层的 CI 任务推送之后才看得到）：把十个块不内联地再编一遍，列出符号，出现五个内联写者或内联读状态位的成员（`CKBehaviorIO::IsActive`、`CKParameterIn::IsEnabled`、`CKObject::GetObjectFlags`）就失败；还要求一个块确实用到的内联成员（`GetRealSource`）出现，免得列符号的工具什么都没列出来。反证：一个调 `CKBehaviorIO::Activate` 和 `CKParameterIn::IsEnabled` 的临时文件，检查报出这两个。
+  - 构建期的内联检查（`src/ck/inline_check.cmake`，CTest `ck_inline_check`；本机 MSVC（Ninja 和 Visual Studio 两种生成器）和 WSL 的 GCC、Clang 上跑过，三个带把手层的 CI 任务推送之后才看得到）：把十个块不内联地再编一遍，列出符号，出现五个内联写者或内联读状态位的成员（`CKBehaviorIO::IsActive`、`CKParameterIn::IsEnabled`、`CKObject::GetObjectFlags`、`CKBehaviorLink::GetFlags`）就失败；还要求一个块确实用到的内联成员（`GetRealSource`）出现，免得列符号的工具什么都没列出来。反证：一个调 `CKBehaviorIO::Activate` 和 `CKParameterIn::IsEnabled` 的临时文件，检查报出这两个。
   - 门（`tools/oracle-replay/real.cpp`）：原因有几条同时成立时，计 `Gate` 顺序里最前的一条（所有输入参数一起看，H4 留下的那条改了）。原因改成：执行函数不是原型的；输入参数、共享链或真来源在别的活着的根脚本走法里 / 不在任何走法里；真来源是运算输出；真来源或调用可能写的参数（输出、局部参数和它们的去向链）是不透明类型；读或写的参数类型没有登记；读或写的值不是它的定长类型的大小，或来源的值不是输入参数类型的大小（H4 的“来源大小”并进这一条）；块自己的规则。每个 `RealBlocks` 行有一个具名的规则函数（`RealBlock::ready`），写的是块的代码不检查就用的东西：不检查就解引用的参数（Switch On Parameter 的测试值、Test 的两个比较参数、Parameter Selector 的输出和每个输入对应的输入参数、Counter 的输出指针）、读值之前没有初始化的变量（Threshold 的三个输入、Sequencer 的输出）、拷值进去的变量的大小、Test 的运算符超出六项的表、Identity 输入输出个数不同时会抛异常、Streaming Event 每个输入一位。参数类型可变的块，大小按块的代码实际看的那个类型（实例的）来挡。
   - 真调用前后不再取两份整个镜像：取调用能改到的项（块自己、它的 IO 和参数、它可能写的参数在走法里的项）和它可能写的走法之外的参数，并把它碰得到的把手比一遍；`c` 行列的项必须是调用能改到的。改不到的项由记录末尾的整份镜像照旧覆盖。每次结构块写入和放手之后，全部把手重写一遍、比一遍。本机量过（秒数在报告里）：这一步的第一版每次真调用前后各取一份整个镜像、各比一遍全部把手，带把手层的重放比不带的慢好几倍，只去掉把手的检查还慢一倍多；改成上面的做法以后和不带把手层的构建差不多。H4 提交时的版本没有在同样的条件下量过。
   - 不相等时装回去的也包括调用写到走法之外的参数。
@@ -202,6 +205,10 @@ flowchart LR
 - 原型描述补全：默认值、是不是设置项、函数和回调、回调掩码。原型在登记时就建好，不等第一次用（建原型的函数拿不到上下文，所以登记表可以填完就冻结；这一步扫一遍被调用的源文件确认它们确实不碰上下文）。一个块的原型函数必须在它的任何实例执行之前跑过：Calculator 和 Test 在原型函数里填自己的表。
 - 按 CK 的创建顺序和它的几个怪处建实例：输入参数的默认值不写进去；设置项不带设置标志；类型没登记的输入和局部参数跳过。
 - 完成：对两份轨迹里每个原型在编译名单里的函数块，新建的实例和轨迹里的实例相同；**例外只有两种：原型的行为标志允许 IO 或参数个数可变，或者它有编辑回调；除此之外的任何差异都算错。** 按原型列出结果。对象编号的顺序只有依据源码写的单元测试，列为“没有用数据验证”。
+- 主会话 2026-12-20 对这条完成标准的裁定：
+  - “例外”按列表算，不按整个原型算：只有原型的行为标志放开的那个列表可以个数不同、参数类型不同；块自己的字段和别的列表照比。这比原来写的严，接受。
+  - 轨迹里的实例来自读文件和复制，不来自 `InitFromPrototype`。文件里存下来的样子和现在的原型不同（结果里列的两种：缺设置项的局部参数；多一个行为标志）不是建实例的错，依据是 `CKBehavior.cpp` 的 `Load`（行为标志取文件里的，`InitFctPtrFromPrototype` 再或上原型的；局部参数列表只在文件存了它时按文件装；新旧两种数据版本的分支主会话都读过）和 `Copy`（审计读的）。比对时不比的位只有结果里列的那几个，都是“怎么建的、放在哪”决定的，不是原型决定的：`DYNAMIC`、输入参数的共享位、IO 和参数上的 `NAMESHARED`、块上的 `TOPMOST`。工具打印的是整个标志字，所以“多一个行为标志”那一行看上去差两位，另一位是不比的 `TOPMOST`。这样的行**不加豁免规则**：`reck2-proto-check` 照旧把它们列为不同，在两份本机轨迹上以“不同”结束；每一行都要在报告里有依据。后面的步骤拿它的输出和主会话存的参考输出逐字节比，多一行少一行都要解释。
+  - 另一个版本存下来的实例（没有编进来的原型能建它）只计数、不比。
 
 - 结果（H6 实现时）：
   - 原型：建 `CKContext` 时（`reck2::ck::Context` 的构造函数）对每个 `RealBlocks` 行跑它的声明函数和原型函数，结果留在上下文里（`Context::prototypes()`），不等第一次用；重放的真核函数和 `reck2-proto-check` 都用这一份，不再各自声明。所以一个块的原型函数总在它的任何实例执行之前跑过。十个源文件的声明函数和原型函数逐个读过：只调 `CreateCKObjectDeclaration`、`CreateCKBehaviorPrototype` 和声明、原型自己的成员，Test 另外填它文件里的两张函数表，都不拿上下文、不碰上下文。块自己的表每建一个上下文就重填一次，填进去的内容相同。
@@ -216,6 +223,11 @@ flowchart LR
 
 ### H7 回调、换函数、加载期的状态
 
+- H6 留给这一步的（审计的意见）：
+  - 新对象的 `CK_ID` 从哪里开始：`Vm::last_object_id` 从 0 起，带着 `CK_ID` 装进来的对象不推它。在从轨迹装起来的 VM 里，回调里建对象会拿到 1、2……，那一行已被占时创建被拒绝，后来的结构块还可能带来同一个编号。回调要建对象的块真跑之前，先定下这个 VM 里创建从哪里开始，定不下来就把这样的块留在回放上。
+  - 回调掩码：`Context::callback_mask` 只有在这个上下文里从原型建过块的导入才有；从轨迹装进来的块没有。分发从哪里取掩码在这一步定（程序里它由“绑定”推出，见 `graph-bytecode.md` §2）。
+  - 新参数的初值现在是类型默认大小个 0 字节，CK 还跑类型的 `CreateDefaultFunction`（Matrix 是单位阵等）；字符串函数只有 Integer 和 Float；`CKContext::CreateObject` 本身还在 `FatalStubs`，只有 `Context::create_behavior`。回调里用到哪个就补哪个，没用到的不补。
+  - 谁改了模块，谁在改完之后调 `Context::sync`（和 `Store::sync` 一样）。两份轨迹里没有一处编辑改到活着的把手的字段，所以回调里的编辑（加减 IO、改参数类型）是它第一次被数据检验：这一步的报告要数出来。
 - 回调的分发（消息到掩码位的表）；`SetFunction` / `GetFunction`。
 - 重放里的顺序，写成规则：
   1. 装结构，建状态；
@@ -234,6 +246,7 @@ flowchart LR
   - `CKParameterOperation` 的把手，两个输入和输出是真指针；登记表存原始的 CK 运算函数指针；
   - 回放用的运算函数：轨迹里出现过的每种运算一个，返回记录里那个输出的值。这样不需要运算库也能检查“什么时候去取”：真块调用期间落在运算输出上的每一处改动，都要能由这个块做的一次取值解释。
   - 在真的运算函数能跑之前，输入由运算喂的调用一律被 `real_gate` 挡下。
+- 类类型（H5 留下的；“类型没登记”是现在调用留在回放上的最大原因）：轨迹里有、CK 自己的表里没有的类型行里，按名字看有一部分是渲染引擎的类的参数类型（3D Entity、Texture、3D Object、Material 等）。**没核实的推断**：CK2 自己的类在各自的 `Register` 里用 `CKPARAMETERFROMCLASS` 登记参数类型（主会话在固定提交的源码里看到这个宏用在 `CKObject`、`CKSceneObject`、`CKBeObject`、`CKBehavior`、`CKGroup`、`CKScene`、`CKLevel` 等上），渲染引擎的类很可能走同一个宏，但它的源码不在四份输入里，没有人读过。GUID 在不在 CK2 的头文件里不能当判据（Keyboard Key 的 GUID 也在 `CKEnums.h` 里，它却不是类的类型）。这一步先核实，再做，规则是：一行登记只能由头文件（类的编号、父类、GUID）和这个宏的展开写出来；轨迹的类型行只用来对照，不用来填；逐字段对上才登记，要靠轨迹才写得出来的行照旧不登记、按名字列出。值是对象的 `CK_ID`，状态库照字节存。放开之后，块自己的规则（`RealBlocks` 行里的规则函数）第一次真的要挡东西：凡是要拿对象本身而不只是编号的调用由它挡下。这些规则到现在一次也没挡过、也没有进仓库的测试，所以完成标准是：这些类型不再出现在“类型没登记”的原因里；新放开的真调用零差异，按块列出；每条块规则挡下的次数进报告；做一次反证（去掉一条会被触发的块规则，必须报出差异；一条都不触发就照实写“规则仍然没有被数据检验”）。真正由插件登记的类型（Font Type、Keyboard Key 等）不在这里，等它们的登记代码能编进来。
 - 后一半：把标准运算库（Ballanced 用的那一份，Apache-2.0；轨迹那次构建用的就是它）不改地编进来，链接真的 VxMath。然后 Op、Mini Calculator 和由运算喂的输入真跑。运算库的入口是 `CKParamOpInitializeOperationTypes` 和 `CKParamOpInitializeOperationFunctions`（各收一个 `CKContext*`；180 次类型登记、422 次函数登记）。用 C 运行库随机数的六处运算保持回放（没有固定种子）。
 - 完成：前一半零处解释不了的改动；后一半零差异，或者按原型列出。
 
