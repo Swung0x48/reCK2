@@ -27,6 +27,7 @@ add_library(reck2
     src/program/classes.cpp
     src/program/edit.cpp
     src/program/program.cpp
+    src/state/edits.cpp
     src/state/mirror.cpp
     src/state/store.cpp
     src/value/types.cpp

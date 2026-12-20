@@ -44,9 +44,11 @@ void walk_behavior(const Module& m, BehaviorId id, std::vector<bool>& reached, s
         const program::Operation* op = m.operation(op_id);
         if (!op) {
             // Three positions either way, so the items after it stay aligned.
-            out.push_back({ItemKind::OperationOutput, op_id, id});
-            out.push_back({ItemKind::OperationInput, op_id, id});
-            out.push_back({ItemKind::OperationInput, op_id, id});
+            // They name no entry: a parameter handle sitting in the list is
+            // not the operation's parameter and has no item here.
+            out.push_back({ItemKind::OperationOutput, {}, id});
+            out.push_back({ItemKind::OperationInput, {}, id});
+            out.push_back({ItemKind::OperationInput, {}, id});
             continue;
         }
         out.push_back({ItemKind::OperationOutput, op->out, id});
@@ -99,12 +101,11 @@ std::vector<std::uint8_t> value_of(const Module& m, const Store& store, const It
     case ItemKind::OutputParam:
     case ItemKind::OperationOutput: {
         const program::ParamId p = m.as_param(item.entry);
-        const ParamSlot* slot = store.param(p);
-        if (!slot)
+        const ParamState* s = store.param(p);
+        if (!s)
             break;
-        put_u32(v, slot->object_flags);
-        const std::span<const std::uint8_t> bytes = *store.value(p);
-        v.insert(v.end(), bytes.begin(), bytes.end());
+        put_u32(v, s->object_flags);
+        v.insert(v.end(), s->value.begin(), s->value.end());
         break;
     }
     case ItemKind::InputParam:
@@ -280,9 +281,7 @@ std::vector<ItemRef> walk(const Module& m, BehaviorId root) {
 }
 
 std::optional<std::vector<Item>> mirror(const Module& m, const Store& store, BehaviorId root) {
-    const ScriptState* script = store.script(root);
-    const program::Behavior* b = m.behavior(root);
-    if (!script || !b || b->structure_version != script->structure_version)
+    if (!m.behavior(root) || !store.has_script(root))
         return std::nullopt;
     std::vector<Item> items;
     for (const ItemRef& ref : walk(m, root))

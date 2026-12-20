@@ -686,14 +686,14 @@ bool add_sub_behavior_link(Module& m, BehaviorId graph, LinkId link) {
     Behavior* g = m.behavior_mut(graph);
     if (!is_graph(g) || m.link(link) == nullptr)
         return false;
-    // CK also clears the link's "in delayed list" bit: state.
+    // CK also clears the link's "in delayed list" bit: state (state/edits.hpp).
     if (add_if_not_here(g->links, link))
         m.touch(graph);
     return true;
 }
 
 // The link stays in its start IO's list (CK removes it only from the graph's
-// links and its active-link list).
+// links and its active-link list; the latter is state, state/edits.hpp).
 LinkId remove_sub_behavior_link(Module& m, BehaviorId graph, std::size_t pos) {
     Behavior* g = m.behavior_mut(graph);
     if (!is_graph(g) || pos >= g->links.size())

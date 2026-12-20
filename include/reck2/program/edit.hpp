@@ -18,8 +18,10 @@
 // - behaviour callbacks (CKM_BEHAVIORATTACH / DETACH in SetOwner, deletion and
 //   copy): the interpreter calls them; a callback that refuses and makes CK
 //   roll back is not modelled here;
-// - parameter values (defaults from a prototype, the reset by SetType, the
-//   CK_ID a "myself" local holds): they are state (S5);
+// - state: parameter values (defaults from a prototype, the reset by SetType,
+//   the CK_ID a "myself" local holds) and the link and delayed-list state
+//   that AddSubBehaviorLink and RemoveSubBehaviorLink change. The state
+//   module has these edits with their state part (state/edits.hpp);
 // - scenes, names made unique, and the copy of an object's script list when
 //   the world copies the object: world operations.
 //

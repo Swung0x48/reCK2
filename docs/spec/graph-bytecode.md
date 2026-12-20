@@ -294,7 +294,7 @@ IO      io.add / io.remove / io.replace / io.set_type
 - 原型的内容：`PrototypeDesc`（名字、标志、适用类、有没有函数和回调、IO 和参数的描述）。
 - 参数类型之间的兼容（`IsDerivedFrom` 和类型的类）和类型 GUID 是否注册：调用者在调用前检查；编辑层不检查。
 - 行为回调（`SetOwner` 里的 ATTACH / DETACH、删除和复制时的回调）由解释器调；回调拒绝时 CK 的回滚不在这里表示。
-- 参数的值（原型给的初值、`SetType` 重置的值、“就是所属对象”局部参数里存的 `CK_ID`）是状态，见 §8.1：初值由调用者给，“就是所属对象”的值建状态时写上；`SetType` 重置值、`SetOwner` 改写“就是所属对象”的值还没有接到状态上（§9）。
+- 参数的值（原型给的初值、`SetType` 重置的值、“就是所属对象”局部参数里存的 `CK_ID`）是状态，见 §8.1：初值由调用者给，“就是所属对象”的值建状态时写上；`SetType` 重置值、`SetOwner` / `SetAsMyselfParameter` 改写“就是所属对象”的值由状态库那一侧带状态规则的编辑做（`state/edits.hpp`，§8.1）。
 
 **生命周期的确切定义**（S3 定下）：
 - **新建**：`Module::new_*` 照 `CKContext::CreateObject` 建一个游离的条目（不属于谁，不在任何列表里）；`set_object_id` 记下世界给的 `CK_ID`。会建条目的复合接口（`CreateInput`、`InitFromPrototype`、`UseTarget`、`Reconstruct` ……）按 CK 的建立顺序把新条目放进列表，世界照这个顺序给编号。
@@ -304,7 +304,7 @@ IO      io.add / io.remove / io.replace / io.set_type
 
 - **一批操作可以一起提交**，所在的根脚本的版本号只加一次。BML+ 的“编辑 + 提交”接口对应一批；单个 CK 接口调用就是只有一个操作的一批。
 - **程序允许处在没搭完的状态**。CK 的图是一步一步搭出来的（先建行为，再加 IO，再连线），中间状态必须能表示。所以结构校验不在每次编辑时做，在编译前做；0 档对任何 CK 自己能执行的图都照样执行。
-- **编辑和状态的关系**照 CK：比如删掉一条在途的延迟链接，它在状态里的记录怎么处理，按 Ballanced 现在的行为定，逐个操作写进一致性测试。
+- **编辑和状态的关系**照 CK，按 Ballanced 现在的行为逐条定下来（第二轮 H2，§8.1 的“编辑之后的状态”）：新建的条目在下一次 `Store::sync` 得到初始状态，释放的条目的状态跟着去掉；改到已有条目状态的编辑在 `include/reck2/state/edits.hpp`，每个函数是 CK 的一个方法，先做 `edit.hpp` 的程序编辑，再做同一个方法对状态的改动。
 
 ## 7. 和 CK 接口的对应
 
@@ -341,8 +341,10 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 
 ### 8.1 状态库
 
-- **每个 VM 一个 `Store`，没有全局。** 里面每个根脚本一块（`ScriptState`），一块里同类的状态连续存放：行为、IO、链接、输入参数、输出 / 局部参数各一个数组，定长的参数值首尾相接放在一个字节区里，变长的（字符串、缓冲区）各自一段。块可以整块拷贝、用 `restore` 整块放回（摆放不同的块被拒绝）、用 `==` 比；整个 `Store` 也一样。`==` 比的是存储本身，包括摆放，所以和历史有关：一个定长的值搬到过变长区、或者根脚本按别的顺序加进来，活的状态一样也比出不等；和历史无关的比较用 §8.2 的镜像。
-- **每个条目的状态只存一份**，放在第一个走到它的根脚本的块里（走法就是 §8.2 的顺序）。CK 的状态在对象自己身上；`AddSubBehavior` 不把子行为从原来的图里拿掉，所以一个条目可以出现在两个根脚本的列表里，两边读写的是同一份。**只有走法走到、而且出现在和自己种类相符的位置上的条目有状态**（解码按文件原样保留引用，列表里可以出现别的种类的条目，那个位置不给它状态）。调度能碰到、却不在任何走法里的条目（`RemoveSubBehaviorLink` 留在起点 IO 列表里的链接；`RemoveSubBehavior(int)` 把一个行为从子行为列表拿掉后，走法里的链接指向的它的 IO 和它自己；以及从这些链接再走到的 IO 和行为）没有状态，调度遇到它们怎么办见 §9。按条目把手读写（编号加代号，失效的把手读不到）。
+- **每个 VM 一个 `Store`，没有全局。** 按条目编号存，每个编号一条记录（第二轮 H2 起；第一轮是每个根脚本一块，按走法摆放，程序一改就得重建）。整个 `Store` 可以拷贝、用 `==` 比、用 `restore` 原地放回（条目不同——编号、种类、代号、登记的根脚本有一样不同——就拒绝，什么都不改）。`==` 比的是存储本身；和历史无关的比较用 §8.2 的镜像。
+- **条目从创建起就有状态，一直留到释放**，和 CK 的状态在对象自己身上一样，一个条目只有一份。模块的编辑操作不认识状态库，所以拥有两者的一方每次编辑之后调 `Store::sync`：这次编辑新建的条目得到初始状态（见下），释放了的条目的状态去掉（编号被重用时代号不同，是新条目）。按条目把手读写（编号加代号，失效的把手读不到）。
+- **走法只决定镜像的顺序**（§8.2）。但在第二轮 H2b 去掉调度器的保守跳过之前，读状态的接口（调度器、值模块、镜像用的那些）**只看得到登记过的根脚本（`Store::add_script`）的走法走到、而且出现在和自己种类相符的位置上的条目**，按最后一次 `sync` 算（解码按文件原样保留引用，列表里可以出现别的种类的条目，那个位置不算走到）。别的条目的状态照样在、照样被编辑的状态规则改写，只是读起来和没有状态一样：调度能碰到、却不在任何走法里的条目（`RemoveSubBehaviorLink` 留在起点 IO 列表里的链接；`RemoveSubBehavior(int)` 把一个行为从子行为列表拿掉后，走法里的链接指向的它的 IO 和它自己；以及从这些链接再走到的 IO 和行为），调度遇到它们怎么办见 §9。一个登记过的根脚本一直登记着，直到它的条目被释放。
+- **地址**（第二轮 H2）：一个参数的值只在它的大小变了或条目释放时换地址；建别的条目、登记根脚本、`sync`、同样大小的写和 `restore` 都不动它，因为同样大小的字节原地写（值的字节在记录自己的缓冲区里，记录挪了缓冲区也跟着走，所以这一条不靠记录不动）。别的状态记录也一直在原地，直到条目释放：记录放在只在末尾增长的 `std::deque` 里。模块里的条目同样（`Module` 按种类放在 `std::deque` 里），所以条目名字的字符只在名字被重新设置时换地址，和 CK 的 `m_Name` 只在 `SetName` 时换一样。积木块可以跨调用留着这样的指针（Calculator 把输入参数的指针存在自己的堆结构里）。`state_test` 用短名字、小的值和两条记录（一个链接、一个 IO）断言这些地址。
 - **存什么**（§2 的状态字段）：
   - 行为：行为标志的状态位（`behavior_flags::StateMask`）；图另有延迟链接表 `m_Links`（有序）和迭代栈（栈里的条目，个数就是 `m_BehaviorIteratorIndex`，最后一个是栈顶）。
   - IO：对象标志的状态位（活跃）。
@@ -350,12 +352,19 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
   - 输入参数（包括目标参数和参数运算的两个输入）：对象标志的状态位（禁用）。
   - 输出参数、局部参数、参数运算的输出：对象标志的状态位（禁用、用后删除）和值。值就是 CK 的 `m_Buffer` 里的 `m_Size` 个字节，按 CK 的字节布局；指针类型和原始缓冲区类型也只存这些字节，不解释（快照怎么处理它们见 §9）。
   - **不存** `m_LastExecutionTime`：只用于性能统计，取决于时钟。
-- **初始状态**由程序和初值建立（`Store::add_script`）：
-  - 状态位全清；链接的倒数计数是 1，这是 `CKBehaviorLink` 构造函数留下的值（`CKBehaviorLink.cpp`），和初始延迟无关；从文件加载的链接两个值都来自文件（`Load`），由调用者写进去。
-  - 参数值由调用者给（`ParamInit`：每个参数的字节和是否变长）。参数类型表不在这一层，所以定长还是变长也由调用者说；用类型登记表时，`TypeRegistry::initial_value` 给出的就是一个合用的初值（§8.3）。不给时值是空的，和参数管理器不认识的类型一样（`CKParameter::CKParameter`：`m_Size` 为 0，没有缓冲区）。
-  - “就是所属对象”的局部参数（`ParamThis`，只看局部参数：输出参数上这一位只是个标志，值不动）随后在前 4 个字节写上所属对象的 `CK_ID`（小端），只在值至少 4 个字节时写，照 `CKParameterLocal::SetAsMyselfParameter`；所属者不是行为、或对象没有声明（`CKContext::GetObject` 给空）时写 0。
-- **写值**：`set_value_raw` 是原始一层：换掉整个值，不传播，任何大小都收（空的就把值清空）；定长的值变了大小就搬到变长区，字节区里别的值不动，指向它们的指针仍然有效。`value_mut` 给出原地写的原始字节（没有状态和值为空都给空，用 `value` 区分）。CK 在这上面的规则归值模块（§8.3）：`CKParameter::SetValue` 只在新大小大于 0 且和原来不同时重新分配（`CKParameter.cpp`）；“就是所属对象”的局部参数拒绝 `GetWriteDataPtr`、`SetValue`、`CopyValue`、`SetStringValue`（`CKParameterLocal.cpp`）。
-- **块记下建立时根脚本的结构版本号。** 程序之后改过（版本号不同）时，这个根脚本没有镜像（`mirror` 拒绝）。编辑之后状态怎么跟着变（新条目的状态、删掉的在途链接、`SetOwner` 改写“就是所属对象”的值……）还没做，见 §9。
+- **初始状态**（`Store::sync` 给新条目的）：
+  - 状态位全清（`CKObject::CKObject` 只设“可见”，`CKBehavior::CKBehavior` 只设程序位）；图没有在途的链接，迭代栈是空的；链接的倒数计数是 1、`m_OldFlags` 是 0，这是 `CKBehaviorLink` 构造函数留下的值（`CKBehaviorLink.cpp`），和初始延迟无关；从文件加载的链接两个值都来自文件（`Load`），由调用者写进去。
+  - 参数值由调用者给（`ParamInit`：每个参数的字节）。参数类型表不在这一层；用类型登记表时，`TypeRegistry::initial_value` 给出的就是一个合用的初值（§8.3）。不给时值是空的，和参数管理器不认识的类型一样（`CKParameter::CKParameter`：`m_Size` 为 0，没有缓冲区）。
+  - 新条目出现时就带着“就是所属对象”位的局部参数（`ParamThis`，只看局部参数：输出参数上这一位只是个标志，值不动）是加载来的：`CKParameterLocal::Load` 调 `SetAsMyselfParameter(TRUE)`，所以它在前 4 个字节写上所属对象的 `CK_ID`（小端），只在值至少 4 个字节时写；所属者不是行为、或对象没有声明（`CKContext::GetObject` 给空）时写 0。
+- **写值**：`set_value_raw` 是原始一层：换掉整个值，不传播，任何大小都收（空的就把值清空）；同样大小的原地写。`value_mut` 给出原地写的原始字节（没有状态和值为空都给空，用 `value` 区分）。CK 在这上面的规则归值模块（§8.3）：`CKParameter::SetValue` 只在新大小大于 0 且和原来不同时重新分配（`CKParameter.cpp`）；“就是所属对象”的局部参数拒绝 `GetWriteDataPtr`、`SetValue`、`CopyValue`、`SetStringValue`（`CKParameterLocal.cpp`）。
+- **编辑之后的状态**（第二轮 H2；`include/reck2/state/edits.hpp`，每条规则一个 `Store` 上的具名函数，带出处）。编辑后新建和释放的条目由 `sync` 管，改到已有条目状态的有这几条：
+  - `AddSubBehaviorLink` 成功时清掉链接的 `IN_DELAYED_LIST`，在 `AddIfNotHere` 之前，所以链接已经在图里也清（`CKBehavior.cpp`）。
+  - `RemoveSubBehaviorLink`（按位置和按链接两种）把链接也从图的延迟链接表 `m_Links` 里拿掉，只拿第一处（`XArray::Remove`）；链接的 `IN_DELAYED_LIST` 留着，等它再被 `AddSubBehaviorLink` 加回来时清掉。
+  - 销毁一条在途的链接：`CKBehaviorLink::PreDelete` 把它从起点 IO 的列表和起点 IO 所属行为的链接列表里拿掉，不动 `m_Links`，CK 留下一个悬空指针。这里留下一个失效的把手，调度器在那张图下一次 `CheckBehaviorActivity` 时丢掉它，别的什么都不做。
+  - `CKParameter::SetType` / `SetGUID`：新类型没登记或就是原来的类型时什么都不变（程序也不变）；原来的类型登记了、两个类型一个派生自另一个（`DerivationMask` 两个方向）、而且原来的类型的类是 0 或是新类型的类的子类（`CKIsChildClassOf`）时只换类型，值留着；否则（原来的类型没登记也算）值换成新类型的初值。决定在 `TypeRegistry::retype`（§8.3）。
+  - “就是所属对象”的局部参数：`SetAsMyselfParameter(TRUE)` 先 `SetType` 到所属对象的类型（值可能按上一条重置），再写 `CK_ID`；`CKParameterLocal::SetOwner` 每次都这样做，所属者没变也做；`CKBehavior::SetOwner` 只对所属对象真变了的那些行为（沿子图往下）调它们局部参数的 `SetOwner`。
+  - 还没有状态规则的编辑（状态照旧，CK 会改；按 `edit.cpp` 里每个改参数类型、改行为或局部参数所属者的调用数出来的）：`AddSubBehavior`、`AddLocalParameter`、`AddScript`、`RemoveScript`、`SetSubBehaviorOwner`、复制都会走到 `CKParameterLocal::SetOwner` 而不改写“就是所属对象”的值；带 `UpdateSource` 的 `CKParameterIn::SetType` 调来源局部参数的 `CKParameter::SetType`，值不按上面的规则重置；`UseFunction` 删掉图数据（延迟链接表、迭代栈）；复制带着状态（`CKBehaviorLink::Copy` 抄倒数计数和去掉 `IN_DELAYED_LIST` 的旧标志；参数抄值；`CKBehavior::Copy` 抄去掉 `RESERVED0` 和 `EXECUTEDLASTFRAME` 的行为标志，所以 `ACTIVE`、`WAITSFORMESSAGE` 跟着走，图还拷贝整个 `BehaviorGraphData`，即延迟链接表、迭代栈和它的下标；`CKBehaviorIO::Copy` 抄 `CK_OBJECT_IOMASK`，里面有活跃位；`CKParameter::Copy` 和 `CKParameterIn::Copy` 抄 `CK_OBJECT_PARAMMASK`，里面有禁用位）。
+  - 一处不同：“就是所属对象”要的类型登记表里没有时，CK 的 `SetType` 直接返回、类型不变，这里的程序编辑照样换上新类型（`edit.cpp` 的 `myself_type`）；值两边一样：不重置，再写上 `CK_ID`。CK 里这个类型来自 `ClassIDToType`（只给登记过的类型）或是 `CKPGUID_BEOBJECT`。
 
 ### 8.2 图状态镜像
 
@@ -400,8 +409,9 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 实现在 `include/reck2/value/`（第一轮 S6）。每条规则对应 CK 的一个方法，依据是 `ck-scheduling.md` §3 和 Ballanced 的 `CKParameter.cpp`、`CKParameterOut.cpp`、`CKParameterLocal.cpp`、`CKParameterIn.h`、`CKParameterOperation.cpp`、`CKParameterManager.cpp`、`CKCallbackFunctions.cpp`；代码注释里逐个写着。
 
 **类型登记表**（`types.hpp` 的 `TypeRegistry`，每个 VM 一份）：
-- 一个类型登记 GUID、`DerivedFrom`、默认大小、是否变长、复制方式（`CKParameterTypeDesc` 里值规则用得到的几项）。重复的 GUID 拒绝（`RegisterParameterType`）；会让 `DerivedFrom` 成环的也拒绝（CK 的 `IsDerivedFromIntern` 遇到环会无限递归）。这一轮只要求能登记，CK 的类型由调用者填。
+- 一个类型登记 GUID、`DerivedFrom`、默认大小、复制方式、类（`CKParameterTypeDesc` 里值规则用得到的几项；“是否变长”第二轮 H2 去掉了：状态库不再按它摆放值，别的地方也不读它）。重复的 GUID 拒绝（`RegisterParameterType`）；会让 `DerivedFrom` 成环的也拒绝（CK 的 `IsDerivedFromIntern` 遇到环会无限递归）。这一轮只要求能登记，CK 的类型由调用者填。
 - 新参数的初值是默认大小个 0 字节（`CKParameter` 的构造函数；`CreateDefaultFunction` 不模拟）；没登记的类型初值为空。
+- 类型另记它的类（`Cid`，对象类型的 CK 类，别的是 0），给 `SetType` 用：`retype` 照 `CKParameter::SetType` 一步一步决定类型变了时值留着还是重置（§8.1 的“编辑之后的状态”）。`CreateDefaultFunction`、`DeleteFunction` 不模拟，每个类型都当作两者都没有，这正是 CK 走“兼容”那条路的条件之一。
 - 派生和兼容照 `IsDerivedFrom` / `IsTypeCompatible`：类型下标相同算兼容，**两个没登记的 GUID 下标都是 -1，也算兼容**；否则沿 `DerivedFrom` 链找，遇到 0、`CKPGUID_NONE` 或没登记的类型停。
 - 复制方式就是 `CopyFunction`，按**目标**的类型选：`SetValue`（字符串、缓冲区；没给复制函数也没有存读函数时 CK 默认用它）、`Dword`（前 4 个字节：浮点、整数、布尔、枚举、对象）、`Memcpy`（目标大小的字节：向量、矩阵、颜色）、`Nope`（指针）、`Custom`（调用者给的函数：结构、集合、曲线、依赖、状态块、存读那几种）。CK 给有 `SaveLoadFunction`、没有 `CopyFunction` 的类型默认用存读复制（`RegisterParameterType`：`CK_ParameterCopier_SaveLoad`），登记这样的类型要用 `Custom`。
 - 参数运算按运算 GUID 和结果、两个输入的类型登记一个函数（`RegisterOperationFunction`，不单独登记运算类型）。查找照 `GetOperationFunction` 逐步做：先查精确的一项，再按 CK 的顺序试七种“换成父类型”的组合（三个都换；两个输入；输入 1 和结果；输入 1；输入 2 和结果；输入 2；结果），每种都是一次完整的递归查找。
@@ -428,6 +438,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 **CK 里没定义、这里定下的**（都写在 `values.hpp` 开头）：
 - 没有状态的参数（没有哪个根脚本的走法走到它，§8.1）：读给空，写返回 `NOTINITIALIZED`，不改这个参数。`CopyValue` 照 CK 的顺序（`IsCompatibleWith`、`Update`、复制函数）先带更新地求值有“是运算输出”位的源，再发现目标没有状态（目标类型没登记时也一样，先求值再返回 `INVALIDPARAMETERTYPE`），所以源的运算照样执行、写它的去向。
 - 去向或运算成环：CK 递归到栈溢出。没有环时，同一个参数的 `DataChanged` 不会套在它自己的 `DataChanged` 里面，同一个运算的 `DoOperation` 也不会（`SetValue` 复制方式的第二次传播在第一次之后，不在里面）；所以这里遇到正在进行的同一个参数或运算就什么都不做（`DoOperation` 返回 `NOTINITIALIZED`）。
+- 传播途中去向列表被改（复制函数、运算或别的去向的传播加上或拿掉一个去向）：`CKParameterOut::DataChanged` 用迭代器走 `m_Destinations`，那是 `XSArray`，它的 `XInsert` 和 `XRemove` 每次都分配新缓冲区（`XSArray.h`），迭代器随即悬空。这里每一步按位置重新读列表：途中加上的去向会被走到，拿掉一个时后面的前移（`values.cpp` 的 `data_changed`）。
 - `Dword`、`Memcpy` 在源比要读的短时 CK 读过界：这里 `Memcpy` 只复制两边都有的字节；`Dword` 任一边不到 4 个字节就不复制。
 - `GetValue` 的缓冲区比值短：CK 写过界，这里返回 `INVALIDPARAMETER`。
 - 共享链或直接来源是失效把手（CK 删对象时会清掉指向它的引用，碰不到这种情况）：当作没有来源。
@@ -468,8 +479,8 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - CK 的延迟销毁（`m_DeferDestroyObjects`）、复制时的创建选项（动态对象）和名字规则没有进编辑层。
 - 指针类型和原始缓冲区类型的参数值：状态库（§8.1）只存它们的字节，不解释。它们指向堆上的东西（粒子发射器等），N0 里这类原型占块耗时的 58%。按字节拷贝不能当快照，要按原型定“怎么拍、怎么还原”。
 - ~~各处重排用的排序对同优先级的条目怎么排~~：已定（S7b）。这棵 Ballanced 里的确定性快排已经照搬并对拍（§4）。原版 2002 年的 `CK2.dll` 从系统的 `MSVCRT.dll` 导入 `qsort`；主会话 2026-12-19 在 Windows 11 上核对：32 位程序调用它，和 `XDeterministicQSort` 对拍 20 万组带重复键的随机数组（长度 2 到 5000），零差异；64 位 2 万组，零差异。旧版 Windows 的 `msvcrt.dll` 没有核对。要别的顺序时用构建选项 `RECK2_SORT`（§4）。
-- **编辑之后状态怎么跟着变**（第一轮 S5 没做）：状态块按建立时的程序摆放，程序改了（结构版本号变了）镜像就拒绝。新条目的初始状态、删掉的条目（比如在途的延迟链接）、`SetOwner` 改写“就是所属对象”的值、`SetType` 重置值、`AddSubBehaviorLink` 清掉 `IN_DELAYED_LIST`，都要按 Ballanced 逐个定下来，再让块跟着改或重建。
-- **走法之外、调度能碰到的条目**（S7 定）：状态库只给走法走到的条目状态（§8.1）。CK 的调度会写到走法之外：`FindNextBehaviorsToExecute` 激活链接的终点 IO，给它的所属行为设 ACTIVE 和 RESERVED0 并压栈，不看它在不在 `m_SubBehaviors` 里，图循环随后执行它（整棵子树）；`CheckBehaviorActivity` 设终点 IO 所属行为的 ACTIVE；`CheckIOsActivation` 读并清 `m_SubBehaviorLinks` 里每个链接的起点 IO，激活没有延迟的链接的终点 IO，终点是输入 IO 时给它的所属行为设 ACTIVE（都在 `CKBehavior.cpp`）。`RemoveSubBehavior(int)` 只从子行为列表拿掉，留下指向它的链接，所以这些条目可以不在任何走法里。S7 定下的是最保守的做法（§8.4）：没有状态的链接跳过，没有状态的行为不入栈、不执行，状态读作全清、写被丢掉；这和 CK 不同。要照 CK 做，得让状态库在调度第一次碰到这样的条目时给它状态（放在当前根脚本的块里、不进镜像），等 S9 的真实数据说明这种图是否出现再定。S9 的两份轨迹（安静的第 1 关、L6 公测回放的前 3000 tick）里没有出现：没有块调用落在走法之外（`call -1`），每个 IO 的链接列表里的链接都在某个图的链接列表里，走法之外的引用只有输入参数的来源和输出参数的去向指向别的脚本的局部参数，调度器不碰它们。所以这些数据既不支持也不反对现在的做法，问题仍然开着。
+- ~~编辑之后状态怎么跟着变~~（第一轮 S5 没做）：第二轮 H2 做了计划列的五条（新条目的初始状态、删掉在途的延迟链接、`SetOwner` 改写“就是所属对象”的值、`SetType` 重置值、`AddSubBehaviorLink` 清掉 `IN_DELAYED_LIST`），见 §8.1 的“编辑之后的状态”；那里也列着还没有状态规则的编辑（`AddSubBehavior` 等换所属对象的编辑、`UseFunction`、复制）。
+- **走法之外、调度能碰到的条目**（S7 定）：第二轮 H2a 起这些条目从创建起就有状态（§8.1），只是在 H2b 之前读状态的接口看不到它（读起来和没有状态一样）。CK 的调度会写到走法之外：`FindNextBehaviorsToExecute` 激活链接的终点 IO，给它的所属行为设 ACTIVE 和 RESERVED0 并压栈，不看它在不在 `m_SubBehaviors` 里，图循环随后执行它（整棵子树）；`CheckBehaviorActivity` 设终点 IO 所属行为的 ACTIVE；`CheckIOsActivation` 读并清 `m_SubBehaviorLinks` 里每个链接的起点 IO，激活没有延迟的链接的终点 IO，终点是输入 IO 时给它的所属行为设 ACTIVE（都在 `CKBehavior.cpp`）。`RemoveSubBehavior(int)` 只从子行为列表拿掉，留下指向它的链接，所以这些条目可以不在任何走法里。S7 定下的是最保守的做法（§8.4）：没有状态的链接跳过，没有状态的行为不入栈、不执行，状态读作全清、写被丢掉；这和 CK 不同。要照 CK 做，得让读的接口看到这些条目已有的状态（H2b 去掉这个跳过），镜像照旧只列走法走到的条目。S9 的两份轨迹（安静的第 1 关、L6 公测回放的前 3000 tick）里没有出现：没有块调用落在走法之外（`call -1`），每个 IO 的链接列表里的链接都在某个图的链接列表里，走法之外的引用只有输入参数的来源和输出参数的去向指向别的脚本的局部参数，调度器不碰它们。所以这些数据既不支持也不反对现在的做法，问题仍然开着。
 - **运算函数什么时候绑定**（S6）：CK 在 `CKParameterOperation::Update`（加载时 `HierarchyPostLoad`、`Reconstruct`）查一次函数并记下，之后 `DoOperation` 只用记下的；值模块每次求值时重新查。之后改了参数类型（`SetType`）或登记表时两者不同。每次查也有代价：查不到时的回退是类型链深度的指数，CK 每次 `Update` 付一次，这里每次读都付（对调的运算先完整地查不到一次，没有函数的运算两次都查不到）；没登记过的运算 GUID 两边都马上返回。真实的积木跑起来以前，绑定要挪到加载时。要不要在程序或状态里记下绑定，等有真实数据再定。
 - **值模块没做的**（S6）：`GetStringValue` / `SetStringValue`（每个类型的字符串函数）、`CreateDefaultFunction` / `DeleteFunction`、`SetType` 重置值、`Custom` 以外的那几种复制函数（结构、集合、曲线、存读）的内容、对象参数的 `GetValueObject`。参数的禁用位只是状态库里的一位，值模块不看它（CK 也不看，`IsInputParameterEnabled` 由积木块自己查）。
 - ~~镜像里加的种类 8–10（输入参数、目标参数、参数运算的两个输入的禁用位）超出了第一轮计划写的顺序；S8 的导出器要照 §8.2 列出它们~~：已做（S8），导出器照 §8.2 的走法和编码列出全部 11 种项，只有一处不同：值是宿主指针或原始缓冲区的参数（不透明类型）只写状态位和长度，见 [`oracle-trace.md`](oracle-trace.md) §4.1。

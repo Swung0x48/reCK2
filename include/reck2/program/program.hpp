@@ -15,9 +15,16 @@
 // with object_flags::Visible set, as CKObject::CKObject sets it, and carries
 // the CK_ID the world gave it (object_id, 0 until given): the module does not
 // allocate CK_IDs.
+//
+// Addresses (n1-handles.md H2): an entry stays where it is from its creation
+// until it is freed. Creating other entries does not move it, so the
+// characters of its name stay where they are until the name itself is set
+// again, as CK's m_Name only changes in SetName. A block may keep such a
+// pointer across calls (Calculator keeps pointers into its parameters).
 
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <optional>
 #include <string>
@@ -259,7 +266,7 @@ public:
 
     // Lowest-level mutable access, for edit operations and importers. Nothing
     // keeps the entries consistent with each other here. The pointer is valid
-    // until the next constructor call.
+    // until the entry is freed.
     Behavior* behavior_mut(BehaviorId id);
     Io* io_mut(IoId id);
     Link* link_mut(LinkId id);
@@ -396,9 +403,9 @@ private:
     std::uint32_t find(Ref ref, Kind kind) const;
     Ref new_slot(Kind kind);
     template <Kind K, typename T>
-    Id<K> push(std::vector<T>& store, T value);
+    Id<K> push(std::deque<T>& store, T value);
     template <Kind K, typename T>
-    Ref restore_entry(std::vector<T>& store, std::uint32_t generation, T value);
+    Ref restore_entry(std::deque<T>& store, std::uint32_t generation, T value);
     void bump(BehaviorId root);
     BehaviorId add_behavior(BehaviorId parent, BehaviorKind kind, NameView name);
     IoId add_io(BehaviorId owner, std::uint32_t direction, NameView name);
@@ -406,13 +413,16 @@ private:
     ParamId make_param(Ref owner, ParamClass cls, Guid type, NameView name);
 
     std::vector<Slot> slots_;
-    std::vector<Behavior> behaviors_;
-    std::vector<Io> ios_;
-    std::vector<Link> links_;
-    std::vector<ParamIn> param_ins_;
-    std::vector<Param> params_;
-    std::vector<Operation> operations_;
-    std::vector<Prototype> prototypes_;
+    // Entries by kind. A deque keeps every element where it is when another is
+    // appended (std::deque::push_back invalidates no reference), which gives
+    // the address rule above.
+    std::deque<Behavior> behaviors_;
+    std::deque<Io> ios_;
+    std::deque<Link> links_;
+    std::deque<ParamIn> param_ins_;
+    std::deque<Param> params_;
+    std::deque<Operation> operations_;
+    std::deque<Prototype> prototypes_;
     std::vector<PrototypeId> prototype_ids_;  // entry handle of prototypes_[i]
 
     std::vector<std::uint32_t> free_slots_;                 // freed numbers, reused last-in first-out

@@ -13,6 +13,7 @@
 #include <optional>
 #include <tuple>
 
+#include "reck2/program/classes.hpp"
 #include "reck2/program/ids.hpp"
 #include "reck2/state/store.hpp"
 
@@ -46,9 +47,17 @@ struct TypeDesc {
     program::Guid guid;
     program::Guid derived_from;  // DerivedFrom; zero for none
     std::uint32_t default_size = 0;  // DefaultSize: a new parameter has this many zero bytes
-    bool variable = false;           // CKPARAMETERTYPE_VARIABLESIZE (strings, buffers)
     CopyKind copy = CopyKind::SetValue;
     CopyFn custom_copy;
+    std::uint32_t class_id = 0;  // Cid: the CK class of an object type, 0 for none
+};
+
+// What CKParameter::SetType does to a parameter whose type changes
+// (TypeRegistry::retype).
+enum class Retype : std::uint8_t {
+    None,   // the new type is not registered, or is the old one: SetType returns, the type stays
+    Keep,   // the type changes and the value stays (the compatible path)
+    Reset,  // the type changes and the value becomes the new type's initial value
 };
 
 // CK_PARAMETEROPERATION: computes `out` from `in1` and `in2`. It reads its
@@ -86,6 +95,16 @@ public:
     // constructor): default_size zero bytes; empty for an unregistered type.
     // CreateDefaultFunction is not modelled. Fits state::ParamInit.
     state::InitialValue initial_value(program::Guid type) const;
+
+    // CKParameter::SetType from type `from` to type `to`, followed step by
+    // step (CKParameter.cpp): an unregistered `to`, or the same type, changes
+    // nothing; a registered `from` that is derived from `to` or the other way
+    // round (DerivationMask, both directions), and whose class is 0 or a
+    // child of `to`'s class (CKIsChildClassOf), keeps the value; anything
+    // else, an unregistered `from` included, resets it. CreateDefaultFunction
+    // and DeleteFunction are not modelled: every type counts as having
+    // neither, which is the condition of the compatible path.
+    Retype retype(program::Guid from, program::Guid to, const program::ClassHierarchy& classes) const;
 
     // CKParameterManager::RegisterOperationFunction, without the separate
     // RegisterOperationType step: registers (or replaces) the function for an

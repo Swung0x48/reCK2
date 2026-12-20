@@ -125,6 +125,7 @@ Result Values::set_value(ParamId p, const std::uint8_t* buf, std::int32_t size) 
     const Param* q = m_.param(p);
     if (!q || is_myself_local(*q))
         return Result::InvalidParameter;
+    const bool out = q->cls == ParamClass::Out;
     const auto current = store_.value(p);
     if (!current)
         return Result::NotInitialized;  // no state; see the header
@@ -141,7 +142,7 @@ Result Values::set_value(ParamId p, const std::uint8_t* buf, std::int32_t size) 
         if (buf)  // memmove: buf may point into the store
             std::memmove(store_.value_mut(p).data(), buf, current->size());
     }
-    if (q->cls == ParamClass::Out)
+    if (out)
         data_changed(p);
     return Result::Ok;
 }
@@ -206,23 +207,37 @@ Result Values::copy_value(ParamId dest, ParamId src, bool update) {
         return Result::InvalidParameterType;  // CK calls a NULL CopyFunction
     if (!store_.value(dest))
         return Result::NotInitialized;  // no state; see the header
+    // A copier may run any code (a custom copier, a destination's SetValue):
+    // nothing read from the module before it is used after it.
+    const bool out = d->cls == ParamClass::Out;
     copy_bytes(*t, dest, src);
-    if (d->cls == ParamClass::Out)
+    if (out)
         data_changed(dest);
     return Result::Ok;
 }
 
 // CKParameterOut::DataChanged (CKParameterOut.cpp): CopyValue(this, FALSE)
 // into every destination in m_Destinations order; a refusal (a "myself"
-// local, an incompatible type) is ignored.
+// local, an incompatible type) is ignored. A CopyValue may run any code (a
+// custom copier, an operation, a destination's own propagation), so the list
+// is read again by position at every step and no reference into the module
+// is held across the call. A change to the list during the loop is undefined
+// in CK: m_Destinations is an XSArray, whose XInsert and XRemove allocate a
+// new buffer on every call, so the iterator dangles. Reading by position is
+// this library's choice: a destination appended meanwhile is visited, one
+// removed shifts the rest (graph-bytecode.md 8.3).
 void Values::data_changed(ParamId out) {
-    const Param* q = m_.param(out);
-    if (!q || !enter(out))
+    if (!m_.param(out) || !enter(out))
         return;
     Leave leave{active_};
-    for (const ParamId dest : q->destinations)
+    for (std::size_t i = 0;; ++i) {
+        const Param* q = m_.param(out);
+        if (!q || i >= q->destinations.size())
+            break;
+        const ParamId dest = q->destinations[i];
         if (m_.param(dest))
             copy_value(dest, out, false);
+    }
 }
 
 // CKParameterOut::Update (CKParameterOut.cpp): DoOperation of the owner when

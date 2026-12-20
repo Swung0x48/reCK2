@@ -3,10 +3,15 @@
 #include <optional>
 #include <vector>
 
+#include "reck2/interp/interpreter.hpp"
+#include "reck2/program/classes.hpp"
+#include "reck2/program/edit.hpp"
 #include "reck2/program/flags.hpp"
 #include "reck2/program/program.hpp"
+#include "reck2/state/edits.hpp"
 #include "reck2/state/mirror.hpp"
 #include "reck2/state/store.hpp"
+#include "reck2/value/types.hpp"
 #include "test.hpp"
 
 using namespace reck2::program;
@@ -15,10 +20,14 @@ using namespace reck2::state;
 namespace {
 
 constexpr Guid Float{0x47884c3f, 0x432c2c20};
+constexpr Guid Angle{0x11223344, 0x55667788};
+constexpr Guid Int{0x5a5716fd, 0x44e276d7};
+constexpr Guid Entity{0x5b8a05d5, 0x31ea28d4};
 constexpr Guid Str{0x6e2c6a7e, 0x2a5a1f49};
 constexpr Guid OpGuid{0x1a2b3c4d, 0x00000001};
 constexpr Guid AddGuid{0x5e6f7081, 0x00000003};
 constexpr std::uint32_t Owner = 12;
+constexpr std::uint32_t Owner2 = 13;
 
 using Bytes = std::vector<std::uint8_t>;
 
@@ -63,13 +72,26 @@ struct Example {
         add = m.add_operation(g, AddGuid, Float, Float, Float);
     }
 
-    // Floats start as four zero bytes, the string as "ab\0" (variable).
+    // Floats start as four zero bytes, the string as "ab\0".
     InitialValue init(ParamId, const Param& p) const {
         if (p.type == Str)
-            return {{'a', 'b', 0}, true};
-        return {{0, 0, 0, 0}, false};
+            return {{'a', 'b', 0}};
+        return {{0, 0, 0, 0}};
     }
 };
+
+// Types for the SetType rule: Angle derives from Float; Int is unrelated;
+// Entity is an object type of class CK3dEntity derived from Float, so that
+// only the class decides between the two of them.
+reck2::value::TypeRegistry types() {
+    using reck2::value::CopyKind;
+    reck2::value::TypeRegistry reg;
+    reg.add_type({Float, {}, 4, CopyKind::Dword, {}});
+    reg.add_type({Angle, Float, 4, CopyKind::Dword, {}});
+    reg.add_type({Int, {}, 4, CopyKind::Dword, {}});
+    reg.add_type({Entity, Float, 4, CopyKind::Dword, {}, class_id::Entity3d});
+    return reg;
+}
 
 Bytes u32(std::uint32_t v) {
     return {static_cast<std::uint8_t>(v), static_cast<std::uint8_t>(v >> 8), static_cast<std::uint8_t>(v >> 16),
@@ -148,7 +170,7 @@ int main() {
         const Bytes text{'a', 'b', 'c', 'd', 0};
         RECK2_CHECK(t, store.set_value_raw(e.r, text));
         *store.param_in(e.target) = object_flags::ParamDisabled;
-        const Bytes wide{0, 0, 0x80, 0x3f, 9, 8};  // a fixed value that changes size moves
+        const Bytes wide{0, 0, 0x80, 0x3f, 9, 8};  // a value can change size
         RECK2_CHECK(t, store.set_value_raw(e.count, wide));
 
         std::optional<std::vector<Item>> after = mirror(e.m, store, e.g);
@@ -156,7 +178,7 @@ int main() {
             return;
         const std::vector<Item>& a = *after;
         RECK2_CHECK(t, a[3].value == cat(u32(0), wide));
-        RECK2_CHECK(t, a[19].value == b[19].value);  // its neighbour in the fixed area is untouched
+        RECK2_CHECK(t, a[19].value == b[19].value);
         RECK2_CHECK(t, a[6].value == (Bytes{2, 0, 3, 0, 0, 0, 0, 0, 0, 0}));
         // Delayed list and stack as positions: link 1 of G, child 0 of G.
         RECK2_CHECK(t, a[7].value == cat(cat(u32(1), u32(1)), cat(u32(1), u32(0))));
@@ -199,28 +221,200 @@ int main() {
         RECK2_CHECK(t, mirror(e.m, to, e.g) == want);
     });
 
-    suite.run("copy and compare a block; a changed program has no mirror", [](reck2::test::Suite& t) {
+    suite.run("copy, compare and restore a store; a copy with other entries is refused", [](reck2::test::Suite& t) {
         Example e;
         Store store;
         if (!RECK2_CHECK(t, store.add_script(e.m, e.g)))
             return;
         const Store fresh = store;
-        const ScriptState saved = *store.script(e.g);
         store.behavior(e.s)->flags = behavior_flags::Active;
         store.link(e.first)->old_flags = link_old_flags::TriggeredThisFrame;
+        RECK2_CHECK(t, store.set_value_raw(e.r, Bytes{'x', 0}));
         RECK2_CHECK(t, !(store == fresh));
-        ScriptState other = saved;
-        other.links.pop_back();
-        RECK2_CHECK(t, !store.restore(other));  // another layout
-        RECK2_CHECK(t, store.restore(saved));
+        RECK2_CHECK(t, store.restore(fresh));
         RECK2_CHECK(t, store == fresh);
         RECK2_CHECK(t, mirror(e.m, store, e.g) == mirror(e.m, fresh, e.g));
 
-        e.m.touch(e.a);  // an edit under G
-        RECK2_CHECK(t, !mirror(e.m, store, e.g));
+        const Store before = store;
+        e.m.add_input(e.a, "In 2");  // an edit: one more entry
+        store.sync(e.m);
+        RECK2_CHECK(t, !store.restore(before));
+        RECK2_CHECK(t, mirror(e.m, store, e.g)->size() == 22);  // the store follows the edit
     });
 
-    suite.run("an entry in two roots has one state; empty and stale positions have no value; only walked entries have state",
+    suite.run("a new entry gets its initial state at sync; a reused number is a new entry", [](reck2::test::Suite& t) {
+        Example e;
+        Store store;
+        const ParamInit init = [&e](ParamId id, const Param& p) { return e.init(id, p); };
+        if (!RECK2_CHECK(t, store.add_script(e.m, e.g, init)))
+            return;
+        *store.io(e.a_out0) = object_flags::IoActive;
+        const IoId old = e.a_out0;
+        e.m.behavior_mut(e.a)->outputs.erase(e.m.behavior_mut(e.a)->outputs.begin());
+        e.m.free_entry(old);
+        const IoId out = e.m.add_output(e.a, "Out 2");  // takes the freed number
+        const LinkId l = e.m.add_link(e.g, e.a_out1, e.g_out, 2);
+        const ParamId local = e.m.add_local_param(e.a, Float, "x");
+        RECK2_CHECK(t, out.index == old.index && out.generation != old.generation);
+        RECK2_CHECK(t, store.io(out) == nullptr);  // not synced yet
+        store.sync(e.m, init);
+        RECK2_CHECK(t, store.io(old) == nullptr);
+        RECK2_CHECK(t, store.io(out) && *store.io(out) == 0);  // constructor state, not the old IO's
+        RECK2_CHECK(t, store.link(l) && *store.link(l) == LinkState{});  // countdown 1, not the delay
+        RECK2_CHECK(t, store.value(local) && Bytes(store.value(local)->begin(), store.value(local)->end()) == Bytes(4, 0));
+        RECK2_CHECK(t, store.behavior(e.a) && store.behavior(e.a)->flags == 0);
+    });
+
+    suite.run("addresses: a value and a name stay where they are", [](reck2::test::Suite& t) {
+        Example e;
+        Store store;
+        const ParamInit init = [&e](ParamId id, const Param& p) { return e.init(id, p); };
+        if (!RECK2_CHECK(t, store.add_script(e.m, e.g, init)))
+            return;
+        // A short name: it sits inside the string object in a typical
+        // library, so moving the entry would move its characters.
+        const char* name = e.m.io(e.a_in)->name->data();
+        const std::uint8_t* value = store.value(e.count)->data();
+        // Records themselves: these stay because the store's records do not
+        // move (a value's bytes would stay even if they did).
+        const LinkState* link = store.link(e.first);
+        const std::uint32_t* io = store.io(e.a_in);
+        const Store copy = store;
+
+        const BehaviorId h = e.m.add_graph({}, "H");
+        for (int i = 0; i < 2000; ++i) {
+            e.m.add_input(h, "i");
+            e.m.add_local_param(h, Float, "p");
+        }
+        store.sync(e.m, init);
+        RECK2_CHECK(t, store.add_script(e.m, h, init));  // another script
+        RECK2_CHECK(t, store.set_value_raw(e.count, Bytes{1, 2, 3, 4}));  // same size
+        RECK2_CHECK(t, e.m.io(e.a_in)->name->data() == name);
+        RECK2_CHECK(t, store.value(e.count)->data() == value);
+        RECK2_CHECK(t, store.link(e.first) == link && store.io(e.a_in) == io);
+
+        const Store later = store;
+        RECK2_CHECK(t, store.restore(later));  // the same size: in place
+        RECK2_CHECK(t, store.value(e.count)->data() == value);
+        RECK2_CHECK(t, !store.restore(copy));  // other entries since
+        RECK2_CHECK(t, store.value(e.count)->data() == value);
+    });
+
+    suite.run("AddSubBehaviorLink clears IN_DELAYED_LIST, also on a listed link", [](reck2::test::Suite& t) {
+        Example e;
+        Store store;
+        if (!RECK2_CHECK(t, store.add_script(e.m, e.g)))
+            return;
+        store.link(e.first)->old_flags = link_old_flags::InDelayedList | link_old_flags::TriggeredThisFrame;
+        RECK2_CHECK(t, reck2::state::add_sub_behavior_link(e.m, store, e.g, e.first));  // already in G
+        RECK2_CHECK(t, store.link(e.first)->old_flags == link_old_flags::TriggeredThisFrame);
+        store.link(e.first)->old_flags = link_old_flags::InDelayedList;
+        RECK2_CHECK(t, !reck2::state::add_sub_behavior_link(e.m, store, e.a, e.first));  // not a graph
+        RECK2_CHECK(t, store.link(e.first)->old_flags == link_old_flags::InDelayedList);
+    });
+
+    suite.run("RemoveSubBehaviorLink takes the link out of the delayed list; the link keeps its bit",
+              [](reck2::test::Suite& t) {
+                  Example e;
+                  Store store;
+                  if (!RECK2_CHECK(t, store.add_script(e.m, e.g)))
+                      return;
+                  *store.link(e.delayed) = LinkState{2, link_old_flags::InDelayedList, 0};
+                  store.behavior(e.g)->delayed = {e.delayed, e.first, e.delayed};
+                  RECK2_CHECK(t, reck2::state::remove_sub_behavior_link(e.m, store, e.g, e.delayed) == e.delayed);
+                  RECK2_CHECK(t, (store.behavior(e.g)->delayed == std::vector<LinkId>{e.first, e.delayed}));
+                  // Back with the program edit alone, the bit shows.
+                  reck2::program::add_sub_behavior_link(e.m, e.g, e.delayed);
+                  store.sync(e.m);
+                  RECK2_CHECK(t, store.link(e.delayed)->old_flags == link_old_flags::InDelayedList);
+                  RECK2_CHECK(t, reck2::state::remove_sub_behavior_link(e.m, store, e.g, std::size_t{1}) == e.delayed);
+                  RECK2_CHECK(t, store.behavior(e.g)->delayed == std::vector<LinkId>{e.first});
+              });
+
+    suite.run("a destroyed link in flight stays in the delayed list as a stale handle; the scheduler drops it",
+              [](reck2::test::Suite& t) {
+                  Example e;
+                  Store store;
+                  if (!RECK2_CHECK(t, store.add_script(e.m, e.g)))
+                      return;
+                  // G.in -> A.in starts at an IO of G, so PreDelete takes it out of G's links.
+                  *store.link(e.first) = LinkState{2, link_old_flags::InDelayedList, 0};
+                  store.behavior(e.g)->delayed = {e.first};
+                  const Ref gone[] = {e.first};
+                  destroy(e.m, gone, true);
+                  store.sync(e.m);
+                  RECK2_CHECK(t, e.m.behavior(e.g)->links == std::vector<LinkId>{e.delayed});
+                  RECK2_CHECK(t, store.behavior(e.g)->delayed == std::vector<LinkId>{e.first});
+                  const std::optional<std::vector<Item>> items = mirror(e.m, store, e.g);
+                  if (!RECK2_CHECK(t, items && (*items)[6].kind == ItemKind::GraphBookkeeping))
+                      return;
+                  RECK2_CHECK(t, (*items)[6].value == cat(cat(u32(1), u32(0xFFFFFFFF)), u32(0)));
+
+                  const reck2::value::TypeRegistry reg;
+                  const reck2::interp::KernelRegistry kernels;
+                  reck2::interp::Interpreter in(e.m, store, reg, kernels);
+                  in.execute(e.g);  // CheckBehaviorActivity at the end
+                  RECK2_CHECK(t, store.behavior(e.g)->delayed.empty());
+              });
+
+    suite.run("SetType keeps a compatible value, resets another, ignores an unknown type", [](reck2::test::Suite& t) {
+        Example e;
+        Store store;
+        const reck2::value::TypeRegistry reg = types();
+        if (!RECK2_CHECK(t, store.add_script(e.m, e.g)))
+            return;
+        const Bytes one{0, 0, 0x80, 0x3f};
+        const auto value = [&] { return Bytes(store.value(e.count)->begin(), store.value(e.count)->end()); };
+        store.set_value_raw(e.count, one);
+        RECK2_CHECK(t, reck2::state::set_param_type(e.m, store, reg, e.count, Angle));  // derived: kept
+        RECK2_CHECK(t, e.m.param(e.count)->type == Angle && value() == one);
+        RECK2_CHECK(t, reck2::state::set_param_type(e.m, store, reg, e.count, Int));  // unrelated: reset
+        RECK2_CHECK(t, e.m.param(e.count)->type == Int && value() == Bytes(4, 0));
+        store.set_value_raw(e.count, one);
+        RECK2_CHECK(t, reck2::state::set_param_type(e.m, store, reg, e.count, Str));  // not registered: nothing
+        RECK2_CHECK(t, e.m.param(e.count)->type == Int && value() == one);
+        // Float and Entity are derived one from the other, so the old class
+        // decides: Float's is 0, Entity's (CK3dEntity) is no child of 0.
+        RECK2_CHECK(t, reck2::state::set_param_type(e.m, store, reg, e.count, Float));
+        store.set_value_raw(e.count, one);
+        RECK2_CHECK(t, reck2::state::set_param_type(e.m, store, reg, e.count, Entity));  // old class 0: kept
+        RECK2_CHECK(t, value() == one);
+        RECK2_CHECK(t, reck2::state::set_param_type(e.m, store, reg, e.count, Float));  // class 33 is no child of 0: reset
+        RECK2_CHECK(t, value() == Bytes(4, 0));
+    });
+
+    suite.run("SetOwner and SetAsMyselfParameter write the owner's CK_ID into a myself local",
+              [](reck2::test::Suite& t) {
+                  Example e;
+                  e.m.declare_object(Owner2, WorldObject{33, Float});
+                  Store store;
+                  const reck2::value::TypeRegistry reg = types();
+                  const ParamInit init = [&e](ParamId id, const Param& p) { return e.init(id, p); };
+                  const ParamId plain = e.m.add_local_param(e.s, Int, "plain");
+                  if (!RECK2_CHECK(t, store.add_script(e.m, e.g, init)))
+                      return;
+                  const auto value = [&](ParamId p) { return Bytes(store.value(p)->begin(), store.value(p)->end()); };
+                  RECK2_CHECK(t, value(e.me) == u32(Owner));
+
+                  // The owner does not change: CK does not touch the locals.
+                  store.set_value_raw(e.me, u32(99));
+                  RECK2_CHECK(t, reck2::state::set_owner(e.m, store, reg, e.g, Owner));
+                  RECK2_CHECK(t, value(e.me) == u32(99));
+                  RECK2_CHECK(t, reck2::state::set_owner(e.m, store, reg, e.g, Owner2));  // reaches S
+                  RECK2_CHECK(t, value(e.me) == u32(Owner2));
+
+                  // SetType to the object's type (Int -> Float resets), then the CK_ID.
+                  store.set_value_raw(plain, Bytes{9, 9, 9, 9});
+                  RECK2_CHECK(t, reck2::state::set_as_myself_parameter(e.m, store, reg, plain, true));
+                  RECK2_CHECK(t, e.m.param(plain)->type == Float && value(plain) == u32(Owner2));
+
+                  // A local's SetOwner rewrites every time, also for the same owner.
+                  store.set_value_raw(e.me, u32(99));
+                  RECK2_CHECK(t, reck2::state::set_param_owner(e.m, store, reg, e.me, e.s));
+                  RECK2_CHECK(t, value(e.me) == u32(Owner2));
+              });
+
+    suite.run("an entry in two roots has one state; empty and stale positions have no value; only walked entries are read",
               [](reck2::test::Suite& t) {
                   Example e;
                   const BehaviorId h = e.m.add_graph({}, "H");
@@ -231,17 +425,21 @@ int main() {
                   // Taken out of G's list but still in A.out0's (RemoveSubBehaviorLink).
                   const LinkId loose = e.m.add_link(e.g, e.a_out0, e.g_out, 0);
                   e.m.behavior_mut(e.g)->links.pop_back();
+                  // A parameter handle in H's operations list: not an operation.
+                  const ParamId stray = e.m.add_local_param(e.m.add_graph({}, "Q"), Float, "stray");
+                  e.m.behavior_mut(h)->operations = {OperationId{stray.index, stray.generation}};
                   Store store;
                   if (!RECK2_CHECK(t, store.add_script(e.m, e.g) && store.add_script(e.m, h)))
                       return;
                   store.behavior(e.a)->flags = behavior_flags::Active;
                   const std::optional<std::vector<Item>> mh = mirror(e.m, store, h);
-                  if (!RECK2_CHECK(t, mh && mh->size() == 10))
+                  if (!RECK2_CHECK(t, mh && mh->size() == 13))
                       return;
                   RECK2_CHECK(t, (*mh)[1].value.empty() && (*mh)[2].value.empty());  // empty, stale
-                  RECK2_CHECK(t, (*mh)[4].kind == ItemKind::BehaviorFlags && (*mh)[4].entry == Ref(e.a));
-                  RECK2_CHECK(t, (*mh)[4].value == u32(behavior_flags::Active));
-                  RECK2_CHECK(t, store.script(h)->behaviors.size() == 1);  // H only; A is in G's block
+                  RECK2_CHECK(t, (*mh)[4].kind == ItemKind::OperationOutput && !(*mh)[4].entry);
+                  RECK2_CHECK(t, !(*mh)[5].entry && !(*mh)[6].entry && store.param(stray) == nullptr);
+                  RECK2_CHECK(t, (*mh)[7].kind == ItemKind::BehaviorFlags && (*mh)[7].entry == Ref(e.a));
+                  RECK2_CHECK(t, (*mh)[7].value == u32(behavior_flags::Active));
                   RECK2_CHECK(t, store.link(loose) == nullptr);  // outside every walk (spec section 9)
                   RECK2_CHECK(t, mirror(e.m, store, e.g)->size() == 21);
 

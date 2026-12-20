@@ -346,7 +346,9 @@ struct Installed {
 // program fields are written whole from the line, so every list goes in
 // exactly as CK held it; no edit operation runs and nothing is re-sorted. An
 // X object the table does not have becomes a floating entry of its class's
-// kind (no state; a class no kind stands for is a NULL reference).
+// kind (no walk reaches it, so its state is not read; a class no kind stands
+// for is a NULL reference). The store gives the new entries their state at
+// the next sync.
 class StructureWriter {
 public:
     StructureWriter(Vm& vm, Summary& s, const interp::KernelFn& kernel,
@@ -1168,9 +1170,10 @@ void Replayer::hold(const std::vector<std::uint32_t>& walk, const std::vector<st
 
 // A root that is gone (final gone), whose CK_ID went to another object or
 // whose trace ended (final last), or that is no longer traced (drop) lets go
-// of its objects.
+// of its objects; the store drops the state of those freed.
 void Replayer::release(RootState& rs) {
     hold(rs.walk_ids, rs.ref_ids, -1);
+    vm_.store.sync(vm_.m);
     rs.walk_ids.clear();
     rs.ref_ids.clear();
     rs.installed = false;
@@ -1179,29 +1182,18 @@ void Replayer::release(RootState& rs) {
 }
 
 // Installs one structure block of root `num` into the VM and checks it (pass
-// 0). A first block of a new root adds its entries and its store block. A
-// block for a root whose root entry already has a store block (a rewrite)
-// rebuilds the store: CK's state is kept by position, through every other
-// root's mirror, so the entries can take new numbers.
+// 0). The entries keep their state across it, as CK objects keep their
+// fields: new entries get their initial state, freed ones lose it
+// (Store::sync), and the root's walk is registered with the store. Every
+// other installed root's mirror must come through unchanged, a rewrite
+// included.
 bool Replayer::install(const Record& r, int num, RootState& rs) {
     const std::string head = "pass 0, root " + std::to_string(r.root) + " exec " + std::to_string(r.number) + ": ";
     rs.installed = false;
 
-    // A rewrite: the root's entry (its CK_ID is on the first line) has state
-    // already. Then the other roots' state is kept by position.
-    bool rebuild = false;
-    for (const std::string& line : r.struct_lines) {
-        const std::vector<std::string_view> parts = split(line, '\t');
-        if (parts[0] == "X")
-            continue;
-        std::uint32_t id = 0;
-        const auto it = dec(fields(parts, 2).get("id"), id) ? vm_.objects.find(id) : vm_.objects.end();
-        rebuild = it != vm_.objects.end() && vm_.store.script(vm_.m.as_behavior(it->second)) != nullptr;
-        break;
-    }
     std::map<int, std::vector<state::Item>> kept;
     for (const auto& [n, other] : roots_) {
-        if (!rebuild || n == num || !other.installed)
+        if (n == num || !other.installed)
             continue;
         std::optional<std::vector<state::Item>> mir = state::mirror(vm_.m, vm_.store, other.root);
         if (!mir) {
@@ -1214,19 +1206,18 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
     Installed got;
     std::string error;
     StructureWriter writer(vm_, s_, kernel_, holding_, rs);
-    const bool written = writer.write(r.struct_lines, got, error);
-    if (written) {
-        // The new block holds its objects before the old one lets go, so the
-        // objects in both keep their entries.
-        hold(got.walk_ids, got.ref_ids, +1);
-        hold(rs.walk_ids, rs.ref_ids, -1);
-        rs.walk_ids = got.walk_ids;
-        rs.ref_ids = got.ref_ids;
-    }
-    if (!written) {
+    if (!writer.write(r.struct_lines, got, error)) {
+        vm_.store.sync(vm_.m);  // a half-written module still gets its state
         problem(head + error);
         return false;
     }
+    // The new block holds its objects before the old one lets go, so the
+    // objects in both keep their entries.
+    hold(got.walk_ids, got.ref_ids, +1);
+    hold(rs.walk_ids, rs.ref_ids, -1);
+    rs.walk_ids = got.walk_ids;
+    rs.ref_ids = got.ref_ids;
+    vm_.store.sync(vm_.m);
     const std::optional<std::uint64_t> refs = read_back(vm_.m, vm_.objects, r.struct_lines, got.entries, error);
     if (!refs) {
         problem(head + error);
@@ -1299,34 +1290,17 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
         }
     }
 
-    if (vm_.store.script(rs.root) && !rebuild) {
-        problem(head + "the root has state the install did not expect");
-        return false;
-    }
-    if (rebuild) {
-        ++s_.store_rebuilds;
-        vm_.store = state::Store{};
-        for (auto& [n, other] : roots_) {
-            if (n != num && !other.installed)
-                continue;
-            if (!vm_.store.add_script(vm_.m, n == num ? rs.root : other.root)) {
-                problem(head + "the store refuses root " + std::to_string(n));
-                return false;
-            }
-        }
-        for (const auto& [n, items] : kept) {
-            const RootState& other = roots_.at(n);
-            for (std::size_t i = 0; i < items.size(); ++i) {
-                if (!state::load_item(vm_.m, vm_.store, other.items[i], items[i].value)) {
-                    problem(head + "root " + std::to_string(n) + " item " + std::to_string(i) +
-                            " cannot take its value back");
-                    return false;
-                }
-            }
-        }
-    } else if (!vm_.store.add_script(vm_.m, rs.root)) {
+    if (!vm_.store.has_script(rs.root) && !vm_.store.add_script(vm_.m, rs.root)) {
         problem(head + "the store refuses the root");
         return false;
+    }
+    for (const auto& [n, items] : kept) {
+        const std::optional<std::vector<state::Item>> mir = state::mirror(vm_.m, vm_.store, roots_.at(n).root);
+        if (!mir || *mir != items) {
+            problem(head + "the install changed the state of root " + std::to_string(n));
+            return false;
+        }
+        ++s_.mirrors_kept;
     }
 
     for (std::size_t i = 0; i < r.mirror.size(); ++i) {
@@ -1821,10 +1795,10 @@ std::string format(const Summary& s) {
          "no program %llu; drop %llu, untraced %llu",
          ull(s.nc_break), ull(s.nc_edited), ull(s.nc_end_dash), ull(s.nc_after_final), ull(s.nc_call_outside),
          ull(s.nc_nested), ull(s.nc_no_program), ull(s.drops), ull(s.untraced));
-    line("vm: %llu entry numbers, %llu objects in the table at the end; %llu store rebuilds; %llu shared walk "
-         "entries, %llu references to another root's walk entry, %llu floating objects adopted by a walk; %llu "
-         "releases, %llu entries freed",
-         ull(s.vm_entries), ull(s.vm_objects), ull(s.store_rebuilds), ull(s.shared_entries), ull(s.cross_root_refs),
+    line("vm: %llu entry numbers, %llu objects in the table at the end; %llu other roots' mirrors unchanged by "
+         "an install; %llu shared walk entries, %llu references to another root's walk entry, %llu floating objects "
+         "adopted by a walk; %llu releases, %llu entries freed",
+         ull(s.vm_entries), ull(s.vm_objects), ull(s.mirrors_kept), ull(s.shared_entries), ull(s.cross_root_refs),
          ull(s.floating_adopted), ull(s.releases), ull(s.entries_freed));
     std::string by_kind;
     for (std::size_t k = 0; k < 11; ++k) {

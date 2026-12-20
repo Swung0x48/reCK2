@@ -101,6 +101,12 @@ flowchart LR
   - `Values::data_changed` 里不能在调用拷贝函数或运算函数的前后一直握着某个参数的引用或迭代器。
 - 第二次提交：第一轮对“没有状态的条目”的保守跳过去掉（它们现在有状态了），规格相应改。**这次提交改了调度器的行为，只有单元测试覆盖，报告里要写明。**
 - 完成：每次提交之后，两份轨迹的三遍对照零差异，固定的程序哈希和玩具轨迹不变；每条编辑规则一个测试；地址测试在测试集里。
+- 结果（H2a 实现时）：
+  - 状态库按条目编号存，条目从创建起有状态到释放为止；模块的编辑之后调 `Store::sync` 给新条目初始状态、去掉释放的条目的状态。按根脚本的块、`ScriptState` 和结构版本号的检查都去掉了，结构重写不再重建状态库。做法写在 [`../spec/graph-bytecode.md`](../spec/graph-bytecode.md) §8.1。
+  - **调度器的行为没有变**：在 H2b 之前，读状态的接口只看得到登记过的根脚本的走法走到的条目（`Store` 的 `find` 里一个条件），所以第一轮的保守跳过照样生效，`interp_test` 没改；`value_test` 只改了类型的初始化（`TypeDesc` 去掉了“是否变长”），另加一例传播途中改去向列表（审核后补的）。H2b 去掉这个条件。
+  - 编辑规则在 `include/reck2/state/edits.hpp`（`AddSubBehaviorLink`、`RemoveSubBehaviorLink` 两种、`CKParameter::SetType`、`SetAsMyselfParameter`、`CKParameterLocal::SetOwner`、`CKBehavior::SetOwner`），状态那一半是 `Store` 上的具名函数，`SetType` 的决定是 `TypeRegistry::retype`（类型另记它的类）。还没有状态规则的编辑列在 §8.1。
+  - 地址：状态记录放在只在末尾增长的 `std::deque` 里，所以记录不动；值的字节不动靠的是同样大小原地写；模块的条目也改放在 `std::deque` 里，名字不随别的条目的创建移动。`Values::data_changed` 每一步按位置重新读去向列表，`copy_value` 不在复制函数之后再读模块里的条目。
+  - 重放工具：每个结构块都核对别的已经装好的根脚本的镜像装前装后相同（代替第一轮的重建）。
 
 ### H3 构建形状和第一个声明（要头文件和积木块源码作构建输入）
 

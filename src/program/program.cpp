@@ -60,7 +60,7 @@ Ref Module::new_slot(Kind kind) {
 
 // Stores a new entry of kind K, reusing a freed storage index of that kind.
 template <Kind K, typename T>
-Id<K> Module::push(std::vector<T>& store, T value) {
+Id<K> Module::push(std::deque<T>& store, T value) {
     auto& free = free_storage_[static_cast<std::size_t>(K)];
     std::uint32_t index;
     if (!free.empty()) {
@@ -83,7 +83,7 @@ std::uint32_t Module::generation(std::uint32_t number) const {
 // Restoring: each call takes the next number. Storage indices are laid out
 // densely; they are not observable.
 template <Kind K, typename T>
-Ref Module::restore_entry(std::vector<T>& store, std::uint32_t generation, T value) {
+Ref Module::restore_entry(std::deque<T>& store, std::uint32_t generation, T value) {
     if (generation == 0)
         return {};
     const auto number = static_cast<std::uint32_t>(slots_.size());

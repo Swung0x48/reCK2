@@ -19,6 +19,10 @@
 //   overflows): a DataChanged of a parameter, or a DoOperation of an
 //   operation, already in progress further up does nothing (DoOperation
 //   gives NotInitialized);
+// - a change to an output's destination list during its DataChanged (CK's
+//   iterator dangles: XSArray reallocates on every insert and remove): the
+//   list is read by position at every step, so an appended destination is
+//   visited and a removal shifts the rest;
 // - a copier that would read past the end of a short source: Memcpy copies
 //   only the bytes both values have; Dword copies nothing when either side
 //   is under four bytes;

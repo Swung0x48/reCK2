@@ -9,7 +9,9 @@
 //   back as the block names it (every entry and reference field, by CK_ID,
 //   naming the object table's entry of that CK_ID), gives the walk the block
 //   lists, the state loaded from its mirror gives that mirror back byte for
-//   byte, and every live entry of the module is its CK_ID's table entry;
+//   byte, every live entry of the module is its CK_ID's table entry, and
+//   every other installed root's mirror is the same as before the block (the
+//   entries keep their state across it, n1-handles.md H2);
 // - pass 1, per root: applying the recorded changes in order (x, c, p, tail)
 //   reaches the closing mirror (the file agrees with itself);
 // - pass 2, per execution record: the store the previous records left plus
@@ -68,7 +70,7 @@ struct Summary {
     // The VM.
     std::uint64_t vm_entries = 0;        // entry numbers the module handed out, at the end
     std::uint64_t vm_objects = 0;        // CK_IDs in the object table, at the end
-    std::uint64_t store_rebuilds = 0;    // structure blocks for a root that had state (rewrites)
+    std::uint64_t mirrors_kept = 0;      // other installed roots' mirrors an install left unchanged
     std::uint64_t shared_entries = 0;    // walk entries another live root's walk already held
     std::uint64_t cross_root_refs = 0;   // X objects that are another live root's walk entry
     std::uint64_t floating_adopted = 0;  // walk entries that were only another root's X object before

@@ -33,7 +33,8 @@ enum class ItemKind : std::uint8_t {
 };
 
 // One position of the walk: what kind of item, which entry (as the list holds
-// it: possibly empty or stale), and the behaviour whose item it is.
+// it: possibly empty or stale; empty for the three positions of an operations
+// list entry that is not an operation), and the behaviour whose item it is.
 struct ItemRef {
     ItemKind kind;
     program::Ref entry;
@@ -56,9 +57,9 @@ struct Item {
 // valid behaviour.
 std::vector<ItemRef> walk(const program::Module& m, program::BehaviorId root);
 
-// The mirror of a root script. nullopt when the root has no block in `store`
-// or its program changed since the block was built (the structure version
-// differs).
+// The mirror of a root script. nullopt when `root` is not a valid behaviour
+// or not registered in `store` (Store::add_script). The store follows the
+// edits (Store::sync), so the mirror is there after an edit too.
 std::optional<std::vector<Item>> mirror(const program::Module& m, const Store& store,
                                         program::BehaviorId root);
 

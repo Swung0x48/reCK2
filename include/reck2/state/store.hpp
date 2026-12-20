@@ -1,25 +1,40 @@
 #pragma once
 
 // Script state (docs/spec/graph-bytecode.md sections 2 and 8): every state
-// field of the entries of a program, kept per root script in one block. A
-// Store belongs to one VM; nothing here is global.
+// field of the entries of a program. A Store belongs to one VM; nothing here
+// is global.
 //
-// Each entry's state is stored once, in the block of the first root script
-// whose walk reaches it (the walk of the graph state mirror, mirror.hpp). CK
-// keeps the state in the object itself, so an entry that sits in the lists of
-// two roots (AddSubBehavior does not take a child out of its old graph) has
-// one state; the mirror of either root reads that one state. Only the
-// entries a walk reaches, at a position of their kind, have state. Entries
-// the scheduler can reach outside every walk have none: a link
-// RemoveSubBehaviorLink left in an IO's list, a walked link whose end IO and
-// its owner RemoveSubBehavior(int) took out of the children list, and what
-// such links lead to. The scheduler skips them (spec sections 8.4 and 9).
+// An entry has its state from its creation until it is freed, as a CK object
+// carries its own fields (n1-handles.md H2). The edit operations of the
+// program module do not know the store, so the owner of both calls sync()
+// after every edit: an entry the edit created gets its initial state there,
+// a freed one loses its state. The rules by which an edit changes the state
+// of existing entries are in edits.hpp.
+//
+// Until the scheduler stops skipping them (n1-handles.md H2b), the readers
+// below only see the state of an entry that a registered root's walk (the
+// walk of the graph state mirror, mirror.hpp) reaches at a position of its
+// kind, as of the last sync. Every other entry reads as one without state:
+// a link RemoveSubBehaviorLink left in an IO's list, a walked link whose end
+// IO and its owner RemoveSubBehavior(int) took out of the children list, and
+// what such links lead to. The scheduler skips them (spec sections 8.4 and
+// 9). The state is kept all the same, and the rules of edits.hpp write it.
+//
+// Addresses: a parameter's value stays where it is until its size changes or
+// the entry is freed; creating other entries, registering roots, sync and a
+// restore of the same size do not move it. A block may keep the pointer
+// across calls (Calculator keeps pointers into its parameters). The other
+// state records stay where they are until their entry is freed: the records
+// sit in a deque grown only at the end. A value's bytes stay for another
+// reason, the in-place write of the same size (they live in a buffer of
+// their own, which a moved record would take along).
 //
 // Not stored: CKBehavior::m_LastExecutionTime (profiling only, depends on the
 // clock). The graph's iterator stack is stored as the queued entries; its size
 // is m_BehaviorIteratorIndex.
 
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <optional>
 #include <span>
@@ -59,13 +74,19 @@ struct LinkState {
     bool operator==(const LinkState&) const = default;
 };
 
-// The value a parameter starts with, as the caller knows it (the parameter
-// type table is not part of this module): CKParameter::m_Buffer, m_Size bytes
-// in CK's layout. `variable` marks a type whose size changes (strings,
-// buffers); such a value is kept outside the block's fixed-size area.
+// CKParameter state of an output, local or operation output parameter.
+struct ParamState {
+    std::uint32_t object_flags = 0;  // state bits of m_ObjectFlags (DISABLED, DELETEAFTERUSE)
+    std::vector<std::uint8_t> value;  // m_Buffer, m_Size bytes in CK's layout
+
+    bool operator==(const ParamState&) const = default;
+};
+
+// The value a new parameter starts with, as the caller knows it (the
+// parameter type table is not part of this module): CKParameter::m_Buffer,
+// m_Size bytes in CK's layout.
 struct InitialValue {
     std::vector<std::uint8_t> bytes;
-    bool variable = false;
 
     bool operator==(const InitialValue&) const = default;
 };
@@ -76,63 +97,33 @@ struct InitialValue {
 // buffer).
 using ParamInit = std::function<InitialValue(program::ParamId, const program::Param&)>;
 
-// A parameter's place in its block.
-struct ParamSlot {
-    std::uint32_t object_flags = 0;  // state bits of m_ObjectFlags (DISABLED, DELETEAFTERUSE)
-    bool variable = false;
-    std::uint32_t offset = 0;  // into fixed_bytes, or index into variable_bytes
-    std::uint32_t size = 0;    // fixed only
-
-    bool operator==(const ParamSlot&) const = default;
-};
-
-// The state of one root script, in one block. Copy it to keep it, give it to
-// Store::restore to put it back, compare it with ==. == compares the storage,
-// placement included: two blocks with the same live state can differ (a value
-// moved to the variable area, scripts added in another order); the mirror is
-// the comparison that does not depend on that history.
-struct ScriptState {
-    program::BehaviorId root;
-    std::uint32_t structure_version = 0;  // the root's version when the block was built
-
-    std::vector<BehaviorState> behaviors;
-    std::vector<std::uint32_t> ios;        // state bits of the IO's m_ObjectFlags (active)
-    std::vector<LinkState> links;
-    std::vector<std::uint32_t> param_ins;  // state bits of the input's m_ObjectFlags (DISABLED)
-    std::vector<ParamSlot> params;
-    std::vector<std::uint8_t> fixed_bytes;  // fixed-size values, back to back
-    std::vector<std::vector<std::uint8_t>> variable_bytes;
-
-    bool operator==(const ScriptState&) const = default;
-};
-
 class Store {
 public:
-    // Builds the block of a root script from the program and the initial
-    // values, and returns true. Entries the walk reaches that already have
-    // state (in another root's block) keep it. False when `root` is not a
-    // valid behaviour, has a live parent (itself included), or already has a
-    // block. A deleted parent counts as none (CKBehavior::GetParent).
-    //
-    // Initial state: all state bits clear, link countdowns 1, values from
-    // `init`. A local parameter (ParamClass::Local) flagged "myself"
-    // (object_flags::ParamThis) then gets its owner object's CK_ID in its
-    // first four bytes, little endian, when it has at least four, as
-    // CKParameterLocal::SetAsMyselfParameter writes it; 0 when the owner is an
-    // operation or an undeclared object (CKContext::GetObject gives NULL).
-    bool add_script(const program::Module& m, program::BehaviorId root, const ParamInit& init = {});
+    // Brings the store level with the module: every live entry without state
+    // gets its initial state (initial_state in store.cpp), the state of every
+    // freed entry goes, and the reach of the registered roots' walks is taken
+    // again. `init` gives the values of the new parameters. Call it after
+    // every edit of the module.
+    void sync(const program::Module& m, const ParamInit& init = {});
 
-    // The block of a root; nullptr when it has none. The pointer, and those
-    // the accessors below give, stay valid until the next add_script; a
-    // restore can move value storage (value and value_mut spans).
-    const ScriptState* script(program::BehaviorId root) const;
-    // Puts a copy of a block back. False, and nothing changes, when its root
-    // has no block or the copy has another layout (structure version or the
-    // size of a slot array or of the fixed area differs).
-    bool restore(const ScriptState& saved);
+    // Registers a root script, whose walk then makes its entries readable,
+    // and syncs. False, and nothing changes, when `root` is not a valid
+    // behaviour, has a live parent (itself included), or is registered
+    // already. A deleted parent counts as none (CKBehavior::GetParent). A
+    // registered root stays registered until its entry is freed.
+    bool add_script(const program::Module& m, program::BehaviorId root, const ParamInit& init = {});
+    bool has_script(program::BehaviorId root) const;
+
+    // Puts back the state of a copy of this store, in place: a value of the
+    // same size keeps its address. False, and nothing changes, when the copy
+    // has other entries (another number, kind or generation with state) or
+    // other registered roots. Which entries the walks reach stays as of this
+    // store's last sync (it comes from the program, not from the copy).
+    bool restore(const Store& saved);
 
     // State of one entry; nullptr when the handle is empty, stale, of another
-    // kind, or the entry has no state (no root's walk reached it).
+    // kind, or no registered root's walk reached the entry at the last sync
+    // (see the head of this file).
     const BehaviorState* behavior(program::BehaviorId id) const;
     BehaviorState* behavior(program::BehaviorId id);
     const std::uint32_t* io(program::IoId id) const;
@@ -141,18 +132,17 @@ public:
     LinkState* link(program::LinkId id);
     const std::uint32_t* param_in(program::ParamInId id) const;
     std::uint32_t* param_in(program::ParamInId id);
-    const ParamSlot* param(program::ParamId id) const;
+    const ParamState* param(program::ParamId id) const;
     std::uint32_t* param_flags(program::ParamId id);
 
-    // A parameter's value bytes; nullopt when it has no state. The data stays
-    // where it is until a write changes its size.
+    // A parameter's value bytes; nullopt when it has no state.
     std::optional<std::span<const std::uint8_t>> value(program::ParamId id) const;
     // The value for writing in place, as raw bytes; empty when it has no
     // state or the value is empty (use value() to tell the two apart).
     std::span<std::uint8_t> value_mut(program::ParamId id);
     // Replaces the value bytes, without propagation; any size, an empty span
-    // empties the value. A fixed-size value that changes size moves to the
-    // variable area. False when it has no state.
+    // empties the value. Bytes of the same size are written in place. False
+    // when it has no state.
     //
     // This is the raw layer. CK's rules on top of it are the value module's
     // (S6): CKParameter::SetValue only resizes for a size > 0 that differs,
@@ -160,23 +150,60 @@ public:
     // SetStringValue (CKParameterLocal).
     bool set_value_raw(program::ParamId id, std::span<const std::uint8_t> bytes);
 
+    // The state parts of edits (edits.hpp calls them; graph-bytecode.md 8.1).
+    // They write the entry's state whether a walk reaches it or not; an entry
+    // without state (a stale handle, or one the store was not synced with)
+    // is left alone.
+    //
+    // CKBehavior::AddSubBehaviorLink clears CKBL_OLD_IN_DELAYED_LIST on the
+    // link (CKBehavior.cpp), before AddIfNotHere, so also on a link the graph
+    // already lists.
+    void clear_in_delayed_list(program::LinkId link);
+    // CKBehavior::RemoveSubBehaviorLink (both overloads) also takes the link
+    // out of the graph's delayed list m_Links: the first occurrence
+    // (XArray::Remove). The link keeps CKBL_OLD_IN_DELAYED_LIST.
+    void remove_delayed(program::BehaviorId graph, program::LinkId link);
+    // CKParameter::SetType's full rebuild: the value becomes `bytes` (the new
+    // type's default value).
+    void reset_value(program::ParamId p, std::span<const std::uint8_t> bytes);
+    // The end of CKParameterLocal::SetAsMyselfParameter(TRUE): the CK_ID of
+    // the owner behaviour's owner object goes into the first four bytes,
+    // little endian, when the value has at least four (0 when the owner is
+    // not a behaviour or its object is not declared: CKContext::GetObject
+    // gives NULL).
+    void write_myself(const program::Module& m, program::ParamId local);
+
     bool operator==(const Store&) const = default;
 
 private:
-    struct Location {
+    // The state of one entry number. Only the record of its kind is used.
+    struct Entry {
+        bool live = false;     // has state
+        bool reached = false;  // a registered root's walk reached it at the last sync
         program::Kind kind = program::Kind::Behavior;
         std::uint32_t generation = 0;
-        std::uint32_t block = program::NoIndex;  // NoIndex: no state
-        std::uint32_t slot = 0;
+        BehaviorState behavior;
+        std::uint32_t io = 0;  // state bits of the IO's m_ObjectFlags (active)
+        LinkState link;
+        std::uint32_t param_in = 0;  // state bits of the input's m_ObjectFlags (DISABLED)
+        ParamState param;
 
-        bool operator==(const Location&) const = default;
+        bool operator==(const Entry&) const = default;
     };
 
-    const Location* find(program::Ref ref, program::Kind kind) const;
-    std::uint32_t block_of(program::BehaviorId root) const;
+    // The entry's state, reached or not; nullptr when it has none.
+    const Entry* any(program::Ref ref, program::Kind kind) const;
+    Entry* any(program::Ref ref, program::Kind kind);
+    // The entry's state when a registered root's walk reached it (H2b drops
+    // this condition).
+    const Entry* find(program::Ref ref, program::Kind kind) const;
+    Entry* find(program::Ref ref, program::Kind kind);
 
-    std::vector<ScriptState> blocks_;
-    std::vector<Location> locations_;  // by entry number
+    // By entry number. A deque, grown only at the end, keeps every record
+    // where it is (the address rule above; a value's bytes stay through the
+    // in-place write, see set_value_raw).
+    std::deque<Entry> entries_;
+    std::vector<program::BehaviorId> roots_;  // registered, in order of registration
 };
 
 }  // namespace reck2::state

@@ -64,7 +64,9 @@ int main(int argc, char** argv) {
         // The object table: root 1's local is the entry root 0 references;
         // root 2's CK_ID is free again for root 3.
         RECK2_CHECK(t, s.floating_adopted == 1 && s.cross_root_refs == 1 && s.shared_entries == 0);
-        RECK2_CHECK(t, s.store_rebuilds == 1 && s.releases == 1 && s.entries_freed == 1);
+        // Every install leaves the other installed roots' state alone, root 0's
+        // rewrite included: 0 + 1 + 1 + 2 + 2 mirrors compared.
+        RECK2_CHECK(t, s.mirrors_kept == 6 && s.releases == 1 && s.entries_freed == 1);
         RECK2_CHECK(t, s.x_in_store == 2 && s.x_not_predicted == 3 && s.diff_start == 0);
         RECK2_CHECK(t, s.refs_read_back == 78 && s.table_entries_checked == 81);  // each live entry is its table entry
         // The frame start: at each new tick label only.

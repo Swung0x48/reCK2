@@ -2,8 +2,11 @@
 // section 3 (the bullet is named in each case).
 
 #include <cstdint>
+#include <functional>
+#include <utility>
 #include <vector>
 
+#include "reck2/program/edit.hpp"
 #include "reck2/program/flags.hpp"
 #include "reck2/program/program.hpp"
 #include "reck2/state/store.hpp"
@@ -52,18 +55,18 @@ struct Types {
     std::vector<ParamId> copied;  // destinations, in copy order
 
     Types() {
-        reg.add_type({GuidNone, {}, 0, false, CopyKind::SetValue, {}});
-        reg.add_type({Float, {}, 4, false, CopyKind::Dword, {}});
-        reg.add_type({Angle, Float, 4, false, CopyKind::Dword, {}});
-        reg.add_type({Int, {}, 4, false, CopyKind::Dword, {}});
-        reg.add_type({Text, {}, 0, true, CopyKind::SetValue, {}});
+        reg.add_type({GuidNone, {}, 0, CopyKind::SetValue, {}});
+        reg.add_type({Float, {}, 4, CopyKind::Dword, {}});
+        reg.add_type({Angle, Float, 4, CopyKind::Dword, {}});
+        reg.add_type({Int, {}, 4, CopyKind::Dword, {}});
+        reg.add_type({Text, {}, 0, CopyKind::SetValue, {}});
         const CopyFn record = [this](Values& v, ParamId dest, ParamId src) {
             copied.push_back(dest);
             const Bytes b = bytes(v.read(src, false));
             v.store().set_value_raw(dest, b);
         };
-        reg.add_type({Logged, Float, 4, false, CopyKind::Custom, record});
-        reg.add_type({LoggedText, Text, 0, true, CopyKind::Custom, record});
+        reg.add_type({Logged, Float, 4, CopyKind::Custom, record});
+        reg.add_type({LoggedText, Text, 0, CopyKind::Custom, record});
     }
 
     ParamInit init() const {
@@ -166,6 +169,43 @@ int main() {
                   ty.copied.clear();
                   RECK2_CHECK(t, v.set_value(e, hi.data(), 0) == Result::NotInitialized && v.read(e).empty());
                   RECK2_CHECK(t, ty.copied.empty());
+              });
+
+    suite.run("a copier that edits the destination list: read by position, an appended destination is visited, "
+              "a removed one is not (defined here; CK's iterator dangles)",
+              [](reck2::test::Suite& t) {
+                  Types ty;
+                  // X's copier runs `edit` once.
+                  std::function<void()> edit;
+                  constexpr Guid Editing{0x11111111, 0x00000003};
+                  ty.reg.add_type({Editing, Float, 4, CopyKind::Custom, [&](Values&, ParamId dest, ParamId) {
+                                       ty.copied.push_back(dest);
+                                       if (edit)
+                                           std::exchange(edit, {})();
+                                   }});
+                  Module m;
+                  const BehaviorId g = m.add_graph({}, "G");
+                  const BehaviorId b = m.add_block(g, m.add_prototype({1, 2}, 1), "B");
+                  const ParamId a = m.add_output_param(b, Float, "A");
+                  const ParamId x = m.add_local_param(g, Editing, "X");
+                  const ParamId y = m.add_local_param(g, Logged, "Y");
+                  const ParamId z = m.add_local_param(g, Logged, "Z");
+                  m.add_destination_raw(a, x);
+                  m.add_destination_raw(a, y);
+                  Store store;
+                  if (!RECK2_CHECK(t, store.add_script(m, g, ty.init())))
+                      return;
+                  Values v(m, store, ty.reg);
+                  const Bytes one = u32(1);
+
+                  edit = [&] { m.add_destination_raw(a, z); };
+                  RECK2_CHECK(t, v.set_value(a, one.data(), 4) == Result::Ok);
+                  RECK2_CHECK(t, ty.copied == (std::vector<ParamId>{x, y, z}));
+
+                  ty.copied.clear();
+                  edit = [&] { remove_destination(m, a, y); };  // [X, Y, Z] -> [X, Z]
+                  RECK2_CHECK(t, v.set_value(a, one.data(), 4) == Result::Ok);
+                  RECK2_CHECK(t, ty.copied == (std::vector<ParamId>{x, z}));
               });
 
     suite.run("a cycle of destinations or operations ends at once (defined here; CK overflows the stack)",

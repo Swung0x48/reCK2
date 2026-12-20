@@ -460,7 +460,7 @@ bool BlockContext::is_output_param_enabled(std::int32_t pos) const {
     const ParamId p = output_param(pos);
     if (!interp_.m_.param(p))
         return false;
-    const state::ParamSlot* s = interp_.store_.param(p);
+    const state::ParamState* s = interp_.store_.param(p);
     return !s || (s->object_flags & of::ParamDisabled) == 0;
 }
 
