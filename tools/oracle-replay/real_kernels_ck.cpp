@@ -1,7 +1,7 @@
 // RealKernels in a build with the handle layer: the VM of a CKContext made by
-// CKCreateContext, and one kernel per prototype the context built from the
-// RealBlocks rows (Context::prototypes): the prototype's function through
-// Context::kernel, with the row's rule.
+// CKCreateContext, and one row per prototype the context built from the
+// RealBlocks rows (Context::prototypes), with the row's rule; a block's
+// function goes through Context::function_of and Context::kernel.
 
 #include "real_kernels.hpp"
 
@@ -15,6 +15,7 @@ namespace reck2::oracle {
 struct RealKernels::Impl {
     CKContext* context = nullptr;
     std::vector<RealKernel> kernels;
+    std::vector<const ck::Declared*> rows;  // per kernel
 
     ~Impl() {
         kernels.clear();  // they refer to the context
@@ -30,9 +31,9 @@ RealKernels::RealKernels() : impl_(std::make_unique<Impl>()) {
             continue;  // no kernel: its calls count as not listed, and the CTest real run fails
         const CKGUID g = d.declaration->GetGuid();
         const char* name = d.prototype->GetName();
-        RealKernel k{program::Guid{g.d1, g.d2}, d.declaration->GetVersion(), name ? name : "",
-                     context.kernel(d.prototype->GetFunction()), d.block->ready};
-        impl_->kernels.push_back(std::move(k));
+        impl_->kernels.push_back({program::Guid{g.d1, g.d2}, d.declaration->GetVersion(), name ? name : "",
+                                  d.block->ready, d.block->own_state});
+        impl_->rows.push_back(&d);
     }
 }
 
@@ -44,6 +45,30 @@ vm::Vm& RealKernels::vm() {
 
 const std::vector<RealKernel>& RealKernels::kernels() const {
     return impl_->kernels;
+}
+
+RealFunction RealKernels::function(std::size_t row, program::Kernel k) {
+    ck::Context& context = ck::context_of(*impl_->context);
+    const CKBEHAVIORFCT f = context.function_of(k);
+    const ck::Declared& d = *impl_->rows[row];
+    if (!ck::runs(*d.block, *d.prototype, f))
+        return {};
+    const ck::NamedFunction* named = ck::named_function(*d.block, f);
+    return {context.kernel(f), named ? named->name : "", named ? named->ready : nullptr};
+}
+
+bool RealKernels::load(program::BehaviorId block, program::Guid guid) {
+    ck::Context& context = ck::context_of(*impl_->context);
+    CKBehavior* handle = context.behavior(block);
+    if (!handle || handle->InitFctPtrFromGuid(CKGUID(guid.d1, guid.d2)) != CK_OK)
+        return false;
+    handle->CallCallbackFunction(CKM_BEHAVIORLOAD);
+    return true;
+}
+
+std::optional<std::uint32_t> RealKernels::callback_mask(program::PrototypeId import) const {
+    const std::optional<CKDWORD> mask = ck::context_of(*impl_->context).callback_mask(import);
+    return mask ? std::optional<std::uint32_t>(static_cast<std::uint32_t>(*mask)) : std::nullopt;
 }
 
 void RealKernels::sync() {

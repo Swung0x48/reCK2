@@ -10,6 +10,7 @@
 #include "handles.hpp"
 #include "reck2/program/edit.hpp"
 #include "reck2/program/flags.hpp"
+#include "reck2/state/edits.hpp"
 
 // CKContext's own constructor and destructor. reCK2 keeps nothing in the
 // header's fields yet: every pointer and number starts at zero, except the
@@ -93,6 +94,18 @@ CKContext::~CKContext() = default;
 
 CKParameterManager* CKContext::GetParameterManager() {
     return m_ParameterManager;
+}
+
+// CKContext.cpp OutputToConsole: nothing without an interface callback, which
+// no reCK2 context has.
+CKERROR CKContext::OutputToConsole(CKSTRING str, CKBOOL bBeep) {
+    if (!m_UICallBackFct)
+        return CK_OK;
+    CKUICallbackStruct cbs;
+    cbs.Reason = CKUIM_OUTTOCONSOLE;
+    cbs.DoBeep = bBeep;
+    cbs.ConsoleString = str;
+    return m_UICallBackFct(cbs, m_InterfaceModeData);
 }
 
 // CKGlobals.cpp CKCreateContext / CKCloseContext, without the plugin manager
@@ -321,7 +334,7 @@ CKERROR write_default(CKParameter* p, const CKPARAMETER_DESC& d) {
 // object declaration (0x10000 without one; CKGetObjectDeclarationFromGuid
 // is the context's table here), then the IOs and parameters in creation
 // order, each a new object with the next CK_ID, then the defaults.
-CKERROR Context::init_from_prototype(pg::BehaviorId block, CKBehaviorPrototype& proto, CKDWORD callback_mask) {
+CKERROR Context::init_from_prototype(pg::BehaviorId block, CKBehaviorPrototype& proto, Callback callback) {
     pg::Module& m = vm_.module;
     const Described d = describe(proto, vm_.types);
     const pg::PrototypeDesc& desc = d.desc;
@@ -356,7 +369,7 @@ CKERROR Context::init_from_prototype(pg::BehaviorId block, CKBehaviorPrototype& 
     }
     vm_.store.sync(m, [this](pg::ParamId, const pg::Param& p) { return vm_.types.initial_value(p.type); });
     sync();
-    callback_masks_[import.index] = callback_mask;
+    callbacks_[import.index] = callback;
 
     for (std::size_t i = 0; i < d.outputs.size(); ++i) {
         if (desc.output_params[i].type == pg::Guid{} && d.outputs[i]->DefaultValueString)
@@ -370,9 +383,113 @@ CKERROR Context::init_from_prototype(pg::BehaviorId block, CKBehaviorPrototype& 
     return CK_OK;
 }
 
+// CKBehavior.cpp InitFctPtrFromGuid, then InitFctPtrFromPrototype. The
+// import is the prototype's GUID with its declaration's version, as in
+// InitFromPrototype.
+CKERROR Context::init_fct_ptr(pg::BehaviorId block, CKBehaviorPrototype& proto, Callback callback) {
+    pg::Module& m = vm_.module;
+    const pg::PrototypeDesc desc = describe(proto, vm_.types).desc;
+    const CKGUID guid = proto.GetGuid();
+    const Declared* declared = prototype(guid);
+    const pg::PrototypeId import =
+        m.add_prototype({guid.d1, guid.d2}, declared ? declared->declaration->GetVersion() : 0x10000u);
+    if (!pg::init_fct_ptr_from_guid(m, block, import, desc))
+        return CKERR_INVALIDOBJECT;
+    callbacks_[import.index] = callback;
+    return CK_OK;
+}
+
 std::optional<CKDWORD> Context::callback_mask(pg::PrototypeId import) const {
-    const auto it = callback_masks_.find(import.index);
-    return it == callback_masks_.end() ? std::nullopt : std::optional<CKDWORD>(it->second);
+    const auto it = callbacks_.find(import.index);
+    return it == callbacks_.end() ? std::nullopt : std::optional<CKDWORD>(it->second.mask);
+}
+
+// The prototype's function of the block's GUID (what CKDiagOracle calls
+// "proto") is named by the block's binding when that has the block's GUID,
+// else by the block's prototype import; the KernelRegistry finds it there.
+pg::Kernel Context::kernel_for(pg::BehaviorId block, CKBEHAVIORFCT function) {
+    const pg::Module& m = vm_.module;
+    const pg::Behavior* b = m.behavior(block);
+    if (!b || !function)
+        return {};
+    if (const pg::Prototype* p = m.prototype(b->prototype)) {
+        const Declared* d = prototype(CKGUID(p->guid.d1, p->guid.d2));
+        if (d && d->prototype->GetFunction() == function) {
+            const pg::Prototype* bound = m.prototype(b->binding);
+            return {bound && bound->guid == p->guid ? b->binding : b->prototype, 0};
+        }
+    }
+    for (const auto& [host, f] : hosts_)
+        if (f == function)
+            return {{}, host};
+    const std::uint32_t host = ++vm_.last_host;
+    hosts_[host] = function;
+    vm_.kernels.add_host(host, kernel(function));
+    return {{}, host};
+}
+
+CKBEHAVIORFCT Context::function_of(pg::Kernel k) const {
+    if (k.host != 0) {
+        const auto it = hosts_.find(k.host);
+        return it == hosts_.end() ? nullptr : it->second;
+    }
+    const pg::Prototype* p = vm_.module.prototype(k.prototype);
+    const Declared* d = p ? prototype(CKGUID(p->guid.d1, p->guid.d2)) : nullptr;
+    return d ? d->prototype->GetFunction() : nullptr;
+}
+
+CKBEHAVIORCALLBACKFCT Context::callback_of(pg::Kernel k) const {
+    const pg::Prototype* p = k.host == 0 ? vm_.module.prototype(k.prototype) : nullptr;
+    const Declared* d = p ? prototype(CKGUID(p->guid.d1, p->guid.d2)) : nullptr;
+    return d ? d->prototype->GetBehaviorCallbackFct() : nullptr;
+}
+
+// CKBehavior.cpp CallCallbackFunction: the message's bit in CK's table (a
+// message past it, or an unused slot, reaches no callback).
+int Context::call_callback(pg::BehaviorId block, CKDWORD message) {
+    static constexpr CKDWORD MessageFlags[CKM_MAX_BEHAVIOR_CALLBACKS] = {
+        0,
+        CKCB_BEHAVIORPRESAVE,
+        CKCB_BEHAVIORDELETE,
+        CKCB_BEHAVIORATTACH,
+        CKCB_BEHAVIORDETACH,
+        CKCB_BEHAVIORPAUSE,
+        CKCB_BEHAVIORRESUME,
+        CKCB_BEHAVIORCREATE,
+        0,
+        CKCB_BEHAVIORRESET,
+        CKCB_BEHAVIORPOSTSAVE,
+        CKCB_BEHAVIORLOAD,
+        CKCB_BEHAVIOREDITED,
+        CKCB_BEHAVIORSETTINGSEDITED,
+        CKCB_BEHAVIORREADSTATE,
+        CKCB_BEHAVIORNEWSCENE,
+        CKCB_BEHAVIORACTIVATESCRIPT,
+        CKCB_BEHAVIORDEACTIVATESCRIPT,
+        CKCB_BEHAVIORRESETINBREAKPOINT,
+    };
+    const pg::Behavior* b = vm_.module.behavior(block);
+    if (message >= CKM_MAX_BEHAVIOR_CALLBACKS || !b || b->kind != pg::BehaviorKind::Function)
+        return CK_OK;
+    const CKBEHAVIORCALLBACKFCT callback = callback_of(b->callback);
+    const auto bound = callbacks_.find(b->binding.index);
+    CKBehavior* handle = behavior(block);
+    if (!callback || !handle || bound == callbacks_.end() || !vm_.module.prototype(b->binding) ||
+        !(MessageFlags[message] & bound->second.mask))
+        return CK_OK;
+    m_BehaviorContext.CallbackArg = bound->second.arg;
+    m_BehaviorContext.CallbackMessage = message;
+    m_BehaviorContext.Behavior = handle;
+    return callback(m_BehaviorContext);
+}
+
+void Context::set_param_in_type(pg::ParamInId in, CKParameterType type, bool update_source, CKSTRING new_name) {
+    const CKParameterTypeDesc* d = parameters_->GetParameterTypeDescription(type);
+    const pg::Guid guid = d ? pg::Guid{d->Guid.d1, d->Guid.d2} : pg::Guid{};
+    state::set_param_in_type(vm_.module, vm_.store, vm_.types, in, guid, update_source,
+                             new_name ? std::optional<std::string_view>(new_name) : std::nullopt);
+    vm_.store.sync(vm_.module);
+    sync();
 }
 
 // The object table's row of an entry, when the row holds this very entry.

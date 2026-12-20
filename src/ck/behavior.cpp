@@ -1,4 +1,4 @@
-// CKBehavior members a building block calls on itself (n1-handles.md H4, H5),
+// CKBehavior members a building block calls on itself (n1-handles.md H4 to H7),
 // in CKBehavior.cpp's way: positions go to the entry's lists (m_Context,
 // m_ID), IO bits to the VM's store through the interpreter's BlockContext,
 // parameters to their handles, whose virtual functions read and write the
@@ -6,6 +6,7 @@
 
 #include "CKAll.h"
 #include "reck2/ck/context.hpp"
+#include "reck2/program/edit.hpp"
 
 namespace {
 
@@ -90,7 +91,55 @@ CKERROR CKBehavior::InitFromPrototype(CKBehaviorPrototype* proto) {
     const reck2::program::Behavior* b = entry_of(*this);
     if (!b || b->kind != reck2::program::BehaviorKind::Function)
         return CKERR_INVALIDOBJECT;
-    return context_of(*this).init_from_prototype(block_of(*this).block(), *proto, proto->m_CallBackMask);
+    return context_of(*this).init_from_prototype(block_of(*this).block(), *proto,
+                                                 {proto->m_CallBackMask, proto->m_CallBackParam});
+}
+
+// CKBehavior.cpp InitFctPtrFromGuid: an invalid GUID, or one without a
+// prototype (CKGetPrototypeFromGuid: the context's compiled prototypes), is
+// CKERR_INVALIDGUID; else the block takes the GUID and InitFctPtrFromPrototype
+// runs, where a behaviour without block data is CKERR_INVALIDOBJECT; the rest
+// is Context::init_fct_ptr.
+CKERROR CKBehavior::InitFctPtrFromGuid(CKGUID Guid) {
+    if (!Guid.IsValid())
+        return CKERR_INVALIDGUID;
+    const reck2::ck::Declared* d = context_of(*this).prototype(Guid);
+    if (!d)
+        return CKERR_INVALIDGUID;
+    const reck2::program::Behavior* b = entry_of(*this);
+    if (!b || b->kind != reck2::program::BehaviorKind::Function)
+        return CKERR_INVALIDOBJECT;
+    CKBehaviorPrototype& proto = *d->prototype;
+    return context_of(*this).init_fct_ptr(block_of(*this).block(), proto,
+                                          {proto.m_CallBackMask, proto.m_CallBackParam});
+}
+
+// CKBehavior.cpp SetFunction, GetFunction, GetVersion: only a block with
+// block data (a function block) has them; GetVersion is m_Version, here the
+// version of the block's prototype import (0 for none).
+void CKBehavior::SetFunction(CKBEHAVIORFCT fct) {
+    reck2::ck::Context& context = context_of(*this);
+    const reck2::program::BehaviorId block = block_of(*this).block();
+    reck2::program::set_function(context.vm().module, block, context.kernel_for(block, fct));
+}
+
+CKBEHAVIORFCT CKBehavior::GetFunction() {
+    const reck2::program::Behavior* b = entry_of(*this);
+    if (!b || b->kind != reck2::program::BehaviorKind::Function)
+        return nullptr;
+    return context_of(*this).function_of(b->function);
+}
+
+CKDWORD CKBehavior::GetVersion() {
+    const reck2::program::Behavior* b = entry_of(*this);
+    if (!b || b->kind != reck2::program::BehaviorKind::Function)
+        return 0;
+    const reck2::program::Prototype* p = context_of(*this).vm().module.prototype(b->prototype);
+    return p ? p->version : 0;
+}
+
+int CKBehavior::CallCallbackFunction(CKDWORD Message) {
+    return context_of(*this).call_callback(block_of(*this).block(), Message);
 }
 
 // CKBehavior.cpp GetInputParameterValue: no input parameter gives
@@ -105,6 +154,19 @@ CKERROR CKBehavior::GetInputParameterValue(int pos, void* buf) {
     if (!source)
         return CKERR_NOTINITIALIZED;
     return source->GetValue(buf);
+}
+
+// GetInputParameterReadDataPtr, GetLocalParameterReadDataPtr: NULL without
+// the parameter, else its GetReadDataPtr (the input's inline one reads its
+// real source's).
+void* CKBehavior::GetInputParameterReadDataPtr(int pos) {
+    CKParameterIn* in = GetInputParameter(pos);
+    return in ? in->GetReadDataPtr() : nullptr;
+}
+
+void* CKBehavior::GetLocalParameterReadDataPtr(int pos) {
+    CKParameterLocal* p = GetLocalParameter(pos);
+    return p ? p->GetReadDataPtr() : nullptr;
 }
 
 // GetOutputParameterValue, SetOutputParameterValue, GetLocalParameterValue,

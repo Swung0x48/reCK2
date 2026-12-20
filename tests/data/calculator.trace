@@ -1,0 +1,138 @@
+reck2-oracle-trace	1
+switch	plan_mode=0	native_mode=0
+sort	original	XDeterministicQSort
+root	0	id=600	name="Calculator%20test"	owner=50	ownername="Owner"
+root	1	id=700	name="Calculator%20kept"	owner=50	ownername="Owner"
+max_iteration	8000
+type	6bd010e2:115617ea	name="String"	size=64	flags=81	derived=00000000:00000000	opaque=0
+type	47884c3f:432c2c20	name="Float"	size=4	flags=0	derived=00000000:00000000	opaque=0
+type	4d082c90:0c8339a2	name="Buffer"	size=10	flags=85	derived=00000000:00000000	opaque=1
+exec	0	1	seq=1	tick=1	in=-
+struct	first
+B	#0	id=600	name="Calculator%20test"	oflags=00000040	kind=graph	flags=00004002	prio=0	cclass=19	owner=50	parent=0	target=0	proto=00000000:00000000	ver=0	fn=none	cb=none	cbmask=0	in=-	out=-	pin=-	pout=-	loc=#1,#2,#3	subs=#4	links=-	ops=-
+Pl	#1	id=601	name="Expression"	oflags=00000040	type=6bd010e2:115617ea	owner=#0
+Pl	#2	id=602	name="A%20value"	oflags=00000040	type=47884c3f:432c2c20	owner=#0
+Pl	#3	id=603	name="Result"	oflags=00000040	type=47884c3f:432c2c20	owner=#0
+B	#4	id=604	name="Calculator"	oflags=000000c0	kind=function	flags=0c008608	prio=0	cclass=19	owner=50	parent=#0	target=0	proto=4bc209b8:5b3679b0	ver=20000	fn=proto	cb=proto	cbmask=ffffffff	in=#5	out=#6	pin=#10,#11	pout=#9	loc=#7,#8	subs=-	links=-	ops=-
+I	#5	id=605	name="In"	oflags=10000040	owner=#4	links=-
+I	#6	id=606	name="Out"	oflags=20000040	owner=#4	links=-
+Pl	#7	id=607	name=-	oflags=00000040	type=6bd010e2:115617ea	owner=#4
+Pl	#8	id=608	name=-	oflags=00000040	type=4d082c90:0c8339a2	owner=#4
+Po	#9	id=609	name="x"	oflags=00000040	type=47884c3f:432c2c20	owner=#4	dests=#3
+Pi	#10	id=610	name="expression"	oflags=00000040	type=6bd010e2:115617ea	owner=#4	source=#1
+Pi	#11	id=611	name="a"	oflags=00000040	type=47884c3f:432c2c20	owner=#4	source=#2
+endstruct
+mirror	13
+m	0	0	01000000
+m	1	3	00000000612a3200
+m	2	3	000000000000c03f
+m	3	3	0000000000000000
+m	4	7	0000000000000000
+m	5	0	01000000
+m	6	1	00000040
+m	7	2	00000000
+m	8	3	00000000232323232300
+m	9	3	0000000010000000
+m	10	4	0000000000000000
+m	11	8	00000000
+m	12	8	00000000
+endmirror
+call	1	5	ret=0
+c	3	0000000000004040
+c	6	00000000
+c	7	00000040
+c	8	00000000612a3200
+c	10	0000000000004040
+p	0	00002000
+p	5	00002000
+p	7	00000000
+end	0
+exec	0	2	seq=3	tick=2	in=2/-1
+x	2	0000000000002040
+end	0
+exec	1	1	seq=2	tick=2	in=-
+struct	first
+B	#0	id=700	name="Calculator%20kept"	oflags=00000040	kind=graph	flags=00004002	prio=0	cclass=19	owner=50	parent=0	target=0	proto=00000000:00000000	ver=0	fn=none	cb=none	cbmask=0	in=-	out=-	pin=-	pout=-	loc=#1,#2,#3	subs=#4	links=-	ops=-
+Pl	#1	id=701	name="Expression"	oflags=00000040	type=6bd010e2:115617ea	owner=#0
+Pl	#2	id=702	name="A%20value"	oflags=00000040	type=47884c3f:432c2c20	owner=#0
+Pl	#3	id=703	name="Result"	oflags=00000040	type=47884c3f:432c2c20	owner=#0
+B	#4	id=704	name="Calculator"	oflags=000000c0	kind=function	flags=0c008608	prio=0	cclass=19	owner=50	parent=#0	target=0	proto=4bc209b8:5b3679b0	ver=20000	fn=proto	cb=proto	cbmask=ffffffff	in=#5	out=#6	pin=#10,#11	pout=#9	loc=#7,#8	subs=-	links=-	ops=-
+I	#5	id=705	name="In"	oflags=10000040	owner=#4	links=-
+I	#6	id=706	name="Out"	oflags=20000040	owner=#4	links=-
+Pl	#7	id=707	name=-	oflags=00000040	type=6bd010e2:115617ea	owner=#4
+Pl	#8	id=708	name=-	oflags=00000040	type=4d082c90:0c8339a2	owner=#4
+Po	#9	id=709	name="x"	oflags=00000040	type=47884c3f:432c2c20	owner=#4	dests=#3
+Pi	#10	id=710	name="expression"	oflags=00000040	type=6bd010e2:115617ea	owner=#4	source=#1
+Pi	#11	id=711	name="a"	oflags=00000040	type=47884c3f:432c2c20	owner=#4	source=#2
+endstruct
+mirror	13
+m	0	0	01000000
+m	1	3	00000000612a3200
+m	2	3	000000000000c03f
+m	3	3	0000000000000000
+m	4	7	0000000000000000
+m	5	0	01000000
+m	6	1	00000040
+m	7	2	00000000
+m	8	3	00000000612a3200
+m	9	3	0000000010000000
+m	10	4	0000000000000000
+m	11	8	00000000
+m	12	8	00000000
+endmirror
+call	1	5	ret=0
+c	3	0000000000004040
+c	6	00000000
+c	7	00000040
+c	10	0000000000004040
+p	0	00002000
+p	5	00002000
+p	7	00000000
+end	0
+exec	0	3	seq=4	tick=3	in=-
+x	0	01000000
+x	5	01000000
+x	6	00000040
+call	1	5	ret=0
+c	3	000000000000a040
+c	6	00000000
+c	7	00000040
+c	10	000000000000a040
+p	0	00002000
+p	5	00002000
+p	7	00000000
+end	0
+final	0	alive
+mirror	13
+m	0	0	00002000
+m	1	3	00000000612a3200
+m	2	3	0000000000002040
+m	3	3	000000000000a040
+m	4	7	0000000000000000
+m	5	0	00002000
+m	6	1	00000000
+m	7	2	00000000
+m	8	3	00000000612a3200
+m	9	3	0000000010000000
+m	10	4	000000000000a040
+m	11	8	00000000
+m	12	8	00000000
+endmirror
+final	1	alive
+mirror	13
+m	0	0	00002000
+m	1	3	00000000612a3200
+m	2	3	000000000000c03f
+m	3	3	0000000000004040
+m	4	7	0000000000000000
+m	5	0	00002000
+m	6	1	00000000
+m	7	2	00000000
+m	8	3	00000000612a3200
+m	9	3	0000000010000000
+m	10	4	0000000000004040
+m	11	8	00000000
+m	12	8	00000000
+endmirror
+stats	roots=2	execs=4	calls=3	rewrites=0	breaks=0	edited=0	drops=0	gone=0	untraced=0
+endtrace

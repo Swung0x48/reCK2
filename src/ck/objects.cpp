@@ -29,6 +29,14 @@ void CKDeletePointer(void* ptr) {
     delete[] static_cast<CKBYTE*>(ptr);
 }
 
+// CKGlobals.cpp CKStrupr: ASCII letters only, in place, whatever the locale.
+char* CKStrupr(char* string) {
+    if (!string) return nullptr;
+    for (char* c = string; *c; ++c)
+        if (*c >= 'a' && *c <= 'z') *c = static_cast<char>(*c - ('a' - 'A'));
+    return string;
+}
+
 // CKObject.cpp: visible, named by a copy unless the name is shared. CK takes
 // m_ID from the object manager here; reCK2's context gives it the entry's
 // CK_ID instead (an entry the context creates takes the next one from the

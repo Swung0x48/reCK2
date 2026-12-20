@@ -13,8 +13,6 @@
 // - AddSubBehavior, AddLocalParameter, AddScript, RemoveScript,
 //   SetSubBehaviorOwner and Copy reach CKParameterLocal::SetOwner without
 //   rewriting "myself" locals here;
-// - CKParameterIn::SetType with UpdateSource calls the source local's
-//   CKParameter::SetType, whose value reset is not done here;
 // - CKBehavior::UseFunction deletes the graph data (delayed list, iterator
 //   stack);
 // - Copy copies state: CKBehaviorLink::Copy the countdown and the old flags
@@ -39,6 +37,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <string_view>
 
 #include "reck2/program/ids.hpp"
 #include "reck2/program/program.hpp"
@@ -65,6 +65,13 @@ program::LinkId remove_sub_behavior_link(program::Module& m, Store& s, program::
 // invalid handle.
 bool set_param_type(program::Module& m, Store& s, const value::TypeRegistry& types, program::ParamId p,
                     program::Guid type);
+
+// CKParameterIn::SetType and SetGUID: the program edit; with UpdateSource the
+// local parameter the walk ends at (program::type_walk) takes the type as
+// CKParameter::SetType does (set_param_type: the value stays or resets, an
+// unregistered type changes nothing).
+bool set_param_in_type(program::Module& m, Store& s, const value::TypeRegistry& types, program::ParamInId in,
+                       program::Guid type, bool update_source, std::optional<std::string_view> new_name);
 
 // CKParameterLocal::SetAsMyselfParameter: TRUE gives the local its owner's
 // object type (SetType, so the value may reset) and then its owner's CK_ID

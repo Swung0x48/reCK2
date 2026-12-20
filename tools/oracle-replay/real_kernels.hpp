@@ -1,16 +1,18 @@
 #pragma once
 
 // The VM a replay runs in and the real kernels of this build
-// (docs/impl/n1-handles.md H4, H5). A build with the handle layer (RECK2_CK)
+// (docs/impl/n1-handles.md H4 to H7). A build with the handle layer (RECK2_CK)
 // keeps the VM inside a reck2::ck::Context, so that the handles and the
 // replay see one module, one store and one object table, and gives every
-// RealBlocks row its block's unchanged function as a kernel
-// (real_kernels_ck.cpp). A build without it keeps a plain VM, registers no
+// RealBlocks row its block's unchanged functions as kernels, and runs the
+// load path of CK's file loading on a block (real_kernels_ck.cpp). A build without it keeps a plain VM, registers no
 // parameter type and has no real kernel (real_kernels_none.cpp). No CK header
 // is included here: the replay's own units do not see them.
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -21,12 +23,24 @@
 
 namespace reck2::oracle {
 
+// One RealBlocks row: a prototype this build compiles.
 struct RealKernel {
     program::Guid guid;
-    std::uint32_t version = 0;
-    std::string name;  // the prototype's
-    interp::KernelFn fn;
+    std::uint32_t version = 0;  // its declaration's
+    std::string name;           // the prototype's
     // The block's own rule (reck2::ck::RealBlock::ready); nullptr: none.
+    bool (*ready)(vm::Vm&, program::BehaviorId) = nullptr;
+    // It keeps state the trace records only the length of (RealBlock::own_state).
+    bool own_state = false;
+};
+
+// The CK function a block's program::Kernel names, as a kernel, and the name
+// and rule the block's row gives it (empty and nullptr when the row names
+// none; reck2::ck::NamedFunction). An empty fn: no function its row runs
+// (reck2::ck::runs; a host function of the trace, fn=host, never is).
+struct RealFunction {
+    interp::KernelFn fn;
+    std::string name;
     bool (*ready)(vm::Vm&, program::BehaviorId) = nullptr;
 };
 
@@ -46,6 +60,19 @@ public:
 
     vm::Vm& vm();
     const std::vector<RealKernel>& kernels() const;
+
+    // The function `k` names, for a block of row `row` (reck2::ck::Context::
+    // function_of, through Context::kernel).
+    RealFunction function(std::size_t row, program::Kernel k);
+    // The load path of CK's file loading on one function block of a
+    // compiled prototype: CKBehavior::Load binds it (InitFctPtrFromGuid),
+    // then CKFile::FinishLoading sends it CKM_BEHAVIORLOAD
+    // (CallCallbackFunction). The caller syncs the store and the handles.
+    // False when the binding fails.
+    bool load(program::BehaviorId block, program::Guid guid);
+    // The callback mask a block bound from `import` took (Context::
+    // callback_mask); std::nullopt for none.
+    std::optional<std::uint32_t> callback_mask(program::PrototypeId import) const;
 
     // The field rule after an edit of the module (reck2::ck::Context::sync),
     // and the handles against their entries: all, or those of `entries`.

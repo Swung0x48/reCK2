@@ -69,6 +69,7 @@ struct RootState {
     program::BehaviorId root;
     std::vector<state::ItemRef> items;     // walk(m, root)
     std::vector<bool> opaque;              // per item: an opaque parameter type (oracle-trace.md 4.1)
+    std::vector<program::BehaviorId> own_of;  // per item: the block whose own state it is (mark_own), or none
     std::vector<std::int32_t> flags_item;  // per entry number: its BehaviorFlags item, -1 for none
     std::vector<bool> in_walk;             // per entry number: an entry of its walk
     std::vector<std::vector<std::uint32_t>> items_of;  // per entry number: its items in the walk
@@ -87,6 +88,16 @@ struct RootState {
 struct TypeLine {
     bool opaque = false;
     std::uint32_t size = 0;  // DefaultSize
+};
+
+// A block the replay loaded (Replayer::load_blocks): what its load left, which
+// a later structure block of its root does not undo (CK loads a block once),
+// and whether the replay lost the state it keeps (mark_own).
+struct Loaded {
+    program::Kernel function;
+    program::Kernel callback;
+    program::PrototypeId binding;
+    bool lost = false;
 };
 
 // What a call of a block reaches through its parameters (real.cpp).
@@ -115,6 +126,12 @@ private:
     void check_type(program::Guid g, Fields& f);
     void sync_handles();
     bool install(const Record& r, int num, RootState& rs);
+    bool load_blocks(const Record& r, RootState& rs, const Installed& got, const std::string& head);
+    void keep_loaded(const Installed& got);
+    void mark_own(RootState& rs);
+    void lose_own_state(program::BehaviorId block);
+    Loaded* loaded(program::Ref entry);
+    std::optional<std::size_t> row_of(const program::Behavior& block) const;
     void hold(const std::vector<std::uint32_t>& walk, const std::vector<std::uint32_t>& refs, int delta);
     void release(RootState& rs);
     void check_start(const Record& r, RootState& rs, const std::map<std::uint32_t, Bytes>& before_x);
@@ -129,7 +146,7 @@ private:
     // real.cpp
     std::optional<std::int32_t> call_real(interp::BlockContext& ctx, const Call& c);
     std::optional<Gate> real_gate(program::BehaviorId id, const program::Behavior& block, const RealKernel& kernel,
-                                  const Reach& reach);
+                                  const RealFunction& function, const Reach& reach);
     Reach reach(const program::Behavior& block) const;
     std::optional<Gate> outside(program::Ref entry) const;
 
@@ -139,6 +156,8 @@ private:
     RealKernels& real_;
     vm::Vm& vm_;  // real_'s
     interp::KernelFn kernel_;
+    Hosts hosts_;
+    std::map<std::pair<std::uint32_t, std::uint32_t>, Loaded> loaded_;  // by entry (index, generation)
     program::Ref stale_;                        // a freed entry number, made on first use
     std::map<std::uint32_t, Holding> holding_;  // CK_ID -> live roots holding it
 

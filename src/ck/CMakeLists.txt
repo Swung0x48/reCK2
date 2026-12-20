@@ -62,8 +62,11 @@ target_compile_options(reck2_ck_headers INTERFACE
 # unchanged.
 set(RECK2_CK_BLOCK_SOURCES
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/BinarySwitch.cpp
+    ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/Calculator.cpp
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/Counter.cpp
+    ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/hsv_rgb.cpp
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/Identity.cpp
+    ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/Interpolator.cpp
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/Nop.cpp
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/ParameterSelector.cpp
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/sequencer.cpp

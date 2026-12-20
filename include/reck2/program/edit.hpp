@@ -213,6 +213,17 @@ bool set_param_type(Module& m, ParamId p, Guid type);
 bool set_param_in_type(Module& m, ParamInId in, Guid type, bool update_source,
                        std::optional<std::string_view> new_name);
 
+// The parameters CKParameterIn::SetType with UpdateSource retypes
+// (CKParameterIn.cpp SetType): `in`, then each shared input it climbs to
+// while that input belongs to the previous owner's parent, and, when the last
+// input reads directly from a local parameter of its owner's parent, that
+// local (empty otherwise).
+struct TypeWalk {
+    std::vector<ParamInId> inputs;
+    ParamId local;
+};
+TypeWalk type_walk(const Module& m, ParamInId in);
+
 // param.set_meta: CKParameterLocal::SetAsMyselfParameter.
 bool set_as_myself_parameter(Module& m, ParamId local, bool myself);
 

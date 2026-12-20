@@ -922,44 +922,56 @@ bool set_param_type(Module& m, ParamId id, Guid type) {
 // CKParameterIn::SetType. With UpdateSource the type (and the new name) also
 // go to the parameter the input reads from, as long as it belongs to the
 // enclosing graph: along the chain of shared inputs, and finally to a local
-// parameter of the parent.
+// parameter of the parent (type_walk).
+TypeWalk type_walk(const Module& m, ParamInId in) {
+    TypeWalk w;
+    ParamInId current = in;
+    for (std::size_t steps = 0; steps <= m.entry_count(); ++steps) {
+        const ParamIn* p = m.param_in(current);
+        if (p == nullptr)
+            break;
+        w.inputs.push_back(current);
+        const Behavior* owner = m.behavior(m.as_behavior(p->owner));
+        if (owner == nullptr)
+            break;
+        const BehaviorId parent = owner->parent;
+        if (!p->is_shared()) {
+            const ParamId source = m.as_param(p->source);
+            const Param* src = m.param(source);
+            if (src != nullptr && src->cls == ParamClass::Local && src->owner == Ref(parent))
+                w.local = source;
+            break;
+        }
+        current = m.as_param_in(p->source);
+        const ParamIn* next = m.param_in(current);
+        if (next == nullptr || next->owner != Ref(parent))
+            break;
+    }
+    return w;
+}
+
 bool set_param_in_type(Module& m, ParamInId in, Guid type, bool update_source,
                        std::optional<std::string_view> new_name) {
     if (m.param_in(in) == nullptr)
         return false;
     Batch batch(m);
-    ParamInId current = in;
-    for (std::size_t steps = 0; steps <= m.entry_count(); ++steps) {
-        ParamIn& p = *m.param_in_mut(current);
+    const TypeWalk w = update_source ? type_walk(m, in) : TypeWalk{{in}, {}};
+    for (const ParamInId id : w.inputs) {
+        ParamIn& p = *m.param_in_mut(id);
         p.type = type;
         if (new_name) {
             p.name = *new_name;  // SetName(NewName, FALSE): not shared
             p.object_flags &= ~object_flags::NameShared;
         }
-        touch_entry(m, current);
-        if (!update_source)
-            break;
-        const Behavior* owner = m.behavior(m.as_behavior(p.owner));
-        if (owner == nullptr)
-            break;
-        const BehaviorId parent = owner->parent;
-        if (!p.is_shared()) {
-            const ParamId source = m.as_param(p.source);
-            Param* src = m.param_mut(source);
-            if (src != nullptr && src->cls == ParamClass::Local && src->owner == Ref(parent)) {
-                src->type = type;
-                if (new_name) {
-                    src->name = *new_name;
-                    src->object_flags &= ~object_flags::NameShared;
-                }
-                touch_entry(m, source);
-            }
-            break;
+        touch_entry(m, id);
+    }
+    if (Param* src = m.param_mut(w.local)) {
+        src->type = type;
+        if (new_name) {
+            src->name = *new_name;
+            src->object_flags &= ~object_flags::NameShared;
         }
-        current = m.as_param_in(p.source);
-        const ParamIn* next = m.param_in(current);
-        if (next == nullptr || next->owner != Ref(parent))
-            break;
+        touch_entry(m, w.local);
     }
     return true;
 }

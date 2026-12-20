@@ -17,11 +17,14 @@
 
 namespace reck2::oracle {
 
-// Host numbers in program::Kernel. Blocks with fn=host get the replay kernel
-// under HostReplay; callbacks named "host" get HostCallback, which nothing
-// registers (the scheduler never runs callbacks).
-inline constexpr std::uint32_t HostReplay = 1;
-inline constexpr std::uint32_t HostCallback = 2;
+// Host numbers in program::Kernel, taken from the VM's counter (Vm::last_host)
+// so that the handle layer's never coincide with them. Blocks with fn=host get
+// the replay kernel under `replay`; callbacks named "host" get `callback`,
+// which nothing registers (no message reaches a callback no prototype gives).
+struct Hosts {
+    std::uint32_t replay = 0;
+    std::uint32_t callback = 0;
+};
 
 // How many live roots hold a CK_ID: as an entry of their walk, or as an
 // object outside their walk that they reference (an X line). An entry no
@@ -66,9 +69,9 @@ struct PreviousBlock {
 // sync, floating ones too. `stale` is a freed entry number, made on first use.
 class StructureWriter {
 public:
-    StructureWriter(vm::Vm& vm, program::Ref& stale, Summary& s, const interp::KernelFn& kernel,
+    StructureWriter(vm::Vm& vm, program::Ref& stale, Summary& s, const interp::KernelFn& kernel, Hosts hosts,
                     const std::map<std::uint32_t, Holding>& holding, PreviousBlock previous)
-        : vm_(vm), stale_(stale), s_(s), kernel_(kernel), holding_(holding), previous_(previous) {}
+        : vm_(vm), stale_(stale), s_(s), kernel_(kernel), hosts_(hosts), holding_(holding), previous_(previous) {}
 
     bool write(const std::vector<std::string>& text, Installed& out, std::string& error);
 
@@ -89,6 +92,7 @@ private:
     program::Ref& stale_;
     Summary& s_;
     const interp::KernelFn& kernel_;
+    Hosts hosts_;
     const std::map<std::uint32_t, Holding>& holding_;
     PreviousBlock previous_;
     std::string error_;

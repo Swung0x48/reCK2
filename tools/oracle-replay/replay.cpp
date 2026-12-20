@@ -38,8 +38,9 @@ Replayer::Replayer(std::istream& in, Summary& s, std::size_t max_listed, RealKer
       max_listed_(max_listed),
       real_(real),
       vm_(real.vm()),
-      kernel_([this](interp::BlockContext& ctx) { return on_call(ctx); }) {
-    vm_.kernels.add_host(HostReplay, kernel_);
+      kernel_([this](interp::BlockContext& ctx) { return on_call(ctx); }),
+      hosts_{++vm_.last_host, ++vm_.last_host} {
+    vm_.kernels.add_host(hosts_.replay, kernel_);
 }
 
 bool Replayer::next() {
@@ -182,10 +183,23 @@ bool Replayer::apply(std::vector<Bytes>& state, const std::vector<Change>& lines
 
 // Loads one value as the file writes it. An opaque parameter's value is its
 // state bits and length (oracle-trace.md 4.1): the store gets that many zero
-// bytes, which as_file_value turns back into the same 8 bytes.
+// bytes, which as_file_value turns back into the same 8 bytes. A local of a
+// block that keeps state the trace does not record (mark_own) is the
+// exception: an opaque one is the block's own and is never loaded, and a
+// value of any of them that differs from the store's means the block's state
+// is no longer the one CK's matches (lose_own_state). Every load path comes
+// here: the installs, the whole reload of a root, the start write-back, the
+// replay kernel's c lines and the put-back after a real call.
 bool Replayer::load(const RootState& rs, std::size_t item, std::span<const std::uint8_t> file_value) {
     if (item >= rs.items.size())
         return false;
+    if (item < rs.own_of.size() && vm_.module.behavior(rs.own_of[item])) {
+        const Bytes have = as_file_value(rs, item, state::item_value(vm_.module, vm_.store, rs.items[item]));
+        if (!std::equal(have.begin(), have.end(), file_value.begin(), file_value.end()))
+            lose_own_state(rs.own_of[item]);
+        if (rs.opaque[item])
+            return true;
+    }
     if (rs.opaque[item] && !file_value.empty()) {
         if (file_value.size() != 8)
             return false;
@@ -376,13 +390,14 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
 
     Installed got;
     std::string error;
-    StructureWriter writer(vm_, stale_, s_, kernel_, holding_, {rs.walk_ids, rs.ref_ids});
+    StructureWriter writer(vm_, stale_, s_, kernel_, hosts_, holding_, {rs.walk_ids, rs.ref_ids});
     if (!writer.write(r.struct_lines, got, error)) {
         vm_.store.sync(vm_.module);  // a half-written module still gets its state
         sync_handles();
         problem(head + error);
         return false;
     }
+    keep_loaded(got);
     // The new block holds its objects before the old one lets go, so the
     // objects in both keep their entries.
     hold(got.walk_ids, got.ref_ids, +1);
@@ -469,19 +484,19 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
         }
     }
 
+    // Own state of blocks loaded before (n1-handles.md H7): after a rewrite of
+    // the root it is not trusted (Calculator rebuilds its tree only when the
+    // expression changes, so restored state would never rebuild it).
+    mark_own(rs);
+    if (r.rewrite)
+        for (const pg::BehaviorId b : rs.own_of)
+            if (vm_.module.behavior(b))
+                lose_own_state(b);
+
     if (!vm_.store.has_script(rs.root) && !vm_.store.add_script(vm_.module, rs.root)) {
         problem(head + "the store refuses the root");
         return false;
     }
-    for (const auto& [n, items] : kept) {
-        const std::optional<std::vector<state::Item>> mir = state::mirror(vm_.module, vm_.store, roots_.at(n).root);
-        if (!mir || *mir != items) {
-            problem(head + "the install changed the state of root " + std::to_string(n));
-            return false;
-        }
-        ++s_.mirrors_kept;
-    }
-
     for (std::size_t i = 0; i < r.mirror.size(); ++i) {
         if (!load(rs, i, r.mirror[i].value)) {
             problem(head + "item " + std::to_string(i) + " cannot take its value " + hex_text(r.mirror[i].value));
@@ -507,10 +522,243 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
         problem(head + v);
         return false;
     }
+    if (!load_blocks(r, rs, got, head))
+        return false;
+    // The load callbacks included: a value written then (Streaming Event's
+    // load writes its output, which propagates) must not reach another root.
+    for (const auto& [n, items] : kept) {
+        const std::optional<std::vector<state::Item>> now = state::mirror(vm_.module, vm_.store, roots_.at(n).root);
+        if (!now || *now != items) {
+            problem(head + "the install changed the state of root " + std::to_string(n));
+            return false;
+        }
+        ++s_.mirrors_kept;
+    }
     ++s_.struct_ok;
     s_.refs_read_back += *refs;
     rs.installed = true;
     return true;
+}
+
+namespace {
+
+std::pair<std::uint32_t, std::uint32_t> key_of(pg::Ref e) {
+    return {e.index, e.generation};
+}
+
+// A program::Kernel as the structure lines name it (oracle-trace.md 4.3):
+// "proto" for a prototype import's function or callback (the handle layer
+// names the prototype's own one so, Context::kernel_for), "host" for any
+// other, "none" for none.
+std::string_view kernel_text(pg::Kernel k) {
+    return k.host != 0 ? "host" : k.prototype ? "proto" : "none";
+}
+
+}  // namespace
+
+Loaded* Replayer::loaded(pg::Ref entry) {
+    const auto it = loaded_.find(key_of(entry));
+    return it == loaded_.end() ? nullptr : &it->second;
+}
+
+// The real kernel row of a block's prototype GUID; CK binds a block by GUID
+// alone (CKGetPrototypeFromGuid), whatever its version.
+std::optional<std::size_t> Replayer::row_of(const pg::Behavior& block) const {
+    const pg::Prototype* proto = vm_.module.prototype(block.prototype);
+    const std::vector<RealKernel>& kernels = real_.kernels();
+    for (std::size_t k = 0; proto && k < kernels.size(); ++k)
+        if (kernels[k].guid == proto->guid)
+            return k;
+    return std::nullopt;
+}
+
+// CK loads a block once (CKFile.cpp FinishLoading); a structure block that
+// lists it again, a rewrite of its root, writes its function, callback and
+// binding from the line, so what its load left goes back.
+void Replayer::keep_loaded(const Installed& got) {
+    for (const pg::Ref e : got.entries) {
+        const Loaded* l = loaded(e);
+        pg::Behavior* b = l ? vm_.module.behavior_mut(vm_.module.as_behavior(e)) : nullptr;
+        if (!b)
+            continue;
+        b->function = l->function;
+        b->callback = l->callback;
+        b->binding = l->binding;
+    }
+}
+
+// Which items are the own state of a loaded block whose row keeps one
+// (RealBlock::own_state: Calculator's parse tree in its Buffer local): every
+// value item of its locals. load() never writes the opaque ones and drops
+// the block to the replay kernel when the record changes any of them.
+void Replayer::mark_own(RootState& rs) {
+    const pg::Module& m = vm_.module;
+    rs.own_of.assign(rs.items.size(), {});
+    for (std::size_t i = 0; i < rs.items.size(); ++i) {
+        const pg::Param* p = m.param(m.as_param(rs.items[i].entry));
+        const pg::BehaviorId owner = p && p->cls == pg::ParamClass::Local ? m.as_behavior(p->owner) : pg::BehaviorId{};
+        const pg::Behavior* b = m.behavior(owner);
+        const std::optional<std::size_t> row = b && loaded(owner) ? row_of(*b) : std::nullopt;
+        if (row && real_.kernels()[*row].own_state && is_value_kind(static_cast<int>(rs.items[i].kind)))
+            rs.own_of[i] = owner;
+    }
+}
+
+void Replayer::lose_own_state(pg::BehaviorId block) {
+    Loaded* l = loaded(block);
+    if (l && !l->lost) {
+        l->lost = true;
+        ++s_.own_state_lost;
+    }
+}
+
+// The load path (n1-handles.md H7, the order in the replay). CK loads a
+// level's objects with their state, binds every block (CKBehavior::Load:
+// InitFctPtrFromGuid), then sends every block CKM_BEHAVIORLOAD (CKFile.cpp
+// FinishLoading), whose callback may read the state (Interpolator reads a
+// setting), give the block another function (Counter, Interpolator) or write
+// its locals (Calculator). So, with the mirror loaded (install), the blocks
+// of a compiled prototype new to the VM are bound and sent the message in the
+// block's order, the structure must still read back as the block names it,
+// with the same walk, and the mirror is loaded again but for the own state
+// of those blocks (mark_own). Every block of a compiled prototype the block
+// lists, new or loaded before, must then have the function (none / proto /
+// host), callback and mask its line names; a function that does not goes
+// back to the line's, so that the replay goes on as before. The order of the
+// load callbacks among themselves is not checked: none of the compiled ones
+// reads what another one writes (read in each source's CKM_BEHAVIORLOAD
+// case: Counter, Sequencer, Streaming Event, Calculator, Interpolator).
+bool Replayer::load_blocks(const Record& r, RootState& rs, const Installed& got, const std::string& head) {
+    pg::Module& m = vm_.module;
+    std::vector<std::size_t> listed;  // structure entry numbers of compiled prototypes' blocks
+    std::vector<std::size_t> fresh;   // ... the VM has not loaded yet
+    for (std::size_t n = 0; n < got.entries.size(); ++n) {
+        const pg::Behavior* b = m.behavior(m.as_behavior(got.entries[n]));
+        if (!b || b->kind != pg::BehaviorKind::Function || !row_of(*b))
+            continue;
+        listed.push_back(n);
+        if (!loaded(got.entries[n]))
+            fresh.push_back(n);
+    }
+
+    if (!fresh.empty()) {
+        std::vector<std::pair<pg::Ref, pg::Guid>> types;  // the parameters of the structure and their types
+        const auto type_of = [&m](pg::Ref e) -> std::optional<pg::Guid> {
+            if (const pg::ParamIn* p = m.param_in(m.as_param_in(e)))
+                return p->type;
+            if (const pg::Param* p = m.param(m.as_param(e)))
+                return p->type;
+            return std::nullopt;
+        };
+        std::vector<std::pair<pg::BehaviorId, pg::Behavior>> blocks;  // the behaviours of the structure
+        for (const pg::Ref e : got.entries) {
+            if (const auto t = type_of(e))
+                types.emplace_back(e, *t);
+            if (const pg::Behavior* b = m.behavior(m.as_behavior(e)))
+                blocks.emplace_back(m.as_behavior(e), *b);
+        }
+        for (const std::size_t n : fresh) {
+            const pg::BehaviorId id = m.as_behavior(got.entries[n]);
+            ++s_.loads;
+            if (!real_.load(id, m.prototype(m.behavior(id)->prototype)->guid)) {
+                ++s_.loads_failed;
+                problem(head + "the binding of behaviour CK_ID " + std::to_string(m.behavior(id)->object_id) +
+                        " failed");
+            }
+            const pg::Behavior& b = *m.behavior(id);
+            loaded_[key_of(id)] = {b.function, b.callback, b.binding};
+        }
+        vm_.store.sync(m);
+        sync_handles();
+        for (const auto& [e, t] : types)
+            if (type_of(e) != t)
+                ++s_.callback_retypes;
+        // The binding rewrites the behaviour flags (InitFctPtrFromPrototype:
+        // the prototype's are or-ed in, LOCKED climbs or goes); CK's load did
+        // the same before the trace was written, so nothing but the function,
+        // the callback and the binding may change.
+        for (auto [id, before] : blocks) {
+            const pg::Behavior& after = *m.behavior(id);
+            before.function = after.function;
+            before.callback = after.callback;
+            before.binding = after.binding;
+            before.structure_version = after.structure_version;
+            if (!(before == after))
+                problem(head + "the load changed a field of behaviour CK_ID " + std::to_string(after.object_id) +
+                        " other than its function, callback and binding");
+        }
+        std::string error;
+        if (!read_back(m, vm_.objects, r.struct_lines, got.entries, error)) {
+            problem(head + "after the load callbacks: " + error);
+            return false;
+        }
+        if (state::walk(m, rs.root) != rs.items) {
+            problem(head + "the load callbacks changed the walk");
+            return false;
+        }
+    }
+
+    std::vector<std::string_view> lines;  // the entry lines, #n at n (X lines come last)
+    for (const std::string& line : r.struct_lines)
+        if (line.compare(0, 2, "X\t") != 0)
+            lines.push_back(line);
+    for (const std::size_t n : listed) {
+        const pg::BehaviorId id = m.as_behavior(got.entries[n]);
+        pg::Behavior& b = *m.behavior_mut(id);
+        Loaded& l = *loaded(id);
+        Fields f = fields(split(lines[n], '\t'), 2);
+        const std::string_view fn = f.get("fn");
+        const std::string block = "entry #" + std::to_string(n) + " (\"" + (b.name ? *b.name : "NULL") + "\")";
+        if (kernel_text(b.function) == fn) {
+            ++s_.fn_same;
+        } else {
+            ++s_.fn_differ;
+            problem(head + block + ": after its load its function is " + std::string(kernel_text(b.function)) +
+                    ", the line has fn=" + std::string(fn));
+            b.function = fn == "host" ? pg::Kernel{{}, hosts_.replay} : fn == "proto" ? pg::Kernel{b.prototype, 0}
+                                                                                     : pg::Kernel{};
+            l.function = b.function;
+        }
+        std::uint32_t mask = 0;
+        const std::optional<std::uint32_t> bound = real_.callback_mask(b.binding);
+        if (kernel_text(b.callback) == f.get("cb") && hex(f.get("cbmask"), mask) && bound == mask) {
+            ++s_.callback_same;
+        } else {
+            ++s_.callback_differ;
+            problem(head + block + ": after its load its callback or mask is not cb=" + std::string(f.get("cb")) +
+                    " cbmask=" + std::string(f.get("cbmask")));
+        }
+        // The interpreter calls the replay kernel whatever function the block
+        // has; call_real runs the real one.
+        if (b.function.host != 0)
+            vm_.kernels.add_host(b.function.host, kernel_);
+        else if (const pg::Prototype* p = m.prototype(b.function.prototype))
+            vm_.kernels.add(p->guid, p->version, kernel_);
+    }
+    if (fresh.empty())
+        return true;
+
+    mark_own(rs);
+    for (const std::size_t n : fresh)
+        if (real_.kernels()[*row_of(*m.behavior(m.as_behavior(got.entries[n])))].own_state)
+            ++s_.own_state;
+    for (std::size_t i = 0; i < r.mirror.size(); ++i) {
+        if (!load(rs, i, r.mirror[i].value)) {
+            problem(head + "after the load callbacks, item " + std::to_string(i) + " cannot take its value " +
+                    hex_text(r.mirror[i].value));
+            return false;
+        }
+    }
+    const std::optional<std::vector<state::Item>> mir = state::mirror(m, vm_.store, rs.root);
+    for (std::size_t i = 0; mir && i < r.mirror.size(); ++i) {
+        const Bytes v = as_file_value(rs, i, (*mir)[i].value);
+        if (v != r.mirror[i].value) {
+            problem(head + "after the load callbacks, item " + std::to_string(i) + " reads back as " + hex_text(v) +
+                    ", the file has " + hex_text(r.mirror[i].value));
+            return false;
+        }
+    }
+    return mir.has_value();
 }
 
 // The start of a replayed record whose root the store followed: compares the
@@ -1018,11 +1266,23 @@ std::string format(const Summary& s) {
         for (std::size_t g = 0; g < static_cast<std::size_t>(Gate::Count); ++g)
             text += std::string(g ? ", " : "") + gate_name(static_cast<Gate>(g)) + " " + std::to_string(r.gated[g]);
         out += text + '\n';
+        text.clear();
+        for (const auto& [name, counts] : r.functions)  // the functions its row names (an unnamed one: none)
+            if (!name.empty())
+                text += " " + name + " " + std::to_string(counts.first) + " run, " + std::to_string(counts.second) +
+                        " same;";
+        if (!text.empty())
+            out += "  run real by function:" + text + '\n';
         real_different += r.run - r.same;
     }
     if (!s.real.empty()) {
         line("real: %llu replayed calls of prototypes without a real kernel; %llu real calls differ from their record",
              ull(s.real_not_listed), ull(real_different));
+        line("load: %llu blocks bound and sent CKM_BEHAVIORLOAD (%llu bindings failed); fn as the line %llu, not "
+             "%llu; callback and mask as the line %llu, not %llu; %llu parameter types changed by the callbacks; "
+             "%llu blocks keep state the trace does not record, %llu lost it",
+             ull(s.loads), ull(s.loads_failed), ull(s.fn_same), ull(s.fn_differ), ull(s.callback_same),
+             ull(s.callback_differ), ull(s.callback_retypes), ull(s.own_state), ull(s.own_state_lost));
         line("real: %llu handle checks (after every edit and around every real call), %llu differed; calls equal "
              "to their record changed %llu items of other entries in the mirror, and %llu parameters outside the "
              "walk (%llu in another live root's walk, %llu in none)",

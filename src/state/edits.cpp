@@ -70,6 +70,23 @@ bool set_param_type(Module& m, Store& s, const value::TypeRegistry& types, Param
     return true;
 }
 
+bool set_param_in_type(Module& m, Store& s, const value::TypeRegistry& types, program::ParamInId in, Guid type,
+                       bool update_source, std::optional<std::string_view> new_name) {
+    program::Batch batch(m);  // one version increase however often the local is retyped
+    const ParamId local = update_source ? program::type_walk(m, in).local : ParamId{};
+    const program::Param* q = m.param(local);
+    const Guid from = q ? q->type : Guid{};
+    if (!program::set_param_in_type(m, in, type, update_source, new_name))
+        return false;
+    if (q) {
+        // The program edit gave the local the type; CKParameter::SetType
+        // decides whether it keeps it and what happens to the value.
+        program::set_param_type(m, local, from);
+        set_param_type(m, s, types, local, type);
+    }
+    return true;
+}
+
 bool set_as_myself_parameter(Module& m, Store& s, const value::TypeRegistry& types, ParamId local, bool myself) {
     const program::Param* q = m.param(local);
     if (!q)

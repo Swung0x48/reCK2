@@ -18,6 +18,7 @@
 // exception is the string function of the types whose defaults the compiled
 // blocks give as text (string_function; n1-handles.md H6).
 
+#include <algorithm>
 #include <charconv>
 #include <cstddef>
 #include <optional>
@@ -129,16 +130,37 @@ int scan_string_function(CKParameter* param, char* text, CKBOOL read) {
     return 0;
 }
 
+// CKCallbackFunctions.cpp CKBoolStringFunc, the reading side: TRUE when the
+// first five characters of the text are "TRUE" in any case, else FALSE,
+// written with SetValue(&value, 0); no text writes FALSE too.
+int bool_string_function(CKParameter* param, char* text, CKBOOL read) {
+    if (!param || !read)
+        return 0;
+    CKBOOL value = FALSE;
+    if (text) {
+        const std::string_view head = std::string_view(text).substr(0, 5);
+        value = head.size() == 4 && std::equal(head.begin(), head.end(), "TRUE", [](char a, char b) {
+                    return (a >= 'a' && a <= 'z' ? static_cast<char>(a - ('a' - 'A')) : a) == b;
+                })
+                    ? TRUE
+                    : FALSE;
+    }
+    param->SetValue(&value, 0);
+    return 0;
+}
+
 struct StringFunction {
     CKGUID type;
     CK_PARAMETERSTRINGFUNCTION function;
 };
 
 // The types a compiled block's prototype gives a default text for (an output
-// or local parameter of Counter, Streaming Event, Switch On Parameter).
+// or local parameter of Counter, Streaming Event, Switch On Parameter, and
+// Interpolator's setting).
 const StringFunction StringFunctions[] = {
     {CKPGUID_INT, scan_string_function<int>},
     {CKPGUID_FLOAT, scan_string_function<float>},
+    {CKPGUID_BOOL, bool_string_function},
 };
 
 }  // namespace

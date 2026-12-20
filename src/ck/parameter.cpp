@@ -87,6 +87,22 @@ CK_CLASSID CKParameterIn::GetClassID() {
     return m_ClassID;
 }
 
+// CKParameterIn.cpp SetType and SetGUID (the GUID through
+// ParameterGuidToType, -1 for an unknown one, whose type record is NULL).
+// The walk with UpdateSource and the source local's value are
+// state::set_param_in_type's; the context syncs the handles before the
+// block reads m_ParamType again.
+void CKParameterIn::SetType(CKParameterType type, CKBOOL UpdateSource, CKSTRING NewName) {
+    reck2::ck::Context& context = reck2::ck::context_of(*m_Context);
+    const auto entry = context.entry_of(*this);
+    if (entry)
+        context.set_param_in_type(context.vm().module.as_param_in(*entry), type, UpdateSource != FALSE, NewName);
+}
+
+void CKParameterIn::SetGUID(CKGUID guid, CKBOOL UpdateSource, CKSTRING NewName) {
+    SetType(m_Context->GetParameterManager()->ParameterGuidToType(guid), UpdateSource, NewName);
+}
+
 // ---- CKParameter. The reference's constructor also allocates the type's
 // default size; here the value is the store's.
 
@@ -101,6 +117,11 @@ CKParameter::~CKParameter() = default;
 
 CK_CLASSID CKParameter::GetClassID() {
     return m_ClassID;
+}
+
+// CKParameter.cpp GetGUID: m_ParamType's, which the field rule keeps.
+CKGUID CKParameter::GetGUID() {
+    return m_ParamType ? m_ParamType->Guid : CKGUID();
 }
 
 CKERROR CKParameter::GetValue(void* buf, CKBOOL update) {

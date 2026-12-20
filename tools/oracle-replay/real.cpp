@@ -1,4 +1,4 @@
-// The real kernels in the replay (docs/impl/n1-handles.md H4, H5). real_gate
+// The real kernels in the replay (docs/impl/n1-handles.md H4 to H7). real_gate
 // decides from the structure and the state in the store, never from the call
 // line, whether a call may run its block's real kernel; call_real runs it and
 // compares what it changed with the record (the plan's rule for every claim
@@ -23,7 +23,8 @@ namespace pg = reck2::program;
 namespace {
 
 constexpr const char* GateTexts[] = {
-    "function not the prototype's",
+    "function not listed",
+    "own state lost",
     "source in another root's walk",
     "source outside every walk",
     "source an operation output",
@@ -93,7 +94,10 @@ Reach Replayer::reach(const pg::Behavior& block) const {
 
 // real_gate: whether a call of `block`, whose prototype has a real kernel, may
 // run it; when it may not, the first reason in the order of Gate among all
-// that hold. Of what it reaches (Reach): every input parameter, each one of
+// that hold. The block's function must be one its row runs (`function`: the
+// prototype's, or one the row lists, which a callback may give it, H7), and
+// its own state, if its row keeps one, must still be kept (mark_own). Of
+// what it reaches (Reach): every input parameter, each one of
 // its shared chain and its real source must be an entry of the executing
 // root's walk; a source must not be an operation output (no operation runs
 // here yet, H8). Of what it reads and may write: no opaque type (the trace
@@ -101,13 +105,16 @@ Reach Replayer::reach(const pg::Behavior& block) const {
 // NULL m_ParamType, and CK's own types are all this build registers), every
 // value the size of its type when the type has a fixed size (no
 // CKPARAMETERTYPE_VARIABLESIZE), a source's value also the size of its input
-// parameter's type. Then the block's own rule (RealBlock::ready): what its
-// code takes for granted.
+// parameter's type. Then the block's own rule and that of the function it
+// has (RealBlock::ready, NamedFunction::ready): what its code takes for
+// granted.
 std::optional<Gate> Replayer::real_gate(pg::BehaviorId id, const pg::Behavior& block, const RealKernel& kernel,
-                                        const Reach& reach) {
+                                        const RealFunction& function, const Reach& reach) {
     const pg::Module& m = vm_.module;
-    if (block.function.host != 0 || !(block.function.prototype == block.prototype))
-        return Gate::FunctionNotPrototype;
+    if (!function.fn)
+        return Gate::FunctionNotListed;
+    if (const Loaded* l = loaded(id); l && l->lost)
+        return Gate::OwnStateLost;
     std::optional<Gate> first;
     const auto note = [&first](Gate g) {
         if (!first || g < *first)
@@ -147,14 +154,16 @@ std::optional<Gate> Replayer::real_gate(pg::BehaviorId id, const pg::Behavior& b
     }
     for (const pg::ParamId w : reach.writes) {
         const pg::Param& q = *m.param(w);
-        if (opaque(q.type))
+        const bool own = kernel.own_state && std::find(block.local_params.begin(), block.local_params.end(), w) !=
+                                                 block.local_params.end();  // its own state (mark_own), by length
+        if (opaque(q.type) && !own)
             note(Gate::Opaque);
         if (!vm_.types.type(q.type))
             note(Gate::TypeUnregistered);
         if (const auto n = value_size(w); n && !sized(q.type, *n))
             note(Gate::SizeMismatch);
     }
-    if (!first && kernel.ready && !kernel.ready(vm_, id))
+    if (!first && ((kernel.ready && !kernel.ready(vm_, id)) || (function.ready && !function.ready(vm_, id))))
         note(Gate::BlockRule);
     return first;
 }
@@ -177,23 +186,24 @@ std::optional<std::int32_t> Replayer::call_real(interp::BlockContext& ctx, const
     const pg::Module& m = vm_.module;
     const pg::BehaviorId id = ctx.block();
     const pg::Behavior* b = m.behavior(id);
-    const pg::Prototype* proto = b ? m.prototype(b->prototype) : nullptr;
-    const std::vector<RealKernel>& kernels = real_.kernels();
-    std::size_t k = 0;
-    while (k < kernels.size() && !(proto && kernels[k].guid == proto->guid && kernels[k].version == proto->version))
-        ++k;
-    if (k == kernels.size()) {
+    const std::optional<std::size_t> row = b ? row_of(*b) : std::nullopt;
+    if (!row) {
         ++s_.real_not_listed;
         return std::nullopt;
     }
+    const std::size_t k = *row;
+    const std::vector<RealKernel>& kernels = real_.kernels();
     Summary::Real& stats = s_.real[k];
     ++stats.calls;
     const Reach r = reach(*b);
-    if (const std::optional<Gate> g = real_gate(id, *b, kernels[k], r)) {
+    const RealFunction function = real_.function(k, b->function);
+    if (const std::optional<Gate> g = real_gate(id, *b, kernels[k], function, r)) {
         ++stats.gated[static_cast<std::size_t>(*g)];
         return std::nullopt;
     }
     ++stats.run;
+    auto& named = stats.functions[function.name];
+    ++named.first;
 
     // The block's own entries; what can change (they and what it may write);
     // whose handles are checked (those and what it reads).
@@ -233,7 +243,7 @@ std::optional<std::int32_t> Replayer::call_real(interp::BlockContext& ctx, const
 
     const FieldCheck fields_before = real_.check_fields(checked);
     const std::vector<Bytes> before = values();
-    const std::int32_t ret = kernels[k].fn(ctx);
+    const std::int32_t ret = function.fn(ctx);
     const std::vector<Bytes> after = values();
     const FieldCheck fields_after = real_.check_fields(checked);
     s_.field_checks += fields_before.checked + fields_after.checked;
@@ -257,11 +267,13 @@ std::optional<std::int32_t> Replayer::call_real(interp::BlockContext& ctx, const
     std::uint64_t propagated = 0;
     for (std::size_t n = 0; n < items.size(); ++n) {
         const std::uint32_t i = items[n];
-        const bool changed = after[n] != before[n];
+        // As the file writes them: the bytes of the block's own opaque state
+        // (mark_own) may change while its length stays.
+        const Bytes have = as_file_value(rs, i, after[n]);
+        const bool changed = have != as_file_value(rs, i, before[n]);
         const auto w = want.find(i);
         if (!changed && w == want.end())
             continue;
-        const Bytes have = as_file_value(rs, i, after[n]);
         if (changed && w != want.end() && have == *w->second) {
             if (std::find(own.begin(), own.end(), rs.items[i].entry) == own.end())
                 ++propagated;
@@ -283,6 +295,7 @@ std::optional<std::int32_t> Replayer::call_real(interp::BlockContext& ctx, const
     }
     if (first.empty()) {
         ++stats.same;
+        ++named.second;
         s_.propagated_items += propagated;
         s_.outside_other_root += other_root;
         s_.outside_untraced += untraced;

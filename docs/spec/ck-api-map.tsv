@@ -17,10 +17,10 @@ CKBehavior	ReplaceTargetParameter	CKParameterIn *targetParam	edit	block.set_targ
 CKBehavior	RemoveTargetParameter		edit	block.set_target
 CKBehavior	GetCompatibleClassID		sread	
 CKBehavior	SetCompatibleClassID	CK_CLASSID cid	edit	block.set_meta
-CKBehavior	SetFunction	CKBEHAVIORFCT fct	edit	block.set_kernel
-CKBehavior	GetFunction		sread	
+CKBehavior	SetFunction	CKBEHAVIORFCT fct	edit	block.set_kernel; in the handle layer a function no prototype gives gets a host number and its kernel (Context::kernel_for)
+CKBehavior	GetFunction		sread	block.function as the CK function (Context::function_of)
 CKBehavior	SetCallbackFunction	CKBEHAVIORCALLBACKFCT fct	edit	block.set_kernel
-CKBehavior	CallCallbackFunction	CKDWORD Message	exec	calls the block's callback
+CKBehavior	CallCallbackFunction	CKDWORD Message	exec	calls the block's callback when the mask of its binding has the message's bit (Context::call_callback)
 CKBehavior	CallSubBehaviorsCallbackFunction	CKDWORD Message, CKGUID *behguid = NULL	exec	calls callbacks
 CKBehavior	IsActive		read	activation
 CKBehavior	Execute	float delta	exec	runs the behaviour
@@ -31,12 +31,12 @@ CKBehavior	GetParent		sread
 CKBehavior	GetOwnerScript		sread	
 CKBehavior	InitFromPrototype	CKBehaviorPrototype *proto	edit	block.init; in the handle layer also the new objects' CK_IDs and rows and the output and local defaults (Context::init_from_prototype)
 CKBehavior	InitFromGuid	CKGUID Guid	edit	block.init
-CKBehavior	InitFctPtrFromGuid	CKGUID Guid	edit	block.set_kernel
+CKBehavior	InitFctPtrFromGuid	CKGUID Guid	edit	block.set_kernel; the handle layer records the prototype's callback mask and argument with the binding (Context::init_fct_ptr)
 CKBehavior	InitFctPtrFromPrototype	CKBehaviorPrototype *proto	edit	block.set_kernel
 CKBehavior	GetPrototypeGuid		sread	
 CKBehavior	GetPrototype		sread	
 CKBehavior	GetPrototypeName		sread	
-CKBehavior	GetVersion		sread	
+CKBehavior	GetVersion		sread	the version of the block's prototype import
 CKBehavior	SetVersion	CKDWORD version	edit	block.set_meta
 CKBehavior	ActivateOutput	int pos, CKBOOL active = TRUE	write	io bit (handle: src/ck/behavior.cpp)
 CKBehavior	IsOutputActive	int pos	read	io bit
@@ -168,7 +168,7 @@ CKParameter	SetStringValue	CKSTRING Value	write	value through the type's string 
 CKParameter	GetStringValue	char *Value, CKBOOL update = TRUE	read	value (may evaluate an operation)
 CKParameter	GetType		sread	
 CKParameter	SetType	CKParameterType type	edit	param.set_type
-CKParameter	GetGUID		sread	
+CKParameter	GetGUID		sread	m_ParamType's GUID (field rule)
 CKParameter	SetGUID	CKGUID guid	edit	param.set_type
 CKParameter	GetParameterClassID		sread	
 CKParameter	SetOwner	CKObject *o	edit	set_owner
@@ -185,8 +185,8 @@ CKParameterIn	GetRealSource		sread	header inline: m_OutSource / m_InShared of th
 CKParameterIn	GetDirectSource		sread	
 CKParameterIn	SetDirectSource	CKParameter *param	edit	param.set_source
 CKParameterIn	ShareSourceWith	CKParameterIn *param	edit	param.share_source
-CKParameterIn	SetType	CKParameterType type, CKBOOL UpdateSource = FALSE, CKSTRING NewName = NULL	edit	param.set_type
-CKParameterIn	SetGUID	CKGUID guid, CKBOOL UpdateSource = FALSE, CKSTRING NewName = NULL	edit	param.set_type
+CKParameterIn	SetType	CKParameterType type, CKBOOL UpdateSource = FALSE, CKSTRING NewName = NULL	edit	param.set_type; with UpdateSource the parent's local takes the type as CKParameter::SetType does (state::set_param_in_type), then the field rule
+CKParameterIn	SetGUID	CKGUID guid, CKBOOL UpdateSource = FALSE, CKSTRING NewName = NULL	edit	param.set_type, as SetType
 CKParameterIn	GetType		sread	header inline: m_ParamType (field rule)
 CKParameterIn	GetGUID		sread	header inline: m_ParamType (field rule)
 CKParameterIn	SetOwner	CKObject *o	edit	set_owner
@@ -230,6 +230,7 @@ CKParameterOperation	Cast	CKObject *iO	other
 (global)	CKCloseContext	CKContext *	other	deletes the reck2::ck::Context
 (global)	CKStrdup	CKSTRING string	other	CK string copy, NULL stays NULL (src/ck/objects.cpp)
 (global)	CKDeletePointer	void *ptr	other	frees what CKStrdup allocated
+(global)	CKStrupr	char *string	other	ASCII letters upper-cased in place (src/ck/objects.cpp)
 (global)	CreateCKObjectDeclaration	CKSTRING Name	decl	declaration of a compiled block (src/ck/declaration.cpp)
 (global)	CreateCKBehaviorPrototype	CKSTRING Name	decl	prototype of a compiled block
 CKObject	CKObject	CKContext *Context, CKSTRING name = NULL	other	handle construction: m_Context, m_Name; m_ID from Context::behavior
@@ -267,6 +268,7 @@ CKParameter	CKParameter	CKContext *Context, CKSTRING name = NULL, int type = -1	
 CKParameterOut	CKParameterOut	CKContext *Context, CKSTRING name = NULL	other	handle of an output parameter entry (Context::param)
 CKParameterLocal	CKParameterLocal	CKContext *Context, CKSTRING name = NULL, int type = -1	other	handle of a local parameter entry (Context::param)
 CKContext	GetParameterManager		sread	the context's parameter manager
+CKContext	OutputToConsole	CKSTRING str, CKBOOL bBeep = TRUE	other	nothing without an interface callback (none in reCK2)
 CKParameterManager	CKParameterManager	CKContext *Context	other	type records made from the VM's registry, CK's own types (src/ck/types.cpp)
 CKParameterManager	ParameterGuidToType	CKGUID guid	sread	value::TypeRegistry::index_of
 CKParameterManager	IsDerivedFrom	CKGUID guid1, CKGUID parent	sread	value::TypeRegistry::is_derived_from

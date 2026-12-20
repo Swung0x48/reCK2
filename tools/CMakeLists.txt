@@ -76,4 +76,24 @@ if(RECK2_CK)
         COMMAND reck2-oracle-replay ${PROJECT_SOURCE_DIR}/tests/data/threshold.trace)
     set_tests_properties(reck2_oracle_replay_threshold PROPERTIES PASS_REGULAR_EXPRESSION
         "real: \"Threshold\" [^\n]*: 1 replayed calls, 1 run real, 1 same, 0 different.*changed 1 items of other entries.*RESULT: ZERO-DIFFERENCES")
+
+    # The load path (n1-handles.md H7): a Counter saved at version 0x10000
+    # (fn=host) is bound and sent CKM_BEHAVIORLOAD, its callback gives it the
+    # old function, which then runs as its call.
+    add_test(NAME reck2_oracle_replay_counter_v1
+        COMMAND reck2-oracle-replay ${PROJECT_SOURCE_DIR}/tests/data/counter_v1.trace)
+    set_tests_properties(reck2_oracle_replay_counter_v1 PROPERTIES PASS_REGULAR_EXPRESSION
+        "real: \"Counter\" [^\n]*: 1 replayed calls, 1 run real, 1 same, 0 different[^\n]*\n  run real by function: Counter 1 run, 1 same;\n.*load: 1 blocks [^\n]*fn as the line 1, not 0; callback and mask as the line 1, not 0.*RESULT: ZERO-DIFFERENCES")
+
+    # Own state (n1-handles.md H7). Root 0: the first call parses the
+    # expression into the Buffer local (the trace has only its length); a
+    # nested record changes an input, so the next record reloads the whole
+    # state, which must leave the parsed tree alone for the second call to
+    # evaluate. Root 1: its first mirror holds the expression in local 0,
+    # not what the load callback wrote, so its state is lost and its call
+    # stays on the replay kernel.
+    add_test(NAME reck2_oracle_replay_calculator
+        COMMAND reck2-oracle-replay ${PROJECT_SOURCE_DIR}/tests/data/calculator.trace)
+    set_tests_properties(reck2_oracle_replay_calculator PROPERTIES PASS_REGULAR_EXPRESSION
+        "real: \"Calculator\" [^\n]*: 3 replayed calls, 2 run real, 2 same, 0 different; kept on the replay kernel: function not listed 0, own state lost 1,.*2 blocks keep state the trace does not record, 1 lost it.*RESULT: ZERO-DIFFERENCES")
 endif()

@@ -22,6 +22,18 @@ const std::vector<RealKernel>& RealKernels::kernels() const {
     return impl_->kernels;
 }
 
+RealFunction RealKernels::function(std::size_t, program::Kernel) {
+    return {};
+}
+
+bool RealKernels::load(program::BehaviorId, program::Guid) {
+    return false;
+}
+
+std::optional<std::uint32_t> RealKernels::callback_mask(program::PrototypeId) const {
+    return std::nullopt;
+}
+
 void RealKernels::sync() {}
 
 FieldCheck RealKernels::check_fields() {

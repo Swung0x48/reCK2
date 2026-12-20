@@ -27,6 +27,12 @@
 //   that differs is counted, and the state the record gives is put back
 //   (n1-handles.md H4). The VM, its module, store and object table, is then
 //   the handle layer's (reck2::ck::Context), so handles and replay see one.
+//   Such a build also loads a compiled prototype's blocks as CK's file
+//   loading does when their entry first appears (n1-handles.md H7): bound
+//   with InitFctPtrFromGuid and sent CKM_BEHAVIORLOAD, between two loads of
+//   the mirror; after that the structure must still read back as its block
+//   names it (pass 0), and the function, callback and mask of every such
+//   block a structure block lists must be what its line names.
 //
 // Records the format marks as not comparable are recognised and counted, and
 // carry no weight either way. A tool, not part of the library: it may stop at
@@ -35,7 +41,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <istream>
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace reck2::oracle {
@@ -43,7 +51,8 @@ namespace reck2::oracle {
 // Why a call of a prototype with a real kernel keeps the replay kernel
 // (real_gate, real.cpp). When several hold, the first in this order counts.
 enum class Gate : std::uint8_t {
-    FunctionNotPrototype,  // the block runs another function than its prototype's (fn=host)
+    FunctionNotListed,     // the block's function is not one its row runs (fn=host its load did not give)
+    OwnStateLost,          // the block keeps state the trace does not record, and it may no longer be CK's (H7)
     SourceOtherRoot,       // an input parameter, its shared chain or its real source is outside the
                            // executing root's walk, in another live root's walk
     SourceUntraced,        // ... outside every live root's walk (the trace records no state of it)
@@ -54,7 +63,8 @@ enum class Gate : std::uint8_t {
                            // register (CK's own types only, n1-handles.md H5)
     SizeMismatch,          // a value the call reads or may write is not the size of its fixed-size type,
                            // or a source's not the size of its input parameter's type
-    BlockRule,             // the block's own rule (reck2::ck::RealBlock::ready) does not hold
+    BlockRule,             // the block's own rule or its function's (reck2::ck::RealBlock::ready,
+                           // NamedFunction::ready) does not hold
     Count,
 };
 
@@ -154,9 +164,9 @@ struct Summary {
     std::uint64_t table_entries_checked = 0;  // live entries found to be their CK_ID's table entry, summed over
                                               // the scans at the end of every pass 0 that got that far
 
-    // Real kernels (docs/impl/n1-handles.md H4, H5): one row per prototype
+    // Real kernels (docs/impl/n1-handles.md H4 to H7): one row per prototype
     // this build compiled (RealBlocks), none in a build without the handle
-    // layer.
+    // layer. A call counts under its prototype's GUID whatever its version.
     struct Real {
         std::string name;  // the prototype's name
         std::uint32_t guid1 = 0;
@@ -166,9 +176,26 @@ struct Summary {
         std::uint64_t run = 0;    // ... that ran the real kernel
         std::uint64_t same = 0;   // ... whose return value and changed items equal the record
         std::uint64_t gated[static_cast<std::size_t>(Gate::Count)] = {};
+        // The calls run real by the name the row gives their function (empty
+        // for a row that names none): run, same.
+        std::map<std::string, std::pair<std::uint64_t, std::uint64_t>> functions = {};
     };
     std::vector<Real> real;
     std::uint64_t real_not_listed = 0;  // replayed calls of prototypes without a real kernel
+
+    // The load path (H7), in a build with real kernels: blocks of a compiled
+    // prototype bound and sent CKM_BEHAVIORLOAD when their entry first
+    // appeared, and every line of such a block in a structure block (a
+    // rewrite lists it again) against what the load left.
+    std::uint64_t loads = 0;
+    std::uint64_t loads_failed = 0;     // the binding failed
+    std::uint64_t fn_same = 0;          // fn= (none / proto / host) as the function the load left
+    std::uint64_t fn_differ = 0;
+    std::uint64_t callback_same = 0;    // cb= and cbmask= as the callback and mask the load left
+    std::uint64_t callback_differ = 0;
+    std::uint64_t callback_retypes = 0;  // parameter types of the structure the load callbacks changed
+    std::uint64_t own_state = 0;         // loaded blocks whose row keeps state the trace records only the length of
+    std::uint64_t own_state_lost = 0;    // ... whose state the replay could no longer keep as CK's
     // Around the real calls: the handles against their entries before and
     // after each call (check_fields), and what the calls changed outside the
     // block's own entries (the block, its IOs and its parameters): items of

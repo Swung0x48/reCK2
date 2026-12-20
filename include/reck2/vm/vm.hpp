@@ -47,6 +47,10 @@ struct Vm {
     // the VM yet, so no CK_ID is freed for reuse. Objects that come with
     // their CK_IDs (the oracle replay's) do not move it.
     std::uint32_t last_object_id = 0;
+    // The last host number handed out (program::Kernel::host, registered in
+    // `kernels`): whoever names a function no prototype gives takes the next
+    // one, so that two users of one VM never name two functions alike.
+    std::uint32_t last_host = 0;
 };
 
 }  // namespace reck2::vm

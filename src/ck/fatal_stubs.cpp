@@ -102,9 +102,8 @@ CKERROR CKParameterLocal::PrepareDependencies(CKDependenciesContext&) { fatal_st
 CKERROR CKParameterLocal::RemapDependencies(CKDependenciesContext&) { fatal_stub("CKParameterLocal::RemapDependencies"); }
 CKERROR CKParameterLocal::Copy(CKObject&, CKDependenciesContext&) { fatal_stub("CKParameterLocal::Copy"); }
 
-// Members the compiled blocks call only from their callbacks (H7).
-void CKBehavior::SetFunction(CKBEHAVIORFCT) { fatal_stub("CKBehavior::SetFunction"); }
-CKDWORD CKBehavior::GetVersion() { fatal_stub("CKBehavior::GetVersion"); }
+// Members the compiled blocks call only from callbacks this round does not
+// send (edited, delete; H7 sends load only).
 int CKBehavior::AddOutput(CKSTRING) { fatal_stub("CKBehavior::AddOutput"); }
 CKERROR CKBehavior::DeleteOutput(int) { fatal_stub("CKBehavior::DeleteOutput"); }
 CKParameterIn* CKBehavior::CreateInputParameter(CKSTRING, CKParameterType) { fatal_stub("CKBehavior::CreateInputParameter"); }
@@ -114,6 +113,5 @@ CKParameterOut* CKBehavior::RemoveOutputParameter(int) { fatal_stub("CKBehavior:
 void CKObject::SetName(CKSTRING, CKBOOL) { fatal_stub("CKObject::SetName"); }
 CKParameterType CKParameter::GetType() { fatal_stub("CKParameter::GetType"); }
 void CKParameter::SetType(CKParameterType) { fatal_stub("CKParameter::SetType"); }
-void CKParameterIn::SetType(CKParameterType, CKBOOL, CKSTRING) { fatal_stub("CKParameterIn::SetType"); }
-void CKParameterIn::SetGUID(CKGUID, CKBOOL, CKSTRING) { fatal_stub("CKParameterIn::SetGUID"); }
+void CKParameter::SetGUID(CKGUID) { fatal_stub("CKParameter::SetGUID"); }
 void CKDestroyObject(CKObject*, CKDWORD, CKDependencies*) { fatal_stub("CKDestroyObject"); }

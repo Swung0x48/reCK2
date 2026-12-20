@@ -383,6 +383,27 @@ int main() {
         RECK2_CHECK(t, value() == Bytes(4, 0));
     });
 
+    suite.run("CKParameterIn::SetType with UpdateSource retypes the parent's local as SetType does",
+              [](reck2::test::Suite& t) {
+                  Example e;
+                  Store store;
+                  const reck2::value::TypeRegistry reg = types();
+                  if (!RECK2_CHECK(t, store.add_script(e.m, e.g)))
+                      return;
+                  e.m.param_in_mut(e.target)->source = e.count;  // A's input reads G's local directly
+                  const Bytes one{0, 0, 0x80, 0x3f};
+                  const auto value = [&] { return Bytes(store.value(e.count)->begin(), store.value(e.count)->end()); };
+                  store.set_value_raw(e.count, one);
+                  RECK2_CHECK(t, reck2::state::set_param_in_type(e.m, store, reg, e.target, Angle, true, std::nullopt));
+                  RECK2_CHECK(t, e.m.param(e.count)->type == Angle && value() == one);  // derived: kept
+                  RECK2_CHECK(t, reck2::state::set_param_in_type(e.m, store, reg, e.target, Int, true, std::nullopt));
+                  RECK2_CHECK(t, e.m.param(e.count)->type == Int && value() == Bytes(4, 0));  // unrelated: reset
+                  store.set_value_raw(e.count, one);
+                  RECK2_CHECK(t, reck2::state::set_param_in_type(e.m, store, reg, e.target, Str, true, std::nullopt));
+                  RECK2_CHECK(t, e.m.param_in(e.target)->type == Str);  // the input takes any type
+                  RECK2_CHECK(t, e.m.param(e.count)->type == Int && value() == one);  // not registered: nothing
+              });
+
     suite.run("SetOwner and SetAsMyselfParameter write the owner's CK_ID into a myself local",
               [](reck2::test::Suite& t) {
                   Example e;

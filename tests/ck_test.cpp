@@ -1,16 +1,20 @@
-// The handle layer (docs/impl/n1-handles.md H3 to H6): CKCreateContext gives
+// The handle layer (docs/impl/n1-handles.md H3 to H7): CKCreateContext gives
 // a reCK2 context behind a CKContext, a handle reaches its entry by its CK_ID
 // through its own context, a compiled block's function runs through the
-// handle on the VM's store, the parameter handles follow the field rule, and
-// a block is built from a prototype as CK builds it.
+// handle on the VM's store, the parameter handles follow the field rule, a
+// block is built from a prototype as CK builds it, and a load callback
+// gives a block its function and retypes its inputs.
 // The CK_IDs and names are made up.
 
 #include <cstring>
 #include <memory>
+#include <string>
 
 #include "reck2/ck/blocks.hpp"
 #include "reck2/ck/context.hpp"
+#include "reck2/program/edit.hpp"
 #include "reck2/program/flags.hpp"
+#include "reck2/state/edits.hpp"
 #include "test.hpp"
 
 int main() {
@@ -242,6 +246,70 @@ int main() {
                       const auto b = m.as_behavior(*context.entry_of(*se));
                       RECK2_CHECK(t, m.prototype(m.behavior(b)->prototype)->version == 0x20000);
                   }
+
+                  RECK2_CHECK(t, CKCloseContext(ctx) == CK_OK);
+              });
+
+    suite.run("Load callbacks: Counter takes its function by version, Interpolator by its output's type",
+              [](reck2::test::Suite& t) {
+                  namespace pg = reck2::program;
+                  CKContext* ctx = nullptr;
+                  if (!RECK2_CHECK(t, CKCreateContext(&ctx, nullptr, 0, 0) == CK_OK && ctx)) return;
+                  reck2::ck::Context& context = reck2::ck::context_of(*ctx);
+                  reck2::vm::Vm& vm = context.vm();
+                  const auto build = [&context](CKGUID guid) -> CKBehavior* {
+                      const reck2::ck::Declared* d = context.prototype(guid);
+                      CKBehavior* beh = d ? context.create_behavior(nullptr) : nullptr;
+                      return beh && beh->InitFromPrototype(d->prototype.get()) == CK_OK ? beh : nullptr;
+                  };
+                  const auto name_of = [&context](CKBehavior* beh, CKGUID guid) -> std::string {
+                      const reck2::ck::NamedFunction* n =
+                          reck2::ck::named_function(*context.prototype(guid)->block, beh->GetFunction());
+                      return n ? n->name : "";
+                  };
+
+                  // A Counter saved at version 1.0 gets the old function, and
+                  // the prototype's one back at version 2.0.
+                  const CKGUID counter_guid(0x998f000f, 0xf000f899);
+                  CKBehavior* counter = build(counter_guid);
+                  if (!RECK2_CHECK(t, counter != nullptr)) return;
+                  const auto counter_entry = vm.module.as_behavior(*context.entry_of(*counter));
+                  pg::set_version(vm.module, counter_entry, 0x10000);
+                  RECK2_CHECK(t, counter->GetVersion() == 0x10000);
+                  RECK2_CHECK(t, counter->CallCallbackFunction(CKM_BEHAVIORLOAD) == CKBR_OK);
+                  RECK2_CHECK(t, name_of(counter, counter_guid) == "Counter");
+                  RECK2_CHECK(t, vm.module.behavior(counter_entry)->function.host != 0);
+                  pg::set_version(vm.module, counter_entry, 0x20000);
+                  counter->CallCallbackFunction(CKM_BEHAVIORLOAD);
+                  RECK2_CHECK(t, name_of(counter, counter_guid) == "CounterV2");
+                  RECK2_CHECK(t, vm.module.behavior(counter_entry)->function.host == 0);
+
+                  // An Interpolator whose output became a Vector: InterpolatorVector,
+                  // and A and B become Vectors, which their handles show at once.
+                  const CKGUID interpolator_guid(0x35503950, 0x2dde7a65);
+                  CKBehavior* interpolator = build(interpolator_guid);
+                  if (!RECK2_CHECK(t, interpolator != nullptr)) return;
+                  const pg::Behavior& b = *vm.module.behavior(vm.module.as_behavior(*context.entry_of(*interpolator)));
+                  reck2::state::set_param_type(vm.module, vm.store, vm.types, b.output_params[0],
+                                               {CKPGUID_VECTOR.d1, CKPGUID_VECTOR.d2});
+                  context.sync();
+                  RECK2_CHECK(t, name_of(interpolator, interpolator_guid) == "InterpolatorFloat");
+                  interpolator->CallCallbackFunction(CKM_BEHAVIORLOAD);
+                  RECK2_CHECK(t, name_of(interpolator, interpolator_guid) == "InterpolatorVector");
+                  RECK2_CHECK(t, interpolator->GetInputParameter(0)->GetGUID() == CKPGUID_VECTOR);
+                  RECK2_CHECK(t, interpolator->GetInputParameter(1)->GetGUID() == CKPGUID_VECTOR);
+                  RECK2_CHECK(t, interpolator->GetInputParameter(2)->GetGUID() == CKPGUID_PERCENTAGE);
+                  RECK2_CHECK(t, context.check_fields().differing == 0);
+
+                  // No message reaches a callback whose mask lacks it: a block
+                  // never bound in this context has none.
+                  const auto bare = vm.module.new_behavior("Bare");
+                  pg::use_function(vm.module, bare);
+                  vm.module.behavior_mut(bare)->callback = vm.module.behavior(counter_entry)->callback;
+                  vm.module.behavior_mut(bare)->object_id = 9000;
+                  vm.objects[9000] = {bare, nullptr};
+                  RECK2_CHECK(t, context.call_callback(bare, CKM_BEHAVIORLOAD) == CK_OK);
+                  RECK2_CHECK(t, vm.module.behavior(bare)->function == pg::Kernel{});
 
                   RECK2_CHECK(t, CKCloseContext(ctx) == CK_OK);
               });

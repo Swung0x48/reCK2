@@ -242,14 +242,14 @@ bool StructureWriter::fill(std::size_t n, const std::vector<std::string_view>& p
             b.function.prototype = pid;
             vm_.kernels.add(g, ver, kernel_);
         } else if (fn == "host") {
-            b.function.host = HostReplay;
+            b.function.host = hosts_.replay;
         } else if (kind == "function") {
             ++s_.fn_none_blocks;
         }
         if (cb == "proto")
             b.callback.prototype = pid;
         else if (cb == "host")
-            b.callback.host = HostCallback;
+            b.callback.host = hosts_.callback;
         b.inputs = list<pg::Kind::Io>(f.get("in"));
         b.outputs = list<pg::Kind::Io>(f.get("out"));
         b.input_params = list<pg::Kind::ParamIn>(f.get("pin"));

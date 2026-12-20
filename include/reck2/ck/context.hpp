@@ -1,6 +1,6 @@
 #pragma once
 
-// The handle layer's context (docs/impl/n1-handles.md H3, H4, H5).
+// The handle layer's context (docs/impl/n1-handles.md H3 to H7).
 //
 // The CK classes are the Ballanced headers' own, in the global namespace; the
 // handle layer defines their member functions (src/ck). A header class cannot
@@ -43,7 +43,23 @@
 // them (the inline check, src/ck/CMakeLists.txt). check_fields compares every
 // handle with its entry, so a state bit that does show up on a handle is a
 // difference. A parameter's value stays in the store: m_Buffer and m_Size
-// are not kept (no inline reader).
+// are not kept (no inline reader). A member that edits a field of the rule
+// (CKParameterIn::SetType) syncs before it returns, because a block may read
+// the field inline right after; one that edits nothing the rule writes
+// (SetFunction, InitFctPtrFromGuid) does not.
+//
+// Functions and callbacks (H7). A block's function is a program::Kernel: the
+// prototype's function of the block's GUID is named by a prototype import,
+// any other function a block is given (CKBehavior::SetFunction) by a host
+// number from the VM's counter, whose kernel the context registers
+// (function_of maps both back to the CK function, as GetFunction answers).
+// A callback is the prototype's (callback_of). Its mask and argument come
+// with the binding (InitFctPtrFromPrototype copies them from the prototype
+// into BehaviorBlockData): recorded per import when a block of this context
+// is bound, by InitFromPrototype or InitFctPtrFromGuid, and
+// read by call_callback through the block's binding. A block whose import
+// no block of this context was bound from has no mask, so no message reaches
+// its callback.
 
 #include <cstddef>
 #include <cstdint>
@@ -83,17 +99,49 @@ public:
     // taken (a VM whose objects came from outside).
     CKBehavior* create_behavior(CKSTRING name);
 
+    // The prototype's private m_CallBackMask and m_CallBackParam, which only
+    // CKBehavior may read (behavior.cpp reads them for these members).
+    struct Callback {
+        CKDWORD mask = 0;
+        void* arg = nullptr;
+    };
+
     // CKBehavior::InitFromPrototype on `block`, after the member has checked
-    // its arguments (behavior.cpp; `callback_mask` is the prototype's private
-    // m_CallBackMask, which only CKBehavior may read). CK_OK, or the error
-    // the member returns.
-    CKERROR init_from_prototype(program::BehaviorId block, CKBehaviorPrototype& proto, CKDWORD callback_mask);
+    // its arguments (behavior.cpp). CK_OK, or the error the member returns.
+    CKERROR init_from_prototype(program::BehaviorId block, CKBehaviorPrototype& proto, Callback callback);
+
+    // CKBehavior::InitFctPtrFromGuid on a function block after the member
+    // has checked its arguments: the GUID, then the callback, mask and
+    // argument, the behaviour flags and the function from `proto`
+    // (program::init_fct_ptr_from_guid). CK_OK, or CKERR_INVALIDOBJECT.
+    CKERROR init_fct_ptr(program::BehaviorId block, CKBehaviorPrototype& proto, Callback callback);
 
     // The callback mask a block bound from `import` copied
-    // (InitFctPtrFromPrototype: BehaviorBlockData::m_CallbackMask), recorded
-    // when a block of this context was built from it; std::nullopt for an
-    // import no block was built from here.
+    // (BehaviorBlockData::m_CallbackMask), recorded when a block of this
+    // context was bound from it; std::nullopt for an import no block was
+    // bound from here.
     std::optional<CKDWORD> callback_mask(program::PrototypeId import) const;
+
+    // CKBehavior::SetFunction's argument as the program names it (see the
+    // head comment); a function first given here gets a host number and its
+    // kernel. No function or no block: an empty Kernel.
+    program::Kernel kernel_for(program::BehaviorId block, CKBEHAVIORFCT function);
+    // The CK function and callback a program::Kernel names; nullptr for none
+    // (an empty Kernel, a host number this context did not hand out, a
+    // prototype this build does not compile).
+    CKBEHAVIORFCT function_of(program::Kernel k) const;
+    CKBEHAVIORCALLBACKFCT callback_of(program::Kernel k) const;
+
+    // CKBehavior::CallCallbackFunction on `block` (CKBehavior.cpp): CK_OK
+    // unless the block has a callback whose mask, from its binding, has the
+    // message's bit; else the callback's return, with the shared behaviour
+    // context's CallbackArg, CallbackMessage and Behavior set first.
+    int call_callback(program::BehaviorId block, CKDWORD message);
+
+    // CKParameterIn::SetType on `in` (state::set_param_in_type with the GUID
+    // of type index `type`, GUID 0 for an index the manager does not have),
+    // then Store::sync and the field rule.
+    void set_param_in_type(program::ParamInId in, CKParameterType type, bool update_source, CKSTRING new_name);
 
     // The handle of an entry, made when first asked for, its fields written
     // (the field rule above). nullptr if the entry is not live, not of that
@@ -142,7 +190,8 @@ private:
     vm::Vm vm_;
     std::unique_ptr<CKParameterManager> parameters_;
     std::vector<Declared> prototypes_;
-    std::map<std::uint32_t, CKDWORD> callback_masks_;  // by prototype import number (never freed)
+    std::map<std::uint32_t, Callback> callbacks_;      // by prototype import number (never freed)
+    std::map<std::uint32_t, CKBEHAVIORFCT> hosts_;     // host number -> the function it names
 };
 
 // The reCK2 context behind a CKContext (see the head comment).
