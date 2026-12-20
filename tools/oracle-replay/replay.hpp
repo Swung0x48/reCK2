@@ -1,16 +1,23 @@
 #pragma once
 
 // Replays an oracle trace of Ballanced (docs/spec/oracle-trace.md) on reCK2
-// and compares, in three passes (docs/impl/n1-core.md S9):
-// - pass 0, per structure block: the program built from it gives the walk the
-//   block lists, and the state loaded from its mirror gives that mirror back
-//   byte for byte;
+// and compares, in three passes (docs/impl/n1-core.md S9). The whole trace
+// runs in one VM (docs/impl/n1-handles.md H1): every root's entries in one
+// module, found by CK_ID through an object table, their state in one store,
+// one interpreter whose frame start runs at every new tick.
+// - pass 0, per structure block: the program it writes into the module reads
+//   back as the block names it (every entry and reference field, by CK_ID,
+//   naming the object table's entry of that CK_ID), gives the walk the block
+//   lists, the state loaded from its mirror gives that mirror back byte for
+//   byte, and every live entry of the module is its CK_ID's table entry;
 // - pass 1, per root: applying the recorded changes in order (x, c, p, tail)
 //   reaches the closing mirror (the file agrees with itself);
-// - pass 2, per execution record: tier 0 executes the root once, every block's
-//   kernel replaced by one that checks it is the block the record names next,
-//   writes that call's c lines and returns its return value; then the whole
-//   mirror must equal the start state plus x, every c and p.
+// - pass 2, per execution record: the store the previous records left plus
+//   the x lines must be CK's start state, with EXECUTEDLASTFRAME right before
+//   the x lines (the frame start); tier 0 executes the root once, every
+//   block's kernel replaced by one that checks it is the block the record
+//   names next, writes that call's c lines and returns its return value; then
+//   the whole mirror must equal the start state plus x, every c and p.
 //
 // Records the format marks as not comparable are recognised and counted, and
 // carry no weight either way. A tool, not part of the library: it may stop at
@@ -55,6 +62,40 @@ struct Summary {
     std::uint64_t diff_end_value = 0;
     std::uint64_t diff_mirror = 0;  // records whose mirror differs at the end
     std::uint64_t diff_items = 0;   // differing items over all those records
+    std::uint64_t diff_start = 0;   // records whose start the store held otherwise (see check_start)
+    std::uint64_t diff_start_items = 0;
+
+    // The VM.
+    std::uint64_t vm_entries = 0;        // entry numbers the module handed out, at the end
+    std::uint64_t vm_objects = 0;        // CK_IDs in the object table, at the end
+    std::uint64_t store_rebuilds = 0;    // structure blocks for a root that had state (rewrites)
+    std::uint64_t shared_entries = 0;    // walk entries another live root's walk already held
+    std::uint64_t cross_root_refs = 0;   // X objects that are another live root's walk entry
+    std::uint64_t floating_adopted = 0;  // walk entries that were only another root's X object before
+    std::uint64_t releases = 0;          // roots that let go of their objects (final gone / last, drop)
+    std::uint64_t entries_freed = 0;
+
+    // The x lines of replayed records: the value was already in the store
+    // (predicted by the replay; in the two traces only the frame start), or
+    // not (written between two records of the root by anything the replay
+    // does not model, another traced root's block included).
+    std::uint64_t x_in_store = 0;
+    std::uint64_t x_not_predicted = 0;
+    std::uint64_t x_not_predicted_by_kind[11] = {};  // by mirror item kind
+    std::uint64_t x_unclassified = 0;           // in records whose start was loaded whole
+
+    // EXECUTEDLASTFRAME at a record's start, per behaviour item, against the
+    // frame start (Interpreter::begin_frame at every new tick). Every case but
+    // a predicted clear is a start difference of the record.
+    std::uint64_t frame_starts = 0;
+    std::uint64_t ff_predicted = 0;    // CK cleared it, the store has it clear
+    std::uint64_t ff_missed = 0;       // CK cleared it, the store still has it
+    std::uint64_t ff_carried = 0;      // CK kept it, the store has it clear
+    std::uint64_t ff_set_outside = 0;  // CK set it between two records, the store has it clear
+    std::uint64_t ff_store_only = 0;   // clear in CK at both ends, set in the store
+    std::uint64_t ff_struct_records = 0;     // records starting from a structure block: not checked
+    std::uint64_t ff_unchecked_records = 0;  // records whose start was loaded whole: not checked
+    std::uint64_t ff_pure_clear_lines = 0;   // x lines (all records) that only clear the bit
 
     // Records not compared, by reason (a record can have several).
     std::uint64_t nc_break = 0;
@@ -78,6 +119,9 @@ struct Summary {
     std::uint64_t fn_none_blocks = 0;        // function blocks without a function (fn=none)
     std::uint64_t outside_refs = 0;          // x<CK_ID> references
     std::uint64_t outside_refs_unbuilt = 0;  // ... to a class no entry kind stands for (built as NULL)
+    std::uint64_t refs_read_back = 0;        // reference fields of passing structure blocks read back (pass 0)
+    std::uint64_t table_entries_checked = 0;  // live entries found to be their CK_ID's table entry, summed over
+                                              // the scans at the end of every pass 0 that got that far
 
     // The first problems (reader, pass 0, pass 1) and differences (pass 2),
     // in file order; the counts above count all of them.
