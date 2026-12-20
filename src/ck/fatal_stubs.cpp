@@ -67,7 +67,6 @@ CKERROR CKParameterIn::RemapDependencies(CKDependenciesContext&) { fatal_stub("C
 CKERROR CKParameterIn::Copy(CKObject&, CKDependenciesContext&) { fatal_stub("CKParameterIn::Copy"); }
 
 // CKParameter
-CKERROR CKParameter::SetStringValue(CKSTRING) { fatal_stub("CKParameter::SetStringValue"); }
 int CKParameter::GetStringValue(char*, CKBOOL) { fatal_stub("CKParameter::GetStringValue"); }
 void CKParameter::SetOwner(CKObject*) { fatal_stub("CKParameter::SetOwner"); }
 void CKParameter::PreSave(CKFile*, CKDWORD) { fatal_stub("CKParameter::PreSave"); }
@@ -95,7 +94,6 @@ CKERROR CKParameterOut::Copy(CKObject&, CKDependenciesContext&) { fatal_stub("CK
 
 // CKParameterLocal
 void CKParameterLocal::SetOwner(CKObject*) { fatal_stub("CKParameterLocal::SetOwner"); }
-CKERROR CKParameterLocal::SetStringValue(CKSTRING) { fatal_stub("CKParameterLocal::SetStringValue"); }
 void CKParameterLocal::PreDelete() { fatal_stub("CKParameterLocal::PreDelete"); }
 CKStateChunk* CKParameterLocal::Save(CKFile*, CKDWORD) { fatal_stub("CKParameterLocal::Save"); }
 CKERROR CKParameterLocal::Load(CKStateChunk*, CKFile*) { fatal_stub("CKParameterLocal::Load"); }

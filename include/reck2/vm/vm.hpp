@@ -41,6 +41,12 @@ struct Vm {
     interp::KernelRegistry kernels;
     interp::Interpreter interp{module, store, types, kernels};
     ObjectTable objects;
+    // The last CK_ID the VM handed out (CKObjectManager::m_ObjectCount): the
+    // handle layer gives a new object the next one (Context, its creation
+    // half of CKObjectManager::RegisterObject). Nothing is destroyed through
+    // the VM yet, so no CK_ID is freed for reuse. Objects that come with
+    // their CK_IDs (the oracle replay's) do not move it.
+    std::uint32_t last_object_id = 0;
 };
 
 }  // namespace reck2::vm

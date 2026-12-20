@@ -31,6 +31,7 @@ std::span<const RealBlock> real_blocks();
 
 // A block's declaration and the prototype created from it.
 struct Declared {
+    const RealBlock* block = nullptr;
     std::unique_ptr<CKObjectDeclaration> declaration;
     std::unique_ptr<CKBehaviorPrototype> prototype;
 };

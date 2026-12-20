@@ -31,7 +31,8 @@ void CKDeletePointer(void* ptr) {
 
 // CKObject.cpp: visible, named by a copy unless the name is shared. CK takes
 // m_ID from the object manager here; reCK2's context gives it the entry's
-// CK_ID instead (no CK_ID is allocated in this round before H6).
+// CK_ID instead (an entry the context creates takes the next one from the
+// VM's counter first: Context::create_behavior, InitFromPrototype).
 CKObject::CKObject(CKContext* Context, CKSTRING name)
     : m_ID(0), m_Name(CKStrdup(name)), m_ObjectFlags(CK_OBJECT_VISIBLE), m_Context(Context) {}
 

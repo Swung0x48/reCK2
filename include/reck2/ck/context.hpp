@@ -15,9 +15,18 @@
 // when the context is made) and the object table, which also owns the handle
 // of each CK object the layer made. A handle reaches its entry the way CK
 // reaches an object, by its CK_ID through its context
-// (CKContext::GetObject). Whoever fills the module (the oracle replay until
-// H6) also writes the object table; the context only adds handles to its
-// rows.
+// (CKContext::GetObject). Whoever fills the module from outside (the oracle
+// replay) also writes the object table; the context adds handles to its rows,
+// and rows of its own for the objects it creates (H6: create_behavior and
+// CKBehavior::InitFromPrototype), with CK_IDs from the VM's counter.
+//
+// The compiled blocks' prototypes (RealBlocks) are built when the context is
+// made (H6). CK builds a prototype on its first use (CKGetPrototypeFromGuid);
+// here it exists before any instance does, so a block's prototype function,
+// which may fill tables its function reads (Test's), has always run first.
+// The declaration and creation functions of the listed sources take no
+// context and touch none (read in each source), so building them early
+// changes nothing else.
 //
 // The field rule (n1-handles.md H5): the fields of a handle that the program
 // decides are written from the entry when the handle is made and again at
@@ -36,13 +45,17 @@
 // difference. A parameter's value stays in the store: m_Buffer and m_Size
 // are not kept (no inline reader).
 
+#include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <vector>
 
 #include "CKAll.h"
+#include "reck2/ck/blocks.hpp"
 #include "reck2/interp/kernel.hpp"
 #include "reck2/program/program.hpp"
 #include "reck2/vm/vm.hpp"
@@ -57,6 +70,30 @@ public:
     Context& operator=(const Context&) = delete;
 
     vm::Vm& vm() { return vm_; }
+
+    // The compiled blocks' declarations and prototypes, in RealBlocks order
+    // (a row whose declaration fails is left out), and the one of a GUID
+    // (nullptr for none).
+    std::span<const Declared> prototypes() const { return prototypes_; }
+    const Declared* prototype(CKGUID guid) const;
+
+    // CKContext::CreateObject(CKCID_BEHAVIOR, name): a new behaviour (a
+    // function block without a prototype, CKBehavior::CKBehavior), the next
+    // CK_ID and its row, and its handle. nullptr when that CK_ID's row is
+    // taken (a VM whose objects came from outside).
+    CKBehavior* create_behavior(CKSTRING name);
+
+    // CKBehavior::InitFromPrototype on `block`, after the member has checked
+    // its arguments (behavior.cpp; `callback_mask` is the prototype's private
+    // m_CallBackMask, which only CKBehavior may read). CK_OK, or the error
+    // the member returns.
+    CKERROR init_from_prototype(program::BehaviorId block, CKBehaviorPrototype& proto, CKDWORD callback_mask);
+
+    // The callback mask a block bound from `import` copied
+    // (InitFctPtrFromPrototype: BehaviorBlockData::m_CallbackMask), recorded
+    // when a block of this context was built from it; std::nullopt for an
+    // import no block was built from here.
+    std::optional<CKDWORD> callback_mask(program::PrototypeId import) const;
 
     // The handle of an entry, made when first asked for, its fields written
     // (the field rule above). nullptr if the entry is not live, not of that
@@ -99,9 +136,13 @@ private:
     void write_fields(program::Ref entry, CKObject& h);
     std::string differs(program::Ref entry, CKObject& h);
     void check_one(program::Ref entry, CKObject& h, FieldCheck& r);
+    bool ids_free(std::size_t count) const;
+    void add_object(program::Ref entry);
 
     vm::Vm vm_;
     std::unique_ptr<CKParameterManager> parameters_;
+    std::vector<Declared> prototypes_;
+    std::map<std::uint32_t, CKDWORD> callback_masks_;  // by prototype import number (never freed)
 };
 
 // The reCK2 context behind a CKContext (see the head comment).
@@ -109,5 +150,10 @@ Context& context_of(CKContext& context);
 
 // CK's own parameter types into a VM's registry, in CK's order (types.cpp).
 void add_builtin_types(value::TypeRegistry& types);
+
+// The string function (CKParameterTypeDesc::StringFunction) of one of CK's
+// own types; nullptr for a type that has none here (types.cpp: only the
+// types whose defaults the compiled blocks give as text).
+CK_PARAMETERSTRINGFUNCTION string_function(CKGUID type);
 
 }  // namespace reck2::ck

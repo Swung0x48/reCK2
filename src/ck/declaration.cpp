@@ -213,9 +213,13 @@ int CKBehaviorPrototype::DeclareSetting(CKSTRING name, CKGUID guid_type, CKSTRIN
 }
 
 void CKBehaviorPrototype::SetGuid(CKGUID guid) { m_Guid = guid; }
+CKGUID CKBehaviorPrototype::GetGuid() { return m_Guid; }
 void CKBehaviorPrototype::SetFlags(CK_BEHAVIORPROTOTYPE_FLAGS flags) { m_bFlags = flags; }
 void CKBehaviorPrototype::SetApplyToClassID(CK_CLASSID cid) { m_ApplyTo = cid; }
+CK_CLASSID CKBehaviorPrototype::GetApplyToClassID() { return m_ApplyTo; }
 void CKBehaviorPrototype::SetBehaviorFlags(CK_BEHAVIOR_FLAGS flags) { m_BehaviorFlags = flags; }
+CK_BEHAVIOR_FLAGS CKBehaviorPrototype::GetBehaviorFlags() { return m_BehaviorFlags; }
+CKBEHAVIORCALLBACKFCT CKBehaviorPrototype::GetBehaviorCallbackFct() { return m_CallbackFctPtr; }
 void CKBehaviorPrototype::SetFunction(CKBEHAVIORFCT fct) { m_FctPtr = fct; }
 
 void CKBehaviorPrototype::SetBehaviorCallbackFct(CKBEHAVIORCALLBACKFCT fct, CKDWORD CallbackMask, void* param) {

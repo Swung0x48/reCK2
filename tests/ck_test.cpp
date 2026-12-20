@@ -1,7 +1,8 @@
-// The handle layer (docs/impl/n1-handles.md H3, H4, H5): CKCreateContext gives
+// The handle layer (docs/impl/n1-handles.md H3 to H6): CKCreateContext gives
 // a reCK2 context behind a CKContext, a handle reaches its entry by its CK_ID
 // through its own context, a compiled block's function runs through the
-// handle on the VM's store, and the parameter handles follow the field rule.
+// handle on the VM's store, the parameter handles follow the field rule, and
+// a block is built from a prototype as CK builds it.
 // The CK_IDs and names are made up.
 
 #include <cstring>
@@ -153,6 +154,94 @@ int main() {
                   RECK2_CHECK(t, context.check_fields().differing == 0);
                   in->ModifyObjectFlags(CK_PARAMETERIN_DISABLED, 0);
                   RECK2_CHECK(t, context.check_fields().differing == 1);
+
+                  RECK2_CHECK(t, CKCloseContext(ctx) == CK_OK);
+              });
+
+    suite.run("A block built from a prototype: CK_IDs in creation order and CK's quirks (InitFromPrototype)",
+              [](reck2::test::Suite& t) {
+                  CKContext* ctx = nullptr;
+                  if (!RECK2_CHECK(t, CKCreateContext(&ctx, nullptr, 0, 0) == CK_OK && ctx)) return;
+                  reck2::ck::Context& context = reck2::ck::context_of(*ctx);
+                  reck2::vm::Vm& vm = context.vm();
+                  namespace pg = reck2::program;
+                  const pg::Module& m = vm.module;
+
+                  // No compiled block has this GUID (no declaration: version
+                  // 0x10000); three parameters have a type CK does not know.
+                  const CKGUID unknown(0x1234, 0x5678);
+                  std::unique_ptr<CKBehaviorPrototype> proto(CreateCKBehaviorPrototype("Made"));
+                  proto->SetGuid(CKGUID(0xaaaa, 0xbbbb));
+                  proto->DeclareInput("In");
+                  proto->DeclareOutput("Out");
+                  proto->DeclareInParameter("A", CKPGUID_INT, "5");
+                  proto->DeclareInParameter("Gone", unknown);
+                  proto->DeclareOutParameter("R", CKPGUID_FLOAT, "1.5");
+                  proto->DeclareOutParameter("Untyped", unknown);
+                  proto->DeclareLocalParameter("Lost", unknown);
+                  proto->DeclareSetting("S", CKPGUID_INT, " +7");
+
+                  CKBehavior* beh = context.create_behavior(nullptr);
+                  if (!RECK2_CHECK(t, beh && beh->GetID() == 1)) return;
+                  if (!RECK2_CHECK(t, beh->InitFromPrototype(proto.get()) == CK_OK)) return;
+                  const pg::Behavior& b = *m.behavior(m.as_behavior(*context.entry_of(*beh)));
+
+                  // Each object takes the next CK_ID as InitFromPrototype creates
+                  // it; an input or local parameter of an unknown type is not
+                  // created, an output parameter is, without a type.
+                  if (!RECK2_CHECK(t, b.inputs.size() == 1 && b.outputs.size() == 1 && b.input_params.size() == 1 &&
+                                          b.output_params.size() == 2 && b.local_params.size() == 1))
+                      return;
+                  RECK2_CHECK(t, m.io(b.inputs[0])->object_id == 2 && m.io(b.outputs[0])->object_id == 3);
+                  RECK2_CHECK(t, m.param_in(b.input_params[0])->object_id == 4);
+                  RECK2_CHECK(t, m.param(b.output_params[0])->object_id == 5 && m.param(b.output_params[1])->object_id == 6);
+                  RECK2_CHECK(t, m.param(b.local_params[0])->object_id == 7 && vm.last_object_id == 7);
+                  RECK2_CHECK(t, *m.param(b.local_params[0])->name == "S");
+                  RECK2_CHECK(t, m.param(b.output_params[1])->type == pg::Guid{});
+                  RECK2_CHECK(t, vm.store.value(b.output_params[1])->empty());
+
+                  // Output and local defaults are written (the text through the
+                  // type's string function), and a setting gets no settings flag.
+                  float r = 0.0f;
+                  int s = 0;
+                  RECK2_CHECK(t, beh->GetOutputParameterValue(0, &r) == CK_OK && r == 1.5f);
+                  RECK2_CHECK(t, beh->GetLocalParameterValue(0, &s) == CK_OK && s == 7);
+                  RECK2_CHECK(t, (m.param(b.local_params[0])->object_flags & CK_PARAMETEROUT_SETTINGS) == 0);
+
+                  RECK2_CHECK(t, m.prototype(b.prototype)->version == 0x10000);
+                  RECK2_CHECK(t, context.callback_mask(b.binding) == CKDWORD(CKCB_BEHAVIORALL));
+                  RECK2_CHECK(t, context.check_fields().differing == 0);
+
+                  RECK2_CHECK(t, CKCloseContext(ctx) == CK_OK);
+              });
+
+    suite.run("The compiled blocks' prototypes come with the context; a new instance takes their defaults",
+              [](reck2::test::Suite& t) {
+                  CKContext* ctx = nullptr;
+                  if (!RECK2_CHECK(t, CKCreateContext(&ctx, nullptr, 0, 0) == CK_OK && ctx)) return;
+                  reck2::ck::Context& context = reck2::ck::context_of(*ctx);
+                  RECK2_CHECK(t, context.prototypes().size() == reck2::ck::real_blocks().size());
+                  const auto build = [&context](CKGUID guid) -> CKBehavior* {
+                      const reck2::ck::Declared* d = context.prototype(guid);
+                      CKBehavior* beh = d ? context.create_behavior(nullptr) : nullptr;
+                      return beh && beh->InitFromPrototype(d->prototype.get()) == CK_OK ? beh : nullptr;
+                  };
+
+                  // Switch On Parameter's setting "Float epsilon" is "0.001f".
+                  CKBehavior* sop = build(CKGUID(0x4c42aace, 0x1da45635));
+                  float epsilon = 0.0f;
+                  RECK2_CHECK(t, sop && sop->GetLocalParameterValue(0, &epsilon) == CK_OK && epsilon == 0.001f);
+
+                  // Streaming Event: output "-1", local "0", version 2.0 from its declaration.
+                  CKBehavior* se = build(CKGUID(0x1f0b52bf, 0x4c3342dd));
+                  int last = 0, bits = 1;
+                  RECK2_CHECK(t, se && se->GetOutputParameterValue(0, &last) == CK_OK && last == -1);
+                  RECK2_CHECK(t, se && se->GetLocalParameterValue(0, &bits) == CK_OK && bits == 0);
+                  if (se) {
+                      const reck2::program::Module& m = context.vm().module;
+                      const auto b = m.as_behavior(*context.entry_of(*se));
+                      RECK2_CHECK(t, m.prototype(m.behavior(b)->prototype)->version == 0x20000);
+                  }
 
                   RECK2_CHECK(t, CKCloseContext(ctx) == CK_OK);
               });

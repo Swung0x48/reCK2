@@ -14,11 +14,15 @@
 // One table fills the VM's TypeRegistry (add_builtin_types); the parameter
 // manager makes its CKParameterTypeDesc records from that registry, so the
 // two cannot differ. A record's functions stay NULL: values are copied by the
-// value module (value::Values), never through a CopyFunction.
+// value module (value::Values), never through a CopyFunction. The one
+// exception is the string function of the types whose defaults the compiled
+// blocks give as text (string_function; n1-handles.md H6).
 
+#include <charconv>
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "CKAll.h"
 #include "reck2/ck/context.hpp"
@@ -89,7 +93,62 @@ BuiltinType class_type(const ClassType& c, const ClassType* all, std::size_t cou
     return {c.guid, c.name, derived, Dword, 0, CopyKind::Dword, c.cid};
 }
 
+// What a sscanf "%d" or "%f" in the C locale reads at the start of `text`:
+// white space skipped, then a sign and a number in range; 0 when there is
+// none (the reference's value starts at 0). Read with std::from_chars, which
+// takes no locale; it takes no '+', so that is skipped here first. Hexadecimal
+// floats, which sscanf would read, are not; only the texts of compiled
+// blocks' defaults come here.
+template <class T>
+T scan(const char* text) {
+    std::string_view s(text);
+    while (!s.empty() && std::string_view(" \t\n\v\f\r").find(s.front()) != std::string_view::npos)
+        s.remove_prefix(1);
+    if (!s.empty() && s.front() == '+') {
+        s.remove_prefix(1);
+        if (!s.empty() && s.front() == '-')
+            return T{};
+    }
+    T value{};
+    std::from_chars(s.data(), s.data() + s.size(), value);  // leaves value as it is when nothing is read
+    return value;
+}
+
+// CKCallbackFunctions.cpp CKIntStringFunc and CKFloatStringFunc, the reading
+// side: the value read from the text is written with SetValue(&value, 0),
+// which keeps the parameter's size; no text writes nothing. The writing side
+// (GetStringValue) has no caller in this build and gives 0.
+template <class T>
+int scan_string_function(CKParameter* param, char* text, CKBOOL read) {
+    if (!param || !read)
+        return 0;
+    if (text) {
+        const T value = scan<T>(text);
+        param->SetValue(&value, 0);
+    }
+    return 0;
+}
+
+struct StringFunction {
+    CKGUID type;
+    CK_PARAMETERSTRINGFUNCTION function;
+};
+
+// The types a compiled block's prototype gives a default text for (an output
+// or local parameter of Counter, Streaming Event, Switch On Parameter).
+const StringFunction StringFunctions[] = {
+    {CKPGUID_INT, scan_string_function<int>},
+    {CKPGUID_FLOAT, scan_string_function<float>},
+};
+
 }  // namespace
+
+CK_PARAMETERSTRINGFUNCTION string_function(CKGUID type) {
+    for (const StringFunction& f : StringFunctions)
+        if (f.type == type)
+            return f.function;
+    return nullptr;
+}
 
 void add_builtin_types(value::TypeRegistry& types) {
     const BuiltinType fixed[] = {
@@ -213,7 +272,8 @@ const reck2::value::TypeRegistry& registry_of(CKContext* context) {
 // context keeps no manager tables) and with the type records made from the
 // VM's registry instead of CKInitializeParameterTypes (which add_builtin_types
 // follows): one record per type, in index order, as RegisterParameterType
-// makes it (Index, Valid). No operation is registered (H8).
+// makes it (Index, Valid), with the string function where types.cpp has one.
+// No operation is registered (H8).
 CKParameterManager::CKParameterManager(CKContext* Context)
     : CKBaseManager(Context, PARAMETER_MANAGER_GUID, "Parameter Manager"),
       m_ParameterTypeEnumUpToDate(FALSE),
@@ -237,6 +297,7 @@ CKParameterManager::CKParameterManager(CKContext* Context)
         d->DefaultSize = static_cast<int>(t.default_size);
         d->dwFlags = t.flags;
         d->Cid = t.class_id;
+        d->StringFunction = reck2::ck::string_function(d->Guid);
         m_RegisteredTypes.PushBack(d);
     }
 }

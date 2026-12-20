@@ -1,11 +1,10 @@
 // RealKernels in a build with the handle layer: the VM of a CKContext made by
-// CKCreateContext, and one kernel per RealBlocks row whose declaration and
-// prototype build (reck2::ck::declare): the prototype's function through
+// CKCreateContext, and one kernel per prototype the context built from the
+// RealBlocks rows (Context::prototypes): the prototype's function through
 // Context::kernel, with the row's rule.
 
 #include "real_kernels.hpp"
 
-#include <optional>
 #include <utility>
 
 #include "reck2/ck/blocks.hpp"
@@ -15,7 +14,6 @@ namespace reck2::oracle {
 
 struct RealKernels::Impl {
     CKContext* context = nullptr;
-    std::vector<ck::Declared> declared;
     std::vector<RealKernel> kernels;
 
     ~Impl() {
@@ -27,16 +25,14 @@ struct RealKernels::Impl {
 RealKernels::RealKernels() : impl_(std::make_unique<Impl>()) {
     CKCreateContext(&impl_->context, nullptr, 0, 0);
     ck::Context& context = ck::context_of(*impl_->context);
-    for (const ck::RealBlock& row : ck::real_blocks()) {
-        std::optional<ck::Declared> d = ck::declare(row);
-        if (!d || !d->prototype->GetFunction())
+    for (const ck::Declared& d : context.prototypes()) {
+        if (!d.prototype->GetFunction())
             continue;  // no kernel: its calls count as not listed, and the CTest real run fails
-        const CKGUID g = d->declaration->GetGuid();
-        const char* name = d->prototype->GetName();
-        RealKernel k{program::Guid{g.d1, g.d2}, d->declaration->GetVersion(), name ? name : "",
-                     context.kernel(d->prototype->GetFunction()), row.ready};
+        const CKGUID g = d.declaration->GetGuid();
+        const char* name = d.prototype->GetName();
+        RealKernel k{program::Guid{g.d1, g.d2}, d.declaration->GetVersion(), name ? name : "",
+                     context.kernel(d.prototype->GetFunction()), d.block->ready};
         impl_->kernels.push_back(std::move(k));
-        impl_->declared.push_back(std::move(*d));
     }
 }
 

@@ -29,7 +29,7 @@ CKBehavior	GetShortestDelay	CKBehavior *beh	sread
 CKBehavior	GetOwner		sread	
 CKBehavior	GetParent		sread	
 CKBehavior	GetOwnerScript		sread	
-CKBehavior	InitFromPrototype	CKBehaviorPrototype *proto	edit	block.init
+CKBehavior	InitFromPrototype	CKBehaviorPrototype *proto	edit	block.init; in the handle layer also the new objects' CK_IDs and rows and the output and local defaults (Context::init_from_prototype)
 CKBehavior	InitFromGuid	CKGUID Guid	edit	block.init
 CKBehavior	InitFctPtrFromGuid	CKGUID Guid	edit	block.set_kernel
 CKBehavior	InitFctPtrFromPrototype	CKBehaviorPrototype *proto	edit	block.set_kernel
@@ -277,3 +277,7 @@ CKBehaviorPrototype	DeclareLocalParameter	CKSTRING name, CKGUID guid_type, CKSTR
 CKBehaviorPrototype	DeclareSetting	CKSTRING name, CKGUID guid_type, CKSTRING defaultval = NULL	decl	prototype setting (a local parameter)
 CKBehaviorPrototype	SetBehaviorFlags	CK_BEHAVIOR_FLAGS flags	decl	prototype behaviour flags
 CKBehaviorPrototype	SetBehaviorCallbackFct	CKBEHAVIORCALLBACKFCT fct, CKDWORD CallbackMask = CKCB_BEHAVIORALL, void *param = NULL	decl	prototype callback, mask and argument
+CKBehaviorPrototype	GetGuid		decl	prototype GUID
+CKBehaviorPrototype	GetApplyToClassID		decl	prototype class
+CKBehaviorPrototype	GetBehaviorFlags		decl	prototype behaviour flags
+CKBehaviorPrototype	GetBehaviorCallbackFct		decl	prototype callback

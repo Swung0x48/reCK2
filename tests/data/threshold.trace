@@ -11,7 +11,7 @@ Pl	#1	id=401	name="X%20value"	oflags=00000040	type=47884c3f:432c2c20	owner=#0
 Pl	#2	id=402	name="Min%20value"	oflags=00000040	type=47884c3f:432c2c20	owner=#0
 Pl	#3	id=403	name="Max%20value"	oflags=00000040	type=47884c3f:432c2c20	owner=#0
 Pl	#4	id=404	name="Result"	oflags=00000040	type=47884c3f:432c2c20	owner=#0
-B	#5	id=405	name="Threshold"	oflags=00000040	kind=function	flags=00008008	prio=0	cclass=19	owner=50	parent=#0	target=0	proto=655e6af4:08c0596f	ver=10000	fn=proto	cb=none	cbmask=ffffffff	in=#6	out=#7,#8,#9	pin=#11,#12,#13	pout=#10	loc=-	subs=-	links=-	ops=-
+B	#5	id=405	name="Threshold"	oflags=000000c0	kind=function	flags=00008008	prio=0	cclass=19	owner=50	parent=#0	target=0	proto=655e6af4:08c0596f	ver=10000	fn=proto	cb=none	cbmask=ffffffff	in=#6	out=#7,#8,#9	pin=#11,#12,#13	pout=#10	loc=-	subs=-	links=-	ops=-
 I	#6	id=406	name="In"	oflags=10000040	owner=#5	links=-
 I	#7	id=407	name="X%20%3C%20MIN"	oflags=20000040	owner=#5	links=-
 I	#8	id=408	name="X%20%3E%20MAX"	oflags=20000040	owner=#5	links=-

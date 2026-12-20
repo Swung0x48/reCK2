@@ -119,6 +119,20 @@ void* CKParameter::GetReadDataPtr(CKBOOL update) {
     return read_ptr(*this, update);
 }
 
+// CKParameter.cpp SetStringValue: the type's string function reads the text
+// (a copy, which it may change) and writes the value through the virtual
+// SetValue; CKERR_INVALIDOPERATION without one (types.cpp gives few).
+CKERROR CKParameter::SetStringValue(CKSTRING Value) {
+    if (!m_ParamType || !m_ParamType->Valid || !m_ParamType->StringFunction)
+        return CKERR_INVALIDOPERATION;
+    if (!Value)
+        return m_ParamType->StringFunction(this, nullptr, TRUE);
+    char* text = CKStrdup(Value);
+    const CKERROR result = m_ParamType->StringFunction(this, text, TRUE);
+    CKDeletePointer(text);
+    return result;
+}
+
 void* CKParameter::GetWriteDataPtr() {
     const auto bytes = values_of(*this).write_ptr(param_of(*this));
     return bytes.empty() ? nullptr : bytes.data();
@@ -175,6 +189,13 @@ CKERROR CKParameterLocal::SetValue(const void* buf, int size) {
 
 CKERROR CKParameterLocal::CopyValue(CKParameter* param, CKBOOL UpdateParam) {
     return copy_value(*this, param, UpdateParam);
+}
+
+// CKParameterLocal.cpp SetStringValue: refused for a "myself" local.
+CKERROR CKParameterLocal::SetStringValue(CKSTRING Value) {
+    if (m_ObjectFlags & CK_PARAMETERIN_THIS)
+        return CKERR_INVALIDPARAMETER;
+    return CKParameter::SetStringValue(Value);
 }
 
 void* CKParameterLocal::GetWriteDataPtr() {

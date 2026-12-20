@@ -1,11 +1,14 @@
 #include "reck2/ck/context.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <memory>
 #include <optional>
+#include <vector>
 
 #include "handles.hpp"
+#include "reck2/program/edit.hpp"
 #include "reck2/program/flags.hpp"
 
 // CKContext's own constructor and destructor. reCK2 keeps nothing in the
@@ -192,9 +195,185 @@ Context::Context(WIN_HANDLE window, int render_engine, CKDWORD flags) : CKContex
     parameters_ = std::make_unique<CKParameterManager>(this);
     m_ParameterManager = parameters_.get();
     m_BehaviorContext.ParameterManager = parameters_.get();
+    for (const RealBlock& row : real_blocks())
+        if (std::optional<Declared> d = declare(row))
+            prototypes_.push_back(std::move(*d));
 }
 
 Context::~Context() = default;
+
+const Declared* Context::prototype(CKGUID guid) const {
+    for (const Declared& d : prototypes_)
+        if (d.declaration->GetGuid() == guid)
+            return &d;
+    return nullptr;
+}
+
+// CKObjectManager::RegisterObject, the creation half: the next `count`
+// CK_IDs are the ones after the last handed out, and their rows must be free
+// (they are, unless the table was filled from outside).
+bool Context::ids_free(std::size_t count) const {
+    for (std::size_t k = 1; k <= count; ++k)
+        if (vm_.objects.contains(vm_.last_object_id + static_cast<std::uint32_t>(k)))
+            return false;
+    return true;
+}
+
+// The next CK_ID on a new entry, and its row (CKObject::CKObject registers
+// the object as it is constructed). ids_free first.
+void Context::add_object(pg::Ref entry) {
+    const std::uint32_t id = ++vm_.last_object_id;
+    pg::set_object_id(vm_.module, entry, id);
+    vm_.objects[id] = {entry, nullptr};
+}
+
+CKBehavior* Context::create_behavior(CKSTRING name) {
+    if (!ids_free(1))
+        return nullptr;
+    const pg::BehaviorId b = vm_.module.new_behavior(name ? pg::NameView(name) : pg::NameView());
+    add_object(b);
+    vm_.store.sync(vm_.module);
+    return behavior(b);
+}
+
+namespace {
+
+// What InitFromPrototype creates from a prototype, as the program's
+// description, and the CK descriptions of the output and local parameters it
+// creates, whose defaults it writes. CKContext::CreateCKParameterIn and
+// CreateCKParameterLocal create nothing for a type the parameter manager does
+// not know (CheckParamTypeValidity), so such an input or local parameter is
+// left out; CreateCKParameterOut creates the parameter without a type (its
+// GUID reads 0).
+struct Described {
+    pg::PrototypeDesc desc;
+    std::vector<const CKPARAMETER_DESC*> outputs;
+    std::vector<const CKPARAMETER_DESC*> locals;
+};
+
+pg::Name name_of(CKSTRING s) {
+    return s ? pg::Name(s) : pg::Name();
+}
+
+Described describe(CKBehaviorPrototype& proto, const value::TypeRegistry& types) {
+    Described r;
+    pg::PrototypeDesc& d = r.desc;
+    const char* name = proto.GetName();
+    d.name = name ? name : "";
+    d.behavior_flags = static_cast<std::uint32_t>(proto.GetBehaviorFlags());
+    d.apply_to = static_cast<std::uint32_t>(proto.GetApplyToClassID());
+    d.has_function = proto.GetFunction() != nullptr;
+    d.has_callback = proto.GetBehaviorCallbackFct() != nullptr;
+    for (int i = 0; i < proto.GetInputCount(); ++i)
+        d.inputs.push_back({name_of(proto.GetInIOList()[i]->Name), proto.GetInIOList()[i]->Flags});
+    for (int i = 0; i < proto.GetOutputCount(); ++i)
+        d.outputs.push_back({name_of(proto.GetOutIOList()[i]->Name), proto.GetOutIOList()[i]->Flags});
+    const auto type_of = [&types](CKGUID g) -> std::optional<pg::Guid> {
+        const pg::Guid t{g.d1, g.d2};
+        return types.type(t) ? std::optional<pg::Guid>(t) : std::nullopt;
+    };
+    for (int i = 0; i < proto.GetInParameterCount(); ++i) {
+        const CKPARAMETER_DESC& p = *proto.GetInParameterList()[i];
+        if (const auto t = type_of(p.Guid))
+            d.input_params.push_back({name_of(p.Name), *t});
+    }
+    for (int i = 0; i < proto.GetOutParameterCount(); ++i) {
+        const CKPARAMETER_DESC& p = *proto.GetOutParameterList()[i];
+        d.output_params.push_back({name_of(p.Name), type_of(p.Guid).value_or(pg::Guid{})});
+        r.outputs.push_back(&p);
+    }
+    for (int i = 0; i < proto.GetLocalParameterCount(); ++i) {
+        const CKPARAMETER_DESC& p = *proto.GetLocalParameterList()[i];
+        if (const auto t = type_of(p.Guid)) {
+            d.local_params.push_back({name_of(p.Name), *t});
+            r.locals.push_back(&p);
+        }
+    }
+    return r;
+}
+
+// The default of a new output or local parameter (InitFromPrototype): its
+// text through SetStringValue, else its bytes through SetValue, else none.
+// An input parameter gets none, and a setting is created as a plain local
+// parameter (no CK_PARAMETEROUT_SETTINGS). CK ignores the result; here a
+// default that cannot be written makes InitFromPrototype return the error
+// (the objects made so far stay), because reCK2 gives a string function only
+// to the types the compiled blocks need (types.cpp), so an instance never
+// silently differs from CK's. On an output parameter without a type CK's
+// SetStringValue fails and the failure is dropped, so a text default writes
+// nothing there; a bytes default is written (CKParameter::SetValue has no
+// type check).
+CKERROR write_default(CKParameter* p, const CKPARAMETER_DESC& d) {
+    if (!p)
+        return CKERR_INVALIDOBJECT;
+    if (d.DefaultValueString)
+        return p->SetStringValue(d.DefaultValueString);
+    if (d.DefaultValue && d.DefaultValueSize)
+        return p->SetValue(d.DefaultValue, d.DefaultValueSize);
+    return CK_OK;
+}
+
+}  // namespace
+
+// CKBehavior.cpp InitFromPrototype, step by step: the name and the function
+// and callback (program::init_from_prototype, which also takes the
+// prototype's behaviour flags and class), the version from the block's
+// object declaration (0x10000 without one; CKGetObjectDeclarationFromGuid
+// is the context's table here), then the IOs and parameters in creation
+// order, each a new object with the next CK_ID, then the defaults.
+CKERROR Context::init_from_prototype(pg::BehaviorId block, CKBehaviorPrototype& proto, CKDWORD callback_mask) {
+    pg::Module& m = vm_.module;
+    const Described d = describe(proto, vm_.types);
+    const pg::PrototypeDesc& desc = d.desc;
+    if (!ids_free(desc.inputs.size() + desc.outputs.size() + desc.input_params.size() + desc.output_params.size() +
+                  desc.local_params.size()))
+        return CKERR_INVALIDOPERATION;
+    const CKGUID guid = proto.GetGuid();
+    const Declared* declared = prototype(guid);
+    const pg::PrototypeId import =
+        m.add_prototype({guid.d1, guid.d2}, declared ? declared->declaration->GetVersion() : 0x10000u);
+
+    // InitFromPrototype appends to the block's lists.
+    const pg::Behavior& b = *m.behavior(block);
+    const std::size_t in0 = b.inputs.size(), out0 = b.outputs.size(), pin0 = b.input_params.size(),
+                      pout0 = b.output_params.size(), loc0 = b.local_params.size();
+    {
+        pg::Batch batch(m);  // one version increase of the root for all of it
+        if (!pg::init_from_prototype(m, block, import, desc))
+            return CKERR_INVALIDOBJECT;
+        // CreateInput, CreateOutput, CreateInputParameter, CreateOutputParameter
+        // and CreateLocalParameter each create an object (CKContext::CreateObject),
+        // which takes its CK_ID as it is constructed.
+        const auto add_from = [this](const auto& list, std::size_t first) {
+            for (std::size_t i = first; i < list.size(); ++i)
+                add_object(list[i]);
+        };
+        add_from(b.inputs, in0);
+        add_from(b.outputs, out0);
+        add_from(b.input_params, pin0);
+        add_from(b.output_params, pout0);
+        add_from(b.local_params, loc0);
+    }
+    vm_.store.sync(m, [this](pg::ParamId, const pg::Param& p) { return vm_.types.initial_value(p.type); });
+    sync();
+    callback_masks_[import.index] = callback_mask;
+
+    for (std::size_t i = 0; i < d.outputs.size(); ++i) {
+        if (desc.output_params[i].type == pg::Guid{} && d.outputs[i]->DefaultValueString)
+            continue;  // no type: the text default writes nothing (write_default)
+        if (const CKERROR e = write_default(param(b.output_params[pout0 + i]), *d.outputs[i]); e != CK_OK)
+            return e;
+    }
+    for (std::size_t i = 0; i < d.locals.size(); ++i)
+        if (const CKERROR e = write_default(param(b.local_params[loc0 + i]), *d.locals[i]); e != CK_OK)
+            return e;
+    return CK_OK;
+}
+
+std::optional<CKDWORD> Context::callback_mask(pg::PrototypeId import) const {
+    const auto it = callback_masks_.find(import.index);
+    return it == callback_masks_.end() ? std::nullopt : std::optional<CKDWORD>(it->second);
+}
 
 // The object table's row of an entry, when the row holds this very entry.
 vm::Object* Context::row_of(pg::Ref entry) {

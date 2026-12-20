@@ -79,6 +79,20 @@ CKParameterLocal* CKBehavior::GetLocalParameter(int pos) {
     return static_cast<CKParameterLocal*>(context_of(*this).param(block_of(*this).local_param(pos)));
 }
 
+// CKBehavior.cpp InitFromPrototype: no prototype gives
+// CKERR_INVALIDPARAMETER, a behaviour without block data (a graph, or a
+// handle without an entry) CKERR_INVALIDOBJECT; the rest is
+// Context::init_from_prototype. The prototype's callback mask is private to
+// the prototype and its friend CKBehavior, so it is read here.
+CKERROR CKBehavior::InitFromPrototype(CKBehaviorPrototype* proto) {
+    if (!proto)
+        return CKERR_INVALIDPARAMETER;
+    const reck2::program::Behavior* b = entry_of(*this);
+    if (!b || b->kind != reck2::program::BehaviorKind::Function)
+        return CKERR_INVALIDOBJECT;
+    return context_of(*this).init_from_prototype(block_of(*this).block(), *proto, proto->m_CallBackMask);
+}
+
 // CKBehavior.cpp GetInputParameterValue: no input parameter gives
 // CKERR_INVALIDPARAMETER, no real source CKERR_NOTINITIALIZED (the inline
 // CKParameterIn::GetRealSource walks the handles' pointers), else the

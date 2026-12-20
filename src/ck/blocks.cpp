@@ -217,6 +217,7 @@ std::span<const RealBlock> real_blocks() {
 // on the declaration.
 std::optional<Declared> declare(const RealBlock& block) {
     Declared d;
+    d.block = &block;
     d.declaration.reset(block.fill());
     if (!d.declaration || !d.declaration->GetCreationFunction()) return std::nullopt;
     CKBehaviorPrototype* proto = nullptr;
