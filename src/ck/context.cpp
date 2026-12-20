@@ -1,5 +1,8 @@
 #include "reck2/ck/context.hpp"
 
+#include <cstdint>
+#include <memory>
+
 // CKContext's own constructor and destructor. reCK2 keeps nothing in the
 // header's fields yet: every pointer and number starts at zero, except the
 // behaviour context's Context, and the managers come with the steps that
@@ -100,20 +103,42 @@ Context::Context(WIN_HANDLE window, int render_engine, CKDWORD flags) : CKContex
 
 Context::~Context() = default;
 
-CKBehavior* Context::add_behavior(program::BehaviorId entry) {
-    const program::Behavior* b = module_.behavior(entry);
-    if (!b || b->object_id == 0 || objects_.count(b->object_id) != 0) return nullptr;
-    auto handle = std::make_unique<CKBehavior>(this, b->name ? b->name->c_str() : nullptr);
-    handle->m_ID = b->object_id;
-    CKBehavior* out = handle.get();
-    objects_.emplace(b->object_id, Object{entry, std::move(handle)});
-    return out;
+CKBehavior* Context::behavior(program::BehaviorId entry) {
+    const program::Behavior* b = vm_.module.behavior(entry);
+    const auto row = b ? vm_.objects.find(b->object_id) : vm_.objects.end();
+    if (row == vm_.objects.end() || !(row->second.entry == program::Ref(entry)))
+        return nullptr;
+    if (!row->second.handle) {
+        // Owned as a CKObject (its destructor is virtual), so that the row's
+        // pointer is the CKObject a handle's own address gives (entry_of).
+        std::shared_ptr<CKObject> handle(new CKBehavior(this, b->name ? b->name->c_str() : nullptr));
+        handle->m_ID = b->object_id;
+        row->second.handle = std::move(handle);
+    }
+    return static_cast<CKBehavior*>(static_cast<CKObject*>(row->second.handle.get()));
 }
 
 std::optional<program::Ref> Context::entry_of(const CKObject& handle) const {
-    const auto it = objects_.find(handle.m_ID);
-    if (it == objects_.end() || it->second.handle.get() != &handle) return std::nullopt;
-    return it->second.entry;
+    const auto row = vm_.objects.find(handle.m_ID);
+    if (row == vm_.objects.end() || row->second.handle.get() != static_cast<const void*>(&handle))
+        return std::nullopt;
+    return row->second.entry;
+}
+
+// CKBehavior::ExecuteFunction (CKBehavior.cpp), from the point where the
+// block has a function: Behavior is set and not put back, then the function
+// is called with the shared context. The statistics counter and the
+// profiler are not kept, and an exception or fault in the block is not
+// caught (CK on MSVC turns it into CKBR_OK; n1-handles.md, what the round
+// does not verify).
+interp::KernelFn Context::kernel(CKBEHAVIORFCT function) {
+    return [this, function](interp::BlockContext& block) -> std::int32_t {
+        CKBehavior* handle = behavior(block.block());
+        if (!handle || !function)
+            return CKBR_GENERICERROR;
+        m_BehaviorContext.Behavior = handle;
+        return function(m_BehaviorContext);
+    };
 }
 
 Context& context_of(CKContext& context) {

@@ -1,9 +1,9 @@
 // FatalStubs (docs/impl/n1-handles.md, the rules of the round): CK functions
 // the link needs that no step implements yet. Each one reports its name and
 // ends the process; none returns. A step that implements one moves it out of
-// this file. Two groups:
-// - virtual functions of the handle classes: a vtable needs every slot;
-// - members the compiled building blocks call (Binary Switch: H4).
+// this file. Today these are virtual functions of the handle classes, which a
+// vtable needs in every slot; members the compiled building blocks call come
+// here until a step implements them (none open after H4).
 
 #include <cstdio>
 #include <cstdlib>
@@ -53,8 +53,3 @@ CKBOOL CKBehavior::IsObjectUsed(CKObject*, CK_CLASSID) { fatal_stub("CKBehavior:
 CKERROR CKBehavior::PrepareDependencies(CKDependenciesContext&) { fatal_stub("CKBehavior::PrepareDependencies"); }
 CKERROR CKBehavior::RemapDependencies(CKDependenciesContext&) { fatal_stub("CKBehavior::RemapDependencies"); }
 CKERROR CKBehavior::Copy(CKObject&, CKDependenciesContext&) { fatal_stub("CKBehavior::Copy"); }
-
-// Called by Binary Switch's function (BinarySwitch.cpp), which runs from H4.
-void CKBehavior::ActivateInput(int, CKBOOL) { fatal_stub("CKBehavior::ActivateInput"); }
-void CKBehavior::ActivateOutput(int, CKBOOL) { fatal_stub("CKBehavior::ActivateOutput"); }
-CKERROR CKBehavior::GetInputParameterValue(int, void*) { fatal_stub("CKBehavior::GetInputParameterValue"); }

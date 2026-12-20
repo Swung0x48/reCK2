@@ -38,7 +38,7 @@ CKBehavior	GetPrototype		sread
 CKBehavior	GetPrototypeName		sread	
 CKBehavior	GetVersion		sread	
 CKBehavior	SetVersion	CKDWORD version	edit	block.set_meta
-CKBehavior	ActivateOutput	int pos, CKBOOL active = TRUE	write	io bit
+CKBehavior	ActivateOutput	int pos, CKBOOL active = TRUE	write	io bit (handle: src/ck/behavior.cpp)
 CKBehavior	IsOutputActive	int pos	read	io bit
 CKBehavior	RemoveOutput	int pos	edit	io.remove
 CKBehavior	DeleteOutput	int pos	edit	io.remove
@@ -48,7 +48,7 @@ CKBehavior	GetOutputPosition	CKBehaviorIO *io	sread
 CKBehavior	AddOutput	CKSTRING name	edit	io.add
 CKBehavior	ReplaceOutput	int pos, CKBehaviorIO *io	edit	io.replace
 CKBehavior	CreateOutput	CKSTRING name	edit	io.add
-CKBehavior	ActivateInput	int pos, CKBOOL active = TRUE	write	io bit
+CKBehavior	ActivateInput	int pos, CKBOOL active = TRUE	write	io bit (handle: src/ck/behavior.cpp)
 CKBehavior	IsInputActive	int pos	read	io bit
 CKBehavior	RemoveInput	int pos	edit	io.remove
 CKBehavior	DeleteInput	int pos	edit	io.remove
@@ -68,7 +68,7 @@ CKBehavior	GetInputParameter	int pos	sread
 CKBehavior	RemoveInputParameter	int pos	edit	param.remove
 CKBehavior	ReplaceInputParameter	int pos, CKParameterIn *param	edit	param.replace
 CKBehavior	GetInputParameterCount		sread	
-CKBehavior	GetInputParameterValue	int pos, void *buf	read	value (may evaluate an operation)
+CKBehavior	GetInputParameterValue	int pos, void *buf	read	value (may evaluate an operation) (handle: src/ck/behavior.cpp)
 CKBehavior	GetInputParameterReadDataPtr	int pos	ptr	value (may evaluate an operation)
 CKBehavior	GetInputParameterObject	int pos	read	value (may evaluate an operation)
 CKBehavior	IsInputParameterEnabled	int pos	read	enabled bit
@@ -232,11 +232,11 @@ CKParameterOperation	Cast	CKObject *iO	other
 (global)	CKDeletePointer	void *ptr	other	frees what CKStrdup allocated
 (global)	CreateCKObjectDeclaration	CKSTRING Name	decl	declaration of a compiled block (src/ck/declaration.cpp)
 (global)	CreateCKBehaviorPrototype	CKSTRING Name	decl	prototype of a compiled block
-CKObject	CKObject	CKContext *Context, CKSTRING name = NULL	other	handle construction: m_Context, m_Name; m_ID from Context::add_behavior
+CKObject	CKObject	CKContext *Context, CKSTRING name = NULL	other	handle construction: m_Context, m_Name; m_ID from Context::behavior
 CKObject	GetClassID		other	class id constant
 CKSceneObject	CKSceneObject	CKContext *Context, CKSTRING name = NULL	other	handle construction
 CKSceneObject	GetClassID		other	class id constant
-CKBehavior	CKBehavior	CKContext *Context, CKSTRING name = NULL	other	handle of a behaviour entry (Context::add_behavior)
+CKBehavior	CKBehavior	CKContext *Context, CKSTRING name = NULL	other	handle of a behaviour entry, owned by its object table row (Context::behavior)
 CKBehavior	GetClassID		other	class id constant
 CKObjectDeclaration	SetDescription	CKSTRING Description	decl	declaration field
 CKObjectDeclaration	SetGuid	CKGUID guid	decl	declaration field (prototype GUID)
@@ -261,3 +261,4 @@ CKBehaviorPrototype	SetGuid	CKGUID guid	decl	prototype GUID (from the declaratio
 CKBehaviorPrototype	SetFlags	CK_BEHAVIORPROTOTYPE_FLAGS flags	decl	prototype flags
 CKBehaviorPrototype	SetApplyToClassID	CK_CLASSID cid	decl	prototype class (from the declaration)
 CKBehaviorPrototype	SetFunction	CKBEHAVIORFCT fct	decl	prototype function
+CKBehaviorPrototype	GetFunction		decl	prototype function (the real kernel, reck2::ck::Context::kernel)

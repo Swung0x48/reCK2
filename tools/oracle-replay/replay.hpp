@@ -20,17 +20,41 @@
 //   block's kernel replaced by one that checks it is the block the record
 //   names next, writes that call's c lines and returns its return value; then
 //   the whole mirror must equal the start state plus x, every c and p.
+//   In a build with the handle layer (RECK2_CK) a call of a prototype with a
+//   real kernel runs that kernel instead (the block's unchanged function,
+//   through its handle) when real_gate lets it: the items the call changed
+//   and its return value must equal the call line and its c lines; a call
+//   that differs is counted, and the state the record gives is put back
+//   (n1-handles.md H4). The VM, its module, store and object table, is then
+//   the handle layer's (reck2::ck::Context), so handles and replay see one.
 //
 // Records the format marks as not comparable are recognised and counted, and
 // carry no weight either way. A tool, not part of the library: it may stop at
 // the first malformed line it cannot read past.
 
+#include <cstddef>
 #include <cstdint>
 #include <istream>
 #include <string>
 #include <vector>
 
 namespace reck2::oracle {
+
+// Why a call of a prototype with a real kernel keeps the replay kernel
+// (real_gate, real.cpp), in the order the gate tests them.
+enum class Gate : std::uint8_t {
+    FunctionNotPrototype,  // the block runs another function than its prototype's (fn=host)
+    SourceOtherRoot,       // an input parameter, its shared chain or its real source is outside the
+                           // executing root's walk, in another live root's walk
+    SourceUntraced,        // ... outside every live root's walk (the trace records no state of it)
+    SourceOperation,       // the real source is an operation output
+    SourceOpaque,          // the real source has an opaque type (oracle-trace.md 4.1)
+    SourceSize,            // the real source's value is not the size of the input parameter's type
+    Count,
+};
+
+// The text of a gate reason, for the report.
+const char* gate_name(Gate g);
 
 struct Summary {
     // Set when this build cannot be compared with Ballanced at all (RECK2_SORT
@@ -124,6 +148,22 @@ struct Summary {
     std::uint64_t refs_read_back = 0;        // reference fields of passing structure blocks read back (pass 0)
     std::uint64_t table_entries_checked = 0;  // live entries found to be their CK_ID's table entry, summed over
                                               // the scans at the end of every pass 0 that got that far
+
+    // Real kernels (docs/impl/n1-handles.md H4): one row per prototype this
+    // build compiled (RealBlocks), none in a build without the handle layer.
+    struct Real {
+        std::string name;  // the declaration's name
+        std::uint32_t guid1 = 0;
+        std::uint32_t guid2 = 0;
+        std::uint32_t version = 0;
+        std::uint64_t calls = 0;  // replayed calls of the prototype
+        std::uint64_t run = 0;    // ... that ran the real kernel
+        std::uint64_t same = 0;   // ... whose return value and changed items equal the record
+        std::uint64_t gated[static_cast<std::size_t>(Gate::Count)] = {};
+    };
+    std::vector<Real> real;
+    std::uint64_t real_not_listed = 0;  // replayed calls of prototypes without a real kernel
+    std::uint64_t diff_real = 0;        // real calls that differ from their record
 
     // The first problems (reader, pass 0, pass 1) and differences (pass 2),
     // in file order; the counts above count all of them.

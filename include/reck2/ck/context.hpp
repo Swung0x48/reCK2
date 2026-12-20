@@ -1,6 +1,6 @@
 #pragma once
 
-// The handle layer's context (docs/impl/n1-handles.md H3).
+// The handle layer's context (docs/impl/n1-handles.md H3, H4).
 //
 // The CK classes are the Ballanced headers' own, in the global namespace; the
 // handle layer defines their member functions (src/ck). A header class cannot
@@ -10,17 +10,21 @@
 // are converted with static_cast only (context_of); every CKContext of a
 // reCK2 build comes from CKCreateContext.
 //
-// One context is one VM: the module the entries live in and one handle per CK
-// object, owned here. A handle reaches its entry the way CK reaches an object,
-// by its CK_ID through its context (CKContext::GetObject): m_ID and m_Context
-// are true from the handle's creation, and so is m_Name.
+// One context is one VM (reck2::vm::Vm): the module the entries live in,
+// their state, one interpreter and the object table, which also owns the
+// handle of each CK object the layer made. A handle reaches its entry the way
+// CK reaches an object, by its CK_ID through its context
+// (CKContext::GetObject): m_ID and m_Context are true from the handle's
+// creation, and so is m_Name. Whoever fills the module (the oracle replay
+// until H6) also writes the object table; the context only adds handles to
+// its rows.
 
-#include <map>
-#include <memory>
 #include <optional>
 
 #include "CKAll.h"
+#include "reck2/interp/kernel.hpp"
 #include "reck2/program/program.hpp"
+#include "reck2/vm/vm.hpp"
 
 namespace reck2::ck {
 
@@ -31,24 +35,26 @@ public:
     Context(const Context&) = delete;
     Context& operator=(const Context&) = delete;
 
-    program::Module& module() { return module_; }
+    vm::Vm& vm() { return vm_; }
 
-    // The handle of the behaviour entry `entry`, with the entry's CK_ID and
-    // name. nullptr if the entry is not a live behaviour, has no CK_ID
-    // (object_id 0) or its CK_ID already has a handle.
-    CKBehavior* add_behavior(program::BehaviorId entry);
+    // The handle of the behaviour entry `entry`, made when first asked for,
+    // with the entry's CK_ID and name. nullptr if the entry is not a live
+    // behaviour or not the object table's entry of its CK_ID.
+    CKBehavior* behavior(program::BehaviorId entry);
 
-    // The entry `handle` stands for: the one its CK_ID was given to.
+    // The entry `handle` stands for: the one in its CK_ID's row, when the row
+    // owns this very handle.
     std::optional<program::Ref> entry_of(const CKObject& handle) const;
 
-private:
-    struct Object {
-        program::Ref entry;
-        std::unique_ptr<CKObject> handle;
-    };
+    // A block function as a kernel (CKBehavior::ExecuteFunction): the shared
+    // behaviour context m_BehaviorContext gets the executing block's handle,
+    // left there after the call as CK leaves it, and the function runs with
+    // it. Without a function, or for a block without a handle, the kernel
+    // gives CKBR_GENERICERROR, as CK does for a block without a function.
+    interp::KernelFn kernel(CKBEHAVIORFCT function);
 
-    program::Module module_;
-    std::map<CK_ID, Object> objects_;
+private:
+    vm::Vm vm_;
 };
 
 // The reCK2 context behind a CKContext (see the head comment).

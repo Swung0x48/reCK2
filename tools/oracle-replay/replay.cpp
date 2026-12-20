@@ -1,15 +1,12 @@
 #include "replay.hpp"
 
 #include <algorithm>
-#include <charconv>
 #include <cstddef>
 #include <cstdio>
 #include <map>
-#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -20,901 +17,30 @@
 #include "reck2/program/sort.hpp"
 #include "reck2/state/mirror.hpp"
 #include "reck2/state/store.hpp"
-#include "reck2/value/types.hpp"
+#include "replayer.hpp"
 
 namespace reck2::oracle {
 
-namespace {
-
 namespace pg = reck2::program;
-using Bytes = std::vector<std::uint8_t>;
 
-// Host numbers in program::Kernel. Blocks with fn=host get the replay kernel
-// under HostReplay; callbacks named "host" get HostCallback, which nothing
-// registers (the scheduler never runs callbacks).
-constexpr std::uint32_t HostReplay = 1;
-constexpr std::uint32_t HostCallback = 2;
+namespace {
 
 // Mirror item kinds whose value is a parameter value (graph-bytecode.md 8.2).
 bool is_value_kind(int kind) {
     return kind == 3 || kind == 4 || kind == 6;
 }
 
-// --- reading fields (oracle-trace.md section 2) ------------------------------
+}  // namespace
 
-std::vector<std::string_view> split(std::string_view s, char sep) {
-    std::vector<std::string_view> out;
-    std::size_t start = 0;
-    for (;;) {
-        const std::size_t at = s.find(sep, start);
-        out.push_back(s.substr(start, at == std::string_view::npos ? std::string_view::npos : at - start));
-        if (at == std::string_view::npos)
-            return out;
-        start = at + 1;
-    }
+Replayer::Replayer(std::istream& in, Summary& s, std::size_t max_listed, RealKernels& real)
+    : in_(in),
+      s_(s),
+      max_listed_(max_listed),
+      real_(real),
+      vm_(real.vm()),
+      kernel_([this](interp::BlockContext& ctx) { return on_call(ctx); }) {
+    vm_.kernels.add_host(HostReplay, kernel_);
 }
-
-template <typename T>
-bool parse_num(std::string_view s, T& out, int base) {
-    const char* end = s.data() + s.size();
-    const auto [p, ec] = std::from_chars(s.data(), end, out, base);
-    return !s.empty() && ec == std::errc() && p == end;
-}
-
-bool dec(std::string_view s, std::uint32_t& out) { return parse_num(s, out, 10); }
-bool dec(std::string_view s, std::int32_t& out) { return parse_num(s, out, 10); }
-bool dec(std::string_view s, std::int64_t& out) { return parse_num(s, out, 10); }
-bool hex(std::string_view s, std::uint32_t& out) { return parse_num(s, out, 16); }
-
-// A return value: an int written as hex of its 32 bits.
-bool hex_int(std::string_view s, std::int32_t& out) {
-    std::uint32_t u = 0;
-    if (!hex(s, u))
-        return false;
-    out = static_cast<std::int32_t>(u);
-    return true;
-}
-
-bool guid(std::string_view s, pg::Guid& out) {
-    const std::size_t colon = s.find(':');
-    return colon != std::string_view::npos && hex(s.substr(0, colon), out.d1) && hex(s.substr(colon + 1), out.d2);
-}
-
-int hex_digit(char c) {
-    if (c >= '0' && c <= '9')
-        return c - '0';
-    if (c >= 'a' && c <= 'f')
-        return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F')
-        return c - 'A' + 10;
-    return -1;
-}
-
-// A value: lowercase hex bytes, "-" for none.
-bool bytes(std::string_view s, Bytes& out) {
-    out.clear();
-    if (s == "-")
-        return true;
-    if (s.empty() || s.size() % 2 != 0)
-        return false;
-    for (std::size_t i = 0; i < s.size(); i += 2) {
-        const int hi = hex_digit(s[i]);
-        const int lo = hex_digit(s[i + 1]);
-        if (hi < 0 || lo < 0)
-            return false;
-        out.push_back(static_cast<std::uint8_t>(hi * 16 + lo));
-    }
-    return true;
-}
-
-// A name: "-" for NULL, else quoted with %XX escapes.
-bool name(std::string_view s, pg::Name& out) {
-    if (s == "-") {
-        out.reset();
-        return true;
-    }
-    if (s.size() < 2 || s.front() != '"' || s.back() != '"')
-        return false;
-    std::string text;
-    for (std::size_t i = 1; i + 1 < s.size(); ++i) {
-        if (s[i] != '%') {
-            text += s[i];
-            continue;
-        }
-        if (i + 3 >= s.size() || hex_digit(s[i + 1]) < 0 || hex_digit(s[i + 2]) < 0)
-            return false;
-        text += static_cast<char>(hex_digit(s[i + 1]) * 16 + hex_digit(s[i + 2]));
-        i += 2;
-    }
-    out = std::move(text);
-    return true;
-}
-
-std::string hex_text(std::span<const std::uint8_t> v) {
-    if (v.empty())
-        return "-";
-    static const char digits[] = "0123456789abcdef";
-    std::string out;
-    for (std::uint8_t b : v) {
-        out += digits[b >> 4];
-        out += digits[b & 15];
-    }
-    return out;
-}
-
-std::uint32_t u32_at(std::span<const std::uint8_t> v, std::size_t pos) {
-    std::uint32_t x = 0;
-    for (std::size_t i = 0; i < 4 && pos + i < v.size(); ++i)
-        x |= static_cast<std::uint32_t>(v[pos + i]) << (8 * i);
-    return x;
-}
-
-// The key=value fields of a line, from position `from`, in their fixed order.
-struct Fields {
-    std::vector<std::pair<std::string_view, std::string_view>> kv;
-    bool ok = true;
-
-    std::string_view get(std::string_view key) {
-        for (const auto& [k, v] : kv)
-            if (k == key)
-                return v;
-        ok = false;
-        return {};
-    }
-};
-
-Fields fields(const std::vector<std::string_view>& parts, std::size_t from) {
-    Fields f;
-    for (std::size_t i = from; i < parts.size(); ++i) {
-        const std::size_t eq = parts[i].find('=');
-        if (eq == std::string_view::npos) {
-            f.ok = false;
-            continue;
-        }
-        f.kv.emplace_back(parts[i].substr(0, eq), parts[i].substr(eq + 1));
-    }
-    return f;
-}
-
-// --- the record model ----------------------------------------------------------
-
-struct Change {
-    std::uint32_t item = 0;
-    Bytes value;
-};
-
-struct MirrorItem {
-    int kind = 0;
-    Bytes value;
-};
-
-struct Call {
-    std::int32_t block = -1;  // flags item of the block; -1: outside the walk
-    std::int32_t ret = 0;
-    std::vector<Change> changes;
-};
-
-struct Record {
-    int root = -1;
-    std::int64_t number = 0;
-    std::int64_t seq = 0;
-    std::uint32_t tick = 0;  // CK's main tick count when it started
-    std::string in;
-    bool has_struct = false;
-    bool rewrite = false;
-    std::vector<std::string> struct_lines;
-    std::vector<MirrorItem> mirror;
-    std::vector<Change> x;
-    std::vector<Call> calls;
-    std::vector<Change> p;
-    bool broken = false;
-    bool edited = false;
-    bool end_dash = false;
-    std::int32_t end_value = 0;
-};
-
-// --- the VM: every root in one module and one store ------------------------------
-
-// One VM per trace (n1-handles.md H1): the entries of every root in one
-// module, their state in one store, one interpreter whose executed-behaviours
-// list lives as long as the trace. A CK object is one entry, found by its
-// CK_ID in the object table, as the handle layer will find it (H3).
-struct Vm {
-    Vm() = default;
-    Vm(const Vm&) = delete;  // the interpreter holds references to the members
-    Vm& operator=(const Vm&) = delete;
-
-    pg::Module m;
-    state::Store store;
-    value::TypeRegistry no_types;  // the replay kernels write raw state; no value rule runs
-    interp::KernelRegistry kernels;
-    interp::Interpreter interp{m, store, no_types, kernels};
-    std::map<std::uint32_t, pg::Ref> objects;  // CK_ID -> entry
-    pg::Ref stale;                             // a freed number, made on first use
-};
-
-// How many live roots hold a CK_ID: as an entry of their walk, or as an
-// object outside their walk that they reference (an X line). An entry no
-// live root holds is freed: its object is gone in CK (a destroyed root takes
-// its entries with it, and CK hands their CK_IDs out again).
-struct Holding {
-    std::uint32_t walk = 0;
-    std::uint32_t refs = 0;
-};
-
-struct RootState {
-    bool installed = false;  // its last structure block passed pass 0: root, items, ... are valid
-    pg::BehaviorId root;
-    std::vector<state::ItemRef> items;     // walk(m, root)
-    std::vector<bool> opaque;              // per item: an opaque parameter type (oracle-trace.md 4.1)
-    std::vector<std::int32_t> flags_item;  // per entry number: its BehaviorFlags item, -1 for none
-    std::vector<std::uint32_t> walk_ids;   // CK_IDs it holds, from its last structure block
-    std::vector<std::uint32_t> ref_ids;
-
-    bool known = false;     // `expected` holds the state the records reconstruct
-    bool synced = false;    // the store holds exactly `expected` (frame start aside)
-    bool finished = false;  // its final line was read
-    bool dropped = false;
-    std::vector<int> kinds;
-    std::vector<Bytes> expected;
-};
-
-// The entry kind a CK class stands for, for objects outside the walk (X
-// lines). A class no entry kind stands for gives nullopt.
-std::optional<pg::Kind> kind_of_class(std::uint32_t cls) {
-    switch (cls) {  // CKDefines.h CKCID_*
-    case 2: return pg::Kind::ParamIn;     // PARAMETERIN
-    case 3: return pg::Kind::Param;       // PARAMETEROUT
-    case 4: return pg::Kind::Operation;   // PARAMETEROPERATION
-    case 6: return pg::Kind::Link;        // BEHAVIORLINK
-    case 8: return pg::Kind::Behavior;    // BEHAVIOR
-    case 9: return pg::Kind::Io;          // BEHAVIORIO
-    case 45: return pg::Kind::Param;      // PARAMETERLOCAL
-    case 46: return pg::Kind::Param;      // PARAMETER (a free parameter: no destinations, like a local)
-    default: return std::nullopt;
-    }
-}
-
-// The entry kind of a structure line's tag.
-std::optional<pg::Kind> kind_of_tag(std::string_view tag) {
-    if (tag == "B") return pg::Kind::Behavior;
-    if (tag == "I") return pg::Kind::Io;
-    if (tag == "L") return pg::Kind::Link;
-    if (tag == "Pi") return pg::Kind::ParamIn;
-    if (tag == "Po" || tag == "Pl") return pg::Kind::Param;
-    if (tag == "O") return pg::Kind::Operation;
-    return std::nullopt;
-}
-
-// A new entry of `kind` with nothing in it yet; the caller writes it whole.
-pg::Ref new_entry(pg::Module& m, pg::Kind kind) {
-    switch (kind) {
-    case pg::Kind::Behavior: return m.new_behavior({});
-    case pg::Kind::Io: return m.new_io({});
-    case pg::Kind::Link: return m.new_link();
-    case pg::Kind::ParamIn: return m.new_param_in({}, {});
-    case pg::Kind::Param: return m.new_param(pg::ParamClass::Local, {}, {});
-    case pg::Kind::Operation: return m.new_operation({});
-    case pg::Kind::Prototype: break;
-    }
-    return {};
-}
-
-template <pg::Kind K>
-pg::Id<K> typed(pg::Ref r) {
-    return pg::Id<K>{r.index, r.generation};
-}
-
-// A new entry of `kind` that has only a name and a CK_ID: an object outside
-// the walk, of which nothing else is known. A parameter of class 3 is an
-// output parameter, any other a local.
-pg::Ref new_named_entry(pg::Module& m, pg::Kind kind, std::uint32_t cls, const pg::Name& nm, std::uint32_t id) {
-    const pg::Ref e = new_entry(m, kind);
-    const auto name_it = [&nm, id](auto* entry) {
-        *entry = {};  // nothing of what new_entry put in is known
-        entry->name = nm;
-        entry->object_id = id;
-    };
-    switch (kind) {
-    case pg::Kind::Behavior: name_it(m.behavior_mut(typed<pg::Kind::Behavior>(e))); break;
-    case pg::Kind::Io: name_it(m.io_mut(typed<pg::Kind::Io>(e))); break;
-    case pg::Kind::Link: name_it(m.link_mut(typed<pg::Kind::Link>(e))); break;
-    case pg::Kind::ParamIn: name_it(m.param_in_mut(typed<pg::Kind::ParamIn>(e))); break;
-    case pg::Kind::Param:
-        name_it(m.param_mut(typed<pg::Kind::Param>(e)));
-        m.param_mut(typed<pg::Kind::Param>(e))->cls = cls == 3 ? pg::ParamClass::Out : pg::ParamClass::Local;
-        break;
-    case pg::Kind::Operation: name_it(m.operation_mut(typed<pg::Kind::Operation>(e))); break;
-    case pg::Kind::Prototype: break;
-    }
-    return e;
-}
-
-// What one structure block did to the VM.
-struct Installed {
-    pg::BehaviorId root;
-    std::vector<std::uint32_t> walk_ids;      // CK_ID per structure entry #n
-    std::vector<pg::Ref> entries;             // entry per structure entry #n
-    std::vector<std::uint32_t> ref_ids;       // X objects that have an entry
-    bool touched_others = false;              // it rewrote an entry another live root's walk holds
-};
-
-// Writes one structure block (oracle-trace.md 4.3) into the VM's module.
-// Structure entry #n is the entry of its CK_ID: the existing one when the
-// object table has it (the same CK object, in this root's walk before or in
-// another root's, or an X object some root references), else a new one. Its
-// program fields are written whole from the line, so every list goes in
-// exactly as CK held it; no edit operation runs and nothing is re-sorted. An
-// X object the table does not have becomes a floating entry of its class's
-// kind (no walk reaches it, so no mirror lists it and the file records no
-// state of it; a class no kind stands for is a NULL reference). The store
-// gives the new entries their state at the next sync, floating ones too.
-class StructureWriter {
-public:
-    StructureWriter(Vm& vm, Summary& s, const interp::KernelFn& kernel,
-                    const std::map<std::uint32_t, Holding>& holding, const RootState& rs)
-        : vm_(vm), s_(s), kernel_(kernel), holding_(holding), rs_(rs) {}
-
-    bool write(const std::vector<std::string>& text, Installed& out, std::string& error);
-
-private:
-    bool fail(std::string why) {
-        if (error_.empty())
-            error_ = std::move(why);
-        return false;
-    }
-    // Holders of a CK_ID other than this root's previous structure block.
-    Holding others(std::uint32_t id) const;
-    pg::Ref ref(std::string_view t);
-    template <pg::Kind K>
-    std::vector<pg::Id<K>> list(std::string_view t);
-    bool fill(std::size_t n, const std::vector<std::string_view>& parts);
-
-    Vm& vm_;
-    Summary& s_;
-    const interp::KernelFn& kernel_;
-    const std::map<std::uint32_t, Holding>& holding_;
-    const RootState& rs_;
-    std::string error_;
-    std::vector<pg::Ref> entry_;                   // per structure entry #n
-    std::map<std::uint32_t, bool> declared_;       // X CK_IDs of this block -> built as an entry
-};
-
-Holding StructureWriter::others(std::uint32_t id) const {
-    Holding h;
-    if (const auto it = holding_.find(id); it != holding_.end())
-        h = it->second;
-    if (std::find(rs_.walk_ids.begin(), rs_.walk_ids.end(), id) != rs_.walk_ids.end())
-        --h.walk;
-    if (std::find(rs_.ref_ids.begin(), rs_.ref_ids.end(), id) != rs_.ref_ids.end())
-        --h.refs;
-    return h;
-}
-
-pg::Ref StructureWriter::ref(std::string_view t) {
-    std::uint32_t n = 0;
-    if (t == "0")
-        return {};
-    if (t == "stale") {
-        if (!vm_.stale) {
-            // Any freed number is a handle that resolves to nothing.
-            const pg::Ref r = vm_.m.new_param_in({}, {});
-            vm_.m.free_entry(r);
-            vm_.stale = r;
-        }
-        return vm_.stale;
-    }
-    if (t.size() > 1 && t[0] == '#' && dec(t.substr(1), n) && n < entry_.size())
-        return entry_[n];
-    if (t.size() > 1 && t[0] == 'x' && dec(t.substr(1), n)) {
-        const auto it = declared_.find(n);
-        if (it == declared_.end()) {
-            fail("reference to an object with no X line: " + std::string(t));
-            return {};
-        }
-        ++s_.outside_refs;
-        if (!it->second) {
-            ++s_.outside_refs_unbuilt;
-            return {};
-        }
-        return vm_.objects.at(n);
-    }
-    fail("bad reference: " + std::string(t));
-    return {};
-}
-
-template <pg::Kind K>
-std::vector<pg::Id<K>> StructureWriter::list(std::string_view t) {
-    std::vector<pg::Id<K>> out;
-    if (t == "-")
-        return out;
-    for (std::string_view r : split(t, ','))
-        out.push_back(typed<K>(ref(r)));
-    return out;
-}
-
-// Writes structure entry #n from its line.
-bool StructureWriter::fill(std::size_t n, const std::vector<std::string_view>& parts) {
-    pg::Module& m = vm_.m;
-    const std::string_view tag = parts[0];
-    const pg::Ref self = entry_[n];
-    Fields f = fields(parts, 2);
-    pg::Name nm;
-    std::uint32_t id = 0;
-    std::uint32_t oflags = 0;
-    if (!name(f.get("name"), nm) || !dec(f.get("id"), id) || !hex(f.get("oflags"), oflags))
-        return fail("bad common fields");
-    if (tag == "B") {
-        pg::Behavior b;
-        b.name = nm;
-        b.object_id = id;
-        b.object_flags = oflags;
-        const std::string_view kind = f.get("kind");
-        // "none" (neither graph nor block data) walks like a function block: no graph part.
-        b.kind = kind == "graph" ? pg::BehaviorKind::Graph : pg::BehaviorKind::Function;
-        pg::Guid g;
-        std::uint32_t ver = 0;
-        if (!hex(f.get("flags"), b.flags) || !dec(f.get("prio"), b.priority) ||
-            !dec(f.get("cclass"), b.compatible_class) || !dec(f.get("owner"), b.owner_object) ||
-            !guid(f.get("proto"), g) || !hex(f.get("ver"), ver))
-            return fail("bad behaviour fields");
-        b.parent = typed<pg::Kind::Behavior>(ref(f.get("parent")));
-        b.target = typed<pg::Kind::ParamIn>(ref(f.get("target")));
-        const std::string_view fn = f.get("fn");
-        const std::string_view cb = f.get("cb");
-        const bool reported = !(g == pg::Guid{}) || ver != 0;
-        const pg::PrototypeId pid = reported || fn == "proto" || cb == "proto" ? m.add_prototype(g, ver)
-                                                                              : pg::PrototypeId{};
-        if (reported) {
-            b.prototype = pid;
-            b.binding = pid;  // not in the trace; the scheduler does not read it
-        }
-        if (fn == "proto") {
-            b.function.prototype = pid;
-            vm_.kernels.add(g, ver, kernel_);
-        } else if (fn == "host") {
-            b.function.host = HostReplay;
-        } else if (kind == "function") {
-            ++s_.fn_none_blocks;
-        }
-        if (cb == "proto")
-            b.callback.prototype = pid;
-        else if (cb == "host")
-            b.callback.host = HostCallback;
-        b.inputs = list<pg::Kind::Io>(f.get("in"));
-        b.outputs = list<pg::Kind::Io>(f.get("out"));
-        b.input_params = list<pg::Kind::ParamIn>(f.get("pin"));
-        b.output_params = list<pg::Kind::Param>(f.get("pout"));
-        b.local_params = list<pg::Kind::Param>(f.get("loc"));
-        b.children = list<pg::Kind::Behavior>(f.get("subs"));
-        b.links = list<pg::Kind::Link>(f.get("links"));
-        b.operations = list<pg::Kind::Operation>(f.get("ops"));
-        *m.behavior_mut(typed<pg::Kind::Behavior>(self)) = std::move(b);
-    } else if (tag == "I") {
-        pg::Io io;
-        io.name = nm;
-        io.object_id = id;
-        io.object_flags = oflags;
-        io.owner = typed<pg::Kind::Behavior>(ref(f.get("owner")));
-        io.links = list<pg::Kind::Link>(f.get("links"));
-        *m.io_mut(typed<pg::Kind::Io>(self)) = std::move(io);
-    } else if (tag == "L") {
-        pg::Link l;
-        l.name = nm;
-        l.object_id = id;
-        l.object_flags = oflags;
-        l.start = typed<pg::Kind::Io>(ref(f.get("start")));
-        l.end = typed<pg::Kind::Io>(ref(f.get("end")));
-        std::int32_t delay = 0;
-        if (!dec(f.get("delay"), delay) || delay < -32768 || delay > 32767)
-            return fail("bad link delay");
-        l.initial_delay = static_cast<std::int16_t>(delay);
-        if (delay != 0)
-            ++s_.delayed_links;
-        *m.link_mut(typed<pg::Kind::Link>(self)) = std::move(l);
-    } else if (tag == "Pi") {
-        pg::ParamIn p;
-        p.name = nm;
-        p.object_id = id;
-        p.object_flags = oflags;
-        if (!guid(f.get("type"), p.type))
-            return fail("bad type");
-        p.owner = ref(f.get("owner"));
-        p.source = ref(f.get("source"));  // shared or direct by object_flags::ParamInShared, as in CK
-        *m.param_in_mut(typed<pg::Kind::ParamIn>(self)) = std::move(p);
-    } else if (tag == "Po" || tag == "Pl") {
-        pg::Param p;
-        p.name = nm;
-        p.object_id = id;
-        p.object_flags = oflags;
-        p.cls = tag == "Po" ? pg::ParamClass::Out : pg::ParamClass::Local;
-        if (!guid(f.get("type"), p.type))
-            return fail("bad type");
-        p.owner = ref(f.get("owner"));
-        if (tag == "Po")
-            p.destinations = list<pg::Kind::Param>(f.get("dests"));
-        *m.param_mut(typed<pg::Kind::Param>(self)) = std::move(p);
-    } else {  // "O"
-        pg::Operation op;
-        op.name = nm;
-        op.object_id = id;
-        op.object_flags = oflags;
-        if (!guid(f.get("op"), op.operation))
-            return fail("bad operation GUID");
-        op.in1 = typed<pg::Kind::ParamIn>(ref(f.get("in1")));
-        op.in2 = typed<pg::Kind::ParamIn>(ref(f.get("in2")));
-        op.out = typed<pg::Kind::Param>(ref(f.get("out")));
-        op.owner = typed<pg::Kind::Behavior>(ref(f.get("owner")));
-        *m.operation_mut(typed<pg::Kind::Operation>(self)) = std::move(op);
-    }
-    if (!f.ok)
-        return fail("missing field in a " + std::string(tag) + " line");
-    return error_.empty();
-}
-
-bool StructureWriter::write(const std::vector<std::string>& text, Installed& out, std::string& error) {
-    // The lines are read and the CK_IDs checked before the module changes. A
-    // line that fill() refuses later (a missing field, a bad value) leaves the
-    // module half written and the new entries held by no root; the root is
-    // then not installed.
-    std::vector<std::vector<std::string_view>> entries;
-    std::vector<std::vector<std::string_view>> outside;
-    std::vector<pg::Kind> kinds;
-    std::vector<std::pair<std::uint32_t, std::uint32_t>> xs;  // (CK_ID, class)
-    for (const std::string& line : text) {
-        std::vector<std::string_view> parts = split(line, '\t');
-        if (parts.size() < 2) {
-            error = "short structure line";
-            return false;
-        }
-        if (parts[0] == "X") {
-            std::uint32_t id = 0;
-            std::uint32_t cls = 0;
-            Fields f = fields(parts, 2);
-            pg::Name nm;
-            if (parts[1].size() < 2 || !dec(parts[1].substr(1), id) || !dec(f.get("class"), cls) ||
-                !name(f.get("name"), nm)) {
-                error = "bad X line";
-                return false;
-            }
-            xs.emplace_back(id, cls);
-            outside.push_back(std::move(parts));
-            continue;
-        }
-        std::uint32_t num = 0;
-        std::uint32_t id = 0;
-        const std::optional<pg::Kind> kind = kind_of_tag(parts[0]);
-        Fields f = fields(parts, 2);
-        if (!kind) {
-            error = "unknown structure line " + std::string(parts[0]);
-            return false;
-        }
-        if (parts[1].size() < 2 || parts[1][0] != '#' || !dec(parts[1].substr(1), num) || num != entries.size() ||
-            !dec(f.get("id"), id)) {
-            error = "structure entries out of order, or without a CK_ID";
-            return false;
-        }
-        kinds.push_back(*kind);
-        out.walk_ids.push_back(id);
-        entries.push_back(std::move(parts));
-    }
-    if (entries.empty() || kinds[0] != pg::Kind::Behavior) {
-        error = "entry #0 is not a behaviour";
-        return false;
-    }
-    // A CK_ID whose entry has another kind: CK destroyed the object and gave
-    // its CK_ID to a new one. Only this root's previous block may still hold
-    // the old entry; it goes, and the CK_ID gets a new entry below.
-    std::vector<std::uint32_t> replaced;
-    const auto other_kind = [this, &replaced](std::uint32_t id, std::optional<pg::Kind> kind) {
-        const auto it = vm_.objects.find(id);
-        if (it == vm_.objects.end() || !kind || vm_.m.kind(it->second) == kind)
-            return false;
-        const Holding h = others(id);
-        if (h.walk > 0 || h.refs > 0)
-            return true;
-        replaced.push_back(id);
-        return false;
-    };
-    for (std::size_t n = 0; n < entries.size(); ++n) {
-        if (std::find(out.walk_ids.begin(), out.walk_ids.begin() + static_cast<std::ptrdiff_t>(n), out.walk_ids[n]) !=
-            out.walk_ids.begin() + static_cast<std::ptrdiff_t>(n)) {
-            error = "entry #" + std::to_string(n) + ": its CK_ID is listed twice";
-            return false;
-        }
-        if (other_kind(out.walk_ids[n], kinds[n])) {
-            error = "entry #" + std::to_string(n) + ": its CK_ID is another root's entry of another kind";
-            return false;
-        }
-    }
-    for (const auto& [id, cls] : xs) {
-        if (other_kind(id, kind_of_class(cls))) {
-            error = "X object " + std::to_string(id) + " is another root's entry of another kind";
-            return false;
-        }
-    }
-    for (std::uint32_t id : replaced) {
-        const auto it = vm_.objects.find(id);
-        if (it == vm_.objects.end())
-            continue;  // listed twice
-        vm_.m.free_entry(it->second);
-        vm_.objects.erase(it);
-        ++s_.entries_freed;
-    }
-
-    // The entries: existing by CK_ID, or new.
-    for (std::size_t n = 0; n < entries.size(); ++n) {
-        const std::uint32_t id = out.walk_ids[n];
-        const auto it = vm_.objects.find(id);
-        if (it == vm_.objects.end()) {
-            entry_.push_back(new_entry(vm_.m, kinds[n]));
-            vm_.objects[id] = entry_.back();
-            continue;
-        }
-        entry_.push_back(it->second);
-        const Holding h = others(id);
-        if (h.walk > 0) {
-            ++s_.shared_entries;
-            out.touched_others = true;
-        } else if (h.refs > 0) {
-            ++s_.floating_adopted;
-        }
-    }
-    for (std::size_t k = 0; k < xs.size(); ++k) {
-        const auto [id, cls] = xs[k];
-        const std::optional<pg::Kind> kind = kind_of_class(cls);
-        const auto it = vm_.objects.find(id);
-        if (it != vm_.objects.end()) {
-            // The object is someone's entry already (when the class has no kind,
-            // the reference stays NULL, as before).
-            declared_[id] = kind.has_value();
-            if (kind) {
-                out.ref_ids.push_back(id);
-                if (std::find(out.walk_ids.begin(), out.walk_ids.end(), id) == out.walk_ids.end() &&
-                    others(id).walk > 0)
-                    ++s_.cross_root_refs;
-            }
-            continue;
-        }
-        declared_[id] = kind.has_value();
-        if (!kind)
-            continue;
-        pg::Name nm;
-        name(fields(outside[k], 2).get("name"), nm);
-        const pg::Ref e = new_named_entry(vm_.m, *kind, cls, nm, id);
-        vm_.objects[id] = e;
-        out.ref_ids.push_back(id);
-    }
-
-    for (std::size_t n = 0; n < entries.size(); ++n) {
-        if (!fill(n, entries[n])) {
-            error = "entry #" + std::to_string(n) + ": " + error_;
-            return false;
-        }
-    }
-    out.entries = entry_;
-    out.root = typed<pg::Kind::Behavior>(entry_[0]);
-    return true;
-}
-
-// --- pass 0: reading the references back -----------------------------------------
-
-// The CK_ID of the entry a handle names; nullopt when it names none.
-std::optional<std::uint32_t> object_id_of(const pg::Module& m, pg::Ref r) {
-    const std::optional<pg::Kind> k = m.kind(r);
-    if (!k)
-        return std::nullopt;
-    switch (*k) {
-    case pg::Kind::Behavior: return m.behavior(m.as_behavior(r))->object_id;
-    case pg::Kind::Io: return m.io(m.as_io(r))->object_id;
-    case pg::Kind::Link: return m.link(m.as_link(r))->object_id;
-    case pg::Kind::ParamIn: return m.param_in(m.as_param_in(r))->object_id;
-    case pg::Kind::Param: return m.param(m.as_param(r))->object_id;
-    case pg::Kind::Operation: return m.operation(m.as_operation(r))->object_id;
-    case pg::Kind::Prototype: break;
-    }
-    return std::nullopt;
-}
-
-template <pg::Kind K>
-std::vector<pg::Ref> refs_of(const std::vector<pg::Id<K>>& ids) {
-    return std::vector<pg::Ref>(ids.begin(), ids.end());
-}
-
-// One reference field of a structure line as the module holds it: its key,
-// the kind its entries must have (nullopt: any) and the handles.
-struct RefField {
-    std::string_view key;
-    std::optional<pg::Kind> kind;
-    std::vector<pg::Ref> got;
-};
-
-// The reference fields of an entry of the kind `tag` stands for, read
-// through the module's read access (oracle-trace.md 4.3).
-std::vector<RefField> ref_fields(const pg::Module& m, std::string_view tag, pg::Ref e) {
-    using K = pg::Kind;
-    if (tag == "B") {
-        const pg::Behavior& b = *m.behavior(m.as_behavior(e));
-        return {{"parent", K::Behavior, {b.parent}},        {"target", K::ParamIn, {b.target}},
-                {"in", K::Io, refs_of(b.inputs)},           {"out", K::Io, refs_of(b.outputs)},
-                {"pin", K::ParamIn, refs_of(b.input_params)}, {"pout", K::Param, refs_of(b.output_params)},
-                {"loc", K::Param, refs_of(b.local_params)}, {"subs", K::Behavior, refs_of(b.children)},
-                {"links", K::Link, refs_of(b.links)},       {"ops", K::Operation, refs_of(b.operations)}};
-    }
-    if (tag == "I") {
-        const pg::Io& io = *m.io(m.as_io(e));
-        return {{"owner", K::Behavior, {io.owner}}, {"links", K::Link, refs_of(io.links)}};
-    }
-    if (tag == "L") {
-        const pg::Link& l = *m.link(m.as_link(e));
-        return {{"start", K::Io, {l.start}}, {"end", K::Io, {l.end}}};
-    }
-    if (tag == "Pi") {
-        const pg::ParamIn& p = *m.param_in(m.as_param_in(e));
-        return {{"owner", std::nullopt, {p.owner}}, {"source", std::nullopt, {p.source}}};
-    }
-    if (tag == "Po" || tag == "Pl") {
-        const pg::Param& p = *m.param(m.as_param(e));
-        std::vector<RefField> out{{"owner", std::nullopt, {p.owner}}};
-        if (tag == "Po")
-            out.push_back({"dests", K::Param, refs_of(p.destinations)});
-        return out;
-    }
-    const pg::Operation& op = *m.operation(m.as_operation(e));  // "O"
-    return {{"in1", K::ParamIn, {op.in1}}, {"in2", K::ParamIn, {op.in2}},
-            {"out", K::Param, {op.out}},   {"owner", K::Behavior, {op.owner}}};
-}
-
-// Reads back what a structure block put into the module, apart from the
-// writer: structure entry #n must be an entry of its line's kind with its
-// line's CK_ID, and every reference field must name the entry of the CK_ID
-// the line names (#n: the CK_ID of line n; x<id>: id), of the field's kind,
-// and that entry must be the object table's entry of the CK_ID (`objects`),
-// not a second entry carrying the same CK_ID. 0 must be empty, stale a handle
-// that names nothing, and a reference to an X object whose class no entry
-// kind stands for empty. Returns the number of references checked; nullopt
-// with `error` set at the first mismatch.
-std::optional<std::uint64_t> read_back(const pg::Module& m, const std::map<std::uint32_t, pg::Ref>& objects,
-                                       const std::vector<std::string>& text, const std::vector<pg::Ref>& entries,
-                                       std::string& error) {
-    std::vector<std::vector<std::string_view>> lines;
-    std::vector<std::uint32_t> ids;            // CK_ID per structure entry #n
-    std::map<std::uint32_t, std::uint32_t> classes;  // X CK_ID -> class
-    for (const std::string& line : text) {
-        std::vector<std::string_view> parts = split(line, '\t');
-        std::uint32_t id = 0;
-        std::uint32_t cls = 0;
-        if (parts[0] == "X") {
-            if (dec(parts[1].substr(1), id) && dec(fields(parts, 2).get("class"), cls))
-                classes[id] = cls;
-            continue;
-        }
-        dec(fields(parts, 2).get("id"), id);
-        ids.push_back(id);
-        lines.push_back(std::move(parts));
-    }
-    const auto names = [&](std::string_view t, std::optional<pg::Kind> kind, pg::Ref h) {
-        std::uint32_t n = 0;
-        if (t == "0")
-            return !h;
-        if (t == "stale")
-            return h && !m.kind(h);
-        std::optional<std::uint32_t> want;
-        if (t.size() > 1 && t[0] == '#' && dec(t.substr(1), n) && n < ids.size()) {
-            want = ids[n];
-        } else if (t.size() > 1 && t[0] == 'x' && dec(t.substr(1), n) && classes.count(n)) {
-            if (!kind_of_class(classes[n]))
-                return !h;
-            want = n;
-        } else {
-            return false;
-        }
-        const auto it = objects.find(*want);
-        return it != objects.end() && it->second == h && object_id_of(m, h) == want && (!kind || m.kind(h) == kind);
-    };
-    std::uint64_t checked = 0;
-    for (std::size_t n = 0; n < lines.size(); ++n) {
-        const std::string head = "read-back, entry #" + std::to_string(n) + ": ";
-        const auto it = objects.find(ids[n]);
-        if (n >= entries.size() || m.kind(entries[n]) != kind_of_tag(lines[n][0]) ||
-            object_id_of(m, entries[n]) != ids[n] || it == objects.end() || !(it->second == entries[n])) {
-            error = head + "it is not the table's entry of its line's CK_ID with its line's kind";
-            return std::nullopt;
-        }
-        Fields f = fields(lines[n], 2);
-        for (const RefField& field : ref_fields(m, lines[n][0], entries[n])) {
-            const std::string_view value = f.get(field.key);
-            const std::vector<std::string_view> tokens =
-                value == "-" ? std::vector<std::string_view>{} : split(value, ',');
-            bool ok = f.ok && tokens.size() == field.got.size();
-            for (std::size_t k = 0; ok && k < tokens.size(); ++k)
-                ok = names(tokens[k], field.kind, field.got[k]);
-            if (!ok) {
-                error = head + std::string(field.key) + "= does not read back as the line names it";
-                return std::nullopt;
-            }
-            checked += tokens.size();
-        }
-    }
-    return checked;
-}
-
-// One CK object is one entry: every live entry but a prototype must be the
-// object table's entry of its own CK_ID. A second entry carrying a CK_ID
-// (one the writer made instead of reusing the table's, or an older one a
-// referrer kept) breaks it even when every handle still reads back the right
-// CK_ID. Counts the entries checked into `checked`; returns the first
-// violation, empty when there is none.
-std::string object_table_violation(const pg::Module& m, const std::map<std::uint32_t, pg::Ref>& objects,
-                                   std::uint64_t& checked) {
-    for (std::uint32_t i = 0; i < m.entry_count(); ++i) {
-        const pg::Ref e = m.entry(i);
-        if (!e || m.kind(e) == pg::Kind::Prototype)
-            continue;
-        ++checked;
-        const std::optional<std::uint32_t> id = object_id_of(m, e);
-        const auto it = id ? objects.find(*id) : objects.end();
-        if (it == objects.end() || !(it->second == e))
-            return "entry " + std::to_string(i) + " is not the object table's entry of its CK_ID";
-    }
-    return {};
-}
-
-// --- the replay ------------------------------------------------------------------
-
-class Replayer {
-public:
-    Replayer(std::istream& in, Summary& s, std::size_t max_listed)
-        : in_(in), s_(s), max_listed_(max_listed), kernel_([this](interp::BlockContext& ctx) { return on_call(ctx); }) {
-        vm_.kernels.add_host(HostReplay, kernel_);
-    }
-
-    void run();
-
-private:
-    bool next();
-    void problem(const std::string& what);
-    void difference(const std::string& what);
-    bool read_mirror(std::vector<MirrorItem>& out);
-    bool read_record(const std::vector<std::string_view>& head, Record& r);
-    void process(Record& r);
-    void frame_start(const Record& r);
-    bool install(const Record& r, int num, RootState& rs);
-    void hold(const std::vector<std::uint32_t>& walk, const std::vector<std::uint32_t>& refs, int delta);
-    void release(RootState& rs);
-    void check_start(const Record& r, RootState& rs, const std::map<std::uint32_t, Bytes>& before_x);
-    void replay(Record& r, RootState& rs, const std::map<std::uint32_t, Bytes>& before_x);
-    bool apply(std::vector<Bytes>& state, const std::vector<Change>& lines);
-    bool load(const RootState& rs, std::size_t item, std::span<const std::uint8_t> file_value);
-    Bytes as_file_value(const RootState& rs, std::size_t item, const Bytes& value) const;
-    std::int32_t limit_for(std::int64_t seq);
-    std::int32_t on_call(interp::BlockContext& ctx);
-    std::string where(const Record& r) const;
-
-    std::istream& in_;
-    Summary& s_;
-    std::size_t max_listed_;
-    interp::KernelFn kernel_;
-    Vm vm_;
-    std::map<std::uint32_t, Holding> holding_;  // CK_ID -> live roots holding it
-
-    std::string line_;
-    std::uint64_t lineno_ = 0;
-    std::map<std::pair<std::uint32_t, std::uint32_t>, bool> types_;  // GUID -> opaque
-    std::map<int, RootState> roots_;
-    std::vector<std::pair<std::int64_t, std::int32_t>> limits_;  // (max seq before the line, value)
-    std::int64_t max_seq_ = 0;
-    std::int64_t tick_ = -1;  // tick of the last record
-    std::uint64_t gone_ = 0;
-    bool ended_ = false;
-
-    // The call being replayed.
-    const Record* rec_ = nullptr;
-    const RootState* root_ = nullptr;
-    std::size_t cursor_ = 0;
-    bool diverged_ = false;
-    std::string divergence_;
-};
 
 bool Replayer::next() {
     if (!std::getline(in_, line_))
@@ -1065,9 +191,9 @@ bool Replayer::load(const RootState& rs, std::size_t item, std::span<const std::
             return false;
         Bytes v(file_value.begin(), file_value.begin() + 4);
         v.resize(4 + u32_at(file_value, 4), 0);
-        return state::load_item(vm_.m, vm_.store, rs.items[item], v);
+        return state::load_item(vm_.module, vm_.store, rs.items[item], v);
     }
-    return state::load_item(vm_.m, vm_.store, rs.items[item], file_value);
+    return state::load_item(vm_.module, vm_.store, rs.items[item], file_value);
 }
 
 Bytes Replayer::as_file_value(const RootState& rs, std::size_t item, const Bytes& value) const {
@@ -1095,7 +221,8 @@ std::int32_t Replayer::limit_for(std::int64_t seq) {
 }
 
 // The replay kernel: the block must be the one the record's next call names;
-// it writes that call's c lines and returns its return value.
+// a call real_gate lets through runs its real kernel (call_real), any other
+// writes that call's c lines and returns its return value.
 std::int32_t Replayer::on_call(interp::BlockContext& ctx) {
     if (diverged_ || !rec_ || !root_)
         return interp::block_result::Ok;
@@ -1118,6 +245,8 @@ std::int32_t Replayer::on_call(interp::BlockContext& ctx) {
     }
     ++cursor_;
     ++s_.calls_checked;
+    if (const std::optional<std::int32_t> ret = call_real(ctx, c))
+        return *ret;
     for (const Change& ch : c.changes) {
         if (!load(*root_, ch.item, ch.value)) {
             diverged_ = true;
@@ -1155,7 +284,7 @@ void Replayer::hold(const std::vector<std::uint32_t>& walk, const std::vector<st
             // No live root holds the object any more: it is gone in CK, and its
             // CK_ID may name a new object later.
             if (const auto it = vm_.objects.find(id); it != vm_.objects.end()) {
-                vm_.m.free_entry(it->second);
+                vm_.module.free_entry(it->second.entry);
                 vm_.objects.erase(it);
                 ++s_.entries_freed;
             }
@@ -1173,7 +302,7 @@ void Replayer::hold(const std::vector<std::uint32_t>& walk, const std::vector<st
 // of its objects; the store drops the state of those freed.
 void Replayer::release(RootState& rs) {
     hold(rs.walk_ids, rs.ref_ids, -1);
-    vm_.store.sync(vm_.m);
+    vm_.store.sync(vm_.module);
     rs.walk_ids.clear();
     rs.ref_ids.clear();
     rs.installed = false;
@@ -1195,7 +324,7 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
     for (const auto& [n, other] : roots_) {
         if (n == num || !other.installed)
             continue;
-        std::optional<std::vector<state::Item>> mir = state::mirror(vm_.m, vm_.store, other.root);
+        std::optional<std::vector<state::Item>> mir = state::mirror(vm_.module, vm_.store, other.root);
         if (!mir) {
             problem(head + "root " + std::to_string(n) + " has no mirror before the install");
             return false;
@@ -1205,9 +334,9 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
 
     Installed got;
     std::string error;
-    StructureWriter writer(vm_, s_, kernel_, holding_, rs);
+    StructureWriter writer(vm_, stale_, s_, kernel_, holding_, {rs.walk_ids, rs.ref_ids});
     if (!writer.write(r.struct_lines, got, error)) {
-        vm_.store.sync(vm_.m);  // a half-written module still gets its state
+        vm_.store.sync(vm_.module);  // a half-written module still gets its state
         problem(head + error);
         return false;
     }
@@ -1217,14 +346,14 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
     hold(rs.walk_ids, rs.ref_ids, -1);
     rs.walk_ids = got.walk_ids;
     rs.ref_ids = got.ref_ids;
-    vm_.store.sync(vm_.m);
-    const std::optional<std::uint64_t> refs = read_back(vm_.m, vm_.objects, r.struct_lines, got.entries, error);
+    vm_.store.sync(vm_.module);
+    const std::optional<std::uint64_t> refs = read_back(vm_.module, vm_.objects, r.struct_lines, got.entries, error);
     if (!refs) {
         problem(head + error);
         return false;
     }
     rs.root = got.root;
-    rs.items = state::walk(vm_.m, rs.root);
+    rs.items = state::walk(vm_.module, rs.root);
 
     // The walk must meet the entries in the order the block lists them
     // (CKDiagOracle's Collect numbers them as its walk meets them). An
@@ -1234,24 +363,27 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
     std::vector<std::uint32_t> expect;
     for (std::size_t n = 0; n < got.entries.size(); ++n) {
         line_of[got.entries[n].index] = static_cast<std::uint32_t>(n);
-        if (vm_.m.kind(got.entries[n]) != pg::Kind::Operation)
+        if (vm_.module.kind(got.entries[n]) != pg::Kind::Operation)
             expect.push_back(static_cast<std::uint32_t>(n));
     }
     std::vector<std::uint32_t> met;
     std::vector<bool> seen(got.entries.size(), false);
-    rs.flags_item.assign(vm_.m.entry_count(), -1);
+    rs.flags_item.assign(vm_.module.entry_count(), -1);
+    rs.in_walk.assign(vm_.module.entry_count(), false);
     rs.opaque.assign(rs.items.size(), false);
     for (std::size_t i = 0; i < rs.items.size(); ++i) {
         const state::ItemRef& it = rs.items[i];
+        if (vm_.module.kind(it.entry))
+            rs.in_walk[it.entry.index] = true;
         const auto n = line_of.find(it.entry.index);
-        if (!vm_.m.kind(it.entry) || n == line_of.end())
+        if (!vm_.module.kind(it.entry) || n == line_of.end())
             continue;  // empty, stale, or an object outside the block
         if (it.kind == state::ItemKind::BehaviorFlags && rs.flags_item[it.entry.index] < 0)
             rs.flags_item[it.entry.index] = static_cast<std::int32_t>(i);
         if (is_value_kind(static_cast<int>(it.kind))) {
-            if (const pg::Param* p = vm_.m.param(vm_.m.as_param(it.entry))) {
+            if (const pg::Param* p = vm_.module.param(vm_.module.as_param(it.entry))) {
                 const auto t = types_.find({p->type.d1, p->type.d2});
-                rs.opaque[i] = t != types_.end() && t->second;
+                rs.opaque[i] = t != types_.end() && t->second.opaque;
             }
         }
         if (!seen[n->second]) {
@@ -1285,17 +417,17 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
     // Another root's walk must not have changed under it.
     if (got.touched_others) {
         for (const auto& [n, other] : roots_) {
-            if (n != num && other.installed && state::walk(vm_.m, other.root) != other.items)
+            if (n != num && other.installed && state::walk(vm_.module, other.root) != other.items)
                 problem(head + "the block changed the walk of root " + std::to_string(n));
         }
     }
 
-    if (!vm_.store.has_script(rs.root) && !vm_.store.add_script(vm_.m, rs.root)) {
+    if (!vm_.store.has_script(rs.root) && !vm_.store.add_script(vm_.module, rs.root)) {
         problem(head + "the store refuses the root");
         return false;
     }
     for (const auto& [n, items] : kept) {
-        const std::optional<std::vector<state::Item>> mir = state::mirror(vm_.m, vm_.store, roots_.at(n).root);
+        const std::optional<std::vector<state::Item>> mir = state::mirror(vm_.module, vm_.store, roots_.at(n).root);
         if (!mir || *mir != items) {
             problem(head + "the install changed the state of root " + std::to_string(n));
             return false;
@@ -1309,7 +441,7 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
             return false;
         }
     }
-    const std::optional<std::vector<state::Item>> mir = state::mirror(vm_.m, vm_.store, rs.root);
+    const std::optional<std::vector<state::Item>> mir = state::mirror(vm_.module, vm_.store, rs.root);
     if (!mir) {
         problem(head + "no mirror");
         return false;
@@ -1324,7 +456,7 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
     }
     // The whole module, not only this block: a referrer installed earlier
     // is not read back again when this block changes the table.
-    if (const std::string v = object_table_violation(vm_.m, vm_.objects, s_.table_entries_checked); !v.empty()) {
+    if (const std::string v = object_table_violation(vm_.module, vm_.objects, s_.table_entries_checked); !v.empty()) {
         problem(head + v);
         return false;
     }
@@ -1355,7 +487,7 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
 // compared before they are written.
 void Replayer::check_start(const Record& r, RootState& rs, const std::map<std::uint32_t, Bytes>& before_x) {
     constexpr std::uint32_t Elf = pg::behavior_flags::ExecutedLastFrame;
-    std::optional<std::vector<state::Item>> mir = state::mirror(vm_.m, vm_.store, rs.root);
+    std::optional<std::vector<state::Item>> mir = state::mirror(vm_.module, vm_.store, rs.root);
     if (!mir) {
         problem(where(r) + ": no mirror at the start");
         return;
@@ -1454,11 +586,12 @@ void Replayer::replay(Record& r, RootState& rs, const std::map<std::uint32_t, By
     cursor_ = 0;
     diverged_ = false;
     divergence_.clear();
+    real_differs_ = false;
     const std::int32_t ret = vm_.interp.execute(rs.root);
     rec_ = nullptr;
     root_ = nullptr;
 
-    bool differs = s_.diff_start != start_diffs;
+    bool differs = s_.diff_start != start_diffs || real_differs_;
     if (diverged_) {
         differs = true;
         difference(where(r) + ": " + divergence_);
@@ -1485,7 +618,7 @@ void Replayer::replay(Record& r, RootState& rs, const std::map<std::uint32_t, By
         rs.synced = false;
         return;
     }
-    const std::optional<std::vector<state::Item>> got = state::mirror(vm_.m, vm_.store, rs.root);
+    const std::optional<std::vector<state::Item>> got = state::mirror(vm_.module, vm_.store, rs.root);
     std::uint64_t items = 0;
     bool in_flight = false;
     bool stack_left = false;
@@ -1644,7 +777,9 @@ void Replayer::run() {
                 problem("bad type line");
                 continue;
             }
-            types_[{g.d1, g.d2}] = f.get("opaque") == "1";
+            TypeLine& type = types_[{g.d1, g.d2}];
+            type.opaque = f.get("opaque") == "1";
+            dec(f.get("size"), type.size);
         } else if (tag == "root") {
             std::int32_t n = 0;
             if (parts.size() < 2 || !dec(parts[1], n) || roots_.count(n)) {
@@ -1743,11 +878,9 @@ void Replayer::run() {
     }
     if (!ended_)
         problem("no endtrace line: the file is not complete");
-    s_.vm_entries = vm_.m.entry_count();
+    s_.vm_entries = vm_.module.entry_count();
     s_.vm_objects = vm_.objects.size();
 }
-
-}  // namespace
 
 Summary replay(std::istream& in, std::size_t max_listed) {
     Summary s;
@@ -1761,7 +894,10 @@ Summary replay(std::istream& in, std::size_t max_listed) {
                     "; only \"original\" can be compared with Ballanced";
         return s;
     }
-    Replayer(in, s, max_listed).run();
+    RealKernels real;
+    for (const RealKernel& k : real.kernels())
+        s.real.push_back({k.name, k.guid.d1, k.guid.d2, k.version});
+    Replayer(in, s, max_listed, real).run();
     return s;
 }
 
@@ -1824,6 +960,21 @@ std::string format(const Summary& s) {
          "in pass 0, %llu entries checked against the object table",
          ull(s.calls_other_ret), ull(s.end_nonzero), ull(s.fn_none_blocks), ull(s.outside_refs),
          ull(s.outside_refs_unbuilt), ull(s.refs_read_back), ull(s.table_entries_checked));
+    for (const Summary::Real& r : s.real) {
+        std::string gated;
+        for (std::size_t g = 0; g < static_cast<std::size_t>(Gate::Count); ++g) {
+            std::snprintf(buf, sizeof buf, "%s%s %llu", gated.empty() ? "" : ", ", gate_name(static_cast<Gate>(g)),
+                          ull(r.gated[g]));
+            gated += buf;
+        }
+        line("real: \"%s\" %08x:%08x version %x: %llu replayed calls, %llu run real, %llu same, %llu different; "
+             "kept on the replay kernel: %s",
+             r.name.c_str(), r.guid1, r.guid2, r.version, ull(r.calls), ull(r.run), ull(r.same), ull(r.run - r.same),
+             gated.c_str());
+    }
+    if (!s.real.empty())
+        line("real: %llu replayed calls of prototypes without a real kernel; %llu real calls differ from their record",
+             ull(s.real_not_listed), ull(s.diff_real));
     for (const std::string& p : s.problems)
         out += "problem: " + p + '\n';
     if (s.problem_count > s.problems.size())

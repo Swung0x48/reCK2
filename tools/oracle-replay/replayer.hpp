@@ -1,0 +1,152 @@
+#pragma once
+
+// The replay's own parts (replay.hpp): the record model and the Replayer, whose
+// methods are in replay.cpp (reading, passes 0 to 2) and real.cpp (the real
+// kernels: real_gate, the real call and its comparison).
+
+#include <cstddef>
+#include <cstdint>
+#include <istream>
+#include <map>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "real_kernels.hpp"
+#include "reck2/interp/interpreter.hpp"
+#include "reck2/interp/kernel.hpp"
+#include "reck2/program/program.hpp"
+#include "reck2/state/mirror.hpp"
+#include "reck2/vm/vm.hpp"
+#include "replay.hpp"
+#include "structure.hpp"
+#include "trace_lines.hpp"
+
+namespace reck2::oracle {
+
+// --- the record model ----------------------------------------------------------
+
+struct Change {
+    std::uint32_t item = 0;
+    Bytes value;
+};
+
+struct MirrorItem {
+    int kind = 0;
+    Bytes value;
+};
+
+struct Call {
+    std::int32_t block = -1;  // flags item of the block; -1: outside the walk
+    std::int32_t ret = 0;
+    std::vector<Change> changes;
+};
+
+struct Record {
+    int root = -1;
+    std::int64_t number = 0;
+    std::int64_t seq = 0;
+    std::uint32_t tick = 0;  // CK's main tick count when it started
+    std::string in;
+    bool has_struct = false;
+    bool rewrite = false;
+    std::vector<std::string> struct_lines;
+    std::vector<MirrorItem> mirror;
+    std::vector<Change> x;
+    std::vector<Call> calls;
+    std::vector<Change> p;
+    bool broken = false;
+    bool edited = false;
+    bool end_dash = false;
+    std::int32_t end_value = 0;
+};
+
+struct RootState {
+    bool installed = false;  // its last structure block passed pass 0: root, items, ... are valid
+    program::BehaviorId root;
+    std::vector<state::ItemRef> items;     // walk(m, root)
+    std::vector<bool> opaque;              // per item: an opaque parameter type (oracle-trace.md 4.1)
+    std::vector<std::int32_t> flags_item;  // per entry number: its BehaviorFlags item, -1 for none
+    std::vector<bool> in_walk;             // per entry number: an entry of its walk
+    std::vector<std::uint32_t> walk_ids;   // CK_IDs it holds, from its last structure block
+    std::vector<std::uint32_t> ref_ids;
+
+    bool known = false;     // `expected` holds the state the records reconstruct
+    bool synced = false;    // the store holds exactly `expected` (frame start aside)
+    bool finished = false;  // its final line was read
+    bool dropped = false;
+    std::vector<int> kinds;
+    std::vector<Bytes> expected;
+};
+
+// A type line (oracle-trace.md 4.1).
+struct TypeLine {
+    bool opaque = false;
+    std::uint32_t size = 0;  // DefaultSize
+};
+
+// --- the replay ------------------------------------------------------------------
+
+class Replayer {
+public:
+    Replayer(std::istream& in, Summary& s, std::size_t max_listed, RealKernels& real);
+
+    void run();
+
+private:
+    bool next();
+    void problem(const std::string& what);
+    void difference(const std::string& what);
+    bool read_mirror(std::vector<MirrorItem>& out);
+    bool read_record(const std::vector<std::string_view>& head, Record& r);
+    void process(Record& r);
+    void frame_start(const Record& r);
+    bool install(const Record& r, int num, RootState& rs);
+    void hold(const std::vector<std::uint32_t>& walk, const std::vector<std::uint32_t>& refs, int delta);
+    void release(RootState& rs);
+    void check_start(const Record& r, RootState& rs, const std::map<std::uint32_t, Bytes>& before_x);
+    void replay(Record& r, RootState& rs, const std::map<std::uint32_t, Bytes>& before_x);
+    bool apply(std::vector<Bytes>& state, const std::vector<Change>& lines);
+    bool load(const RootState& rs, std::size_t item, std::span<const std::uint8_t> file_value);
+    Bytes as_file_value(const RootState& rs, std::size_t item, const Bytes& value) const;
+    std::int32_t limit_for(std::int64_t seq);
+    std::int32_t on_call(interp::BlockContext& ctx);
+    std::string where(const Record& r) const;
+
+    // real.cpp
+    std::optional<std::int32_t> call_real(interp::BlockContext& ctx, const Call& c);
+    std::optional<Gate> real_gate(const program::Behavior& block);
+    std::optional<Gate> outside(program::Ref entry) const;
+
+    std::istream& in_;
+    Summary& s_;
+    std::size_t max_listed_;
+    RealKernels& real_;
+    vm::Vm& vm_;  // real_'s
+    interp::KernelFn kernel_;
+    program::Ref stale_;                        // a freed entry number, made on first use
+    std::map<std::uint32_t, Holding> holding_;  // CK_ID -> live roots holding it
+
+    std::string line_;
+    std::uint64_t lineno_ = 0;
+    std::map<std::pair<std::uint32_t, std::uint32_t>, TypeLine> types_;  // by GUID
+    std::map<int, RootState> roots_;
+    std::vector<std::pair<std::int64_t, std::int32_t>> limits_;  // (max seq before the line, value)
+    std::int64_t max_seq_ = 0;
+    std::int64_t tick_ = -1;  // tick of the last record
+    std::uint64_t gone_ = 0;
+    bool ended_ = false;
+
+    // The call being replayed.
+    const Record* rec_ = nullptr;
+    const RootState* root_ = nullptr;
+    std::size_t cursor_ = 0;
+    bool diverged_ = false;
+    std::string divergence_;
+    bool real_differs_ = false;  // a real call of this record differed from it
+};
+
+}  // namespace reck2::oracle

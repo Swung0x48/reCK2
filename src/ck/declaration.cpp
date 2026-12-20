@@ -207,3 +207,4 @@ void CKBehaviorPrototype::SetGuid(CKGUID guid) { m_Guid = guid; }
 void CKBehaviorPrototype::SetFlags(CK_BEHAVIORPROTOTYPE_FLAGS flags) { m_bFlags = flags; }
 void CKBehaviorPrototype::SetApplyToClassID(CK_CLASSID cid) { m_ApplyTo = cid; }
 void CKBehaviorPrototype::SetFunction(CKBEHAVIORFCT fct) { m_FctPtr = fct; }
+CKBEHAVIORFCT CKBehaviorPrototype::GetFunction() { return m_FctPtr; }

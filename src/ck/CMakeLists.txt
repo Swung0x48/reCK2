@@ -91,6 +91,7 @@ else()
 endif()
 
 add_library(reck2_ck STATIC
+    behavior.cpp
     blocks.cpp
     context.cpp
     declaration.cpp

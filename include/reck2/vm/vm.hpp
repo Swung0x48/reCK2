@@ -1,0 +1,46 @@
+#pragma once
+
+// One VM (docs/impl/n1-handles.md H1, H4): the module every root's entries
+// live in, their state, the type and kernel registries, one interpreter, and
+// the object table that finds an entry by its CK_ID. Whoever drives the VM
+// (the oracle replay, the handle layer's reck2::ck::Context) uses these
+// members directly; there is one of each per VM and nothing global.
+
+#include <cstdint>
+#include <map>
+#include <memory>
+
+#include "reck2/interp/interpreter.hpp"
+#include "reck2/interp/kernel.hpp"
+#include "reck2/program/program.hpp"
+#include "reck2/state/store.hpp"
+#include "reck2/value/types.hpp"
+
+namespace reck2::vm {
+
+// One CK object: its entry and, once the handle layer made one, its handle
+// (a CKObject of the Ballanced headers, which the core never looks into). The
+// handle belongs to the row: erasing the row, when the entry is freed and its
+// CK_ID may name another object, destroys it, so a handle never outlives its
+// entry or answers for a CK_ID handed out again.
+struct Object {
+    program::Ref entry;
+    std::shared_ptr<void> handle;
+};
+
+using ObjectTable = std::map<std::uint32_t, Object>;  // CK_ID -> object
+
+struct Vm {
+    Vm() = default;
+    Vm(const Vm&) = delete;  // the interpreter holds references to the members
+    Vm& operator=(const Vm&) = delete;
+
+    program::Module module;
+    state::Store store;
+    value::TypeRegistry types;
+    interp::KernelRegistry kernels;
+    interp::Interpreter interp{module, store, types, kernels};
+    ObjectTable objects;
+};
+
+}  // namespace reck2::vm

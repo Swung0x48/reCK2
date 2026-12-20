@@ -13,11 +13,32 @@ set_tests_properties(reck2_dump PROPERTIES FIXTURES_REQUIRED reck2_example
     PASS_REGULAR_EXPRESSION "graph \"Timer\".*hash [0-9a-f]+"
     FAIL_REGULAR_EXPRESSION "reck2-dump:")
 
+# The trace line reader, shared by the replay and reck2-proto-check.
+add_library(reck2_trace_lines STATIC oracle-replay/trace_lines.cpp)
+target_include_directories(reck2_trace_lines PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/oracle-replay)
+target_link_libraries(reck2_trace_lines PUBLIC reck2 PRIVATE reck2_warnings)
+
+# The VM of a replay and the real kernels of this build (real_kernels.hpp): a
+# build with the handle layer runs the RealBlocks rows' unchanged functions
+# (docs/impl/n1-handles.md H4); without it there are none. Its CK unit takes
+# reck2_ck_warnings, the replay's own units never include the CK headers.
+if(RECK2_CK)
+    add_library(reck2_real_kernels STATIC oracle-replay/real_kernels_ck.cpp)
+    target_link_libraries(reck2_real_kernels PUBLIC reck2 PRIVATE reck2_ck reck2_ck_warnings)
+else()
+    add_library(reck2_real_kernels STATIC oracle-replay/real_kernels_none.cpp)
+    target_link_libraries(reck2_real_kernels PUBLIC reck2 PRIVATE reck2_warnings)
+endif()
+
 # The oracle replay (docs/impl/n1-core.md S9). The replay itself is a small
 # library so that tests/oracle_replay_test.cpp can drive it.
-add_library(reck2_oracle_replay STATIC oracle-replay/replay.cpp)
+add_library(reck2_oracle_replay STATIC
+    oracle-replay/real.cpp
+    oracle-replay/replay.cpp
+    oracle-replay/structure.cpp
+)
 target_include_directories(reck2_oracle_replay PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/oracle-replay)
-target_link_libraries(reck2_oracle_replay PUBLIC reck2 PRIVATE reck2_warnings)
+target_link_libraries(reck2_oracle_replay PUBLIC reck2 reck2_trace_lines reck2_real_kernels PRIVATE reck2_warnings)
 
 add_executable(reck2-oracle-replay oracle-replay/main.cpp)
 target_link_libraries(reck2-oracle-replay PRIVATE reck2_oracle_replay reck2_warnings)
@@ -35,9 +56,15 @@ endif()
 # H3), only in a build with RECK2_CK; in CTest on a hand-written trace.
 if(RECK2_CK)
     add_executable(reck2-proto-check proto-check/main.cpp)
-    target_link_libraries(reck2-proto-check PRIVATE reck2_ck reck2_ck_warnings)
+    target_link_libraries(reck2-proto-check PRIVATE reck2_ck reck2_trace_lines reck2_ck_warnings)
     add_test(NAME reck2_proto_check
         COMMAND reck2-proto-check ${PROJECT_SOURCE_DIR}/tests/data/binary_switch.trace)
     set_tests_properties(reck2_proto_check PROPERTIES
         PASS_REGULAR_EXPRESSION "instance lines 1 .*RESULT: SAME")
+
+    # Its one Binary Switch call through the real kernel (n1-handles.md H4).
+    add_test(NAME reck2_oracle_replay_real
+        COMMAND reck2-oracle-replay ${PROJECT_SOURCE_DIR}/tests/data/binary_switch.trace)
+    set_tests_properties(reck2_oracle_replay_real PROPERTIES PASS_REGULAR_EXPRESSION
+        "real: \"Binary Switch\" [^\n]*: 1 replayed calls, 1 run real, 1 same, 0 different.*RESULT: ZERO-DIFFERENCES")
 endif()

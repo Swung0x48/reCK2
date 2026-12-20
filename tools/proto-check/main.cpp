@@ -22,64 +22,29 @@
 #include <vector>
 
 #include "reck2/ck/blocks.hpp"
+#include "trace_lines.hpp"
 
 namespace {
 
-std::vector<std::string_view> split(std::string_view s, char sep) {
-    std::vector<std::string_view> out;
-    std::size_t start = 0;
-    for (;;) {
-        const std::size_t at = s.find(sep, start);
-        out.push_back(s.substr(start, at == std::string_view::npos ? std::string_view::npos : at - start));
-        if (at == std::string_view::npos) return out;
-        start = at + 1;
-    }
-}
-
-int hex_digit(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
-}
+using reck2::oracle::split;
 
 std::optional<std::uint32_t> number(std::string_view s, int base) {
-    if (s.empty() || s.size() > 10) return std::nullopt;
-    std::uint64_t v = 0;
-    for (const char c : s) {
-        const int d = hex_digit(c);
-        if (d < 0 || d >= base) return std::nullopt;
-        v = v * static_cast<std::uint64_t>(base) + static_cast<std::uint64_t>(d);
-    }
-    if (v > 0xFFFFFFFFu) return std::nullopt;
-    return static_cast<std::uint32_t>(v);
+    std::uint32_t v = 0;
+    if (!(base == 16 ? reck2::oracle::hex(s, v) : reck2::oracle::dec(s, v))) return std::nullopt;
+    return v;
 }
 
-// A name field (section 2): "-" is NULL, else quoted with %XX escapes.
-// std::nullopt inside: NULL. Outer std::nullopt: malformed.
+// A name field: std::nullopt inside is NULL; outer std::nullopt: malformed.
 std::optional<std::optional<std::string>> name(std::string_view s) {
-    if (s == "-") return std::optional<std::string>();
-    if (s.size() < 2 || s.front() != '"' || s.back() != '"') return std::nullopt;
-    std::string out;
-    for (std::size_t i = 1; i + 1 < s.size(); ++i) {
-        if (s[i] != '%') {
-            out.push_back(s[i]);
-            continue;
-        }
-        if (i + 2 >= s.size() - 1 || hex_digit(s[i + 1]) < 0 || hex_digit(s[i + 2]) < 0) return std::nullopt;
-        out.push_back(static_cast<char>(hex_digit(s[i + 1]) * 16 + hex_digit(s[i + 2])));
-        i += 2;
-    }
-    return std::optional<std::string>(out);
+    reck2::program::Name n;
+    if (!reck2::oracle::name(s, n)) return std::nullopt;
+    return n;
 }
 
 std::optional<CKGUID> guid(std::string_view s) {
-    const auto parts = split(s, ':');
-    if (parts.size() != 2) return std::nullopt;
-    const auto d1 = number(parts[0], 16);
-    const auto d2 = number(parts[1], 16);
-    if (!d1 || !d2) return std::nullopt;
-    return CKGUID(*d1, *d2);
+    reck2::program::Guid g;
+    if (!reck2::oracle::guid(s, g)) return std::nullopt;
+    return CKGUID(g.d1, g.d2);
 }
 
 std::string text(const std::optional<std::string>& n) {

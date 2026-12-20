@@ -34,7 +34,7 @@ ctest --test-dir build --output-on-failure
 include/reck2/                    公开头文件
 src/                              库的源码
 tests/                            测试，每个文件是一个由 CTest 运行的程序
-tools/                            命令行工具：reck2-dump；proto-check/ 拿编进来的积木块的声明和轨迹里的实例比；oracle/ 是 Ballanced 里的对照导出器，oracle-replay/ 在 reCK2 上重放它的轨迹
+tools/                            命令行工具：reck2-dump；proto-check/ 拿编进来的积木块的声明和轨迹里的实例比；oracle/ 是 Ballanced 里的对照导出器，oracle-replay/ 在 reCK2 上重放它的轨迹（带把手层构建时，编进来的积木块用它们自己的函数真跑）
 .github/workflows/                CI：Windows MSVC、Linux GCC 和 Clang
 docs/
   design.md                       设计文档

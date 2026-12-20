@@ -321,7 +321,7 @@ IO      io.add / io.remove / io.replace / io.set_type
 其它（编辑器数据、类型转换、报错）     12
 ```
 
-第二轮从 H3 起，实现一个不在这 227 行里的成员时，在表末尾加它的一行（种类和去向填好）。H3 加了 35 行：声明块用的 `CKObjectDeclaration`、`CKBehaviorPrototype` 的成员和两个 `Create*` 函数，种类是新的 `decl`（块描述自己，进声明和原型，不进程序）；context 的创建和关闭、把手的构造、`GetClassID`、`CKStrdup` / `CKDeletePointer`，种类 `other`。只连到 `FatalStubs` 的成员不加行。构造函数只列三个把手类的，析构函数不列（`CKContext`、声明、原型和描述记录的构造、析构跟着它们的创建函数和类走，不单独成行）。自由函数第一列写 `(global)`。上面的分类数字只数原来的 227 行。
+第二轮从 H3 起，实现一个不在这 227 行里的成员时，在表末尾加它的一行（种类和去向填好）。H3 加了 35 行：声明块用的 `CKObjectDeclaration`、`CKBehaviorPrototype` 的成员和两个 `Create*` 函数，种类是新的 `decl`（块描述自己，进声明和原型，不进程序）；context 的创建和关闭、把手的构造、`GetClassID`、`CKStrdup` / `CKDeletePointer`，种类 `other`。只连到 `FatalStubs` 的成员不加行。构造函数只列三个把手类的，析构函数不列（`CKContext`、声明、原型和描述记录的构造、析构跟着它们的创建函数和类走，不单独成行）。自由函数第一列写 `(global)`。H4 加了 `CKBehaviorPrototype::GetFunction` 一行，并在原有的 `ActivateInput`、`ActivateOutput`、`GetInputParameterValue` 三行的去向后注明把手层的实现。上面的分类数字只数原来的 227 行。
 
 S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBehaviorLink::SetFlags` / `GetFlags` 从“写状态 / 读状态”改成“混在一起”（前者写 IO 的方向位，`CKBehaviorIO.cpp:138-143`；后者清掉链接掩码的两位再把整个参数或进去，`CKBehaviorLink.h:105-109`；两者都会改到程序位）；`CKParameter::MessageDeleteAfterUse` 从“其它”改成“写状态”（它只写用后删除位，§2 已把这一位算作状态）；`CKBehavior::SetFlags` / `ModifyFlags` 的去向写成 `block.set_flags`。其余 77 个编辑类接口的去向和实现一致。
 
@@ -461,7 +461,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 
 **核函数**（`kernel.hpp`）：`KernelFn` 收一个 `BlockContext`，返回 CK 的 `CK_BEHAVIOR_RETURN` 值；调度器只看第 0 位（`CKBehavior::ExecuteFunction`）。登记表按原型 GUID 加版本登记，或按宿主编号登记（§2 函数块的“执行函数”）。解析的是函数块的“执行函数”这一项，不是报出的原型或绑定：宿主编号不为 0 时用宿主函数（同一个 `Kernel` 里同时有原型引用也是宿主编号优先），否则用原型导入的 GUID 和版本查；查不到就是 CK 里没有函数的块：返回 `CKBR_GENERICERROR`，`ACTIVE` 不动。
 
-**`BlockContext`** 是积木块对自己做的 `CKBehavior` 调用，按位置，返回值照 CK：输入输出 IO 的 `IsInputActive` / `ActivateInput` / `IsOutputActive` / `ActivateOutput`；输入参数的读（`GetInputParameterReadDataPtr`、`GetInputParameterValue`）和禁用位；输出参数的读、写（带传播）、写指针（不传播）和禁用位；局部参数的读、写、写指针。位置越界时照 CK：什么都不做、假、空或 `CKERR_INVALIDPARAMETER`。另给出块的把手、按位置的条目把手、值模块（别的参数操作、`DataChanged`）、解释器本身（同步执行别的脚本，“Call Script”）、帧时长和宿主指针。
+**`BlockContext`** 是积木块对自己做的 `CKBehavior` 调用，按位置，返回值照 CK：输入输出 IO 的 `IsInputActive` / `ActivateInput` / `IsOutputActive` / `ActivateOutput`；输入参数的读（`GetInputParameterReadDataPtr`、`GetInputParameterValue`）和禁用位；输出参数的读、写（带传播）、写指针（不传播）和禁用位；局部参数的读、写、写指针。位置越界时照 CK：什么都不做、假、空或 `CKERR_INVALIDPARAMETER`。另给出块的把手、按位置的条目把手、值模块（别的参数操作、`DataChanged`）、解释器本身（同步执行别的脚本，“Call Script”）、帧时长和宿主指针。第二轮 H4 起，把手层里积木块调的同名 `CKBehavior` 成员（`ActivateInput`、`ActivateOutput`、`GetInputParameterValue`）就是在把手对应的条目上建一个 `BlockContext` 做同样的事（`src/ck/behavior.cpp`）；`GetInputParameterValue` 在 CK 里不收缓冲区大小，把手层按值的长度整个拷过去。把手层的 `CKContext::m_BehaviorContext` 是另一份结构，H4 里只写它的 `Behavior`（`reck2::ck::Context::kernel`），帧时长不和这里同步。
 
 **CK 里没定义、这里定下的**（都写在 `interpreter.hpp` 开头）：
 - 列表里的失效把手（CK 删对象时会清掉引用），或者编辑建了它之后状态库还没有 `sync` 的条目（调用者的错）：读它的状态位得到全清，写它被丢掉；这样的链接像 CK 的空链接一样被跳过，这样的行为不入栈、不执行。走法之外的条目有状态，照 CK 触发和执行（第二轮 H2b 起，§8.1、§9）。

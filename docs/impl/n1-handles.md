@@ -154,6 +154,15 @@ flowchart LR
 - `CKBeObject` 的构造和虚函数等到第一个要创建它的地方再做（H3 里 `CKBehavior` 派生自 `CKSceneObject`，没有东西创建 `CKBeObject`）。
 - 完成：每一次过了 `real_gate` 的 Binary Switch 调用，返回值和改动的项与记录相同，零差异；整份图状态的对照仍然是零；被挡下的调用按原因列出；反证（故意激活错的输出）被报出来。带把手层的三个 CI 任务在手写的 `tests/data/binary_switch.trace` 上用真的核函数重放，零差异。
 
+- 结果（H4 实现时）：
+  - 一个 VM：核心新加 `reck2::vm::Vm`（`include/reck2/vm/vm.hpp`，只有头文件）：模块、状态库、类型登记表、核函数登记表、解释器、对象表（`CK_ID` → 条目和把手）各一份。`reck2::ck::Context` 拥有一个 `Vm`（替掉 H3 里它自己的模块和表）；对象表一行里的把手归这一行所有（`std::shared_ptr<void>`，核心不看里面），行被删掉（条目释放、`CK_ID` 之后会给别的对象）时把手跟着销毁，所以把手不会比条目活得久，也不会替一个重新发出去的 `CK_ID` 答话。把手按需建（`Context::behavior`），表里这一行的条目必须正是这个行为条目。重放工具不再有自己的 VM：带把手层构建时用 `Context` 里的那个（`CKCreateContext` 建的），不带时用一个普通的 `Vm`，两种由 `tools/oracle-replay/real_kernels_ck.cpp` / `real_kernels_none.cpp` 二选一编进来；重放自己的源文件不包含 CK 头文件。
+  - 适配：`Context::kernel(CKBEHAVIORFCT)` 把积木块函数变成核函数，照 `CKBehavior::ExecuteFunction`：把共用的 `m_BehaviorContext.Behavior` 设成这个块的把手，调用之后不恢复；统计计数、计时、`__try` 不做。`CKBehaviorPrototype::GetFunction` 是真的。
+  - `CKBehavior::ActivateInput`、`ActivateOutput`、`GetInputParameterValue` 移出 `FatalStubs`（`src/ck/behavior.cpp`）：经把手的 `m_Context`、`m_ID` 找到条目，在这个条目上建一个解释器的 `BlockContext` 做同样的事；`GetInputParameterValue` 按 `CKBehavior.cpp`、`CKParameterIn.h`、`CKParameter(Out).cpp` 的顺序返回错误，再把值整个拷进调用者给的缓冲区（CK 不传大小）。`FatalStubs` 里现在只剩三个把手类的虚函数。
+  - 重放：每个 `RealBlocks` 行一个真核函数（`RealKernels`）。回放核函数照旧先核对这是记录里下一次调用的块，然后问 `real_gate`：原型有真核函数、门放行时跑真核函数，否则照旧写 `c` 行。门只看结构和状态库，不看这次调用的记录；挡下的原因按顺序：执行函数不是原型的（`fn=host`）；输入参数、它的共享链或真来源不在正在执行的根脚本的走法里，分“在别的活着的根脚本的走法里”（状态库里是那个根脚本上一条记录结束时的值，之后外面写的要等它下一条记录的 `x` 行才知道，可能过时）和“不在任何走法里”（轨迹不记它的状态）；真来源是运算的输出（H8 之前不求值）；真来源是不透明类型；真来源的值的长度不等于输入参数类型的默认大小（类型行的 `size`；块把值拷进一个这么大的变量）。真调用前后各取一次这个根脚本的镜像，值变了的项必须正好是这次调用的 `c` 行、值相同，返回值也相同；不同就按原型计数、列出第一处，把调用之前的值和记录的 `c` 行装回去、返回记录的返回值，所以一处错不会引出别的；这条记录也算有差异。工具输出里每个真核函数一行（调用数、真跑数、相同数、不同数、各原因挡下的数），不带把手层的构建不多输出任何一行。
+  - 顺手还的账：`replay.cpp` 拆成 `trace_lines`（行读取，`reck2-proto-check` 也用它）、`structure`（结构块写入、读回、对象表检查）、`replayer.hpp`（记录模型和 `Replayer`）、`replay.cpp`（三遍）、`real.cpp`（门和真调用）；结构块的新条目一建就带着 `CK_ID`（`fill` 失败时不再留下 `CK_ID` 为 0 的条目）；对象表检查在比对之后才计数。拆分和真核函数是一起编的，没有单独编过只拆分的版本；不带把手层的构建（没有真核函数）在两份本机轨迹和两份手写轨迹上的重放输出和拆分之前逐字节相同，带把手层的构建除了新加的 `real:` 行也相同；`reck2-proto-check` 在两份本机轨迹上的输出逐字节相同。
+  - 完成标准（数字只在报告里）：两份本机轨迹上，过了 `real_gate` 的 Binary Switch 调用全部和记录相同，零差异；被挡下的按原因列出（只有“来源不在这个根脚本的走法里”两种）；整份图状态的三遍对照仍然零差异，除了新加的 `real:` 行，输出和这一步之前逐字节相同；不带把手层的构建输出完全不变。反证两次（不进仓库）：让 `ActivateOutput` 激活另一个输出，每一次真调用都报出差异，装回记录之后别的计数不变（镜像差异 0）；让 `GetInputParameterValue` 不拷值（块总看到 TRUE），条件为假的那些调用报出差异，所以两条分支在数据里都出现，读值这一步确实被检验了。CTest `reck2_oracle_replay_real`（三个带把手层的 CI 任务都跑）在手写的 `tests/data/binary_switch.trace` 上要求一次真调用、相同、零差异；`ck_test` 加了一例 Binary Switch 自己的函数经把手跑（条件为假激活输出 1），和一例“把手跟着表里的行销毁”。
+  - 没验证的：真调用改到这个根脚本镜像之外的条目（Binary Switch 只写自己的 IO，没有检查，H5 的 `check_fields` 会比所有由程序决定的字段）；把手的 `m_Name` 在结构重写改名之后不跟着改（没有块读它，字段规则在 H5）；共用的 `m_BehaviorContext` 里只写 `Behavior`，`DeltaTime` 等不和解释器同步（要帧时间的块在 H9）；Linux 上只有编译和手写材料的测试。
+
 ### H5 值经把手读写，和一条小的字段规则
 
 - 候选的块：Streaming Event、Sequencer、Nop、Threshold、Counter（没换函数的实例）、Test、Identity、Parameter Selector、Switch On Parameter。最后的名单由能不能链接决定。
