@@ -414,7 +414,8 @@ int main() {
                   RECK2_CHECK(t, value(e.me) == u32(Owner2));
               });
 
-    suite.run("an entry in two roots has one state; empty and stale positions have no value; only walked entries are read",
+    suite.run("an entry in two roots has one state; empty and stale positions have no value; entries outside every walk "
+              "have state but no mirror lists them",
               [](reck2::test::Suite& t) {
                   Example e;
                   const BehaviorId h = e.m.add_graph({}, "H");
@@ -437,10 +438,10 @@ int main() {
                       return;
                   RECK2_CHECK(t, (*mh)[1].value.empty() && (*mh)[2].value.empty());  // empty, stale
                   RECK2_CHECK(t, (*mh)[4].kind == ItemKind::OperationOutput && !(*mh)[4].entry);
-                  RECK2_CHECK(t, !(*mh)[5].entry && !(*mh)[6].entry && store.param(stray) == nullptr);
+                  RECK2_CHECK(t, !(*mh)[5].entry && !(*mh)[6].entry && store.param(stray) != nullptr);
                   RECK2_CHECK(t, (*mh)[7].kind == ItemKind::BehaviorFlags && (*mh)[7].entry == Ref(e.a));
                   RECK2_CHECK(t, (*mh)[7].value == u32(behavior_flags::Active));
-                  RECK2_CHECK(t, store.link(loose) == nullptr);  // outside every walk (spec section 9)
+                  RECK2_CHECK(t, store.link(loose) && store.link(loose)->countdown == 1);  // outside every walk
                   RECK2_CHECK(t, mirror(e.m, store, e.g)->size() == 21);
 
                   // A behaviour whose parent was freed is a root (CKBehavior::GetParent gives NULL).

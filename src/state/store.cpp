@@ -6,7 +6,6 @@
 #include <utility>
 
 #include "reck2/program/flags.hpp"
-#include "reck2/state/mirror.hpp"
 
 namespace reck2::state {
 
@@ -33,31 +32,6 @@ void put_myself_id(const Module& m, const program::Param& p, std::vector<std::ui
         value[i] = static_cast<std::uint8_t>(object >> (8 * i));
 }
 
-// The kind of entry a walk position holds. A decoded list keeps references
-// as the file has them, so a position can name an entry of another kind;
-// such an entry is not reached there.
-Kind expected_kind(ItemKind k) {
-    switch (k) {
-    case ItemKind::BehaviorFlags:
-    case ItemKind::GraphBookkeeping:
-        return Kind::Behavior;
-    case ItemKind::InputIo:
-    case ItemKind::OutputIo:
-        return Kind::Io;
-    case ItemKind::Link:
-        return Kind::Link;
-    case ItemKind::LocalParam:
-    case ItemKind::OutputParam:
-    case ItemKind::OperationOutput:
-        return Kind::Param;
-    case ItemKind::InputParam:
-    case ItemKind::TargetParam:
-    case ItemKind::OperationInput:
-        return Kind::ParamIn;
-    }
-    return Kind::Prototype;  // not reached
-}
-
 }  // namespace
 
 // The state a new entry starts with (graph-bytecode.md 8.1): every state bit
@@ -76,7 +50,6 @@ void Store::sync(const Module& m, const ParamInit& init) {
         const program::Ref e = m.entry(i);
         const std::optional<Kind> kind = m.kind(e);
         Entry& s = entries_[i];
-        s.reached = false;
         if (!kind || *kind == Kind::Prototype) {
             if (s.live)
                 s = Entry{};  // freed: its state goes with it
@@ -98,12 +71,6 @@ void Store::sync(const Module& m, const ParamInit& init) {
     }
 
     std::erase_if(roots_, [&m](program::BehaviorId r) { return !m.behavior(r); });
-    for (const program::BehaviorId root : roots_) {
-        for (const ItemRef& item : walk(m, root)) {
-            if (m.kind(item.entry) == expected_kind(item.kind))
-                entries_[item.entry.index].reached = true;
-        }
-    }
 }
 
 bool Store::add_script(const Module& m, program::BehaviorId root, const ParamInit& init) {
@@ -131,8 +98,6 @@ bool Store::restore(const Store& saved) {
         if (a.live != b.live || (a.live && (a.kind != b.kind || a.generation != b.generation)))
             return false;
     }
-    // Reach is not state: it comes from the program at the last sync and
-    // stays as it is.
     for (std::size_t i = 0; i < entries_.size(); ++i) {
         Entry& to = entries_[i];
         const Entry& from = saved.entries_[i];
@@ -149,22 +114,13 @@ bool Store::restore(const Store& saved) {
     return true;
 }
 
-const Store::Entry* Store::any(program::Ref ref, Kind kind) const {
+const Store::Entry* Store::find(program::Ref ref, Kind kind) const {
     if (ref.index >= entries_.size())
         return nullptr;
     const Entry& s = entries_[ref.index];
     if (!s.live || s.kind != kind || s.generation != ref.generation)
         return nullptr;
     return &s;
-}
-
-Store::Entry* Store::any(program::Ref ref, Kind kind) {
-    return const_cast<Entry*>(std::as_const(*this).any(ref, kind));
-}
-
-const Store::Entry* Store::find(program::Ref ref, Kind kind) const {
-    const Entry* s = any(ref, kind);
-    return s && s->reached ? s : nullptr;
 }
 
 Store::Entry* Store::find(program::Ref ref, Kind kind) {
@@ -256,12 +212,12 @@ bool Store::set_value_raw(program::ParamId id, std::span<const std::uint8_t> byt
 }
 
 void Store::clear_in_delayed_list(program::LinkId link) {
-    if (Entry* s = any(link, Kind::Link))
+    if (Entry* s = find(link, Kind::Link))
         s->link.old_flags &= ~link_old_flags::InDelayedList;
 }
 
 void Store::remove_delayed(program::BehaviorId graph, program::LinkId link) {
-    Entry* s = any(graph, Kind::Behavior);
+    Entry* s = find(graph, Kind::Behavior);
     if (!s)
         return;
     std::vector<program::LinkId>& delayed = s->behavior.delayed;
@@ -270,12 +226,12 @@ void Store::remove_delayed(program::BehaviorId graph, program::LinkId link) {
 }
 
 void Store::reset_value(program::ParamId p, std::span<const std::uint8_t> bytes) {
-    if (Entry* s = any(p, Kind::Param))
+    if (Entry* s = find(p, Kind::Param))
         assign_value(s->param.value, bytes);
 }
 
 void Store::write_myself(const Module& m, program::ParamId local) {
-    Entry* s = any(local, Kind::Param);
+    Entry* s = find(local, Kind::Param);
     const program::Param* p = m.param(local);
     if (s && p)
         put_myself_id(m, *p, s->param.value);

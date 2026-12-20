@@ -11,14 +11,14 @@
 // a freed one loses its state. The rules by which an edit changes the state
 // of existing entries are in edits.hpp.
 //
-// Until the scheduler stops skipping them (n1-handles.md H2b), the readers
-// below only see the state of an entry that a registered root's walk (the
-// walk of the graph state mirror, mirror.hpp) reaches at a position of its
-// kind, as of the last sync. Every other entry reads as one without state:
-// a link RemoveSubBehaviorLink left in an IO's list, a walked link whose end
-// IO and its owner RemoveSubBehavior(int) took out of the children list, and
-// what such links lead to. The scheduler skips them (spec sections 8.4 and
-// 9). The state is kept all the same, and the rules of edits.hpp write it.
+// The readers below see the state of every live entry, whether a registered
+// root's walk reaches it or not (n1-handles.md H2b): a link
+// RemoveSubBehaviorLink left in an IO's list, a behaviour RemoveSubBehavior
+// took out of a children list while a link still leads to it, a parameter
+// only referenced from outside a walk. The walks only decide what a graph
+// state mirror lists and in which order (mirror.hpp). An entry reads as one
+// without state only when the handle is empty, stale or of another kind, or
+// the store was not synced since the edit that created it.
 //
 // Addresses: a parameter's value stays where it is until its size changes or
 // the entry is freed; creating other entries, registering roots, sync and a
@@ -100,30 +100,29 @@ using ParamInit = std::function<InitialValue(program::ParamId, const program::Pa
 class Store {
 public:
     // Brings the store level with the module: every live entry without state
-    // gets its initial state (initial_state in store.cpp), the state of every
-    // freed entry goes, and the reach of the registered roots' walks is taken
-    // again. `init` gives the values of the new parameters. Call it after
+    // gets its initial state (see sync in store.cpp), the state of every
+    // freed entry goes, and the registered roots whose entry was freed are
+    // forgotten. `init` gives the values of the new parameters. Call it after
     // every edit of the module.
     void sync(const program::Module& m, const ParamInit& init = {});
 
-    // Registers a root script, whose walk then makes its entries readable,
-    // and syncs. False, and nothing changes, when `root` is not a valid
-    // behaviour, has a live parent (itself included), or is registered
-    // already. A deleted parent counts as none (CKBehavior::GetParent). A
-    // registered root stays registered until its entry is freed.
+    // Registers a root script, whose graph state mirror can then be taken
+    // (mirror.hpp), and syncs. False, and nothing changes, when `root` is not
+    // a valid behaviour, has a live parent (itself included), or is
+    // registered already. A deleted parent counts as none
+    // (CKBehavior::GetParent). A registered root stays registered until its
+    // entry is freed.
     bool add_script(const program::Module& m, program::BehaviorId root, const ParamInit& init = {});
     bool has_script(program::BehaviorId root) const;
 
     // Puts back the state of a copy of this store, in place: a value of the
     // same size keeps its address. False, and nothing changes, when the copy
     // has other entries (another number, kind or generation with state) or
-    // other registered roots. Which entries the walks reach stays as of this
-    // store's last sync (it comes from the program, not from the copy).
+    // other registered roots.
     bool restore(const Store& saved);
 
     // State of one entry; nullptr when the handle is empty, stale, of another
-    // kind, or no registered root's walk reached the entry at the last sync
-    // (see the head of this file).
+    // kind, or the entry is newer than the last sync.
     const BehaviorState* behavior(program::BehaviorId id) const;
     BehaviorState* behavior(program::BehaviorId id);
     const std::uint32_t* io(program::IoId id) const;
@@ -151,9 +150,8 @@ public:
     bool set_value_raw(program::ParamId id, std::span<const std::uint8_t> bytes);
 
     // The state parts of edits (edits.hpp calls them; graph-bytecode.md 8.1).
-    // They write the entry's state whether a walk reaches it or not; an entry
-    // without state (a stale handle, or one the store was not synced with)
-    // is left alone.
+    // An entry without state (a stale handle, or one the store was not synced
+    // with) is left alone.
     //
     // CKBehavior::AddSubBehaviorLink clears CKBL_OLD_IN_DELAYED_LIST on the
     // link (CKBehavior.cpp), before AddIfNotHere, so also on a link the graph
@@ -178,8 +176,7 @@ public:
 private:
     // The state of one entry number. Only the record of its kind is used.
     struct Entry {
-        bool live = false;     // has state
-        bool reached = false;  // a registered root's walk reached it at the last sync
+        bool live = false;  // has state
         program::Kind kind = program::Kind::Behavior;
         std::uint32_t generation = 0;
         BehaviorState behavior;
@@ -191,11 +188,7 @@ private:
         bool operator==(const Entry&) const = default;
     };
 
-    // The entry's state, reached or not; nullptr when it has none.
-    const Entry* any(program::Ref ref, program::Kind kind) const;
-    Entry* any(program::Ref ref, program::Kind kind);
-    // The entry's state when a registered root's walk reached it (H2b drops
-    // this condition).
+    // The entry's state; nullptr when it has none.
     const Entry* find(program::Ref ref, program::Kind kind) const;
     Entry* find(program::Ref ref, program::Kind kind);
 

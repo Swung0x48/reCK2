@@ -107,6 +107,9 @@ flowchart LR
   - 编辑规则在 `include/reck2/state/edits.hpp`（`AddSubBehaviorLink`、`RemoveSubBehaviorLink` 两种、`CKParameter::SetType`、`SetAsMyselfParameter`、`CKParameterLocal::SetOwner`、`CKBehavior::SetOwner`），状态那一半是 `Store` 上的具名函数，`SetType` 的决定是 `TypeRegistry::retype`（类型另记它的类）。还没有状态规则的编辑列在 §8.1。
   - 地址：状态记录放在只在末尾增长的 `std::deque` 里，所以记录不动；值的字节不动靠的是同样大小原地写；模块的条目也改放在 `std::deque` 里，名字不随别的条目的创建移动。`Values::data_changed` 每一步按位置重新读去向列表，`copy_value` 不在复制函数之后再读模块里的条目。
   - 重放工具：每个结构块都核对别的已经装好的根脚本的镜像装前装后相同（代替第一轮的重建）。
+- 结果（H2b 实现时）：
+  - `Store` 的 `find` 里“登记过的根脚本的走法走到”这个条件和记它的字段一起去掉了：每个活着的条目的状态，调度器、值模块和镜像都读得到。读起来没有状态的只剩空把手、失效把手、种类不对的把手和上次 `sync` 之后才建的条目；登记根脚本只决定能不能取它的镜像。规格 §8.1、§8.3、§8.4、§9 和 [`../spec/oracle-trace.md`](../spec/oracle-trace.md) 里游离条目的说法跟着改了。
+  - **这次提交改了调度器的行为，只有单元测试覆盖**：`interp_test` 新加一例（按 `CKBehavior.cpp` 的 `FindNextBehaviorsToExecute`、`CheckIOsActivation` 写的期望）：`RemoveSubBehaviorLink` 留在起点 IO 列表里的链接被触发；`RemoveSubBehavior` 拿掉的块，有链接到它时被激活、压栈、执行；只经 `CheckIOsActivation` 到它时只设 ACTIVE、不压栈。`state_test` 里断言旧规则的两处改成新规则（走法之外的链接和参数有状态，镜像照旧不列它们）。两份轨迹的重放输出和 H2b 之前逐字节相同；把跳过临时放回去，新的一例失败，重放仍然零差异：这两份数据里没有这样的条目。
 
 ### H3 构建形状和第一个声明（要头文件和积木块源码作构建输入）
 

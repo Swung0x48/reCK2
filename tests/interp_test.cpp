@@ -11,8 +11,10 @@
 
 #include "reck2/interp/interpreter.hpp"
 #include "reck2/interp/kernel.hpp"
+#include "reck2/program/edit.hpp"
 #include "reck2/program/flags.hpp"
 #include "reck2/program/program.hpp"
+#include "reck2/state/edits.hpp"
 #include "reck2/state/mirror.hpp"
 #include "reck2/state/store.hpp"
 #include "reck2/value/types.hpp"
@@ -353,6 +355,39 @@ int main() {
                   RECK2_CHECK(t, found == 1);
                   RECK2_CHECK(t, vm.frame() == "A C");
                   RECK2_CHECK(t, (vm.flags(b) & bf::Active) == 0);  // B itself never ran
+              });
+
+    suite.run("2.3 / 2.2 outside every walk: a link RemoveSubBehaviorLink left in an IO's list fires, a block "
+              "RemoveSubBehavior took out runs when a link reaches it, or only goes active from CheckIOsActivation",
+              [](reck2::test::Suite& t) {
+                  Vm vm;
+                  const BehaviorId a = vm.block(vm.script, "A", 0, 1, pass);
+                  const BehaviorId b = vm.block(vm.script, "B", 0, 1, pass);
+                  const BehaviorId c = vm.block(vm.script, "C", 0, 1, pass);
+                  const BehaviorId d = vm.block(vm.script, "D", 0, 1, pass);
+                  vm.link(vm.script, vm.in(vm.script), vm.in(a));
+                  const LinkId ab = vm.link(vm.script, vm.out(a), vm.in(b));
+                  vm.link(vm.script, vm.out(a), vm.in(d));
+                  vm.link(vm.script, vm.in(vm.script), vm.in(c));
+                  vm.start();
+                  // AB leaves the graph's links but stays in A.out's
+                  // (CKBehavior::RemoveSubBehaviorLink); C and D leave the
+                  // children, their links stay (CKBehavior::RemoveSubBehavior).
+                  const bool edited = reck2::state::remove_sub_behavior_link(vm.m, vm.store, vm.script, ab) == ab &&
+                                      reck2::program::remove_sub_behavior(vm.m, vm.script, c) == c &&
+                                      reck2::program::remove_sub_behavior(vm.m, vm.script, d) == d;
+                  vm.store.sync(vm.m);
+                  if (!RECK2_CHECK(t, edited))
+                      return;
+                  // FindNextBehaviorsToExecute walks A.out's links in order:
+                  // B, then D on top of it (2.3, LIFO among equals). Neither
+                  // is in a children list. CheckIOsActivation activates C's
+                  // input and sets C ACTIVE, but only children are pushed.
+                  RECK2_CHECK(t, vm.frame() == "A D B");
+                  RECK2_CHECK(t, vm.store.link(ab) &&
+                                     (vm.store.link(ab)->old_flags & link_old_flags::TriggeredThisFrame) != 0);
+                  RECK2_CHECK(t, (vm.flags(c) & bf::Active) != 0 && vm.active(vm.in(c)));
+                  RECK2_CHECK(t, (vm.flags(d) & (bf::Active | bf::Reserved0)) == 0);
               });
 
     suite.run("2.9 flags: next-frame requests, LAUNCHEDONCE, Activate resets on a zero flag word",

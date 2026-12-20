@@ -11,12 +11,20 @@
 // one root script at a time.
 //
 // What CK leaves undefined is defined here, and listed in the spec:
-// - an entry without state in the store (no root's walk reached it, spec
-//   sections 8.1 and 9): reads see all state bits clear, writes to it are
-//   dropped; a link without state is passed over as CK passes over a NULL
-//   one, and a behaviour without state is never queued and never executed
-//   (execute returns Ok and does nothing). CK would fire such a link and run
-//   such a behaviour;
+// - a stale handle in a list (CK clears references when it deletes an
+//   object), or an entry the store was not synced with after the edit that
+//   created it (a caller error): reads see all state bits clear, writes to
+//   it are dropped; such a link is passed over as CK passes over a NULL one,
+//   and such a behaviour is never queued and never executed (execute returns
+//   Ok and does nothing). Entries outside every walk have state and run as
+//   in CK (spec sections 8.1 and 9), except for the bound below;
+// - the iterator stack has no capacity: it grows as needed. CK's buffer
+//   m_BehaviorIterators holds as many entries as the graph had children at
+//   a CheckIOsActivation (it only grows), and FindNextBehaviorsToExecute
+//   inserts without a bound check (CKBehavior.cpp, both functions).
+//   Children alone never exceed it (RESERVED0 keeps each on the stack
+//   once); queued non-children can make the stack deeper, and CK then
+//   writes past the buffer;
 // - a behaviour whose USEFUNCTION flag disagrees with its kind: a function
 //   block without USEFUNCTION runs as a graph without graph data (CK
 //   dereferences NULL) and does nothing; a graph with USEFUNCTION runs as a
@@ -28,7 +36,11 @@
 //   as in CK: the inner call rebuilds the shared iterator stack;
 // - reset reaches each behaviour once per call (CK recurses into a cycle of
 //   children until the stack overflows; a behaviour reached twice without a
-//   cycle ends the same either way).
+//   cycle ends the same either way);
+// - a kernel must not fault or throw. CK on MSVC wraps the block function
+//   in __try/__except and turns an SEH exception into CKBR_OK
+//   (CKBehavior::ExecuteFunction); that is not done here. A null function
+//   in the registry counts as no function.
 
 #include <cstddef>
 #include <cstdint>

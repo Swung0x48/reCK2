@@ -11,7 +11,8 @@
 // beyond the calls in progress.
 //
 // What CK leaves undefined is defined here, and listed in the spec:
-// - a parameter without state in the store (no root's walk reached it):
+// - a parameter without state in the store (the store was not synced with
+//   the edit that created it; a parameter outside every walk has state):
 //   reads give nothing, writes are refused with NotInitialized and do not
 //   change it; CopyValue still evaluates a source flagged as an operation
 //   output first, in CK's order (IsCompatibleWith, Update, copy function);

@@ -346,9 +346,9 @@ struct Installed {
 // program fields are written whole from the line, so every list goes in
 // exactly as CK held it; no edit operation runs and nothing is re-sorted. An
 // X object the table does not have becomes a floating entry of its class's
-// kind (no walk reaches it, so its state is not read; a class no kind stands
-// for is a NULL reference). The store gives the new entries their state at
-// the next sync.
+// kind (no walk reaches it, so no mirror lists it and the file records no
+// state of it; a class no kind stands for is a NULL reference). The store
+// gives the new entries their state at the next sync, floating ones too.
 class StructureWriter {
 public:
     StructureWriter(Vm& vm, Summary& s, const interp::KernelFn& kernel,

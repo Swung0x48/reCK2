@@ -37,7 +37,8 @@ std::int32_t priority(const program::Module& m, BehaviorId b) {
 }  // namespace
 
 // --- state access: one place for the rule on entries without state ---------
-// An entry no root's walk reached has no state (spec sections 8.1, 9): its
+// Every live entry has state, in a walk or not (spec section 8.1). Only a
+// stale handle, or an entry the store was not synced with, has none: its
 // state bits read as clear and writes to them are dropped.
 
 std::uint32_t Interpreter::state_flags(BehaviorId b) const {
