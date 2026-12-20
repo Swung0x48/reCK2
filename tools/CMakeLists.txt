@@ -96,4 +96,16 @@ if(RECK2_CK)
         COMMAND reck2-oracle-replay ${PROJECT_SOURCE_DIR}/tests/data/calculator.trace)
     set_tests_properties(reck2_oracle_replay_calculator PROPERTIES PASS_REGULAR_EXPRESSION
         "real: \"Calculator\" [^\n]*: 3 replayed calls, 2 run real, 2 same, 0 different; kept on the replay kernel: function not listed 0, own state lost 1,.*2 blocks keep state the trace does not record, 1 lost it.*RESULT: ZERO-DIFFERENCES")
+
+    # Parameter operations (n1-handles.md H8). Root 0: Identity copies an
+    # input whose source is an Addition of two locals, so reading it
+    # evaluates the operation, bound at load to the operation library's
+    # function. Root 1: an Op block, whose load callback stores the function
+    # of its locals' GUID (Multiplication) and which then runs it. Root 2:
+    # the same Identity reading a Random operation, which draws from the C
+    # runtime and so is bound to the playback function instead.
+    add_test(NAME reck2_oracle_replay_operation
+        COMMAND reck2-oracle-replay ${PROJECT_SOURCE_DIR}/tests/data/operation.trace)
+    set_tests_properties(reck2_oracle_replay_operation PROPERTIES PASS_REGULAR_EXPRESSION
+        "real: \"Op\" [^\n]*: 1 replayed calls, 1 run real, 1 same, 0 different.*real: \"Identity\" [^\n]*: 2 replayed calls, 2 run real, 2 same, 0 different.*ops: 1 operations bound to the playback function, 0 to none[^\n]*1 playback evaluations, 2 operation outputs changed as the record \\(explained by a fetch; 1 by a real operation function\\), 0 not.*bound to a real operation function: CKFloatAddFloatFloat 1;.*RESULT: ZERO-DIFFERENCES")
 endif()

@@ -1,5 +1,5 @@
 // Construction of the handle objects: CKObject, CKSceneObject, CKBehavior
-// (n1-handles.md H3). What is true from construction: m_Context and m_Name;
+// (n1-handles.md H3), CKParameterOperation (H8). What is true from construction: m_Context and m_Name;
 // the context then writes the fields the program decides (the field rule at
 // the head of include/reck2/ck/context.hpp). The virtual functions no step
 // needs yet are in fatal_stubs.cpp.
@@ -14,6 +14,7 @@
 CK_CLASSID CKObject::m_ClassID = CKCID_OBJECT;
 CK_CLASSID CKSceneObject::m_ClassID = CKCID_SCENEOBJECT;
 CK_CLASSID CKBehavior::m_ClassID = CKCID_BEHAVIOR;
+CK_ID CKParameterOperation::m_ClassID = CKCID_PARAMETEROPERATION;  // the header declares it a CK_ID
 
 // CKGlobals.cpp CKStrdup / CKDeletePointer: a NULL string stays NULL, and
 // what CKStrdup allocates is freed as a byte array.
@@ -78,4 +79,23 @@ CKBehavior::~CKBehavior() = default;
 
 CK_CLASSID CKBehavior::GetClassID() {
     return m_ClassID;
+}
+
+// CKParameterOperation.cpp, the constructor without Reconstruct: no
+// parameters, no owner, no function. The context writes the fields the
+// program decides (the field rule).
+CKParameterOperation::CKParameterOperation(CKContext* Context, CKSTRING name)
+    : CKObject(Context, name),
+      m_In1(nullptr),
+      m_In2(nullptr),
+      m_Out(nullptr),
+      m_Owner(nullptr),
+      m_OperationGuid(),
+      m_OperationFunction(nullptr),
+      m_HasOperationFunction(FALSE) {}
+
+CKParameterOperation::~CKParameterOperation() = default;
+
+CK_CLASSID CKParameterOperation::GetClassID() {
+    return static_cast<CK_CLASSID>(m_ClassID);
 }

@@ -231,6 +231,7 @@ int main() {
                   if (!RECK2_CHECK(t, store.add_script(m, g, ty.init())))
                       return;
                   Values v(m, store, ty.reg);
+                  v.bind(op);
                   const Bytes hi{'h', 'i', 0};
                   RECK2_CHECK(t, v.set_value(p, hi.data(), 3) == Result::Ok);
                   RECK2_CHECK(t, bytes(v.read(q)) == hi);
@@ -294,6 +295,8 @@ int main() {
                   if (!RECK2_CHECK(t, store.add_script(m, g, ty.init())))
                       return;
                   Values v(m, store, ty.reg);
+                  for (const OperationId op : {count, twice, idle})
+                      v.bind(op);
 
                   RECK2_CHECK(t, as_u32(v.read(pin)) == 1 + 2 && counted == 2);
                   RECK2_CHECK(t, as_u32(v.read(copy)) == 3);  // the evaluation wrote the destination
@@ -308,7 +311,8 @@ int main() {
                   RECK2_CHECK(t, as_u32(v.read(m.operation(idle)->out, false)) == 0);
               });
 
-    suite.run("operation lookup: swapped inputs, parent types, and no function copies In1 (3, Parameter operations)",
+    suite.run("operation lookup at binding: swapped inputs, parent types, no function copies In1; the binding "
+              "stays until the next bind (3, Parameter operations)",
               [](reck2::test::Suite& t) {
                   Types ty;
                   ParamInId first;
@@ -335,12 +339,20 @@ int main() {
                   if (!RECK2_CHECK(t, store.add_script(m, g, ty.init())))
                       return;
                   Values v(m, store, ty.reg);
+                  for (const OperationId op : {sub, twice, none})
+                      v.bind(op);
                   RECK2_CHECK(t, v.evaluate(sub) == Result::Ok && first == m.operation(sub)->in2);
                   RECK2_CHECK(t, v.evaluate(twice) == Result::Ok && first == m.operation(twice)->in1);
                   const Bytes x = u32(42);
                   store.set_value_raw(src, x);
                   RECK2_CHECK(t, v.evaluate(none) == Result::NotInitialized);
                   RECK2_CHECK(t, bytes(v.read(m.operation(none)->out, false)) == x);
+                  // A function registered later reaches the operation only at its next bind.
+                  ty.reg.add_operation(Count, Float, Float, Float, [&first](Values&, ParamId, ParamInId in1, ParamInId) {
+                      first = in1;
+                  });
+                  RECK2_CHECK(t, v.evaluate(none) == Result::NotInitialized);
+                  RECK2_CHECK(t, v.bind(none) && v.evaluate(none) == Result::Ok && first == m.operation(none)->in1);
                   // An input with a type other than CKPGUID_NONE and no source: no call.
                   first = {};
                   m.set_source_raw(m.operation(twice)->in2, {});

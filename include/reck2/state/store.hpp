@@ -82,6 +82,18 @@ struct ParamState {
     bool operator==(const ParamState&) const = default;
 };
 
+// CKParameterOperation's binding (m_OperationFunction, m_HasOperationFunction):
+// the function CKParameterOperation::Update found, by its number in the VM's
+// type registry (value::TypeRegistry::add_operation; 0: none, as a new
+// operation has), and whether it is called with the inputs swapped. Not in
+// any mirror: CK writes it at load and Reconstruct, never in a file.
+struct OperationState {
+    std::uint32_t function = 0;
+    bool swapped = false;
+
+    bool operator==(const OperationState&) const = default;
+};
+
 // The value a new parameter starts with, as the caller knows it (the
 // parameter type table is not part of this module): CKParameter::m_Buffer,
 // m_Size bytes in CK's layout.
@@ -133,6 +145,8 @@ public:
     std::uint32_t* param_in(program::ParamInId id);
     const ParamState* param(program::ParamId id) const;
     std::uint32_t* param_flags(program::ParamId id);
+    const OperationState* operation(program::OperationId id) const;
+    OperationState* operation(program::OperationId id);
 
     // A parameter's value bytes; nullopt when it has no state.
     std::optional<std::span<const std::uint8_t>> value(program::ParamId id) const;
@@ -184,6 +198,7 @@ private:
         LinkState link;
         std::uint32_t param_in = 0;  // state bits of the input's m_ObjectFlags (DISABLED)
         ParamState param;
+        OperationState operation;
 
         bool operator==(const Entry&) const = default;
     };

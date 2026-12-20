@@ -252,14 +252,47 @@ void Values::update(ParamId out) {
         evaluate(op);
 }
 
+namespace {
+
+// The GUID CKParameterIn::GetGUID reports for an input of an operation
+// (CKParameterOperation::Update, DoOperation): CKPGUID_NONE for a missing
+// parameter, the zero GUID for an unregistered type (a NULL m_ParamType).
+Guid reported_in(const program::Module& m, const TypeRegistry& types, ParamInId in) {
+    const program::ParamIn* p = m.param_in(in);
+    return p ? types.reported(p->type) : GuidNone;
+}
+
+}  // namespace
+
+// CKParameterOperation::Update (CKParameterOperation.cpp), the lookup:
+// GetOperationFunction for (out, in1, in2), else for (out, in2, in1), which
+// DoOperation then calls with the inputs swapped. The names, owners and the
+// operation-output flag Update also writes are program fields
+// (program::update_operation).
+bool Values::bind(program::OperationId op) {
+    const program::Operation* o = m_.operation(op);
+    state::OperationState* s = store_.operation(op);
+    if (!o || !s)
+        return false;
+    const Guid g1 = reported_in(m_, types_, o->in1);
+    const Guid g2 = reported_in(m_, types_, o->in2);
+    const program::Param* out = m_.param(o->out);
+    const Guid gout = out ? types_.reported(out->type) : GuidNone;
+    s->function = types_.find_operation(o->operation, gout, g1, g2);
+    s->swapped = false;
+    if (!s->function) {
+        s->function = types_.find_operation(o->operation, gout, g2, g1);
+        s->swapped = s->function != 0;
+    }
+    return true;
+}
+
 // CKParameterOperation::DoOperation (CKParameterOperation.cpp), with the
-// function lookup of CKParameterOperation::Update: GetOperationFunction for
-// (out, in1, in2), else for (out, in2, in1), which calls the function with the
-// inputs swapped. A missing parameter reports CKPGUID_NONE, an unregistered
-// type the zero GUID (GetGUID with a NULL m_ParamType).
+// function and the swap Update bound (bind).
 Result Values::evaluate(program::OperationId op) {
     const program::Operation* o = m_.operation(op);
-    if (!o)
+    const state::OperationState* s = store_.operation(op);
+    if (!o || !s)
         return Result::InvalidParameter;
     if (!enter(op))
         return Result::NotInitialized;
@@ -268,16 +301,8 @@ Result Values::evaluate(program::OperationId op) {
     const ParamInId in1 = m_.param_in(o->in1) ? o->in1 : ParamInId{};
     const ParamInId in2 = m_.param_in(o->in2) ? o->in2 : ParamInId{};
     const ParamId out = m_.param(o->out) ? o->out : ParamId{};
-    const Guid g1 = in1 ? types_.reported(m_.param_in(in1)->type) : GuidNone;
-    const Guid g2 = in2 ? types_.reported(m_.param_in(in2)->type) : GuidNone;
-    const Guid gout = out ? types_.reported(m_.param(out)->type) : GuidNone;
-
-    bool swapped = false;
-    const OperationFn* fn = types_.find_operation(o->operation, gout, g1, g2);
-    if (!fn) {
-        fn = types_.find_operation(o->operation, gout, g2, g1);
-        swapped = fn != nullptr;
-    }
+    const bool swapped = s->swapped;
+    const OperationFn* fn = types_.operation_function(s->function);
 
     if (!fn) {
         // No function: copy In1's real source into Out, with update.
@@ -288,9 +313,9 @@ Result Values::evaluate(program::OperationId op) {
         }
         return Result::NotInitialized;
     }
-    if (in1 && g1 != GuidNone && !real_source(in1))
+    if (in1 && reported_in(m_, types_, in1) != GuidNone && !real_source(in1))
         return Result::NotInitialized;
-    if (in2 && g2 != GuidNone && !real_source(in2))
+    if (in2 && reported_in(m_, types_, in2) != GuidNone && !real_source(in2))
         return Result::NotInitialized;
 
     if (swapped)

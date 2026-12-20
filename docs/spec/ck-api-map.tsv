@@ -97,7 +97,7 @@ CKBehavior	GetLocalParameter	int pos	sread	the local parameter's handle (src/ck/
 CKBehavior	RemoveLocalParameter	int pos	edit	param.remove
 CKBehavior	AddLocalParameter	CKParameterLocal *loc	edit	param.add
 CKBehavior	GetLocalParameterPosition	CKParameterLocal *	sread	
-CKBehavior	GetLocalParameterCount		sread	
+CKBehavior	GetLocalParameterCount		sread	(handle: src/ck/behavior.cpp)
 CKBehavior	GetLocalParameterValue	int pos, void *buf	read	value (handle: through the parameter's GetValue)
 CKBehavior	SetLocalParameterValue	int pos, const void *buf, int size = 0	write	value (handle: through the parameter's SetValue)
 CKBehavior	GetLocalParameterWriteDataPtr	int pos	ptr	value, no propagation
@@ -283,3 +283,8 @@ CKBehaviorPrototype	GetGuid		decl	prototype GUID
 CKBehaviorPrototype	GetApplyToClassID		decl	prototype class
 CKBehaviorPrototype	GetBehaviorFlags		decl	prototype behaviour flags
 CKBehaviorPrototype	GetBehaviorCallbackFct		decl	prototype callback
+CKParameterOperation	CKParameterOperation	CKContext *Context, CKSTRING name = NULL	other	handle of an operation entry: m_In1, m_In2, m_Out, m_Owner, m_OperationGuid by the field rule (Context::sync)
+CKParameterOperation	GetClassID		other	class id constant
+CKParameterManager	RegisterOperationType	CKGUID OpCode, CKSTRING name	other	the context's operation types (Context::add_operation_type)
+CKParameterManager	RegisterOperationFunction	CKGUID operation, CKGUID type_paramres, CKGUID type_param1, CKGUID type_param2, CK_PARAMETEROPERATION op	other	value::TypeRegistry::add_operation, the CK function kept by number (Context::add_operation_function)
+CKParameterManager	GetOperationFunction	CKGUID operation, CKGUID type_paramres, CKGUID type_param1, CKGUID type_param2	sread	value::TypeRegistry::find_operation, the CK function of the number

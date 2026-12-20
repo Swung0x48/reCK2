@@ -100,27 +100,41 @@ Retype TypeRegistry::retype(Guid from, Guid to, const program::ClassHierarchy& c
     return Retype::Reset;
 }
 
-void TypeRegistry::add_operation(Guid operation, Guid res, Guid p1, Guid p2, OperationFn fn) {
-    operations_[{key(operation), key(p1), key(p2), key(res)}] = std::move(fn);
+std::uint32_t TypeRegistry::add_operation(Guid operation, Guid res, Guid p1, Guid p2, OperationFn fn) {
+    const std::uint32_t number = add_function(std::move(fn));
+    operations_[{key(operation), key(p1), key(p2), key(res)}] = number;
+    return number;
+}
+
+std::uint32_t TypeRegistry::add_function(OperationFn fn) {
+    functions_.push_back(std::move(fn));
+    return static_cast<std::uint32_t>(functions_.size());
+}
+
+const OperationFn* TypeRegistry::operation_function(std::uint32_t number) const {
+    if (number == 0 || number > functions_.size() || !functions_[number - 1])
+        return nullptr;
+    return &functions_[number - 1];
 }
 
 // CKParameterManager::GetOperationFunction, step by step: the exact entry
 // (tree order p1, p2, result), then the parents in CK's seven combinations, in
-// CK's order, each a full recursive lookup.
-const OperationFn* TypeRegistry::find_operation(Guid operation, Guid res, Guid p1, Guid p2) const {
+// CK's order, each a full recursive lookup. An entry whose function is empty
+// counts as none (CK's cell with a NULL Operation).
+std::uint32_t TypeRegistry::find_operation(Guid operation, Guid res, Guid p1, Guid p2) const {
     // CK returns at once for an operation that was never registered
     // (OperationGuidToCode < 0); this also spares the fallback walk.
     const auto first = operations_.lower_bound({key(operation), 0, 0, 0});
     if (first == operations_.end() || std::get<0>(first->first) != key(operation))
-        return nullptr;
+        return 0;
     const auto it = operations_.find({key(operation), key(p1), key(p2), key(res)});
-    if (it != operations_.end() && it->second)
-        return &it->second;
+    if (it != operations_.end() && operation_function(it->second))
+        return it->second;
 
     const std::optional<Guid> pr = parent(res);
     const std::optional<Guid> pp1 = parent(p1);
     const std::optional<Guid> pp2 = parent(p2);
-    const OperationFn* f = nullptr;
+    std::uint32_t f = 0;
     if (pp1 && pp2 && pr && (f = find_operation(operation, *pr, *pp1, *pp2)))
         return f;
     if (pp1 && pp2 && (f = find_operation(operation, res, *pp1, *pp2)))
@@ -135,7 +149,7 @@ const OperationFn* TypeRegistry::find_operation(Guid operation, Guid res, Guid p
         return f;
     if (pr)
         return find_operation(operation, *pr, p1, p2);
-    return nullptr;
+    return 0;
 }
 
 }  // namespace reck2::value

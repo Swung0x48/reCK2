@@ -71,6 +71,11 @@ std::optional<std::uint32_t> RealKernels::callback_mask(program::PrototypeId imp
     return mask ? std::optional<std::uint32_t>(static_cast<std::uint32_t>(*mask)) : std::nullopt;
 }
 
+RealOperation RealKernels::operation(std::uint32_t number) const {
+    const ck::RealOperation* listed = ck::real_operation(ck::context_of(*impl_->context).operation_of(number));
+    return {listed ? listed->name : "", listed ? listed->ready : nullptr};
+}
+
 void RealKernels::sync() {
     ck::context_of(*impl_->context).sync();
 }

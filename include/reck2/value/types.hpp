@@ -8,6 +8,7 @@
 // Spec: docs/spec/graph-bytecode.md section 8.3.
 
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <optional>
@@ -123,13 +124,24 @@ public:
 
     // CKParameterManager::RegisterOperationFunction, without the separate
     // RegisterOperationType step: registers (or replaces) the function for an
-    // operation and the result and input types.
-    void add_operation(program::Guid operation, program::Guid res, program::Guid p1, program::Guid p2,
-                       OperationFn fn);
-    // CKParameterManager::GetOperationFunction: the exact entry, then the
-    // parent-type fallbacks in CK's order; nullptr when none matches.
-    const OperationFn* find_operation(program::Guid operation, program::Guid res, program::Guid p1,
-                                      program::Guid p2) const;
+    // operation and the result and input types, and returns its number (never
+    // 0; each call gives the next one). A function the key named before stays
+    // at its number, so an operation bound to it still runs it, as an
+    // operation CK bound keeps the pointer it took (CKParameterOperation::
+    // Update).
+    std::uint32_t add_operation(program::Guid operation, program::Guid res, program::Guid p1, program::Guid p2,
+                                OperationFn fn);
+    // CKParameterManager::GetOperationFunction: the number of the exact
+    // entry, then of the parent-type fallbacks in CK's order; 0 when none
+    // matches.
+    std::uint32_t find_operation(program::Guid operation, program::Guid res, program::Guid p1,
+                                 program::Guid p2) const;
+    // A function no operation is registered with, for a host to bind an
+    // operation to itself (the oracle replay's playback); its number.
+    std::uint32_t add_function(OperationFn fn);
+    // The function a number names; nullptr for 0, an unknown number or an
+    // empty function.
+    const OperationFn* operation_function(std::uint32_t number) const;
 
 private:
     using GuidKey = std::uint64_t;
@@ -138,7 +150,8 @@ private:
 
     std::map<GuidKey, TypeDesc> types_;
     std::vector<GuidKey> order_;  // by type index
-    std::map<std::tuple<GuidKey, GuidKey, GuidKey, GuidKey>, OperationFn> operations_;
+    std::map<std::tuple<GuidKey, GuidKey, GuidKey, GuidKey>, std::uint32_t> operations_;  // -> number
+    std::deque<OperationFn> functions_;  // by number - 1; grown only at the end
 };
 
 }  // namespace reck2::value

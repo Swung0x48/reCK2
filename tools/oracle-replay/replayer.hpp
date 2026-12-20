@@ -12,6 +12,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -20,6 +21,7 @@
 #include "reck2/interp/kernel.hpp"
 #include "reck2/program/program.hpp"
 #include "reck2/state/mirror.hpp"
+#include "reck2/value/values.hpp"
 #include "reck2/vm/vm.hpp"
 #include "replay.hpp"
 #include "structure.hpp"
@@ -149,6 +151,9 @@ private:
                                   const RealFunction& function, const Reach& reach);
     Reach reach(const program::Behavior& block) const;
     std::optional<Gate> outside(program::Ref entry) const;
+    void bind_operations(const Installed& got);
+    void play_operation(value::Values& v, program::ParamId out, program::ParamInId in1, program::ParamInId in2);
+    std::uint32_t bound_function(program::ParamId out) const;
 
     std::istream& in_;
     Summary& s_;
@@ -158,6 +163,12 @@ private:
     interp::KernelFn kernel_;
     Hosts hosts_;
     std::map<std::pair<std::uint32_t, std::uint32_t>, Loaded> loaded_;  // by entry (index, generation)
+    // The operations bound (bind_operations): by entry, the GUID and the
+    // three types they were bound with; and the playback function's number
+    // in the registry, made on first use.
+    using OperationKey = std::tuple<std::uint64_t, std::uint64_t, std::uint64_t, std::uint64_t>;
+    std::map<std::pair<std::uint32_t, std::uint32_t>, OperationKey> bound_;
+    std::uint32_t playback_ = 0;
     program::Ref stale_;                        // a freed entry number, made on first use
     std::map<std::uint32_t, Holding> holding_;  // CK_ID -> live roots holding it
 
@@ -178,6 +189,7 @@ private:
     bool diverged_ = false;
     std::string divergence_;
     bool real_differs_ = false;  // a real call of this record differed from it
+    const Call* playing_ = nullptr;  // the real call in progress, whose c lines the playback operations write
 };
 
 }  // namespace reck2::oracle

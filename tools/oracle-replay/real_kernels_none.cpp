@@ -34,6 +34,10 @@ std::optional<std::uint32_t> RealKernels::callback_mask(program::PrototypeId) co
     return std::nullopt;
 }
 
+RealOperation RealKernels::operation(std::uint32_t) const {
+    return {};
+}
+
 void RealKernels::sync() {}
 
 FieldCheck RealKernels::check_fields() {

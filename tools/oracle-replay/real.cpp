@@ -11,9 +11,12 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 
 #include "reck2/program/flags.hpp"
+#include "reck2/state/store.hpp"
+#include "reck2/value/values.hpp"
 #include "replayer.hpp"
 
 namespace reck2::oracle {
@@ -27,7 +30,7 @@ constexpr const char* GateTexts[] = {
     "own state lost",
     "source in another root's walk",
     "source outside every walk",
-    "source an operation output",
+    "an operation's rule",
     "opaque type",
     "type not registered",
     "size not the type's",
@@ -62,11 +65,19 @@ std::optional<Gate> Replayer::outside(pg::Ref entry) const {
 // CKParameterIn::GetRealSource walks from it and its real source; and what it
 // may write, its output and local parameters and every parameter their
 // destination chains reach (CKParameterOut::DataChanged copies into each
-// destination, and an output destination passes it on), each once.
+// destination, and an output destination passes it on), each once. A real
+// source that is an operation output is evaluated when the block reads it
+// (CKParameterOut::GetReadDataPtr with update): the operation writes its
+// output, and its function reads its own two inputs the same way (CK's
+// operation functions read GetRealSource()->GetReadDataPtr(TRUE)), so the
+// reach goes on through them.
 Reach Replayer::reach(const pg::Behavior& block) const {
     const pg::Module& m = vm_.module;
     Reach r;
-    for (const pg::ParamInId in : block.input_params) {
+    std::vector<pg::ParamInId> inputs(block.input_params.begin(), block.input_params.end());
+    std::vector<pg::OperationId> ops;
+    for (std::size_t i = 0; i < inputs.size(); ++i) {
+        const pg::ParamInId in = inputs[i];
         const pg::ParamIn* p = m.param_in(in);
         pg::Ref at = in;
         for (std::uint32_t steps = 0; p && steps <= m.entry_count(); ++steps) {
@@ -76,8 +87,20 @@ Reach Replayer::reach(const pg::Behavior& block) const {
             at = p->source;
             p = m.param_in(m.as_param_in(at));
         }
-        if (const pg::ParamId source = vm_.interp.values().real_source(in); m.param(source))
-            r.sources.emplace_back(in, source);
+        const pg::ParamId source = vm_.interp.values().real_source(in);
+        const pg::Param* q = m.param(source);
+        if (!q)
+            continue;
+        r.sources.emplace_back(in, source);
+        const pg::OperationId op = m.as_operation(q->owner);
+        if ((q->object_flags & pg::object_flags::ParamOutParamOp) == 0 || !m.operation(op) ||
+            std::find(ops.begin(), ops.end(), op) != ops.end())
+            continue;
+        ops.push_back(op);
+        r.writes.push_back(source);
+        for (const pg::ParamInId next : {m.operation(op)->in1, m.operation(op)->in2})
+            if (m.param_in(next))
+                inputs.push_back(next);
     }
     for (const pg::ParamId p : block.output_params)
         if (m.param(p))
@@ -97,17 +120,18 @@ Reach Replayer::reach(const pg::Behavior& block) const {
 // that hold. The block's function must be one its row runs (`function`: the
 // prototype's, or one the row lists, which a callback may give it, H7), and
 // its own state, if its row keeps one, must still be kept (mark_own). Of
-// what it reaches (Reach): every input parameter, each one of
-// its shared chain and its real source must be an entry of the executing
-// root's walk; a source must not be an operation output (no operation runs
-// here yet, H8). Of what it reads and may write: no opaque type (the trace
-// keeps only its length), every type registered (an unregistered one has a
-// NULL m_ParamType, and CK's own types are all this build registers), every
-// value the size of its type when the type has a fixed size (no
-// CKPARAMETERTYPE_VARIABLESIZE), a source's value also the size of its input
-// parameter's type. Then the block's own rule and that of the function it
-// has (RealBlock::ready, NamedFunction::ready): what its code takes for
-// granted.
+// what it reaches (Reach, operations included): every input parameter, each
+// one of its shared chain and its real source must be an entry of the
+// executing root's walk; an operation whose output is a source and that is
+// bound to a function RealOperations lists must meet that function's rule
+// (reck2::ck::RealOperation::ready). Of what it reads and may write: no
+// opaque type (the trace keeps only its length), every type registered (an
+// unregistered one has a NULL m_ParamType; this build registers CK's own
+// types and some of the render engine's classes), every value the size of
+// its type when the type has a fixed size (no CKPARAMETERTYPE_VARIABLESIZE),
+// a source's value also the size of its input parameter's type. Then the
+// block's own rule and that of the function it has (RealBlock::ready,
+// NamedFunction::ready): what its code takes for granted.
 std::optional<Gate> Replayer::real_gate(pg::BehaviorId id, const pg::Behavior& block, const RealKernel& kernel,
                                         const RealFunction& function, const Reach& reach) {
     const pg::Module& m = vm_.module;
@@ -143,8 +167,13 @@ std::optional<Gate> Replayer::real_gate(pg::BehaviorId id, const pg::Behavior& b
         const pg::Param& q = *m.param(source);
         if (const std::optional<Gate> g = outside(source))
             note(*g);
-        if (q.cls == pg::ParamClass::Out && (q.object_flags & pg::object_flags::ParamOutParamOp) != 0)
-            note(Gate::SourceOperation);
+        if (const pg::Operation* o = m.operation(m.as_operation(q.owner));
+            o && q.cls == pg::ParamClass::Out && (q.object_flags & pg::object_flags::ParamOutParamOp) != 0) {
+            const state::OperationState* bound = vm_.store.operation(m.as_operation(q.owner));
+            const RealOperation f = real_.operation(bound ? bound->function : 0);
+            if (f.ready && !f.ready(vm_, o->out, bound->swapped ? o->in2 : o->in1, bound->swapped ? o->in1 : o->in2))
+                note(Gate::OperationRule);
+        }
         if (opaque(q.type))
             note(Gate::Opaque);
         if (!vm_.types.type(q.type))
@@ -243,7 +272,9 @@ std::optional<std::int32_t> Replayer::call_real(interp::BlockContext& ctx, const
 
     const FieldCheck fields_before = real_.check_fields(checked);
     const std::vector<Bytes> before = values();
+    playing_ = &c;
     const std::int32_t ret = function.fn(ctx);
+    playing_ = nullptr;
     const std::vector<Bytes> after = values();
     const FieldCheck fields_after = real_.check_fields(checked);
     s_.field_checks += fields_before.checked + fields_after.checked;
@@ -261,10 +292,16 @@ std::optional<std::int32_t> Replayer::call_real(interp::BlockContext& ctx, const
     std::map<std::size_t, const Bytes*> want;  // item -> the record's value after the call
     for (const Change& ch : c.changes) {
         want[ch.item] = &ch.value;
-        if (!std::binary_search(items.begin(), items.end(), ch.item))
-            differ("the record changes item " + std::to_string(ch.item) + ", which the call cannot reach");
+        if (std::binary_search(items.begin(), items.end(), ch.item))
+            continue;
+        differ("the record changes item " + std::to_string(ch.item) + ", which the call cannot reach");
+        if (ch.item < rs.items.size() && rs.items[ch.item].kind == state::ItemKind::OperationOutput)
+            ++s_.op_changes_unexplained;
     }
     std::uint64_t propagated = 0;
+    std::uint64_t explained = 0;  // operation outputs (kind 6) changed as the record
+    std::uint64_t explained_real = 0;  // ... by a function RealOperations lists
+    std::uint64_t unexplained = 0;
     for (std::size_t n = 0; n < items.size(); ++n) {
         const std::uint32_t i = items[n];
         // As the file writes them: the bytes of the block's own opaque state
@@ -272,13 +309,20 @@ std::optional<std::int32_t> Replayer::call_real(interp::BlockContext& ctx, const
         const Bytes have = as_file_value(rs, i, after[n]);
         const bool changed = have != as_file_value(rs, i, before[n]);
         const auto w = want.find(i);
+        const bool operation_output = rs.items[i].kind == state::ItemKind::OperationOutput;
         if (!changed && w == want.end())
             continue;
         if (changed && w != want.end() && have == *w->second) {
-            if (std::find(own.begin(), own.end(), rs.items[i].entry) == own.end())
+            if (operation_output) {
+                ++explained;
+                if (!real_.operation(bound_function(m.as_param(rs.items[i].entry))).name.empty())
+                    ++explained_real;
+            } else if (std::find(own.begin(), own.end(), rs.items[i].entry) == own.end())
                 ++propagated;
             continue;
         }
+        if (operation_output && w != want.end())
+            ++unexplained;
         differ("item " + std::to_string(i) + " (kind " + std::to_string(rs.kinds[i]) + ") becomes " +
                (changed ? hex_text(have) : std::string("nothing new")) + ", the record " +
                (w != want.end() ? hex_text(*w->second) : std::string("leaves it")));
@@ -293,6 +337,9 @@ std::optional<std::int32_t> Replayer::call_real(interp::BlockContext& ctx, const
             continue;
         ++(outside(w) == Gate::SourceOtherRoot ? other_root : untraced);
     }
+    s_.op_changes_explained += explained;
+    s_.op_changes_real += explained_real;
+    s_.op_changes_unexplained += unexplained;
     if (first.empty()) {
         ++stats.same;
         ++named.second;
@@ -312,6 +359,91 @@ std::optional<std::int32_t> Replayer::call_real(interp::BlockContext& ctx, const
     for (const auto& [w, value] : kept)
         vm_.store.set_value_raw(w, value);
     return c.ret;
+}
+
+// Parameter operations (n1-handles.md H8). CK binds an operation's function
+// when it loads the graph (CKBehavior::HierarchyPostLoad calls
+// CKParameterOperation::Update) and in Reconstruct, never later; every
+// operation of a structure block is bound the same way when its entry first
+// appears (Values::bind, with the operation library's functions in the
+// registry in a build with the handle layer), and keeps that binding
+// through later structure blocks. An operation bound to a function
+// RealOperations lists keeps it, as does one bound to none (DoOperation then
+// copies In1's source, which the value module does; in a build without the
+// handle layer the registry has no operation function, so every operation is
+// bound to none, and no real call evaluates one there). Any other is bound to
+// the playback operation function instead (play_operation): the library's
+// world and random operations. Operations met again with another GUID or
+// other types are counted and keep their binding (CK keeps it too after a
+// SetType; a Reconstruct would bind again).
+void Replayer::bind_operations(const Installed& got) {
+    const pg::Module& m = vm_.module;
+    const auto reported = [this, &m](pg::Ref e) -> std::uint64_t {
+        pg::Guid g = value::GuidNone;
+        if (const pg::ParamIn* p = m.param_in(m.as_param_in(e)))
+            g = vm_.types.reported(p->type);
+        else if (const pg::Param* q = m.param(m.as_param(e)))
+            g = vm_.types.reported(q->type);
+        return (std::uint64_t{g.d1} << 32) | g.d2;
+    };
+    for (const pg::Ref e : got.entries) {
+        const pg::OperationId id = m.as_operation(e);
+        const pg::Operation* o = m.operation(id);
+        if (!o)
+            continue;
+        const OperationKey key{(std::uint64_t{o->operation.d1} << 32) | o->operation.d2, reported(o->out),
+                               reported(o->in1), reported(o->in2)};
+        const auto [at, fresh] = bound_.emplace(std::make_pair(e.index, e.generation), key);
+        if (!fresh) {
+            if (at->second != key)
+                ++s_.ops_changed;
+            continue;
+        }
+        vm_.interp.values().bind(id);
+        state::OperationState& bound = *vm_.store.operation(id);
+        const RealOperation f = real_.operation(bound.function);
+        if (!bound.function) {
+            ++s_.ops_none;
+        } else if (!f.name.empty()) {
+            ++s_.ops_real[f.name];
+        } else {
+            if (!playback_)
+                playback_ = vm_.types.add_function(
+                    [this](value::Values& v, pg::ParamId out, pg::ParamInId in1, pg::ParamInId in2) {
+                        play_operation(v, out, in1, in2);
+                    });
+            bound.function = playback_;
+            ++s_.ops_played;
+        }
+    }
+}
+
+// The function the operation that owns `out` is bound to; 0 for none.
+std::uint32_t Replayer::bound_function(pg::ParamId out) const {
+    const pg::Param* q = vm_.module.param(out);
+    const state::OperationState* s = q ? vm_.store.operation(vm_.module.as_operation(q->owner)) : nullptr;
+    return s ? s->function : 0;
+}
+
+// The playback operation function: it reads its two inputs with update, as
+// CK's operation functions do (so an operation feeding one of them is
+// evaluated in turn), then, inside a real call, writes the value the call's c
+// line gives its output; without such a line the output keeps its value (CK
+// computed the one it had). Values::evaluate then propagates it. The record
+// gives only the output's last value in the call: an operation evaluated
+// twice in one call with different values reads the last one both times.
+void Replayer::play_operation(value::Values& v, pg::ParamId out, pg::ParamInId in1, pg::ParamInId in2) {
+    if (in1)
+        v.read(in1);
+    if (in2)
+        v.read(in2);
+    if (!playing_ || !out || out.index >= root_->items_of.size())
+        return;
+    ++s_.op_evaluations;
+    for (const std::uint32_t item : root_->items_of[out.index])
+        for (const Change& ch : playing_->changes)
+            if (ch.item == item)
+                load(*root_, item, ch.value);
 }
 
 }  // namespace reck2::oracle

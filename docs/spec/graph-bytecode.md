@@ -85,8 +85,8 @@ flowchart TB
 
 **参数运算**
 - 程序：运算 GUID、两个输入、一个输出、所属行为。三个参数不在任何行为的列表里。
-  - 运算函数不是程序字段：`CKParameterOperation::Update` 每次按运算 GUID 和三个参数的类型向参数管理器查（找不到再把两个输入对调查一次，并记下对调），CK 没有直接设它的接口。所以它由程序推出来：值模块每次求值时按运算 GUID 和三个参数当时的类型向类型登记表查（§8.3）。CK 只在 `Update` 时查一次并记下，两者只在之后改了类型或登记表时不同（§9）。
-- 状态：没有自己的；结果在它的输出参数里。
+  - 运算函数不是程序字段：`CKParameterOperation::Update` 按运算 GUID 和三个参数当时的类型向参数管理器查一次（找不到再把两个输入对调查一次，并记下对调），记在对象自己身上（`m_OperationFunction`、`m_HasOperationFunction`），CK 没有直接设它的接口，也不存进文件。`Update` 只在加载时（`CKBehavior::HierarchyPostLoad`）和 `Reconstruct` 里调，之后改了类型或登记表，绑定都不变。
+- 状态：绑定（第二轮 H8）：`Values::bind` 照 `Update` 查一次，把查到的函数在类型登记表里的编号和“对调”记进状态库（§8.1）；求值只用记下的（§8.3）。结果在它的输出参数里。
 
 **原型导入**
 - GUID + 版本 → 核函数、效果签名（设计文档附录 B）。同一个 GUID 的不同版本是不同的导入。
@@ -352,6 +352,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
   - IO：对象标志的状态位（活跃）。
   - 链接：倒数计数 `m_ActivationDelay`（16 位有符号）、`m_OldFlags`（`IN_DELAYED_LIST` = 1，`TRIGGERED_THIS_FRAME` = 2，`CKBehaviorLink.h`）、对象标志的状态位（`ACTIVATEDLASTFRAME`）。
   - 输入参数（包括目标参数和参数运算的两个输入）：对象标志的状态位（禁用）。
+  - 参数运算：绑定（第二轮 H8，`state::OperationState`）：`CKParameterOperation::Update` 查到的函数在类型登记表里的编号（0 是没有，新条目就是 0）和是否把两个输入对调。不进镜像（CK 不存进文件）。
   - 输出参数、局部参数、参数运算的输出：对象标志的状态位（禁用、用后删除）和值。值就是 CK 的 `m_Buffer` 里的 `m_Size` 个字节，按 CK 的字节布局；指针类型和原始缓冲区类型也只存这些字节，不解释（快照怎么处理它们见 §9）。
   - **不存** `m_LastExecutionTime`：只用于性能统计，取决于时钟。
 - **初始状态**（`Store::sync` 给新条目的）：
@@ -366,6 +367,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
   - `CKParameter::SetType` / `SetGUID`：新类型没登记或就是原来的类型时什么都不变（程序也不变）；原来的类型登记了、两个类型一个派生自另一个（`DerivationMask` 两个方向）、而且原来的类型的类是 0 或是新类型的类的子类（`CKIsChildClassOf`）时只换类型，值留着；否则（原来的类型没登记也算）值换成新类型的初值。决定在 `TypeRegistry::retype`（§8.3）。
   - `CKParameterIn::SetType` / `SetGUID` 带 `UpdateSource`：沿共享的输入参数走到父图的局部参数（`program::type_walk`，照 `CKParameterIn.cpp` 的 `SetType`），输入参数直接换类型，那个局部参数照上一条 `CKParameter::SetType` 的规则换类型、留值或重置（`state::set_param_in_type`，第二轮 H7）。
   - “就是所属对象”的局部参数：`SetAsMyselfParameter(TRUE)` 先 `SetType` 到所属对象的类型（值可能按上一条重置），再写 `CK_ID`；`CKParameterLocal::SetOwner` 每次都这样做，所属者没变也做；`CKBehavior::SetOwner` 只对所属对象真变了的那些行为（沿子图往下）调它们局部参数的 `SetOwner`。
+  - `reconstruct_operation` / `update_operation`（`CKParameterOperation::Reconstruct` / `Update`）：CK 在这里重新绑定运算函数（§8.3）；编辑层不认识类型登记表，所以由编辑的一方在它们之后调 `Values::bind`（第二轮 H8；对照重放在运算的条目第一次出现时调）。
   - 还没有状态规则的编辑（状态照旧，CK 会改；按 `edit.cpp` 里每个改参数类型、改行为或局部参数所属者的调用数出来的）：`AddSubBehavior`、`AddLocalParameter`、`AddScript`、`RemoveScript`、`SetSubBehaviorOwner`、复制都会走到 `CKParameterLocal::SetOwner` 而不改写“就是所属对象”的值；`UseFunction` 删掉图数据（延迟链接表、迭代栈）；复制带着状态（`CKBehaviorLink::Copy` 抄倒数计数和去掉 `IN_DELAYED_LIST` 的旧标志；参数抄值；`CKBehavior::Copy` 抄去掉 `RESERVED0` 和 `EXECUTEDLASTFRAME` 的行为标志，所以 `ACTIVE`、`WAITSFORMESSAGE` 跟着走，图还拷贝整个 `BehaviorGraphData`，即延迟链接表、迭代栈和它的下标；`CKBehaviorIO::Copy` 抄 `CK_OBJECT_IOMASK`，里面有活跃位；`CKParameter::Copy` 和 `CKParameterIn::Copy` 抄 `CK_OBJECT_PARAMMASK`，里面有禁用位，参数上还有“用后删除”位）。
   - 一处不同：“就是所属对象”要的类型登记表里没有时，CK 的 `SetType` 直接返回、类型不变，这里的程序编辑照样换上新类型（`edit.cpp` 的 `myself_type`）；值两边一样：不重置，再写上 `CK_ID`。CK 里这个类型来自 `ClassIDToType`（只给登记过的类型）或是 `CKPGUID_BEOBJECT`。
 
@@ -417,7 +419,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - 类型另记它的类（`Cid`，对象类型的 CK 类，别的是 0），给 `SetType` 用：`retype` 照 `CKParameter::SetType` 一步一步决定类型变了时值留着还是重置（§8.1 的“编辑之后的状态”）。`CreateDefaultFunction`、`DeleteFunction` 不模拟，每个类型都当作两者都没有，这正是 CK 走“兼容”那条路的条件之一。
 - 派生和兼容照 `IsDerivedFrom` / `IsTypeCompatible`：类型下标相同算兼容，**两个没登记的 GUID 下标都是 -1，也算兼容**；否则沿 `DerivedFrom` 链找，遇到 0、`CKPGUID_NONE` 或没登记的类型停。
 - 复制方式就是 `CopyFunction`，按**目标**的类型选：`SetValue`（字符串、缓冲区；没给复制函数也没有存读函数时 CK 默认用它）、`Dword`（前 4 个字节：浮点、整数、布尔、枚举、对象）、`Memcpy`（目标大小的字节：向量、矩阵、颜色）、`Nope`（指针）、`Custom`（调用者给的函数：结构、集合、曲线、依赖、状态块、存读那几种）。CK 给有 `SaveLoadFunction`、没有 `CopyFunction` 的类型默认用存读复制（`RegisterParameterType`：`CK_ParameterCopier_SaveLoad`），登记这样的类型要用 `Custom`。
-- 参数运算按运算 GUID 和结果、两个输入的类型登记一个函数（`RegisterOperationFunction`，不单独登记运算类型）。查找照 `GetOperationFunction` 逐步做：先查精确的一项，再按 CK 的顺序试七种“换成父类型”的组合（三个都换；两个输入；输入 1 和结果；输入 1；输入 2 和结果；输入 2；结果），每种都是一次完整的递归查找。
+- 参数运算按运算 GUID 和结果、两个输入的类型登记一个函数（`RegisterOperationFunction`，不单独登记运算类型；把手层的 `CKParameterManager` 自己记运算类型，没登记的类型拒绝，和 CK 一样）。每个登记的函数有一个编号（第二轮 H8），再登记同一组类型时新函数拿下一个编号，旧的留在原来的编号上，所以已经绑定到它的运算照旧调它，和 CK 里运算记下的函数指针一样。宿主还可以登记一个不对应任何运算的函数，自己把运算绑定上去（`add_function`；对照重放的回放运算函数）。查找照 `GetOperationFunction` 逐步做：先查精确的一项，再按 CK 的顺序试七种“换成父类型”的组合（三个都换；两个输入；输入 1 和结果；输入 1；输入 2 和结果；输入 2；结果），每种都是一次完整的递归查找；结果是编号。把手层的 `CKParameterManager::GetOperationFunction` 就是这次查找再换回 CK 的函数指针，所以积木块（Op 的加载回调）和值模块的绑定用的是同一张表、同一种查法。
 
 **读**（`values.hpp` 的 `Values`，作用在一个模块、一个状态库、一个登记表上）：
 - 真正的来源（`GetRealSource`）：没有共享位时就是直接来源；有共享位时沿共享链走到第一个没有共享位的输入参数，取它的直接来源。链成环、走到空把手或失效把手时没有来源。
@@ -432,8 +434,9 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - `CopyValue(src, update)`：源为空 `INVALIDPARAMETER`；类型不兼容 `INVALIDPARAMETERTYPE`；带更新且源有“是运算输出”位时先求值（CK 看的是这一位，不看源是哪一类）；然后用目标类型的复制方式复制。
 - “就是所属对象”的局部参数拒绝 `SetValue`、`CopyValue`、`GetWriteDataPtr`。
 
-**求值**（`DoOperation`）：
-- 函数查找照 `Update`：先按（结果、输入 1、输入 2）的类型查，查不到再按（结果、输入 2、输入 1）查，查到了调用时把两个输入对调。没有的参数报 `CKPGUID_NONE`，类型没登记的报 0 GUID（`GetGUID` 在 `m_ParamType` 为空时）。
+**绑定和求值**（`Update` 的查找、`DoOperation`）：
+- 绑定（`Values::bind`）照 `Update`：先按（结果、输入 1、输入 2）的类型查，查不到再按（结果、输入 2、输入 1）查，查到了记下对调，调用时把两个输入对调。没有的参数报 `CKPGUID_NONE`，类型没登记的报 0 GUID（`GetGUID` 在 `m_ParamType` 为空时）。绑定由编辑的一方在 CK 调 `Update` 的地方调（加载、`Reconstruct`）；没有绑定过的运算就是没有函数的运算。
+- 求值用绑定记下的函数和对调，不再查表。运算的条目不在或者状态库里还没有它的状态（编辑之后还没有 `sync`）时返回 `INVALIDPARAMETER`，什么都不做。
 - 没有函数：输入 1 和输出都在时，把输入 1 的真正来源带更新地 `CopyValue` 到输出（成功就传播），返回 `NOTINITIALIZED`。
 - 有函数：哪个输入的类型不是 `CKPGUID_NONE` 却没有真正的来源，就不调用、不传播，返回 `NOTINITIALIZED`；否则调用函数，再对输出 `DataChanged`。
 - 函数自己读输入（CK 的运算函数读 `GetRealSource()->GetReadDataPtr(TRUE)`），所以运算链递归求值，**读几次就算几次**；没有人读的运算从不执行。
@@ -485,7 +488,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - ~~各处重排用的排序对同优先级的条目怎么排~~：已定（S7b）。这棵 Ballanced 里的确定性快排已经照搬并对拍（§4）。原版 2002 年的 `CK2.dll` 从系统的 `MSVCRT.dll` 导入 `qsort`；主会话 2026-12-19 在 Windows 11 上核对：32 位程序调用它，和 `XDeterministicQSort` 对拍 20 万组带重复键的随机数组（长度 2 到 5000），零差异；64 位 2 万组，零差异。旧版 Windows 的 `msvcrt.dll` 没有核对。要别的顺序时用构建选项 `RECK2_SORT`（§4）。
 - ~~编辑之后状态怎么跟着变~~（第一轮 S5 没做）：第二轮 H2 做了计划列的五条（新条目的初始状态、删掉在途的延迟链接、`SetOwner` 改写“就是所属对象”的值、`SetType` 重置值、`AddSubBehaviorLink` 清掉 `IN_DELAYED_LIST`），见 §8.1 的“编辑之后的状态”；那里也列着还没有状态规则的编辑（`AddSubBehavior` 等换所属对象的编辑、`UseFunction`、复制）。
 - ~~**走法之外、调度能碰到的条目**~~（S7 定了保守的做法，第二轮 H2b 改成照 CK）：H2a 起这些条目从创建起就有状态（§8.1），H2b 起读状态的接口也看得到它。CK 的调度会写到走法之外：`FindNextBehaviorsToExecute` 激活起点 IO 列表 `m_Links` 里每个链接的终点 IO，给它的所属行为设 ACTIVE 和 RESERVED0 并压栈，不看链接在不在图的 `m_SubBehaviorLinks` 里、终点行为在不在 `m_SubBehaviors` 里，图循环随后执行它（整棵子树）；`CheckBehaviorActivity` 设终点 IO 所属行为的 ACTIVE；`CheckIOsActivation` 读并清 `m_SubBehaviorLinks` 里每个链接的起点 IO，激活没有延迟的链接的终点 IO，终点是输入 IO 时给它的所属行为设 ACTIVE，但只把 `m_SubBehaviors` 里 ACTIVE 的子行为压栈（都在 `CKBehavior.cpp`）。`RemoveSubBehaviorLink` 只从图的链接列表和延迟表拿掉，`RemoveSubBehavior(int)` 只从子行为列表拿掉，留下指向它的链接，所以这些条目可以不在任何走法里。现在照 CK 做：这样的链接被触发，这样的行为被激活、压栈、执行（压栈的这一条路径上 CK 有一处没定义：迭代栈可以超出 CK 的缓冲区，见 §8.4 的“迭代栈没有容量”一项）；镜像照旧只列走法走到的条目。**这只有单元测试覆盖**（`interp_test` 的“outside every walk”一例，按上面几个函数写的期望）：S9 的两份轨迹（安静的第 1 关、L6 公测回放的前 3000 tick）里没有这样的条目（没有块调用落在走法之外即 `call -1`，每个 IO 的链接列表里的链接都在某个图的链接列表里，走法之外的引用只有输入参数的来源和输出参数的去向指向别的脚本的局部参数），H2b 前后两份轨迹的重放输出逐字节相同；把跳过放回去，这一例失败，重放仍然零差异。所以这条规则是按源码定的，没有用数据验证。
-- **运算函数什么时候绑定**（S6）：CK 在 `CKParameterOperation::Update`（加载时 `HierarchyPostLoad`、`Reconstruct`）查一次函数并记下，之后 `DoOperation` 只用记下的；值模块每次求值时重新查。之后改了参数类型（`SetType`）或登记表时两者不同。每次查也有代价：查不到时的回退是类型链深度的指数，CK 每次 `Update` 付一次，这里每次读都付（对调的运算先完整地查不到一次，没有函数的运算两次都查不到）；没登记过的运算 GUID 两边都马上返回。真实的积木跑起来以前，绑定要挪到加载时。要不要在程序或状态里记下绑定，等有真实数据再定。
+- ~~**运算函数什么时候绑定**~~（S6 留下，第二轮 H8 定）：和 CK 一样在 `Update` 的地方绑定一次（`Values::bind`），记在状态库里（§8.1、§8.3），求值不再查表；之后改了参数类型或登记表，绑定不变，和 CK 相同。程序的编辑层还没有在 `reconstruct_operation` / `update_operation` 里调它（编辑层不认识类型登记表），由编辑的一方调；对照重放在一个运算的条目第一次出现在结构块里时调。
 - **值模块没做的**（S6）：`GetStringValue` / `SetStringValue`（每个类型的字符串函数）、`CreateDefaultFunction` / `DeleteFunction`、`SetType` 重置值、`Custom` 以外的那几种复制函数（结构、集合、曲线、存读）的内容、对象参数的 `GetValueObject`。参数的禁用位只是状态库里的一位，值模块不看它（CK 也不看，`IsInputParameterEnabled` 由积木块自己查）。
 - ~~镜像里加的种类 8–10（输入参数、目标参数、参数运算的两个输入的禁用位）超出了第一轮计划写的顺序；S8 的导出器要照 §8.2 列出它们~~：已做（S8），导出器照 §8.2 的走法和编码列出全部 11 种项，只有一处不同：值是宿主指针或原始缓冲区的参数（不透明类型）只写状态位和长度，见 [`oracle-trace.md`](oracle-trace.md) §4.1。
 - ~~二进制的具体字段布局~~：已定（S4），见 §5。文本转储只输出，没有语法和解析器；要不要能读回来，等有用的地方再定。

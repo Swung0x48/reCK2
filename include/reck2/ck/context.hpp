@@ -34,9 +34,11 @@
 // Store::sync. They are m_ID, m_Name, m_ObjectFlags (the entry's program bits)
 // and m_Context on every handle; m_Owner, m_ParamType and, on an input
 // parameter, its source (m_OutSource or m_InShared, by the shared bit) on
-// parameters. A pointer field points at the handle of the entry it names,
-// made then if missing; an entry without a handle class or without a row
-// (an operation, an IO, a world object) is NULL. State bits are never
+// parameters; m_In1, m_In2, m_Out, m_Owner and m_OperationGuid on an
+// operation (H8; its binding, m_OperationFunction, is state the value module
+// keeps, and no inline member reads it). A pointer field points at the handle
+// of the entry it names, made then if missing; an entry without a handle
+// class or without a row (an IO, a link, a world object) is NULL. State bits are never
 // written to a handle (no publish): the IO active bit and the parameter
 // disabled bit are read and written through the store by the non-inline
 // members, and the blocks of this round use no inline member that touches
@@ -170,6 +172,16 @@ public:
     // owns this very handle.
     std::optional<program::Ref> entry_of(const CKObject& handle) const;
 
+    // Parameter operations (H8), for CKParameterManager: RegisterOperationType
+    // (the code, -1 for a refused one), RegisterOperationFunction (the
+    // function goes into the VM's registry through operation_kernel; CK_OK, or
+    // CKERR_INVALIDOPERATION for an operation type not registered) and the CK
+    // function a registry number names (nullptr for none, or for a function
+    // the host gave the registry, such as the replay's playback).
+    CKOperationType add_operation_type(CKGUID operation, CKSTRING name);
+    CKERROR add_operation_function(CKGUID operation, CKGUID res, CKGUID p1, CKGUID p2, CK_PARAMETEROPERATION fn);
+    CK_PARAMETEROPERATION operation_of(std::uint32_t number) const;
+
     // A block function as a kernel (CKBehavior::ExecuteFunction): the shared
     // behaviour context m_BehaviorContext gets the executing block's handle,
     // left there after the call as CK leaves it, and the function runs with
@@ -192,6 +204,12 @@ private:
     std::vector<Declared> prototypes_;
     std::map<std::uint32_t, Callback> callbacks_;      // by prototype import number (never freed)
     std::map<std::uint32_t, CKBEHAVIORFCT> hosts_;     // host number -> the function it names
+    struct OperationType {
+        CKGUID guid;
+        std::string name;
+    };
+    std::vector<OperationType> operation_types_;                // by code
+    std::map<std::uint32_t, CK_PARAMETEROPERATION> operations_;  // registry number -> the CK function
 };
 
 // The reCK2 context behind a CKContext (see the head comment).

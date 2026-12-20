@@ -105,6 +105,7 @@ bool Store::restore(const Store& saved) {
         to.io = from.io;
         to.link = from.link;
         to.param_in = from.param_in;
+        to.operation = from.operation;
         to.param.object_flags = from.param.object_flags;
         if (to.param.value.size() == from.param.value.size())
             std::copy(from.param.value.begin(), from.param.value.end(), to.param.value.begin());
@@ -175,6 +176,16 @@ const ParamState* Store::param(program::ParamId id) const {
 std::uint32_t* Store::param_flags(program::ParamId id) {
     Entry* s = find(id, Kind::Param);
     return s ? &s->param.object_flags : nullptr;
+}
+
+const OperationState* Store::operation(program::OperationId id) const {
+    const Entry* s = find(id, Kind::Operation);
+    return s ? &s->operation : nullptr;
+}
+
+OperationState* Store::operation(program::OperationId id) {
+    Entry* s = find(id, Kind::Operation);
+    return s ? &s->operation : nullptr;
 }
 
 std::optional<std::span<const std::uint8_t>> Store::value(program::ParamId id) const {

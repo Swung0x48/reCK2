@@ -2,8 +2,9 @@
 // the link needs that no step implements yet. Each one reports its name and
 // ends the process; none returns. A step that implements one moves it out of
 // this file. Today these are virtual functions of the handle classes, which a
-// vtable needs in every slot, and the members the compiled blocks call only
-// from their callbacks (load, reset, edited; the callbacks come with H7).
+// vtable needs in every slot, the members the compiled blocks call only
+// from callbacks this round does not send, and the world the operation
+// library reaches (H8).
 
 #include <cstdio>
 #include <cstdlib>
@@ -102,6 +103,22 @@ CKERROR CKParameterLocal::PrepareDependencies(CKDependenciesContext&) { fatal_st
 CKERROR CKParameterLocal::RemapDependencies(CKDependenciesContext&) { fatal_stub("CKParameterLocal::RemapDependencies"); }
 CKERROR CKParameterLocal::Copy(CKObject&, CKDependenciesContext&) { fatal_stub("CKParameterLocal::Copy"); }
 
+// CKParameterOperation
+void CKParameterOperation::PreSave(CKFile*, CKDWORD) { fatal_stub("CKParameterOperation::PreSave"); }
+CKStateChunk* CKParameterOperation::Save(CKFile*, CKDWORD) { fatal_stub("CKParameterOperation::Save"); }
+CKERROR CKParameterOperation::Load(CKStateChunk*, CKFile*) { fatal_stub("CKParameterOperation::Load"); }
+void CKParameterOperation::PostLoad() { fatal_stub("CKParameterOperation::PostLoad"); }
+void CKParameterOperation::PreDelete() { fatal_stub("CKParameterOperation::PreDelete"); }
+int CKParameterOperation::GetMemoryOccupation() { fatal_stub("CKParameterOperation::GetMemoryOccupation"); }
+CKBOOL CKParameterOperation::IsObjectUsed(CKObject*, CK_CLASSID) { fatal_stub("CKParameterOperation::IsObjectUsed"); }
+CKERROR CKParameterOperation::PrepareDependencies(CKDependenciesContext&) {
+    fatal_stub("CKParameterOperation::PrepareDependencies");
+}
+CKERROR CKParameterOperation::RemapDependencies(CKDependenciesContext&) {
+    fatal_stub("CKParameterOperation::RemapDependencies");
+}
+CKERROR CKParameterOperation::Copy(CKObject&, CKDependenciesContext&) { fatal_stub("CKParameterOperation::Copy"); }
+
 // Members the compiled blocks call only from callbacks this round does not
 // send (edited, delete; H7 sends load only).
 int CKBehavior::AddOutput(CKSTRING) { fatal_stub("CKBehavior::AddOutput"); }
@@ -115,3 +132,77 @@ CKParameterType CKParameter::GetType() { fatal_stub("CKParameter::GetType"); }
 void CKParameter::SetType(CKParameterType) { fatal_stub("CKParameter::SetType"); }
 void CKParameter::SetGUID(CKGUID) { fatal_stub("CKParameter::SetGUID"); }
 void CKDestroyObject(CKObject*, CKDWORD, CKDependencies*) { fatal_stub("CKDestroyObject"); }
+// Op's callback (DoOp.cpp): the edited message, and the load of an instance
+// saved with two locals (none in the traces), which creates the third.
+CKParameterLocal* CKBehavior::CreateLocalParameter(CKSTRING, CKGUID) { fatal_stub("CKBehavior::CreateLocalParameter"); }
+CKObject* CKContext::CreateObject(CK_CLASSID, CKSTRING, CK_OBJECTCREATION_OPTIONS, CK_CREATIONMODE*) {
+    fatal_stub("CKContext::CreateObject");
+}
+CKERROR CKContext::DestroyObject(CK_ID, CKDWORD, CKDependencies*) { fatal_stub("CKContext::DestroyObject"); }
+CKDWORD CKContext::SendInterfaceMessage(CKDWORD, CKDWORD, CKDWORD) { fatal_stub("CKContext::SendInterfaceMessage"); }
+CKGUID CKParameterOperation::GetOperationGuid() { fatal_stub("CKParameterOperation::GetOperationGuid"); }
+void CKParameterOperation::Reconstruct(CKSTRING, CKGUID, CKGUID, CKGUID, CKGUID) {
+    fatal_stub("CKParameterOperation::Reconstruct");
+}
+
+// The world the operation library reaches (H8): objects, scenes, groups,
+// arrays, sounds, curves, textures, the time and render managers. None of
+// the operation functions RealOperations lists (blocks.cpp) calls these but
+// on a division by zero (HandleDivByZero*), which its rule refuses; the
+// oracle replay runs no other (the rest are played back). Anything else that
+// evaluates an operation reaching the world ends here.
+CKBOOL CKIsChildClassOf(CK_CLASSID, CK_CLASSID) { fatal_stub("CKIsChildClassOf"); }
+CKBOOL CKIsChildClassOf(CKObject*, CK_CLASSID) { fatal_stub("CKIsChildClassOf"); }
+CKObject* CKContext::GetObject(CK_ID) { fatal_stub("CKContext::GetObject"); }
+CKObject* CKContext::GetObjectByNameAndParentClass(CKSTRING, CK_CLASSID, CKObject*) {
+    fatal_stub("CKContext::GetObjectByNameAndParentClass");
+}
+CKLevel* CKContext::GetCurrentLevel() { fatal_stub("CKContext::GetCurrentLevel"); }
+CKScene* CKContext::GetCurrentScene() { fatal_stub("CKContext::GetCurrentScene"); }
+CKRenderContext* CKContext::GetPlayerRenderContext() { fatal_stub("CKContext::GetPlayerRenderContext"); }
+CKRenderManager* CKContext::GetRenderManager() { fatal_stub("CKContext::GetRenderManager"); }
+CKTimeManager* CKContext::GetTimeManager() { fatal_stub("CKContext::GetTimeManager"); }
+CKERROR CKContext::OutputToConsoleEx(CKSTRING, ...) { fatal_stub("CKContext::OutputToConsoleEx"); }
+CKObject* CKParameter::GetOwner() { fatal_stub("CKParameter::GetOwner"); }
+CK_CLASSID CKParameterManager::TypeToClassID(CKParameterType) { fatal_stub("CKParameterManager::TypeToClassID"); }
+CKBeObject* CKBehavior::GetOwner() { fatal_stub("CKBehavior::GetOwner"); }
+CKBOOL CKBehavior::IsActive() { fatal_stub("CKBehavior::IsActive"); }
+CKBOOL CKSceneObject::IsActiveInCurrentScene() { fatal_stub("CKSceneObject::IsActiveInCurrentScene"); }
+CKBehavior* CKBeObject::GetScript(int) { fatal_stub("CKBeObject::GetScript"); }
+int CKBeObject::GetScriptCount() { fatal_stub("CKBeObject::GetScriptCount"); }
+CKBOOL CKBeObject::IsInGroup(CKGroup*) { fatal_stub("CKBeObject::IsInGroup"); }
+CKScene* CKLevel::GetLevelScene() { fatal_stub("CKLevel::GetLevelScene"); }
+CKBeObject* CKGroup::GetObject(int) { fatal_stub("CKGroup::GetObject"); }
+int CKGroup::GetObjectCount() { fatal_stub("CKGroup::GetObjectCount"); }
+CK_CLASSID CKGroup::GetCommonClassID() { fatal_stub("CKGroup::GetCommonClassID"); }
+CK_ARRAYTYPE CKDataArray::GetColumnType(int) { fatal_stub("CKDataArray::GetColumnType"); }
+CKGUID CKDataArray::GetColumnParameterGuid(int) { fatal_stub("CKDataArray::GetColumnParameterGuid"); }
+int CKDataArray::GetColumnCount() { fatal_stub("CKDataArray::GetColumnCount"); }
+int CKDataArray::GetRowCount() { fatal_stub("CKDataArray::GetRowCount"); }
+CKUINTPTR* CKDataArray::GetElement(size_t, size_t) { fatal_stub("CKDataArray::GetElement"); }
+CKBOOL CKDataArray::GetElementValue(int, int, void*) { fatal_stub("CKDataArray::GetElementValue"); }
+float CK2dCurve::GetY(float) { fatal_stub("CK2dCurve::GetY"); }
+CKERROR CK2dCurve::GetPos(float, Vx2DVector*) { fatal_stub("CK2dCurve::GetPos"); }
+int CKBitmapData::GetCurrentSlot() { fatal_stub("CKBitmapData::GetCurrentSlot"); }
+int CKBitmapData::GetSlotCount() { fatal_stub("CKBitmapData::GetSlotCount"); }
+CKSTRING CKWaveSound::GetSoundFileName() { fatal_stub("CKWaveSound::GetSoundFileName"); }
+CKERROR CKWaveSound::GetSoundFormat(CKWaveFormat&) { fatal_stub("CKWaveSound::GetSoundFormat"); }
+int CKWaveSound::GetSoundLength() { fatal_stub("CKWaveSound::GetSoundLength"); }
+CKBOOL CKWaveSound::GetLoopMode() { fatal_stub("CKWaveSound::GetLoopMode"); }
+CKBOOL CKWaveSound::GetFileStreaming() { fatal_stub("CKWaveSound::GetFileStreaming"); }
+CKBOOL CKWaveSound::IsPlaying() { fatal_stub("CKWaveSound::IsPlaying"); }
+CKBOOL CKWaveSound::IsPaused() { fatal_stub("CKWaveSound::IsPaused"); }
+float CKWaveSound::GetGain() { fatal_stub("CKWaveSound::GetGain"); }
+float CKWaveSound::GetPitch() { fatal_stub("CKWaveSound::GetPitch"); }
+float CKWaveSound::GetPan() { fatal_stub("CKWaveSound::GetPan"); }
+int CKWaveSound::GetPlayedMs() { fatal_stub("CKWaveSound::GetPlayedMs"); }
+void CKWaveSound::GetSound3DInformation(VxVector&, VxVector&, float&) {
+    fatal_stub("CKWaveSound::GetSound3DInformation");
+}
+void CKWaveSound::GetCone(float*, float*, float*) { fatal_stub("CKWaveSound::GetCone"); }
+void CKWaveSound::GetMinMaxDistance(float*, float*, CKDWORD*) { fatal_stub("CKWaveSound::GetMinMaxDistance"); }
+void CKWaveSound::GetVelocity(VxVector&) { fatal_stub("CKWaveSound::GetVelocity"); }
+CKBOOL XObjectArray::AddIfNotHere(CK_ID) { fatal_stub("XObjectArray::AddIfNotHere"); }
+CKBOOL XObjectArray::FindObject(CKObject*) const { fatal_stub("XObjectArray::FindObject"); }
+CKBOOL XObjectArray::RemoveObject(CKObject*) { fatal_stub("XObjectArray::RemoveObject"); }
+CKObject* XObjectArray::GetObject(CKContext*, unsigned int) const { fatal_stub("XObjectArray::GetObject"); }

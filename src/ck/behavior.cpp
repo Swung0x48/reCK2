@@ -66,6 +66,11 @@ int CKBehavior::GetOutputParameterCount() {
     return b ? static_cast<int>(b->output_params.size()) : 0;
 }
 
+int CKBehavior::GetLocalParameterCount() {
+    const reck2::program::Behavior* b = entry_of(*this);
+    return b ? static_cast<int>(b->local_params.size()) : 0;
+}
+
 // GetInputParameter, GetOutputParameter, GetLocalParameter: NULL out of
 // range; CK casts the list's object to the class the member names.
 CKParameterIn* CKBehavior::GetInputParameter(int pos) {

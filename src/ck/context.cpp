@@ -1,16 +1,22 @@
 #include "reck2/ck/context.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "handles.hpp"
 #include "reck2/program/edit.hpp"
 #include "reck2/program/flags.hpp"
 #include "reck2/state/edits.hpp"
+
+// The operation library's entry points under CK_LIB (ParameterOperations.cpp).
+void CKParamOpInitializeOperationTypes(CKContext* context);
+void CKParamOpInitializeOperationFunctions(CKContext* context);
 
 // CKContext's own constructor and destructor. reCK2 keeps nothing in the
 // header's fields yet: every pointer and number starts at zero, except the
@@ -147,6 +153,9 @@ CKObject* make_handle(Context& context, const pg::Module& m, pg::Ref entry) {
             return new ParamOutHandle(&context, name);
         return new ParamLocalHandle(&context, name);
     }
+    case pg::Kind::Operation:
+        named(m.operation(m.as_operation(entry))->name);
+        return new OperationHandle(&context, name);
     default:
         return nullptr;
     }
@@ -172,6 +181,8 @@ std::optional<Common> common_of(const pg::Module& m, pg::Ref entry) {
         return of(m.param_in(m.as_param_in(entry)));
     case pg::Kind::Param:
         return of(m.param(m.as_param(entry)));
+    case pg::Kind::Operation:
+        return of(m.operation(m.as_operation(entry)));
     default:
         return std::nullopt;
     }
@@ -196,6 +207,8 @@ CK_CLASSID class_of(const pg::Module& m, pg::Ref entry) {
         return CKCID_PARAMETERIN;
     case pg::Kind::Param:
         return m.param(m.as_param(entry))->cls == pg::ParamClass::Out ? CKCID_PARAMETEROUT : CKCID_PARAMETERLOCAL;
+    case pg::Kind::Operation:
+        return CKCID_PARAMETEROPERATION;
     default:
         return 0;
     }
@@ -208,6 +221,10 @@ Context::Context(WIN_HANDLE window, int render_engine, CKDWORD flags) : CKContex
     parameters_ = std::make_unique<CKParameterManager>(this);
     m_ParameterManager = parameters_.get();
     m_BehaviorContext.ParameterManager = parameters_.get();
+    // The operation library is a manager plug-in in CK; its InitInstance runs
+    // these two when the context starts (ParamOp_InitInstance).
+    CKParamOpInitializeOperationTypes(this);
+    CKParamOpInitializeOperationFunctions(this);
     for (const RealBlock& row : real_blocks())
         if (std::optional<Declared> d = declare(row))
             prototypes_.push_back(std::move(*d));
@@ -535,8 +552,8 @@ CKParameter* Context::param(pg::ParamId entry) {
 }
 
 // The field rule (head comment of context.hpp). An owner is a behaviour or
-// an operation; operations have no handle class before H8, so an operation's
-// parameters have a NULL m_Owner. m_ParamType is the parameter manager's
+// an operation (an operation's parameters point at its OperationHandle).
+// m_ParamType is the parameter manager's
 // record of the type, NULL for an unregistered one (CKParameter's and
 // CKParameterIn's constructors take it from GetParameterTypeDescription).
 void Context::write_fields(pg::Ref entry, CKObject& h) {
@@ -572,7 +589,59 @@ void Context::write_fields(pg::Ref entry, CKObject& h) {
             static_cast<ParamLocalHandle&>(h).owner() = owner;
             static_cast<ParamLocalHandle&>(h).type() = type;
         }
+    } else if (const pg::Operation* o = m.operation(m.as_operation(entry))) {
+        auto& op = static_cast<OperationHandle&>(h);
+        op.in1() = param_in(o->in1);
+        op.in2() = param_in(o->in2);
+        const pg::Param* out = m.param(o->out);
+        op.out() = out && out->cls == pg::ParamClass::Out ? static_cast<CKParameterOut*>(param(o->out)) : nullptr;
+        op.SetOwner(behavior(o->owner));
+        op.guid() = CKGUID(o->operation.d1, o->operation.d2);
     }
+}
+
+// CKParameterManager.cpp RegisterOperationType: a name that is NULL or empty
+// is refused; a name or a GUID registered already gives its code (the name is
+// looked up first); else the next code. Nothing is unregistered, so no slot
+// is free for reuse.
+CKOperationType Context::add_operation_type(CKGUID operation, CKSTRING name) {
+    if (!name || !*name)
+        return -1;
+    for (std::size_t i = 0; i < operation_types_.size(); ++i)
+        if (operation_types_[i].name == name)
+            return static_cast<CKOperationType>(i);
+    for (std::size_t i = 0; i < operation_types_.size(); ++i)
+        if (operation_types_[i].guid == operation)
+            return static_cast<CKOperationType>(i);
+    operation_types_.push_back({operation, std::string(name).substr(0, 29)});  // OperationCell::Name[30]
+    return static_cast<CKOperationType>(operation_types_.size() - 1);
+}
+
+// CKParameterManager.cpp RegisterOperationFunction: refused for an operation
+// type not registered. The function runs as CKParameterOperation::DoOperation
+// calls it, with the context and the handles of the operation's parameters
+// (NULL for a missing one).
+CKERROR Context::add_operation_function(CKGUID operation, CKGUID res, CKGUID p1, CKGUID p2,
+                                        CK_PARAMETEROPERATION fn) {
+    if (std::none_of(operation_types_.begin(), operation_types_.end(),
+                     [&operation](const OperationType& t) { return t.guid == operation; }))
+        return CKERR_INVALIDOPERATION;
+    const auto guid = [](CKGUID g) { return pg::Guid{g.d1, g.d2}; };
+    const std::uint32_t number = vm_.types.add_operation(
+        guid(operation), guid(res), guid(p1), guid(p2),
+        [this, fn](value::Values&, pg::ParamId out, pg::ParamInId in1, pg::ParamInId in2) {
+            const pg::Param* o = vm_.module.param(out);
+            CKParameterOut* res_handle =
+                o && o->cls == pg::ParamClass::Out ? static_cast<CKParameterOut*>(param(out)) : nullptr;
+            fn(this, res_handle, param_in(in1), param_in(in2));
+        });
+    operations_[number] = fn;
+    return CK_OK;
+}
+
+CK_PARAMETEROPERATION Context::operation_of(std::uint32_t number) const {
+    const auto it = operations_.find(number);
+    return it == operations_.end() ? nullptr : it->second;
 }
 
 void Context::sync() {
@@ -619,6 +688,16 @@ std::string Context::differs(pg::Ref entry, CKObject& h) {
             return "m_Owner";
         if (type != type_of(q->type))
             return "m_ParamType";
+    } else if (const pg::Operation* o = m.operation(m.as_operation(entry))) {
+        auto& op = static_cast<OperationHandle&>(h);
+        const pg::Param* out = m.param(o->out);
+        const CKObject* want_out = out && out->cls == pg::ParamClass::Out ? existing(o->out) : nullptr;
+        if (op.in1() != existing(o->in1) || op.in2() != existing(o->in2) || op.out() != want_out)
+            return "m_In1, m_In2 or m_Out";
+        if (op.GetOwner() != existing(o->owner))
+            return "m_Owner";
+        if (op.guid() != CKGUID(o->operation.d1, o->operation.d2))
+            return "m_OperationGuid";
     }
     return {};
 }

@@ -44,6 +44,14 @@ struct RealFunction {
     bool (*ready)(vm::Vm&, program::BehaviorId) = nullptr;
 };
 
+// A function of the VM's operation registry as this build knows it: the
+// name and rule RealOperations gives it when it may run
+// (reck2::ck::RealOperation; an empty name: it may not).
+struct RealOperation {
+    std::string name;
+    bool (*ready)(vm::Vm&, program::ParamId res, program::ParamInId p1, program::ParamInId p2) = nullptr;
+};
+
 // The handles against their entries (reck2::ck::Context::check_fields).
 struct FieldCheck {
     std::uint64_t checked = 0;
@@ -73,6 +81,9 @@ public:
     // The callback mask a block bound from `import` took (Context::
     // callback_mask); std::nullopt for none.
     std::optional<std::uint32_t> callback_mask(program::PrototypeId import) const;
+    // The operation function a registry number names (value::TypeRegistry::
+    // add_operation); nothing without the handle layer.
+    RealOperation operation(std::uint32_t number) const;
 
     // The field rule after an edit of the module (reck2::ck::Context::sync),
     // and the handles against their entries: all, or those of `entries`.

@@ -522,6 +522,7 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
         problem(head + v);
         return false;
     }
+    bind_operations(got);
     if (!load_blocks(r, rs, got, head))
         return false;
     // The load callbacks included: a value written then (Streaming Event's
@@ -1283,6 +1284,15 @@ std::string format(const Summary& s) {
              "%llu blocks keep state the trace does not record, %llu lost it",
              ull(s.loads), ull(s.loads_failed), ull(s.fn_same), ull(s.fn_differ), ull(s.callback_same),
              ull(s.callback_differ), ull(s.callback_retypes), ull(s.own_state), ull(s.own_state_lost));
+        std::string real_ops;
+        for (const auto& [name, count] : s.ops_real)
+            real_ops += " " + name + " " + std::to_string(count) + ";";
+        line("ops: %llu operations bound to the playback function, %llu to none, %llu met again with another GUID or "
+             "types; in real calls %llu playback evaluations, %llu operation outputs changed as the record "
+             "(explained by a fetch; %llu by a real operation function), %llu not (unexplained)",
+             ull(s.ops_played), ull(s.ops_none), ull(s.ops_changed), ull(s.op_evaluations),
+             ull(s.op_changes_explained), ull(s.op_changes_real), ull(s.op_changes_unexplained));
+        out += "ops: bound to a real operation function:" + (real_ops.empty() ? std::string(" none") : real_ops) + '\n';
         line("real: %llu handle checks (after every edit and around every real call), %llu differed; calls equal "
              "to their record changed %llu items of other entries in the mirror, and %llu parameters outside the "
              "walk (%llu in another live root's walk, %llu in none)",

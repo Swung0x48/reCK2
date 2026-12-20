@@ -110,9 +110,15 @@ public:
     // CKParameterOut::Update: evaluates the operation that owns `out`, if any.
     void update(program::ParamId out);
 
-    // CKParameterOperation::DoOperation. The function is looked up in the
-    // registry from the operation GUID and the current types of the three
-    // parameters on every call (CK binds it in Update; see the spec).
+    // The lookup of CKParameterOperation::Update: binds `op` to the function
+    // the registry has for its operation GUID and the current types of its
+    // three parameters (state::OperationState), or to none. CK calls Update
+    // at load (CKBehavior::HierarchyPostLoad) and in Reconstruct; the binding
+    // then stays until the next Update, whatever happens to the types or the
+    // registry. False when `op` has no state.
+    bool bind(program::OperationId op);
+
+    // CKParameterOperation::DoOperation, with the function `op` is bound to.
     Result evaluate(program::OperationId op);
 
 private:

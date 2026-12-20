@@ -8,12 +8,17 @@
 #include <string>
 #include <string_view>
 
+#include "reck2/ck/context.hpp"
+#include "reck2/program/flags.hpp"
+
 // The declaration functions of the compiled sources (src/ck/CMakeLists.txt).
 CKObjectDeclaration* FillBehaviorBinarySwitchDecl();
 CKObjectDeclaration* FillBehaviorCalculatorDecl();
 CKObjectDeclaration* FillBehaviorCounterDecl();
+CKObjectDeclaration* FillBehaviorDoOperaDecl();
 CKObjectDeclaration* FillBehaviorIdentityDecl();
 CKObjectDeclaration* FillBehaviorInterpolatorDecl();
+CKObjectDeclaration* FillBehaviorMiniCalculatorDecl();
 CKObjectDeclaration* FillBehaviorNopDecl();
 CKObjectDeclaration* FillBehaviorParameterSelectorDecl();
 CKObjectDeclaration* FillBehaviorSequencerDecl();
@@ -35,6 +40,21 @@ int InterpolatorVector(const CKBehaviorContext& behcontext);
 int Interpolator2DVector(const CKBehaviorContext& behcontext);
 int InterpolatorQuaternion(const CKBehaviorContext& behcontext);
 int InterpolatorRectangle(const CKBehaviorContext& behcontext);
+
+// The operation functions RealOperations lists (ParameterOperationFunctions.cpp).
+void CKFloatAddFloatFloat(CKContext*, CKParameterOut*, CKParameterIn*, CKParameterIn*);
+void CKFloatSubtractFloatFloat(CKContext*, CKParameterOut*, CKParameterIn*, CKParameterIn*);
+void CKFloatMultiplyFloatFloat(CKContext*, CKParameterOut*, CKParameterIn*, CKParameterIn*);
+void CKFloatDivideFloatFloat(CKContext*, CKParameterOut*, CKParameterIn*, CKParameterIn*);
+void CKIntAddIntInt(CKContext*, CKParameterOut*, CKParameterIn*, CKParameterIn*);
+void CKIntSubtractIntInt(CKContext*, CKParameterOut*, CKParameterIn*, CKParameterIn*);
+void CKIntModuloIntInt(CKContext*, CKParameterOut*, CKParameterIn*, CKParameterIn*);
+void CKFloatSetInt(CKContext*, CKParameterOut*, CKParameterIn*, CKParameterIn*);
+void CKFloatGetYEuler(CKContext*, CKParameterOut*, CKParameterIn*, CKParameterIn*);
+void CKVectorGetMinBox(CKContext*, CKParameterOut*, CKParameterIn*, CKParameterIn*);
+void CK2dVectorSetFloat(CKContext*, CKParameterOut*, CKParameterIn*, CKParameterIn*);
+void CKIntGetLengthString(CKContext*, CKParameterOut*, CKParameterIn*, CKParameterIn*);
+void CKStringAddStringString(CKContext*, CKParameterOut*, CKParameterIn*, CKParameterIn*);
 
 namespace reck2::ck {
 
@@ -191,6 +211,32 @@ bool counter_ready(vm::Vm& vm, pg::BehaviorId b) {
            fits(input(vm, b, 2), sizeof(int)) && out && out->size() == sizeof(int);
 }
 
+// DoOp.cpp DoOpera: local 0 is the A_LocalOpStruct its load callback wrote
+// (the operation function CKParameterManager::GetOperationFunction found for
+// locals 1 and 2 and the parameters' types, and whether it swaps the inputs;
+// a file-local struct, laid out the same here), and the function runs with
+// output 0 and inputs 0 and 1, none tested. It runs only when RealOperations
+// lists it, and its own rule holds on those parameters.
+bool op_ready(vm::Vm& vm, pg::BehaviorId b) {
+    struct LocalOp {  // DoOp.cpp A_LocalOpStruct
+        CK_PARAMETEROPERATION opfct;
+        CKBOOL swap;
+    };
+    const pg::Behavior& beh = *vm.module.behavior(b);
+    const std::optional<Bytes> stored = local(vm, b, 0);
+    if (!params_live(vm, b) || beh.input_params.size() < 2 || beh.output_params.empty() || !stored ||
+        stored->size() != sizeof(LocalOp))
+        return false;
+    LocalOp op;
+    std::memcpy(&op, stored->data(), sizeof op);
+    const RealOperation* f = real_operation(op.opfct);
+    if (!f)
+        return false;
+    const pg::ParamInId p1 = beh.input_params[op.swap ? 1 : 0];
+    const pg::ParamInId p2 = beh.input_params[op.swap ? 0 : 1];
+    return !f->ready || f->ready(vm, beh.output_params[0], p1, p2);
+}
+
 // Identity.cpp Identity: throws unless it has as many output as input
 // parameters (CK on MSVC would swallow the exception; here it is not run).
 bool identity_ready(vm::Vm& vm, pg::BehaviorId b) {
@@ -222,6 +268,33 @@ bool interpolates(vm::Vm& vm, pg::BehaviorId b) {
             return false;
     }
     return fits(output(vm, b, 0), Size);
+}
+
+// Mini Calculator.cpp MiniCalculator: input 0 is used without a test; a and
+// b are not initialised before inputs 1 and 2 are copied into them, as
+// floats; x is not initialised unless the operator is one of the four (a
+// String operator's first character, read through its data pointer without a
+// test, else an int that starts as CKADD); output 0 takes x's address as its
+// source of as many bytes as it holds.
+bool mini_calculator_ready(vm::Vm& vm, pg::BehaviorId b) {
+    const pg::Behavior& beh = *vm.module.behavior(b);
+    if (!params_live(vm, b) || beh.input_params.size() < 3 || !fits(output(vm, b, 0), sizeof(float)))
+        return false;
+    for (std::size_t i = 1; i < 3; ++i) {
+        const std::optional<Bytes> v = input(vm, b, i);
+        if (!v || v->size() != sizeof(float))
+            return false;
+    }
+    const std::optional<Bytes> op = input(vm, b, 0);
+    if (vm.types.reported(input_type(vm, b, 0)) == String)
+        return op && std::string_view("+-*/").find(static_cast<char>((*op)[0])) != std::string_view::npos;
+    std::int32_t v = CKADD;  // what the block starts from
+    if (op) {
+        if (op->size() > sizeof v)
+            return false;
+        std::memcpy(&v, op->data(), op->size());
+    }
+    return v >= CKADD && v <= CKDIV;
 }
 
 // ParameterSelector.cpp ParameterSelector: for the active input i, the input
@@ -331,8 +404,10 @@ constexpr RealBlock RealBlockTable[] = {
     {"Logics/Behaviors/BinarySwitch.cpp", FillBehaviorBinarySwitchDecl, binary_switch_ready, {}, false},
     {"Logics/Behaviors/Calculator.cpp", FillBehaviorCalculatorDecl, calculator_ready, {}, true},
     {"Logics/Behaviors/Counter.cpp", FillBehaviorCounterDecl, counter_ready, CounterFunctions, false},
+    {"Logics/Behaviors/DoOp.cpp", FillBehaviorDoOperaDecl, op_ready, {}, true},
     {"Logics/Behaviors/Identity.cpp", FillBehaviorIdentityDecl, identity_ready, {}, false},
     {"Logics/Behaviors/Interpolator.cpp", FillBehaviorInterpolatorDecl, interpolator_ready, InterpolatorFunctions, false},
+    {"Logics/Behaviors/Mini Calculator.cpp", FillBehaviorMiniCalculatorDecl, mini_calculator_ready, {}, false},
     {"Logics/Behaviors/Nop.cpp", FillBehaviorNopDecl, nullptr, {}, false},
     {"Logics/Behaviors/ParameterSelector.cpp", FillBehaviorParameterSelectorDecl, parameter_selector_ready, {}, false},
     {"Logics/Behaviors/sequencer.cpp", FillBehaviorSequencerDecl, sequencer_ready, {}, false},
@@ -342,10 +417,128 @@ constexpr RealBlock RealBlockTable[] = {
     {"Logics/Behaviors/Threshold.cpp", FillBehaviorThresholdDecl, threshold_ready, {}, false},
 };
 
+// ---- RealOperations: what an operation function takes for granted, on the
+// parameters it is called with (ParameterOperationFunctions.cpp). The read
+// helpers (ReadFloat, ReadInt, ReadDataPtr ...) dereference the input
+// handle without a test and read the first bytes of its real source's data
+// when there is any (none: 0); most functions write the result through
+// res->GetWriteDataPtr() without a test.
+
+std::optional<Bytes> source_value(vm::Vm& vm, pg::ParamInId in) {
+    return value_of(vm, vm.interp.values().real_source(in));
+}
+
+bool inputs_live(vm::Vm& vm, pg::ParamInId p1, pg::ParamInId p2) {
+    return vm.module.param_in(p1) && vm.module.param_in(p2);
+}
+
+// A source read as a T: none, or at least that many bytes.
+template <class T>
+bool readable(vm::Vm& vm, pg::ParamInId in) {
+    const std::optional<Bytes> v = source_value(vm, in);
+    return !v || v->size() >= sizeof(T);
+}
+
+// The result written as a T through GetWriteDataPtr.
+template <class T>
+bool writable(vm::Vm& vm, pg::ParamId res) {
+    const std::optional<Bytes> v = value_of(vm, res);
+    return v && v->size() >= sizeof(T);
+}
+
+// A string read through GetReadDataPtr: none, or ended by a NUL.
+bool text(vm::Vm& vm, pg::ParamInId in) {
+    const std::optional<Bytes> v = source_value(vm, in);
+    return !v || has_nul(*v);
+}
+
+// CKFloatAddFloatFloat and the like: ReadFloat / ReadInt of both inputs.
+template <class T>
+bool arithmetic(vm::Vm& vm, pg::ParamId res, pg::ParamInId p1, pg::ParamInId p2) {
+    return inputs_live(vm, p1, p2) && readable<T>(vm, p1) && readable<T>(vm, p2) && writable<T>(vm, res);
+}
+
+// An operation's output, which the call evaluates only when it reads it: a
+// rule sees the value of its last evaluation.
+bool operation_fed(vm::Vm& vm, pg::ParamInId in) {
+    const pg::Param* q = vm.module.param(vm.interp.values().real_source(in));
+    return q && (q->object_flags & pg::object_flags::ParamOutParamOp) != 0;
+}
+
+// CKFloatDivideFloatFloat: a divisor of 0 goes to HandleDivByZeroFloat,
+// which reaches the world (the owner's name, the console); so the divisor
+// must be known now, not an operation's output.
+bool float_division(vm::Vm& vm, pg::ParamId res, pg::ParamInId p1, pg::ParamInId p2) {
+    const std::optional<Bytes> divisor = source_value(vm, p2);
+    float d = 0.0f;
+    if (divisor && divisor->size() >= sizeof d)
+        std::memcpy(&d, divisor->data(), sizeof d);
+    return arithmetic<float>(vm, res, p1, p2) && !operation_fed(vm, p2) && d != 0.0f;
+}
+
+// CKFloatSetInt: ReadInt(p1).
+bool float_from_int(vm::Vm& vm, pg::ParamId res, pg::ParamInId p1, pg::ParamInId) {
+    return vm.module.param_in(p1) && readable<int>(vm, p1) && writable<float>(vm, res);
+}
+
+// CKFloatGetYEuler: a vector; without a source it reads the library's
+// global vector_tmp, which this rule does not let it.
+bool y_of_vector(vm::Vm& vm, pg::ParamId res, pg::ParamInId p1, pg::ParamInId) {
+    const std::optional<Bytes> v = source_value(vm, p1);
+    return v && v->size() >= sizeof(VxVector) && writable<float>(vm, res);
+}
+
+// CKVectorGetMinBox: a box (Min after Max); without one, box_tmp.
+bool min_of_box(vm::Vm& vm, pg::ParamId res, pg::ParamInId p1, pg::ParamInId) {
+    const std::optional<Bytes> v = source_value(vm, p1);
+    return v && v->size() >= sizeof(VxBbox) && writable<VxVector>(vm, res);
+}
+
+// CK2dVectorSetFloat: each source copied whole into a float by GetValue;
+// SetValue(&result, 0) reads the result's own size out of a Vx2DVector.
+bool vector2d_from_floats(vm::Vm& vm, pg::ParamId res, pg::ParamInId p1, pg::ParamInId p2) {
+    const std::optional<Bytes> a = source_value(vm, p1);
+    const std::optional<Bytes> b = source_value(vm, p2);
+    return fits(a, sizeof(float)) && fits(b, sizeof(float)) && fits(value_of(vm, res), sizeof(Vx2DVector));
+}
+
+// CKIntGetLengthString: strlen of the source's data.
+bool length_of_string(vm::Vm& vm, pg::ParamId res, pg::ParamInId p1, pg::ParamInId) {
+    return text(vm, p1) && writable<int>(vm, res);
+}
+
+// CKStringAddStringString: both strings, the result set whole.
+bool string_concatenation(vm::Vm& vm, pg::ParamId res, pg::ParamInId p1, pg::ParamInId p2) {
+    return text(vm, p1) && text(vm, p2) && vm.store.value(res);
+}
+
+constexpr RealOperation RealOperationTable[] = {
+    {"CKFloatAddFloatFloat", CKFloatAddFloatFloat, arithmetic<float>},
+    {"CKFloatSubtractFloatFloat", CKFloatSubtractFloatFloat, arithmetic<float>},
+    {"CKFloatMultiplyFloatFloat", CKFloatMultiplyFloatFloat, arithmetic<float>},
+    {"CKFloatDivideFloatFloat", CKFloatDivideFloatFloat, float_division},
+    {"CKIntAddIntInt", CKIntAddIntInt, arithmetic<int>},
+    {"CKIntSubtractIntInt", CKIntSubtractIntInt, arithmetic<int>},
+    {"CKIntModuloIntInt", CKIntModuloIntInt, arithmetic<int>},
+    {"CKFloatSetInt", CKFloatSetInt, float_from_int},
+    {"CKFloatGetYEuler", CKFloatGetYEuler, y_of_vector},
+    {"CKVectorGetMinBox", CKVectorGetMinBox, min_of_box},
+    {"CK2dVectorSetFloat", CK2dVectorSetFloat, vector2d_from_floats},
+    {"CKIntGetLengthString", CKIntGetLengthString, length_of_string},
+    {"CKStringAddStringString", CKStringAddStringString, string_concatenation},
+};
+
 }  // namespace
 
 std::span<const RealBlock> real_blocks() {
     return RealBlockTable;
+}
+
+const RealOperation* real_operation(CK_PARAMETEROPERATION function) {
+    for (const RealOperation& op : RealOperationTable)
+        if (function && op.function == function)
+            return &op;
+    return nullptr;
 }
 
 const NamedFunction* named_function(const RealBlock& block, CKBEHAVIORFCT function) {

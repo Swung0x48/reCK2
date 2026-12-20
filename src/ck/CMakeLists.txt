@@ -33,8 +33,6 @@ reck2_ck_input(RECK2_VXMATH_DIR reck2_vxmath
     https://github.com/Swung0x48/VxMath.git 3c0fff40b38fe45f726d88d114940476efc3a101)
 reck2_ck_input(RECK2_BUILDINGBLOCKS_DIR reck2_buildingblocks
     https://github.com/Swung0x48/CKBuildingBlocks.git a9eb5d161707eafbc3d2403d1161512ab6b16107)
-# The operation library has no source in the build yet (H8); it is fetched
-# with the others so that the four inputs are given and checked one way.
 reck2_ck_input(RECK2_PARAMOPS_DIR reck2_paramops
     https://github.com/doyaGu/CKParameterOperations.git 85767adbdf70c327fcb9da9d179285a390bd6756)
 
@@ -64,9 +62,11 @@ set(RECK2_CK_BLOCK_SOURCES
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/BinarySwitch.cpp
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/Calculator.cpp
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/Counter.cpp
+    ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/DoOp.cpp
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/hsv_rgb.cpp
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/Identity.cpp
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/Interpolator.cpp
+    "${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/Mini Calculator.cpp"
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/Nop.cpp
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/ParameterSelector.cpp
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/sequencer.cpp
@@ -74,6 +74,14 @@ set(RECK2_CK_BLOCK_SOURCES
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/SwitchOnParameter.cpp
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/Test.cpp
     ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/Threshold.cpp
+)
+
+# The standard operation library (n1-handles.md H8), compiled unchanged; its
+# entry points under CK_LIB are CKParamOpInitializeOperationTypes and
+# CKParamOpInitializeOperationFunctions (context.cpp calls them).
+set(RECK2_CK_OPERATION_SOURCES
+    ${RECK2_PARAMOPS_DIR}/ParameterOperations.cpp
+    ${RECK2_PARAMOPS_DIR}/ParameterOperationFunctions.cpp
 )
 
 # The outside sources, compiled unchanged with the trace build's options: on
@@ -87,6 +95,7 @@ add_library(reck2_ck_outside OBJECT
     ${RECK2_VXMATH_DIR}/src/XString.cpp
     ${RECK2_VXMATH_DIR}/src/VxQuaternion.cpp
     ${RECK2_CK_BLOCK_SOURCES}
+    ${RECK2_CK_OPERATION_SOURCES}
 )
 target_link_libraries(reck2_ck_outside PRIVATE reck2_ck_headers)
 if(MSVC)
@@ -125,13 +134,14 @@ target_link_libraries(reck2_ck PUBLIC reck2 reck2_ck_headers PRIVATE reck2_ck_wa
 
 # The inline check (n1-handles.md H5, the field rule): the handle layer never
 # writes a state bit into a handle's m_ObjectFlags, so no block of this round
-# may use an inline member of the headers that writes m_ObjectFlags or reads
-# a state bit out of it (inline_check.cmake has the list). The block sources
-# are compiled once more without inlining, so that every inline member a
-# block uses is emitted into its object, and tests/CMakeLists.txt runs the
-# check on those objects. Nothing links them. On MSVC /Ob0 overrides the
-# configuration's /Ob1, and cl says so once per object (warning D9025).
-add_library(reck2_ck_inline_check OBJECT ${RECK2_CK_BLOCK_SOURCES})
+# and no operation function may use an inline member of the headers that
+# writes m_ObjectFlags or reads a state bit out of it (inline_check.cmake has
+# the list). The block and operation sources are compiled once more without
+# inlining, so that every inline member they use is emitted into their
+# objects, and tests/CMakeLists.txt runs the check on those objects. Nothing
+# links them. On MSVC /Ob0 overrides the configuration's /Ob1, and cl says so
+# once per object (warning D9025).
+add_library(reck2_ck_inline_check OBJECT ${RECK2_CK_BLOCK_SOURCES} ${RECK2_CK_OPERATION_SOURCES})
 target_link_libraries(reck2_ck_inline_check PRIVATE reck2_ck_headers)
 if(MSVC)
     target_compile_options(reck2_ck_inline_check PRIVATE /w /Ob0)

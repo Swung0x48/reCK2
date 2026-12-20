@@ -34,7 +34,13 @@ struct RealBlock {
     // a test, a variable it does not initialise before reading a value into
     // it, the size of the variable a value is copied into. True when the
     // block's state in `vm` gives it all that; nullptr for a block that needs
-    // nothing more. Reads the store only (no operation is evaluated).
+    // nothing more. Reads the store only, before the call: an input whose
+    // source is an operation's output shows the value of the operation's last
+    // evaluation, not the one the call will read (H8). Where a fresh value
+    // could make the code fail (a divisor of 0, which reaches the world), the
+    // rule refuses such an input; elsewhere (Test's and Mini Calculator's
+    // operator, the ends of strings) the value the call reads is CK's own, from
+    // the record or from a listed operation function, so it is not covered.
     bool (*ready)(vm::Vm& vm, program::BehaviorId block);
     // The functions of the block that may run: those its callback may give
     // it (SetFunction), the prototype's among them, each read for the rule
@@ -50,6 +56,22 @@ struct RealBlock {
 };
 
 std::span<const RealBlock> real_blocks();
+
+// RealOperations (H8): the functions of the standard operation library that
+// may run, each read against its source, with what it takes for granted
+// beyond what a caller checks for every call (the same contract as
+// RealBlock::ready, on the parameters the function is called with: its
+// result and two inputs); nullptr: nothing more. Every other function of the
+// library stays on the replay's playback: most reach the world (objects,
+// scenes, sounds, the time manager), and six draw from the C runtime's rand.
+struct RealOperation {
+    const char* name;
+    CK_PARAMETEROPERATION function;
+    bool (*ready)(vm::Vm& vm, program::ParamId res, program::ParamInId p1, program::ParamInId p2) = nullptr;
+};
+
+// The entry RealOperations gives `function`; nullptr when it lists none.
+const RealOperation* real_operation(CK_PARAMETEROPERATION function);
 
 // The entry a row gives `function`; nullptr when the row does not list it.
 const NamedFunction* named_function(const RealBlock& block, CKBEHAVIORFCT function);

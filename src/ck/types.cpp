@@ -4,12 +4,13 @@
 // The table follows CKCallbackFunctions.cpp CKInitializeParameterTypes, in its
 // order: the fixed types, the enumerations and flags it registers through
 // CKParameterManager::RegisterNewEnum and RegisterNewFlags, the object types
-// of the classes CK2 itself gives a parameter (CKPARAMETERFROMCLASS in their
-// Register functions), then the two enumerations it registers last. Types a
-// plug-in registers (the render engine's classes, managers, building block
-// DLLs) are not here. The registration order gives the type index: it is
-// CK's up to the class types; from there CK's indices also count the render
-// engine's classes, whose types the class loop meets in between.
+// of the classes that give a parameter (CKPARAMETERFROMCLASS in their
+// Register functions: CK2's own and some of the render engine's,
+// n1-handles.md H8), in class id order as its class loop meets them, then the
+// two enumerations it registers last. The registration order gives the type
+// index; it is CK's up to the first render engine class left out. Types that
+// managers and building block DLLs register are not here, nor classes of
+// other plug-ins (none is known).
 //
 // One table fills the VM's TypeRegistry (add_builtin_types); the parameter
 // manager makes its CKParameterTypeDesc records from that registry, so the
@@ -228,12 +229,24 @@ void add_builtin_types(value::TypeRegistry& types) {
         enumeration(CKPGUID_SCENERESETFLAGS, "Scene Reset Options"),
         flags(CKPGUID_RENDEROPTIONS, "Render Options"),
     };
+    // CK2's classes and the render engine's, in class id order. A render
+    // engine class registers its parameter type with the same macro in its
+    // Register (Ballanced's RenderEngine, RCK*::Register; its name is its
+    // GetClassName); the class ids, parents and GUIDs are the headers'
+    // (CKDefines.h, CKEnums.h). Of the render engine's classes only those
+    // whose type the oracle traces show (n1-handles.md H8: a row is written
+    // from the headers and the macro, and registered once a type line agrees
+    // with it field by field) and the two ancestors their DerivedFrom names
+    // (Render Object, Sprite) are here; CK's loop also meets the others, so
+    // from Kinematic Chain on the type indices are not CK's.
     const ClassType classes[] = {
         {CKCID_OBJECT, CKPGUID_OBJECT, "Basic Object"},
         {CKCID_STATE, CKPGUID_STATE, "State"},
         {CKCID_BEHAVIOR, CKPGUID_BEHAVIOR, "Behavior"},
         {CKCID_SCENE, CKPGUID_SCENE, "Scene"},
         {CKCID_SCENEOBJECT, CKPGUID_SCENEOBJECT, "Scene Object"},
+        {CKCID_OBJECTANIMATION, CKPGUID_OBJECTANIMATION, "ObjectAnimation"},
+        {CKCID_ANIMATION, CKPGUID_ANIMATION, "Animation"},
         {CKCID_BEOBJECT, CKPGUID_BEOBJECT, "Behavioral Object"},
         {CKCID_SYNCHRO, CKPGUID_SYNCHRO, "Synchronization Object"},
         {CKCID_LEVEL, CKPGUID_LEVEL, "Level"},
@@ -241,6 +254,18 @@ void add_builtin_types(value::TypeRegistry& types) {
         {CKCID_SOUND, CKPGUID_SOUND, "Sound"},
         {CKCID_WAVESOUND, CKPGUID_WAVESOUND, "Wave Sound"},
         {CKCID_MIDISOUND, CKPGUID_MIDISOUND, "Midi Sound"},
+        {CKCID_2DENTITY, CKPGUID_2DENTITY, "2dEntity"},
+        {CKCID_SPRITE, CKPGUID_SPRITE, "Sprite"},
+        {CKCID_SPRITETEXT, CKPGUID_SPRITETEXT, "SpriteText"},
+        {CKCID_MATERIAL, CKPGUID_MATERIAL, "Material"},
+        {CKCID_TEXTURE, CKPGUID_TEXTURE, "Texture"},
+        {CKCID_MESH, CKPGUID_MESH, "Mesh"},
+        {CKCID_3DENTITY, CKPGUID_3DENTITY, "3D Entity"},
+        {CKCID_CAMERA, CKPGUID_CAMERA, "Camera"},
+        {CKCID_LIGHT, CKPGUID_LIGHT, "Light"},
+        {CKCID_3DOBJECT, CKPGUID_OBJECT3D, "3D Object"},
+        {CKCID_CURVE, CKPGUID_CURVE, "Curve"},
+        {CKCID_RENDEROBJECT, CKPGUID_RENDEROBJECT, "Render Object"},
         {CKCID_CRITICALSECTION, CKPGUID_CRITICALSECTION, "Critical Section"},
         {CKCID_DATAARRAY, CKPGUID_DATAARRAY, "Array"},
     };
@@ -295,7 +320,8 @@ const reck2::value::TypeRegistry& registry_of(CKContext* context) {
 // VM's registry instead of CKInitializeParameterTypes (which add_builtin_types
 // follows): one record per type, in index order, as RegisterParameterType
 // makes it (Index, Valid), with the string function where types.cpp has one.
-// No operation is registered (H8).
+// The operations are the context's (Context::add_operation_type and
+// add_operation_function, below).
 CKParameterManager::CKParameterManager(CKContext* Context)
     : CKBaseManager(Context, PARAMETER_MANAGER_GUID, "Parameter Manager"),
       m_ParameterTypeEnumUpToDate(FALSE),
@@ -363,3 +389,23 @@ CKBOOL CKParameterManager::IsDerivedFrom(CKGUID guid1, CKGUID parent) {
     return IsDerivedFrom(ParameterGuidToType(guid1), ParameterGuidToType(parent));
 }
 
+CKOperationType CKParameterManager::RegisterOperationType(CKGUID OpCode, CKSTRING name) {
+    return reck2::ck::context_of(*m_Context).add_operation_type(OpCode, name);
+}
+
+CKERROR CKParameterManager::RegisterOperationFunction(CKGUID operation, CKGUID type_paramres, CKGUID type_param1,
+                                                      CKGUID type_param2, CK_PARAMETEROPERATION op) {
+    return reck2::ck::context_of(*m_Context).add_operation_function(operation, type_paramres, type_param1,
+                                                                    type_param2, op);
+}
+
+// CKParameterManager.cpp GetOperationFunction: the registry's lookup, the one
+// the value module binds with (value::TypeRegistry::find_operation), and the
+// CK function of what it finds.
+CK_PARAMETEROPERATION CKParameterManager::GetOperationFunction(CKGUID operation, CKGUID type_paramres,
+                                                               CKGUID type_param1, CKGUID type_param2) {
+    const auto guid = [](CKGUID g) { return reck2::program::Guid{g.d1, g.d2}; };
+    const reck2::ck::Context& context = reck2::ck::context_of(*m_Context);
+    return context.operation_of(registry_of(m_Context).find_operation(guid(operation), guid(type_paramres),
+                                                                      guid(type_param1), guid(type_param2)));
+}

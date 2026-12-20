@@ -56,11 +56,12 @@ enum class Gate : std::uint8_t {
     SourceOtherRoot,       // an input parameter, its shared chain or its real source is outside the
                            // executing root's walk, in another live root's walk
     SourceUntraced,        // ... outside every live root's walk (the trace records no state of it)
-    SourceOperation,       // a real source is an operation output
+    OperationRule,         // an operation the call evaluates is bound to a function RealOperations lists,
+                           // whose rule does not hold (reck2::ck::RealOperation::ready; H8)
     Opaque,                // a real source, or a parameter the call may write, has an opaque type
                            // (oracle-trace.md 4.1)
     TypeUnregistered,      // a parameter the call reads or may write has a type this build does not
-                           // register (CK's own types only, n1-handles.md H5)
+                           // register (CK's own types and some of the render engine's classes, n1-handles.md H5, H8)
     SizeMismatch,          // a value the call reads or may write is not the size of its fixed-size type,
                            // or a source's not the size of its input parameter's type
     BlockRule,             // the block's own rule or its function's (reck2::ck::RealBlock::ready,
@@ -207,6 +208,27 @@ struct Summary {
     std::uint64_t propagated_items = 0;
     std::uint64_t outside_other_root = 0;
     std::uint64_t outside_untraced = 0;
+
+    // Parameter operations (H8). Each operation is bound once, when its entry
+    // first appears in a structure block (CKBehavior::HierarchyPostLoad calls
+    // CKParameterOperation::Update; Values::bind): to a function
+    // RealOperations lists (by name), to none (CK's DoOperation then copies
+    // In1's source), or else to the playback operation function, which writes
+    // the value the current real call's c lines give its output. Operations
+    // met again in a later structure block keep their binding, as CK's do;
+    // those whose GUID or types differ by then are counted. In real calls:
+    // the operations evaluated by the playback, and the c lines on operation
+    // outputs (item kind 6) that the call produced (explained: the block
+    // fetched the output) or did not (unexplained; each is also a difference
+    // of the call).
+    std::map<std::string, std::uint64_t> ops_real;
+    std::uint64_t ops_none = 0;
+    std::uint64_t ops_played = 0;
+    std::uint64_t ops_changed = 0;
+    std::uint64_t op_evaluations = 0;
+    std::uint64_t op_changes_explained = 0;
+    std::uint64_t op_changes_real = 0;  // ... of which a function RealOperations lists wrote
+    std::uint64_t op_changes_unexplained = 0;
 
     // Type lines against the VM's registry (CK's own types), in a build that
     // registers types: equal in name, size, flags and DerivedFrom; differing

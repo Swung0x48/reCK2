@@ -1,6 +1,6 @@
 #pragma once
 
-// The handle classes of parameters (n1-handles.md H5). A handle is an object
+// The handle classes of parameters (n1-handles.md H5) and operations (H8). A handle is an object
 // of the header class itself; these final classes add no member and no
 // virtual function, only reCK2's access to the protected fields the field
 // rule writes (Context::sync, context.cpp). A building block sees the header
@@ -37,5 +37,17 @@ public:
 
 using ParamOutHandle = ParamHandle<CKParameterOut>;
 using ParamLocalHandle = ParamHandle<CKParameterLocal>;
+
+// CKParameterOperation (H8): its three parameters and its GUID. Its owner,
+// m_Owner, has public inline accessors in the header.
+class OperationHandle final : public CKParameterOperation {
+public:
+    OperationHandle(CKContext* context, CKSTRING name) : CKParameterOperation(context, name) {}
+
+    CKParameterIn*& in1() { return m_In1; }
+    CKParameterIn*& in2() { return m_In2; }
+    CKParameterOut*& out() { return m_Out; }
+    CKGUID& guid() { return m_OperationGuid; }
+};
 
 }  // namespace reck2::ck
