@@ -338,7 +338,7 @@ flowchart LR
 ```
 
 0. **头文件的来源（用户 2026-12-19）：“头文件你可以用Virtools-SDK-2.1里的”。** 即 `github.com/doyaGu/Virtools-SDK-2.1`（按 Virtools 2.1.0.14 重建的 SDK；Ballanced 的头文件是它的近亲，积木块的参考构建本来就能对着它编）。它的自述不是开源许可（“仅供教育和研究，不得商用”），所以现在的做法是构建时按路径或固定提交取用，不拷进本仓库。
-   **这一条和别的目标有冲突，还没定（2026-12-19 的调查，细节在 [`impl/n1-handles.md`](impl/n1-handles.md)）：** 这份 SDK 只认 Windows 加 MSVC；64 位下它的数组单元格放不下指针；Ballanced 的积木块源码是对着 Ballanced 自己的头文件写的，有一批文件（包括数组块共用的那个）对着 SDK 编不过。在 MSVC 上两套头文件的对象布局和虚函数表顺序相同。所以“下面写‘和 Ballanced 的头文件一致’的地方，对照的基准是哪一套”要等用户回答；回答之前把手层保持两套都能编。
+   **随后改定（用户 2026-12-19）：“用ballanced的头文件”。** 调查发现上面那份 SDK 只认 Windows 加 MSVC；64 位下它的数组单元格放不下指针；Ballanced 的积木块源码是对着 Ballanced 自己的头文件写的，有一批文件（包括数组块共用的那个）对着 SDK 编不过（细节在 [`impl/n1-handles.md`](impl/n1-handles.md)）。所以基准是 Ballanced 的 CK2 和 VxMath 头文件（Apache-2.0），构建时按固定提交取用；下面写“和 Ballanced 的头文件一致”的地方，对照的就是它。Virtools-SDK-2.1 只用来对照，它的任何东西都不进本仓库。
 1. **SDK 包。** 新 CK2 导出和 Ballanced 同名的 CMake 包和目标，头文件里每个公开声明都在、签名相同。这样 BML+、积木块工程、mod 的构建脚本不用改。SDK 带自己的 ABI 标识，和 Ballanced、零售的模块互相装不进去（装错会被拒绝，而不是崩溃）。
 2. **头文件一致性检查。** 自动比对我们的头文件和 Ballanced 的：公开的类、方法、签名一个不能少。它和 §10 的 API 一致性测试合起来就是“保留所有 CK API”的验收。
 3. **BML+ 的构建进我们的 CI。** 每个平台产出 BML+ 的运行包和 SDK 包。
