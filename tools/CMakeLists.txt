@@ -30,3 +30,14 @@ if(RECK2_SORT STREQUAL "original")
 else()
     set_tests_properties(reck2_oracle_replay PROPERTIES PASS_REGULAR_EXPRESSION "RESULT: REFUSED")
 endif()
+
+# Compiled building blocks against their instances in a trace (n1-handles.md
+# H3), only in a build with RECK2_CK; in CTest on a hand-written trace.
+if(RECK2_CK)
+    add_executable(reck2-proto-check proto-check/main.cpp)
+    target_link_libraries(reck2-proto-check PRIVATE reck2_ck reck2_ck_warnings)
+    add_test(NAME reck2_proto_check
+        COMMAND reck2-proto-check ${PROJECT_SOURCE_DIR}/tests/data/binary_switch.trace)
+    set_tests_properties(reck2_proto_check PROPERTIES
+        PASS_REGULAR_EXPRESSION "instance lines 1 .*RESULT: SAME")
+endif()

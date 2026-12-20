@@ -1,0 +1,73 @@
+// Construction of the handle objects: CKObject, CKSceneObject, CKBehavior
+// (n1-handles.md H3). What is true from construction: m_Context, m_Name and,
+// set by the context right after (Context::add_behavior), m_ID. The other
+// fields of a handle get their rules with the steps that read them (H5 on);
+// until then they are zero. The virtual functions no step needs yet are in
+// fatal_stubs.cpp.
+
+#include <cstring>
+
+#include "CKAll.h"
+
+// The class ids of CKDefines.h. The headers declare these as mutable statics;
+// they are constant-initialised here and never written (CK writes them at
+// class registration, which reCK2 does not do).
+CK_CLASSID CKObject::m_ClassID = CKCID_OBJECT;
+CK_CLASSID CKSceneObject::m_ClassID = CKCID_SCENEOBJECT;
+CK_CLASSID CKBehavior::m_ClassID = CKCID_BEHAVIOR;
+
+// CKGlobals.cpp CKStrdup / CKDeletePointer: a NULL string stays NULL, and
+// what CKStrdup allocates is freed as a byte array.
+char* CKStrdup(CKSTRING string) {
+    if (!string) return nullptr;
+    const std::size_t size = std::strlen(string) + 1;
+    char* copy = new char[size];
+    std::memcpy(copy, string, size);
+    return copy;
+}
+
+void CKDeletePointer(void* ptr) {
+    delete[] static_cast<CKBYTE*>(ptr);
+}
+
+// CKObject.cpp: visible, named by a copy unless the name is shared. CK takes
+// m_ID from the object manager here; reCK2's context gives it the entry's
+// CK_ID instead (no CK_ID is allocated in this round before H6).
+CKObject::CKObject(CKContext* Context, CKSTRING name)
+    : m_ID(0), m_Name(CKStrdup(name)), m_ObjectFlags(CK_OBJECT_VISIBLE), m_Context(Context) {}
+
+CKObject::~CKObject() {
+    if (!(m_ObjectFlags & CK_OBJECT_NAMESHARED)) CKDeletePointer(m_Name);
+}
+
+CK_CLASSID CKObject::GetClassID() {
+    return m_ClassID;
+}
+
+CKSceneObject::CKSceneObject(CKContext* Context, CKSTRING name) : CKObject(Context, name) {}
+
+CKSceneObject::~CKSceneObject() = default;
+
+CK_CLASSID CKSceneObject::GetClassID() {
+    return m_ClassID;
+}
+
+CKBehavior::CKBehavior(CKContext* Context, CKSTRING name)
+    : CKSceneObject(Context, name),
+      m_Owner(0),
+      m_BehParent(0),
+      m_CompatibleClassID(0),
+      m_Priority(0),
+      m_Flags(0),
+      m_InterfaceChunk(nullptr),
+      m_GraphData(nullptr),
+      m_BlockData(nullptr),
+      m_LastExecutionTime(0.0f),
+      m_InputTargetParam(0) {}
+
+// Nothing is allocated yet; the arrays free themselves.
+CKBehavior::~CKBehavior() = default;
+
+CK_CLASSID CKBehavior::GetClassID() {
+    return m_ClassID;
+}

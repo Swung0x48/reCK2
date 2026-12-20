@@ -47,6 +47,14 @@ endif()
 target_compile_definitions(reck2 PUBLIC RECK2_SORT="${RECK2_SORT}")
 target_link_libraries(reck2 PRIVATE reck2_warnings)
 
+# The CK handle layer (docs/impl/n1-handles.md H3): built only when asked for,
+# because it needs outside inputs (src/ck/CMakeLists.txt). With the option off
+# nothing is fetched and nothing outside the repository is used.
+option(RECK2_CK "Build the CK handle layer and the building blocks it runs (needs outside inputs)" OFF)
+if(RECK2_CK)
+    add_subdirectory(src/ck)
+endif()
+
 enable_testing()
 add_subdirectory(tests)
 add_subdirectory(tools)

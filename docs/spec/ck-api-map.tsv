@@ -226,3 +226,38 @@ CKParameterOperation	Reconstruct	CKSTRING Name, CKGUID opguid, CKGUID ResGuid, C
 CKParameterOperation	Update		edit	op.rebuild
 CKParameterOperation	GetOperationFunction		sread	
 CKParameterOperation	Cast	CKObject *iO	other	
+(global)	CKCreateContext	CKContext **iContext, WIN_HANDLE iWin, int iRenderEngine, CKDWORD Flags	other	reck2::ck::Context, one VM (src/ck/context.cpp)
+(global)	CKCloseContext	CKContext *	other	deletes the reck2::ck::Context
+(global)	CKStrdup	CKSTRING string	other	CK string copy, NULL stays NULL (src/ck/objects.cpp)
+(global)	CKDeletePointer	void *ptr	other	frees what CKStrdup allocated
+(global)	CreateCKObjectDeclaration	CKSTRING Name	decl	declaration of a compiled block (src/ck/declaration.cpp)
+(global)	CreateCKBehaviorPrototype	CKSTRING Name	decl	prototype of a compiled block
+CKObject	CKObject	CKContext *Context, CKSTRING name = NULL	other	handle construction: m_Context, m_Name; m_ID from Context::add_behavior
+CKObject	GetClassID		other	class id constant
+CKSceneObject	CKSceneObject	CKContext *Context, CKSTRING name = NULL	other	handle construction
+CKSceneObject	GetClassID		other	class id constant
+CKBehavior	CKBehavior	CKContext *Context, CKSTRING name = NULL	other	handle of a behaviour entry (Context::add_behavior)
+CKBehavior	GetClassID		other	class id constant
+CKObjectDeclaration	SetDescription	CKSTRING Description	decl	declaration field
+CKObjectDeclaration	SetGuid	CKGUID guid	decl	declaration field (prototype GUID)
+CKObjectDeclaration	GetGuid		decl	declaration field
+CKObjectDeclaration	SetType	int type	decl	declaration field
+CKObjectDeclaration	SetCreationFunction	CKDLL_CREATEPROTOFUNCTION f	decl	declaration field
+CKObjectDeclaration	GetCreationFunction		decl	declaration field (reck2::ck::declare calls it)
+CKObjectDeclaration	SetAuthorGuid	CKGUID guid	decl	declaration field
+CKObjectDeclaration	SetAuthorName	CKSTRING Name	decl	declaration field
+CKObjectDeclaration	SetVersion	CKDWORD verion	decl	declaration field (block version)
+CKObjectDeclaration	GetVersion		decl	declaration field
+CKObjectDeclaration	SetCompatibleClassId	CK_CLASSID id	decl	declaration field
+CKObjectDeclaration	GetCompatibleClassId		decl	declaration field
+CKObjectDeclaration	SetCategory	CKSTRING cat	decl	declaration field
+CKBehaviorPrototype	DeclareInput	CKSTRING name	decl	prototype input
+CKBehaviorPrototype	DeclareOutput	CKSTRING name	decl	prototype output
+CKBehaviorPrototype	DeclareInParameter	CKSTRING name, CKGUID guid_type, CKSTRING defaultval = NULL	decl	prototype input parameter
+CKBehaviorPrototype	DeclareInParameter	CKSTRING name, CKGUID guid_type, void *defaultval, int valsize	decl	prototype input parameter
+CKBehaviorPrototype	DeclareOutParameter	CKSTRING name, CKGUID guid_type, CKSTRING defaultval = NULL	decl	prototype output parameter
+CKBehaviorPrototype	DeclareOutParameter	CKSTRING name, CKGUID guid_type, void *defaultval, int valsize	decl	prototype output parameter
+CKBehaviorPrototype	SetGuid	CKGUID guid	decl	prototype GUID (from the declaration)
+CKBehaviorPrototype	SetFlags	CK_BEHAVIORPROTOTYPE_FLAGS flags	decl	prototype flags
+CKBehaviorPrototype	SetApplyToClassID	CK_CLASSID cid	decl	prototype class (from the declaration)
+CKBehaviorPrototype	SetFunction	CKBEHAVIORFCT fct	decl	prototype function

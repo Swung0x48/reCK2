@@ -321,6 +321,8 @@ IO      io.add / io.remove / io.replace / io.set_type
 其它（编辑器数据、类型转换、报错）     12
 ```
 
+第二轮从 H3 起，实现一个不在这 227 行里的成员时，在表末尾加它的一行（种类和去向填好）。H3 加了 35 行：声明块用的 `CKObjectDeclaration`、`CKBehaviorPrototype` 的成员和两个 `Create*` 函数，种类是新的 `decl`（块描述自己，进声明和原型，不进程序）；context 的创建和关闭、把手的构造、`GetClassID`、`CKStrdup` / `CKDeletePointer`，种类 `other`。只连到 `FatalStubs` 的成员不加行。构造函数只列三个把手类的，析构函数不列（`CKContext`、声明、原型和描述记录的构造、析构跟着它们的创建函数和类走，不单独成行）。自由函数第一列写 `(global)`。上面的分类数字只数原来的 227 行。
+
 S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBehaviorLink::SetFlags` / `GetFlags` 从“写状态 / 读状态”改成“混在一起”（前者写 IO 的方向位，`CKBehaviorIO.cpp:138-143`；后者清掉链接掩码的两位再把整个参数或进去，`CKBehaviorLink.h:105-109`；两者都会改到程序位）；`CKParameter::MessageDeleteAfterUse` 从“其它”改成“写状态”（它只写用后删除位，§2 已把这一位算作状态）；`CKBehavior::SetFlags` / `ModifyFlags` 的去向写成 `block.set_flags`。其余 77 个编辑类接口的去向和实现一致。
 
 几处要注意的：

@@ -1,0 +1,103 @@
+# The CK handle layer (docs/impl/n1-handles.md H3) and the outside code it runs.
+#
+# Four outside inputs, each the root of a checkout. A variable left empty means:
+# fetch that input at the commit the oracle traces were built from. Nothing of
+# theirs is copied into this repository, and their own CMake files are never
+# run (CK2's would fetch another VxMath, VxMath's needs SDL3).
+
+include(FetchContent)
+
+set(RECK2_CK2_DIR "" CACHE PATH "Checkout of Swung0x48/CK2 (headers); empty = fetch the pinned commit")
+set(RECK2_VXMATH_DIR "" CACHE PATH "Checkout of Swung0x48/VxMath; empty = fetch the pinned commit")
+set(RECK2_BUILDINGBLOCKS_DIR "" CACHE PATH "Checkout of Swung0x48/CKBuildingBlocks; empty = fetch the pinned commit")
+set(RECK2_PARAMOPS_DIR "" CACHE PATH "Checkout of doyaGu/CKParameterOperations; empty = fetch the pinned commit")
+
+# Sets `var` to the input's root: the given checkout, or a fetch of `commit`.
+function(reck2_ck_input var name repository commit)
+    if(${var})
+        return()
+    endif()
+    FetchContent_Declare(${name}
+        GIT_REPOSITORY ${repository}
+        GIT_TAG ${commit}
+        GIT_SUBMODULES ""
+        # A folder without a CMakeLists.txt: populate only, add nothing.
+        SOURCE_SUBDIR reck2-populate-only)
+    FetchContent_MakeAvailable(${name})
+    set(${var} ${${name}_SOURCE_DIR} PARENT_SCOPE)
+endfunction()
+
+reck2_ck_input(RECK2_CK2_DIR reck2_ck2
+    https://github.com/Swung0x48/CK2.git 18ad76109020b81f8c25a3b8780474fff86ed96b)
+reck2_ck_input(RECK2_VXMATH_DIR reck2_vxmath
+    https://github.com/Swung0x48/VxMath.git 3c0fff40b38fe45f726d88d114940476efc3a101)
+reck2_ck_input(RECK2_BUILDINGBLOCKS_DIR reck2_buildingblocks
+    https://github.com/Swung0x48/CKBuildingBlocks.git a9eb5d161707eafbc3d2403d1161512ab6b16107)
+# The operation library has no source in the build yet (H8); it is fetched
+# with the others so that the four inputs are given and checked one way.
+reck2_ck_input(RECK2_PARAMOPS_DIR reck2_paramops
+    https://github.com/doyaGu/CKParameterOperations.git 85767adbdf70c327fcb9da9d179285a390bd6756)
+
+foreach(file IN ITEMS ${RECK2_CK2_DIR}/include/CKAll.h ${RECK2_VXMATH_DIR}/src/XString.cpp
+        ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/BinarySwitch.cpp
+        ${RECK2_PARAMOPS_DIR}/ParameterOperationFunctions.cpp)
+    if(NOT EXISTS ${file})
+        message(FATAL_ERROR "RECK2_CK: ${file} not found; check the RECK2_*_DIR variables")
+    endif()
+endforeach()
+
+# What every unit that includes the Ballanced headers needs. The headers are
+# outside code: SYSTEM, so reCK2's warnings do not reach them. CKDefines.h
+# tests WIN32, not _WIN32. On MSVC every such unit also gets the
+# __cplusplus check (same_cplusplus.h) as a forced include, the outside
+# sources included, so that a unit compiled with /Zc:__cplusplus fails.
+add_library(reck2_ck_headers INTERFACE)
+target_include_directories(reck2_ck_headers SYSTEM INTERFACE
+    ${RECK2_CK2_DIR}/include ${RECK2_VXMATH_DIR}/include)
+target_compile_definitions(reck2_ck_headers INTERFACE CK_LIB VX_LIB $<$<PLATFORM_ID:Windows>:WIN32 _WINDOWS>)
+target_compile_options(reck2_ck_headers INTERFACE
+    $<$<CXX_COMPILER_ID:MSVC>:/FI${CMAKE_CURRENT_SOURCE_DIR}/same_cplusplus.h>)
+
+# The outside sources, compiled unchanged with the trace build's options: on
+# MSVC those are CMake's defaults for RelWithDebInfo (/DWIN32 /D_WINDOWS
+# /EHsc /Zi /O2 /Ob1 /DNDEBUG /MD, C++20; /GR is the compiler's default), the
+# configuration the real-data checks use. On GCC and Clang no fused
+# multiply-add, as in VxMath's own build (-ffp-contract=off). No reCK2
+# warnings, no /Zc:__cplusplus. VxMath: only the files the link needs, so its
+# SIMD dispatch is never initialised (scalar tables, as in the trace build).
+add_library(reck2_ck_outside OBJECT
+    ${RECK2_VXMATH_DIR}/src/XString.cpp
+    ${RECK2_VXMATH_DIR}/src/VxQuaternion.cpp
+    ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/BinarySwitch.cpp
+)
+target_link_libraries(reck2_ck_outside PRIVATE reck2_ck_headers)
+if(MSVC)
+    target_compile_options(reck2_ck_outside PRIVATE /w)
+else()
+    target_compile_options(reck2_ck_outside PRIVATE -w -ffp-contract=off)
+endif()
+set_target_properties(reck2_ck_outside PROPERTIES COMPILE_WARNING_AS_ERROR OFF)
+
+# reCK2's strict warnings for its own units that include the Ballanced headers:
+# those of reck2_warnings without /Zc:__cplusplus (it changes what the headers
+# define, same_cplusplus.h) and /utf-8 (the outside sources do not have it
+# either), so that an inline function of the headers is compiled alike in
+# every unit. /permissive- comes with /std:c++20 anyway.
+add_library(reck2_ck_warnings INTERFACE)
+if(MSVC)
+    target_compile_options(reck2_ck_warnings INTERFACE /W4)
+else()
+    target_link_libraries(reck2_ck_warnings INTERFACE reck2_warnings)
+endif()
+
+add_library(reck2_ck STATIC
+    blocks.cpp
+    context.cpp
+    declaration.cpp
+    fatal_stubs.cpp
+    layout.cpp
+    objects.cpp
+    vx_time.cpp
+    $<TARGET_OBJECTS:reck2_ck_outside>
+)
+target_link_libraries(reck2_ck PUBLIC reck2 reck2_ck_headers PRIVATE reck2_ck_warnings)

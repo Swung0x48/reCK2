@@ -15,3 +15,12 @@ reck2_add_test(value_test)
 add_executable(oracle_replay_test oracle_replay_test.cpp)
 target_link_libraries(oracle_replay_test PRIVATE reck2_oracle_replay reck2_warnings)
 add_test(NAME oracle_replay_test COMMAND oracle_replay_test ${CMAKE_CURRENT_SOURCE_DIR}/data/toy.trace)
+
+# The handle layer (src/ck), only in a build with RECK2_CK. Its units include
+# the Ballanced headers, so they take reck2_ck_warnings instead of
+# reck2_warnings (no /Zc:__cplusplus, src/ck/CMakeLists.txt).
+if(RECK2_CK)
+    add_executable(ck_test ck_test.cpp)
+    target_link_libraries(ck_test PRIVATE reck2_ck reck2_ck_warnings)
+    add_test(NAME ck_test COMMAND ck_test)
+endif()

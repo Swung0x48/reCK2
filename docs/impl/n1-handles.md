@@ -131,6 +131,18 @@ flowchart LR
   - 本机在一个新的构建目录里不给任何路径变量配置并构建一次，确认按固定提交拉取这条路是通的（平时本机用路径变量）；
   - 核心的 CI 任务没有变化；一个新的 Windows CI 任务按固定提交拉取外部输入，编把手层和 Binary Switch，跑它的测试；再加一个 Linux 任务（GCC 和 Clang）做同样的事。调查里 14 个候选块和运算库在 GCC 13、Clang 18 上对着固定提交的头文件不改就编得过；和真实数据的对照仍然只在 MSVC 64 位上做。
 
+- 结果（H3 实现时）：
+  - 构建：选项 `RECK2_CK`（默认关；关着时配置和构建与以前相同，原来的四个 CI 任务不变）。四个路径变量 `RECK2_CK2_DIR`、`RECK2_VXMATH_DIR`、`RECK2_BUILDINGBLOCKS_DIR`、`RECK2_PARAMOPS_DIR`，没给的用 `FetchContent` 按固定提交拉取，只取文件、不跑它们自己的 CMake（`SOURCE_SUBDIR` 指向一个没有 `CMakeLists.txt` 的目录，不初始化子模块）。运算库这一步还没有源文件进构建，只是和另外三份一起给出、一起拉取。全在 `src/ck/CMakeLists.txt`。
+  - 外面的源码（`BinarySwitch.cpp`、VxMath 的 `XString.cpp` 和 `VxQuaternion.cpp`）是一个对象库，编进 `reck2_ck` 这个静态库：在 MSVC 的 RelWithDebInfo 下用的正是 CMake 的默认选项（`/DWIN32 /D_WINDOWS /EHsc /Zi /O2 /Ob1 /DNDEBUG -MD`，C++20；新版 CMake 不再写 `/GR`，它是 MSVC 的默认），加 `CK_LIB`、`VX_LIB`、`WIN32`，关掉警告，头文件按 `SYSTEM` 包含。
+  - `__cplusplus` 的检查：`src/ck/same_cplusplus.h` 在 MSVC 上强制包含进每个包含 Ballanced 头文件的编译单元（外面的源码也在内，靠的是 `reck2_ck_headers` 这个接口目标），`__cplusplus` 不是 `199711L` 就 `#error`。反证：把 `BinarySwitch.cpp` 带 `/Zc:__cplusplus` 编，在这一行失败。reCK2 自己的、包含这些头文件的单元用 `reck2_ck_warnings`（`/W4`，GCC / Clang 和核心同一组），不带 `/Zc:__cplusplus`；`/permissive-` 已由 `/std:c++20` 带上，不另写；`/utf-8` 不给（它改的是源文件字符集，外面的源码也没有给），所以同一个头文件里的内联函数在各个单元里是同一套定义、同样的编法。
+  - `CKContext` 的构造函数会构造八个 `VxTimeProfiler`，它们的内联构造函数调 `Reset`；VxMath 的两份实现读墙上时钟（一份要 SDL3）。reCK2 在 `src/ck/vx_time.cpp` 里自己定义 `Reset`，把起点置零，不读时钟。
+  - 对象：`CKObject`、`CKSceneObject`、`CKBehavior` 的构造、析构、`GetClassID` 是真的（`CKBehavior` 派生自 `CKSceneObject`，不是 `CKBeObject`）；其余虚函数都接到 `FatalStubs`。`m_Context`、`m_Name` 在构造时写，`m_ID` 由 `Context::add_behavior` 写成条目的 `object_id`（这一轮在 H6 之前不分配编号）；别的字段先是零，规则跟着读它的那一步（H5 起）。`CKBeObject` 这一步没有做：没有谁建它（所有者是轨迹之外的世界对象），没有调用者就不写。
+  - 两条路：`CKCreateContext` 分配 `reck2::ck::Context`（从 `CKContext` 派生，里面是模块和“`CK_ID` → 条目 + 把手”的表），`CKCloseContext` 转回它再删；把手经自己的 `m_Context` 和 `m_ID` 找到条目，表里登记的必须正是这个把手（`tests/ck_test.cpp`）。
+  - 声明和原型：`CKObjectDeclaration` 的设置函数和用到的取值函数，`CKBehaviorPrototype` 的六个 `Declare*`（虚表里的全部；`DeclareLocalParameter`、`DeclareSetting` 等第一个用它们的块再加）、`SetGuid`、`SetFlags`、`SetApplyToClassID`、`SetFunction`，两个描述记录的构造和析构，`CreateCKObjectDeclaration`、`CreateCKBehaviorPrototype`、`CKStrdup`、`CKDeletePointer`（`src/ck/declaration.cpp`、`objects.cpp`）。`reck2::ck::declare` 照 `CKGlobals.cpp` 的 `CKGetPrototypeFromGuid` 从声明建原型。`RealBlocks` 现在一行：`Binary Switch`。
+  - `FatalStubs`（`src/ck/fatal_stubs.cpp`）：`CKObject` 的 15 个虚函数、`CKSceneObject` 的 3 个、`CKBehavior` 的 10 个，以及 Binary Switch 的执行函数调的 `CKBehavior::ActivateInput`、`ActivateOutput`、`GetInputParameterValue`（H4 实现）。
+  - 布局的静态断言在 `src/ck/layout.cpp`，只在 MSVC 64 位下生效；另加了 `CKContext` 1992 字节。
+  - 完成标准：新工具 `reck2-proto-check <轨迹>` 对每个原型在 `RealBlocks` 里的 `B` 行，比名字、版本、兼容类，以及输入、输出、输入参数、输出参数、局部参数各自的个数、每项的名字和参数类型，和声明及原型相同。两份本机轨迹上每一条 Binary Switch 的实例行都相同，零差异；把轨迹副本里一个实例的输出名改掉，正好报出一处差异。CI 用手写的 `tests/data/binary_switch.trace`：一份完整的轨迹（一次执行，里面一次 Binary Switch 调用，结尾镜像、`stats`、`endtrace` 都有），`check_trace.py` 自检通过，重放工具零差异，H4 的真块重放在 CI 上接着用它。行为标志、回调掩码、`fn=` 不在这一步比（H6、H7）。本机在新目录里不给路径变量配置、构建、测试过一次，按固定提交拉取是通的；本机 WSL 的 GCC、Clang 带这个选项也编过、测过。新的 CI 任务（`windows-msvc-ck`、`linux-gcc-ck`、`linux-clang-ck`）推送之后才看得到结果。
+
 ### H4 第一块真块在重放里执行
 
 - 每个 VM 一个共用的 `CKBehaviorContext`；每次调用前改写它的 `Behavior`，不恢复（和 CK 一样）。

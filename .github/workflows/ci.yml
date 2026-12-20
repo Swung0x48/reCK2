@@ -47,3 +47,38 @@ jobs:
         run: cmake --build build
       - name: Test
         run: ctest --test-dir build --output-on-failure --no-tests=error
+
+  # The CK handle layer (docs/impl/n1-handles.md H3). No path variable is
+  # given, so the build fetches the outside inputs at their pinned commits.
+  windows-msvc-ck:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configure
+        run: cmake -S . -B build -A x64 -DRECK2_CK=ON
+      - name: Build
+        run: cmake --build build --config RelWithDebInfo
+      - name: Test
+        run: ctest --test-dir build -C RelWithDebInfo --output-on-failure --no-tests=error
+
+  linux-ck:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: gcc
+            cxx: g++
+          - compiler: clang
+            cxx: clang++
+    name: linux-${{ matrix.compiler }}-ck
+    env:
+      CXX: ${{ matrix.cxx }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DRECK2_CK=ON
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --no-tests=error
