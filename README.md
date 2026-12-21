@@ -67,4 +67,7 @@ experiments/                      在 Ballanced / BallanceMMO 实验树上做的
 - [libnmo](https://github.com/doyaGu/libnmo)（MIT）：`.nmo` 文件读写，计划用作文件前端。
 - [ballance-tas](https://github.com/bzy-nya/ballance-tas)：没有许可证文件。这里只记录从它的文档和结构读到的事实，没有使用它的代码。
 
-本仓库自己的内容按 BSD 3-Clause 许可，见 [`LICENSE`](LICENSE)。`experiments/patches` 里来自其它项目的源码片段仍按它们各自的许可。
+本仓库自己的内容按 BSD 3-Clause 许可，见 [`LICENSE`](LICENSE)。例外：
+
+- `experiments/patches` 里来自其它项目的源码片段仍按它们各自的许可。
+- `third_party/bochs-fpu/bochs/` 是 [Bochs](https://github.com/bochs-emu/Bochs) 的 x87 超越函数文件，逐字节不改，每个文件按它自己的条款：SoftFloat Release 2b 条款、Berkeley SoftFloat 3e 的 BSD-3、LGPL 2 或更新版本；编出的共享库 `reck2_bochs_fpu` 整体按 LGPL 2.1 或更新版本。见那里的 [`README.md`](third_party/bochs-fpu/README.md) 和 `UPSTREAM`。
