@@ -48,6 +48,15 @@ enum class Op : std::uint8_t {
     BranchFalse,  // brf r,a
     Call,         // call a: Interpreter::execute of behaviour row a
     Ret,          // ret
+    // Path code only (section 12): a tree's code, never a unit's.
+    GuardFlags,   // gflags a,b,r: (state flags of behaviour row a) & b == r
+    GuardIo,      // gio a,r: IO row a is active == (r != 0)
+    GuardLink,    // glink a,r: link row a's countdown (low 16 bits of r) and in-the-delayed-list bit (bit 16)
+    GuardList,    // glist a: the delayed list == the tree's constant list a
+    GuardLimit,   // glimit r: the loop limit >= r
+    OnFail,       // onfail a: a failing guard from here leaves through exit a
+    StackPop,     // spop: pop the stack's top (known) and count the pop
+    Exit,         // exit a: back to the generic code at exit a's position
 };
 
 struct Instr {
@@ -71,21 +80,28 @@ struct LinkRow {
     std::int16_t initial_delay = 0;
 };
 
-// The code that runs a popped behaviour: where `pop` goes for it.
+// The code that runs a popped behaviour: where `pop` goes for it. `local`:
+// the call is a local call (section 2): a block a signature row covers, or a
+// local sub-graph (closed, and every behaviour below it a local block or a
+// local sub-graph).
 struct SubLabel {
     std::uint32_t row = 0;  // behaviour row
     std::uint32_t pos = 0;
+    bool local = false;
 };
 
 // One graph's lean code: the scan of CheckIOsActivation and the first stack
 // at `scan` (the entry), one SubLabel per behaviour the stack can hold, and
 // CheckBehaviorActivity at `tail`.
+// `closed`: the graph is closed (section 2, definition 3), so paths may be
+// built for it.
 struct Procedure {
     std::uint32_t graph = 0;  // behaviour row
     std::uint32_t scan = 0;
     std::uint32_t tail = 0;
     std::uint32_t registers = 0;
     std::vector<SubLabel> subs;
+    bool closed = false;
 };
 
 struct Unit {

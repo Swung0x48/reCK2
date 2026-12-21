@@ -1,14 +1,17 @@
 // Tier 1 against tier 0 (docs/impl/n3-compile.md C1, "怎么对" 1): each case
-// builds the same toy program twice, runs it on tier 0 in one VM and on lean
-// code in the other, and compares every frame's return value, the stores and
-// the kernel calls. Each case also checks what tier 1 did (a procedure ran, a
-// hand-back, a refusal), so that a silent fall-back to tier 0 cannot pass.
+// builds the same toy program three times, runs it on tier 0 in one VM, on
+// lean code in another and on lean code with forced exits (C4) in the third,
+// and compares every frame's return value, the stores and the kernel calls.
+// Each case also checks what tier 1 did (a procedure ran, a hand-back, a
+// refusal, a tree built), so that a silent fall-back to tier 0 cannot pass.
 
 #include <algorithm>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "reck2/interp/interpreter.hpp"
@@ -36,6 +39,10 @@ namespace bf = behavior_flags;
 using Body = std::function<std::int32_t(BlockContext&)>;
 
 constexpr Guid ToyGuid{0x70790001, 0x00000001};
+// "Get Cell": a prototype with a signature row (lean-code.md section 11), so
+// that a block of it running its prototype's own function makes local calls.
+constexpr Guid LocalGuid{0x33b99f51, 0x07d95c45};
+constexpr std::uint32_t LocalVersion = 0x00010000;
 
 // Clears input 0, activates output 0: the usual building block.
 int pass(BlockContext& c) {
@@ -56,6 +63,8 @@ struct World {
     std::function<void(int frame)> before_frame;
     int runs = 0;  // for kernels that act once
     PrototypeId toy = m.add_prototype(ToyGuid, 1);
+    PrototypeId local = m.add_prototype(LocalGuid, LocalVersion);
+    std::map<std::uint32_t, std::pair<std::string, Body>> local_bodies;  // by block entry number
     BehaviorId script;
     std::uint32_t next_host = 1;
 
@@ -63,6 +72,11 @@ struct World {
         script = m.add_graph({}, "Script");
         m.behavior_mut(script)->flags |= bf::Script;
         m.add_input(script, "In");
+        kernels.add(LocalGuid, LocalVersion, [this](BlockContext& c) {
+            const auto& [name, body] = local_bodies.find(c.block().index)->second;
+            log.push_back(name);
+            return body(c);
+        });
     }
     World(const World&) = delete;
     World& operator=(const World&) = delete;
@@ -81,6 +95,17 @@ struct World {
             log.push_back(name);
             return body(c);
         });
+        return b;
+    }
+    // The same, but its calls are local calls: its function is its
+    // prototype's own, which has a signature row.
+    BehaviorId local_block(BehaviorId graph, const std::string& name, int outs, Body body) {
+        const BehaviorId b = m.add_block(graph, local, name);
+        m.add_input(b, "In");
+        for (int i = 0; i < outs; ++i)
+            m.add_output(b, "Out");
+        m.behavior_mut(b)->function = Kernel{local, 0};
+        local_bodies[b.index] = {name, std::move(body)};
         return b;
     }
     // A sub-graph with one input and one output.
@@ -107,28 +132,41 @@ struct World {
 
 using Build = std::function<void(World&)>;
 
-// Builds the program in two VMs, starts both scripts as a scene start does
-// (activated with a reset), runs `frames` frames on tier 0 and on tier 1, and
-// compares each frame's return value and store, and the kernel calls. Gives
-// tier 1's counts.
-Counts compare(reck2::test::Suite& t, const Build& build, int frames) {
+// Builds the program in three VMs, starts the scripts as a scene start does
+// (activated with a reset), runs `frames` frames on tier 0, on tier 1 and on
+// tier 1 with forced exits, and compares each frame's return value and
+// store, and the kernel calls. Gives tier 1's counts, and its paths when
+// asked.
+Counts compare(reck2::test::Suite& t, const Build& build, int frames,
+               std::vector<reck2::lean::GraphPaths>* paths = nullptr) {
     World w0;
     World w1;
-    build(w0);
-    build(w1);
-    w1.lean.emplace(w1.interp);
-    w1.interp.set_tier1(&*w1.lean);
-    for (World* w : {&w0, &w1}) {
+    World w2;
+    for (World* w : {&w0, &w1, &w2})
+        build(*w);
+    for (World* w : {&w1, &w2}) {
+        w->lean.emplace(w->interp);
+        w->interp.set_tier1(&*w->lean);
+    }
+    w2.lean->set_force_exits(true);
+    for (World* w : {&w0, &w1, &w2}) {
         w->store.add_script(w->m, w->script);
         w->interp.activate(w->script, true, true);
     }
     for (int f = 0; f < frames; ++f) {
-        RECK2_CHECK(t, w0.frame(f) == w1.frame(f));
-        RECK2_CHECK(t, w0.store == w1.store);
+        const std::int32_t r0 = w0.frame(f);
+        RECK2_CHECK(t, r0 == w1.frame(f) && r0 == w2.frame(f));
+        RECK2_CHECK(t, w0.store == w1.store && w0.store == w2.store);
     }
-    RECK2_CHECK(t, w0.log == w1.log);
+    RECK2_CHECK(t, w0.log == w1.log && w0.log == w2.log);
     RECK2_CHECK(t, !w1.log.empty());
+    if (paths)
+        *paths = w1.lean->paths();
     return w1.lean->counts();
+}
+
+bool has_tree(const std::vector<reck2::lean::GraphPaths>& paths, BehaviorId graph) {
+    return std::any_of(paths.begin(), paths.end(), [graph](const reck2::lean::GraphPaths& p) { return p.graph == graph; });
 }
 
 std::uint64_t refused(const Counts& c) {
@@ -371,8 +409,10 @@ int main() {
         RECK2_CHECK(t, refused(c) == 0 && c.runs == 1);
     });
 
-    suite.run("a link of the parent graph ends inside a sub-graph: the parent queues and runs the inner block",
+    suite.run("a link of the parent graph ends inside a sub-graph: the parent queues and runs the inner block; "
+              "the parent is not closed and gets no tree",
               [](reck2::test::Suite& t) {
+                  std::vector<reck2::lean::GraphPaths> paths;
                   const Counts c = compare(
                       t,
                       [](World& w) {
@@ -382,16 +422,20 @@ int main() {
                           w.link(w.script, w.in(w.script), w.in(a));
                           w.link(w.script, w.out(a), w.in(u));
                       },
-                      1);
+                      1, &paths);
                   RECK2_CHECK(t, refused(c) == 0 && c.runs == 1);
+                  RECK2_CHECK(t, c.not_closed == 1 && c.trees == 0 && paths.empty());
               });
 
-    suite.run("a block in two children lists of one root (AddSubBehavior leaves the old list) runs from both",
+    suite.run("a block in two children lists of one root (AddSubBehavior leaves the old list) runs from both; "
+              "the graph it left is not closed and gets no tree",
               [](reck2::test::Suite& t) {
+                  std::vector<reck2::lean::GraphPaths> paths;
+                  BehaviorId g1;
                   const Counts c = compare(
                       t,
-                      [](World& w) {
-                          const BehaviorId g1 = w.graph(w.script, "G1");
+                      [&g1](World& w) {
+                          g1 = w.graph(w.script, "G1");
                           const BehaviorId g2 = w.graph(w.script, "G2");
                           const BehaviorId x = w.block(g1, "X", 0, 0, pass);
                           add_sub_behavior(w.m, g2, x);
@@ -400,8 +444,11 @@ int main() {
                           w.link(g1, w.in(g1), w.in(x));
                           w.link(g2, w.in(g2), w.in(x));
                       },
-                      1);
+                      1, &paths);
                   RECK2_CHECK(t, refused(c) == 0 && c.runs == 3);
+                  // The script and G2 are closed: a tree each, ending before
+                  // their first (opaque) call.
+                  RECK2_CHECK(t, c.not_closed == 1 && c.trees == 2 && paths.size() == 2 && !has_tree(paths, g1));
               });
 
     suite.run("an entry the procedure has no code for (a kernel wrote the stack) goes back to tier 0 unpopped",
@@ -420,6 +467,150 @@ int main() {
                       1);
                   RECK2_CHECK(t, c.runs == 1 && c.hand_backs == 1);
               });
+
+    suite.run("paths: a polling block's frame repeats on a tree; an output never seen leaves through an exit, "
+              "which is continued into a branch later frames run; that branch's guards at its branch point "
+              "(a RESERVED0 bit, a second pop) stop a frame whose loop limit is too low",
+              [](reck2::test::Suite& t) {
+                  const Counts c = compare(
+                      t,
+                      [](World& w) {
+                          // A polls (stays active); in frames 3, 4 and 6 it
+                          // fires its output, which queues B.
+                          const BehaviorId a = w.local_block(w.script, "A", 1, [&w](BlockContext& ctx) {
+                              ctx.activate_input(0, false);
+                              if (++w.runs == 4 || w.runs == 5 || w.runs == 7)
+                                  ctx.activate_output(0);
+                              return block_result::ActivateNextFrame;
+                          });
+                          const BehaviorId b = w.local_block(w.script, "B", 0, pass);
+                          w.link(w.script, w.in(w.script), w.in(a));
+                          w.link(w.script, w.out(a), w.in(b));
+                          // Frame 6 may pop once only: the continued branch
+                          // needs two.
+                          w.before_frame = [&w](int f) { w.interp.set_max_iterations(f == 6 ? 0 : 8000); };
+                      },
+                      7);
+                  // Trees for the entry states of frames 0 and 1; frame 3
+                  // continues the second at A's output; frames 2, 4 and 5 run
+                  // on it; frame 6 leaves at the branch point (and breaks at
+                  // the loop limit in the generic code).
+                  using reck2::lean::ExitKind;
+                  RECK2_CHECK(t, c.trees == 2 && c.continued == 1 && c.on_path == 3);
+                  RECK2_CHECK(t, c.exits[static_cast<std::size_t>(ExitKind::Unseen)] == 1 &&
+                                     c.exits[static_cast<std::size_t>(ExitKind::Guard)] == 1);
+                  RECK2_CHECK(t, c.branch_guards == 2 && c.given_up == 0);
+              });
+
+    suite.run("paths: entry states that differ only in a link's countdown take different trees", [](reck2::test::Suite& t) {
+        const Counts c = compare(
+            t,
+            [](World& w) {
+                // P fires once; its delayed link reaches the script's own
+                // output in frame 2 and the script goes inactive there, while
+                // in frame 1 the list still holds it.
+                const BehaviorId p = w.local_block(w.script, "P", 1, pass);
+                w.m.add_output(w.script, "Out");
+                w.link(w.script, w.in(w.script), w.in(p));
+                w.link(w.script, w.out(p), w.out(w.script), 3);
+            },
+            4);
+        RECK2_CHECK(t, c.trees == 4 && c.on_path == 0);
+    });
+
+    suite.run("paths: once a graph's budget is spent, an entry state no tree takes runs the generic code and "
+              "builds nothing",
+              [](reck2::test::Suite& t) {
+                  using reck2::lean::BranchBudget;
+                  constexpr int Frames = BranchBudget + 6;
+                  const Counts c = compare(
+                      t,
+                      [](World& w) {
+                          // As above, with a countdown long enough for a new
+                          // entry state in every frame.
+                          const BehaviorId p = w.local_block(w.script, "P", 1, pass);
+                          w.m.add_output(w.script, "Out");
+                          w.link(w.script, w.in(w.script), w.in(p));
+                          w.link(w.script, w.out(p), w.out(w.script), Frames);
+                      },
+                      Frames);
+                  RECK2_CHECK(t, c.trees == BranchBudget && c.on_path == 0);
+                  RECK2_CHECK(t, c.no_tree == Frames && c.over_budget == Frames - BranchBudget);
+              });
+
+    suite.run("paths: a local sub-graph's call stays on the parent's path; a test of its output after the call "
+              "leaves through an exit that is continued",
+              [](reck2::test::Suite& t) {
+                  std::vector<reck2::lean::GraphPaths> paths;
+                  BehaviorId script;
+                  BehaviorId s;
+                  const Counts c = compare(
+                      t,
+                      [&script, &s](World& w) {
+                          script = w.script;
+                          // S holds only a polling local block A, which fires
+                          // S's output in frame 3; the script runs T on it.
+                          s = w.graph(w.script, "S");
+                          const BehaviorId a = w.local_block(s, "A", 1, [&w](BlockContext& ctx) {
+                              ctx.activate_input(0, false);
+                              if (++w.runs == 4)
+                                  ctx.activate_output(0);
+                              return block_result::ActivateNextFrame;
+                          });
+                          w.link(s, w.in(s), w.in(a));
+                          w.link(s, w.out(a), w.out(s));
+                          const BehaviorId tt = w.local_block(w.script, "T", 0, pass);
+                          w.link(w.script, w.in(w.script), w.in(s));
+                          w.link(w.script, w.out(s), w.in(tt));
+                      },
+                      6, &paths);
+                  using reck2::lean::ExitKind;
+                  RECK2_CHECK(t, has_tree(paths, script) && has_tree(paths, s) && paths.size() == 2);
+                  RECK2_CHECK(t, c.on_path > 0 && c.continued > 0 && c.not_closed == 0 &&
+                                     c.exits[static_cast<std::size_t>(ExitKind::Stop)] == 0);
+              });
+
+    suite.run("paths: a local call on a tree edits the graph: the tree hands the rest back to tier 0",
+              [](reck2::test::Suite& t) {
+                  const Counts c = compare(
+                      t,
+                      [](World& w) {
+                          // K polls; in frame 2, on the tree frame 1 built,
+                          // it raises the root's version and fires B, which
+                          // tier 0 finds only if the hand-back names K.
+                          const BehaviorId b = w.local_block(w.script, "B", 0, pass);
+                          const BehaviorId k = w.local_block(w.script, "K", 1, [&w, b](BlockContext& ctx) {
+                              ctx.activate_input(0, false);
+                              if (++w.runs == 3) {
+                                  set_priority(w.m, b, 1);
+                                  ctx.activate_output(0);
+                              }
+                              return block_result::ActivateNextFrame;
+                          });
+                          w.link(w.script, w.in(w.script), w.in(k));
+                          w.link(w.script, w.out(k), w.in(b));
+                      },
+                      5);
+                  // Frames 0 and 1 build trees, frame 2 hands back from one,
+                  // frame 3 builds under the new unit, frame 4 runs on it.
+                  RECK2_CHECK(t, c.hand_backs == 1 && c.lowered == 2 && c.no_tree == 3 && c.trees == 3 &&
+                                     c.on_path == 1);
+              });
+
+    suite.run("paths: an execution that reaches the loop limit builds nothing", [](reck2::test::Suite& t) {
+        const Counts c = compare(
+            t,
+            [](World& w) {
+                const BehaviorId x = w.local_block(w.script, "X", 1, pass);
+                const BehaviorId y = w.local_block(w.script, "Y", 1, pass);
+                w.link(w.script, w.in(w.script), w.in(x));
+                w.link(w.script, w.out(x), w.in(y));
+                w.link(w.script, w.out(y), w.in(x));
+                w.interp.set_max_iterations(3);
+            },
+            3);
+        RECK2_CHECK(t, c.trees == 0 && c.given_up == 3 && c.no_tree == 3);
+    });
 
     // Not a tier comparison: the signature table and the reach of a local
     // call (lean-code.md section 11), which C3's replay check uses.

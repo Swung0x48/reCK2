@@ -84,6 +84,13 @@ struct Options {
     // script executions of pass 2 took, written here at the end. The report
     // is the same with it or without.
     std::ostream* time = nullptr;
+    // Tier 1 leaves every path run at one of its tests, in turn
+    // (lean::Runner::set_force_exits, n3-compile.md C4); with tier1 only.
+    bool force_exits = false;
+    // The path listing (Replayer::count_paths and list_paths, n3-compile.md C4): a line per replayed
+    // record, whether every graph Execute in it ran on a path to its end, and
+    // at the end a line per graph with trees; with tier1 only.
+    std::ostream* paths = nullptr;
 };
 
 // Why a call of a prototype with a real kernel keeps the replay kernel
@@ -126,6 +133,7 @@ struct Times {
         std::string name;  // the root line's
         std::uint64_t executions = 0, calls = 0;
         std::int64_t total_ns = 0, calls_ns = 0;
+        std::int64_t lowering_ns = 0;  // tier 1: bringing the root's lowering up to date, before the execution
     };
     std::map<int, Root> roots;  // by root number
     double read_ns = 0;         // one clock read, the mean over a run of reads before the replay
@@ -407,6 +415,16 @@ struct Summary {
 
     // Tier 1, when it was on: what the VM's lean::Runner counted.
     std::optional<lean::Counts> lean;
+    // Paths (n3-compile.md C4), with tier 1 on: per root number, its replayed
+    // executions, those whose graph Executes all ran on a path to the end,
+    // and what the Runner counted during them; the distinct exits a forced
+    // exit left at, and the test exits there are, at the end.
+    struct RootPaths {
+        std::uint64_t executions = 0, on_paths = 0;
+        lean::Counts counts;
+    };
+    std::map<int, RootPaths> paths;
+    std::pair<std::uint64_t, std::uint64_t> forced_exits{0, 0};
 
     // The time table (Options::time).
     std::optional<Times> times;

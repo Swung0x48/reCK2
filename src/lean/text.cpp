@@ -17,7 +17,10 @@ namespace bf = program::behavior_flags;
 namespace lf = state::link_old_flags;
 
 // Which operands an instruction prints, in order.
-enum class Form : std::uint8_t { None, Reg, Beh, BehFlags, RegBehFlags, Io, RegIo, LinkBits, Link, Pos, RegPos };
+enum class Form : std::uint8_t {
+    None, Reg, Beh, BehFlags, RegBehFlags, Io, RegIo, LinkBits, Link, Pos, RegPos,
+    BehFlagsIs, IoIs, LinkIs, Value,
+};
 
 struct OpText {
     std::string_view name;
@@ -25,7 +28,7 @@ struct OpText {
 };
 
 // By Op, in its order.
-constexpr std::array<OpText, 20> OpTexts = {{
+constexpr std::array<OpText, 28> OpTexts = {{
     {"ftst", Form::RegBehFlags},
     {"fset", Form::BehFlags},
     {"fclr", Form::BehFlags},
@@ -46,8 +49,16 @@ constexpr std::array<OpText, 20> OpTexts = {{
     {"brf", Form::RegPos},
     {"call", Form::Beh},
     {"ret", Form::None},
+    {"gflags", Form::BehFlagsIs},
+    {"gio", Form::IoIs},
+    {"glink", Form::LinkIs},
+    {"glist", Form::Pos},
+    {"glimit", Form::Value},
+    {"onfail", Form::Pos},
+    {"spop", Form::None},
+    {"exit", Form::Pos},
 }};
-static_assert(OpTexts.size() == static_cast<std::size_t>(Op::Ret) + 1);
+static_assert(OpTexts.size() == static_cast<std::size_t>(Op::Exit) + 1);
 
 struct BitName {
     std::uint32_t bit;
@@ -134,6 +145,14 @@ std::string operands(const Instr& in) {
         return a;
     case Form::RegPos:
         return reg(in.r) + "," + a;
+    case Form::BehFlagsIs:
+        return "b" + a + "," + bits(in.b, FlagNames) + "=" + hex(in.r);
+    case Form::IoIs:
+        return "io" + a + "=" + std::to_string(in.r);
+    case Form::LinkIs:
+        return "l" + a + "=" + std::to_string(in.r & 0xFFFF) + ((in.r & 0x10000) != 0 ? ",queued" : "");
+    case Form::Value:
+        return std::to_string(in.r);
     }
     return "";
 }
@@ -159,7 +178,8 @@ std::string dump(const program::Module& m, const Unit& u) {
         s += "  l" + std::to_string(i) + " %" + std::to_string(u.links[i].id.index) + " delay " +
              std::to_string(u.links[i].initial_delay) + "\n";
     for (const Procedure& p : u.procedures) {
-        s += "proc b" + std::to_string(p.graph) + " registers " + std::to_string(p.registers) + "\n";
+        s += "proc b" + std::to_string(p.graph) + " registers " + std::to_string(p.registers) + (p.closed ? " closed" : "") +
+             "\n";
         const std::uint32_t end = &p == &u.procedures.back() ? static_cast<std::uint32_t>(u.code.size())
                                                               : (&p + 1)->scan;
         for (std::uint32_t pos = p.scan; pos < end; ++pos) {
@@ -169,7 +189,7 @@ std::string dump(const program::Module& m, const Unit& u) {
                 s += "tail:\n";
             for (const SubLabel& sub : p.subs)
                 if (sub.pos == pos)
-                    s += "at b" + std::to_string(sub.row) + ":\n";
+                    s += "at b" + std::to_string(sub.row) + (sub.local ? " local" : "") + ":\n";
             const Instr& in = u.code[pos];
             const std::string number = std::to_string(pos);
             s += std::string(number.size() < 6 ? 6 - number.size() : 0, ' ') + number + "  " +

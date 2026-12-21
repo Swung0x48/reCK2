@@ -26,6 +26,7 @@ add_library(reck2
     src/interp/kernel.cpp
     src/interp/manager.cpp
     src/lean/lower.cpp
+    src/lean/path.cpp
     src/lean/runner.cpp
     src/lean/signatures.cpp
     src/lean/text.cpp

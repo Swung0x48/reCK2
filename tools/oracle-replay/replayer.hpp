@@ -148,7 +148,7 @@ struct Reach {
 
 class Replayer {
 public:
-    Replayer(std::istream& in, Summary& s, std::size_t max_listed, RealKernels& real, std::ostream* log);
+    Replayer(std::istream& in, Summary& s, std::size_t max_listed, RealKernels& real, const Options& options);
 
     // The clock of the time table (Summary::times).
     using Clock = std::chrono::steady_clock;
@@ -187,6 +187,8 @@ private:
     std::int32_t on_call(interp::BlockContext& ctx);
     void check_signature(const Call& c, program::BehaviorId block);
     void log_point(const char* what, program::BehaviorId block);
+    void count_paths(const Record& r, const lean::Counts& before);
+    void list_paths();
     std::string where(const Record& r) const;
 
     // real.cpp
@@ -235,6 +237,8 @@ private:
     RealKernels& real_;
     vm::Vm& vm_;  // real_'s
     std::ostream* log_;  // the safe-point log (Options::log), or none
+    bool tier1_;         // Options::tier1
+    std::ostream* paths_;  // the path listing (Options::paths), or none
     interp::KernelFn kernel_;
     Hosts hosts_;
     std::map<std::pair<std::uint32_t, std::uint32_t>, Loaded> loaded_;  // by entry (index, generation)

@@ -21,6 +21,11 @@
 // lowering copies, so a unit kept across it would schedule the old link.
 // tests/data/time_messages.trace (made up, H9) calls Switch On Message, a
 // prototype with a row in the signature table (n3-compile.md C3).
+// tests/data/paths.trace (made up, C4): a root of two blocks with signature
+// rows, one polling; seven frames give two entry states (the second differs
+// from the first in one link start, the script's input), a result the second
+// tree has not seen (the polling block's output fires), a frame on the branch
+// continued there, and the first entry state again.
 
 #include <cstddef>
 #include <fstream>
@@ -37,6 +42,7 @@ namespace {
 std::string toy;
 std::string frames;
 std::string time_messages;
+std::string paths;
 
 reck2::oracle::Summary run(const std::string& text, const reck2::oracle::Options& options = {}) {
     std::istringstream in(text);
@@ -76,6 +82,7 @@ int main(int argc, char** argv) {
     toy = read(argc > 1 ? argv[1] : nullptr);
     frames = read(argc > 2 ? argv[2] : nullptr);
     time_messages = read(argc > 3 ? argv[3] : nullptr);
+    paths = read(argc > 4 ? argv[4] : nullptr);
 
     if (reck2::program::sort_option_name() != "original") {
         suite.run("a build whose sort is not the original one refuses to compare", [](reck2::test::Suite& t) {
@@ -180,9 +187,10 @@ int main(int argc, char** argv) {
                 continue;
             RECK2_CHECK(t, without_lean(reck2::oracle::format(s1)) == reck2::oracle::format(s0));
             RECK2_CHECK(t, !log0.str().empty() && log1.str() == log0.str());
-            // Every graph Execute ran on lean code; the installs dropped units.
+            // Every graph Execute ran on lean code; the toy's rewrite and
+            // release dropped its root's units, nothing else did.
             RECK2_CHECK(t, s1.lean->runs > 0 && s1.lean->not_run == 0 && s1.lean->hand_backs == 0);
-            RECK2_CHECK(t, s1.lean->dropped > 0 && s1.lean->refused[0] == 0);
+            RECK2_CHECK(t, s1.lean->dropped == (trace == &toy ? 2u : 0u) && s1.lean->refused[0] == 0);
         }
     });
 
@@ -212,6 +220,32 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, f.within[S::InLocal][S::FrameFlag] == 1 && f.within[S::InLocal][S::FrameSend] == 1);
                   RECK2_CHECK(t, f.within[S::InOther][S::FrameSend] == 1 && f.within[S::InNoCall][S::FrameObjnext] == 1);
                   RECK2_CHECK(t, f.problem_count == 1 && f.diff_records == 0);
+              });
+
+    suite.run("paths: a tree per entry state, an exit continued into a branch later records run; forced exits "
+              "change nothing",
+              [](reck2::test::Suite& t) {
+                  std::ostringstream log0;
+                  std::ostringstream log1;
+                  reck2::oracle::Options forced;
+                  forced.tier1 = true;
+                  forced.force_exits = true;
+                  const reck2::oracle::Summary s0 = run(paths, {false, &log0});
+                  const reck2::oracle::Summary s1 = run(paths, {true, &log1});
+                  const reck2::oracle::Summary sx = run(paths, forced);
+                  RECK2_CHECK(t, s0.ok() && s1.ok() && sx.ok() && s0.same == 7);
+                  RECK2_CHECK(t, without_lean(reck2::oracle::format(s1)) == reck2::oracle::format(s0));
+                  RECK2_CHECK(t, without_lean(reck2::oracle::format(sx)) == reck2::oracle::format(s0));
+                  RECK2_CHECK(t, !log0.str().empty() && log1.str() == log0.str());
+                  if (!RECK2_CHECK(t, s1.lean.has_value() && s1.paths.size() == 1))
+                      return;
+                  // Records 1 and 2 build a tree each, 4 continues the second
+                  // at the polling block's output; 3, 5, 6 and 7 run on paths.
+                  const reck2::lean::Counts& c = *s1.lean;
+                  RECK2_CHECK(t, c.trees == 2 && c.continued == 1 && c.on_path == 4);
+                  RECK2_CHECK(t, c.exits[static_cast<std::size_t>(reck2::lean::ExitKind::Unseen)] == 1);
+                  RECK2_CHECK(t, s1.paths.begin()->second.executions == 7 && s1.paths.begin()->second.on_paths == 4);
+                  RECK2_CHECK(t, sx.forced_exits.first > 0 && sx.lean->exits[static_cast<std::size_t>(reck2::lean::ExitKind::Forced)] > 0);
               });
 
     return suite.finish();

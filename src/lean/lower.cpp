@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "reck2/lean/signature.hpp"
 #include "reck2/lean/unit.hpp"
 #include "reck2/program/flags.hpp"
 #include "reck2/state/store.hpp"
@@ -55,6 +56,63 @@ bool raises_root_version(const Module& m, BehaviorId root, Ref ref) {
         break;
     }
     return m.root_of(owner) == root;
+}
+
+// Definition 3 (lean-code.md section 2): every end of every link the graph's
+// scheduler reads (the graph's list and each direct child's outputs' own
+// lists) is an IO of the graph or of a direct child, and every child's parent
+// is the graph. Then the graph's scheduler and the Executes of its children
+// touch disjoint state. A stale link is passed over as tier 0 passes it over;
+// a live link with a stale end is not closed.
+bool closed(const Module& m, BehaviorId graph) {
+    const Behavior& g = *m.behavior(graph);
+    for (BehaviorId c : g.children)
+        if (const Behavior* child = m.behavior(c); child && child->parent != graph)
+            return false;
+    const auto ours = [&](IoId io) {
+        const Io* x = m.io(io);
+        return x && (x->owner == graph || std::find(g.children.begin(), g.children.end(), x->owner) != g.children.end());
+    };
+    const auto link_ok = [&](LinkId l) {
+        const Link* link = m.link(l);
+        return !link || (ours(link->start) && ours(link->end));
+    };
+    if (!std::all_of(g.links.begin(), g.links.end(), link_ok))
+        return false;
+    for (BehaviorId c : g.children) {
+        const Behavior* child = m.behavior(c);
+        if (!child)
+            continue;
+        for (IoId out : child->outputs)
+            if (const Io* o = m.io(out); o && !std::all_of(o->links.begin(), o->links.end(), link_ok))
+                return false;
+    }
+    return true;
+}
+
+bool runs_as_graph(const Behavior& b) {
+    return b.kind == BehaviorKind::Graph && (b.flags & bf::UseFunction) == 0;
+}
+
+// Definition 2: a call of `b` is local when a signature row covers the block,
+// or when `b` is a local sub-graph: closed, and every behaviour below it a
+// local block or a local sub-graph. `outer` holds the graphs being asked
+// about, so a cycle of children is not local.
+bool local_call(const Module& m, BehaviorId b, std::vector<BehaviorId>& outer) {
+    const Behavior* beh = m.behavior(b);
+    if (!beh)
+        return false;
+    if (!runs_as_graph(*beh))
+        return signature_of(m, b) != nullptr;
+    if (std::find(outer.begin(), outer.end(), b) != outer.end() || !closed(m, b))
+        return false;
+    outer.push_back(b);
+    bool local = true;
+    for (BehaviorId c : beh->children)
+        if (m.behavior(c) && !local_call(m, c, outer))
+            local = false;
+    outer.pop_back();
+    return local;
 }
 
 template <typename T>
@@ -144,6 +202,7 @@ void Lowerer::procedure(BehaviorId graph) {
     Procedure p;
     p.graph = behavior_row(graph);
     p.scan = here();
+    p.closed = closed(m_, graph);
     std::uint32_t regs = 1;
 
     // CheckIOsActivation (ck-scheduling.md 2.2): the graph's links in order.
@@ -212,13 +271,13 @@ void Lowerer::procedure(BehaviorId graph) {
     for (std::size_t i = 0; i < subs.size(); ++i) {
         const BehaviorId sub = subs[i];
         const std::uint32_t row = behavior_row(sub);
-        p.subs.push_back({row, here()});
+        std::vector<BehaviorId> outer;
+        p.subs.push_back({row, here(), local_call(m_, sub, outer)});
         emit(Op::FlagClear, row, bf::Reserved0);
         emit(Op::Call, row);
         after_call(graph, sub, subs);
         emit(Op::Branch, loop);
-        const Behavior& b = *m_.behavior(sub);
-        if (b.kind == BehaviorKind::Graph && (b.flags & bf::UseFunction) == 0)
+        if (runs_as_graph(*m_.behavior(sub)))
             add_unique(graphs_, sub);
     }
 

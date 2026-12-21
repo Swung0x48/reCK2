@@ -78,13 +78,15 @@ bool read_call_input(const std::vector<std::string_view>& parts, Call& c) {
 
 }  // namespace
 
-Replayer::Replayer(std::istream& in, Summary& s, std::size_t max_listed, RealKernels& real, std::ostream* log)
+Replayer::Replayer(std::istream& in, Summary& s, std::size_t max_listed, RealKernels& real, const Options& options)
     : in_(in),
       s_(s),
       max_listed_(max_listed),
       real_(real),
       vm_(real.vm()),
-      log_(log),
+      log_(options.log),
+      tier1_(options.tier1),
+      paths_(options.tier1 ? options.paths : nullptr),
       kernel_([this](interp::BlockContext& ctx) { return timed_ ? timed_call(ctx) : on_call(ctx); }),
       hosts_{++vm_.last_host, ++vm_.last_host} {
     vm_.kernels.add_host(hosts_.replay, kernel_);
@@ -527,7 +529,8 @@ void Replayer::release(RootState& rs) {
     hold(rs.walk_ids, rs.ref_ids, -1);
     vm_.store.sync(vm_.module);
     sync_handles();
-    vm_.tier1.drop_units();  // entries freed past the edit operations (lean-code.md section 6)
+    const pg::Ref root = rs.root;
+    vm_.tier1.drop_units({&root, 1});  // freed past the edit operations (lean-code.md section 6)
     rs.walk_ids.clear();
     rs.ref_ids.clear();
     rs.installed = false;
@@ -563,6 +566,7 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
     if (!writer.write(r.struct_lines, got, error)) {
         vm_.store.sync(vm_.module);  // a half-written module still gets its state
         sync_handles();
+        vm_.tier1.drop_units();  // which entries it wrote is not known (lean-code.md section 6)
         problem(head + error);
         return false;
     }
@@ -571,6 +575,13 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
     // objects in both keep their entries.
     hold(got.walk_ids, got.ref_ids, +1);
     hold(rs.walk_ids, rs.ref_ids, -1);
+    // Written past the edit operations, so no structure version moved: a
+    // placeholder taken over, or an entry of another root rewritten, keeps its
+    // version. The units that name a written entry go, this root's (before
+    // and after) among them (lean-code.md section 6).
+    std::vector<pg::Ref> written = got.entries;
+    written.push_back(rs.root);
+    vm_.tier1.drop_units(written);
     rs.walk_ids = got.walk_ids;
     rs.ref_ids = got.ref_ids;
     vm_.store.sync(vm_.module);
@@ -1088,18 +1099,29 @@ void Replayer::replay(Record& r, RootState& rs, const std::map<std::uint32_t, By
     divergence_.clear();
     real_differs_ = false;
     // Only the execution is timed: not loading the start before it, nor the
-    // log line and the comparison after it.
+    // log line and the comparison after it. On tier 1 the root's lowering is
+    // brought up to date first, timed or not, and timed apart.
     if (s_.times) {
         timed_ = &s_.times->roots[r.root];
         timed_->name = rs.name;
         ++timed_->executions;
     }
+    if (tier1_) {
+        const Clock::time_point lowering = timed_ ? Clock::now() : Clock::time_point();
+        vm_.tier1.lower_root(rs.root);
+        if (timed_)
+            timed_->lowering_ns +=
+                std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - lowering).count();
+    }
+    const lean::Counts before = vm_.tier1.counts();
     const Clock::time_point start = timed_ ? Clock::now() : Clock::time_point();
     const std::int32_t ret = vm_.interp.execute(rs.root);
     if (timed_) {
         timed_->total_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
         timed_ = nullptr;
     }
+    if (tier1_)
+        count_paths(r, before);
     if (log_)
         log_point("end", {});
     rec_ = nullptr;
@@ -1171,6 +1193,50 @@ void Replayer::replay(Record& r, RootState& rs, const std::map<std::uint32_t, By
     }
 }
 
+// What the Runner counted during one replayed execution, added to its root's
+// row: every graph Execute ran on a path to its end when the ones that did
+// are all there were.
+void Replayer::count_paths(const Record& r, const lean::Counts& before) {
+    const lean::Counts& now = vm_.tier1.counts();
+    Summary::RootPaths& p = s_.paths[r.root];
+    lean::Counts& c = p.counts;
+    const auto add = [](std::uint64_t& to, std::uint64_t a, std::uint64_t b) { to += a - b; };
+    add(c.runs, now.runs, before.runs);
+    add(c.hand_backs, now.hand_backs, before.hand_backs);
+    add(c.not_run, now.not_run, before.not_run);
+    add(c.not_closed, now.not_closed, before.not_closed);
+    add(c.on_path, now.on_path, before.on_path);
+    for (std::size_t k = 0; k < lean::ExitKindCount; ++k)
+        add(c.exits[k], now.exits[k], before.exits[k]);
+    add(c.no_tree, now.no_tree, before.no_tree);
+    add(c.over_budget, now.over_budget, before.over_budget);
+    add(c.trees, now.trees, before.trees);
+    add(c.continued, now.continued, before.continued);
+    add(c.branch_guards, now.branch_guards, before.branch_guards);
+    add(c.given_up, now.given_up, before.given_up);
+    const std::uint64_t executes = now.runs + now.not_run - before.runs - before.not_run;
+    const bool on_paths = executes > 0 && now.on_path - before.on_path == executes;
+    ++p.executions;
+    p.on_paths += on_paths ? 1 : 0;
+    if (paths_)
+        *paths_ << "exec\t" << r.seq << '\t' << r.root << '\t' << r.number << '\t' << (on_paths ? 1 : 0) << '\n';
+}
+
+// The path listing's end (Options::paths): a line per graph with trees.
+void Replayer::list_paths() {
+    if (!paths_)
+        return;
+    for (const lean::GraphPaths& g : vm_.tier1.paths()) {
+        int root = -1;
+        for (const auto& [n, rs] : roots_)
+            if (rs.installed && rs.root == g.root)
+                root = n;
+        const pg::Behavior* b = vm_.module.behavior(g.graph);
+        *paths_ << "graph\t" << root << '\t' << (b && b->name ? *b->name : std::string()) << '\t' << g.trees << '\t'
+                << g.branches << '\t' << g.branch_guards << '\n';
+    }
+}
+
 void Replayer::process(Record& r) {
     frame_record(r);
     process_record(r);
@@ -1219,11 +1285,6 @@ void Replayer::process_record(Record& r) {
         ++(r.rewrite ? s_.struct_rewrite : s_.struct_first);
         const std::optional<std::uint32_t> placeholder = placeholder_state(rs.id);
         install(r, it->first, rs);
-        // The block was written past the edit operations, so no structure
-        // version moved: a placeholder taken over, or an entry of another
-        // root rewritten, keeps its version (lean-code.md section 6). After
-        // install, so that its failures are covered too.
-        vm_.tier1.drop_units();
         rs.kinds.clear();
         rs.expected.clear();
         for (MirrorItem& item : r.mirror) {
@@ -1440,6 +1501,7 @@ void Replayer::run() {
     settle_within(std::nullopt);
     s_.vm_entries = vm_.module.entry_count();
     s_.vm_objects = vm_.objects.size();
+    list_paths();
 }
 
 Summary replay(std::istream& in, const Options& options, std::size_t max_listed) {
@@ -1458,19 +1520,45 @@ Summary replay(std::istream& in, const Options& options, std::size_t max_listed)
     for (const RealKernel& k : real.kernels())
         s.real.push_back({k.name, k.guid.d1, k.guid.d2, k.version});
     s.signed_calls.resize(lean::signatures().size());
-    if (options.tier1)
+    if (options.tier1) {
         real.vm().interp.set_tier1(&real.vm().tier1);
+        real.vm().tier1.set_force_exits(options.force_exits);
+    }
     if (options.time) {
         s.times.emplace();
         Replayer::measure_clock(*s.times);
     }
-    Replayer(in, s, max_listed, real, options.log).run();
-    if (options.tier1)
+    Replayer(in, s, max_listed, real, options).run();
+    if (options.tier1) {
         s.lean = real.vm().tier1.counts();
+        s.forced_exits = real.vm().tier1.forced_exits();
+    }
     if (options.time)
         *options.time << format_times(s);
     return s;
 }
+
+namespace {
+
+// The path counts of lean::Counts, for a lean: line.
+std::string path_counts(const lean::Counts& c) {
+    std::string exits;
+    for (std::size_t k = 0; k < lean::ExitKindCount; ++k)
+        exits += (k ? ", " : "") + std::string(lean::ExitKindNames[k]) + " " + std::to_string(c.exits[k]);
+    char buf[512];
+    std::snprintf(buf, sizeof buf,
+                  "graph Executes %llu (%llu of graphs not closed): %llu on a path to the end, exits (%s), %llu no "
+                  "tree (%llu over budget); built %llu trees, %llu continued branches with %llu branch-point "
+                  "guards, %llu given up",
+                  static_cast<unsigned long long>(c.runs + c.not_run), static_cast<unsigned long long>(c.not_closed),
+                  static_cast<unsigned long long>(c.on_path), exits.c_str(), static_cast<unsigned long long>(c.no_tree),
+                  static_cast<unsigned long long>(c.over_budget), static_cast<unsigned long long>(c.trees),
+                  static_cast<unsigned long long>(c.continued), static_cast<unsigned long long>(c.branch_guards),
+                  static_cast<unsigned long long>(c.given_up));
+    return buf;
+}
+
+}  // namespace
 
 std::string format(const Summary& s) {
     if (s.refused)
@@ -1677,6 +1765,19 @@ std::string format(const Summary& s) {
                       std::to_string(n[Summary::FrameSend]) + "/" + std::to_string(n[Summary::FrameObjnext]);
         }
         line("lean: frame lines with in= a record (flag/send/objnext) by where they fell: %s", within.c_str());
+        line("lean: paths: %s", path_counts(c).c_str());
+        std::uint64_t executions = 0;
+        std::uint64_t on_paths = 0;
+        for (const auto& [n, p] : s.paths) {
+            executions += p.executions;
+            on_paths += p.on_paths;
+        }
+        line("lean: paths: %llu of %llu replayed executions ran every graph Execute on a path to its end; budget %u "
+             "branches per graph; forced exits taken at %llu of %llu test exits",
+             ull(on_paths), ull(executions), lean::BranchBudget, ull(s.forced_exits.first), ull(s.forced_exits.second));
+        for (const auto& [n, p] : s.paths)
+            line("lean: paths of root %d: %llu executions, %llu on paths throughout; %s", n, ull(p.executions),
+                 ull(p.on_paths), path_counts(p.counts).c_str());
     }
     for (const std::string& p : s.problems)
         out += "problem: " + p + '\n';
