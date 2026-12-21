@@ -27,8 +27,9 @@
 // happen in and the messages sent and delivered.
 //
 // Debug plan (BMMO_DIAG_PLAN, CKDiagOracle::RunPlan): pushes at given ticks
-// that a quiet run never makes (a score, a life gained, a life lost), done as
-// the BML+ mod DebugUtilities does them.
+// that a quiet run never makes (a score, a life gained, a life lost, game
+// over), done as the BML+ mod DebugUtilities does them (lives=N, which the mod
+// does not have, like its score).
 
 #include "CKContext.h"
 #include "CKBehavior.h"
@@ -180,8 +181,8 @@ struct Open {
 // One step of the debug plan (BMMO_DIAG_PLAN, CKDiagOracle::RunPlan).
 struct PlanStep {
     unsigned tick;
-    std::string action;   // score, lifeup or kill
-    int value;            // score's N
+    std::string action;   // score, lives, lifeup or kill
+    int value;            // score's or lives' N
     bool done;
 };
 
@@ -192,7 +193,7 @@ struct PlanStep {
     std::_Exit(2);
 }
 
-// "tick:action[=value];..." with the actions score=N, lifeup and kill.
+// "tick:action[=value];..." with the actions score=N, lives=N, lifeup and kill.
 std::vector<PlanStep> ParsePlan(const char *text) {
     std::vector<PlanStep> plan;
     const std::string s = text ? text : "";
@@ -207,11 +208,11 @@ std::vector<PlanStep> ParsePlan(const char *text) {
         bool ok = sscanf(item.c_str(), "%u:%15[a-z]%n", &step.tick, action, &n) == 2;
         step.action = action;
         const char *rest = item.c_str() + n;
-        if (ok && step.action == "score")
+        if (ok && (step.action == "score" || step.action == "lives"))
             ok = sscanf(rest, "=%d%n", &step.value, &m) == 1 && rest[m] == '\0';
         else
             ok = ok && (step.action == "lifeup" || step.action == "kill") && *rest == '\0';
-        if (!ok) PlanError("bad step \"" + item + "\" (tick:score=N, tick:lifeup or tick:kill)");
+        if (!ok) PlanError("bad step \"" + item + "\" (tick:score=N, tick:lives=N, tick:lifeup or tick:kill)");
         plan.push_back(step);
     }
     return plan;
@@ -1122,10 +1123,15 @@ static CKBehavior *PlanSub(CKBehavior *graph, const char *name) {
 // The steps of this frame's tick, run at the top of the frame (CKDiagOracleFrame
 // point 0: CKBehaviorManager::PreProcess, before the behaviour manager's pass),
 // each as the BML+ mod DebugUtilities does it: score=N writes N into row 0,
-// column 0 of the array Energy; lifeup sends the message Life_Up to the groups
-// All_Gameplay and All_Sound; kill activates the behaviour Deactivate Ball in
-// Gameplay_Ingame's BallManager and its input 0. The array write has no line;
-// the messages have their send lines, the activation its two flag lines.
+// column 0 of the array Energy (the points, which Gameplay_Energy's Timer reads);
+// lifeup sends the message Life_Up to the groups All_Gameplay and All_Sound;
+// kill activates the behaviour Deactivate Ball in Gameplay_Ingame's BallManager
+// and its input 0. lives=N, which the mod does not have, is written like score=N,
+// into row 0, column 1 of Energy: the lives, the cell add Life and sub Life in
+// Gameplay_Energy change and Deactivate Ball reads before its Test (lives > 0),
+// whose False output is Deactivate Ball's Game Over; so lives=0, then kill, ends
+// the game. The array writes have no line; the messages have their send lines,
+// the activation its two flag lines.
 void CKDiagOracle::RunPlan() {
     for (PlanStep &s : plan) {
         if (s.done || s.tick != Tick()) continue;
@@ -1133,6 +1139,9 @@ void CKDiagOracle::RunPlan() {
         if (s.action == "score") {
             int v = s.value;
             if (!((CKDataArray *)Named("Energy", CKCID_DATAARRAY))->SetElementValue(0, 0, &v)) PlanError("cannot write Energy row 0 column 0");
+        } else if (s.action == "lives") {
+            int v = s.value;
+            if (!((CKDataArray *)Named("Energy", CKCID_DATAARRAY))->SetElementValue(0, 1, &v)) PlanError("cannot write Energy row 0 column 1");
         } else if (s.action == "lifeup") {
             CKMessageManager *mm = ctx->GetMessageManager();
             const CKMessageType type = mm->AddMessageType((CKSTRING)"Life_Up");

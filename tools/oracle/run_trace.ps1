@@ -10,7 +10,7 @@
 # (BMMO_CK_PLAN=0, BMMO_CK_NATIVE=0). BMMO_DIAG_SRAND=12345 asks for a fixed CRT rand seed; it only takes effect
 # in a tree that has that diagnostic. BMMO_PARTICLE_LIGHT=0 keeps the particles' full update in both kinds of run
 # (apply_oracle_trace.py), so a level and a public-test replay are exported with the same host switches.
-# -Plan sets BMMO_DIAG_PLAN, the exporter's debug plan ("400:kill;900:lifeup;1200:score=3", docs/spec/oracle-trace.md);
+# -Plan sets BMMO_DIAG_PLAN, the exporter's debug plan ("400:kill;900:lifeup;1200:score=3;1300:lives=0", docs/spec/oracle-trace.md);
 # without it the variable is cleared.
 param([Parameter(Mandatory)][string]$Tree,
       [Parameter(Mandatory)][string]$GameRoot,
