@@ -12,6 +12,11 @@ add_test(NAME reck2_dump COMMAND reck2-dump ${reck2_example_file})
 set_tests_properties(reck2_dump PROPERTIES FIXTURES_REQUIRED reck2_example
     PASS_REGULAR_EXPRESSION "graph \"Timer\".*hash [0-9a-f]+"
     FAIL_REGULAR_EXPRESSION "reck2-dump:")
+# The lean code of the same module's root graphs (docs/spec/lean-code.md).
+add_test(NAME reck2_dump_lean COMMAND reck2-dump --lean ${reck2_example_file})
+set_tests_properties(reck2_dump_lean PROPERTIES FIXTURES_REQUIRED reck2_example
+    PASS_REGULAR_EXPRESSION "unit %[0-9]+ version.*scan:.*call b[0-9]+.*tail:.*ret"
+    FAIL_REGULAR_EXPRESSION "reck2-dump:")
 
 # The trace line reader, shared by the replay and reck2-proto-check.
 add_library(reck2_trace_lines STATIC oracle-replay/trace_lines.cpp)

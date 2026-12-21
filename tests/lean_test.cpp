@@ -1,0 +1,424 @@
+// Tier 1 against tier 0 (docs/impl/n3-compile.md C1, "怎么对" 1): each case
+// builds the same toy program twice, runs it on tier 0 in one VM and on lean
+// code in the other, and compares every frame's return value, the stores and
+// the kernel calls. Each case also checks what tier 1 did (a procedure ran, a
+// hand-back, a refusal), so that a silent fall-back to tier 0 cannot pass.
+
+#include <algorithm>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "reck2/interp/interpreter.hpp"
+#include "reck2/interp/kernel.hpp"
+#include "reck2/lean/runner.hpp"
+#include "reck2/lean/unit.hpp"
+#include "reck2/program/edit.hpp"
+#include "reck2/program/flags.hpp"
+#include "reck2/program/program.hpp"
+#include "reck2/state/edits.hpp"
+#include "reck2/state/store.hpp"
+#include "reck2/value/types.hpp"
+#include "test.hpp"
+
+using namespace reck2::program;
+using namespace reck2::interp;
+using reck2::lean::Counts;
+using reck2::lean::Refusal;
+using reck2::state::Store;
+
+namespace {
+
+namespace bf = behavior_flags;
+using Body = std::function<std::int32_t(BlockContext&)>;
+
+constexpr Guid ToyGuid{0x70790001, 0x00000001};
+
+// Clears input 0, activates output 0: the usual building block.
+int pass(BlockContext& c) {
+    c.activate_input(0, false);
+    c.activate_output(0);
+    return block_result::Ok;
+}
+
+// One VM: a script with input "In", toy blocks whose kernels log their name.
+struct World {
+    Module m;
+    Store store;
+    reck2::value::TypeRegistry types;
+    KernelRegistry kernels;
+    Interpreter interp{m, store, types, kernels};
+    std::optional<reck2::lean::Runner> lean;
+    std::vector<std::string> log;
+    std::function<void(int frame)> before_frame;
+    int runs = 0;  // for kernels that act once
+    PrototypeId toy = m.add_prototype(ToyGuid, 1);
+    BehaviorId script;
+    std::uint32_t next_host = 1;
+
+    World() {
+        script = m.add_graph({}, "Script");
+        m.behavior_mut(script)->flags |= bf::Script;
+        m.add_input(script, "In");
+    }
+    World(const World&) = delete;
+    World& operator=(const World&) = delete;
+
+    // A function block with one input and `outs` outputs, its kernel a host
+    // function that logs the name and runs `body`.
+    BehaviorId block(BehaviorId graph, const std::string& name, std::int32_t priority, int outs, Body body) {
+        const BehaviorId b = m.add_block(graph, toy, name);
+        m.behavior_mut(b)->priority = priority;
+        m.add_input(b, "In");
+        for (int i = 0; i < outs; ++i)
+            m.add_output(b, "Out");
+        const std::uint32_t host = next_host++;
+        m.behavior_mut(b)->function = Kernel{{}, host};
+        kernels.add_host(host, [this, name, body](BlockContext& c) {
+            log.push_back(name);
+            return body(c);
+        });
+        return b;
+    }
+    // A sub-graph with one input and one output.
+    BehaviorId graph(BehaviorId parent, const std::string& name) {
+        const BehaviorId g = m.add_graph(parent, name);
+        m.add_input(g, "In");
+        m.add_output(g, "Out");
+        return g;
+    }
+    IoId in(BehaviorId b) const { return m.behavior(b)->inputs[0]; }
+    IoId out(BehaviorId b) const { return m.behavior(b)->outputs[0]; }
+    LinkId link(BehaviorId graph, IoId from, IoId to, std::int16_t delay = 0) {
+        return m.add_link(graph, from, to, delay);
+    }
+
+    // One frame: PreProcess, then the script's Execute.
+    std::int32_t frame(int f) {
+        if (before_frame)
+            before_frame(f);
+        interp.begin_frame();
+        return interp.execute(script);
+    }
+};
+
+using Build = std::function<void(World&)>;
+
+// Builds the program in two VMs, starts both scripts as a scene start does
+// (activated with a reset), runs `frames` frames on tier 0 and on tier 1, and
+// compares each frame's return value and store, and the kernel calls. Gives
+// tier 1's counts.
+Counts compare(reck2::test::Suite& t, const Build& build, int frames) {
+    World w0;
+    World w1;
+    build(w0);
+    build(w1);
+    w1.lean.emplace(w1.interp);
+    w1.interp.set_tier1(&*w1.lean);
+    for (World* w : {&w0, &w1}) {
+        w->store.add_script(w->m, w->script);
+        w->interp.activate(w->script, true, true);
+    }
+    for (int f = 0; f < frames; ++f) {
+        RECK2_CHECK(t, w0.frame(f) == w1.frame(f));
+        RECK2_CHECK(t, w0.store == w1.store);
+    }
+    RECK2_CHECK(t, w0.log == w1.log);
+    RECK2_CHECK(t, !w1.log.empty());
+    return w1.lean->counts();
+}
+
+std::uint64_t refused(const Counts& c) {
+    return c.refused[static_cast<std::size_t>(Refusal::OutsideVersion)];
+}
+
+}  // namespace
+
+int main() {
+    reck2::test::Suite suite;
+
+    suite.run("2.3 an output fires its links in its own list's order, not the graph's; LIFO among equals, "
+              "priority first",
+              [](reck2::test::Suite& t) {
+                  const Counts c = compare(
+                      t,
+                      [](World& w) {
+                          const BehaviorId a = w.block(w.script, "A", 0, 1, pass);
+                          // B and C (priority 3) stack LIFO; D (5) goes above them.
+                          const BehaviorId b = w.block(w.script, "B", 3, 0, pass);
+                          const BehaviorId cc = w.block(w.script, "C", 3, 0, pass);
+                          const BehaviorId d = w.block(w.script, "D", 5, 0, pass);
+                          w.link(w.script, w.in(w.script), w.in(a));
+                          const LinkId ab = w.link(w.script, w.out(a), w.in(b));
+                          const LinkId ac = w.link(w.script, w.out(a), w.in(cc));
+                          w.link(w.script, w.out(a), w.in(d));
+                          // The graph lists A->C before A->B; A.out lists A->B first.
+                          std::vector<LinkId>& links = w.m.behavior_mut(w.script)->links;
+                          std::iter_swap(std::find(links.begin(), links.end(), ab),
+                                         std::find(links.begin(), links.end(), ac));
+                      },
+                      1);
+                  RECK2_CHECK(t, c.lowered == 1 && c.runs == 1 && c.hand_backs == 0);
+              });
+
+    suite.run("2.3 a block runs twice in one frame; a link onto the graph's own input queues nothing",
+              [](reck2::test::Suite& t) {
+                  const Counts c = compare(
+                      t,
+                      [](World& w) {
+                          const BehaviorId x = w.block(w.script, "X", 0, 1, pass);
+                          const BehaviorId y = w.block(w.script, "Y", 0, 1, [&w](BlockContext& ctx) {
+                              ctx.activate_input(0, false);
+                              if (++w.runs == 1)
+                                  ctx.activate_output(0);
+                              return block_result::Ok;
+                          });
+                          w.link(w.script, w.in(w.script), w.in(x));
+                          w.link(w.script, w.out(x), w.in(y));
+                          w.link(w.script, w.out(y), w.in(x));
+                          w.link(w.script, w.out(y), w.in(w.script));
+                      },
+                      1);
+                  RECK2_CHECK(t, c.runs == 1 && c.hand_backs == 0);
+              });
+
+    suite.run("2.4 loop limit: the break, CKBR_INFINITELOOP, the left-over stack and RESERVED0 into the next frames",
+              [](reck2::test::Suite& t) {
+                  const Counts c = compare(
+                      t,
+                      [](World& w) {
+                          const BehaviorId x = w.block(w.script, "X", 0, 1, pass);
+                          const BehaviorId y = w.block(w.script, "Y", 0, 1, pass);
+                          w.link(w.script, w.in(w.script), w.in(x));
+                          w.link(w.script, w.out(x), w.in(y));
+                          w.link(w.script, w.out(y), w.in(x));
+                          w.interp.set_max_iterations(3);
+                      },
+                      3);
+                  RECK2_CHECK(t, c.runs == 3 && c.hand_backs == 0);
+              });
+
+    suite.run("2.6 delays: a countdown of 3 in flight across frames, a trigger in flight is swallowed; 2.5 a "
+              "child waiting for a message keeps the graph active",
+              [](reck2::test::Suite& t) {
+                  const Counts c = compare(
+                      t,
+                      [](World& w) {
+                          const BehaviorId a = w.block(w.script, "A", 0, 1, [&w](BlockContext& ctx) {
+                              ctx.activate_output(0);
+                              return ++w.runs < 3 ? block_result::ActivateNextFrame : block_result::Ok;
+                          });
+                          const BehaviorId b = w.block(w.script, "B", 0, 0, pass);
+                          w.link(w.script, w.in(w.script), w.in(a));
+                          w.link(w.script, w.out(a), w.in(b), 3);
+                          // B ran in frame 3; from frame 4 only its bit keeps the graph ACTIVE.
+                          w.before_frame = [&w, b](int f) {
+                              if (f == 4)
+                                  w.store.behavior(b)->flags |= bf::WaitsForMessage;
+                          };
+                      },
+                      6);
+                  RECK2_CHECK(t, c.runs == 6 && c.hand_backs == 0);
+              });
+
+    suite.run("2.5 a delayed link onto the graph's own output: the graph goes active, its parent sees the output "
+              "in the same frame",
+              [](reck2::test::Suite& t) {
+                  const Counts c = compare(
+                      t,
+                      [](World& w) {
+                          const BehaviorId s = w.graph(w.script, "S");
+                          const BehaviorId u = w.block(s, "U", 0, 1, pass);
+                          w.link(s, w.in(s), w.in(u));
+                          w.link(s, w.out(u), w.out(s), 1);
+                          const BehaviorId tt = w.block(w.script, "T", 0, 0, pass);
+                          w.link(w.script, w.in(w.script), w.in(s));
+                          w.link(w.script, w.out(s), w.in(tt));
+                      },
+                      2);
+                  RECK2_CHECK(t, c.runs >= 3 && c.hand_backs == 0 && c.not_run == 0);
+              });
+
+    suite.run("2.7 a block without a function keeps itself and its graph active", [](reck2::test::Suite& t) {
+        const Counts c = compare(
+            t,
+            [](World& w) {
+                const BehaviorId a = w.block(w.script, "A", 0, 0, pass);
+                const BehaviorId n = w.block(w.script, "N", 0, 0, pass);
+                w.m.behavior_mut(n)->function = Kernel{{}, 999};  // nothing registered
+                w.link(w.script, w.in(w.script), w.in(a));
+                w.link(w.script, w.in(w.script), w.in(n));
+            },
+            2);
+        RECK2_CHECK(t, c.runs == 2 && c.hand_backs == 0);
+    });
+
+    suite.run("2.1 a kernel executes its own graph again: the inner Execute rebuilds the shared stack",
+              [](reck2::test::Suite& t) {
+                  const Counts c = compare(
+                      t,
+                      [](World& w) {
+                          const BehaviorId a = w.block(w.script, "A", 0, 1, [&w](BlockContext& ctx) {
+                              if (++w.runs == 1)
+                                  ctx.interpreter().execute(w.script);
+                              return pass(ctx);
+                          });
+                          const BehaviorId b = w.block(w.script, "B", 0, 1, pass);
+                          const BehaviorId cc = w.block(w.script, "C", 0, 0, pass);
+                          w.link(w.script, w.in(w.script), w.in(a));
+                          w.link(w.script, w.in(w.script), w.in(b));
+                          w.link(w.script, w.out(a), w.in(b));
+                          w.link(w.script, w.out(b), w.in(cc));
+                      },
+                      1);
+                  RECK2_CHECK(t, c.runs == 2 && c.hand_backs == 0);
+              });
+
+    suite.run("a kernel edits its own graph: tier 0 finishes the Execute, the next one lowers again",
+              [](reck2::test::Suite& t) {
+                  const Counts c = compare(
+                      t,
+                      [](World& w) {
+                          // K delays its output's first link, to B, so B must not run
+                          // now, which the unit lowered before the edit would not know.
+                          // C and D then ping-pong into the loop limit, which tier 0
+                          // reaches only if the hand-back gave it K's pop.
+                          const BehaviorId b = w.block(w.script, "B", 0, 0, pass);
+                          const BehaviorId cc = w.block(w.script, "C", 0, 1, pass);
+                          const BehaviorId d = w.block(w.script, "D", 0, 1, pass);
+                          const BehaviorId k = w.block(w.script, "K", 0, 1, [&w](BlockContext& ctx) {
+                              if (++w.runs == 1)
+                                  set_link_delay(w.m, w.m.io(ctx.output(0))->links[0], 2);
+                              return pass(ctx);
+                          });
+                          w.link(w.script, w.in(w.script), w.in(k));
+                          w.link(w.script, w.out(k), w.in(b));
+                          w.link(w.script, w.out(k), w.in(cc));
+                          w.link(w.script, w.out(cc), w.in(d));
+                          w.link(w.script, w.out(d), w.in(cc));
+                          w.interp.set_max_iterations(3);
+                      },
+                      2);
+                  RECK2_CHECK(t, c.hand_backs == 1 && c.lowered == 2);
+              });
+
+    suite.run("a kernel edits a sibling sub-graph and executes it: tier 0 runs that sub-graph, then finishes "
+              "the parent",
+              [](reck2::test::Suite& t) {
+                  const Counts c = compare(
+                      t,
+                      [](World& w) {
+                          const BehaviorId s = w.graph(w.script, "S");
+                          const BehaviorId u = w.block(s, "U", 0, 0, pass);
+                          const LinkId su = w.link(s, w.in(s), w.in(u));
+                          // K delays S's inner link, then runs S with its input on:
+                          // U must not run now.
+                          const BehaviorId k = w.block(w.script, "K", 0, 0, [&w, s, su](BlockContext& ctx) {
+                              if (++w.runs == 1) {
+                                  set_link_delay(w.m, su, 2);
+                                  *ctx.interpreter().store().io(w.in(s)) |= object_flags::IoActive;
+                                  ctx.interpreter().execute(s);
+                              }
+                              return pass(ctx);
+                          });
+                          w.link(w.script, w.in(w.script), w.in(k));
+                      },
+                      3);
+                  RECK2_CHECK(t, c.not_run == 1 && c.hand_backs == 1 && c.lowered == 2);
+              });
+
+    suite.run("a block RemoveSubBehavior took out, still a link's end, is outside the root's version: the root "
+              "stays on tier 0 when its priority changes",
+              [](reck2::test::Suite& t) {
+                  const Counts c = compare(
+                      t,
+                      [](World& w) {
+                          const BehaviorId a = w.block(w.script, "A", 0, 1, [](BlockContext& ctx) {
+                              ctx.activate_output(0);
+                              return block_result::ActivateNextFrame;
+                          });
+                          const BehaviorId x = w.block(w.script, "X", 0, 0, pass);
+                          const BehaviorId y = w.block(w.script, "Y", 5, 0, pass);
+                          w.link(w.script, w.in(w.script), w.in(a));
+                          w.link(w.script, w.out(a), w.in(y));
+                          w.link(w.script, w.out(a), w.in(x));
+                          remove_sub_behavior(w.m, w.script, x);
+                          // Raises X's own version only; X now goes above Y, which
+                          // a unit keeping X's old priority would not do.
+                          w.before_frame = [&w, x](int f) {
+                              if (f == 1)
+                                  set_priority(w.m, x, 10);
+                          };
+                      },
+                      2);
+                  RECK2_CHECK(t, refused(c) == 1 && c.lowered == 0 && c.runs == 0 && c.not_run == 2);
+              });
+
+    suite.run("a link RemoveSubBehaviorLink left in its start's list still fires", [](reck2::test::Suite& t) {
+        const Counts c = compare(
+            t,
+            [](World& w) {
+                const BehaviorId a = w.block(w.script, "A", 0, 1, pass);
+                const BehaviorId b = w.block(w.script, "B", 0, 0, pass);
+                w.link(w.script, w.in(w.script), w.in(a));
+                const LinkId ab = w.link(w.script, w.out(a), w.in(b));
+                reck2::state::remove_sub_behavior_link(w.m, w.store, w.script, ab);
+            },
+            1);
+        RECK2_CHECK(t, refused(c) == 0 && c.runs == 1);
+    });
+
+    suite.run("a link of the parent graph ends inside a sub-graph: the parent queues and runs the inner block",
+              [](reck2::test::Suite& t) {
+                  const Counts c = compare(
+                      t,
+                      [](World& w) {
+                          const BehaviorId s = w.graph(w.script, "S");
+                          const BehaviorId u = w.block(s, "U", 0, 0, pass);
+                          const BehaviorId a = w.block(w.script, "A", 0, 1, pass);
+                          w.link(w.script, w.in(w.script), w.in(a));
+                          w.link(w.script, w.out(a), w.in(u));
+                      },
+                      1);
+                  RECK2_CHECK(t, refused(c) == 0 && c.runs == 1);
+              });
+
+    suite.run("a block in two children lists of one root (AddSubBehavior leaves the old list) runs from both",
+              [](reck2::test::Suite& t) {
+                  const Counts c = compare(
+                      t,
+                      [](World& w) {
+                          const BehaviorId g1 = w.graph(w.script, "G1");
+                          const BehaviorId g2 = w.graph(w.script, "G2");
+                          const BehaviorId x = w.block(g1, "X", 0, 0, pass);
+                          add_sub_behavior(w.m, g2, x);
+                          w.link(w.script, w.in(w.script), w.in(g1));
+                          w.link(w.script, w.in(w.script), w.in(g2));
+                          w.link(g1, w.in(g1), w.in(x));
+                          w.link(g2, w.in(g2), w.in(x));
+                      },
+                      1);
+                  RECK2_CHECK(t, refused(c) == 0 && c.runs == 3);
+              });
+
+    suite.run("an entry the procedure has no code for (a kernel wrote the stack) goes back to tier 0 unpopped",
+              [](reck2::test::Suite& t) {
+                  const Counts c = compare(
+                      t,
+                      [](World& w) {
+                          const BehaviorId other = w.m.add_graph({}, "Other");
+                          const BehaviorId z = w.block(other, "Z", 0, 0, pass);
+                          const BehaviorId a = w.block(w.script, "A", 0, 0, [&w, z](BlockContext& ctx) {
+                              ctx.interpreter().store().behavior(w.script)->stack.push_back(z);
+                              return pass(ctx);
+                          });
+                          w.link(w.script, w.in(w.script), w.in(a));
+                      },
+                      1);
+                  RECK2_CHECK(t, c.runs == 1 && c.hand_backs == 1);
+              });
+
+    return suite.finish();
+}

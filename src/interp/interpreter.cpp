@@ -89,32 +89,51 @@ std::int32_t Interpreter::execute(BehaviorId b) {
     }
 
     std::int32_t ret = block_result::Ok;
-    if ((beh->flags & bf::UseFunction) != 0) {
+    if ((beh->flags & bf::UseFunction) != 0)
         ret = execute_function(b);
-    } else if (beh->kind == BehaviorKind::Graph) {
-        check_ios_activation(b);
-        // The stack lives in the store: a loop-limit break leaves the rest of
-        // it there (2.4). Re-read it each turn, a nested Execute may touch it.
-        std::int32_t iterations = 0;
-        while (!store_.behavior(b)->stack.empty()) {
-            if (iterations > max_iterations_) {
-                ret = block_result::InfiniteLoop;  // WarnInfiniteLoop prints a console line
-                break;
-            }
-            ++iterations;
-            std::vector<BehaviorId>& stack = store_.behavior(b)->stack;
-            const BehaviorId sub = stack.back();
-            stack.pop_back();
-            modify_flags(sub, 0, bf::Reserved0);
-            execute(sub);  // return value ignored; runs whatever its ACTIVE is now
-            find_next_behaviors(b, sub);
-        }
-        check_behavior_activity(b);
-    }
+    else if (beh->kind == BehaviorKind::Graph)
+        ret = execute_graph(b);
     // A function block without USEFUNCTION: CK runs the graph path on a NULL
     // m_GraphData; here it does nothing.
 
     --depth_;
+    return ret;
+}
+
+// The graph part of CKBehavior::Execute (2.1): tier 1 first, when there is
+// one; tier 0 does what it leaves.
+std::int32_t Interpreter::execute_graph(BehaviorId graph) {
+    const GraphRun run = tier1_ ? tier1_->run_graph(graph) : GraphRun{};
+    if (run.outcome == GraphRun::Outcome::Done)
+        return run.result;
+    if (run.outcome == GraphRun::Outcome::NotRun)
+        check_ios_activation(graph);
+    return finish_graph(graph, run.pops, run.last);
+}
+
+// The loop and the end of CKBehavior::Execute (2.1, 2.4), from a point
+// reached after `pops` pops: FindNextBehaviorsToExecute for `last` first,
+// when a sub-behaviour ran since the last pop (a hand-back from tier 1).
+std::int32_t Interpreter::finish_graph(BehaviorId graph, std::int32_t pops, BehaviorId last) {
+    if (last)
+        find_next_behaviors(graph, last);
+    std::int32_t ret = block_result::Ok;
+    // The stack lives in the store: a loop-limit break leaves the rest of
+    // it there (2.4). Re-read it each turn, a nested Execute may touch it.
+    while (!store_.behavior(graph)->stack.empty()) {
+        if (pops > max_iterations_) {
+            ret = block_result::InfiniteLoop;  // WarnInfiniteLoop prints a console line
+            break;
+        }
+        ++pops;
+        std::vector<BehaviorId>& stack = store_.behavior(graph)->stack;
+        const BehaviorId sub = stack.back();
+        stack.pop_back();
+        modify_flags(sub, 0, bf::Reserved0);
+        execute(sub);  // return value ignored; runs whatever its ACTIVE is now
+        find_next_behaviors(graph, sub);
+    }
+    check_behavior_activity(graph);
     return ret;
 }
 
@@ -221,19 +240,43 @@ void Interpreter::find_next_behaviors(BehaviorId graph, BehaviorId beh) {
             if ((state_flags(next) & bf::Reserved0) != 0)
                 continue;  // already queued: keeps its place
             modify_flags(next, bf::Reserved0, 0);
-            // Above the first entry, from the top, whose priority is <= its own.
-            std::vector<BehaviorId>& stack = store_.behavior(graph)->stack;
-            const std::int32_t p = priority(m_, next);
-            std::size_t pos = stack.size();
-            while (pos > 0 && p < priority(m_, stack[pos - 1]))
-                --pos;
-            stack.insert(stack.begin() + static_cast<std::ptrdiff_t>(pos), next);
+            insert_queued(graph, next, priority(m_, next));
         }
     }
 }
 
+// The stack insertion of FindNextBehaviorsToExecute (2.3): above the first
+// entry, from the top, whose priority is <= `p`.
+void Interpreter::insert_queued(BehaviorId graph, BehaviorId b, std::int32_t p) {
+    std::vector<BehaviorId>& stack = store_.behavior(graph)->stack;
+    std::size_t pos = stack.size();
+    while (pos > 0 && p < priority(m_, stack[pos - 1]))
+        --pos;
+    stack.insert(stack.begin() + static_cast<std::ptrdiff_t>(pos), b);
+}
+
 // CKBehavior::CheckBehaviorActivity (2.5).
 void Interpreter::check_behavior_activity(BehaviorId graph) {
+    walk_delayed(graph);
+    state::BehaviorState& gs = *store_.behavior(graph);
+    modify_flags(graph, 0, bf::Active);
+    if (!gs.delayed.empty()) {
+        modify_flags(graph, bf::Active, 0);
+        return;
+    }
+    for (BehaviorId sub : m_.behavior(graph)->children) {
+        if (m_.behavior(sub) && (state_flags(sub) & (bf::Active | bf::WaitsForMessage)) != 0) {
+            modify_flags(graph, bf::Active, 0);
+            return;
+        }
+    }
+    // A script would now clear CK_SCENEOBJECT_ACTIVE in the current scene's
+    // descriptor: world state, not here.
+}
+
+// The delayed-list walk of CheckBehaviorActivity (2.5, 2.6): over a copy of
+// the list; the links still counting down replace it.
+void Interpreter::walk_delayed(BehaviorId graph) {
     std::vector<LinkId> remaining;
     const std::vector<LinkId> delayed = store_.behavior(graph)->delayed;
     for (LinkId l : delayed) {
@@ -257,22 +300,12 @@ void Interpreter::check_behavior_activity(BehaviorId graph) {
             modify_flags(target->owner, bf::Active, 0);
         set_io_active(link->end, true);
     }
-    state::BehaviorState& gs = *store_.behavior(graph);
-    gs.delayed = std::move(remaining);
+    store_.behavior(graph)->delayed = std::move(remaining);
+}
 
-    modify_flags(graph, 0, bf::Active);
-    if (!gs.delayed.empty()) {
-        modify_flags(graph, bf::Active, 0);
-        return;
-    }
-    for (BehaviorId sub : m_.behavior(graph)->children) {
-        if (m_.behavior(sub) && (state_flags(sub) & (bf::Active | bf::WaitsForMessage)) != 0) {
-            modify_flags(graph, bf::Active, 0);
-            return;
-        }
-    }
-    // A script would now clear CK_SCENEOBJECT_ACTIVE in the current scene's
-    // descriptor: world state, not here.
+void SchedulerSteps::queue_link(BehaviorId graph, LinkId l, std::int16_t initial) {
+    if (state::LinkState* ls = interp_.store_.link(l))
+        interp_.queue_link(graph, l, *ls, initial);
 }
 
 // --- activation -------------------------------------------------------------

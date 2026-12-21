@@ -459,6 +459,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 **解释器**（`interpreter.hpp` 的 `Interpreter`，每个 VM 一个）作用在一个模块、一个状态库、一个类型登记表和一个核函数登记表上，自己只记三样：共享的 `CKBehaviorContext`（帧时长 `DeltaTime`，由调用者每帧设一次，和 `CKBehaviorManager::Execute` 一样；一个给核函数的宿主指针）、循环上限（默认 8000，`CKBehaviorManager` 的 `m_BehaviorMaxIteration`）、行为管理器的“本帧执行过”列表（`m_Behaviors`）。迭代栈和延迟链接表在状态库里（§8.1），所以循环上限打断后留下的栈项和它们的 `RESERVED0` 跨帧保留。
 
 - `execute`：`CKBehavior::Execute`。设 `EXECUTEDLASTFRAME` 并记进列表；按行为标志的 `USEFUNCTION` 分派：函数块调核函数，图做一遍 `CheckIOsActivation`、出栈循环（`FindNextBehaviorsToExecute`）、`CheckBehaviorActivity`。不看 `ACTIVE`：`CKBeObject::ExecuteBehaviors` 只执行活着的脚本，这一检查由调用者做（`is_active`）。返回函数块核函数的返回值；图返回 0 或循环上限的 `CKBR_INFINITELOOP`（`WarnInfiniteLoop` 的控制台消息不输出）。
+- 第三轮 C1 起，`execute` 的图分支先问第 1 层（装了的话，`set_tier1`）：它做完整个图、什么都不做、或者做到一半交还，第 0 层接着做剩下的（`finish_graph`）。深度、“本帧执行过”列表和 `USEFUNCTION` 的分派在这之前，两层共用。规则见 [`lean-code.md`](lean-code.md) §6、§7；没装时和以前完全一样。
 - `begin_frame`：`CKBehaviorManager::PreProcess`，清掉列表里各行为的 `EXECUTEDLASTFRAME`。
 - `activate`、`reset`：`CKBehavior::Activate`（`reset` 为真或整个标志字——程序位和状态位合起来——为 0 时先 `Reset`）和 `CKBehavior::Reset`。
 - `request_activation`：`CKScene::ActivateScript` 在当前场景上改的那几个标志位（只对带 `SCRIPT` 位的行为）；`apply_next_frame`：`CKBehaviorManager::Execute` 激活轮对一个脚本做的事，返回它做没做（第二轮 H10b）。对象表、场景描述符、`ACTIVATESCRIPT` / `DEACTIVATESCRIPT` 回调属于世界，不在这里；`CheckBehaviorActivity` 给脚本清场景描述符的 `CK_SCENEOBJECT_ACTIVE` 也不做。
