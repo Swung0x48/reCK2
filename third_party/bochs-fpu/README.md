@@ -41,6 +41,12 @@ whole is released under the GNU Lesser General Public License", with `bochs/COPY
 (LGPL 2.1) as its text. The note is kept here rather than in the files so that
 they stay byte for byte as upstream and their recorded hashes stay valid.
 
+**The built library.** `reck2_bochs_fpu` combines the two LGPL headers and the
+six files under Bochs's LGPL note with the SoftFloat files, so the project takes
+the library as a whole to be under the GNU LGPL version 2.1 or (at your option)
+any later version, as Bochs does; the SoftFloat 2b and 3e parts inside it keep
+their own terms. The `glue/` files stay BSD-3-Clause.
+
 The SoftFloat 2b terms include a clause on indemnifying John Hauser and the
 International Computer Science Institute; whoever distributes or uses this
 library takes it with those terms. The owner of reCK2 decided (2026-12-21) to
