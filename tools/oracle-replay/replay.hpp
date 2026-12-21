@@ -48,6 +48,10 @@
 // and the frame lines a call wrote are counted by whether it was local
 // (lean-code.md section 11, n3-compile.md C3).
 //
+// With a time table asked for (Options::time), each replayed record's
+// execution and the block calls inside it are timed (Summary::times,
+// n3-compile.md CB); nothing else changes.
+//
 // Records the format marks as not comparable are recognised and counted, and
 // carry no weight either way. A tool, not part of the library: it may stop at
 // the first malformed line it cannot read past.
@@ -76,6 +80,10 @@ struct Options {
     // root's whole mirror. Two runs that differ only in the tier must write
     // the same lines.
     std::ostream* log = nullptr;
+    // The time table (format_times, docs/impl/n3-compile.md CB): how long the
+    // script executions of pass 2 took, written here at the end. The report
+    // is the same with it or without.
+    std::ostream* time = nullptr;
 };
 
 // Why a call of a prototype with a real kernel keeps the replay kernel
@@ -105,6 +113,24 @@ enum class Gate : std::uint8_t {
 
 // The text of a gate reason, for the report.
 const char* gate_name(Gate g);
+
+// The time of the script executions (Options::time), per root: the
+// replayed records' Interpreter::execute (total) and, inside it, the
+// block calls (the kernel, replay or real, with the replay's own work
+// around it); the rest is the scheduling. The clock reads fall inside
+// what they time: about one read per execution and one per call in the
+// scheduling time, one per call in the call time. A read's cost is
+// measured once (read_ns) and reported, not subtracted.
+struct Times {
+    struct Root {
+        std::string name;  // the root line's
+        std::uint64_t executions = 0, calls = 0;
+        std::int64_t total_ns = 0, calls_ns = 0;
+    };
+    std::map<int, Root> roots;  // by root number
+    double read_ns = 0;         // one clock read, the mean over a run of reads before the replay
+    std::int64_t step_ns = 0;   // the smallest nonzero difference of two reads in that run
+};
 
 struct Summary {
     // Set when this build cannot be compared with Ballanced at all (RECK2_SORT
@@ -382,6 +408,9 @@ struct Summary {
     // Tier 1, when it was on: what the VM's lean::Runner counted.
     std::optional<lean::Counts> lean;
 
+    // The time table (Options::time).
+    std::optional<Times> times;
+
     // The signature check (docs/spec/lean-code.md section 11, n3-compile.md
     // C3), in both tiers: per row of lean::signatures(), the local calls
     // replayed, their c lines, and the c lines outside the block's reach
@@ -418,5 +447,9 @@ Summary replay(std::istream& in, const Options& options = {}, std::size_t max_li
 // signature check's counts are lean: lines too, so a run with tier 1 off
 // gives the report it gave before the check existed.
 std::string format(const Summary& s);
+
+// The time table (Summary::times): a line per executed root, sorted by
+// scheduling time, then a total line; empty when the replay did not time.
+std::string format_times(const Summary& s);
 
 }  // namespace reck2::oracle

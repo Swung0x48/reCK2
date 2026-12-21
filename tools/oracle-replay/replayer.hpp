@@ -5,6 +5,7 @@
 // kernels: real_gate, the real call and its comparison).
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <istream>
@@ -103,6 +104,7 @@ struct RootState {
     bool finished = false;  // its final line was read
     bool dropped = false;
     std::uint32_t id = 0;   // its CK_ID (root line)
+    std::string name;       // ... and its name, for the time table
     std::vector<int> kinds;
     std::vector<Bytes> expected;
 
@@ -148,6 +150,11 @@ class Replayer {
 public:
     Replayer(std::istream& in, Summary& s, std::size_t max_listed, RealKernels& real, std::ostream* log);
 
+    // The clock of the time table (Summary::times).
+    using Clock = std::chrono::steady_clock;
+    // One read's cost and the smallest step, over a run of reads.
+    static void measure_clock(Times& t);
+
     void run();
 
 private:
@@ -176,6 +183,7 @@ private:
     bool load(const RootState& rs, std::size_t item, std::span<const std::uint8_t> file_value);
     Bytes as_file_value(const RootState& rs, std::size_t item, const Bytes& value) const;
     std::int32_t limit_for(std::int64_t seq);
+    std::int32_t timed_call(interp::BlockContext& ctx);
     std::int32_t on_call(interp::BlockContext& ctx);
     void check_signature(const Call& c, program::BehaviorId block);
     void log_point(const char* what, program::BehaviorId block);
@@ -294,6 +302,7 @@ private:
     std::string divergence_;
     bool real_differs_ = false;  // a real call of this record differed from it
     const Call* playing_ = nullptr;  // the real call in progress, whose c lines the playback operations write
+    Times::Root* timed_ = nullptr;  // its root's row while its execution is timed
 };
 
 }  // namespace reck2::oracle

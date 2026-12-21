@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <chrono>
 #include <cstddef>
 #include <cstdio>
 #include <map>
@@ -84,7 +85,7 @@ Replayer::Replayer(std::istream& in, Summary& s, std::size_t max_listed, RealKer
       real_(real),
       vm_(real.vm()),
       log_(log),
-      kernel_([this](interp::BlockContext& ctx) { return on_call(ctx); }),
+      kernel_([this](interp::BlockContext& ctx) { return timed_ ? timed_call(ctx) : on_call(ctx); }),
       hosts_{++vm_.last_host, ++vm_.last_host} {
     vm_.kernels.add_host(hosts_.replay, kernel_);
 }
@@ -291,6 +292,17 @@ std::int32_t Replayer::limit_for(std::int64_t seq) {
             return it->second;
     problem("a record before any max_iteration line; using the default");
     return interp::DefaultMaxIterations;
+}
+
+// A block call of an execution being timed (Summary::times): the whole of
+// on_call, the replay's checks and loads with the kernel, counts as the call.
+std::int32_t Replayer::timed_call(interp::BlockContext& ctx) {
+    Times::Root& t = *timed_;
+    const Clock::time_point start = Clock::now();
+    const std::int32_t ret = on_call(ctx);
+    t.calls_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
+    ++t.calls;
+    return ret;
 }
 
 // The replay kernel: the block must be the one the record's next call names;
@@ -1075,7 +1087,19 @@ void Replayer::replay(Record& r, RootState& rs, const std::map<std::uint32_t, By
     diverged_ = false;
     divergence_.clear();
     real_differs_ = false;
+    // Only the execution is timed: not loading the start before it, nor the
+    // log line and the comparison after it.
+    if (s_.times) {
+        timed_ = &s_.times->roots[r.root];
+        timed_->name = rs.name;
+        ++timed_->executions;
+    }
+    const Clock::time_point start = timed_ ? Clock::now() : Clock::time_point();
     const std::int32_t ret = vm_.interp.execute(rs.root);
+    if (timed_) {
+        timed_->total_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
+        timed_ = nullptr;
+    }
     if (log_)
         log_point("end", {});
     rec_ = nullptr;
@@ -1295,11 +1319,16 @@ void Replayer::run() {
         } else if (tag == "root") {
             std::int32_t n = 0;
             std::uint32_t id = 0;
-            if (parts.size() < 3 || !dec(parts[1], n) || roots_.count(n) || !dec(fields(parts, 2).get("id"), id)) {
+            Fields f = fields(parts, 2);
+            if (parts.size() < 3 || !dec(parts[1], n) || roots_.count(n) || !dec(f.get("id"), id)) {
                 problem("bad or repeated root line");
                 continue;
             }
             roots_[n].id = id;
+            // The name only labels the time table: a NULL or unreadable one stays empty.
+            program::Name root_name;
+            if (name(f.get("name"), root_name) && root_name)
+                roots_[n].name = std::move(*root_name);
             root_of_id_[id] = n;
             ++s_.roots;
         } else if (tag == "exec") {
@@ -1431,9 +1460,15 @@ Summary replay(std::istream& in, const Options& options, std::size_t max_listed)
     s.signed_calls.resize(lean::signatures().size());
     if (options.tier1)
         real.vm().interp.set_tier1(&real.vm().tier1);
+    if (options.time) {
+        s.times.emplace();
+        Replayer::measure_clock(*s.times);
+    }
     Replayer(in, s, max_listed, real, options.log).run();
     if (options.tier1)
         s.lean = real.vm().tier1.counts();
+    if (options.time)
+        *options.time << format_times(s);
     return s;
 }
 

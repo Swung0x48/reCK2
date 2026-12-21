@@ -42,6 +42,7 @@ add_library(reck2_oracle_replay STATIC
     oracle-replay/real.cpp
     oracle-replay/replay.cpp
     oracle-replay/structure.cpp
+    oracle-replay/times.cpp
 )
 target_include_directories(reck2_oracle_replay PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/oracle-replay)
 target_link_libraries(reck2_oracle_replay PUBLIC reck2 reck2_trace_lines reck2_real_kernels PRIVATE reck2_warnings)
@@ -65,6 +66,19 @@ if(RECK2_SORT STREQUAL "original")
         "lean: graph Executes: [1-9][0-9]* on lean code.*RESULT: ZERO-DIFFERENCES")
 else()
     set_tests_properties(reck2_oracle_replay_tier1 PROPERTIES PASS_REGULAR_EXPRESSION "RESULT: REFUSED")
+endif()
+
+# The time table (n3-compile.md CB) of the same trace: its shape, not its
+# numbers. The replay writes it; a second test reads it back.
+if(RECK2_SORT STREQUAL "original")
+    set(reck2_toy_time ${CMAKE_CURRENT_BINARY_DIR}/toy.time)
+    add_test(NAME reck2_oracle_replay_time_write
+        COMMAND reck2-oracle-replay --time ${reck2_toy_time} ${PROJECT_SOURCE_DIR}/tests/data/toy.trace)
+    set_tests_properties(reck2_oracle_replay_time_write PROPERTIES FIXTURES_SETUP reck2_toy_time
+        PASS_REGULAR_EXPRESSION "RESULT: ZERO-DIFFERENCES")
+    add_test(NAME reck2_oracle_replay_time COMMAND ${CMAKE_COMMAND} -E cat ${reck2_toy_time})
+    set_tests_properties(reck2_oracle_replay_time PROPERTIES FIXTURES_REQUIRED reck2_toy_time
+        PASS_REGULAR_EXPRESSION "^# time: tier 0[^\n]*\nroot\texecutions\tcalls\ttotal_us\tcalls_us\tscheduling_us[^\n]*\n([0-9]+\t[0-9]+\t[0-9]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[^\n]*\n)+total\t")
 endif()
 
 # Instances built from the compiled blocks' prototypes against their instances
