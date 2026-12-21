@@ -127,16 +127,22 @@ add_library(reck2_ck STATIC
     blocks.cpp
     context.cpp
     declaration.cpp
+    entity.cpp
     fatal_stubs.cpp
     layout.cpp
     objects.cpp
     parameter.cpp
     types.cpp
     vx_time.cpp
+    world_math.cpp
     $<TARGET_OBJECTS:reck2_ck_outside>
 )
 target_link_libraries(reck2_ck PUBLIC reck2 reck2_ck_headers PRIVATE reck2_ck_warnings)
-# Its own floating point (the string functions in types.cpp) unfused too.
+# Its own floating point unfused too: the string functions in types.cpp and
+# the world arithmetic seam, world_math.cpp, whose VxMatrix.inl inlines then
+# compute as in the trace build (there the render engine's units, MSVC x64
+# RelWithDebInfo as above, VxMath at SIMD level SSE2 without VX_SIMD_NONE, so
+# the SSE branch). The inlines need no VxMath source file.
 if(NOT MSVC)
     target_compile_options(reck2_ck PRIVATE -ffp-contract=off)
 endif()

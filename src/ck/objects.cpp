@@ -108,6 +108,13 @@ CKBeObject::CKBeObject(CKContext* Context, CKSTRING name)
       m_Priority(0),
       m_LastExecutionTime(0.0f) {}
 
+// CKBeObject.cpp's default constructor takes its context from a process-wide
+// table (::GetCKContext(0)); reCK2 has none, so the object starts without
+// one, as CKObject(nullptr, nullptr) does. Its only user is a world handle of
+// an interface class (CK3dEntity has no other constructor), which sets its
+// context and CK_ID itself (WorldHandle, handles.hpp).
+CKBeObject::CKBeObject() : CKBeObject(nullptr, nullptr) {}
+
 CKBeObject::~CKBeObject() {
     RemoveAllLastFrameMessage();
     delete m_LastFrameMessages;

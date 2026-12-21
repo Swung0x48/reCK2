@@ -322,8 +322,13 @@ int main() {
                   for (std::uint32_t id = 100; id < 2100; ++id)
                       w.set_object(id, ball);
                   RECK2_CHECK(t, w.object(7) == row && row->name->c_str() == name);
+                  EntityRow frame;
+                  frame.world.m[3][0] = 1;
+                  RECK2_CHECK(t, !w.set_entity(8, frame) && w.set_entity(7, frame));  // 8 is known absent
+                  const EntityRow* entity = w.entity(7);
 
                   const Store saved = store;
+                  w.entity(7)->world.m[3][0] = 2;
                   ball.object_flags = 5;
                   ball.scripts = {41};
                   RECK2_CHECK(t, w.set_object(7, ball) && w.set_object(7, ObjectRow{}));  // then deleted
@@ -331,6 +336,9 @@ int main() {
                   RECK2_CHECK(t, !(store == saved));
                   RECK2_CHECK(t, store.restore(saved) && store == saved);
                   RECK2_CHECK(t, w.object(7) == row && row->name->c_str() == name && row->exists);
+                  RECK2_CHECK(t, w.entity(7) == entity && entity->world.m[3][0] == 1);
+                  w.entity(7)->moveable_flags |= UnmodelledMoveableFlags;  // HASMOVED, RESERVED2: not compared
+                  RECK2_CHECK(t, store == saved);
 
                   w.set_object(7, ball);
                   RECK2_CHECK(t, w.set_object(3000, ball) && !store.restore(saved));  // another CK_ID since

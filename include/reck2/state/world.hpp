@@ -3,8 +3,8 @@
 // The world area (docs/spec/graph-bytecode.md 8.6; docs/impl/n2-world.md W3):
 // the state scripts see that is not in a program entry, by CK_ID. A member of
 // state::Store, so Store's copy, == and restore cover it; one per VM, nothing
-// global. This step has the object rows (family obj); the other families come
-// with their steps.
+// global. Families so far: the object rows (obj, W3) and the entity
+// transforms (ent, W4); the others come with their steps.
 //
 // A CK_ID is in one of three states: known (it has a row that exists), known
 // absent (the trace said it does not exist or was deleted), or unknown (no
@@ -13,12 +13,13 @@
 // an object in slot 0).
 //
 // Addresses: a row stays where it is for the life of the World (std::map
-// nodes never move and rows are never erased), so a pointer to it or to its
-// name may be kept. A row's class and name never change once known (set_object
-// refuses), because a handle's C++ class and its m_Name follow them for the
-// handle's whole life.
+// nodes never move and rows are never erased), so a pointer to it, to its
+// name or to an entity's matrix may be kept. A row's class and name never
+// change once known (set_object refuses), because a handle's C++ class and
+// its m_Name follow them for the handle's whole life.
 
 #include <cstdint>
+#include <cstring>
 #include <map>
 #include <optional>
 #include <string>
@@ -39,6 +40,41 @@ struct ObjectRow {
     bool operator==(const ObjectRow&) const = default;
 };
 
+// A 4x4 matrix in VxMatrix's layout (four rows of four floats), 16-byte
+// aligned; the handle layer hands it out as a const VxMatrix& (src/ck checks
+// the layout). == compares the bits.
+struct Matrix {
+    alignas(16) float m[4][4] = {};
+
+    bool operator==(const Matrix& o) const { return std::memcmp(m, o.m, sizeof m) == 0; }
+};
+
+// The moveable flags the render manager's moved-entity list decides
+// (VX_MOVEABLE_HASMOVED, VX_MOVEABLE_RESERVED2): set by the propagation as
+// the render engine does, but not modelled, so == leaves them out
+// (graph-bytecode.md 8.6).
+inline constexpr std::uint32_t UnmodelledMoveableFlags = 0x00020000u | 0x40000000u;
+
+// An entity's transform (family ent): what RCK3dEntity keeps of it. The
+// inverse is state, not a cache: whether it was valid when the entity moved
+// decides later bits (graph-bytecode.md 8.6), so it and its valid bit
+// (VX_MOVEABLE_INVERSEWORLDMATVALID in moveable_flags) are compared and
+// restored like the rest.
+struct EntityRow {
+    Matrix local;
+    Matrix world;
+    Matrix inverse_world;
+    std::uint32_t moveable_flags = 0;
+    std::uint32_t parent = 0;              // CK_ID, 0 for none
+    std::vector<std::uint32_t> children;   // CK_IDs in child order
+
+    bool operator==(const EntityRow& o) const {
+        return local == o.local && world == o.world && inverse_world == o.inverse_world &&
+               (moveable_flags & ~UnmodelledMoveableFlags) == (o.moveable_flags & ~UnmodelledMoveableFlags) &&
+               parent == o.parent && children == o.children;
+    }
+};
+
 class World {
 public:
     // The row of `id`: nullptr when unknown (and for 0); a row with exists
@@ -56,15 +92,28 @@ public:
     // and a class or name other than the ones the row already has.
     bool set_object(std::uint32_t id, const ObjectRow& row);
 
+    // CKObject::Show's write: the object flags of an existing object. False,
+    // and nothing changes, for a CK_ID without one.
+    bool set_object_flags(std::uint32_t id, std::uint32_t flags);
+
+    // The entity record of `id`; nullptr without one.
+    EntityRow* entity(std::uint32_t id);
+
+    // An entity record from outside (the trace), written in place over an
+    // earlier one. False, and nothing changes, for a CK_ID without an
+    // existing object row.
+    bool set_entity(std::uint32_t id, const EntityRow& row);
+
     // Store::restore: puts back the rest of every row of a copy, in place.
     // False, and nothing changes, unless the copy has the same CK_IDs with
-    // the same class and name each.
+    // the same class and name each, and entity records for the same CK_IDs.
     bool restore(const World& saved);
 
     bool operator==(const World&) const = default;
 
 private:
-    std::map<std::uint32_t, ObjectRow> objects_;  // by CK_ID
+    std::map<std::uint32_t, ObjectRow> objects_;   // by CK_ID
+    std::map<std::uint32_t, EntityRow> entities_;  // by CK_ID
 };
 
 }  // namespace reck2::state

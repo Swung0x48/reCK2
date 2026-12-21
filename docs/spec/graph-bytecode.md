@@ -500,7 +500,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 脚本看得见、又不在程序条目里的状态：世界对象、实体变换、包围盒、组、数组、按键、TT 工具箱的时间。这一节是 [`../impl/n2-world.md`](../impl/n2-world.md) 定下的规则；每条后面的 W 号是实现它的步骤，W1 只有文档。每个成员的去向在 [`ck-api-map.tsv`](ck-api-map.tsv)（§7 说明写法）。依据：钉住的 CK2（`18ad761`）、积木块（`a9eb5d1`）、VxMath（`3c0fff4`）；实体的规则在 Ballanced 的渲染引擎里（`Source/RenderEngine/src/CK3dEntity.cpp`、`CKRenderManager.cpp`；Ballanced `c7e22e0` 里的渲染引擎是它自己的仓库，在 `3e3c2db`），它不是 reCK2 的输入，下面只写文件和函数名，不写行号。
 
 **住在哪。**
-- 世界区是 `state::Store` 的成员（`include/reck2/state/world.hpp`），按 `CK_ID` 索引，每个 VM 一份，没有全局。交出去的地址在记录的一生里不动（和 §8.1 参数值同一条地址规则）：W3 的对象行放在按 `CK_ID` 排的 `std::map` 里，节点从不挪动，行也从不删除（“确知没有”只是行里的一位）。`Store::restore` 和 `==` 覆盖它；拷贝和 `==` 都是深的、字符串按内容比（W3 的行只有 `std::string`，默认的拷贝和 `==` 就是这样；W5 的字符串单元格里有指向自己字符串的字，到那时世界区才要自己写拷贝和 `==`）。
+- 世界区是 `state::Store` 的成员（`include/reck2/state/world.hpp`），按 `CK_ID` 索引，每个 VM 一份，没有全局。交出去的地址在记录的一生里不动（和 §8.1 参数值同一条地址规则）：W3 的对象行放在按 `CK_ID` 排的 `std::map` 里，节点从不挪动，行也从不删除（“确知没有”只是行里的一位）；W4 的实体记录也一样，交出去的三个矩阵的地址就是记录里的。`Store::restore` 和 `==` 覆盖它；拷贝和 `==` 都是深的、字符串按内容比（W3 的行只有 `std::string`，默认的拷贝和 `==` 就是这样；W5 的字符串单元格里有指向自己字符串的字，到那时世界区才要自己写拷贝和 `==`）。
 - 世界对象不是程序的种类：不进编码、镜像和精简码。脚本条目仍在 `vm::ObjectTable`。
 - 这一轮世界对象连同编号都来自轨迹：reCK2 不建、不删世界对象（编号按 CK 的顺序回收不在这一轮）。
 
@@ -517,15 +517,15 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - 把手的 C++ 类由对象行的类定。带世界记录的轨迹在第一次用到一个 `CK_ID` 之前给出它的对象行；对“不知道”的 `CK_ID` 要把手是致命的，没有普通 `CKBeObject` 的退路。已经有把手的 `CK_ID` 后来来了类不同的对象行：重放报问题，这个 `CK_ID` 不再交给真块。
 - 没有世界记录的轨迹（W8 之前的全部）照第二轮 H9 不变：所有者是普通的 `CKBeObject` 把手，需求位里带世界族的块一律由门挡住。“没有世界记录”按世界区数：世界区里一条记录都没有时，不知道的 `CK_ID` 给一个没有行的普通 `CKBeObject` 把手（类是 `CKCID_BEOBJECT`）；有了第一条记录，不知道的就是致命的。H9 的上一帧消息和等消息计数搬进按类建的把手（W3）：投递、`GetOwner`、`GetTarget`、`GetObject` 都经同一张表（`Context::world_object`），所以一个 `CK_ID` 只有一个把手。
 - **行的类和名字一旦知道就不再变**（W3）：把手的 C++ 类和 `m_Name` 跟着它们走一生。所以世界区拒绝给一个已有类的行换类或换名字（重放报问题，W11），`restore` 要求每个 `CK_ID` 的类和名字都相同、`CK_ID` 一个不多一个不少，否则什么都不改；“确知没有”留着原来的类和名字。改名（`SetName`）这一轮没有。
-- W3 只建一种世界把手：普通的 `CKBeObject`（`WorldObjectHandle`），给 `CKBeObject` 之下、又不在 `CKRenderObject` 之下的类（`Context` 里的 `plain_handle`）。渲染对象（`CK2dEntity`、`CK3dEntity` 和它们之下）在头文件里是纯虚函数的接口，块经把手调它们，要自己的类（`CK3dEntity` 在 W4）；`CKBeObject` 之外的类也没有。行的类没有把手类时要把手是致命的。
-- 字段规则（`src/ck/handles.hpp` 头注释）给世界把手保留三样头文件内联要读的字段：`m_ID`、指向对象行字符串的 `m_Name`、`m_ObjectFlags` 的显示位（`CK_OBJECT_VISIBLE`、`CK_OBJECT_HIERACHICALHIDE`）。`inline_check.cmake` 不用加东西：它的单子是读写状态位的内联成员，而显示位由字段规则保留在把手上，所以 `IsHierarchicallyHide`（非虚的内联）和 `IsVisible` 的头文件内联读到的就是对的字；`IsHierarchicallyHide` 在列出的块里也没有调用者。（计划 W3 写的是“加 `IsVisible`、`IsHierarchicallyHide`”；加进禁用单子反而会禁掉对的读。）世界把手不进 `check_fields`：没有世界记录的轨迹上也有 H9 的所有者把手，算进去会改变今天重放输出里的计数；有行的世界把手的字段在建把手时和每次 `Context::sync` 时写（写世界区的一方之后调它，和编辑模块之后一样）。`IsVisible` 是虚函数，渲染引擎给实体覆盖成 `CKObject::IsVisible() && !IsHiddenByParent()`（`RCK3dEntity::IsVisible`，要走父的隐藏位），所以对实体不是读一个字段；列出的源码里它唯一的调用者是 2D Text 的渲染回调，不编进来。实体把手（W4）把它覆盖成致命，直到有调用者；非实体的世界把手用头文件的内联。其余成员读写世界区；没实现的成员中止，在 `ck-api-map.tsv` 有一行。
+- 把手类按行的类定（`Context::handle_class`）：`CKBeObject` 之下、又不在 `CKRenderObject` 之下的类给普通的 `CKBeObject`（`WorldObjectHandle`，W3）；`CKCID_3DENTITY` 和 `CKCID_3DOBJECT` 给实体把手（`EntityHandle`，W4；`CK3dObject.h` 不加虚函数，所以一个类管两个）。渲染对象在头文件里是纯虚函数的接口，块经把手调它们，所以只有虚函数全在的类才有把手：`CK2dEntity`、`CK3dEntity` 之下另加虚函数的类（摄像机、灯、角色……）、`CKBeObject` 之外的类都没有。行的类没有把手类时要把手是致命的；一个把手一生是建它时的那个类，后来的行要另一个把手类也是致命的（W4）。
+- 字段规则（`src/ck/handles.hpp` 头注释）给世界把手保留三样头文件内联要读的字段：`m_ID`、指向对象行字符串的 `m_Name`、`m_ObjectFlags` 的显示位（`CK_OBJECT_VISIBLE`、`CK_OBJECT_HIERACHICALHIDE`）。显示位由字段规则保留在把手上，所以 `IsHierarchicallyHide`（非虚的内联）和 `IsVisible` 的头文件内联读到的就是对的字，不进 `inline_check.cmake` 的禁用单子；`IsHierarchicallyHide` 在列出的块里也没有调用者。（计划 W3 写的是“加 `IsVisible`、`IsHierarchicallyHide`”；加进禁用单子反而会禁掉对的读。）`m_ObjectFlags` 的其余位世界把手不保留，所以读它们的 `CKObject` 内联（`IsDynamic`、`IsToBeDeleted`、`IsUpToDate`、`IsPrivate`、`IsNotToBeSaved`、`IsInterfaceObj`）进禁用单子（W4；今天编进来的块都不用它们）；`CK3dEntity`、`CKRenderObject`、`CKBeObject` 没有读字段的内联成员。世界把手不进 `check_fields`：没有世界记录的轨迹上也有 H9 的所有者把手，算进去会改变今天重放输出里的计数；有行的世界把手的字段在建把手时和每次 `Context::sync` 时写（写世界区的一方之后调它，和编辑模块之后一样）。`IsVisible` 是虚函数，渲染引擎给实体覆盖成 `CKObject::IsVisible() && !IsHiddenByParent()`（`RCK3dEntity::IsVisible`，要走父的隐藏位），所以对实体不是读一个字段；列出的源码里它唯一的调用者是 2D Text 的渲染回调，不编进来。实体把手（W4）把它覆盖成致命，直到有调用者；非实体的世界把手用头文件的内联。其余成员读写世界区；没实现的成员中止，在 `ck-api-map.tsv` 有一行。
 
 **每一族的记录。** 第一列也是轨迹里世界记录的族名（见下面“轨迹里的世界记录”）。
 
 | 族 | 记录 | 步骤 |
 |---|---|---|
 | `obj` 对象行 | 三种状态之一；“有”的带类号、名字（自己的字符串）、对象标志、脚本数组（有序的脚本 `CK_ID`） | W3 |
-| `ent` 实体 | 局部、世界、逆世界三个 `VxMatrix`（16 字节对齐）；可动标志字；父 `CK_ID`、有序的子 `CK_ID`；当前网格 `CK_ID`；有没有蒙皮（只读）；W7 加局部盒、世界盒 | W4、W7 |
+| `ent` 实体 | 局部、世界、逆世界三个 `VxMatrix`（16 字节对齐）；可动标志字；父 `CK_ID`、有序的子 `CK_ID`（W4）；W7 加当前网格 `CK_ID`、有没有蒙皮（只读）、局部盒、世界盒（W4 里它们没有读者） | W4、W7 |
 | `mesh` 网格 | 局部盒和 `VXMESH_BOUNDINGUPTODATE` 位，按网格 `CK_ID`，**只喂** | W7 |
 | `grp` 组 | 有序的成员 `CK_ID`；共同类号和它的有效位 | W5 |
 | `arr` 数组 | 格式（每列名字、`CK_ARRAYTYPE`、参数 GUID）；有序的行，每行一段 `CKUINTPTR` 字；键列；排序缓存 `m_Order`、`m_ColumnIndex`；字符串单元格的字符串 | W5 |
@@ -536,10 +536,10 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 
 **对象行（W3）。** `GetScript`、`GetScriptCount` 读对象自己的脚本数组（`CKBeObject.cpp` `GetScript` 读 `m_ScriptArray`，不是行为管理器的表）。`GetName` 指向行里的字符串，行在它就在。`CKIsChildClassOf(CKObject*, 类)` 用 VM 的类表，对象的类取自对象行（`GetClassID`）；类是 0 或在类表之外时给 FALSE，这一查在“每个类都是自己的子类”之前（`CKGlobals.cpp` `CKIsChildClassOf`），插件登记的类 VM 的表里没有。`CKIsChildClassOf(类, 类)` 没有 context，W3 也没有调用者，仍是中止。`CKContext::GetObject` 对一个没有把手类的脚本条目（IO、链接）是致命的：CK 给对象，NULL 会说它不存在。`CKBehavior::GetTarget` 没有目标参数时给所有者；有目标参数时取它真来源里的 `CK_ID` 经 `GetObject`，对象不是 `CKParameterManager::TypeToClassID(目标类型)` 的子类就给 NULL（`CKBehavior.cpp` `GetTarget`）。参数取对象的成员（`GetInputParameterObject`、`Get/SetOutputParameterObject`、`Get/SetLocalParameterObject`、`CKParameter::GetValueObject`）：对象参数本来就存 `CK_ID`，只是把它映射成把手。CK 用 `CK_ID id = 0; GetValue(&id)` 读，所以没有值时是 0，短的值填低字节；比 `CK_ID` 宽的值会写出 CK 栈上 4 字节的 `id`，致命（`GetTarget`、`GetInputParameterObject`、`GetOutputParameterObject`）。`SetOutputParameterObject` 用不带大小的 `SetValue(&id)`，它按参数自己的大小从 `&id` 拷，参数比 `CK_ID` 宽时读过界，也致命。局部参数那两个照 BallanceMMO 引擎改动 #21：宽的局部读前 4 字节、写零扩展的 `CK_ID`。
 
-**实体（W4）。** 照渲染引擎的 `RCK3dEntity`：
+**实体（W4）。** 照渲染引擎的 `RCK3dEntity`。实体把手从 `CK3dEntity` 派生：`CK3dEntity` 只有隐含的默认构造（到 `CKRenderObject()`、`CKBeObject()`；reCK2 的 `CKBeObject()` 不像 CK 那样从进程级的表取 context，把手自己设 context 和 `CK_ID`），它的 83 个纯虚成员照头文件自己的办法再声明一遍（`CK_3DIMPLEMENTATION` 下再包含 `CK3dEntity.h`，和渲染引擎的 `RCK3dEntity.h` 一样），`CKRenderObject` 的 13 个手写；下面列的成员之外全部致命（`fatal_stubs.cpp`）。传播按 `CK_ID` 在记录上做，不经把手；要用的父或子的记录世界区里没有就致命。
 - **读。** `GetPosition(p, ref)`：没有参考系给世界矩阵第 3 行；参考系是父（指针比较）给局部矩阵第 3 行；别的参考系致命（CK 走参考系的 `InverseTransform`，会懒填参考系的逆矩阵）。`GetWorldMatrix`、`GetLocalMatrix` 交出 `const` 引用。`GetInverseWorldMatrix`：有效位（`VX_MOVEABLE_INVERSEWORLDMATVALID`）清着时置位并做完整求逆，再交出引用（`RCK3dEntity::GetInverseWorldMatrix`）。`Transform(dst, src)` 不带参考系：世界矩阵乘向量；带参考系的致命（会懒填参考系的逆矩阵，列出的块没有这样调的）。`GetParent`、`GetChildrenCount`、`GetChild(i)`：CK 的 `GetChild` 不查位置（`RCK3dEntity::GetChild` 直接取 `m_Children[pos]`）。**CK 里没定义、这里定下的**：越界致命。
 - **写。** `SetPosition(p, ref, keepChildren)`：没有参考系时把 `p` 拷进世界矩阵第 3 行；有参考系时不管是不是父，一律 `ref->Transform(p)` 写进世界矩阵第 3 行；然后 `WorldPositionChanged(keepChildren)`（`RCK3dEntity::SetPosition`）。
-- **三个传播函数**（`RCK3dEntity::WorldMatrixChanged`、`LocalMatrixChanged`、`WorldPositionChanged`），照源码一步一步做：
+- **三个传播函数**（`RCK3dEntity::WorldMatrixChanged`、`LocalMatrixChanged`、`WorldPositionChanged`），照源码一步一步做（`WorldMatrixChanged` 这一轮不写：它的调用者 `SetWorldMatrix` 致命，物理写回以写记录进来；规则留在这里给 N6）：
   1. 清 `UPTODATE`、`WORLDALIGNED`；`WorldMatrixChanged`、`LocalMatrixChanged` 还清逆矩阵有效位，`WorldPositionChanged` 不清。
   2. `HASMOVED` 已置位时清 `RESERVED2`；否则置 `HASMOVED`（CK 同时把实体推进渲染管理器的“动过的实体”表）。
   3. `WorldMatrixChanged`、`WorldPositionChanged`：有父时局部矩阵 = 父的逆世界矩阵 · 世界矩阵（**父的逆矩阵是懒读：它会填父的缓存**），没有父时局部 = 世界。`LocalMatrixChanged`：有父时世界 = 父的世界矩阵 · 局部，没有父时世界 = 局部。
@@ -547,7 +547,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
   5. 子按子的次序，跳过带 `VX_MOVEABLE_DONTUPDATEFROMPARENT` 的子（它的子树也就走不到）：`keepChildren` 为真时先懒填自己的逆矩阵，每个子的局部 = 自己的逆世界矩阵 · 子的世界矩阵（不递归）；否则对每个子 `LocalMatrixChanged(FALSE, FALSE)`（递归到整棵子树）。
 - **`Show(show)`**（`RCK3dEntity::Show`）：先做 `CKObject::Show`（对象标志清 `VISIBLE` 和 `HIERACHICALHIDE`，`show == CKSHOW` 时置 `VISIBLE`，`show == CKHIERARCHICALHIDE` 时置 `HIERACHICALHIDE`，`CKObject.cpp` `Show`），再写可动标志：清 `HIERARCHICALHIDE`；`show & CKSHOW` 时置 `VISIBLE`，否则清 `VISIBLE`，并且 `show & CKHIERARCHICALHIDE` 时置 `HIERARCHICALHIDE`。通知场景图那一步只属于渲染。（计划写的是“照 `ModifyMoveableFlags` 的同步规则”；Ballanced 的 `Show` 不经 `ModifyMoveableFlags`，直接写两个字，这里照 `Show` 写。）
 - **逆矩阵是状态，不是缓存。** 增量补丁和完整求逆是不同的算术；矩阵奇异（`|det| < EPSILON`）时完整求逆给单位阵（VxMatrix.inl 的标量分支，SSE 分支 `VxSIMDInverseAffineMatrix` 同一规则），补丁却写进取负的平移。所以动的那一刻有效位是什么会改变以后的位：逆矩阵和有效位都在记录里，都比较。
-- **`HASMOVED` / `RESERVED2` 不建模、不比较。** 传播函数照源码置它们，比较时屏蔽这两位。理由：列出的块没有一个读可动标志；这两位由渲染管理器的“动过的实体”表决定，而那张表可以含同一个实体两次（`AddMovedEntity` 不查重，`Load` 经 `SetMoveableFlags` 清 `HASMOVED` 却不把实体移出表），只靠实体标志复现不了。
+- **`HASMOVED` / `RESERVED2` 不建模、不比较。** 传播函数照源码置它们，比较时屏蔽这两位：世界区的 `==`（`state::EntityRow`）不比它们，重放和记录的比较（W11）照同一条。理由：列出的块没有一个读可动标志；这两位由渲染管理器的“动过的实体”表决定，而那张表可以含同一个实体两次（`AddMovedEntity` 不查重，`Load` 经 `SetMoveableFlags` 清 `HASMOVED` 却不把实体移出表），只靠实体标志复现不了。
 - **钉住**（第 4 类）：三个矩阵的引用地址在记录的一生里不动，值到实体下一次动之前有效。
 - **砍掉的**（这一轮致命，门挡住能挡的路径）：`GetPosition` 的第三个分支、`InverseTransform`、`SetWorldMatrix`、`SetLocalMatrix`、`GetMoveableFlags`、`GetBaryCenter`（Proximity 的重心路径）。
 
@@ -581,7 +581,8 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 **浮点。**
 - 状态库这边的矩阵、包围盒、相交运算都经一个单元，**世界算术接缝**（暂名 `world_math.cpp`）：只按名字调用钉住的 VxMath 函数和内联，用导出构建的编译选项编（不许 FMA，同样的浮点开关）。手抄的式子只有上面那一处逆矩阵平移补丁。
 - 接缝不覆盖块和插件单元里编进去的 VxMath 内联（`Vx3DMatrixFromRotation`、`Magnitude`、`VxOBB` 的构造……），也不覆盖 C 运行库的 `powf`、`cosf`、`sinf`：块自己的浮点代码原样和块一起编。以后的 x87 变体要换**所有外来单元**的 VxMath 和这些运行库函数，接缝只保证状态库这边不用再改。用 C 运行库超越函数的块，逐位只对导出构建的那个运行库成立。
-- 接缝导出一个编译期常量“这次构建走 SSE 分支”（`VX_SIMD_SSE` 有没有定义）：标量和 SSE 的求逆算术不逐位相同（`VxMatrix.inl` 两个分支），所以没走 SSE 分支的构建（非 x86、x87）照常编过，但带世界需求位的块在门里挡下（门原因“算术分支不同”），不悄悄出差（W4）。
+- 接缝是 `include/reck2/ck/world_math.hpp` 和 `src/ck/world_math.cpp`；它用的矩阵函数（`Vx3DMultiplyMatrix`、`Vx3DInverseMatrix`、`Vx3DMultiplyMatrixVector` 和它们的 SSE 分支）全是 `VxMatrix.inl` 的头文件内联，不用编 VxMath 的源文件。导出构建（W4 核对过它的 CMake 缓存和编译命令）：VxMath 静态库（`VX_LIB`），`VXMATH_SIMD_LEVEL` AUTO 落到 SSE2、NATIVE；渲染引擎的单元 MSVC x64 RelWithDebInfo（`/O2 /Ob1`），没有 `VX_SIMD_NONE`，所以 `VX_SIMD_SSE` 由 x64 定义，走 SSE 分支。接缝的单元是 `reck2_ck` 的，和它的编译选项相同（GCC、Clang 上 `-ffp-contract=off`）。
+- 接缝导出一个编译期常量“这次构建走 SSE 分支”（`VX_SIMD_SSE` 有没有定义，`world_math::sse_branch`；`world_test` 断言 x86-64 构建走它）：标量和 SSE 的求逆算术不逐位相同（`VxMatrix.inl` 两个分支），所以没走 SSE 分支的构建（非 x86、x87）照常编过，但带世界需求位的块在门里挡下（门原因“算术分支不同”），不悄悄出差（常量 W4，门 W11）。
 
 **喂和拥有。** 每一族在重放里的两种检查方式（一个开关）：
 - **喂**：调用前读装入状态库，块真跑，它的世界写和归给它的写记录比较。

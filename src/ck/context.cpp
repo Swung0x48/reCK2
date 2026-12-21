@@ -526,27 +526,25 @@ void Context::set_name(pg::Ref entry, CKSTRING name, bool shared) {
     sync();
 }
 
-namespace {
-
-// Whether a world object of class `cid` gets the plain CKBeObject handle
-// (WorldObjectHandle), the only one built so far. The class decides a
-// handle's C++ class for its whole life (graph-bytecode.md 8.6), and a block
-// casts the handle to its class: render objects (CK2dEntity, CK3dEntity and
-// below) are interfaces of pure virtual functions in the headers and need a
-// class of their own (CK3dEntity: W4); a class outside CKBeObject has none.
-bool plain_handle(const pg::ClassHierarchy& classes, std::uint32_t cid) {
-    return classes.is_child_of(cid, CKCID_BEOBJECT) && !classes.is_child_of(cid, CKCID_RENDEROBJECT);
+// The world handle class of a CK class (graph-bytecode.md 8.6): it decides a
+// handle's C++ class for its whole life, and a block casts the handle to its
+// class, so a class gets a handle only where that class's virtual functions
+// are all there. CK3dEntity and CK3dObject (which adds none): EntityHandle.
+// Below CKBeObject and outside CKRenderObject: the plain WorldObjectHandle.
+// Every other class (CK2dEntity, the classes below CK3dEntity that add
+// virtual functions, classes outside CKBeObject): none.
+Context::HandleClass Context::handle_class(const pg::ClassHierarchy& classes, std::uint32_t cid) {
+    if (cid == CKCID_3DENTITY || cid == CKCID_3DOBJECT)
+        return HandleClass::Entity;
+    if (classes.is_child_of(cid, CKCID_BEOBJECT) && !classes.is_child_of(cid, CKCID_RENDEROBJECT))
+        return HandleClass::Plain;
+    return HandleClass::None;
 }
 
-// The field rule on a world handle with a row: m_Name is the row's own
-// string, m_ObjectFlags its display bits (the inline IsVisible and
-// IsHierarchicallyHide read them). m_ID is the handle's from the start.
-void write_world_fields(WorldObjectHandle& h, const state::ObjectRow& row) {
+void write_world_fields(CKObject& h, const state::ObjectRow& row) {
     h.m_Name = row.name ? const_cast<char*>(row.name->c_str()) : nullptr;
     h.m_ObjectFlags = row.object_flags & (CK_OBJECT_VISIBLE | CK_OBJECT_HIERACHICALHIDE);
 }
-
-}  // namespace
 
 CKObject* Context::object(CK_ID id) {
     if (id == 0)
@@ -575,22 +573,34 @@ CKBeObject* Context::world_object(CK_ID id) {
         const std::string what = "CK_ID " + std::to_string(id) + " has no world record";
         fatal(what.c_str());
     }
-    if (row && !plain_handle(vm_.module.classes(), row->class_id)) {
-        const std::string what =
-            "no handle class for class " + std::to_string(row->class_id) + " of CK_ID " + std::to_string(id);
+    // Without a row (an H9 owner) the plain handle. A handle stays the class
+    // it was made as: a row asking for another one later is fatal.
+    const HandleClass kind = row ? handle_class(vm_.module.classes(), row->class_id) : HandleClass::Plain;
+    WorldHandleSlot& slot = world_[id];
+    if (kind == HandleClass::None || (slot.object && slot.kind != kind)) {
+        const std::string what = std::string(kind == HandleClass::None ? "no handle class" : "another handle class") +
+                                 " for class " + std::to_string(row->class_id) + " of CK_ID " + std::to_string(id);
         fatal(what.c_str());
     }
-    std::unique_ptr<WorldObjectHandle>& h = world_[id];
-    if (!h) {
-        h = std::make_unique<WorldObjectHandle>(this, id);
+    if (!slot.object) {
+        slot.kind = kind;
+        if (kind == HandleClass::Entity)
+            slot.object = std::make_unique<EntityHandle>(this, id);
+        else
+            slot.object = std::make_unique<WorldObjectHandle>(this, id);
         if (row)
-            write_world_fields(*h, *row);
+            write_world_fields(*slot.object, *row);
     }
-    return h.get();
+    return slot.object.get();
 }
 
 void Context::set_last_frame_messages(CK_ID owner, std::span<const CKMessageType> types) {
-    if (CKBeObject* o = world_object(owner))
+    CKBeObject* o = world_object(owner);
+    if (!o)
+        return;
+    if (world_[owner].kind == HandleClass::Entity)
+        static_cast<EntityHandle*>(o)->set_last_frame_messages(types.data(), types.size());
+    else
         static_cast<WorldObjectHandle*>(o)->set_last_frame_messages(types.data(), types.size());
 }
 
@@ -733,9 +743,9 @@ void Context::sync() {
     for (auto& [id, row] : vm_.objects)
         if (row.handle)
             write_fields(row.entry, *static_cast<CKObject*>(row.handle.get()));
-    for (auto& [id, h] : world_)
+    for (auto& [id, slot] : world_)
         if (const state::ObjectRow* row = vm_.store.world().object(id))
-            write_world_fields(*h, *row);
+            write_world_fields(*slot.object, *row);
 }
 
 // What write_fields would write, against what the handle holds; pointer
@@ -844,9 +854,8 @@ Context& context_of(CKContext& context) {
     return static_cast<Context&>(context);
 }
 
-// The class of its object row; CKCID_BEOBJECT without one (an H9 owner).
-CK_CLASSID WorldObjectHandle::GetClassID() {
-    const state::ObjectRow* row = context_of(*m_Context).vm().store.world().object(m_ID);
+CK_CLASSID world_class_id(CKContext& context, CK_ID id) {
+    const state::ObjectRow* row = context_of(context).vm().store.world().object(id);
     return row && row->class_id != 0 ? static_cast<CK_CLASSID>(row->class_id) : CKCID_BEOBJECT;
 }
 
