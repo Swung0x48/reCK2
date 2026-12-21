@@ -20,12 +20,17 @@
 // becomes a plain pop; the loop limit becomes one guard of the pops a branch
 // makes. An opaque call (or a sub-graph that is not local) ends the branch
 // with an exit before the pop.
+//
+// The builder also writes down what a branch derives (derive.hpp): its events
+// in order, each write's value taken from the store once the write is done,
+// and the scheduler state accesses of the generic code beside its own.
 
 #include <cstdint>
 #include <memory>
 #include <vector>
 
 #include "reck2/interp/interpreter.hpp"
+#include "reck2/lean/derive.hpp"
 #include "reck2/lean/runner.hpp"
 #include "reck2/lean/unit.hpp"
 #include "reck2/program/ids.hpp"
@@ -61,12 +66,14 @@ struct PathExit {
     std::uint32_t pos = 0;           // its exit instruction in the tree's code
     std::uint32_t tests = 0;         // tests passed on the way to it, the one leading here included
     std::shared_ptr<const Knowledge> after;  // Unseen: what a branch continued here knows
+    std::shared_ptr<const Leaf> before;      // Unseen: what the tree's code did up to here, the test's other value included
     bool continued = false;
     bool forced = false;  // a forced exit was taken here
 };
 
 struct Tree {
     std::vector<Instr> code;  // entry guards, then the first branch; continued branches appended
+    std::vector<std::shared_ptr<const Leaf>> leaves;  // per ret, the one its `a` names
     std::vector<std::vector<program::LinkId>> lists;  // the constants of GuardList
     std::vector<PathExit> exits;
     std::uint32_t tests = 0;  // the most tests one run through it passes
@@ -81,6 +88,7 @@ struct Branch {
     std::vector<PathExit> exits;
     std::uint32_t guards = 0;  // guards at its start, the loop limit's included
     std::uint32_t tests = 0;   // tests from the tree's entry to its end
+    std::shared_ptr<const Leaf> leaf;  // when it ends with a ret
 };
 
 // Follows one execution of the generic code of procedure `p` from a start
@@ -103,14 +111,17 @@ private:
     void guard(Op op, std::uint32_t a, std::uint32_t b, std::uint32_t r);
     void read_flags(std::uint32_t pc, std::uint32_t row, std::uint32_t mask, std::int32_t pops);
     void read_io(std::uint32_t pc, std::uint32_t row, std::int32_t pops);
-    void test(Op read, std::uint32_t row, std::uint32_t mask, bool seen, Knowledge after, std::uint32_t pc,
-              std::int32_t pops);
+    void test(Op read, std::uint32_t row, std::uint32_t mask, bool seen, Knowledge after, std::vector<Event> stay,
+              std::vector<Event> leave, std::uint32_t pc, std::int32_t pops);
     bool touch_link(std::uint32_t row);
     void touch_list();
     void delayed();
     void called(std::uint32_t row);
     void give_up() { state_ = State::GaveUp; }
     void learn_guards(Knowledge& k) const;
+    void write(program::Ref entry, Field field);
+    SlotValue value_of(const Slot& s) const;
+    Accesses accesses(const Instr& in, std::int32_t pops) const;
 
     interp::Interpreter& interp_;
     const Unit& u_;
@@ -125,6 +136,13 @@ private:
     bool answered_ = false;       // the first read is the one the exit repeats: the exit answered it
     std::int32_t on_fail_ = -1;   // the exit a continued branch's guards leave through
     State state_ = State::Building;
+    // What the branch derives (derive.hpp): from the tree's entry, a continued
+    // branch's prefix included. The writes of the last instruction get their
+    // values at the next step, when the store holds them.
+    std::vector<Event> events_;
+    std::vector<std::size_t> unfilled_;
+    Accesses generic_;
+    Accesses path_;  // without the guards, which are counted at take()
 };
 
 }  // namespace reck2::lean

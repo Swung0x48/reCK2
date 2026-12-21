@@ -25,10 +25,14 @@
 // rows, one polling; seven frames give two entry states (the second differs
 // from the first in one link start, the script's input), a result the second
 // tree has not seen (the polling block's output fires), a frame on the branch
-// continued there, and the first entry state again.
+// continued there, and the first entry state again. The four records on
+// paths throughout go before the frame-diff judge (C5).
 
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <string>
 
@@ -246,6 +250,28 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, c.exits[static_cast<std::size_t>(reck2::lean::ExitKind::Unseen)] == 1);
                   RECK2_CHECK(t, s1.paths.begin()->second.executions == 7 && s1.paths.begin()->second.on_paths == 4);
                   RECK2_CHECK(t, sx.forced_exits.first > 0 && sx.lean->exits[static_cast<std::size_t>(reck2::lean::ExitKind::Forced)] > 0);
+              });
+
+    suite.run("the judge: an execution on paths throughout ends as its paths derive; a slot they leave alone that "
+              "the record changes is a problem",
+              [](reck2::test::Suite& t) {
+                  using S = reck2::oracle::Summary;
+                  using Sizes = std::map<std::array<std::uint64_t, 3>, std::uint64_t>;
+                  const S s = run(paths, {true});
+                  if (!RECK2_CHECK(t, s.ok() && s.judged.size() == 1 && s.judged.count(0) == 1))
+                      return;
+                  // Exact, may and rest slots: records 3 and 6 (A polls), 7
+                  // (the script's input too), 5 (the continued branch: A's
+                  // output fires, Store runs).
+                  const S::Judged& j = s.judged.at(0);
+                  const Sizes sizes{{{7, 3, 20}, 2}, {{8, 3, 19}, 1}, {{8, 6, 16}, 1}};
+                  RECK2_CHECK(t, j.executions == 4 && j.sizes == sizes);
+                  RECK2_CHECK(t, j.exact_wrong == 0 && j.rest_changed == 0 && j.outside == 0 && j.not_derived == 0);
+                  // Store's ACTIVE set at the end of record 7, where Store does not run.
+                  const S f =
+                      run(with("p\t5\t01002000\nend\t0\nfinal", "p\t5\t01002000\np\t8\t01000000\nend\t0\nfinal", paths),
+                          {true});
+                  RECK2_CHECK(t, f.judged.count(0) == 1 && f.judged.at(0).rest_changed == 1 && !f.ok());
               });
 
     return suite.finish();

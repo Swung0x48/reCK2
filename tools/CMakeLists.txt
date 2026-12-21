@@ -39,6 +39,7 @@ endif()
 # library so that tests/oracle_replay_test.cpp can drive it.
 add_library(reck2_oracle_replay STATIC
     oracle-replay/frames.cpp
+    oracle-replay/judge.cpp
     oracle-replay/real.cpp
     oracle-replay/replay.cpp
     oracle-replay/structure.cpp

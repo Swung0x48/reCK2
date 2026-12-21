@@ -187,7 +187,14 @@ private:
     std::int32_t on_call(interp::BlockContext& ctx);
     void check_signature(const Call& c, program::BehaviorId block);
     void log_point(const char* what, program::BehaviorId block);
-    void count_paths(const Record& r, const lean::Counts& before);
+    bool count_paths(const Record& r, const lean::Counts& before);
+    // judge.cpp: a judged record's slots by class, its violations, the accesses.
+    struct Verdict {
+        std::uint64_t exact = 0, may = 0, rest = 0, violations = 0;
+        lean::Accesses tier0, path;
+    };
+    std::optional<Verdict> judge(const Record& r, const RootState& rs, const std::vector<Bytes>& begin,
+                                 const std::optional<lean::Derived>& d);
     void list_paths();
     std::string where(const Record& r) const;
 

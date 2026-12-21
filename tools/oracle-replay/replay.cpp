@@ -15,6 +15,7 @@
 
 #include "reck2/interp/interpreter.hpp"
 #include "reck2/interp/kernel.hpp"
+#include "reck2/lean/derive.hpp"
 #include "reck2/lean/signature.hpp"
 #include "reck2/program/flags.hpp"
 #include "reck2/program/program.hpp"
@@ -1120,8 +1121,18 @@ void Replayer::replay(Record& r, RootState& rs, const std::map<std::uint32_t, By
         timed_->total_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
         timed_ = nullptr;
     }
-    if (tier1_)
-        count_paths(r, before);
+    const bool on_paths = tier1_ && count_paths(r, before);
+    // The judge (judge.cpp) derives now, from the program the execution ran,
+    // and compares the start after x with the end the record gives.
+    const std::optional<lean::Ran> ran = tier1_ ? vm_.tier1.take_ran() : std::nullopt;
+    if (on_paths != ran.has_value())
+        problem(where(r) + ": the Runner's counts and the branches it kept disagree on paths throughout");
+    std::optional<lean::Derived> derived;
+    std::vector<Bytes> begin;
+    if (ran) {
+        derived = lean::derive(*ran, vm_.module, vm_.interp.values());
+        begin = rs.expected;
+    }
     if (log_)
         log_point("end", {});
     rec_ = nullptr;
@@ -1149,6 +1160,15 @@ void Replayer::replay(Record& r, RootState& rs, const std::map<std::uint32_t, By
     for (const Call& c : r.calls)
         ok = apply(rs.expected, c.changes) && ok;
     ok = apply(rs.expected, r.p) && ok;
+    const std::optional<Verdict> verdict = ran && ok ? judge(r, rs, begin, derived) : std::nullopt;
+    if (paths_) {
+        *paths_ << "exec\t" << r.seq << '\t' << r.root << '\t' << r.number << '\t' << (on_paths ? 1 : 0);
+        if (verdict)
+            *paths_ << '\t' << verdict->exact << '\t' << verdict->may << '\t' << verdict->rest << '\t'
+                    << verdict->violations << '\t' << verdict->tier0.reads << '\t' << verdict->tier0.writes << '\t'
+                    << verdict->path.reads << '\t' << verdict->path.writes;
+        *paths_ << '\n';
+    }
     if (!ok) {
         rs.known = false;
         rs.synced = false;
@@ -1196,7 +1216,7 @@ void Replayer::replay(Record& r, RootState& rs, const std::map<std::uint32_t, By
 // What the Runner counted during one replayed execution, added to its root's
 // row: every graph Execute ran on a path to its end when the ones that did
 // are all there were.
-void Replayer::count_paths(const Record& r, const lean::Counts& before) {
+bool Replayer::count_paths(const Record& r, const lean::Counts& before) {
     const lean::Counts& now = vm_.tier1.counts();
     Summary::RootPaths& p = s_.paths[r.root];
     lean::Counts& c = p.counts;
@@ -1218,8 +1238,7 @@ void Replayer::count_paths(const Record& r, const lean::Counts& before) {
     const bool on_paths = executes > 0 && now.on_path - before.on_path == executes;
     ++p.executions;
     p.on_paths += on_paths ? 1 : 0;
-    if (paths_)
-        *paths_ << "exec\t" << r.seq << '\t' << r.root << '\t' << r.number << '\t' << (on_paths ? 1 : 0) << '\n';
+    return on_paths;
 }
 
 // The path listing's end (Options::paths): a line per graph with trees.
@@ -1523,6 +1542,7 @@ Summary replay(std::istream& in, const Options& options, std::size_t max_listed)
     if (options.tier1) {
         real.vm().interp.set_tier1(&real.vm().tier1);
         real.vm().tier1.set_force_exits(options.force_exits);
+        real.vm().tier1.set_derive(true);
     }
     if (options.time) {
         s.times.emplace();
@@ -1539,6 +1559,25 @@ Summary replay(std::istream& in, const Options& options, std::size_t max_listed)
 }
 
 namespace {
+
+// One root's judge counts added to another's.
+void add(Summary::Judged& to, const Summary::Judged& j) {
+    to.executions += j.executions;
+    to.not_derived += j.not_derived;
+    to.exact += j.exact;
+    to.may += j.may;
+    to.may_changed += j.may_changed;
+    to.rest += j.rest;
+    to.exact_wrong += j.exact_wrong;
+    to.rest_changed += j.rest_changed;
+    to.outside += j.outside;
+    to.params_may += j.params_may;
+    to.params_may_changed += j.params_may_changed;
+    to.params_rest += j.params_rest;
+    to.params_rest_changed += j.params_rest_changed;
+    to.tier0 += j.tier0;
+    to.path += j.path;
+}
 
 // The path counts of lean::Counts, for a lean: line.
 std::string path_counts(const lean::Counts& c) {
@@ -1778,6 +1817,30 @@ std::string format(const Summary& s) {
         for (const auto& [n, p] : s.paths)
             line("lean: paths of root %d: %llu executions, %llu on paths throughout; %s", n, ull(p.executions),
                  ull(p.on_paths), path_counts(p.counts).c_str());
+        Summary::Judged all;
+        for (const auto& [n, j] : s.judged)
+            add(all, j);
+        line("lean: judge: %llu executions judged (every graph Execute on a path to its end), %llu not derived; "
+             "scheduler slots exact %llu (ending otherwise %llu), may %llu (changed %llu), rest %llu (changed %llu), "
+             "%llu derived slots not in the mirror",
+             ull(all.executions), ull(all.not_derived), ull(all.exact), ull(all.exact_wrong), ull(all.may),
+             ull(all.may_changed), ull(all.rest), ull(all.rest_changed), ull(all.outside));
+        line("lean: judge: parameter items may %llu (changed %llu), rest %llu (changed %llu); scheduler state "
+             "reads/writes: tier 0 %llu/%llu, paths %llu/%llu",
+             ull(all.params_may), ull(all.params_may_changed), ull(all.params_rest), ull(all.params_rest_changed),
+             ull(all.tier0.reads), ull(all.tier0.writes), ull(all.path.reads), ull(all.path.writes));
+        for (const auto& [n, j] : s.judged) {
+            std::string sizes;
+            for (const auto& [k, count] : j.sizes)
+                sizes += (sizes.empty() ? "" : ", ") + std::to_string(k[0]) + "/" + std::to_string(k[1]) + "/" +
+                         std::to_string(k[2]) + " x" + std::to_string(count);
+            out += "lean: judge of root " + std::to_string(n) + ": " + std::to_string(j.executions) +
+                   " executions; exact/may/rest slots per execution: " + sizes + "; violations " +
+                   std::to_string(j.exact_wrong + j.rest_changed + j.outside + j.params_rest_changed) +
+                   "; scheduler state reads/writes: tier 0 " + std::to_string(j.tier0.reads) + "/" +
+                   std::to_string(j.tier0.writes) + ", paths " + std::to_string(j.path.reads) + "/" +
+                   std::to_string(j.path.writes) + '\n';
+        }
     }
     for (const std::string& p : s.problems)
         out += "problem: " + p + '\n';

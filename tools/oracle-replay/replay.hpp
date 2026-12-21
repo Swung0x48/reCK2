@@ -87,9 +87,10 @@ struct Options {
     // Tier 1 leaves every path run at one of its tests, in turn
     // (lean::Runner::set_force_exits, n3-compile.md C4); with tier1 only.
     bool force_exits = false;
-    // The path listing (Replayer::count_paths and list_paths, n3-compile.md C4): a line per replayed
-    // record, whether every graph Execute in it ran on a path to its end, and
-    // at the end a line per graph with trees; with tier1 only.
+    // The path listing (Replayer::replay and list_paths, n3-compile.md C4, C5): a line per replayed
+    // record, whether every graph Execute in it ran on a path to its end and,
+    // when it did, what the judge counted; at the end a line per graph with
+    // trees; with tier1 only.
     std::ostream* paths = nullptr;
 };
 
@@ -425,6 +426,22 @@ struct Summary {
     };
     std::map<int, RootPaths> paths;
     std::pair<std::uint64_t, std::uint64_t> forced_exits{0, 0};
+    // The frame-diff judge (n3-compile.md C5, judge.cpp), with tier 1 on: per
+    // root number, its executions that ran on paths throughout, judged (or
+    // not derived: a problem); their scheduler slots by class, summed, with
+    // the violations (an exact slot the record ends otherwise, a rest slot it
+    // changes, a derived slot not in the mirror); their parameter items; how
+    // many executions had each (exact, may, rest) count of slots; and the
+    // scheduler state accesses of tier 0 and of the paths.
+    struct Judged {
+        std::uint64_t executions = 0, not_derived = 0;
+        std::uint64_t exact = 0, may = 0, may_changed = 0, rest = 0;
+        std::uint64_t exact_wrong = 0, rest_changed = 0, outside = 0;
+        std::uint64_t params_may = 0, params_may_changed = 0, params_rest = 0, params_rest_changed = 0;
+        lean::Accesses tier0, path;
+        std::map<std::array<std::uint64_t, 3>, std::uint64_t> sizes;
+    };
+    std::map<int, Judged> judged;
 
     // The time table (Options::time).
     std::optional<Times> times;

@@ -16,6 +16,7 @@
 
 #include "reck2/interp/interpreter.hpp"
 #include "reck2/interp/kernel.hpp"
+#include "reck2/lean/derive.hpp"
 #include "reck2/lean/runner.hpp"
 #include "reck2/lean/signature.hpp"
 #include "reck2/lean/unit.hpp"
@@ -611,6 +612,56 @@ int main() {
             3);
         RECK2_CHECK(t, c.trees == 0 && c.given_up == 3 && c.no_tree == 3);
     });
+
+    // Not a tier comparison: what a frame on paths throughout derives
+    // (lean-code.md section 13), which C5's judge checks on traces.
+    suite.run("derived change: a write is exact, a local call's own part may change, a test after the call is exact "
+              "again; a sub-graph's branch takes its call's place, a test of the sub-graph's output there is not",
+              [](reck2::test::Suite& t) {
+                  using reck2::lean::Field;
+                  World w;
+                  // S holds a polling local block A.
+                  const BehaviorId s = w.graph(w.script, "S");
+                  const BehaviorId a = w.local_block(s, "A", 1, [](BlockContext& ctx) {
+                      ctx.activate_input(0, false);
+                      return block_result::ActivateNextFrame;
+                  });
+                  w.link(s, w.in(s), w.in(a));
+                  w.link(w.script, w.in(w.script), w.in(s));
+                  w.lean.emplace(w.interp);
+                  w.interp.set_tier1(&*w.lean);
+                  w.lean->set_derive(true);
+                  w.store.add_script(w.m, w.script);
+                  w.interp.activate(w.script, true, true);
+                  // Frames 0 and 1 build trees (the inputs differ); frame 2 runs on them.
+                  for (int f = 0; f < 2; ++f) {
+                      w.frame(f);
+                      RECK2_CHECK(t, !w.lean->take_ran());
+                  }
+                  w.frame(2);
+                  const std::optional<reck2::lean::Ran> ran = w.lean->take_ran();
+                  if (!RECK2_CHECK(t, ran && ran->subs.size() == 1))
+                      return;
+                  const std::optional<reck2::lean::Derived> d = reck2::lean::derive(*ran, w.m, w.interp.values());
+                  if (!RECK2_CHECK(t, d.has_value()))
+                      return;
+                  const auto exact = [&d](Ref e, Field f) {
+                      const auto it = d->exact.find({e, f});
+                      return it == d->exact.end() ? -1 : it->second.value;
+                  };
+                  const auto may = [&d](Ref e, Field f) { return d->may.count({e, f}) == 1; };
+                  // Written: A goes off the stack; both graphs stay active (A is).
+                  RECK2_CHECK(t, exact(a, Field::Queued) == 0 && exact(s, Field::Active) == 1 &&
+                                     exact(w.script, Field::Active) == 1);
+                  RECK2_CHECK(t, d->exact.count({s, Field::Stack}) == 1 && d->exact.count({w.script, Field::Stack}) == 1);
+                  // A's call; its output tested after it.
+                  RECK2_CHECK(t, may(a, Field::Active) && may(a, Field::Waits) && may(w.in(a), Field::Io));
+                  RECK2_CHECK(t, exact(w.out(a), Field::Io) == 0);
+                  // Rest: the inputs read and not written; S's output, which S
+                  // does not write, tested by the script after S's call.
+                  for (const Ref io : {Ref(w.in(w.script)), Ref(w.in(s)), Ref(w.out(s))})
+                      RECK2_CHECK(t, exact(io, Field::Io) == -1 && !may(io, Field::Io));
+              });
 
     // Not a tier comparison: the signature table and the reach of a local
     // call (lean-code.md section 11), which C3's replay check uses.

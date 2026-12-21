@@ -51,7 +51,7 @@ struct Runner::Frame {
 struct Runner::Stop {
     enum class Kind : std::uint8_t { Ret, HandBack, Exit, Miss };
     Kind kind = Kind::Ret;
-    std::uint32_t exit = 0;  // Exit: the tree's exit
+    std::uint32_t exit = 0;  // Exit: the tree's exit; Ret in a tree: its leaf; Miss: the guards read
     ExitKind how = ExitKind::Stop;
     BehaviorId last;  // HandBack: the behaviour just run, if any
 };
@@ -89,13 +89,34 @@ interp::GraphRun Runner::run_graph(BehaviorId graph) {
     const std::size_t proc = code ? find_procedure(code->unit, graph) : 0;
     if (!code || proc == code->unit.procedures.size()) {
         ++counts_.not_run;
+        if (derive_)
+            taken(std::nullopt);
         return {};
     }
     ++counts_.runs;
-    const interp::GraphRun run = execute(*code, proc);
+    if (derive_)
+        taking_.emplace_back();  // a deque: nested Executes leave it in place
+    const interp::GraphRun run = execute(*code, proc, derive_ ? &taking_.back().ran : nullptr);
     if (run.outcome == Outcome::HandBack)
         ++counts_.hand_backs;
+    if (derive_) {
+        Taking t = std::move(taking_.back());
+        taking_.pop_back();
+        taken(t.on_path && t.ran.leaf ? std::optional<Ran>(std::move(t.ran)) : std::nullopt);
+    }
     return run;
+}
+
+// A graph Execute ended, on paths throughout (`ran`) or not: its parent's,
+// or the outermost one's.
+void Runner::taken(std::optional<Ran> ran) {
+    if (taking_.empty()) {
+        ran_ = std::move(ran);
+    } else if (ran) {
+        taking_.back().ran.subs.push_back(std::move(*ran));
+    } else {
+        taking_.back().on_path = false;
+    }
 }
 
 void Runner::lower_root(BehaviorId root) {
@@ -209,7 +230,7 @@ std::pair<std::uint64_t, std::uint64_t> Runner::forced_exits() const {
 // no branch has. Any tree that takes an entry state is correct; the order only
 // makes a repeated entry state find its tree first, and depends on nothing but
 // the executions.
-interp::GraphRun Runner::execute(Compiled& c, std::size_t proc) {
+interp::GraphRun Runner::execute(Compiled& c, std::size_t proc, Ran* ran) {
     const Unit& u = c.unit;
     const Procedure& p = u.procedures[proc];
     Frame f;
@@ -226,14 +247,19 @@ interp::GraphRun Runner::execute(Compiled& c, std::size_t proc) {
         Tree& t = c.trees[proc][k];
         f.pick = force_exits_ && t.tests > 0 ? t.runs % t.tests : std::numeric_limits<std::uint64_t>::max();
         const Stop s = run(u, p, t.code, 0, f, nullptr, &t);
-        if (s.kind == Stop::Kind::Miss)
+        if (s.kind == Stop::Kind::Miss) {
+            if (ran)
+                ran->missed += s.exit;
             continue;
+        }
         ++t.runs;
         // To the front; a nested Execute may have reordered meanwhile.
         const auto at = std::find(order.begin(), order.end(), k);
         std::rotate(order.begin(), at, at + 1);
         if (s.kind == Stop::Kind::Ret) {
             ++counts_.on_path;
+            if (ran)
+                ran->leaf = t.leaves[s.exit];
             return {Outcome::Done, f.result, f.pops, {}};
         }
         if (s.kind == Stop::Kind::HandBack)
@@ -270,6 +296,8 @@ interp::GraphRun Runner::generic(Compiled& c, std::size_t proc, std::uint32_t pc
         nt.lists = std::move(br.lists);
         nt.exits = std::move(br.exits);
         nt.tests = br.tests;
+        if (br.leaf)
+            nt.leaves.push_back(std::move(br.leaf));  // its ret names leaf 0
         ++c.branches[proc];
         ++counts_.trees;
     } else if (b && !t->exits[exit].continued) {  // a nested Execute may have continued it first
@@ -284,8 +312,12 @@ interp::GraphRun Runner::generic(Compiled& c, std::size_t proc, std::uint32_t pc
                 in.a += exits;
             else if (in.op == Op::GuardList)
                 in.a += lists;
+            else if (in.op == Op::Ret)
+                in.a = static_cast<std::uint32_t>(t->leaves.size());
             t->code.push_back(in);
         }
+        if (br.leaf)
+            t->leaves.push_back(std::move(br.leaf));
         for (PathExit& e : br.exits) {
             e.pos += base;
             t->exits.push_back(std::move(e));
@@ -317,9 +349,9 @@ Runner::Stop Runner::run(const Unit& u, const Procedure& p, const std::vector<In
     const BehaviorId graph = u.behaviors[p.graph].id;
     // A guard that does not hold: at a tree's entry the tree does not take
     // the entry state; at a branch point the execution leaves there.
-    const auto failed = [&f]() -> Stop {
+    const auto failed = [&f, &pc]() -> Stop {
         if (f.fail == Frame::Entry)
-            return {Stop::Kind::Miss, 0, ExitKind::Stop, {}};
+            return {Stop::Kind::Miss, pc, ExitKind::Stop, {}};  // a tree's entry guards come first
         return {Stop::Kind::Exit, f.fail, ExitKind::Guard, {}};
     };
     for (;;) {
@@ -417,7 +449,7 @@ Runner::Stop Runner::run(const Unit& u, const Procedure& p, const std::vector<In
                 return {Stop::Kind::HandBack, 0, ExitKind::Stop, u.behaviors[in.a].id};
             break;
         case Op::Ret:
-            return {Stop::Kind::Ret, 0, ExitKind::Stop, {}};
+            return {Stop::Kind::Ret, in.a, ExitKind::Stop, {}};
         case Op::GuardFlags:
             if ((steps.flags(u.behaviors[in.a].id) & in.b) != in.r)
                 return failed();

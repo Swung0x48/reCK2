@@ -25,6 +25,7 @@ add_library(reck2
     src/interp/interpreter.cpp
     src/interp/kernel.cpp
     src/interp/manager.cpp
+    src/lean/derive.cpp
     src/lean/lower.cpp
     src/lean/path.cpp
     src/lean/runner.cpp

@@ -18,17 +18,24 @@
 // and a new tree is built beside it, while the graph's budget lasts; an exit
 // whose test saw a result no branch has yet is continued into a new branch
 // the same way. The trees belong to the unit and go with it.
+//
+// Deriving (set_derive, section 13): the Runner keeps, per outermost graph
+// Execute, the branches it and the sub-graph Executes in it ran, when every
+// one of them ran on a path to its end (take_ran; derive.hpp derives from it).
 
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "reck2/interp/interpreter.hpp"
+#include "reck2/lean/derive.hpp"
 #include "reck2/lean/unit.hpp"
 #include "reck2/program/ids.hpp"
 
@@ -114,6 +121,12 @@ public:
     // exit is never continued.
     void set_force_exits(bool on) { force_exits_ = on; }
 
+    // Keep the branches each outermost graph Execute ran (section 13).
+    void set_derive(bool on) { derive_ = on; }
+    // What the last outermost graph Execute ran, when every graph Execute in
+    // it ran on a path to its end; once.
+    std::optional<Ran> take_ran() { return std::exchange(ran_, std::nullopt); }
+
     const Counts& counts() const { return counts_; }
     // Per graph with a tree, under the current units, by root number.
     std::vector<GraphPaths> paths() const;
@@ -132,12 +145,19 @@ private:
     using RootKey = std::pair<std::uint32_t, std::uint32_t>;  // the root's number and generation
     struct Frame;
     struct Stop;
+    // A graph Execute in progress, when deriving: what it ran so far, and
+    // whether every graph Execute in it ran on a path.
+    struct Taking {
+        Ran ran;
+        bool on_path = true;
+    };
 
     void forget(Lowered& l);
     std::shared_ptr<Compiled> unit_for_root(program::BehaviorId root);
     std::shared_ptr<Compiled> current_unit(program::BehaviorId root) const;
     bool current(const Unit& u) const;
-    interp::GraphRun execute(Compiled& c, std::size_t proc);
+    interp::GraphRun execute(Compiled& c, std::size_t proc, Ran* ran);
+    void taken(std::optional<Ran> ran);
     interp::GraphRun generic(Compiled& c, std::size_t proc, std::uint32_t pc, Frame& f, Builder* b,
                              Tree* t, std::uint32_t exit);
     Stop run(const Unit& u, const Procedure& p, const std::vector<Instr>& code, std::uint32_t pc, Frame& f,
@@ -147,6 +167,9 @@ private:
     std::map<RootKey, Lowered> units_;
     Counts counts_;
     bool force_exits_ = false;
+    bool derive_ = false;
+    std::deque<Taking> taking_;
+    std::optional<Ran> ran_;
 };
 
 }  // namespace reck2::lean
