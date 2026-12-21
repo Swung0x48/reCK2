@@ -131,8 +131,9 @@ int main() {
         reck2_x87_f80 b;
         cc = reck2_x87_fsincos(to_c(One), &a, &b);
         RECK2_CHECK(t, from_c(a) == f(-1, 0xD76AA47848677021) && from_c(b) == f(-1, 0x8A51407DA8345C92) && cc == RECK2_X87_C1);
-        cc = reck2_x87_fptan(to_c(f(-1, T)), &a, &b);
-        RECK2_CHECK(t, from_c(a) == f(-1, 0x8BDA7ADF9A3A5219) && from_c(b) == One && cc == RECK2_X87_C1);
+        // The closing divide rounds once: this tan lands next to a 64-bit midpoint.
+        cc = reck2_x87_fptan(to_c(f(-29, 0x87292CC157B86427)), &a, &b);
+        RECK2_CHECK(t, from_c(a) == f(-29, 0x87292CC157B86433) && from_c(b) == One && cc == 0);
         // The closing add rounds once (Bochs 0126c82): cos(2^-32 (1 + 2^-63)) is
         // just below 1 - 2^-65, which a 113-bit sum would round onto.
         RECK2_CHECK(t, un(reck2_x87_fcos, f(-32, T | 1), cc) == f(-1, ~0ull) && cc == 0);
@@ -143,7 +144,8 @@ int main() {
         RECK2_CHECK(t, bin(reck2_x87_fpatan, One, neg(One), cc) == f(1, 0x96CBE3F9990E91A8) && cc == RECK2_X87_C1);  // 3 pi / 4
         RECK2_CHECK(t, bin(reck2_x87_fyl2x, Ln2, f(3, 0xA000000000000000), cc) == f(1, 0x935D8DDDAAA8AC17) && cc == 0);  // ln 10
         RECK2_CHECK(t, bin(reck2_x87_fyl2xp1, One, f(-4, T), cc) == f(-4, 0xB31FB7D64898B3E6) && cc == 0);
-        RECK2_CHECK(t, un(reck2_x87_f2xm1, f(-1, T), cc) == f(-2, 0xD413CCCFE7799211) && cc == 0);
+        // At pi/4 the reduction x - c needs 58 bits (at 1/2 it is short): this pins the forced 80 bits.
+        RECK2_CHECK(t, un(reck2_x87_f2xm1, f(-1, 0xC90FDAA22168C235), cc) == f(-1, 0xB93BBF8582E12BD7) && cc == 0);
     });
 
     suite.run("fprem, fprem1 and fscale", [](reck2::test::Suite& t) {
