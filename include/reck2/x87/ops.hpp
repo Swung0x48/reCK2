@@ -6,7 +6,8 @@
 // docs/spec/x87-ops.md.
 //
 // Every operation is a plain function on values; nothing is global. The only
-// state is the precision control, passed to the five operations it affects.
+// state is the precision control, passed to the five operations it affects
+// (and to ci_acos, which is made of them).
 // float and double cross the interface as their IEEE bit patterns, so no host
 // floating point touches a value (a signalling NaN stays one).
 
