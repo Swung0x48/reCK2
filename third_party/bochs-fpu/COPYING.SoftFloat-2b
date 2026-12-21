@@ -3,14 +3,51 @@ SoftFloat Release 2b terms
 The files of bochs/cpu/fpu marked "SoftFloat ... Release 2b" in their header
 (f2xm1.cc, fpatan.cc, fprem.cc, fsincos.cc, fyl2x.cc, fpu_constant.h,
 softfloat-helpers.h, softfloat-specialize.h) are distributed under the
-following terms, reproduced from their headers. reCK2 has not changed these
-files; should a change ever be made, the changed file must carry a prominent
-notice that it was modified for reCK2, as the second paragraph requires.
+following terms, reproduced from their headers. Seven of them carry the first
+header below, an extension to SoftFloat 2b written for Bochs;
+softfloat-specialize.h carries the second, the original SoftFloat 2b header
+with its authorship paragraph. reCK2 has not changed these files; should a
+change ever be made, the changed file must carry a prominent notice that it
+was modified for reCK2, as the "Derivative works" paragraph requires.
+
+1. f2xm1.cc, fpatan.cc, fprem.cc, fsincos.cc, fyl2x.cc, fpu_constant.h,
+   softfloat-helpers.h
 
 ----------------------------------------------------------------------------
 This source file is an extension to the SoftFloat IEC/IEEE Floating-point
 Arithmetic Package, Release 2b, written for Bochs (x86 achitecture simulator)
 floating point emulation.
+
+THIS SOFTWARE IS DISTRIBUTED AS IS, FOR FREE.  Although reasonable effort has
+been made to avoid it, THIS SOFTWARE MAY CONTAIN FAULTS THAT WILL AT TIMES
+RESULT IN INCORRECT BEHAVIOR.  USE OF THIS SOFTWARE IS RESTRICTED TO PERSONS
+AND ORGANIZATIONS WHO CAN AND WILL TAKE FULL RESPONSIBILITY FOR ALL LOSSES,
+COSTS, OR OTHER PROBLEMS THEY INCUR DUE TO THE SOFTWARE, AND WHO FURTHERMORE
+EFFECTIVELY INDEMNIFY JOHN HAUSER AND THE INTERNATIONAL COMPUTER SCIENCE
+INSTITUTE (possibly via similar legal warning) AGAINST ALL LOSSES, COSTS, OR
+OTHER PROBLEMS INCURRED BY THEIR CUSTOMERS AND CLIENTS DUE TO THE SOFTWARE.
+
+Derivative works are acceptable, even for commercial purposes, so long as
+(1) the source code for the derivative work includes prominent notice that
+the work is derivative, and (2) the source code includes prominent notice with
+these four paragraphs for those parts of this code that are retained.
+----------------------------------------------------------------------------
+
+2. softfloat-specialize.h
+
+----------------------------------------------------------------------------
+This C source fragment is part of the SoftFloat IEC/IEEE Floating-point
+Arithmetic Package, Release 2b.
+
+Written by John R. Hauser.  This work was made possible in part by the
+International Computer Science Institute, located at Suite 600, 1947 Center
+Street, Berkeley, California 94704.  Funding was partially provided by the
+National Science Foundation under grant MIP-9311980.  The original version
+of this code was written as part of a project to build a fixed-point vector
+processor in collaboration with the University of California at Berkeley,
+overseen by Profs. Nelson Morgan and John Wawrzynek.  More information
+is available through the Web page `http://www.cs.berkeley.edu/~jhauser/
+arithmetic/SoftFloat.html'.
 
 THIS SOFTWARE IS DISTRIBUTED AS IS, FOR FREE.  Although reasonable effort has
 been made to avoid it, THIS SOFTWARE MAY CONTAIN FAULTS THAT WILL AT TIMES
