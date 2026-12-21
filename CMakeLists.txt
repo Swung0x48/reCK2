@@ -24,6 +24,7 @@ add_library(reck2
     src/codec/text.cpp
     src/interp/interpreter.cpp
     src/interp/kernel.cpp
+    src/interp/manager.cpp
     src/program/classes.cpp
     src/program/edit.cpp
     src/program/program.cpp

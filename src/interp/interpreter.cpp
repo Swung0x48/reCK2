@@ -348,12 +348,31 @@ void Interpreter::request_activation(BehaviorId script, bool activate, bool rese
 }
 
 // CKBehaviorManager::Execute, the activation pass, for one script.
-void Interpreter::apply_next_frame(BehaviorId script) {
+bool Interpreter::apply_next_frame(BehaviorId script) {
     const std::uint32_t flags = state_flags(script);
     if ((flags & (bf::ActivateNextFrame | bf::DeactivateNextFrame)) == 0)
-        return;
+        return false;
     activate(script, (flags & bf::ActivateNextFrame) != 0, (flags & bf::ResetNextFrame) != 0);
     modify_flags(script, 0, bf::ActivateNextFrame | bf::DeactivateNextFrame | bf::ResetNextFrame);
+    return true;
+}
+
+// Once per behaviour per call, as reset (CK recurses into a cycle of children).
+void Interpreter::reset_execution_time(BehaviorId b) {
+    std::vector<bool> reached(m_.entry_count(), false);
+    reset_execution_time_once(b, reached);
+}
+
+// CKBehavior::ResetExecutionTime (CKBehavior.cpp): the flag and every
+// sub-behaviour's, directly; CKBehaviorManager::m_Behaviors keeps them.
+void Interpreter::reset_execution_time_once(BehaviorId b, std::vector<bool>& reached) {
+    const program::Behavior* beh = m_.behavior(b);
+    if (!beh || reached[b.index])
+        return;
+    reached[b.index] = true;
+    modify_flags(b, 0, bf::ExecutedLastFrame);
+    for (BehaviorId sub : beh->children)
+        reset_execution_time_once(sub, reached);
 }
 
 // --- BlockContext: the CKBehavior calls of CKBehavior.cpp -------------------

@@ -9,11 +9,14 @@
 // twice under one tick label (the second start still has EXECUTEDLASTFRAME:
 // no frame start in between) and lives through root 0's rewrite (the store is
 // rebuilt). Root 2 is destroyed (final gone) and root 3 takes its CK_ID.
-// tests/data/frames.trace (also made up) has frame records (H10a): two
-// frames, a script the second frame's activation pass activates after a
-// scene request from the host, and a script of an object outside the
-// behaviour manager's list that the host resets and executes after the first
-// frame and activates again after the last.
+// tests/data/frames.trace (also made up) has frame records (H10a) and is
+// driven by the behaviour manager (H10b): three frames; a script the second
+// frame's activation pass activates after a scene request from the host; a
+// script earlier in the same object's list that the first script activates
+// while it runs (the loop has passed it: it runs in the third frame, its
+// first record); and a script of an object outside the manager's list that
+// the host resets and executes after the first frame and activates again
+// after the last.
 
 #include <fstream>
 #include <sstream>
@@ -107,31 +110,45 @@ int main(int argc, char** argv) {
     suite.run("the frame records agree with the records", [](reck2::test::Suite& t) {
         const reck2::oracle::Summary s = run(frames);
         const reck2::oracle::Summary::Frames& f = s.frames;
-        RECK2_CHECK(t, s.ok() && s.same == 3);
-        RECK2_CHECK(t, f.frames == 2 && f.passes == 2 && f.orders == 2 && f.ends == 2);
-        RECK2_CHECK(t, f.pass_records == 2 && f.host_records == 1 && f.other_records == 0);
-        RECK2_CHECK(t, f.order_same == 2 && f.order_in_lists == 2 && f.table_same == 2 && f.list_same == 1);
+        RECK2_CHECK(t, s.ok() && s.same == 4);
+        RECK2_CHECK(t, f.frames == 3 && f.passes == 3 && f.orders == 3 && f.ends == 3);
+        RECK2_CHECK(t, f.pass_records == 3 && f.host_records == 1 && f.other_records == 0);
+        RECK2_CHECK(t, f.order_same == 3 && f.order_in_lists == 3 && f.table_same == 3 && f.list_same == 2);
         // The scene request, the activation and the next-frame clear chain on
         // the root's flags item; with the frame start they explain its x line.
-        RECK2_CHECK(t, f.flags == 5 && f.flag_chained == 4 && f.flag_gap == 0 && f.flag_contradicted == 0);
+        RECK2_CHECK(t, f.flags == 8 && f.flag_chained == 4 && f.flag_gap == 0 && f.flag_contradicted == 0);
         RECK2_CHECK(t, f.x_lines == 1 && f.x_explained == 1);
-        // The host's reset of the script before its first record: its first
-        // mirror has the bits the line left.
-        RECK2_CHECK(t, f.flag_outside == 1 && f.pending_same == 1 && f.pending_never == 0);
+        // The host's resets and the activation by the running script, before
+        // the scripts' first records: their first mirrors have the bits the
+        // last line left.
+        RECK2_CHECK(t, f.flag_outside == 4 && f.pending_same == 3 && f.pending_never == 0);
         // The host's activation after the script's last record: in its closing mirror.
         RECK2_CHECK(t, f.flag_closed == 1);
+        // Driven: every table, list, activation and order as predicted; the
+        // later script waits a frame; its placeholder held its first mirror's bits.
+        RECK2_CHECK(t, f.table_predicted == 3 && f.list_predicted == 3 && f.list_adopted == 0);
+        RECK2_CHECK(t, f.activation_predicted == 1 && f.order_predicted == 3 && f.differences == 0);
+        RECK2_CHECK(t, f.scripts_run == 3 && f.added == 1 && f.sorts == 1);
+        RECK2_CHECK(t, f.placeholders == 2 && f.first_mirror_same == 2 && f.first_mirror_differ == 0);
     });
 
     suite.run("an order line that is not the pass's records is a problem", [](reck2::test::Suite& t) {
-        const reck2::oracle::Summary s = run(with("order\t100\nendframe\nflag", "order\t200,100\nendframe\nflag", frames));
+        const reck2::oracle::Summary s =
+            run(with("order\t100\nendframe\nframe", "order\t200,100\nendframe\nframe", frames));
         RECK2_CHECK(t, s.frames.order_differ == 1 && s.problem_count == 1 && !s.ok());
+        RECK2_CHECK(t, s.frames.order_not_predicted == 1 && s.frames.differences == 1);
     });
 
     suite.run("a flag line whose bits the next start lacks is a problem", [](reck2::test::Suite& t) {
         // The activation's ACTIVE never reaches the record: the start differs from it.
         const reck2::oracle::Summary s =
-            run(with("10000001\t00000001\tnextframe", "10000001\t00000000\tnextframe", frames));
+            run(with("90000001\t80000001\tnextframe", "90000001\t80000000\tnextframe", frames));
         RECK2_CHECK(t, s.frames.flag_contradicted == 1 && s.problem_count == 1);
+        // ... and not what the manager's activation pass left. Taking the
+        // line's bits, the manager runs nothing: the record and, through the
+        // object's RemoveObjectNextFrame, the next table differ too.
+        RECK2_CHECK(t, s.frames.activation_not_predicted == 1 && s.frames.table_not_predicted == 1 &&
+                           s.frames.differences == 3);
     });
 
     return suite.finish();

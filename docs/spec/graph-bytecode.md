@@ -461,7 +461,8 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - `execute`：`CKBehavior::Execute`。设 `EXECUTEDLASTFRAME` 并记进列表；按行为标志的 `USEFUNCTION` 分派：函数块调核函数，图做一遍 `CheckIOsActivation`、出栈循环（`FindNextBehaviorsToExecute`）、`CheckBehaviorActivity`。不看 `ACTIVE`：`CKBeObject::ExecuteBehaviors` 只执行活着的脚本，这一检查由调用者做（`is_active`）。返回函数块核函数的返回值；图返回 0 或循环上限的 `CKBR_INFINITELOOP`（`WarnInfiniteLoop` 的控制台消息不输出）。
 - `begin_frame`：`CKBehaviorManager::PreProcess`，清掉列表里各行为的 `EXECUTEDLASTFRAME`。
 - `activate`、`reset`：`CKBehavior::Activate`（`reset` 为真或整个标志字——程序位和状态位合起来——为 0 时先 `Reset`）和 `CKBehavior::Reset`。
-- `request_activation`：`CKScene::ActivateScript` 在当前场景上改的那几个标志位（只对带 `SCRIPT` 位的行为）；`apply_next_frame`：`CKBehaviorManager::Execute` 激活轮对一个脚本做的事。对象表、场景描述符、`ACTIVATESCRIPT` / `DEACTIVATESCRIPT` 回调属于世界，不在这里；`CheckBehaviorActivity` 给脚本清场景描述符的 `CK_SCENEOBJECT_ACTIVE` 也不做。
+- `request_activation`：`CKScene::ActivateScript` 在当前场景上改的那几个标志位（只对带 `SCRIPT` 位的行为）；`apply_next_frame`：`CKBehaviorManager::Execute` 激活轮对一个脚本做的事，返回它做没做（第二轮 H10b）。对象表、场景描述符、`ACTIVATESCRIPT` / `DEACTIVATESCRIPT` 回调属于世界，不在这里；`CheckBehaviorActivity` 给脚本清场景描述符的 `CK_SCENEOBJECT_ACTIVE` 也不做。
+- `reset_execution_time`：`CKBehavior::ResetExecutionTime`，直接清自己和各个子行为的 `EXECUTEDLASTFRAME`，不动“本帧执行过”列表（第二轮 H10b，行为管理器把对象移出列表时调）。
 
 **核函数**（`kernel.hpp`）：`KernelFn` 收一个 `BlockContext`，返回 CK 的 `CK_BEHAVIOR_RETURN` 值；调度器只看第 0 位（`CKBehavior::ExecuteFunction`）。登记表按原型 GUID 加版本登记，或按宿主编号登记（§2 函数块的“执行函数”）。解析的是函数块的“执行函数”这一项，不是报出的原型或绑定：宿主编号不为 0 时用宿主函数（同一个 `Kernel` 里同时有原型引用也是宿主编号优先），否则用原型导入的 GUID 和版本查；查不到就是 CK 里没有函数的块：返回 `CKBR_GENERICERROR`，`ACTIVE` 不动。
 
@@ -474,6 +475,18 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - `Reset` 每次调用对每个行为只做一次（CK 遇到子行为成环会递归到栈溢出；不成环时走到两次结果相同）。
 - 迭代栈没有容量，按需增长。CK 的缓冲区 `m_BehaviorIterators` 只在 `CheckIOsActivation` 发现子行为数比它大时重新分配成子行为数那么大（只增不减），`FindNextBehaviorsToExecute` 往里插入时不查边界（都在 `CKBehavior.cpp`）。那次 `CheckIOsActivation` 时已有的子行为因为 `RESERVED0` 每个最多在栈上一次，单靠它们不会超出；之后才加进来的子行为和不在列表里的行为一样算；压进不在子行为列表里的行为（§9 走法之外的条目）让栈比缓冲区深时，CK 写到缓冲区外面，这里照常压栈。
 - 核函数不得出错崩溃，也不得抛异常。CK 在 MSVC 上用 `__try`/`__except` 包住块函数、把 SEH 异常变成 `CKBR_OK`（`CKBehavior::ExecuteFunction`），这里不照做。登记表里的空函数算没有函数。
+
+### 8.5 行为管理器（第二轮 H10b）
+
+实现在 `include/reck2/interp/manager.hpp`（`BehaviorManager`，每个 VM 一个，`reck2::vm::Vm::manager`，和解释器放在一起），照 Ballanced 的 `CKBehaviorManager.cpp` 和 `CKBeObject::ExecuteBehaviors`（`../notes/ck-scheduling.md` §1.1–1.3）。它决定一帧里哪些根脚本按什么顺序执行；执行一个脚本还是解释器的 `execute`。
+
+- **对象**是行为对象（`CKBeObject`），按 `CK_ID`；它们是世界对象，不是模块里的条目。管理器只记它读的两样：优先级（`GetPriority`）和脚本列表（`GetScript`），由拥有对象的一方给（`set_priority`、`set_scripts`）。没有记录的对象当作已经不在：CK 的 `ManageObjectsActivity` 跳过 `GetObject` 找不到的项。对象列表（`m_BeObjects`）用 `set_objects` 照 CK 当时的样子装进来，不排序（和结构块里的列表一样）。
+- **下一帧计数表**（`m_BeObjectNextFrame`，`XSHashTable<int, CK_ID>`）逐步照做（`NextFrameTable`）：开放寻址，从 `CK_ID & (桶数 - 1)` 线性探测；起始 8 个桶，`Clear` 以来占过的桶到四分之三时翻倍，旧桶按桶序重插；`Clear` 只放空、不缩小；按桶序遍历。所以遍历顺序取决于上下文建立以来的每一次插入。`AddObjectNextFrame` / `RemoveObjectNextFrame` 是“有就加减计数，没有就插入 ±1”。`Remove`（`SequenceDeleted`）没有调用者，没做，删除标记也就不会出现。
+- `begin_frame`：`PreProcess`，就是解释器的 `begin_frame`。
+- `begin_pass(帧时长)`：`Execute` 到执行循环之前。帧时长写进共享的行为上下文；`ManageObjectsActivity`：按表的顺序，计数为负的对象先 `CKBeObject::ResetExecutionTime`（它每个脚本的 `reset_execution_time`）再保持顺序移出列表，为正的不在列表里就追加；清表；追加过就按优先级降序排（比较是 `BeObjectPrioritySort` 的 `obj2->GetPriority() - obj1->GetPriority()`，排序是 `XArray::Sort`，即 `ck_qsort`：`RECK2_SORT=original` 时就是 `XDeterministicQSort`，不稳定）；然后激活轮：每个对象、它的每个脚本（个数每次重读）`apply_next_frame`。返回激活轮处理过的脚本，按处理的顺序。
+- `next_script`：执行循环加 `ExecuteBehaviors`，一次一个脚本：返回循环轮到时正活着的下一个脚本，调用者执行它，再来要下一个；一遍结束时什么也不返回。所以按自己的办法执行脚本的调用者（对照重放按记录重放）在同样的时刻走同样的循环。每个对象的脚本个数在循环进入它时取一次（`ExecuteBehaviors`）；一个对象的脚本一个也没返回，循环离开它时给它 `RemoveObjectNextFrame`。
+- 没做的（还没有调用者）：`CKBehaviorManager::AddObject`、`RemoveAllObjects`、`CKBeObject::SetPriority` 里的重排、`SequenceDeleted`、角色（`CKCharacter` 的 `ProcessAnimation`，以及角色不被 `RemoveObjectNextFrame`：管理器不知道对象的类）、性能统计。
+- **CK 里没定义、这里定下的**：两轮当中脚本列表被改，按位置读（激活轮每次重读个数，执行循环每个对象取一次）；对象列表也按位置读，CK 的迭代器在数组重新分配之后悬空。
 
 ## 9. 没定的
 

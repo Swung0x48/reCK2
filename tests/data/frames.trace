@@ -2,12 +2,14 @@ reck2-oracle-trace	1
 switch	plan_mode=0	native_mode=0
 sort	original	XDeterministicQSort
 type	11110000:22220000	name="Number"	size=4	flags=0	derived=00000000:00000000	opaque=0
+flag	100	00000000	80000001	activate-reset	host	in=-
+flag	300	00000000	80000000	activate-reset	host	in=-
 objnext	50	1	in=-
 send	3	single	sender=0	to=50	in=-
 frame	1
 pass	dt=0000a041	next=50:1
 objects	50:0
-scripts	50	100
+scripts	50	300,100
 root	0	id=100	name="Main"	owner=50	ownername="Main%20owner"
 max_iteration	8000
 exec	0	1	seq=1	tick=1	in=-	dt=0000a041
@@ -17,12 +19,12 @@ I	#1	id=101	name="In"	oflags=10000040	owner=#0	links=-
 Pl	#2	id=102	name="Count"	oflags=00000040	type=11110000:22220000	owner=#0
 endstruct
 mirror	4
-m	0	0	01000000
+m	0	0	01000080
 m	1	1	00000040
 m	2	3	0000000007000000
 m	3	7	0000000000000000
 endmirror
-p	0	00002000
+p	0	00002080
 end	0
 order	100
 deliver	50	3
@@ -43,23 +45,43 @@ m	3	7	0000000000000000
 endmirror
 p	0	00002080
 end	0
-flag	100	00200000	10200000	scene	host	in=-
+flag	100	80200000	90200000	scene	host	in=-
 objnext	50	1	in=-
 frame	2
 pass	dt=0000a041	next=50:1
-flag	100	10000000	10000001	activate	pass	in=-
-flag	100	10000001	00000001	nextframe	pass	in=-
+flag	100	90000000	90000001	activate	pass	in=-
+flag	100	90000001	80000001	nextframe	pass	in=-
+flag	300	80000000	80000001	activate	loop	in=3/-1
 exec	0	2	seq=3	tick=2	in=-	dt=0000a041
-x	0	01000000
-p	0	00002000
+x	0	01000080
+p	0	00002080
 end	0
 order	100
+endframe
+frame	3
+pass	dt=0000a041	next=-
+root	2	id=300	name="Late"	owner=50	ownername="Main%20owner"
+exec	2	1	seq=4	tick=3	in=-	dt=0000a041
+struct	first
+B	#0	id=300	name="Late"	oflags=00000040	kind=graph	flags=00004002	prio=0	cclass=19	owner=50	parent=0	target=0	proto=00000000:00000000	ver=0	fn=none	cb=none	cbmask=0	in=#1	out=-	pin=-	pout=-	loc=#2	subs=-	links=-	ops=-
+I	#1	id=301	name="In"	oflags=10000040	owner=#0	links=-
+Pl	#2	id=302	name="Count"	oflags=00000040	type=11110000:22220000	owner=#0
+endstruct
+mirror	4
+m	0	0	01000080
+m	1	1	00000040
+m	2	3	0000000001000000
+m	3	7	0000000000000000
+endmirror
+p	0	00002080
+end	0
+order	300
 endframe
 flag	200	80000000	80000001	activate	host	in=-
 tail	0
 final	0	alive
 mirror	4
-m	0	0	00002000
+m	0	0	00002080
 m	1	1	00000040
 m	2	3	0000000007000000
 m	3	7	0000000000000000
@@ -73,5 +95,13 @@ m	1	1	00000040
 m	2	3	0000000003000000
 m	3	7	0000000000000000
 endmirror
-stats	roots=2	execs=3	calls=0	rewrites=0	breaks=0	edited=0	drops=0	gone=0	untraced=0	reads=0	messages=0	calltimes=0	frames=2	flags=5	objnext=2	sends=1	delivers=1
+tail	2
+final	2	alive
+mirror	4
+m	0	0	00002080
+m	1	1	00000040
+m	2	3	0000000001000000
+m	3	7	0000000000000000
+endmirror
+stats	roots=3	execs=4	calls=0	rewrites=0	breaks=0	edited=0	drops=0	gone=0	untraced=0	reads=0	messages=0	calltimes=0	frames=3	flags=8	objnext=2	sends=1	delivers=1
 endtrace

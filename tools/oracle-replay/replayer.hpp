@@ -202,6 +202,18 @@ private:
     void order_line(const std::vector<std::uint32_t>& order);
     void pending_check(RootState& rs);
     void chain_close(RootState& rs, const std::vector<MirrorItem>& closing);
+    // ... and the driving (H10b)
+    bool opening_line(const std::vector<std::string_view>& parts) const;
+    void open_pass();
+    std::vector<std::uint32_t> manage_preview(bool& appended);
+    void advance();
+    void drive_record(const Record& r);
+    void drive_objects_line();
+    program::BehaviorId script_entry(std::uint32_t id);
+    void flag_input(std::uint32_t id, std::uint32_t before, std::uint32_t after, std::string_view write);
+    std::optional<std::uint32_t> placeholder_state(std::uint32_t id) const;
+    void first_mirror_check(std::uint32_t predicted, const RootState& rs);
+    void frame_difference(const std::string& what);
 
     std::istream& in_;
     Summary& s_;
@@ -244,6 +256,25 @@ private:
     std::map<std::uint32_t, std::int64_t> next_;            // the pass's next=
     std::map<std::uint32_t, int> root_of_id_;               // CK_ID -> the root its last root line names
     std::map<std::uint32_t, std::uint32_t> pending_;  // CK_ID -> state bits a flag line on no live walk left
+
+    // Frame driving (frames.cpp, H10b): the VM's behaviour manager runs the
+    // frames. From a pass line to the first line that is not an objects,
+    // scripts or pass-part flag line (the opening) the lists are taken in and
+    // the activation pass's flag lines kept; then the manager runs its pass
+    // (open_pass) and the execution loop follows the records (the loop).
+    enum class Stage : std::uint8_t { None, Opening, Loop };
+    struct FlagLine {
+        std::uint32_t id = 0;
+        std::uint32_t before = 0;
+        std::uint32_t after = 0;
+        bool reset = false;  // activate-reset
+    };
+    Stage stage_ = Stage::None;
+    bool next_empty_ = false;               // the pass's next= was empty
+    std::vector<FlagLine> activation_;      // the opening's flag lines
+    std::optional<program::BehaviorId> predicted_;  // the script the loop runs next
+    std::vector<std::uint32_t> predicted_order_;    // CK_IDs of the scripts the loop ran
+    bool pass_diverged_ = false;            // a record of the pass was not the predicted script
 
     // The call being replayed.
     const Record* rec_ = nullptr;

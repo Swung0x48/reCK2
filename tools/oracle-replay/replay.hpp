@@ -35,7 +35,9 @@
 //   block a structure block lists must be what its line names.
 //
 // A file with frame records (n1-handles.md H10a) also has them read and
-// checked against themselves and the records (frames.cpp), not driven.
+// checked against themselves and the records, and its frames are driven by
+// the VM's behaviour manager (H10b): its next-frame table, object list,
+// activation pass and execution order must be the file's (frames.cpp).
 //
 // Records the format marks as not comparable are recognised and counted, and
 // carry no weight either way. A tool, not part of the library: it may stop at
@@ -302,6 +304,54 @@ struct Summary {
         // reset writes the whole graph; H10b predicts it), not otherwise.
         std::uint64_t x_lines = 0, x_explained = 0, x_after_reset = 0, x_unexplained = 0;
         std::uint64_t x_unexplained_by_kind[3] = {};
+
+        // Driving (H10b): the VM's behaviour manager (interp::BehaviorManager)
+        // runs every frame, fed with what the world does (the inputs) and
+        // checked against what the file says the manager did (the
+        // predictions). A failed prediction is a difference (`differences`,
+        // in RESULT); the inputs are counted.
+        // Predictions: a pass's next= against the manager's table (entries,
+        // counts, order); the object list after ManageObjectsActivity against
+        // the objects line, or the last one (a differing list is adopted;
+        // with next= empty it is a list change no hook records, AddObject
+        // and the like, and counted, not a difference; after an order line
+        // likewise); the scripts the activation pass acted on against the
+        // pass-part flag lines (the same scripts in the same order, the
+        // reset where RESETNEXTFRAME was set, the bits of the last line); the
+        // order of the scripts the execution loop ran against the records and
+        // the order line.
+        std::uint64_t table_predicted = 0, table_not_predicted = 0;
+        std::uint64_t list_predicted = 0, list_not_predicted = 0, list_adopted = 0;
+        std::uint64_t activation_predicted = 0, activation_not_predicted = 0;
+        std::uint64_t order_predicted = 0, order_not_predicted = 0;
+        std::uint64_t differences = 0;
+        // The rules, by the times they fired: objects added and removed by
+        // ManageObjectsActivity, sorts and sorts that put ties in another
+        // order than a stable sort would, EXECUTEDLASTFRAME bits
+        // ResetExecutionTime cleared; scripts activated with and without a
+        // reset (of them on placeholders, whose reset only shows in their
+        // flag word) and deactivated by the activation pass; scripts run by
+        // the loop; RemoveObjectNextFrame lines of the loop (the manager's
+        // own; checked through the next pass's table).
+        std::uint64_t added = 0, removed = 0, sorts = 0, sorts_ties_moved = 0, reset_time_bits = 0;
+        std::uint64_t resets = 0, placeholder_resets = 0, activations = 0, deactivations = 0;
+        std::uint64_t scripts_run = 0, own_removals = 0;
+        // Inputs: flag lines outside the activation pass applied to the
+        // object's entry (Activate, ActivateScript's flags, the message
+        // manager's raw bits), by write: in step (before as the entry held
+        // it, after as applying the write left it), a write no line records
+        // came before (gap: before adopted), after not as applied (a
+        // difference; adopted).
+        // Flag lines on objects with no entry; activation-pass lines whose
+        // before the entry did not hold (adopted before the pass); scripts
+        // the pass would act on that have no line (their next-frame bits
+        // cleared by a write no line records, cleared before the pass). Scripts
+        // the trace had not shown given an entry (a placeholder holding their
+        // flag lines' bits); a placeholder's state against the script's first
+        // mirror.
+        std::map<std::string, std::uint64_t> inputs_same, inputs_gap, inputs_after;
+        std::uint64_t inputs_no_entry = 0, activation_gaps = 0, activation_unlined = 0, placeholders = 0;
+        std::uint64_t first_mirror_same = 0, first_mirror_differ = 0;
     } frames;
 
     // The first problems (reader, pass 0, pass 1) and differences (pass 2),
@@ -310,7 +360,7 @@ struct Summary {
     std::vector<std::string> problems;
     std::vector<std::string> differences;
 
-    bool ok() const { return !refused && problem_count == 0 && diff_records == 0; }
+    bool ok() const { return !refused && problem_count == 0 && diff_records == 0 && frames.differences == 0; }
 };
 
 // Reads the whole trace from `in`. Lists at most `max_listed` problems and

@@ -11,6 +11,7 @@
 
 #include "reck2/interp/interpreter.hpp"
 #include "reck2/interp/kernel.hpp"
+#include "reck2/interp/manager.hpp"
 #include "reck2/program/edit.hpp"
 #include "reck2/program/flags.hpp"
 #include "reck2/program/program.hpp"
@@ -447,6 +448,60 @@ int main() {
                   RECK2_CHECK(t, (vm.flags(vm.script) & bf::Active) != 0);  // its own ACTIVE stays
                   RECK2_CHECK(t, vm.active(vm.in(vm.script)));
                   RECK2_CHECK(t, (vm.flags(a) & bf::LaunchedOnce) != 0);
+              });
+
+    suite.run("1.2 next-frame table: bucket order, linear probing, rehash, Clear keeps the size",
+              [](reck2::test::Suite& t) {
+                  using Entries = std::vector<std::pair<std::uint32_t, std::int32_t>>;
+                  NextFrameTable table;
+                  table.add(9, 1);   // 9 & 7 = 1
+                  table.add(1, 1);   // bucket 1 taken: 2
+                  table.add(9, -1);  // the same bucket: the count goes to 0
+                  RECK2_CHECK(t, table.entries() == (Entries{{9, 0}, {1, 1}}));
+                  for (std::uint32_t id : {3u, 4u, 5u, 6u})  // the sixth key doubles the table to 16 buckets
+                      table.add(id, 1);
+                  table.clear();
+                  table.add(9, 1);
+                  table.add(1, 1);
+                  RECK2_CHECK(t, table.entries() == (Entries{{1, 1}, {9, 1}}));  // with 8 buckets 9 would come first
+              });
+
+    suite.run("1.2 behaviour manager: sort on add, activation pass, loop order, removal of an idle object",
+              [](reck2::test::Suite& t) {
+                  Vm vm;
+                  const BehaviorId a = vm.block(vm.script, "A", 0, 0, pass);
+                  vm.link(vm.script, vm.in(vm.script), vm.in(a));
+                  const BehaviorId idle = vm.m.add_graph({}, "Idle");
+                  vm.m.behavior_mut(idle)->flags |= bf::Script;
+                  vm.store.add_script(vm.m, vm.script);
+                  vm.store.add_script(vm.m, idle);
+                  vm.interp.emplace(vm.m, vm.store, vm.types, vm.kernels);
+                  BehaviorManager manager(*vm.interp);
+                  manager.set_priority(10, 0);  // the script's owner
+                  manager.set_scripts(10, {vm.script});
+                  manager.set_priority(20, 5);  // the idle script's, of higher priority
+                  manager.set_scripts(20, {idle});
+                  manager.set_priority(30, 0);  // no scripts, the script owner's priority
+                  for (std::uint32_t id : {10u, 20u, 30u})
+                      manager.add_object_next_frame(id);
+                  vm.interp->request_activation(vm.script, true, true);
+                  manager.begin_frame();
+                  RECK2_CHECK(t, manager.begin_pass(0.0f) == std::vector<BehaviorId>{vm.script});
+                  // Appended 10, 20, 30 (bucket order), then XDeterministicQSort:
+                  // its selection sort moves the first of two equals to the end
+                  // (a stable sort gives 20, 10, 30).
+                  RECK2_CHECK(t, manager.objects() == (std::vector<std::uint32_t>{20, 30, 10}));
+                  // The loop passes 20 and 30 (nothing active: RemoveObjectNextFrame), runs the script.
+                  const std::optional<BehaviorId> first = manager.next_script();
+                  RECK2_CHECK(t, first == vm.script);
+                  vm.log.clear();
+                  vm.interp->execute(*first);
+                  RECK2_CHECK(t, vm.log == std::vector<std::string>{"A"} && !manager.next_script());
+                  RECK2_CHECK(t, manager.next_frame() ==
+                                     (std::vector<std::pair<std::uint32_t, std::int32_t>>{{20, -1}, {30, -1}}));
+                  manager.begin_frame();
+                  manager.begin_pass(0.0f);
+                  RECK2_CHECK(t, manager.objects() == std::vector<std::uint32_t>{10});
               });
 
     return suite.finish();

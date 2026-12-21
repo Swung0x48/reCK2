@@ -5,10 +5,11 @@
 // program module on the state in a state store exactly as Ballanced's
 // CKBehavior does; each function names the CK method it follows.
 //
-// One Interpreter per VM; it holds no global state. The world part of a
-// frame (the object list, its order, the activation pass over all objects,
-// the scene descriptors, callbacks, messages) is not here: the caller drives
-// one root script at a time.
+// One Interpreter per VM; it holds no global state. It executes one root
+// script at a time; which scripts run in a frame and in what order (the
+// object list, its order, the activation pass over all objects) is the
+// behaviour manager's (manager.hpp). The scene descriptors, callbacks and
+// messages are not here.
 //
 // What CK leaves undefined is defined here, and listed in the spec:
 // - a stale handle in a list (CK clears references when it deletes an
@@ -112,8 +113,12 @@ public:
 
     // The activation pass of CKBehaviorManager::Execute for one script: when
     // ACTIVATENEXTFRAME or DEACTIVATENEXTFRAME is set, Activate with them and
-    // clear the three next-frame flags.
-    void apply_next_frame(program::BehaviorId script);
+    // clear the three next-frame flags. Returns whether it did.
+    bool apply_next_frame(program::BehaviorId script);
+
+    // CKBehavior::ResetExecutionTime: clears EXECUTEDLASTFRAME on the
+    // behaviour and its sub-behaviours, without touching the executed list.
+    void reset_execution_time(program::BehaviorId b);
 
 private:
     friend class BlockContext;
@@ -129,6 +134,7 @@ private:
     void check_behavior_activity(program::BehaviorId graph);
     void queue_link(program::BehaviorId graph, program::LinkId l, state::LinkState& ls, std::int16_t initial);
     void reset_once(program::BehaviorId b, std::vector<bool>& reached);
+    void reset_execution_time_once(program::BehaviorId b, std::vector<bool>& reached);
 
     const program::Module& m_;
     state::Store& store_;

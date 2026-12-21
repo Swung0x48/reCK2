@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -400,6 +401,8 @@ void Replayer::frame_start(const Record& r) {
     if (r.tick == tick_)
         return;
     tick_ = r.tick;
+    if (s_.frames.frames > 0)
+        return;  // a file with frame records starts its frames at its frame lines (frames.cpp)
     vm_.interp.begin_frame();
     ++s_.frame_starts;
 }
@@ -1067,6 +1070,8 @@ void Replayer::process(Record& r) {
     process_record(r);
     if (const auto it = roots_.find(r.root); it != roots_.end())
         chain_restart(it->second);
+    if (stage_ == Stage::Loop && r.in == "-" && !pass_diverged_)
+        advance();  // the loop goes on once the script has run (frames.cpp)
 }
 
 void Replayer::process_record(Record& r) {
@@ -1105,6 +1110,7 @@ void Replayer::process_record(Record& r) {
     std::map<std::uint32_t, Bytes> before_x;  // item -> its value before this record's x line
     if (r.has_struct) {
         ++(r.rewrite ? s_.struct_rewrite : s_.struct_first);
+        const std::optional<std::uint32_t> placeholder = placeholder_state(rs.id);
         install(r, it->first, rs);
         rs.kinds.clear();
         rs.expected.clear();
@@ -1114,6 +1120,8 @@ void Replayer::process_record(Record& r) {
         }
         rs.known = true;
         rs.synced = rs.installed;  // pass 0 loaded exactly this mirror
+        if (placeholder)
+            first_mirror_check(*placeholder, rs);
         pending_check(rs);
     } else if (!rs.known) {
         if (!r.broken)
@@ -1169,6 +1177,8 @@ void Replayer::run() {
         const std::string_view tag = parts[0];
         if (tag != "x")
             tail_root = -1;
+        if (stage_ == Stage::Opening && !opening_line(parts))
+            open_pass();
         if (tag == "switch" || tag == "env") {
             // Recorded for the reader; the exporter only runs with both switches 0.
         } else if (tag == "sort") {
@@ -1478,6 +1488,38 @@ std::string format(const Summary& s) {
              "%llu, after an activation with reset %llu, not explained %llu (kind 0: %llu, 1: %llu, 2: %llu)",
              ull(f.x_lines), ull(f.x_explained), ull(f.x_after_reset), ull(f.x_unexplained),
              ull(f.x_unexplained_by_kind[0]), ull(f.x_unexplained_by_kind[1]), ull(f.x_unexplained_by_kind[2]));
+        line("driven: predicted by the behaviour manager: next= %llu, not %llu; object list after a pass %llu, not "
+             "%llu (%llu lists no hook records adopted); activation passes %llu scripts, not %llu passes; order lines "
+             "%llu, not %llu",
+             ull(f.table_predicted), ull(f.table_not_predicted), ull(f.list_predicted), ull(f.list_not_predicted),
+             ull(f.list_adopted), ull(f.activation_predicted), ull(f.activation_not_predicted),
+             ull(f.order_predicted), ull(f.order_not_predicted));
+        line("driven: rules fired: %llu objects added, %llu removed, %llu sorts (%llu put ties otherwise than a "
+             "stable sort), %llu EXECUTEDLASTFRAME bits ResetExecutionTime cleared; activation pass: %llu resets (%llu "
+             "of placeholders), %llu activations, %llu deactivations; %llu scripts run by the loop, %llu "
+             "RemoveObjectNextFrame lines of the loop",
+             ull(f.added), ull(f.removed), ull(f.sorts), ull(f.sorts_ties_moved), ull(f.reset_time_bits),
+             ull(f.resets), ull(f.placeholder_resets), ull(f.activations), ull(f.deactivations), ull(f.scripts_run),
+             ull(f.own_removals));
+        std::set<std::string> writes;
+        for (const auto* m : {&f.inputs_same, &f.inputs_gap, &f.inputs_after})
+            for (const auto& [w, n] : *m)
+                writes.insert(w);
+        std::string inputs;
+        const auto get = [](const std::map<std::string, std::uint64_t>& m, const std::string& k) {
+            const auto it = m.find(k);
+            return it != m.end() ? it->second : 0;
+        };
+        for (const std::string& w : writes)
+            inputs += " " + w + " " + std::to_string(get(f.inputs_same, w)) + "/" + std::to_string(get(f.inputs_gap, w)) +
+                      "/" + std::to_string(get(f.inputs_after, w)) + ";";
+        line("driven: inputs by write (in step/gap/after not as applied):%s %llu on objects without an entry; "
+             "writes no line records before an activation pass: %llu lines' before, %llu scripts without a line",
+             inputs.empty() ? " none;" : inputs.c_str(), ull(f.inputs_no_entry), ull(f.activation_gaps),
+             ull(f.activation_unlined));
+        line("driven: %llu placeholders for scripts not shown yet; first mirrors with the state the driving left %llu, "
+             "not %llu",
+             ull(f.placeholders), ull(f.first_mirror_same), ull(f.first_mirror_differ));
     }
     for (const std::string& p : s.problems)
         out += "problem: " + p + '\n';
@@ -1487,7 +1529,9 @@ std::string format(const Summary& s) {
         out += "difference: " + d + '\n';
     if (s.diff_records > s.differences.size())
         line("difference: ... (%llu records differ)", ull(s.diff_records));
-    out += s.problem_count ? "RESULT: PROBLEMS\n" : s.diff_records ? "RESULT: DIFFERENCES\n" : "RESULT: ZERO-DIFFERENCES\n";
+    out += s.problem_count                              ? "RESULT: PROBLEMS\n"
+           : s.diff_records || s.frames.differences ? "RESULT: DIFFERENCES\n"
+                                                    : "RESULT: ZERO-DIFFERENCES\n";
     return out;
 }
 
