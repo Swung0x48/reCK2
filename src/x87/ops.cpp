@@ -366,9 +366,10 @@ F80 div(Precision pc, F80 a, F80 b) {
     }
     std::uint64_t rem = 0;
     const std::uint64_t q = div128(hi, lo, y.sig, rem);
-    // The remainder against half the divisor says all rounding needs (as in sqrt).
-    const std::uint64_t half = y.sig - rem;
-    const std::uint64_t extra = rem == 0 ? 0 : rem > half ? 0xC000000000000000 : rem == half ? TopBit : 0x4000000000000000;
+    // rem against y.sig - rem (the remainder against half the divisor) says
+    // all rounding needs, as in sqrt.
+    const std::uint64_t rest = y.sig - rem;
+    const std::uint64_t extra = rem == 0 ? 0 : rem > rest ? 0xC000000000000000 : rem == rest ? TopBit : 0x4000000000000000;
     return pack(sign, exp, q, extra, pc);
 }
 
