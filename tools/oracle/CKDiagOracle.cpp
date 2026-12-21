@@ -1132,7 +1132,7 @@ void CKDiagOracle::RunPlan() {
         s.done = true;
         if (s.action == "score") {
             int v = s.value;
-            ((CKDataArray *)Named("Energy", CKCID_DATAARRAY))->SetElementValue(0, 0, &v);
+            if (!((CKDataArray *)Named("Energy", CKCID_DATAARRAY))->SetElementValue(0, 0, &v)) PlanError("cannot write Energy row 0 column 0");
         } else if (s.action == "lifeup") {
             CKMessageManager *mm = ctx->GetMessageManager();
             const CKMessageType type = mm->AddMessageType((CKSTRING)"Life_Up");
