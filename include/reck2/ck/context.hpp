@@ -63,14 +63,27 @@
 // no block of this context was bound from has no mask, so no message reaches
 // its callback.
 //
-// The world (H9). The objects that own behaviours are outside the VM; a
-// behaviour's owner (CKBehavior::GetOwner) is a world object made when first
-// asked for, a CKBeObject without an entry that holds only the messages it
-// received last frame, which whoever drives the VM gives it
-// (set_last_frame_messages), and its waiting count. The frame time blocks
-// read (CKBehaviorContext::DeltaTime) is the interpreter's
-// (Interpreter::set_delta_time), written into the shared behaviour context
-// before every block call; no clock is read.
+// The world (graph-bytecode.md 8.6; n2-world.md W3). The objects a block
+// names by CK_ID that are not script entries (a behaviour's owner, a target,
+// an object parameter's value) are outside the module: their rows are in the
+// store's world area (state::World), and each has one handle here for its
+// whole life (world_object), made when first asked for, of the C++ class its
+// row's class decides (a plain CKBeObject; a 3D entity whose transform is
+// the world area's entity record, W4; a group or a data array on its record,
+// W5). A CK_ID the world area does not know
+// is fatal, except while the world area holds no record at all: a trace
+// without world records (round two's H9) gets a plain CKBeObject handle
+// without a row for every such CK_ID. A world handle's own state is the
+// messages it received last frame, which whoever drives the VM gives it
+// (set_last_frame_messages), and its waiting count. The field rule writes
+// m_ID, m_Name (pointing at the row's own string) and the display bits of
+// m_ObjectFlags of a world handle with a row, when it is made and at every
+// sync, which whoever writes the world area calls afterwards, as after an
+// edit of the module; check_fields covers the entries' handles only.
+//
+// The frame time blocks read (CKBehaviorContext::DeltaTime) is the
+// interpreter's (Interpreter::set_delta_time), written into the shared
+// behaviour context before every block call; no clock is read.
 
 #include <cstddef>
 #include <cstdint>
@@ -88,8 +101,6 @@
 #include "reck2/vm/vm.hpp"
 
 namespace reck2::ck {
-
-class WorldObjectHandle;  // handles.hpp
 
 class Context : public CKContext {
 public:
@@ -162,8 +173,13 @@ public:
     // CKObject::SetName on `entry` (program::set_name), then the field rule.
     void set_name(program::Ref entry, CKSTRING name, bool shared);
 
-    // The world object of a CK_ID (see the head comment); nullptr for 0 and
-    // for a CK_ID the object table gives an entry.
+    // CKContext::GetObject (graph-bytecode.md 8.6): nullptr for 0; the
+    // handle of a script entry (fatal for an entry without a handle class, an
+    // IO or a link); else world_object.
+    CKObject* object(CK_ID id);
+    // The world object of a CK_ID (see the head comment): nullptr for 0, for
+    // a CK_ID the object table gives an entry and for one known absent; its
+    // handle when known; fatal when unknown, unless the world area is empty.
     CKBeObject* world_object(CK_ID id);
     // CKMessageManager's delivery to `owner`'s world object: the messages it
     // received last frame are now new ones of `types`, in that order.
@@ -177,8 +193,8 @@ public:
     CKParameterIn* param_in(program::ParamInId entry);
     CKParameter* param(program::ParamId entry);
 
-    // The field rule after an edit of the module: writes the fields of every
-    // handle again from its entry.
+    // The field rule after an edit of the module or the world area: writes
+    // the fields of every handle again from its entry or its world row.
     void sync();
 
     // Handles against their entries: the fields the rule writes, and the
@@ -223,6 +239,15 @@ private:
     bool ids_free(std::size_t count) const;
     void add_object(program::Ref entry);
 
+    // The world handles by CK_ID, made when first asked for, never freed, with
+    // the handle class each was made as.
+    enum class HandleClass { None, Plain, Entity, Group, Array };
+    struct WorldHandleSlot {
+        HandleClass kind = HandleClass::None;
+        std::unique_ptr<CKBeObject> object;
+    };
+    static HandleClass handle_class(const program::ClassHierarchy& classes, std::uint32_t cid);
+
     vm::Vm vm_;
     std::unique_ptr<CKParameterManager> parameters_;
     std::vector<Declared> prototypes_;
@@ -234,7 +259,7 @@ private:
     };
     std::vector<OperationType> operation_types_;                // by code
     std::map<std::uint32_t, CK_PARAMETEROPERATION> operations_;  // registry number -> the CK function
-    std::map<CK_ID, std::unique_ptr<WorldObjectHandle>> world_;  // by CK_ID, made when first asked for
+    std::map<CK_ID, WorldHandleSlot> world_;  // by CK_ID
 };
 
 // The reCK2 context behind a CKContext (see the head comment).

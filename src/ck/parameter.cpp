@@ -124,6 +124,12 @@ CKGUID CKParameter::GetGUID() {
     return m_ParamType ? m_ParamType->Guid : CKGUID();
 }
 
+// CKParameter.cpp GetParameterClassID: the class of m_ParamType (an object
+// type's), 0 without a type.
+CK_CLASSID CKParameter::GetParameterClassID() {
+    return m_ParamType ? static_cast<CK_CLASSID>(m_ParamType->Cid) : 0;
+}
+
 // CKParameter.cpp SetType and SetGUID (the GUID through ParameterGuidToType):
 // Context::set_param_type, whose value rule is state::set_param_type's.
 void CKParameter::SetType(CKParameterType type) {
@@ -164,6 +170,17 @@ CKERROR CKParameter::SetStringValue(CKSTRING Value) {
     const CKERROR result = m_ParamType->StringFunction(this, text, TRUE);
     CKDeletePointer(text);
     return result;
+}
+
+// CKParameter.cpp GetValueObject: NULL without a value or for one shorter
+// than a CK_ID, else its first four bytes through GetObject.
+CKObject* CKParameter::GetValueObject(CKBOOL update) {
+    const void* data = GetReadDataPtr(update);
+    if (!data || GetDataSize() < static_cast<int>(sizeof(CK_ID)))
+        return nullptr;
+    CK_ID id = 0;
+    std::memcpy(&id, data, sizeof(CK_ID));
+    return m_Context->GetObject(id);
 }
 
 void* CKParameter::GetWriteDataPtr() {

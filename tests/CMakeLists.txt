@@ -35,6 +35,11 @@ if(RECK2_CK)
     add_executable(ck_test ck_test.cpp)
     target_link_libraries(ck_test PRIVATE reck2_ck reck2_ck_warnings)
     add_test(NAME ck_test COMMAND ck_test)
+    add_executable(world_test world_test.cpp)
+    target_link_libraries(world_test PRIVATE reck2_ck reck2_ck_warnings)
+    add_test(NAME world_test COMMAND world_test)
+    add_test(NAME world_test_unknown COMMAND world_test unknown)
+    set_tests_properties(world_test_unknown PROPERTIES PASS_REGULAR_EXPRESSION "has no world record")
 
     # The blocks of this round use no inline member that writes or reads a
     # state bit of m_ObjectFlags (src/ck/inline_check.cmake).

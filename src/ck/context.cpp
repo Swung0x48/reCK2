@@ -526,21 +526,92 @@ void Context::set_name(pg::Ref entry, CKSTRING name, bool shared) {
     sync();
 }
 
-// CKBehavior::GetOwner's object: a world object of that CK_ID, made when
-// first asked for. No world object for 0, nor for a CK_ID the object table
-// gives an entry (no entry kind is a CKBeObject).
+// The world handle class of a CK class (graph-bytecode.md 8.6): it decides a
+// handle's C++ class for its whole life, and a block casts the handle to its
+// class, so a class gets a handle only where that class's virtual functions
+// are all there. CK3dEntity and CK3dObject (which adds none): EntityHandle.
+// CKGroup and CKDataArray (no class derives from them): their handles. Any
+// other class below CKBeObject and outside CKRenderObject: the plain
+// WorldObjectHandle. Every other class (CK2dEntity, the classes below
+// CK3dEntity that add virtual functions, classes outside CKBeObject): none.
+Context::HandleClass Context::handle_class(const pg::ClassHierarchy& classes, std::uint32_t cid) {
+    if (cid == CKCID_3DENTITY || cid == CKCID_3DOBJECT)
+        return HandleClass::Entity;
+    if (cid == CKCID_GROUP)
+        return HandleClass::Group;
+    if (cid == CKCID_DATAARRAY)
+        return HandleClass::Array;
+    if (classes.is_child_of(cid, CKCID_BEOBJECT) && !classes.is_child_of(cid, CKCID_RENDEROBJECT))
+        return HandleClass::Plain;
+    return HandleClass::None;
+}
+
+void write_world_fields(CKObject& h, const state::ObjectRow& row) {
+    h.m_Name = row.name ? const_cast<char*>(row.name->c_str()) : nullptr;
+    h.m_ObjectFlags = row.object_flags & (CK_OBJECT_VISIBLE | CK_OBJECT_HIERACHICALHIDE);
+}
+
+CKObject* Context::object(CK_ID id) {
+    if (id == 0)
+        return nullptr;
+    const auto row = vm_.objects.find(id);
+    if (row == vm_.objects.end())
+        return world_object(id);
+    if (CKObject* h = handle(row->second.entry))
+        return h;
+    // CK gives the object (an IO, a link); NULL would say it does not exist.
+    const std::string what = "CKContext::GetObject: no handle for the entry of CK_ID " + std::to_string(id);
+    fatal(what.c_str());
+}
+
 CKBeObject* Context::world_object(CK_ID id) {
     if (id == 0 || vm_.objects.count(id))
         return nullptr;
-    std::unique_ptr<WorldObjectHandle>& o = world_[id];
-    if (!o)
-        o = std::make_unique<WorldObjectHandle>(this, id);
-    return o.get();
+    const state::World& world = vm_.store.world();
+    const state::ObjectRow* row = world.object(id);
+    if (row && !row->exists)
+        return nullptr;
+    // Checked at every call, not only when the handle is made: a handle made
+    // while the world area was empty stays, and the rule is the world area's
+    // now.
+    if (!row && !world.empty()) {
+        const std::string what = "CK_ID " + std::to_string(id) + " has no world record";
+        fatal(what.c_str());
+    }
+    // Without a row (an H9 owner) the plain handle. A handle stays the class
+    // it was made as: a row asking for another one later is fatal.
+    const HandleClass kind = row ? handle_class(vm_.module.classes(), row->class_id) : HandleClass::Plain;
+    WorldHandleSlot& slot = world_[id];
+    if (kind == HandleClass::None || (slot.object && slot.kind != kind)) {
+        const std::string what = std::string(kind == HandleClass::None ? "no handle class" : "another handle class") +
+                                 " for class " + std::to_string(row->class_id) + " of CK_ID " + std::to_string(id);
+        fatal(what.c_str());
+    }
+    if (!slot.object) {
+        slot.kind = kind;
+        switch (kind) {
+        case HandleClass::Entity: slot.object = std::make_unique<EntityHandle>(this, id); break;
+        case HandleClass::Group: slot.object = std::make_unique<GroupHandle>(this, id); break;
+        case HandleClass::Array: slot.object = std::make_unique<ArrayHandle>(this, id); break;
+        default: slot.object = std::make_unique<WorldObjectHandle>(this, id); break;
+        }
+        if (row)
+            write_world_fields(*slot.object, *row);
+    }
+    return slot.object.get();
 }
 
 void Context::set_last_frame_messages(CK_ID owner, std::span<const CKMessageType> types) {
-    if (CKBeObject* o = world_object(owner))
-        static_cast<WorldObjectHandle*>(o)->set_last_frame_messages(types.data(), types.size());
+    CKBeObject* o = world_object(owner);
+    if (!o)
+        return;
+    const auto deliver = [&](auto* handle) { handle->set_last_frame_messages(types.data(), types.size()); };
+    switch (world_[owner].kind) {
+    case HandleClass::Entity: deliver(static_cast<EntityHandle*>(o)); break;
+    case HandleClass::Group: deliver(static_cast<GroupHandle*>(o)); break;
+    case HandleClass::Array: deliver(static_cast<ArrayHandle*>(o)); break;
+    default: deliver(static_cast<WorldObjectHandle*>(o)); break;
+    }
 }
 
 // The object table's row of an entry, when the row holds this very entry.
@@ -682,6 +753,9 @@ void Context::sync() {
     for (auto& [id, row] : vm_.objects)
         if (row.handle)
             write_fields(row.entry, *static_cast<CKObject*>(row.handle.get()));
+    for (auto& [id, slot] : world_)
+        if (const state::ObjectRow* row = vm_.store.world().object(id))
+            write_world_fields(*slot.object, *row);
 }
 
 // What write_fields would write, against what the handle holds; pointer
@@ -790,4 +864,24 @@ Context& context_of(CKContext& context) {
     return static_cast<Context&>(context);
 }
 
+state::World& world_of(CKContext* context) {
+    return context_of(*context).vm().store.world();
+}
+
+void no_record(CK_ID id, const char* family) {
+    const std::string what = "CK_ID " + std::to_string(id) + " has no " + family + " record";
+    fatal(what.c_str());
+}
+
+CK_CLASSID world_class_id(CKContext& context, CK_ID id) {
+    const state::ObjectRow* row = context_of(context).vm().store.world().object(id);
+    return row && row->class_id != 0 ? static_cast<CK_CLASSID>(row->class_id) : CKCID_BEOBJECT;
+}
+
 }  // namespace reck2::ck
+
+// CKContext.cpp GetObject only forwards to CKObjectManager::GetObject, which
+// gives NULL only for an object that does not exist; here Context::object.
+CKObject* CKContext::GetObject(CK_ID ObjID) {
+    return reck2::ck::context_of(*this).object(ObjID);
+}

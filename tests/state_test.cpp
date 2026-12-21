@@ -1,6 +1,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 #include "reck2/interp/interpreter.hpp"
@@ -11,6 +12,7 @@
 #include "reck2/state/edits.hpp"
 #include "reck2/state/mirror.hpp"
 #include "reck2/state/store.hpp"
+#include "reck2/state/world.hpp"
 #include "reck2/value/types.hpp"
 #include "test.hpp"
 
@@ -299,6 +301,86 @@ int main() {
         RECK2_CHECK(t, !store.restore(copy));  // other entries since
         RECK2_CHECK(t, store.value(e.count)->data() == value);
     });
+
+    suite.run("the world area: three states, a class and name that stay, rows that stay where they are, restore",
+              [](reck2::test::Suite& t) {
+                  Store store;
+                  World& w = store.world();
+                  ObjectRow ball{true, class_id::BeObject, "Ball", 1, {40, 41}};
+                  RECK2_CHECK(t, w.empty() && w.object(7) == nullptr);  // unknown
+                  RECK2_CHECK(t, !w.set_object(0, ball));               // CK_ID 0 takes no record
+                  RECK2_CHECK(t, w.set_object(7, ball) && w.set_object(8, ObjectRow{}));
+                  RECK2_CHECK(t, w.object(7)->exists && w.object(8) && !w.object(8)->exists);  // known, known absent
+                  ObjectRow other = ball;
+                  other.class_id = class_id::Group;
+                  RECK2_CHECK(t, !w.set_object(7, other));
+                  other = ball;
+                  other.name.reset();  // NULL is not "Ball"
+                  RECK2_CHECK(t, !w.set_object(7, other));
+
+                  const ObjectRow* row = w.object(7);
+                  const char* name = row->name->c_str();  // short: inside the string object
+                  for (std::uint32_t id = 100; id < 2100; ++id)
+                      w.set_object(id, ball);
+                  RECK2_CHECK(t, w.object(7) == row && row->name->c_str() == name);
+                  EntityRow frame;
+                  frame.world.m[3][0] = 1;
+                  RECK2_CHECK(t, !w.set_entity(8, frame) && w.set_entity(7, frame));  // 8 is known absent
+                  const EntityRow* entity = w.entity(7);
+
+                  const Store saved = store;
+                  w.entity(7)->world.m[3][0] = 2;
+                  ball.object_flags = 5;
+                  ball.scripts = {41};
+                  RECK2_CHECK(t, w.set_object(7, ball) && w.set_object(7, ObjectRow{}));  // then deleted
+                  RECK2_CHECK(t, !row->exists && row->class_id == class_id::BeObject && row->name == "Ball");
+                  RECK2_CHECK(t, !(store == saved));
+                  RECK2_CHECK(t, store.restore(saved) && store == saved);
+                  RECK2_CHECK(t, w.object(7) == row && row->name->c_str() == name && row->exists);
+                  RECK2_CHECK(t, w.entity(7) == entity && entity->world.m[3][0] == 1);
+                  w.entity(7)->moveable_flags |= UnmodelledMoveableFlags;  // HASMOVED, RESERVED2: not compared
+                  RECK2_CHECK(t, store == saved);
+
+                  w.set_object(7, ball);
+                  RECK2_CHECK(t, w.set_object(3000, ball) && !store.restore(saved));  // another CK_ID since
+                  RECK2_CHECK(t, row->object_flags == 5);
+              });
+
+    suite.run("the world area's groups and arrays: an array owns its texts, == compares them, restore keeps the cells",
+              [](reck2::test::Suite& t) {
+                  Store store;
+                  World& w = store.world();
+                  const ObjectRow thing{true, class_id::BeObject, "Thing", 1, {}};
+                  RECK2_CHECK(t, w.set_object(5, thing) && w.set_object(6, thing));
+                  RECK2_CHECK(t, w.set_group(5, {{6, 5}}) && !w.set_group(7, {}));  // 7 is unknown
+                  ArrayRow a;
+                  a.column_types = {StringColumn};
+                  a.cells = {{0}};
+                  a.texts = {{"abc"}};
+                  RECK2_CHECK(t, w.set_array(6, a));
+                  std::uintptr_t* cell = &w.array(6)->cells[0][0];
+                  const auto text = [](std::uintptr_t word) {
+                      return std::string_view(reinterpret_cast<const char*>(word));
+                  };
+                  RECK2_CHECK(t, text(*cell) == "abc");
+
+                  // The copy's word points at its own text, not at the one
+                  // written over here.
+                  Store saved = store;
+                  w.array(6)->set_text(0, 0, "xyz");
+                  w.group(5)->members = {5, 6};
+                  RECK2_CHECK(t, text(saved.world().array(6)->cells[0][0]) == "abc" && !(store == saved));
+                  RECK2_CHECK(t, store.restore(saved) && store == saved);
+                  RECK2_CHECK(t, *cell != saved.world().array(6)->cells[0][0]);
+                  RECK2_CHECK(t, &w.array(6)->cells[0][0] == cell && text(*cell) == "abc");
+                  RECK2_CHECK(t, (w.group(5)->members == std::vector<std::uint32_t>{6, 5}));
+
+                  // "" is not NULL.
+                  w.array(6)->set_text(0, 0, "");
+                  const Store empty = store;
+                  w.array(6)->set_text(0, 0, std::nullopt);
+                  RECK2_CHECK(t, *cell == 0 && !(store == empty));
+              });
 
     suite.run("AddSubBehaviorLink clears IN_DELAYED_LIST, also on a listed link", [](reck2::test::Suite& t) {
         Example e;

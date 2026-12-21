@@ -42,6 +42,7 @@ add_library(reck2
     src/state/edits.cpp
     src/state/mirror.cpp
     src/state/store.cpp
+    src/state/world.cpp
     src/value/types.cpp
     src/value/values.cpp
     src/x87/ops.cpp

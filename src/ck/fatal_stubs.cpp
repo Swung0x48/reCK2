@@ -2,21 +2,33 @@
 // the link needs that no step implements yet. Each one reports its name and
 // ends the process; none returns. A step that implements one moves it out of
 // this file. Today these are virtual functions of the handle classes, which a
-// vtable needs in every slot, the members the compiled blocks call only
-// from callbacks this round does not send, and the world the operation
-// library reaches (H8).
+// vtable needs in every slot (the 3D entity's among them), the members the
+// compiled blocks call only from callbacks this round does not send, and the
+// world the operation library reaches (H8). reck2::ck::fatal is the same
+// end for a call the library cannot answer as CK would (handles.hpp).
 
 #include <cstdio>
 #include <cstdlib>
 
 #include "CKAll.h"
+#include "handles.hpp"
+
+namespace reck2::ck {
+
+void fatal(const char* what) {
+    std::fprintf(stderr, "reck2: %s\n", what);
+    std::fflush(stderr);
+    std::abort();
+}
+
+}  // namespace reck2::ck
 
 namespace {
 
 [[noreturn]] void fatal_stub(const char* name) {
-    std::fprintf(stderr, "reck2: CK function not implemented in this build: %s\n", name);
-    std::fflush(stderr);
-    std::abort();
+    char what[256];
+    std::snprintf(what, sizeof what, "CK function not implemented in this build: %s", name);
+    reck2::ck::fatal(what);
 }
 
 }  // namespace
@@ -68,6 +80,128 @@ CKERROR CKBeObject::RemapDependencies(CKDependenciesContext&) { fatal_stub("CKBe
 CKERROR CKBeObject::Copy(CKObject&, CKDependenciesContext&) { fatal_stub("CKBeObject::Copy"); }
 void CKBeObject::AddToScene(CKScene*, CKBOOL) { fatal_stub("CKBeObject::AddToScene"); }
 void CKBeObject::RemoveFromScene(CKScene*, CKBOOL) { fatal_stub("CKBeObject::RemoveFromScene"); }
+
+// CKGroup and CKDataArray (the group and array handles, group.cpp, array.cpp)
+int CKGroup::CanBeHide() { fatal_stub("CKGroup::CanBeHide"); }
+void CKGroup::Show(CK_OBJECT_SHOWOPTION) { fatal_stub("CKGroup::Show"); }
+void CKGroup::AddToScene(CKScene*, CKBOOL) { fatal_stub("CKGroup::AddToScene"); }
+void CKGroup::RemoveFromScene(CKScene*, CKBOOL) { fatal_stub("CKGroup::RemoveFromScene"); }
+void CKGroup::PreSave(CKFile*, CKDWORD) { fatal_stub("CKGroup::PreSave"); }
+CKStateChunk* CKGroup::Save(CKFile*, CKDWORD) { fatal_stub("CKGroup::Save"); }
+CKERROR CKGroup::Load(CKStateChunk*, CKFile*) { fatal_stub("CKGroup::Load"); }
+void CKGroup::PostLoad() { fatal_stub("CKGroup::PostLoad"); }
+void CKGroup::PreDelete() { fatal_stub("CKGroup::PreDelete"); }
+void CKGroup::CheckPreDeletion() { fatal_stub("CKGroup::CheckPreDeletion"); }
+int CKGroup::GetMemoryOccupation() { fatal_stub("CKGroup::GetMemoryOccupation"); }
+CKBOOL CKGroup::IsObjectUsed(CKObject*, CK_CLASSID) { fatal_stub("CKGroup::IsObjectUsed"); }
+CKERROR CKGroup::PrepareDependencies(CKDependenciesContext&) { fatal_stub("CKGroup::PrepareDependencies"); }
+CKERROR CKGroup::RemapDependencies(CKDependenciesContext&) { fatal_stub("CKGroup::RemapDependencies"); }
+CKERROR CKGroup::Copy(CKObject&, CKDependenciesContext&) { fatal_stub("CKGroup::Copy"); }
+void CKDataArray::PreSave(CKFile*, CKDWORD) { fatal_stub("CKDataArray::PreSave"); }
+CKStateChunk* CKDataArray::Save(CKFile*, CKDWORD) { fatal_stub("CKDataArray::Save"); }
+CKERROR CKDataArray::Load(CKStateChunk*, CKFile*) { fatal_stub("CKDataArray::Load"); }
+void CKDataArray::PostLoad() { fatal_stub("CKDataArray::PostLoad"); }
+void CKDataArray::CheckPreDeletion() { fatal_stub("CKDataArray::CheckPreDeletion"); }
+void CKDataArray::CheckPostDeletion() { fatal_stub("CKDataArray::CheckPostDeletion"); }
+int CKDataArray::GetMemoryOccupation() { fatal_stub("CKDataArray::GetMemoryOccupation"); }
+CKBOOL CKDataArray::IsObjectUsed(CKObject*, CK_CLASSID) { fatal_stub("CKDataArray::IsObjectUsed"); }
+CKERROR CKDataArray::PrepareDependencies(CKDependenciesContext&) { fatal_stub("CKDataArray::PrepareDependencies"); }
+CKERROR CKDataArray::RemapDependencies(CKDependenciesContext&) { fatal_stub("CKDataArray::RemapDependencies"); }
+CKERROR CKDataArray::Copy(CKObject&, CKDependenciesContext&) { fatal_stub("CKDataArray::Copy"); }
+
+// The 3D entity handle (handles.hpp, entity.cpp): every member of CK3dEntity
+// and CKRenderObject but those the listed blocks call (docs/spec/ck-api-map.tsv
+// names the cut ones), and IsVisible, which the render engine computes from
+// the parents' hide flags (RCK3dEntity::IsVisible) and no built block calls.
+using reck2::ck::EntityHandle;
+CKBOOL EntityHandle::IsVisible() { fatal_stub("CK3dEntity::IsVisible"); }
+CKBOOL EntityHandle::IsInRenderContext(CKRenderContext*) { fatal_stub("CKRenderObject::IsInRenderContext"); }
+CKBOOL EntityHandle::IsRootObject() { fatal_stub("CKRenderObject::IsRootObject"); }
+CKBOOL EntityHandle::IsToBeRendered() { fatal_stub("CKRenderObject::IsToBeRendered"); }
+void EntityHandle::SetZOrder(int) { fatal_stub("CKRenderObject::SetZOrder"); }
+int EntityHandle::GetZOrder() { fatal_stub("CKRenderObject::GetZOrder"); }
+CKBOOL EntityHandle::IsToBeRenderedLast() { fatal_stub("CKRenderObject::IsToBeRenderedLast"); }
+CKBOOL EntityHandle::AddPreRenderCallBack(CK_RENDEROBJECT_CALLBACK, void*, CKBOOL) { fatal_stub("CKRenderObject::AddPreRenderCallBack"); }
+CKBOOL EntityHandle::RemovePreRenderCallBack(CK_RENDEROBJECT_CALLBACK, void*) { fatal_stub("CKRenderObject::RemovePreRenderCallBack"); }
+CKBOOL EntityHandle::SetRenderCallBack(CK_RENDEROBJECT_CALLBACK, void*) { fatal_stub("CKRenderObject::SetRenderCallBack"); }
+CKBOOL EntityHandle::RemoveRenderCallBack() { fatal_stub("CKRenderObject::RemoveRenderCallBack"); }
+CKBOOL EntityHandle::AddPostRenderCallBack(CK_RENDEROBJECT_CALLBACK, void*, CKBOOL) { fatal_stub("CKRenderObject::AddPostRenderCallBack"); }
+CKBOOL EntityHandle::RemovePostRenderCallBack(CK_RENDEROBJECT_CALLBACK, void*) { fatal_stub("CKRenderObject::RemovePostRenderCallBack"); }
+void EntityHandle::RemoveAllCallbacks() { fatal_stub("CKRenderObject::RemoveAllCallbacks"); }
+CKBOOL EntityHandle::SetParent(CK3dEntity*, CKBOOL) { fatal_stub("CK3dEntity::SetParent"); }
+CKBOOL EntityHandle::AddChild(CK3dEntity*, CKBOOL) { fatal_stub("CK3dEntity::AddChild"); }
+CKBOOL EntityHandle::AddChildren(const XObjectPointerArray&, CKBOOL) { fatal_stub("CK3dEntity::AddChildren"); }
+CKBOOL EntityHandle::RemoveChild(CK3dEntity*) { fatal_stub("CK3dEntity::RemoveChild"); }
+CKBOOL EntityHandle::CheckIfSameKindOfHierarchy(CK3dEntity*, CKBOOL) const { fatal_stub("CK3dEntity::CheckIfSameKindOfHierarchy"); }
+CK3dEntity* EntityHandle::HierarchyParser(CK3dEntity*) const { fatal_stub("CK3dEntity::HierarchyParser"); }
+CKDWORD EntityHandle::GetFlags() const { fatal_stub("CK3dEntity::GetFlags"); }
+void EntityHandle::SetFlags(CKDWORD) { fatal_stub("CK3dEntity::SetFlags"); }
+void EntityHandle::SetPickable(CKBOOL) { fatal_stub("CK3dEntity::SetPickable"); }
+CKBOOL EntityHandle::IsPickable() const { fatal_stub("CK3dEntity::IsPickable"); }
+void EntityHandle::SetRenderChannels(CKBOOL) { fatal_stub("CK3dEntity::SetRenderChannels"); }
+CKBOOL EntityHandle::AreRenderChannelsVisible() const { fatal_stub("CK3dEntity::AreRenderChannelsVisible"); }
+CKBOOL EntityHandle::IsInViewFrustrum(CKRenderContext*, CKDWORD) { fatal_stub("CK3dEntity::IsInViewFrustrum"); }
+CKBOOL EntityHandle::IsInViewFrustrumHierarchic(CKRenderContext*) { fatal_stub("CK3dEntity::IsInViewFrustrumHierarchic"); }
+void EntityHandle::IgnoreAnimations(CKBOOL) { fatal_stub("CK3dEntity::IgnoreAnimations"); }
+CKBOOL EntityHandle::AreAnimationIgnored() const { fatal_stub("CK3dEntity::AreAnimationIgnored"); }
+CKBOOL EntityHandle::IsAllInsideFrustrum() const { fatal_stub("CK3dEntity::IsAllInsideFrustrum"); }
+CKBOOL EntityHandle::IsAllOutsideFrustrum() const { fatal_stub("CK3dEntity::IsAllOutsideFrustrum"); }
+void EntityHandle::SetRenderAsTransparent(CKBOOL) { fatal_stub("CK3dEntity::SetRenderAsTransparent"); }
+CKDWORD EntityHandle::GetMoveableFlags() const { fatal_stub("CK3dEntity::GetMoveableFlags"); }
+void EntityHandle::SetMoveableFlags(CKDWORD) { fatal_stub("CK3dEntity::SetMoveableFlags"); }
+CKDWORD EntityHandle::ModifyMoveableFlags(CKDWORD, CKDWORD) { fatal_stub("CK3dEntity::ModifyMoveableFlags"); }
+CKMesh* EntityHandle::GetCurrentMesh() const { fatal_stub("CK3dEntity::GetCurrentMesh"); }
+CKMesh* EntityHandle::SetCurrentMesh(CKMesh*, CKBOOL) { fatal_stub("CK3dEntity::SetCurrentMesh"); }
+int EntityHandle::GetMeshCount() const { fatal_stub("CK3dEntity::GetMeshCount"); }
+CKMesh* EntityHandle::GetMesh(int) const { fatal_stub("CK3dEntity::GetMesh"); }
+CKERROR EntityHandle::AddMesh(CKMesh*) { fatal_stub("CK3dEntity::AddMesh"); }
+CKERROR EntityHandle::RemoveMesh(CKMesh*) { fatal_stub("CK3dEntity::RemoveMesh"); }
+void EntityHandle::LookAt(const VxVector*, CK3dEntity*, CKBOOL) { fatal_stub("CK3dEntity::LookAt"); }
+void EntityHandle::Rotate3f(float, float, float, float, CK3dEntity*, CKBOOL) { fatal_stub("CK3dEntity::Rotate3f"); }
+void EntityHandle::Rotate(const VxVector*, float, CK3dEntity*, CKBOOL) { fatal_stub("CK3dEntity::Rotate"); }
+void EntityHandle::Translate3f(float, float, float, CK3dEntity*, CKBOOL) { fatal_stub("CK3dEntity::Translate3f"); }
+void EntityHandle::Translate(const VxVector*, CK3dEntity*, CKBOOL) { fatal_stub("CK3dEntity::Translate"); }
+void EntityHandle::AddScale3f(float, float, float, CKBOOL, CKBOOL) { fatal_stub("CK3dEntity::AddScale3f"); }
+void EntityHandle::AddScale(const VxVector*, CKBOOL, CKBOOL) { fatal_stub("CK3dEntity::AddScale"); }
+void EntityHandle::SetPosition3f(float, float, float, CK3dEntity*, CKBOOL) { fatal_stub("CK3dEntity::SetPosition3f"); }
+void EntityHandle::SetOrientation(const VxVector*, const VxVector*, const VxVector*, CK3dEntity*, CKBOOL) { fatal_stub("CK3dEntity::SetOrientation"); }
+void EntityHandle::GetOrientation(VxVector*, VxVector*, VxVector*, CK3dEntity*) { fatal_stub("CK3dEntity::GetOrientation"); }
+void EntityHandle::SetQuaternion(const VxQuaternion*, CK3dEntity*, CKBOOL, CKBOOL) { fatal_stub("CK3dEntity::SetQuaternion"); }
+void EntityHandle::GetQuaternion(VxQuaternion*, CK3dEntity*) { fatal_stub("CK3dEntity::GetQuaternion"); }
+void EntityHandle::SetScale3f(float, float, float, CKBOOL, CKBOOL) { fatal_stub("CK3dEntity::SetScale3f"); }
+void EntityHandle::SetScale(const VxVector*, CKBOOL, CKBOOL) { fatal_stub("CK3dEntity::SetScale"); }
+void EntityHandle::GetScale(VxVector*, CKBOOL) { fatal_stub("CK3dEntity::GetScale"); }
+CKBOOL EntityHandle::ConstructWorldMatrix(const VxVector*, const VxVector*, const VxQuaternion*) { fatal_stub("CK3dEntity::ConstructWorldMatrix"); }
+CKBOOL EntityHandle::ConstructWorldMatrixEx(const VxVector*, const VxVector*, const VxQuaternion*, const VxQuaternion*, float) { fatal_stub("CK3dEntity::ConstructWorldMatrixEx"); }
+CKBOOL EntityHandle::ConstructLocalMatrix(const VxVector*, const VxVector*, const VxQuaternion*) { fatal_stub("CK3dEntity::ConstructLocalMatrix"); }
+CKBOOL EntityHandle::ConstructLocalMatrixEx(const VxVector*, const VxVector*, const VxQuaternion*, const VxQuaternion*, float) { fatal_stub("CK3dEntity::ConstructLocalMatrixEx"); }
+CKBOOL EntityHandle::Render(CKRenderContext*, CKDWORD) { fatal_stub("CK3dEntity::Render"); }
+int EntityHandle::RayIntersection(const VxVector*, const VxVector*, VxIntersectionDesc*, CK3dEntity*, CK_RAYINTERSECTION) { fatal_stub("CK3dEntity::RayIntersection"); }
+void EntityHandle::GetRenderExtents(VxRect&) const { fatal_stub("CK3dEntity::GetRenderExtents"); }
+void EntityHandle::SetLocalMatrix(const VxMatrix&, CKBOOL) { fatal_stub("CK3dEntity::SetLocalMatrix"); }
+void EntityHandle::SetWorldMatrix(const VxMatrix&, CKBOOL) { fatal_stub("CK3dEntity::SetWorldMatrix"); }
+void EntityHandle::InverseTransform(VxVector*, const VxVector*, CK3dEntity*) const { fatal_stub("CK3dEntity::InverseTransform"); }
+void EntityHandle::TransformVector(VxVector*, const VxVector*, CK3dEntity*) const { fatal_stub("CK3dEntity::TransformVector"); }
+void EntityHandle::InverseTransformVector(VxVector*, const VxVector*, CK3dEntity*) const { fatal_stub("CK3dEntity::InverseTransformVector"); }
+void EntityHandle::TransformMany(VxVector*, const VxVector*, int, CK3dEntity*) const { fatal_stub("CK3dEntity::TransformMany"); }
+void EntityHandle::InverseTransformMany(VxVector*, const VxVector*, int, CK3dEntity*) const { fatal_stub("CK3dEntity::InverseTransformMany"); }
+void EntityHandle::ChangeReferential(CK3dEntity*) { fatal_stub("CK3dEntity::ChangeReferential"); }
+CKPlace* EntityHandle::GetReferencePlace() const { fatal_stub("CK3dEntity::GetReferencePlace"); }
+void EntityHandle::AddObjectAnimation(CKObjectAnimation*) { fatal_stub("CK3dEntity::AddObjectAnimation"); }
+void EntityHandle::RemoveObjectAnimation(CKObjectAnimation*) { fatal_stub("CK3dEntity::RemoveObjectAnimation"); }
+CKObjectAnimation* EntityHandle::GetObjectAnimation(int) const { fatal_stub("CK3dEntity::GetObjectAnimation"); }
+int EntityHandle::GetObjectAnimationCount() const { fatal_stub("CK3dEntity::GetObjectAnimationCount"); }
+CKSkin* EntityHandle::CreateSkin() { fatal_stub("CK3dEntity::CreateSkin"); }
+CKBOOL EntityHandle::DestroySkin() { fatal_stub("CK3dEntity::DestroySkin"); }
+CKBOOL EntityHandle::UpdateSkin() { fatal_stub("CK3dEntity::UpdateSkin"); }
+CKSkin* EntityHandle::GetSkin() const { fatal_stub("CK3dEntity::GetSkin"); }
+void EntityHandle::UpdateBox(CKBOOL) { fatal_stub("CK3dEntity::UpdateBox"); }
+CKBOOL EntityHandle::SetBoundingBox(const VxBbox*, CKBOOL) { fatal_stub("CK3dEntity::SetBoundingBox"); }
+CKBOOL EntityHandle::GetBaryCenter(VxVector*) { fatal_stub("CK3dEntity::GetBaryCenter"); }
+float EntityHandle::GetRadius() { fatal_stub("CK3dEntity::GetRadius"); }
+const VxMatrix& EntityHandle::GetLastFrameMatrix() const { fatal_stub("CK3dEntity::GetLastFrameMatrix"); }
+const VxBbox& EntityHandle::GetBoundingBox(CKBOOL) { fatal_stub("CK3dEntity::GetBoundingBox"); }
+const VxBbox& EntityHandle::GetHierarchicalBox(CKBOOL) { fatal_stub("CK3dEntity::GetHierarchicalBox"); }
 
 // CKParameterIn
 void CKParameterIn::PreSave(CKFile*, CKDWORD) { fatal_stub("CKParameterIn::PreSave"); }
@@ -168,8 +302,6 @@ void CKParameterOperation::Reconstruct(CKSTRING, CKGUID, CKGUID, CKGUID, CKGUID)
 // oracle replay runs no other (the rest are played back). Anything else that
 // evaluates an operation reaching the world ends here.
 CKBOOL CKIsChildClassOf(CK_CLASSID, CK_CLASSID) { fatal_stub("CKIsChildClassOf"); }
-CKBOOL CKIsChildClassOf(CKObject*, CK_CLASSID) { fatal_stub("CKIsChildClassOf"); }
-CKObject* CKContext::GetObject(CK_ID) { fatal_stub("CKContext::GetObject"); }
 CKObject* CKContext::GetObjectByNameAndParentClass(CKSTRING, CK_CLASSID, CKObject*) {
     fatal_stub("CKContext::GetObjectByNameAndParentClass");
 }
@@ -180,21 +312,16 @@ CKRenderManager* CKContext::GetRenderManager() { fatal_stub("CKContext::GetRende
 CKTimeManager* CKContext::GetTimeManager() { fatal_stub("CKContext::GetTimeManager"); }
 CKERROR CKContext::OutputToConsoleEx(CKSTRING, ...) { fatal_stub("CKContext::OutputToConsoleEx"); }
 CKObject* CKParameter::GetOwner() { fatal_stub("CKParameter::GetOwner"); }
-CK_CLASSID CKParameterManager::TypeToClassID(CKParameterType) { fatal_stub("CKParameterManager::TypeToClassID"); }
 CKBOOL CKBehavior::IsActive() { fatal_stub("CKBehavior::IsActive"); }
 CKBOOL CKSceneObject::IsActiveInCurrentScene() { fatal_stub("CKSceneObject::IsActiveInCurrentScene"); }
 CKBehavior* CKBeObject::GetScript(int) { fatal_stub("CKBeObject::GetScript"); }
 int CKBeObject::GetScriptCount() { fatal_stub("CKBeObject::GetScriptCount"); }
 CKBOOL CKBeObject::IsInGroup(CKGroup*) { fatal_stub("CKBeObject::IsInGroup"); }
 CKScene* CKLevel::GetLevelScene() { fatal_stub("CKLevel::GetLevelScene"); }
-CKBeObject* CKGroup::GetObject(int) { fatal_stub("CKGroup::GetObject"); }
-int CKGroup::GetObjectCount() { fatal_stub("CKGroup::GetObjectCount"); }
 CK_CLASSID CKGroup::GetCommonClassID() { fatal_stub("CKGroup::GetCommonClassID"); }
-CK_ARRAYTYPE CKDataArray::GetColumnType(int) { fatal_stub("CKDataArray::GetColumnType"); }
 CKGUID CKDataArray::GetColumnParameterGuid(int) { fatal_stub("CKDataArray::GetColumnParameterGuid"); }
 int CKDataArray::GetColumnCount() { fatal_stub("CKDataArray::GetColumnCount"); }
 int CKDataArray::GetRowCount() { fatal_stub("CKDataArray::GetRowCount"); }
-CKUINTPTR* CKDataArray::GetElement(size_t, size_t) { fatal_stub("CKDataArray::GetElement"); }
 CKBOOL CKDataArray::GetElementValue(int, int, void*) { fatal_stub("CKDataArray::GetElementValue"); }
 float CK2dCurve::GetY(float) { fatal_stub("CK2dCurve::GetY"); }
 CKERROR CK2dCurve::GetPos(float, Vx2DVector*) { fatal_stub("CK2dCurve::GetPos"); }

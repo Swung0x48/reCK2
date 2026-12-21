@@ -9,9 +9,12 @@
 # wrong word.
 
 # The members, as the symbol listers print them demangled (dumpbin /symbols,
-# nm -C): the five inline writers of m_ObjectFlags, and the inline readers of
-# a state bit (the IO active bit, the link activated bit, the parameter
-# disabled bit, or the whole word).
+# nm -C): the five inline writers of m_ObjectFlags, the inline readers of a
+# state bit (the IO active bit, the link activated bit, the parameter
+# disabled bit, or the whole word), and the inline readers of a bit a world
+# handle does not keep (graph-bytecode.md 8.6: it keeps the display bits only,
+# which IsVisible and IsHierarchicallyHide read; CK3dEntity, CKRenderObject
+# and CKBeObject have no inline member reading a field).
 set(forbidden
     "CKBehaviorIO::Activate("
     "CKBehaviorIO::SetType("
@@ -22,6 +25,12 @@ set(forbidden
     "CKBehaviorLink::GetFlags("
     "CKParameterIn::IsEnabled("
     "CKObject::GetObjectFlags("
+    "CKObject::IsDynamic("
+    "CKObject::IsToBeDeleted("
+    "CKObject::IsUpToDate("
+    "CKObject::IsPrivate("
+    "CKObject::IsNotToBeSaved("
+    "CKObject::IsInterfaceObj("
 )
 # An inline member some block of the round does use: if it is missing, the
 # objects were inlined after all or the lister printed nothing useful.
