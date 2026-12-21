@@ -4,7 +4,7 @@
 
 ## 语言和依赖
 
-- C++20。标准库之外没有依赖；要加依赖先问。
+- C++20。标准库之外没有依赖；要加依赖先问。唯一记录在案的例外：x87 超越函数指令用 Bochs 的文件，放在 `third_party/bochs-fpu/`，按各文件原来的许可证，单独编成共享库 `reck2_bochs_fpu`，reCK2 只经过 `third_party/bochs-fpu/glue/reck2_x87_trans.h` 调用（项目所有者 2026-12-21 定；许可证和来源见那里的 `README.md`、`UPSTREAM`）。
 - 库本身不抛异常，不用 RTTI。失败用返回值表达（`bool`、`std::optional`、小的结果类型），调用者必须能处理。
 - 能在 MSVC、GCC、Clang 上以严格警告、零警告编过；Windows x64、Linux x64、Linux ARM64、macOS ARM64 都是目标平台，不写只在一个平台成立的代码。
 
@@ -22,7 +22,7 @@
 - **整数宽度写明**（`std::uint32_t` 等）；写进文件或参与哈希的东西不依赖字节序以外的平台差异，字节序按小端写死。
 - **按项目而定的规则写成表项加具名函数**，不在调用处写特例。
 - **CK 的每条语义都要有出处。** 实现 CK 行为的函数，注释里写 `ck-scheduling.md` 的小节或 Ballanced 的文件和函数名。
-- 不整段照搬别的项目的代码。Ballanced（MIT）和它的 CK2（Apache-2.0）可以读来弄清行为；ballance-tas 没有许可证，不读它的代码。
+- 不整段照搬别的项目的代码（上面那个例外除外：`third_party/bochs-fpu/bochs/` 下的文件逐字节保持上游的样子，不改，不开 reCK2 的警告）。Ballanced（MIT）和它的 CK2（Apache-2.0）可以读来弄清行为；ballance-tas 没有许可证，不读它的代码。
 
 ## CK 的把手层（第二轮 H3 起）
 

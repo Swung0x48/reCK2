@@ -9,8 +9,17 @@ reck2_add_test(codec_test)
 reck2_add_test(interp_test)
 reck2_add_test(lean_test)
 reck2_add_test(program_test)
+reck2_add_test(sse_test)
 reck2_add_test(state_test)
 reck2_add_test(value_test)
+reck2_add_test(x87_test)
+# The transcendentals come from the shared library reck2_bochs_fpu; on Windows
+# the test finds the DLL beside itself.
+target_link_libraries(x87_test PRIVATE reck2_bochs_fpu)
+if(WIN32)
+    add_custom_command(TARGET x87_test POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:reck2_bochs_fpu> $<TARGET_FILE_DIR:x87_test>)
+endif()
 
 # The oracle replay on the hand-written trace (tools/oracle-replay).
 add_executable(oracle_replay_test oracle_replay_test.cpp)
