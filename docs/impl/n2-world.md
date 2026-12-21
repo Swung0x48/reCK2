@@ -252,6 +252,11 @@ graph TD
 - **依赖：** W1。
 - **文件：** 新的 `include/reck2/state/world.hpp`、`src/state/world.cpp`；`store.hpp`、`store.cpp`、`src/ck/handles.hpp`、`context.cpp`、`include/reck2/ck/context.hpp`、`objects.cpp`、`behavior.cpp`、`parameter.cpp`、`fatal_stubs.cpp`、`inline_check.cmake`、测试、CMake 列表（各一行）。
 
+- W1、W3 的结果和主会话的裁定（2026-12-21；W1 `7e1b727`、W3 `bb4b1c4`，主会话自己重建三种构建、重放过，输出和参考逐字节相同）：
+  - `CK3dEntity` 的纯虚成员和 `CKRenderObject` 的纯虚成员“调到就报错”的定义挪到 W4 做（W3 还不建实体把手），接受。
+  - `IsVisible`、`IsHierarchicallyHide` 不加进内联检查的名单：世界把手保留显示位，加了会禁掉正确的读，接受；计划 W3 一节里那句以此为准。
+  - 世界区用 `std::map`（节点不动，行不删），行的类和名字是它的身份，一旦设定不改；这一轮不支持改名，接受。
+
 ### W4 实体变换核心（不动重放）
 
 - **做什么：** 实体记录；实体把手类（只有前几个块要的成员，其余一张致命清单；`inline_check.cmake` 给世界类加清单）；上面列的读、写、三个传播函数、逆矩阵懒填和增量补丁、`Show`；`HASMOVED` 照源码置位，比较时屏蔽；世界算术接缝（钉住的 VxMath 矩阵源码按导出构建的选项编进来）；接缝导出一个编译期常量“这次构建走 SSE 分支”（`VX_SIMD_SSE` 有没有定义）。没走 SSE 分支的构建（非 x86、x87）照常编过，但所有带世界需求位的行在门里挡下（门原因“算术分支不同”），而不是悄悄出差；一个测试断言 CI 的两种 x86-64 构建（Windows x64、Linux）走 SSE 分支（`ci.yml` 里只有这两种平台，已读）。
