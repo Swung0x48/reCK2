@@ -72,6 +72,14 @@ F80 abs(F80 x);     // fabs
 F80 rndint(F80 x);  // frndint, to nearest even
 Relation cmp(F80 a, F80 b);
 
+// The fpatan instruction: the arctangent of y / x in the quadrant of (x, y),
+// independent of the precision. Not in this library (spec section 7): a
+// function that needs it takes it as a parameter.
+using Fpatan = F80 (*)(F80 y, F80 x);
+
+// msvcrt _CIacos (VxMath's import, the x87 path) under the caller's precision.
+F80 ci_acos(Precision pc, F80 x, Fpatan fpatan);
+
 // fld1, fldz, fldpi, fldl2e, fldl2t, fldln2, fldlg2 under round to nearest.
 inline constexpr F80 One{0x8000000000000000, 0x3FFF};
 inline constexpr F80 Zero{0, 0};

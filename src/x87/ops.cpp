@@ -412,4 +412,25 @@ Relation cmp(F80 a, F80 b) {
     return a_larger != sign_of(a) ? Relation::Greater : Relation::Less;
 }
 
+F80 ci_acos(Precision pc, F80 x, Fpatan fpatan) {
+    // msvcrt classifies the binary64 copy of its argument and computes with
+    // the 80-bit one. +0 and pi are stored constants; a NaN comes back as
+    // its binary64 copy, the indefinite for everything else outside [-1, 1].
+    const std::uint64_t d = st_f64(x);
+    const auto exp = static_cast<std::int32_t>(d >> 52 & 0x7FF);
+    const bool fraction = (d << 12) != 0;
+    F80 result;
+    if (exp < 0x3FF) {
+        result = fpatan(sqrt(pc, mul(pc, add(pc, One, x), sub(pc, One, x))), x);
+    } else if (exp == 0x3FF && !fraction) {
+        if ((d >> 63) == 0) return Zero;
+        result = Pi;
+    } else {
+        return exp == 0x7FF && fraction ? ld_f64(d) : Indefinite;
+    }
+    // Its exit stores an inexact result as a double and reloads it, unless
+    // the control word is the default one, 53-bit nearest.
+    return pc == Precision::P53 ? result : ld_f64(st_f64(result));
+}
+
 }  // namespace reck2::x87

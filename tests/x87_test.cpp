@@ -22,6 +22,15 @@ constexpr F80 Indefinite{0xC000000000000000, 0xFFFF};
 constexpr F80 Inf{T, 0x7FFF};
 constexpr F80 NegZero{0, 0x8000};
 
+// fpatan as the hardware computed it for the operands ci_acos(0.5) passes at
+// PC24 and PC64 (the root of (1 + x)(1 - x) rounded at the precision).
+F80 fpatan_of_half(F80 y, F80 x) {
+    const F80 half = f(-1, T);
+    if (x == half && y == f(-1, 0xDDB3D70000000000)) return f(0, 0x860A91B0BB01D377);
+    if (x == half && y == f(-1, 0xDDB3D742C265539E)) return f(0, 0x860A91C16B9B2C23);
+    return Zero;
+}
+
 }  // namespace
 
 int main() {
@@ -104,6 +113,19 @@ int main() {
         RECK2_CHECK(t, cmp(F80{1, 0}, Zero) == Relation::Greater);
         RECK2_CHECK(t, cmp(neg(Inf), f(0, T, true)) == Relation::Less);
         RECK2_CHECK(t, cmp(One, F80{0xC000000000000000, 0x7FFF}) == Relation::Unordered);
+    });
+
+    suite.run("msvcrt _CIacos around fpatan", [](reck2::test::Suite& t) {
+        const F80 half = f(-1, T);
+        // The root at the precision, then the exit's binary64 rounding.
+        RECK2_CHECK(t, ci_acos(Precision::P24, half, fpatan_of_half) == f(0, 0x860A91B0BB01D000));
+        RECK2_CHECK(t, ci_acos(Precision::P64, half, fpatan_of_half) == f(0, 0x860A91C16B9B3000));
+        // Stored constants, classified on the binary64 copy of the argument.
+        RECK2_CHECK(t, ci_acos(Precision::P24, neg(One), fpatan_of_half) == f(1, 0xC90FDAA22168C000));
+        RECK2_CHECK(t, ci_acos(Precision::P53, neg(One), fpatan_of_half) == Pi);
+        RECK2_CHECK(t, ci_acos(Precision::P64, f(-1, ~0ull), fpatan_of_half) == Zero);
+        RECK2_CHECK(t, ci_acos(Precision::P64, F80{0xC000000000000123, 0x7FFF}, fpatan_of_half) == (F80{T | 1ull << 62, 0x7FFF}));
+        RECK2_CHECK(t, ci_acos(Precision::P64, f(1, T), fpatan_of_half) == Indefinite);
     });
 
     return suite.finish();
