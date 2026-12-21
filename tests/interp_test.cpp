@@ -15,6 +15,7 @@
 #include "reck2/program/edit.hpp"
 #include "reck2/program/flags.hpp"
 #include "reck2/program/program.hpp"
+#include "reck2/program/sort.hpp"
 #include "reck2/state/edits.hpp"
 #include "reck2/state/mirror.hpp"
 #include "reck2/state/store.hpp"
@@ -487,10 +488,12 @@ int main() {
                   vm.interp->request_activation(vm.script, true, true);
                   manager.begin_frame();
                   RECK2_CHECK(t, manager.begin_pass(0.0f) == std::vector<BehaviorId>{vm.script});
-                  // Appended 10, 20, 30 (bucket order), then XDeterministicQSort:
-                  // its selection sort moves the first of two equals to the end
-                  // (a stable sort gives 20, 10, 30).
-                  RECK2_CHECK(t, manager.objects() == (std::vector<std::uint32_t>{20, 30, 10}));
+                  // Appended 10, 20, 30 (bucket order), then the sort RECK2_SORT names:
+                  // XDeterministicQSort's selection sort moves the first of two equals
+                  // to the end; a stable sort gives 20, 10, 30.
+                  const bool original = reck2::program::sort_option_name() == "original";
+                  RECK2_CHECK(t, manager.objects() == (original ? std::vector<std::uint32_t>{20, 30, 10}
+                                                                : std::vector<std::uint32_t>{20, 10, 30}));
                   // The loop passes 20 and 30 (nothing active: RemoveObjectNextFrame), runs the script.
                   const std::optional<BehaviorId> first = manager.next_script();
                   RECK2_CHECK(t, first == vm.script);
