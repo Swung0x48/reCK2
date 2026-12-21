@@ -40,8 +40,8 @@ F80 ld_i32(std::int32_t value);
 F80 ld_i64(std::int64_t value);
 
 // Stores: rounded to nearest in the destination format (fst/fstp m32/m64,
-// fist/fistp m16/m32/m64). An integer store out of range or of a NaN gives the
-// integer indefinite (the most negative value).
+// fist/fistp m16/m32, fistp m64). An integer store out of range or of a NaN
+// gives the integer indefinite (the most negative value).
 std::uint32_t st_f32(F80 x);
 std::uint64_t st_f64(F80 x);
 std::int16_t st_i16(F80 x);
