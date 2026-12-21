@@ -11,6 +11,7 @@ reck2_add_test(lean_test)
 reck2_add_test(program_test)
 reck2_add_test(state_test)
 reck2_add_test(value_test)
+reck2_add_test(x87_test)
 
 # The oracle replay on the hand-written trace (tools/oracle-replay).
 add_executable(oracle_replay_test oracle_replay_test.cpp)
