@@ -8,7 +8,7 @@ CKBehavior	UseGraph		edit	block.set_kind
 CKBehavior	UseFunction		edit	block.set_kind
 CKBehavior	IsUsingFunction		sread	
 CKBehavior	IsTargetable		sread	
-CKBehavior	GetTarget		read	value of the target parameter
+CKBehavior	GetTarget		read	world.obj (W3): without a target parameter the owner (GetObject(m_Owner)); else the CK_ID in the target parameter's real source through CKContext::GetObject (0 without a source, so NULL), NULL unless CKIsChildClassOf(obj, TypeToClassID(target type)) (CKBehavior.cpp GetTarget); a source wider than a CK_ID: fatal (GetValue copies m_Size bytes into the 4-byte id, a stack overrun in CK); also called outside any gate by Set Cell's LOAD / ATTACH / EDITED callback (ArraySetElement.cpp ArraySetElementCallBack): the object it reaches must be known before the load message, else the block is not bound (graph-bytecode.md 8.6, W12)
 CKBehavior	UseTarget	CKBOOL Use = TRUE	edit	block.set_target
 CKBehavior	IsUsingTarget		sread	
 CKBehavior	GetTargetParameter		sread	
@@ -26,7 +26,7 @@ CKBehavior	IsActive		read	activation
 CKBehavior	Execute	float delta	exec	runs the behaviour
 CKBehavior	IsParentScriptActiveInScene	CKScene *scn	read	scene activity (world)
 CKBehavior	GetShortestDelay	CKBehavior *beh	sread	
-CKBehavior	GetOwner		sread	the world object of block.owner_object (Context::world_object, H9)
+CKBehavior	GetOwner		sread	the world object of block.owner_object (Context::world_object, H9); world.obj (W3): the handle built from the owner's object row, one per CK_ID; also called outside any gate by Switch On Message's LOAD / ATTACH callback, so the owner's row comes before the load message (graph-bytecode.md 8.6, W12)
 CKBehavior	GetParent		sread	
 CKBehavior	GetOwnerScript		sread	
 CKBehavior	InitFromPrototype	CKBehaviorPrototype *proto	edit	block.init; in the handle layer also the new objects' CK_IDs and rows and the output and local defaults (Context::init_from_prototype)
@@ -70,7 +70,7 @@ CKBehavior	ReplaceInputParameter	int pos, CKParameterIn *param	edit	param.replac
 CKBehavior	GetInputParameterCount		sread	(handle: src/ck/behavior.cpp)
 CKBehavior	GetInputParameterValue	int pos, void *buf	read	value (may evaluate an operation) (handle: src/ck/behavior.cpp)
 CKBehavior	GetInputParameterReadDataPtr	int pos	ptr	value (may evaluate an operation)
-CKBehavior	GetInputParameterObject	int pos	read	value (may evaluate an operation)
+CKBehavior	GetInputParameterObject	int pos	read	value of the real source (may evaluate an operation) as a CK_ID, then CKContext::GetObject; world.obj (W3); no source or an unset value gives 0, so NULL; a source wider than a CK_ID: fatal (GetValue copies m_Size bytes into the 4-byte id, a stack overrun in CK; CKBehavior.cpp GetInputParameterObject)
 CKBehavior	IsInputParameterEnabled	int pos	read	enabled bit
 CKBehavior	EnableInputParameter	int pos, CKBOOL enable	write	enabled bit
 CKBehavior	ExportOutputParameter	CKParameterOut *p	edit	param.export
@@ -86,8 +86,8 @@ CKBehavior	GetOutputParameterCount		sread	(handle: src/ck/behavior.cpp)
 CKBehavior	GetOutputParameterValue	int pos, void *buf	read	value (handle: through the parameter's GetValue)
 CKBehavior	SetOutputParameterValue	int pos, const void *buf, int size = 0	write	value (propagates to destinations) (handle: through the parameter's SetValue)
 CKBehavior	GetOutputParameterWriteDataPtr	int pos	ptr	value, no propagation
-CKBehavior	SetOutputParameterObject	int pos, CKObject *obj	write	value (propagates to destinations)
-CKBehavior	GetOutputParameterObject	int pos	read	value
+CKBehavior	SetOutputParameterObject	int pos, CKObject *obj	write	value (propagates to destinations): the object's CK_ID, 0 for NULL; world.obj (W3)
+CKBehavior	GetOutputParameterObject	int pos	read	value as a CK_ID, then CKContext::GetObject; world.obj (W3); a value wider than a CK_ID: fatal (GetValue copies m_Size bytes into the 4-byte id, a stack overrun in CK; CKBehavior.cpp GetOutputParameterObject)
 CKBehavior	IsOutputParameterEnabled	int pos	read	enabled bit
 CKBehavior	EnableOutputParameter	int pos, CKBOOL enable	write	enabled bit
 CKBehavior	SetInputParameterDefaultValue	CKParameterIn *pin, CKParameter *plink	write	value
@@ -102,10 +102,10 @@ CKBehavior	GetLocalParameterValue	int pos, void *buf	read	value (handle: through
 CKBehavior	SetLocalParameterValue	int pos, const void *buf, int size = 0	write	value (handle: through the parameter's SetValue)
 CKBehavior	GetLocalParameterWriteDataPtr	int pos	ptr	value, no propagation
 CKBehavior	GetLocalParameterReadDataPtr	int pos	ptr	value
-CKBehavior	GetLocalParameterObject	int pos	read	value
-CKBehavior	SetLocalParameterObject	int pos, CKObject *obj	write	value
+CKBehavior	GetLocalParameterObject	int pos	read	value as a CK_ID (first 4 bytes of a wider value, BallanceMMO engine change #21), then CKContext::GetObject; world.obj (W3)
+CKBehavior	SetLocalParameterObject	int pos, CKObject *obj	write	value: the object's CK_ID, 0 for NULL, zero-extended to a wider value (engine change #21); world.obj (W3)
 CKBehavior	IsLocalParameterSetting	int pos	sread	
-CKBehavior	Activate	CKBOOL Active = TRUE, CKBOOL breset = FALSE	write	activation
+CKBehavior	Activate	CKBOOL Active = TRUE, CKBOOL breset = FALSE	write	activation; on another script from a block (TT Extra) world.scene (W14): Reset first when breset or the whole flag word is 0 (CKBehavior.cpp Activate)
 CKBehavior	AddSubBehavior	CKBehavior *cbk	edit	block.add
 CKBehavior	RemoveSubBehavior	CKBehavior *cbk	edit	block.remove
 CKBehavior	RemoveSubBehavior	int pos	edit	block.remove
@@ -156,7 +156,7 @@ CKBehaviorLink	GetInitialActivationDelay		sread
 CKBehaviorLink	GetFlags		sread+read	RESERVED bit (program) + ACTIVATEDLASTFRAME (state)
 CKBehaviorLink	SetFlags	CKDWORD flags	edit+write	link.set_flags (program bits) + ACTIVATEDLASTFRAME (state)
 CKBehaviorLink	Cast	CKObject *iO	other	
-CKParameter	GetValueObject	CKBOOL update = TRUE	read	value (may evaluate an operation)
+CKParameter	GetValueObject	CKBOOL update = TRUE	read	value (may evaluate an operation); NULL when the value is shorter than a CK_ID, else its first 4 bytes through CKContext::GetObject (CKParameter.cpp GetValueObject); world.obj (W3)
 CKParameter	GetValue	void *buf, CKBOOL update = TRUE	read	value (may evaluate an operation) (handle: src/ck/parameter.cpp, value::Values)
 CKParameter	SetValue	const void *buf, int size = 0	write	value, no propagation here; only the CKParameterOut override propagates (handle: src/ck/parameter.cpp)
 CKParameter	CopyValue	CKParameter *param, CKBOOL UpdateParam = TRUE	write	value, no propagation here; only the CKParameterOut override propagates (handle: src/ck/parameter.cpp)
@@ -170,7 +170,7 @@ CKParameter	GetType		sread
 CKParameter	SetType	CKParameterType type	edit	param.set_type (state::set_param_type; Context::set_param_type, H9)
 CKParameter	GetGUID		sread	m_ParamType's GUID (field rule)
 CKParameter	SetGUID	CKGUID guid	edit	param.set_type through ParameterGuidToType (H9)
-CKParameter	GetParameterClassID		sread	
+CKParameter	GetParameterClassID		sread	the class (Cid) of m_ParamType, 0 without a type (CKParameter.cpp GetParameterClassID); Get Cell reads it (W5)
 CKParameter	SetOwner	CKObject *o	edit	set_owner
 CKParameter	GetOwner		sread	
 CKParameter	Enable	CKBOOL act = TRUE	write	enabled bit
@@ -234,9 +234,9 @@ CKParameterOperation	Cast	CKObject *iO	other
 (global)	CreateCKObjectDeclaration	CKSTRING Name	decl	declaration of a compiled block (src/ck/declaration.cpp)
 (global)	CreateCKBehaviorPrototype	CKSTRING Name	decl	prototype of a compiled block
 CKObject	CKObject	CKContext *Context, CKSTRING name = NULL	other	handle construction: m_Context, m_Name; m_ID from Context::behavior
-CKObject	GetClassID		other	class id constant
+CKObject	GetClassID		other	class id constant; a world handle's class is the class of its object row (W3), so Box Box, Proximity and Physicalize read the row through it
 CKObject	SetName	CKSTRING Name, CKBOOL shared = FALSE	edit	program::set_name on the handle's entry, then the field rule (Context::set_name, H9)
-CKBeObject	CKBeObject	CKContext *Context, CKSTRING name = NULL	other	world object handle (WorldObjectHandle, H9): no scripts, no messages, not waiting
+CKBeObject	CKBeObject	CKContext *Context, CKSTRING name = NULL	other	world object handle (WorldObjectHandle, H9): no scripts, no messages, not waiting; W3 builds the handle from the object row's class instead (one per CK_ID) and moves the messages and the waiting count into it; a trace without world records keeps the H9 handle
 CKBeObject	GetLastFrameMessageCount		sread	the messages the replay gave the world object (Context::set_last_frame_messages, H9)
 CKBeObject	GetLastFrameMessage	int pos	sread	the messages the replay gave the world object (H9)
 CKBeObject	SetAsWaitingForMessages	CKBOOL wait = TRUE	other	the world object's waiting count (H9)
@@ -294,3 +294,100 @@ CKParameterOperation	GetClassID		other	class id constant
 CKParameterManager	RegisterOperationType	CKGUID OpCode, CKSTRING name	other	the context's operation types (Context::add_operation_type)
 CKParameterManager	RegisterOperationFunction	CKGUID operation, CKGUID type_paramres, CKGUID type_param1, CKGUID type_param2, CK_PARAMETEROPERATION op	other	value::TypeRegistry::add_operation, the CK function kept by number (Context::add_operation_function)
 CKParameterManager	GetOperationFunction	CKGUID operation, CKGUID type_paramres, CKGUID type_param1, CKGUID type_param2	sread	value::TypeRegistry::find_operation, the CK function of the number
+CKObject	GetID		read	header inline m_ID (field rule); for a world handle the CK_ID of its object row (world.obj, W3)
+CKObject	GetName		ptr	header inline m_Name: program entries by the field rule (H9); a world handle's m_Name points at its object row's own string (world.obj, W3), valid while the row lives
+CKObject	GetCKContext		other	header inline m_Context
+CKObject	IsVisible		read	virtual; the header inline m_ObjectFlags & CK_OBJECT_VISIBLE answers for a non-entity world handle (the field rule keeps the display bits, W3); the render engine overrides it for entities as CKObject::IsVisible() && !IsHiddenByParent() (RCK3dEntity::IsVisible walks the parents' hide flags), so an entity handle makes it fatal (W4); no built caller (the only listed one is 2D Text's render callback); not on the inline_check list
+CKObject	Show	CK_OBJECT_SHOWOPTION show = CKSHOW	write	fatal (W3): no listed block shows a non-entity object; entities: CK3dEntity Show (W4)
+CKBeObject	GetScript	int pos	read	world.obj (W3 stores it, W14 is the first caller): the object row's script array, NULL out of range (CKBeObject.cpp GetScript reads m_ScriptArray, not the behaviour manager)
+CKBeObject	GetScriptCount		read	world.obj (W3 stores it, W14 is the first caller): length of the object row's script array
+CKBeObject	IsInGroup	CKGroup *group	read	fatal (W5): no listed block calls it
+CKMessage	GetMsgType		sread	header inline m_MessageType of a message the replay gave (H9)
+CKContext	GetObject	CK_ID ObjID	read	world.obj (W3): CK_ID 0 is always NULL, needs no record and is never unknown (ids are assigned from 1, slot 0 never holds an object: CKObjectManager.cpp RegisterObject, GetObject); otherwise a script entry's handle; else the world area: known gives its handle, known absent gives NULL, unknown is fatal (the gate refuses such calls first; load callbacks outside the gate: graph-bytecode.md 8.6); CK gives NULL only for an object that does not exist (CKContext::GetObject only forwards to CKObjectManager::GetObject, which returns m_Objects[id])
+CKContext	GetCurrentScene		read	world.scene (W14)
+CKContext	GetManagerByGuid	CKGUID guid	read	world.managers (W6): the VM's registered manager of the GUID, NULL when none (CKContext.cpp GetManagerByGuid)
+CKContext	RegisterNewManager	CKBaseManager *manager	other	world.managers (W6): inserts into the VM's manager table; a GUID already there keeps the first and returns CKERR_ALREADYPRESENT (CK also lists the new one as inactive); CK's sorted-list rebuild and OnCKInit on register are not done (CKContext.cpp RegisterNewManager)
+CKContext	OutputToConsoleEx	CKSTRING format, ...	other	fatal (exists); when TT Extra runs (W15) the same as OutputToConsole: nothing without an interface callback
+(global)	CKGetObject	CKContext *iCtx, CK_ID iID	read	CKContext::GetObject (world.obj, W3); its only listed caller, 2D Text's render callback, is not built
+(global)	CKIsChildClassOf	CK_CLASSID child, CK_CLASSID parent	sread	the existing class table (W3; CKGlobals.cpp CKIsChildClassOf)
+(global)	CKIsChildClassOf	CKObject *obj, CK_CLASSID parent	read	FALSE for NULL or parent 0, else the class of the object (its object row for a world object) against the class table (W3; CKGlobals.cpp CKIsChildClassOf)
+(global)	CKDestroyObject	CKObject *o, CKDWORD Flags = 0, CKDependencies *dep = NULL	edit	fatal (exists): the listed blocks call it only from their edit callbacks (SETTINGSEDITED, EDITED), which a run does not send; destroying world objects is outside N2
+CKParameterManager	TypeToClassID	CKParameterType type	sread	the registry's class (Cid) of a registered type, 0 otherwise (CKParameterManager.cpp TypeToClassID); GetTarget calls it (W3)
+CKObjectDeclaration	NeedManager	CKGUID Manager	decl	declaration field; nothing in reCK2 reads it; defined when Key Event (W12) or Box Box (W13) is built
+CKScene	Activate	CKSceneObject *o, CKBOOL Reset	write+exec	world.scene (W14): a behaviour goes to ActivateScript, a CKBeObject to ActivateBeObject (CKScene.cpp Activate); outside the current scene both only set the scene object's active bit; in it the sub-behaviour callbacks run before returning only when the activity actually changes; ActivateBeObject loads initial values only with Reset, CK_SCENEOBJECT_START_RESET and an object that was inactive in the current scene: fatal (TT Extra activates only scripts)
+CKScene	DeActivate	CKSceneObject *o	write+exec	world.scene (W14): ActivateScript / ActivateBeObject with activate FALSE; outside the current scene only the active bit is cleared; in it the DEACTIVATESCRIPT callbacks run before returning only for an object that was active (CKScene.cpp DeActivate, ActivateScript, ActivateBeObject)
+CKGroup	GetObjectCount		read	world.grp (W5): member count
+CKGroup	GetObject	int pos	read	world.grp (W5): the member's handle in member order, NULL out of range (CKGroup.cpp GetObject)
+CKGroup	GetCommonClassID		write	world.grp (W5): a cache-filling read: computes the common class (ComputeClassID) when its valid bit is clear, then returns it (CKGroup.cpp GetCommonClassID)
+CKDataArray	GetElement	size_t i, size_t c	ptr	world.arr (W5): pointer to the cell's full CKUINTPTR word in the row buffer, NULL out of range (CKDataArray.cpp GetElement); valid while the row exists (row order changes when rows are added, removed or sorted)
+CKDataArray	GetColumnType	int c	read	world.arr (W5): the column's CK_ARRAYTYPE, 0 out of range
+CKDataArray	GetColumnCount		read	world.arr (W5)
+CKDataArray	GetRowCount		read	world.arr (W5)
+CKDataArray	GetRow	int n	ptr	world.arr (W5): the row buffer, NULL out of range; lifetime as GetElement
+CKDataArray	SetElementValue	int i, int c, void *value, int size = 0	write	world.arr (W5): int, float and object cells take 4 bytes zero-extended to the word, 0 for a NULL value; a string cell owns a CKStrdup copy, so "" is a non-null owned "", and the word is 0 only for a NULL value; parameter cells are refused by the gate; a write to the sort column clears m_Order (CKDataArray.cpp SetElementValue)
+CKDataArray	SetElementValueFromParameter	int i, int c, CKParameter *pout	write	world.arr (W5): int, float and object cells take the first 4 bytes of pout's read pointer zero-extended, and stay as they were when that pointer is NULL; a string cell takes GetStringValue into an owned string when the string length is above 0 (a String parameter holding "" has length 1, CKStringStringFunc returns GetDataSize, so it gives a non-null owned ""), and the word 0 only for length 0 (no string function or no data); parameter cells (CopyValue) are refused by the gate; a write to the sort column clears m_Order (CKDataArray.cpp SetElementValueFromParameter)
+CKDataArray	SetElementStringValue	int i, int c, CKSTRING svalue	write	world.arr (W5): the integer path stores static_cast<CKUINTPTR>(atoi(svalue)), sign-extended on 64-bit; a string cell owns a CKStrdup copy ("" stays a non-null owned ""); it does not clear m_Order; on the key column it searches (FindRow), and on an object column it looks the object up by name (GetObjectByName) and returns FALSE: both fatal (W5) (CKDataArray.cpp SetElementStringValue); no listed block calls it
+CK3dEntity	GetPosition	VxVector *Pos, CK3dEntity *Ref = NULL	read	world.ent (W4): no Ref: world matrix row 3; Ref is the parent (pointer compare): local matrix row 3; any other Ref: fatal, CK goes through Ref->InverseTransform, which fills Ref's inverse (render engine RCK3dEntity::GetPosition)
+CK3dEntity	SetPosition	const VxVector *Pos, CK3dEntity *Ref = NULL, CKBOOL KeepChildren = FALSE	write	world.ent (W4): world matrix row 3 = Pos, or Ref->Transform(Pos) for any Ref, parent or not; then WorldPositionChanged(KeepChildren) (render engine RCK3dEntity::SetPosition; graph-bytecode.md 8.6)
+CK3dEntity	GetWorldMatrix		ptr	world.ent (W4): const reference to the record's world matrix; address fixed for the record's life, value valid until the entity next moves
+CK3dEntity	GetLocalMatrix		ptr	world.ent (W4): as GetWorldMatrix, the local matrix (Physicalize's read is not built)
+CK3dEntity	GetInverseWorldMatrix		ptr+write	world.ent (W4): a cache-filling read: with the valid bit clear sets it and computes the full inverse through the world arithmetic seam; then a const reference with GetWorldMatrix's lifetime
+CK3dEntity	Transform	VxVector *Dest, const VxVector *Src, CK3dEntity *Ref = NULL	read	world.ent (W4): no Ref: world matrix times Src through the seam; with a Ref: fatal, no listed caller (it would fill Ref's inverse)
+CK3dEntity	InverseTransform	VxVector *Dest, const VxVector *Src, CK3dEntity *Ref = NULL	write	fatal (W4): reached only through GetPosition with a non-parent Ref (Set Dynamic Position with a coordinate system), which the gate refuses; it fills the inverse
+CK3dEntity	GetParent		read	world.ent (W4): handle of the parent CK_ID, NULL without a parent
+CK3dEntity	GetChildrenCount		read	world.ent (W4)
+CK3dEntity	GetChild	int pos	read	world.ent (W4): handle of the child at pos in child order; out of range: fatal (undefined in CK: RCK3dEntity::GetChild indexes m_Children without a check)
+CK3dEntity	SetWorldMatrix	const VxMatrix &Mat, CKBOOL KeepChildren = FALSE	write	fatal (W4): no listed block calls it; physics writes back through it and arrives as an outside write record; N6 makes it real for physics
+CK3dEntity	SetLocalMatrix	const VxMatrix &Mat, CKBOOL KeepChildren = FALSE	write	fatal (W4): no listed block calls it
+CK3dEntity	GetMoveableFlags		read	fatal (W4): no listed block reads the moveable flags (grep of the block sources)
+CK3dEntity	GetCurrentMesh		read	world.ent (W7): handle of the current mesh CK_ID; the box gate reads the record; its only listed block caller, Physicalize's attach callback, is not built
+CK3dEntity	GetBoundingBox	CKBOOL Local = FALSE	ptr+write	world.ent (W7): a cache-filling read: UpdateBox (graph-bytecode.md 8.6), then a const reference to the local or world box, address fixed for the record's life, value valid until the next box update
+CK3dEntity	GetHierarchicalBox	CKBOOL Local = FALSE	ptr+write	fatal (W7): merges the scene graph's child boxes; the Box Box gate requires hierarchy flag 0
+CK3dEntity	GetBaryCenter	VxVector *Pos	write	fatal (W4): Proximity's barycentre path only, which the gate keeps off; needs mesh data
+CK3dEntity	Show	CK_OBJECT_SHOWOPTION show = CKSHOW	write	world.ent (W4): CKObject::Show on the object flags, then the moveable VISIBLE / HIERARCHICALHIDE bits (render engine RCK3dEntity::Show, graph-bytecode.md 8.6); the scene-graph notice is render-only
+CKCharacter	GetRootBodyPart		read	fatal (W7): Box Box on a character is refused by the gate (class from the object row)
+CKInputManager	IsKeyDown	CKDWORD iKey, CKDWORD *oStamp = NULL	read	world.key (W6): KS_PRESSED in the key's byte fed before the call (feed only); a non-NULL oStamp is fatal (Key Event passes none)
+CKCollisionManager	BoxBoxIntersection	CK3dEntity *ent1, CKBOOL hiera1, CKBOOL local1, CK3dEntity *ent2, CKBOOL hiera2, CKBOOL local2	write	world.ent (W7): reCK2's collision subset under the collision manager GUID; with local1 = local2 = TRUE (Box Box) GetWorldMatrix and GetBoundingBox(TRUE) of both, then VxIntersect::OBBOBB (Collision/CKCollisionManager_AdvancedIntersectionFunctions.cpp); characters and hierarchy flags gated; every other member fatal
+CKBaseManager	CKBaseManager	CKContext *Context, CKGUID guid, CKSTRING Name	other	world.managers (W6): constructor and destructor as CKBaseManager.cpp; reCK2 has no sorted manager lists
+TimeManager	TimeManager	CKContext *ctx	other	world.ttime (W6): TT_Toolbox_RT/TimeManager.cpp compiled as is, one per VM: RegisterNewManager, m_Timing true, m_Time 0
+TimeManager	GetManager	CKContext *context	read	world.managers (W6): GetManagerByGuid(TT_TIME_MANAGER_GUID) (TimeManager.h inline)
+TimeManager	Reset		write	world.ttime (W6): m_Timing = true, m_Time = 0 (TimeManager.h inline); the store owns both fields: written into the manager before a real TT_Timer / TT Get Time call, read back after
+TimeManager	Pause		write	world.ttime (W6): m_Timing = false
+TimeManager	Play		write	world.ttime (W6): m_Timing = true
+TimeManager	Now		read	world.ttime (W6): m_Time
+TimeManager	Elapse	float delta	write	world.ttime (W6): m_Time += delta only while m_Timing
+(VxMath)	Vx3DMatrixFromRotation	VxMatrix &ResultMat, const VxVector &Vector, float Angle	other	compiled with the block (header inline; cosf, sinf of the export build's C runtime); outside the world arithmetic seam; no state
+(VxMath)	Vx3DRotateVector	VxVector *ResultVector, const VxMatrix &Mat, const VxVector *Vector	other	compiled with the block (header inline); outside the seam; no state
+(VxMath)	VxVector::Magnitude		other	compiled with the block (header inline, sqrt); no state
+(VxMath)	SquareMagnitude	const VxVector &v	other	compiled with the block (header inline); no state
+(VxMath)	VxVector::Normalize		other	compiled with the block (header inline); no state
+(VxMath)	VxVector::Set	float x, float y, float z	other	compiled with the block (header inline); no state
+(VxMath)	VxIntersect::OBBOBB	const VxOBB &box1, const VxOBB &box2	other	out of line behind VxMath's dispatch table, called by the collision subset (VxOBB built inline from box and matrix); which table (scalar or SIMD) W7 settles from the export build's link mode
+CKIpionManager	GetManager	CKContext *context	read	not built: Physicalize stays on its record in N2 (physics interface: graph-bytecode.md 8.6, N6)
+CKIpionManager	GetEnvironment		read	not built: Physicalize stays on its record in N2
+CKIpionManager	GetPhysicsObject	CK3dEntity *entity, CKBOOL logging = FALSE	read	not built: Physicalize stays on its record in N2
+CKIpionManager	KeepsBodyOf	CK_ID id	read	not built: Physicalize stays on its record in N2
+CKIpionManager	UpdateObjectWorldMatrix	IVP_Real_Object *obj	write	not built: Physicalize stays on its record in N2; physics writes back through SetWorldMatrix, an outside write record
+CKIpionManager	CreatePhysicsObjectOnParameters	CK3dEntity *target, int convexCount, CKMesh **convexes, ...	write	not built: Physicalize stays on its record in N2; reads the target's local matrix, name, ID and meshes (hull builders not read)
+CKIpionManager	OwnMaterial	CK3dEntity *owner, IVP_Material *material	write	not built: Physicalize stays on its record in N2
+CKIpionManager	NotifyScriptWakeup	IVP_Real_Object *object	write	not built: Physicalize stays on its record in N2
+IVP_Real_Object	delete_silently		write	not built: Physicalize stays on its record in N2
+CKRenderObject	AddPostRenderCallBack	CK_RENDEROBJECT_CALLBACK Function, void *Argument, CKBOOL Temp = FALSE	write	not built: 2D Text stays on its record (render callback, presentation)
+CK2dEntity	GetRect	VxRect &rect	read	not built: 2D Text's render callback (presentation)
+CK2dEntity	GetFlags		read	not built: 2D Text's render callback
+CK2dEntity	IsRatioOffset		read	not built: 2D Text's render callback
+CK2dEntity	GetParent		read	not built: 2D Text's render callback
+CK2dEntity	IsClippedToCamera		read	not built: 2D Text's render callback
+CK2dEntity	GetExtents	VxRect &srcrect, VxRect &rect	read	not built: 2D Text's render callback
+CKRenderContext	GetViewRect	VxRect &rect	read	not built: 2D Text's render callback
+CKRenderContext	GetWindowRect	VxRect &rect, CKBOOL ScreenRelative = FALSE	read	not built: 2D Text's render callback
+CKRenderContext	SetViewRect	VxRect &rect	write	not built: 2D Text's render callback
+CKRenderContext	GetState	VXRENDERSTATETYPE State	read	not built: 2D Text's render callback
+CKRenderContext	SetState	VXRENDERSTATETYPE State, CKDWORD Value	write	not built: 2D Text's render callback
+CKRenderContext	GetFogMode		read	not built: 2D Text's render callback
+CKFontManager	GetFont	unsigned int fontIndex	read	not built: 2D Text's render callback (the callback also writes m_VersionUpdate and the shared font's fields)
+CKFontManager	DrawText	CK_ID entity, int fontIndex, CKSTRING string, Vx2DVector scale, CKDWORD startColor, CKDWORD endColor, int align, VxRect textZone, CKMaterial *mat, int textFlags	write	not built: 2D Text's render callback
+CKTextureFont	DrawCKText	CKRenderContext *dev, CKBeObject *obj, CKSTRING string, int align, VxRect &textZone, CKMaterial *mat, int options, CKBOOL reallyDraw	write	not built: 2D Text's render callback
+(VxMath)	VxRect::Clip	const VxRect &cliprect	other	not built: 2D Text's render callback
+(VxMath)	VxRect::Translate	const Vx2DVector &t	other	not built: 2D Text's render callback
+(VxMath)	VxRect::GetTopLeft		other	not built: 2D Text's render callback

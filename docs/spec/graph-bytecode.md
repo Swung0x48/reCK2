@@ -325,6 +325,12 @@ IO      io.add / io.remove / io.replace / io.set_type
 
 S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBehaviorLink::SetFlags` / `GetFlags` 从“写状态 / 读状态”改成“混在一起”（前者写 IO 的方向位，`CKBehaviorIO.cpp:138-143`；后者清掉链接掩码的两位再把整个参数或进去，`CKBehaviorLink.h:105-109`；两者都会改到程序位）；`CKParameter::MessageDeleteAfterUse` 从“其它”改成“写状态”（它只写用后删除位，§2 已把这一位算作状态）；`CKBehavior::SetFlags` / `ModifyFlags` 的去向写成 `block.set_flags`。其余 77 个编辑类接口的去向和实现一致。
 
+第四轮 W1（N2 的规格，[`../impl/n2-world.md`](../impl/n2-world.md)）给 N2 前几个块调用的每个成员加了一行，或在已有的行的去向里写上世界的那一半。范围是计划读者报告里十二个块的调用表（TT Scaleable Proximity、TT Extra、TT Set Dynamic Position、Get Nearest In Group、Box Box Intersection、Physicalize、Key Event、Get Cell、Set Cell、TT_Timer、Switch On Message、2D Text 和它的渲染回调），加上 TT Get Time、TT 工具箱的时间管理器和碰撞管理器的 `BoxBoxIntersection`。和 H3 的规则不同，**这些行写的是计划，不说明已经实现**，有意砍掉的成员也有一行。种类照设计文档 §5 的分类用原有的词：`read` 第 3 类，`write` 第 2 类（会填懒缓存的读也是），`ptr` 第 4 类，带同步回调的 `write+exec`，`ptr+write` 是交出引用又会填懒缓存的读。新行的去向以下面几种写法之一开头；头文件内联（`GetID`、`GetName`、`GetMsgType`……）、只转给另一行的函数（`CKGetObject`、`TypeToClassID`……）和改过的已有行用普通的描述，括号里写步骤：
+- `world.<族> (W<n>):` 由那一步实现，族名就是 §8.6 的族名（`obj`、`ent`、`mesh`、`grp`、`arr`、`key`、`ttime`，另有激活账本 `scene` 和每个 VM 的管理器表 `managers`）；第 4 类的行写明钉住的期限。
+- `fatal (W<n>):` 那一步给它中止的定义，后面是理由（没有列出的块调用、门挡住的路径、这一轮不做的族）。`fatal (exists):` 是 `src/ck/fatal_stubs.cpp` 里已有的中止，这一轮不动它。
+- `not built:` 调用它的块这一轮一直由记录回答（Physicalize、2D Text），reCK2 不提供它。
+- 第一列 `(VxMath)` 的行是块和插件单元自己编进去的 VxMath 运算（头文件内联或 VxMath 源码），没有状态，不经世界算术接缝（§8.6）。
+
 几处要注意的：
 
 - **读参数的值可能触发求值。** 来源是参数运算的输出时，`GetValue`、`GetReadDataPtr` 会先算一遍运算并写它的去向。所以这几个“读”接口在这种来源上等于一次执行，次数和顺序都是语义。
@@ -332,7 +338,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - **优先级算程序。** `SetPriority` 会改变调度顺序，优化时对栈顺序做的证明依赖它，所以算一次编辑。
 - **`Replace*` 和 `Export*`** 是把已有的 IO 或参数对象换进、挂到别处，对应 `io.replace`、`param.replace`、`param.export`。它们在运行时是否真的被调用，N0 的计数里没有单独看。
 - **裸指针 9 个**：参数的读指针和写指针，以及 `CKBehavior` 上按位置取的几个。规则见设计文档 §5。
-- **这张表不是全部接口面。** 还缺三类，都还没有归类：
+- **这张表不是全部接口面。** 还缺三类，都还没有归类（N2 前几个块用到的那几个已经有行，见上）：
   - 从 `CKObject` 继承来的：名字的读写、对象编号、`GetObjectFlags` / `ModifyObjectFlags`。**对象标志字是第二个“程序位和状态位混在一起”的字**：IO 的活跃位、输入参数的禁用位和共享位、输出参数的“是运算输出”“是设置”都存在里面。
   - 生命周期：context 上的创建、销毁、复制，`CKBeObject` 上的 `AddScript` / `RemoveScript` / `RemoveAllScripts`，以及各类自己的 `Load` / `Save` / `Copy` / `PreDelete`。创建会分配对象编号，而编号的分配顺序是必须照原样保留的语义。
   - 管理器上和脚本有关的接口（行为管理器、参数管理器的类型和运算注册）。
@@ -489,13 +495,134 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - 没做的（还没有调用者）：`CKBehaviorManager::AddObject`、`RemoveAllObjects`、`CKBeObject::SetPriority` 里的重排、`SequenceDeleted`、角色（`CKCharacter` 的 `ProcessAnimation`，以及角色不被 `RemoveObjectNextFrame`：管理器不知道对象的类）、性能统计。
 - **CK 里没定义、这里定下的**：两轮当中脚本列表被改，按位置读（激活轮每次重读个数，执行循环每个对象取一次）；对象列表也按位置读，CK 的迭代器在数组重新分配之后悬空。
 
+### 8.6 世界区（第四轮 N2 的规格，W1）
+
+脚本看得见、又不在程序条目里的状态：世界对象、实体变换、包围盒、组、数组、按键、TT 工具箱的时间。这一节是 [`../impl/n2-world.md`](../impl/n2-world.md) 定下的规则；每条后面的 W 号是实现它的步骤，W1 只有文档。每个成员的去向在 [`ck-api-map.tsv`](ck-api-map.tsv)（§7 说明写法）。依据：钉住的 CK2（`18ad761`）、积木块（`a9eb5d1`）、VxMath（`3c0fff4`）；实体的规则在 Ballanced 的渲染引擎里（`Source/RenderEngine/src/CK3dEntity.cpp`、`CKRenderManager.cpp`；Ballanced `c7e22e0` 里的渲染引擎是它自己的仓库，在 `3e3c2db`），它不是 reCK2 的输入，下面只写文件和函数名，不写行号。
+
+**住在哪。**
+- 世界区是 `state::Store` 的成员，按 `CK_ID` 索引，每个 VM 一份，没有全局。记录放在只在末尾增长的容器里，交出去的地址在记录的一生里不动（和 §8.1 参数值同一条地址规则）。`Store::restore` 和 `==` 覆盖它；世界区自己定义拷贝和 `==`：字符串按内容比、深拷贝。容器和索引的具体形式由实现定。
+- 世界对象不是程序的种类：不进编码、镜像和精简码。脚本条目仍在 `vm::ObjectTable`。
+- 这一轮世界对象连同编号都来自轨迹：reCK2 不建、不删世界对象（编号按 CK 的顺序回收不在这一轮）。
+
+**`CK_ID` 的三种状态。** **有**（有对象行）、**确知没有**（轨迹写了它不存在或已删除）、**不知道**（没有记录）。**`CK_ID` 0 不在三种之列：它永远是 NULL，不要记录，从不是“不知道”**：CK 的编号从 1 开始分配，0 号槽从不放对象（`CKObjectManager.cpp` `RegisterObject`、`GetObject`）。没连来源的目标参数、没设的对象参数、对象列里的 0、Nearest 经 `SetOutputParameterObject` 写出的 NULL 都走这条；今天的 `Context::world_object` 对 0 已经给 NULL。`CKContext::GetObject` 先查脚本条目，再查世界区：有就给把手，确知没有给 NULL，不知道是致命错误。CK 只对不存在的对象给 NULL（`CKContext::GetObject` 只转给 `CKObjectManager::GetObject`，后者返回 `m_Objects[id]`），所以“不知道”不能当 NULL：重放的门在调用之前从世界区算出可达的对象，有“不知道”的就不真跑（门原因“世界没记录”）；调用中途的致命只是后备。
+
+**门外的回调读世界（W12 实现）。** 门只管调用。重放在 0 号过之后给编译进来的原型的每个新块发 `CKM_BEHAVIORLOAD`，重建时再发一次，这些不经过门。列出的块里有两个的载入回调碰世界：
+- Set Cell：收到 `CKM_BEHAVIORLOAD` / `ATTACH` / `EDITED` 时取 `GetTarget`，不是 NULL 才删掉位置 3 以后的输入参数（`ArraySetElement.cpp` `ArraySetElementCallBack`）。NULL 和有对象的结果不同（一个改程序，一个不改），所以这里“不知道”也不能当 NULL。
+- Switch On Message（今天已编进来）：`LOAD` / `ATTACH` 时取 `GetOwner`，不是 NULL 就 `SetAsWaitingForMessages(TRUE)`（`SwitchOnMessage.cpp` `SwitchOnMessageCallBack`，H9 的等消息计数）。
+
+规则：载入回调能读到的对象（Set Cell 的目标：目标参数真来源里的 `CK_ID`，没有目标参数时是所有者；Switch On Message 的所有者）在发载入消息之前必须是“有”或“确知没有”（或 0）。带世界记录的轨迹要保证这一点：这些对象的对象行写在重放发载入消息的那一点之前（见下面 `wobj`，W8 定位置）。仍不满足的块不绑定、不发载入消息，它的调用由记录回答，和 reCK2 没编进来的原型一样。没有世界记录的轨迹上 Set Cell 一律不绑定；Switch On Message 照 H9 不变（所有者是普通的 `CKBeObject` 把手）。别的列出的块（grep 了每个块源码里的 `case CKM_` 和 `SetBehaviorCallbackFct`）：TT_Timer、TT Get Time、Set Dynamic Position、Get Nearest In Group、Box Box 没有回调；Key Event、Get Cell 只处理 `EDITED`，Proximity 只处理 `SETTINGSEDITED`；TT Extra 的 `ATTACH` / `LOAD` 只写自己的局部参数（`Extra.cpp` `ExtraCallBack`）；Physicalize 的 `ATTACH` 和 2D Text 的 `LOAD` 回调属于不编进来的块，收不到载入消息。
+
+**把手。**
+- 一个 `CK_ID` 一生只有一个把手，放在 `Context` 里，分配一次、地址不动。理由：TT Extra 跨帧拿着实体的裸指针；渲染引擎的 `RCK3dEntity::GetPosition` 用指针比较 `Ref == m_Parent`。
+- 把手的 C++ 类由对象行的类定。带世界记录的轨迹在第一次用到一个 `CK_ID` 之前给出它的对象行；对“不知道”的 `CK_ID` 要把手是致命的，没有普通 `CKBeObject` 的退路。已经有把手的 `CK_ID` 后来来了类不同的对象行：重放报问题，这个 `CK_ID` 不再交给真块。
+- 没有世界记录的轨迹（W8 之前的全部）照第二轮 H9 不变：所有者是普通的 `CKBeObject` 把手，需求位里带世界族的块一律由门挡住。H9 的上一帧消息和等消息计数搬进按类建的把手（W3）。
+- 字段规则（`src/ck/handles.hpp` 头注释）给世界把手保留三样头文件内联要读的字段：`m_ID`、指向对象行字符串的 `m_Name`、`m_ObjectFlags` 的显示位（`CK_OBJECT_VISIBLE`、`CK_OBJECT_HIERACHICALHIDE`）。`inline_check.cmake` 加 `IsHierarchicallyHide`（非虚的内联）。`IsVisible` 是虚函数，渲染引擎给实体覆盖成 `CKObject::IsVisible() && !IsHiddenByParent()`（`RCK3dEntity::IsVisible`，要走父的隐藏位），所以对实体不是读一个字段；列出的源码里它唯一的调用者是 2D Text 的渲染回调，不编进来。实体把手（W4）把它覆盖成致命，直到有调用者；非实体的世界把手用头文件的内联。其余成员读写世界区；没实现的成员中止，在 `ck-api-map.tsv` 有一行。
+
+**每一族的记录。** 第一列也是轨迹里世界记录的族名（见下面“轨迹里的世界记录”）。
+
+| 族 | 记录 | 步骤 |
+|---|---|---|
+| `obj` 对象行 | 三种状态之一；“有”的带类号、名字（自己的字符串）、对象标志、脚本数组（有序的脚本 `CK_ID`） | W3 |
+| `ent` 实体 | 局部、世界、逆世界三个 `VxMatrix`（16 字节对齐）；可动标志字；父 `CK_ID`、有序的子 `CK_ID`；当前网格 `CK_ID`；有没有蒙皮（只读）；W7 加局部盒、世界盒 | W4、W7 |
+| `mesh` 网格 | 局部盒和 `VXMESH_BOUNDINGUPTODATE` 位，按网格 `CK_ID`，**只喂** | W7 |
+| `grp` 组 | 有序的成员 `CK_ID`；共同类号和它的有效位 | W5 |
+| `arr` 数组 | 格式（每列名字、`CK_ARRAYTYPE`、参数 GUID）；有序的行，每行一段 `CKUINTPTR` 字；键列；排序缓存 `m_Order`、`m_ColumnIndex`；字符串单元格的字符串 | W5 |
+| `key` 按键 | 调用前喂进来的那个键的字节，**只喂** | W6 |
+| `ttime` TT 时间 | TT 工具箱时间管理器的 `m_Timing`、`m_Time` | W6 |
+
+行为管理器的状态（§8.5 的对象列表、下一帧计数表）在 W14 搬进世界区，那是第一个需要它可恢复的步骤。
+
+**对象行（W3）。** `GetScript`、`GetScriptCount` 读对象自己的脚本数组（`CKBeObject.cpp` `GetScript` 读 `m_ScriptArray`，不是行为管理器的表）。`GetName` 指向行里的字符串，行在它就在。`CKIsChildClassOf` 用已有的类表，对象的类取自对象行。`CKBehavior::GetTarget` 没有目标参数时给所有者；有目标参数时取它真来源里的 `CK_ID` 经 `GetObject`，对象不是 `CKParameterManager::TypeToClassID(目标类型)` 的子类就给 NULL（`CKBehavior.cpp` `GetTarget`）。参数取对象的成员（`GetInputParameterObject`、`Get/SetOutputParameterObject`、`Get/SetLocalParameterObject`、`CKParameter::GetValueObject`）：对象参数本来就存 `CK_ID`，只是把它映射成把手。
+
+**实体（W4）。** 照渲染引擎的 `RCK3dEntity`：
+- **读。** `GetPosition(p, ref)`：没有参考系给世界矩阵第 3 行；参考系是父（指针比较）给局部矩阵第 3 行；别的参考系致命（CK 走参考系的 `InverseTransform`，会懒填参考系的逆矩阵）。`GetWorldMatrix`、`GetLocalMatrix` 交出 `const` 引用。`GetInverseWorldMatrix`：有效位（`VX_MOVEABLE_INVERSEWORLDMATVALID`）清着时置位并做完整求逆，再交出引用（`RCK3dEntity::GetInverseWorldMatrix`）。`Transform(dst, src)` 不带参考系：世界矩阵乘向量；带参考系的致命（会懒填参考系的逆矩阵，列出的块没有这样调的）。`GetParent`、`GetChildrenCount`、`GetChild(i)`：CK 的 `GetChild` 不查位置（`RCK3dEntity::GetChild` 直接取 `m_Children[pos]`）。**CK 里没定义、这里定下的**：越界致命。
+- **写。** `SetPosition(p, ref, keepChildren)`：没有参考系时把 `p` 拷进世界矩阵第 3 行；有参考系时不管是不是父，一律 `ref->Transform(p)` 写进世界矩阵第 3 行；然后 `WorldPositionChanged(keepChildren)`（`RCK3dEntity::SetPosition`）。
+- **三个传播函数**（`RCK3dEntity::WorldMatrixChanged`、`LocalMatrixChanged`、`WorldPositionChanged`），照源码一步一步做：
+  1. 清 `UPTODATE`、`WORLDALIGNED`；`WorldMatrixChanged`、`LocalMatrixChanged` 还清逆矩阵有效位，`WorldPositionChanged` 不清。
+  2. `HASMOVED` 已置位时清 `RESERVED2`；否则置 `HASMOVED`（CK 同时把实体推进渲染管理器的“动过的实体”表）。
+  3. `WorldMatrixChanged`、`WorldPositionChanged`：有父时局部矩阵 = 父的逆世界矩阵 · 世界矩阵（**父的逆矩阵是懒读：它会填父的缓存**），没有父时局部 = 世界。`LocalMatrixChanged`：有父时世界 = 父的世界矩阵 · 局部，没有父时世界 = 局部。
+  4. 只在 `WorldPositionChanged`：逆矩阵有效时只补逆矩阵的平移行（`inv[3][j] = -(inv[0][j]·t.x + inv[1][j]·t.y + inv[2][j]·t.z)`，`t` 是世界矩阵第 3 行）。这是状态库这边唯一手抄的浮点式子，运算次序照源码，写在它的出处旁边。
+  5. 子按子的次序，跳过带 `VX_MOVEABLE_DONTUPDATEFROMPARENT` 的子（它的子树也就走不到）：`keepChildren` 为真时先懒填自己的逆矩阵，每个子的局部 = 自己的逆世界矩阵 · 子的世界矩阵（不递归）；否则对每个子 `LocalMatrixChanged(FALSE, FALSE)`（递归到整棵子树）。
+- **`Show(show)`**（`RCK3dEntity::Show`）：先做 `CKObject::Show`（对象标志清 `VISIBLE` 和 `HIERACHICALHIDE`，`show == CKSHOW` 时置 `VISIBLE`，`show == CKHIERARCHICALHIDE` 时置 `HIERACHICALHIDE`，`CKObject.cpp` `Show`），再写可动标志：清 `HIERARCHICALHIDE`；`show & CKSHOW` 时置 `VISIBLE`，否则清 `VISIBLE`，并且 `show & CKHIERARCHICALHIDE` 时置 `HIERARCHICALHIDE`。通知场景图那一步只属于渲染。（计划写的是“照 `ModifyMoveableFlags` 的同步规则”；Ballanced 的 `Show` 不经 `ModifyMoveableFlags`，直接写两个字，这里照 `Show` 写。）
+- **逆矩阵是状态，不是缓存。** 增量补丁和完整求逆是不同的算术；矩阵奇异（`|det| < EPSILON`）时完整求逆给单位阵（VxMatrix.inl 的标量分支，SSE 分支 `VxSIMDInverseAffineMatrix` 同一规则），补丁却写进取负的平移。所以动的那一刻有效位是什么会改变以后的位：逆矩阵和有效位都在记录里，都比较。
+- **`HASMOVED` / `RESERVED2` 不建模、不比较。** 传播函数照源码置它们，比较时屏蔽这两位。理由：列出的块没有一个读可动标志；这两位由渲染管理器的“动过的实体”表决定，而那张表可以含同一个实体两次（`AddMovedEntity` 不查重，`Load` 经 `SetMoveableFlags` 清 `HASMOVED` 却不把实体移出表），只靠实体标志复现不了。
+- **钉住**（第 4 类）：三个矩阵的引用地址在记录的一生里不动，值到实体下一次动之前有效。
+- **砍掉的**（这一轮致命，门挡住能挡的路径）：`GetPosition` 的第三个分支、`InverseTransform`、`SetWorldMatrix`、`SetLocalMatrix`、`GetMoveableFlags`、`GetBaryCenter`（Proximity 的重心路径）。
+
+**包围盒（W7）。** `GetBoundingBox(local)` 先做 `UpdateBox`，再交出局部盒或世界盒的引用（第 2 + 4 类，值到下一次更新盒之前有效）。`UpdateBox`（`RCK3dEntity::UpdateBox`）：
+- `USERBOX` 置位：置 `BOXVALID`，世界盒 = 局部盒经世界矩阵 `TransformFrom`。
+- 有网格，而且实体的 `UPTODATE` 清着**或**网格的 `VXMESH_BOUNDINGUPTODATE` 清着：置 `BOXVALID`；局部盒 = 网格的局部盒（有蒙皮时再并上骨骼盒）；世界盒 = `TransformFrom`；置 `UPTODATE`。否则什么都不做。
+- 没有网格：世界盒的最小、最大都取世界矩阵的平移，局部盒清零，清 `BOXVALID`。这是拷贝，不是算术。
+- 网格行只喂：网格的盒在位清着时是从顶点重算的懒填，reCK2 没有顶点；网格又是共享的。所以 Box Box 只在两个实体各自满足其一时真跑：`USERBOX` 置位；有网格、调用前读里网格位置位、没有蒙皮；没有网格。否则由记录回答（门原因“网格边界没记录”）。层级盒（`GetHierarchicalBox`）、角色、蒙皮由门挡住，成员致命。
+- 碰撞子集：reCK2 的 `CKCollisionManager` 只实现 `BoxBoxIntersection`（Box Box 给两个 `local` 都是 TRUE：两个世界矩阵和 `GetBoundingBox(TRUE)`，再 `VxIntersect::OBBOBB`），登记在碰撞管理器的 GUID 下，其余成员致命。`OBBOBB` 走 VxMath 的分派表，用哪张表在 W7 照导出构建的链接方式定。
+
+**组（W5）。** `GetObjectCount`、`GetObject(i)`（越界给 NULL，`CKGroup.cpp` `GetObject`）、`GetCommonClassID`（有效位清着时先 `ComputeClassID`：会填缓存的读，第 2 类）。块只经导出的非内联函数碰组的字段，所以内部存 `CK_ID`。成员次序是语义：Get Nearest In Group 用严格的 `<`，相等时留第一个；成员没有记录时它的 `CKIsChildClassOf` 会把成员悄悄跳过，所以门要求每个成员是“有”或“确知没有”。`IsInGroup` 这一轮致命。
+
+**数组（W5）。**
+- 每个单元格存完整的 `CKUINTPTR` 字（x86 上 4 字节，x64 上 8 字节），从不转换；`GetElement`、`GetRow` 交出指进行缓冲的指针（第 4 类：行在它就在，行的次序在加删行和排序时会动）。
+- x64 上整数单元格的高半字有两种写法：`SetElementValue`、`SetElementValueFromParameter` 经 `CKDWORD` 零扩展；`SetElementStringValue` 的整数路径是 `static_cast<CKUINTPTR>(atoi(...))`，符号扩展（`CKDataArray.cpp`）。
+- 对象单元格存 `CK_ID`。字符串单元格的字符串由世界区拥有，单元格的字指向它的数据（Get Cell 按 `(char*)*e` 读）；`restore` 之后重新指过去，`==` 按内容比。**NULL 和空串是两种状态**：字是 0 只在 `SetElementValue` 给的值是 NULL、或 `SetElementValueFromParameter` 时参数的字符串长度是 0（类型没有字符串函数，或没有数据）；空串是一个非空指针指向拥有的 `""`（`SetElementValue`、`SetElementStringValue` 都经 `CKStrdup`，它对 `""` 也分配；String 类型的字符串函数 `CKStringStringFunc` 返回 `GetDataSize()`，`""` 是 1；`CKDataArray.cpp`、`CKGlobals.cpp`、`CKCallbackFunctions.cpp`）。Get Cell 把两者当一样，可 `GetElement` 交出的是字本身，所以拷贝、`==`、`restore` 和记录都保留这个区别。参数列由门拒绝：它的单元格是带自己 `CK_ID` 的 `CKParameterOut*`，要 `CK_ID` 分配。
+- `SetElementValue`、`SetElementValueFromParameter` 写排序列时清 `m_Order`；`SetElementStringValue` 不清（`CKDataArray.cpp`），它在键列上要查找。查找、排序、打乱、列运算这一轮致命：它们用进程级的静态量和 C 运行库的 `rand()`，要先有每个 VM 的家。
+
+**按键和 TT 时间（W6）。**
+- 输入管理器：reCK2 自己的 `CKInputManager` 子类只实现 `IsKeyDown`，读每次调用前喂进来的那个键的字节（Key Event 只调它），其余致命。按键只喂、不拥有。
+- TT 时间管理器：钉住的 `TT_Toolbox_RT/TimeManager.h`、`TimeManager.cpp` 原样编，每个 VM 一个。**唯一的主人是状态库**：`m_Timing`、`m_Time` 存在世界区；每次真调用 TT_Timer、TT Get Time 之前 `Context` 把它们写进管理器对象，调用之后读回；`restore`、`==` 只看状态库那份。
+- 管理器表每个 VM 一张：`RegisterNewManager` 插一项，GUID 已在表里时留下先来的、返回 `CKERR_ALREADYPRESENT`；CK 另外把后来的记进不活跃表、重建排序表、按开关调 `OnCKInit`（`CKContext.cpp` `RegisterNewManager`），reCK2 不做。`GetManagerByGuid` 查同一张表，没登记的给 NULL（`CKContext.cpp` `GetManagerByGuid`）。表里：输入管理器、TT 时间管理器、碰撞子集，以后宿主登记的物理管理器。`CKBaseManager` 的构造、析构照 `CKBaseManager.cpp`。
+
+**激活账本（W14）。** 只做 TT Extra 碰到的：`CKContext::GetCurrentScene`；`CKScene::Activate` / `DeActivate` 对脚本走 `ActivateScript`、对行为对象走 `ActivateBeObject`（`CKScene.cpp`），在返回之前对脚本的每个子行为同步调 `ACTIVATESCRIPT` / `DEACTIVATESCRIPT` 回调（W14 实现 `CallSubBehaviorsCallbackFunction`），条件照源码：
+- `ActivateScript`：只对 `CKBEHAVIORTYPE_SCRIPT`、只在场景里有它的描述时做事。不是当前场景只改描述的活跃位。当前场景里激活：所有者在当前场景活跃（或是关卡）时 `AddObjectNextFrame(所有者)`，标志加 `ACTIVATENEXTFRAME`（带重置再加 `RESETNEXTFRAME`）、去 `DEACTIVATENEXTFRAME`，这些每次都做；只有描述原来不活跃时才置活跃位并调回调。停用对称：标志加 `DEACTIVATENEXTFRAME`、去另两位，只有原来活跃时才清位并调回调。
+- `ActivateBeObject`：只在场景里有它的描述时做事；只在当前场景、而且活跃与否真的变了时才做下面的事，否则只改活跃位。激活：先置位；有脚本（或是角色）时 `AddObjectNextFrame`；**重置**为真**并且**描述带 `CK_SCENEOBJECT_START_RESET` 并且有初始值时 `Load` 初始值；然后每个脚本调回调。停用：先清位；有脚本（或是角色）时 `RemoveObjectNextFrame`；每个脚本调回调。
+`CKBehavior::Activate` 对另一个脚本（`breset` 为真或整个标志字为 0 时先 `Reset`）。`ActivateBeObject` 走到 `Load` 那一步这一轮致命（TT Extra 带重置激活的只有脚本，对行为对象只停用，`Extra.cpp`）。
+
+**API 类别。** 设计文档 §5 没列实体、组和查找。世界值的读是第 3 类，写是第 2 类；**会填懒缓存的读**（`GetBoundingBox`、`GetInverseWorldMatrix`、`GetCommonClassID`）也算第 2 类；交出指针或引用的是第 4 类，期限写在各自的行里。
+
+**浮点。**
+- 状态库这边的矩阵、包围盒、相交运算都经一个单元，**世界算术接缝**（暂名 `world_math.cpp`）：只按名字调用钉住的 VxMath 函数和内联，用导出构建的编译选项编（不许 FMA，同样的浮点开关）。手抄的式子只有上面那一处逆矩阵平移补丁。
+- 接缝不覆盖块和插件单元里编进去的 VxMath 内联（`Vx3DMatrixFromRotation`、`Magnitude`、`VxOBB` 的构造……），也不覆盖 C 运行库的 `powf`、`cosf`、`sinf`：块自己的浮点代码原样和块一起编。以后的 x87 变体要换**所有外来单元**的 VxMath 和这些运行库函数，接缝只保证状态库这边不用再改。用 C 运行库超越函数的块，逐位只对导出构建的那个运行库成立。
+- 接缝导出一个编译期常量“这次构建走 SSE 分支”（`VX_SIMD_SSE` 有没有定义）：标量和 SSE 的求逆算术不逐位相同（`VxMatrix.inl` 两个分支），所以没走 SSE 分支的构建（非 x86、x87）照常编过，但带世界需求位的块在门里挡下（门原因“算术分支不同”），不悄悄出差（W4）。
+
+**喂和拥有。** 每一族在重放里的两种检查方式（一个开关）：
+- **喂**：调用前读装入状态库，块真跑，它的世界写和归给它的写记录比较。
+- **拥有**：状态库自己带着世界状态走，调用前读只用来比较；差了而又没有外面的写可以解释，就是 reCK2 的错。
+- **外面的写**（不在任何真调用里的世界写：物理每步经 `SetWorldMatrix` 写回、宿主、仍由记录回答的块）在两种方式下都从写记录装进状态库。物理写回经 `SetWorldMatrix` → `WorldMatrixChanged`，所以那个钩子覆盖它。
+- 网格行和按键这一轮只喂。
+
+**跟踪集。** 每个原型一张可达表，列出它的调用能读到的对象，包括取决于数据的：实体参数、目标、所有者、组的全部成员、数组目标和它的对象列单元格里的 `CK_ID`、TT Extra 目标的整棵子树（名字和脚本数组）和击中框组的成员。原型会写的实体再加上它的直接父和整棵子树（传播只读直接父的世界矩阵和逆矩阵）。只有跟踪集里的对象有世界记录和状态库记录；门原因“世界闭包”：要写的实体的直接父或子树不全在状态库里。
+
+**快照。** 每一族扩展 `Store::restore`（原地写，大小不变就不换地址），配一个往返测试。快照的速度、写时复制、BallanceMMO 的切换不在这一轮。TT Extra 的堆表（指针类型局部里的 `SmallBall*`）不进状态库，快照不覆盖它。
+
+**编辑。** 前几个块在轨迹走到的路径上不做结构编辑（不加行、不加成员、不换父）。结构编辑的成员这一轮中止或由门挡住；结构的变化作为外面的写，以映像记录的形式进来。
+
+**轨迹里的世界记录（行种名字，W1 定；字段和次序由 W8 写进 [`oracle-trace.md`](oracle-trace.md)）。** 四种新行，第一个字段都以 `w` 开头（已有的行种没有一个以 `w` 开头，所以“滤掉新行”就是滤掉 `w` 开头的行）：
+- `wobj`：对象行。“有”的带类号、名字、对象标志、脚本数组；“确知没有”写 `none`。在第一次用到这个 `CK_ID` 的行之前写（所有者、目标、消息的两端、`s` 行里对象参数的值、世界记录里的对象；W10 起还有对象列单元格的值、组成员，W9 起 TT Extra 目标的子树和击中框组的成员）。载入回调能读到的对象（上面“门外的回调读世界”：Switch On Message 的所有者、Set Cell 的目标）的对象行写在重放发载入消息的那一点之前。
+- `wimg <族> <CK_ID>`：映像，这一族的整条记录。一个对象第一次被跟踪时写，载入、删除检查之后也写（结构的变化）。
+- `wread <族> <CK_ID>`：调用前读，调用要读的字段，和导出器上次写出的不同才写（像 `x` 对镜像）；在 `call` 行之后、它的 `c` 行之前，和 `s` 行一样是调用开始时取的。
+- `wwrite <族> <CK_ID>`：写，由写钩子打的标记触发，带和帧记录行一样的 `in=` 归属。
+- 族名就是上面表里的 `ent`、`mesh`、`grp`、`arr`、`key`、`ttime`（对象行有自己的行种）。族名后面那一段对前四族是 `CK_ID`；`key` 写键码，而且只有 `wread`（只喂，没有映像也没有写）；`ttime` 没有这一段（管理器不是 CK 对象，每个 VM 一份）。其余字段由 W8 定。
+
+**写进规格、留到 N6 的约定**（这一轮重放是唯一的宿主，渲染引擎只当参照）：
+- 状态库记录是局部、世界、逆矩阵、标志、父、子次序的唯一主人；没有副本，没有同步点。两份副本加同步点是否决的做法：懒缓存（逆矩阵、盒）会有两份并且分开，而第 4 类引用必须指向块看到的那一份。
+- `RCK3dEntity` 保留对象身份、场景图节点和网格；它的变换虚函数转给 reCK2 同一份变换代码，渲染遍历直接读记录里的 `const VxMatrix&`。
+- 状态库在三个地方通知宿主：本帧第一次动（`AddMovedEntity`）、盒失效（场景图 `InvalidateBox`）、显示变了。
+- `HASMOVED` / `RESERVED2` 照渲染管理器的逐项规则走（`CKRenderManager.cpp`、`RCKRenderManager.h`），“动过的实体”表是有序的、可以重复：
+  1. 加入：实体第一次动（传播函数第 2 步置 `HASMOVED` 时）`AddMovedEntity` 把它推到表尾，不查重（`RCKRenderManager::AddMovedEntity`）。
+  2. 后处理：表里每一项置 `RESERVED2`（`RCKRenderManager::PostProcess`）。
+  3. 前处理（`RCKRenderManager::PreProcess` 调 `CleanMovedEntities`）：按表的次序走，`RESERVED2` 置着的项清 `HASMOVED` 和 `RESERVED2`、移出表；清着的项清 `RESERVED2`、留下，留下的保持原来的次序压紧。
+  所以同一个实体在表里有两份时（`Load` 经 `SetMoveableFlags` 清了 `HASMOVED` 却不移出表，之后再动一次），第一份清掉两位并移出，第二份看到 `RESERVED2` 已清，留在表里。所以每个实体在表里出现几次要记着，只靠实体标志复现不了。无渲染的服务器（无渲染的引擎也有渲染管理器）照跑这个循环。
+- 物理在它的那一点经把手读 `GetWorldMatrix`、写 `SetWorldMatrix`。
+- 验那次改动的方法：从改成读状态库的实验树重新导出同一场景，每一行和改之前的导出逐字节相同。
+
+**物理接口**（写进规格，N6 才接；Physicalize 这一轮一直由记录回答）：带 `CK_ID`、名字、类、当前网格编号的实体把手；`GetWorldMatrix` / `GetLocalMatrix` 返回指向钉住记录的 `const VxMatrix&`；`SetWorldMatrix` 走和块一样的 `WorldMatrixChanged` 路径；物理管理器由宿主登记、经 `GetManagerByGuid` 找到；网格几何只读，仍是 Ballanced 的类。网格读取的清单不完整（建凸包的函数没有读），等有用它的步骤再补。
+
+**留在外面的**：只属于渲染的状态（场景图节点、网格的其余部分、材质、蒙皮、动画、渲染回调、字体、渲染管理器的“动过的实体”表；2D Text 一直由记录回答）；碰撞管理器自己的状态（障碍属性、全配对的 `DetectCollision`）；计算的消息投递、编号回收、属性、随机数状态、Op 读世界的运算（计划“不在这一轮”）。
+
 ## 9. 没定的
 
 - ~~标志字里“锁定”“启动过一次”两位算程序还是状态~~：已定（S2），锁定是程序位，启动过一次是状态位，依据见 §2 的标志字拆分。
 - ~~执行函数和回调被换掉时程序里怎么表示~~：已定（S3），见 §2 函数块的四项。宿主编号的登记和解析也已定（S7），见 §8.4。
 - 行为的编辑器数据（`m_InterfaceChunk`）不进程序。
 - ~~名字为 NULL 和名字为空串~~：已定（S4），条目的名字可以是 NULL，见 §2；编码里 NULL 是字符串下标 `0xFFFFFFFF`（§5）。
-- §7 里缺的三类接口的归类。~~生命周期那几个编辑操作的确切定义~~：已定（S3），见 §6。
+- §7 里缺的三类接口的归类（N2 前几个块用到的成员已有行，第四轮 W1）。~~生命周期那几个编辑操作的确切定义~~：已定（S3），见 §6。
 - 销毁和复制处理一组条目的顺序是 CK `CK_ID` 哈希表（`XHashID`）的遍历顺序，模块不复现，由世界排好给进来；世界那一侧怎么复现它还没做。
 - CK 的延迟销毁（`m_DeferDestroyObjects`）、复制时的创建选项（动态对象）和名字规则没有进编辑层。
 - 指针类型和原始缓冲区类型的参数值：状态库（§8.1）只存它们的字节，不解释。它们指向堆上的东西（粒子发射器等），N0 里这类原型占块耗时的 58%。按字节拷贝不能当快照，要按原型定“怎么拍、怎么还原”。
@@ -507,7 +634,8 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - ~~镜像里加的种类 8–10（输入参数、目标参数、参数运算的两个输入的禁用位）超出了第一轮计划写的顺序；S8 的导出器要照 §8.2 列出它们~~：已做（S8），导出器照 §8.2 的走法和编码列出全部 11 种项，只有一处不同：值是宿主指针或原始缓冲区的参数（不透明类型）只写状态位和长度，见 [`oracle-trace.md`](oracle-trace.md) §4.1。
 - ~~二进制的具体字段布局~~：已定（S4），见 §5。文本转储只输出，没有语法和解析器；要不要能读回来，等有用的地方再定。
 - 每个根脚本、和编号无关的结构哈希（设计文档“编译单元”要的那个）：§5 的哈希是整个模块的，和编号有关，不能直接当它用。
-- 对象引用类型的参数值（指向实体、数组等）怎么编码：这要等世界对象进状态库那一步的设计。
+- ~~对象引用类型的参数值（指向实体、数组等）怎么编码~~：已定（第四轮 W1，§8.6）。值照 CK 就是 `CK_ID` 的字节，不另编码；取对象的成员经 `CKContext::GetObject` 把它映射成世界区里那个 `CK_ID` 唯一的把手，“不知道”的 `CK_ID` 由门挡住。
+- **世界区（§8.6）留下的**：世界对象的建删和编号回收、计算的消息投递、属性、随机数状态、层级包围盒、角色和蒙皮、数组的查找排序打乱和参数列、TT Extra 的堆表的快照、渲染引擎改成读状态库（N6），以及砍掉的成员（`ck-api-map.tsv` 里去向写 `fatal` 的行）。没有记录时初始世界从哪里来（从关卡文件建世界）也还没定。
 - 条目的“路径键”（跨进程、跨引擎认同一个条目用的名字）：前两版草稿里有过设想，没有并进来。
 - 复制一个根脚本（模块按摆放位置整份复制）是一个编辑操作，还是在更上一层表达。
 - 接口归类是照头文件里的声明和名字做的，没有逐个看实现，个别可能归错；77 个编辑类接口里哪些在运行时真的会被调用，要用 N0 的计数方法再量。
