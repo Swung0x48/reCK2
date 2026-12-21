@@ -5,7 +5,16 @@
 
 #include "reck2_x87_trans.h"
 
+// The Bochs headers do not build under reCK2's warnings. They are system
+// includes (CMakeLists.txt); MSVC also gets the pragma, in case a generator
+// does not pass system include directories to it.
+#if defined(_MSC_VER)
+#pragma warning(push, 0)
+#endif
 #include "fpu/fpu_trans.h"
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
 namespace {
 
