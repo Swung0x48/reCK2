@@ -59,8 +59,9 @@ uint16_t sin_or_cos(int (*op)(floatx80&, softfloat_status_t&), reck2_x87_f80 x, 
     return c1(s);
 }
 
-// fprem and fprem1: -1 for a NaN or invalid result (only C1 can be set, by
-// the exception), 1 for an incomplete reduction, 0 with the quotient bits.
+// fprem and fprem1: 0 with the quotient bits in C0, C3, C1; 1 for an
+// incomplete reduction (C2); -1 for a NaN or invalid result: no quotient bits,
+// C1 only from the exception flags, as in Bochs's handler.
 uint16_t remainder(int (*op)(floatx80, floatx80, floatx80&, Bit64u&, softfloat_status_t*), reck2_x87_f80 x,
                    reck2_x87_f80 y, reck2_x87_f80* r) {
     softfloat_status_t s = status();
