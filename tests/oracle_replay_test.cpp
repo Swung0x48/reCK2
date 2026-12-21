@@ -16,7 +16,9 @@
 // while it runs (the loop has passed it: it runs in the third frame, its
 // first record); and a script of an object outside the manager's list that
 // the host resets and executes after the first frame and activates again
-// after the last.
+// after the last. Both traces also go through tier 1 (lean code,
+// n3-compile.md C2): the toy's rewrite changes a link's delay, a constant
+// lowering copies, so a unit kept across it would schedule the old link.
 
 #include <fstream>
 #include <sstream>
@@ -31,9 +33,19 @@ namespace {
 std::string toy;
 std::string frames;
 
-reck2::oracle::Summary run(const std::string& text) {
+reck2::oracle::Summary run(const std::string& text, const reck2::oracle::Options& options = {}) {
     std::istringstream in(text);
-    return reck2::oracle::replay(in);
+    return reck2::oracle::replay(in, options);
+}
+
+// A report without its tier 1 lines.
+std::string without_lean(const std::string& report) {
+    std::istringstream in(report);
+    std::string out;
+    for (std::string line; std::getline(in, line);)
+        if (line.rfind("lean:", 0) != 0)
+            out += line + '\n';
+    return out;
 }
 
 // A trace with one piece of text replaced.
@@ -149,6 +161,23 @@ int main(int argc, char** argv) {
         // object's RemoveObjectNextFrame, the next table differ too.
         RECK2_CHECK(t, s.frames.activation_not_predicted == 1 && s.frames.table_not_predicted == 1 &&
                            s.frames.differences == 3);
+    });
+
+    suite.run("tier 1 replays the traces as tier 0 does, safe-point log included", [](reck2::test::Suite& t) {
+        for (const std::string* trace : {&toy, &frames}) {
+            std::ostringstream log0;
+            std::ostringstream log1;
+            const reck2::oracle::Summary s0 = run(*trace, {false, &log0});
+            const reck2::oracle::Summary s1 = run(*trace, {true, &log1});
+            RECK2_CHECK(t, s0.ok() && s1.ok() && !s0.lean);
+            if (!RECK2_CHECK(t, s1.lean.has_value()))
+                continue;
+            RECK2_CHECK(t, without_lean(reck2::oracle::format(s1)) == reck2::oracle::format(s0));
+            RECK2_CHECK(t, !log0.str().empty() && log1.str() == log0.str());
+            // Every graph Execute ran on lean code; the installs dropped units.
+            RECK2_CHECK(t, s1.lean->runs > 0 && s1.lean->not_run == 0 && s1.lean->hand_backs == 0);
+            RECK2_CHECK(t, s1.lean->dropped > 0 && s1.lean->refused[0] == 0);
+        }
     });
 
     return suite.finish();

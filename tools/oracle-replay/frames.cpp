@@ -477,6 +477,7 @@ pg::BehaviorId Replayer::script_entry(std::uint32_t id) {
     beh.object_id = id;
     vm_.objects[id] = {b, nullptr};
     vm_.store.sync(vm_.module);
+    vm_.tier1.drop_units();  // a new entry past the edit operations (lean-code.md section 6)
     if (const auto p = pending_.find(id); p != pending_.end())
         vm_.store.behavior(b)->flags = p->second & bf::StateMask;
     ++s_.frames.placeholders;

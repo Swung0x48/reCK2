@@ -39,6 +39,10 @@
 // the VM's behaviour manager (H10b): its next-frame table, object list,
 // activation pass and execution order must be the file's (frames.cpp).
 //
+// With tier 1 on (Options), every graph Executes on lean code
+// (docs/spec/lean-code.md; docs/impl/n3-compile.md C2) wherever lowering
+// takes its root; the comparison is the same.
+//
 // Records the format marks as not comparable are recognised and counted, and
 // carry no weight either way. A tool, not part of the library: it may stop at
 // the first malformed line it cannot read past.
@@ -47,11 +51,26 @@
 #include <cstdint>
 #include <istream>
 #include <map>
+#include <optional>
+#include <ostream>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "reck2/lean/runner.hpp"
+
 namespace reck2::oracle {
+
+struct Options {
+    // Graph Executes on tier 1 (the VM's lean::Runner), not tier 0 alone.
+    bool tier1 = false;
+    // The safe-point log (docs/spec/lean-code.md section 7): a line before
+    // every block call of a replayed record and one at its end, with a hash of
+    // the parameter values and the called block's own items, and one of the
+    // root's whole mirror. Two runs that differ only in the tier must write
+    // the same lines.
+    std::ostream* log = nullptr;
+};
 
 // Why a call of a prototype with a real kernel keeps the replay kernel
 // (real_gate, real.cpp). When several hold, the first in this order counts.
@@ -354,6 +373,9 @@ struct Summary {
         std::uint64_t first_mirror_same = 0, first_mirror_differ = 0;
     } frames;
 
+    // Tier 1, when it was on: what the VM's lean::Runner counted.
+    std::optional<lean::Counts> lean;
+
     // The first problems (reader, pass 0, pass 1) and differences (pass 2),
     // in file order; the counts above count all of them.
     std::uint64_t problem_count = 0;
@@ -365,9 +387,10 @@ struct Summary {
 
 // Reads the whole trace from `in`. Lists at most `max_listed` problems and
 // as many differences.
-Summary replay(std::istream& in, std::size_t max_listed = 20);
+Summary replay(std::istream& in, const Options& options = {}, std::size_t max_listed = 20);
 
-// The summary as text, one fact per line, ending with a RESULT line.
+// The summary as text, one fact per line, ending with a RESULT line. The
+// lines of tier 1 start with "lean:" and are there only when it was on.
 std::string format(const Summary& s);
 
 }  // namespace reck2::oracle

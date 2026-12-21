@@ -48,8 +48,13 @@ interp::GraphRun Runner::run_graph(BehaviorId graph) {
 std::shared_ptr<const Unit> Runner::unit_for_root(BehaviorId root) {
     const RootKey key{root.index, root.generation};
     const std::uint32_t version = interp_.module().behavior(root)->structure_version;
-    if (const auto it = units_.find(key); it != units_.end() && it->second.version == version)
+    const auto it = units_.find(key);
+    if (it == units_.end())
+        ++counts_.roots;
+    else if (!it->second.dropped && it->second.version == version)
         return it->second.unit;
+    else if (!it->second.dropped)
+        ++counts_.relowered;
     std::variant<Unit, Refusal> lowered = lower(interp_.module(), root);
     std::shared_ptr<const Unit> unit;
     if (Unit* u = std::get_if<Unit>(&lowered)) {
@@ -60,6 +65,16 @@ std::shared_ptr<const Unit> Runner::unit_for_root(BehaviorId root) {
     }
     units_.insert_or_assign(key, Lowered{version, unit});
     return unit;
+}
+
+void Runner::drop_units() {
+    for (auto& [key, l] : units_) {
+        if (l.dropped)
+            continue;
+        l.dropped = true;
+        l.unit.reset();
+        ++counts_.dropped;
+    }
 }
 
 std::shared_ptr<const Unit> Runner::current_unit(BehaviorId root) const {

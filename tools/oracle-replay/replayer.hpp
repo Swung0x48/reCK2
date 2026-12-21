@@ -9,6 +9,7 @@
 #include <istream>
 #include <map>
 #include <optional>
+#include <ostream>
 #include <span>
 #include <string>
 #include <string_view>
@@ -144,7 +145,7 @@ struct Reach {
 
 class Replayer {
 public:
-    Replayer(std::istream& in, Summary& s, std::size_t max_listed, RealKernels& real);
+    Replayer(std::istream& in, Summary& s, std::size_t max_listed, RealKernels& real, std::ostream* log);
 
     void run();
 
@@ -175,6 +176,7 @@ private:
     Bytes as_file_value(const RootState& rs, std::size_t item, const Bytes& value) const;
     std::int32_t limit_for(std::int64_t seq);
     std::int32_t on_call(interp::BlockContext& ctx);
+    void log_point(const char* what, program::BehaviorId block);
     std::string where(const Record& r) const;
 
     // real.cpp
@@ -220,6 +222,7 @@ private:
     std::size_t max_listed_;
     RealKernels& real_;
     vm::Vm& vm_;  // real_'s
+    std::ostream* log_;  // the safe-point log (Options::log), or none
     interp::KernelFn kernel_;
     Hosts hosts_;
     std::map<std::pair<std::uint32_t, std::uint32_t>, Loaded> loaded_;  // by entry (index, generation)

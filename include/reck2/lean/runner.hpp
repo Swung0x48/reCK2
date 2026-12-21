@@ -25,8 +25,11 @@
 namespace reck2::lean {
 
 struct Counts {
+    std::uint64_t roots = 0;                            // roots lowered (made or refused) for the first time
     std::uint64_t lowered = 0;                          // units made
     std::array<std::uint64_t, RefusalCount> refused{};  // lowerings refused, by reason
+    std::uint64_t relowered = 0;  // lowerings of a root whose last lowering was at another version
+    std::uint64_t dropped = 0;    // lowerings drop_units forgot
     std::uint64_t runs = 0;                             // graph Executes a procedure ran
     std::uint64_t hand_backs = 0;                       // of those, finished by tier 0
     std::uint64_t not_run = 0;                          // graph Executes left to tier 0 whole
@@ -40,14 +43,21 @@ public:
 
     interp::GraphRun run_graph(program::BehaviorId graph) override;
 
+    // Forgets every lowering. Whoever writes the program past the edit
+    // operations calls it after the write (docs/spec/lean-code.md section 6):
+    // such a write may leave a root's structure version where it was. Never
+    // called while a graph Executes.
+    void drop_units();
+
     const Counts& counts() const { return counts_; }
 
 private:
     // A root's last lowering: the version it was made at, and the unit (none:
-    // refused).
+    // refused or dropped).
     struct Lowered {
         std::uint32_t version = 0;
         std::shared_ptr<const Unit> unit;
+        bool dropped = false;
     };
     using RootKey = std::pair<std::uint32_t, std::uint32_t>;  // the root's number and generation
 

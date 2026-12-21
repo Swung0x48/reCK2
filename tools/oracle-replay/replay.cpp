@@ -76,12 +76,13 @@ bool read_call_input(const std::vector<std::string_view>& parts, Call& c) {
 
 }  // namespace
 
-Replayer::Replayer(std::istream& in, Summary& s, std::size_t max_listed, RealKernels& real)
+Replayer::Replayer(std::istream& in, Summary& s, std::size_t max_listed, RealKernels& real, std::ostream* log)
     : in_(in),
       s_(s),
       max_listed_(max_listed),
       real_(real),
       vm_(real.vm()),
+      log_(log),
       kernel_([this](interp::BlockContext& ctx) { return on_call(ctx); }),
       hosts_{++vm_.last_host, ++vm_.last_host} {
     vm_.kernels.add_host(hosts_.replay, kernel_);
@@ -295,6 +296,8 @@ std::int32_t Replayer::limit_for(std::int64_t seq) {
 // a call real_gate lets through runs its real kernel (call_real), any other
 // writes that call's c lines and returns its return value.
 std::int32_t Replayer::on_call(interp::BlockContext& ctx) {
+    if (log_ && rec_ && root_)
+        log_point("call", ctx.block());
     if (diverged_ || !rec_ || !root_)
         return interp::block_result::Ok;
     const std::uint32_t num = ctx.block().index;
@@ -334,6 +337,40 @@ std::int32_t Replayer::on_call(interp::BlockContext& ctx) {
         }
     }
     return c.ret;
+}
+
+// A line of the safe-point log (Options::log) for the record being replayed,
+// taken before the block call (the state the block sees) or at the record's
+// end: two FNV-1a hashes over the root's mirror (the walk its structure block
+// gave), item by item, each value as the file writes it (an opaque one as its
+// length: its bytes may hold heap addresses) with its length: one over the
+// parameter values and the items of `block` (none at the end), one over every
+// item.
+void Replayer::log_point(const char* what, pg::BehaviorId block) {
+    std::uint64_t own = 0xcbf29ce484222325ull;
+    std::uint64_t all = own;
+    const auto add = [](std::uint64_t& h, const Bytes& value) {
+        const auto byte = [&h](std::uint8_t b) {
+            h ^= b;
+            h *= 0x100000001b3ull;
+        };
+        const std::size_t n = value.size();
+        for (int k = 0; k < 4; ++k)
+            byte(static_cast<std::uint8_t>(n >> (8 * k)));
+        for (const std::uint8_t b : value)
+            byte(b);
+    };
+    for (std::size_t i = 0; i < root_->items.size(); ++i) {
+        const state::ItemRef& item = root_->items[i];
+        const Bytes value = as_file_value(*root_, i, state::item_value(vm_.module, vm_.store, item));
+        add(all, value);
+        if (is_value_kind(static_cast<int>(item.kind)) || item.behavior == block)
+            add(own, value);
+    }
+    char buf[128];
+    std::snprintf(buf, sizeof buf, "%lld\t%s\t%u\t%016llx\t%016llx\n", static_cast<long long>(rec_->seq), what,
+                  block.index, static_cast<unsigned long long>(own), static_cast<unsigned long long>(all));
+    *log_ << buf;
 }
 
 // The field rule after the replay edited the module (a structure block, a
@@ -436,6 +473,7 @@ void Replayer::release(RootState& rs) {
     hold(rs.walk_ids, rs.ref_ids, -1);
     vm_.store.sync(vm_.module);
     sync_handles();
+    vm_.tier1.drop_units();  // entries freed past the edit operations (lean-code.md section 6)
     rs.walk_ids.clear();
     rs.ref_ids.clear();
     rs.installed = false;
@@ -996,6 +1034,8 @@ void Replayer::replay(Record& r, RootState& rs, const std::map<std::uint32_t, By
     divergence_.clear();
     real_differs_ = false;
     const std::int32_t ret = vm_.interp.execute(rs.root);
+    if (log_)
+        log_point("end", {});
     rec_ = nullptr;
     root_ = nullptr;
 
@@ -1112,6 +1152,11 @@ void Replayer::process_record(Record& r) {
         ++(r.rewrite ? s_.struct_rewrite : s_.struct_first);
         const std::optional<std::uint32_t> placeholder = placeholder_state(rs.id);
         install(r, it->first, rs);
+        // The block was written past the edit operations, so no structure
+        // version moved: a placeholder taken over, or an entry of another
+        // root rewritten, keeps its version (lean-code.md section 6). After
+        // install, so that its failures are covered too.
+        vm_.tier1.drop_units();
         rs.kinds.clear();
         rs.expected.clear();
         for (MirrorItem& item : r.mirror) {
@@ -1324,7 +1369,7 @@ void Replayer::run() {
     s_.vm_objects = vm_.objects.size();
 }
 
-Summary replay(std::istream& in, std::size_t max_listed) {
+Summary replay(std::istream& in, const Options& options, std::size_t max_listed) {
     Summary s;
     // Only the sort of the original game can be compared with Ballanced
     // (n1-core.md S7b): with another, equal priorities may sit in another order
@@ -1339,7 +1384,11 @@ Summary replay(std::istream& in, std::size_t max_listed) {
     RealKernels real;
     for (const RealKernel& k : real.kernels())
         s.real.push_back({k.name, k.guid.d1, k.guid.d2, k.version});
-    Replayer(in, s, max_listed, real).run();
+    if (options.tier1)
+        real.vm().interp.set_tier1(&real.vm().tier1);
+    Replayer(in, s, max_listed, real, options.log).run();
+    if (options.tier1)
+        s.lean = real.vm().tier1.counts();
     return s;
 }
 
@@ -1520,6 +1569,21 @@ std::string format(const Summary& s) {
         line("driven: %llu placeholders for scripts not shown yet; first mirrors with the state the driving left %llu, "
              "not %llu",
              ull(f.placeholders), ull(f.first_mirror_same), ull(f.first_mirror_differ));
+    }
+    if (s.lean) {
+        const lean::Counts& c = *s.lean;
+        std::string refused;
+        std::uint64_t refusals = 0;
+        for (std::size_t k = 0; k < lean::RefusalCount; ++k) {
+            refusals += c.refused[k];
+            refused += (k ? ", " : "") + std::string(lean::RefusalNames[k]) + " " + std::to_string(c.refused[k]);
+        }
+        line("lean: tier 1: %llu roots lowered; %llu units made, %llu lowerings refused (%s); lowered again: %llu "
+             "after a structure version change, %llu after writes past the edit operations (which dropped %llu)",
+             ull(c.roots), ull(c.lowered), ull(refusals), refused.c_str(), ull(c.relowered),
+             ull(c.lowered + refusals - c.roots - c.relowered), ull(c.dropped));
+        line("lean: graph Executes: %llu on lean code (%llu of them handed back to tier 0), %llu left whole to tier 0",
+             ull(c.runs), ull(c.hand_backs), ull(c.not_run));
     }
     for (const std::string& p : s.problems)
         out += "problem: " + p + '\n';

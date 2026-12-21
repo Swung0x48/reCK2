@@ -58,6 +58,15 @@ else()
     set_tests_properties(reck2_oracle_replay PROPERTIES PASS_REGULAR_EXPRESSION "RESULT: REFUSED")
 endif()
 
+# The same trace on tier 1 (lean code, docs/spec/lean-code.md).
+add_test(NAME reck2_oracle_replay_tier1 COMMAND reck2-oracle-replay --tier 1 ${PROJECT_SOURCE_DIR}/tests/data/toy.trace)
+if(RECK2_SORT STREQUAL "original")
+    set_tests_properties(reck2_oracle_replay_tier1 PROPERTIES PASS_REGULAR_EXPRESSION
+        "lean: graph Executes: [1-9][0-9]* on lean code.*RESULT: ZERO-DIFFERENCES")
+else()
+    set_tests_properties(reck2_oracle_replay_tier1 PROPERTIES PASS_REGULAR_EXPRESSION "RESULT: REFUSED")
+endif()
+
 # Instances built from the compiled blocks' prototypes against their instances
 # in a trace (n1-handles.md H3, H6), only in a build with RECK2_CK; in CTest on
 # a hand-written trace.
