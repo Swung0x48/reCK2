@@ -8,7 +8,7 @@
 
 - VxMath.dll 在 `DllMain` 里查 CPUID 的 SSE 位，再在 SEH 下试一条 `addps`；之后 37 个导出函数（38 个名字）在入口或被调用的函数里按这一位选 SSE 代码。现在的 Intel、AMD CPU 都走 SSE 代码。其余模块（CK2、积木块 DLL、ParameterOperations）没有 SSE 指令。
 - VxMath 用到的 SSE 指令（整个 DLL 的反汇编里数的）：`addps` 80、`addss` 2、`subps` 5、`subss` 6、`mulps` 96、`minps` 2、`maxps` 2、`andps` 11、`orps` 2、`xorps` 1（清零）、`cmpltps` 9、`cmpnleps` 3、`movmskps` 8、`rcpps` 1、`rcpss` 2、`rsqrtss` 1、`cvttps2pi` 2（另有 `movaps`、`shufps` 这类只搬数据的指令）。没有除法、开方、`andnps`、别的比较谓词、`comiss`/`ucomiss` 和整数到浮点的转换。`minps`/`maxps`/`rcpss` 在 `VxTransformBox2D` 一带，`cvttps2pi` 在 `RGBAFTOCOLOR(const VxColor*)` 里。
-- 比较在 `VxTransformBox2D`（两段，各 3 条 `cmpltps`）和 `VxBbox::ClassifyVertices`、`ClassifyVerticesOneAxis`（`cmpltps` 和 `cmpnleps` 成对，分别 1 对、2 对）里：顶点坐标和包围盒的边比，得到的掩码经 `movmskps`、`andps`/`orps` 变成裁剪标志。之前的统计按 `cmpps` 找，漏了反汇编里带谓词的写法。
+- 比较在 `VxTransformBox2D`（两段，各 3 条 `cmpltps`）和 `VxBbox::ClassifyVertices`、`ClassifyVerticesOneAxis`（`cmpltps` 和 `cmpnleps` 成对，分别 1 对、2 对）里，得到的掩码经 `movmskps`、`andps`/`orps` 变成标志位。
 - VxMath 不写 MXCSR（没有 `ldmxcsr`），所以用的是进程的 MXCSR。这个库按默认值 `0x1F80`（就近舍入、不清零非正规数、所有异常屏蔽）定义。游戏或模组会不会改 MXCSR 没有查过。
 - SSE 的结果和 x87 的精度控制无关。
 
@@ -70,7 +70,7 @@
 
 - **`rcp`、`rsqrt` 穷举**：所有 2^32 个 float 位模式过 `rcpss`、`rsqrtss`，打包形式的每个车道也都过一遍所有位模式（四个车道各用一个双射排列输入）。E 核（逻辑 CPU 16-27，12 个线程）和 P 核（逻辑 CPU 0、2、…、14，8 个线程）各跑一次：`rcpss`、`rsqrtss` 各 42.9 亿次，`rcpps`、`rsqrtps` 各 171.8 亿次，**差别都是 0**。
 - **`add`、`sub`、`mul`、`min`、`max`**：62 个特殊值（±0、±无穷、安静和信号 NaN 的各种载荷和符号、非正规数和正规数的边界、最大值、2^31 附近、平局用的值）有序两两组合（加上第二个操作数取反的组合）；加每个操作 1000 万组随机输入：随机位模式、特殊值、指数差 0 到 40、几乎相等的相减、积落在非正规范围和上溢边上、两个非正规数、绝对值相等的对。每组输入跑标量形式和打包形式的四个车道。两个种子各约 5000 万次比较每个操作，**差别 0**。
-- **`cmplt`、`cmpnle`**：另一个对照工具（硬件一侧只用内联汇编，操作数顺序就是写下的顺序；寄存器形式的 `cmpltps`/`cmpnleps` 四个车道，加内存形式的 `cmpltss`/`cmpnless`），54 个特殊值有序两两组合加 2000 万组随机输入（和上面同样几类），每个谓词约 1 亿次比较，**差别 0**。故意让 `cmpnle` 在 NaN 上得 0 的副本被它报出差别。同一次运行里 `add`、`sub`、`mul`、`min`、`max` 各约 1 亿次、`cvtt_i32` 6000 万次，也都是 0。
+- **`cmplt`、`cmpnle`**：另一个对照工具（硬件一侧只用内联汇编，操作数顺序就是写下的顺序；寄存器形式的 `cmpltps`/`cmpnleps` 四个车道，加内存形式的 `cmpltss`/`cmpnless`），54 个特殊值有序两两组合加 2000 万组随机输入（类似的几类：随机位模式、特殊值、平局附近、抵消、非正规数、积的上溢和下溢、两个 NaN、相等或相反的对），每个谓词约 1 亿次比较，**差别 0**。故意让 `cmpnle` 在 NaN 上得 0 的副本被它报出差别。同一次运行里 `add`、`sub`、`mul`、`min`、`max` 各约 1 亿次、`cvtt_i32` 6000 万次，也都是 0。
 - **`cvtt_i32`**：`cvttss2si` 和 `cvttps2pi` 的两个车道，特殊值加 1000 万个随机输入（四分之一在 2^31 附近），两个种子各 3000 万次比较，**差别 0**。
 - **对照工具本身的检查**：把 MXCSR 改成向零舍入（`0x7F80`），`add`/`sub`/`mul` 报出约 29% 到 34% 的差别，`min`/`max`/`cvtt` 不报（它们和舍入无关）；只开 DAZ（`0x1FC0`）时五个操作都报；只开 FTZ（`0x9F80`）时 `add`/`sub`/`mul` 报，`min`/`max` 不报。
 - **单元测试**：每条规则一两个例子，期望值都是硬件算出来的。
