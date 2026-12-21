@@ -269,12 +269,13 @@ struct Ieee {
 constexpr Ieee Single{23, 127, 31};
 constexpr Ieee Double{52, 1023, 63};
 
-F80 from_ieee(std::uint64_t bits, Ieee f) {
+// A NaN is quieted unless `keep_signalling`.
+F80 from_ieee(std::uint64_t bits, Ieee f, bool keep_signalling = false) {
     const bool sign = ((bits >> f.sign_shift) & 1) != 0;
     const std::int32_t ones = 2 * f.bias + 1;
     const auto exp = static_cast<std::int32_t>((bits >> f.frac) & static_cast<std::uint64_t>(ones));
     const std::uint64_t m = bits & ((std::uint64_t{1} << f.frac) - 1);
-    if (exp == ones) return m == 0 ? inf(sign) : make(sign, MaxExp, TopBit | QuietBit | m << (63 - f.frac));
+    if (exp == ones) return m == 0 ? inf(sign) : make(sign, MaxExp, TopBit | (keep_signalling ? 0 : QuietBit) | m << (63 - f.frac));
     if (exp == 0) return m == 0 ? zero(sign) : scaled(sign, m, 1 - f.bias - f.frac);
     return scaled(sign, m | std::uint64_t{1} << f.frac, exp - f.bias - f.frac);
 }
@@ -303,6 +304,8 @@ F80 from_integer(std::int64_t value) {
 
 F80 ld_f32(std::uint32_t bits) { return from_ieee(bits, Single); }
 F80 ld_f64(std::uint64_t bits) { return from_ieee(bits, Double); }
+F80 arg_f32(std::uint32_t bits) { return from_ieee(bits, Single, true); }
+F80 arg_f64(std::uint64_t bits) { return from_ieee(bits, Double, true); }
 F80 ld_i16(std::int16_t value) { return from_integer(value); }
 F80 ld_i32(std::int32_t value) { return from_integer(value); }
 F80 ld_i64(std::int64_t value) { return from_integer(value); }

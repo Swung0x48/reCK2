@@ -39,6 +39,13 @@ F80 ld_i16(std::int16_t value);
 F80 ld_i32(std::int32_t value);
 F80 ld_i64(std::int64_t value);
 
+// The m32/m64 operand of fadd, fsub, fmul, fdiv (and fsubr, fdivr): as ld_f32
+// and ld_f64, except that a signalling NaN stays signalling, because the
+// hardware's NaN choice still sees it so (measured). Only as an operand of
+// that one arithmetic operation, never kept as a register value.
+F80 arg_f32(std::uint32_t bits);
+F80 arg_f64(std::uint64_t bits);
+
 // Stores: rounded to nearest in the destination format (fst/fstp m32/m64,
 // fist/fistp m16/m32, fistp m64). An integer store out of range or of a NaN
 // gives the integer indefinite (the most negative value).

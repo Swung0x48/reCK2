@@ -72,6 +72,9 @@ int main() {
         RECK2_CHECK(t, add(Precision::P64, neg(qnan), qnan) == qnan);  // equal significands: the positive one
         RECK2_CHECK(t, add(Precision::P64, snan, One) == (F80{0xC000000000000001, 0x7FFF}));
         RECK2_CHECK(t, ld_f32(0x7F800001) == (F80{0xC000010000000000, 0x7FFF}));
+        // fadd m32/m64: the memory sNaN loses to the register's qNaN, whatever the significands.
+        RECK2_CHECK(t, add(Precision::P64, neg(Indefinite), arg_f32(0x7FBFFFFF)) == neg(Indefinite));
+        RECK2_CHECK(t, add(Precision::P64, neg(Indefinite), arg_f64(0x7FF7FFFFFFFFFFFF)) == neg(Indefinite));
     });
 
     suite.run("float stores round once, with the float's exponent range", [](reck2::test::Suite& t) {
