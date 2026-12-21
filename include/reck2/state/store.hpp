@@ -42,6 +42,7 @@
 
 #include "reck2/program/ids.hpp"
 #include "reck2/program/program.hpp"
+#include "reck2/state/world.hpp"
 
 namespace reck2::state {
 
@@ -128,9 +129,10 @@ public:
     bool has_script(program::BehaviorId root) const;
 
     // Puts back the state of a copy of this store, in place: a value of the
-    // same size keeps its address. False, and nothing changes, when the copy
-    // has other entries (another number, kind or generation with state) or
-    // other registered roots.
+    // same size keeps its address, and so does every world row. False, and
+    // nothing changes, when the copy has other entries (another number, kind
+    // or generation with state), other registered roots, or world rows the
+    // world cannot take back (World::restore).
     bool restore(const Store& saved);
 
     // State of one entry; nullptr when the handle is empty, stale, of another
@@ -185,6 +187,10 @@ public:
     // gives NULL).
     void write_myself(const program::Module& m, program::ParamId local);
 
+    // The world area (world.hpp): covered by copy, == and restore.
+    const World& world() const { return world_; }
+    World& world() { return world_; }
+
     bool operator==(const Store&) const = default;
 
 private:
@@ -212,6 +218,7 @@ private:
     // in-place write, see set_value_raw).
     std::deque<Entry> entries_;
     std::vector<program::BehaviorId> roots_;  // registered, in order of registration
+    World world_;
 };
 
 }  // namespace reck2::state

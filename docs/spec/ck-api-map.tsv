@@ -11,7 +11,7 @@ CKBehavior	IsTargetable		sread
 CKBehavior	GetTarget		read	world.obj (W3): without a target parameter the owner (GetObject(m_Owner)); else the CK_ID in the target parameter's real source through CKContext::GetObject (0 without a source, so NULL), NULL unless CKIsChildClassOf(obj, TypeToClassID(target type)) (CKBehavior.cpp GetTarget); a source wider than a CK_ID: fatal (GetValue copies m_Size bytes into the 4-byte id, a stack overrun in CK); also called outside any gate by Set Cell's LOAD / ATTACH / EDITED callback (ArraySetElement.cpp ArraySetElementCallBack): the object it reaches must be known before the load message, else the block is not bound (graph-bytecode.md 8.6, W12)
 CKBehavior	UseTarget	CKBOOL Use = TRUE	edit	block.set_target
 CKBehavior	IsUsingTarget		sread	
-CKBehavior	GetTargetParameter		sread	
+CKBehavior	GetTargetParameter		sread	the handle of the entry's target input; NULL without one (CKBehavior.cpp GetTargetParameter)
 CKBehavior	SetAsTargetable	CKBOOL target = TRUE	edit	block.set_meta
 CKBehavior	ReplaceTargetParameter	CKParameterIn *targetParam	edit	block.set_target
 CKBehavior	RemoveTargetParameter		edit	block.set_target
@@ -26,7 +26,7 @@ CKBehavior	IsActive		read	activation
 CKBehavior	Execute	float delta	exec	runs the behaviour
 CKBehavior	IsParentScriptActiveInScene	CKScene *scn	read	scene activity (world)
 CKBehavior	GetShortestDelay	CKBehavior *beh	sread	
-CKBehavior	GetOwner		sread	the world object of block.owner_object (Context::world_object, H9); world.obj (W3): the handle built from the owner's object row, one per CK_ID; also called outside any gate by Switch On Message's LOAD / ATTACH callback, so the owner's row comes before the load message (graph-bytecode.md 8.6, W12)
+CKBehavior	GetOwner		sread	GetObject(block.owner_object) (CKBehavior.cpp GetOwner); world.obj (W3): the handle built from the owner's object row, one per CK_ID; also called outside any gate by Switch On Message's LOAD / ATTACH callback, so the owner's row comes before the load message (graph-bytecode.md 8.6, W12)
 CKBehavior	GetParent		sread	
 CKBehavior	GetOwnerScript		sread	
 CKBehavior	InitFromPrototype	CKBehaviorPrototype *proto	edit	block.init; in the handle layer also the new objects' CK_IDs and rows and the output and local defaults (Context::init_from_prototype)
@@ -86,7 +86,7 @@ CKBehavior	GetOutputParameterCount		sread	(handle: src/ck/behavior.cpp)
 CKBehavior	GetOutputParameterValue	int pos, void *buf	read	value (handle: through the parameter's GetValue)
 CKBehavior	SetOutputParameterValue	int pos, const void *buf, int size = 0	write	value (propagates to destinations) (handle: through the parameter's SetValue)
 CKBehavior	GetOutputParameterWriteDataPtr	int pos	ptr	value, no propagation
-CKBehavior	SetOutputParameterObject	int pos, CKObject *obj	write	value (propagates to destinations): the object's CK_ID, 0 for NULL; world.obj (W3)
+CKBehavior	SetOutputParameterObject	int pos, CKObject *obj	write	value (propagates to destinations): the object's CK_ID, 0 for NULL; world.obj (W3); a parameter wider than a CK_ID: fatal (SetValue without a size copies the parameter's own size from the 4-byte id, an overread in CK; CKBehavior.cpp SetOutputParameterObject)
 CKBehavior	GetOutputParameterObject	int pos	read	value as a CK_ID, then CKContext::GetObject; world.obj (W3); a value wider than a CK_ID: fatal (GetValue copies m_Size bytes into the 4-byte id, a stack overrun in CK; CKBehavior.cpp GetOutputParameterObject)
 CKBehavior	IsOutputParameterEnabled	int pos	read	enabled bit
 CKBehavior	EnableOutputParameter	int pos, CKBOOL enable	write	enabled bit
@@ -235,7 +235,7 @@ CKParameterOperation	Cast	CKObject *iO	other
 (global)	CreateCKBehaviorPrototype	CKSTRING Name	decl	prototype of a compiled block
 CKObject	CKObject	CKContext *Context, CKSTRING name = NULL	other	handle construction: m_Context, m_Name; m_ID from Context::behavior
 CKObject	GetClassID		other	class id constant; a world handle's class is the class of its object row (W3), so Box Box, Proximity and Physicalize read the row through it
-CKObject	SetName	CKSTRING Name, CKBOOL shared = FALSE	edit	program::set_name on the handle's entry, then the field rule (Context::set_name, H9)
+CKObject	SetName	CKSTRING Name, CKBOOL shared = FALSE	edit	program::set_name on the handle's entry, then the field rule (Context::set_name, H9); on a world object fatal: no renames this round (graph-bytecode.md 8.6)
 CKBeObject	CKBeObject	CKContext *Context, CKSTRING name = NULL	other	world object handle (WorldObjectHandle, H9): no scripts, no messages, not waiting; W3 builds the handle from the object row's class instead (one per CK_ID) and moves the messages and the waiting count into it; a trace without world records keeps the H9 handle
 CKBeObject	GetLastFrameMessageCount		sread	the messages the replay gave the world object (Context::set_last_frame_messages, H9)
 CKBeObject	GetLastFrameMessage	int pos	sread	the messages the replay gave the world object (H9)
@@ -303,14 +303,14 @@ CKBeObject	GetScript	int pos	read	world.obj (W3 stores it, W14 is the first call
 CKBeObject	GetScriptCount		read	world.obj (W3 stores it, W14 is the first caller): length of the object row's script array
 CKBeObject	IsInGroup	CKGroup *group	read	fatal (W5): no listed block calls it
 CKMessage	GetMsgType		sread	header inline m_MessageType of a message the replay gave (H9)
-CKContext	GetObject	CK_ID ObjID	read	world.obj (W3): CK_ID 0 is always NULL, needs no record and is never unknown (ids are assigned from 1, slot 0 never holds an object: CKObjectManager.cpp RegisterObject, GetObject); otherwise a script entry's handle; else the world area: known gives its handle, known absent gives NULL, unknown is fatal (the gate refuses such calls first; load callbacks outside the gate: graph-bytecode.md 8.6); CK gives NULL only for an object that does not exist (CKContext::GetObject only forwards to CKObjectManager::GetObject, which returns m_Objects[id])
+CKContext	GetObject	CK_ID ObjID	read	world.obj (W3): CK_ID 0 is always NULL, needs no record and is never unknown (ids are assigned from 1, slot 0 never holds an object: CKObjectManager.cpp RegisterObject, GetObject); otherwise a script entry's handle (fatal for an entry without a handle class, an IO or a link: CK gives the object, NULL would say it does not exist); else the world area: known gives its handle, known absent gives NULL, unknown is fatal (the gate refuses such calls first; load callbacks outside the gate: graph-bytecode.md 8.6); CK gives NULL only for an object that does not exist (CKContext::GetObject only forwards to CKObjectManager::GetObject, which returns m_Objects[id])
 CKContext	GetCurrentScene		read	world.scene (W14)
 CKContext	GetManagerByGuid	CKGUID guid	read	world.managers (W6): the VM's registered manager of the GUID, NULL when none (CKContext.cpp GetManagerByGuid)
 CKContext	RegisterNewManager	CKBaseManager *manager	other	world.managers (W6): inserts into the VM's manager table; a GUID already there keeps the first and returns CKERR_ALREADYPRESENT (CK also lists the new one as inactive); CK's sorted-list rebuild and OnCKInit on register are not done (CKContext.cpp RegisterNewManager)
 CKContext	OutputToConsoleEx	CKSTRING format, ...	other	fatal (exists); when TT Extra runs (W15) the same as OutputToConsole: nothing without an interface callback
 (global)	CKGetObject	CKContext *iCtx, CK_ID iID	read	CKContext::GetObject (world.obj, W3); its only listed caller, 2D Text's render callback, is not built
-(global)	CKIsChildClassOf	CK_CLASSID child, CK_CLASSID parent	sread	the existing class table (W3; CKGlobals.cpp CKIsChildClassOf)
-(global)	CKIsChildClassOf	CKObject *obj, CK_CLASSID parent	read	FALSE for NULL or parent 0, else the class of the object (its object row for a world object) against the class table (W3; CKGlobals.cpp CKIsChildClassOf)
+(global)	CKIsChildClassOf	CK_CLASSID child, CK_CLASSID parent	sread	fatal (exists): no context to reach a VM's class table and no caller in W3; the class table when a caller comes (CKGlobals.cpp CKIsChildClassOf)
+(global)	CKIsChildClassOf	CKObject *obj, CK_CLASSID parent	read	FALSE for NULL, parent 0 or a parent past the class table (checked before "every class is its own child"), else the class of the object (its object row for a world object) against the VM's class table, which lacks classes plug-ins register (W3; CKGlobals.cpp CKIsChildClassOf)
 (global)	CKDestroyObject	CKObject *o, CKDWORD Flags = 0, CKDependencies *dep = NULL	edit	fatal (exists): the listed blocks call it only from their edit callbacks (SETTINGSEDITED, EDITED), which a run does not send; destroying world objects is outside N2
 CKParameterManager	TypeToClassID	CKParameterType type	sread	the registry's class (Cid) of a registered type, 0 otherwise (CKParameterManager.cpp TypeToClassID); GetTarget calls it (W3)
 CKObjectDeclaration	NeedManager	CKGUID Manager	decl	declaration field; nothing in reCK2 reads it; defined when Key Event (W12) or Box Box (W13) is built

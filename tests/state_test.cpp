@@ -11,6 +11,7 @@
 #include "reck2/state/edits.hpp"
 #include "reck2/state/mirror.hpp"
 #include "reck2/state/store.hpp"
+#include "reck2/state/world.hpp"
 #include "reck2/value/types.hpp"
 #include "test.hpp"
 
@@ -299,6 +300,42 @@ int main() {
         RECK2_CHECK(t, !store.restore(copy));  // other entries since
         RECK2_CHECK(t, store.value(e.count)->data() == value);
     });
+
+    suite.run("the world area: three states, a class and name that stay, rows that stay where they are, restore",
+              [](reck2::test::Suite& t) {
+                  Store store;
+                  World& w = store.world();
+                  ObjectRow ball{true, class_id::BeObject, "Ball", 1, {40, 41}};
+                  RECK2_CHECK(t, w.empty() && w.object(7) == nullptr);  // unknown
+                  RECK2_CHECK(t, !w.set_object(0, ball));               // CK_ID 0 takes no record
+                  RECK2_CHECK(t, w.set_object(7, ball) && w.set_object(8, ObjectRow{}));
+                  RECK2_CHECK(t, w.object(7)->exists && w.object(8) && !w.object(8)->exists);  // known, known absent
+                  ObjectRow other = ball;
+                  other.class_id = class_id::Group;
+                  RECK2_CHECK(t, !w.set_object(7, other));
+                  other = ball;
+                  other.name.reset();  // NULL is not "Ball"
+                  RECK2_CHECK(t, !w.set_object(7, other));
+
+                  const ObjectRow* row = w.object(7);
+                  const char* name = row->name->c_str();  // short: inside the string object
+                  for (std::uint32_t id = 100; id < 2100; ++id)
+                      w.set_object(id, ball);
+                  RECK2_CHECK(t, w.object(7) == row && row->name->c_str() == name);
+
+                  const Store saved = store;
+                  ball.object_flags = 5;
+                  ball.scripts = {41};
+                  RECK2_CHECK(t, w.set_object(7, ball) && w.set_object(7, ObjectRow{}));  // then deleted
+                  RECK2_CHECK(t, !row->exists && row->class_id == class_id::BeObject && row->name == "Ball");
+                  RECK2_CHECK(t, !(store == saved));
+                  RECK2_CHECK(t, store.restore(saved) && store == saved);
+                  RECK2_CHECK(t, w.object(7) == row && row->name->c_str() == name && row->exists);
+
+                  w.set_object(7, ball);
+                  RECK2_CHECK(t, w.set_object(3000, ball) && !store.restore(saved));  // another CK_ID since
+                  RECK2_CHECK(t, row->object_flags == 5);
+              });
 
     suite.run("AddSubBehaviorLink clears IN_DELAYED_LIST, also on a listed link", [](reck2::test::Suite& t) {
         Example e;

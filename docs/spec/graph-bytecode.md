@@ -500,7 +500,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 脚本看得见、又不在程序条目里的状态：世界对象、实体变换、包围盒、组、数组、按键、TT 工具箱的时间。这一节是 [`../impl/n2-world.md`](../impl/n2-world.md) 定下的规则；每条后面的 W 号是实现它的步骤，W1 只有文档。每个成员的去向在 [`ck-api-map.tsv`](ck-api-map.tsv)（§7 说明写法）。依据：钉住的 CK2（`18ad761`）、积木块（`a9eb5d1`）、VxMath（`3c0fff4`）；实体的规则在 Ballanced 的渲染引擎里（`Source/RenderEngine/src/CK3dEntity.cpp`、`CKRenderManager.cpp`；Ballanced `c7e22e0` 里的渲染引擎是它自己的仓库，在 `3e3c2db`），它不是 reCK2 的输入，下面只写文件和函数名，不写行号。
 
 **住在哪。**
-- 世界区是 `state::Store` 的成员，按 `CK_ID` 索引，每个 VM 一份，没有全局。记录放在只在末尾增长的容器里，交出去的地址在记录的一生里不动（和 §8.1 参数值同一条地址规则）。`Store::restore` 和 `==` 覆盖它；世界区自己定义拷贝和 `==`：字符串按内容比、深拷贝。容器和索引的具体形式由实现定。
+- 世界区是 `state::Store` 的成员（`include/reck2/state/world.hpp`），按 `CK_ID` 索引，每个 VM 一份，没有全局。交出去的地址在记录的一生里不动（和 §8.1 参数值同一条地址规则）：W3 的对象行放在按 `CK_ID` 排的 `std::map` 里，节点从不挪动，行也从不删除（“确知没有”只是行里的一位）。`Store::restore` 和 `==` 覆盖它；拷贝和 `==` 都是深的、字符串按内容比（W3 的行只有 `std::string`，默认的拷贝和 `==` 就是这样；W5 的字符串单元格里有指向自己字符串的字，到那时世界区才要自己写拷贝和 `==`）。
 - 世界对象不是程序的种类：不进编码、镜像和精简码。脚本条目仍在 `vm::ObjectTable`。
 - 这一轮世界对象连同编号都来自轨迹：reCK2 不建、不删世界对象（编号按 CK 的顺序回收不在这一轮）。
 
@@ -515,8 +515,10 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 **把手。**
 - 一个 `CK_ID` 一生只有一个把手，放在 `Context` 里，分配一次、地址不动。理由：TT Extra 跨帧拿着实体的裸指针；渲染引擎的 `RCK3dEntity::GetPosition` 用指针比较 `Ref == m_Parent`。
 - 把手的 C++ 类由对象行的类定。带世界记录的轨迹在第一次用到一个 `CK_ID` 之前给出它的对象行；对“不知道”的 `CK_ID` 要把手是致命的，没有普通 `CKBeObject` 的退路。已经有把手的 `CK_ID` 后来来了类不同的对象行：重放报问题，这个 `CK_ID` 不再交给真块。
-- 没有世界记录的轨迹（W8 之前的全部）照第二轮 H9 不变：所有者是普通的 `CKBeObject` 把手，需求位里带世界族的块一律由门挡住。H9 的上一帧消息和等消息计数搬进按类建的把手（W3）。
-- 字段规则（`src/ck/handles.hpp` 头注释）给世界把手保留三样头文件内联要读的字段：`m_ID`、指向对象行字符串的 `m_Name`、`m_ObjectFlags` 的显示位（`CK_OBJECT_VISIBLE`、`CK_OBJECT_HIERACHICALHIDE`）。`inline_check.cmake` 加 `IsHierarchicallyHide`（非虚的内联）。`IsVisible` 是虚函数，渲染引擎给实体覆盖成 `CKObject::IsVisible() && !IsHiddenByParent()`（`RCK3dEntity::IsVisible`，要走父的隐藏位），所以对实体不是读一个字段；列出的源码里它唯一的调用者是 2D Text 的渲染回调，不编进来。实体把手（W4）把它覆盖成致命，直到有调用者；非实体的世界把手用头文件的内联。其余成员读写世界区；没实现的成员中止，在 `ck-api-map.tsv` 有一行。
+- 没有世界记录的轨迹（W8 之前的全部）照第二轮 H9 不变：所有者是普通的 `CKBeObject` 把手，需求位里带世界族的块一律由门挡住。“没有世界记录”按世界区数：世界区里一条记录都没有时，不知道的 `CK_ID` 给一个没有行的普通 `CKBeObject` 把手（类是 `CKCID_BEOBJECT`）；有了第一条记录，不知道的就是致命的。H9 的上一帧消息和等消息计数搬进按类建的把手（W3）：投递、`GetOwner`、`GetTarget`、`GetObject` 都经同一张表（`Context::world_object`），所以一个 `CK_ID` 只有一个把手。
+- **行的类和名字一旦知道就不再变**（W3）：把手的 C++ 类和 `m_Name` 跟着它们走一生。所以世界区拒绝给一个已有类的行换类或换名字（重放报问题，W11），`restore` 要求每个 `CK_ID` 的类和名字都相同、`CK_ID` 一个不多一个不少，否则什么都不改；“确知没有”留着原来的类和名字。改名（`SetName`）这一轮没有。
+- W3 只建一种世界把手：普通的 `CKBeObject`（`WorldObjectHandle`），给 `CKBeObject` 之下、又不在 `CKRenderObject` 之下的类（`Context` 里的 `plain_handle`）。渲染对象（`CK2dEntity`、`CK3dEntity` 和它们之下）在头文件里是纯虚函数的接口，块经把手调它们，要自己的类（`CK3dEntity` 在 W4）；`CKBeObject` 之外的类也没有。行的类没有把手类时要把手是致命的。
+- 字段规则（`src/ck/handles.hpp` 头注释）给世界把手保留三样头文件内联要读的字段：`m_ID`、指向对象行字符串的 `m_Name`、`m_ObjectFlags` 的显示位（`CK_OBJECT_VISIBLE`、`CK_OBJECT_HIERACHICALHIDE`）。`inline_check.cmake` 不用加东西：它的单子是读写状态位的内联成员，而显示位由字段规则保留在把手上，所以 `IsHierarchicallyHide`（非虚的内联）和 `IsVisible` 的头文件内联读到的就是对的字；`IsHierarchicallyHide` 在列出的块里也没有调用者。（计划 W3 写的是“加 `IsVisible`、`IsHierarchicallyHide`”；加进禁用单子反而会禁掉对的读。）世界把手不进 `check_fields`：没有世界记录的轨迹上也有 H9 的所有者把手，算进去会改变今天重放输出里的计数；有行的世界把手的字段在建把手时和每次 `Context::sync` 时写（写世界区的一方之后调它，和编辑模块之后一样）。`IsVisible` 是虚函数，渲染引擎给实体覆盖成 `CKObject::IsVisible() && !IsHiddenByParent()`（`RCK3dEntity::IsVisible`，要走父的隐藏位），所以对实体不是读一个字段；列出的源码里它唯一的调用者是 2D Text 的渲染回调，不编进来。实体把手（W4）把它覆盖成致命，直到有调用者；非实体的世界把手用头文件的内联。其余成员读写世界区；没实现的成员中止，在 `ck-api-map.tsv` 有一行。
 
 **每一族的记录。** 第一列也是轨迹里世界记录的族名（见下面“轨迹里的世界记录”）。
 
@@ -532,7 +534,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 
 行为管理器的状态（§8.5 的对象列表、下一帧计数表）在 W14 搬进世界区，那是第一个需要它可恢复的步骤。
 
-**对象行（W3）。** `GetScript`、`GetScriptCount` 读对象自己的脚本数组（`CKBeObject.cpp` `GetScript` 读 `m_ScriptArray`，不是行为管理器的表）。`GetName` 指向行里的字符串，行在它就在。`CKIsChildClassOf` 用已有的类表，对象的类取自对象行。`CKBehavior::GetTarget` 没有目标参数时给所有者；有目标参数时取它真来源里的 `CK_ID` 经 `GetObject`，对象不是 `CKParameterManager::TypeToClassID(目标类型)` 的子类就给 NULL（`CKBehavior.cpp` `GetTarget`）。参数取对象的成员（`GetInputParameterObject`、`Get/SetOutputParameterObject`、`Get/SetLocalParameterObject`、`CKParameter::GetValueObject`）：对象参数本来就存 `CK_ID`，只是把它映射成把手。
+**对象行（W3）。** `GetScript`、`GetScriptCount` 读对象自己的脚本数组（`CKBeObject.cpp` `GetScript` 读 `m_ScriptArray`，不是行为管理器的表）。`GetName` 指向行里的字符串，行在它就在。`CKIsChildClassOf(CKObject*, 类)` 用 VM 的类表，对象的类取自对象行（`GetClassID`）；类是 0 或在类表之外时给 FALSE，这一查在“每个类都是自己的子类”之前（`CKGlobals.cpp` `CKIsChildClassOf`），插件登记的类 VM 的表里没有。`CKIsChildClassOf(类, 类)` 没有 context，W3 也没有调用者，仍是中止。`CKContext::GetObject` 对一个没有把手类的脚本条目（IO、链接）是致命的：CK 给对象，NULL 会说它不存在。`CKBehavior::GetTarget` 没有目标参数时给所有者；有目标参数时取它真来源里的 `CK_ID` 经 `GetObject`，对象不是 `CKParameterManager::TypeToClassID(目标类型)` 的子类就给 NULL（`CKBehavior.cpp` `GetTarget`）。参数取对象的成员（`GetInputParameterObject`、`Get/SetOutputParameterObject`、`Get/SetLocalParameterObject`、`CKParameter::GetValueObject`）：对象参数本来就存 `CK_ID`，只是把它映射成把手。CK 用 `CK_ID id = 0; GetValue(&id)` 读，所以没有值时是 0，短的值填低字节；比 `CK_ID` 宽的值会写出 CK 栈上 4 字节的 `id`，致命（`GetTarget`、`GetInputParameterObject`、`GetOutputParameterObject`）。`SetOutputParameterObject` 用不带大小的 `SetValue(&id)`，它按参数自己的大小从 `&id` 拷，参数比 `CK_ID` 宽时读过界，也致命。局部参数那两个照 BallanceMMO 引擎改动 #21：宽的局部读前 4 字节、写零扩展的 `CK_ID`。
 
 **实体（W4）。** 照渲染引擎的 `RCK3dEntity`：
 - **读。** `GetPosition(p, ref)`：没有参考系给世界矩阵第 3 行；参考系是父（指针比较）给局部矩阵第 3 行；别的参考系致命（CK 走参考系的 `InverseTransform`，会懒填参考系的逆矩阵）。`GetWorldMatrix`、`GetLocalMatrix` 交出 `const` 引用。`GetInverseWorldMatrix`：有效位（`VX_MOVEABLE_INVERSEWORLDMATVALID`）清着时置位并做完整求逆，再交出引用（`RCK3dEntity::GetInverseWorldMatrix`）。`Transform(dst, src)` 不带参考系：世界矩阵乘向量；带参考系的致命（会懒填参考系的逆矩阵，列出的块没有这样调的）。`GetParent`、`GetChildrenCount`、`GetChild(i)`：CK 的 `GetChild` 不查位置（`RCK3dEntity::GetChild` 直接取 `m_Children[pos]`）。**CK 里没定义、这里定下的**：越界致命。

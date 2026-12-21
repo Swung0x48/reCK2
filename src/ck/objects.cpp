@@ -6,9 +6,11 @@
 // include/reck2/ck/context.hpp). The virtual functions no step needs yet are
 // in fatal_stubs.cpp.
 
+#include <cstdint>
 #include <cstring>
 
 #include "CKAll.h"
+#include "handles.hpp"
 #include "reck2/ck/context.hpp"
 
 // The class ids of CKDefines.h. The headers declare these as mutable statics;
@@ -42,6 +44,24 @@ char* CKStrupr(char* string) {
     return string;
 }
 
+// CKGlobals.cpp CKIsChildClassOf(CKObject*, CK_CLASSID): FALSE for NULL, for
+// class 0 and for a class past the class table (CK checks that before "every
+// class is its own child"), and for a negative class (CK's is undefined: it
+// reads its bit table at that index); else the object's class (GetClassID:
+// a world object's is its row's) against the table, here the VM's
+// (program::ClassHierarchy::is_child_of). CK's table also holds the classes
+// plug-ins register; the VM's has only those its module was given.
+CKBOOL CKIsChildClassOf(CKObject* obj, CK_CLASSID parent) {
+    if (!obj || parent <= 0)
+        return FALSE;
+    const reck2::program::ClassHierarchy& classes =
+        reck2::ck::context_of(*obj->GetCKContext()).vm().module.classes();
+    const auto cid = static_cast<std::uint32_t>(parent);
+    if (cid >= classes.end())
+        return FALSE;
+    return classes.is_child_of(static_cast<std::uint32_t>(obj->GetClassID()), cid) ? TRUE : FALSE;
+}
+
 // CKObject.cpp: visible, named by a copy unless the name is shared. CK takes
 // m_ID from the object manager here; reCK2's context gives it the entry's
 // CK_ID instead (an entry the context creates takes the next one from the
@@ -59,13 +79,16 @@ CK_CLASSID CKObject::GetClassID() {
 
 // CKObject.cpp SetName, on a handle: its entry's name (Context::set_name;
 // the field rule writes m_Name back). CK returns at once when the new
-// pointer is the old one.
+// pointer is the old one. A world object is not renamed this round
+// (graph-bytecode.md 8.6): fatal.
 void CKObject::SetName(CKSTRING Name, CKBOOL shared) {
     if (Name == m_Name)
         return;
     reck2::ck::Context& context = reck2::ck::context_of(*m_Context);
-    if (const auto entry = context.entry_of(*this))
-        context.set_name(*entry, Name, shared != FALSE);
+    const auto entry = context.entry_of(*this);
+    if (!entry)
+        reck2::ck::fatal("CKObject::SetName on a world object");
+    context.set_name(*entry, Name, shared != FALSE);
 }
 
 CKSceneObject::CKSceneObject(CKContext* Context, CKSTRING name) : CKObject(Context, name) {}

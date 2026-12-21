@@ -98,6 +98,8 @@ bool Store::restore(const Store& saved) {
         if (a.live != b.live || (a.live && (a.kind != b.kind || a.generation != b.generation)))
             return false;
     }
+    if (!world_.restore(saved.world_))
+        return false;
     for (std::size_t i = 0; i < entries_.size(); ++i) {
         Entry& to = entries_[i];
         const Entry& from = saved.entries_[i];

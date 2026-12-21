@@ -4,19 +4,31 @@
 // this file. Today these are virtual functions of the handle classes, which a
 // vtable needs in every slot, the members the compiled blocks call only
 // from callbacks this round does not send, and the world the operation
-// library reaches (H8).
+// library reaches (H8). reck2::ck::fatal is the same end for a call the
+// library cannot answer as CK would (handles.hpp).
 
 #include <cstdio>
 #include <cstdlib>
 
 #include "CKAll.h"
+#include "handles.hpp"
+
+namespace reck2::ck {
+
+void fatal(const char* what) {
+    std::fprintf(stderr, "reck2: %s\n", what);
+    std::fflush(stderr);
+    std::abort();
+}
+
+}  // namespace reck2::ck
 
 namespace {
 
 [[noreturn]] void fatal_stub(const char* name) {
-    std::fprintf(stderr, "reck2: CK function not implemented in this build: %s\n", name);
-    std::fflush(stderr);
-    std::abort();
+    char what[256];
+    std::snprintf(what, sizeof what, "CK function not implemented in this build: %s", name);
+    reck2::ck::fatal(what);
 }
 
 }  // namespace
@@ -168,8 +180,6 @@ void CKParameterOperation::Reconstruct(CKSTRING, CKGUID, CKGUID, CKGUID, CKGUID)
 // oracle replay runs no other (the rest are played back). Anything else that
 // evaluates an operation reaching the world ends here.
 CKBOOL CKIsChildClassOf(CK_CLASSID, CK_CLASSID) { fatal_stub("CKIsChildClassOf"); }
-CKBOOL CKIsChildClassOf(CKObject*, CK_CLASSID) { fatal_stub("CKIsChildClassOf"); }
-CKObject* CKContext::GetObject(CK_ID) { fatal_stub("CKContext::GetObject"); }
 CKObject* CKContext::GetObjectByNameAndParentClass(CKSTRING, CK_CLASSID, CKObject*) {
     fatal_stub("CKContext::GetObjectByNameAndParentClass");
 }
@@ -180,7 +190,6 @@ CKRenderManager* CKContext::GetRenderManager() { fatal_stub("CKContext::GetRende
 CKTimeManager* CKContext::GetTimeManager() { fatal_stub("CKContext::GetTimeManager"); }
 CKERROR CKContext::OutputToConsoleEx(CKSTRING, ...) { fatal_stub("CKContext::OutputToConsoleEx"); }
 CKObject* CKParameter::GetOwner() { fatal_stub("CKParameter::GetOwner"); }
-CK_CLASSID CKParameterManager::TypeToClassID(CKParameterType) { fatal_stub("CKParameterManager::TypeToClassID"); }
 CKBOOL CKBehavior::IsActive() { fatal_stub("CKBehavior::IsActive"); }
 CKBOOL CKSceneObject::IsActiveInCurrentScene() { fatal_stub("CKSceneObject::IsActiveInCurrentScene"); }
 CKBehavior* CKBeObject::GetScript(int) { fatal_stub("CKBeObject::GetScript"); }

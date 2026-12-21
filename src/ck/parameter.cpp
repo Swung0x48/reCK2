@@ -166,6 +166,17 @@ CKERROR CKParameter::SetStringValue(CKSTRING Value) {
     return result;
 }
 
+// CKParameter.cpp GetValueObject: NULL without a value or for one shorter
+// than a CK_ID, else its first four bytes through GetObject.
+CKObject* CKParameter::GetValueObject(CKBOOL update) {
+    const void* data = GetReadDataPtr(update);
+    if (!data || GetDataSize() < static_cast<int>(sizeof(CK_ID)))
+        return nullptr;
+    CK_ID id = 0;
+    std::memcpy(&id, data, sizeof(CK_ID));
+    return m_Context->GetObject(id);
+}
+
 void* CKParameter::GetWriteDataPtr() {
     const auto bytes = values_of(*this).write_ptr(param_of(*this));
     return bytes.empty() ? nullptr : bytes.data();

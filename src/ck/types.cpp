@@ -441,6 +441,13 @@ CKParameterTypeDesc* CKParameterManager::GetParameterTypeDescription(CKGUID guid
     return GetParameterTypeDescription(ParameterGuidToType(guid));
 }
 
+// CKParameterManager.cpp TypeToClassID: the class of a registered type, 0
+// otherwise (CheckParamTypeValidity).
+CK_CLASSID CKParameterManager::TypeToClassID(CKParameterType type) {
+    const CKParameterTypeDesc* d = GetParameterTypeDescription(type);
+    return d ? static_cast<CK_CLASSID>(d->Cid) : 0;
+}
+
 // CKParameterManager.cpp ParameterGuidToType: the type index, -1 for none.
 CKParameterType CKParameterManager::ParameterGuidToType(CKGUID guid) {
     return registry_of(m_Context).index_of({guid.d1, guid.d2});

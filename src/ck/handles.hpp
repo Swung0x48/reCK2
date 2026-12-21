@@ -52,15 +52,21 @@ public:
     CKGUID& guid() { return m_OperationGuid; }
 };
 
-// A world object a behaviour names as its owner (H9; CKBehavior::GetOwner,
-// Context::world_object): a CKBeObject with no entry, whose only state is the
-// messages it received last frame, which whoever drives the VM gives it
-// (CKMessageManager delivers them in CK: RemoveAllLastFrameMessage, then
-// AddLastFrameMessage per message), and the waiting count of
-// SetAsWaitingForMessages.
+// The handle of a world object (graph-bytecode.md 8.6; Context::world_object):
+// a CKBeObject with no entry, one per CK_ID for its whole life. Its class is
+// its object row's (GetClassID reads the row, so the handle keeps no copy),
+// CKCID_BEOBJECT without a row (a trace without world records: round two's
+// H9 owner). Its own state is the messages it received last frame, which
+// whoever drives the VM gives it (CKMessageManager delivers them in CK:
+// RemoveAllLastFrameMessage, then AddLastFrameMessage per message), and the
+// waiting count of SetAsWaitingForMessages. m_Name points at the row's name
+// (the field rule, Context::sync), which the handle does not own.
 class WorldObjectHandle final : public CKBeObject {
 public:
     WorldObjectHandle(CKContext* context, CK_ID id) : CKBeObject(context, nullptr) { m_ID = id; }
+    ~WorldObjectHandle() override { m_Name = nullptr; }  // the row's, not ours to free
+
+    CK_CLASSID GetClassID() override;  // context.cpp
 
     // The message types of last frame, in their order, each a new message.
     void set_last_frame_messages(const CKMessageType* types, std::size_t count) {
@@ -73,5 +79,10 @@ public:
         }
     }
 };
+
+// Ends the process after reporting `what` (fatal_stubs.cpp, the one place of
+// the library that may): a CK call reCK2 cannot answer as CK would, where
+// any answer would differ silently.
+[[noreturn]] void fatal(const char* what);
 
 }  // namespace reck2::ck
