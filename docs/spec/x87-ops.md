@@ -1,7 +1,7 @@
 # x87 浮点操作库（原型，2026-12-21）
 
 > 设计 §8 定的规则：JIT 只生成一个封闭的浮点操作集合，x87 策略下每个操作说明在 80 位里算、在哪里舍入。这份文件写这个集合的 x87 定义和它的软件模型。
-> 实现在 `include/reck2/x87/ops.hpp`、`src/x87/ops.cpp`，单元测试在 `tests/x87_test.cpp`。原版 VxMath 的 SSE 单精度操作在 `sse-ops.md`。这一步只有操作库本身：没有接到精简码、内建或任何已有的代码路径上。
+> 实现在 `include/reck2/x87/ops.hpp`、`src/x87/ops.cpp`，单元测试在 `tests/x87_test.cpp`；超越函数指令来自 Bochs 的代码，单独编成共享库（§7）。原版 VxMath 的 SSE 单精度操作在 `sse-ops.md`。这一步只有操作库本身：没有接到精简码、内建或任何已有的代码路径上。
 > 依据：Intel SDM 第 1 卷第 8 章和第 4 章（x87 的数据格式、精度控制、NaN 规则），以及本机 x87 硬件的逐位对照（§6）。凡是 SDM 没说清楚的地方，以硬件的结果为准。
 
 ## 1. 原版怎么用 x87
@@ -82,16 +82,60 @@
 - **`_CIacos`**（另一个对照工具，同样是 32 位 MSVC 的内联汇编）：硬件上 `fldcw` 设精度，再调用系统 32 位 msvcrt.dll 的 `_CIacos`（`LoadLibrary` 加 `GetProcAddress`）；库这边用 `ci_acos`，fpatan 用硬件的 fpatan 指令（在 64 位精度下执行）。输入：float、double 来的 (-1, 1) 里的值，80 位里刚好小于和大于 1 的值，2^-70 到 1、一直到 80 位指数下限的值，80 位非规格化数，绝对值大于 1 的值，±0、±1、±无穷、安静和信号 NaN 的载荷、不定值等特殊值。每种精度 1000 万个输入（约 70% 绝对值小于 1，走 fpatan），三个种子，**差别 0**（调用前精度异常标志置位）。调用前把标志清零时，只有参数正好是 -1 的那些有差别（π 不舍入），见 §3。另一轮每种精度 100 万个输入，调用前用 `fnstenv`/`fldenv` 置上不同的标志组合（精度标志加每个别的标志、六个全置；不置精度标志时单置每个别的标志、五个全置）：置了精度标志的组合差别都是 0；不置精度标志的组合，差别只出现在参数正好是 -1、精度不是 53 位时。
 - 没对照：AMD（基本运算在之前的测量里和 Intel 相同，按设计 §8 以 Intel 为准）；非规范编码的输入（审核时一个伪非规格化数让 `cmp` 和硬件不同，正是 §2 说的“结果没有定义”）。
 
-## 7. 延后的，和原因
+## 7. 超越函数指令（Bochs 的代码，单独的共享库）
 
-- **超越函数指令**（fsin、fcos、fptan、fpatan、fyl2x、fyl2xp1、f2xm1）。项目所有者 2026-12-21 允许把 Bochs 来的代码放进单独目录、LGPL、单独编成共享库。查了 Bochs 官方仓库每个要用的文件的许可证，这一步停下了：
-  - 实现超越函数的核心文件（`fsincos.cc`、`fpatan.cc`、`fyl2x.cc`、`f2xm1.cc`、`fprem.cc`、`fpu_constant.h`、`softfloat-helpers.h`、`softfloat-specialize.h`）在任何版本里都不是 LGPL，是 SoftFloat-2b 的条款，带“使用者必须赔偿 John Hauser 和 ICSI”的条款；这个条款和 GPL/LGPL 是否兼容有争议（据 QEMU 邮件列表的摘要，QEMU 因此在 2015 年把它的 softfloat 换成了 2a 的条款）。按项目所有者定的规则（要用的文件是别的许可证就停），没有复制任何一行。
-  - 另有六个文件（`f128_67.cc`、`softfloat3e/f128_round.cc`、四个 `*_constants.h`，常数表没有生成器）没有任何许可证文字，只能按 Bochs 顶层 `LICENSE`（“整体是 LGPL”，没写版本）推断。
-  - 和 Intel 一致的是 2026 年 9 月重写的代码，只在 master 上，没有任何发布版本（最新的标签 `REL_3_1_FINAL` 还是旧的多项式代码）；之前量出“Bochs 和 Intel 相同”用的是 master 的一个提交（`0e850b79`），之后 master 又修了一处双重舍入（`0126c82`），这一轮没有重新对照。“用发布版本”和“和 Intel 一致”不能同时做到。
-  - 可选的路（项目所有者决定）：接受 Bochs 和 IVP 分支里引入的那份 Bochs 代码的做法（每个文件保留自己的条款，整个库 LGPL-2.1 或更新）；请 Bochs 的作者把这些文件改成 LGPL-2.1 或更新、或 BSD；或者照公开的事实从头写（66 位 π 的参数约简、扩展精度的多项式、最后舍入一次），能不能逐位一致是研究问题，由硬件对照来判。
-  - 确定的部分先写在这里：这些指令不受精度控制影响（Bochs 在执行前把精度设成 64 位；`ci_acos` 的对照里硬件 fpatan 在 64 位、msvcrt 在 24 位精度下执行，结果相同）；`|x| >= 2^63` 时 fsin、fcos、fptan 原样返回操作数（置 C2）；原版里没有 fsincos。
-- **fscale、fprem、fprem1、fxam**：只在内联的 exp 序列（Logics 里 Calculator 的 `expf`）、`_CIfmod` 和 TT 的静态运行库里出现，有内建要用时再加，同样先在硬件上对照。
-- **C 运行库函数**：`_CIasin`（和 `_CIacos` 同一个形状，没有对照）、`sqrt(double)`、`floor`、`fabs`、`_CIpow`、`_CIfmod`、double 参数的 sin/cos/tan/atan/atan2/asin。每个都要先在 32 位进程里和系统的 msvcrt.dll 逐个对照（参数怎么进去、在调用者的精度下算、出口是否按 double 存再读回）。TT_Toolbox_RT 和 TT_Gravity_RT 静态链接了自己的旧运行库，是另一组函数。
+fsin、fcos、fsincos、fptan、fpatan、fyl2x、fyl2xp1、f2xm1，加上 fpatan 要用的 fprem（顺带 fprem1）和 fscale。frndint 不另外导入：§3 的 `rndint` 已经是它，对照过。
+
+**来源和许可。** 项目所有者 2026-12-21 定：照各文件原来的许可证用 Bochs 的文件，放进单独的目录，单独编成共享库。
+- 目录 `third_party/bochs-fpu/`。`bochs/` 下是 Bochs 仓库 master `639272e4`（2026-12-20，取的时候就是 master 的最新提交）的 57 个文件（54 个源文件和头文件、3 个许可证文本），路径和仓库里一样，逐字节不改；`UPSTREAM` 记着仓库地址、提交和每个文件的 SHA-256。`.gitattributes` 对这个目录关掉换行转换，检出的文件和记录的哈希一致。
+- 没用发布版本：最新的标签 `REL_3_1_FINAL` 还是旧的多项式代码；和 Intel 一致的 2026 年 9 月的重写、收尾运算只舍入一次的修正 `0126c82` 都只在 master 上。
+- 每个文件按自己的条款，没有改许可证（`README.md` 的表）：8 个 SoftFloat 2b 条款的文件（超越函数本身，条款原文在 `COPYING.SoftFloat-2b`），38 个 Berkeley SoftFloat 3e 的文件（BSD-3，`bochs/cpu/softfloat3e/COPYING.txt`），2 个 LGPL 2 或更新版本的头文件（`fpu_trans.h`、`wide_int.h`，`bochs/COPYING` 是 LGPL 2.1 全文），6 个没有许可证文字的文件（`f128_67.cc`、`f128_round.cc`、4 个常数表）。这 6 个的说明写在 `README.md` 里，指向 Bochs 的 `LICENSE`（“Bochs as a whole is released under the GNU LGPL”），不写进文件，文件和哈希保持上游的样子。SoftFloat 2b 条款里有赔偿 John Hauser 和 ICSI 的一条，`README.md` 写明了。
+- reCK2 自己写的（BSD-3）：`glue/reck2_x87_trans.h`（C 接口）、`glue/x87_trans.cc`（调用 Bochs 的函数，做 Bochs 指令处理函数在它们周围做的事；处理函数 `fpu_trans.cc` 没有导入）、`glue/bochs-config/config.h`（代替 Bochs 生成的 `config.h`：整数类型和四个宏，不是从 Bochs 复制的）、`CMakeLists.txt`。
+- 根 `CMakeLists.txt` 和 `docs/impl/conventions.md` 里“没有第三方代码”的规则记了这一个例外。
+
+**文件集合。** 许可证检查时的闭包是按正则估的，没链接过，也没列头文件；链接器定下的实际集合除了头文件，和它有三处不同：
+- 去掉 13 个 `s_*.cc`（`s_add128`、`s_sub128`、`s_eq128` 等）：Bochs 的 `primitives.h` 里有它们的内联定义，Bochs 把 SoftFloat 编成静态库，链接器不拉这些成员；直接链对象文件会重复定义。
+- 加 `s_countLeadingZeros8.cc`：MSVC 上没有 `__builtin_clz`，内联的前导零计数查这张表。
+- 加 `extF80_scale.cc`（fscale，只多这一个文件）。
+
+**构建。** 两个目标：`reck2_bochs_upstream`（Bochs 的文件，对象库，关掉警告、不当错误；SoftFloat 3e 的文件用 Bochs 的 Makefile 里的四个宏 `SOFTFLOAT_FAST_INT64`、`INLINE_LEVEL=5`、`SOFTFLOAT_FAST_DIV32TO16`、`SOFTFLOAT_FAST_DIV64TO32`）和共享库 `reck2_bochs_fpu`（胶水代码用 reCK2 的严格警告、警告即错误，Bochs 的头文件按系统头文件包含）。符号默认隐藏，只导出 C 接口的 11 个函数（MSVC 的 `dumpbin /exports`、Linux 的 `nm -D` 都是 11 个）；Linux 上加 `-Wl,--no-undefined`。reCK2 的静态库 `reck2` 不链接它：用到超越函数的目标自己链接 `reck2_bochs_fpu`（现在只有 `x87_test`）。
+
+**接口。** `reck2_x87_trans.h`，每个函数执行一条指令（就近舍入、异常全屏蔽），结果从指针出来，返回值是指令留下的条件码（状态字的位：C0 `0x100`、C1 `0x200`、C2 `0x400`、C3 `0x4000`，其余为 0）：
+- `fsin`、`fcos`：C1 是“结果向上舍入了”。|x| >= 2^63 时 C2，操作数不变。
+- `fsincos`：sin（ST1）和 cos（ST0）。和单独的 `fsin`、`fcos` 不是同一个计算，约 1/1500 的参数差一个最低位（Bochs 的注释；硬件对照里两者都和硬件一致）。C2 时什么都不压栈。
+- `fptan`：tan（ST1）和压栈的值（ST0），压栈的是 1，结果是 NaN 时压的是那个 NaN。C2 同上。
+- `fpatan(y, x)`、`fyl2x(y, x)`、`fyl2xp1(y, x)`：y 是 ST1，x 是 ST0，结果替换 ST1 后弹栈。`f2xm1(x)`。
+- `fprem(x, y)`、`fprem1(x, y)`：x 是 ST0，y 是 ST1；商向零截断和就近。C2 是“没约简完”（指数差 64 以上，部分余数）；约简完时 C0、C3、C1 是商的第 2、1、0 位。
+- `fscale(x, y)`：x * 2^trunc(y)。
+- 都不收精度参数。Bochs 对八个超越函数强制 80 位；fprem、fprem1、fscale 用调用者的控制字，但舍入时写死 80 位，精度字段从不读。硬件上三种精度的结果和 C0-C3 也都相同（下面的对照，每条指令 2000 万个输入，没有一次依赖精度）。
+- 非规范编码的操作数结果没有定义（Bochs 给不定值，没有对照）。
+- C++ 这边：`include/reck2/x87/trans.hpp` 给出 `x87::fpatan(y, x)`（F80 形式），就是 `ci_acos` 要的 `Fpatan`。`ci_acos` 仍然把 fpatan 作为参数接进来，所以 `reck2` 不链接共享库。
+
+**验证。**
+- **硬件对照**（不进仓库：32 位 MSVC 的内联汇编，链接 32 位构建出的 DLL，12 个线程绑在 E 核上，i7-14700KF）。每次执行前用 `fldenv` 把状态字清零、设控制字（PC24/53/64，就近舍入，异常全屏蔽），执行指令，`fnstsw` 取 C0-C3，弹出所有结果，检查栈顶回到 0。比较全部结果（fsincos、fptan 两个）和 C0-C3。
+- 输入：50 个特殊值（±0、非规格化数、最小正规数、±1、±1/2、1 附近、π/2、π、π/4 和它们的邻居、2^63 边界、2^-68 边界、ln2、√2、fyl2xp1 的范围边界、最大值、±无穷、安静和信号 NaN、不定值、fscale 的大小）及两两组合；随机输入按指令分组：float、double 来的实际范围的值，全 64 位有效数字的全指数范围，k·π/2 附近（k 到 2^20，几个 ulp 内），短有效数字和稀疏有效数字，2^-68 附近的小参数；fpatan 的指数差 -70 到 70、|y|≈|x|；fyl2x 的 1 附近和 y = 1、ln2、log10(2)；fprem 的指数差 -3 到 140（含没约简完的）、x 接近 y 的小倍数、非规格化；fscale 的整数、小数、溢出和下溢的 y。
+- 结果：两个种子，每条指令每个种子 1000 万个输入，每个输入三种精度，共 6.6 亿次比较，**差别 0**，硬件结果不依赖精度（0 次）。f2xm1 的 |x| > 1、fyl2xp1 的 |x| >= 1 - √2/2（Intel 说结果没有定义）单独计数，两个种子共 1185 万次比较，差别也是 0：这颗 CPU 上 Bochs 的行为和硬件一致。
+- **收尾运算落在中点上的输入**（`0126c82` 修的情况）：一个变体库（不进仓库）把七个收尾运算从“舍入到奇数”改回“就近”，其余不变。候选输入是短有效数字、2 的幂附近的有效数字、2^-40 到 2^-26 的小参数、fpatan 的大指数差；变体和真库结果（或条件码）不同的就是中点情况，在硬件上三种精度跑。每条指令 2400 万个候选：
+
+  | 指令 | 中点情况 | 硬件 = 库 | 硬件 = 变体 |
+  |---|---|---|---|
+  | fsin | 3,037 | 全部 | 0 |
+  | fcos | 202,482 | 全部 | 0 |
+  | fsincos | 206,500 | 全部 | 0 |
+  | fpatan | 65,447 | 全部 | 0 |
+  | fyl2x | 8,683 | 全部 | 0 |
+  | fptan、fyl2xp1、f2xm1 | 0 | — | — |
+
+  fptan、fyl2xp1、f2xm1 一个也没找到（fptan 另试了 k·π/2 附近 ±4096 ulp 的参数），所以这三条的“只舍入一次”没有被这次对照检验到。原因是推断：它们的收尾运算的操作数是除法的商或者和 113 位常数的乘积，结构化的输入也造不出恰好落在中点上的 113 位结果，随机碰上的概率约 2^-48。`0126c82` 的说明里 fptan 有这种情况，造它们的办法还没找到。
+- 对照工具本身的检查：硬件改成向零舍入再跑，所有要舍入的指令都报出差别（fsin 约 55%），fprem、fprem1（精确运算）不报，f2xm1 的 |x| > 1 不报（硬件和 Bochs 都原样返回操作数）。
+- **各个构建**：硬件对照只直接跑了 32 位 MSVC 的库（其中 `Bit128u` 是类实现）。x64 MSVC（`_umul128`）、WSL GCC 和 Clang（原生 `__int128`、`__builtin_clz`）的库用回放检查：第二个种子每 64 个随机输入存一个，加上全部中点情况，共 2,218,985 组（输入、硬件结果、C0-C3），四个构建都是**差别 0**，输出的哈希也相同。
+- **`_CIacos`**：`ci_acos` 用库的 fpatan，和系统 32 位 msvcrt.dll 的 `_CIacos` 比（§6 的工具，fpatan 从硬件指令换成库），每种精度 1000 万个输入，**差别 0**。
+- 单元测试：每条指令一两个例子，期望值都是硬件算的，包括 `0126c82` 说明里的例子 fcos(2^-32 (1 + 2^-63)) = 1 - 2^-64、C1 清零。
+- 没对照：AMD；非规范编码；其他舍入模式和不屏蔽的异常（模型固定就近舍入、全屏蔽）。
+
+**还延后的。**
+- fxtract、fxam：只在内联的 exp 序列（Logics 里 Calculator 的 `expf`）、`_CIfmod` 和 TT 的静态运行库里出现，有内建要用时再加，同样先在硬件上对照。
+- **C 运行库函数**：`_CIasin`（和 `_CIacos` 同一个形状，没有对照）、`sqrt(double)`、`floor`、`fabs`、`_CIpow`（VC6 的 pow 用 fyl2x、f2xm1、fscale、frndint，指令都齐了，组合还没写也没对照）、`_CIfmod`、double 参数的 sin/cos/tan/atan/atan2/asin。每个都要先在 32 位进程里和系统的 msvcrt.dll 逐个对照（参数怎么进去、在调用者的精度下算、出口是否按 double 存再读回）。TT_Toolbox_RT 和 TT_Gravity_RT 静态链接了自己的旧运行库，是另一组函数。
 - **快速路径**：两个操作数和结果都是正规数时可以走更短的整数路径，留到性能那一步，24/53/64 三种精度都要重新对照。
 - 其他舍入模式、异常标志、非规范编码：原版的游戏代码用不到（TT 的静态运行库除外）。
 
@@ -112,3 +156,20 @@ float 来的操作数：`add` P24 35.1，`mul` P24 23.2。其余：`ld_f32` 5.2�
 - `div` 一行是改成余数比一次之后重量的（同一个 E 核上，改之前是 57.4、57.5、57.9）；其余的行是第一轮的数。
 - 加减的时间里有符号随机带来的分支预测失败（一半走相减）。
 - `sqrt` 是逐位开方（64 步），最慢；它是快速路径那一步的第一个对象（倒数平方根的牛顿迭代加一次余数修正，或者别的办法，都要重新对照）。
+
+超越函数指令（§7，同一个 E 核，MSVC x64 Release，库在 DLL 里，4096 个输入轮流用，7 次里最好的一次，纳秒每次）：
+
+| 指令 | 输入 | 纳秒 |
+|---|---|---|
+| `fsin` | \|x\| 在 [1/8, 16) / \|x\| < 1/8 | 813 / 602 |
+| `fcos` | 同上 | 804 / 553 |
+| `fsincos` | 同上 | 1068 / 1060 |
+| `fptan` | 同上 | 1113 / 1108 |
+| `fpatan` | y、x 在 [1/8, 16) | 707 |
+| `fyl2x` | x 在 [1/2, 16)，y = ln2 | 669 |
+| `fyl2xp1` | \|x\| < 1/4，y = 1 | 724 |
+| `f2xm1` | \|x\| < 1 | 996 |
+| `fprem` / `fprem1` | x 在 [1, 8192)，y = π/2 | 52 / 54 |
+| `fscale` | y 是 1 到 60 的整数 | 27 |
+
+- MSVC x64 上 Bochs 的 128 位整数是类实现（乘法用 `_umul128`）；GCC、Clang 用原生 `__int128`，没有在 E 核上量。

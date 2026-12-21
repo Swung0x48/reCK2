@@ -22,7 +22,7 @@ typedef int64_t Bit64s;
 #define BX_LITTLE_ENDIAN
 
 /* Only speed depends on these two: the code computes the same integers
- * either way (checked across the builds, docs/spec/x87-ops.md section 6). */
+ * either way (checked across the builds, docs/spec/x87-ops.md section 7). */
 #if defined(__SIZEOF_INT128__)
 #define BX_HAVE_INT128 1
 #else
