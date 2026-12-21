@@ -100,8 +100,21 @@ struct RootState {
     bool synced = false;    // the store holds exactly `expected` (frame start aside)
     bool finished = false;  // its final line was read
     bool dropped = false;
+    std::uint32_t id = 0;   // its CK_ID (root line)
     std::vector<int> kinds;
     std::vector<Bytes> expected;
+
+    // Frame records (frames.cpp): the state bits of its items of kinds 0 to 2
+    // since its last record ended, as the flag lines and the frame start give
+    // them; the bits flag lines wrote; whether a frame line came since that
+    // end and its EXECUTEDLASTFRAME clear was applied; an activation with
+    // reset since then.
+    bool chain = false;
+    std::vector<std::uint32_t> running;
+    std::vector<std::uint32_t> touched;
+    std::uint64_t chain_frames = 0;
+    bool chain_cleared = false;
+    bool chain_reset = false;
 };
 
 // A type line (oracle-trace.md 4.1).
@@ -142,6 +155,7 @@ private:
     bool read_mirror(std::vector<MirrorItem>& out);
     bool read_record(const std::vector<std::string_view>& head, Record& r);
     void process(Record& r);
+    void process_record(Record& r);
     void frame_start(const Record& r);
     void check_type(program::Guid g, Fields& f);
     void sync_handles();
@@ -178,6 +192,17 @@ private:
     void play_operation(value::Values& v, program::ParamId out, program::ParamInId in1, program::ParamInId in2);
     std::uint32_t bound_function(program::ParamId out) const;
 
+    // frames.cpp
+    bool frame_line(const std::vector<std::string_view>& parts);
+    void frame_record(const Record& r);
+    void chain_start(const Record& r, RootState& rs);
+    void chain_restart(RootState& rs);
+    void chain_frame(RootState& rs);
+    void flag_line(std::uint32_t id, std::uint32_t before, std::uint32_t after, std::string_view write);
+    void order_line(const std::vector<std::uint32_t>& order);
+    void pending_check(RootState& rs);
+    void chain_close(RootState& rs, const std::vector<MirrorItem>& closing);
+
     std::istream& in_;
     Summary& s_;
     std::size_t max_listed_;
@@ -204,6 +229,21 @@ private:
     std::int64_t tick_ = -1;  // tick of the last record
     std::uint64_t gone_ = 0;
     bool ended_ = false;
+
+    // Frame records (frames.cpp).
+    bool in_frame_ = false;  // between a frame line and its endframe
+    bool in_pass_ = false;   // between a pass line and its order line
+    std::uint32_t frame_tick_ = 0;
+    std::uint32_t pass_dt_ = 0;
+    std::vector<std::uint32_t> pass_ids_;                   // CK_IDs of the pass's records with in=-, in file order
+    std::vector<std::pair<std::uint32_t, std::int32_t>> objects_;  // the object list: CK_ID, priority
+    std::vector<std::pair<std::uint32_t, std::int32_t>> objects_before_;  // ... before the pass
+    bool objects_before_known_ = false;  // an objects line came before the pass
+    std::map<std::uint32_t, std::vector<std::uint32_t>> scripts_;  // per object, its script list
+    std::map<std::uint32_t, std::int64_t> objnext_;         // per object, objnext since the last pass
+    std::map<std::uint32_t, std::int64_t> next_;            // the pass's next=
+    std::map<std::uint32_t, int> root_of_id_;               // CK_ID -> the root its last root line names
+    std::map<std::uint32_t, std::uint32_t> pending_;  // CK_ID -> state bits a flag line on no live walk left
 
     // The call being replayed.
     const Record* rec_ = nullptr;

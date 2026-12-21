@@ -9,6 +9,11 @@
 // twice under one tick label (the second start still has EXECUTEDLASTFRAME:
 // no frame start in between) and lives through root 0's rewrite (the store is
 // rebuilt). Root 2 is destroyed (final gone) and root 3 takes its CK_ID.
+// tests/data/frames.trace (also made up) has frame records (H10a): two
+// frames, a script the second frame's activation pass activates after a
+// scene request from the host, and a script of an object outside the
+// behaviour manager's list that the host resets and executes after the first
+// frame and activates again after the last.
 
 #include <fstream>
 #include <sstream>
@@ -21,29 +26,35 @@
 namespace {
 
 std::string toy;
+std::string frames;
 
 reck2::oracle::Summary run(const std::string& text) {
     std::istringstream in(text);
     return reck2::oracle::replay(in);
 }
 
-// The toy trace with one piece of text replaced.
-std::string with(const std::string& from, const std::string& to) {
-    std::string text = toy;
+// A trace with one piece of text replaced.
+std::string with(const std::string& from, const std::string& to, const std::string& trace = toy) {
+    std::string text = trace;
     const std::size_t at = text.find(from);
     if (at != std::string::npos)
         text.replace(at, from.size(), to);
     return text;
 }
 
+std::string read(const char* path) {
+    std::ifstream file(path ? path : "", std::ios::binary);
+    std::ostringstream buf;
+    buf << file.rdbuf();
+    return buf.str();
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     reck2::test::Suite suite;
-    std::ifstream file(argc > 1 ? argv[1] : "", std::ios::binary);
-    std::ostringstream buf;
-    buf << file.rdbuf();
-    toy = buf.str();
+    toy = read(argc > 1 ? argv[1] : nullptr);
+    frames = read(argc > 2 ? argv[2] : nullptr);
 
     if (reck2::program::sort_option_name() != "original") {
         suite.run("a build whose sort is not the original one refuses to compare", [](reck2::test::Suite& t) {
@@ -91,6 +102,36 @@ int main(int argc, char** argv) {
     suite.run("children installed in another order fail pass 0", [](reck2::test::Suite& t) {
         const reck2::oracle::Summary s = run(with("subs=#4,#9", "subs=#9,#4"));
         RECK2_CHECK(t, s.problem_count > 0 && s.struct_ok == 4 && s.nc_no_program == 2);
+    });
+
+    suite.run("the frame records agree with the records", [](reck2::test::Suite& t) {
+        const reck2::oracle::Summary s = run(frames);
+        const reck2::oracle::Summary::Frames& f = s.frames;
+        RECK2_CHECK(t, s.ok() && s.same == 3);
+        RECK2_CHECK(t, f.frames == 2 && f.passes == 2 && f.orders == 2 && f.ends == 2);
+        RECK2_CHECK(t, f.pass_records == 2 && f.host_records == 1 && f.other_records == 0);
+        RECK2_CHECK(t, f.order_same == 2 && f.order_in_lists == 2 && f.table_same == 2 && f.list_same == 1);
+        // The scene request, the activation and the next-frame clear chain on
+        // the root's flags item; with the frame start they explain its x line.
+        RECK2_CHECK(t, f.flags == 5 && f.flag_chained == 4 && f.flag_gap == 0 && f.flag_contradicted == 0);
+        RECK2_CHECK(t, f.x_lines == 1 && f.x_explained == 1);
+        // The host's reset of the script before its first record: its first
+        // mirror has the bits the line left.
+        RECK2_CHECK(t, f.flag_outside == 1 && f.pending_same == 1 && f.pending_never == 0);
+        // The host's activation after the script's last record: in its closing mirror.
+        RECK2_CHECK(t, f.flag_closed == 1);
+    });
+
+    suite.run("an order line that is not the pass's records is a problem", [](reck2::test::Suite& t) {
+        const reck2::oracle::Summary s = run(with("order\t100\nendframe\nflag", "order\t200,100\nendframe\nflag", frames));
+        RECK2_CHECK(t, s.frames.order_differ == 1 && s.problem_count == 1 && !s.ok());
+    });
+
+    suite.run("a flag line whose bits the next start lacks is a problem", [](reck2::test::Suite& t) {
+        // The activation's ACTIVE never reaches the record: the start differs from it.
+        const reck2::oracle::Summary s =
+            run(with("10000001\t00000001\tnextframe", "10000001\t00000000\tnextframe", frames));
+        RECK2_CHECK(t, s.frames.flag_contradicted == 1 && s.problem_count == 1);
     });
 
     return suite.finish();

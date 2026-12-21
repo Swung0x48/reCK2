@@ -34,6 +34,9 @@
 //   names it (pass 0), and the function, callback and mask of every such
 //   block a structure block lists must be what its line names.
 //
+// A file with frame records (n1-handles.md H10a) also has them read and
+// checked against themselves and the records (frames.cpp), not driven.
+//
 // Records the format marks as not comparable are recognised and counted, and
 // carry no weight either way. A tool, not part of the library: it may stop at
 // the first malformed line it cannot read past.
@@ -259,6 +262,47 @@ struct Summary {
     std::vector<std::string> types_not_builtin;
     std::uint64_t type_index_same = 0;
     std::uint64_t type_index_differ = 0;
+
+    // Frame records (oracle-trace.md 4.4, n1-handles.md H10a): read and
+    // checked against themselves and the records, not driven (frames.cpp).
+    struct Frames {
+        std::uint64_t frames = 0, passes = 0, orders = 0, ends = 0;  // frame, pass, order, endframe lines
+        std::uint64_t objects_lines = 0, scripts_lines = 0;
+        // Records with in=-: inside a pass (between its pass and order lines),
+        // after a frame's end (executed by the host), anywhere else.
+        std::uint64_t pass_records = 0, host_records = 0, other_records = 0;
+        // An order line against the pass's records of traced roots (a
+        // difference is a problem), and against the object and script lists
+        // (the order a subsequence of the objects' scripts in list order).
+        std::uint64_t order_same = 0, order_differ = 0, order_in_lists = 0, order_not_in_lists = 0;
+        // A pass's next= against the objnext lines since the last pass, and
+        // the object list it leaves against the list before it and next=.
+        std::uint64_t table_same = 0, table_differ = 0, list_same = 0, list_differ = 0;
+        // flag lines: by write and part of the frame; on a live walk's item
+        // and in step with the state the records and the earlier flag lines
+        // give it (chained) or not (gap: something no line records wrote it
+        // before); on no live walk; on a root whose state is not known. A bit
+        // a flag line wrote that the root's next start does not have is a
+        // contradiction (a problem).
+        std::map<std::string, std::uint64_t> flag_causes;
+        std::uint64_t flags = 0, flag_chained = 0, flag_gap = 0, flag_outside = 0, flag_unknown = 0;
+        std::uint64_t flag_contradicted = 0;
+        // Items whose flag-written bits were checked at the close (final
+        // alive) rather than at a start. Objects a flag line wrote while no
+        // live walk had them: the state bits the last such line left against
+        // the first mirror that has the object (EXECUTEDLASTFRAME aside; a
+        // count, not a problem: a reset of the script in between leaves no line
+        // for its children), or never in a mirror (its CK_ID may have gone to
+        // another kind of object).
+        std::uint64_t flag_closed = 0, pending_same = 0, pending_differ = 0, pending_never = 0;
+        std::uint64_t objnext = 0, sends = 0, delivers = 0;
+        // The x lines of kinds 0 to 2 at the starts checked: every changed bit
+        // written by a flag line or the frame start's EXECUTEDLASTFRAME clear
+        // (explained), not, after an activation with reset of the root (the
+        // reset writes the whole graph; H10b predicts it), not otherwise.
+        std::uint64_t x_lines = 0, x_explained = 0, x_after_reset = 0, x_unexplained = 0;
+        std::uint64_t x_unexplained_by_kind[3] = {};
+    } frames;
 
     // The first problems (reader, pass 0, pass 1) and differences (pass 2),
     // in file order; the counts above count all of them.

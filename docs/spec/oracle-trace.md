@@ -1,4 +1,4 @@
-# 对照轨迹的格式（第一轮 S8，第二轮 H9 补充）
+# 对照轨迹的格式（第一轮 S8，第二轮 H9、H10a 补充）
 
 > 这是 Ballanced 里的导出器写出的文件的格式。它给 S9 的重放工具 `tools/oracle-replay` 读：用结构建程序，用镜像建状态，逐次执行重放块调用，再逐项比镜像。
 > 导出器的代码在 `tools/oracle/`：`CKDiagOracle.cpp`（导出器本身），`apply_oracle_trace.py`（把它加进一棵 BallanceMMO 实验树，可重复执行），`run_trace.ps1`（跑一次），`check_trace.py`（不用调度器的自检，见 §6）。
@@ -15,6 +15,7 @@
   - `CKBehavior::~CKBehavior` 的开头：被跟踪的根脚本销毁时写它的结尾镜像（§5）。
 - 同一个 CK context 只有一份导出器状态；同一个进程里第二个 context 写到 `<文件>.1`，依此类推。
 - 第二轮 H9 在同样的钩子里多记了几样（没有新的挂接点）：每条执行记录的帧时间、每次块调用能读到的走法之外的值、消息接收块的所有者上一帧收到的消息，类型行的类型下标，走法之外的参数的类型（§4）。格式号仍然是 1：新加的是行尾的键和新的行，重放工具和自检脚本看见就读，没有就照旧，所以旧文件照样能读。
+- 第二轮 H10a 加了**帧记录**（§4.4）：每帧和行为管理器那一遍的开头、结尾，下一帧计数表，对象列表和脚本列表的变化，那一遍执行了哪些脚本，记录之外写状态位的事件，消息的发送和投递。挂接点在 `CKBehaviorManager.cpp`（`PreProcess`、`Execute` 里 `ManageObjectsActivity` 之后、激活那一遍、执行循环之后，`ManageObjectsActivity` 读的每个计数，`AddObjectNextFrame`、`RemoveObjectNextFrame`）、`CKContext.cpp`（`Process` 里各管理器的 `PostProcess` 之后）、`CKBeObject.cpp`（`ExecuteBehaviors` 执行一个脚本之前，`AddLastFrameMessage` 加进一条消息时）、`CKScene.cpp`（`ActivateScript` 改下一帧标志的两处）、`CKMessageManager.cpp`（`SendMessage`，`PostProcess` 唤醒等消息的块的两处）和 `CKBehavior.cpp`（`Activate`）。格式号仍然是 1。
 - 宿主的开关（H9）：公测录像的重放经 `physics_world` 启动，它把粒子管理器的“灯光更新”打开（只更新寿命，不更新位置、颜色和包围盒），`--level` 的运行不开。补丁脚本给 `physics_world.cpp` 加了一个诊断开关：环境变量 `BMMO_PARTICLE_LIGHT=0` 时不打开；`run_trace.ps1` 总是设它，所以两种运行都是完整更新，两关用同一组宿主开关导出。文件头的 `env` 行记着它。
 
 ## 2. 总体
@@ -126,6 +127,37 @@ X	x977	class=37	name="Ball Position"
 
 **结构变没变**就是比这段文字：每次执行开始时按当时的对象现写一遍，和上次写出的逐字比；执行结束时再写一遍，和开始时的比（不同就是 `edited`）。块调用前后比的是镜像各项的条目和种类（不同就是 `break`）。
 
+### 4.4 帧记录（H10a）
+
+不在任何执行记录里的行，发生时直接写进文件。执行记录要到执行结束才整条写出，所以一条记录开着时写的帧记录行排在这条记录**之前**；带 `in=` 的行用和 `exec` 行一样的写法指出最里面那条开着的记录和它正在进行的块调用（没有开着的记录写 `-`）。
+
+```
+frame	88
+pass	dt=0000a041	next=1188:1,1190:-1
+objects	1188:0,1501:5
+scripts	1188	1201,1230
+flag	1201	10000000	10000001	activate	pass	in=-
+flag	1201	10000001	00000001	nextframe	pass	in=-
+exec	...                         （这一遍里的执行记录）
+send	12	single	sender=1188	to=1501	in=4120/3
+objnext	1501	1	in=4120/3
+order	1201,1230
+deliver	1501	12
+flag	1777	00000040	00000000	wake	post	in=-
+flag	1778	00000000	40000000	io	post	in=-
+endframe
+exec	...                         （宿主在这一帧之后自己执行的根脚本）
+```
+
+- `frame <tick>`：`CKBehaviorManager::PreProcess` 清完“上一帧执行过”之后（`CKContext::Process` 先跑了时间管理器的 `PreProcess`，所以 `tick` 就是这一帧的主 tick）。
+- `pass dt=<帧时间> next=<CK_ID>:<计数>,...`：`CKBehaviorManager::Execute` 在 `ManageObjectsActivity` 之后：这一遍的帧时间（4 字节，和 `exec` 行的 `dt=` 一样写），`ManageObjectsActivity` 读的下一帧计数表，按表的遍历顺序（`XHashTable`，重放要照这个顺序把对象加进列表），对象已经不在的项 CK 跳过，这里也不写；表空写 `-`。
+- `objects <CK_ID>:<优先级>,...`：行为管理器的对象列表（`m_BeObjects`，按它的顺序，带 `CKBeObject::GetPriority`），和上次写出的不同时才写；在 `pass` 之后和 `order` 之后各看一次。`scripts <对象> <脚本>,...`：列表里每个对象的脚本列表（`CKBeObject::GetScript` 的顺序），和这个对象上次写出的不同时才写，同样在这两处看。空列表写 `-`。
+- `order <脚本>,...`：执行循环之后：这一遍里 `CKBeObject::ExecuteBehaviors` 执行的脚本，按执行的顺序（取自 `ExecuteBehaviors` 里的挂接点，和执行记录的挂接点是两处）。
+- `endframe`：`CKContext::Process` 里各管理器的 `PostProcess` 之后。`endframe` 和下一个 `frame` 之间的执行记录是宿主在 `Process` 之外执行的（L6 那种），`tick` 还是这一帧的。
+- `flag <CK_ID> <之前> <之后> <写法> <帧里的位置> in=...`：记录之外改了一个行为或 IO 的状态位（`m_Flags` 的状态位，或者 IO 的激活位；值是 `%08x` 写的 u32，只有状态位）的事件，状态位变了才写，`activate-reset` 总是写（`Reset` 改的是整张图，脚本自己的状态位可以不变）；对象在某条开着的记录的走法里时不写（那条记录的行里有这个变化）。写法：`activate`、`activate-reset`（`CKBehavior::Activate`，后者是它调了 `Reset`：`breset` 为真或标志字为 0；`Reset` 对子行为、IO、链接的改动没有单独的行），`nextframe`（激活那一遍在 `Activate` 之后清三个下一帧标志），`scene`（`CKScene::ActivateScript` 设或清下一帧标志），`wake`（消息管理器的 `PostProcess` 清等消息的块的 `WAITSFORMESSAGE`），`io`（同一处激活它等着的输出）。帧里的位置按挂接点切分：`pre`（从行为管理器的 `PreProcess` 起到 `pass` 行：在它之后跑的管理器的 `PreProcess`、关卡的 `PreProcess`、`Execute` 开头到 `ManageObjectsActivity` 为止）、`pass`（`pass` 行起，到第一个被执行的脚本为止；这一遍一个脚本都没执行时一直到 `order`）、`loop`（第一个被执行的脚本起，到 `order`）、`post`（`order` 起：`Execute` 剩下的部分和各管理器的 `PostProcess`）、`host`（`endframe` 起到下一个 `frame`，包括 `Process` 之外和下一帧里在行为管理器之前跑的管理器的 `PreProcess`：`CKContext::ExecuteManagersPreProcess` 按优先级走，时间管理器总在最前，和行为管理器同优先级的管理器可前可后）。不经过这几处的写（宿主直接调 `ModifyFlags`、物理管理器激活块的输出、场景开始时（`CKLevel::LaunchScene` 调的 `CKScene::Init`）在挂接的 `Activate` 之前用 `ModifyFlags` 清三个下一帧标志（`activate` 行的“之前”是清过之后的值，所以这次清表现为一处空当）、`CKMessageManager::UnRegisterWait` 清 `WAITSFORMESSAGE` 等）没有行。
+- `objnext <对象> <1|-1> in=...`：一次 `AddObjectNextFrame`（1）或 `RemoveObjectNextFrame`（-1）。上一个 `pass` 之后的这些行按对象加起来，就是下一个 `pass` 的 `next=`（加了又减成 0 的项两边都算没有；对象中途销毁时不等）。
+- `send <消息类型> <single|group|broadcast> sender=<CK_ID> to=<CK_ID 或广播的类> in=...`：`CKMessageManager::SendMessage`。`deliver <对象> <消息类型>`：`CKBeObject::AddLastFrameMessage` 加进一条消息（只在消息管理器的 `PostProcess` 里发生）。
+
 ## 5. 结尾
 
 ```
@@ -145,12 +177,12 @@ endtrace
   - `gone`：根脚本在运行中被销毁（`~CKBehavior`），镜像是它最后一次执行结束时的状态。在它自己的执行当中被销毁时，那条记录带 `break`，在 `final` 之后写出。
   - `last`：还在，但结构变了，或者同一个 `CK_ID` 换了对象；镜像是最后一次执行结束时的状态。
   - `none`：最后一条记录不能对照（`break`），没有可比的状态，不带镜像。
-- `stats`：根脚本数、执行记录数、块调用数、结构重写数、`break` 数、`edited` 数、`drop` 数、`final gone` 数、`untraced` 数，H9 起再加 `s`、`msg`、调用里的 `dt` 行数（`reads`、`messages`、`calltimes`）。每个都等于文件里那种行的个数，根脚本数减 `drop` 数等于 `final` 数。
+- `stats`：根脚本数、执行记录数、块调用数、结构重写数、`break` 数、`edited` 数、`drop` 数、`final gone` 数、`untraced` 数，H9 起再加 `s`、`msg`、调用里的 `dt` 行数（`reads`、`messages`、`calltimes`），H10a 起再加 `frame`、`flag`、`objnext`、`send`、`deliver` 行数（`frames`、`flags`、`objnext`、`sends`、`delivers`）。每个都等于文件里那种行的个数，根脚本数减 `drop` 数等于 `final` 数。
 - 没有 `endtrace` 行说明进程没有正常结束，文件不完整。
 
 ## 6. 自检
 
-`tools/oracle/check_trace.py <文件>` 不用调度器检验文件本身（S9 的第一遍）：每个根脚本从结构块的镜像开始，按顺序应用 `x`、`c`、`p`、`tail` 行，遇到 `break` 就作废、等下一个结构块，到 `final` 时必须和那份镜像逐项相同。它还核对：`stats` 的各项和文件里数出来的相同；没有 `drop` 的根脚本各有一个 `final`；`final` 之后的记录带 `break`；`final` 的镜像和推出的状态种类也相同；下标在范围内；`call` 指的是种类 0 的项；`x` 和 `p` 行不会把一项“改”成它已有的值（这两种行是对着记录推出的状态算的；`c` 行是对着现走的镜像算的，里面包含记录没说的调度器改动，不核对这一条）；H9 的 `dt`、`s`、`msg` 行只跟在 `call` 行后面，`s` 行的 `CK_ID` 不是这个根脚本最后一个结构块里的条目。
+`tools/oracle/check_trace.py <文件>` 不用调度器检验文件本身（S9 的第一遍）：每个根脚本从结构块的镜像开始，按顺序应用 `x`、`c`、`p`、`tail` 行，遇到 `break` 就作废、等下一个结构块，到 `final` 时必须和那份镜像逐项相同。它还核对：`stats` 的各项和文件里数出来的相同；没有 `drop` 的根脚本各有一个 `final`；`final` 之后的记录带 `break`；`final` 的镜像和推出的状态种类也相同；下标在范围内；`call` 指的是种类 0 的项；`x` 和 `p` 行不会把一项“改”成它已有的值（这两种行是对着记录推出的状态算的；`c` 行是对着现走的镜像算的，里面包含记录没说的调度器改动，不核对这一条）；H9 的 `dt`、`s`、`msg` 行只跟在 `call` 行后面，`s` 行的 `CK_ID` 不是这个根脚本最后一个结构块里的条目；H10a 的帧记录行不在记录里，一帧的行按 `frame`、`pass`、`order`、`endframe` 的顺序，`frame` 的 tick 递增，`pass` 和 `order` 之间 `in=-` 的记录 tick 是这一帧的，并且按顺序正好是 `order` 行里有 `root` 行的脚本（`drop` 了的除外）。
 
 这个自检只说明导出和读取前后一致，不说明镜像本身对：镜像的走法和每项的编码照 `graph-bytecode.md` §8.2，由 S9 用 reCK2 的 `state::mirror` 对照。
 
@@ -182,6 +214,11 @@ endtrace
   - 类型下标：类型行有 `index` 时，登记了的类型的下标要等于登记表的（`TypeRegistry::index_of`），不等算问题；输出多一行 `types:` 计数。
   - 重写之后重建自己的状态：行标着“自己的状态由加载回调从局部参数和参数类型算出”（`RealBlock::state_from_load`，Op）的块，根脚本被重写时不丢状态，而是在镜像装好之后再收一次 `CKM_BEHAVIORLOAD`，状态照加载时那样重建（`DoOp.cpp` 的 `DoOperaCallBack`：三个局部参数的实例只用局部参数 1、2 和参数的类型向参数管理器要函数）。CK 只加载一次、状态一直在；重放重建的是同一个函数在同样的局部参数和类型上的结果。`Buffer` 的字节重写时留在状态库里，所以第二次加载算出的就是已经在那里的值：数据分不出它和什么也不做，输出里的计数数的是发出的消息。
   - 门的原因多两条，排在“自己的状态丢了”之后：“没有帧时间”（no frame time）、“没有消息”（no messages）。输出多一行 `real:`：真调用用了多少 `s` 行的值（在别的活着的根脚本走法里、和状态库的值相同 / 不同的，不在任何走法里的）、给了多少次消息、多少次调用有自己的帧时间、给多少个块发了重建状态的第二次加载消息。
+- **帧记录在重放里**（第二轮 H10a；两种构建都读，只读、核对，不驱动：每帧开头照旧在 `tick` 变的时候，执行哪些根脚本照旧按记录）。文件有帧记录时输出多五行 `frames:`，没有时一行也不多：
+  - 结构：`frame` 的 tick 递增，`pass`、`order`、`endframe` 各在它们的位置，不对算读取问题。`in=-` 的记录分三种计数：在 `pass` 和 `order` 之间（这一遍执行的，`tick` 和帧时间要是这一帧的），在 `endframe` 之后（宿主执行的，`tick` 要是上一帧的），别处。
+  - 执行顺序：`order` 行里有活着、没有 `drop` 的根脚本的那些脚本，按顺序要正好是这一遍的记录的根脚本（不等算问题）；`order` 还要是对象列表按顺序排开的各个脚本列表的子序列（计数）。
+  - 下一帧计数表：上一个 `pass` 以来的 `objnext` 按对象加起来要等于 `next=`；`pass` 之后的对象列表要等于之前的列表加上计数为正的、去掉计数为负的（第一条 `objects` 行之前列表不知道，不比；两样都计数）。
+  - 记录之外的状态位：每个活着的根脚本从它上一条记录结束时的状态起，跟着它走法里种类 0 到 2 的项（行为标志、IO）：一条 `flag` 行要从这个值开始（否则算“之前有没记下的写”，计数），之后这一项是它写的值，它改的位记下来；中间有过 `frame` 行时清掉 `EXECUTEDLASTFRAME`（行为管理器的 `PreProcess`，`flag` 行从不写这一位，所以在第一次用到之前清一次就等于每帧都清）。这个根脚本下一条记录开始时（`x` 行应用之后），`flag` 行写过的位要都在（不在算问题：有没记下的写把它们又改了）；种类 0 到 2 的每条 `x` 行按它改的位是否都由 `flag` 行和每帧开头的清除写过分三类计数：解释了的、根脚本在这期间被 `activate-reset` 过的（`Reset` 改整张图，H10b 预测）、没解释的（按种类）。从结构块开始的记录不比。根脚本最后一条记录之后的 `flag` 行在 `final alive` 的镜像上同样比（写过的位要在，不在算问题）。不在任何活着的走法里的 `flag` 行（还没执行过的脚本，或者根脚本已经放手的对象）记下最后一行留下的状态位，等第一个含这个对象的结构块的镜像来比（`EXECUTEDLASTFRAME` 不比；只计数，不算问题：期间脚本被重置时子行为的改动没有行），到文件结束还没出现的对象、`CK_ID` 到那时已经给了别种对象（不是行为或 IO）的，单独计数。
 - **第 2 遍看不到的一种错**：`c` 行是整项覆盖。调度器在某次块调用之前写进某一项的内容，如果那次调用的 `c` 行又写了这一项，就被记录里的值盖掉了，调度器在那里的错只有留在别处才看得出来。两份现有的文件里，`c` 行大量写的是 IO 的激活位和参数的值，偶尔写行为标志，从不写链接状态和延迟链接表 / 迭代栈那一项；所以后两样完全是调度器自己算出来再比的。
 - **每帧开头。** 解释器的“本帧执行过”列表（`CKBehaviorManager::m_Behaviors`）跟着这一个解释器从头到尾。一条记录的 `tick`（CK 的主 tick，一次 `CKContext::Process` 一个）比上一条大时，调一次 `Interpreter::begin_frame`（`CKBehaviorManager::PreProcess`：清掉列表里的行为的 `EXECUTEDLASTFRAME`，清空列表）；中间没有记录的 tick 列表是空的，调一次就等于都调过。`tick` 变小算读取问题。放在 tick 变的时候只来自源码（`CKContext::Process` 先调各个管理器的 `PreProcess`，再执行）：两份现有的文件里没有一个根脚本在同一个 tick 里执行两次，数据分不出“tick 变的时候”和“每条记录之前”；`toy.trace` 有这样一个根脚本，第二次开始时这一位还在。
 - **记录的开头。** 状态库跟着这个根脚本的记录（上一条重放没有差异）时，在写 `x` 之前拿状态库和 CK 这次开始时的状态比。不一样的都算这条记录的差异（“开头不同”），进 `RESULT` 和退出码：

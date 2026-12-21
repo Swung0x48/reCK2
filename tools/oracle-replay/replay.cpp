@@ -1063,6 +1063,13 @@ void Replayer::replay(Record& r, RootState& rs, const std::map<std::uint32_t, By
 }
 
 void Replayer::process(Record& r) {
+    frame_record(r);
+    process_record(r);
+    if (const auto it = roots_.find(r.root); it != roots_.end())
+        chain_restart(it->second);
+}
+
+void Replayer::process_record(Record& r) {
     ++s_.records;
     max_seq_ = std::max(max_seq_, r.seq);
     auto it = roots_.find(r.root);
@@ -1107,6 +1114,7 @@ void Replayer::process(Record& r) {
         }
         rs.known = true;
         rs.synced = rs.installed;  // pass 0 loaded exactly this mirror
+        pending_check(rs);
     } else if (!rs.known) {
         if (!r.broken)
             problem(where(r) + ": changes without a known start state");
@@ -1188,11 +1196,13 @@ void Replayer::run() {
             check_type(g, f);
         } else if (tag == "root") {
             std::int32_t n = 0;
-            if (parts.size() < 2 || !dec(parts[1], n) || roots_.count(n)) {
+            std::uint32_t id = 0;
+            if (parts.size() < 3 || !dec(parts[1], n) || roots_.count(n) || !dec(fields(parts, 2).get("id"), id)) {
                 problem("bad or repeated root line");
                 continue;
             }
-            roots_[n];
+            roots_[n].id = id;
+            root_of_id_[id] = n;
             ++s_.roots;
         } else if (tag == "exec") {
             Record r;
@@ -1247,6 +1257,7 @@ void Replayer::run() {
                 ++s_.finals_none;
                 continue;
             }
+            const bool alive = parts[2] == "alive";  // parts goes stale when the mirror is read
             std::vector<MirrorItem> closing;
             if (!next() || !read_mirror(closing))
                 return;
@@ -1255,6 +1266,8 @@ void Replayer::run() {
                 problem("pass 1, root " + std::to_string(n) + ": no known state to compare with its closing mirror");
                 continue;
             }
+            if (alive)
+                chain_close(rs, closing);
             std::size_t first = 0;
             while (first < closing.size() && first < rs.expected.size() && closing[first].kind == rs.kinds[first] &&
                    closing[first].value == rs.expected[first])
@@ -1276,14 +1289,27 @@ void Replayer::run() {
                 if (!dec(f.get(key), v) || static_cast<std::uint64_t>(v) != have)
                     problem(std::string("stats ") + key + " does not match the file");
             }
+            // Keys a newer exporter adds (H10a): checked when present.
+            const Summary::Frames& fr = s_.frames;
+            const std::pair<const char*, std::uint64_t> frame_keys[] = {
+                {"frames", fr.frames}, {"flags", fr.flags}, {"objnext", fr.objnext},
+                {"sends", fr.sends},   {"delivers", fr.delivers},
+            };
+            for (const auto& [key, have] : frame_keys) {
+                std::int64_t v = 0;
+                if (const std::optional<std::string_view> got = f.find(key);
+                    got && (!dec(*got, v) || static_cast<std::uint64_t>(v) != have))
+                    problem(std::string("stats ") + key + " does not match the file");
+            }
         } else if (tag == "endtrace") {
             ended_ = true;
-        } else {
+        } else if (!frame_line(parts)) {
             problem("unknown line: " + std::string(tag));
         }
     }
     if (!ended_)
         problem("no endtrace line: the file is not complete");
+    s_.frames.pending_never += pending_.size();
     s_.vm_entries = vm_.module.entry_count();
     s_.vm_objects = vm_.objects.size();
 }
@@ -1425,6 +1451,33 @@ std::string format(const Summary& s) {
         if (s.type_index_same + s.type_index_differ)
             line("types: CK's type index on %llu lines of registered types: %llu equal the registry's, %llu differ",
                  ull(s.type_index_same + s.type_index_differ), ull(s.type_index_same), ull(s.type_index_differ));
+    }
+    if (const Summary::Frames& f = s.frames; f.frames > 0) {
+        line("frames: %llu frame, %llu pass, %llu order, %llu endframe lines; %llu objects and %llu scripts lines; "
+             "records with in=-: %llu in a pass, %llu after a frame (the host), %llu elsewhere",
+             ull(f.frames), ull(f.passes), ull(f.orders), ull(f.ends), ull(f.objects_lines), ull(f.scripts_lines),
+             ull(f.pass_records), ull(f.host_records), ull(f.other_records));
+        line("frames: order lines equal to the pass's records %llu, not %llu; following the object and script lists "
+             "%llu, not %llu; next= equal to the objnext lines %llu, not %llu; object list as next= changes it %llu, "
+             "not %llu",
+             ull(f.order_same), ull(f.order_differ), ull(f.order_in_lists), ull(f.order_not_in_lists),
+             ull(f.table_same), ull(f.table_differ), ull(f.list_same), ull(f.list_differ));
+        std::string causes;
+        for (const auto& [cause, n] : f.flag_causes)
+            causes += " " + cause + " " + std::to_string(n) + ";";
+        line("frames: %llu flag lines (by write and part of the frame:%s) %llu objnext, %llu send, %llu deliver lines",
+             ull(f.flags), causes.empty() ? " none;" : causes.c_str(), ull(f.objnext), ull(f.sends), ull(f.delivers));
+        line("frames: flag lines on a live walk in step with its state %llu, after a write no line records %llu; on a "
+             "root whose state is not known %llu; bits a flag line wrote missing at the next start or the close %llu "
+             "(%llu items checked at the close)",
+             ull(f.flag_chained), ull(f.flag_gap), ull(f.flag_unknown), ull(f.flag_contradicted), ull(f.flag_closed));
+        line("frames: flag lines on no live walk %llu: the object's first mirror has the state bits the last one left "
+             "%llu, not %llu; %llu objects never in a mirror as a behaviour or IO",
+             ull(f.flag_outside), ull(f.pending_same), ull(f.pending_differ), ull(f.pending_never));
+        line("frames: x lines of kinds 0-2 at the starts checked %llu: explained by flag lines and the frame start "
+             "%llu, after an activation with reset %llu, not explained %llu (kind 0: %llu, 1: %llu, 2: %llu)",
+             ull(f.x_lines), ull(f.x_explained), ull(f.x_after_reset), ull(f.x_unexplained),
+             ull(f.x_unexplained_by_kind[0]), ull(f.x_unexplained_by_kind[1]), ull(f.x_unexplained_by_kind[2]));
     }
     for (const std::string& p : s.problems)
         out += "problem: " + p + '\n';

@@ -47,6 +47,11 @@ struct RealBlock {
     // it (SetFunction), the prototype's among them, each read for the rule
     // above; empty for a block of which only the prototype's function runs.
     std::span<const NamedFunction> functions;
+    // What else the block reads from outside its graph, beyond its row's
+    // rule (H9; Needs, or-ed): the replay runs it only where the trace
+    // records that. Before the two flags below, so that a row that leaves a
+    // value out cannot turn a flag into a mask.
+    std::uint32_t needs = 0;
     // The block keeps state in its locals of an opaque type that the trace
     // records only the length of (Calculator's parse tree): the replay
     // never loads those, and drops the block to the replay kernel when the
@@ -59,10 +64,6 @@ struct RealBlock {
     // function GetOperationFunction finds for locals 1 and 2), so sending
     // CKM_BEHAVIORLOAD again rebuilds it after a rewrite of its root.
     bool state_from_load = false;
-    // What else the block reads from outside its graph, beyond its row's
-    // rule (H9; Needs, or-ed): the replay runs it only where the trace
-    // records that.
-    std::uint32_t needs = 0;
 };
 
 // RealBlock::needs.

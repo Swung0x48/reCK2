@@ -33,6 +33,7 @@ endif()
 # The oracle replay (docs/impl/n1-core.md S9). The replay itself is a small
 # library so that tests/oracle_replay_test.cpp can drive it.
 add_library(reck2_oracle_replay STATIC
+    oracle-replay/frames.cpp
     oracle-replay/real.cpp
     oracle-replay/replay.cpp
     oracle-replay/structure.cpp
@@ -63,6 +64,9 @@ if(RECK2_CK)
     set_tests_properties(reck2_proto_check PROPERTIES
         PASS_REGULAR_EXPRESSION "instance lines 1 .*RESULT: SAME")
 
+    # No expression below may hold a ';': CMake would split it into a list,
+    # and a test passes when any one part matches.
+
     # Its one Binary Switch call through the real kernel (n1-handles.md H4).
     add_test(NAME reck2_oracle_replay_real
         COMMAND reck2-oracle-replay ${PROJECT_SOURCE_DIR}/tests/data/binary_switch.trace)
@@ -83,7 +87,7 @@ if(RECK2_CK)
     add_test(NAME reck2_oracle_replay_counter_v1
         COMMAND reck2-oracle-replay ${PROJECT_SOURCE_DIR}/tests/data/counter_v1.trace)
     set_tests_properties(reck2_oracle_replay_counter_v1 PROPERTIES PASS_REGULAR_EXPRESSION
-        "real: \"Counter\" [^\n]*: 1 replayed calls, 1 run real, 1 same, 0 different[^\n]*\n  run real by function: Counter 1 run, 1 same;\n.*load: 1 blocks [^\n]*fn as the line 1, not 0; callback and mask as the line 1, not 0.*RESULT: ZERO-DIFFERENCES")
+        "real: \"Counter\" [^\n]*: 1 replayed calls, 1 run real, 1 same, 0 different[^\n]*\n  run real by function: Counter 1 run, 1 same.\n.*load: 1 blocks [^\n]*fn as the line 1, not 0. callback and mask as the line 1, not 0.*RESULT: ZERO-DIFFERENCES")
 
     # Own state (n1-handles.md H7). Root 0: the first call parses the
     # expression into the Buffer local (the trace has only its length); a
@@ -95,7 +99,7 @@ if(RECK2_CK)
     add_test(NAME reck2_oracle_replay_calculator
         COMMAND reck2-oracle-replay ${PROJECT_SOURCE_DIR}/tests/data/calculator.trace)
     set_tests_properties(reck2_oracle_replay_calculator PROPERTIES PASS_REGULAR_EXPRESSION
-        "real: \"Calculator\" [^\n]*: 3 replayed calls, 2 run real, 2 same, 0 different; kept on the replay kernel: function not listed 0, own state lost 1,.*2 blocks keep state the trace does not record, 1 lost it.*RESULT: ZERO-DIFFERENCES")
+        "real: \"Calculator\" [^\n]*: 3 replayed calls, 2 run real, 2 same, 0 different. kept on the replay kernel: function not listed 0, own state lost 1,.*2 blocks keep state the trace does not record, 1 lost it.*RESULT: ZERO-DIFFERENCES")
 
     # Parameter operations (n1-handles.md H8). Root 0: Identity copies an
     # input whose source is an Addition of two locals, so reading it
@@ -107,17 +111,18 @@ if(RECK2_CK)
     add_test(NAME reck2_oracle_replay_operation
         COMMAND reck2-oracle-replay ${PROJECT_SOURCE_DIR}/tests/data/operation.trace)
     set_tests_properties(reck2_oracle_replay_operation PROPERTIES PASS_REGULAR_EXPRESSION
-        "real: \"Op\" [^\n]*: 1 replayed calls, 1 run real, 1 same, 0 different.*real: \"Identity\" [^\n]*: 2 replayed calls, 2 run real, 2 same, 0 different.*ops: 1 operations bound to the playback function, 0 to none[^\n]*1 playback evaluations, 2 operation outputs changed as the record \\(explained by a fetch; 1 by a real operation function\\), 0 not.*bound to a real operation function: CKFloatAddFloatFloat 1;.*RESULT: ZERO-DIFFERENCES")
+        "real: \"Op\" [^\n]*: 1 replayed calls, 1 run real, 1 same, 0 different.*real: \"Identity\" [^\n]*: 2 replayed calls, 2 run real, 2 same, 0 different.*ops: 1 operations bound to the playback function, 0 to none[^\n]*1 playback evaluations, 2 operation outputs changed as the record \\(explained by a fetch. 1 by a real operation function\\), 0 not.*bound to a real operation function: CKFloatAddFloatFloat 1..*RESULT: ZERO-DIFFERENCES")
 
     # The records of H9 (hand-written, values made up): the frame time of the
-    # record and, different from it, that of the Delayer's call (a dt line),
-    # which the Delayer adds to its elapsed time; the call-time value of
-    # its Time to Wait, a local outside every walk (s line; its type from its
-    # X line); and the messages the owner received last frame, one of which a
-    # Switch On Message waits for. Both blocks run real and match; the type
-    # lines carry CK's type index.
+    # record and, different from it, that of the first Delayer's call (a dt
+    # line), which the Delayer adds to its elapsed time, while a second
+    # Delayer called later in the record must read the record's frame time
+    # again; the call-time value of their Time to Wait, a local outside every
+    # walk (s lines; its type from its X line); and the messages the owner
+    # received last frame, one of which a Switch On Message waits for. All
+    # three calls run real and match; the type lines carry CK's type index.
     add_test(NAME reck2_oracle_replay_time_messages
         COMMAND reck2-oracle-replay ${PROJECT_SOURCE_DIR}/tests/data/time_messages.trace)
     set_tests_properties(reck2_oracle_replay_time_messages PROPERTIES PASS_REGULAR_EXPRESSION
-        "real: \"Switch On Message\" [^\n]*: 1 replayed calls, 1 run real, 1 same, 0 different.*real: \"Delayer\" [^\n]*: 1 replayed calls, 1 run real, 1 same, 0 different.*took 1 call-time values[^\n]*1 outside every walk\\); 1 owners given last frame messages; 1 calls with a frame time of their own.*type index on 2 lines of registered types: 2 equal.*RESULT: ZERO-DIFFERENCES")
+        "real: \"Switch On Message\" [^\n]*: 1 replayed calls, 1 run real, 1 same, 0 different.*real: \"Delayer\" [^\n]*: 2 replayed calls, 2 run real, 2 same, 0 different.*took 2 call-time values[^\n]*2 outside every walk\\). 1 owners given last frame messages. 1 calls with a frame time of their own.*type index on 2 lines of registered types: 2 equal.*RESULT: ZERO-DIFFERENCES")
 endif()

@@ -16,6 +16,15 @@
 // (CKBehaviorContext::DeltaTime), and each block call the values it can read
 // from outside the root's walk and, for a message receiver, the types of the
 // messages its owner received last frame.
+//
+// Frame records (lines outside the records, written when they happen): where
+// each CKContext::Process begins, the behaviour manager's pass and its end,
+// the next-frame table the pass reads, the object list and the objects'
+// script lists when they change, the scripts the pass executes in order, and
+// the writes of state bits a mirror holds made outside a record
+// (CKBehavior::Activate, the activation pass, CKScene::ActivateScript, the
+// message manager waking a waiting block), with the part of the frame they
+// happen in and the messages sent and delivered.
 
 #include "CKContext.h"
 #include "CKBehavior.h"
@@ -179,6 +188,20 @@ struct CKDiagOracle {
     long long nExecs = 0, nCalls = 0, nRewrites = 0, nBreaks = 0, nEdited = 0, nDrops = 0, nGone = 0, nUntraced = 0;
     long long nReads = 0, nMessages = 0, nCallTimes = 0;
 
+    // frame records
+    std::vector<CK_ID> pass;                          // the scripts this frame's pass executed, in order
+    std::vector<std::pair<CK_ID, int>> table;         // the next-frame table, as ManageObjectsActivity reads it
+    std::vector<std::pair<CK_ID, int>> objectsWritten;   // the object list last written: CK_ID, priority
+    std::map<CK_ID, std::vector<CK_ID>> scriptsWritten;  // per object, its script list last written
+    // The part of the frame, cut at the hook points: "pre" (from the behaviour
+    // manager's PreProcess on), "pass" (from its pass, after
+    // ManageObjectsActivity, until the first executed script), "loop" (from
+    // there to the end of the loop), "post" (from there to the end of
+    // CKContext::Process), "host" (until the next frame: outside Process, and
+    // the PreProcess of managers that run before the behaviour manager's).
+    const char *phase = "host";
+    long long nFrames = 0, nFlags = 0, nObjNext = 0, nSends = 0, nDelivers = 0;
+
     // scratch for the walks
     std::unordered_set<CKBehavior *> reached;
     std::vector<std::pair<const void *, char>> entries;
@@ -216,6 +239,10 @@ struct CKDiagOracle {
     void Finish(bool returned, int result);
     Root *Find(CKBehavior *beh);
     unsigned Tick();
+
+    void In(std::string &out);
+    void Lists();
+    void Write(const std::string &out) { fwrite(out.data(), 1, out.size(), f); }
 };
 
 bool CKDiagOracle::IsOpaque(CKParameterTypeDesc *t) {
@@ -865,6 +892,165 @@ void CKDiagOracleDestroyed(CKBehavior *beh) {
     o->roots.erase(it);
 }
 
+// ---- frame records (CKBehaviorManager.cpp, CKContext.cpp, CKBeObject.cpp,
+// CKScene.cpp, CKMessageManager.cpp) -------------------------------------------------
+// Written to the file when they happen. A record is written when its
+// execution ends, so a line written while a record is open comes before that
+// record; `in=` names the innermost open record and its block call in
+// progress, as an exec line's does.
+
+void CKDiagOracle::In(std::string &out) {
+    out += "\tin=";
+    if (stack.empty()) { out += '-'; return; }
+    const Open &x = stack.back();
+    AppendF(out, "%lld/%d", x.seq, x.depth > 0 ? x.calls + 1 : -1);
+}
+
+// The object list (CKBehaviorManager::m_BeObjects, in its order, with each
+// object's priority) and the script list of each object in it, each when it
+// differs from the one last written.
+void CKDiagOracle::Lists() {
+    CKBehaviorManager *bm = ctx->GetBehaviorManager();
+    std::vector<std::pair<CK_ID, int>> objects;
+    for (int i = 0; i < bm->GetObjectsCount(); ++i) {
+        CKBeObject *b = bm->GetObject(i);
+        objects.push_back({b ? b->GetID() : 0, b ? b->GetPriority() : 0});
+    }
+    std::string out;
+    if (objects != objectsWritten) {
+        out += "objects\t";
+        if (objects.empty()) out += '-';
+        for (size_t i = 0; i < objects.size(); ++i) AppendF(out, i ? ",%u:%d" : "%u:%d", (unsigned)objects[i].first, objects[i].second);
+        out += '\n';
+        objectsWritten = objects;
+    }
+    for (int i = 0; i < bm->GetObjectsCount(); ++i) {
+        CKBeObject *b = bm->GetObject(i);
+        if (!b) continue;
+        std::vector<CK_ID> scripts;
+        for (int k = 0; k < b->GetScriptCount(); ++k) scripts.push_back(b->GetScript(k) ? b->GetScript(k)->GetID() : 0);
+        auto it = scriptsWritten.find(b->GetID());
+        if (it != scriptsWritten.end() && it->second == scripts) continue;
+        AppendF(out, "scripts\t%u\t", (unsigned)b->GetID());
+        if (scripts.empty()) out += '-';
+        for (size_t k = 0; k < scripts.size(); ++k) AppendF(out, k ? ",%u" : "%u", (unsigned)scripts[k]);
+        out += '\n';
+        scriptsWritten[b->GetID()] = scripts;
+    }
+    Write(out);
+}
+
+// Points of a frame: 0 CKBehaviorManager::PreProcess (CKContext::Process has
+// run the time manager's PreProcess, so the tick is the frame's), 1 the
+// behaviour manager's pass after ManageObjectsActivity, 2 the end of the
+// pass's execution loop, 3 the end of CKContext::Process (after the
+// managers' PostProcess).
+void CKDiagOracleFrame(CKContext *ctx, int point) {
+    CKDiagOracle *o = Get(ctx);
+    std::string out;
+    if (point == 0) {
+        ++o->nFrames;
+        o->phase = "pre";
+        o->pass.clear();
+        o->table.clear();
+        AppendF(out, "frame\t%u\n", o->Tick());
+        o->Write(out);
+    } else if (point == 1) {
+        const CKDWORD dt = FloatBits(ctx->m_BehaviorContext.DeltaTime);
+        out += "pass\tdt=";
+        AppendHex(out, (const unsigned char *)&dt, 4);
+        out += "\tnext=";
+        if (o->table.empty()) out += '-';
+        for (size_t i = 0; i < o->table.size(); ++i) AppendF(out, i ? ",%u:%d" : "%u:%d", (unsigned)o->table[i].first, o->table[i].second);
+        out += '\n';
+        o->Write(out);
+        o->table.clear();
+        o->Lists();
+        o->phase = "pass";
+    } else if (point == 2) {
+        out += "order\t";
+        if (o->pass.empty()) out += '-';
+        for (size_t i = 0; i < o->pass.size(); ++i) AppendF(out, i ? ",%u" : "%u", (unsigned)o->pass[i]);
+        out += '\n';
+        o->Write(out);
+        o->pass.clear();
+        o->Lists();
+        o->phase = "post";
+    } else {
+        o->Write("endframe\n");
+        o->phase = "host";
+    }
+}
+
+// An entry of the next-frame table (`table`: as ManageObjectsActivity reads
+// it, in the table's order), or one call of AddObjectNextFrame (+1) or
+// RemoveObjectNextFrame (-1).
+void CKDiagOracleNextFrame(CKContext *ctx, CK_ID id, int count, CKBOOL table) {
+    CKDiagOracle *o = Get(ctx);
+    if (table) { o->table.push_back({id, count}); return; }
+    ++o->nObjNext;
+    std::string out;
+    AppendF(out, "objnext\t%u\t%d", (unsigned)id, count);
+    o->In(out);
+    out += '\n';
+    o->Write(out);
+}
+
+// CKBeObject::ExecuteBehaviors, before it executes an active script: the
+// activation pass is over.
+void CKDiagOracleRun(CKBehavior *script) {
+    CKDiagOracle *o = Get(script->GetCKContext());
+    o->phase = "loop";
+    o->pass.push_back(script->GetID());
+}
+
+// A write of the state bits of a behaviour or an IO outside a record, with
+// what they were before, which write it was (`write`: activate,
+// activate-reset, nextframe, scene, wake, io) and the part of the frame:
+// written when the state bits changed, and for every activate-reset (its
+// Reset rewrites the graph even when the script's own bits stay), unless the
+// object is in the walk of an open record (that record's lines hold the
+// change).
+void CKDiagOracleFlags(CKObject *obj, CKDWORD before, const char *write) {
+    CKDiagOracle *o = Get(obj->GetCKContext());
+    const bool beh = obj->GetClassID() == CKCID_BEHAVIOR;
+    const CKDWORD mask = beh ? kBehaviorState : kIoState;
+    const CKDWORD after = beh ? ((CKBehavior *)obj)->GetFlags() : obj->GetObjectFlags();
+    if (!((before ^ after) & mask) && strcmp(write, "activate-reset") != 0) return;
+    for (const Open &x : o->stack)
+        if (x.walk.count(obj)) return;
+    ++o->nFlags;
+    std::string out;
+    AppendF(out, "flag\t%u\t%08x\t%08x\t%s\t%s", (unsigned)obj->GetID(), (unsigned)(before & mask), (unsigned)(after & mask),
+            write, o->phase);
+    o->In(out);
+    out += '\n';
+    o->Write(out);
+}
+
+// CKMessageManager::SendMessage. `to` is the recipient's CK_ID, or the class
+// of a broadcast (one field in CKMessage).
+void CKDiagOracleSend(CKContext *ctx, int type, int sending, CK_ID sender, CKDWORD to) {
+    CKDiagOracle *o = Get(ctx);
+    ++o->nSends;
+    std::string out;
+    AppendF(out, "send\t%d\t%s\tsender=%u\tto=%u", type,
+            sending == CK_MESSAGE_BROADCAST ? "broadcast" : sending == CK_MESSAGE_GROUP ? "group" : "single", (unsigned)sender, (unsigned)to);
+    o->In(out);
+    out += '\n';
+    o->Write(out);
+}
+
+// CKBeObject::AddLastFrameMessage when it adds the message (the message
+// manager's PostProcess delivers it).
+void CKDiagOracleDeliver(CKBeObject *beo, CKMessage *msg) {
+    CKDiagOracle *o = Get(beo->GetCKContext());
+    ++o->nDelivers;
+    std::string out;
+    AppendF(out, "deliver\t%u\t%d\n", (unsigned)beo->GetID(), (int)msg->GetMsgType());
+    o->Write(out);
+}
+
 // ---- CKContext -------------------------------------------------------------------
 
 void CKContext::DiagOracleEnable(const char *path) {
@@ -928,9 +1114,10 @@ void CKContext::DiagOracleClose() {
         }
         o->WriteFinal(*r, "last");
     }
-    fprintf(o->f, "stats\troots=%d\texecs=%lld\tcalls=%lld\trewrites=%lld\tbreaks=%lld\tedited=%lld\tdrops=%lld\tgone=%lld\tuntraced=%lld\treads=%lld\tmessages=%lld\tcalltimes=%lld\nendtrace\n",
+    fprintf(o->f, "stats\troots=%d\texecs=%lld\tcalls=%lld\trewrites=%lld\tbreaks=%lld\tedited=%lld\tdrops=%lld\tgone=%lld\tuntraced=%lld\treads=%lld\tmessages=%lld\tcalltimes=%lld"
+                  "\tframes=%lld\tflags=%lld\tobjnext=%lld\tsends=%lld\tdelivers=%lld\nendtrace\n",
             o->nextRoot, o->nExecs, o->nCalls, o->nRewrites, o->nBreaks, o->nEdited, o->nDrops, o->nGone, o->nUntraced,
-            o->nReads, o->nMessages, o->nCallTimes);
+            o->nReads, o->nMessages, o->nCallTimes, o->nFrames, o->nFlags, o->nObjNext, o->nSends, o->nDelivers);
     fclose(o->f);
     delete o;
     m_DiagOracle = nullptr;

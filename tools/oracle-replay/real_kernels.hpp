@@ -30,12 +30,12 @@ struct RealKernel {
     std::string name;           // the prototype's
     // The block's own rule (reck2::ck::RealBlock::ready); nullptr: none.
     bool (*ready)(vm::Vm&, program::BehaviorId) = nullptr;
+    // What else it reads (reck2::ck::RealBlock::needs; NeedsFrameTime ...).
+    std::uint32_t needs = 0;
     // It keeps state the trace records only the length of (RealBlock::own_state).
     bool own_state = false;
     // Its load callback rebuilds that state (RealBlock::state_from_load).
     bool state_from_load = false;
-    // What else it reads (reck2::ck::RealBlock::needs; NeedsFrameTime ...).
-    std::uint32_t needs = 0;
 };
 
 // RealKernel::needs, as reck2::ck::needs (no CK header is included here).

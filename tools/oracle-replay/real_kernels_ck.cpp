@@ -35,8 +35,8 @@ RealKernels::RealKernels() : impl_(std::make_unique<Impl>()) {
         const CKGUID g = d.declaration->GetGuid();
         const char* name = d.prototype->GetName();
         impl_->kernels.push_back({program::Guid{g.d1, g.d2}, d.declaration->GetVersion(), name ? name : "",
-                                  d.block->ready, d.block->own_state, d.block->state_from_load,
-                                  d.block->needs});
+                                  d.block->ready, d.block->needs, d.block->own_state,
+                                  d.block->state_from_load});
         impl_->rows.push_back(&d);
     }
 }

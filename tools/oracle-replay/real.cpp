@@ -66,19 +66,21 @@ std::optional<Gate> Replayer::outside(pg::Ref entry) const {
 
 // The values a call's s lines give (oracle-trace.md 4.2, H9) that the replay
 // can use, loaded into the store before the call; the store's values before
-// them are returned, so that the caller puts them back after the call. The
+// them are returned, so that the caller puts them back after the call (the
 // store follows a root's state only between that root's records, so a
 // call-time value left in another root's entry would show at that root's
-// next start as a change no x line explains. A value is used for an entry of
-// the call's Reach outside the executing root's walk: in another live root's
-// walk any parameter whose type is not opaque and that is not an operation's
-// output (an operation's output is what the read evaluates, not what the line
-// gives); outside every walk only such an output or local parameter (a
-// floating input parameter's own source is not known). A value the store
-// refuses is a reader problem. The X
-// line of a floating output parameter does not say who owns it: one that is
-// in fact an operation's output would give its pre-call value here, and the
-// call would then differ from its record rather than pass unseen.
+// next start as a change no x line explains).
+//
+// A value is used for an entry of the call's Reach outside the executing
+// root's walk: in another live root's walk, an input parameter, or an output
+// or local parameter whose type is not opaque and that is not an operation's
+// output (the read evaluates the operation; the line gives the value before
+// it); outside every walk, only such an output or local parameter (a
+// floating input parameter's own source is not known). The X line of a
+// floating output parameter does not say who owns it: one that is in fact an
+// operation's output would give its pre-call value here, and the call would
+// then differ from its record rather than pass unseen. A value the store
+// refuses is a reader problem.
 std::vector<std::pair<state::ItemRef, Bytes>> Replayer::load_reads(const Reach& reach, const Call& c) {
     const pg::Module& m = vm_.module;
     std::vector<pg::Ref> entries(reach.chain.begin(), reach.chain.end());
@@ -94,19 +96,22 @@ std::vector<std::pair<state::ItemRef, Bytes>> Replayer::load_reads(const Reach& 
         const auto read = std::find_if(c.reads.begin(), c.reads.end(), [&id](const Read& r) { return r.id == *id; });
         if (read == c.reads.end())
             continue;
-        const pg::Param* q = m.param(m.as_param(e));
-        const auto type = q ? types_.find({q->type.d1, q->type.d2}) : types_.end();
-        const bool opaque = type != types_.end() && type->second.opaque;
-        const bool operation_output = q && (q->object_flags & pg::object_flags::ParamOutParamOp) != 0;
-        if (opaque || operation_output || (where == Gate::SourceUntraced && !q))
+        const pg::Param* q = m.param(m.as_param(e));  // an output or local parameter; null for an input parameter
+        if (q) {
+            const auto type = types_.find({q->type.d1, q->type.d2});
+            if ((type != types_.end() && type->second.opaque) || (q->object_flags & pg::object_flags::ParamOutParamOp))
+                continue;
+        } else if (where == Gate::SourceUntraced) {
             continue;
+        }
         const state::ItemRef item{q ? (q->cls == pg::ParamClass::Out ? state::ItemKind::OutputParam
                                                                      : state::ItemKind::LocalParam)
                                     : state::ItemKind::InputParam,
                                   e, {}};
         Bytes old = state::item_value(m, vm_.store, item);
         if (!state::load_item(m, vm_.store, item, read->value)) {
-            problem("s line of object " + std::to_string(*id) + ": the store refuses its value");
+            problem("s line of object " + std::to_string(*id) + " in the record ending at line " +
+                    std::to_string(lineno_) + ": the store refuses its value");
             continue;
         }
         before.emplace_back(item, std::move(old));

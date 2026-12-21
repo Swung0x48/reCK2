@@ -10,7 +10,10 @@ unless the plain interpreter is on (BMMO_CK_PLAN=0, BMMO_CK_NATIVE=0).
 The tree is a BallanceMMO checkout whose submodule/Ballanced is Ballanced with
 the experiment code of the strip-presentation branch (headless engine,
 CKContext::SetBehaviorPlanMode, native tiers). The format of the trace is in
-docs/spec/oracle-trace.md. It also gives physics_world.cpp the switch
+docs/spec/oracle-trace.md: the records come from hooks in CKBehavior.cpp,
+the frame records from hooks in CKBehaviorManager.cpp, CKContext.cpp,
+CKBeObject.cpp, CKScene.cpp and CKMessageManager.cpp. It also gives
+physics_world.cpp the switch
 BMMO_PARTICLE_LIGHT (0: no particle light update), so that run_trace.ps1 can
 export a level and a public-test replay with the same host switches.
 """
@@ -135,6 +138,88 @@ def main():
                "    if (oracleCall) CKDiagOracleCallEnd(this, result);   // DIAG ONLY: BMMO_DIAG_ORACLE\n\n"),
         after("CKBehavior::~CKBehavior() {\n",
               "    if (m_Context && m_Context->m_DiagOracle) CKDiagOracleDestroyed(this);   // DIAG ONLY: BMMO_DIAG_ORACLE\n"),
+        # Frame records: every CKBehavior::Activate outside a record (the
+        # activation pass, the host, a block of another script).
+        after("#include \"CKBehaviorPlan.h\"\n",
+              "void CKDiagOracleFlags(CKObject *obj, CKDWORD before, const char *write);   // DIAG ONLY: BMMO_DIAG_ORACLE\n"),
+        after("void CKBehavior::Activate(CKBOOL Active, CKBOOL breset) {\n",
+              "    const CKDWORD oracleBefore = m_Flags;   // DIAG ONLY: BMMO_DIAG_ORACLE\n"),
+        ("        m_Flags &= ~CKBEHAVIOR_ACTIVE;\n}\n\nCKERROR CKBehavior::AddSubBehavior(",
+         "        m_Flags &= ~CKBEHAVIOR_ACTIVE;\n"
+         "    if (m_Context->m_DiagOracle) CKDiagOracleFlags(this, oracleBefore, breset || oracleBefore == CKBEHAVIOR_NONE ? \"activate-reset\" : \"activate\");   // DIAG ONLY: BMMO_DIAG_ORACLE\n"
+         "}\n\nCKERROR CKBehavior::AddSubBehavior(",
+         "CKDiagOracleFlags(this, oracleBefore, breset"),
+    ])
+
+    # Frame records (H10a): where a frame and the behaviour manager's pass
+    # begin and end, the next-frame table, the order of the pass, and the
+    # writes of state bits outside a record with the messages behind them.
+    def decl(*lines):
+        return "// DIAG ONLY: BMMO_DIAG_ORACLE (reCK2 oracle trace frame records, CKDiagOracle.cpp)\n" + \
+               "".join(l + ";\n" for l in lines)
+    tag = "   // DIAG ONLY: BMMO_DIAG_ORACLE\n"
+    flags = "void CKDiagOracleFlags(CKObject *obj, CKDWORD before, const char *write)"
+    nextframe = "                beh->ModifyFlags(0, CKBEHAVIOR_ACTIVATENEXTFRAME | CKBEHAVIOR_DEACTIVATENEXTFRAME | CKBEHAVIOR_RESETNEXTFRAME);\n"
+    patch(os.path.join(ck2, "src", "CKBehaviorManager.cpp"), [
+        after("#include \"CKProfileTimer.h\"\n",
+              decl("void CKDiagOracleFrame(CKContext *ctx, int point)",
+                   "void CKDiagOracleNextFrame(CKContext *ctx, CK_ID id, int count, CKBOOL table)", flags)),
+        after("    // Update object activation states\n    ManageObjectsActivity();\n",
+              "    if (m_Context->m_DiagOracle) CKDiagOracleFrame(m_Context, 1);" + tag),
+        # The Activate before it has a line of its own (CKBehavior.cpp).
+        (nextframe,
+         "                const CKDWORD oracleBefore = beh->GetFlags();" + tag + nextframe +
+         "                if (m_Context->m_DiagOracle) CKDiagOracleFlags(beh, oracleBefore, \"nextframe\");" + tag,
+         "CKDiagOracleFlags(beh, oracleBefore, \"nextframe\")"),
+        before("    m_Context->m_Stats.TotalBehaviorExecution = totalProfiler.Current();\n",
+               "    if (m_Context->m_DiagOracle) CKDiagOracleFrame(m_Context, 2);" + tag),
+        after("        CKBeObject *beo = (CKBeObject *) m_Context->GetObject(it.GetKey());\n\n        if (!beo) {\n            continue;\n        }\n",
+              "        if (m_Context->m_DiagOracle) CKDiagOracleNextFrame(m_Context, it.GetKey(), *it, TRUE);" + tag),
+        after("int CKBehaviorManager::AddObjectNextFrame(CKBeObject *beo) {\n    if (!beo)\n        return CKERR_INVALIDOBJECT;\n",
+              "    if (m_Context->m_DiagOracle) CKDiagOracleNextFrame(m_Context, beo->GetID(), 1, FALSE);" + tag),
+        after("int CKBehaviorManager::RemoveObjectNextFrame(CKBeObject *beo) {\n    if (!beo)\n        return CKERR_INVALIDOBJECT;\n",
+              "    if (m_Context->m_DiagOracle) CKDiagOracleNextFrame(m_Context, beo->GetID(), -1, FALSE);" + tag),
+        after("    m_Behaviors.Resize(0);\n",
+              "    if (m_Context->m_DiagOracle) CKDiagOracleFrame(m_Context, 0);" + tag),
+    ])
+    patch(os.path.join(ck2, "src", "CKContext.cpp"), [
+        after("#include \"CKContext.h\"\n", decl("void CKDiagOracleFrame(CKContext *ctx, int point)")),
+        after("        m_BehaviorManager->Execute(m_TimeManager->GetLastDeltaTime());\n\n        ExecuteManagersPostProcess();\n",
+              "        if (m_DiagOracle) CKDiagOracleFrame(this, 3);" + tag),
+    ])
+    patch(os.path.join(ck2, "src", "CKBeObject.cpp"), [
+        after("#include \"CKMessage.h\"\n",
+              decl("void CKDiagOracleRun(CKBehavior *script)", "void CKDiagOracleDeliver(CKBeObject *beo, CKMessage *msg)")),
+        before("                beh->Execute(delta);\n                m_LastExecutionTime += beh->GetLastExecutionTime();\n",
+               "                if (m_Context->m_DiagOracle) CKDiagOracleRun(beh);" + tag),
+        after("        m_LastFrameMessages->PushBack(msg);\n        msg->AddRef();\n",
+              "        if (m_Context->m_DiagOracle) CKDiagOracleDeliver(this, msg);" + tag),
+    ])
+    scene_on = "            beh->ModifyFlags(addFlags, CKBEHAVIOR_DEACTIVATENEXTFRAME);\n"
+    scene_off = "            beh->ModifyFlags(CKBEHAVIOR_DEACTIVATENEXTFRAME, CKBEHAVIOR_ACTIVATENEXTFRAME | CKBEHAVIOR_RESETNEXTFRAME);\n"
+    scene_hook = "            if (m_Context->m_DiagOracle) CKDiagOracleFlags(beh, oracleBefore, \"scene\");" + tag
+    patch(os.path.join(ck2, "src", "CKScene.cpp"), [
+        after("#include \"CKScene.h\"\n", decl(flags)),
+        (scene_on, "            const CKDWORD oracleBefore = beh->GetFlags();" + tag + scene_on + scene_hook,
+         "oracleBefore = beh->GetFlags();" + tag + scene_on),
+        (scene_off, "            const CKDWORD oracleBefore = beh->GetFlags();" + tag + scene_off + scene_hook,
+         "oracleBefore = beh->GetFlags();" + tag + scene_off),
+    ])
+    io_on = "                                it->m_Output->Activate();\n"
+    wait_off = "                            it->m_Behavior->ModifyFlags(0, CKBEHAVIOR_WAITSFORMESSAGE);\n"
+    patch(os.path.join(ck2, "src", "CKMessageManager.cpp"), [
+        after("#include \"CKParameterManager.h\"\n",
+              decl(flags, "void CKDiagOracleSend(CKContext *ctx, int type, int sending, CK_ID sender, CKDWORD to)")),
+        after("    msg->AddRef();\n    m_ReceivedMsgThisFrame.PushBack(msg);\n",
+              "    if (m_Context->m_DiagOracle) CKDiagOracleSend(m_Context, msg->m_MessageType, msg->m_SendingType, msg->m_Sender, (CKDWORD)msg->m_Recipient);" + tag),
+        (io_on,
+         "                                const CKDWORD oracleIo = it->m_Output->GetObjectFlags();" + tag + io_on +
+         "                                if (m_Context->m_DiagOracle) CKDiagOracleFlags(it->m_Output, oracleIo, \"io\");" + tag,
+         "CKDiagOracleFlags(it->m_Output, oracleIo"),
+        (wait_off,
+         "                            const CKDWORD oracleWait = it->m_Behavior->GetFlags();" + tag + wait_off +
+         "                            if (m_Context->m_DiagOracle) CKDiagOracleFlags(it->m_Behavior, oracleWait, \"wake\");" + tag,
+         "CKDiagOracleFlags(it->m_Behavior, oracleWait"),
     ])
 
     # The public-test replay boots through physics_world, which turns the
