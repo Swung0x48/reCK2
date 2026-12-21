@@ -10,7 +10,9 @@
 #include <algorithm>
 #include <bit>
 #include <cstdint>
+#include <limits>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -192,6 +194,7 @@ bool Replayer::frame_line(const std::vector<std::string_view>& parts) {
         }
         ++f.flags;
         ++f.flag_causes[std::string(parts[4]) + " " + std::string(parts[5])];
+        hold_within(parts[6], Summary::FrameFlag);
         flag_line(id, before, after, parts[4]);
         if (stage_ == Stage::Opening)  // the activation pass's own (opening_line)
             activation_.push_back({id, before, after, parts[4] == "activate-reset"});
@@ -208,6 +211,7 @@ bool Replayer::frame_line(const std::vector<std::string_view>& parts) {
         }
         objnext_[id] += n;
         ++f.objnext;
+        hold_within(parts[3], Summary::FrameObjnext);
         // In the loop and outside every record only CKBeObject::ExecuteBehaviors
         // writes one: the manager's own (next_script). Every other is the
         // world's (CKScene::ActivateScript, ActivateBeObject, ...).
@@ -219,11 +223,50 @@ bool Replayer::frame_line(const std::vector<std::string_view>& parts) {
             vm_.manager.remove_object_next_frame(id);
         return true;
     }
-    if (tag == "send" || tag == "deliver") {
-        ++(tag == "send" ? f.sends : f.delivers);
+    if (tag == "send") {
+        if (parts.size() != 6) {
+            problem("bad send line");
+            return true;
+        }
+        ++f.sends;
+        hold_within(parts.back(), Summary::FrameSend);
+        return true;
+    }
+    if (tag == "deliver") {
+        ++f.delivers;
         return true;
     }
     return false;
+}
+
+// A frame line's in= field (oracle-trace.md 4.4): "-", or the innermost
+// open record's seq and its call in progress (-1 for none). The line is held
+// until that call is replayed (check_signature) or its record is done
+// (settle_within): the record is written after its lines.
+void Replayer::hold_within(std::string_view in, Summary::FrameKind kind) {
+    if (in == "in=-")
+        return;
+    const std::vector<std::string_view> p = split(in.substr(in.rfind('=') + 1), '/');
+    std::int64_t seq = 0;
+    std::int32_t call = 0;
+    if (in.rfind("in=", 0) != 0 || p.size() != 2 || !dec(p[0], seq) || !dec(p[1], call)) {
+        problem("bad in= field of a frame line");
+        return;
+    }
+    ++within_[{seq, call}][kind];
+}
+
+// The held frame lines of the record `seq` (of every record when none) that
+// no replayed call took: outside any call of the record, or in a call that was
+// not replayed.
+void Replayer::settle_within(std::optional<std::int64_t> seq) {
+    auto it = seq ? within_.lower_bound({*seq, std::numeric_limits<std::int32_t>::min()}) : within_.begin();
+    while (it != within_.end() && (!seq || it->first.first == *seq)) {
+        const Summary::Within where = it->first.second < 0 ? Summary::InNoCall : Summary::InNotReplayed;
+        for (std::size_t k = 0; k < Summary::FrameKindCount; ++k)
+            s_.within[where][k] += it->second[k];
+        it = within_.erase(it);
+    }
 }
 
 // A record with in=-: inside a pass (its root's CK_ID joins the pass's list

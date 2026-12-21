@@ -14,6 +14,7 @@
 
 #include "reck2/interp/interpreter.hpp"
 #include "reck2/interp/kernel.hpp"
+#include "reck2/lean/signature.hpp"
 #include "reck2/program/flags.hpp"
 #include "reck2/program/program.hpp"
 #include "reck2/program/sort.hpp"
@@ -319,6 +320,7 @@ std::int32_t Replayer::on_call(interp::BlockContext& ctx) {
     }
     ++cursor_;
     ++s_.calls_checked;
+    check_signature(c, ctx.block());
     if (c.dt) {
         ++s_.call_times;
         vm_.interp.set_delta_time(std::bit_cast<float>(*c.dt));
@@ -337,6 +339,46 @@ std::int32_t Replayer::on_call(interp::BlockContext& ctx) {
         }
     }
     return c.ret;
+}
+
+// The signature check (n3-compile.md C3) of the call `c` the record names
+// next, of `block`, before it runs (real or not). The frame lines held for
+// it count as in a local call or in another; a flag line in a local call is
+// a problem (another behaviour's state bits). A local call's c lines must be
+// inside the block's reach (lean::may_change: its own flags by the bits the
+// line changes from the store's value, which is CK's before the call).
+void Replayer::check_signature(const Call& c, pg::BehaviorId block) {
+    const lean::Signature* row = lean::signature_of(vm_.module, block);
+    const auto call = [this] { return where(*rec_) + ": call " + std::to_string(cursor_); };
+    if (const auto it = within_.find({rec_->seq, static_cast<std::int32_t>(cursor_)}); it != within_.end()) {
+        for (std::size_t k = 0; k < Summary::FrameKindCount; ++k)
+            s_.within[row ? Summary::InLocal : Summary::InOther][k] += it->second[k];
+        if (row && it->second[Summary::FrameFlag] > 0)
+            problem(call() + " of " + row->name + ", a local call, has flag lines");
+        within_.erase(it);
+    }
+    if (!row)
+        return;
+    Summary::Signed& n = s_.signed_calls[static_cast<std::size_t>(row - lean::signatures().data())];
+    ++n.calls;
+    const lean::Reach reach = lean::reach(vm_.module, vm_.interp.values(), block);
+    for (const Change& ch : c.changes) {
+        ++n.changes;
+        if (ch.item >= root_->items.size())
+            continue;  // load() reports it
+        const state::ItemRef& item = root_->items[ch.item];
+        std::uint32_t changed = 0;
+        if (item.kind == state::ItemKind::BehaviorFlags) {
+            // A value of the wrong size counts as outside: every bit changed.
+            const Bytes before = state::item_value(vm_.module, vm_.store, item);
+            changed = ch.value.size() != 4 ? ~0u : (before.size() == 4 ? u32_at(before, 0) : 0) ^ u32_at(ch.value, 0);
+        }
+        if (!lean::may_change(reach, item, changed)) {
+            ++n.outside;
+            problem(call() + " of " + row->name + ", a local call, changes item " + std::to_string(ch.item) +
+                    ", outside its reach");
+        }
+    }
 }
 
 // A line of the safe-point log (Options::log) for the record being replayed,
@@ -1108,6 +1150,7 @@ void Replayer::replay(Record& r, RootState& rs, const std::map<std::uint32_t, By
 void Replayer::process(Record& r) {
     frame_record(r);
     process_record(r);
+    settle_within(r.seq);
     if (const auto it = roots_.find(r.root); it != roots_.end())
         chain_restart(it->second);
     if (stage_ == Stage::Loop && r.in == "-" && !pass_diverged_)
@@ -1365,6 +1408,7 @@ void Replayer::run() {
     if (!ended_)
         problem("no endtrace line: the file is not complete");
     s_.frames.pending_never += pending_.size();
+    settle_within(std::nullopt);
     s_.vm_entries = vm_.module.entry_count();
     s_.vm_objects = vm_.objects.size();
 }
@@ -1384,6 +1428,7 @@ Summary replay(std::istream& in, const Options& options, std::size_t max_listed)
     RealKernels real;
     for (const RealKernel& k : real.kernels())
         s.real.push_back({k.name, k.guid.d1, k.guid.d2, k.version});
+    s.signed_calls.resize(lean::signatures().size());
     if (options.tier1)
         real.vm().interp.set_tier1(&real.vm().tier1);
     Replayer(in, s, max_listed, real, options.log).run();
@@ -1584,6 +1629,19 @@ std::string format(const Summary& s) {
              ull(c.lowered + refusals - c.roots - c.relowered), ull(c.dropped));
         line("lean: graph Executes: %llu on lean code (%llu of them handed back to tier 0), %llu left whole to tier 0",
              ull(c.runs), ull(c.hand_backs), ull(c.not_run));
+        for (std::size_t k = 0; k < s.signed_calls.size(); ++k) {
+            const Summary::Signed& n = s.signed_calls[k];
+            line("lean: signature %s: %llu local calls, %llu c lines, %llu outside the block's reach",
+                 lean::signatures()[k].name, ull(n.calls), ull(n.changes), ull(n.outside));
+        }
+        std::string within;
+        const char* places[] = {"local calls", "other calls", "no call", "calls not replayed"};
+        for (std::size_t w = 0; w < Summary::WithinCount; ++w) {
+            const auto& n = s.within[w];
+            within += (w ? "; " : "") + std::string(places[w]) + " " + std::to_string(n[Summary::FrameFlag]) + "/" +
+                      std::to_string(n[Summary::FrameSend]) + "/" + std::to_string(n[Summary::FrameObjnext]);
+        }
+        line("lean: frame lines with in= a record (flag/send/objnext) by where they fell: %s", within.c_str());
     }
     for (const std::string& p : s.problems)
         out += "problem: " + p + '\n';

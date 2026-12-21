@@ -14,6 +14,7 @@
 #include "reck2/interp/interpreter.hpp"
 #include "reck2/interp/kernel.hpp"
 #include "reck2/lean/runner.hpp"
+#include "reck2/lean/signature.hpp"
 #include "reck2/lean/unit.hpp"
 #include "reck2/program/edit.hpp"
 #include "reck2/program/flags.hpp"
@@ -418,6 +419,52 @@ int main() {
                       },
                       1);
                   RECK2_CHECK(t, c.runs == 1 && c.hand_backs == 1);
+              });
+
+    // Not a tier comparison: the signature table and the reach of a local
+    // call (lean-code.md section 11), which C3's replay check uses.
+    suite.run("a local call reaches the block's own part, the operations its inputs read and the destinations of "
+              "what it writes; a row covers its prototype's own function at its version only",
+              [](reck2::test::Suite& t) {
+                  World w;
+                  constexpr Guid Int{0x5a5a0001, 0x00000001};
+                  const PrototypeId test = w.m.add_prototype({0x17d66d26, 0x726b7dec}, 0x00010000);  // "Test"
+                  const BehaviorId b = w.m.add_block(w.script, test, "T");
+                  w.m.add_input(b, "In");
+                  w.m.add_output(b, "Out");
+                  const ParamInId in = w.m.add_input_param(b, Int, "A");
+                  const ParamId out = w.m.add_output_param(b, Int, "R");
+                  const ParamId dest = w.m.add_local_param(w.script, Int, "Dest");
+                  const ParamId far = w.m.add_local_param(w.script, Int, "Far");
+                  w.m.add_destination_raw(out, dest);
+                  // A reads op1's output, whose first input reads op2's; op2 reads Far.
+                  const Operation op1 = *w.m.operation(w.m.add_operation(w.script, {1, 1}, Int, Int, Int));
+                  const Operation op2 = *w.m.operation(w.m.add_operation(w.script, {1, 1}, Int, Int, Int));
+                  w.m.set_source_raw(in, op1.out);
+                  w.m.set_source_raw(op1.in1, op2.out);
+                  w.m.set_source_raw(op2.in1, far);
+                  const BehaviorId c = w.block(w.script, "C", 0, 1, pass);
+
+                  const reck2::lean::Reach r = reck2::lean::reach(w.m, w.interp.values(), b);
+                  const auto has = [&r](Ref e) { return std::find(r.entries.begin(), r.entries.end(), e) != r.entries.end(); };
+                  RECK2_CHECK(t, has(w.in(b)) && has(w.out(b)) && has(in) && has(out) && has(dest));
+                  RECK2_CHECK(t, has(op1.out) && has(op2.out) && r.entries.size() == 7);
+                  RECK2_CHECK(t, !has(op1.in1) && !has(far) && !has(w.in(c)));
+                  using reck2::state::ItemKind;
+                  RECK2_CHECK(t, reck2::lean::may_change(r, {ItemKind::BehaviorFlags, b, b}, bf::Active | bf::WaitsForMessage));
+                  RECK2_CHECK(t, !reck2::lean::may_change(r, {ItemKind::BehaviorFlags, b, b}, bf::Reserved0));
+                  RECK2_CHECK(t, !reck2::lean::may_change(r, {ItemKind::BehaviorFlags, c, c}, 0));
+                  RECK2_CHECK(t, !reck2::lean::may_change(r, {ItemKind::InputIo, w.in(c), c}, 0));
+
+                  RECK2_CHECK(t, reck2::lean::signature_of(w.m, b) == nullptr);  // no function
+                  w.m.behavior_mut(b)->function = Kernel{test, 0};
+                  const reck2::lean::Signature* row = reck2::lean::signature_of(w.m, b);
+                  RECK2_CHECK(t, row && std::string(row->name) == "Test");
+                  w.m.behavior_mut(b)->function = Kernel{{}, 7};  // a host function
+                  RECK2_CHECK(t, reck2::lean::signature_of(w.m, b) == nullptr);
+                  w.m.behavior_mut(b)->function = Kernel{test, 0};
+                  w.m.behavior_mut(b)->prototype = w.m.add_prototype({0x17d66d26, 0x726b7dec}, 0x00020000);
+                  RECK2_CHECK(t, reck2::lean::signature_of(w.m, b) == nullptr);
               });
 
     return suite.finish();

@@ -43,10 +43,16 @@
 // (docs/spec/lean-code.md; docs/impl/n3-compile.md C2) wherever lowering
 // takes its root; the comparison is the same.
 //
+// In both tiers, every call a row of the signature table makes local
+// (lean::signature_of) has its c lines checked against the block's reach,
+// and the frame lines a call wrote are counted by whether it was local
+// (lean-code.md section 11, n3-compile.md C3).
+//
 // Records the format marks as not comparable are recognised and counted, and
 // carry no weight either way. A tool, not part of the library: it may stop at
 // the first malformed line it cannot read past.
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <istream>
@@ -376,6 +382,24 @@ struct Summary {
     // Tier 1, when it was on: what the VM's lean::Runner counted.
     std::optional<lean::Counts> lean;
 
+    // The signature check (docs/spec/lean-code.md section 11, n3-compile.md
+    // C3), in both tiers: per row of lean::signatures(), the local calls
+    // replayed, their c lines, and the c lines outside the block's reach
+    // (lean::may_change; each a problem).
+    struct Signed {
+        std::uint64_t calls = 0, changes = 0, outside = 0;
+    };
+    std::vector<Signed> signed_calls;
+    // Frame lines (flag, send, objnext) whose in= names a call of a record,
+    // by where they fell: in a local call (a flag line there is a problem: it
+    // writes another behaviour's state bits), in another call, outside any
+    // call of the record (call -1), or in a call never replayed (a record not
+    // compared or never read, or a call after a divergence). Each line counts
+    // once, so the four rows add up to the lines with in= other than "-".
+    enum Within : std::uint8_t { InLocal, InOther, InNoCall, InNotReplayed, WithinCount };
+    enum FrameKind : std::uint8_t { FrameFlag, FrameSend, FrameObjnext, FrameKindCount };
+    std::array<std::array<std::uint64_t, FrameKindCount>, WithinCount> within{};
+
     // The first problems (reader, pass 0, pass 1) and differences (pass 2),
     // in file order; the counts above count all of them.
     std::uint64_t problem_count = 0;
@@ -390,7 +414,9 @@ struct Summary {
 Summary replay(std::istream& in, const Options& options = {}, std::size_t max_listed = 20);
 
 // The summary as text, one fact per line, ending with a RESULT line. The
-// lines of tier 1 start with "lean:" and are there only when it was on.
+// lines of tier 1 start with "lean:" and are there only when it was on; the
+// signature check's counts are lean: lines too, so a run with tier 1 off
+// gives the report it gave before the check existed.
 std::string format(const Summary& s);
 
 }  // namespace reck2::oracle

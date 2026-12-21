@@ -19,11 +19,15 @@
 // after the last. Both traces also go through tier 1 (lean code,
 // n3-compile.md C2): the toy's rewrite changes a link's delay, a constant
 // lowering copies, so a unit kept across it would schedule the old link.
+// tests/data/time_messages.trace (made up, H9) calls Switch On Message, a
+// prototype with a row in the signature table (n3-compile.md C3).
 
+#include <cstddef>
 #include <fstream>
 #include <sstream>
 #include <string>
 
+#include "reck2/lean/signature.hpp"
 #include "reck2/program/sort.hpp"
 #include "replay.hpp"
 #include "test.hpp"
@@ -32,6 +36,7 @@ namespace {
 
 std::string toy;
 std::string frames;
+std::string time_messages;
 
 reck2::oracle::Summary run(const std::string& text, const reck2::oracle::Options& options = {}) {
     std::istringstream in(text);
@@ -70,6 +75,7 @@ int main(int argc, char** argv) {
     reck2::test::Suite suite;
     toy = read(argc > 1 ? argv[1] : nullptr);
     frames = read(argc > 2 ? argv[2] : nullptr);
+    time_messages = read(argc > 3 ? argv[3] : nullptr);
 
     if (reck2::program::sort_option_name() != "original") {
         suite.run("a build whose sort is not the original one refuses to compare", [](reck2::test::Suite& t) {
@@ -179,6 +185,34 @@ int main(int argc, char** argv) {
             RECK2_CHECK(t, s1.lean->dropped > 0 && s1.lean->refused[0] == 0);
         }
     });
+
+    suite.run("a local call's c lines are in its reach; frame lines in it are counted, a flag line is a problem",
+              [](reck2::test::Suite& t) {
+                  using S = reck2::oracle::Summary;
+                  std::size_t row = 0;
+                  while (row < reck2::lean::signatures().size() &&
+                         std::string(reck2::lean::signatures()[row].name) != "Switch On Message")
+                      ++row;
+                  // Call 2: the block clears its On input and activates its first output.
+                  const S s = run(time_messages);
+                  RECK2_CHECK(t, s.ok() && s.signed_calls.size() == reck2::lean::signatures().size());
+                  if (!RECK2_CHECK(t, row < s.signed_calls.size()))
+                      return;
+                  const S::Signed& n = s.signed_calls[row];
+                  RECK2_CHECK(t, n.calls == 1 && n.changes == 2 && n.outside == 0);
+                  // Lines the exporter would write inside call 2 (local), call 1
+                  // (Delayer, no row) and outside any call of the record.
+                  const S f = run(with("exec\t0\t1\tseq=1",
+                                       "flag\t999\t00000000\t00000001\tactivate\tloop\tin=1/2\n"
+                                       "send\t3\tsingle\tsender=50\tto=50\tin=1/2\n"
+                                       "send\t3\tsingle\tsender=50\tto=50\tin=1/1\n"
+                                       "objnext\t50\t1\tin=1/-1\n"
+                                       "exec\t0\t1\tseq=1",
+                                       time_messages));
+                  RECK2_CHECK(t, f.within[S::InLocal][S::FrameFlag] == 1 && f.within[S::InLocal][S::FrameSend] == 1);
+                  RECK2_CHECK(t, f.within[S::InOther][S::FrameSend] == 1 && f.within[S::InNoCall][S::FrameObjnext] == 1);
+                  RECK2_CHECK(t, f.problem_count == 1 && f.diff_records == 0);
+              });
 
     return suite.finish();
 }

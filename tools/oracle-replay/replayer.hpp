@@ -4,6 +4,7 @@
 // methods are in replay.cpp (reading, passes 0 to 2) and real.cpp (the real
 // kernels: real_gate, the real call and its comparison).
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <istream>
@@ -176,6 +177,7 @@ private:
     Bytes as_file_value(const RootState& rs, std::size_t item, const Bytes& value) const;
     std::int32_t limit_for(std::int64_t seq);
     std::int32_t on_call(interp::BlockContext& ctx);
+    void check_signature(const Call& c, program::BehaviorId block);
     void log_point(const char* what, program::BehaviorId block);
     std::string where(const Record& r) const;
 
@@ -204,6 +206,8 @@ private:
     void order_line(const std::vector<std::uint32_t>& order);
     void pending_check(RootState& rs);
     void chain_close(RootState& rs, const std::vector<MirrorItem>& closing);
+    void hold_within(std::string_view in, Summary::FrameKind kind);
+    void settle_within(std::optional<std::int64_t> seq);
     // ... and the driving (H10b)
     bool opening_line(const std::vector<std::string_view>& parts) const;
     void open_pass();
@@ -259,6 +263,9 @@ private:
     std::map<std::uint32_t, std::int64_t> next_;            // the pass's next=
     std::map<std::uint32_t, int> root_of_id_;               // CK_ID -> the root its last root line names
     std::map<std::uint32_t, std::uint32_t> pending_;  // CK_ID -> state bits a flag line on no live walk left
+    // Frame lines with in=<seq>/<call>, by kind, held until that call is
+    // replayed (the lines come before their record; check_signature).
+    std::map<std::pair<std::int64_t, std::int32_t>, std::array<std::uint64_t, Summary::FrameKindCount>> within_;
 
     // Frame driving (frames.cpp, H10b): the VM's behaviour manager runs the
     // frames. From a pass line to the first line that is not an objects,
