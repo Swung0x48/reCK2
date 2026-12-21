@@ -259,7 +259,7 @@ def main():
     with io.open(world, encoding="utf-8", newline="") as f:
         s = f.read()
     if "SetBmmoLightUpdate" not in s:
-        print("no particle light update, no switch needed:", world)
+        print("unchanged", world, "(no particle light update, no switch needed)")
     else:
         patch(world, [
             after("#include <cstring>\n", "#include <cstdlib>   // DIAG ONLY: BMMO_PARTICLE_LIGHT\n"),
