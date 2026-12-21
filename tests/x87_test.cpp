@@ -2,6 +2,7 @@
 // value was produced by the x87 unit of an Intel CPU, not by the library.
 
 #include "reck2/x87/ops.hpp"
+#include "reck2/x87/trans.hpp"
 
 #include "test.hpp"
 
@@ -22,14 +23,20 @@ constexpr F80 Indefinite{0xC000000000000000, 0xFFFF};
 constexpr F80 Inf{T, 0x7FFF};
 constexpr F80 NegZero{0, 0x8000};
 
-// fpatan as the hardware computed it for the operands ci_acos(0.5) passes at
-// PC24 and PC64 (the root of (1 + x)(1 - x) rounded at the precision).
-F80 fpatan_of_half(F80 y, F80 x) {
-    const F80 half = f(-1, T);
-    if (x == half && y == f(-1, 0xDDB3D70000000000)) return f(0, 0x860A91B0BB01D377);
-    if (x == half && y == f(-1, 0xDDB3D742C265539E)) return f(0, 0x860A91C16B9B2C23);
-    return Zero;
+// One transcendental instruction through the C interface: the result, and
+// the condition codes in cc.
+F80 un(std::uint16_t (*op)(reck2_x87_f80, reck2_x87_f80*), F80 x, std::uint16_t& cc) {
+    reck2_x87_f80 r;
+    cc = op(to_c(x), &r);
+    return from_c(r);
 }
+F80 bin(std::uint16_t (*op)(reck2_x87_f80, reck2_x87_f80, reck2_x87_f80*), F80 a, F80 b, std::uint16_t& cc) {
+    reck2_x87_f80 r;
+    cc = op(to_c(a), to_c(b), &r);
+    return from_c(r);
+}
+
+constexpr F80 HalfPi{0xC90FDAA22168C235, 0x3FFF};
 
 }  // namespace
 
@@ -115,17 +122,53 @@ int main() {
         RECK2_CHECK(t, cmp(One, F80{0xC000000000000000, 0x7FFF}) == Relation::Unordered);
     });
 
+    suite.run("fsin, fcos, fsincos and fptan", [](reck2::test::Suite& t) {
+        std::uint16_t cc = 0;
+        RECK2_CHECK(t, un(reck2_x87_fsin, One, cc) == f(-1, 0xD76AA47848677021) && cc == RECK2_X87_C1);
+        // |x| >= 2^63: the operand stays, C2 set.
+        RECK2_CHECK(t, un(reck2_x87_fsin, f(63, T), cc) == f(63, T) && cc == RECK2_X87_C2);
+        reck2_x87_f80 a;
+        reck2_x87_f80 b;
+        cc = reck2_x87_fsincos(to_c(One), &a, &b);
+        RECK2_CHECK(t, from_c(a) == f(-1, 0xD76AA47848677021) && from_c(b) == f(-1, 0x8A51407DA8345C92) && cc == RECK2_X87_C1);
+        cc = reck2_x87_fptan(to_c(f(-1, T)), &a, &b);
+        RECK2_CHECK(t, from_c(a) == f(-1, 0x8BDA7ADF9A3A5219) && from_c(b) == One && cc == RECK2_X87_C1);
+        // The closing add rounds once (Bochs 0126c82): cos(2^-32 (1 + 2^-63)) is
+        // just below 1 - 2^-65, which a 113-bit sum would round onto.
+        RECK2_CHECK(t, un(reck2_x87_fcos, f(-32, T | 1), cc) == f(-1, ~0ull) && cc == 0);
+    });
+
+    suite.run("fpatan, fyl2x, fyl2xp1 and f2xm1", [](reck2::test::Suite& t) {
+        std::uint16_t cc = 0;
+        RECK2_CHECK(t, bin(reck2_x87_fpatan, One, neg(One), cc) == f(1, 0x96CBE3F9990E91A8) && cc == RECK2_X87_C1);  // 3 pi / 4
+        RECK2_CHECK(t, bin(reck2_x87_fyl2x, Ln2, f(3, 0xA000000000000000), cc) == f(1, 0x935D8DDDAAA8AC17) && cc == 0);  // ln 10
+        RECK2_CHECK(t, bin(reck2_x87_fyl2xp1, One, f(-4, T), cc) == f(-4, 0xB31FB7D64898B3E6) && cc == 0);
+        RECK2_CHECK(t, un(reck2_x87_f2xm1, f(-1, T), cc) == f(-2, 0xD413CCCFE7799211) && cc == 0);
+    });
+
+    suite.run("fprem, fprem1 and fscale", [](reck2::test::Suite& t) {
+        std::uint16_t cc = 0;
+        const F80 fourteen = f(3, 0xE000000000000000);
+        // C0, C3, C1 are the low quotient bits: 8 chopped, 9 to nearest.
+        RECK2_CHECK(t, bin(reck2_x87_fprem, fourteen, HalfPi, cc) == f(0, 0xB7812AEEF4B9EE58) && cc == 0);
+        RECK2_CHECK(t, bin(reck2_x87_fprem1, fourteen, HalfPi, cc) == f(-3, 0x8C757D9965769EE8, true) && cc == RECK2_X87_C1);
+        // An exponent gap of 64 or more: a partial remainder, C2 set.
+        RECK2_CHECK(t, bin(reck2_x87_fprem, f(81, T | 1), HalfPi, cc) == f(30, 0x8501067D19D21F60) && cc == RECK2_X87_C2);
+        RECK2_CHECK(t, bin(reck2_x87_fscale, f(0, 3ull << 62), ld_i32(5), cc) == f(5, 3ull << 62) && cc == 0);
+        RECK2_CHECK(t, bin(reck2_x87_fscale, f(0, 3ull << 62 | 1), f(0, 3ull << 62, true), cc) == f(-1, 3ull << 62 | 1));  // 2^trunc(-1.5)
+    });
+
     suite.run("msvcrt _CIacos around fpatan", [](reck2::test::Suite& t) {
         const F80 half = f(-1, T);
         // The root at the precision, then the exit's binary64 rounding.
-        RECK2_CHECK(t, ci_acos(Precision::P24, half, fpatan_of_half) == f(0, 0x860A91B0BB01D000));
-        RECK2_CHECK(t, ci_acos(Precision::P64, half, fpatan_of_half) == f(0, 0x860A91C16B9B3000));
+        RECK2_CHECK(t, ci_acos(Precision::P24, half, fpatan) == f(0, 0x860A91B0BB01D000));
+        RECK2_CHECK(t, ci_acos(Precision::P64, half, fpatan) == f(0, 0x860A91C16B9B3000));
         // Stored constants, classified on the binary64 copy of the argument.
-        RECK2_CHECK(t, ci_acos(Precision::P24, neg(One), fpatan_of_half) == f(1, 0xC90FDAA22168C000));
-        RECK2_CHECK(t, ci_acos(Precision::P53, neg(One), fpatan_of_half) == Pi);
-        RECK2_CHECK(t, ci_acos(Precision::P64, f(-1, ~0ull), fpatan_of_half) == Zero);
-        RECK2_CHECK(t, ci_acos(Precision::P64, F80{0xC000000000000123, 0x7FFF}, fpatan_of_half) == (F80{T | 1ull << 62, 0x7FFF}));
-        RECK2_CHECK(t, ci_acos(Precision::P64, f(1, T), fpatan_of_half) == Indefinite);
+        RECK2_CHECK(t, ci_acos(Precision::P24, neg(One), fpatan) == f(1, 0xC90FDAA22168C000));
+        RECK2_CHECK(t, ci_acos(Precision::P53, neg(One), fpatan) == Pi);
+        RECK2_CHECK(t, ci_acos(Precision::P64, f(-1, ~0ull), fpatan) == Zero);
+        RECK2_CHECK(t, ci_acos(Precision::P64, F80{0xC000000000000123, 0x7FFF}, fpatan) == (F80{T | 1ull << 62, 0x7FFF}));
+        RECK2_CHECK(t, ci_acos(Precision::P64, f(1, T), fpatan) == Indefinite);
     });
 
     return suite.finish();

@@ -74,8 +74,9 @@ F80 rndint(F80 x);  // frndint, to nearest even
 Relation cmp(F80 a, F80 b);
 
 // The fpatan instruction: the arctangent of y / x in the quadrant of (x, y),
-// independent of the precision. Not in this library (spec section 7): a
-// function that needs it takes it as a parameter.
+// independent of the precision. It comes from the shared library of the
+// transcendentals (x87::fpatan in trans.hpp, spec section 7); a function here
+// that needs it takes it as a parameter, so this library links nothing else.
 using Fpatan = F80 (*)(F80 y, F80 x);
 
 // msvcrt _CIacos (VxMath's import, the x87 path) under the caller's precision.
