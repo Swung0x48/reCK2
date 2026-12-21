@@ -32,6 +32,8 @@ int main() {
         RECK2_CHECK(t, add(Precision::P24, f(0, T | 1ull << 40), f(-24, T)) == f(0, 0x8000020000000000));
         RECK2_CHECK(t, add(Precision::P53, One, f(-53, T)) == One);
         RECK2_CHECK(t, add(Precision::P64, f(0, T | 1), f(-64, T)) == f(0, T | 2));
+        // A gap of 65: only the bit shifted out past the window decides the result.
+        RECK2_CHECK(t, sub(Precision::P64, One, f(-65, T | 1)) == f(-1, ~0ull));
         RECK2_CHECK(t, div(Precision::P53, One, f(1, 3ull << 62)) == f(-2, 0xAAAAAAAAAAAAA800));
         RECK2_CHECK(t, sqrt(Precision::P24, f(1, T)) == f(0, 0xB504F30000000000));
         RECK2_CHECK(t, sqrt(Precision::P64, f(1, T)) == f(0, 0xB504F333F9DE6484));
