@@ -7,6 +7,7 @@
 // class and its layout. The world handles (graph-bytecode.md 8.6) follow.
 
 #include <cstddef>
+#include <type_traits>
 
 #include "CKAll.h"
 #include "reck2/state/world.hpp"
@@ -16,6 +17,12 @@ namespace reck2::ck {
 // The class of a world object: its object row's; CKCID_BEOBJECT without one
 // (an H9 owner). context.cpp.
 CK_CLASSID world_class_id(CKContext& context, CK_ID id);
+
+// The world area of a context, and the end of a member that needs a record
+// of `family` (entity, group, array) of `id` the world area does not have
+// (context.cpp).
+state::World& world_of(CKContext* context);
+[[noreturn]] void no_record(CK_ID id, const char* family);
 
 // The field rule on a world handle with a row (context.cpp): m_Name is the
 // row's own string, m_ObjectFlags its display bits (the inline IsVisible and
@@ -73,12 +80,18 @@ public:
 // the row's name (the field rule, write_world_fields), which the handle does
 // not own.
 //
-// Base is built by its default constructor, because CK3dEntity, an
-// interface, has no other (it reaches CKBeObject(), objects.cpp); the handle
+// Base is built by its constructor from a context and a name (NULL: m_Name
+// is the row's), or by its default constructor where it has no other:
+// CK3dEntity, an interface, reaches CKBeObject() (objects.cpp). The handle
 // then takes its context and CK_ID.
 template <class Base>
 class WorldHandle : public Base {
 public:
+    WorldHandle(CKContext* context, CK_ID id)
+        requires std::is_constructible_v<Base, CKContext*, CKSTRING>
+        : Base(context, nullptr) {
+        this->m_ID = id;
+    }
     WorldHandle(CKContext* context, CK_ID id) {
         this->m_ID = id;
         this->m_Context = context;
@@ -101,6 +114,21 @@ public:
 
 // A world object of a class below CKBeObject and outside CKRenderObject.
 class WorldObjectHandle final : public WorldHandle<CKBeObject> {
+public:
+    using WorldHandle::WorldHandle;
+};
+
+// A group (CKCID_GROUP) and a data array (CKCID_DATAARRAY): the header
+// classes' exported members, which reCK2 defines on CKGroup and CKDataArray
+// themselves (group.cpp, array.cpp), read and write the world area's group
+// and array records; the header's fields (m_ObjectArray, m_DataMatrix, ...)
+// stay empty, and no listed block reads them.
+class GroupHandle final : public WorldHandle<CKGroup> {
+public:
+    using WorldHandle::WorldHandle;
+};
+
+class ArrayHandle final : public WorldHandle<CKDataArray> {
 public:
     using WorldHandle::WorldHandle;
 };
@@ -150,5 +178,9 @@ public:
 // the library that may): a CK call reCK2 cannot answer as CK would, where
 // any answer would differ silently.
 [[noreturn]] void fatal(const char* what);
+
+// atoi in the C locale (types.cpp): the number at the start of `text` after
+// white space, 0 when there is none; fatal out of range.
+int read_int(const char* text);
 
 }  // namespace reck2::ck

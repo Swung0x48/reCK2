@@ -1,6 +1,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 #include "reck2/interp/interpreter.hpp"
@@ -343,6 +344,42 @@ int main() {
                   w.set_object(7, ball);
                   RECK2_CHECK(t, w.set_object(3000, ball) && !store.restore(saved));  // another CK_ID since
                   RECK2_CHECK(t, row->object_flags == 5);
+              });
+
+    suite.run("the world area's groups and arrays: an array owns its texts, == compares them, restore keeps the cells",
+              [](reck2::test::Suite& t) {
+                  Store store;
+                  World& w = store.world();
+                  const ObjectRow thing{true, class_id::BeObject, "Thing", 1, {}};
+                  RECK2_CHECK(t, w.set_object(5, thing) && w.set_object(6, thing));
+                  RECK2_CHECK(t, w.set_group(5, {{6, 5}}) && !w.set_group(7, {}));  // 7 is unknown
+                  ArrayRow a;
+                  a.column_types = {StringColumn};
+                  a.cells = {{0}};
+                  a.texts = {{"abc"}};
+                  RECK2_CHECK(t, w.set_array(6, a));
+                  std::uintptr_t* cell = &w.array(6)->cells[0][0];
+                  const auto text = [](std::uintptr_t word) {
+                      return std::string_view(reinterpret_cast<const char*>(word));
+                  };
+                  RECK2_CHECK(t, text(*cell) == "abc");
+
+                  // The copy's word points at its own text, not at the one
+                  // written over here.
+                  Store saved = store;
+                  w.array(6)->set_text(0, 0, "xyz");
+                  w.group(5)->members = {5, 6};
+                  RECK2_CHECK(t, text(saved.world().array(6)->cells[0][0]) == "abc" && !(store == saved));
+                  RECK2_CHECK(t, store.restore(saved) && store == saved);
+                  RECK2_CHECK(t, *cell != saved.world().array(6)->cells[0][0]);
+                  RECK2_CHECK(t, &w.array(6)->cells[0][0] == cell && text(*cell) == "abc");
+                  RECK2_CHECK(t, (w.group(5)->members == std::vector<std::uint32_t>{6, 5}));
+
+                  // "" is not NULL.
+                  w.array(6)->set_text(0, 0, "");
+                  const Store empty = store;
+                  w.array(6)->set_text(0, 0, std::nullopt);
+                  RECK2_CHECK(t, *cell == 0 && !(store == empty));
               });
 
     suite.run("AddSubBehaviorLink clears IN_DELAYED_LIST, also on a listed link", [](reck2::test::Suite& t) {

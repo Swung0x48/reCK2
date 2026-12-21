@@ -39,15 +39,10 @@ VxMatrix& vx(state::Matrix& m) {
     return *reinterpret_cast<VxMatrix*>(&m);
 }
 
-state::World& world_of(CKContext* context) {
-    return context_of(*context).vm().store.world();
-}
-
 state::EntityRow& entity_row(state::World& world, CK_ID id) {
     if (state::EntityRow* row = world.entity(id))
         return *row;
-    const std::string what = "CK_ID " + std::to_string(id) + " has no entity record";
-    fatal(what.c_str());
+    no_record(id, "entity");
 }
 
 // The handle of an entity CK_ID (parent, child): nullptr for 0 and for a

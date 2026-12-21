@@ -3,8 +3,9 @@
 // The world area (docs/spec/graph-bytecode.md 8.6; docs/impl/n2-world.md W3):
 // the state scripts see that is not in a program entry, by CK_ID. A member of
 // state::Store, so Store's copy, == and restore cover it; one per VM, nothing
-// global. Families so far: the object rows (obj, W3) and the entity
-// transforms (ent, W4); the others come with their steps.
+// global. Families so far: the object rows (obj, W3), the entity transforms
+// (ent, W4), the groups (grp, W5) and the data arrays (arr, W5); the others
+// come with their steps.
 //
 // A CK_ID is in one of three states: known (it has a row that exists), known
 // absent (the trace said it does not exist or was deleted), or unknown (no
@@ -16,13 +17,17 @@
 // nodes never move and rows are never erased), so a pointer to it, to its
 // name or to an entity's matrix may be kept. A row's class and name never
 // change once known (set_object refuses), because a handle's C++ class and
-// its m_Name follow them for the handle's whole life.
+// its m_Name follow them for the handle's whole life. The words of an
+// array's string cells point at the array's own strings, so copy, restore
+// and every string write point them again (ArrayRow).
 
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace reck2::state {
@@ -75,6 +80,48 @@ struct EntityRow {
     }
 };
 
+// A group (family grp): CKGroup's members as CK_IDs, in member order (a
+// meaning: Get Nearest In Group keeps the first of equal distances).
+struct GroupRow {
+    std::vector<std::uint32_t> members;
+
+    bool operator==(const GroupRow&) const = default;
+};
+
+// CKARRAYTYPE_STRING, the column type whose cells point at text.
+inline constexpr std::uint32_t StringColumn = 3;
+
+// A data array (family arr): what CKDataArray keeps that the members of this
+// round read or write. A cell is the full CKUINTPTR word (4 bytes on x86, 8
+// on x64), never converted; GetElement hands out its address, which stays
+// while the array's shape does. A string cell's word points at the array's
+// own copy of its text, 0 for none: NULL and "" differ, and == compares the
+// text, not the word. So the copy, the assignment and every text write point
+// the words again.
+struct ArrayRow {
+    std::vector<std::uint32_t> column_types;               // CK_ARRAYTYPE per column
+    std::vector<std::vector<std::uintptr_t>> cells;        // per row, one word per column
+    std::vector<std::vector<std::optional<std::string>>> texts;  // the shape of cells; string columns only
+    std::int32_t key_column = -1;   // m_KeyColumn
+    bool order = false;             // m_Order: the rows are sorted on column_index
+    std::int32_t column_index = 0;  // m_ColumnIndex
+
+    ArrayRow() = default;
+    ArrayRow(const ArrayRow& o) { *this = o; }
+    ArrayRow& operator=(const ArrayRow& o);
+    bool operator==(const ArrayRow& o) const;  // false unless both are well formed
+
+    // Every row has a word per column and texts of the same shape, set in
+    // string columns only.
+    bool well_formed() const;
+    // The text of a string cell, nullopt for NULL, and the word pointing at it.
+    void set_text(std::size_t row, std::size_t column, std::optional<std::string_view> text);
+
+private:
+    void point_texts();
+    void point_text(std::size_t row, std::size_t column);
+};
+
 class World {
 public:
     // The row of `id`: nullptr when unknown (and for 0); a row with exists
@@ -104,16 +151,30 @@ public:
     // existing object row.
     bool set_entity(std::uint32_t id, const EntityRow& row);
 
+    // The group and array records, as the entity ones: nullptr without one;
+    // set from outside in place, false for a CK_ID without an existing
+    // object row (and for an array that is not well formed).
+    GroupRow* group(std::uint32_t id);
+    bool set_group(std::uint32_t id, const GroupRow& row);
+    ArrayRow* array(std::uint32_t id);
+    bool set_array(std::uint32_t id, const ArrayRow& row);
+
     // Store::restore: puts back the rest of every row of a copy, in place.
     // False, and nothing changes, unless the copy has the same CK_IDs with
-    // the same class and name each, and entity records for the same CK_IDs.
+    // the same class and name each, and entity, group and array records for
+    // the same CK_IDs.
     bool restore(const World& saved);
 
     bool operator==(const World&) const = default;
 
 private:
+    template <class Row>
+    bool set(std::map<std::uint32_t, Row>& rows, std::uint32_t id, const Row& row);
+
     std::map<std::uint32_t, ObjectRow> objects_;   // by CK_ID
     std::map<std::uint32_t, EntityRow> entities_;  // by CK_ID
+    std::map<std::uint32_t, GroupRow> groups_;     // by CK_ID
+    std::map<std::uint32_t, ArrayRow> arrays_;     // by CK_ID
 };
 
 }  // namespace reck2::state

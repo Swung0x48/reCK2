@@ -123,12 +123,14 @@ else()
 endif()
 
 add_library(reck2_ck STATIC
+    array.cpp
     behavior.cpp
     blocks.cpp
     context.cpp
     declaration.cpp
     entity.cpp
     fatal_stubs.cpp
+    group.cpp
     layout.cpp
     objects.cpp
     parameter.cpp

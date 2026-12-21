@@ -500,7 +500,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 脚本看得见、又不在程序条目里的状态：世界对象、实体变换、包围盒、组、数组、按键、TT 工具箱的时间。这一节是 [`../impl/n2-world.md`](../impl/n2-world.md) 定下的规则；每条后面的 W 号是实现它的步骤，W1 只有文档。每个成员的去向在 [`ck-api-map.tsv`](ck-api-map.tsv)（§7 说明写法）。依据：钉住的 CK2（`18ad761`）、积木块（`a9eb5d1`）、VxMath（`3c0fff4`）；实体的规则在 Ballanced 的渲染引擎里（`Source/RenderEngine/src/CK3dEntity.cpp`、`CKRenderManager.cpp`；Ballanced `c7e22e0` 里的渲染引擎是它自己的仓库，在 `3e3c2db`），它不是 reCK2 的输入，下面只写文件和函数名，不写行号。
 
 **住在哪。**
-- 世界区是 `state::Store` 的成员（`include/reck2/state/world.hpp`），按 `CK_ID` 索引，每个 VM 一份，没有全局。交出去的地址在记录的一生里不动（和 §8.1 参数值同一条地址规则）：W3 的对象行放在按 `CK_ID` 排的 `std::map` 里，节点从不挪动，行也从不删除（“确知没有”只是行里的一位）；W4 的实体记录也一样，交出去的三个矩阵的地址就是记录里的。`Store::restore` 和 `==` 覆盖它；拷贝和 `==` 都是深的、字符串按内容比（W3 的行只有 `std::string`，默认的拷贝和 `==` 就是这样；W5 的字符串单元格里有指向自己字符串的字，到那时世界区才要自己写拷贝和 `==`）。
+- 世界区是 `state::Store` 的成员（`include/reck2/state/world.hpp`），按 `CK_ID` 索引，每个 VM 一份，没有全局。交出去的地址在记录的一生里不动（和 §8.1 参数值同一条地址规则）：W3 的对象行放在按 `CK_ID` 排的 `std::map` 里，节点从不挪动，行也从不删除（“确知没有”只是行里的一位）；W4 的实体记录也一样，交出去的三个矩阵的地址就是记录里的。`Store::restore` 和 `==` 覆盖它；拷贝和 `==` 都是深的、字符串按内容比（W3 的行只有 `std::string`，默认的拷贝和 `==` 就是这样；W5 的数组的字符串单元格里有指向数组自己字符串的字，所以 `state::ArrayRow` 自己写拷贝、赋值和 `==`：拷贝和赋值之后、每次写字符串之后都把字重新指过去，`==` 比字符串不比字）。
 - 世界对象不是程序的种类：不进编码、镜像和精简码。脚本条目仍在 `vm::ObjectTable`。
 - 这一轮世界对象连同编号都来自轨迹：reCK2 不建、不删世界对象（编号按 CK 的顺序回收不在这一轮）。
 
@@ -517,7 +517,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - 把手的 C++ 类由对象行的类定。带世界记录的轨迹在第一次用到一个 `CK_ID` 之前给出它的对象行；对“不知道”的 `CK_ID` 要把手是致命的，没有普通 `CKBeObject` 的退路。已经有把手的 `CK_ID` 后来来了类不同的对象行：重放报问题，这个 `CK_ID` 不再交给真块。
 - 没有世界记录的轨迹（W8 之前的全部）照第二轮 H9 不变：所有者是普通的 `CKBeObject` 把手，需求位里带世界族的块一律由门挡住。“没有世界记录”按世界区数：世界区里一条记录都没有时，不知道的 `CK_ID` 给一个没有行的普通 `CKBeObject` 把手（类是 `CKCID_BEOBJECT`）；有了第一条记录，不知道的就是致命的。H9 的上一帧消息和等消息计数搬进按类建的把手（W3）：投递、`GetOwner`、`GetTarget`、`GetObject` 都经同一张表（`Context::world_object`），所以一个 `CK_ID` 只有一个把手。
 - **行的类和名字一旦知道就不再变**（W3）：把手的 C++ 类和 `m_Name` 跟着它们走一生。所以世界区拒绝给一个已有类的行换类或换名字（重放报问题，W11），`restore` 要求每个 `CK_ID` 的类和名字都相同、`CK_ID` 一个不多一个不少，否则什么都不改；“确知没有”留着原来的类和名字。改名（`SetName`）这一轮没有。
-- 把手类按行的类定（`Context::handle_class`）：`CKBeObject` 之下、又不在 `CKRenderObject` 之下的类给普通的 `CKBeObject`（`WorldObjectHandle`，W3）；`CKCID_3DENTITY` 和 `CKCID_3DOBJECT` 给实体把手（`EntityHandle`，W4；`CK3dObject.h` 不加虚函数，所以一个类管两个）。渲染对象在头文件里是纯虚函数的接口，块经把手调它们，所以只有虚函数全在的类才有把手：`CK2dEntity`、`CK3dEntity` 之下另加虚函数的类（摄像机、灯、角色……）、`CKBeObject` 之外的类都没有。行的类没有把手类时要把手是致命的；一个把手一生是建它时的那个类，后来的行要另一个把手类也是致命的（W4）。
+- 把手类按行的类定（`Context::handle_class`）：`CKBeObject` 之下、又不在 `CKRenderObject` 之下的类给普通的 `CKBeObject`（`WorldObjectHandle`，W3）；`CKCID_3DENTITY` 和 `CKCID_3DOBJECT` 给实体把手（`EntityHandle`，W4；`CK3dObject.h` 不加虚函数，所以一个类管两个）；`CKCID_GROUP`、`CKCID_DATAARRAY` 给组、数组把手（`GroupHandle`、`ArrayHandle`，W5；没有类从它们派生），它们导出的成员由 reCK2 直接定义在头文件的类上，读写组、数组记录。渲染对象在头文件里是纯虚函数的接口，块经把手调它们，所以只有虚函数全在的类才有把手：`CK2dEntity`、`CK3dEntity` 之下另加虚函数的类（摄像机、灯、角色……）、`CKBeObject` 之外的类都没有。行的类没有把手类时要把手是致命的；一个把手一生是建它时的那个类，后来的行要另一个把手类也是致命的（W4）。
 - 字段规则（`src/ck/handles.hpp` 头注释）给世界把手保留三样头文件内联要读的字段：`m_ID`、指向对象行字符串的 `m_Name`、`m_ObjectFlags` 的显示位（`CK_OBJECT_VISIBLE`、`CK_OBJECT_HIERACHICALHIDE`）。显示位由字段规则保留在把手上，所以 `IsHierarchicallyHide`（非虚的内联）和 `IsVisible` 的头文件内联读到的就是对的字，不进 `inline_check.cmake` 的禁用单子；`IsHierarchicallyHide` 在列出的块里也没有调用者。（计划 W3 写的是“加 `IsVisible`、`IsHierarchicallyHide`”；加进禁用单子反而会禁掉对的读。）`m_ObjectFlags` 的其余位世界把手不保留，所以读它们的 `CKObject` 内联（`IsDynamic`、`IsToBeDeleted`、`IsUpToDate`、`IsPrivate`、`IsNotToBeSaved`、`IsInterfaceObj`）进禁用单子（W4；今天编进来的块都不用它们）；`CK3dEntity`、`CKRenderObject`、`CKBeObject` 没有读字段的内联成员。世界把手不进 `check_fields`：没有世界记录的轨迹上也有 H9 的所有者把手，算进去会改变今天重放输出里的计数；有行的世界把手的字段在建把手时和每次 `Context::sync` 时写（写世界区的一方之后调它，和编辑模块之后一样）。`IsVisible` 是虚函数，渲染引擎给实体覆盖成 `CKObject::IsVisible() && !IsHiddenByParent()`（`RCK3dEntity::IsVisible`，要走父的隐藏位），所以对实体不是读一个字段；列出的源码里它唯一的调用者是 2D Text 的渲染回调，不编进来。实体把手（W4）把它覆盖成致命，直到有调用者；非实体的世界把手用头文件的内联。其余成员读写世界区；没实现的成员中止，在 `ck-api-map.tsv` 有一行。
 
 **每一族的记录。** 第一列也是轨迹里世界记录的族名（见下面“轨迹里的世界记录”）。
@@ -527,8 +527,8 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 | `obj` 对象行 | 三种状态之一；“有”的带类号、名字（自己的字符串）、对象标志、脚本数组（有序的脚本 `CK_ID`） | W3 |
 | `ent` 实体 | 局部、世界、逆世界三个 `VxMatrix`（16 字节对齐）；可动标志字；父 `CK_ID`、有序的子 `CK_ID`（W4）；W7 加当前网格 `CK_ID`、有没有蒙皮（只读）、局部盒、世界盒（W4 里它们没有读者） | W4、W7 |
 | `mesh` 网格 | 局部盒和 `VXMESH_BOUNDINGUPTODATE` 位，按网格 `CK_ID`，**只喂** | W7 |
-| `grp` 组 | 有序的成员 `CK_ID`；共同类号和它的有效位 | W5 |
-| `arr` 数组 | 格式（每列名字、`CK_ARRAYTYPE`、参数 GUID）；有序的行，每行一段 `CKUINTPTR` 字；键列；排序缓存 `m_Order`、`m_ColumnIndex`；字符串单元格的字符串 | W5 |
+| `grp` 组 | 有序的成员 `CK_ID`（共同类号和它的有效位不进记录：读它们的 `GetCommonClassID` 这一轮没有调用者，致命） | W5 |
+| `arr` 数组 | 每列的 `CK_ARRAYTYPE`；有序的行，每行一段 `CKUINTPTR` 字；键列；排序缓存 `m_Order`、`m_ColumnIndex`；字符串单元格的字符串（列名和参数 GUID 不进记录：这一轮没有成员读它们） | W5 |
 | `key` 按键 | 调用前喂进来的那个键的字节，**只喂** | W6 |
 | `ttime` TT 时间 | TT 工具箱时间管理器的 `m_Timing`、`m_Time` | W6 |
 
@@ -558,13 +558,14 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - 网格行只喂：网格的盒在位清着时是从顶点重算的懒填，reCK2 没有顶点；网格又是共享的。所以 Box Box 只在两个实体各自满足其一时真跑：`USERBOX` 置位；有网格、调用前读里网格位置位、没有蒙皮；没有网格。否则由记录回答（门原因“网格边界没记录”）。层级盒（`GetHierarchicalBox`）、角色、蒙皮由门挡住，成员致命。
 - 碰撞子集：reCK2 的 `CKCollisionManager` 只实现 `BoxBoxIntersection`（Box Box 给两个 `local` 都是 TRUE：两个世界矩阵和 `GetBoundingBox(TRUE)`，再 `VxIntersect::OBBOBB`），登记在碰撞管理器的 GUID 下，其余成员致命。`OBBOBB` 走 VxMath 的分派表，用哪张表在 W7 照导出构建的链接方式定。
 
-**组（W5）。** `GetObjectCount`、`GetObject(i)`（越界给 NULL，`CKGroup.cpp` `GetObject`）、`GetCommonClassID`（有效位清着时先 `ComputeClassID`：会填缓存的读，第 2 类）。块只经导出的非内联函数碰组的字段，所以内部存 `CK_ID`。成员次序是语义：Get Nearest In Group 用严格的 `<`，相等时留第一个；成员没有记录时它的 `CKIsChildClassOf` 会把成员悄悄跳过，所以门要求每个成员是“有”或“确知没有”。`IsInGroup` 这一轮致命。
+**组（W5）。** `GetObjectCount`、`GetObject(i)`（越界给 NULL，`CKGroup.cpp` `GetObject`；成员经 `Context::world_object` 给把手，确知没有的成员给 NULL）。**组记录里留着确知没有的成员是 reCK2 自己的状态，CK 没有**：删对象时 `CKGroup::CheckPreDeletion` 调 `m_ObjectArray.Check()` 把它去掉（`CKGroup.cpp`、`XObjectArray.cpp` `XObjectPointerArray::Check`），成员数变小，后面的下标前移；reCK2 留着它，`GetObjectCount` 把它算进去，`GetObject` 在它的下标给 NULL。所以这样的记录只对跳过 NULL、又不靠下标的调用者和 CK 一样（Get Nearest In Group），按下标读的（TT Extra 的击中框组）会拿到别的成员：删对象必须带来新的组映像（W8、W10），否则门拒绝这个组（W12、W15）。`GetCommonClassID`（有效位清着时先 `ComputeClassID`：会填缓存的读，第 2 类）列出的块没有一个调用（调它的是几个布局块、Ray Box Intersection 和运算库里读世界的运算），它要 `CKGetCommonParent`，这一轮致命，记录里也不留共同类号。块只经导出的非内联函数碰组的字段，所以内部存 `CK_ID`；把手的 `m_ObjectArray` 留空，`CKGroup` 构造时也不向对象管理器取全局的组编号（`IsInGroup` 用它，致命）。成员次序是语义：Get Nearest In Group 用严格的 `<`，相等时留第一个；成员没有记录时它的 `CKIsChildClassOf` 会把成员悄悄跳过，所以门要求每个成员是“有”或“确知没有”。`IsInGroup` 这一轮致命。
 
 **数组（W5）。**
-- 每个单元格存完整的 `CKUINTPTR` 字（x86 上 4 字节，x64 上 8 字节），从不转换；`GetElement`、`GetRow` 交出指进行缓冲的指针（第 4 类：行在它就在，行的次序在加删行和排序时会动）。
+- 成员：Get Cell 调的 `GetElement`、`GetColumnType` 和 `CKParameter::GetParameterClassID`（类型的 `Cid`，没有类型给 0），Set Cell 调的 `SetElementValueFromParameter`，以及 `SetElementStringValue` 的整数和字符串两条路（列出的块不调它，手写测试用它查符号扩展）。`GetColumnCount`、`GetRowCount`、`GetRow`、`SetElementValue` 列出的块都不调，这一轮致命；`GetRow` 交出的是 `XSArray<CKUINTPTR>` 行对象，记录里没有。（计划 W5 把它们列在把手里；照“没有调用者的不写”去掉。）
+- 每个单元格存完整的 `CKUINTPTR` 字（x86 上 4 字节，x64 上 8 字节），从不转换；`GetElement` 交出指进行缓冲的指针（第 4 类：行在它就在，形状不变的 `restore` 不挪它，行的次序在加删行和排序时会动）。
 - x64 上整数单元格的高半字有两种写法：`SetElementValue`、`SetElementValueFromParameter` 经 `CKDWORD` 零扩展；`SetElementStringValue` 的整数路径是 `static_cast<CKUINTPTR>(atoi(...))`，符号扩展（`CKDataArray.cpp`）。
-- 对象单元格存 `CK_ID`。字符串单元格的字符串由世界区拥有，单元格的字指向它的数据（Get Cell 按 `(char*)*e` 读）；`restore` 之后重新指过去，`==` 按内容比。**NULL 和空串是两种状态**：字是 0 只在 `SetElementValue` 给的值是 NULL、或 `SetElementValueFromParameter` 时参数的字符串长度是 0（类型没有字符串函数，或没有数据）；空串是一个非空指针指向拥有的 `""`（`SetElementValue`、`SetElementStringValue` 都经 `CKStrdup`，它对 `""` 也分配；String 类型的字符串函数 `CKStringStringFunc` 返回 `GetDataSize()`，`""` 是 1；`CKDataArray.cpp`、`CKGlobals.cpp`、`CKCallbackFunctions.cpp`）。Get Cell 把两者当一样，可 `GetElement` 交出的是字本身，所以拷贝、`==`、`restore` 和记录都保留这个区别。参数列由门拒绝：它的单元格是带自己 `CK_ID` 的 `CKParameterOut*`，要 `CK_ID` 分配。
-- `SetElementValue`、`SetElementValueFromParameter` 写排序列时清 `m_Order`；`SetElementStringValue` 不清（`CKDataArray.cpp`），它在键列上要查找。查找、排序、打乱、列运算这一轮致命：它们用进程级的静态量和 C 运行库的 `rand()`，要先有每个 VM 的家。
+- 对象单元格存 `CK_ID`。字符串单元格的字符串由世界区拥有，单元格的字指向它的数据（Get Cell 按 `(char*)*e` 读）；`restore` 之后重新指过去，`==` 按内容比。**NULL 和空串是两种状态**：字是 0 只在 `SetElementValue` 给的值是 NULL、或 `SetElementValueFromParameter` 时参数的字符串长度是 0（类型没有字符串函数，或没有数据）；空串是一个非空指针指向拥有的 `""`（`SetElementValue`、`SetElementStringValue` 都经 `CKStrdup`，它对 `""` 也分配；String 类型的字符串函数 `CKStringStringFunc` 返回 `GetDataSize()`，`""` 是 1；`CKDataArray.cpp`、`CKGlobals.cpp`、`CKCallbackFunctions.cpp`）。Get Cell 把两者当一样，可 `GetElement` 交出的是字本身，所以拷贝、`==`、`restore` 和记录都保留这个区别。参数列由门拒绝：它的单元格是带自己 `CK_ID` 的 `CKParameterOut*`，要 `CK_ID` 分配；成员碰到参数列的单元格是致命的。`SetElementValueFromParameter` 写字符串列要 `CKParameter::GetStringValue`（字符串函数的写出那一半），reCK2 没有，这一轮致命；值短于 4 字节时 CK 读过界，这里致命。`SetElementStringValue` 在键列上要查找（`FindRow`），浮点列用 `atof`，对象列按名字查对象，参数列调参数自己的 `SetStringValue`：都致命；整数照 C 区域设置下的 `atoi` 读；超出范围 C 没有定义，各家运行库不同（MSVC 的 `atoi` 饱和，它的 `sscanf("%d")` 回绕），这里致命。
+- `SetElementValue`、`SetElementValueFromParameter` 写排序列时清 `m_Order`；`SetElementStringValue` 不清（`CKDataArray.cpp`）。查找、排序、打乱、列运算这一轮致命：它们用进程级的静态量和 C 运行库的 `rand()`，要先有每个 VM 的家。
 
 **按键和 TT 时间（W6）。**
 - 输入管理器：reCK2 自己的 `CKInputManager` 子类只实现 `IsKeyDown`，读每次调用前喂进来的那个键的字节（Key Event 只调它），其余致命。按键只喂、不拥有。

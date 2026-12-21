@@ -1,10 +1,11 @@
 // The world area through the handle layer (docs/spec/graph-bytecode.md 8.6;
-// docs/impl/n2-world.md W3, W4): one handle per CK_ID, the three states of a
-// CK_ID behind CKContext::GetObject, the members that take an object from a
-// parameter, and the entity transforms. The CK_IDs and names are made up; the
-// matrices are translations by small powers of two, so that every expected
-// value is exact in either VxMath branch: the tests check the rules, the
-// traces the rounding. A scale of 2 keeps the order of a product visible.
+// docs/impl/n2-world.md W3, W4, W5): one handle per CK_ID, the three states
+// of a CK_ID behind CKContext::GetObject, the members that take an object
+// from a parameter, the entity transforms, and the group and array members.
+// The CK_IDs and names are made up; the matrices are translations by small
+// powers of two, so that every expected value is exact in either VxMath
+// branch: the tests check the rules, the traces the rounding. A scale of 2
+// keeps the order of a product visible.
 
 #include <csignal>
 #include <cstdint>
@@ -321,6 +322,65 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, (world.entity(800)->moveable_flags & VX_MOVEABLE_INVERSEWORLDMATVALID) &&
                                      &e->GetInverseWorldMatrix() == &inverse);
                   RECK2_CHECK(t, inverse[0][0] == 1 && translates(inverse, -2, -4, -8));
+
+                  RECK2_CHECK(t, CKCloseContext(ctx) == CK_OK);
+              });
+
+    suite.run("groups and arrays: member order, the two integer extensions, the sorted column, a text",
+              [](reck2::test::Suite& t) {
+                  CKContext* ctx = nullptr;
+                  if (!RECK2_CHECK(t, CKCreateContext(&ctx, nullptr, 0, 0) == CK_OK && ctx)) return;
+                  reck2::ck::Context& context = reck2::ck::context_of(*ctx);
+                  reck2::vm::Vm& vm = context.vm();
+                  reck2::state::World& world = vm.store.world();
+
+                  // The members in their order (Get Nearest In Group keeps the
+                  // first of equals); one known absent, a state of reCK2's own
+                  // record (CK removes a deleted member; spec 8.6).
+                  world.set_object(900, row(CKCID_GROUP, "Hit frames"));
+                  world.set_object(901, row(CKCID_BEOBJECT, "One"));
+                  world.set_object(902, row(CKCID_BEOBJECT, "Two"));
+                  world.set_object(903, reck2::state::ObjectRow{});
+                  world.set_group(900, {{902, 901, 903}});
+                  auto* group = static_cast<CKGroup*>(ctx->GetObject(900));
+                  if (!RECK2_CHECK(t, group && group->GetClassID() == CKCID_GROUP)) return;
+                  RECK2_CHECK(t, group->GetObjectCount() == 3);
+                  RECK2_CHECK(t, group->GetObject(0) == ctx->GetObject(902));
+                  RECK2_CHECK(t, group->GetObject(1) == ctx->GetObject(901));
+                  RECK2_CHECK(t, group->GetObject(2) == nullptr && group->GetObject(3) == nullptr);
+
+                  // An int column, sorted on, and a string column; two rows.
+                  world.set_object(910, row(CKCID_DATAARRAY, "Cells"));
+                  reck2::state::ArrayRow cells;
+                  cells.column_types = {CKARRAYTYPE_INT, CKARRAYTYPE_STRING};
+                  cells.cells = {{0, 0}, {0, 0}};
+                  cells.texts = {{std::nullopt, "abc"}, {std::nullopt, std::nullopt}};
+                  cells.order = true;
+                  RECK2_CHECK(t, world.set_array(910, cells));
+                  auto* array = static_cast<CKDataArray*>(ctx->GetObject(910));
+                  if (!RECK2_CHECK(t, array && array->GetColumnType(1) == CKARRAYTYPE_STRING)) return;
+                  RECK2_CHECK(t, array->GetElement(2, 0) == nullptr && array->GetColumnType(2) == 0);
+
+                  // A value of 4 bytes, all ones: zero-extended into the word
+                  // from a parameter (which clears the sort), sign-extended
+                  // from a text (which does not).
+                  const pg::BehaviorId b = vm.module.new_behavior("Set Cell");
+                  vm.module.behavior_mut(b)->object_id = 2301;
+                  vm.objects[2301] = {b, nullptr};
+                  const pg::ParamId value = id_local(vm, b, 2302, BeObjectType);
+                  vm.store.sync(vm.module, [&vm](pg::ParamId, const pg::Param& p) {
+                      return vm.types.initial_value(p.type);
+                  });
+                  put_id(vm, value, 0xffffffffu);
+                  RECK2_CHECK(t, array->SetElementStringValue(1, 0, "-1"));
+                  RECK2_CHECK(t, *array->GetElement(1, 0) == ~CKUINTPTR{0} && world.array(910)->order);
+                  RECK2_CHECK(t, array->SetElementValueFromParameter(0, 0, context.param(value)));
+                  RECK2_CHECK(t, *array->GetElement(0, 0) == 0xffffffffu && !world.array(910)->order);
+
+                  // A text: the cell's own copy (state_test has the copy and
+                  // restore rules).
+                  RECK2_CHECK(t, array->SetElementStringValue(0, 1, "xyz"));
+                  RECK2_CHECK(t, std::strcmp(reinterpret_cast<const char*>(*array->GetElement(0, 1)), "xyz") == 0);
 
                   RECK2_CHECK(t, CKCloseContext(ctx) == CK_OK);
               });

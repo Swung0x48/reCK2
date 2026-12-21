@@ -530,12 +530,17 @@ void Context::set_name(pg::Ref entry, CKSTRING name, bool shared) {
 // handle's C++ class for its whole life, and a block casts the handle to its
 // class, so a class gets a handle only where that class's virtual functions
 // are all there. CK3dEntity and CK3dObject (which adds none): EntityHandle.
-// Below CKBeObject and outside CKRenderObject: the plain WorldObjectHandle.
-// Every other class (CK2dEntity, the classes below CK3dEntity that add
-// virtual functions, classes outside CKBeObject): none.
+// CKGroup and CKDataArray (no class derives from them): their handles. Any
+// other class below CKBeObject and outside CKRenderObject: the plain
+// WorldObjectHandle. Every other class (CK2dEntity, the classes below
+// CK3dEntity that add virtual functions, classes outside CKBeObject): none.
 Context::HandleClass Context::handle_class(const pg::ClassHierarchy& classes, std::uint32_t cid) {
     if (cid == CKCID_3DENTITY || cid == CKCID_3DOBJECT)
         return HandleClass::Entity;
+    if (cid == CKCID_GROUP)
+        return HandleClass::Group;
+    if (cid == CKCID_DATAARRAY)
+        return HandleClass::Array;
     if (classes.is_child_of(cid, CKCID_BEOBJECT) && !classes.is_child_of(cid, CKCID_RENDEROBJECT))
         return HandleClass::Plain;
     return HandleClass::None;
@@ -584,10 +589,12 @@ CKBeObject* Context::world_object(CK_ID id) {
     }
     if (!slot.object) {
         slot.kind = kind;
-        if (kind == HandleClass::Entity)
-            slot.object = std::make_unique<EntityHandle>(this, id);
-        else
-            slot.object = std::make_unique<WorldObjectHandle>(this, id);
+        switch (kind) {
+        case HandleClass::Entity: slot.object = std::make_unique<EntityHandle>(this, id); break;
+        case HandleClass::Group: slot.object = std::make_unique<GroupHandle>(this, id); break;
+        case HandleClass::Array: slot.object = std::make_unique<ArrayHandle>(this, id); break;
+        default: slot.object = std::make_unique<WorldObjectHandle>(this, id); break;
+        }
         if (row)
             write_world_fields(*slot.object, *row);
     }
@@ -598,10 +605,13 @@ void Context::set_last_frame_messages(CK_ID owner, std::span<const CKMessageType
     CKBeObject* o = world_object(owner);
     if (!o)
         return;
-    if (world_[owner].kind == HandleClass::Entity)
-        static_cast<EntityHandle*>(o)->set_last_frame_messages(types.data(), types.size());
-    else
-        static_cast<WorldObjectHandle*>(o)->set_last_frame_messages(types.data(), types.size());
+    const auto deliver = [&](auto* handle) { handle->set_last_frame_messages(types.data(), types.size()); };
+    switch (world_[owner].kind) {
+    case HandleClass::Entity: deliver(static_cast<EntityHandle*>(o)); break;
+    case HandleClass::Group: deliver(static_cast<GroupHandle*>(o)); break;
+    case HandleClass::Array: deliver(static_cast<ArrayHandle*>(o)); break;
+    default: deliver(static_cast<WorldObjectHandle*>(o)); break;
+    }
 }
 
 // The object table's row of an entry, when the row holds this very entry.
@@ -852,6 +862,15 @@ interp::KernelFn Context::kernel(CKBEHAVIORFCT function) {
 
 Context& context_of(CKContext& context) {
     return static_cast<Context&>(context);
+}
+
+state::World& world_of(CKContext* context) {
+    return context_of(*context).vm().store.world();
+}
+
+void no_record(CK_ID id, const char* family) {
+    const std::string what = "CK_ID " + std::to_string(id) + " has no " + family + " record";
+    fatal(what.c_str());
 }
 
 CK_CLASSID world_class_id(CKContext& context, CK_ID id) {

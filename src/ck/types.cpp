@@ -28,6 +28,7 @@
 #include <system_error>
 
 #include "CKAll.h"
+#include "handles.hpp"
 #include "reck2/ck/context.hpp"
 #include "reck2/program/classes.hpp"
 
@@ -231,6 +232,20 @@ const StringFunction StringFunctions[] = {
 };
 
 }  // namespace
+
+// atoi in the C locale: white space, a sign, the digits; 0 when there are
+// none. Out of range C leaves it undefined and the C runtimes differ (MSVC's
+// saturates; its sscanf "%d" wraps), so that is fatal.
+int read_int(const char* text) {
+    std::string_view s(text);
+    skip_space(s);
+    if (s.size() > 1 && s[0] == '+' && s[1] != '-')
+        s.remove_prefix(1);
+    int value = 0;
+    if (std::from_chars(s.data(), s.data() + s.size(), value).ec == std::errc::result_out_of_range)
+        fatal("atoi of a number out of range");
+    return value;
+}
 
 CK_PARAMETERSTRINGFUNCTION string_function(CKGUID type) {
     for (const StringFunction& f : StringFunctions)

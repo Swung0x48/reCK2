@@ -81,6 +81,34 @@ CKERROR CKBeObject::Copy(CKObject&, CKDependenciesContext&) { fatal_stub("CKBeOb
 void CKBeObject::AddToScene(CKScene*, CKBOOL) { fatal_stub("CKBeObject::AddToScene"); }
 void CKBeObject::RemoveFromScene(CKScene*, CKBOOL) { fatal_stub("CKBeObject::RemoveFromScene"); }
 
+// CKGroup and CKDataArray (the group and array handles, group.cpp, array.cpp)
+int CKGroup::CanBeHide() { fatal_stub("CKGroup::CanBeHide"); }
+void CKGroup::Show(CK_OBJECT_SHOWOPTION) { fatal_stub("CKGroup::Show"); }
+void CKGroup::AddToScene(CKScene*, CKBOOL) { fatal_stub("CKGroup::AddToScene"); }
+void CKGroup::RemoveFromScene(CKScene*, CKBOOL) { fatal_stub("CKGroup::RemoveFromScene"); }
+void CKGroup::PreSave(CKFile*, CKDWORD) { fatal_stub("CKGroup::PreSave"); }
+CKStateChunk* CKGroup::Save(CKFile*, CKDWORD) { fatal_stub("CKGroup::Save"); }
+CKERROR CKGroup::Load(CKStateChunk*, CKFile*) { fatal_stub("CKGroup::Load"); }
+void CKGroup::PostLoad() { fatal_stub("CKGroup::PostLoad"); }
+void CKGroup::PreDelete() { fatal_stub("CKGroup::PreDelete"); }
+void CKGroup::CheckPreDeletion() { fatal_stub("CKGroup::CheckPreDeletion"); }
+int CKGroup::GetMemoryOccupation() { fatal_stub("CKGroup::GetMemoryOccupation"); }
+CKBOOL CKGroup::IsObjectUsed(CKObject*, CK_CLASSID) { fatal_stub("CKGroup::IsObjectUsed"); }
+CKERROR CKGroup::PrepareDependencies(CKDependenciesContext&) { fatal_stub("CKGroup::PrepareDependencies"); }
+CKERROR CKGroup::RemapDependencies(CKDependenciesContext&) { fatal_stub("CKGroup::RemapDependencies"); }
+CKERROR CKGroup::Copy(CKObject&, CKDependenciesContext&) { fatal_stub("CKGroup::Copy"); }
+void CKDataArray::PreSave(CKFile*, CKDWORD) { fatal_stub("CKDataArray::PreSave"); }
+CKStateChunk* CKDataArray::Save(CKFile*, CKDWORD) { fatal_stub("CKDataArray::Save"); }
+CKERROR CKDataArray::Load(CKStateChunk*, CKFile*) { fatal_stub("CKDataArray::Load"); }
+void CKDataArray::PostLoad() { fatal_stub("CKDataArray::PostLoad"); }
+void CKDataArray::CheckPreDeletion() { fatal_stub("CKDataArray::CheckPreDeletion"); }
+void CKDataArray::CheckPostDeletion() { fatal_stub("CKDataArray::CheckPostDeletion"); }
+int CKDataArray::GetMemoryOccupation() { fatal_stub("CKDataArray::GetMemoryOccupation"); }
+CKBOOL CKDataArray::IsObjectUsed(CKObject*, CK_CLASSID) { fatal_stub("CKDataArray::IsObjectUsed"); }
+CKERROR CKDataArray::PrepareDependencies(CKDependenciesContext&) { fatal_stub("CKDataArray::PrepareDependencies"); }
+CKERROR CKDataArray::RemapDependencies(CKDependenciesContext&) { fatal_stub("CKDataArray::RemapDependencies"); }
+CKERROR CKDataArray::Copy(CKObject&, CKDependenciesContext&) { fatal_stub("CKDataArray::Copy"); }
+
 // The 3D entity handle (handles.hpp, entity.cpp): every member of CK3dEntity
 // and CKRenderObject but those the listed blocks call (docs/spec/ck-api-map.tsv
 // names the cut ones), and IsVisible, which the render engine computes from
@@ -290,14 +318,10 @@ CKBehavior* CKBeObject::GetScript(int) { fatal_stub("CKBeObject::GetScript"); }
 int CKBeObject::GetScriptCount() { fatal_stub("CKBeObject::GetScriptCount"); }
 CKBOOL CKBeObject::IsInGroup(CKGroup*) { fatal_stub("CKBeObject::IsInGroup"); }
 CKScene* CKLevel::GetLevelScene() { fatal_stub("CKLevel::GetLevelScene"); }
-CKBeObject* CKGroup::GetObject(int) { fatal_stub("CKGroup::GetObject"); }
-int CKGroup::GetObjectCount() { fatal_stub("CKGroup::GetObjectCount"); }
 CK_CLASSID CKGroup::GetCommonClassID() { fatal_stub("CKGroup::GetCommonClassID"); }
-CK_ARRAYTYPE CKDataArray::GetColumnType(int) { fatal_stub("CKDataArray::GetColumnType"); }
 CKGUID CKDataArray::GetColumnParameterGuid(int) { fatal_stub("CKDataArray::GetColumnParameterGuid"); }
 int CKDataArray::GetColumnCount() { fatal_stub("CKDataArray::GetColumnCount"); }
 int CKDataArray::GetRowCount() { fatal_stub("CKDataArray::GetRowCount"); }
-CKUINTPTR* CKDataArray::GetElement(size_t, size_t) { fatal_stub("CKDataArray::GetElement"); }
 CKBOOL CKDataArray::GetElementValue(int, int, void*) { fatal_stub("CKDataArray::GetElementValue"); }
 float CK2dCurve::GetY(float) { fatal_stub("CK2dCurve::GetY"); }
 CKERROR CK2dCurve::GetPos(float, Vx2DVector*) { fatal_stub("CK2dCurve::GetPos"); }

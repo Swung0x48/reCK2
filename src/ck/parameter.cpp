@@ -124,6 +124,12 @@ CKGUID CKParameter::GetGUID() {
     return m_ParamType ? m_ParamType->Guid : CKGUID();
 }
 
+// CKParameter.cpp GetParameterClassID: the class of m_ParamType (an object
+// type's), 0 without a type.
+CK_CLASSID CKParameter::GetParameterClassID() {
+    return m_ParamType ? static_cast<CK_CLASSID>(m_ParamType->Cid) : 0;
+}
+
 // CKParameter.cpp SetType and SetGUID (the GUID through ParameterGuidToType):
 // Context::set_param_type, whose value rule is state::set_param_type's.
 void CKParameter::SetType(CKParameterType type) {

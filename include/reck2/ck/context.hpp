@@ -68,8 +68,9 @@
 // an object parameter's value) are outside the module: their rows are in the
 // store's world area (state::World), and each has one handle here for its
 // whole life (world_object), made when first asked for, of the C++ class its
-// row's class decides (a plain CKBeObject, or a 3D entity whose transform is
-// the world area's entity record, W4). A CK_ID the world area does not know
+// row's class decides (a plain CKBeObject; a 3D entity whose transform is
+// the world area's entity record, W4; a group or a data array on its record,
+// W5). A CK_ID the world area does not know
 // is fatal, except while the world area holds no record at all: a trace
 // without world records (round two's H9) gets a plain CKBeObject handle
 // without a row for every such CK_ID. A world handle's own state is the
@@ -240,7 +241,7 @@ private:
 
     // The world handles by CK_ID, made when first asked for, never freed, with
     // the handle class each was made as.
-    enum class HandleClass { None, Plain, Entity };
+    enum class HandleClass { None, Plain, Entity, Group, Array };
     struct WorldHandleSlot {
         HandleClass kind = HandleClass::None;
         std::unique_ptr<CKBeObject> object;
