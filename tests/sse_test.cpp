@@ -41,6 +41,16 @@ int main() {
         RECK2_CHECK(t, max(0x7FC00000, 0xBF800000) == 0xBF800000u);
     });
 
+    suite.run("cmplt and cmpnle: a NaN makes lt false and nle true", [](reck2::test::Suite& t) {
+        RECK2_CHECK(t, cmplt(0x3F800000, 0x40000000) == 0xFFFFFFFFu);
+        RECK2_CHECK(t, cmplt(0x00000000, 0x00000001) == 0xFFFFFFFFu);  // a subnormal is not zero
+        RECK2_CHECK(t, cmplt(0x80000000, 0x00000000) == 0u);           // -0 == +0
+        RECK2_CHECK(t, cmplt(0x7FC00000, 0x3F800000) == 0u);
+        RECK2_CHECK(t, cmpnle(0x40000000, 0x3F800000) == 0xFFFFFFFFu);
+        RECK2_CHECK(t, cmpnle(0x3F800000, 0x3F800000) == 0u);
+        RECK2_CHECK(t, cmpnle(0x3F800000, 0x7F800001) == 0xFFFFFFFFu);
+    });
+
     suite.run("cvtt truncates; out of range gives INT32_MIN", [](reck2::test::Suite& t) {
         RECK2_CHECK(t, cvtt_i32(0x4F000000) == INT32_MIN);  // 2^31
         RECK2_CHECK(t, cvtt_i32(0xCF000000) == INT32_MIN);  // -2^31, in range

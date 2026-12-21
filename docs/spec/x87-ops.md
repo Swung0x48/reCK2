@@ -87,8 +87,8 @@
 - **超越函数指令**（fsin、fcos、fptan、fpatan、fyl2x、fyl2xp1、f2xm1）。项目所有者 2026-12-21 允许把 Bochs 来的代码放进单独目录、LGPL、单独编成共享库。查了 Bochs 官方仓库每个要用的文件的许可证，这一步停下了：
   - 实现超越函数的核心文件（`fsincos.cc`、`fpatan.cc`、`fyl2x.cc`、`f2xm1.cc`、`fprem.cc`、`fpu_constant.h`、`softfloat-helpers.h`、`softfloat-specialize.h`）在任何版本里都不是 LGPL，是 SoftFloat-2b 的条款，带“使用者必须赔偿 John Hauser 和 ICSI”的条款；这个条款和 GPL/LGPL 是否兼容有争议（据 QEMU 邮件列表的摘要，QEMU 因此在 2015 年把它的 softfloat 换成了 2a 的条款）。按项目所有者定的规则（要用的文件是别的许可证就停），没有复制任何一行。
   - 另有六个文件（`f128_67.cc`、`softfloat3e/f128_round.cc`、四个 `*_constants.h`，常数表没有生成器）没有任何许可证文字，只能按 Bochs 顶层 `LICENSE`（“整体是 LGPL”，没写版本）推断。
-  - 和 Intel 一致的是 2026 年 9 月重写的代码，只在 master 上，没有任何发布版本（最新的标签 `REL_3_1_FINAL` 还是旧的多项式代码）；之前量出“Bochs 和 Intel 相同”用的是 master 的一个提交（`0e850b79`），之后 master 又修了一处双重舍入（`0126c82`）。“用发布版本”和“和 Intel 一致”不能同时做到。
-  - 可选的路（项目所有者决定）：接受 Bochs 和 doyaGu 的做法（每个文件保留自己的条款，整个库 LGPL-2.1 或更新）；请 Bochs 的作者把这些文件改成 LGPL-2.1 或更新、或 BSD；或者照公开的事实从头写（66 位 π 的参数约简、扩展精度的多项式、最后舍入一次），能不能逐位一致是研究问题，由硬件对照来判。
+  - 和 Intel 一致的是 2026 年 9 月重写的代码，只在 master 上，没有任何发布版本（最新的标签 `REL_3_1_FINAL` 还是旧的多项式代码）；之前量出“Bochs 和 Intel 相同”用的是 master 的一个提交（`0e850b79`），之后 master 又修了一处双重舍入（`0126c82`），这一轮没有重新对照。“用发布版本”和“和 Intel 一致”不能同时做到。
+  - 可选的路（项目所有者决定）：接受 Bochs 和 IVP 分支里引入的那份 Bochs 代码的做法（每个文件保留自己的条款，整个库 LGPL-2.1 或更新）；请 Bochs 的作者把这些文件改成 LGPL-2.1 或更新、或 BSD；或者照公开的事实从头写（66 位 π 的参数约简、扩展精度的多项式、最后舍入一次），能不能逐位一致是研究问题，由硬件对照来判。
   - 确定的部分先写在这里：这些指令不受精度控制影响（Bochs 在执行前把精度设成 64 位；`ci_acos` 的对照里硬件 fpatan 在 64 位、msvcrt 在 24 位精度下执行，结果相同）；`|x| >= 2^63` 时 fsin、fcos、fptan 原样返回操作数（置 C2）；原版里没有 fsincos。
 - **fscale、fprem、fprem1、fxam**：只在内联的 exp 序列（Logics 里 Calculator 的 `expf`）、`_CIfmod` 和 TT 的静态运行库里出现，有内建要用时再加，同样先在硬件上对照。
 - **C 运行库函数**：`_CIasin`（和 `_CIacos` 同一个形状，没有对照）、`sqrt(double)`、`floor`、`fabs`、`_CIpow`、`_CIfmod`、double 参数的 sin/cos/tan/atan/atan2/asin。每个都要先在 32 位进程里和系统的 msvcrt.dll 逐个对照（参数怎么进去、在调用者的精度下算、出口是否按 double 存再读回）。TT_Toolbox_RT 和 TT_Gravity_RT 静态链接了自己的旧运行库，是另一组函数。

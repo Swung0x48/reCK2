@@ -73,6 +73,14 @@ std::uint32_t max(std::uint32_t a, std::uint32_t b) {
     return x87::cmp(x87::ld_f32(a), x87::ld_f32(b)) == x87::Relation::Greater ? a : b;
 }
 
+std::uint32_t cmplt(std::uint32_t a, std::uint32_t b) {
+    return x87::cmp(x87::ld_f32(a), x87::ld_f32(b)) == x87::Relation::Less ? ~0u : 0;
+}
+std::uint32_t cmpnle(std::uint32_t a, std::uint32_t b) {
+    const x87::Relation r = x87::cmp(x87::ld_f32(a), x87::ld_f32(b));
+    return r == x87::Relation::Greater || r == x87::Relation::Unordered ? ~0u : 0;
+}
+
 std::int32_t cvtt_i32(std::uint32_t a) {
     const std::int64_t t = x87::ftol(x87::ld_f32(a));
     return t >= INT32_MIN && t <= INT32_MAX ? static_cast<std::int32_t>(t) : INT32_MIN;
