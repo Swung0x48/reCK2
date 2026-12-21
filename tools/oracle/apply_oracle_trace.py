@@ -7,15 +7,21 @@ unless the plain interpreter is on (BMMO_CK_PLAN=0, BMMO_CK_NATIVE=0).
 
     python apply_oracle_trace.py --tree <experiment tree>
 
-The tree is a BallanceMMO checkout whose submodule/Ballanced is Ballanced with
-the experiment code of the strip-presentation branch (headless engine,
-CKContext::SetBehaviorPlanMode, native tiers). The format of the trace is in
+The tree is a BallanceMMO checkout with the headless engine. Two kinds are
+known: one whose submodule/Ballanced is Ballanced with the experiment code of
+the strip-presentation branch (CKContext::SetBehaviorPlanMode, native tiers,
+other diagnostics), and one with a plain Ballanced (the x87-soft branch), where
+CKContext gets two stand-ins that report the plain interpreter (plan mode 0,
+native mode 0), the only one such a tree has. Where the two differ, an edit
+lists one anchor per kind. The format of the trace is in
 docs/spec/oracle-trace.md: the records come from hooks in CKBehavior.cpp,
 the frame records from hooks in CKBehaviorManager.cpp, CKContext.cpp,
-CKBeObject.cpp, CKScene.cpp and CKMessageManager.cpp. It also gives
+CKBeObject.cpp, CKScene.cpp and CKMessageManager.cpp. In a tree whose
+physics_world.cpp turns the particle manager's light update on, it also gives
 physics_world.cpp the switch
 BMMO_PARTICLE_LIGHT (0: no particle light update), so that run_trace.ps1 can
-export a level and a public-test replay with the same host switches.
+export a level and a public-test replay with the same host switches; a tree
+without that update needs no switch.
 """
 import argparse
 import io
@@ -27,18 +33,24 @@ MARK = "BMMO_DIAG_ORACLE"
 
 
 def patch(path, edits):
-    """edits: (old, new, probe). An edit whose probe is already in the file is skipped."""
+    """edits: (old, new, probe), or a list of such alternatives (one per kind of tree, see the head
+    comment): the first whose anchor is in the file once is applied. An edit any of whose probes is
+    already in the file is skipped."""
     with io.open(path, encoding="utf-8", newline="") as f:
         s = f.read()
     crlf = "\r\n" in s
     if crlf:
         s = s.replace("\r\n", "\n")
     before = s
-    for old, new, probe in edits:
-        if probe in s:
+    for edit in edits:
+        alts = edit if isinstance(edit, list) else [edit]
+        if any(probe in s for _, _, probe in alts):
             continue
-        if s.count(old) != 1:
-            sys.exit("%s: anchor count %d for %r" % (path, s.count(old), old[:70]))
+        fit = [(old, new) for old, new, _ in alts if s.count(old) == 1]
+        if not fit:
+            sys.exit("%s: anchor counts %s for %s" % (path, [s.count(old) for old, _, _ in alts],
+                                                      " / ".join(repr(old[:70]) for old, _, _ in alts)))
+        old, new = fit[0]
         s = s.replace(old, new)
     if s != before:
         if crlf:
@@ -71,6 +83,11 @@ def before(anchor, added):
     return (anchor, added + anchor, added)
 
 
+def after_any(anchors, added):
+    """after() at the first of the anchors (one per kind of tree) that the file has once."""
+    return [after(a, added) for a in anchors]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--tree", required=True, help="the BallanceMMO experiment tree")
@@ -84,18 +101,29 @@ def main():
 
     copy(os.path.join(HERE, "CKDiagOracle.cpp"), os.path.join(ck2, "src", "CKDiagOracle.cpp"))
     patch(os.path.join(ck2, "src", "CMakeLists.txt"), [
-        after("        CKBehaviorNative.cpp\n", "        CKDiagOracle.cpp\n"),
+        [after("        CKBehaviorNative.cpp\n", "        CKDiagOracle.cpp\n"),
+         after("        CKBehavior.cpp\n", "        CKDiagOracle.cpp\n")],
     ])
 
+    # The members after the experiment's own diagnostics; in a plain Ballanced
+    # after the last field, with the two stand-ins DiagOracleEnable reads.
+    members = ("    // DIAG ONLY: BMMO_DIAG_ORACLE (reCK2 oracle trace, CKDiagOracle.cpp)\n"
+               "    void *m_DiagOracle;\n"
+               "    DLL_EXPORT void DiagOracleEnable(const char *path);\n"
+               "    DLL_EXPORT void DiagOracleClose();\n")
     patch(os.path.join(ck2, "include", "CKContext.h"), [
-        after("    unsigned long long m_DiagRepeatCycles;\n",
-              "    // DIAG ONLY: BMMO_DIAG_ORACLE (reCK2 oracle trace, CKDiagOracle.cpp)\n"
-              "    void *m_DiagOracle;\n"
-              "    DLL_EXPORT void DiagOracleEnable(const char *path);\n"
-              "    DLL_EXPORT void DiagOracleClose();\n"),
+        [after("    unsigned long long m_DiagRepeatCycles;\n", members),
+         after("    XObjectPointerArray m_ObjectsUnused;\n",
+               members +
+               "    // DIAG ONLY: this Ballanced has no static plan and no compiled frames, only the plain\n"
+               "    // interpreter; DiagOracleEnable reads its modes from these two.\n"
+               "    int GetBehaviorPlanMode() { return 0; }\n"
+               "    static constexpr int m_NativeMode = 0;\n")],
     ])
     patch(os.path.join(ck2, "src", "CKContext.cpp"), [
-        after("    m_DiagTimedName = nullptr;\n", "    m_DiagOracle = nullptr;   // DIAG ONLY: BMMO_DIAG_ORACLE\n"),
+        [after("    m_DiagTimedName = nullptr;\n", "    m_DiagOracle = nullptr;   // DIAG ONLY: BMMO_DIAG_ORACLE\n"),
+         after("    m_Init = FALSE;\n    m_InDynamicCreationMode = FALSE;\n",
+               "    m_DiagOracle = nullptr;   // DIAG ONLY: BMMO_DIAG_ORACLE\n")],
     ])
     patch(os.path.join(ck2, "include", "CKBehavior.h"), [
         after("    friend class CKBeObject;\n", "    friend struct CKDiagOracle;   // DIAG ONLY: BMMO_DIAG_ORACLE\n"),
@@ -118,13 +146,13 @@ def main():
     if head < 0 or tail < 0 or calls != 4:
         sys.exit("%s: ExecuteFunction is not the expected one (%d function calls)" % (beh, calls))
     patch(beh, [
-        after("#include \"CKBehaviorPlan.h\"\n",
-              "// DIAG ONLY: BMMO_DIAG_ORACLE (reCK2 oracle trace hooks, CKDiagOracle.cpp)\n"
-              "bool CKDiagOracleRootBegin(CKBehavior *beh);\n"
-              "void CKDiagOracleRootEnd(CKBehavior *beh, int result);\n"
-              "bool CKDiagOracleCallBegin(CKBehavior *beh);\n"
-              "void CKDiagOracleCallEnd(CKBehavior *beh, int result);\n"
-              "void CKDiagOracleDestroyed(CKBehavior *beh);\n"),
+        after_any(("#include \"CKBehaviorPlan.h\"\n", "#include \"CKDebugContext.h\"\n"),
+                  "// DIAG ONLY: BMMO_DIAG_ORACLE (reCK2 oracle trace hooks, CKDiagOracle.cpp)\n"
+                  "bool CKDiagOracleRootBegin(CKBehavior *beh);\n"
+                  "void CKDiagOracleRootEnd(CKBehavior *beh, int result);\n"
+                  "bool CKDiagOracleCallBegin(CKBehavior *beh);\n"
+                  "void CKDiagOracleCallEnd(CKBehavior *beh, int result);\n"
+                  "void CKDiagOracleDestroyed(CKBehavior *beh);\n"),
         after("int CKBehavior::Execute(float delta) {\n    int retVal = 0;\n",
               "    const bool oracleRoot = m_Context->m_DiagOracle && !m_BehParent && CKDiagOracleRootBegin(this);   // DIAG ONLY: BMMO_DIAG_ORACLE\n"),
         ("    if (m_Context->m_ProfilingEnabled) {\n        m_LastExecutionTime += profiler.Current();\n    }\n\n    return retVal;\n}\n",
@@ -140,8 +168,8 @@ def main():
               "    if (m_Context && m_Context->m_DiagOracle) CKDiagOracleDestroyed(this);   // DIAG ONLY: BMMO_DIAG_ORACLE\n"),
         # Frame records: every CKBehavior::Activate outside a record (the
         # activation pass, the host, a block of another script).
-        after("#include \"CKBehaviorPlan.h\"\n",
-              "void CKDiagOracleFlags(CKObject *obj, CKDWORD before, const char *write);   // DIAG ONLY: BMMO_DIAG_ORACLE\n"),
+        after_any(("#include \"CKBehaviorPlan.h\"\n", "#include \"CKDebugContext.h\"\n"),
+                  "void CKDiagOracleFlags(CKObject *obj, CKDWORD before, const char *write);   // DIAG ONLY: BMMO_DIAG_ORACLE\n"),
         after("void CKBehavior::Activate(CKBOOL Active, CKBOOL breset) {\n",
               "    const CKDWORD oracleBefore = m_Flags;   // DIAG ONLY: BMMO_DIAG_ORACLE\n"),
         ("        m_Flags &= ~CKBEHAVIOR_ACTIVE;\n}\n\nCKERROR CKBehavior::AddSubBehavior(",
@@ -161,7 +189,7 @@ def main():
     flags = "void CKDiagOracleFlags(CKObject *obj, CKDWORD before, const char *write)"
     nextframe = "                beh->ModifyFlags(0, CKBEHAVIOR_ACTIVATENEXTFRAME | CKBEHAVIOR_DEACTIVATENEXTFRAME | CKBEHAVIOR_RESETNEXTFRAME);\n"
     patch(os.path.join(ck2, "src", "CKBehaviorManager.cpp"), [
-        after("#include \"CKProfileTimer.h\"\n",
+        after_any(("#include \"CKProfileTimer.h\"\n", "#include \"CKCharacter.h\"\n"),
               decl("void CKDiagOracleFrame(CKContext *ctx, int point)",
                    "void CKDiagOracleNextFrame(CKContext *ctx, CK_ID id, int count, CKBOOL table)", flags)),
         after("    // Update object activation states\n    ManageObjectsActivity();\n",
@@ -228,15 +256,20 @@ def main():
     # so the two levels are exported with the same host switches.
     world = os.path.join(root, "BallanceMMOServer", "sim", "physics_world.cpp")
     light = "        if (auto* particles = ParticleManager::GetManager(engine_->context())) particles->SetBmmoLightUpdate(TRUE);\n"
-    patch(world, [
-        after("#include <cstring>\n", "#include <cstdlib>   // DIAG ONLY: BMMO_PARTICLE_LIGHT\n"),
-        (light,
-         "        // DIAG ONLY (reCK2 oracle trace): BMMO_PARTICLE_LIGHT=0 keeps the full update, as a --level run has.\n"
-         "        const char* bmmoLight = std::getenv(\"BMMO_PARTICLE_LIGHT\");\n"
-         "        if (bmmoLight && std::strcmp(bmmoLight, \"0\") == 0) log(\"world: particle light update off (BMMO_PARTICLE_LIGHT=0)\");\n"
-         "        else" + light[7:],
-         "std::getenv(\"BMMO_PARTICLE_LIGHT\")"),
-    ])
+    with io.open(world, encoding="utf-8", newline="") as f:
+        s = f.read()
+    if "SetBmmoLightUpdate" not in s:
+        print("no particle light update, no switch needed:", world)
+    else:
+        patch(world, [
+            after("#include <cstring>\n", "#include <cstdlib>   // DIAG ONLY: BMMO_PARTICLE_LIGHT\n"),
+            (light,
+             "        // DIAG ONLY (reCK2 oracle trace): BMMO_PARTICLE_LIGHT=0 keeps the full update, as a --level run has.\n"
+             "        const char* bmmoLight = std::getenv(\"BMMO_PARTICLE_LIGHT\");\n"
+             "        if (bmmoLight && std::strcmp(bmmoLight, \"0\") == 0) log(\"world: particle light update off (BMMO_PARTICLE_LIGHT=0)\");\n"
+             "        else" + light[7:],
+             "std::getenv(\"BMMO_PARTICLE_LIGHT\")"),
+        ])
 
     patch(engine, [
         before("        context->SetVirtoolsVersion(CK_VIRTOOLS_DEV, 0x2000043);\n",
