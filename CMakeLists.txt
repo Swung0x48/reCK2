@@ -6,8 +6,12 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# The project has no third-party code, so every target builds with warnings as
-# errors. Pass --compile-no-warning-as-error to cmake to turn this off locally.
+# The project has no third-party code, with one recorded exception: the x87
+# transcendental instructions in third_party/bochs-fpu, Bochs files under their
+# own licences built as their own shared library (its README.md). Every target
+# of reCK2's own code builds with warnings as errors; those files are compiled
+# with warnings off. Pass --compile-no-warning-as-error to cmake to turn this
+# off locally.
 set(CMAKE_COMPILE_WARNING_AS_ERROR ON)
 
 # Strict warnings, linked into every target of the project.
@@ -61,6 +65,8 @@ option(RECK2_CK "Build the CK handle layer and the building blocks it runs (need
 if(RECK2_CK)
     add_subdirectory(src/ck)
 endif()
+
+add_subdirectory(third_party/bochs-fpu)
 
 enable_testing()
 add_subdirectory(tests)
