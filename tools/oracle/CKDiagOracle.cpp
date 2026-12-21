@@ -25,6 +25,10 @@
 // (CKBehavior::Activate, the activation pass, CKScene::ActivateScript, the
 // message manager waking a waiting block), with the part of the frame they
 // happen in and the messages sent and delivered.
+//
+// Debug plan (BMMO_DIAG_PLAN, CKDiagOracle::RunPlan): pushes at given ticks
+// that a quiet run never makes (a score, a life gained, a life lost), done as
+// the BML+ mod DebugUtilities does them.
 
 #include "CKContext.h"
 #include "CKBehavior.h"
@@ -33,7 +37,9 @@
 #include "CKBehaviorManager.h"
 #include "CKBehaviorPrototype.h"
 #include "CKBeObject.h"
+#include "CKDataArray.h"
 #include "CKMessage.h"
+#include "CKMessageManager.h"
 #include "CKGlobals.h"
 #include "CKParameter.h"
 #include "CKParameterIn.h"
@@ -171,6 +177,46 @@ struct Open {
     int dropRoot = -1;  // the root number to drop after this record's end line
 };
 
+// One step of the debug plan (BMMO_DIAG_PLAN, CKDiagOracle::RunPlan).
+struct PlanStep {
+    unsigned tick;
+    std::string action;   // score, lifeup or kill
+    int value;            // score's N
+    bool done;
+};
+
+// A plan that cannot be carried out stops the run: its trace would not be the one asked for.
+[[noreturn]] void PlanError(const std::string &what) {
+    fprintf(stderr, "oracle plan: %s\n", what.c_str());
+    fflush(stderr);
+    std::_Exit(2);
+}
+
+// "tick:action[=value];..." with the actions score=N, lifeup and kill.
+std::vector<PlanStep> ParsePlan(const char *text) {
+    std::vector<PlanStep> plan;
+    const std::string s = text ? text : "";
+    for (size_t pos = 0; pos < s.size();) {
+        size_t end = s.find(';', pos);
+        if (end == std::string::npos) end = s.size();
+        const std::string item = s.substr(pos, end - pos);
+        pos = end + 1;
+        PlanStep step{0, "", 0, false};
+        char action[16] = {};
+        int n = 0, m = 0;
+        bool ok = sscanf(item.c_str(), "%u:%15[a-z]%n", &step.tick, action, &n) == 2;
+        step.action = action;
+        const char *rest = item.c_str() + n;
+        if (ok && step.action == "score")
+            ok = sscanf(rest, "=%d%n", &step.value, &m) == 1 && rest[m] == '\0';
+        else
+            ok = ok && (step.action == "lifeup" || step.action == "kill") && *rest == '\0';
+        if (!ok) PlanError("bad step \"" + item + "\" (tick:score=N, tick:lifeup or tick:kill)");
+        plan.push_back(step);
+    }
+    return plan;
+}
+
 }  // namespace
 
 // Friend of CKBehavior, CKBehaviorIO and CKBehaviorLink (the patch adds the declarations).
@@ -239,6 +285,10 @@ struct CKDiagOracle {
     void Finish(bool returned, int result);
     Root *Find(CKBehavior *beh);
     unsigned Tick();
+
+    std::vector<PlanStep> plan;   // BMMO_DIAG_PLAN
+    void RunPlan();
+    CKObject *Named(const char *name, CK_CLASSID cid);
 
     void In(std::string &out);
     void Lists();
@@ -955,6 +1005,7 @@ void CKDiagOracleFrame(CKContext *ctx, int point) {
         o->table.clear();
         AppendF(out, "frame\t%u\n", o->Tick());
         o->Write(out);
+        o->RunPlan();
     } else if (point == 1) {
         const CKDWORD dt = FloatBits(ctx->m_BehaviorContext.DeltaTime);
         out += "pass\tdt=";
@@ -1051,6 +1102,55 @@ void CKDiagOracleDeliver(CKBeObject *beo, CKMessage *msg) {
     o->Write(out);
 }
 
+// ---- debug plan (BMMO_DIAG_PLAN) --------------------------------------------------
+
+CKObject *CKDiagOracle::Named(const char *name, CK_CLASSID cid) {
+    CKObject *obj = ctx->GetObjectByNameAndClass((CKSTRING)name, cid);
+    if (!obj) PlanError("tick " + std::to_string(Tick()) + ": no object " + name);
+    return obj;
+}
+
+// The first sub-behaviour of `graph` named `name` (the mod's Graph::FindFirst).
+static CKBehavior *PlanSub(CKBehavior *graph, const char *name) {
+    for (int i = 0; i < graph->GetSubBehaviorCount(); ++i) {
+        CKBehavior *b = graph->GetSubBehavior(i);
+        if (b && b->GetName() && strcmp(b->GetName(), name) == 0) return b;
+    }
+    PlanError(std::string("no sub-behaviour ") + name + " in " + (graph->GetName() ? graph->GetName() : "-"));
+}
+
+// The steps of this frame's tick, run at the top of the frame (CKDiagOracleFrame
+// point 0: CKBehaviorManager::PreProcess, before the behaviour manager's pass),
+// each as the BML+ mod DebugUtilities does it: score=N writes N into row 0,
+// column 0 of the array Energy; lifeup sends the message Life_Up to the groups
+// All_Gameplay and All_Sound; kill activates the behaviour Deactivate Ball in
+// Gameplay_Ingame's BallManager and its input 0. The array write has no line;
+// the messages have their send lines, the activation its two flag lines.
+void CKDiagOracle::RunPlan() {
+    for (PlanStep &s : plan) {
+        if (s.done || s.tick != Tick()) continue;
+        s.done = true;
+        if (s.action == "score") {
+            int v = s.value;
+            ((CKDataArray *)Named("Energy", CKCID_DATAARRAY))->SetElementValue(0, 0, &v);
+        } else if (s.action == "lifeup") {
+            CKMessageManager *mm = ctx->GetMessageManager();
+            const CKMessageType type = mm->AddMessageType((CKSTRING)"Life_Up");
+            mm->SendMessageSingle(type, (CKBeObject *)Named("All_Gameplay", CKCID_GROUP));
+            mm->SendMessageSingle(type, (CKBeObject *)Named("All_Sound", CKCID_GROUP));
+        } else {
+            CKBehavior *ingame = (CKBehavior *)Named("Gameplay_Ingame", CKCID_BEHAVIOR);
+            CKBehavior *deact = PlanSub(PlanSub(ingame, "BallManager"), "Deactivate Ball");
+            CKBehaviorIO *in = deact->GetInput(0);
+            if (!in) PlanError("Deactivate Ball has no input");
+            deact->Activate(TRUE);   // its own flag line (CKBehavior::Activate)
+            const CKDWORD before = in->GetObjectFlags();
+            deact->ActivateInput(0, TRUE);
+            CKDiagOracleFlags(in, before, "plan");
+        }
+    }
+}
+
 // ---- CKContext -------------------------------------------------------------------
 
 void CKContext::DiagOracleEnable(const char *path) {
@@ -1061,6 +1161,7 @@ void CKContext::DiagOracleEnable(const char *path) {
                         "set BMMO_CK_PLAN=0 and BMMO_CK_NATIVE=0)\n", plan, native);
         return;
     }
+    std::vector<PlanStep> steps = ParsePlan(getenv("BMMO_DIAG_PLAN"));
     static std::atomic<int> contexts(0);   // a second context in the process writes <path>.<n>
     const int n = contexts++;
     std::string name = path;
@@ -1071,10 +1172,11 @@ void CKContext::DiagOracleEnable(const char *path) {
     CKDiagOracle *o = new CKDiagOracle;
     o->ctx = this;
     o->f = f;
+    o->plan = std::move(steps);
     std::string out = "reck2-oracle-trace\t1\n";
     AppendF(out, "switch\tplan_mode=%d\tnative_mode=%d\n", plan, native);
     const char *envs[] = {"BMMO_CK_PLAN", "BMMO_CK_NATIVE", "BMMO_CK_NATIVE_OPT", "BMMO_WORK_CUTS", "BMMO_REUSE_KEPT", "BMMO_DIAG_SRAND",
-                          "BMMO_PARTICLE_LIGHT"};
+                          "BMMO_PARTICLE_LIGHT", "BMMO_DIAG_PLAN"};
     for (const char *e : envs) {
         const char *v = getenv(e);
         AppendF(out, "env\t%s\t", e);
@@ -1089,6 +1191,8 @@ void CKContext::DiagOracleEnable(const char *path) {
 void CKContext::DiagOracleClose() {
     CKDiagOracle *o = Get(this);
     if (!o) return;
+    for (const PlanStep &s : o->plan)
+        if (!s.done) fprintf(stderr, "oracle plan: the step at tick %u (%s) never ran\n", s.tick, s.action.c_str());
     std::vector<Root *> order;
     for (auto &it : o->roots) order.push_back(&it.second);
     std::sort(order.begin(), order.end(), [](const Root *a, const Root *b) { return a->num < b->num; });
