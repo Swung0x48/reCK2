@@ -275,6 +275,11 @@ graph TD
 - **依赖：** W3。
 - **文件：** 新的 `src/ck/group.cpp`、`src/ck/array.cpp`；`src/state/world.*`、`fatal_stubs.cpp`、测试。
 
+- W4、W5 的结果和主会话的裁定（2026-12-21；W4 `26fbd17`、W5 `4baa0f8`，主会话自己重建三种构建、重放过，输出和参考逐字节相同）：
+  - 以规格 §8.6 为准，计划里几处说法按实现时核对的事实更正：`CK3dEntity` 的纯虚成员是 83 个声明加 3 行宏，不是 86 个；导出构建的 VxMath 是静态库、走 SSE 那一级；网格的 CK_ID 和蒙皮位放在 W7；传播只写了 `WorldPositionChanged` 和 `LocalMatrixChanged`，`WorldMatrixChanged` 放到 N6。
+  - 世界算术接缝（`world_math`）里只有一处照源码手写的浮点表达式（逆矩阵平移的修补），x86-64 的构建在编译时断言走 SSE 那一支；这道门在 W11 用上。
+  - 内联检查加了六个读世界把手不保存的标志位的成员，接受。
+
 ### W6 TT 时间管理器、管理器表、输入管理器（不动重放）
 
 - **做什么：** 每个 VM 的管理器表、`RegisterNewManager`、`GetManagerByGuid`；`CKBaseManager` 的构造析构；`TimeManager.cpp` 原样编，状态库是两个字段的主人，`Context` 前写后读；只有 `IsKeyDown` 的输入管理器。Key Event、TT_Timer、TT Get Time 的行在 W12 加。
