@@ -1,5 +1,8 @@
 #include "reck2/ck/world_math.hpp"
 
+#include "VxIntersect.h"
+#include "VxOBB.h"
+
 namespace reck2::ck::world_math {
 
 void multiply(VxMatrix& result, const VxMatrix& a, const VxMatrix& b) {
@@ -25,6 +28,14 @@ void patch_inverse_translation(VxMatrix& inverse, const VxMatrix& world) {
     const float tz = world[3][2];
     for (int j = 0; j < 3; ++j)
         inverse[3][j] = -(inverse[0][j] * tx + inverse[1][j] * ty + inverse[2][j] * tz);
+}
+
+void transform_box(VxBbox& result, const VxBbox& box, const VxMatrix& m) {
+    result.TransformFrom(box, m);
+}
+
+bool boxes_intersect(const VxBbox& box1, const VxMatrix& m1, const VxBbox& box2, const VxMatrix& m2) {
+    return VxIntersect::OBBOBB(VxOBB(box1, m1), VxOBB(box2, m2)) != FALSE;
 }
 
 }  // namespace reck2::ck::world_math

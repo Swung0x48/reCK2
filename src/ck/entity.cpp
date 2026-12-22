@@ -1,8 +1,9 @@
 // The 3D entity handle (docs/spec/graph-bytecode.md 8.6, "entity";
-// docs/impl/n2-world.md W4): the members of CK3dEntity the listed blocks
-// call, on the world area's entity record. The rules are the render engine's
-// RCK3dEntity (Ballanced, Source/RenderEngine/src/CK3dEntity.cpp; function
-// names below), written here from the facts the spec states, not copied.
+// docs/impl/n2-world.md W4, boxes W7): the members of CK3dEntity the listed
+// blocks call, on the world area's entity record. The rules are the render
+// engine's RCK3dEntity (Ballanced, Source/RenderEngine/src/CK3dEntity.cpp;
+// function names below), written here from the facts the spec states, not
+// copied.
 // Its floating point goes through the world arithmetic seam (world_math.hpp).
 //
 // The propagation works on records by CK_ID, never through handles: a child
@@ -10,6 +11,7 @@
 // does not have is fatal. RCK3dEntity::WorldMatrixChanged is not written: its
 // callers (SetWorldMatrix, physics) are not built this round.
 
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -25,6 +27,9 @@ namespace {
 
 static_assert(sizeof(VxMatrix) == sizeof(state::Matrix) && std::is_standard_layout_v<VxMatrix>,
               "state::Matrix stands for a VxMatrix");
+static_assert(sizeof(VxBbox) == sizeof(state::Box) && std::is_standard_layout_v<VxBbox> &&
+                  offsetof(VxBbox, Max) == offsetof(state::Box, max) && offsetof(VxBbox, Min) == offsetof(state::Box, min),
+              "state::Box stands for a VxBbox");
 static_assert(state::UnmodelledMoveableFlags == (VX_MOVEABLE_HASMOVED | VX_MOVEABLE_RESERVED2));
 
 // A moveable flag as a bit of the record's word (the header's enum is int).
@@ -37,6 +42,9 @@ const VxMatrix& vx(const state::Matrix& m) {
 }
 VxMatrix& vx(state::Matrix& m) {
     return *reinterpret_cast<VxMatrix*>(&m);
+}
+VxBbox& vx(state::Box& b) {
+    return *reinterpret_cast<VxBbox*>(&b);
 }
 
 state::EntityRow& entity_row(state::World& world, CK_ID id) {
@@ -187,6 +195,47 @@ void EntityHandle::Transform(VxVector* Dest, const VxVector* Src, CK3dEntity* Re
     if (Ref)
         fatal("CK3dEntity::Transform with a referential");
     world_math::multiply_vector(Dest, vx(entity_row(world_of(m_Context), m_ID).world), Src);
+}
+
+// RCK3dEntity::UpdateBox, which ignores its argument. A user box (USERBOX)
+// is the local box; else the current mesh's box is, taken when the entity or
+// the mesh is not up to date; without a mesh the world box is the point of
+// the entity's position. Fatal where the mesh record does not say what CK
+// would compute: a mesh box not up to date (CK: from the vertices) and a skin
+// (CK merges the bones' box).
+void EntityHandle::UpdateBox(CKBOOL) {
+    state::World& world = world_of(m_Context);
+    state::EntityRow& e = entity_row(world, m_ID);
+    if (!(e.moveable_flags & VX_MOVEABLE_USERBOX)) {
+        if (!e.mesh) {
+            std::memcpy(e.world_box.max, e.world.m[3], sizeof e.world_box.max);
+            std::memcpy(e.world_box.min, e.world.m[3], sizeof e.world_box.min);
+            e.local_box = {};
+            e.moveable_flags &= ~bit(VX_MOVEABLE_BOXVALID);
+            return;
+        }
+        const state::MeshRow* mesh = world.mesh(e.mesh);
+        if (!mesh)
+            no_record(e.mesh, "mesh");
+        if (!mesh->box_up_to_date)
+            fatal("CK3dEntity::UpdateBox with a mesh box not up to date");
+        if (e.moveable_flags & VX_MOVEABLE_UPTODATE)
+            return;
+        if (e.skinned)
+            fatal("CK3dEntity::UpdateBox of an entity with a skin");
+        e.local_box = mesh->local_box;
+        e.moveable_flags |= VX_MOVEABLE_UPTODATE;
+    }
+    e.moveable_flags |= VX_MOVEABLE_BOXVALID;
+    world_math::transform_box(vx(e.world_box), vx(e.local_box), vx(e.world));
+}
+
+// RCK3dEntity::GetBoundingBox: a cache-filling read. The reference stays; its
+// value holds until the next box update.
+const VxBbox& EntityHandle::GetBoundingBox(CKBOOL Local) {
+    UpdateBox(!Local);
+    state::EntityRow& e = entity_row(world_of(m_Context), m_ID);
+    return vx(Local ? e.local_box : e.world_box);
 }
 
 // RCK3dEntity::Show: CKObject::Show on the object flags (the object row,

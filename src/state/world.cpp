@@ -139,6 +139,15 @@ bool World::set_entity(std::uint32_t id, const EntityRow& row) {
     return set(entities_, id, row);
 }
 
+const MeshRow* World::mesh(std::uint32_t id) const {
+    const auto it = meshes_.find(id);
+    return it == meshes_.end() ? nullptr : &it->second;
+}
+
+bool World::set_mesh(std::uint32_t id, const MeshRow& row) {
+    return set(meshes_, id, row);
+}
+
 GroupRow* World::group(std::uint32_t id) {
     return find(groups_, id);
 }
@@ -166,6 +175,11 @@ bool World::set(std::map<std::uint32_t, Row>& rows, std::uint32_t id, const Row&
     return true;
 }
 
+std::optional<std::uint8_t> World::key(std::uint32_t code) const {
+    const auto it = keys_.find(code);
+    return it == keys_.end() ? std::nullopt : std::optional<std::uint8_t>(it->second);
+}
+
 bool World::restore(const World& saved) {
     const bool same_rows =
         std::equal(objects_.begin(), objects_.end(), saved.objects_.begin(), saved.objects_.end(),
@@ -183,11 +197,14 @@ bool World::restore(const World& saved) {
         row.scripts = from->second.scripts;
         ++from;
     }
-    // In place: the matrices and the cells of an array of the same shape
-    // keep their addresses.
+    // In place: the matrices, the boxes and the cells of an array of the
+    // same shape keep their addresses.
     put_back(entities_, saved.entities_);
     put_back(groups_, saved.groups_);
     put_back(arrays_, saved.arrays_);
+    meshes_ = saved.meshes_;
+    keys_ = saved.keys_;
+    tt_time_ = saved.tt_time_;
     return true;
 }
 

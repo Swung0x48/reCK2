@@ -1,7 +1,8 @@
 // The world area through the handle layer (docs/spec/graph-bytecode.md 8.6;
-// docs/impl/n2-world.md W3, W4, W5): one handle per CK_ID, the three states
+// docs/impl/n2-world.md W3 to W7): one handle per CK_ID, the three states
 // of a CK_ID behind CKContext::GetObject, the members that take an object
-// from a parameter, the entity transforms, and the group and array members.
+// from a parameter, the entity transforms, the bounding boxes, the group
+// and array members, and the managers.
 // The CK_IDs and names are made up; the matrices are translations by small
 // powers of two, so that every expected value is exact in either VxMath
 // branch: the tests check the rules, the traces the rounding. A scale of 2
@@ -15,6 +16,7 @@
 #include <tuple>
 #include <vector>
 
+#include "TimeManager.h"
 #include "reck2/ck/context.hpp"
 #include "reck2/ck/world_math.hpp"
 #include "reck2/state/world.hpp"
@@ -80,6 +82,25 @@ void put_id(reck2::vm::Vm& vm, pg::ParamId p, std::uint32_t id) {
     std::uint8_t bytes[4];
     std::memcpy(bytes, &id, 4);
     vm.store.set_value_raw(p, bytes);
+}
+
+// Block functions making TT_Timer's calls on the TT time manager, found as
+// TT_Timer finds it (TT_Toolbox_RT/Behaviors/Timer.cpp).
+int tt_reset(const CKBehaviorContext& c) {
+    TimeManager::GetManager(c.Context)->Reset();
+    return CKBR_OK;
+}
+int tt_pause(const CKBehaviorContext& c) {
+    TimeManager::GetManager(c.Context)->Pause();
+    return CKBR_OK;
+}
+int tt_play(const CKBehaviorContext& c) {
+    TimeManager::GetManager(c.Context)->Play();
+    return CKBR_OK;
+}
+int tt_elapse(const CKBehaviorContext& c) {
+    TimeManager::GetManager(c.Context)->Elapse(c.DeltaTime);
+    return CKBR_OK;
 }
 
 // `world_test unknown`: once the world area has a record, a CK_ID without
@@ -326,6 +347,95 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, CKCloseContext(ctx) == CK_OK);
               });
 
+    suite.run("bounding boxes: a user box, a mesh's box taken when the entity is not up to date, the point without a mesh; "
+              "boxes that touch, are apart, are turned",
+              [](reck2::test::Suite& t) {
+                  using reck2::state::Box;
+                  CKContext* ctx = nullptr;
+                  if (!RECK2_CHECK(t, CKCreateContext(&ctx, nullptr, 0, 0) == CK_OK && ctx)) return;
+                  reck2::vm::Vm& vm = reck2::ck::context_of(*ctx).vm();
+                  reck2::state::World& world = vm.store.world();
+                  const Box stale{{9, 9, 9}, {8, 8, 8}};
+                  const Box half{{0.5f, 0.5f, 0.5f}, {-0.5f, -0.5f, -0.5f}};
+                  // Two cubes of one mesh, up to date with old boxes; a frame
+                  // without a mesh; a user box turned by 45 degrees about z
+                  // and scaled by sqrt 2 in x and y, so that its corners reach
+                  // 1 from its centre along x and y.
+                  world.set_object(820, row(CKCID_MESH, "Cube mesh"));
+                  world.set_mesh(820, {{{1, 1, 1}, {-1, -1, -1}}, true});
+                  for (std::uint32_t id : {821u, 822u, 823u, 824u})
+                      world.set_object(id, row(CKCID_3DOBJECT, "Object"));
+                  reck2::state::EntityRow e = entity(0, 0, 0, 0, 0, 0, 0, {});
+                  e.local_box = e.world_box = stale;
+                  e.moveable_flags = VX_MOVEABLE_BOXVALID;
+                  world.set_entity(823, e);
+                  e.mesh = 820;
+                  e.moveable_flags = VX_MOVEABLE_UPTODATE;
+                  world.set_entity(821, e);
+                  world.set_entity(822, e);
+                  e.moveable_flags = VX_MOVEABLE_USERBOX;
+                  e.local_box = half;
+                  e.world.m[0][1] = 1;
+                  e.world.m[1][0] = -1;
+                  world.set_entity(824, e);
+                  const reck2::state::Store saved = vm.store;
+                  const auto object = [ctx](CK_ID id) { return static_cast<CK3dEntity*>(ctx->GetObject(id)); };
+                  const auto place = [&](CK_ID id, float x, float y) {
+                      const VxVector p(x, y, 0);
+                      object(id)->SetPosition(&p);
+                  };
+                  const auto is = [&](CK_ID id, bool local, const Box& box) {
+                      return std::memcmp(&object(id)->GetBoundingBox(local), &box, sizeof box) == 0;
+                  };
+                  const auto has = [&](CK_ID id, std::uint32_t flag) {
+                      return (world.entity(id)->moveable_flags & flag) != 0;
+                  };
+
+                  // Up to date, the mesh too: nothing is done. Moved: the
+                  // mesh's box, up to date again.
+                  const VxBbox* address = &object(821)->GetBoundingBox(TRUE);
+                  RECK2_CHECK(t, is(821, true, stale) && is(821, false, stale) && !has(821, VX_MOVEABLE_BOXVALID));
+                  place(821, 4, 0);
+                  RECK2_CHECK(t, is(821, false, {{5, 1, 1}, {3, -1, -1}}) && is(821, true, {{1, 1, 1}, {-1, -1, -1}}));
+                  RECK2_CHECK(t, has(821, VX_MOVEABLE_UPTODATE) && has(821, VX_MOVEABLE_BOXVALID));
+                  // No mesh: the point of the position.
+                  place(823, 2, 4);
+                  RECK2_CHECK(t, is(823, false, {{2, 4, 0}, {2, 4, 0}}) && is(823, true, Box{}));
+                  RECK2_CHECK(t, !has(823, VX_MOVEABLE_BOXVALID));
+                  // A user box: kept, whatever the mesh's.
+                  place(824, 2, 0);
+                  RECK2_CHECK(t, is(824, false, {{3, 1, 0.5f}, {1, -1, -0.5f}}) && is(824, true, half));
+                  RECK2_CHECK(t, has(824, VX_MOVEABLE_BOXVALID) && !has(824, VX_MOVEABLE_UPTODATE));
+
+                  auto* collision = static_cast<CKCollisionManager*>(ctx->GetManagerByGuid(COLLISION_MANAGER_GUID));
+                  if (!RECK2_CHECK(t, collision != nullptr)) return;
+                  const auto meet = [&](CK_ID a, CK_ID b) {
+                      return collision->BoxBoxIntersection(object(a), FALSE, TRUE, object(b), FALSE, TRUE) != FALSE;
+                  };
+                  place(821, 0, 0);
+                  place(822, 2, 0);
+                  RECK2_CHECK(t, meet(821, 822) && meet(822, 821));  // touching
+                  place(822, 2.5f, 0);
+                  RECK2_CHECK(t, !meet(821, 822));
+                  // The turned box: its corner reaches into the cube where its
+                  // side would not (1.75 > 1 + sqrt(1/2)); past the cube's edge
+                  // only its own axis tells them apart, the world boxes meet.
+                  place(824, 1.75f, 0);
+                  RECK2_CHECK(t, meet(821, 824) && meet(824, 821));
+                  place(824, 1.75f, 1.75f);
+                  RECK2_CHECK(t, !meet(821, 824) && !meet(824, 821));
+
+                  // Restore: the mesh record comes back too, the box stays
+                  // where it is.
+                  world.set_mesh(820, {half, true});
+                  RECK2_CHECK(t, vm.store.restore(saved) && vm.store == saved);
+                  RECK2_CHECK(t, &object(821)->GetBoundingBox(TRUE) == address && is(821, true, stale));
+                  world.entity(821)->world_box = half;
+                  RECK2_CHECK(t, !(vm.store == saved));
+
+                  RECK2_CHECK(t, CKCloseContext(ctx) == CK_OK);
+              });
+
     suite.run("groups and arrays: member order, the two integer extensions, the sorted column, a text",
               [](reck2::test::Suite& t) {
                   CKContext* ctx = nullptr;
@@ -381,6 +491,78 @@ int main(int argc, char** argv) {
                   // restore rules).
                   RECK2_CHECK(t, array->SetElementStringValue(0, 1, "xyz"));
                   RECK2_CHECK(t, std::strcmp(reinterpret_cast<const char*>(*array->GetElement(0, 1)), "xyz") == 0);
+
+                  RECK2_CHECK(t, CKCloseContext(ctx) == CK_OK);
+              });
+
+    suite.run("managers: one table by GUID; the TT time is the store's around every block call; IsKeyDown reads "
+              "the fed key bytes",
+              [](reck2::test::Suite& t) {
+                  CKContext* ctx = nullptr;
+                  if (!RECK2_CHECK(t, CKCreateContext(&ctx, nullptr, 0, 0) == CK_OK && ctx)) return;
+                  reck2::ck::Context& context = reck2::ck::context_of(*ctx);
+                  reck2::vm::Vm& vm = context.vm();
+                  reck2::state::World& world = vm.store.world();
+
+                  // The table: the context's managers, NULL for a GUID nobody
+                  // registered; a second manager of a GUID is refused and the
+                  // first stays.
+                  CKBaseManager* tt = ctx->GetManagerByGuid(TT_TIME_MANAGER_GUID);
+                  RECK2_CHECK(t, tt && ctx->GetManagerByGuid(PARAMETER_MANAGER_GUID) == ctx->GetParameterManager());
+                  RECK2_CHECK(t, ctx->GetManagerByGuid(INPUT_MANAGER_GUID) != nullptr);
+                  RECK2_CHECK(t, ctx->GetManagerByGuid(CKGUID(1, 2)) == nullptr);
+                  {
+                      TimeManager second(ctx);
+                      RECK2_CHECK(t, ctx->RegisterNewManager(&second) == CKERR_ALREADYPRESENT);
+                      RECK2_CHECK(t, ctx->GetManagerByGuid(TT_TIME_MANAGER_GUID) == tt);
+                  }
+                  RECK2_CHECK(t, ctx->RegisterNewManager(nullptr) == CKERR_INVALIDPARAMETER);
+
+                  // TT_Timer's calls, one per block call, with a frame time of
+                  // 1/2; the store's pair after each.
+                  const pg::BehaviorId b = vm.module.new_behavior("TT_Timer");
+                  vm.module.behavior_mut(b)->kind = pg::BehaviorKind::Function;
+                  vm.module.behavior_mut(b)->object_id = 2401;
+                  vm.objects[2401] = {b, nullptr};
+                  vm.store.sync(vm.module);
+                  vm.interp.set_delta_time(0.5f);
+                  reck2::interp::BlockContext block(vm.interp, b);
+                  const auto call = [&](CKBEHAVIORFCT f) { context.kernel(f)(block); };
+                  const auto is = [&](bool timing, float time) { return world.tt_time() == reck2::state::TtTime{timing, time}; };
+                  RECK2_CHECK(t, is(true, 0));  // the manager's constructor's pair
+                  call(tt_elapse);
+                  RECK2_CHECK(t, is(true, 0.5f));
+                  call(tt_pause);
+                  call(tt_elapse);
+                  RECK2_CHECK(t, is(false, 0.5f));
+                  call(tt_play);
+                  call(tt_elapse);
+                  RECK2_CHECK(t, is(true, 1));
+                  call(tt_reset);
+                  RECK2_CHECK(t, is(true, 0));
+
+                  // A pair fed from outside is what the next call sees.
+                  world.tt_time() = {false, 4};
+                  call(tt_elapse);
+                  RECK2_CHECK(t, is(false, 4));
+
+                  // Keys: KS_PRESSED in the fed byte; a key code of 256 or
+                  // more is not down and needs no byte.
+                  auto* input = static_cast<CKInputManager*>(ctx->GetManagerByGuid(INPUT_MANAGER_GUID));
+                  world.set_key(30, KS_PRESSED);
+                  world.set_key(31, 0);
+                  RECK2_CHECK(t, input->IsKeyDown(30) && !input->IsKeyDown(31) && !input->IsKeyDown(256));
+
+                  // Restore: the next call starts from the restored pair; the
+                  // key bytes come back too.
+                  world.tt_time() = {true, 2};
+                  const reck2::state::Store saved = vm.store;
+                  call(tt_elapse);
+                  world.set_key(30, 0);
+                  RECK2_CHECK(t, is(true, 2.5f) && !(vm.store == saved));
+                  RECK2_CHECK(t, vm.store.restore(saved) && vm.store == saved && input->IsKeyDown(30));
+                  call(tt_elapse);
+                  RECK2_CHECK(t, is(true, 2.5f));
 
                   RECK2_CHECK(t, CKCloseContext(ctx) == CK_OK);
               });

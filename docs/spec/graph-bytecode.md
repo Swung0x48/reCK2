@@ -530,8 +530,8 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 | `mesh` 网格 | 局部盒和 `VXMESH_BOUNDINGUPTODATE` 位，按网格 `CK_ID`，**只喂** | W7 |
 | `grp` 组 | 有序的成员 `CK_ID`（共同类号和它的有效位不进记录：读它们的 `GetCommonClassID` 这一轮没有调用者，致命） | W5 |
 | `arr` 数组 | 每列的 `CK_ARRAYTYPE`；有序的行，每行一段 `CKUINTPTR` 字；键列；排序缓存 `m_Order`、`m_ColumnIndex`；字符串单元格的字符串（列名和参数 GUID 不进记录：这一轮没有成员读它们） | W5 |
-| `key` 按键 | 调用前喂进来的那个键的字节，**只喂** | W6 |
-| `ttime` TT 时间 | TT 工具箱时间管理器的 `m_Timing`、`m_Time` | W6 |
+| `key` 按键 | 调用前喂进来的键的字节，按键码，**只喂** | W6 |
+| `ttime` TT 时间 | TT 工具箱时间管理器的 `m_Timing`、`m_Time`；没喂过时是管理器构造时的值（真、0） | W6 |
 
 行为管理器的状态（§8.5 的对象列表、下一帧计数表）在 W14 搬进世界区，那是第一个需要它可恢复的步骤。
 
@@ -556,8 +556,9 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - `USERBOX` 置位：置 `BOXVALID`，世界盒 = 局部盒经世界矩阵 `TransformFrom`。
 - 有网格，而且实体的 `UPTODATE` 清着**或**网格的 `VXMESH_BOUNDINGUPTODATE` 清着：置 `BOXVALID`；局部盒 = 网格的局部盒（有蒙皮时再并上骨骼盒）；世界盒 = `TransformFrom`；置 `UPTODATE`。否则什么都不做。
 - 没有网格：世界盒的最小、最大都取世界矩阵的平移，局部盒清零，清 `BOXVALID`。这是拷贝，不是算术。
-- 网格行只喂：网格的盒在位清着时是从顶点重算的懒填，reCK2 没有顶点；网格又是共享的。所以 Box Box 只在两个实体各自满足其一时真跑：`USERBOX` 置位；有网格、调用前读里网格位置位、没有蒙皮；没有网格。否则由记录回答（门原因“网格边界没记录”）。层级盒（`GetHierarchicalBox`）、角色、蒙皮由门挡住，成员致命。
-- 碰撞子集：reCK2 的 `CKCollisionManager` 只实现 `BoxBoxIntersection`（Box Box 给两个 `local` 都是 TRUE：两个世界矩阵和 `GetBoundingBox(TRUE)`，再 `VxIntersect::OBBOBB`），登记在碰撞管理器的 GUID 下，其余成员致命。`OBBOBB` 走 VxMath 的分派表，用哪张表在 W7 照导出构建的链接方式定。
+- 网格行只喂：网格的盒在位清着时是从顶点重算的懒填，reCK2 没有顶点；网格又是共享的。所以走到网格那一支时，网格没有记录、网格的位清着，或者要取盒而实体有蒙皮，`UpdateBox` 都是致命的，不用旧盒子代替。Box Box 只在两个实体各自满足其一时真跑：`USERBOX` 置位；有网格、调用前读里网格位置位、没有蒙皮；没有网格。否则由记录回答（门原因“网格边界没记录”）。层级盒（`GetHierarchicalBox`）、角色、蒙皮由门挡住：层级盒的成员致命，角色没有把手类（要它的把手就致命），蒙皮见上。`GetCurrentMesh` 仍是致命的：编进来的块没有一个调它（唯一的调用者是不编进来的 Physicalize 的 `ATTACH` 回调），门直接读实体记录里的网格 `CK_ID`，所以网格没有把手类。
+- 碰撞子集：reCK2 自己的 `CKCollisionManager` 子类只实现 `BoxBoxIntersection` 的一种情形（两个层级标志都是假、两个 `local` 都是真，Box Box 不带层级时就是这样调：两个世界矩阵和 `GetBoundingBox(TRUE)`，再经接缝 `VxIntersect::OBBOBB`；规则照 `Collision/CKCollisionManager_AdvancedIntersectionFunctions.cpp`），别的参数组合和其余成员致命，登记在碰撞管理器的 GUID 下。插件源码没有原样编：整个插件还要属性管理器、关卡和对象管理器的成员才链得上，而用到的只有这一个没有浮点式子的函数。
+- **分派表是标量的那一张。** `OBBOBB` 走 VxMath 的分派表；表的初值是标量表（`VxIntersect_BoxBox.cpp` `g_VxIntersectBoxDispatch`），只有 `InitVxMath`、`VxSetSIMDOverride`、`VxSIMDDispatchRebuildAll` 会重建。`InitVxMath` 唯一的调用者是 VxMath 自己的 `DllMain`，它只在没有定义 `VX_LIB` 时编（`VxMath.cpp` 第 964 行）；导出构建把 VxMath 链成静态库（BallanceMMO 的 `cmake/BallancedHeadless.cmake` 设 `VXMATH_BUILD_STATIC` 开、`VXMATH_BUILD_SHARED` 关，`VX_LIB` 来自 VxMath 的 `src/CMakeLists.txt` 第 360 行），导出构建的源码里没有别处调它，后两个函数没有调用者，所以它用标量表。reCK2 同样不调，用同一张。和接缝里的矩阵内联不同：那些走 SSE 分支，由编译期的宏定，不经分派表。
 
 **组（W5）。** `GetObjectCount`、`GetObject(i)`（越界给 NULL，`CKGroup.cpp` `GetObject`；成员经 `Context::world_object` 给把手，确知没有的成员给 NULL）。**组记录里留着确知没有的成员是 reCK2 自己的状态，CK 没有**：删对象时 `CKGroup::CheckPreDeletion` 调 `m_ObjectArray.Check()` 把它去掉（`CKGroup.cpp`、`XObjectArray.cpp` `XObjectPointerArray::Check`），成员数变小，后面的下标前移；reCK2 留着它，`GetObjectCount` 把它算进去，`GetObject` 在它的下标给 NULL。所以这样的记录只对跳过 NULL、又不靠下标的调用者和 CK 一样（Get Nearest In Group），按下标读的（TT Extra 的击中框组）会拿到别的成员：删对象必须带来新的组映像（W8、W10），否则门拒绝这个组（W12、W15）。`GetCommonClassID`（有效位清着时先 `ComputeClassID`：会填缓存的读，第 2 类）列出的块没有一个调用（调它的是几个布局块、Ray Box Intersection 和运算库里读世界的运算），它要 `CKGetCommonParent`，这一轮致命，记录里也不留共同类号。块只经导出的非内联函数碰组的字段，所以内部存 `CK_ID`；把手的 `m_ObjectArray` 留空，`CKGroup` 构造时也不向对象管理器取全局的组编号（`IsInGroup` 用它，致命）。成员次序是语义：Get Nearest In Group 用严格的 `<`，相等时留第一个；成员没有记录时它的 `CKIsChildClassOf` 会把成员悄悄跳过，所以门要求每个成员是“有”或“确知没有”。`IsInGroup` 这一轮致命。
 
@@ -569,9 +570,11 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - `SetElementValue`、`SetElementValueFromParameter` 写排序列时清 `m_Order`；`SetElementStringValue` 不清（`CKDataArray.cpp`）。查找、排序、打乱、列运算这一轮致命：它们用进程级的静态量和 C 运行库的 `rand()`，要先有每个 VM 的家。
 
 **按键和 TT 时间（W6）。**
-- 输入管理器：reCK2 自己的 `CKInputManager` 子类只实现 `IsKeyDown`，读每次调用前喂进来的那个键的字节（Key Event 只调它），其余致命。按键只喂、不拥有。
-- TT 时间管理器：钉住的 `TT_Toolbox_RT/TimeManager.h`、`TimeManager.cpp` 原样编，每个 VM 一个。**唯一的主人是状态库**：`m_Timing`、`m_Time` 存在世界区；每次真调用 TT_Timer、TT Get Time 之前 `Context` 把它们写进管理器对象，调用之后读回；`restore`、`==` 只看状态库那份。
-- 管理器表每个 VM 一张：`RegisterNewManager` 插一项，GUID 已在表里时留下先来的、返回 `CKERR_ALREADYPRESENT`；CK 另外把后来的记进不活跃表、重建排序表、按开关调 `OnCKInit`（`CKContext.cpp` `RegisterNewManager`），reCK2 不做。`GetManagerByGuid` 查同一张表，没登记的给 NULL（`CKContext.cpp` `GetManagerByGuid`）。表里：输入管理器、TT 时间管理器、碰撞子集，以后宿主登记的物理管理器。`CKBaseManager` 的构造、析构照 `CKBaseManager.cpp`。
+- 输入管理器：reCK2 自己的 `CKInputManager` 子类只实现 `IsKeyDown`（Key Event 只调它），其余致命。规则照导出构建的输入管理器；导出构建是无头的，用的是 BallanceMMO 的 `null_input_manager`（`BallanceMMOServer/sim/null_managers.cpp` `IsKeyDown`），不是 Ballanced 的 SDL 输入管理器：键码不小于 256 时给 FALSE，不要字节；否则读调用前喂进世界区的这个键的字节，带 `KS_PRESSED`（`CKInputManager.h`）就是按下。**没喂过字节的键是致命的**，不当“松开”，和“不知道”的 `CK_ID` 一样；W12 加 Key Event 的行时，门要先挡下这样的调用。`oStamp` 不是 NULL 也致命：世界区不存时间戳（Key Event 不要它；两个管理器写它的规则还不一样：`null_input_manager` 总写 0，SDL 的只在键按下时写）。按键只喂、不拥有；世界区按键码存字节，`restore` 拿回快照里的那一份。
+- TT 时间管理器：钉住的 `TT_Toolbox_RT/TimeManager.h`、`TimeManager.cpp` 原样编，每个 VM 一个，`Context` 建上下文时建它（CK 里是插件在上下文启动时建，`TT_Toolbox_RT.cpp` `CreateTimeManager`）。**唯一的主人是状态库**：`m_Timing`、`m_Time` 存在世界区，初值是管理器构造时的值（真、0），所以没喂过的世界区和 CK 的管理器从同一点开始；`Context::kernel` 在**每个**块函数调用之前把它们写进管理器对象，调用之后读回（只碰它的是 TT_Timer、TT Get Time；它们的行 W12 才加，所以这一步对每个调用都做，W12 可以收窄到这两个块）；`restore`、`==` 只看状态库那份。这两个块都不调别的块，所以嵌套的调用不会把旧值写回去。
+- 管理器表每个上下文（也就是每个 VM）一张，在 `reck2::ck::Context` 里，按 GUID 排（头文件里 `CKContext` 的哈希表字段不用）。`RegisterNewManager` 对 NULL 给 `CKERR_INVALIDPARAMETER`；GUID 已在表里时留下先来的、返回 `CKERR_ALREADYPRESENT`。CK 另外把后来的记进不活跃表、重建排序表、按开关调 `OnCKInit`（`CKContext.cpp` `RegisterNewManager`），reCK2 不做。每个管理器建的时候自己登记，和 CK 一样：参数管理器（`CKParameterManager.cpp` 的构造）、TT 时间管理器、输入管理器、碰撞子集（W7；CK 里是碰撞插件在上下文启动时建，`CollisionBehaviors.cpp` `CreateCollisionManager`）；以后还有宿主登记的物理管理器。表不拥有管理器，它们和上下文同生死；`CKBaseManager` 的构造照 `CKBaseManager.cpp`，析构不碰上下文的表。
+- `GetManagerByGuid` 查这张表，没有的给 NULL（`CKContext.cpp` `GetManagerByGuid`）。**有一点和 CK 不同**：导出构建的表里还有 reCK2 没有的管理器（CK2 自己的对象、行为、时间、消息、属性、路径管理器，插件的渲染、声音等管理器），问它们时 CK 给管理器，reCK2 给 NULL，块会悄悄走“没有管理器”的分支。所以每加一个块的行，都要照它的源码写明它问哪些管理器，表里没有就由门挡下。只读声明里的 `NeedManager` 不够：TT_Timer、TT Get Time 不声明就问 TT 时间管理器（`Timer.cpp`、`GetTime.cpp`）。
+- Ballanced 的输入管理器源码是第五份外部输入（`RECK2_INPUTMANAGER_DIR`，n2-world.md 要用户定的第 8 条），一行都不编：`Parameters.cpp` 登记 Key Event 读的 Keyboard Key 类型，那一行类型和 Key Event 一起来。导出构建的这个类型由 `null_managers.cpp` 登记，GUID、父类型（整数）、大小（4 字节）相同，字符串函数是另一个。
 
 **激活账本（W14）。** 只做 TT Extra 碰到的：`CKContext::GetCurrentScene`；`CKScene::Activate` / `DeActivate` 对脚本走 `ActivateScript`、对行为对象走 `ActivateBeObject`（`CKScene.cpp`），在返回之前对脚本的每个子行为同步调 `ACTIVATESCRIPT` / `DEACTIVATESCRIPT` 回调（W14 实现 `CallSubBehaviorsCallbackFunction`），条件照源码：
 - `ActivateScript`：只对 `CKBEHAVIORTYPE_SCRIPT`、只在场景里有它的描述时做事。不是当前场景只改描述的活跃位。当前场景里激活：所有者在当前场景活跃（或是关卡）时 `AddObjectNextFrame(所有者)`，标志加 `ACTIVATENEXTFRAME`（带重置再加 `RESETNEXTFRAME`）、去 `DEACTIVATENEXTFRAME`，这些每次都做；只有描述原来不活跃时才置活跃位并调回调。停用对称：标志加 `DEACTIVATENEXTFRAME`、去另两位，只有原来活跃时才清位并调回调。
@@ -583,7 +586,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 **浮点。**
 - 状态库这边的矩阵、包围盒、相交运算都经一个单元，**世界算术接缝**（暂名 `world_math.cpp`）：只按名字调用钉住的 VxMath 函数和内联，用导出构建的编译选项编（不许 FMA，同样的浮点开关）。手抄的式子只有上面那一处逆矩阵平移补丁。
 - 接缝不覆盖块和插件单元里编进去的 VxMath 内联（`Vx3DMatrixFromRotation`、`Magnitude`、`VxOBB` 的构造……），也不覆盖 C 运行库的 `powf`、`cosf`、`sinf`：块自己的浮点代码原样和块一起编。以后的 x87 变体要换**所有外来单元**的 VxMath 和这些运行库函数，接缝只保证状态库这边不用再改。用 C 运行库超越函数的块，逐位只对导出构建的那个运行库成立。
-- 接缝是 `include/reck2/ck/world_math.hpp` 和 `src/ck/world_math.cpp`；它用的矩阵函数（`Vx3DMultiplyMatrix`、`Vx3DInverseMatrix`、`Vx3DMultiplyMatrixVector` 和它们的 SSE 分支）全是 `VxMatrix.inl` 的头文件内联，不用编 VxMath 的源文件。导出构建（W4 核对过它的 CMake 缓存和编译命令）：VxMath 静态库（`VX_LIB`），`VXMATH_SIMD_LEVEL` AUTO 落到 SSE2、NATIVE；渲染引擎的单元 MSVC x64 RelWithDebInfo（`/O2 /Ob1`），没有 `VX_SIMD_NONE`，所以 `VX_SIMD_SSE` 由 x64 定义，走 SSE 分支。接缝的单元是 `reck2_ck` 的，和它的编译选项相同（GCC、Clang 上 `-ffp-contract=off`）。
+- 接缝是 `include/reck2/ck/world_math.hpp` 和 `src/ck/world_math.cpp`；它用的矩阵函数（`Vx3DMultiplyMatrix`、`Vx3DInverseMatrix`、`Vx3DMultiplyMatrixVector` 和它们的 SSE 分支）全是 `VxMatrix.inl` 的头文件内联，盒的变换（`VxBbox::TransformFrom`）和 `VxOBB` 的构造也是；只有 `VxIntersect::OBBOBB` 在 `VxIntersect_BoxBox.cpp` 里，它链接还要另外四个 `VxIntersect_*.cpp`（分派表的重建函数）和 `VxVector.cpp`，都原样编进外来源码库。导出构建（W4 核对过它的 CMake 缓存和编译命令）：VxMath 静态库（`VX_LIB`），`VXMATH_SIMD_LEVEL` AUTO 落到 SSE2、NATIVE；渲染引擎的单元 MSVC x64 RelWithDebInfo（`/O2 /Ob1`），没有 `VX_SIMD_NONE`，所以 `VX_SIMD_SSE` 由 x64 定义，走 SSE 分支。接缝的单元是 `reck2_ck` 的，和它的编译选项相同（GCC、Clang 上 `-ffp-contract=off`）。
 - 接缝导出一个编译期常量“这次构建走 SSE 分支”（`VX_SIMD_SSE` 有没有定义，`world_math::sse_branch`；`world_test` 断言 x86-64 构建走它）：标量和 SSE 的求逆算术不逐位相同（`VxMatrix.inl` 两个分支），所以没走 SSE 分支的构建（非 x86、x87）照常编过，但带世界需求位的块在门里挡下（门原因“算术分支不同”），不悄悄出差（常量 W4，门 W11）。
 
 **喂和拥有。** 每一族在重放里的两种检查方式（一个开关）：

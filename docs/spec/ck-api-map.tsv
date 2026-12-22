@@ -275,7 +275,7 @@ CKParameterOut	CKParameterOut	CKContext *Context, CKSTRING name = NULL	other	han
 CKParameterLocal	CKParameterLocal	CKContext *Context, CKSTRING name = NULL, int type = -1	other	handle of a local parameter entry (Context::param)
 CKContext	GetParameterManager		sread	the context's parameter manager
 CKContext	OutputToConsole	CKSTRING str, CKBOOL bBeep = TRUE	other	nothing without an interface callback (none in reCK2)
-CKParameterManager	CKParameterManager	CKContext *Context	other	type records made from the VM's registry, CK's own types (src/ck/types.cpp)
+CKParameterManager	CKParameterManager	CKContext *Context	other	type records made from the VM's registry, CK's own types (src/ck/types.cpp); registers itself in the context's manager table (W6), as CKParameterManager.cpp's constructor does
 CKParameterManager	ParameterGuidToType	CKGUID guid	sread	value::TypeRegistry::index_of
 CKParameterManager	IsDerivedFrom	CKGUID guid1, CKGUID parent	sread	value::TypeRegistry::is_derived_from
 CKParameterManager	IsDerivedFrom	CKParameterType child, CKParameterType parent	sread	value::TypeRegistry::is_derived_from
@@ -305,8 +305,8 @@ CKBeObject	IsInGroup	CKGroup *group	read	fatal (W5): no listed block calls it
 CKMessage	GetMsgType		sread	header inline m_MessageType of a message the replay gave (H9)
 CKContext	GetObject	CK_ID ObjID	read	world.obj (W3): CK_ID 0 is always NULL, needs no record and is never unknown (ids are assigned from 1, slot 0 never holds an object: CKObjectManager.cpp RegisterObject, GetObject); otherwise a script entry's handle (fatal for an entry without a handle class, an IO or a link: CK gives the object, NULL would say it does not exist); else the world area: known gives its handle, known absent gives NULL, unknown is fatal (the gate refuses such calls first; load callbacks outside the gate: graph-bytecode.md 8.6); CK gives NULL only for an object that does not exist (CKContext::GetObject only forwards to CKObjectManager::GetObject, which returns m_Objects[id])
 CKContext	GetCurrentScene		read	world.scene (W14)
-CKContext	GetManagerByGuid	CKGUID guid	read	world.managers (W6): the VM's registered manager of the GUID, NULL when none (CKContext.cpp GetManagerByGuid)
-CKContext	RegisterNewManager	CKBaseManager *manager	other	world.managers (W6): inserts into the VM's manager table; a GUID already there keeps the first and returns CKERR_ALREADYPRESENT (CK also lists the new one as inactive); CK's sorted-list rebuild and OnCKInit on register are not done (CKContext.cpp RegisterNewManager)
+CKContext	GetManagerByGuid	CKGUID guid	read	managers (W6): the manager of the GUID in the context's table (reck2::ck::Context, one per VM; src/ck/managers.cpp), NULL when it has none (CKContext.cpp GetManagerByGuid looks up m_ManagerTable); unlike CK, NULL also for a manager the trace build has but reCK2 lacks, so each block row must name the managers its source asks for (graph-bytecode.md 8.6)
+CKContext	RegisterNewManager	CKBaseManager *manager	other	managers (W6): inserts into the context's manager table (one per VM; src/ck/managers.cpp); NULL gives CKERR_INVALIDPARAMETER; a GUID already there keeps the first and returns CKERR_ALREADYPRESENT (CK also lists the new one as inactive); CK's sorted-list rebuild and OnCKInit on register are not done (CKContext.cpp RegisterNewManager)
 CKContext	OutputToConsoleEx	CKSTRING format, ...	other	fatal (exists); when TT Extra runs (W15) the same as OutputToConsole: nothing without an interface callback
 (global)	CKGetObject	CKContext *iCtx, CK_ID iID	read	CKContext::GetObject (world.obj, W3); its only listed caller, 2D Text's render callback, is not built
 (global)	CKIsChildClassOf	CK_CLASSID child, CK_CLASSID parent	sread	fatal (exists): no context to reach a VM's class table and no caller in W3; the class table when a caller comes (CKGlobals.cpp CKIsChildClassOf)
@@ -340,18 +340,18 @@ CK3dEntity	GetChild	int pos	read	world.ent (W4): handle of the child at pos in c
 CK3dEntity	SetWorldMatrix	const VxMatrix &Mat, CKBOOL KeepChildren = FALSE	write	fatal (W4): no listed block calls it; physics writes back through it and arrives as an outside write record; N6 makes it real for physics
 CK3dEntity	SetLocalMatrix	const VxMatrix &Mat, CKBOOL KeepChildren = FALSE	write	fatal (W4): no listed block calls it
 CK3dEntity	GetMoveableFlags		read	fatal (W4): no listed block reads the moveable flags (grep of the block sources)
-CK3dEntity	GetCurrentMesh		read	world.ent (W7): handle of the current mesh CK_ID; the box gate reads the record; its only listed block caller, Physicalize's attach callback, is not built
+CK3dEntity	GetCurrentMesh		read	fatal (W7): no built caller (Physicalize's attach callback is not built); the box gate reads the mesh CK_ID in the entity record, and a mesh has no handle class
 CK3dEntity	GetBoundingBox	CKBOOL Local = FALSE	ptr+write	world.ent (W7): a cache-filling read: UpdateBox (graph-bytecode.md 8.6), then a const reference to the local or world box, address fixed for the record's life, value valid until the next box update
 CK3dEntity	GetHierarchicalBox	CKBOOL Local = FALSE	ptr+write	fatal (W7): merges the scene graph's child boxes; the Box Box gate requires hierarchy flag 0
 CK3dEntity	GetBaryCenter	VxVector *Pos	write	fatal (W4): Proximity's barycentre path only, which the gate keeps off; needs mesh data
 CK3dEntity	Show	CK_OBJECT_SHOWOPTION show = CKSHOW	write	world.ent (W4): CKObject::Show on the object flags, then the moveable VISIBLE / HIERARCHICALHIDE bits (render engine RCK3dEntity::Show, graph-bytecode.md 8.6); the scene-graph notice is render-only
-CKCharacter	GetRootBodyPart		read	fatal (W7): Box Box on a character is refused by the gate (class from the object row)
-CKInputManager	IsKeyDown	CKDWORD iKey, CKDWORD *oStamp = NULL	read	world.key (W6): KS_PRESSED in the key's byte fed before the call (feed only); a non-NULL oStamp is fatal (Key Event passes none)
-CKCollisionManager	BoxBoxIntersection	CK3dEntity *ent1, CKBOOL hiera1, CKBOOL local1, CK3dEntity *ent2, CKBOOL hiera2, CKBOOL local2	write	world.ent (W7): reCK2's collision subset under the collision manager GUID; with local1 = local2 = TRUE (Box Box) GetWorldMatrix and GetBoundingBox(TRUE) of both, then VxIntersect::OBBOBB (Collision/CKCollisionManager_AdvancedIntersectionFunctions.cpp); characters and hierarchy flags gated; every other member fatal
-CKBaseManager	CKBaseManager	CKContext *Context, CKGUID guid, CKSTRING Name	other	world.managers (W6): constructor and destructor as CKBaseManager.cpp; reCK2 has no sorted manager lists
+CKCharacter	GetRootBodyPart		read	not reached (W7): Box Box on a character is refused by the gate (class from the object row), and a character has no handle class: asking for its handle is fatal
+CKInputManager	IsKeyDown	CKDWORD iKey, CKDWORD *oStamp = NULL	read	world.key (W6): FALSE for a key code of 256 or more (the headless trace build's input manager, BallanceMMO null_managers.cpp null_input_manager::IsKeyDown); else KS_PRESSED in the key's byte fed before the call (feed only); a key without a fed byte is fatal (W12's gate is to refuse such calls); a non-NULL oStamp is fatal (Key Event passes none)
+CKCollisionManager	BoxBoxIntersection	CK3dEntity *ent1, CKBOOL hiera1, CKBOOL local1, CK3dEntity *ent2, CKBOOL hiera2, CKBOOL local2	write	world.ent (W7): reCK2's collision subset (src/ck/collision.cpp) under the collision manager GUID; with hiera1 = hiera2 = FALSE and local1 = local2 = TRUE (Box Box without a hierarchy) GetWorldMatrix and GetBoundingBox(TRUE) of both, then VxIntersect::OBBOBB through the seam (Collision/CKCollisionManager_AdvancedIntersectionFunctions.cpp); any other arguments and every other member fatal
+CKBaseManager	CKBaseManager	CKContext *Context, CKGUID guid, CKSTRING Name	other	managers (W6): constructor and destructor as CKBaseManager.cpp (src/ck/managers.cpp); the destructor leaves the context's table alone: reCK2 has no sorted manager lists, and a manager lives as long as its context
 TimeManager	TimeManager	CKContext *ctx	other	world.ttime (W6): TT_Toolbox_RT/TimeManager.cpp compiled as is, one per VM: RegisterNewManager, m_Timing true, m_Time 0
-TimeManager	GetManager	CKContext *context	read	world.managers (W6): GetManagerByGuid(TT_TIME_MANAGER_GUID) (TimeManager.h inline)
-TimeManager	Reset		write	world.ttime (W6): m_Timing = true, m_Time = 0 (TimeManager.h inline); the store owns both fields: written into the manager before a real TT_Timer / TT Get Time call, read back after
+TimeManager	GetManager	CKContext *context	read	managers (W6): GetManagerByGuid(TT_TIME_MANAGER_GUID) (TimeManager.h inline)
+TimeManager	Reset		write	world.ttime (W6): m_Timing = true, m_Time = 0 (TimeManager.h inline); the store owns both fields (default true, 0: the constructor's): written into the manager before every block call (Context::kernel; W12 may narrow it to TT_Timer and TT Get Time), read back after
 TimeManager	Pause		write	world.ttime (W6): m_Timing = false
 TimeManager	Play		write	world.ttime (W6): m_Timing = true
 TimeManager	Now		read	world.ttime (W6): m_Time
@@ -362,7 +362,7 @@ TimeManager	Elapse	float delta	write	world.ttime (W6): m_Time += delta only whil
 (VxMath)	SquareMagnitude	const VxVector &v	other	compiled with the block (header inline); no state
 (VxMath)	VxVector::Normalize		other	compiled with the block (header inline); no state
 (VxMath)	VxVector::Set	float x, float y, float z	other	compiled with the block (header inline); no state
-(VxMath)	VxIntersect::OBBOBB	const VxOBB &box1, const VxOBB &box2	other	out of line behind VxMath's dispatch table, called by the collision subset (VxOBB built inline from box and matrix); which table (scalar or SIMD) W7 settles from the export build's link mode
+(VxMath)	VxIntersect::OBBOBB	const VxOBB &box1, const VxOBB &box2	other	out of line behind VxMath's dispatch table, called by the collision subset through the world arithmetic seam (VxOBB built inline from box and matrix); the scalar table, as in the export build, whose static VxMath never rebuilds it (graph-bytecode.md 8.6)
 CKIpionManager	GetManager	CKContext *context	read	not built: Physicalize stays on its record in N2 (physics interface: graph-bytecode.md 8.6, N6)
 CKIpionManager	GetEnvironment		read	not built: Physicalize stays on its record in N2
 CKIpionManager	GetPhysicsObject	CK3dEntity *entity, CKBOOL logging = FALSE	read	not built: Physicalize stays on its record in N2

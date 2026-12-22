@@ -84,6 +84,19 @@
 // The frame time blocks read (CKBehaviorContext::DeltaTime) is the
 // interpreter's (Interpreter::set_delta_time), written into the shared
 // behaviour context before every block call; no clock is read.
+//
+// The managers (graph-bytecode.md 8.6; n2-world.md W6, W7): one table per
+// context, by GUID (CKContext::RegisterNewManager, GetManagerByGuid), which
+// every manager joins when it is made, as in CK. The context makes the
+// parameter manager, the TT Toolbox time manager (the pinned TimeManager.cpp),
+// an input manager that only answers IsKeyDown, from the key bytes fed into
+// the world area, and a collision manager that only answers
+// BoxBoxIntersection; in CK the plug-ins make the last three when the context
+// starts. The time manager's two fields are the store's (state::TtTime):
+// kernel writes them into the manager before every block call and reads them
+// back after, so the manager is never their owner. Only TT_Timer and TT Get
+// Time touch it, and neither calls another block, so a nested call cannot
+// write back a stale pair.
 
 #include <cstddef>
 #include <cstdint>
@@ -101,6 +114,10 @@
 #include "reck2/vm/vm.hpp"
 
 namespace reck2::ck {
+
+class CollisionManager;
+class InputManager;
+class TtTimeManager;
 
 class Context : public CKContext {
 public:
@@ -229,6 +246,12 @@ public:
     // gives CKBR_GENERICERROR, as CK does for a block without a function.
     interp::KernelFn kernel(CKBEHAVIORFCT function);
 
+    // The manager table (see the head comment): CKContext::RegisterNewManager
+    // after its NULL check (false, and the table keeps the first, for a GUID
+    // already there) and GetManagerByGuid (nullptr for none).
+    bool add_manager(CKBaseManager& manager);
+    CKBaseManager* manager(CKGUID guid) const;
+
 private:
     vm::Object* row_of(program::Ref entry);
     CKObject* handle(program::Ref entry);       // made if missing
@@ -260,6 +283,10 @@ private:
     std::vector<OperationType> operation_types_;                // by code
     std::map<std::uint32_t, CK_PARAMETEROPERATION> operations_;  // registry number -> the CK function
     std::map<CK_ID, WorldHandleSlot> world_;  // by CK_ID
+    std::map<CKGUID, CKBaseManager*> managers_;  // by GUID; none owned
+    std::unique_ptr<TtTimeManager> tt_time_;
+    std::unique_ptr<InputManager> input_;
+    std::unique_ptr<CollisionManager> collision_;
 };
 
 // The reCK2 context behind a CKContext (see the head comment).

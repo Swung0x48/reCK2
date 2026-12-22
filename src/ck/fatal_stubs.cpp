@@ -1,17 +1,20 @@
 // FatalStubs (docs/impl/n1-handles.md, the rules of the round): CK functions
 // the link needs that no step implements yet. Each one reports its name and
 // ends the process; none returns. A step that implements one moves it out of
-// this file. Today these are virtual functions of the handle classes, which a
-// vtable needs in every slot (the 3D entity's among them), the members the
-// compiled blocks call only from callbacks this round does not send, and the
-// world the operation library reaches (H8). reck2::ck::fatal is the same
-// end for a call the library cannot answer as CK would (handles.hpp).
+// this file. Today these are virtual functions of the handle classes and of
+// the input and collision managers, which a vtable needs in every slot (the
+// 3D entity's among them), the members the compiled blocks call only from
+// callbacks this round does not send, and the world the operation library
+// reaches (H8).
+// reck2::ck::fatal is the same end for a call the library cannot answer as
+// CK would (handles.hpp).
 
 #include <cstdio>
 #include <cstdlib>
 
 #include "CKAll.h"
 #include "handles.hpp"
+#include "managers.hpp"
 
 namespace reck2::ck {
 
@@ -195,13 +198,66 @@ CKSkin* EntityHandle::CreateSkin() { fatal_stub("CK3dEntity::CreateSkin"); }
 CKBOOL EntityHandle::DestroySkin() { fatal_stub("CK3dEntity::DestroySkin"); }
 CKBOOL EntityHandle::UpdateSkin() { fatal_stub("CK3dEntity::UpdateSkin"); }
 CKSkin* EntityHandle::GetSkin() const { fatal_stub("CK3dEntity::GetSkin"); }
-void EntityHandle::UpdateBox(CKBOOL) { fatal_stub("CK3dEntity::UpdateBox"); }
 CKBOOL EntityHandle::SetBoundingBox(const VxBbox*, CKBOOL) { fatal_stub("CK3dEntity::SetBoundingBox"); }
 CKBOOL EntityHandle::GetBaryCenter(VxVector*) { fatal_stub("CK3dEntity::GetBaryCenter"); }
 float EntityHandle::GetRadius() { fatal_stub("CK3dEntity::GetRadius"); }
 const VxMatrix& EntityHandle::GetLastFrameMatrix() const { fatal_stub("CK3dEntity::GetLastFrameMatrix"); }
-const VxBbox& EntityHandle::GetBoundingBox(CKBOOL) { fatal_stub("CK3dEntity::GetBoundingBox"); }
 const VxBbox& EntityHandle::GetHierarchicalBox(CKBOOL) { fatal_stub("CK3dEntity::GetHierarchicalBox"); }
+
+// reCK2's input manager (managers.hpp): every member of CKInputManager but
+// IsKeyDown, the one a listed block calls (Key Event).
+using reck2::ck::InputManager;
+void InputManager::EnableKeyboardRepetition(CKBOOL) { fatal_stub("CKInputManager::EnableKeyboardRepetition"); }
+CKBOOL InputManager::IsKeyboardRepetitionEnabled() { fatal_stub("CKInputManager::IsKeyboardRepetitionEnabled"); }
+CKBOOL InputManager::IsKeyUp(CKDWORD) { fatal_stub("CKInputManager::IsKeyUp"); }
+CKBOOL InputManager::IsKeyToggled(CKDWORD, CKDWORD*) { fatal_stub("CKInputManager::IsKeyToggled"); }
+int InputManager::GetKeyName(CKDWORD, char*) { fatal_stub("CKInputManager::GetKeyName"); }
+CKDWORD InputManager::GetKeyFromName(CKSTRING) { fatal_stub("CKInputManager::GetKeyFromName"); }
+unsigned char* InputManager::GetKeyboardState() { fatal_stub("CKInputManager::GetKeyboardState"); }
+CKBOOL InputManager::IsKeyboardAttached() { fatal_stub("CKInputManager::IsKeyboardAttached"); }
+int InputManager::GetNumberOfKeyInBuffer() { fatal_stub("CKInputManager::GetNumberOfKeyInBuffer"); }
+int InputManager::GetKeyFromBuffer(int, CKDWORD&, CKDWORD*) { fatal_stub("CKInputManager::GetKeyFromBuffer"); }
+CKBOOL InputManager::IsMouseButtonDown(CK_MOUSEBUTTON) { fatal_stub("CKInputManager::IsMouseButtonDown"); }
+CKBOOL InputManager::IsMouseClicked(CK_MOUSEBUTTON) { fatal_stub("CKInputManager::IsMouseClicked"); }
+CKBOOL InputManager::IsMouseToggled(CK_MOUSEBUTTON) { fatal_stub("CKInputManager::IsMouseToggled"); }
+void InputManager::GetMouseButtonsState(CKBYTE[4]) { fatal_stub("CKInputManager::GetMouseButtonsState"); }
+void InputManager::GetMousePosition(Vx2DVector&, CKBOOL) { fatal_stub("CKInputManager::GetMousePosition"); }
+void InputManager::GetMouseRelativePosition(VxVector&) { fatal_stub("CKInputManager::GetMouseRelativePosition"); }
+CKBOOL InputManager::IsMouseAttached() { fatal_stub("CKInputManager::IsMouseAttached"); }
+CKBOOL InputManager::IsJoystickAttached(int) { fatal_stub("CKInputManager::IsJoystickAttached"); }
+void InputManager::GetJoystickPosition(int, VxVector*) { fatal_stub("CKInputManager::GetJoystickPosition"); }
+void InputManager::GetJoystickRotation(int, VxVector*) { fatal_stub("CKInputManager::GetJoystickRotation"); }
+void InputManager::GetJoystickSliders(int, Vx2DVector*) { fatal_stub("CKInputManager::GetJoystickSliders"); }
+void InputManager::GetJoystickPointOfViewAngle(int, float*) { fatal_stub("CKInputManager::GetJoystickPointOfViewAngle"); }
+CKDWORD InputManager::GetJoystickButtonsState(int) { fatal_stub("CKInputManager::GetJoystickButtonsState"); }
+CKBOOL InputManager::IsJoystickButtonDown(int, int) { fatal_stub("CKInputManager::IsJoystickButtonDown"); }
+void InputManager::Pause(CKBOOL) { fatal_stub("CKInputManager::Pause"); }
+void InputManager::ShowCursor(CKBOOL) { fatal_stub("CKInputManager::ShowCursor"); }
+CKBOOL InputManager::GetCursorVisibility() { fatal_stub("CKInputManager::GetCursorVisibility"); }
+VXCURSOR_POINTER InputManager::GetSystemCursor() { fatal_stub("CKInputManager::GetSystemCursor"); }
+void InputManager::SetSystemCursor(VXCURSOR_POINTER) { fatal_stub("CKInputManager::SetSystemCursor"); }
+
+// reCK2's collision manager (managers.hpp): every member of
+// CKCollisionManager but BoxBoxIntersection, the one a listed block calls.
+using reck2::ck::CollisionManager;
+void CollisionManager::AddObstacle(CK3dEntity*, CKBOOL, CK_GEOMETRICPRECISION, CKBOOL) { fatal_stub("CKCollisionManager::AddObstacle"); }
+int CollisionManager::AddObstaclesByName(CKLevel*, CKSTRING, CKBOOL, CK_GEOMETRICPRECISION, CKBOOL) { fatal_stub("CKCollisionManager::AddObstaclesByName"); }
+void CollisionManager::RemoveObstacle(CK3dEntity*) { fatal_stub("CKCollisionManager::RemoveObstacle"); }
+void CollisionManager::RemoveAllObstacles(CKBOOL) { fatal_stub("CKCollisionManager::RemoveAllObstacles"); }
+CKBOOL CollisionManager::IsObstacle(CK3dEntity*, CKBOOL) { fatal_stub("CKCollisionManager::IsObstacle"); }
+int CollisionManager::GetFixedObstacleCount(CKBOOL) { fatal_stub("CKCollisionManager::GetFixedObstacleCount"); }
+CK3dEntity* CollisionManager::GetFixedObstacle(int, CKBOOL) { fatal_stub("CKCollisionManager::GetFixedObstacle"); }
+int CollisionManager::GetMovingObstacleCount(CKBOOL) { fatal_stub("CKCollisionManager::GetMovingObstacleCount"); }
+CK3dEntity* CollisionManager::GetMovingObstacle(int, CKBOOL) { fatal_stub("CKCollisionManager::GetMovingObstacle"); }
+int CollisionManager::GetObstacleCount(CKBOOL) { fatal_stub("CKCollisionManager::GetObstacleCount"); }
+CK3dEntity* CollisionManager::GetObstacle(int, CKBOOL) { fatal_stub("CKCollisionManager::GetObstacle"); }
+CKBOOL CollisionManager::DetectCollision(CK3dEntity*, CK_GEOMETRICPRECISION, int, int, CK_IMPACTINFO, ImpactDesc*) { fatal_stub("CKCollisionManager::DetectCollision"); }
+CKBOOL CollisionManager::ObstacleBetween(const VxVector&, const VxVector&, float, float) { fatal_stub("CKCollisionManager::ObstacleBetween"); }
+CKBOOL CollisionManager::BoxFaceIntersection(CK3dEntity*, CKBOOL, CKBOOL, CK3dEntity*) { fatal_stub("CKCollisionManager::BoxFaceIntersection"); }
+CKBOOL CollisionManager::FaceFaceIntersection(CK3dEntity*, CK3dEntity*) { fatal_stub("CKCollisionManager::FaceFaceIntersection"); }
+CKBOOL CollisionManager::IsInCollision(CK3dEntity*, CK_GEOMETRICPRECISION, CK3dEntity*, CK_GEOMETRICPRECISION) { fatal_stub("CKCollisionManager::IsInCollision"); }
+CK3dEntity* CollisionManager::IsInCollisionWithHierarchy(CK3dEntity*, CK_GEOMETRICPRECISION, CK3dEntity*, CK_GEOMETRICPRECISION) { fatal_stub("CKCollisionManager::IsInCollisionWithHierarchy"); }
+CKBOOL CollisionManager::IsHierarchyInCollisionWithHierarchy(CK3dEntity*, CK_GEOMETRICPRECISION, CK3dEntity*, CK_GEOMETRICPRECISION, CK3dEntity**, CK3dEntity**) { fatal_stub("CKCollisionManager::IsHierarchyInCollisionWithHierarchy"); }
 
 // CKParameterIn
 void CKParameterIn::PreSave(CKFile*, CKDWORD) { fatal_stub("CKParameterIn::PreSave"); }

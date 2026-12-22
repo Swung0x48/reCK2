@@ -20,9 +20,9 @@ namespace {
 
 // Round to nearest, every exception masked (an unmasked underflow or overflow
 // would rebias the exponent), 80-bit precision. The handlers force 80 bits for
-// the eight transcendentals whatever the precision control; fprem, fprem1 and
-// fscale take the caller's control word but round with a literal 80
-// themselves, so for them the precision field is never read either.
+// the eight transcendentals whatever the precision control; fprem and fprem1
+// take the caller's control word but round with a literal 80 themselves, so
+// for them the precision field is never read either.
 softfloat_status_t status() {
     softfloat_status_t s{};
     s.softfloat_roundingMode = softfloat_round_near_even;
@@ -137,12 +137,6 @@ uint16_t reck2_x87_fprem(reck2_x87_f80 x, reck2_x87_f80 y, reck2_x87_f80* r) {
 
 uint16_t reck2_x87_fprem1(reck2_x87_f80 x, reck2_x87_f80 y, reck2_x87_f80* r) {
     return remainder(floatx80_ieee754_remainder, x, y, r);
-}
-
-uint16_t reck2_x87_fscale(reck2_x87_f80 x, reck2_x87_f80 y, reck2_x87_f80* r) {
-    softfloat_status_t s = status();
-    *r = out(extF80_scale(in(x), in(y), &s));
-    return c1(s);
 }
 
 }  // extern "C"

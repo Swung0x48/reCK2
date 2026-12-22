@@ -4,7 +4,7 @@
 
 ## 语言和依赖
 
-- C++20。标准库之外没有依赖；要加依赖先问。唯一记录在案的例外：x87 超越函数指令用 Bochs 的文件，放在 `third_party/bochs-fpu/`，按各文件原来的许可证，单独编成共享库 `reck2_bochs_fpu`，reCK2 只经过 `third_party/bochs-fpu/glue/reck2_x87_trans.h` 调用（项目所有者 2026-12-21 定；许可证和来源见那里的 `README.md`、`UPSTREAM`）。
+- C++20。标准库之外没有依赖；要加依赖先问。记录在案的例外有两个，都和 x87 有关：算术用 doyaGu 的 libx87（MIT，`third_party/libx87/`，静态链接进 `reck2`）；超越函数指令用 Bochs 的文件，放在 `third_party/bochs-fpu/`，按各文件原来的许可证，单独编成共享库 `reck2_bochs_fpu`，reCK2 只经过 `third_party/bochs-fpu/glue/reck2_x87_trans.h` 调用（项目所有者 2026-12-21 定；许可证和来源见那里的 `README.md`、`UPSTREAM`）。
 - 库本身不抛异常，不用 RTTI。失败用返回值表达（`bool`、`std::optional`、小的结果类型），调用者必须能处理。
 - 能在 MSVC、GCC、Clang 上以严格警告、零警告编过；Windows x64、Linux x64、Linux ARM64、macOS ARM64 都是目标平台，不写只在一个平台成立的代码。
 
@@ -22,14 +22,15 @@
 - **整数宽度写明**（`std::uint32_t` 等）；写进文件或参与哈希的东西不依赖字节序以外的平台差异，字节序按小端写死。
 - **按项目而定的规则写成表项加具名函数**，不在调用处写特例。
 - **CK 的每条语义都要有出处。** 实现 CK 行为的函数，注释里写 `ck-scheduling.md` 的小节或 Ballanced 的文件和函数名。
-- 不整段照搬别的项目的代码（上面那个例外除外：`third_party/bochs-fpu/bochs/` 下的文件逐字节保持上游的样子，不改，不开 reCK2 的警告）。Ballanced（MIT）和它的 CK2（Apache-2.0）可以读来弄清行为；ballance-tas 没有许可证，不读它的代码。
+- **doyaGu 的仓库里有能直接用的，就直接用，不重写**（用户 2026-12-22 定；CK2、VxMath、CKBuildingBlocks、physics_RT、libx87、libnmo 等）。写新的一块之前先查那里的活跃分支（多数是 `sdl`，不是默认分支）。按固定提交在构建时拉取，或者带着原许可声明放进 `third_party/`；声称和原版一致的，接入前先用我们的对照（原版 DLL、硬件向量、轨迹）验一遍，验不过的函数，在他的代码里修好，提 PR 给他的 `sdl` 分支（用户 2026-12-22 定），一个问题一个 PR，带测试；合并之前，固定提交指到我们 fork 的修复分支。只有不适合放进上游的才在 reCK2 里写。用上一个新的库，就在同一个提交里把它写进 README 的“致谢”。
+- 其他项目的代码不整段照搬。`third_party/` 下的文件逐字节保持上游的样子，不改，不开 reCK2 的警告。ballance-tas 没有许可证，不读它的代码。
 
 ## CK 的把手层（第二轮 H3 起）
 
 `src/ck/` 和用到它的测试、工具，有这几条例外和补充（依据 [`n1-handles.md`](n1-handles.md)）：
 
 - CK 的类用 Ballanced 头文件自己的声明，在全局命名空间；`src/ck/` 给它们的成员函数写定义。reCK2 自己要存的东西放在派生类里（`reck2::ck::Context` 从 `CKContext` 派生），头文件里的类不加成员。头文件声明成可变静态成员的 `m_ClassID`，在这里用常量初始化，之后不写。
-- CK 的头文件、积木块源码、VxMath 源码、运算库是构建时的外部输入，放在默认关闭的选项 `RECK2_CK` 后面；不给路径就按固定提交拉取，不拷进仓库。选项关着时构建和以前完全一样。
+- CK 的头文件、积木块源码、VxMath 源码、运算库、输入管理器源码是构建时的外部输入，放在默认关闭的选项 `RECK2_CK` 后面；不给路径就按固定提交拉取，不拷进仓库。选项关着时构建和以前完全一样。
 - 外面的源码用自己的目标，用导出轨迹那次构建的编译选项，不开 reCK2 的警告；头文件按外部头文件包含。凡是包含 Ballanced 头文件的编译单元（外面的源码、`src/ck/`、用它的测试和工具）都不带改变头文件内容的选项：MSVC 上不给 `/Zc:__cplusplus`（有一条强制包含的检查），也不给 `/utf-8`（`/permissive-` 已由 `/std:c++20` 带上）；警告用 `reck2_ck_warnings`。
 - 要写头文件里受保护字段的把手（参数的 `m_Owner`、`m_ParamType`、来源），对象的类是头文件类的最终派生类（`src/ck/handles.hpp`），不加成员、不加虚函数，块看到的布局不变。
 - 还没实现、但链接需要的 CK 函数都在 `src/ck/fatal_stubs.cpp`：报告名字后终止进程。这是库里唯一允许终止的地方；实现一个就把它移出去。同一个文件里的 `reck2::ck::fatal` 是另一种终止：一个 CK 调用 reCK2 没法像 CK 那样回答时（比如没有世界记录的 `CK_ID`），在这里报告原因后结束。

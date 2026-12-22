@@ -1,10 +1,36 @@
 # reCK2
 
-对 Virtools `CK2.dll` 的重新实现，目标是 Ballance：保留全部 CK API（源码级），内部换成“图字节码 + 状态库 + VM + JIT”，行为和原版逐位一致。
+对 Virtools `CK2.dll`（行为引擎）的重新实现，目标是 Ballance：保留全部 CK API（源码级），把脚本的行为图编译了再执行，行为和原版逐位一致。
 
-A reimplementation of the Virtools CK2 runtime for Ballance: every CK API kept at source level, with behaviour graphs held as an editable bytecode, a new state store underneath, and a tiered VM (faithful interpreter, lean interpreter, JIT) that must stay bit-exact with the original game.
+A reimplementation of the Virtools CK2 behaviour engine for Ballance. It aims to keep every CK API at source level, to compile behaviour graphs instead of walking them, and to stay bit-exact with the original game.
 
-**现在的状态：刚开始实现。** 第一轮做核心库，分步计划在 [`docs/impl/n1-core.md`](docs/impl/n1-core.md)；目前有构建和测试的骨架，图字节码的程序部分和编辑操作（S2、S3），以及它的编码（S4：二进制、文本转储、哈希，命令行工具 `reck2-dump`）。仓库里另有设计文档、规格草稿、调研笔记、实测结果，以及在 Ballanced 上做的原型和测量脚本。
+## 它是什么
+
+Ballance 的玩法逻辑写成 Virtools 的行为图：一个个积木块，用链接和参数连起来。原版的 `CK2.dll` 每一帧沿着图走一遍，决定哪些块该跑。reCK2 换掉的是这一层：
+
+```mermaid
+flowchart LR
+  G["行为图"] --> B["图字节码<br/>程序，可以随时编辑"]
+  A["CK API<br/>mod 和积木块"] --> B
+  A --> S["状态库<br/>脚本和世界的状态"]
+  B --> V["VM"]
+  V <--> S
+```
+
+- **图字节码**：行为图的内部表示。用 CK API 改图，就是改字节码。
+- **状态库**：脚本执行会变的状态集中存放，和程序分开，可以整份拷贝、比较、恢复。
+- **VM**：设计成分档执行，各档的结果必须完全相同：
+  - 忠实解释：按 CK 的调度规则一步步走，是其它档的对照标准；
+  - 精简码：把图按进入时的状态编译成直路，省掉调度；
+  - JIT：把精简码变成机器码。
+- **CK API**：积木块和 mod 的源码照旧用 CK 的类和函数，重新编译即可；和 2002 年的 `CK2.dll` 不是二进制兼容。
+
+验证的办法是对照：在能跑的引擎里把每次脚本执行录成轨迹，再在 reCK2 上重放，逐项比较。
+
+## 用在哪里
+
+- **回放 TAS 记录**：作为 TAS 播放器或 TAS Studio 的后端，快速、逐位一致地跑完一份记录，并支持时间线上的来回跳转和改后重算。
+- **联机碰撞**：在 BallanceMMO 的服务端和客户端里执行玩法逻辑，和物理一起推进、回滚、重算。
 
 ## 构建和测试
 
@@ -20,48 +46,54 @@ ctest --test-dir build --output-on-failure
 
 构建选项 `RECK2_SORT`：CK 用不稳定排序的地方用哪个排序，`original`（默认，和原版一样）或 `stable`。只有 `original` 的构建能和 Ballanced 对照（`reck2-oracle-replay` 在别的取值下拒绝运行）。
 
-构建选项 `RECK2_CK`（默认关）：CK 的把手层 `src/ck/` 和这一轮编进来的积木块（[`docs/impl/n1-handles.md`](docs/impl/n1-handles.md)）。它要四份外部输入：Ballanced 的 CK2（头文件）、VxMath、积木块源码、标准运算库，各用 `RECK2_CK2_DIR`、`RECK2_VXMATH_DIR`、`RECK2_BUILDINGBLOCKS_DIR`、`RECK2_PARAMOPS_DIR` 给一个本地检出的根目录；没给的在配置时按固定提交从 GitHub 拉取（`src/ck/CMakeLists.txt`）。和真实数据的对照只在 MSVC 64 位的 RelWithDebInfo 构建上做。
+构建选项 `RECK2_CK`（默认关）：CK API 那一层（`src/ck/`）和用源码编进来的积木块（[`docs/impl/n1-handles.md`](docs/impl/n1-handles.md)）。它要五份外部输入：Ballanced 的 CK2（头文件）、VxMath、积木块源码、标准运算库、Ballanced 的输入管理器，各用 `RECK2_CK2_DIR`、`RECK2_VXMATH_DIR`、`RECK2_BUILDINGBLOCKS_DIR`、`RECK2_PARAMOPS_DIR`、`RECK2_INPUTMANAGER_DIR` 给一个本地检出的根目录；没给的在配置时按固定提交从 GitHub 拉取（`src/ck/CMakeLists.txt`）。和真实数据的对照只在 MSVC 64 位的 RelWithDebInfo 构建上做。
 
-## 从哪看起
+## 文档
 
-- [`HANDOFF.md`](HANDOFF.md)：做到哪了、已定的决定、还开着的问题、下一步。
-- [`docs/design.md`](docs/design.md)：设计文档（只保留最新的一版；早先的草稿在仓库历史里）。
-- [`docs/measurements/n0/README.md`](docs/measurements/n0/README.md)：第一步普查的结果。
+- [`docs/design.md`](docs/design.md)：设计。先看这一份。
+- [`docs/spec/`](docs/spec)：规格，包括图字节码、精简码、轨迹格式、CK 接口逐个方法的归类、x87 和 SSE 运算、原版 VxMath 的函数。
+- [`docs/impl/`](docs/impl)：分步的实现计划和[代码约定](docs/impl/conventions.md)。
+- [`docs/notes/`](docs/notes)：调研记录，包括 [CK 的调度规则](docs/notes/ck-scheduling.md)。
+- [`docs/measurements/`](docs/measurements)：普查和耗时的实测。
+- [`HANDOFF.md`](HANDOFF.md)：给接手的人的交接说明和已定的决定。
 
 ## 目录
 
 ```
-include/reck2/                    公开头文件
-src/                              库的源码
-tests/                            测试，每个文件是一个由 CTest 运行的程序
-tools/                            命令行工具：reck2-dump；proto-check/ 拿编进来的积木块的声明和轨迹里的实例比；oracle/ 是 Ballanced 里的对照导出器，oracle-replay/ 在 reCK2 上重放它的轨迹（带把手层构建时，编进来的积木块用它们自己的函数真跑）
-.github/workflows/                CI：Windows MSVC、Linux GCC 和 Clang
-docs/
-  design.md                       设计文档
-  spec/                           规格草稿：图字节码、CK 接口逐个方法的归类
-  impl/                           实现的分步计划和代码约定
-  notes/                          调研和原型记录
-    ck-scheduling.md                CK 的调度规则（Ballanced CK2 源码，带文件:行）
-    script-walks-inventory.md       BallanceMMO 现有的脚本遍历和补丁清单
-    ck-static-plan.md               加载时静态执行计划（S1）的记录
-    native-energy-prototype.md      Gameplay_Energy 原生原型（第 1、2 档）
-    compact-energy-poc.md           Gameplay_Energy 手写紧凑帧：结果和拆解
-    server-particle-light.md        服务端粒子轻量更新的记录
-  measurements/                   实测
-    RESULTS.md / COMPARE.md / PROFILE.md / summary2.txt   和 ballance-tas、原版的耗时对比
-    prototype-census/               L1–L13 用到的积木块原型普查（静态）
-    n0/                             运行时普查：每次执行改多少、时间花在哪、原型、改图
-experiments/                      在 Ballanced / BallanceMMO 实验树上做的东西，不是产品代码
-  patches/                          原型和诊断的补丁（对 Ballanced CK2、BuildingBlocks、BallanceMMO）
-  poc/                              手写紧凑帧的源码和核对结果
-  scripts/                          打补丁、构建、跑测量、汇总用的脚本
+include/reck2/    公开头文件
+src/              库的源码
+tests/            测试，由 CTest 运行
+tools/            命令行工具
+  reck2-dump/       看图字节码
+  oracle/           Ballanced 里的轨迹导出器
+  oracle-replay/    在 reCK2 上重放轨迹并比较
+  proto-check/      拿编进来的积木块的声明和轨迹里的实例比
+third_party/      doyaGu 的 libx87，Bochs 的 x87 超越函数
+docs/             文档
+experiments/      在 Ballanced / BallanceMMO 上做的原型和测量脚本，不是产品代码
 ```
 
-`experiments/scripts` 里的脚本带着写死的本机路径（`D:\repos\...`、`C:\Users\USERNAME\...`），是做过什么的记录，换机器要改路径才能跑。运行输出、二进制、公测 journal 不在仓库里。
+`experiments/scripts` 里的脚本带着写死的本机路径，换机器要改了才能跑。运行输出、二进制和公测录像不在仓库里。
+
+## 致谢
+
+reCK2 建立在 [doyaGu](https://github.com/doyaGu) 对 Virtools 和 Ballance 的重建工作上，没有这些项目就没有它。用到的有：
+
+- [Ballanced](https://github.com/doyaGu/Ballanced)（MIT）：能跑起来的 Ballance，轨迹都从它的引擎里录。
+- [CK2](https://github.com/doyaGu/CK2)（Apache-2.0）：行为引擎的源码级重建。CK 的规则以它为准，CK API 层直接用它的头文件。
+- [CKBuildingBlocks](https://github.com/doyaGu/CKBuildingBlocks)（Apache-2.0）：积木块。源码直接编进来跑。
+- [VxMath](https://github.com/doyaGu/VxMath)（Apache-2.0）：数学库，直接编进来用。
+- [libx87](https://github.com/doyaGu/libx87)（MIT）：x87 的加减乘除、开方、取整和存取，源码放在 `third_party/libx87`，直接编进来。
+- [CKParameterOperations](https://github.com/doyaGu/CKParameterOperations)（Apache-2.0）：标准参数运算，直接编进来用。
+- [CKRenderEngine](https://github.com/doyaGu/CKRenderEngine)（Apache-2.0）：实体变换和包围盒的规则来自它。
+- [SdlInputManager](https://github.com/doyaGu/SdlInputManager)（没有许可证文件，代码不编进来）：输入管理器，按键参数类型的登记以它为准。
+
+除 libx87 外，以上按固定提交在构建时拉取或只用来对照，不拷进仓库；其中几个取自 [Swung0x48](https://github.com/Swung0x48) 的 fork。
+
+也感谢 [Bochs](https://github.com/bochs-emu/Bochs) 和 John R. Hauser 的 Berkeley SoftFloat：x87 超越函数来自它们。
 
 ## 相关项目和许可
 
-- [Ballanced](https://github.com/doyaGu/Ballanced)（MIT）及其 CK2、BuildingBlocks（Apache-2.0）：现有的 CK2 源码级重建。`experiments/patches` 里对它们的补丁含有它们的源码片段，按各自的许可使用。
 - [BallanceMMO](https://github.com/Swung0x48/BallanceMMO)（BSD-3-Clause）。
 - [BallanceModLoaderPlus](https://github.com/doyaGu/BallanceModLoaderPlus)：mod 加载器，新的 CK / BML SDK 要对接它。
 - [libnmo](https://github.com/doyaGu/libnmo)（MIT）：`.nmo` 文件读写，计划用作文件前端。
@@ -69,5 +101,6 @@ experiments/                      在 Ballanced / BallanceMMO 实验树上做的
 
 本仓库自己的内容按 BSD 3-Clause 许可，见 [`LICENSE`](LICENSE)。例外：
 
-- `experiments/patches` 里来自其它项目的源码片段仍按它们各自的许可。
+- `experiments/patches` 里的补丁含有 Ballanced 及其 CK2、BuildingBlocks 等项目的源码片段，仍按它们各自的许可。
+- `third_party/libx87/` 是 doyaGu 的 [libx87](https://github.com/doyaGu/libx87)，逐字节不改，按 MIT 许可，见那里的 [`LICENSE`](third_party/libx87/LICENSE) 和 `UPSTREAM`。
 - `third_party/bochs-fpu/bochs/` 是 [Bochs](https://github.com/bochs-emu/Bochs) 的 x87 超越函数文件，逐字节不改，每个文件按它自己的条款：SoftFloat Release 2b 条款、Berkeley SoftFloat 3e 的 BSD-3、LGPL 2 或更新版本；编出的共享库 `reck2_bochs_fpu` 整体按 LGPL 2.1 或更新版本。见那里的 [`README.md`](third_party/bochs-fpu/README.md) 和 `UPSTREAM`。
