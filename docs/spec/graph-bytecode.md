@@ -345,7 +345,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 
 ## 8. 0 档需要的状态
 
-> 0 档是图解释器。用户 2026-12-22 定了图在产品里不执行，它只留在测试里当参照（设计 §2）；本节的“第 0 层接着做”在 `script-goal.md` 第 3 步改代码时一起改。
+> 0 档是图解释器，现在叫参照解释器（`include/reck2/reference/`）。用户 2026-12-22 定了图在产品里不执行，它只有测试和重放工具链接（设计 §2）。
 
 就是 §2 里所有“状态”字段的总和。它和 Ballanced 现在散在各个对象里的内容一一对应，所以 0 档可以逐次调用和没改的 Ballanced 比（设计文档 §10）。实现在 `include/reck2/state/`（第一轮 S5）。
 
@@ -463,12 +463,12 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 
 ### 8.4 0 档：调度器和核函数接口
 
-实现在 `include/reck2/interp/`（第一轮 S7）。调度规则全文在 `../notes/ck-scheduling.md` §2，每个函数的注释写着它照的是 Ballanced `CKBehavior.cpp` 里的哪个方法。
+实现在 `include/reck2/interp/`（第一轮 S7）；走图的四个函数在 `src/reference/graph_interpreter.cpp`。调度规则全文在 `../notes/ck-scheduling.md` §2，每个函数的注释写着它照的是 Ballanced `CKBehavior.cpp` 里的哪个方法。
 
 **解释器**（`interpreter.hpp` 的 `Interpreter`，每个 VM 一个）作用在一个模块、一个状态库、一个类型登记表和一个核函数登记表上，自己只记三样：共享的 `CKBehaviorContext`（帧时长 `DeltaTime`，由调用者每帧设一次，和 `CKBehaviorManager::Execute` 一样；一个给核函数的宿主指针）、循环上限（默认 8000，`CKBehaviorManager` 的 `m_BehaviorMaxIteration`）、行为管理器的“本帧执行过”列表（`m_Behaviors`）。迭代栈和延迟链接表在状态库里（§8.1），所以循环上限打断后留下的栈项和它们的 `RESERVED0` 跨帧保留。
 
 - `execute`：`CKBehavior::Execute`。设 `EXECUTEDLASTFRAME` 并记进列表；按行为标志的 `USEFUNCTION` 分派：函数块调核函数，图做一遍 `CheckIOsActivation`、出栈循环（`FindNextBehaviorsToExecute`）、`CheckBehaviorActivity`。不看 `ACTIVE`：`CKBeObject::ExecuteBehaviors` 只执行活着的脚本，这一检查由调用者做（`is_active`）。返回函数块核函数的返回值；图返回 0 或循环上限的 `CKBR_INFINITELOOP`（`WarnInfiniteLoop` 的控制台消息不输出）。
-- 第三轮 C1 起，`execute` 的图分支先问第 1 层（装了的话，`set_tier1`）：它做完整个图、什么都不做、或者做到一半交还，第 0 层接着做剩下的（`finish_graph`）。深度、“本帧执行过”列表和 `USEFUNCTION` 的分派在这之前，两层共用。规则见 [`lean-code.md`](lean-code.md) §6、§7；没装时和以前完全一样。
+- 图的分支交给装上的图执行器（`interp::GraphExecutor`）：产品是精简码的驱动 `lean::Driver`，对照时是参照解释器；都没装时返回 `CKBR_GENERICERROR`。深度、“本帧执行过”列表和 `USEFUNCTION` 的分派在这之前，两者共用。下面说的图的做法是参照解释器的，精简码逐项照它（[`lean-code.md`](lean-code.md) §5）。
 - `begin_frame`：`CKBehaviorManager::PreProcess`，清掉列表里各行为的 `EXECUTEDLASTFRAME`。
 - `activate`、`reset`：`CKBehavior::Activate`（`reset` 为真或整个标志字——程序位和状态位合起来——为 0 时先 `Reset`）和 `CKBehavior::Reset`。
 - `request_activation`：`CKScene::ActivateScript` 在当前场景上改的那几个标志位（只对带 `SCRIPT` 位的行为）；`apply_next_frame`：`CKBehaviorManager::Execute` 激活轮对一个脚本做的事，返回它做没做（第二轮 H10b）。对象表、场景描述符、`ACTIVATESCRIPT` / `DEACTIVATESCRIPT` 回调属于世界，不在这里；`CheckBehaviorActivity` 给脚本清场景描述符的 `CK_SCENEOBJECT_ACTIVE` 也不做。
