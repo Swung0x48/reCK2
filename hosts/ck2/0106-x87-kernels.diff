@@ -1,0 +1,640 @@
+diff --git a/cmake/BallancedHeadless.cmake b/cmake/BallancedHeadless.cmake
+index 3d7f395..89b3c2c 100644
+--- a/cmake/BallancedHeadless.cmake
++++ b/cmake/BallancedHeadless.cmake
+@@ -7,6 +7,18 @@
+ # the engine's built-in NULL rasterizer, so no window, audio device or GPU is
+ # ever touched.
+ 
++# The x87 arithmetic of TT Set Dynamic Position and TT Extra in x87 instructions (BuildingBlocks/X87Kernels) where the
++# compiler targets x64 and there is a MASM for it; everywhere else only their software model is built.
++option(BMMO_X87_KERNELS "x87 instructions for the building blocks' x87 arithmetic (MSVC x64)" ON)
++if (BMMO_X87_KERNELS AND MSVC AND CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64")
++    cmake_path(GET CMAKE_CXX_COMPILER PARENT_PATH _compiler_dir)
++    find_program(CMAKE_ASM_MASM_COMPILER ml64 HINTS "${_compiler_dir}")   # check_language() asks for the 32-bit ml
++    if (CMAKE_ASM_MASM_COMPILER)
++        enable_language(ASM_MASM)
++        set(BMMO_X87_KERNELS_BUILT ON)
++    endif ()
++endif ()
++
+ function(bmmo_add_ballanced_headless BALLANCED_ROOT OUT_TARGET)
+     if (TARGET BallanceMMO::BallancedHeadless)
+         set(${OUT_TARGET} BallanceMMO::BallancedHeadless PARENT_SCOPE)
+@@ -143,6 +155,15 @@ function(bmmo_add_ballanced_headless BALLANCED_ROOT OUT_TARGET)
+         target_link_libraries(CK2_3DStatic PRIVATE ivp_x87_arithmetic)
+         target_link_libraries(TT_Toolbox_RTStatic PRIVATE ivp_x87_arithmetic)
+         target_link_libraries(TT_Gravity_RTStatic PRIVATE ivp_x87_arithmetic)
++        if (BMMO_X87_KERNELS_BUILT)
++            add_library(bmmo_x87_kernels STATIC "${_src}/BuildingBlocks/X87Kernels/x87_kernels.asm")
++            target_compile_definitions(bmmo_x87_kernels INTERFACE X87_KERNELS=1)
++            target_link_libraries(TT_Toolbox_RTStatic PRIVATE bmmo_x87_kernels)
++            target_link_libraries(TT_Gravity_RTStatic PRIVATE bmmo_x87_kernels)
++            message(STATUS "Building blocks' x87 arithmetic: x87 instructions")
++        else ()
++            message(STATUS "Building blocks' x87 arithmetic: the software model only (slower, the same bits)")
++        endif ()
+     endif ()
+     if (WIN32 AND TARGET physics_RTStatic)
+         target_compile_definitions(physics_RTStatic PRIVATE WIN32 _WINDOWS)
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/TT_Gravity_RT/Behaviors/Extra.cpp b/submodule/Ballanced/Source/BuildingBlocks/TT_Gravity_RT/Behaviors/Extra.cpp
+index 373de8e..fc3dab9 100644
+--- a/submodule/Ballanced/Source/BuildingBlocks/TT_Gravity_RT/Behaviors/Extra.cpp
++++ b/submodule/Ballanced/Source/BuildingBlocks/TT_Gravity_RT/Behaviors/Extra.cpp
+@@ -7,9 +7,8 @@
+ /////////////////////////////////////////////////////
+ #include "CKAll.h"
+ #if defined(VX_X87_GAME)
+-#include <ivu_x87.hxx>
+-#include <optional>
+ #include <string.h>
++#include "../../X87Kernels/x87_kernels.h"
+ #include "../../TT_InterfaceManager_RT/InterfaceManager.h"
+ #endif
+ 
+@@ -170,9 +169,8 @@ const char *indices[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9"};
+ static const int kMaxSmallBallCount = sizeof(indices) / sizeof(indices[0]);
+ 
+ #if defined(VX_X87_GAME)
+-// BallanceMMO x87-soft headless engine: TT_Gravity_RT.dll (2002) TT Extra as its x87 code runs it, on the IVP x87 model
+-// at the game thread's precision.  The followers' paths decide when a small ball is collected, hence Points.
+-typedef IVP_U_Float80 F;
++// BallanceMMO x87-soft headless engine: TT_Gravity_RT.dll (2002) TT Extra as its x87 code runs it: the formulas
++// are in x87_kernels.h.  The followers' paths decide when a small ball is collected, hence Points.
+ 
+ // Ballance TAS Studio (docs/engine.md 10): the context's switch; off runs the Ballanced float code below each block.
+ static bool X87Extra(CKContext *context)
+@@ -181,17 +179,6 @@ static bool X87Extra(CKContext *context)
+     return !man || man->GetStudioSwitches().extraX87;
+ }
+ 
+-// 0x10002360: the squared distance (dz^2 + dy^2) + dx^2, left on the stack and compared with the float limit.
+-static bool X87WithinSquare(IVP_X87_Arithmetic &x, const VxVector &a, const VxVector &b, float limit)
+-{
+-    const F dx = x.subtract(x.load(b.x), x.load(a.x));
+-    const F dy = x.subtract(x.load(b.y), x.load(a.y));
+-    const F dz = x.subtract(x.load(b.z), x.load(a.z));
+-    const F d2 = x.add(x.add(x.multiply(dz, dz), x.multiply(dy, dy)), x.multiply(dx, dx));
+-    const IVP_X87_Arithmetic::Relation r = x.compare(d2, x.load(limit));
+-    return r == IVP_X87_Arithmetic::LESS || r == IVP_X87_Arithmetic::EQUAL;   // test ah,0x41
+-}
+-
+ // The idle rotation axis of small ball i (0x100026C6) as the 2002 VxMath.dll's VxVector::Normalize leaves it: on an SSE
+ // CPU it scales by rsqrtss((z^2 + x^2) + y^2).  rsqrtss is an approximation whose bits differ between CPU vendors; the
+ // scales here are an Intel CPU's (0x3F7FF000 for 1.0, 0x3F800800 for the other two lengths), which the retail
+@@ -577,15 +564,12 @@ int ExecuteExtraOnIdle(const CKBehaviorContext &behcontext)
+     activationDistance = activationDistance * activationDistance;
+ 
+ #if defined(VX_X87_GAME)
+-    std::optional<IVP_X87_Arithmetic> x87;
++    const bool x87Game = X87Extra(context);
+     VxVector targetPos;
+-    if (X87Extra(context))
+-    {
++    if (x87Game)
+         target->GetPosition(&targetPos);
+-        x87.emplace(IVP_X87_Control::current());
+-    }
+-    if (x87 ? !X87WithinSquare(*x87, ballPos, targetPos, activationDistance)
+-            : CalcDistanceSquare(target, ballPos) > activationDistance)
++    if (x87Game ? !X87WithinSquare(ballPos, targetPos, activationDistance)
++                : CalcDistanceSquare(target, ballPos) > activationDistance)
+ #else
+     if (CalcDistanceSquare(target, ballPos) > activationDistance)
+ #endif
+@@ -637,28 +621,8 @@ int ExecuteExtraOnIdle(const CKBehaviorContext &behcontext)
+ 
+             node->ball->GetPosition(&pos, target);
+ #if defined(VX_X87_GAME)
+-            if (x87)
+-            {   // 0x10002768: the 2002 Vx3DMatrixFromRotation (VxMath.dll x87), Vx3DRotateVector (its SSE path), then
+-                // back to radius 2: the length on the stack, x and y times 1/length stored before doubling.
+-                IVP_X87_Arithmetic &x = *x87;
+-                const VxVector axis = X87IdleAxis(i - 1);   // the switch advanced i
+-                const VxMatrix &rotation = X87IdleRotation(node->rotation, axis, rotationSpeed);
+-                auto f = [&](const F &v) { return x.load(x.store_float(v)); };
+-                auto row = [&](int c) {
+-                    return x.store_float(x.add(f(x.add(f(x.multiply(x.load(pos.x), x.load(rotation[0][c]))),
+-                                                       f(x.multiply(x.load(pos.y), x.load(rotation[1][c]))))),
+-                                               f(x.multiply(x.load(pos.z), x.load(rotation[2][c])))));
+-                };
+-                newPos.Set(row(0), row(1), row(2));
+-                const F nx = x.load(newPos.x), ny = x.load(newPos.y), nz = x.load(newPos.z);
+-                const F m = x.square_root(x.add(x.add(x.multiply(nz, nz), x.multiply(ny, ny)), x.multiply(nx, nx)));
+-                if (x.compare(m, x.load(2.0f)) != IVP_X87_Arithmetic::EQUAL)
+-                {
+-                    const F r = x.divide(x.load(1.0f), m);
+-                    const F hx = f(x.multiply(r, nx)), hy = f(x.multiply(ny, r)), hz = x.multiply(r, nz);
+-                    newPos.Set(x.store_float(x.add(hx, hx)), x.store_float(x.add(hy, hy)), x.store_float(x.add(hz, hz)));
+-                }
+-            }
++            if (x87Game)   // the matrix of the 2002 Vx3DMatrixFromRotation (VxMath.dll x87); the switch advanced i
++                newPos = X87OrbitStep(pos, X87IdleRotation(node->rotation, X87IdleAxis(i - 1), rotationSpeed));
+             else
+ #endif
+             {
+@@ -783,17 +747,7 @@ int ExecuteExtraOnActivated(const CKBehaviorContext &behcontext)
+         VxVector newPos;
+ #if defined(VX_X87_GAME)
+         if (x87Game)
+-        {   // 0x100029A5: ((p - old) * damping + (p - away) * force) + p, (p - away) stored to float for y and z only
+-            IVP_X87_Arithmetic x(IVP_X87_Control::current());
+-            auto step = [&](float p, float o, const F &away) {
+-                return x.store_float(x.add(x.add(x.multiply(x.subtract(x.load(p), x.load(o)), x.load(awayDamping)),
+-                                                 x.multiply(away, x.load(awayForce))), x.load(p)));
+-            };
+-            const F awayX = x.subtract(x.load(pos.x), x.load(awayPos.x));
+-            const F awayY = x.load(x.store_float(x.subtract(x.load(pos.y), x.load(awayPos.y))));
+-            const F awayZ = x.load(x.store_float(x.subtract(x.load(pos.z), x.load(awayPos.z))));
+-            newPos.Set(step(pos.x, oldPos.x, awayX), step(pos.y, oldPos.y, awayY), step(pos.z, oldPos.z, awayZ));
+-        }
++            newPos = X87FlyAwayStep({pos, oldPos, awayPos, awayDamping, awayForce, 0.0f});
+         else
+ #endif
+             newPos = pos + (pos - oldPos) * awayDamping + (pos - awayPos) * awayForce;
+@@ -856,10 +810,7 @@ int ExecuteExtraOnHit(const CKBehaviorContext &behcontext)
+         float collDistance = 2.0f;
+         beh->GetInputParameterValue(EXTRA_POINTS_COLLDISTANCE, &collDistance);
+ #if defined(VX_X87_GAME)
+-        std::optional<IVP_X87_Arithmetic> x87;
+-        if (x87Game)
+-            x87.emplace(IVP_X87_Control::current());
+-        if (x87 ? X87WithinSquare(*x87, pos, ballPos, collDistance) : SquareMagnitude(ballPos - pos) <= collDistance)
++        if (x87Game ? X87WithinSquare(pos, ballPos, collDistance) : SquareMagnitude(ballPos - pos) <= collDistance)
+ #else
+         if (SquareMagnitude(ballPos - pos) <= collDistance)
+ #endif
+@@ -915,16 +866,8 @@ int ExecuteExtraOnHit(const CKBehaviorContext &behcontext)
+ 
+             VxVector newPos;
+ #if defined(VX_X87_GAME)
+-            if (x87)
+-            {   // 0x10002D35: (((b - p) * force) * time + (p - old) * damping) + p on the stack, stored once
+-                IVP_X87_Arithmetic &x = *x87;
+-                auto step = [&](float b, float p, float o) {
+-                    return x.store_float(x.add(x.add(x.multiply(x.multiply(x.subtract(x.load(b), x.load(p)), x.load(node->force)),
+-                                                                x.load(timeValue)),
+-                                                     x.multiply(x.subtract(x.load(p), x.load(o)), x.load(damping))), x.load(p)));
+-                };
+-                newPos.Set(step(ballPos.x, pos.x, oldPos.x), step(ballPos.y, pos.y, oldPos.y), step(ballPos.z, pos.z, oldPos.z));
+-            }
++            if (x87Game)
++                newPos = X87ChaseStep({pos, oldPos, ballPos, damping, node->force, timeValue});
+             else
+ #endif
+                 newPos = pos + (pos - oldPos) * damping + (ballPos - pos) * node->force * timeValue;
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/SetDynamicPosition.cpp b/submodule/Ballanced/Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/SetDynamicPosition.cpp
+index 2ebbffd..5862542 100644
+--- a/submodule/Ballanced/Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/SetDynamicPosition.cpp
++++ b/submodule/Ballanced/Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/SetDynamicPosition.cpp
+@@ -11,7 +11,7 @@
+ CKObjectDeclaration *FillBehaviorSetDynamicPositionDecl();
+ CKERROR CreateSetDynamicPositionProto(CKBehaviorPrototype **pproto);
+ #if defined(VX_X87_GAME)
+-#include <ivu_x87.hxx>
++#include "../../X87Kernels/x87_kernels.h"
+ #endif
+ int SetDynamicPosition(const CKBehaviorContext &behcontext);
+ 
+@@ -152,22 +152,8 @@ int SetDynamicPosition(const CKBehaviorContext &behcontext)
+     beh->GetInputParameterValue(11, &maxDistance2Target);
+ 
+ #if defined(VX_X87_GAME)
+-    {   // BallanceMMO x87-soft headless engine: TT_Toolbox_RT.dll (2002) 0x10004A80 as its x87 code runs it: DeltaTime * 0.001f stays in the registers,
+-        // each force times it is stored to a float, each new coordinate ((p - offset) * force + delta * damping) + t
+-        // is summed in the registers and stored once (the game thread's precision).
+-        IVP_X87_Arithmetic x(IVP_X87_Control::current());
+-        const IVP_U_Float80 cof = x.multiply(x.load(behcontext.DeltaTime), x.load(0.001f));
+-        forceX = x.store_float(x.multiply(cof, x.load(forceX)));
+-        forceY = x.store_float(x.multiply(cof, x.load(forceY)));
+-        forceZ = x.store_float(x.multiply(cof, x.load(forceZ)));
+-        auto step = [&](float t, float p, float off, float f, float d, float damp) {
+-            return x.store_float(x.add(x.add(x.multiply(x.subtract(x.load(p), x.load(off)), x.load(f)),
+-                                              x.multiply(x.load(d), x.load(damp))), x.load(t)));
+-        };
+-        targetPosition.x = step(targetPosition.x, position.x, offsetX, forceX, delta.x, dampingX);
+-        targetPosition.y = step(targetPosition.y, position.y, offsetY, forceY, delta.y, dampingY);
+-        targetPosition.z = step(targetPosition.z, position.z, offsetZ, forceZ, delta.z, dampingZ);
+-    }
++    targetPosition = X87FollowStep({behcontext.DeltaTime, {forceX, forceY, forceZ}, {dampingX, dampingY, dampingZ},
++                                    {offsetX, offsetY, offsetZ}, targetPosition, position, delta});
+ #else
+     float cof = behcontext.DeltaTime * 0.001f;
+     forceX *= cof;
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/X87Kernels/x87_kernels.asm b/submodule/Ballanced/Source/BuildingBlocks/X87Kernels/x87_kernels.asm
+new file mode 100644
+index 0000000..34451d6
+--- /dev/null
++++ b/submodule/Ballanced/Source/BuildingBlocks/X87Kernels/x87_kernels.asm
+@@ -0,0 +1,205 @@
++; The formulas of x87_kernels.h in x87 instructions, the operations of their models in the same order.
++; Win64 leaf routines: the arguments are addresses, the last one is the control word (nearest, exceptions masked); the
++; caller's word is put back and the x87 stack is left empty. Memory used: the 32 bytes above the return address.
++; The x87 stack must be empty on entry, as Win64 has it; the exception flags of the status word are left set.
++; Every float comes in by FLD, never as the operand of an operation: FLD makes a signalling NaN quiet before the
++; operation chooses between two NaNs, as the model does.
++
++OPTION CASEMAP:NONE
++
++.const
++milli   DD 3A83126Fh                    ; 0.001f
++two     DD 40000000h                    ; 2.0f
++
++.code
++
++ENTER_X87 MACRO control
++    fnstcw  word ptr [rsp+8]
++    mov     word ptr [rsp+16], control
++    fldcw   word ptr [rsp+16]
++ENDM
++
++LEAVE_X87 MACRO
++    fldcw   word ptr [rsp+8]
++    ret
++ENDM
++
++STORE_AND_LOAD MACRO                    ; rounds st(0) to a float
++    fstp    dword ptr [rsp+24]
++    fld     dword ptr [rsp+24]
++ENDM
++
++; X87Follow: time 0, force 4, damping 16, offset 28, target 40, position 52, delta 64
++x87_follow_kernel PROC                  ; rcx in, rdx out, r8w control
++    ENTER_X87 r8w
++    fld     dword ptr [rcx]
++    fld     milli
++    fmulp   st(1), st(0)                ; time * 0.001f
++i = 0
++REPT 3
++    fld     dword ptr [rcx+4+i]
++    fmul    st(0), st(1)
++    fstp    dword ptr [rsp+24]          ; the force times it, a float
++    fld     dword ptr [rcx+52+i]
++    fld     dword ptr [rcx+28+i]
++    fsubp   st(1), st(0)
++    fld     dword ptr [rsp+24]
++    fmulp   st(1), st(0)
++    fld     dword ptr [rcx+64+i]
++    fld     dword ptr [rcx+16+i]
++    fmulp   st(1), st(0)
++    faddp   st(1), st(0)
++    fld     dword ptr [rcx+40+i]
++    faddp   st(1), st(0)
++    fstp    dword ptr [rdx+i]
++i = i + 4
++ENDM
++    fstp    st(0)
++    LEAVE_X87
++x87_follow_kernel ENDP
++
++x87_orbit_kernel PROC                   ; rcx position, rdx matrix, r8 out, r9w control
++    ENTER_X87 r9w
++    fld     dword ptr [rcx+8]
++    fld     dword ptr [rcx+4]
++    fld     dword ptr [rcx]             ; x y z
++i = 0
++REPT 3
++    fld     dword ptr [rdx+i]
++    fmul    st(0), st(1)
++    STORE_AND_LOAD
++    fld     dword ptr [rdx+16+i]
++    fmul    st(0), st(3)
++    STORE_AND_LOAD
++    faddp   st(1), st(0)
++    STORE_AND_LOAD
++    fld     dword ptr [rdx+32+i]
++    fmul    st(0), st(4)
++    STORE_AND_LOAD
++    faddp   st(1), st(0)
++    fstp    dword ptr [r8+i]
++i = i + 4
++ENDM
++    fstp    st(0)
++    fstp    st(0)
++    fstp    st(0)
++    fld     dword ptr [r8+8]
++    fld     dword ptr [r8+4]
++    fld     dword ptr [r8]              ; nx ny nz, the turned position
++    fld     st(2)
++    fmul    st(0), st(0)
++    fld     st(2)
++    fmul    st(0), st(0)
++    faddp   st(1), st(0)
++    fld     st(1)
++    fmul    st(0), st(0)
++    faddp   st(1), st(0)
++    fsqrt                               ; m nx ny nz
++    fld     two
++    fucomip st(0), st(1)
++    jp      pull                        ; unordered: not equal
++    je      done
++pull:
++    fld1
++    fdivrp  st(1), st(0)                ; 1/m nx ny nz
++    fmul    st(1), st(0)
++    fmul    st(2), st(0)
++    fmulp   st(3), st(0)                ; hx hy hz
++    STORE_AND_LOAD
++    fadd    st(0), st(0)
++    fstp    dword ptr [r8]
++    STORE_AND_LOAD
++    fadd    st(0), st(0)
++    fstp    dword ptr [r8+4]
++    fadd    st(0), st(0)
++    fstp    dword ptr [r8+8]
++    LEAVE_X87
++done:
++    fstp    st(0)
++    fstp    st(0)
++    fstp    st(0)
++    fstp    st(0)
++    LEAVE_X87
++x87_orbit_kernel ENDP
++
++; X87Flight: position 0, previous 12, other 24, damping 36, force 40, time 44
++x87_fly_away_kernel PROC                ; rcx in, rdx out, r8w control
++    ENTER_X87 r8w
++    fld     dword ptr [rcx+40]
++    fld     dword ptr [rcx+36]          ; damping force
++i = 0
++REPT 3
++    fld     dword ptr [rcx+i]
++    fld     dword ptr [rcx+12+i]
++    fsubp   st(1), st(0)
++    fmul    st(0), st(1)
++    fld     dword ptr [rcx+i]
++    fld     dword ptr [rcx+24+i]
++    fsubp   st(1), st(0)
++IF i GT 0
++    STORE_AND_LOAD                      ; y and z only
++ENDIF
++    fmul    st(0), st(3)
++    faddp   st(1), st(0)
++    fld     dword ptr [rcx+i]
++    faddp   st(1), st(0)
++    fstp    dword ptr [rdx+i]
++i = i + 4
++ENDM
++    fstp    st(0)
++    fstp    st(0)
++    LEAVE_X87
++x87_fly_away_kernel ENDP
++
++x87_chase_kernel PROC                   ; rcx in, rdx out, r8w control
++    ENTER_X87 r8w
++    fld     dword ptr [rcx+44]
++    fld     dword ptr [rcx+36]
++    fld     dword ptr [rcx+40]          ; force damping time
++i = 0
++REPT 3
++    fld     dword ptr [rcx+24+i]
++    fld     dword ptr [rcx+i]
++    fsubp   st(1), st(0)
++    fmul    st(0), st(1)
++    fmul    st(0), st(3)
++    fld     dword ptr [rcx+i]
++    fld     dword ptr [rcx+12+i]
++    fsubp   st(1), st(0)
++    fmul    st(0), st(3)
++    faddp   st(1), st(0)
++    fld     dword ptr [rcx+i]
++    faddp   st(1), st(0)
++    fstp    dword ptr [rdx+i]
++i = i + 4
++ENDM
++    fstp    st(0)
++    fstp    st(0)
++    fstp    st(0)
++    LEAVE_X87
++x87_chase_kernel ENDP
++
++x87_within_kernel PROC                  ; rcx a, rdx b, r8 square, r9w control; al: distance squared <= square
++    ENTER_X87 r9w
++    fld     dword ptr [rdx+8]
++    fld     dword ptr [rcx+8]
++    fsubp   st(1), st(0)
++    fmul    st(0), st(0)
++    fld     dword ptr [rdx+4]
++    fld     dword ptr [rcx+4]
++    fsubp   st(1), st(0)
++    fmul    st(0), st(0)
++    faddp   st(1), st(0)
++    fld     dword ptr [rdx]
++    fld     dword ptr [rcx]
++    fsubp   st(1), st(0)
++    fmul    st(0), st(0)
++    faddp   st(1), st(0)
++    fld     dword ptr [r8]
++    fucomip st(0), st(1)
++    setae   al                          ; not set when unordered
++    fstp    st(0)
++    LEAVE_X87
++x87_within_kernel ENDP
++
++END
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/X87Kernels/x87_kernels.h b/submodule/Ballanced/Source/BuildingBlocks/X87Kernels/x87_kernels.h
+new file mode 100644
+index 0000000..532142c
+--- /dev/null
++++ b/submodule/Ballanced/Source/BuildingBlocks/X87Kernels/x87_kernels.h
+@@ -0,0 +1,200 @@
++#ifndef X87_KERNELS_H
++#define X87_KERNELS_H
++
++// The x87 arithmetic of TT Set Dynamic Position and TT Extra, one function per formula.
++// Each formula exists twice, operation for operation: x87_..._model on the IVP x87 model, which is the reference and
++// the code of every target, and x87_..._kernel in x87 instructions (x87_kernels.asm), built where there is a MASM for
++// x64 (X87_KERNELS, cmake/BallancedHeadless.cmake). Both give the same bits, NaNs included.
++
++#include "VxMath.h"
++#include <ivu_x87.hxx>
++
++struct X87Follow
++{
++    float time;
++    VxVector force, damping, offset;
++    VxVector target;      // where the follower is
++    VxVector position;    // the followed object, from there
++    VxVector delta;       // the follower's last move
++};
++
++struct X87Flight
++{
++    VxVector position, previous;
++    VxVector other;       // the point flown away from, or the ball chased
++    float damping, force;
++    float time;           // of the chase only: the other force has it already
++};
++
++static_assert(sizeof(X87Follow) == 76 && sizeof(X87Flight) == 48, "x87_kernels.asm holds the offsets");
++
++#if defined(X87_KERNELS)
++constexpr bool kX87Kernels = true;
++#else
++constexpr bool kX87Kernels = false;
++#endif
++
++extern "C"
++{
++    void x87_follow_kernel(const X87Follow *in, VxVector *out, unsigned short control);
++    void x87_orbit_kernel(const VxVector *position, const VxMatrix *rotation, VxVector *out, unsigned short control);
++    void x87_fly_away_kernel(const X87Flight *in, VxVector *out, unsigned short control);
++    void x87_chase_kernel(const X87Flight *in, VxVector *out, unsigned short control);
++    bool x87_within_kernel(const VxVector *a, const VxVector *b, const float *square, unsigned short control);
++}
++
++// The control word for the kernels: the game thread's precision and rounding, exceptions masked. 0: use the model,
++// for a precision or rounding the kernels were not compared at.
++inline unsigned short X87KernelControl()
++{
++    const IVP_X87_Control control = IVP_X87_Control::current();
++    if (control.rounding == IVP_X87_Arithmetic::ROUND_NEAREST)
++    {
++        if (control.precision == IVP_X87_Arithmetic::PRECISION_64)
++            return 0x037f;
++        if (control.precision == IVP_X87_Arithmetic::PRECISION_24)
++            return 0x007f;
++    }
++    return 0;
++}
++
++// TT_Toolbox_RT.dll (2002) 0x10004A80: time * 0.001f stays in the registers, each force times it is stored to a float,
++// each new coordinate ((p - offset) * force + delta * damping) + t is summed in the registers and stored once.
++inline VxVector x87_follow_model(const X87Follow &in)
++{
++    IVP_X87_Arithmetic x(IVP_X87_Control::current());
++    const IVP_U_Float80 cof = x.multiply(x.load(in.time), x.load(0.001f));
++    VxVector out;
++    for (int i = 0; i < 3; ++i)
++    {
++        const float force = x.store_float(x.multiply(cof, x.load(in.force[i])));
++        out[i] = x.store_float(x.add(x.add(x.multiply(x.subtract(x.load(in.position[i]), x.load(in.offset[i])), x.load(force)),
++                                           x.multiply(x.load(in.delta[i]), x.load(in.damping[i]))), x.load(in.target[i])));
++    }
++    return out;
++}
++
++// TT_Gravity_RT.dll (2002) 0x10002768, a small ball that nobody touched: Vx3DRotateVector (its SSE path), then back to
++// radius 2: the length on the stack, x and y times 1/length stored before doubling.
++inline VxVector x87_orbit_model(const VxVector &position, const VxMatrix &rotation)
++{
++    typedef IVP_U_Float80 F;
++    IVP_X87_Arithmetic x(IVP_X87_Control::current());
++    auto f = [&](const F &v) { return x.load(x.store_float(v)); };
++    VxVector out;
++    for (int c = 0; c < 3; ++c)
++        out[c] = x.store_float(x.add(f(x.add(f(x.multiply(x.load(position.x), x.load(rotation[0][c]))),
++                                             f(x.multiply(x.load(position.y), x.load(rotation[1][c]))))),
++                                     f(x.multiply(x.load(position.z), x.load(rotation[2][c])))));
++    const F nx = x.load(out.x), ny = x.load(out.y), nz = x.load(out.z);
++    const F m = x.square_root(x.add(x.add(x.multiply(nz, nz), x.multiply(ny, ny)), x.multiply(nx, nx)));
++    if (x.compare(m, x.load(2.0f)) != IVP_X87_Arithmetic::EQUAL)
++    {
++        const F r = x.divide(x.load(1.0f), m);
++        const F hx = f(x.multiply(r, nx)), hy = f(x.multiply(ny, r)), hz = x.multiply(r, nz);
++        out.Set(x.store_float(x.add(hx, hx)), x.store_float(x.add(hy, hy)), x.store_float(x.add(hz, hz)));
++    }
++    return out;
++}
++
++// 0x100029A5: ((p - old) * damping + (p - away) * force) + p, (p - away) stored to a float for y and z only.
++inline VxVector x87_fly_away_model(const X87Flight &in)
++{
++    IVP_X87_Arithmetic x(IVP_X87_Control::current());
++    VxVector out;
++    for (int i = 0; i < 3; ++i)
++    {
++        const IVP_U_Float80 p = x.load(in.position[i]);
++        IVP_U_Float80 away = x.subtract(p, x.load(in.other[i]));
++        if (i > 0)
++            away = x.load(x.store_float(away));
++        out[i] = x.store_float(x.add(x.add(x.multiply(x.subtract(p, x.load(in.previous[i])), x.load(in.damping)),
++                                           x.multiply(away, x.load(in.force))), p));
++    }
++    return out;
++}
++
++// 0x10002D35: (((b - p) * force) * time + (p - old) * damping) + p on the stack, stored once.
++inline VxVector x87_chase_model(const X87Flight &in)
++{
++    IVP_X87_Arithmetic x(IVP_X87_Control::current());
++    VxVector out;
++    for (int i = 0; i < 3; ++i)
++    {
++        const IVP_U_Float80 p = x.load(in.position[i]);
++        out[i] = x.store_float(x.add(x.add(x.multiply(x.multiply(x.subtract(x.load(in.other[i]), p), x.load(in.force)), x.load(in.time)),
++                                           x.multiply(x.subtract(p, x.load(in.previous[i])), x.load(in.damping))), p));
++    }
++    return out;
++}
++
++// 0x10002360: the squared distance (dz^2 + dy^2) + dx^2, left on the stack and compared with the float limit.
++inline bool x87_within_model(const VxVector &a, const VxVector &b, float square)
++{
++    IVP_X87_Arithmetic x(IVP_X87_Control::current());
++    const IVP_U_Float80 dx = x.subtract(x.load(b.x), x.load(a.x));
++    const IVP_U_Float80 dy = x.subtract(x.load(b.y), x.load(a.y));
++    const IVP_U_Float80 dz = x.subtract(x.load(b.z), x.load(a.z));
++    const IVP_U_Float80 d2 = x.add(x.add(x.multiply(dz, dz), x.multiply(dy, dy)), x.multiply(dx, dx));
++    const IVP_X87_Arithmetic::Relation r = x.compare(d2, x.load(square));
++    return r == IVP_X87_Arithmetic::LESS || r == IVP_X87_Arithmetic::EQUAL;   // test ah,0x41
++}
++
++// What the blocks call.
++inline VxVector X87FollowStep(const X87Follow &in)
++{
++    if constexpr (kX87Kernels)
++        if (const unsigned short control = X87KernelControl())
++        {
++            VxVector out;
++            x87_follow_kernel(&in, &out, control);
++            return out;
++        }
++    return x87_follow_model(in);
++}
++
++inline VxVector X87OrbitStep(const VxVector &position, const VxMatrix &rotation)
++{
++    if constexpr (kX87Kernels)
++        if (const unsigned short control = X87KernelControl())
++        {
++            VxVector out;
++            x87_orbit_kernel(&position, &rotation, &out, control);
++            return out;
++        }
++    return x87_orbit_model(position, rotation);
++}
++
++inline VxVector X87FlyAwayStep(const X87Flight &in)
++{
++    if constexpr (kX87Kernels)
++        if (const unsigned short control = X87KernelControl())
++        {
++            VxVector out;
++            x87_fly_away_kernel(&in, &out, control);
++            return out;
++        }
++    return x87_fly_away_model(in);
++}
++
++inline VxVector X87ChaseStep(const X87Flight &in)
++{
++    if constexpr (kX87Kernels)
++        if (const unsigned short control = X87KernelControl())
++        {
++            VxVector out;
++            x87_chase_kernel(&in, &out, control);
++            return out;
++        }
++    return x87_chase_model(in);
++}
++
++inline bool X87WithinSquare(const VxVector &a, const VxVector &b, float square)
++{
++    if constexpr (kX87Kernels)
++        if (const unsigned short control = X87KernelControl())
++            return x87_within_kernel(&a, &b, &square, control);
++    return x87_within_model(a, b, square);
++}
++
++#endif

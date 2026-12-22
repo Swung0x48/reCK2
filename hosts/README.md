@@ -91,7 +91,20 @@ TT Extra 没被碰到时，每帧为 6 个小球各算一次旋转矩阵，用�
 - **存、退、拷贝为什么弄不错它：** 输入和矩阵总是一起写，全部输入按位对得上才用，而矩阵只由这些输入决定；所以不管节点是留下的、拷贝来的还是退回以前记的，用到的矩阵都是对的。它不是状态：快照只读写节点原有的四个字段（`TTExtraListGet` / `TTExtraListSet`，没有改），不存它，新建的节点是空的。拷贝积木块时，通常 CK 随后发 `ATTACH`，块重新建链表；对错不靠这一点。
 - 位置每帧都变，所以旋转本身、拉回半径 2、测距照算。
 
-量到的数和怎么证明的在 [`docs/measurements/script-step1b.md`](../docs/measurements/script-step1b.md)。编译器的通用规则以后拿没改过的块做题：不打这一个补丁就是，别的补丁不依赖它。
+量到的数和怎么证明的在 [`docs/measurements/script-step1b.md`](../docs/measurements/script-step1b.md)。编译器的通用规则以后拿没改过的块做题：不打这一个补丁就是；0106 叠在它上面，要一起拿掉。
+
+### 0106 x87-kernels：两个积木块的 x87 算术用真的 x87 指令
+
+TT Set Dynamic Position 和 TT Extra 照原版的 x87 逐位算，原来全靠软件模拟。64 位 MSVC 不产生 x87 指令，所以给五个公式各写一个 MASM 小函数，结果逐位相同。默认开，运行时没有开关，**打上就一直生效**。它改的是 0104 之后的 `Extra.cpp`，要先打 0104。
+
+- **五个公式：** 跟随（Set Dynamic Position 的三个坐标）；加分球没被碰到时的旋转和拉回半径 2；被碰到以后的飞开、追球；测距（决定有没有碰到，追球时每步都问）。
+- **文件：** `BuildingBlocks/X87Kernels/x87_kernels.h` 里每个公式有软件模拟的写法（从两个块里搬来，运算和次序不变，是标准答案，也是别的平台用的代码）和块要调用的函数；`x87_kernels.asm` 是同样次序的指令。加一个公式就加一对，没有通用的汇编层。
+- **什么时候用指令：** 线程的 x87 设置是 64 位或 24 位、就近舍入（控制字 037Fh、007Fh）。别的精度和舍入走软件模拟。设置每次都读，进去时换上控制字，出来时放回原来的。
+- **NaN 也逐位相同：** 每个浮点数先用 `FLD` 读进来再算，不直接当运算的内存操作数。两个 NaN 相遇时硬件要挑一个，先读进来，发信号的 NaN 已经变成安静的，挑法就和软件模拟一样。
+- **没有 x64 MASM 的地方：** `cmake/BallancedHeadless.cmake` 在配置时决定：编译器是 MSVC、目标是 x64、找得到 `ml64`，才编 `.asm` 并定义 `X87_KERNELS`；否则只编软件模拟，结果相同。`-DBMMO_X87_KERNELS=OFF` 强制只用软件模拟。用了哪一种，配置时打印一行。
+- `--no-extra-x87` 走的仍是 TT Extra 普通浮点的那条路，和这里无关；Set Dynamic Position 不受它管。
+
+量到的数和怎么证明的在 [`docs/measurements/script-x87-kernels.md`](../docs/measurements/script-x87-kernels.md)。
 
 ## 比较完整状态：`tools/state_diff.py`
 
