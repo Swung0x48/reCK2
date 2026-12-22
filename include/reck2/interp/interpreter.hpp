@@ -161,7 +161,7 @@ private:
     bool io_active(program::IoId io) const;
     void set_io_active(program::IoId io, bool active);
 
-    const KernelFn* kernel_of(const program::Behavior& beh);
+    const KernelFn* kernel_of(program::Kernel function);
     // A graph's record stays where it is while the graph runs, whatever its
     // blocks edit; only freeing the running graph itself is not allowed.
     std::int32_t execute(state::BehaviorRecord& b);

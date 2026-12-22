@@ -34,11 +34,6 @@ void switch_on(state::IoRecord& io) {
     io.bits |= of::IoActive;
 }
 
-std::int32_t priority(const program::Module& m, BehaviorId b) {
-    const program::Behavior* beh = m.behavior(b);
-    return beh ? beh->priority : 0;
-}
-
 // The delayed branch shared by CheckIOsActivation and
 // FindNextBehaviorsToExecute (2.6): a link in flight keeps its countdown and
 // is not listed twice.
@@ -99,7 +94,7 @@ std::int32_t Interpreter::execute(BehaviorId b) {
 }
 
 std::int32_t Interpreter::execute(state::BehaviorRecord& b) {
-    if (!b.entry || depth_ >= MaxExecuteDepth)
+    if (!b.id || depth_ >= MaxExecuteDepth)
         return block_result::Ok;
     ++depth_;
 
@@ -108,13 +103,13 @@ std::int32_t Interpreter::execute(state::BehaviorRecord& b) {
         executed_.push_back(b.id);
     }
 
-    std::int32_t ret = block_result::Ok;
-    if ((b.entry->flags & bf::UseFunction) != 0)
-        ret = execute_function(b);
-    else if (b.entry->kind == BehaviorKind::Graph)
-        ret = execute_graph(b);
     // A function block without USEFUNCTION: CK runs the graph path on a NULL
     // m_GraphData; here it does nothing.
+    std::int32_t ret = block_result::Ok;
+    if (b.runs == state::Runs::Block)
+        ret = execute_function(b);
+    else if (b.runs == state::Runs::Graph)
+        ret = execute_graph(b);
 
     --depth_;
     return ret;
@@ -137,11 +132,12 @@ std::int32_t Interpreter::execute_graph(state::BehaviorRecord& graph) {
 std::int32_t Interpreter::finish_graph(state::BehaviorRecord& graph, std::int32_t pops, BehaviorId last) {
     if (const state::BehaviorRecord* ran = store_.behavior(last))
         find_next_behaviors(graph, *ran);
+    const std::int32_t limit = max_iterations_;  // CK takes it once per Execute
     std::int32_t ret = block_result::Ok;
     // The stack lives in the store: a loop-limit break leaves the rest of
     // it there (2.4), and a nested Execute may touch it.
     while (!graph.stack.empty()) {
-        if (pops > max_iterations_) {
+        if (pops > limit) {
             ret = block_result::InfiniteLoop;  // WarnInfiniteLoop prints a console line
             break;
         }
@@ -161,17 +157,15 @@ std::int32_t Interpreter::finish_graph(state::BehaviorRecord& graph, std::int32_
 }
 
 // The function a block runs: m_BlockData->m_Function in CK.
-const KernelFn* Interpreter::kernel_of(const program::Behavior& beh) {
-    if (beh.kind != BehaviorKind::Function)
-        return nullptr;
-    const std::uint32_t import = beh.function.prototype.index;
-    if (beh.function.host != 0 || import >= m_.entry_count())
-        return kernels_.find(m_, beh.function);
+const KernelFn* Interpreter::kernel_of(program::Kernel function) {
+    const std::uint32_t import = function.prototype.index;
+    if (function.host != 0 || import >= m_.entry_count())
+        return kernels_.find(m_, function);
     if (import >= prototype_kernels_.size())
         prototype_kernels_.resize(m_.entry_count());
     const KernelFn*& fn = prototype_kernels_[import];
     if (!fn)
-        fn = kernels_.find(m_, beh.function);
+        fn = kernels_.find(m_, function);
     return fn && *fn ? fn : nullptr;  // an empty function counts as none
 }
 
@@ -180,7 +174,7 @@ const KernelFn* Interpreter::kernel_of(const program::Behavior& beh) {
 // graph has no BehaviorBlockData, so a graph flagged USEFUNCTION has no
 // function either.
 std::int32_t Interpreter::execute_function(state::BehaviorRecord& b) {
-    const KernelFn* fn = kernel_of(*b.entry);
+    const KernelFn* fn = kernel_of(b.function);
     if (!fn)
         return block_result::GenericError;
     const BehaviorId id = b.id;
@@ -247,7 +241,7 @@ void Interpreter::find_next_behaviors(state::BehaviorRecord& graph, const state:
             const bool queued = (next->flags & bf::Reserved0) != 0;
             modify(*next, bf::Active | bf::Reserved0, 0);
             if (!queued)  // else it keeps its place
-                insert_queued(graph, next->id, next->entry->priority);
+                insert_queued(graph, next->id, next->priority);
         }
     }
 }
@@ -257,7 +251,11 @@ void Interpreter::find_next_behaviors(state::BehaviorRecord& graph, const state:
 void Interpreter::insert_queued(state::BehaviorState& graph, BehaviorId b, std::int32_t p) {
     std::vector<BehaviorId>& stack = graph.stack;
     std::size_t pos = stack.size();
-    while (pos > 0 && p < priority(m_, stack[pos - 1]))
+    const auto priority = [this](BehaviorId queued) {
+        const state::BehaviorRecord* s = store_.behavior(queued);
+        return s ? s->priority : 0;
+    };
+    while (pos > 0 && p < priority(stack[pos - 1]))
         --pos;
     stack.insert(stack.begin() + static_cast<std::ptrdiff_t>(pos), b);
 }

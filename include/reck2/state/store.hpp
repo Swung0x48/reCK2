@@ -98,7 +98,7 @@ struct OperationState {
     bool operator==(const OperationState&) const = default;
 };
 
-// The records of behaviours, links and IOs: the state of the entry, and what
+// The records of behaviours, links and IOs: the state of the entry, and all
 // the scheduler needs of the program, in the form CK's objects hold it: the
 // addresses of other records instead of handles. sync() fills that part; a
 // handle without state gives nullptr, and is left out of a list. It is not
@@ -108,9 +108,19 @@ struct OperationState {
 struct LinkRecord;
 struct IoRecord;
 
+// What CKBehavior::Execute does with a behaviour.
+enum class Runs : std::uint8_t {
+    Nothing,  // no USEFUNCTION and no graph data
+    Block,    // USEFUNCTION: its function
+    Graph,
+};
+
 struct BehaviorRecord : BehaviorState {
     program::BehaviorId id;
     const program::Behavior* entry = nullptr;
+    Runs runs = Runs::Nothing;
+    std::int32_t priority = 0;
+    program::Kernel function;  // of a block; none for a graph flagged USEFUNCTION, which has no block data
     std::vector<IoRecord*> outputs;
     std::vector<LinkRecord*> links;
     std::vector<BehaviorRecord*> children;
@@ -152,6 +162,20 @@ struct InitialValue {
 // buffer).
 using ParamInit = std::function<InitialValue(program::ParamId, const program::Param&)>;
 
+// Told by sync() which records it filled otherwise than they were, and which
+// it freed, by address: whoever keeps something derived from the program part
+// of the records learns here, and only here, that it no longer holds. A freed
+// address may come back as another entry's record.
+class ChangeListener {
+public:
+    // `records`, sorted by address, once each. Called at the end of a sync that
+    // changed anything.
+    virtual void changed(std::span<const void* const> records) = 0;
+
+protected:
+    ~ChangeListener() = default;
+};
+
 class Store {
 public:
     Store() = default;
@@ -164,6 +188,8 @@ public:
     // registered roots whose entry was freed are forgotten. `init` gives the
     // values of the new parameters. Call it after every edit of the module.
     void sync(const program::Module& m, const ParamInit& init = {});
+    // The listener outlives its use here; none by default. A copy has none.
+    void set_listener(ChangeListener* listener) { listener_ = listener; }
 
     // Registers a root script, whose graph state mirror can then be taken
     // (mirror.hpp), and syncs. False, and nothing changes, when `root` is not
@@ -294,9 +320,9 @@ private:
     template <typename Self, typename F>
     static void visit(Self& self, const Slot& s, F&& f);
 
-    void fill_records(const program::Module& m);
+    void fill_records(const program::Module& m, std::vector<const void*>& changed);
     template <typename R, typename Id>
-    void fill(std::vector<R*>& records, const std::vector<Id>& ids);
+    bool fill(std::vector<R*>& records, const std::vector<Id>& ids);
 
     std::vector<Slot> slots_;  // by entry number
     // One pool per kind: the scheduler reads the state of every link of a
@@ -309,6 +335,7 @@ private:
     program::Pool<OperationState> operations_;
     std::vector<program::BehaviorId> roots_;  // registered, in order of registration
     World world_;
+    ChangeListener* listener_ = nullptr;
 };
 
 }  // namespace reck2::state
