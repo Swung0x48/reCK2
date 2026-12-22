@@ -186,7 +186,6 @@ void Store::fill_records(const Module& m, std::vector<const void*>& changed) {
             const program::Behavior& entry = *m.behavior(m.as_behavior(e));
             const Runs runs = runs_as(entry);
             other |= put(b->id, m.as_behavior(e));
-            b->entry = &entry;
             other |= put(b->runs, runs);
             other |= put(b->priority, entry.priority);
             other |= put(b->function, entry.kind == program::BehaviorKind::Function && runs == Runs::Block

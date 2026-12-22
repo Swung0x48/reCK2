@@ -15,7 +15,7 @@ set_tests_properties(reck2_dump PROPERTIES FIXTURES_REQUIRED reck2_example
 # The lean code of the same module's root graphs (docs/spec/lean-code.md).
 add_test(NAME reck2_dump_lean COMMAND reck2-dump --lean ${reck2_example_file})
 set_tests_properties(reck2_dump_lean PROPERTIES FIXTURES_REQUIRED reck2_example
-    PASS_REGULAR_EXPRESSION "unit %[0-9]+ version.*scan:.*call b[0-9]+.*tail:.*ret"
+    PASS_REGULAR_EXPRESSION "code of %[0-9]+.*scan:.*callb b[0-9]+.*tail:.*ret"
     FAIL_REGULAR_EXPRESSION "reck2-dump:")
 
 # The trace line reader, shared by the replay and reck2-proto-check.
@@ -39,35 +39,33 @@ endif()
 # library so that tests/oracle_replay_test.cpp can drive it.
 add_library(reck2_oracle_replay STATIC
     oracle-replay/frames.cpp
-    oracle-replay/judge.cpp
     oracle-replay/real.cpp
     oracle-replay/replay.cpp
     oracle-replay/structure.cpp
     oracle-replay/times.cpp
 )
 target_include_directories(reck2_oracle_replay PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/oracle-replay)
-target_link_libraries(reck2_oracle_replay PUBLIC reck2 reck2_trace_lines reck2_real_kernels PRIVATE reck2_warnings)
+target_link_libraries(reck2_oracle_replay PUBLIC reck2 reck2_trace_lines reck2_real_kernels
+    PRIVATE reck2_reference reck2_warnings)
 
 add_executable(reck2-oracle-replay oracle-replay/main.cpp)
 target_link_libraries(reck2-oracle-replay PRIVATE reck2_oracle_replay reck2_warnings)
 
-# The hand-written trace through the tool: three clean passes, or the refusal
-# in a build whose sort is not the original one.
-add_test(NAME reck2_oracle_replay COMMAND reck2-oracle-replay ${PROJECT_SOURCE_DIR}/tests/data/toy.trace)
-if(RECK2_SORT STREQUAL "original")
-    set_tests_properties(reck2_oracle_replay PROPERTIES PASS_REGULAR_EXPRESSION "RESULT: ZERO-DIFFERENCES")
-else()
-    set_tests_properties(reck2_oracle_replay PROPERTIES PASS_REGULAR_EXPRESSION "RESULT: REFUSED")
-endif()
-
-# The same trace on tier 1 (lean code, docs/spec/lean-code.md).
-add_test(NAME reck2_oracle_replay_tier1 COMMAND reck2-oracle-replay --tier 1 ${PROJECT_SOURCE_DIR}/tests/data/toy.trace)
-if(RECK2_SORT STREQUAL "original")
-    set_tests_properties(reck2_oracle_replay_tier1 PROPERTIES PASS_REGULAR_EXPRESSION
-        "lean: graph Executes: [1-9][0-9]* on lean code.*RESULT: ZERO-DIFFERENCES")
-else()
-    set_tests_properties(reck2_oracle_replay_tier1 PROPERTIES PASS_REGULAR_EXPRESSION "RESULT: REFUSED")
-endif()
+# The hand-written trace through the tool, on lean code, in its check mode and
+# in the reference interpreter: three clean passes, or the refusal in a build
+# whose sort is not the original one.
+function(reck2_add_replay name expected)
+    add_test(NAME ${name} COMMAND reck2-oracle-replay ${ARGN} ${PROJECT_SOURCE_DIR}/tests/data/toy.trace)
+    if(NOT RECK2_SORT STREQUAL "original")
+        set(expected "RESULT: REFUSED")
+    endif()
+    set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION "${expected}")
+endfunction()
+set(reck2_on_lean_code
+    "lean: graph Executes: [1-9][0-9]* on lean code .*, 0 in the reference interpreter.*disagreements 0\n.*RESULT: ZERO-DIFFERENCES")
+reck2_add_replay(reck2_oracle_replay ${reck2_on_lean_code})
+reck2_add_replay(reck2_oracle_replay_check ${reck2_on_lean_code} --check)
+reck2_add_replay(reck2_oracle_replay_reference "RESULT: ZERO-DIFFERENCES" --reference)
 
 # The time table (n3-compile.md CB) of the same trace: its shape, not its
 # numbers. The replay writes it; a second test reads it back.
@@ -79,7 +77,7 @@ if(RECK2_SORT STREQUAL "original")
         PASS_REGULAR_EXPRESSION "RESULT: ZERO-DIFFERENCES")
     add_test(NAME reck2_oracle_replay_time COMMAND ${CMAKE_COMMAND} -E cat ${reck2_toy_time})
     set_tests_properties(reck2_oracle_replay_time PROPERTIES FIXTURES_REQUIRED reck2_toy_time
-        PASS_REGULAR_EXPRESSION "^# time: tier 0[^\n]*\nroot\texecutions\tcalls\ttotal_us\tcalls_us\tscheduling_us[^\n]*\tlowering_us\tname\n([0-9]+\t[0-9]+\t[0-9]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[^\n]*\n)+total\t")
+        PASS_REGULAR_EXPRESSION "^# time: lean code[^\n]*\nroot\texecutions\tcalls\ttotal_us\tcalls_us\tscheduling_us[^\n]*\tname\n([0-9]+\t[0-9]+\t[0-9]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[^\n]*\n)+total\t[^\n]*\n# lean code of every root at its structure blocks: [1-9]")
 endif()
 
 # Instances built from the compiled blocks' prototypes against their instances

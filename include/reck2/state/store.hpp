@@ -117,7 +117,6 @@ enum class Runs : std::uint8_t {
 
 struct BehaviorRecord : BehaviorState {
     program::BehaviorId id;
-    const program::Behavior* entry = nullptr;
     Runs runs = Runs::Nothing;
     std::int32_t priority = 0;
     program::Kernel function;  // of a block; none for a graph flagged USEFUNCTION, which has no block data

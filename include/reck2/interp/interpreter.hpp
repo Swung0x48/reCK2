@@ -1,9 +1,13 @@
 #pragma once
 
-// Tier 0: the faithful scheduler (docs/notes/ck-scheduling.md section 2; spec
-// docs/spec/graph-bytecode.md section 8.4). It executes the graphs of a
-// program module on the state in a state store exactly as Ballanced's
-// CKBehavior does; each function names the CK method it follows.
+// What runs a script but its graphs (docs/notes/ck-scheduling.md section 2;
+// spec docs/spec/graph-bytecode.md section 8.4): CKBehavior::Execute's common
+// part, a block's function, the scheduler's steps on the delayed list and the
+// stack, activation, reset and the frame's bookkeeping, on the state in a
+// state store exactly as Ballanced's CKBehavior does; each function names the
+// CK method it follows. The program module is source code only: a graph runs
+// in a GraphExecutor, which is the lean driver (reck2/lean/driver.hpp) in the
+// product and the reference interpreter (reck2/reference) in tests.
 //
 // One Interpreter per VM; it holds no global state. It executes one root
 // script at a time; which scripts run in a frame and in what order (the
@@ -63,37 +67,32 @@ namespace reck2::interp {
 // CKBehaviorManager's default m_BehaviorMaxIteration (CKBehaviorManager.cpp).
 inline constexpr std::int32_t DefaultMaxIterations = 8000;
 
-// What tier 1 did with one graph Execute (docs/spec/lean-code.md section 6).
-// NotRun: tier 0 does the whole graph. Done: tier 1 did it and `result` is
-// the graph's return value. HandBack: tier 0 finishes this Execute from where
-// tier 1 stood: after `pops` pops, with FindNextBehaviorsToExecute for `last`
-// (none when nothing ran since the last pop). The program changed under a
-// call, a path stops before an opaque call, or the stack holds an entry tier 1
-// has no code for.
-struct GraphRun {
-    enum class Outcome : std::uint8_t { NotRun, Done, HandBack };
-    Outcome outcome = Outcome::NotRun;
-    std::int32_t result = block_result::Ok;
-    std::int32_t pops = 0;
-    program::BehaviorId last;
-};
-
-// Tier 1, as tier 0 sees it: asked once per graph Execute, after the lines
-// both tiers share (depth, the executed list). The lean module implements
-// it; the interpreter does not know that module.
-class Tier1 {
+// Runs the graph part of CKBehavior::Execute (2.1), from the scan to
+// CheckBehaviorActivity, and gives its return value.
+class GraphExecutor {
 public:
-    virtual GraphRun run_graph(state::BehaviorRecord& graph) = 0;
+    virtual std::int32_t execute_graph(state::BehaviorRecord& graph) = 0;
+    // `scripts` are about to run: the time to make whatever they need.
+    virtual void prepare(std::span<const program::BehaviorId> /*scripts*/) {}
 
 protected:
-    ~Tier1() = default;
+    ~GraphExecutor() = default;
 };
 
 class Interpreter {
 public:
     Interpreter(const program::Module& m, state::Store& store, const value::TypeRegistry& types,
-                const KernelRegistry& kernels)
+                KernelRegistry& kernels)
         : m_(m), store_(store), values_(m, store, types), kernels_(kernels) {}
+
+    // Who runs the graphs; without one a graph's Execute gives GenericError
+    // and does nothing. It outlives its use here.
+    void set_graph_executor(GraphExecutor* graphs) { graphs_ = graphs; }
+    // The behaviour manager's scripts of a pass, before it runs them.
+    void prepare(std::span<const program::BehaviorId> scripts) {
+        if (graphs_)
+            graphs_->prepare(scripts);
+    }
 
     const program::Module& module() const { return m_; }
     state::Store& store() { return store_; }
@@ -148,85 +147,52 @@ public:
     // behaviour and its sub-behaviours, without touching the executed list.
     void reset_execution_time(program::BehaviorId b);
 
-    // Tier 1, asked at every graph Execute; none (the default): tier 0 only.
-    // The object must outlive its use here.
-    void set_tier1(Tier1* tier1) { tier1_ = tier1; }
+    // The steps of a graph Execute that its executor does not spell out
+    // itself, on records.
+    //
+    // The lines every Execute begins with: the executed list and the depth;
+    // false: too deep, it does nothing. leave() ends an Execute that began.
+    bool enter(state::BehaviorRecord& b);
+    void leave() { --depth_; }
+    // Execute of a block whose function is known, and of any behaviour.
+    std::int32_t execute_block(state::BehaviorRecord& b, const KernelFn& function);
+    std::int32_t execute(state::BehaviorRecord& b);
+    // Where the function a block holds is, for as long as the kernel registry
+    // lives; an empty one when none is registered, or the block has none.
+    const KernelFn* function_of(const state::BehaviorRecord& b);
+    // The delayed branch of a firing link (2.6).
+    void queue_link(state::BehaviorState& graph, state::LinkRecord& link);
+    // The delayed-list half of CheckBehaviorActivity (2.5).
+    void walk_delayed(state::BehaviorState& graph);
+    // The stack insertion of FindNextBehaviorsToExecute (2.3).
+    void insert_queued(state::BehaviorState& graph, program::BehaviorId b, std::int32_t priority);
 
 private:
     friend class BlockContext;
-    friend class SchedulerSteps;
 
     std::uint32_t state_flags(program::BehaviorId b) const;
     void modify_flags(program::BehaviorId b, std::uint32_t add, std::uint32_t remove);
     bool io_active(program::IoId io) const;
     void set_io_active(program::IoId io, bool active);
 
-    const KernelFn* kernel_of(program::Kernel function);
-    // A graph's record stays where it is while the graph runs, whatever its
-    // blocks edit; only freeing the running graph itself is not allowed.
-    std::int32_t execute(state::BehaviorRecord& b);
-    std::int32_t execute_function(state::BehaviorRecord& b);
-    std::int32_t execute_graph(state::BehaviorRecord& graph);
-    std::int32_t finish_graph(state::BehaviorRecord& graph, std::int32_t pops, program::BehaviorId last);
-    void check_ios_activation(state::BehaviorRecord& graph);
-    void find_next_behaviors(state::BehaviorRecord& graph, const state::BehaviorRecord& beh);
-    void insert_queued(state::BehaviorState& graph, program::BehaviorId b, std::int32_t priority);
-    void check_behavior_activity(state::BehaviorRecord& graph);
-    void walk_delayed(state::BehaviorState& graph);
+    std::int32_t run_function(state::BehaviorRecord& b, const KernelFn& function);
     void reset_once(program::BehaviorId b, std::vector<bool>& reached);
     void reset_execution_time_once(program::BehaviorId b, std::vector<bool>& reached);
 
     const program::Module& m_;
     state::Store& store_;
     value::Values values_;
-    const KernelRegistry& kernels_;
-    // By a prototype import's entry number: its registered function, null
-    // until one is found. An import is never freed and a registered function
-    // keeps its address (KernelRegistry::find), so none goes stale.
-    std::vector<const KernelFn*> prototype_kernels_;
-    // Of check_ios_activation: kept for their memory only.
-    std::vector<state::IoRecord*> sources_;
-    std::vector<state::IoRecord*> targets_;
+    KernelRegistry& kernels_;
+    // function_of by a prototype import's entry number, null until asked for.
+    // An import is never freed.
+    std::vector<const KernelFn*> prototype_functions_;
 
     float delta_time_ = 0.0f;
     void* host_ = nullptr;
     std::int32_t max_iterations_ = DefaultMaxIterations;
     std::vector<program::BehaviorId> executed_;   // CKBehaviorManager::m_Behaviors
     std::size_t depth_ = 0;                       // nested Execute calls in progress
-    Tier1* tier1_ = nullptr;
-};
-
-// Tier 1's way to the scheduler's state steps (docs/spec/lean-code.md
-// section 7): access by handle with the rule on entries without state, the
-// Execute of a record, and the delayed-link steps and the stack insertion,
-// which tier 0 shares. It reaches nothing Interpreter::store() does not
-// already give; the link bits and the stack's other steps are plain store
-// fields, which tier 1 writes itself.
-class SchedulerSteps {
-public:
-    explicit SchedulerSteps(Interpreter& interp) : interp_(interp) {}
-
-    std::uint32_t flags(program::BehaviorId b) const { return interp_.state_flags(b); }
-    void modify_flags(program::BehaviorId b, std::uint32_t add, std::uint32_t remove) {
-        interp_.modify_flags(b, add, remove);
-    }
-    bool io_active(program::IoId io) const { return interp_.io_active(io); }
-    void set_io_active(program::IoId io, bool active) { interp_.set_io_active(io, active); }
-    std::int32_t execute(state::BehaviorRecord& b) { return interp_.execute(b); }
-    // The delayed branch of a firing link (ck-scheduling.md 2.6); a link
-    // without state is passed over, as tier 0 passes it over.
-    void queue_link(state::BehaviorState& graph, program::LinkId l);
-    // The stack insertion of FindNextBehaviorsToExecute (2.3), with the
-    // inserted behaviour's priority given; those already queued are read from
-    // the program.
-    void insert(state::BehaviorState& graph, program::BehaviorId b, std::int32_t priority) {
-        interp_.insert_queued(graph, b, priority);
-    }
-    // The delayed-list half of CheckBehaviorActivity (2.5).
-    void walk_delayed(state::BehaviorState& graph) { interp_.walk_delayed(graph); }
-
-private:
-    Interpreter& interp_;
+    GraphExecutor* graphs_ = nullptr;
 };
 
 // What a kernel can do with its block while it runs: the CKBehavior calls a

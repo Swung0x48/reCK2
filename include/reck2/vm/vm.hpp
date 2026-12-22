@@ -2,8 +2,8 @@
 
 // One VM (docs/impl/n1-handles.md H1, H4, H10; n3-compile.md C2): the module
 // every root's entries live in, their state, the type and kernel registries,
-// one interpreter, its tier 1 and its behaviour manager, and the object table
-// that finds an entry by its CK_ID. Whoever drives the VM
+// one interpreter, the compiled code with the driver that runs the graphs in it,
+// the behaviour manager, and the object table that finds an entry by its CK_ID. Whoever drives the VM
 // (the oracle replay, the handle layer's reck2::ck::Context) uses these
 // members directly; there is one of each per VM and nothing global.
 
@@ -14,7 +14,8 @@
 #include "reck2/interp/interpreter.hpp"
 #include "reck2/interp/kernel.hpp"
 #include "reck2/interp/manager.hpp"
-#include "reck2/lean/runner.hpp"
+#include "reck2/lean/cache.hpp"
+#include "reck2/lean/driver.hpp"
 #include "reck2/program/program.hpp"
 #include "reck2/state/store.hpp"
 #include "reck2/value/types.hpp"
@@ -43,9 +44,8 @@ struct Vm {
     value::TypeRegistry types;
     interp::KernelRegistry kernels;
     interp::Interpreter interp{module, store, types, kernels};
-    // Tier 1 (docs/spec/lean-code.md section 7): off until the driver calls
-    // interp.set_tier1(&tier1).
-    lean::Runner tier1{interp};
+    lean::Cache cache;
+    lean::Driver lean{interp, cache};  // runs every graph
     interp::BehaviorManager manager{interp};
     ObjectTable objects;
     // The last CK_ID the VM handed out (CKObjectManager::m_ObjectCount): the

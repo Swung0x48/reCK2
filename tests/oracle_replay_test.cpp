@@ -16,21 +16,14 @@
 // while it runs (the loop has passed it: it runs in the third frame, its
 // first record); and a script of an object outside the manager's list that
 // the host resets and executes after the first frame and activates again
-// after the last. Both traces also go through tier 1 (lean code,
-// n3-compile.md C2): the toy's rewrite changes a link's delay, a constant
-// lowering copies, so a unit kept across it would schedule the old link.
+// after the last. Both traces also run in the reference interpreter: the
+// toy's rewrite changes a link's delay, a constant of its lean code, so code
+// kept across it would schedule the old link.
 // tests/data/time_messages.trace (made up, H9) calls Switch On Message, a
 // prototype with a row in the signature table (n3-compile.md C3).
-// tests/data/paths.trace (made up, C4): a root of two blocks with signature
-// rows, one polling; seven frames give two entry states (the second differs
-// from the first in one link start, the script's input), a result the second
-// tree has not seen (the polling block's output fires), a frame on the branch
-// continued there, and the first entry state again. The four records on
-// paths throughout go before the frame-diff judge (C5); the second block's
-// local parameter, which its call in record 5 writes, is in that call's
-// reach there and outside every reach in the other three.
+// tests/data/polling.trace (made up): a root of two blocks, one polling, over
+// seven frames.
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
@@ -48,14 +41,14 @@ namespace {
 std::string toy;
 std::string frames;
 std::string time_messages;
-std::string paths;
+std::string polling;
 
 reck2::oracle::Summary run(const std::string& text, const reck2::oracle::Options& options = {}) {
     std::istringstream in(text);
     return reck2::oracle::replay(in, options);
 }
 
-// A report without its tier 1 lines.
+// A report without its lean: lines.
 std::string without_lean(const std::string& report) {
     std::istringstream in(report);
     std::string out;
@@ -88,7 +81,7 @@ int main(int argc, char** argv) {
     toy = read(argc > 1 ? argv[1] : nullptr);
     frames = read(argc > 2 ? argv[2] : nullptr);
     time_messages = read(argc > 3 ? argv[3] : nullptr);
-    paths = read(argc > 4 ? argv[4] : nullptr);
+    polling = read(argc > 4 ? argv[4] : nullptr);
 
     if (reck2::program::sort_option_name() != "original") {
         suite.run("a build whose sort is not the original one refuses to compare", [](reck2::test::Suite& t) {
@@ -182,23 +175,25 @@ int main(int argc, char** argv) {
                            s.frames.differences == 3);
     });
 
-    suite.run("tier 1 replays the traces as tier 0 does, safe-point log included", [](reck2::test::Suite& t) {
-        for (const std::string* trace : {&toy, &frames}) {
-            std::ostringstream log0;
-            std::ostringstream log1;
-            const reck2::oracle::Summary s0 = run(*trace, {false, &log0});
-            const reck2::oracle::Summary s1 = run(*trace, {true, &log1});
-            RECK2_CHECK(t, s0.ok() && s1.ok() && !s0.lean);
-            if (!RECK2_CHECK(t, s1.lean.has_value()))
-                continue;
-            RECK2_CHECK(t, without_lean(reck2::oracle::format(s1)) == reck2::oracle::format(s0));
-            RECK2_CHECK(t, !log0.str().empty() && log1.str() == log0.str());
-            // Every graph Execute ran on lean code; the toy's rewrite and
-            // release dropped its root's units, nothing else did.
-            RECK2_CHECK(t, s1.lean->runs > 0 && s1.lean->not_run == 0 && s1.lean->hand_backs == 0);
-            RECK2_CHECK(t, s1.lean->dropped == (trace == &toy ? 2u : 0u) && s1.lean->refused[0] == 0);
-        }
-    });
+    suite.run("lean code replays the traces as the reference interpreter does, safe-point log included; its check "
+              "mode agrees",
+              [](reck2::test::Suite& t) {
+                  for (const std::string* trace : {&toy, &frames, &polling}) {
+                      std::ostringstream log0;
+                      std::ostringstream log1;
+                      const reck2::oracle::Summary s0 = run(*trace, {.reference = true, .log = &log0});
+                      const reck2::oracle::Summary s1 = run(*trace, {.log = &log1});
+                      const reck2::oracle::Summary s2 = run(*trace, {.check = true});
+                      RECK2_CHECK(t, s0.ok() && s1.ok() && s2.ok() && !s0.lean);
+                      RECK2_CHECK(t, without_lean(reck2::oracle::format(s1)) == reck2::oracle::format(s0));
+                      RECK2_CHECK(t, !log0.str().empty() && log1.str() == log0.str());
+                      RECK2_CHECK(t, s0.reference_executes == s1.lean_executes && s1.lean_executes > 0);
+                      RECK2_CHECK(t, s0.lean_executes == 0 && s1.reference_executes == 0);
+                      // Every script's code was ready before its execution.
+                      if (RECK2_CHECK(t, s1.lean.has_value()))
+                          RECK2_CHECK(t, s1.lean->batch > 0 && s1.lean->on_the_spot == 0 && s1.lean->stops == 0);
+                  }
+              });
 
     suite.run("a local call's c lines are in its reach; frame lines in it are counted, a flag line is a problem",
               [](reck2::test::Suite& t) {
@@ -226,58 +221,6 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, f.within[S::InLocal][S::FrameFlag] == 1 && f.within[S::InLocal][S::FrameSend] == 1);
                   RECK2_CHECK(t, f.within[S::InOther][S::FrameSend] == 1 && f.within[S::InNoCall][S::FrameObjnext] == 1);
                   RECK2_CHECK(t, f.problem_count == 1 && f.diff_records == 0);
-              });
-
-    suite.run("paths: a tree per entry state, an exit continued into a branch later records run; forced exits "
-              "change nothing",
-              [](reck2::test::Suite& t) {
-                  std::ostringstream log0;
-                  std::ostringstream log1;
-                  reck2::oracle::Options forced;
-                  forced.tier1 = true;
-                  forced.force_exits = true;
-                  const reck2::oracle::Summary s0 = run(paths, {false, &log0});
-                  const reck2::oracle::Summary s1 = run(paths, {true, &log1});
-                  const reck2::oracle::Summary sx = run(paths, forced);
-                  RECK2_CHECK(t, s0.ok() && s1.ok() && sx.ok() && s0.same == 7);
-                  RECK2_CHECK(t, without_lean(reck2::oracle::format(s1)) == reck2::oracle::format(s0));
-                  RECK2_CHECK(t, without_lean(reck2::oracle::format(sx)) == reck2::oracle::format(s0));
-                  RECK2_CHECK(t, !log0.str().empty() && log1.str() == log0.str());
-                  if (!RECK2_CHECK(t, s1.lean.has_value() && s1.paths.size() == 1))
-                      return;
-                  // Records 1 and 2 build a tree each, 4 continues the second
-                  // at the polling block's output; 3, 5, 6 and 7 run on paths.
-                  const reck2::lean::Counts& c = *s1.lean;
-                  RECK2_CHECK(t, c.trees == 2 && c.continued == 1 && c.on_path == 4);
-                  RECK2_CHECK(t, c.exits[static_cast<std::size_t>(reck2::lean::ExitKind::Unseen)] == 1);
-                  RECK2_CHECK(t, s1.paths.begin()->second.executions == 7 && s1.paths.begin()->second.on_paths == 4);
-                  RECK2_CHECK(t, sx.forced_exits.first > 0 && sx.lean->exits[static_cast<std::size_t>(reck2::lean::ExitKind::Forced)] > 0);
-              });
-
-    suite.run("the judge: an execution on paths throughout ends as its paths derive; a slot they leave alone that "
-              "the record changes is a problem",
-              [](reck2::test::Suite& t) {
-                  using S = reck2::oracle::Summary;
-                  using Sizes = std::map<std::array<std::uint64_t, 3>, std::uint64_t>;
-                  const S s = run(paths, {true});
-                  if (!RECK2_CHECK(t, s.ok() && s.judged.size() == 1 && s.judged.count(0) == 1))
-                      return;
-                  // Exact, may and rest slots: records 3 and 6 (A polls), 7
-                  // (the script's input too), 5 (the continued branch: A's
-                  // output fires, Store runs).
-                  const S::Judged& j = s.judged.at(0);
-                  const Sizes sizes{{{7, 3, 20}, 2}, {{8, 3, 19}, 1}, {{8, 6, 16}, 1}};
-                  RECK2_CHECK(t, j.executions == 4 && j.sizes == sizes);
-                  RECK2_CHECK(t, j.exact_wrong == 0 && j.rest_changed == 0 && j.outside == 0 && j.not_derived == 0);
-                  RECK2_CHECK(t, j.params_may == 1 && j.params_may_changed == 1 && j.params_rest == 3 &&
-                                     j.params_rest_changed == 0);
-                  // At the end of record 7, where Store does not run: Store's
-                  // ACTIVE set; Store's local parameter changed.
-                  const std::string end = "p\t5\t01002000\nend\t0\nfinal";
-                  const S f = run(with(end, "p\t5\t01002000\np\t8\t01000000\nend\t0\nfinal", paths), {true});
-                  RECK2_CHECK(t, f.judged.count(0) == 1 && f.judged.at(0).rest_changed == 1 && !f.ok());
-                  const S g = run(with(end, "p\t5\t01002000\np\t10\t0000000006000000\nend\t0\nfinal", paths), {true});
-                  RECK2_CHECK(t, g.judged.count(0) == 1 && g.judged.at(0).params_rest_changed == 1 && !g.ok());
               });
 
     return suite.finish();
