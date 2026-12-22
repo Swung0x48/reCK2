@@ -9,7 +9,6 @@
 #include <cstddef>
 
 using namespace reck2::vxmath;
-using reck2::x87::Precision;
 
 namespace {
 
@@ -56,17 +55,17 @@ int main() {
     });
 
     suite.run("inverse depends on the precision; a singular matrix has none", [](reck2::test::Suite& t) {
-        RECK2_CHECK(t, inverse(Precision::P24, B) == (Matrix{0xC02ED877, 0x3FFAB8D2, 0xC09CB384, 0x00000000,
-                                                             0xC154C8A4, 0x410F815D, 0xC1DB61B7, 0x00000000,
-                                                             0xC133CB46, 0x40E3A10F, 0xC1B644AD, 0x00000000,
-                                                             0xC45B2AA0, 0x4411FCBF, 0xC4DD1BF2, 0x3F800000}));
-        RECK2_CHECK(t, inverse(Precision::P64, B) == (Matrix{0xC02ED870, 0x3FFAB8C6, 0xC09CB37D, 0x00000000,
-                                                             0xC154C89C, 0x410F8158, 0xC1DB61AE, 0x00000000,
-                                                             0xC133CB3F, 0x40E3A107, 0xC1B644A5, 0x00000000,
-                                                             0xC45B2A97, 0x4411FCB9, 0xC4DD1BE8, 0x3F800000}));
+        RECK2_CHECK(t, inverse(X87_PREC_24, B) == (Matrix{0xC02ED877, 0x3FFAB8D2, 0xC09CB384, 0x00000000,
+                                                          0xC154C8A4, 0x410F815D, 0xC1DB61B7, 0x00000000,
+                                                          0xC133CB46, 0x40E3A10F, 0xC1B644AD, 0x00000000,
+                                                          0xC45B2AA0, 0x4411FCBF, 0xC4DD1BF2, 0x3F800000}));
+        RECK2_CHECK(t, inverse(X87_PREC_64, B) == (Matrix{0xC02ED870, 0x3FFAB8C6, 0xC09CB37D, 0x00000000,
+                                                          0xC154C89C, 0x410F8158, 0xC1DB61AE, 0x00000000,
+                                                          0xC133CB3F, 0x40E3A107, 0xC1B644A5, 0x00000000,
+                                                          0xC45B2A97, 0x4411FCB9, 0xC4DD1BE8, 0x3F800000}));
         Matrix singular = B;
         for (std::size_t j = 0; j < 3; ++j) singular[4 + j] = 0;
-        RECK2_CHECK(t, !inverse(Precision::P64, singular));
+        RECK2_CHECK(t, !inverse(X87_PREC_64, singular));
     });
 
     return suite.finish();

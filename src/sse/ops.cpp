@@ -18,16 +18,18 @@ constexpr std::uint32_t DefaultNaN = 0xFFC00000;
 
 bool is_nan(std::uint32_t a) { return (a & ~Sign) > Inf; }
 
-// The exact result is rounded to 64 bits by the x87 model, then once more to
-// a float. The second rounding gives the correctly rounded float: a product of
+// The exact result is rounded to 64 bits by libx87, then once more to a
+// float. The second rounding gives the correctly rounded float: a product of
 // two floats is exact in 64 bits, and a sum rounded to 64 >= 2 * 24 + 2 bits
 // first cannot change its nearest float (spec section 3).
 template <class Op>
 std::uint32_t arith(std::uint32_t a, std::uint32_t b, Op op) {
     if (is_nan(a)) return a | Quiet;
     if (is_nan(b)) return b | Quiet;
-    return x87::st_f32(op(x87::Precision::P64, x87::ld_f32(a), x87::ld_f32(b)));
+    return x87::st_f32(op(x87_ctx_default(), x87::ld_f32(a), x87::ld_f32(b)));
 }
+
+x87_rel_t compare(std::uint32_t a, std::uint32_t b) { return x87_compare(x87::ld_f32(a), x87::ld_f32(b)); }
 
 constexpr std::uint64_t isqrt(std::uint64_t n) {
     std::uint64_t lo = 0, hi = std::uint64_t{1} << 32;
@@ -62,23 +64,23 @@ constexpr std::array<std::uint16_t, 2048> RsqrtTable = [] {
 
 }  // namespace
 
-std::uint32_t add(std::uint32_t a, std::uint32_t b) { return arith(a, b, x87::add); }
-std::uint32_t sub(std::uint32_t a, std::uint32_t b) { return arith(a, b, x87::sub); }
-std::uint32_t mul(std::uint32_t a, std::uint32_t b) { return arith(a, b, x87::mul); }
+std::uint32_t add(std::uint32_t a, std::uint32_t b) { return arith(a, b, x87_add); }
+std::uint32_t sub(std::uint32_t a, std::uint32_t b) { return arith(a, b, x87_sub); }
+std::uint32_t mul(std::uint32_t a, std::uint32_t b) { return arith(a, b, x87_mul); }
 
 std::uint32_t min(std::uint32_t a, std::uint32_t b) {
-    return x87::cmp(x87::ld_f32(a), x87::ld_f32(b)) == x87::Relation::Less ? a : b;
+    return compare(a, b) == X87_LESS ? a : b;
 }
 std::uint32_t max(std::uint32_t a, std::uint32_t b) {
-    return x87::cmp(x87::ld_f32(a), x87::ld_f32(b)) == x87::Relation::Greater ? a : b;
+    return compare(a, b) == X87_GREATER ? a : b;
 }
 
 std::uint32_t cmplt(std::uint32_t a, std::uint32_t b) {
-    return x87::cmp(x87::ld_f32(a), x87::ld_f32(b)) == x87::Relation::Less ? ~0u : 0;
+    return compare(a, b) == X87_LESS ? ~0u : 0;
 }
 std::uint32_t cmpnle(std::uint32_t a, std::uint32_t b) {
-    const x87::Relation r = x87::cmp(x87::ld_f32(a), x87::ld_f32(b));
-    return r == x87::Relation::Greater || r == x87::Relation::Unordered ? ~0u : 0;
+    const x87_rel_t r = compare(a, b);
+    return r == X87_GREATER || r == X87_UNORDERED ? ~0u : 0;
 }
 
 std::int32_t cvtt_i32(std::uint32_t a) {

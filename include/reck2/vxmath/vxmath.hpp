@@ -1,8 +1,9 @@
 #pragma once
 
 // Functions of the original 2002 VxMath.dll, bit for bit, written with the
-// operations of sse/ops.hpp and x87/ops.hpp. Which function belongs to which
-// arithmetic, and its order of operations, is in docs/spec/vxmath.md.
+// operations of sse/ops.hpp, x87/ops.hpp and libx87. Which function
+// belongs to which arithmetic, and its order of operations, is in
+// docs/spec/vxmath.md.
 //
 // Floats are IEEE bit patterns, as in the operation libraries. Results are
 // returned by value, so a caller may store one over its own input. That is
@@ -14,7 +15,7 @@
 #include <cstdint>
 #include <optional>
 
-#include "reck2/x87/ops.hpp"
+#include <libx87/x87.h>
 
 namespace reck2::vxmath {
 
@@ -43,6 +44,6 @@ Box transform_box(const Box& box, const Matrix& m);
 // Vx3DInverseMatrix, x87 at the caller's precision: the inverse of an affine
 // matrix (column 3 of m is never read), or nothing for a singular one, where
 // the original leaves its destination as it was.
-std::optional<Matrix> inverse(x87::Precision pc, const Matrix& m);
+std::optional<Matrix> inverse(x87_prec_t pc, const Matrix& m);
 
 }  // namespace reck2::vxmath

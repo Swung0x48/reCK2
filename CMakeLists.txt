@@ -1,17 +1,17 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(reCK2 VERSION 0.0.0 LANGUAGES CXX)
+project(reCK2 VERSION 0.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# The project has no third-party code, with one recorded exception: the x87
-# transcendental instructions in third_party/bochs-fpu, Bochs files under their
-# own licences built as their own shared library (its README.md). Every target
-# of reCK2's own code builds with warnings as errors; those files are compiled
-# with warnings off. Pass --compile-no-warning-as-error to cmake to turn this
-# off locally.
+# The third-party code is in third_party, byte for byte as upstream (UPSTREAM):
+# libx87, the x87 arithmetic (MIT), and bochs-fpu, the x87 transcendental
+# instructions, Bochs files under their own licences built as their own shared
+# library (its README.md). Every target of reCK2's own code builds with warnings
+# as errors; those files keep their own flags. Pass --compile-no-warning-as-error
+# to cmake to turn this off locally.
 set(CMAKE_COMPILE_WARNING_AS_ERROR ON)
 
 # Strict warnings, linked into every target of the project.
@@ -22,6 +22,9 @@ else()
     target_compile_options(reck2_warnings INTERFACE
         -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow)
 endif()
+
+# SYSTEM: reCK2's warnings do not reach its headers.
+add_subdirectory(third_party/libx87 SYSTEM)
 
 add_library(reck2
     src/codec/binary.cpp
@@ -49,6 +52,7 @@ add_library(reck2
     src/x87/ops.cpp
 )
 target_include_directories(reck2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(reck2 PUBLIC libx87::x87)
 
 # Which sort stands where CK sorts with its unstable quicksort (sort.hpp, the
 # table SortOptions; keep this list equal to it). "original" is the order of

@@ -63,7 +63,7 @@ tools/            命令行工具
   oracle/           Ballanced 里的轨迹导出器
   oracle-replay/    在 reCK2 上重放轨迹并比较
   proto-check/      拿编进来的积木块的声明和轨迹里的实例比
-third_party/      Bochs 的 x87 超越函数
+third_party/      doyaGu 的 libx87，Bochs 的 x87 超越函数
 docs/             文档
 experiments/      在 Ballanced / BallanceMMO 上做的原型和测量脚本，不是产品代码
 ```
@@ -82,4 +82,5 @@ experiments/      在 Ballanced / BallanceMMO 上做的原型和测量脚本，�
 本仓库自己的内容按 BSD 3-Clause 许可，见 [`LICENSE`](LICENSE)。例外：
 
 - `experiments/patches` 里来自其它项目的源码片段仍按它们各自的许可。
+- `third_party/libx87/` 是 doyaGu 的 [libx87](https://github.com/doyaGu/libx87)，逐字节不改，按 MIT 许可，见那里的 [`LICENSE`](third_party/libx87/LICENSE) 和 `UPSTREAM`。
 - `third_party/bochs-fpu/bochs/` 是 [Bochs](https://github.com/bochs-emu/Bochs) 的 x87 超越函数文件，逐字节不改，每个文件按它自己的条款：SoftFloat Release 2b 条款、Berkeley SoftFloat 3e 的 BSD-3、LGPL 2 或更新版本；编出的共享库 `reck2_bochs_fpu` 整体按 LGPL 2.1 或更新版本。见那里的 [`README.md`](third_party/bochs-fpu/README.md) 和 `UPSTREAM`。
