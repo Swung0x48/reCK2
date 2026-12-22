@@ -81,11 +81,11 @@ std::string format_times(const Summary& s) {
     row("total", total);
     const Times& t = *s.times;
     std::snprintf(buf, sizeof buf,
-                  "# lean code of every root at its structure blocks: %llu instances, %llu instructions, %llu compiled; "
-                  "%.1f us with an empty cache, %.1f us with a filled one\n",
+                  "# compiling every root at its structure blocks: %llu times, %llu instructions, %llu new codes; %.1f us "
+                  "with an empty cache, %.1f us with a filled one; linking, which is run time: %.1f us\n",
                   static_cast<unsigned long long>(t.instances), static_cast<unsigned long long>(t.instructions),
                   static_cast<unsigned long long>(t.compiled), static_cast<double>(t.empty_cache_ns) / 1000.0,
-                  static_cast<double>(t.filled_cache_ns) / 1000.0);
+                  static_cast<double>(t.filled_cache_ns) / 1000.0, static_cast<double>(t.link_ns) / 1000.0);
     out += buf;
     return out;
 }

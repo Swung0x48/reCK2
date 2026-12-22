@@ -135,12 +135,12 @@ struct Times {
     double read_ns = 0;         // one clock read, the mean over a run of reads before the replay
     std::int64_t step_ns = 0;   // the smallest nonzero difference of two reads in that run
 
-    // Making the instance of a root (lean::instantiate: read the graph, look
-    // its code up, compile what is new, link), at every structure block, apart
-    // from any execution: with a cache that began the trace empty, and once
-    // more with what is then in it.
+    // Compiling every root at its structure blocks, apart from any execution:
+    // reading the graph, looking its code up, compiling it when it is new;
+    // with a cache that began the trace empty, and once more with what is then
+    // in it. Linking the result is timed by itself.
     std::uint64_t instances = 0, compiled = 0, instructions = 0;
-    std::int64_t empty_cache_ns = 0, filled_cache_ns = 0;
+    std::int64_t empty_cache_ns = 0, filled_cache_ns = 0, link_ns = 0;
 };
 
 struct Summary {

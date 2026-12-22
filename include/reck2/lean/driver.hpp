@@ -37,11 +37,6 @@
 
 namespace reck2::lean {
 
-// Reads the graph, takes its code from the cache, which compiles it when it
-// has none, and links it. `queued`: see read().
-Instance instantiate(interp::Interpreter& interp, state::BehaviorRecord& graph,
-                     std::span<state::BehaviorRecord* const> queued, const Options& options, Cache& cache);
-
 struct Counts {
     std::uint64_t executes = 0;       // graph Executes from outside
     std::uint64_t batch = 0;          // instances made by prepare()

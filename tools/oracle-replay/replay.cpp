@@ -727,26 +727,33 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
     s_.refs_read_back += *refs;
     rs.installed = true;
     if (s_.times)
-        time_instance(rs);
+        time_compiling(rs);
     return true;
 }
 
-// Times::empty_cache_ns and filled_cache_ns, for this root as it is now.
-void Replayer::time_instance(const RootState& rs) {
+// Times::empty_cache_ns, filled_cache_ns and link_ns, for this root as it is now.
+void Replayer::time_compiling(const RootState& rs) {
     state::BehaviorRecord* const graph = vm_.store.behavior(rs.root);
     if (!graph || graph->runs != state::Runs::Graph)
         return;
-    const std::uint64_t compiled = timed_cache_.compiles();
-    const auto timed = [&](std::int64_t& to) {
-        const Clock::time_point start = Clock::now();
-        const lean::Instance made = lean::instantiate(vm_.interp, *graph, {}, {}, timed_cache_);
-        to += std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
-        return made.compiled->code.code.size();
+    Times& t = *s_.times;
+    Clock::time_point last = Clock::now();
+    const auto lap = [&last](std::int64_t& to) {
+        const Clock::time_point now = Clock::now();
+        to += std::chrono::duration_cast<std::chrono::nanoseconds>(now - last).count();
+        last = now;
     };
-    ++s_.times->instances;
-    s_.times->instructions += timed(s_.times->empty_cache_ns);
-    timed(s_.times->filled_cache_ns);
-    s_.times->compiled += timed_cache_.compiles() - compiled;
+    const std::uint64_t compiled = timed_cache_.compiles();
+    timed_cache_.get(lean::read(vm_.module, *graph, {}, {}).source);
+    lap(t.empty_cache_ns);
+    lean::Reading again = lean::read(vm_.module, *graph, {}, {});
+    const std::shared_ptr<const lean::Compiled> code = timed_cache_.get(std::move(again.source));
+    lap(t.filled_cache_ns);
+    lean::link(code, std::move(again.records), vm_.interp);
+    lap(t.link_ns);
+    ++t.instances;
+    t.instructions += code->code.code.size();
+    t.compiled += timed_cache_.compiles() - compiled;
 }
 
 namespace {

@@ -9,12 +9,6 @@ namespace reck2::lean {
 using program::BehaviorId;
 using state::BehaviorRecord;
 
-Instance instantiate(interp::Interpreter& interp, BehaviorRecord& graph, std::span<BehaviorRecord* const> queued,
-                     const Options& options, Cache& cache) {
-    Reading r = read(interp.module(), graph, queued, options);
-    return link(cache.get(std::move(r.source)), std::move(r.records), interp);
-}
-
 Driver::Driver(interp::Interpreter& interp, Cache& cache, Options options)
     : interp_(interp), cache_(cache), options_(options), executor_(interp) {
     interp_.set_graph_executor(this);
@@ -79,12 +73,15 @@ void Driver::go_on() {
     executor_.frames().back() = f;
 }
 
+// Reads the graph, takes its code from the cache, which compiles it when it
+// has none, and links it. `queued`: see read().
 const Instance& Driver::install(BehaviorRecord& graph, std::span<BehaviorRecord* const> queued) {
     const std::size_t n = graph.id.index;
     if (n >= instances_.size())
         instances_.resize(n + 1);
     take_out(instances_[n]);
-    instances_[n] = std::make_unique<Instance>(instantiate(interp_, graph, queued, options_, cache_));
+    Reading r = read(interp_.module(), graph, queued, options_);
+    instances_[n] = std::make_unique<Instance>(link(cache_.get(std::move(r.source)), std::move(r.records), interp_));
     return *instances_[n];
 }
 

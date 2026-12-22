@@ -77,7 +77,7 @@ if(RECK2_SORT STREQUAL "original")
         PASS_REGULAR_EXPRESSION "RESULT: ZERO-DIFFERENCES")
     add_test(NAME reck2_oracle_replay_time COMMAND ${CMAKE_COMMAND} -E cat ${reck2_toy_time})
     set_tests_properties(reck2_oracle_replay_time PROPERTIES FIXTURES_REQUIRED reck2_toy_time
-        PASS_REGULAR_EXPRESSION "^# time: lean code[^\n]*\nroot\texecutions\tcalls\ttotal_us\tcalls_us\tscheduling_us[^\n]*\tname\n([0-9]+\t[0-9]+\t[0-9]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[^\n]*\n)+total\t[^\n]*\n# lean code of every root at its structure blocks: [1-9]")
+        PASS_REGULAR_EXPRESSION "^# time: lean code[^\n]*\nroot\texecutions\tcalls\ttotal_us\tcalls_us\tscheduling_us[^\n]*\tname\n([0-9]+\t[0-9]+\t[0-9]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[^\n]*\n)+total\t[^\n]*\n# compiling every root at its structure blocks: [1-9]")
 endif()
 
 # Instances built from the compiled blocks' prototypes against their instances

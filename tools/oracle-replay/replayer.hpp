@@ -188,7 +188,7 @@ private:
     std::int32_t on_call(interp::BlockContext& ctx);
     void check_signature(const Call& c, program::BehaviorId block);
     void log_point(const char* what, program::BehaviorId block);
-    void time_instance(const RootState& rs);
+    void time_compiling(const RootState& rs);
     std::string where(const Record& r) const;
 
     // real.cpp
@@ -304,7 +304,7 @@ private:
     std::string divergence_;
     bool real_differs_ = false;  // a real call of this record differed from it
     const Call* playing_ = nullptr;  // the real call in progress, whose c lines the playback operations write
-    lean::Cache timed_cache_;  // of time_instance alone
+    lean::Cache timed_cache_;  // of time_compiling alone
     Times::Root* timed_ = nullptr;  // its root's row while its execution is timed
 };
 
