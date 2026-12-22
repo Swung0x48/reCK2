@@ -28,7 +28,7 @@ struct OpText {
 };
 
 // By Op, in its order.
-constexpr std::array<OpText, 28> OpTexts = {{
+constexpr std::array<OpText, 29> OpTexts = {{
     {"ftst", Form::RegBehFlags},
     {"fset", Form::BehFlags},
     {"fclr", Form::BehFlags},
@@ -57,8 +57,9 @@ constexpr std::array<OpText, 28> OpTexts = {{
     {"onfail", Form::Pos},
     {"spop", Form::None},
     {"exit", Form::Pos},
+    {"put", Form::Pos},
 }};
-static_assert(OpTexts.size() == static_cast<std::size_t>(Op::Exit) + 1);
+static_assert(OpTexts.size() == static_cast<std::size_t>(Op::Put) + 1);
 
 struct BitName {
     std::uint32_t bit;

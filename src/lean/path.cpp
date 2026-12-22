@@ -6,7 +6,9 @@
 // fixes, fold away. It writes down what the branch derives as it goes
 // (derive.hpp): a write's value is read at the next step, once the write is
 // done; the values are those of the building execution, which every later
-// run of the branch writes again, its guards and tests having held.
+// run of the branch writes again, its guards and tests having held. The same
+// values make the branch's recipes (section 14): a write is held back from
+// the store until a call, an exit or the ret needs it there.
 
 #include "path.hpp"
 
@@ -35,7 +37,103 @@ std::uint32_t row_of(const std::vector<Row>& rows, Id id) {
     return static_cast<std::uint32_t>(rows.size());
 }
 
+// The bit of a slot that is a bit of a flag word or of m_OldFlags.
+std::uint32_t bit_of(Field f) {
+    for (const auto& [bit, field] : FlagFields)
+        if (field == f)
+            return bit;
+    for (const auto& [bit, field] : LinkFields)
+        if (field == f)
+            return bit;
+    return 0;
+}
+
+// What the store holds of the bits `mask` of behaviour `b`'s flags, which are
+// `value` there.
+void stored_bits(Knowledge& k, program::Ref b, std::uint32_t mask, std::uint32_t value) {
+    for (const auto& [bit, field] : FlagFields)
+        if ((mask & bit) != 0)
+            k.stored[{b, field}] = {(value & bit) != 0 ? 1 : 0, {}};
+}
+
+// The writes held back among the slots `pick` selects whose values the store
+// is not known to hold: what has to be written for the store to be true there.
+template <typename Pick>
+Recipe held(const Knowledge& k, Pick pick) {
+    Recipe r;
+    for (const auto& [slot, value] : k.pending) {
+        const auto at = k.stored.find(slot);
+        if (pick(slot) && (at == k.stored.end() || at->second != value))
+            r.push_back({slot, value});
+    }
+    return r;
+}
+
+// The same, and they are written: no longer held back, and in the store.
+template <typename Pick>
+Recipe flush(Knowledge& k, Pick pick) {
+    Recipe r = held(k, pick);
+    for (auto it = k.pending.begin(); it != k.pending.end();) {
+        if (!pick(it->first)) {
+            ++it;
+            continue;
+        }
+        k.stored[it->first] = it->second;
+        it = k.pending.erase(it);
+    }
+    return r;
+}
+
+constexpr auto Every = [](const Slot&) { return true; };
+
 }  // namespace
+
+// Each slot is written as tier 0 writes it (interpreter.cpp's steps and the
+// store's fields), with the final value the branch gave it.
+void put(interp::Interpreter& interp, const Recipe& r) {
+    interp::SchedulerSteps steps(interp);
+    const program::Module& m = interp.module();
+    state::Store& store = interp.store();
+    const auto refill = [](auto& list, const std::vector<program::Ref>& to) {
+        list.clear();
+        for (const program::Ref e : to)  // the handles as they were, stale or not
+            list.push_back({e.index, e.generation});
+    };
+    for (const auto& [slot, v] : r) {
+        const bool on = v.value != 0;
+        switch (slot.field) {
+        case Field::Active:
+        case Field::Waits:
+        case Field::Queued: {
+            const std::uint32_t bit = bit_of(slot.field);
+            steps.modify_flags(m.as_behavior(slot.entry), on ? bit : 0, on ? 0 : bit);
+            break;
+        }
+        case Field::Io:
+            steps.set_io_active(m.as_io(slot.entry), on);
+            break;
+        case Field::Triggered:
+        case Field::InDelayed:
+            if (state::LinkState* ls = store.link(m.as_link(slot.entry))) {
+                const std::uint32_t bit = bit_of(slot.field);
+                ls->old_flags = on ? ls->old_flags | bit : ls->old_flags & ~bit;
+            }
+            break;
+        case Field::Countdown:
+            if (state::LinkState* ls = store.link(m.as_link(slot.entry)))
+                ls->countdown = static_cast<std::int16_t>(v.value);
+            break;
+        case Field::Delayed:
+            if (state::BehaviorState* graph = store.behavior(m.as_behavior(slot.entry)))
+                refill(graph->delayed, v.list);
+            break;
+        case Field::Stack:
+            if (state::BehaviorState* graph = store.behavior(m.as_behavior(slot.entry)))
+                refill(graph->stack, v.list);
+            break;
+        }
+    }
+}
 
 Builder::Builder(interp::Interpreter& interp, const Unit& u, const Procedure& p)
     : interp_(interp), u_(u), p_(p), k_(u) {}
@@ -57,12 +155,6 @@ void Builder::write(program::Ref entry, Field field) {
 SlotValue Builder::value_of(const Slot& s) const {
     const program::Module& m = interp_.module();
     const state::Store& store = interp_.store();
-    const auto bit = [&s](const auto& table) -> std::uint32_t {
-        for (const auto& [mask, field] : table)
-            if (field == s.field)
-                return mask;
-        return 0;
-    };
     const auto refs = [](const auto& list) { return std::vector<program::Ref>(list.begin(), list.end()); };
     const state::BehaviorState* b = store.behavior(m.as_behavior(s.entry));
     const state::LinkState* l = store.link(m.as_link(s.entry));
@@ -70,12 +162,12 @@ SlotValue Builder::value_of(const Slot& s) const {
     case Field::Active:
     case Field::Waits:
     case Field::Queued:
-        return {b && (b->flags & bit(FlagFields)) != 0 ? 1 : 0, {}};
+        return {b && (b->flags & bit_of(s.field)) != 0 ? 1 : 0, {}};
     case Field::Io:
         return {interp::SchedulerSteps(interp_).io_active(m.as_io(s.entry)) ? 1 : 0, {}};
     case Field::Triggered:
     case Field::InDelayed:
-        return {l && (l->old_flags & bit(LinkFields)) != 0 ? 1 : 0, {}};
+        return {l && (l->old_flags & bit_of(s.field)) != 0 ? 1 : 0, {}};
     case Field::Countdown:
         return {l ? l->countdown : 0, {}};
     case Field::Delayed:
@@ -144,6 +236,7 @@ Accesses Builder::accesses(const Instr& in, std::int32_t pops) const {
 // reached are guarded; the bits a call reached are tested, and only a zero
 // result tells their values.
 void Builder::read_flags(std::uint32_t pc, std::uint32_t row, std::uint32_t mask, std::int32_t pops) {
+    const program::Ref id = u_.behaviors[row].id;
     const std::uint32_t now = interp::SchedulerSteps(interp_).flags(u_.behaviors[row].id);
     const std::uint32_t known = k_.known[row] & mask;
     if ((now & known) != 0)
@@ -153,6 +246,7 @@ void Builder::read_flags(std::uint32_t pc, std::uint32_t row, std::uint32_t mask
     if (unknown != 0) {
         guard(Op::GuardFlags, row, unknown, now & unknown);
         k_.known[row] |= unknown;
+        stored_bits(k_, id, unknown, now);
         if ((now & unknown) != 0)
             return;
     }
@@ -168,10 +262,12 @@ void Builder::read_flags(std::uint32_t pc, std::uint32_t row, std::uint32_t mask
     if (seen) {  // the exit is taken on zero
         after.known[row] |= reach;
         after.reach[row] &= ~reach;
+        stored_bits(after, id, reach, 0);
         test(Op::FlagTest, row, reach, seen, std::move(after), {}, std::move(zero), pc, pops);
     } else {
         k_.known[row] |= reach;
         k_.reach[row] &= ~reach;
+        stored_bits(k_, id, reach, 0);
         test(Op::FlagTest, row, reach, seen, std::move(after), std::move(zero), {}, pc, pops);
     }
 }
@@ -180,14 +276,18 @@ void Builder::read_io(std::uint32_t pc, std::uint32_t row, std::int32_t pops) {
     const bool now = interp::SchedulerSteps(interp_).io_active(u_.ios[row].id);
     if (k_.io[row] == Knowledge::Known)
         return;
+    const Slot io{u_.ios[row].id, Field::Io};
     if (k_.io[row] == Knowledge::Unknown) {
         guard(Op::GuardIo, row, 0, now ? 1 : 0);
         k_.io[row] = Knowledge::Known;
+        k_.stored[io] = {now ? 1 : 0, {}};
         return;
     }
     k_.io[row] = Knowledge::Known;
-    const Slot io{u_.ios[row].id, Field::Io};
-    test(Op::IoGet, row, 0, now, k_, {{Event::Kind::Test, io, {now ? 1 : 0, {}}}},
+    Knowledge after = k_;
+    after.stored[io] = {now ? 0 : 1, {}};
+    k_.stored[io] = {now ? 1 : 0, {}};
+    test(Op::IoGet, row, 0, now, std::move(after), {{Event::Kind::Test, io, {now ? 1 : 0, {}}}},
          {{Event::Kind::Test, io, {now ? 0 : 1, {}}}}, pc, pops);
 }
 
@@ -203,6 +303,7 @@ void Builder::test(Op read, std::uint32_t row, std::uint32_t mask, bool seen, Kn
     e.pops = pops;
     e.kind = ExitKind::Unseen;
     e.tests = tests_;
+    e.recipe = recipe(held(k_, Every));
     e.after = std::make_shared<const Knowledge>(std::move(after));
     Leaf before{events_, generic_, path_};
     before.events.insert(before.events.end(), leave.begin(), leave.end());
@@ -221,6 +322,9 @@ bool Builder::touch_link(std::uint32_t row) {
         return false;
     guard(Op::GuardLink, row, 0, delay_state(*ls));
     k_.link[row] = true;
+    const program::Ref l = u_.links[row].id;
+    k_.stored[{l, Field::Countdown}] = {ls->countdown, {}};
+    k_.stored[{l, Field::InDelayed}] = {(ls->old_flags & state::link_old_flags::InDelayedList) != 0 ? 1 : 0, {}};
     return true;
 }
 
@@ -228,8 +332,10 @@ void Builder::touch_list() {
     if (k_.list)
         return;
     guard(Op::GuardList, static_cast<std::uint32_t>(lists_.size()), 0, 0);
-    lists_.push_back(interp_.store().behavior(u_.behaviors[p_.graph].id)->delayed);
+    const std::vector<program::LinkId>& list = interp_.store().behavior(u_.behaviors[p_.graph].id)->delayed;
+    lists_.push_back(list);
     k_.list = true;
+    k_.stored[{u_.behaviors[p_.graph].id, Field::Delayed}] = {0, std::vector<program::Ref>(list.begin(), list.end())};
 }
 
 // The delayed-list walk (walk_delayed): reads the list and each listed link's
@@ -274,15 +380,50 @@ void Builder::called(std::uint32_t row) {
     events_.push_back({graph ? Event::Kind::Graph : Event::Kind::Call, {u_.behaviors[row].id, Field::Active}, {}});
     k_.known[row] &= ~OwnFlagBits;
     k_.reach[row] |= OwnFlagBits;
+    for (const auto& [bit, field] : FlagFields)
+        if ((OwnFlagBits & bit) != 0)
+            k_.stored.erase({u_.behaviors[row].id, field});
     for (const std::vector<program::IoId>* list : {&b.inputs, &b.outputs})
-        for (program::IoId io : *list)
+        for (program::IoId io : *list) {
+            k_.stored.erase({io, Field::Io});
             if (const std::uint32_t r = row_of(u_.ios, io); r < u_.ios.size())
                 k_.io[r] = Knowledge::Reach;
+        }
+}
+
+// A local call (section 14): first the called block's (or local sub-graph's)
+// own flag bits and IOs go into the store, which is all the call reads of the
+// scheduler's state; the call itself carries the recipe of every write still
+// held back, for a hand-back after it.
+void Builder::call(const Instr& in) {
+    const program::Ref callee = u_.behaviors[in.a].id;
+    const program::Behavior& b = *interp_.module().behavior(u_.behaviors[in.a].id);
+    const auto own = [&](const Slot& s) {
+        const auto is = [&s](program::IoId io) { return program::Ref(io) == s.entry; };
+        if (s.field == Field::Io)
+            return std::any_of(b.inputs.begin(), b.inputs.end(), is) ||
+                   std::any_of(b.outputs.begin(), b.outputs.end(), is);
+        return s.entry == callee && (s.field == Field::Active || s.field == Field::Waits || s.field == Field::Queued);
+    };
+    Recipe r = flush(k_, own);
+    if (!r.empty()) {
+        path_.writes += r.size();
+        body_.push_back({Op::Put, 0, recipe(std::move(r)), 0});
+    }
+    body_.push_back({Op::Call, 0, in.a, recipe(held(k_, Every))});
+    called(in.a);
+}
+
+std::uint32_t Builder::recipe(Recipe r) {
+    recipes_.push_back(std::move(r));
+    return static_cast<std::uint32_t>(recipes_.size() - 1);
 }
 
 void Builder::step(std::uint32_t pc, const Instr& in, std::int32_t pops) {
-    for (const std::size_t i : unfilled_)
+    for (const std::size_t i : unfilled_) {
         events_[i].value = value_of(events_[i].slot);
+        k_.pending[events_[i].slot] = events_[i].value;
+    }
     unfilled_.clear();
     if (state_ != State::Building)
         return;
@@ -305,18 +446,18 @@ void Builder::step(std::uint32_t pc, const Instr& in, std::int32_t pops) {
         for (const auto& [bit, field] : FlagFields)
             if ((in.b & bit) != 0)
                 write(u_.behaviors[in.a].id, field);
-        break;
+        return;
     case Op::IoSet:
     case Op::IoClear:
         k_.io[in.a] = Knowledge::Known;
         write(u_.ios[in.a].id, Field::Io);
-        break;
+        return;
     case Op::LinkSet:
     case Op::LinkClear:  // only the triggered-this-frame bit, which nothing reads
         for (const auto& [bit, field] : LinkFields)
             if ((in.b & bit) != 0)
                 write(u_.links[in.a].id, field);
-        break;
+        return;
     case Op::Queue: {
         if (!touch_link(in.a))
             return give_up();
@@ -330,13 +471,11 @@ void Builder::step(std::uint32_t pc, const Instr& in, std::int32_t pops) {
             write(u_.links[in.a].id, Field::InDelayed);
             write(graph, Field::Delayed);
         }
-        break;
+        return;
     }
     case Op::Delayed:
         delayed();
-        if (state_ != State::Building)
-            return;
-        break;
+        return;
     case Op::DelayedAny:
         touch_list();
         return;
@@ -344,7 +483,7 @@ void Builder::step(std::uint32_t pc, const Instr& in, std::int32_t pops) {
     case Op::Push:
     case Op::Insert:
         write(graph, Field::Stack);
-        break;
+        return;
     case Op::Pop: {
         const std::vector<BehaviorId>& stack = interp_.store().behavior(u_.behaviors[p_.graph].id)->stack;
         if (stack.empty())
@@ -361,6 +500,7 @@ void Builder::step(std::uint32_t pc, const Instr& in, std::int32_t pops) {
             e.pc = pc;
             e.pops = pops;
             e.tests = tests_;
+            e.recipe = recipe(held(k_, Every));
             body_.push_back({Op::Exit, 0, static_cast<std::uint32_t>(exits_.size()), 0});
             exits_.push_back(std::move(e));
             state_ = State::Done;
@@ -368,7 +508,6 @@ void Builder::step(std::uint32_t pc, const Instr& in, std::int32_t pops) {
         }
         last_pop_ = pops;
         body_.push_back({Op::StackPop, 0, 0, 0});
-        ++path_.writes;
         write(graph, Field::Stack);
         return;
     }
@@ -377,37 +516,56 @@ void Builder::step(std::uint32_t pc, const Instr& in, std::int32_t pops) {
     case Op::BranchFalse:
         return;
     case Op::Call:
-        body_.push_back(in);
-        called(in.a);
+        call(in);
         return;
-    case Op::Ret:
+    case Op::Ret: {
+        // What the store is not known to hold already (section 14).
+        Recipe r = flush(k_, Every);
+        if (!r.empty()) {
+            path_.writes += r.size();
+            body_.push_back({Op::Put, 0, recipe(std::move(r)), 0});
+        }
+        body_.push_back(in);
         state_ = State::Done;
-        break;
+        return;
+    }
     default:
         return give_up();  // path code is not generic code
     }
-    body_.push_back(in);
-    path_ += a;
 }
 
 // The branch's guards hold at its start, so at each of its exits a slot no
 // write and no call had touched by then still has its guarded value: a branch
 // continued there knows it without a guard of its own.
+// So does the store, for the slots the branch did not know there. One it did
+// know may have been guarded, changed by a call and written again since: the
+// store then holds the call's value, not the guard's.
 void Builder::learn_guards(Knowledge& k) const {
     for (const Instr& g : guards_) {
         switch (g.op) {
-        case Op::GuardFlags:
-            k.known[g.a] |= g.b & ~k.reach[g.a];
+        case Op::GuardFlags: {
+            const std::uint32_t bits = g.b & ~(k.known[g.a] | k.reach[g.a]);
+            k.known[g.a] |= bits;
+            for (const auto& [bit, field] : FlagFields)
+                if ((bits & bit) != 0)
+                    k.stored.try_emplace({u_.behaviors[g.a].id, field}, SlotValue{(g.r & bit) != 0 ? 1 : 0, {}});
             break;
+        }
         case Op::GuardIo:
-            if (k.io[g.a] == Knowledge::Unknown)
+            if (k.io[g.a] == Knowledge::Unknown) {
                 k.io[g.a] = Knowledge::Known;
+                k.stored.try_emplace({u_.ios[g.a].id, Field::Io}, SlotValue{g.r != 0 ? 1 : 0, {}});
+            }
             break;
         case Op::GuardLink:
             k.link[g.a] = true;
+            k.stored.try_emplace({u_.links[g.a].id, Field::Countdown}, SlotValue{static_cast<std::int16_t>(g.r & 0xffff), {}});
+            k.stored.try_emplace({u_.links[g.a].id, Field::InDelayed}, SlotValue{(g.r & 0x10000) != 0 ? 1 : 0, {}});
             break;
         case Op::GuardList:
             k.list = true;
+            k.stored.try_emplace({u_.behaviors[p_.graph].id, Field::Delayed},
+                                 SlotValue{0, std::vector<program::Ref>(lists_[g.a].begin(), lists_[g.a].end())});
             break;
         default:
             break;
@@ -456,6 +614,7 @@ Branch Builder::take() {
     if (!body_.empty() && body_.back().op == Op::Ret)
         b.leaf = std::make_shared<const Leaf>(Leaf{std::move(events_), generic_, path_});
     b.lists = std::move(lists_);
+    b.recipes = std::move(recipes_);
     b.exits = std::move(exits_);
     b.tests = tests_;
     return b;

@@ -136,7 +136,7 @@ std::shared_ptr<Compiled> Runner::unit_for_root(BehaviorId root) {
         return it->second.code;
     else if (!it->second.dropped)
         ++counts_.relowered;
-    std::variant<Unit, Refusal> lowered = lower(interp_.module(), root);
+    std::variant<Unit, Refusal> lowered = lower(interp_.module(), interp_.values(), root);
     std::shared_ptr<Compiled> code;
     if (Unit* u = std::get_if<Unit>(&lowered)) {
         code = std::make_shared<Compiled>(std::move(*u));
@@ -266,6 +266,7 @@ interp::GraphRun Runner::execute(Compiled& c, std::size_t proc, Ran* ran) {
             return {Outcome::HandBack, interp::block_result::Ok, f.pops, s.last};
         ++counts_.exits[static_cast<std::size_t>(s.how)];
         const PathExit e = t.exits[s.exit];  // a copy: a nested Execute may add exits
+        put(interp_, t.recipes[e.recipe]);   // the generic code reads the store whole
         std::optional<Builder> b;
         if (s.how == ExitKind::Unseen && !e.continued && c.branches[proc] < BranchBudget)
             b.emplace(interp_, u, p, s.exit, e);
@@ -294,6 +295,7 @@ interp::GraphRun Runner::generic(Compiled& c, std::size_t proc, std::uint32_t pc
         Tree& nt = c.trees[proc].emplace_back();
         nt.code = std::move(br.code);
         nt.lists = std::move(br.lists);
+        nt.recipes = std::move(br.recipes);
         nt.exits = std::move(br.exits);
         nt.tests = br.tests;
         if (br.leaf)
@@ -305,6 +307,7 @@ interp::GraphRun Runner::generic(Compiled& c, std::size_t proc, std::uint32_t pc
         const std::uint32_t base = static_cast<std::uint32_t>(t->code.size());
         const std::uint32_t exits = static_cast<std::uint32_t>(t->exits.size());
         const std::uint32_t lists = static_cast<std::uint32_t>(t->lists.size());
+        const std::uint32_t recipes = static_cast<std::uint32_t>(t->recipes.size());
         for (Instr in : br.code) {
             if (in.op == Op::BranchTrue || in.op == Op::BranchFalse)
                 in.a += base;
@@ -312,6 +315,10 @@ interp::GraphRun Runner::generic(Compiled& c, std::size_t proc, std::uint32_t pc
                 in.a += exits;
             else if (in.op == Op::GuardList)
                 in.a += lists;
+            else if (in.op == Op::Put)
+                in.a += recipes;
+            else if (in.op == Op::Call)
+                in.b += recipes;
             else if (in.op == Op::Ret)
                 in.a = static_cast<std::uint32_t>(t->leaves.size());
             t->code.push_back(in);
@@ -320,10 +327,13 @@ interp::GraphRun Runner::generic(Compiled& c, std::size_t proc, std::uint32_t pc
             t->leaves.push_back(std::move(br.leaf));
         for (PathExit& e : br.exits) {
             e.pos += base;
+            e.recipe += recipes;
             t->exits.push_back(std::move(e));
         }
         for (std::vector<program::LinkId>& l : br.lists)
             t->lists.push_back(std::move(l));
+        for (Recipe& r : br.recipes)
+            t->recipes.push_back(std::move(r));
         t->code[t->exits[exit].pos] = {Op::Branch, 0, base, 0};
         t->exits[exit].continued = true;
         t->tests = std::max(t->tests, br.tests);
@@ -443,10 +453,14 @@ Runner::Stop Runner::run(const Unit& u, const Procedure& p, const std::vector<In
         case Op::Call:
             // The return value is ignored (2.1). When the call changed the
             // root's program, tier 0 finishes from here: the store holds all
-            // of tier 0's state but the pop count and the behaviour just run.
+            // of tier 0's state but the pop count and the behaviour just run,
+            // once a tree has written what it held back (section 14).
             interp_.execute(u.behaviors[in.a].id);
-            if (!current(u))
+            if (!current(u)) {
+                if (t)
+                    put(interp_, t->recipes[in.b]);
                 return {Stop::Kind::HandBack, 0, ExitKind::Stop, u.behaviors[in.a].id};
+            }
             break;
         case Op::Ret:
             return {Stop::Kind::Ret, in.a, ExitKind::Stop, {}};
@@ -475,12 +489,14 @@ Runner::Stop Runner::run(const Unit& u, const Procedure& p, const std::vector<In
         case Op::OnFail:
             f.fail = in.a;
             break;
-        case Op::StackPop:
-            store.behavior(graph)->stack.pop_back();
+        case Op::StackPop:  // the stack is written by the recipes
             ++f.pops;
             break;
         case Op::Exit:
             return {Stop::Kind::Exit, in.a, t->exits[in.a].kind, {}};
+        case Op::Put:
+            put(interp_, t->recipes[in.a]);
+            break;
         }
     }
 }

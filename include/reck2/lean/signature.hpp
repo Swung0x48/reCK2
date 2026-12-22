@@ -9,8 +9,16 @@
 // of the graph state. A row covers the prototype's own function only: a block
 // whose function is another one (a host function, one a load callback put in)
 // makes an opaque call, as does a block of a prototype version without a row.
+//
+// The read side (C6): a call that reaches an operation function reading
+// behaviour or script state is opaque too, whatever its row (the operation
+// table, reads_script_state): with the scheduler's writes deferred, such a
+// function could read a value the store does not hold yet. So is one that
+// reaches an operation, or reads through an input parameter, of another root:
+// an edit there would not raise this root's version.
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -26,15 +34,33 @@ struct Signature {
     const char* name;  // the prototype's name, for reports
     program::Guid guid;
     std::uint32_t version;
+    // The operation the block's own function runs, for a block that runs one
+    // (Op); nullptr for the others. nullopt when it cannot be told.
+    std::optional<program::Guid> (*operation)(const program::Module&, const value::Values&, program::BehaviorId);
 };
 
 // The table, one row per local prototype version.
 std::span<const Signature> signatures();
 
-// The row that makes a call of `block` a local call, or nullptr: the block
-// reports the row's GUID and version and its function is the one the
-// prototype of that GUID gives.
+// The row that covers a call of `block`, or nullptr: the block reports the
+// row's GUID and version and its function is the one the prototype of that
+// GUID gives. The call is local when local_block says so too.
 const Signature* signature_of(const program::Module& m, program::BehaviorId block);
+
+// The operation table (C6): whether an operation function registered under
+// the operation GUID `operation` reads behaviour or script state.
+bool reads_script_state(program::Guid operation);
+
+// The operations a call of `block` reaches: the one its own function runs
+// (Signature::operation; nullopt when that cannot be told), then those behind
+// its input parameters and target (Reach::operations), by operation GUID.
+std::vector<std::optional<program::Guid>> operations_reached(const program::Module& m, const value::Values& values,
+                                                             program::BehaviorId block);
+
+// Whether a call of `block` is a local call (definition 2): a row covers it,
+// no operation it reaches is in the operation table or cannot be told, and
+// the operations and the inputs on the way to them belong to the block's root.
+bool local_block(const program::Module& m, const value::Values& values, program::BehaviorId block);
 
 // The state bits of its own flags a local call may change (definition 2:
 // ACTIVE and WAITSFORMESSAGE; RESERVED0, "in the stack", is the scheduler's).
@@ -50,7 +76,9 @@ inline constexpr std::uint32_t OwnFlagBits =
 // those parameters, on down (an output's write propagates).
 struct Reach {
     program::BehaviorId block;
-    std::vector<program::Ref> entries;  // everything but the block itself
+    std::vector<program::Ref> entries;             // everything but the block itself
+    std::vector<program::OperationId> operations;  // the operations of the outputs read
+    std::vector<program::ParamInId> inputs;        // the inputs read on the way: shared ones, the operations' own
 };
 
 Reach reach(const program::Module& m, const value::Values& values, program::BehaviorId block);

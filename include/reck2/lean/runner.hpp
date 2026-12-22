@@ -17,7 +17,10 @@
 // generic code. With no tree taking the entry state, the generic code runs
 // and a new tree is built beside it, while the graph's budget lasts; an exit
 // whose test saw a result no branch has yet is continued into a new branch
-// the same way. The trees belong to the unit and go with it.
+// the same way. The trees belong to the unit and go with it. A tree holds
+// the scheduler's writes back and writes them by recipes where the state must
+// be true (section 14): before a local call, at an exit, at a hand-back, at
+// its ret.
 //
 // Deriving (set_derive, section 13): the Runner keeps, per outermost graph
 // Execute, the branches it and the sub-graph Executes in it ran, when every

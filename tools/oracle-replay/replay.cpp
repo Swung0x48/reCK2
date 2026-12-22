@@ -87,6 +87,7 @@ Replayer::Replayer(std::istream& in, Summary& s, std::size_t max_listed, RealKer
       vm_(real.vm()),
       log_(options.log),
       tier1_(options.tier1),
+      derive_(options.tier1 && !options.time),
       paths_(options.tier1 ? options.paths : nullptr),
       kernel_([this](interp::BlockContext& ctx) { return timed_ ? timed_call(ctx) : on_call(ctx); }),
       hosts_{++vm_.last_host, ++vm_.last_host} {
@@ -313,7 +314,7 @@ std::int32_t Replayer::timed_call(interp::BlockContext& ctx) {
 // writes that call's c lines and returns its return value.
 std::int32_t Replayer::on_call(interp::BlockContext& ctx) {
     if (log_ && rec_ && root_)
-        log_point("call", ctx.block());
+        log_point("call", ctx.block(), !lean::local_block(vm_.module, vm_.interp.values(), ctx.block()));
     if (diverged_ || !rec_ || !root_)
         return interp::block_result::Ok;
     const std::uint32_t num = ctx.block().index;
@@ -362,8 +363,22 @@ std::int32_t Replayer::on_call(interp::BlockContext& ctx) {
 // a problem (another behaviour's state bits). A local call's c lines must be
 // inside the block's reach (lean::may_change: its own flags by the bits the
 // line changes from the store's value, which is CK's before the call).
+// A call with a row first counts the operations it reaches (the census of
+// C6); one those operations make opaque is not a local call.
 void Replayer::check_signature(const Call& c, pg::BehaviorId block) {
     const lean::Signature* row = lean::signature_of(vm_.module, block);
+    if (row) {
+        for (const std::optional<pg::Guid>& g : lean::operations_reached(vm_.module, vm_.interp.values(), block)) {
+            if (g)
+                ++s_.operations[{g->d1, g->d2}];
+            else
+                ++s_.operations_untold;
+        }
+        if (!lean::local_block(vm_.module, vm_.interp.values(), block)) {
+            ++s_.opaque_by_operations;
+            row = nullptr;
+        }
+    }
     const auto call = [this] { return where(*rec_) + ": call " + std::to_string(cursor_); };
     if (const auto it = within_.find({rec_->seq, static_cast<std::int32_t>(cursor_)}); it != within_.end()) {
         for (std::size_t k = 0; k < Summary::FrameKindCount; ++k)
@@ -402,8 +417,9 @@ void Replayer::check_signature(const Call& c, pg::BehaviorId block) {
 // gave), item by item, each value as the file writes it (an opaque one as its
 // length: its bytes may hold heap addresses) with its length: one over the
 // parameter values and the items of `block` (none at the end), one over every
-// item.
-void Replayer::log_point(const char* what, pg::BehaviorId block) {
+// item, written only where the store is `complete` (not before a local call:
+// tier 1 holds the scheduler's writes back across it, lean-code.md section 14).
+void Replayer::log_point(const char* what, pg::BehaviorId block, bool complete) {
     std::uint64_t own = 0xcbf29ce484222325ull;
     std::uint64_t all = own;
     const auto add = [](std::uint64_t& h, const Bytes& value) {
@@ -425,8 +441,11 @@ void Replayer::log_point(const char* what, pg::BehaviorId block) {
             add(own, value);
     }
     char buf[128];
-    std::snprintf(buf, sizeof buf, "%lld\t%s\t%u\t%016llx\t%016llx\n", static_cast<long long>(rec_->seq), what,
-                  block.index, static_cast<unsigned long long>(own), static_cast<unsigned long long>(all));
+    char whole[24] = "-";
+    if (complete)
+        std::snprintf(whole, sizeof whole, "%016llx", static_cast<unsigned long long>(all));
+    std::snprintf(buf, sizeof buf, "%lld\t%s\t%u\t%016llx\t%s\n", static_cast<long long>(rec_->seq), what,
+                  block.index, static_cast<unsigned long long>(own), whole);
     *log_ << buf;
 }
 
@@ -1124,8 +1143,8 @@ void Replayer::replay(Record& r, RootState& rs, const std::map<std::uint32_t, By
     const bool on_paths = tier1_ && count_paths(r, before);
     // The judge (judge.cpp) derives now, from the program the execution ran,
     // and compares the start after x with the end the record gives.
-    const std::optional<lean::Ran> ran = tier1_ ? vm_.tier1.take_ran() : std::nullopt;
-    if (on_paths != ran.has_value())
+    const std::optional<lean::Ran> ran = derive_ ? vm_.tier1.take_ran() : std::nullopt;
+    if (derive_ && on_paths != ran.has_value())
         problem(where(r) + ": the Runner's counts and the branches it kept disagree on paths throughout");
     std::optional<lean::Derived> derived;
     std::vector<Bytes> begin;
@@ -1134,7 +1153,7 @@ void Replayer::replay(Record& r, RootState& rs, const std::map<std::uint32_t, By
         begin = rs.expected;
     }
     if (log_)
-        log_point("end", {});
+        log_point("end", {}, true);
     rec_ = nullptr;
     root_ = nullptr;
 
@@ -1542,7 +1561,8 @@ Summary replay(std::istream& in, const Options& options, std::size_t max_listed)
     if (options.tier1) {
         real.vm().interp.set_tier1(&real.vm().tier1);
         real.vm().tier1.set_force_exits(options.force_exits);
-        real.vm().tier1.set_derive(true);
+        real.vm().tier1.set_derive(!options.time);
+        s.judge_off = options.time != nullptr;
     }
     if (options.time) {
         s.times.emplace();
@@ -1804,6 +1824,15 @@ std::string format(const Summary& s) {
                       std::to_string(n[Summary::FrameSend]) + "/" + std::to_string(n[Summary::FrameObjnext]);
         }
         line("lean: frame lines with in= a record (flag/send/objnext) by where they fell: %s", within.c_str());
+        std::uint64_t reaches = 0;
+        for (const auto& [g, n] : s.operations)
+            reaches += n;
+        line("lean: operations reached by calls with a row: %llu distinct, %llu reaches, %llu not told; %llu calls "
+             "with a row opaque by the operations they reach",
+             ull(s.operations.size()), ull(reaches), ull(s.operations_untold), ull(s.opaque_by_operations));
+        for (const auto& [g, n] : s.operations)
+            line("lean: operation %08x:%08x reached %llu times%s", g.first, g.second, ull(n),
+                 lean::reads_script_state({g.first, g.second}) ? " (reads behaviour or script state)" : "");
         line("lean: paths: %s", path_counts(c).c_str());
         std::uint64_t executions = 0;
         std::uint64_t on_paths = 0;
@@ -1817,29 +1846,33 @@ std::string format(const Summary& s) {
         for (const auto& [n, p] : s.paths)
             line("lean: paths of root %d: %llu executions, %llu on paths throughout; %s", n, ull(p.executions),
                  ull(p.on_paths), path_counts(p.counts).c_str());
-        Summary::Judged all;
-        for (const auto& [n, j] : s.judged)
-            add(all, j);
-        line("lean: judge: %llu executions judged (every graph Execute on a path to its end), %llu not derived; "
-             "scheduler slots exact %llu (ending otherwise %llu), may %llu (changed %llu), rest %llu (changed %llu), "
-             "%llu derived slots not in the mirror",
-             ull(all.executions), ull(all.not_derived), ull(all.exact), ull(all.exact_wrong), ull(all.may),
-             ull(all.may_changed), ull(all.rest), ull(all.rest_changed), ull(all.outside));
-        line("lean: judge: parameter items may %llu (changed %llu), rest %llu (changed %llu); scheduler state "
-             "reads/writes: tier 0 %llu/%llu, paths %llu/%llu",
-             ull(all.params_may), ull(all.params_may_changed), ull(all.params_rest), ull(all.params_rest_changed),
-             ull(all.tier0.reads), ull(all.tier0.writes), ull(all.path.reads), ull(all.path.writes));
-        for (const auto& [n, j] : s.judged) {
-            std::string sizes;
-            for (const auto& [k, count] : j.sizes)
-                sizes += (sizes.empty() ? "" : ", ") + std::to_string(k[0]) + "/" + std::to_string(k[1]) + "/" +
-                         std::to_string(k[2]) + " x" + std::to_string(count);
-            out += "lean: judge of root " + std::to_string(n) + ": " + std::to_string(j.executions) +
-                   " executions; exact/may/rest slots per execution: " + sizes + "; violations " +
-                   std::to_string(j.exact_wrong + j.rest_changed + j.outside + j.params_rest_changed) +
-                   "; scheduler state reads/writes: tier 0 " + std::to_string(j.tier0.reads) + "/" +
-                   std::to_string(j.tier0.writes) + ", paths " + std::to_string(j.path.reads) + "/" +
-                   std::to_string(j.path.writes) + '\n';
+        if (s.judge_off) {
+            out += "lean: judge: off (the time table is on)\n";
+        } else {
+            Summary::Judged all;
+            for (const auto& [n, j] : s.judged)
+                add(all, j);
+            line("lean: judge: %llu executions judged (every graph Execute on a path to its end), %llu not derived; "
+                 "scheduler slots exact %llu (ending otherwise %llu), may %llu (changed %llu), rest %llu (changed %llu), "
+                 "%llu derived slots not in the mirror",
+                 ull(all.executions), ull(all.not_derived), ull(all.exact), ull(all.exact_wrong), ull(all.may),
+                 ull(all.may_changed), ull(all.rest), ull(all.rest_changed), ull(all.outside));
+            line("lean: judge: parameter items may %llu (changed %llu), rest %llu (changed %llu); scheduler state "
+                 "reads/writes: tier 0 %llu/%llu, paths %llu/%llu",
+                 ull(all.params_may), ull(all.params_may_changed), ull(all.params_rest), ull(all.params_rest_changed),
+                 ull(all.tier0.reads), ull(all.tier0.writes), ull(all.path.reads), ull(all.path.writes));
+            for (const auto& [n, j] : s.judged) {
+                std::string sizes;
+                for (const auto& [k, count] : j.sizes)
+                    sizes += (sizes.empty() ? "" : ", ") + std::to_string(k[0]) + "/" + std::to_string(k[1]) + "/" +
+                             std::to_string(k[2]) + " x" + std::to_string(count);
+                out += "lean: judge of root " + std::to_string(n) + ": " + std::to_string(j.executions) +
+                       " executions; exact/may/rest slots per execution: " + sizes + "; violations " +
+                       std::to_string(j.exact_wrong + j.rest_changed + j.outside + j.params_rest_changed) +
+                       "; scheduler state reads/writes: tier 0 " + std::to_string(j.tier0.reads) + "/" +
+                       std::to_string(j.tier0.writes) + ", paths " + std::to_string(j.path.reads) + "/" +
+                       std::to_string(j.path.writes) + '\n';
+            }
         }
     }
     for (const std::string& p : s.problems)
