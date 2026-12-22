@@ -215,10 +215,10 @@ index b0608ef..5c040d3 100644
      // entity is neither the player's ball nor one of the exempt entities.
 diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsHullStore.h b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsHullStore.h
 new file mode 100644
-index 0000000..3b3ef90
+index 0000000..05b7ce3
 --- /dev/null
 +++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsHullStore.h
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,144 @@
 +#ifndef PHYSICS_RT_HULLSTORE_H
 +#define PHYSICS_RT_HULLSTORE_H
 +
@@ -240,13 +240,15 @@ index 0000000..3b3ef90
 +//
 +// A file is a head (format, build id, the surface's whole input: PhysicsSurfaceMemo::Inputs), the size and the checksum
 +// of the surface, and its bytes.  It is named by the head's hash and used only when the head is the wanted one byte for
-+// byte and the rest is whole; any other file counts as missing, and the surface built instead replaces it.  The build id
-+// stands for everything outside the input that decides the bytes: the hull code, its arithmetic and the compiler.
++// byte and the rest is whole; any other file counts as missing, and the surface built instead replaces it.  The checksum
++// goes on from the head's hash, so a surface under another input's head is refused too.  The build id stands for the
++// pinned sources, the patches and the recipe, not for the compiler or for sources edited in place: use an empty folder
++// after such a change.
 +class PhysicsHullStore
 +{
 +public:
 +    PhysicsHullStore(const std::filesystem::path &folder, const std::string &build)
-+        : m_Folder(folder), m_Format("BMMO hull 1 " + build + "\n")
++        : m_Folder(folder), m_Format("BMMO hull 2 " + build + "\n")
 +    {
 +        std::random_device random;
 +        char tag[32];
@@ -258,7 +260,8 @@ index 0000000..3b3ef90
 +    IVP_Compact_Surface *Load(const std::vector<unsigned char> &inputs)
 +    {
 +        const std::vector<unsigned char> head = Head(inputs);
-+        std::ifstream in(File(head), std::ios::binary | std::ios::ate);
++        const uint64_t key = Hash(head.data(), head.size());
++        std::ifstream in(File(key), std::ios::binary | std::ios::ate);
 +        if (!in)
 +            return NULL;
 +        std::vector<unsigned char> file((size_t)in.tellg());
@@ -272,7 +275,7 @@ index 0000000..3b3ef90
 +            const unsigned char *bytes = file.data() + start;
 +            const size_t size = file.size() - start;
 +            memcpy(&tail, bytes - sizeof(tail), sizeof(tail));
-+            if (tail.size == size && tail.checksum == Hash(bytes, size))
++            if (tail.size == size && tail.checksum == Hash(bytes, size, key))
 +            {
 +                IVP_Compact_Surface *surface = (IVP_Compact_Surface *)ivp_malloc_aligned(size, 16);
 +                if (surface)
@@ -290,9 +293,10 @@ index 0000000..3b3ef90
 +    void Save(const std::vector<unsigned char> &inputs, const IVP_Compact_Surface *surface)
 +    {
 +        const std::vector<unsigned char> head = Head(inputs);
++        const uint64_t key = Hash(head.data(), head.size());
 +        const size_t size = surface->get_size();
-+        const Tail tail = {size, Hash(surface, size)};
-+        const std::filesystem::path file = File(head);
++        const Tail tail = {size, Hash(surface, size, key)};
++        const std::filesystem::path file = File(key);
 +        std::filesystem::path part = file;
 +        part += m_PartSuffix;
 +
@@ -332,18 +336,17 @@ index 0000000..3b3ef90
 +        return head;
 +    }
 +
-+    std::filesystem::path File(const std::vector<unsigned char> &head) const
++    std::filesystem::path File(uint64_t key) const
 +    {
 +        char name[32];
-+        snprintf(name, sizeof(name), "%016llx.hull", (unsigned long long)Hash(head.data(), head.size()));
++        snprintf(name, sizeof(name), "%016llx.hull", (unsigned long long)key);
 +        return m_Folder / name;
 +    }
 +
 +    // FNV-1a over words of 8 bytes, each step folded so the high bits count too.  Every step is one to one in the hash
 +    // so far and in the word, so a change within one word never goes unnoticed.
-+    static uint64_t Hash(const void *data, size_t size)
++    static uint64_t Hash(const void *data, size_t size, uint64_t hash = 1469598103934665603ull)
 +    {
-+        uint64_t hash = 1469598103934665603ull;
 +        for (size_t at = 0; at < size; at += 8)
 +        {
 +            uint64_t word = 0;

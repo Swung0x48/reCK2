@@ -1,5 +1,5 @@
 diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
-index 848d3e4..cf271a5 100644
+index 848d3e4..404f67f 100644
 --- a/engine/host/studio_host.cpp
 +++ b/engine/host/studio_host.cpp
 @@ -32,6 +32,7 @@
@@ -18,14 +18,14 @@ index 848d3e4..cf271a5 100644
      // --script-profile: the times measured since the last call (first: since the level load began).
      CKScriptProfile take_script_profile() {
          CKScriptProfile next;
-@@ -336,6 +338,7 @@ private:
-     int screen_mode_rows_ = -1;
-     bool default_mat_present_ = false;
-     CKScriptProfile script_profile_;
-+    std::unique_ptr<PhysicsHullStore> hulls_;   // --hull-store
- 
-     int64_t frame_ = 0;            // the next input frame
-     int64_t event_frame_ = 0;      // the frame the next events belong to (tail frames continue the count)
+@@ -322,6 +324,7 @@ private:
+     const studio_host_args &args_;
+     std::function<void(int32_t, const std::string &)> sink_;
+     frame_scheme scheme_{};
++    std::unique_ptr<PhysicsHullStore> hulls_;   // --hull-store; before engine_, which uses it to its end
+     std::unique_ptr<headless_engine> engine_;
+     CKContext *ctx_ = nullptr;
+     CKIpionManager *phys_ = nullptr;   // the source physics' manager; null with the 2002 DLL
 @@ -568,6 +571,13 @@ bool Host::load(const frame_scheme &s, std::string &error) {
      ctx_ = engine_->context();
      if (!args_.unwatched.empty())
