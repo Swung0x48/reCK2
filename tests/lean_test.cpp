@@ -829,7 +829,7 @@ int main() {
                   RECK2_CHECK(t, reck2::lean::local_block(w.m, values, b));
                   RECK2_CHECK(t, !reck2::lean::local_block(w.m, values, op));  // no state: not told
                   // Another root's operation, or its input as op1's source:
-                  // an edit there does not raise this root's version.
+                  // the call leaves its script.
                   const BehaviorId other = w.m.add_graph({}, "Other");
                   const OperationId op2 = w.m.add_operation(other, {1, 1}, Int, Int, Int);
                   w.m.set_source_raw(in, w.m.operation(op2)->out);

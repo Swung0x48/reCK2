@@ -15,7 +15,7 @@
 // table, reads_script_state): with the scheduler's writes deferred, such a
 // function could read a value the store does not hold yet. So is one that
 // reaches an operation, or reads through an input parameter, of another root:
-// an edit there would not raise this root's version.
+// a local call stays within its script.
 
 #include <cstdint>
 #include <optional>
