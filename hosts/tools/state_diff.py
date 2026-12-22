@@ -6,7 +6,8 @@
 REF, NEW and REF2 are such folders, written by one executable; REF2 is a second run with REF's arguments. A place where
 REF and REF2 already differ (addresses, bytes never set) says nothing and is left out. Every other difference is
 printed as `part.field  object  (in how many states)`; those the list names are counted apart, with the list's line
-they fall under, and every line that matched nothing is reported. Exit 0: nothing outside the list."""
+they fall under. An object goes by its id and the name it had at that state: ids are used again when a level is
+started again or left. Exit 0: nothing outside the list."""
 import argparse, collections, re, struct, sys
 from pathlib import Path
 
@@ -56,7 +57,7 @@ def read_state(path, sizes):
     return s
 
 
-def fields(part, data, first_picture, meshes):
+def fields(part, data, run=None):
     """One part as {(object id or 0, field): value}; a part without a decoder is words of 4 bytes."""
     r, out = Reader(data), {}
     def callbacks(owner):
@@ -103,11 +104,11 @@ def fields(part, data, first_picture, meshes):
             i = r.num()
             out[i, 'value'] = r.blob()
     elif part == 'picture':                                # what the first state had, then the records changed since
-        out = {(i, 'record'): v for i, v in first_picture.items()}
+        out = {(i, 'record'): v for i, v in run.picture.items()}
         while r.more():
             i = r.num()
             out[i, 'record'] = r.blob()
-        for i in meshes & {i for i, _ in out}:             # RCKMesh::m_DrawFlags: behind 6 counts, the channels, 48 bytes
+        for i in run.meshes & {i for i, _ in out}:         # RCKMesh::m_DrawFlags: behind 6 counts, the channels, 48 bytes
             record = out[i, 'record']
             at = 76 + 8 * struct.unpack('<i', record[24:28])[0]
             out[i, 'record'], out[i, 'draw flags'] = record[:at] + record[at + 4:], record[at:at + 4]
@@ -195,31 +196,48 @@ def words(data):
     return out
 
 
-def diff(a, b, pictures, meshes):
-    """{(part, id, field)} that differ between two states."""
+def diff(a, b, runs):
+    """{(part, id, field, object)} that differ between two states of two runs, both read up to that state."""
     found = {}
+    names = [run.names for run in runs]
+    for i in names[0].keys() | names[1].keys():
+        if names[0].get(i) != names[1].get(i): found['names', i, 'name', names[0].get(i) or names[1][i]] = tuple(n.get(i) for n in names)
     for part in a:
-        if part == 'picture': x, y = (fields(part, s[part], p, meshes) for s, p in zip((a, b), pictures))
+        if part == 'picture': x, y = (fields(part, s[part], run) for s, run in zip((a, b), runs))
         elif a[part] == b[part]: continue
-        elif part in PARTS: x, y = fields(part, a[part], {}, meshes), fields(part, b[part], {}, meshes)
+        elif part in PARTS: x, y = fields(part, a[part]), fields(part, b[part])
         else: x, y = words(a[part]), words(b[part])
         for name in ('order of objects', 'order of blocks'):   # of what both have: membership is a value per object
             if (0, name) in x: x[0, name], y[0, name] = ([i for i in s[0, name] if i in t[0, name]] for s, t in ((x, y), (y, x)))
         for key in x.keys() | y.keys():
-            if x.get(key) != y.get(key): found[(part, *key)] = (x.get(key), y.get(key))
+            if x.get(key) != y.get(key):
+                who = names[0].get(key[0]) or names[1].get(key[0]) or f'gone (id {key[0]})' if key[0] else ''
+                found[(part, *key, who)] = (x.get(key), y.get(key))
     return found
 
 
-def folder(path):
-    sizes, names = (0, 0), {0: ''}
-    for line in (path / 'names.txt').read_text(encoding='latin-1').splitlines():
-        if line.startswith('sizes '): sizes = tuple(map(int, line.split()[1:]))
-        else: i, name = line.split('\t', 1); names[int(i)] = name
-    r, picture = Reader((path / 'first_picture.bin').read_bytes()), {}
-    while r.more():
-        i = r.num()
-        picture[i] = r.blob('Q')
-    return sizes, names, picture
+class Run:
+    """A folder of states. `names` are the objects' paths at the state read last (read them in order)."""
+    def __init__(self, path):
+        self.path, self.names, self.picture = path, {}, {}
+        head, *states = (path / 'names.txt').read_text(encoding='latin-1').split('\nstate ')
+        self.sizes = tuple(map(int, head.split()[1:]))
+        self.changes = collections.defaultdict(list)
+        for at, *lines in (s.rstrip('\n').split('\n') for s in states): self.changes[int(at)] += lines   # a frame can have two
+        r = Reader((path / 'first_picture.bin').read_bytes())
+        while r.more():
+            i = r.num()
+            self.picture[i] = r.blob('Q')
+
+    def read(self, frame):
+        later = bool(self.names)
+        for line in self.changes[frame]:
+            i, name = line.split('\t', 1)
+            if later: self.picture.pop(int(i), None)       # gone, or its id is another object's now
+            if name: self.names[int(i)] = name
+            else: del self.names[int(i)]
+        self.meshes = {i for i, name in self.names.items() if name.startswith('Mesh ')}
+        return read_state(self.path / f'state_{frame}.snap', self.sizes)
 
 
 def main():
@@ -228,43 +246,40 @@ def main():
     a.add_argument('--again', type=Path); a.add_argument('--except', dest='exceptions', type=Path, nargs='+', default=[])
     a.add_argument('--values', action='store_true', help='print the first two values of each difference')
     a = a.parse_args()
-    sizes, names, picture = folder(a.ref)
-    _, new_names, new_picture = folder(a.new)
-    meshes = {i for i, name in names.items() if name.startswith('Mesh ')}
-    picture_again = folder(a.again)[2] if a.again else {}
     rules = []
     for line in (line for file in a.exceptions for line in file.read_text(encoding='utf-8').splitlines()):
         if line.strip() and not line.startswith('#'):
             place, who = re.split(r'\s{2,}', line.strip())[:2]
             rules.append((re.compile(place), re.compile(who), line.strip()))
-    states = sorted((p.name for p in a.ref.glob('state_*.snap')), key=lambda n: int(n[6:-5]))
-    if states != sorted((p.name for p in a.new.glob('state_*.snap')), key=lambda n: int(n[6:-5])) or not states:
+    ref, new = Run(a.ref), Run(a.new)
+    again = Run(a.again) if a.again else None
+    states = sorted(ref.changes)
+    if not states or any(sorted(r.changes) != states for r in (new, again) if r):
         print('the runs have different states'); return 2
     noise, found = set(), collections.defaultdict(list)
-    for name in states if a.again else ():
-        noise |= diff(read_state(a.ref / name, sizes), read_state(a.again / name, sizes), (picture, picture_again), meshes).keys()
-    for name in states:
-        for key, values in diff(read_state(a.ref / name, sizes), read_state(a.new / name, sizes), (picture, new_picture), meshes).items():
-            if key not in noise: found[key].append((name, values))
+    for frame in states:
+        state = ref.read(frame)
+        if again: noise |= diff(state, again.read(frame), (ref, again)).keys()
+        for key, values in diff(state, new.read(frame), (ref, new)).items(): found[key].append((frame, values))
+    for key in noise: found.pop(key, None)
     listed, open_ = collections.Counter(), collections.Counter()
     sample = {}
-    for (part, i, field), where in found.items():
-        who = names.get(i) or new_names.get(i) or f'gone (id {i})' if i else ''
+    for (part, i, field, who), where in found.items():
         place = f'{part}.{field}'
         rule = next((line for p, w, line in rules if p.fullmatch(place) and w.search(who)), None)
         if rule: listed[rule] += 1
         else: open_[re.sub(r'\d+,', '#,', place), who] += len(where); sample[re.sub(r'\d+,', '#,', place), who] = where[0]
     print(f'{len(states)} states, {len(noise)} places differ between two runs of the reference, '
           f'{sum(listed.values())} listed, {len(open_)} NOT LISTED')
-    for place, n in sorted(collections.Counter(re.sub(r'\d+', '#', f'{part}.{field}') for part, _, field in noise).items()):
-        some = sorted({names.get(i, '') for part, i, field in noise if re.sub(r'\d+', '#', f'{part}.{field}') == place})[:4]
+    for place, n in sorted(collections.Counter(re.sub(r'\d+', '#', f'{part}.{field}') for part, _, field, _ in noise).items()):
+        some = sorted({who for part, _, field, who in noise if re.sub(r'\d+', '#', f'{part}.{field}') == place})[:4]
         print(f'  noise {n:6d}  {place}  ', '; '.join(x[:60] for x in some))
     for (place, who), n in sorted(open_.items()):
         print(f'  {place:32s} {who[:170]}  ({n})')
         if a.values:
             state, (x, y) = sample[place, who]
             at = next((i for i, (p, q) in enumerate(zip(x, y)) if p != q), 0) if isinstance(x, bytes) and isinstance(y, bytes) else 0
-            print(f'      {state}, from byte {at}', *(v[at:at + 24].hex() if isinstance(v, bytes) else str(v)[:120] for v in (x, y)), sep='\n        ')
+            print(f'      frame {state}, from byte {at}', *(v[at:at + 24].hex() if isinstance(v, bytes) else str(v)[:120] for v in (x, y)), sep='\n        ')
     for line, n in listed.items(): print(f'  listed {n:6d}  {line}')
     return 1 if open_ else 0
 

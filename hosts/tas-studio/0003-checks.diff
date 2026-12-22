@@ -1,0 +1,230 @@
+diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
+index 1ce4606..7be5a4a 100644
+--- a/engine/host/studio_host.cpp
++++ b/engine/host/studio_host.cpp
+@@ -28,6 +28,7 @@
+ #include <bmmo_build_id.h>
+ 
+ #include "CKAll.h"
++#include "CKBehaviorManager.h"
+ #include "CKIpionManager.h"
+ #include "CKScriptProfile.h"
+ #include "InterfaceManager.h"
+@@ -58,9 +59,11 @@
+ #include <cstdlib>
+ #include <cstring>
+ #include <filesystem>
++#include <fstream>
+ #include <functional>
+ #include <map>
+ #include <memory>
++#include <optional>
+ #include <random>
+ #include <string>
+ #include <unordered_map>
+@@ -596,6 +599,7 @@ bool Host::load(const frame_scheme &s, std::string &error) {
+                                                           : bts_ss::ck_options::RENDER_TEXTURES;
+         c.budget_bytes = static_cast<size_t>(args_.ss_budget_mb * 1024 * 1024);
+         c.test = args_.ss_test;
++        c.names = !args_.ss_export.empty();
+         for (const std::string &item : split_list(args_.ss_omit)) c.options.omit.push_back(bts_ss::ck_part_of(item));
+         ss_ = std::make_unique<bts_ss::engine_states>(
+             c, *engine_, engine_->physics(), &rand_state_,
+@@ -2348,6 +2352,43 @@ double clock_read_ms() {
+     return (CKScriptProfile::Now() - start) / reads;
+ }
+ 
++// OUT/activity.txt: the objects whose scripts run, in the order they run in, whenever that changed ("O frame id .."),
++// the root scripts of these that became active or inactive ("S frame id on|off script") and the objects' names ("N id name").
++class activity_log {
++public:
++    explicit activity_log(const std::filesystem::path &path) : file_(path, std::ios::binary) {}
++    void note(CKContext *ctx, int64_t frame) {
++        CKBehaviorManager *manager = ctx->GetBehaviorManager();
++        std::vector<CK_ID> order;
++        for (int i = 0; i < manager->GetObjectsCount(); ++i) {
++            CKBeObject *o = manager->GetObject(i);
++            if (!o) continue;
++            order.push_back(o->GetID());
++            const std::string name = o->GetName() ? o->GetName() : "";
++            if (auto [at, fresh] = names_.try_emplace(o->GetID(), name); fresh || at->second != name)
++                at->second = name, file_ << "N " << o->GetID() << ' ' << name << '\n';
++            for (int k = 0; k < o->GetScriptCount(); ++k) {
++                CKBehavior *s = o->GetScript(k);
++                const bool on = s->IsActive() != FALSE;
++                if (auto [at, fresh] = active_.try_emplace(s->GetID(), on); fresh || at->second != on)
++                    at->second = on, file_ << "S " << frame << ' ' << o->GetID() << (on ? " on " : " off ")
++                                           << (s->GetName() ? s->GetName() : "") << '\n';
++            }
++        }
++        if (order == order_) return;
++        order_ = std::move(order);
++        file_ << "O " << frame;
++        for (CK_ID id : order_) file_ << ' ' << id;
++        file_ << '\n';
++    }
++
++private:
++    std::ofstream file_;
++    std::vector<CK_ID> order_;
++    std::unordered_map<CK_ID, std::string> names_;
++    std::unordered_map<CK_ID, bool> active_;
++};
++
+ int run_batch(const studio_host_args &a) {
+     std::vector<bts_input_frame> frames;
+     if (FILE *f = std::fopen(a.tas.c_str(), "rb")) {
+@@ -2390,6 +2431,8 @@ int run_batch(const studio_host_args &a) {
+     std::vector<bts_trace_record> records;
+     records.reserve(frames.size());
+     const uint32_t flags = BTS_RUN_STOP_AT_FINISH | (a.stop_at_gameover ? BTS_RUN_STOP_AT_GAMEOVER : 0u);
++    std::optional<activity_log> activity;
++    if (a.activity_log) activity.emplace(out / "activity.txt");
+     const CKScriptProfile level_load = host.take_script_profile();   // the hidden ticks before frame 0
+     const auto t0 = std::chrono::steady_clock::now();
+     const run_result r = run(
+@@ -2405,6 +2448,7 @@ int run_batch(const studio_host_args &a) {
+         },
+         [&](const bts_trace_record &rec) {
+             records.push_back(rec);
++            if (activity) activity->note(host.context(), rec.frame);
+ #ifndef BTS_PHYS2002_HOST
+             // one entry per kept capture (a budget may since have dropped the state)
+             if (host.states() && host.states()->last_capture().frame == rec.frame && counted_frame != rec.frame) {
+@@ -3048,6 +3092,7 @@ std::vector<char *> studio_host_take_options(int argc, char **argv, studio_host_
+         else if (arg == "--rand-selftest") host.rand_selftest = true;
+         else if (arg == "--script-profile" && has_value) host.script_profile = argv[++i];
+         else if (arg == "--unwatched" && has_value) host.unwatched = argv[++i];
++        else if (arg == "--activity-log") host.activity_log = true;
+         else if (arg == "--map" && has_value) host.map = studio_ipc::native_to_utf8(argv[++i]);
+         else rest.push_back(argv[i]);
+     }
+@@ -3111,6 +3156,7 @@ int studio_host_main(const studio_host_args &args) {
+         log("--unwatched is age or none");
+     else if (!host.unwatched.empty() && !host.batch) log("--unwatched is a batch option");
+     else if (host.unwatched == "none" && host.orig_random) log("--unwatched none: not with --tas-orig-random");
++    else if (host.activity_log && !host.batch) log("--activity-log is a batch option");
+     else if (host.root.empty()) log("--root GAME is required");
+     else if (!host.physics.empty() && host.physics != "source" && (host.physics != "2002" || !kHas2002))
+         log("--physics %s: this build has %s", host.physics.c_str(), kHas2002 ? "2002 and source" : "source only");
+diff --git a/engine/host/studio_host.h b/engine/host/studio_host.h
+index 293d0a7..01dcd52 100644
+--- a/engine/host/studio_host.h
++++ b/engine/host/studio_host.h
+@@ -68,6 +68,7 @@
+ //   --unwatched MODE      batch only: nobody sees or hears this run, blocks that only draw or sound do nothing
+ //                         (unwatched_blocks.h). age: particles keep their random draws; none: no particles either, not
+ //                         with --tas-orig-random, whose scripts share the random numbers
++//   --activity-log        batch only: write OUT/activity.txt, which objects' scripts run, in what order, tick by tick
+ // Every other argument is SimTool's (--boot-ticks, --tas-offset, --tas-reset-frame, ...), parsed by SimTool's own
+ // parse() in sim_tool.cpp (engine/patches/common/0001-studio-host-entry.diff), so the defaults are --tas's.
+ 
+@@ -128,6 +129,7 @@ struct studio_host_args {
+     bool rand_selftest = false; // --rand-selftest
+     std::string script_profile; // --script-profile total|scripts
+     std::string unwatched;      // --unwatched age|none
++    bool activity_log = false;  // --activity-log
+ };
+ 
+ // The render build's batch pictures (render/studio_view.cpp fills this at install when --view-frames is given; it
+diff --git a/engine/host/studio_snapshot.cpp b/engine/host/studio_snapshot.cpp
+index 83874f0..343d7f2 100644
+--- a/engine/host/studio_snapshot.cpp
++++ b/engine/host/studio_snapshot.cpp
+@@ -493,6 +493,7 @@ bool engine_states::capture_now(int64_t frame, std::string &error) {
+         return true;
+     }
+     states_[frame] = std::move(s);   // a capture at a frame that holds a state replaces it
++    if (config_.names) note_names(frame);
+     log_.push_back({'c', frame, last_.total});
+     thin();
+     last_.ms = ms_since(t0);
+@@ -1598,8 +1599,64 @@ std::unique_ptr<state> engine_states::read_state_file(const std::string &path, s
+     return s;
+ }
+ 
+-// Every state held into `dir` (state_<frame>.snap).
++namespace {
++
++// "Class name(prototype) < parent < ... < root script", for a report that names an object.
++std::string object_path(CKObject *o) {
++    std::string path;
++    for (int depth = 0; o && depth < 12; ++depth) {
++        path += (depth ? " < " : std::string(CKClassIDToString(o->GetClassID())) + " ") + (o->GetName() ? o->GetName() : "");
++        CKObject *up = nullptr;
++        if (CKIsChildClassOf(o, CKCID_BEHAVIOR)) {
++            auto *b = static_cast<CKBehavior *>(o);
++            if (b->IsUsingFunction() && b->GetPrototypeName()) path += std::string("(") + b->GetPrototypeName() + ")";
++            up = b->GetParent();
++        } else if (CKIsChildClassOf(o, CKCID_PARAMETER)) {
++            up = static_cast<CKParameter *>(o)->GetOwner();
++        } else if (o->GetClassID() == CKCID_PARAMETEROPERATION) {
++            up = static_cast<CKParameterOperation *>(o)->GetOwner();
++        } else if (o->GetClassID() == CKCID_BEHAVIORIO) {
++            up = static_cast<CKBehaviorIO *>(o)->GetOwner();
++        } else if (o->GetClassID() == CKCID_BEHAVIORLINK) {   // from the output it starts at
++            up = static_cast<CKBehaviorLink *>(o)->GetInBehaviorIO();
++        }
++        o = up;
++    }
++    for (char &c : path)
++        if (c == '\n' || c == '\r' || c == '\t') c = ' ';
++    return path;
++}
++
++// What a reader outside the engine needs beside the states (hosts/tools/state_diff.py of reCK2): the sizes of the
++// two plain structs, the objects' paths, and the first state's picture records (a state holds only those changed since).
++bool write_state_key(const ck_baseline &base, const std::string &paths, const std::string &dir) {
++    const std::string names = "sizes " + std::to_string(sizeof(bmmo_physics_globals)) + " " + std::to_string(sizeof(IVP_X87_Control)) + "\n" + paths;
++    bytes picture;
++    sput w{picture};
++    for (auto &[id, record] : base.picture) w.pod(id), w.buf(record);
++    return write_all(dir + "/names.txt", bytes(names.begin(), names.end())) && write_all(dir + "/first_picture.bin", picture);
++}
++
++}  // namespace
++
++// A line "state F", then the objects that are new or have another path since the state before, "id<tab>path"; one that is
++// gone has no path. Ids are used again after a level is left or started again, so a name holds for its state only.
++void engine_states::note_names(int64_t frame) {
++    names_text_ += "state " + std::to_string(frame) + "\n";
++    std::unordered_map<uint32_t, std::string> now;
++    const XObjectPointerArray &all = ctx_->GetObjectListByType(CKCID_OBJECT, TRUE);
++    for (int i = 0; i < all.Size(); ++i) now[all[i]->GetID()] = object_path(all[i]);
++    for (const auto &[id, path] : now)
++        if (auto had = names_.find(id); had == names_.end() || had->second != path)
++            names_text_ += std::to_string(id) + "\t" + path + "\n";
++    for (const auto &[id, path] : names_)
++        if (!now.count(id)) names_text_ += std::to_string(id) + "\t\n";
++    names_ = std::move(now);
++}
++
++// Every state held into `dir` (state_<frame>.snap), with names.txt and first_picture.bin beside them.
+ bool engine_states::export_states(const std::string &dir, std::string &error) const {
++    if (base_ && !write_state_key(*base_, names_text_, dir)) return error = "cannot write names.txt in " + dir, false;
+     for (auto &[f, s] : states_) {
+         size_t bytes = 0;
+         if (!write_state_file(*s, dir + "/state_" + std::to_string(f) + ".snap", bytes, error)) return false;
+diff --git a/engine/host/studio_snapshot.h b/engine/host/studio_snapshot.h
+index 10171ff..10f699e 100644
+--- a/engine/host/studio_snapshot.h
++++ b/engine/host/studio_snapshot.h
+@@ -39,6 +39,7 @@ struct config {
+     ck_options options;          // parts a restore leaves out (negative controls)
+     bool corrupt = false;        // every restore stores the ball one ulp off in its state (negative control)
+     size_t budget_bytes = 0;     // the states' bytes an engine keeps at most (0: no bound); over it, see thin()
++    bool names = false;          // keep the names of the objects as every state found them, for export_states
+     std::string test;            // test switches, ";"-separated (test_spec_ok):
+                                  //   globals@F=K/T  before frame F: gravity times K, time factor T (T < 0: kept)
+                                  //   omit-globals   restores leave out the physics globals (a negative control)
+@@ -217,6 +218,10 @@ private:
+     mutable std::set<std::string> surfaces_written_;
+     mutable std::map<std::string, std::shared_ptr<const bytes>> surfaces_read_;
+     int store_seq_ = 0;
++    // config::names: every object's path at the last state, and names.txt so far.
++    std::unordered_map<uint32_t, std::string> names_;
++    std::string names_text_;
++    void note_names(int64_t frame);
+     saved_file saved_;
+     std::map<std::string, size_t> lifetime_;   // per body name, the index of its current life's birth in births_
+     std::set<std::string> surface_names_;   // every collision surface name a birth has used (the physics' cache keys)

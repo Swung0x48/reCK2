@@ -1,7 +1,8 @@
 // Building blocks that only draw or only make a sound, replaced by ones that do nothing, for a host whose picture
 // nobody sees and whose sound nobody hears. The scripts still run: every replaced block keeps its ports, fires the same
-// outputs in the same frame and returns the same value, so the graph around it goes on as before. The table and the
-// reasons are in unwatched_blocks.cpp.
+// outputs in the same frame and goes on, or ends, in the same frame, so the graph around it goes on as before. That holds
+// without a target or a needed object too; only the error code is not returned there, and CK2 looks at nothing of a
+// block's return value but "again next frame". The table, the reasons and one exception are in unwatched_blocks.cpp.
 #pragma once
 
 class CKContext;

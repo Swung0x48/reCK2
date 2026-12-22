@@ -6,6 +6,16 @@
 #include "ParticleGuids.h"
 #include "ParticleManager.h"
 
+// TT Sky's own state, as the snapshots read it (Sky.cpp, BallanceTASStudio's patch 0009).
+struct BtsSkyImage {
+    int exists;
+    float effect;
+    VxMatrix projmat;
+    CK_ID entity, orientation;
+    int is_on;
+};
+void BtsSkyGet(CKBehavior *block, BtsSkyImage *out);
+
 namespace unwatched {
 namespace {
 
@@ -18,13 +28,27 @@ int nop_on_target(const CKBehaviorContext &context) {
     return CKBR_OK;
 }
 
-// A block that is switched on and off: the original handles the frame it is triggered in (its outputs, the objects it
-// makes), in the frames between it only goes on.
+// A block that is switched on and off. In the frames between it only goes on, as long as the original would; the original
+// itself handles the frame it is triggered in (its outputs, the objects it makes) and the one in which it gives up.
+template <bool (*GoesOn)(const CKBehaviorContext &)>
 int work_when_triggered(const CKBehaviorContext &context) {
     CKBehavior *block = context.Behavior;
-    for (int i = 0; i < block->GetInputCount(); ++i)
-        if (block->IsInputActive(i)) return CKGetPrototypeFromGuid(block->GetPrototypeGuid())->GetFunction()(context);
-    return CKBR_ACTIVATENEXTFRAME;
+    bool triggered = false;
+    for (int i = 0; i < block->GetInputCount(); ++i) triggered |= block->IsInputActive(i) != FALSE;
+    if (!triggered && GoesOn(context)) return CKBR_ACTIVATENEXTFRAME;
+    return CKGetPrototypeFromGuid(block->GetPrototypeGuid())->GetFunction()(context);
+}
+
+bool text(const CKBehaviorContext &) { return true; }
+bool shadow(const CKBehaviorContext &context) { return context.CurrentRenderContext && context.Behavior->GetTarget(); }
+bool sky(const CKBehaviorContext &context) {   // its entity goes when the script is deactivated: restart, quit
+    BtsSkyImage image;
+    BtsSkyGet(context.Behavior, &image);
+    return image.entity != 0;
+}
+bool proximity(const CKBehaviorContext &context) {
+    CKBehavior *block = context.Behavior;
+    return block->GetInputParameterObject(0) && block->GetInputParameterObject(1) && block->GetInputParameterObject(4);
 }
 
 // A particle block that never has a particle: On goes on, Off ends at once. No script uses its Freeze input.
@@ -48,14 +72,15 @@ struct row {
 };
 
 // Every row was checked in the block's source: what it writes, and that nothing but drawing, sound or another block of
-// this table reads it. Blocks looked at and kept are listed in hosts/README.md.
+// this table reads it. Blocks looked at and kept are listed in hosts/README.md. The one place where a stand-in fires an
+// output and the original would not: TT_TextureSine with a mesh that has no texture coordinates.
 const row kTable[] = {
     // Sound. Gain, pitch and pan are read back only by TT_GetSoundProperties, which feeds these three blocks.
     {CKGUID(0x33613f21, 0x776b185b), nullptr, {}},               // Volume Control
     {CKGUID(0x7b7c731e, 0x175b27a3), nullptr, {}},               // Pitch Control
     {CKGUID(0x6a5f17af, 0x63480864), nullptr, {}},               // Panning Control
     {CKGUID(0x00283a35, 0x38ef6b48), nullptr, {}},               // Play Sound Instance: a sound source, no CK object
-    {CKGUID(0x38571b61, 0x64cd2174), work_when_triggered, {}},   // TT ProximityVolumeControl: a gain every frame
+    {CKGUID(0x38571b61, 0x64cd2174), work_when_triggered<proximity>, {}},   // TT ProximityVolumeControl: a gain every frame
 
     // Colours, textures, texture coordinates, lights: written, never read by a script.
     {CKGUID(0xd1d1d1d1, 0x30303030), nullptr, {}},               // Set Emissive
@@ -72,9 +97,9 @@ const row kTable[] = {
     {CKGUID(0xe456e78a, 0x456789aa), nullptr, {"P_Extra_Life Anim Script"}},                                   // Set Position
 
     // Switched on and off; in the frames between they hand a callback to the renderer or move the sky.
-    {CKGUID(0x055b29fe, 0x662d5ca0), work_when_triggered, {}},   // 2D Text
-    {CKGUID(0x7f0517c2, 0x52cc76bb), work_when_triggered, {}},   // TT Simple Shadow: On makes a material
-    {CKGUID(0x36691920, 0x3b261630), work_when_triggered, {}},   // TT Sky: On makes a mesh and an entity
+    {CKGUID(0x055b29fe, 0x662d5ca0), work_when_triggered<text>, {}},     // 2D Text
+    {CKGUID(0x7f0517c2, 0x52cc76bb), work_when_triggered<shadow>, {}},   // TT Simple Shadow: On makes a material
+    {CKGUID(0x36691920, 0x3b261630), work_when_triggered<sky>, {}},      // TT Sky: On makes a mesh and an entity
 
     // Particles, only with PARTICLES_NONE: with PARTICLES_AGE the blocks stay the original's and the particle manager
     // lets the particles age unseen. When the last particle is dead the block ends; that frame hangs on the draws.
