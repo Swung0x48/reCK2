@@ -23,7 +23,8 @@ build/arm64_x87 N [SEED] [FILE]
   reference. Add `-DIVP_DIR=<physics_RT/ivp>` for the class the game runs; without it libx87 is the reference.
 - `FILE`: recorded inputs, 80 bytes each, little endian: the formula (0 follow, 1 orbit) as a 32-bit integer, then the
   19 floats (order at the top of `model.hpp`). None are in the repository.
-- "one by one": 4096 different inputs, no call waits for another. "Chained": each call uses the result of the last.
+- Timing: 4096 inputs drawn from the whole file. "One by one": no call waits for another. "Chained": where the next input
+  lies depends on the last result, so each call waits for it; the inputs are the same 4096.
 
 **The compiler must not fuse `a * b + c`** (`-ffp-contract=off`; Clang and GCC do so by default on ARM64), must not use
 fast-math, and the thread must round to nearest without flushing denormals. With fusing allowed the comparison reports

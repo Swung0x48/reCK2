@@ -7,7 +7,8 @@
 #include <cmath>
 
 // The rotation at 64 bits: every product of two floats is exact in the register, every sum of two floats is rounded to
-// 64 bits and then to 24, which is the same as once to 24 (64 >= 2 * 24 + 2). So this is plain float arithmetic, always.
+// 64 bits and then to 24, which is the same as once to 24 (64 >= 2 * 24 + 2). So this is plain float arithmetic, but for
+// one thing: where sums overflow to opposite infinities the NaN's sign is the host's. The callers refuse a NaN length.
 inline void rotate(const float *in, float *n) {
     for (int c = 0; c < 3; ++c) n[c] = in[0] * in[3 + c] + in[1] * in[7 + c] + in[2] * in[11 + c];
 }
