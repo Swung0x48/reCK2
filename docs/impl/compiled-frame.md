@@ -1,6 +1,6 @@
 # 编译好的一帧：长什么样，怎么链接，谁来通知
 
-第 2 步手写了 Gameplay_Ingame 的稳态帧，由它扮演生成器的输出。**手写的源码留在仓库外面，只在本机，加在 CK2 里的通知和补齐也是；这份文件写的是生成器必须做出同样的东西。** 数和对照在 [`../measurements/script-step2.md`](../measurements/script-step2.md)，总计划在 [`script-goal.md`](script-goal.md)，规则在设计文档 §2。标记同计划：**[测]**、**[读]**、**[推]**。
+第 2 步手写了 Gameplay_Ingame 的稳态帧，由它扮演生成器的输出。**手写的源码留在仓库外面，只在本机；CK2 里的通知已经是公开补丁 `0105`（第 5 节）。这份文件写的是生成器必须做出同样的东西。** 数和对照在 [`../measurements/script-step2.md`](../measurements/script-step2.md)，总计划在 [`script-goal.md`](script-goal.md)，规则在设计文档 §2。标记同计划：**[测]**、**[读]**、**[推]**。
 
 手写帧所在的引擎里，没有编过的执行还交给 CK 自己跑；产品里它们走通用精简码。下面说“交还”，在产品里就是转到通用精简码。
 
@@ -61,37 +61,53 @@ CK 每帧给触发过的线做记号、把它们的延迟清零、列出并数�
 - 不走编译好的帧之前，和对象删除之前；
 - **有人读的时候：** 快照；`CKBehavior::GetFlags`、`Save`、`Copy`；线的 `GetActivationDelay`、`Save`、`Copy`；`CKContext::GetProfileStats`。这些公开函数自己先补，调用的人不用知道。例外是线的 `GetActivationDelay`：它内联在头文件里，照旧头文件编译好的代码读到的是没补的。
 
-CK 自己的循环直接读成员，不经这些函数，所以平常的一帧什么都不补。经友元直接读 `CKBehaviorManager` 里的执行表或 `m_OldFlags` 的代码，要自己先叫一次补齐，宿主的快照就是这样。
+CK 自己的循环直接读成员，不经这些函数，所以平常的一帧什么都不补。经友元直接读 `CKBehaviorManager` 里的执行表或 `m_OldFlags` 的代码，要自己先叫一次补齐，宿主的快照和它数初始状态块的那一处就是这样。
 
 ## 5. 谁说一条假设不成立了
 
-这张表是计划第 4 步的起点。都是**改动之前**说。两种消息，另有宿主恢复快照时的“恢复过”：
+下面这些消息已经做成 CK2 的公开补丁 `0105`（接口、代价和头文件的改动见 [`hosts/README.md`](../../hosts/README.md)）。都是**改动之前**说，一条管到发消息的函数返回为止；子类的函数先调用父类的、接着又写几样的（例如输出的 `Load` 接着换掉去处），也管在内；`InitFromGuid` 在 `InitFromPrototype` 之后补上“是积木块”的标志，同样算。有时说了却没有改成，例如参数不对，那只是白拆一次：
 
-- **动过：** 补齐欠着的，入口改成“看一次”。
+- **动过：** 补齐欠着的，入口改成“看一次”。只告诉那一个根脚本。
 - **改过（哪个对象）：** 链接好的帧用到了那个对象，就补齐、拆开；下一批脚本运行之前重新写下图、找结果、链接。
+- **搬家（哪个参数）：** 只有缓冲区换地方，图没变；帧里存着那个地址才要拆开重链。
+- **删掉（哪个对象）：** 正在析构，只有地址还能用；拆开，不再补齐。
+- **有人要读：** 补齐欠着的，别的不变。
+- **恢复过：** 宿主要把状态整个盖掉；全部拆开，欠着的作废。
 
-| 假设 | 外面的写者，都在 CK2 里 | 消息 |
+| 假设 | 外面的写者 | 消息 |
 |---|---|---|
-| 脚本停在入口说的地方 | `CKBehavior` 的 `Activate`、`Reset`、`ActivateInput`、`ActivateOutput`、`SetFlags`、`ModifyFlags`、`ExecuteStepStart`、`ExecuteStep`；`CKBehaviorIO::Activate`（消息就是经它到的） | 动过 |
+| 脚本停在入口说的地方 | `CKBehavior` 的 `Activate`、`Reset`、`ActivateInput`、`ActivateOutput`、`SetFlags`、`ModifyFlags`、`ExecuteStepStart`、`ExecuteStep`；`CKBehaviorIO::Activate` | 动过 |
 | | 每一次不是编译好的帧的 `CKBehavior::Execute`：单独执行一部分、别人执行整个脚本 | 动过 |
-| | 线当前的延迟：`SetActivationDelay`、`ResetActivationDelay` | 改过 |
-| | 对端口或参数调用 `CKObject::ModifyObjectFlags` | 改过 |
-| 图还是编译的那张 | 行为：增加、插入、替换、移除、导出端口、参数、局部、块、线、运算的全部函数；`UseGraph`、`UseFunction`、`UseTarget`、`SetAsTargetable`、目标参数、`SetType`、`SetPriority`、`SetOwner`、`SetParent`、`SortSubs`、`InitFromPrototype`、`InitFctPtrFromPrototype`、`SetFunction`、`Load`、`Copy`、`RemapDependencies`、`PreDelete`；LOAD、EDITED、SETTINGSEDITED 三种回调（块在那里挑自己的函数） | 改过 |
-| | 端口：`SetType`、`SetOwner`、`SetOldFlags`、`Load`、`Copy`、`RemapDependencies` | 改过 |
-| | 线：两端、`SetInitialActivationDelay`、`Load`、`PostLoad`、`Copy`、`RemapDependencies`、`PreDelete`。**离开的和挂上的端口也要报**：CK 会走一条不在任何图里的线 | 改过 |
-| | 输入：`SetDirectSource`、`ShareSourceWith`、`SetType`、`Load`、`Copy`、`RemapDependencies`、`PreDelete`；输出：去处、`Load`、`Copy`、`RemapDependencies`；局部：`SetAsMyselfParameter`、`Load`、`Copy`；运算：`Reconstruct`、`Update`、`Load`、`Copy`、`RemapDependencies` | 改过 |
-| 缓冲区还在原处 | `CKParameter::SetValue` 换了大小、`SetType`、`Load`、`Copy`、`RemapDependencies` | 改过 |
-| 图里的对象都活着 | `CKObjectManager::UnRegisterObject`，每个对象的析构都会调用 | 改过 |
-| 没开性能统计，管理器和类型没变 | `EnableProfiling`、`RegisterNewManager`、`ActivateManager`、`RegisterParameterType`、`UnRegisterParameterType` | 改过，全部 |
-| 没人把状态整个盖掉 | 宿主恢复快照 | 恢复过，全部 |
+| | 线当前的延迟：`SetActivationDelay`、`ResetActivationDelay` | 动过 |
+| | 端口“开着”的那一位，不管经哪个函数写：都走 `CKObject::ModifyObjectFlags` | 动过 |
+| 图还是编译的那张 | 行为：增加、插入、替换、移除、导出端口、参数、局部、块、线、运算的全部函数；`UseGraph`、`UseFunction`、`UseTarget`、目标参数、`SetType`、`SetPriority`、`SetOwner`、`SetParent`、`SortSubs`、`InitFromPrototype`、`InitFctPtrFromGuid`、`InitFctPtrFromPrototype`、`SetPrototypeGuid`、`SetVersion`、`SetFunction`、`Load`、`Copy`、`RemapDependencies`、`PreDelete`；改“是脚本”“是积木块”“用函数”这三个标志；LOAD、EDITED、SETTINGSEDITED 三种回调（块在那里挑自己的函数） | 改过 |
+| | 端口：类型的两位（`SetType`、`SetOldFlags`、`Load`，都走 `ModifyObjectFlags`）、`SetOwner`、`Copy`、`RemapDependencies`、`PreDelete` | 改过 |
+| | 线：两端、`SetInitialActivationDelay`、`Load`、`PostLoad`、`Copy`、`RemapDependencies`、`PreDelete`。**挂上的端口也要报**：CK 会走一条不在任何图里的线 | 改过 |
+| | 参数：`SetType`、`SetOwner`、`Load`、`Copy`、`RemapDependencies`、删除时的清理，和标志里归参数用的几位 | 改过 |
+| | 输入：`SetDirectSource`、`ShareSourceWith`、`SetType`（沿共享的链每一个都报）、`Load`、`Copy`、`RemapDependencies`、`PreDelete`、来源要被删掉；输出：增减去处、去处要被删掉、`PreDelete`；局部：`SetAsMyselfParameter`、`PreDelete`；运算：`Reconstruct`、`Update`、`Load`、`Copy`、`RemapDependencies`、`PreDelete` | 改过 |
+| 缓冲区还在原处 | `CKParameter::SetValue` 换了大小 | 搬家 |
+| 图里的对象都活着 | `CKObjectManager::UnRegisterObject`，每个对象的析构都会调用 | 删掉 |
+| 没开性能统计，管理器和类型没变，没有清空 | `EnableProfiling`、`RegisterNewManager`、`ActivateManager`、`RegisterParameterType`、`UnRegisterParameterType`、`DeleteAllObjects`、`ClearAllObjects` | 改过，全部 |
+| 没人看欠着的记账 | 行为的 `GetFlags`、`Save`、`Copy` 的来源、`ResetExecutionTime`；线的 `GetActivationDelay`、`Save`、`Copy` 的来源；`GetProfileStats`；`CKObjectManager::DeleteObjects`；`CKBehaviorManager::RemoveAllObjects`；宿主存快照、数初始状态块 | 有人要读 |
+| 没人把状态整个盖掉 | 宿主恢复快照 | 恢复过 |
 
-**“看一次”读什么**，只在收到消息之后：等着的那些块的输入；活着的子图里别的块都睡着、没有输出开着；顺路跑过的块没有输入开着；这些子图里没有别人设过次数的延迟；每个活着的子图里确实有东西让它活着（活动的块，或等消息的块）。
+**故意不说的：** `CKBehaviorManager::PreProcess` 每帧清空“上一帧跑过谁”；0105 没有给出知道这件事的办法，生成器自己放执行器的那个补丁要在这里带一个钩子（手写的帧用一个计数）；CK 的解释器正在跑一个脚本时自己写的端口、标志和延迟，开始执行时已经说过。`SetCallbackFunction`、`SetCompatibleClassID`、输入和运算的 `SetOwner`、线的 `SetFlags` 不报，`SetAsTargetable` 打开“可以有目标”时也不报（关掉它会经过 `UseTarget`，那里报）：解释器执行时不读它们写的东西。参数的**值**不报，编译好的代码每次从原处读。运算函数的登记表（`RegisterOperationFunction`、`UnRegisterOperationFunction`、`RegisterOperationType`、`UnRegisterOperationType`）也不报：参数运算和 Op 块各自记着选好的函数，要等下一次 `Update`、`Reconstruct` 或上面三种回调才重新查表，那时会报 **[读]**；所以写图时也要看它们记着的，不要自己去查表。
 
-**通知不到的写者。** `CKObject::m_ObjectFlags` 是公开成员，端口“开着”的那一位就在里面。`ModifyObjectFlags` 在这个引擎里会说，直接写成员不会。照旧头文件编译好的插件也不会，因为这些函数是内联的：`ModifyObjectFlags`，端口的 `Activate`、`SetType`，线的 `SetActivationDelay`、`ResetActivationDelay`、`SetInitialActivationDelay`。这不是定下来的例外，怎么办等用户定（[`script-goal.md`](script-goal.md) 第 8 节问题 7）。
+**“看一次”读什么**，只在收到消息之后：等着的那些块的输入；活着的子图里别的块都睡着、没有输出开着；顺路跑过的块没有输入开着；没有块还排在队里（单步执行停在半路会留下 **[测]**）；这些子图里没有别人设过次数的延迟；每个活着的子图里确实有东西让它活着（活动的块，或等消息的块）。
+
+**写图时别漏的一样：** 端口记着自己的主人（`CKBehaviorIO::SetOwner`），线把它打开时 CK 叫醒的是这个主人，不是它所在的块。两者平时相同；不同时图里要写出来，否则编出来的帧会叫错块 **[测]**。
+
+**“用到了哪些对象”别漏的一样：** 图里的参数运算，连同它的两个输入和它们的来源。换掉这种输入的来源，CK2 报的是那个输入；听的人不认得它，帧就不会拆，检查模式报“没人说就变了” **[测]**。
+
+**重新写图时小心的一样：** 积木块的声明可能已经被 `CKRemovePrototypeDeclaration` 去掉。先用 `CKGetPrototypeFromGuid` 问有没有，有才问声明：`CKGetObjectDeclarationFromGuid` 遇到不认得的 GUID 会往表里插一个空项，下一次 `CKGetPrototypeFromGuid` 就崩溃 **[测]**。CK2 原来就这样，不属于 0105。
+
+**通知不到的写者。** `CKObject::m_ObjectFlags` 从 0105 起不再公开，照新头文件编译的代码只能经过会说话的函数写。照**旧**头文件编译好的插件仍然通知不到，这些函数内联在它里面：`ModifyObjectFlags`，端口的 `Activate`、`SetType`、`SetOwner`，线的 `SetActivationDelay`、`ResetActivationDelay`、`SetInitialActivationDelay`；直接写成员的也一样（[`script-goal.md`](script-goal.md) 第 8 节问题 7）。
 
 **另外当成已知的：** 按键从输入管理器的键盘表读，认定表的地址不变、`IsKeyDown` 就是看表里“按下”那一位。现有的两种输入管理器都这样写 **[读]**，换别的要先看。
 
-**这张表还缺的 [推]：** 这一帧从不调用没有签名的块，所以没有计划第 2 节说的“续点”（正在执行当中被改）。
+**这张表还缺的：** 正在执行当中被改的“续点”（这一帧从不调用没有签名的块，用不到它）；数组；物理。
+
+**怎么知道没漏。** 手写的 Ingame 帧接在 0105 上，重做了第 6 节的全部检查；另外把每一处调用单独去掉，看有没有例子因此跑错或被报出来。结果，和没能证明有用的那些，在 [`script-notify.md`](../measurements/script-notify.md)。
 
 以后 CK2 里新写的代码动了这些东西，也要说。
 

@@ -9,7 +9,7 @@
 | `unwatched/` | 换进去的空块（源文件，和引擎一起编译），以及它们允许改动的状态清单 | 拷进 `engine/host/` |
 | `tools/` | 读量出来的结果，比较完整状态 | — |
 
-`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002` 各是一对，要一起用。`ck2/0107` 和 `tas-studio/0005` 也是一对。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。播放器补丁按编号打。
+`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。播放器补丁按编号打。
 
 ## 构建
 
@@ -118,6 +118,33 @@ TT Set Dynamic Position 和 TT Extra 照原版的 x87 逐位算，原来全靠�
 - **状态在哪：** 目录和三个计数在宿主的一个 `PhysicsHullStore` 里，物理管理器只拿着指针；没有全局变量。运行结束时在标准错误里报取了几个、存了几个、几个不能用。
 
 量到的数和怎么证明的在 [`docs/measurements/script-step9.md`](../docs/measurements/script-step9.md)。
+
+### 0105 script-notifications：谁要改脚本，谁先说一声
+
+编译好的代码执行时不核对假设，所以会打破假设的人要在**改动之前**说（[`docs/impl/script-goal.md`](../docs/impl/script-goal.md) 第 2 节）。这个补丁给 CK2 加上听的接口，和 CK2 里每个写者的那一句话。谁写什么、说哪一种，见 [`docs/impl/compiled-frame.md`](../docs/impl/compiled-frame.md) 第 5 节的表；现在还没有产品代码在听。
+
+- **没有开关，默认没人听。** 指针是空的时候 CK2 的行为和原来一样，代价是每处写者一次空指针判断；量到的在 [`docs/measurements/script-notify.md`](../docs/measurements/script-notify.md)。
+- **两个接口，都在新头文件 `CKScriptListener.h` 里：**
+  - `CKScriptListener` 每个 `CKContext` 一个，用 `SetScriptListener` 交进去：`Edited`（图要变，附哪个对象；空表示什么都可能变）、`Relocated`（只有参数的缓冲区要搬家）、`Deleted`（对象正在析构，只有地址还能用）、`Read`（有人要读可能欠着的记账，全部脚本）、`Restored`（宿主要把状态整个盖掉）。
+  - `CKScriptWatcher` 每个根脚本一个，用 `CKBehavior::SetScriptWatcher` 挂到它的每个行为上：`Moved`（脚本停在哪要被外面动，或者 CK 自己要跑它的一部分）、`Read`（只问这一个脚本）。不用全局计数，一个脚本动了不惊动别的。
+- **一条消息管到发消息的那个函数返回为止，** 子类或外层的函数对同一个对象接着写的也算；有时说了却没有改成。听的人在下一批脚本运行之前再去看图，不在消息里看。
+- **欠着的记账：** 编译好的帧可以先不写线的次数和标记、`CKBEHAVIOR_EXECUTEDLASTFRAME` 和 `CKBehaviorManager` 的那张表、`CKStats`。凡是把这些交出去的公开函数，先发 `Read`。每帧开头 `PreProcess` 清空那张表时**不说**，补丁也没有给出知道的办法：要用的人在自己放执行器的补丁里带一个钩子。
+- **`CKObject::m_ObjectFlags` 不再公开**（用户 2026-12-22：“不再公开这个成员”）。读用 `GetObjectFlags`，写用 `ModifyObjectFlags`：端口或参数的位真的变了，就由它发消息。唯一不说话的写法是 `CKBehaviorIO::SetActive`，只给 CK 自己的解释器用，它开始执行时已经说过。
+- **宿主那一半（`tas-studio/0004`）：** 存快照之前、数哪些初始状态块跑过之前发 `Read`，恢复之前发 `Restored`，对象标志改用上面两个函数读写。
+
+**头文件改了什么**（照 SDK 编译的 mod 看得见）：
+
+| 头文件 | 改动 |
+|---|---|
+| `CKObject.h` | `m_ObjectFlags` 变成私有，位置不变；`ModifyObjectFlags` 先看变了哪些位 |
+| `CKBehaviorIO.h` | `SetType`、`Activate`、`SetOwner` 先说；新增 `ScriptMoved` 和受保护的 `SetActive` |
+| `CKBehaviorLink.h` | `GetActivationDelay`、`SetActivationDelay`、`ResetActivationDelay`、`SetInitialActivationDelay` 先说；`GetFlags`、`SetFlags` 改用上面的函数；新增 `ScriptMoved`、`ScriptRead` |
+| `CKParameterIn.h`、`CKParameterLocal.h` | `GetSharedSource`、`GetRealSource`、`GetDirectSource`、`IsEnabled`、`IsMyselfParameter` 改用 `GetObjectFlags`；`Enable` 改用 `ModifyObjectFlags` |
+| `CKBehavior.h`、`CKContext.h` | 新增设置、取出听者的函数；各在**末尾**多一个指针，2002 年的 DLL 编死的偏移都不变 |
+
+`CKObject`、端口、线和参数的大小不变；`CKBehavior`、`CKContext` 在 64 位下各大 8 字节，自己派生或分配它们的代码要重新编译。
+
+**管不到的：** 已经照旧头文件编译好的代码。上面这些函数内联在它里面，直接写成员的也照样能写，都不会说话。积木块里缓存下来的可写指针不在此列：参数的值怎么写都不发消息，编译好的代码每次从原处读。
 
 ## 比较完整状态：`tools/state_diff.py`
 
