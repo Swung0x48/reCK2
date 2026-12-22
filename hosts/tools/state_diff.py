@@ -149,7 +149,8 @@ def fields(part, data, first_picture, meshes):
         while r.more():
             i, e = r.num(), Reader(r.blob())
             if not e.data: continue
-            out[i, 'emitter'], pool = e.blob(), e.num('i')
+            emitter, pool = e.blob(), e.num('i')
+            for k in range(0, len(emitter), 4): out[i, f'emitter +{k}'] = emitter[k:k + 4]
             each = (len(e.data) - e.at) // pool if pool > 0 else 0
             impacts = Reader(e.data[-4:]).num('i') if pool > 0 else 0
             each = (len(e.data) - e.at - 12) // pool if pool > 0 and not impacts else each
