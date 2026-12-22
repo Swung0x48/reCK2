@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/@LIBX87_PC_PREFIX@
+libdir=@LIBX87_PC_LIBDIR@
+includedir=@LIBX87_PC_INCLUDEDIR@
+
+Name: libx87
+Description: Portable pure-C IEEE-754 80-bit extended-precision x87 emulation library
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -lx87
+Libs.private: @LIBX87_PC_LIBS_PRIVATE@
+Cflags: -I${includedir}

@@ -5,6 +5,7 @@
 # The Bochs files, byte for byte as upstream: no reCK2 warning flags, warnings
 # off, never an error.
 file(GLOB_RECURSE reck2_bochs_sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/bochs/*.cc)
+list(FILTER reck2_bochs_sources EXCLUDE REGEX "/extF80_scale\\.cc$")  # fscale is libx87's
 add_library(reck2_bochs_upstream OBJECT ${reck2_bochs_sources})
 target_include_directories(reck2_bochs_upstream SYSTEM PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/glue/bochs-config

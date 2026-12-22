@@ -1,11 +1,12 @@
 # bochs-fpu: the x87 transcendental instructions
 
-This directory is the one place in reCK2 that holds third-party code. It builds
-the shared library `reck2_bochs_fpu`: fsin, fcos, fsincos, fptan, fpatan, fyl2x,
-fyl2xp1, f2xm1, fprem, fprem1 and fscale as the x87 computes them, from the
-Bochs x86 emulator's floating-point code. reCK2 calls the library only through
-`glue/reck2_x87_trans.h`. Its behaviour and how it was checked against the
-hardware are in `docs/spec/x87-ops.md` section 7.
+This directory builds the shared library `reck2_bochs_fpu`: fsin, fcos, fsincos,
+fptan, fpatan, fyl2x, fyl2xp1, f2xm1, fprem and fprem1 as the x87 computes them,
+from the Bochs x86 emulator's floating-point code. Everything else of the x87 is
+libx87 (`../libx87`), whose versions of these differ from the hardware or are
+missing. reCK2 calls the library only through `glue/reck2_x87_trans.h`. Its
+behaviour and how it was checked against the hardware are in
+`docs/spec/x87-ops.md` section 7.
 
 **This library is a derivative work** of the SoftFloat IEC/IEEE Floating-point
 Arithmetic Package (Release 2b and Release 3e, by John R. Hauser) as extended

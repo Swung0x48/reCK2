@@ -12,6 +12,7 @@ reck2_add_test(program_test)
 reck2_add_test(sse_test)
 reck2_add_test(state_test)
 reck2_add_test(value_test)
+reck2_add_test(vxmath_test)
 reck2_add_test(x87_test)
 # The transcendentals come from the shared library reck2_bochs_fpu; on Windows
 # the test finds the DLL beside itself.

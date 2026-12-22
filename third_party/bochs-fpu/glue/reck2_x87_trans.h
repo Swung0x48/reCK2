@@ -71,9 +71,6 @@ RECK2_X87_TRANS_API uint16_t reck2_x87_f2xm1(reck2_x87_f80 x, reck2_x87_f80* r);
 RECK2_X87_TRANS_API uint16_t reck2_x87_fprem(reck2_x87_f80 x, reck2_x87_f80 y, reck2_x87_f80* r);
 RECK2_X87_TRANS_API uint16_t reck2_x87_fprem1(reck2_x87_f80 x, reck2_x87_f80 y, reck2_x87_f80* r);
 
-/* fscale: x * 2^trunc(y), x is ST0, y is ST1. */
-RECK2_X87_TRANS_API uint16_t reck2_x87_fscale(reck2_x87_f80 x, reck2_x87_f80 y, reck2_x87_f80* r);
-
 #ifdef __cplusplus
 }
 #endif

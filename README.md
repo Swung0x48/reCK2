@@ -51,7 +51,7 @@ ctest --test-dir build --output-on-failure
 ## 文档
 
 - [`docs/design.md`](docs/design.md)：设计。先看这一份。
-- [`docs/spec/`](docs/spec)：规格，包括图字节码、精简码、轨迹格式、CK 接口逐个方法的归类、x87 和 SSE 运算。
+- [`docs/spec/`](docs/spec)：规格，包括图字节码、精简码、轨迹格式、CK 接口逐个方法的归类、x87 和 SSE 运算、原版 VxMath 的函数。
 - [`docs/impl/`](docs/impl)：分步的实现计划和[代码约定](docs/impl/conventions.md)。
 - [`docs/notes/`](docs/notes)：调研记录，包括 [CK 的调度规则](docs/notes/ck-scheduling.md)。
 - [`docs/measurements/`](docs/measurements)：普查和耗时的实测。
@@ -68,7 +68,7 @@ tools/            命令行工具
   oracle/           Ballanced 里的轨迹导出器
   oracle-replay/    在 reCK2 上重放轨迹并比较
   proto-check/      拿编进来的积木块的声明和轨迹里的实例比
-third_party/      Bochs 的 x87 超越函数
+third_party/      doyaGu 的 libx87，Bochs 的 x87 超越函数
 docs/             文档
 experiments/      在 Ballanced / BallanceMMO 上做的原型和测量脚本，不是产品代码
 ```
@@ -83,11 +83,12 @@ reCK2 建立在 [doyaGu](https://github.com/doyaGu) 对 Virtools 和 Ballance �
 - [CK2](https://github.com/doyaGu/CK2)（Apache-2.0）：行为引擎的源码级重建。CK 的规则以它为准，CK API 层直接用它的头文件。
 - [CKBuildingBlocks](https://github.com/doyaGu/CKBuildingBlocks)（Apache-2.0）：积木块。源码直接编进来跑。
 - [VxMath](https://github.com/doyaGu/VxMath)（Apache-2.0）：数学库，直接编进来用。
+- [libx87](https://github.com/doyaGu/libx87)（MIT）：x87 的加减乘除、开方、取整和存取，源码放在 `third_party/libx87`，直接编进来。
 - [CKParameterOperations](https://github.com/doyaGu/CKParameterOperations)（Apache-2.0）：标准参数运算，直接编进来用。
 - [CKRenderEngine](https://github.com/doyaGu/CKRenderEngine)（Apache-2.0）：实体变换和包围盒的规则来自它。
 - [SdlInputManager](https://github.com/doyaGu/SdlInputManager)（没有许可证文件，代码不编进来）：输入管理器，按键参数类型的登记以它为准。
 
-以上按固定提交在构建时拉取或只用来对照，不拷进仓库；其中几个取自 [Swung0x48](https://github.com/Swung0x48) 的 fork。
+除 libx87 外，以上按固定提交在构建时拉取或只用来对照，不拷进仓库；其中几个取自 [Swung0x48](https://github.com/Swung0x48) 的 fork。
 
 也感谢 [Bochs](https://github.com/bochs-emu/Bochs) 和 John R. Hauser 的 Berkeley SoftFloat：x87 超越函数来自它们。
 
@@ -101,4 +102,5 @@ reCK2 建立在 [doyaGu](https://github.com/doyaGu) 对 Virtools 和 Ballance �
 本仓库自己的内容按 BSD 3-Clause 许可，见 [`LICENSE`](LICENSE)。例外：
 
 - `experiments/patches` 里的补丁含有 Ballanced 及其 CK2、BuildingBlocks 等项目的源码片段，仍按它们各自的许可。
+- `third_party/libx87/` 是 doyaGu 的 [libx87](https://github.com/doyaGu/libx87)，逐字节不改，按 MIT 许可，见那里的 [`LICENSE`](third_party/libx87/LICENSE) 和 `UPSTREAM`。
 - `third_party/bochs-fpu/bochs/` 是 [Bochs](https://github.com/bochs-emu/Bochs) 的 x87 超越函数文件，逐字节不改，每个文件按它自己的条款：SoftFloat Release 2b 条款、Berkeley SoftFloat 3e 的 BSD-3、LGPL 2 或更新版本；编出的共享库 `reck2_bochs_fpu` 整体按 LGPL 2.1 或更新版本。见那里的 [`README.md`](third_party/bochs-fpu/README.md) 和 `UPSTREAM`。
