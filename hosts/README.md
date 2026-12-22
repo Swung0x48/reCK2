@@ -9,7 +9,7 @@
 | `unwatched/` | 换进去的空块（源文件，和引擎一起编译），以及它们允许改动的状态清单 | 拷进 `engine/host/` |
 | `tools/` | 读量出来的结果，比较完整状态 | — |
 
-`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。三个播放器补丁按编号打。
+`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002` 各是一对，要一起用。`ck2/0107` 和 `tas-studio/0005` 也是一对。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。播放器补丁按编号打。
 
 ## 构建
 
@@ -22,7 +22,7 @@ cp RECK2/hosts/unwatched/*.h RECK2/hosts/unwatched/*.cpp engine/host/
 python engine/build/build_engine.py --flavour x64soft --out OUT
 ```
 
-三个播放器补丁一层叠一层，直接用上面的命令打；`git apply --check` 单独查 0002、0003，或者三个一起查，都会报错，不说明补丁坏了。环境变量见那个脚本开头的说明。它把固定的源码导出到 `OUT/src`，依次打补丁，编出 `BallanceMMOSimTool`（64 位，x87 软件模拟，RelWithDebInfo）。
+播放器补丁一层叠一层，直接用上面的命令打；`git apply --check` 单独查 0001 以后的某一个，或者几个一起查，都会报错，不说明补丁坏了。环境变量见那个脚本开头的说明。它把固定的源码导出到 `OUT/src`，依次打补丁，编出 `BallanceMMOSimTool`（64 位，x87 软件模拟，RelWithDebInfo）。
 
 对照：`engine/tools/gate_host.py` 放全部参考 TAS；和没打补丁的引擎比时，`trace.bin`、`events.bin`、`level.bin`、`trace.txt` 逐字节相同，`done.json` 除了三个计时字段相同。
 
@@ -37,7 +37,7 @@ python engine/build/build_engine.py --flavour x64soft --out OUT
 - **开关：** 播放器的 `--script-profile total` 或 `--script-profile scripts`，结果写到 `OUT/script_profile.json`。不给就是关。
 - **`total`：** 每个 tick 把 CK2 自己一直在量的 `TotalBehaviorExecution` 加起来，不多读一次时钟。总数用这个。
 - **`scripts`：** 另外量每个根脚本每次执行，并把其中建凸包、载入文件的时间分出来。每次执行多读两次时钟，一次落在脚本自己的时间里，另一次和记账落在脚本以外。播放器量出读一次要多久（`clock_read_ns`），`tools/` 里的两个工具从每个脚本里按执行次数减掉。
-- **“建凸包”** 是 `CKIpionManager::BuildCollisionSurface` 整个函数；**“载入文件”** 是 `CKContext::Load`，含解析和建对象，不只是读盘。两者都只算根脚本执行期间的。
+- **“建凸包”** 是物理管理器拿到一块碰撞面所花的全部时间：算，或者从记忆、从盘上取（打了 0107 以后；以前只是 `CKIpionManager::BuildCollisionSurface`，找记忆不算在内）；**“载入文件”** 是 `CKContext::Load`，含解析和建对象，不只是读盘。两者都只算根脚本执行期间的。
 - **分两段报：** `hidden_ticks` 是发出载入消息以后、第一帧输入之前的 34 个 tick；`frames` 是有输入的帧，载入关卡在这一段里。
 - 计时放在“逐个对象执行”的循环里，不在 `CKBehavior::Execute` 里：根脚本里再执行别的根脚本时，时间算在外层，各项相加不会重复。
 - 状态属于宿主给的那个 `CKScriptProfile` 对象，每个 `CKContext` 一个指针，放在原有字段后面（2002 年的 DLL 把前面的偏移编死了）。
@@ -105,6 +105,19 @@ TT Set Dynamic Position 和 TT Extra 照原版的 x87 逐位算，原来全靠�
 - `--no-extra-x87` 走的仍是 TT Extra 普通浮点的那条路，和这里无关；Set Dynamic Position 不受它管。
 
 量到的数和怎么证明的在 [`docs/measurements/script-x87-kernels.md`](../docs/measurements/script-x87-kernels.md)。
+
+### 0107 hull-cache：凸包算一次，存在盘上
+
+- **开关：** 播放器的 `--hull-store DIR`（批处理试过；TAS Studio 连着用走同一段代码，没有单独试；目录没有就建）。不给就和以前一样，什么都不读不写。2002 年的物理 DLL 自己算凸包，两个一起给会被拒绝。
+- **存什么：** 物理给网格算出来的每一块碰撞面一个文件，凸的、凹的都存，菜单里就建好的那些也存。只有用几个球拼出来的碰撞面不存，它没有网格，参考里也没有。一关 114 到 141 个文件，2.0 到 9.9 MB；十三关合起来 632 个文件，42.8 MB。
+- **怎么找：** 文件名是全部输入的哈希，**打开以后再把全部输入逐字节比一遍**：格式版本、引擎构建号、缩放、当时的 x87 精度和舍入、每个网格的顶点位置，凹的网格再加面。只和构建号不同的引擎同用一个目录没有关系，各存各的；换了引擎版本，第一次载入重算。构建号由固定的源码、补丁和构建配方算出；**换了编译器，或者直接改了导出的源码再增量编译，构建号不变**，这时要换一个空目录。
+- **不用它的时候：** 文件缺了、断了、多了一个字节、坏了、是别的输入的，都当作没有，现算一遍，再用好的换掉它。校验和从输入接着算到碰撞面，所以别的凸包接在对的输入后面也认得出；连校验和一起伪造的认不出，这只是本机的缓存，不防这个。写不进去也只是下次再算。
+- **几个引擎同用一个目录：** 先写在旁边，写完再改名，读的人看不到半个文件；两边同时写同一个，内容相同，谁先谁后都行；别人正开着那个文件时改名会失败，不计入“存了几个”，所以取的加存的可以比凸包总数少。引擎中途被杀会留下一个 `.part`，没有人读它。没有引擎在跑时可以随时把目录清空；旧版本引擎的文件不会自己消失。
+- **x87 精度：** 原版第一次算凸包会把线程的精度提到 64 位，以后不降。从盘上取到时在同一处照样提，和进程内的记忆一样。
+- **和进程内的记忆（BallanceMMO 的引擎改动 #24）：** 键是同一个（多了网格的个数和面），放回去的办法也一样。凸的先问记忆，再问盘，再算；凹的不进记忆，和以前一样。
+- **状态在哪：** 目录和三个计数在宿主的一个 `PhysicsHullStore` 里，物理管理器只拿着指针；没有全局变量。运行结束时在标准错误里报取了几个、存了几个、几个不能用。
+
+量到的数和怎么证明的在 [`docs/measurements/script-step9.md`](../docs/measurements/script-step9.md)。
 
 ## 比较完整状态：`tools/state_diff.py`
 
