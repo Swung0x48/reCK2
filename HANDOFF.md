@@ -35,6 +35,7 @@
 | N0 普查 | 做完 | [`docs/measurements/n0/`](docs/measurements/n0/README.md) |
 | N1 核心库、第 0 层解释器 | 做完 | [`n1-core.md`](docs/impl/n1-core.md) |
 | N1 CK API 的把手层，19 种积木块真跑 | 做完 | [`n1-handles.md`](docs/impl/n1-handles.md) |
+| doyaGu 已有什么、怎么用 | 查完（只读代码） | [`upstream.md`](docs/impl/upstream.md) |
 | N2 世界状态 | W1、W3–W7 做完，只有手写测试；W0、W2、W8–W15 没做 | [`n2-world.md`](docs/impl/n2-world.md) |
 | N3 编译（第 1 层） | C0–C6 和速度基准做完；C7 正在做，C8 没做 | [`n3-compile.md`](docs/impl/n3-compile.md) |
 | x87 | 基本运算、SSE 单精度运算、超越函数做完；没有接进引擎。下一步是原版算术的 VxMath，计划正在定 | [`x87-ops.md`](docs/spec/x87-ops.md)、[`sse-ops.md`](docs/spec/sse-ops.md)；计划写在分支 `x87-ops` 上，还没并进 main |
