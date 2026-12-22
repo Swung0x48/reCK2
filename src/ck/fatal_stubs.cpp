@@ -2,9 +2,10 @@
 // the link needs that no step implements yet. Each one reports its name and
 // ends the process; none returns. A step that implements one moves it out of
 // this file. Today these are virtual functions of the handle classes and of
-// the input and collision managers, which a vtable needs in every slot (the 3D entity's
-// among them), the members the compiled blocks call only from callbacks this
-// round does not send, and the world the operation library reaches (H8).
+// the input and collision managers, which a vtable needs in every slot (the
+// 3D entity's among them), the members the compiled blocks call only from
+// callbacks this round does not send, and the world the operation library
+// reaches (H8).
 // reck2::ck::fatal is the same end for a call the library cannot answer as
 // CK would (handles.hpp).
 

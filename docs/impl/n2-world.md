@@ -108,7 +108,7 @@
 - **布局：** 实体记录里加局部盒、世界盒。网格一条行：局部盒和 `VXMESH_BOUNDINGUPTODATE` 位，按网格 CK_ID，**只喂**。理由：`UpdateBox` 经 `RCKMesh::GetLocalBox` 读网格的盒，位清着时那是从顶点重算的懒填（`CKMesh.cpp:975-981`、`UpdateBoundingVolumes`；`VertexMove` 清这一位，:619-623），reCK2 没有顶点，重做不了；网格还是共享的，别的实体的调用能填它或让它失效。
 - **门：** Box Box 只在两个实体各自满足下面之一时真跑：`USERBOX` 置位；或者有网格、调用前读里网格位置位、而且没有蒙皮；或者没有网格。否则由记录回答（门原因“网格边界没记录”）。`UpdateBox` 对有蒙皮的实体合并骨骼盒（`CalcBonesBBox`），不只是角色，所以“没有蒙皮”是单列的条件。
 - **把手：** `GetBoundingBox(local)` 跑 `UpdateBox`（写盒和位，是第 2 类；条件是实体 `UPTODATE` 清着**或**网格位清着，`CK3dEntity.cpp:2995-3026`）并返回钉住的引用。层级盒、角色、蒙皮由门挡住。
-- **碰撞子集：** reCK2 的 `CKCollisionManager` 只实现 `BoxBoxIntersection`：读两个世界矩阵和局部盒，调 `VxIntersect::OBBOBB`。先试原样编插件源码；链不上就写一个其余成员致命的类（这样就是手抄，见风险）。`VxIntersect_BoxBox.cpp` 单独链不上：它的 `VxIntersectDispatchRebuild` 调另外四个文件里的四个重建函数（Plane、Sphere、Frustum、FaceFace），要么五个文件一起编，要么给那四个函数桩。**分派表用哪张在 W7 定，不等 W13**：表默认是标量表；Windows 上 VxMath 作为 DLL 时 `DllMain` 调 `InitVxMath`，后者按默认的 AUTO 模式重建所有分派表（`VxMath.cpp` 247-251、963-977；`VxSIMDDispatch.cpp` 127-132、198-205）；带 `VX_LIB` 的静态构建不走 `DllMain`。导出构建是哪一种没查，所以 `src/ck/CMakeLists.txt` 里“标量表，和导出构建一样”这句注释现在是没核实的；W7 开头照导出构建的链接方式定，若是 SIMD 表，reCK2 要选同一张。
+- **碰撞子集：** reCK2 的 `CKCollisionManager` 只实现 `BoxBoxIntersection`：读两个世界矩阵和局部盒，调 `VxIntersect::OBBOBB`。先试原样编插件源码；链不上就写一个其余成员致命的类（这样就是手抄，见风险）。`VxIntersect_BoxBox.cpp` 单独链不上：它的 `VxIntersectDispatchRebuild` 调另外四个文件里的四个重建函数（Plane、Sphere、Frustum、FaceFace），那几个又要 `VxVector.cpp`，所以六个文件一起编。**分派表是标量的那一张**（W7 查明）：导出构建把 VxMath 链成静态库，不走 `DllMain`，没有别处重建分派表；出处在 `src/ck/CMakeLists.txt` 的注释和规格 §8.6。
 
 ### TT Extra 的那几块（W14 核心、W15 重放）
 
@@ -291,12 +291,17 @@ graph TD
 
 ### W7 包围盒和盒盒相交（不动重放）
 
-- **做什么：** 网格行的输入接口（世界输入实现）；`UpdateBox`、`GetBoundingBox`；碰撞子集登记到碰撞管理器的 GUID；`VxIntersect_BoxBox.cpp` 和它链接要的四个文件（或四个桩）进外来源码库；照导出构建的链接方式定分派表，写进 `src/ck/CMakeLists.txt` 的注释，替换那句没核实的话。Box Box 的行在 W13 加。
+- **做什么：** 网格行的输入接口（世界输入实现）；`UpdateBox`、`GetBoundingBox`；碰撞子集登记到碰撞管理器的 GUID；`VxIntersect_BoxBox.cpp` 和它链接要的五个文件（一共六个）进外来源码库；照导出构建的链接方式定分派表，写进 `src/ck/CMakeLists.txt` 的注释，替换那句没核实的话。Box Box 的行在 W13 加。
 - **完成：** 手写测试：`UpdateBox` 的四种情形（`USERBOX`、有网格且位置位、有网格且实体 `UPTODATE` 清着、无网格）；`OBBOBB` 在接触、分开、转过的盒对上的结果；分派表的选择有一句出处（导出构建的哪个文件、哪一行）。
 - **证伪：** 碰撞子集里把局部盒和世界盒对调，转过的盒对那个测试必须失败。
 - **没验证的：** 插件源码能否原样链上；层级盒；角色；蒙皮；粒子写的用户盒。
 - **依赖：** W4。
 - **文件：** 新的 `src/ck/collision.cpp`；`src/ck/entity.cpp`、`src/state/world.*`、`src/ck/CMakeLists.txt`、`fatal_stubs.cpp`、测试。
+
+- W7 的结果和主会话的裁定（2026-12-22；W7 `26a2475`，合并主线之后重建两种构建，已有轨迹的重放输出和参考逐字节相同）：
+  - 主会话逐行对过 `UpdateBox`、`GetBoundingBox`、`BoxBoxIntersection` 和源码，一致。`RCKSprite3D`、`RCKGrid` 自己重写了 `UpdateBox`，`RCKPlace`、`RCKCharacter` 重写了 `GetBoundingBox`；实体把手只给类正好是 3D 实体或 3D 物体的对象，所以它们进不来。
+  - 碰撞插件没有原样编，照源码写了用到的那一种情形，接受：它没有浮点式子。
+  - 还没有拿真实数据比过：轨迹里没有盒和网格的记录，要等 W8 到 W11，由 W13 比。
 
 ### W8 导出：目标链、对象行、开关、不扰动检查
 

@@ -1,8 +1,9 @@
 // The 3D entity handle (docs/spec/graph-bytecode.md 8.6, "entity";
 // docs/impl/n2-world.md W4, boxes W7): the members of CK3dEntity the listed
 // blocks call, on the world area's entity record. The rules are the render
-// engine's RCK3dEntity (Ballanced, Source/RenderEngine/src/CK3dEntity.cpp; function
-// names below), written here from the facts the spec states, not copied.
+// engine's RCK3dEntity (Ballanced, Source/RenderEngine/src/CK3dEntity.cpp;
+// function names below), written here from the facts the spec states, not
+// copied.
 // Its floating point goes through the world arithmetic seam (world_math.hpp).
 //
 // The propagation works on records by CK_ID, never through handles: a child

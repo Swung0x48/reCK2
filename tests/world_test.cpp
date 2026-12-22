@@ -430,6 +430,8 @@ int main(int argc, char** argv) {
                   world.set_mesh(820, {half, true});
                   RECK2_CHECK(t, vm.store.restore(saved) && vm.store == saved);
                   RECK2_CHECK(t, &object(821)->GetBoundingBox(TRUE) == address && is(821, true, stale));
+                  world.entity(821)->world_box = half;
+                  RECK2_CHECK(t, !(vm.store == saved));
 
                   RECK2_CHECK(t, CKCloseContext(ctx) == CK_OK);
               });

@@ -14,9 +14,10 @@
 // record (CK hands out CK_IDs from 1; CKObjectManager::GetObject never finds
 // an object in slot 0).
 //
-// Addresses: a row stays where it is for the life of the World (std::map
-// nodes never move and rows are never erased), so a pointer to it, to its
-// name or to an entity's matrix or box may be kept. A row's class and name
+// Addresses: an object, entity, group or array row stays where it is for the
+// life of the World (std::map nodes never move and these rows are never
+// erased), so a pointer to it, to its name or to an entity's matrix or box
+// may be kept; restore replaces the mesh rows and the key bytes. A row's class and name
 // never change once known (set_object refuses), because a handle's C++ class
 // and its m_Name follow them for the handle's whole life. The words of an
 // array's string cells point at the array's own strings, so copy, restore
