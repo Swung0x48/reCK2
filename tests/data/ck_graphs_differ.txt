@@ -1,0 +1,55 @@
+# Cases in which the rebuilt CK2 differs from the original CK2.dll. Same format
+# as ck_graphs.txt; ck_graphs_differ.expected holds what the original does. The
+# differences: docs/spec/ck-graphs.md.
+
+# ---- The scripts of an object change while they run: the original counts them
+# ---- again before each one, the rebuilt CK2 once, at the start.
+
+case remove-later-script
+script X owner=O prio=3
+block A X | again; @2 removescript Y O; @3 addscript Y O
+script Y owner=O prio=2
+block B Y | again
+script Z owner=O prio=1
+block C Z | again
+link L1 X>A 0
+link L2 Y>B 0
+link L3 Z>C 0
+frames 4
+
+# The rebuilt CK2 ends with an access violation here.
+case remove-all-scripts
+script X owner=O prio=2
+block A X | again; @2 removescript Y O; @2 removescript X O
+script Y owner=O prio=1
+block B Y | again
+script Z owner=P
+block C Z | again
+link L1 X>A 0
+link L2 Y>B 0
+link L3 Z>C 0
+frames 3
+
+# ---- As many starts as stops of one object within a frame: the original puts
+# ---- it on the list, the rebuilt CK2 leaves the list alone.
+
+case start-stop-cancel
+script S owner=O idle
+block A S | again
+script T owner=P
+block B T | again
+link L1 S>A 0
+link L2 T>B 0
+before 2 | stopobject O
+before 3 | startobject O; stopobject O; on S.in0; activate S
+frames 5
+
+case stop-start-cancel
+script S owner=O
+block A S
+script T owner=P
+block B T | again
+link L1 S>A 0
+link L2 T>B 0
+before 4 | stopobject O; startobject O; on S.in0; activate S
+frames 5

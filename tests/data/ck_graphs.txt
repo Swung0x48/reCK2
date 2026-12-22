@@ -1,0 +1,876 @@
+# Small graphs for the cases the recorded games never reach, written by hand.
+# tools/ck-graphs builds and runs them; the format and the meaning of the
+# results in ck_graphs.expected: docs/spec/ck-graphs.md.
+
+# ---- The rules everything else rests on
+
+# Higher priority runs first, also among blocks started later in the frame.
+case order-by-priority
+script S
+block A S | out 0
+block B S prio=1 | out 0
+block C S prio=3
+block D S prio=2
+link L1 S>A 0
+link L2 A>B 0
+link L3 A>C 0
+link L4 B>D 0
+
+# Equal priority: the one started last runs first; stored order at frame start.
+case order-same-priority
+script S
+block A S | out 0; again
+block B S | again
+block C S | again
+block D S | again
+link L1 S>A 0
+link L2 A>B 0
+link L3 A>C 0
+link L4 A>D 0
+frames 2
+
+# A trigger while the delay runs is swallowed.
+case delayed-link
+script S
+block A S | out 0; @1 again; @2 again
+block B S
+link L1 S>A 0
+link L2 A>B 2
+frames 5
+
+# Two delays end in the same frame.
+case delayed-links-same-frame
+script S
+block A S outs=2 | out 0; out 1
+block B S
+block C S prio=1
+link L1 S>A 0
+link L2 A.0>B 2
+link L3 A.1>C 2
+frames 3
+
+case graph-in-graph
+script S
+graph G S
+block A G | out 0
+block B S
+link L1 S>G 0
+link L2 G>A 0
+link L3 A>G 0
+link L4 G>B 0
+frames 2
+
+# A graph with two inputs and two outputs, one of each behind a delay.
+case graph-ports
+script S
+block A S outs=2 | out 0; out 1
+graph G S ins=2 outs=2
+block B G ins=2 outs=2 | @1 out 0; @1 again; @2 out 1
+block C S ins=2
+link L1 S>A 0
+link L2 A.0>G.0 0
+link L3 A.1>G.1 1
+link L4 G.0>B.0 0
+link L5 G.1>B.1 0
+link L6 B.0>G.0 0
+link L7 B.1>G.1 0
+link L8 G.0>C.0 0
+link L9 G.1>C.1 1
+frames 4
+
+# A block runs several times in one frame.
+case loop-in-frame
+script S
+block A S outs=2 | @1 out 0; @2 out 0; @3 out 1
+block B S | out 0
+block C S
+link L1 S>A 0
+link L2 A.0>B 0
+link L3 B>A 0
+link L4 A.1>C 0
+frames 2
+
+# The block returns "done" but leaves its input on.
+case input-left-on
+script S
+block A S keep
+link L1 S>A 0
+frames 2
+
+# A block without a function stays active.
+case no-function
+script S
+block A S
+link L1 S>A 0
+before 1 | nofunction A
+frames 2
+
+# A block that fails with an access violation.
+case block-crashes
+script S
+block A S | out 0; crash
+block B S
+link L1 S>A 0
+link L2 A>B 0
+frames 2
+
+# Two objects, two scripts each.
+case objects-and-scripts
+script S owner=O prio=1
+block A S | again
+script T owner=O prio=2
+block B T | again
+script U owner=P
+block C U | again
+script V owner=P
+block D V | again
+link L1 S>A 0
+link L2 T>B 0
+link L3 U>C 0
+link L4 V>D 0
+frames 2
+
+# ---- A graph edited while it executes: itself
+
+case cut-next-link
+script S
+block A S | out 0; unlink L2
+block B S
+link L1 S>A 0
+link L2 A>B 0
+frames 2
+
+case destroy-next-link
+script S
+block A S | out 0; destroylink L2
+block B S
+link L1 S>A 0
+link L2 A>B 0
+frames 2
+
+case add-next-block
+script S
+block A S | out 0; add B S; addlink L2
+block B - | out 0
+block C S
+link L1 S>A 0
+link L2 A>B 0 off
+link L3 B>C 0 off in=S
+before 2 | addlink L3; on S.in0; activate S
+frames 2
+
+# An added block that is already active: not on this frame's stack.
+case add-active-block
+script S
+block A S | add B S; activate B
+block B -
+block C S
+link L1 S>A 0
+link L2 S>C 0
+frames 2
+
+case remove-waiting-block
+script S
+block A S prio=1 | remove C
+block B S
+block C S | out 0
+link L1 S>A 0
+link L2 S>C 0
+link L3 C>B 0
+frames 3
+
+case destroy-waiting-block
+script S
+block A S prio=1 | destroylink L2; destroylink L3; destroy C
+block B S
+block C S | out 0
+link L1 S>A 0
+link L2 S>C 0
+link L3 C>B 0
+frames 3
+
+case remove-self
+script S
+block A S | out 0; again; remove A
+block B S
+link L1 S>A 0
+link L2 A>B 0
+frames 3
+
+case destroy-self
+script S
+block A S | out 0; destroy A
+block B S
+link L1 S>A 0
+link L2 A>B 0
+frames 2
+
+# The block on the stack is taken out and put back in the same call.
+case remove-and-add-back
+script S
+block A S prio=1 | remove C; add C S; out 0
+block B S
+block C S
+link L1 S>A 0
+link L2 S>C 0
+link L3 A>B 0
+frames 2
+
+case deactivate-waiting-block
+script S
+block A S prio=1 | deactivate C
+block C S | out 0
+block B S
+link L1 S>A 0
+link L2 S>C 0
+link L3 C>B 0
+frames 2
+
+case link-to-another-block
+script S
+block A S | out 0; to L2 C.in0
+block B S
+block C S
+link L1 S>A 0
+link L2 A>B 0
+frames 2
+
+case link-from-another-block
+script S
+block A S prio=1 | out 0; from L2 C.out0
+block B S
+block C S | out 0
+link L1 S>A 0
+link L2 A>B 0
+link L3 S>C 0
+frames 2
+
+# The new priority counts for the next insertion, not for the order on the stack.
+case priority-of-waiting-block
+script S
+block A S prio=9 | prio C 5; prio D 9; out 0
+block B S prio=3
+block C S prio=1 | again
+block D S prio=2 | again
+link L1 S>A 0
+link L2 S>C 0
+link L3 S>D 0
+link L4 A>B 0
+frames 2
+
+case delay-from-zero
+script S
+block A S | initial L2 2; out 0
+block B S
+link L1 S>A 0
+link L2 A>B 0
+frames 3
+
+case delay-to-zero-while-running
+script S
+block A S | out 0; again; @2 initial L2 0; @3 off A.out0
+block B S
+link L1 S>A 0
+link L2 A>B 3
+frames 4
+
+case count-changed-while-running
+script S
+block A S | out 0; @1 again; @2 delay L2 3
+block B S
+link L1 S>A 0
+link L2 A>B 2
+frames 5
+
+# A link in the delay list is taken out of the graph, later put back.
+case cut-delayed-link
+script S
+block A S | @1 out 0; again; @2 unlink L2; @3 addlink L2; @3 out 0
+block B S
+link L1 S>A 0
+link L2 A>B 2
+frames 5
+
+case destroy-delayed-link
+script S
+block A S | @1 out 0; again; @2 destroylink L2
+block B S
+link L1 S>A 0
+link L2 A>B 2
+frames 4
+
+# The target of a running delay is removed.
+case remove-target-of-delay
+script S
+block A S | @1 out 0; again; @2 remove B
+block B S
+link L1 S>A 0
+link L2 A>B 2
+frames 4
+
+# From inside a graph: the graph itself is taken out of its parent.
+case remove-own-graph
+script S
+graph G S
+block A G | out 0; remove G
+block C G
+block B S
+link L1 S>G 0
+link L2 G>A 0
+link L3 A>G 0
+link L4 A>C 0
+link L5 G>B 0
+frames 2
+
+# From inside a graph: the parent's next link is cut, another block is added.
+case edit-parent-graph
+script S
+graph G S
+block A G | out 0; unlink L4; add C S; addlink L5
+block B S
+block C -
+link L1 S>G 0
+link L2 G>A 0
+link L3 A>G 0
+link L4 G>B 0
+link L5 G>C 0 off
+frames 2
+
+# ---- Edits of another root script
+
+# X runs before Y (higher priority) and after W.
+case edit-other-roots
+script W owner=O prio=3
+block A W | again; out 0
+block A2 W
+script X owner=O prio=2
+block B X | again; @2 remove A2; @2 remove C2; @3 add A2 W; @3 add C2 Y
+script Y owner=O prio=1
+block C Y | again; out 0
+block C2 Y
+link L1 W>A 0
+link L2 A>A2 0
+link L3 X>B 0
+link L4 Y>C 0
+link L5 C>C2 0
+frames 3
+
+# A delay that is running in the other script.
+case edit-delay-of-other-root
+script X owner=O prio=2
+block A X | again; @2 unlink L4; @4 addlink L4; @4 on C.out0; @4 activate Y
+script Y owner=O prio=1
+block C Y | out 0
+block D Y
+link L1 X>A 0
+link L3 Y>C 0
+link L4 C>D 3
+frames 7
+
+case remove-own-script
+script X owner=O prio=2
+block A X | again; out 0; @2 removescript X O
+block A2 X
+script Y owner=O prio=1
+block B Y | again
+link L1 X>A 0
+link L2 A>A2 0
+link L3 Y>B 0
+frames 3
+
+case destroy-other-script
+script X owner=O prio=2
+block A X | again; @2 destroy Y
+script Y owner=O prio=1
+block B Y | again
+link L1 X>A 0
+link L2 Y>B 0
+frames 3
+
+# ---- Edits of a root that is executing further out
+
+# A executes T; T's block edits S, whose A is still running.
+case edit-root-further-out
+script S prio=1
+block A S | out 0; exec T; again
+block B S
+block C -
+script T idle
+block X T | @1 unlink L2; @2 add C S; @2 addlink L3; @2 from L2 A.out0
+link L1 S>A 0
+link L2 A>B 0
+link L3 A>C 0 off
+link L4 T>X 0
+before 1 | on T.in0
+before 2 | on T.in0
+frames 2
+
+# T's block removes the block that is executing T, and one waiting on S's stack.
+case remove-callers-block
+script S prio=1
+block A S prio=1 | exec T; out 0; again
+block B S
+block C S
+script T idle
+block X T | remove A; remove C
+link L1 S>A 0
+link L2 A>B 0
+link L3 S>C 0
+link L4 T>X 0
+before 1 | on T.in0
+frames 3
+
+# ---- Edits between two frames
+
+case edit-between-frames
+script S
+block A S | out 0; again
+block B S
+block C -
+link L1 S>A 0
+link L2 A>B 0
+link L3 A>C 0 off
+before 2 | unlink L2
+before 3 | add C S; addlink L3
+before 4 | remove A
+before 5 | add A S
+frames 5
+
+case delay-between-frames
+script S
+block A S | @1 out 0; again
+block B S
+block C S
+link L1 S>A 0
+link L2 A>B 3
+link L3 A>C 3
+before 2 | delay L2 1; initial L3 9
+before 3 | delay L3 5
+before 4 | unlink L3
+frames 7
+
+# An active block is removed between frames and comes back still active.
+case remove-active-between-frames
+script S
+block A S | again
+block B S | again
+link L1 S>A 0
+link L2 S>B 0
+before 2 | remove A
+before 3 | add A S
+frames 3
+
+case priority-between-frames
+script S
+block A S prio=3 | again
+block B S prio=2 | again
+block C S prio=1 | again
+link L1 S>A 0
+link L2 S>B 0
+link L3 S>C 0
+before 2 | prio C 5
+before 3 | prio A 0
+frames 3
+
+# ---- An edit followed by an activation, both in one block call
+
+case edit-then-activate-other
+script X prio=2
+block A X | again; @2 unlink L3; @2 add C Y; @2 addlink L4; @2 start Y reset
+script Y prio=1
+block B Y | again
+block C - | again
+link L1 X>A 0
+link L3 Y>B 0
+link L4 Y>C 0 off in=Y
+frames 4
+
+# The same with the script's own switch, which works at once.
+case edit-then-activate-at-once
+script X prio=2
+block A X | again; @2 unlink L3; @2 add C Y; @2 addlink L4; @2 activate Y reset
+script Y prio=1
+block B Y | again
+block C - | again
+link L1 X>A 0
+link L3 Y>B 0
+link L4 Y>C 0 off in=Y
+frames 3
+
+case edit-then-reset-self
+script S
+block A S prio=1 | out 0; @1 again; @1 unlink L2; @1 activate S reset
+block B S
+block C S
+link L1 S>A 0
+link L2 A>B 0
+link L3 S>C 0
+frames 3
+
+case edit-then-start-self
+script S
+block A S prio=1 | out 0; @1 again; @1 unlink L2; @1 start S reset
+block B S
+block C S | again
+link L1 S>A 0
+link L2 A>B 0
+link L3 S>C 0
+frames 3
+
+# A block switches B on by hand, which counts from the next frame on, and links
+# itself to C, which counts at once.
+case activate-then-link
+script S
+block A S | on B.in0; activate B; add C S; addlink L2; out 0
+block B S
+block C -
+link L1 S>A 0
+link L2 A>C 0 off
+frames 2
+
+# ---- Nested execution
+
+case execute-other-script
+script S prio=1
+block A S | exec T; out 0; again
+block B S
+script T idle
+block X T | out 0
+block Y T
+link L1 S>A 0
+link L2 A>B 0
+link L3 T>X 0
+link L4 X>Y 0
+before 1 | on T.in0
+frames 2
+
+# The executed script is active itself and comes later in the frame.
+case execute-active-script
+script S prio=2
+block A S | exec T; again
+script T prio=1
+block X T | out 0; again
+block Y T
+link L1 S>A 0
+link L2 T>X 0
+link L3 X>Y 2
+frames 3
+
+# A block executes its own root again while B and C are waiting on the stack.
+case reenter-root
+script S
+block A S prio=2 | @1 exec S; out 0
+block B S prio=1
+block C S
+link L1 S>A 0
+link L2 S>B 0
+link L3 S>C 0
+link L4 A>C 0
+frames 2
+
+# The inner execution finds the block that is executing it still active.
+case reenter-while-active
+script S
+block A S prio=1 | @1 exec S; again; out 0
+block B S
+link L1 S>A 0
+link L2 S>B 0
+link L3 A>B 2
+frames 3
+
+# From inside a graph the root is executed again.
+case reenter-from-graph
+script S
+graph G S prio=1
+block A G | @1 exec S; out 0
+block B S
+link L1 S>G 0
+link L2 G>A 0
+link L3 A>G 0
+link L4 G>B 0
+link L5 S>B 0
+frames 2
+
+case reenter-through-other-script
+script S prio=1
+block A S prio=1 | @1 exec T; out 0
+block B S
+script T idle
+block X T | exec S; out 0
+block Y T
+link L1 S>A 0
+link L2 S>B 0
+link L3 A>B 0
+link L4 T>X 0
+link L5 X>Y 0
+before 1 | on T.in0
+frames 2
+
+# The host executes a graph inside a script between two frames.
+case execute-graph-between-frames
+script S
+block R S | again
+graph G S
+block A G | out 0
+block B G | out 0
+block C S
+link L1 S>R 0
+link L2 G>A 0
+link L3 A>B 2
+link L4 B>G 0
+link L5 G>C 0
+before 2 | on G.in0; exec G
+before 3 | exec G
+before 4 | exec G
+frames 5
+
+case execute-graph-of-other-script
+script S prio=1
+block A S | exec G; again
+script T prio=2
+block R T | again
+graph G T
+block X G | out 0
+block Y T
+link L1 S>A 0
+link L2 T>R 0
+link L3 G>X 0
+link L4 X>G 0
+link L5 G>Y 0
+before 1 | on G.in0
+frames 3
+
+# The host executes one block, then the script runs.
+case execute-block-between-frames
+script S
+block R S | again
+block A S | out 0; again
+block B S
+link L1 S>R 0
+link L2 A>B 0
+before 2 | on A.in0; exec A
+frames 3
+
+# ---- Blocks of a special kind
+
+case wait-for-message
+script S
+block A S | @1 wait hello 0
+block B S
+link L1 S>A 0
+link L2 A>B 0
+before 3 | send hello O
+frames 5
+
+# Two waiters; one message for another object, one for theirs, sent by a block.
+case two-waiters
+script S
+block A S outs=2 | @1 wait hello 0; @1 wait bye 1
+block C S | @1 wait hello 0
+block B S ins=2
+script T owner=P
+block X T | again; @2 send hello P; @3 send hello O; @4 send bye O
+link L1 S>A 0
+link L2 S>C 0
+link L3 A.0>B.0 0
+link L4 A.1>B.1 0
+link L5 C>B.0 0
+link L6 T>X 0
+frames 6
+
+# The waiter leaves the graph while it waits.
+case remove-waiter
+script S
+block A S | wait hello 0
+block B S
+link L1 S>A 0
+link L2 A>B 0
+before 2 | remove A
+before 3 | send hello O
+before 4 | add A S
+frames 5
+
+case two-inputs
+script S
+block A S outs=2 | out 0; out 1
+block B S ins=2 keep | @1 take 0; @2 take 1; out 0
+block C S
+link L1 S>A 0
+link L2 A.0>B.0 0
+link L3 A.1>B.1 0
+link L4 B>C 0
+before 2 | activate B; activate S
+frames 2
+
+# A loop runs into the limit; what was on the stack is dropped, not cleared.
+case limit-reached
+limit 4
+script S
+block A S prio=1 | out 0
+block B S prio=1 | out 0
+block C S
+link L1 S>A 0
+link L2 S>C 0
+link L3 A>B 0
+link L4 B>A 0
+frames 3
+
+case limit-exact
+limit 2
+script S
+block A S | out 0
+block B S | out 0
+block C S
+link L1 S>A 0
+link L2 A>B 0
+link L3 B>C 0
+frames 2
+
+case limit-in-inner-graph
+limit 3
+script S
+graph G S
+block A G outs=2 | out 0; out 1
+block B S
+link L1 S>G 0
+link L2 G>A 0
+link L3 A.0>A 0
+link L4 A.1>G 0
+link L5 G>B 0
+frames 2
+
+# The limit is lowered, later raised, while a graph is executing: that execution
+# keeps the old one, the next script of the same frame has the new one.
+case limit-changed-while-executing
+limit 6
+script S
+block A S | out 0; @2 limit 2; @7 limit 4
+block B S | out 0
+script T owner=P
+block X T | out 0
+link L1 S>A 0
+link L2 A>B 0
+link L3 B>A 0
+link L4 T>X 0
+link L5 X>X 0
+frames 4
+
+# ---- Functions swapped
+
+case swap-function
+script S
+block A S | out 0; again | again
+block B S
+link L1 S>A 0
+link L2 A>B 0
+before 2 | swap A
+before 3 | unswap A
+frames 3
+
+case swap-own-function
+script S
+block A S outs=2 | @1 swap A; out 0; again | out 1; again; @3 unswap A
+block B S
+block C S
+link L1 S>A 0
+link L2 A.0>B 0
+link L3 A.1>C 0
+frames 4
+
+case swap-waiting-function
+script S
+block A S prio=1 | swap B; again
+block B S | again | out 0
+block C S
+link L1 S>A 0
+link L2 S>B 0
+link L3 B>C 0
+frames 2
+
+# ---- Activation of scripts and objects
+
+case start-and-stop
+script S owner=O
+block A S | again
+script T owner=O idle
+block B T | again
+link L1 S>A 0
+link L2 T>B 0
+before 2 | start T
+before 3 | stop S
+before 4 | start S; stop S; start T; stop T; start T reset
+frames 5
+
+# A script starts and stops others in the middle of the frame.
+case start-from-block
+script S prio=3
+block A S | again; @1 start T reset; @2 stop T; @3 start T; @4 start T reset
+script T prio=1 idle
+block B T | again; out 0
+block C T
+link L1 S>A 0
+link L2 T>B 0
+link L3 B>C 2
+frames 5
+
+# A script without anything active takes its object off the list. Starting the
+# object does not bring it back (it was never stopped), starting the script does.
+case idle-object-leaves-the-list
+script S owner=O
+block A S | @1 again
+script T owner=P
+block B T | again
+link L1 S>A 0
+link L2 T>B 0
+before 4 | on S.in0; activate S; startobject O
+before 5 | start S reset
+frames 7
+
+case stop-and-start-object
+script S owner=O
+block A S | again
+script T owner=P
+block B T | again
+link L1 S>A 0
+link L2 T>B 0
+before 2 | stopobject O
+before 4 | startobject O
+frames 5
+
+# Which activations call the blocks back; only "start" with an inactive script does.
+case activation-callbacks
+script S owner=O
+block A S callbacks | again
+link L1 S>A 0
+before 2 | start S reset
+before 3 | stop S
+before 4 | start S reset
+before 5 | activate S reset
+frames 5
+
+# A reset gives the delays back their first value and clears the ports.
+case reset-with-running-delay
+script S
+block A S | out 0; again
+graph G S
+block B G ins=2
+link L1 S>A 0
+link L2 A>G 5
+link L3 G>B 0
+before 2 | on B.in1; on G.out0; activate B
+before 3 | activate S reset
+before 4 | on A.in0
+frames 4
+
+# A graph just put into a script has no flag at all; activating it resets it,
+# which clears its input. The second time it has a flag and keeps the input.
+case activate-graph-without-flags
+script S
+block A S | again
+graph G -
+block B G
+link L1 S>A 0
+link L2 G>B 0
+before 2 | add G S; on G.in0; activate G
+before 3 | on G.in0; activate G
+frames 4

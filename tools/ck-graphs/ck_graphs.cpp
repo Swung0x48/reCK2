@@ -1,0 +1,492 @@
+// Builds the small graphs of tests/data/ck_graphs.txt in a real CK2, runs them
+// frame by frame and prints what happened (docs/spec/ck-graphs.md). Only the
+// public CK API is used, so the same source runs against any CK2 that has it.
+//
+//   ck_graphs TABLE [CASE]
+//
+// CK objects are created and destroyed by CK2 only: the DLL may have another
+// C run-time than this program.
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "CKAll.h"
+
+namespace {
+
+using Words = std::vector<std::string>;
+
+struct Action {
+    int call = 0;  // 0: every call of the block, n: only its n-th
+    Words words;
+};
+
+struct Case {
+    std::string name;
+    std::vector<Words> lines;                             // script, graph, block, link, limit
+    std::map<std::string, std::vector<Action>> actions;   // of a block, after "|"
+    std::map<std::string, std::vector<Action>> swapped;   // after a second "|"
+    std::map<int, std::vector<Action>> before;            // what the host does before a frame
+    int frames = 1;
+};
+
+// Ends the program: an exception would not leave a block, CK catches it there.
+[[noreturn]] void fail(const std::string& what) {
+    std::cout.flush();
+    std::cerr << "ck_graphs: " << what << std::endl;
+    std::exit(1);
+}
+
+char* text(const std::string& s) { return const_cast<char*>(s.c_str()); }
+
+Words split(const std::string& s) {
+    std::istringstream in(s);
+    Words words;
+    for (std::string w; in >> w;) words.push_back(w);
+    return words;
+}
+
+std::vector<Action> parse_actions(const std::string& s) {
+    std::vector<Action> actions;
+    std::istringstream in(s);
+    for (std::string part; std::getline(in, part, ';');) {
+        Action action{0, split(part)};
+        if (action.words.empty()) continue;
+        if (action.words[0][0] == '@') {
+            action.call = std::stoi(action.words[0].substr(1));
+            action.words.erase(action.words.begin());
+        }
+        actions.push_back(action);
+    }
+    return actions;
+}
+
+std::vector<Case> read_table(const char* path) {
+    std::ifstream in(path);
+    if (!in) fail(std::string("cannot read ") + path);
+    std::vector<Case> cases;
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        std::vector<std::string> parts;
+        std::istringstream bars(line.substr(0, line.find('#')));
+        for (std::string part; std::getline(bars, part, '|');) parts.push_back(part);
+        const Words words = parts.empty() ? Words{} : split(parts[0]);
+        if (words.empty()) continue;
+        if (words[0] == "case") {
+            cases.push_back({});
+            cases.back().name = words.at(1);
+            continue;
+        }
+        if (cases.empty()) fail("the table starts without a case");
+        Case& c = cases.back();
+        if (words[0] == "frames") {
+            c.frames = std::stoi(words.at(1));
+        } else if (words[0] == "before") {
+            c.before[std::stoi(words.at(1))] = parse_actions(parts.at(1));
+        } else {
+            c.lines.push_back(words);
+            if (parts.size() > 1) c.actions[words.at(1)] = parse_actions(parts[1]);
+            if (parts.size() > 2) c.swapped[words.at(1)] = parse_actions(parts[2]);
+        }
+    }
+    return cases;
+}
+
+// Reads the run-time flags of a link, which CK keeps protected.
+struct LinkFlags : CKBehaviorLink {
+    static CKDWORD of(CKBehaviorLink& link) { return link.*(&LinkFlags::m_OldFlags); }
+};
+
+class Run;
+
+struct Node {
+    std::string name;
+    Run* run = nullptr;
+    CKBehavior* behavior = nullptr;
+    CK_ID id = 0;
+    std::string parent;
+    bool keeps_inputs = false;
+    int calls = 0;
+    std::vector<Action> actions, swapped;
+};
+
+struct Link {
+    std::string name;
+    CKBehaviorLink* link = nullptr;
+    CK_ID id = 0;
+    CKBehavior* graph = nullptr;
+    CKBehaviorIO *from = nullptr, *to = nullptr;
+};
+
+const struct {
+    CKDWORD bit;
+    char letter;
+} BehaviorLetters[] = {
+    {CKBEHAVIOR_ACTIVE, 'a'},
+    {CKBEHAVIOR_WAITSFORMESSAGE, 'w'},
+    {CKBEHAVIOR_TOPMOST, 't'},
+    {CKBEHAVIOR_RESERVED0, 'q'},
+    {CKBEHAVIOR_EXECUTEDLASTFRAME, 'e'},
+    {CKBEHAVIOR_ACTIVATENEXTFRAME, 'A'},
+    {CKBEHAVIOR_DEACTIVATENEXTFRAME, 'D'},
+    {CKBEHAVIOR_RESETNEXTFRAME, 'R'},
+    {CKDWORD(CKBEHAVIOR_LAUNCHEDONCE), 'l'},
+};
+
+class Run {
+public:
+    Run(CKContext& context, const Case& table) : ck_(context), case_(table) {}
+    void play();
+
+    int execute(Node& node, bool swapped);
+    void callback(Node& node, CKDWORD message) { log_ += " " + node.name + ":cb" + std::to_string(message); }
+    void console() { log_ += " (message)"; }
+
+private:
+    void build();
+    void add_block(const Words& w);
+    void add_link(const Words& w);
+    CKBeObject& owner(const std::string& name);
+    Node& node(const std::string& name);
+    Link& link(const std::string& name);
+    CKBehaviorIO* port(const std::string& name);
+    void connect(Link& link);
+    void act(Node* self, const Words& w, bool& again);
+    void edited(CKERROR error) {
+        if (error != CK_OK) log_ += " !" + std::to_string(error);
+    }
+    template <class T>
+    bool alive(const T& entry, CKObject* object) {
+        return ck_.GetObject(entry.id) == object;
+    }
+    void print_log(const char* title);
+    void print_state();
+
+    CKContext& ck_;
+    const Case& case_;
+    CKLevel* level_ = nullptr;
+    std::map<std::string, CKBeObject*> owners_;
+    std::vector<std::unique_ptr<Node>> nodes_;  // in the order of the table
+    std::vector<std::unique_ptr<Link>> links_;
+    std::string log_;
+};
+
+// An access violation the compiler cannot see coming.
+void crash() {
+    volatile int* volatile nowhere = nullptr;
+    *nowhere = 0;
+}
+
+int run_block(const CKBehaviorContext& c) {
+    Node& node = *static_cast<Node*>(c.Behavior->GetAppData());
+    return node.run->execute(node, false);
+}
+
+int run_swapped(const CKBehaviorContext& c) {
+    Node& node = *static_cast<Node*>(c.Behavior->GetAppData());
+    return node.run->execute(node, true);
+}
+
+CKERROR run_callback(const CKBehaviorContext& c) {
+    auto& node = *static_cast<Node*>(c.CallbackArg);
+    node.run->callback(node, c.CallbackMessage);
+    return CKBR_OK;
+}
+
+CKERROR on_ui(CKUICallbackStruct& what, void* data) {
+    if (what.Reason == CKUIM_OUTTOCONSOLE) static_cast<Run*>(data)->console();
+    return CK_OK;
+}
+
+// "name=value" among the words, or the default.
+std::string option(const Words& w, const std::string& name, const std::string& otherwise) {
+    for (const std::string& word : w)
+        if (word.compare(0, name.size() + 1, name + "=") == 0) return word.substr(name.size() + 1);
+    return otherwise;
+}
+
+bool has(const Words& w, const char* word) { return std::find(w.begin(), w.end(), word) != w.end(); }
+
+Node& Run::node(const std::string& name) {
+    for (auto& n : nodes_)
+        if (n->name == name) return *n;
+    fail(case_.name + ": no block " + name);
+}
+
+Link& Run::link(const std::string& name) {
+    for (auto& l : links_)
+        if (l->name == name) return *l;
+    fail(case_.name + ": no link " + name);
+}
+
+CKBeObject& Run::owner(const std::string& name) {
+    CKBeObject*& object = owners_[name];
+    if (!object) {
+        object = static_cast<CKBeObject*>(ck_.CreateObject(CKCID_GROUP, text(name)));
+        if (!object) fail("no owner");
+        level_->AddObject(object);
+    }
+    return *object;
+}
+
+// NAME.inN or NAME.outN
+CKBehaviorIO* Run::port(const std::string& name) {
+    const auto dot = name.find('.');
+    CKBehavior* behavior = node(name.substr(0, dot)).behavior;
+    const std::string p = name.substr(dot + 1);
+    CKBehaviorIO* io = p.compare(0, 2, "in") == 0 ? behavior->GetInput(std::stoi(p.substr(2)))
+                                                  : behavior->GetOutput(std::stoi(p.substr(3)));
+    if (!io) fail(case_.name + ": no port " + name);
+    return io;
+}
+
+// script NAME [owner=O] [prio=N] [idle]
+// graph NAME PARENT [prio=N] [ins=N] [outs=N]
+// block NAME PARENT [prio=N] [ins=N] [outs=N] [keep] [callbacks] | ACTIONS [| ACTIONS WHEN SWAPPED]
+void Run::add_block(const Words& w) {
+    const bool script = w[0] == "script", graph = script || w[0] == "graph";
+    nodes_.push_back(std::make_unique<Node>());
+    Node& n = *nodes_.back();
+    n.name = w.at(1);
+    n.run = this;
+    n.parent = script ? "" : w.at(2);
+    n.keeps_inputs = has(w, "keep");
+    if (const auto it = case_.actions.find(n.name); it != case_.actions.end()) n.actions = it->second;
+    if (const auto it = case_.swapped.find(n.name); it != case_.swapped.end()) n.swapped = it->second;
+
+    n.behavior = static_cast<CKBehavior*>(ck_.CreateObject(CKCID_BEHAVIOR, text(n.name)));
+    if (!n.behavior) fail("no behavior");
+    CKBehavior& b = *n.behavior;
+    n.id = b.GetID();
+    b.SetAppData(&n);
+    if (script) b.SetType(CKBEHAVIORTYPE_SCRIPT);
+    if (graph) {
+        b.UseGraph();
+    } else {
+        b.UseFunction();
+        if (has(w, "callbacks")) {
+            CKBehaviorPrototype* proto = CreateCKBehaviorPrototypeRunTime(text(n.name));
+            proto->SetGuid(CKGUID(0x52654B32, 0x54657374));
+            proto->SetApplyToClassID(CKCID_BEOBJECT);
+            proto->SetFunction(run_block);
+            proto->SetBehaviorCallbackFct(run_callback, CKDWORD(CKCB_BEHAVIORALL), &n);
+            edited(b.InitFromPrototype(proto));
+        } else {
+            b.SetFunction(run_block);
+        }
+    }
+    const int ins = std::stoi(option(w, "ins", "1")), outs = std::stoi(option(w, "outs", "1"));
+    for (int i = 0; i < ins; ++i) b.CreateInput(text("in" + std::to_string(i)));
+    for (int i = 0; i < outs; ++i) b.CreateOutput(text("out" + std::to_string(i)));
+    b.SetPriority(std::stoi(option(w, "prio", "0")));
+    if (script) {
+        CKBeObject& o = owner(option(w, "owner", "O"));
+        edited(o.AddScript(&b));
+        if (has(w, "idle")) level_->GetLevelScene()->SetObjectFlags(&b, CK_SCENEOBJECT_START_DEACTIVATE);
+    } else if (n.parent != "-") {
+        edited(node(n.parent).behavior->AddSubBehavior(&b));
+    }
+}
+
+void Run::connect(Link& l) {
+    edited(l.link->SetInBehaviorIO(l.from));
+    edited(l.link->SetOutBehaviorIO(l.to));
+    edited(l.graph->AddSubBehaviorLink(l.link));
+}
+
+// link NAME FROM[.N]>TO[.N] DELAY [off] [in=GRAPH]
+// A graph's own port is an input at the start of a link and an output at its
+// end; "off" links are made but not connected until "addlink". "in" names the
+// graph of the link when TO is in no graph yet.
+void Run::add_link(const Words& w) {
+    const auto arrow = w.at(2).find('>');
+    const auto name_and_number = [](const std::string& s) {
+        const auto dot = s.find('.');
+        return std::pair(s.substr(0, dot), dot == std::string::npos ? "0" : s.substr(dot + 1));
+    };
+    const auto [from, from_n] = name_and_number(w[2].substr(0, arrow));
+    const auto [to, to_n] = name_and_number(w[2].substr(arrow + 1));
+    links_.push_back(std::make_unique<Link>());
+    Link& l = *links_.back();
+    l.name = w.at(1);
+    l.link = static_cast<CKBehaviorLink*>(ck_.CreateObject(CKCID_BEHAVIORLINK, text(l.name)));
+    if (!l.link) fail("no link");
+    l.id = l.link->GetID();
+    const bool enters = node(to).parent == from || option(w, "in", "") == from;
+    const bool leaves = node(from).parent == to;
+    l.graph = node(option(w, "in", enters ? from : leaves ? to : node(from).parent)).behavior;
+    l.from = port(from + (enters ? ".in" : ".out") + from_n);
+    l.to = port(to + (leaves ? ".out" : ".in") + to_n);
+    l.link->SetInitialActivationDelay(std::stoi(w.at(3)));
+    l.link->SetActivationDelay(std::stoi(w.at(3)));
+    if (!has(w, "off")) connect(l);
+}
+
+void Run::build() {
+    level_ = static_cast<CKLevel*>(ck_.CreateObject(CKCID_LEVEL, text("level")));
+    if (!level_) fail("no level");
+    ck_.SetCurrentLevel(level_);
+    for (const Words& w : case_.lines) {
+        if (w[0] == "script" || w[0] == "graph" || w[0] == "block") add_block(w);
+        else if (w[0] == "link") add_link(w);
+        else if (w[0] == "limit") ck_.GetBehaviorManager()->SetBehaviorMaxIteration(std::stoi(w.at(1)));
+        else fail(case_.name + ": unknown line " + w[0]);
+    }
+    edited(ck_.Play());
+}
+
+int Run::execute(Node& n, bool swapped) {
+    CKBehavior& b = *n.behavior;
+    ++n.calls;
+    log_ += " " + n.name + (swapped ? "'[" : "[");
+    for (int i = 0; i < b.GetInputCount(); ++i) {
+        if (!b.IsInputActive(i)) continue;
+        log_ += std::to_string(i);
+        if (!n.keeps_inputs) b.ActivateInput(i, FALSE);
+    }
+    log_ += "]";
+    bool again = false;
+    for (const Action& a : swapped ? n.swapped : n.actions)
+        if (a.call == 0 || a.call == n.calls) act(&n, a.words, again);
+    return again ? CKBR_ACTIVATENEXTFRAME : CKBR_OK;
+}
+
+// One action of a block (self) or of the host between two frames (self null).
+void Run::act(Node* self, const Words& w, bool& again) {
+    const std::string& verb = w[0];
+    const auto arg = [&](size_t i) -> const std::string& {
+        if (i >= w.size()) fail(case_.name + ": " + verb + " lacks an argument");
+        return w[i];
+    };
+    const auto number = [&](size_t i) { return std::stoi(arg(i)); };
+    const auto beh = [&](size_t i) { return node(arg(i)).behavior; };
+    CKScene* scene = level_->GetLevelScene();
+    CKMessageManager* messages = ck_.GetMessageManager();
+    const CKBOOL reset = w.size() > 2 && w[2] == "reset";
+
+    // The block itself
+    if (verb == "again") again = true;
+    else if (verb == "out") self->behavior->ActivateOutput(number(1), TRUE);
+    else if (verb == "take") self->behavior->ActivateInput(number(1), FALSE);
+    else if (verb == "wait") edited(messages->RegisterWait(text(arg(1)), self->behavior, number(2), self->behavior->GetOwner()));
+    else if (verb == "crash") crash();
+    // Ports, activation, execution
+    else if (verb == "on") port(arg(1))->Activate(TRUE);
+    else if (verb == "off") port(arg(1))->Activate(FALSE);
+    else if (verb == "activate") beh(1)->Activate(TRUE, reset);
+    else if (verb == "deactivate") beh(1)->Activate(FALSE, reset);
+    else if (verb == "start") scene->Activate(beh(1), reset);
+    else if (verb == "stop") scene->DeActivate(beh(1));
+    else if (verb == "startobject") scene->Activate(&owner(arg(1)), reset);
+    else if (verb == "stopobject") scene->DeActivate(&owner(arg(1)));
+    else if (verb == "exec") {
+        log_ += " " + arg(1) + "{";
+        const int result = beh(1)->Execute(0.0f);
+        log_ += " }" + std::to_string(result);
+    }
+    else if (verb == "send") messages->SendMessageSingle(messages->AddMessageType(text(arg(1))), &owner(arg(2)));
+    // The graph and the scripts of an object
+    else if (verb == "addscript") edited(owner(arg(2)).AddScript(beh(1)));
+    else if (verb == "removescript") edited(owner(arg(2)).RemoveScript(node(arg(1)).id) ? CK_OK : CKERR_NOTFOUND);
+    else if (verb == "add") edited(beh(2)->AddSubBehavior(beh(1)));
+    else if (verb == "remove") edited(beh(1)->GetParent()->RemoveSubBehavior(beh(1)) ? CK_OK : CKERR_NOTFOUND);
+    else if (verb == "addlink") connect(link(arg(1)));
+    else if (verb == "unlink") edited(link(arg(1)).graph->RemoveSubBehaviorLink(link(arg(1)).link) ? CK_OK : CKERR_NOTFOUND);
+    else if (verb == "destroy") edited(ck_.DestroyObject(node(arg(1)).behavior));
+    else if (verb == "destroylink") edited(ck_.DestroyObject(link(arg(1)).link));
+    else if (verb == "from") edited(link(arg(1)).link->SetInBehaviorIO(port(arg(2))));
+    else if (verb == "to") edited(link(arg(1)).link->SetOutBehaviorIO(port(arg(2))));
+    else if (verb == "delay") link(arg(1)).link->SetActivationDelay(number(2));
+    else if (verb == "initial") link(arg(1)).link->SetInitialActivationDelay(number(2));
+    else if (verb == "prio") beh(1)->SetPriority(number(2));
+    else if (verb == "swap") beh(1)->SetFunction(run_swapped);
+    else if (verb == "unswap") beh(1)->SetFunction(run_block);
+    else if (verb == "nofunction") beh(1)->SetFunction(nullptr);
+    else if (verb == "limit") ck_.GetBehaviorManager()->SetBehaviorMaxIteration(number(1));
+    else fail(case_.name + ": unknown action " + verb);
+}
+
+void Run::print_log(const char* title) {
+    if (!log_.empty()) std::cout << "  " << title << log_ << "\n";
+    log_.clear();
+}
+
+void Run::print_state() {
+    std::string ports, scene;
+    std::cout << "  flags";
+    for (auto& n : nodes_) {
+        if (!alive(*n, n->behavior)) continue;
+        CKBehavior& b = *n->behavior;
+        const auto flags = CKDWORD(b.GetFlags());
+        std::cout << " " << n->name << "=";
+        for (const auto& [bit, letter] : BehaviorLetters)
+            if (flags & bit) std::cout << letter;
+        for (int i = 0; i < b.GetInputCount(); ++i)
+            if (b.IsInputActive(i)) ports += " " + n->name + ".in" + std::to_string(i);
+        for (int i = 0; i < b.GetOutputCount(); ++i)
+            if (b.IsOutputActive(i)) ports += " " + n->name + ".out" + std::to_string(i);
+        if (n->parent.empty() && b.IsActiveInCurrentScene()) scene += " " + n->name;
+    }
+    std::cout << "\n";
+    if (!ports.empty()) std::cout << "  on" << ports << "\n";
+    if (!links_.empty()) std::cout << "  links";
+    for (auto& l : links_) {
+        if (!alive(*l, l->link)) continue;
+        const CKDWORD flags = LinkFlags::of(*l->link);
+        std::cout << " " << l->name << "=" << l->link->GetActivationDelay() << "/"
+                  << l->link->GetInitialActivationDelay() << (flags & 1 ? "d" : "") << (flags & 2 ? "t" : "");
+    }
+    if (!links_.empty()) std::cout << "\n";
+    CKBehaviorManager& manager = *ck_.GetBehaviorManager();
+    std::cout << "  manager";
+    for (int i = 0; i < manager.GetObjectsCount(); ++i) std::cout << " " << manager.GetObject(i)->GetName();
+    std::cout << "\n  scene" << scene << std::endl;
+}
+
+void Run::play() {
+    std::cout << "case " << case_.name << std::endl;
+    ck_.SetInterfaceMode(FALSE, on_ui, this);
+    build();
+    print_log("build");
+    for (int frame = 1; frame <= case_.frames; ++frame) {
+        std::cout << " frame " << frame << std::endl;
+        if (const auto it = case_.before.find(frame); it != case_.before.end()) {
+            bool ignored = false;
+            for (const Action& a : it->second) act(nullptr, a.words, ignored);
+        }
+        print_log("host");
+        ck_.Process();
+        print_log("run");
+        print_state();
+    }
+    log_.clear();
+    ck_.SetInterfaceMode(FALSE, nullptr, nullptr);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc < 2) fail("usage: ck_graphs TABLE [CASE]");
+    if (CKStartUp() != CK_OK) fail("CKStartUp failed");
+    bool found = false;
+    for (const Case& c : read_table(argv[1])) {
+        if (argc > 2 && c.name != argv[2]) continue;
+        found = true;
+        CKContext* context = nullptr;
+        if (CKCreateContext(&context, nullptr, 0, 0) != CK_OK || !context) fail("CKCreateContext failed");
+        Run run(*context, c);
+        run.play();
+        CKCloseContext(context);
+    }
+    CKShutdown();
+    if (!found) fail("no such case");
+    return 0;
+}
