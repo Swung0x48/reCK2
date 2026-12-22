@@ -6,10 +6,8 @@ particles\..*  \(Particle Systems\) <  no particles
 callbacks\.post callback .*  ^3D Entity (Ball_Particle_Frame|P[CS]_.*Flame|P_Extra_Life_Particle|P_Extra_Point_(Ball_Hit)?Frame|P_Modul_18_Particle)  a system that ends takes its callback back
 
 # A particle block switched off ends at once, not when its last particle is dead; then its script sleeps.
-behaviours\.flags  ^Behavior (\w+ Particle System\(Particle Systems\) < |SphericalParticleSystem\(Particle Systems\) < )?(P_Extra_Point_(Ball_Hit)?Frame\d+|BallParticle_Frame) script  ends earlier
-behaviour_manager\.in blocks  ^Behavior (\w+ Particle System\(Particle Systems\) < |SphericalParticleSystem\(Particle Systems\) < )?(P_Extra_Point_(Ball_Hit)?Frame\d+|BallParticle_Frame) script  ends earlier
+(behaviours\.flags|behaviour_manager\.in blocks|scenes\.flags in scene \d+)  ^Behavior (.*\(Particle Systems\) < )?(P_Extra_Point_(Ball_Hit)?Frame\d+|P_Extra_Life_Particle_\w+|BallParticle_Frame) [Ss]cript  ends earlier
 behaviour_manager\.(in objects|next frame)  ^3D Entity (P_Extra_Point_(Ball_Hit)?Frame\d+|P_Extra_Life_Particle_\w+|Ball_Particle_Frame)  its script ended earlier
-scenes\.flags in scene \d+  ^Behavior (P_Extra_Point_(Ball_Hit)?Frame\d+|BallParticle_Frame) script  its script ended earlier
 
 # The next random numbers of the game.
 rand\..*  .*  fewer were drawn
