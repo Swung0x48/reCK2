@@ -662,21 +662,21 @@ link L2 A>B 0
 before 3 | send hello O
 frames 5
 
-# Two waiters; one message for another object, one for theirs, sent by a block.
+# A waits for two messages, C for one; a block sends one to another object first.
 case two-waiters
 script S
 block A S outs=2 | @1 wait hello 0; @1 wait bye 1
 block C S | @1 wait hello 0
 block B S ins=2
 script T owner=P
-block X T | again; @2 send hello P; @3 send hello O; @4 send bye O
+block X T | again; @2 send hello P; @3 send bye O; @5 send hello O
 link L1 S>A 0
 link L2 S>C 0
 link L3 A.0>B.0 0
 link L4 A.1>B.1 0
 link L5 C>B.0 0
 link L6 T>X 0
-frames 6
+frames 7
 
 # The waiter leaves the graph while it waits.
 case remove-waiter

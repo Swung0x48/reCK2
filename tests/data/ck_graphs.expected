@@ -1080,28 +1080,35 @@ case two-waiters
   scene S T
  frame 3
   run X[]
-  flags S=atel A=l C=l B=l T=atel X=ael
-  on A.out0 C.out0
+  flags S=atel A=l C=wl B=l T=atel X=ael
+  on A.out1
   links L1=0/0 L2=0/0 L3=0/0 L4=0/0 L5=0/0 L6=0/0
   manager O P
   scene S T
  frame 4
-  run B[0] X[]
-  flags S=tel A=l C=l B=el T=atel X=ael
-  links L1=0/0 L2=0/0 L3=0/0t L4=0/0 L5=0/0t L6=0/0
+  run B[1] X[]
+  flags S=atel A=l C=wl B=el T=atel X=ael
+  links L1=0/0 L2=0/0 L3=0/0 L4=0/0t L5=0/0 L6=0/0
   manager O P
-  scene T
+  scene S T
  frame 5
   run X[]
-  flags S=tl A=l C=l B=l T=atel X=ael
-  links L1=0/0 L2=0/0 L3=0/0t L4=0/0 L5=0/0t L6=0/0
+  flags S=atel A=l C=l B=l T=atel X=ael
+  on C.out0
+  links L1=0/0 L2=0/0 L3=0/0 L4=0/0 L5=0/0 L6=0/0
+  manager O P
+  scene S T
+ frame 6
+  run B[0] X[]
+  flags S=tel A=l C=l B=el T=atel X=ael
+  links L1=0/0 L2=0/0 L3=0/0 L4=0/0 L5=0/0t L6=0/0
   manager O P
   scene T
- frame 6
+ frame 7
   run X[]
   flags S=tl A=l C=l B=l T=atel X=ael
-  links L1=0/0 L2=0/0 L3=0/0t L4=0/0 L5=0/0t L6=0/0
-  manager P
+  links L1=0/0 L2=0/0 L3=0/0 L4=0/0 L5=0/0t L6=0/0
+  manager O P
   scene T
 case remove-waiter
  frame 1
