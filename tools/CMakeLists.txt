@@ -155,3 +155,5 @@ if(RECK2_CK)
     set_tests_properties(reck2_oracle_replay_time_messages PROPERTIES PASS_REGULAR_EXPRESSION
         "real: \"Switch On Message\" [^\n]*: 1 replayed calls, 1 run real, 1 same, 0 different.*real: \"Delayer\" [^\n]*: 2 replayed calls, 2 run real, 2 same, 0 different.*took 2 call-time values[^\n]*2 outside every walk\\). 1 owners given last frame messages. 1 calls with a frame time of their own.*type index on 2 lines of registered types: 2 equal.*RESULT: ZERO-DIFFERENCES")
 endif()
+
+add_subdirectory(x87-kernels)

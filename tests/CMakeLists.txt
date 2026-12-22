@@ -29,6 +29,9 @@ add_test(NAME oracle_replay_test COMMAND oracle_replay_test ${CMAKE_CURRENT_SOUR
          ${CMAKE_CURRENT_SOURCE_DIR}/data/frames.trace ${CMAKE_CURRENT_SOURCE_DIR}/data/time_messages.trace
          ${CMAKE_CURRENT_SOURCE_DIR}/data/paths.trace)
 
+# Kernels use only x87 instructions that Intel, AMD and the model answer alike.
+add_test(NAME x87_kernel_check COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/x87_kernel_check.cmake)
+
 # The handle layer (src/ck), only in a build with RECK2_CK. Its units include
 # the Ballanced headers, so they take reck2_ck_warnings instead of
 # reck2_warnings (no /Zc:__cplusplus, src/ck/CMakeLists.txt).
