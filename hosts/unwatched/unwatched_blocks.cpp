@@ -80,7 +80,7 @@ const row kTable[] = {
     // lets the particles age unseen. When the last particle is dead the block ends; that frame hangs on the draws.
     {POINTSYSTEM_GUID, no_particles, {}},
     {PLANARSYSTEM_GUID, no_particles, {}},
-    {CYLINDRICALSYSTEM_GUID, no_particles, {}},
+    {SPHERICALSYSTEM_GUID, no_particles, {}},
     {TIMEPOINTSYSTEM_GUID, no_particles, {}},
 };
 
