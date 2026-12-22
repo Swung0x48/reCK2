@@ -33,62 +33,49 @@ bool ParamIn::is_shared() const {
     return (object_flags & object_flags::ParamInShared) != 0;
 }
 
-std::uint32_t Module::find(Ref ref, Kind kind) const {
-    if (ref.index >= slots_.size())
-        return NoIndex;
-    const Slot& slot = slots_[ref.index];
-    if (!slot.live || slot.kind != kind || slot.generation != ref.generation)
-        return NoIndex;
-    return slot.index;
-}
-
 // A number for a new entry: the last freed one (its generation was raised when
-// it was freed), else a new one. The caller sets the storage index.
-Ref Module::new_slot(Kind kind) {
+// it was freed), else a new one.
+Ref Module::new_slot(Kind kind, void* entry) {
     if (!free_slots_.empty()) {
         const std::uint32_t number = free_slots_.back();
         free_slots_.pop_back();
         Slot& slot = slots_[number];
         slot.kind = kind;
-        slot.live = true;
+        slot.entry = entry;
         return Ref{number, slot.generation};
     }
     const auto number = static_cast<std::uint32_t>(slots_.size());
-    slots_.push_back(Slot{kind, true, FirstGeneration, 0});
+    slots_.push_back(Slot{kind, FirstGeneration, entry});
     return Ref{number, FirstGeneration};
 }
 
-// Stores a new entry of kind K, reusing a freed storage index of that kind.
+// Stores a new entry of kind K, in the place of a freed one of that kind when
+// there is one.
 template <Kind K, typename T>
-Id<K> Module::push(std::deque<T>& store, T value) {
+Id<K> Module::push(StableVector<T>& store, T value) {
     auto& free = free_storage_[static_cast<std::size_t>(K)];
-    std::uint32_t index;
-    if (!free.empty()) {
-        index = free.back();
-        free.pop_back();
-        store[index] = std::move(value);
-    } else {
-        index = static_cast<std::uint32_t>(store.size());
+    if (free.empty()) {
         store.push_back(std::move(value));
+        return typed<K>(new_slot(K, &store[store.size() - 1]));
     }
-    const Ref ref = new_slot(K);
-    slots_[ref.index].index = index;
-    return typed<K>(ref);
+    T* entry = static_cast<T*>(free.back());
+    free.pop_back();
+    *entry = std::move(value);
+    return typed<K>(new_slot(K, entry));
 }
 
 std::uint32_t Module::generation(std::uint32_t number) const {
     return number < slots_.size() ? slots_[number].generation : 0;
 }
 
-// Restoring: each call takes the next number. Storage indices are laid out
-// densely; they are not observable.
+// Restoring: each call takes the next number.
 template <Kind K, typename T>
-Ref Module::restore_entry(std::deque<T>& store, std::uint32_t generation, T value) {
+Ref Module::restore_entry(StableVector<T>& store, std::uint32_t generation, T value) {
     if (generation == 0)
         return {};
     const auto number = static_cast<std::uint32_t>(slots_.size());
-    slots_.push_back(Slot{K, true, generation, static_cast<std::uint32_t>(store.size())});
     store.push_back(std::move(value));
+    slots_.push_back(Slot{K, generation, &store[store.size() - 1]});
     return Ref{number, generation};
 }
 
@@ -118,7 +105,8 @@ Ref Module::restore(std::uint32_t generation, Operation entry) {
 
 Ref Module::restore(std::uint32_t generation, Prototype entry) {
     // add_prototype keeps one import per (GUID, version); so must a decoder.
-    for (const Prototype& p : prototypes_) {
+    for (std::size_t i = 0; i < prototypes_.size(); ++i) {
+        const Prototype& p = prototypes_[i];
         if (p == entry)
             return {};
     }
@@ -132,7 +120,7 @@ bool Module::restore_free(std::uint32_t generation) {
     if (generation == 0)
         return false;
     // The kind of a freed number does not matter: the next entry sets it.
-    slots_.push_back(Slot{Kind::Behavior, false, generation, 0});
+    slots_.push_back(Slot{Kind::Behavior, generation, nullptr});
     return true;
 }
 
@@ -140,11 +128,11 @@ bool Module::set_free_order(std::vector<std::uint32_t> order) {
     std::vector<bool> seen(slots_.size(), false);
     std::size_t freed = 0;
     for (const Slot& slot : slots_)
-        freed += slot.live ? 0 : 1;
+        freed += slot.entry ? 0 : 1;
     if (order.size() != freed)
         return false;
     for (const std::uint32_t number : order) {
-        if (number >= slots_.size() || slots_[number].live || seen[number])
+        if (number >= slots_.size() || slots_[number].entry || seen[number])
             return false;
         seen[number] = true;
     }
@@ -157,60 +145,25 @@ bool Module::free_entry(Ref ref) {
     if (!k || *k == Kind::Prototype)
         return false;
     Slot& slot = slots_[ref.index];
-    // Drop the contents now; the storage index waits for the next entry of
-    // the same kind.
+    // Drop the contents now; the place waits for the next entry of the same
+    // kind.
     switch (*k) {
-    case Kind::Behavior: behaviors_[slot.index] = {}; break;
-    case Kind::Io: ios_[slot.index] = {}; break;
-    case Kind::Link: links_[slot.index] = {}; break;
-    case Kind::ParamIn: param_ins_[slot.index] = {}; break;
-    case Kind::Param: params_[slot.index] = {}; break;
-    case Kind::Operation: operations_[slot.index] = {}; break;
+    case Kind::Behavior: *static_cast<Behavior*>(slot.entry) = {}; break;
+    case Kind::Io: *static_cast<Io*>(slot.entry) = {}; break;
+    case Kind::Link: *static_cast<Link*>(slot.entry) = {}; break;
+    case Kind::ParamIn: *static_cast<ParamIn*>(slot.entry) = {}; break;
+    case Kind::Param: *static_cast<Param*>(slot.entry) = {}; break;
+    case Kind::Operation: *static_cast<Operation*>(slot.entry) = {}; break;
     case Kind::Prototype: break;
     }
-    free_storage_[static_cast<std::size_t>(*k)].push_back(slot.index);
-    slot.live = false;
+    free_storage_[static_cast<std::size_t>(*k)].push_back(slot.entry);
+    slot.entry = nullptr;
     ++slot.generation;
     free_slots_.push_back(ref.index);
     return true;
 }
 
-// Read and mutable access: one pair per kind.
-
-const Behavior* Module::behavior(BehaviorId id) const {
-    const std::uint32_t i = find(id, Kind::Behavior);
-    return i == NoIndex ? nullptr : &behaviors_[i];
-}
-
-const Io* Module::io(IoId id) const {
-    const std::uint32_t i = find(id, Kind::Io);
-    return i == NoIndex ? nullptr : &ios_[i];
-}
-
-const Link* Module::link(LinkId id) const {
-    const std::uint32_t i = find(id, Kind::Link);
-    return i == NoIndex ? nullptr : &links_[i];
-}
-
-const ParamIn* Module::param_in(ParamInId id) const {
-    const std::uint32_t i = find(id, Kind::ParamIn);
-    return i == NoIndex ? nullptr : &param_ins_[i];
-}
-
-const Param* Module::param(ParamId id) const {
-    const std::uint32_t i = find(id, Kind::Param);
-    return i == NoIndex ? nullptr : &params_[i];
-}
-
-const Operation* Module::operation(OperationId id) const {
-    const std::uint32_t i = find(id, Kind::Operation);
-    return i == NoIndex ? nullptr : &operations_[i];
-}
-
-const Prototype* Module::prototype(PrototypeId id) const {
-    const std::uint32_t i = find(id, Kind::Prototype);
-    return i == NoIndex ? nullptr : &prototypes_[i];
-}
+// Mutable access; the read half is inline in the header.
 
 Behavior* Module::behavior_mut(BehaviorId id) {
     return const_cast<Behavior*>(behavior(id));
@@ -240,7 +193,7 @@ std::optional<Kind> Module::kind(Ref ref) const {
     if (ref.index >= slots_.size())
         return std::nullopt;
     const Slot& slot = slots_[ref.index];
-    if (!slot.live || slot.generation != ref.generation)
+    if (!slot.entry || slot.generation != ref.generation)
         return std::nullopt;
     return slot.kind;
 }
@@ -274,7 +227,7 @@ std::uint32_t Module::entry_count() const {
 }
 
 Ref Module::entry(std::uint32_t index) const {
-    if (index >= slots_.size() || !slots_[index].live)
+    if (index >= slots_.size() || !slots_[index].entry)
         return {};
     return Ref{index, slots_[index].generation};
 }
@@ -370,7 +323,7 @@ IoId Module::new_io(NameView name) {
 }
 
 LinkId Module::new_link() {
-    return push<Kind::Link>(links_, Link{{}, 0, object_flags::Visible, {}, {}, 1});
+    return push<Kind::Link>(links_, Link{{}, {}, 1, object_flags::Visible, 0, {}});
 }
 
 ParamInId Module::new_param_in(Guid type, NameView name) {
@@ -498,7 +451,7 @@ LinkId Module::add_link(BehaviorId graph, IoId start, IoId end, std::int16_t ini
         return {};
     if ((start && io(start) == nullptr) || (end && io(end) == nullptr))
         return {};
-    const LinkId id = push<Kind::Link>(links_, Link{{}, 0, object_flags::Visible, start, end, initial_delay});
+    const LinkId id = push<Kind::Link>(links_, Link{start, end, initial_delay, object_flags::Visible, 0, {}});
     behavior_mut(graph)->links.push_back(id);
     if (start)
         io_mut(start)->links.push_back(id);

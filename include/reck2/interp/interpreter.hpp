@@ -19,6 +19,8 @@
 //   and such a behaviour is never queued and never executed (execute returns
 //   Ok and does nothing). Entries outside every walk have state and run as
 //   in CK (spec sections 8.1 and 9), except for the bound below;
+// - an edit the store was not synced with (a caller error): the scheduler
+//   follows the program as of the last sync;
 // - the iterator stack has no capacity: it grows as needed. CK's buffer
 //   m_BehaviorIterators holds as many entries as the graph had children at
 //   a CheckIOsActivation (it only grows), and FindNextBehaviorsToExecute
@@ -159,15 +161,18 @@ private:
     bool io_active(program::IoId io) const;
     void set_io_active(program::IoId io, bool active);
 
-    std::int32_t execute_function(program::BehaviorId b);
-    std::int32_t execute_graph(program::BehaviorId graph);
-    std::int32_t finish_graph(program::BehaviorId graph, std::int32_t pops, program::BehaviorId last);
-    void check_ios_activation(program::BehaviorId graph);
-    void find_next_behaviors(program::BehaviorId graph, program::BehaviorId beh);
-    void insert_queued(program::BehaviorId graph, program::BehaviorId b, std::int32_t priority);
-    void check_behavior_activity(program::BehaviorId graph);
-    void walk_delayed(program::BehaviorId graph);
-    void queue_link(program::BehaviorId graph, program::LinkId l, state::LinkState& ls, std::int16_t initial);
+    const KernelFn* kernel_of(const program::Behavior& beh);
+    // A graph's record stays where it is while the graph runs, whatever its
+    // blocks edit; only freeing the running graph itself is not allowed.
+    std::int32_t execute(state::BehaviorRecord& b);
+    std::int32_t execute_function(state::BehaviorRecord& b);
+    std::int32_t execute_graph(state::BehaviorRecord& graph);
+    std::int32_t finish_graph(state::BehaviorRecord& graph, std::int32_t pops, program::BehaviorId last);
+    void check_ios_activation(state::BehaviorRecord& graph);
+    void find_next_behaviors(state::BehaviorRecord& graph, const state::BehaviorRecord& beh);
+    void insert_queued(state::BehaviorState& graph, program::BehaviorId b, std::int32_t priority);
+    void check_behavior_activity(state::BehaviorRecord& graph);
+    void walk_delayed(state::BehaviorState& graph);
     void reset_once(program::BehaviorId b, std::vector<bool>& reached);
     void reset_execution_time_once(program::BehaviorId b, std::vector<bool>& reached);
 
@@ -175,6 +180,13 @@ private:
     state::Store& store_;
     value::Values values_;
     const KernelRegistry& kernels_;
+    // By a prototype import's entry number: its registered function, null
+    // until one is found. An import is never freed and a registered function
+    // keeps its address (KernelRegistry::find), so none goes stale.
+    std::vector<const KernelFn*> prototype_kernels_;
+    // Of check_ios_activation: kept for their memory only.
+    std::vector<state::IoRecord*> sources_;
+    std::vector<state::IoRecord*> targets_;
 
     float delta_time_ = 0.0f;
     void* host_ = nullptr;
@@ -185,9 +197,8 @@ private:
 };
 
 // Tier 1's way to the scheduler's state steps (docs/spec/lean-code.md
-// section 7): the functions tier 0 uses, so that the rule on entries without
-// state, the state mask, the delayed-link steps and the stack insertion are
-// written once. It reaches nothing Interpreter::store() does not already
+// section 7): access by handle with the rule on entries without state, and
+// the delayed-link steps and the stack insertion, which tier 0 shares. It reaches nothing Interpreter::store() does not already
 // give; the link bits and the stack's other steps are plain store fields,
 // which tier 1 writes through store() as tier 0 does.
 class SchedulerSteps {
@@ -202,15 +213,15 @@ public:
     void set_io_active(program::IoId io, bool active) { interp_.set_io_active(io, active); }
     // The delayed branch of a firing link (ck-scheduling.md 2.6); a link
     // without state is passed over, as tier 0 passes it over.
-    void queue_link(program::BehaviorId graph, program::LinkId l, std::int16_t initial);
+    void queue_link(program::BehaviorId graph, program::LinkId l);
     // The stack insertion of FindNextBehaviorsToExecute (2.3), with the
     // inserted behaviour's priority given; those already queued are read from
     // the program.
     void insert(program::BehaviorId graph, program::BehaviorId b, std::int32_t priority) {
-        interp_.insert_queued(graph, b, priority);
+        interp_.insert_queued(*interp_.store_.behavior(graph), b, priority);
     }
     // The delayed-list half of CheckBehaviorActivity (2.5).
-    void walk_delayed(program::BehaviorId graph) { interp_.walk_delayed(graph); }
+    void walk_delayed(program::BehaviorId graph) { interp_.walk_delayed(*interp_.store_.behavior(graph)); }
 
 private:
     Interpreter& interp_;

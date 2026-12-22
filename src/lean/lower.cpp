@@ -9,10 +9,12 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <map>
 #include <utility>
 #include <vector>
 
+#include "reck2/lean/signature.hpp"
 #include "reck2/lean/unit.hpp"
 #include "reck2/program/flags.hpp"
 #include "reck2/state/store.hpp"
@@ -57,6 +59,85 @@ bool raises_root_version(const Module& m, BehaviorId root, Ref ref) {
     return m.root_of(owner) == root;
 }
 
+bool runs_as_graph(const Behavior& b) {
+    return b.kind == BehaviorKind::Graph && (b.flags & bf::UseFunction) == 0;
+}
+
+// The live links the graph's scheduler reads: those of the graph's list (the
+// scan), of each direct child's outputs' own lists (find_next_behaviors,
+// whoever lists the link) and of the graph's delayed list, which can still
+// hold a link that an edit has since taken out of the others.
+std::vector<LinkId> scheduler_links(const Module& m, const state::Store& store, BehaviorId graph) {
+    const Behavior& g = *m.behavior(graph);
+    std::vector<LinkId> links;
+    const auto take = [&](const std::vector<LinkId>& list) {
+        std::copy_if(list.begin(), list.end(), std::back_inserter(links), [&](LinkId l) { return m.link(l); });
+    };
+    take(g.links);
+    for (BehaviorId c : g.children)
+        if (const Behavior* child = m.behavior(c))
+            for (IoId out : child->outputs)
+                if (const Io* o = m.io(out))
+                    take(o->links);
+    if (const state::BehaviorState* s = store.behavior(graph))
+        take(s->delayed);
+    return links;
+}
+
+// Definition 3 (lean-code.md section 2): every end of every link the graph's
+// scheduler reads is an IO of the graph or of a direct child; every child's
+// parent is the graph; and no child's own scheduler reads one of those links
+// (a child's link from its output to its input is in that output's list too).
+// Then the graph's scheduler and the Executes of its children share only the
+// children's own flag bits and IOs. A live link with a stale end is not closed.
+// The delayed lists are read once, at lowering: from then on, under one
+// structure version, a graph queues only links of its other lists.
+bool closed(const Module& m, const state::Store& store, BehaviorId graph) {
+    const Behavior& g = *m.behavior(graph);
+    const std::vector<LinkId> links = scheduler_links(m, store, graph);
+    for (BehaviorId c : g.children) {
+        const Behavior* child = m.behavior(c);
+        if (!child)
+            continue;
+        if (child->parent != graph)
+            return false;
+        if (!runs_as_graph(*child))
+            continue;
+        const std::vector<LinkId> inner = scheduler_links(m, store, c);
+        if (std::find_first_of(links.begin(), links.end(), inner.begin(), inner.end()) != links.end())
+            return false;
+    }
+    const auto ours = [&](IoId io) {
+        const Io* x = m.io(io);
+        return x && (x->owner == graph || std::find(g.children.begin(), g.children.end(), x->owner) != g.children.end());
+    };
+    return std::all_of(links.begin(), links.end(),
+                       [&](LinkId l) { return ours(m.link(l)->start) && ours(m.link(l)->end); });
+}
+
+// Definition 2: a call of `b` is local when it is a local block (a signature
+// row covers it and the operations it reaches allow it, local_block), or when
+// `b` is a local sub-graph: closed, and every behaviour below it a local block
+// or a local sub-graph. `outer` holds the graphs being asked about, so a cycle
+// of children is not local. Op's operation is read from the store (its two
+// GUID locals, written at load); the unit keeps what they said at lowering.
+bool local_call(const Module& m, const value::Values& values, BehaviorId b, std::vector<BehaviorId>& outer) {
+    const Behavior* beh = m.behavior(b);
+    if (!beh)
+        return false;
+    if (!runs_as_graph(*beh))
+        return local_block(m, values, b);
+    if (std::find(outer.begin(), outer.end(), b) != outer.end() || !closed(m, values.store(), b))
+        return false;
+    outer.push_back(b);
+    bool local = true;
+    for (BehaviorId c : beh->children)
+        if (m.behavior(c) && !local_call(m, values, c, outer))
+            local = false;
+    outer.pop_back();
+    return local;
+}
+
 template <typename T>
 void add_unique(std::vector<T>& list, T x) {
     if (std::find(list.begin(), list.end(), x) == list.end())
@@ -65,7 +146,7 @@ void add_unique(std::vector<T>& list, T x) {
 
 class Lowerer {
 public:
-    Lowerer(const Module& m, BehaviorId root) : m_(m), root_(root) {
+    Lowerer(const Module& m, const value::Values& values, BehaviorId root) : m_(m), values_(values), root_(root) {
         unit_.root = root;
         unit_.version = m.behavior(root)->structure_version;
     }
@@ -128,6 +209,7 @@ private:
     void after_call(BehaviorId graph, BehaviorId beh, std::vector<BehaviorId>& subs);
 
     const Module& m_;
+    const value::Values& values_;
     BehaviorId root_;
     Unit unit_;
     std::map<std::uint32_t, std::uint32_t> behavior_rows_;  // entry number -> row
@@ -144,6 +226,7 @@ void Lowerer::procedure(BehaviorId graph) {
     Procedure p;
     p.graph = behavior_row(graph);
     p.scan = here();
+    p.closed = closed(m_, values_.store(), graph);
     std::uint32_t regs = 1;
 
     // CheckIOsActivation (ck-scheduling.md 2.2): the graph's links in order.
@@ -212,13 +295,13 @@ void Lowerer::procedure(BehaviorId graph) {
     for (std::size_t i = 0; i < subs.size(); ++i) {
         const BehaviorId sub = subs[i];
         const std::uint32_t row = behavior_row(sub);
-        p.subs.push_back({row, here()});
+        std::vector<BehaviorId> outer;
+        p.subs.push_back({row, here(), local_call(m_, values_, sub, outer)});
         emit(Op::FlagClear, row, bf::Reserved0);
         emit(Op::Call, row);
         after_call(graph, sub, subs);
         emit(Op::Branch, loop);
-        const Behavior& b = *m_.behavior(sub);
-        if (b.kind == BehaviorKind::Graph && (b.flags & bf::UseFunction) == 0)
+        if (runs_as_graph(*m_.behavior(sub)))
             add_unique(graphs_, sub);
     }
 
@@ -292,8 +375,8 @@ void Lowerer::after_call(BehaviorId graph, BehaviorId beh, std::vector<BehaviorI
 
 }  // namespace
 
-std::variant<Unit, Refusal> lower(const Module& m, BehaviorId root) {
-    return Lowerer(m, root).run();
+std::variant<Unit, Refusal> lower(const Module& m, const value::Values& values, BehaviorId root) {
+    return Lowerer(m, values, root).run();
 }
 
 }  // namespace reck2::lean

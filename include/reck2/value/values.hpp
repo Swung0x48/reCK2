@@ -65,6 +65,7 @@ public:
 
     // For copiers and operation functions that write raw bytes.
     state::Store& store() { return store_; }
+    const state::Store& store() const { return store_; }
 
     // CKParameterIn::GetRealSource: the direct source, or the end of the
     // shared-input chain. Empty when there is none, the chain has a cycle or

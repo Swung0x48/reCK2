@@ -27,13 +27,21 @@
 #include "reck2/lean/text.hpp"
 #include "reck2/lean/unit.hpp"
 #include "reck2/program/flags.hpp"
+#include "reck2/state/store.hpp"
+#include "reck2/value/types.hpp"
+#include "reck2/value/values.hpp"
 
 namespace {
 
 // The lean code of every root graph: a live behaviour without a live parent
-// that Execute runs as a graph (kind Graph, no USEFUNCTION).
+// that Execute runs as a graph (kind Graph, no USEFUNCTION). A program file
+// has no state: an Op block's operation cannot be told, so its calls show as
+// opaque (lean-code.md section 11).
 std::string lean_text(const reck2::program::Module& m) {
     using namespace reck2::program;
+    reck2::state::Store store;
+    const reck2::value::TypeRegistry types;
+    const reck2::value::Values values(m, store, types);
     std::string text;
     for (std::uint32_t n = 0; n < m.entry_count(); ++n) {
         const BehaviorId b = m.as_behavior(m.entry(n));
@@ -41,7 +49,7 @@ std::string lean_text(const reck2::program::Module& m) {
         if (!beh || m.behavior(beh->parent) || beh->kind != BehaviorKind::Graph ||
             (beh->flags & behavior_flags::UseFunction) != 0)
             continue;
-        const std::variant<reck2::lean::Unit, reck2::lean::Refusal> lowered = reck2::lean::lower(m, b);
+        const std::variant<reck2::lean::Unit, reck2::lean::Refusal> lowered = reck2::lean::lower(m, values, b);
         if (const auto* unit = std::get_if<reck2::lean::Unit>(&lowered))
             text += reck2::lean::dump(m, *unit);
         else if (const auto* refusal = std::get_if<reck2::lean::Refusal>(&lowered))

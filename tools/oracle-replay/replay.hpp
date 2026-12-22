@@ -77,13 +77,23 @@ struct Options {
     // The safe-point log (docs/spec/lean-code.md section 7): a line before
     // every block call of a replayed record and one at its end, with a hash of
     // the parameter values and the called block's own items, and one of the
-    // root's whole mirror. Two runs that differ only in the tier must write
-    // the same lines.
+    // root's whole mirror ("-" before a local call, where tier 1 may hold
+    // writes back, n3-compile.md C6). Two runs that differ only in the tier
+    // must write the same lines.
     std::ostream* log = nullptr;
     // The time table (format_times, docs/impl/n3-compile.md CB): how long the
     // script executions of pass 2 took, written here at the end. The report
-    // is the same with it or without.
+    // is the same with it or without, but for the judge, which does not run
+    // with it (its branch keeping would be timed; Summary::judge_off).
     std::ostream* time = nullptr;
+    // Tier 1 leaves every path run at one of its tests, in turn
+    // (lean::Runner::set_force_exits, n3-compile.md C4); with tier1 only.
+    bool force_exits = false;
+    // The path listing (Replayer::replay and list_paths, n3-compile.md C4, C5): a line per replayed
+    // record, whether every graph Execute in it ran on a path to its end and,
+    // when it did, what the judge counted; at the end a line per graph with
+    // trees; with tier1 only.
+    std::ostream* paths = nullptr;
 };
 
 // Why a call of a prototype with a real kernel keeps the replay kernel
@@ -126,6 +136,7 @@ struct Times {
         std::string name;  // the root line's
         std::uint64_t executions = 0, calls = 0;
         std::int64_t total_ns = 0, calls_ns = 0;
+        std::int64_t lowering_ns = 0;  // tier 1: bringing the root's lowering up to date, before the execution
     };
     std::map<int, Root> roots;  // by root number
     double read_ns = 0;         // one clock read, the mean over a run of reads before the replay
@@ -407,6 +418,33 @@ struct Summary {
 
     // Tier 1, when it was on: what the VM's lean::Runner counted.
     std::optional<lean::Counts> lean;
+    // Paths (n3-compile.md C4), with tier 1 on: per root number, its replayed
+    // executions, those whose graph Executes all ran on a path to the end,
+    // and what the Runner counted during them; the distinct exits a forced
+    // exit left at, and the test exits there are, at the end.
+    struct RootPaths {
+        std::uint64_t executions = 0, on_paths = 0;
+        lean::Counts counts;
+    };
+    std::map<int, RootPaths> paths;
+    std::pair<std::uint64_t, std::uint64_t> forced_exits{0, 0};
+    // The frame-diff judge (n3-compile.md C5, judge.cpp), with tier 1 on: per
+    // root number, its executions that ran on paths throughout, judged (or
+    // not derived: a problem); their scheduler slots by class, summed, with
+    // the violations (an exact slot the record ends otherwise, a rest slot it
+    // changes, a derived slot not in the mirror); their parameter items; how
+    // many executions had each (exact, may, rest) count of slots; and the
+    // scheduler state accesses of tier 0 and of the paths.
+    struct Judged {
+        std::uint64_t executions = 0, not_derived = 0;
+        std::uint64_t exact = 0, may = 0, may_changed = 0, rest = 0;
+        std::uint64_t exact_wrong = 0, rest_changed = 0, outside = 0;
+        std::uint64_t params_may = 0, params_may_changed = 0, params_rest = 0, params_rest_changed = 0;
+        lean::Accesses tier0, path;
+        std::map<std::array<std::uint64_t, 3>, std::uint64_t> sizes;
+    };
+    std::map<int, Judged> judged;
+    bool judge_off = false;  // tier 1 with the time table: no judge
 
     // The time table (Options::time).
     std::optional<Times> times;
@@ -419,6 +457,12 @@ struct Summary {
         std::uint64_t calls = 0, changes = 0, outside = 0;
     };
     std::vector<Signed> signed_calls;
+    // The read-side census (n3-compile.md C6, lean::operations_reached): per
+    // operation GUID, how often a call with a row reaches it; the operations
+    // that could not be told (an Op of the old shape); and the calls with a
+    // row that are opaque because of the operations they reach (local_block).
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> operations;
+    std::uint64_t operations_untold = 0, opaque_by_operations = 0;
     // Frame lines (flag, send, objnext) whose in= names a call of a record,
     // by where they fell: in a local call (a flag line there is a problem: it
     // writes another behaviour's state bits), in another call, outside any

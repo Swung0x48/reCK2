@@ -39,6 +39,7 @@ endif()
 # library so that tests/oracle_replay_test.cpp can drive it.
 add_library(reck2_oracle_replay STATIC
     oracle-replay/frames.cpp
+    oracle-replay/judge.cpp
     oracle-replay/real.cpp
     oracle-replay/replay.cpp
     oracle-replay/structure.cpp
@@ -78,7 +79,7 @@ if(RECK2_SORT STREQUAL "original")
         PASS_REGULAR_EXPRESSION "RESULT: ZERO-DIFFERENCES")
     add_test(NAME reck2_oracle_replay_time COMMAND ${CMAKE_COMMAND} -E cat ${reck2_toy_time})
     set_tests_properties(reck2_oracle_replay_time PROPERTIES FIXTURES_REQUIRED reck2_toy_time
-        PASS_REGULAR_EXPRESSION "^# time: tier 0[^\n]*\nroot\texecutions\tcalls\ttotal_us\tcalls_us\tscheduling_us[^\n]*\n([0-9]+\t[0-9]+\t[0-9]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[^\n]*\n)+total\t")
+        PASS_REGULAR_EXPRESSION "^# time: tier 0[^\n]*\nroot\texecutions\tcalls\ttotal_us\tcalls_us\tscheduling_us[^\n]*\tlowering_us\tname\n([0-9]+\t[0-9]+\t[0-9]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[^\n]*\n)+total\t")
 endif()
 
 # Instances built from the compiled blocks' prototypes against their instances

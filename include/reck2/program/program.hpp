@@ -24,7 +24,6 @@
 
 #include <array>
 #include <cstdint>
-#include <deque>
 #include <map>
 #include <optional>
 #include <string>
@@ -33,6 +32,7 @@
 
 #include "reck2/program/classes.hpp"
 #include "reck2/program/ids.hpp"
+#include "reck2/program/stable.hpp"
 
 namespace reck2::program {
 
@@ -75,26 +75,27 @@ struct Kernel {
 
 // CKBehavior.
 struct Behavior {
-    Name name;
-    std::uint32_t object_id = 0;
-    std::uint32_t object_flags = 0;  // program bits of CKObject::m_ObjectFlags
+    // What the scheduler reads at every Execute comes first, side by side.
     BehaviorKind kind = BehaviorKind::Graph;
     std::uint32_t flags = 0;  // program bits of m_Flags (behavior_flags::ProgramMask)
     std::int32_t priority = 0;
+    Kernel function;  // function block only: m_Function, see below
+    std::vector<IoId> outputs;
+    std::vector<LinkId> links;         // graph only (BehaviorGraphData), as are
+    std::vector<BehaviorId> children;  // children and operations
+
+    Name name;
+    std::uint32_t object_id = 0;
+    std::uint32_t object_flags = 0;  // program bits of CKObject::m_ObjectFlags
     std::uint32_t compatible_class = ClassIdBeObject;
     std::uint32_t owner_object = 0;  // CK_ID of the owning CKBeObject, 0 = none; a world object
     BehaviorId parent;               // enclosing graph, none for a root
     ParamInId target;                // m_InputTargetParam: an input parameter outside input_params
 
     std::vector<IoId> inputs;
-    std::vector<IoId> outputs;
     std::vector<ParamInId> input_params;
     std::vector<ParamId> output_params;
     std::vector<ParamId> local_params;
-
-    // Graph only (BehaviorGraphData).
-    std::vector<BehaviorId> children;
-    std::vector<LinkId> links;
     std::vector<OperationId> operations;
 
     // Function block only (BehaviorBlockData).
@@ -108,7 +109,6 @@ struct Behavior {
     //   SetFunction / SetCallbackFunction replace them one by one.
     PrototypeId prototype;
     PrototypeId binding;
-    Kernel function;
     Kernel callback;
 
     // Structure version (graph-bytecode.md section 3). Meaningful on a root;
@@ -137,12 +137,12 @@ struct Io {
 
 // CKBehaviorLink. CK names the ends m_InIO (start) and m_OutIO (end).
 struct Link {
-    Name name;
-    std::uint32_t object_id = 0;
-    std::uint32_t object_flags = 0;
     IoId start;
     IoId end;
     std::int16_t initial_delay = 1;  // short in CK; the CKBehaviorLink constructor sets 1
+    std::uint32_t object_flags = 0;
+    std::uint32_t object_id = 0;
+    Name name;
 
     bool operator==(const Link&) const = default;
 };
@@ -219,16 +219,22 @@ struct WorldObject {
 
 class Module {
 public:
+    // Moved, never copied: the slots hold the addresses of the entries, which
+    // a move keeps.
+    Module() = default;
+    Module(Module&&) = default;
+    Module& operator=(Module&&) = default;
+
     // Read access. A handle that is empty, out of range, stale or of another
     // kind gives nullptr. Handles are only meaningful in the module that issued
     // them: nothing tells a handle from another module apart.
-    const Behavior* behavior(BehaviorId id) const;
-    const Io* io(IoId id) const;
-    const Link* link(LinkId id) const;
-    const ParamIn* param_in(ParamInId id) const;
-    const Param* param(ParamId id) const;
-    const Operation* operation(OperationId id) const;
-    const Prototype* prototype(PrototypeId id) const;
+    const Behavior* behavior(BehaviorId id) const { return find<Behavior>(id, Kind::Behavior); }
+    const Io* io(IoId id) const { return find<Io>(id, Kind::Io); }
+    const Link* link(LinkId id) const { return find<Link>(id, Kind::Link); }
+    const ParamIn* param_in(ParamInId id) const { return find<ParamIn>(id, Kind::ParamIn); }
+    const Param* param(ParamId id) const { return find<Param>(id, Kind::Param); }
+    const Operation* operation(OperationId id) const { return find<Operation>(id, Kind::Operation); }
+    const Prototype* prototype(PrototypeId id) const { return find<Prototype>(id, Kind::Prototype); }
 
     // Kind of the entry a handle names; nullopt when the handle is not valid.
     std::optional<Kind> kind(Ref ref) const;
@@ -395,17 +401,22 @@ public:
 private:
     struct Slot {
         Kind kind;
-        bool live;
         std::uint32_t generation;
-        std::uint32_t index;  // into the vector of its kind
+        void* entry;  // in the StableVector of its kind; null when freed
     };
 
-    std::uint32_t find(Ref ref, Kind kind) const;
-    Ref new_slot(Kind kind);
+    template <typename T>
+    const T* find(Ref ref, Kind kind) const {
+        if (ref.index >= slots_.size())
+            return nullptr;
+        const Slot& slot = slots_[ref.index];
+        return slot.generation == ref.generation && slot.kind == kind ? static_cast<const T*>(slot.entry) : nullptr;
+    }
+    Ref new_slot(Kind kind, void* entry);
     template <Kind K, typename T>
-    Id<K> push(std::deque<T>& store, T value);
+    Id<K> push(StableVector<T>& store, T value);
     template <Kind K, typename T>
-    Ref restore_entry(std::deque<T>& store, std::uint32_t generation, T value);
+    Ref restore_entry(StableVector<T>& store, std::uint32_t generation, T value);
     void bump(BehaviorId root);
     BehaviorId add_behavior(BehaviorId parent, BehaviorKind kind, NameView name);
     IoId add_io(BehaviorId owner, std::uint32_t direction, NameView name);
@@ -413,20 +424,20 @@ private:
     ParamId make_param(Ref owner, ParamClass cls, Guid type, NameView name);
 
     std::vector<Slot> slots_;
-    // Entries by kind. A deque keeps every element where it is when another is
-    // appended (std::deque::push_back invalidates no reference), which gives
+    // Entries by kind. A StableVector keeps every element where it is when
+    // another is appended, which gives
     // the address rule above.
-    std::deque<Behavior> behaviors_;
-    std::deque<Io> ios_;
-    std::deque<Link> links_;
-    std::deque<ParamIn> param_ins_;
-    std::deque<Param> params_;
-    std::deque<Operation> operations_;
-    std::deque<Prototype> prototypes_;
+    StableVector<Behavior> behaviors_;
+    StableVector<Io> ios_;
+    StableVector<Link> links_;
+    StableVector<ParamIn> param_ins_;
+    StableVector<Param> params_;
+    StableVector<Operation> operations_;
+    StableVector<Prototype> prototypes_;
     std::vector<PrototypeId> prototype_ids_;  // entry handle of prototypes_[i]
 
     std::vector<std::uint32_t> free_slots_;                 // freed numbers, reused last-in first-out
-    std::array<std::vector<std::uint32_t>, KindCount> free_storage_;  // per kind: freed vector indices
+    std::array<std::vector<void*>, KindCount> free_storage_;  // per kind: the entries freed, for new ones
 
     std::map<std::uint32_t, WorldObject> objects_;              // by CK_ID
     std::map<std::uint32_t, std::vector<BehaviorId>> scripts_;  // by object CK_ID

@@ -24,9 +24,14 @@ namespace {
 // nest a few dozen levels at most.
 constexpr std::size_t MaxExecuteDepth = 1024;
 
-// CKBehaviorIO::GetType() == CK_BEHAVIORIO_IN: the type bits are exactly IN.
-bool is_in(const program::Io& io) {
-    return (io.object_flags & of::IoTypeMask) == of::IoIn;
+// CKBehavior::ModifyFlags, on the state bits.
+void modify(state::BehaviorState& s, std::uint32_t add, std::uint32_t remove) {
+    s.flags = ((s.flags | add) & ~remove) & bf::StateMask;
+}
+
+// CKBehaviorIO::Activate.
+void switch_on(state::IoRecord& io) {
+    io.bits |= of::IoActive;
 }
 
 std::int32_t priority(const program::Module& m, BehaviorId b) {
@@ -34,9 +39,21 @@ std::int32_t priority(const program::Module& m, BehaviorId b) {
     return beh ? beh->priority : 0;
 }
 
+// The delayed branch shared by CheckIOsActivation and
+// FindNextBehaviorsToExecute (2.6): a link in flight keeps its countdown and
+// is not listed twice.
+void queue_link(state::BehaviorState& graph, state::LinkRecord& link) {
+    if (link.countdown == 0)
+        link.countdown = link.initial_delay;
+    if ((link.old_flags & lf::InDelayedList) == 0) {
+        link.old_flags |= lf::InDelayedList;
+        graph.delayed.push_back(link.id);
+    }
+}
+
 }  // namespace
 
-// --- state access: one place for the rule on entries without state ---------
+// --- state access by handle: one place for the rule on entries without state
 // Every live entry has state, in a walk or not (spec section 8.1). Only a
 // stale handle, or an entry the store was not synced with, has none: its
 // state bits read as clear and writes to them are dropped.
@@ -46,10 +63,9 @@ std::uint32_t Interpreter::state_flags(BehaviorId b) const {
     return s ? s->flags : 0;
 }
 
-// CKBehavior::ModifyFlags, on the state bits.
 void Interpreter::modify_flags(BehaviorId b, std::uint32_t add, std::uint32_t remove) {
     if (state::BehaviorState* s = store_.behavior(b))
-        s->flags = ((s->flags | add) & ~remove) & bf::StateMask;
+        modify(*s, add, remove);
 }
 
 bool Interpreter::io_active(IoId io) const {
@@ -78,20 +94,24 @@ void Interpreter::begin_frame() {
 
 // CKBehavior::Execute (CKBehavior.cpp; ck-scheduling.md 2.1).
 std::int32_t Interpreter::execute(BehaviorId b) {
-    const program::Behavior* beh = m_.behavior(b);
-    if (!beh || !store_.behavior(b) || depth_ >= MaxExecuteDepth)
+    state::BehaviorRecord* s = store_.behavior(b);
+    return s ? execute(*s) : block_result::Ok;
+}
+
+std::int32_t Interpreter::execute(state::BehaviorRecord& b) {
+    if (!b.entry || depth_ >= MaxExecuteDepth)
         return block_result::Ok;
     ++depth_;
 
-    if ((state_flags(b) & bf::ExecutedLastFrame) == 0) {
-        modify_flags(b, bf::ExecutedLastFrame, 0);
-        executed_.push_back(b);
+    if ((b.flags & bf::ExecutedLastFrame) == 0) {
+        modify(b, bf::ExecutedLastFrame, 0);
+        executed_.push_back(b.id);
     }
 
     std::int32_t ret = block_result::Ok;
-    if ((beh->flags & bf::UseFunction) != 0)
+    if ((b.entry->flags & bf::UseFunction) != 0)
         ret = execute_function(b);
-    else if (beh->kind == BehaviorKind::Graph)
+    else if (b.entry->kind == BehaviorKind::Graph)
         ret = execute_graph(b);
     // A function block without USEFUNCTION: CK runs the graph path on a NULL
     // m_GraphData; here it does nothing.
@@ -102,8 +122,8 @@ std::int32_t Interpreter::execute(BehaviorId b) {
 
 // The graph part of CKBehavior::Execute (2.1): tier 1 first, when there is
 // one; tier 0 does what it leaves.
-std::int32_t Interpreter::execute_graph(BehaviorId graph) {
-    const GraphRun run = tier1_ ? tier1_->run_graph(graph) : GraphRun{};
+std::int32_t Interpreter::execute_graph(state::BehaviorRecord& graph) {
+    const GraphRun run = tier1_ ? tier1_->run_graph(graph.id) : GraphRun{};
     if (run.outcome == GraphRun::Outcome::Done)
         return run.result;
     if (run.outcome == GraphRun::Outcome::NotRun)
@@ -114,141 +134,128 @@ std::int32_t Interpreter::execute_graph(BehaviorId graph) {
 // The loop and the end of CKBehavior::Execute (2.1, 2.4), from a point
 // reached after `pops` pops: FindNextBehaviorsToExecute for `last` first,
 // when a sub-behaviour ran since the last pop (a hand-back from tier 1).
-std::int32_t Interpreter::finish_graph(BehaviorId graph, std::int32_t pops, BehaviorId last) {
-    if (last)
-        find_next_behaviors(graph, last);
+std::int32_t Interpreter::finish_graph(state::BehaviorRecord& graph, std::int32_t pops, BehaviorId last) {
+    if (const state::BehaviorRecord* ran = store_.behavior(last))
+        find_next_behaviors(graph, *ran);
     std::int32_t ret = block_result::Ok;
     // The stack lives in the store: a loop-limit break leaves the rest of
-    // it there (2.4). Re-read it each turn, a nested Execute may touch it.
-    while (!store_.behavior(graph)->stack.empty()) {
+    // it there (2.4), and a nested Execute may touch it.
+    while (!graph.stack.empty()) {
         if (pops > max_iterations_) {
             ret = block_result::InfiniteLoop;  // WarnInfiniteLoop prints a console line
             break;
         }
         ++pops;
-        std::vector<BehaviorId>& stack = store_.behavior(graph)->stack;
-        const BehaviorId sub = stack.back();
-        stack.pop_back();
-        modify_flags(sub, 0, bf::Reserved0);
-        execute(sub);  // return value ignored; runs whatever its ACTIVE is now
-        find_next_behaviors(graph, sub);
+        const BehaviorId sub = graph.stack.back();
+        graph.stack.pop_back();
+        state::BehaviorRecord* s = store_.behavior(sub);
+        if (!s)
+            continue;
+        modify(*s, 0, bf::Reserved0);
+        execute(*s);  // return value ignored; runs whatever its ACTIVE is now
+        if (s->id == sub)  // the block may have freed itself
+            find_next_behaviors(graph, *s);
     }
     check_behavior_activity(graph);
     return ret;
+}
+
+// The function a block runs: m_BlockData->m_Function in CK.
+const KernelFn* Interpreter::kernel_of(const program::Behavior& beh) {
+    if (beh.kind != BehaviorKind::Function)
+        return nullptr;
+    const std::uint32_t import = beh.function.prototype.index;
+    if (beh.function.host != 0 || import >= m_.entry_count())
+        return kernels_.find(m_, beh.function);
+    if (import >= prototype_kernels_.size())
+        prototype_kernels_.resize(m_.entry_count());
+    const KernelFn*& fn = prototype_kernels_[import];
+    if (!fn)
+        fn = kernels_.find(m_, beh.function);
+    return fn && *fn ? fn : nullptr;  // an empty function counts as none
 }
 
 // CKBehavior::ExecuteFunction (2.7): no function gives CKBR_GENERICERROR
 // before ACTIVE is touched; otherwise only bit 0 of the result matters. A
 // graph has no BehaviorBlockData, so a graph flagged USEFUNCTION has no
 // function either.
-std::int32_t Interpreter::execute_function(BehaviorId b) {
-    const program::Behavior& beh = *m_.behavior(b);
-    const KernelFn* fn = beh.kind == BehaviorKind::Function ? kernels_.find(m_, beh.function) : nullptr;
+std::int32_t Interpreter::execute_function(state::BehaviorRecord& b) {
+    const KernelFn* fn = kernel_of(*b.entry);
     if (!fn)
         return block_result::GenericError;
-    BlockContext ctx(*this, b);
+    const BehaviorId id = b.id;
+    BlockContext ctx(*this, id);
     const std::int32_t result = (*fn)(ctx);
-    if ((result & block_result::ActivateNextFrame) == 0)
-        modify_flags(b, 0, bf::Active);
+    if ((result & block_result::ActivateNextFrame) == 0 && b.id == id)
+        modify(b, 0, bf::Active);
     return result;
 }
 
-// The delayed branch shared by CheckIOsActivation and
-// FindNextBehaviorsToExecute (2.6): a link in flight keeps its countdown and
-// is not listed twice.
-void Interpreter::queue_link(BehaviorId graph, LinkId l, state::LinkState& ls, std::int16_t initial) {
-    if (ls.countdown == 0)
-        ls.countdown = initial;
-    if ((ls.old_flags & lf::InDelayedList) == 0) {
-        ls.old_flags |= lf::InDelayedList;
-        store_.behavior(graph)->delayed.push_back(l);
-    }
-}
-
 // CKBehavior::CheckIOsActivation (2.2).
-void Interpreter::check_ios_activation(BehaviorId graph) {
-    const program::Behavior& g = *m_.behavior(graph);
-    std::vector<IoId> to_deactivate;
-    std::vector<IoId> to_activate;
-    for (LinkId l : g.links) {
-        const program::Link* link = m_.link(l);
-        state::LinkState* ls = store_.link(l);
-        if (!link || !ls)
+void Interpreter::check_ios_activation(state::BehaviorRecord& graph) {
+    sources_.clear();
+    targets_.clear();
+    for (state::LinkRecord* link : graph.links) {
+        link->old_flags &= ~lf::TriggeredThisFrame;
+        if (!link->start || (link->start->bits & of::IoActive) == 0)
             continue;
-        ls->old_flags &= ~lf::TriggeredThisFrame;
-        if (!io_active(link->start))
-            continue;
-        to_deactivate.push_back(link->start);
-        ls->old_flags |= lf::TriggeredThisFrame;
+        sources_.push_back(link->start);
+        link->old_flags |= lf::TriggeredThisFrame;
         if (link->initial_delay != 0)
-            queue_link(graph, l, *ls, link->initial_delay);
-        else
-            to_activate.push_back(link->end);
+            queue_link(graph, *link);
+        else if (link->end)
+            targets_.push_back(link->end);
     }
     // All sources first, then all targets.
-    for (IoId io : to_deactivate)
-        set_io_active(io, false);
-    for (IoId io : to_activate) {
-        const program::Io* target = m_.io(io);
-        if (!target)
-            continue;
-        set_io_active(io, true);
-        if (is_in(*target) && m_.behavior(target->owner))
-            modify_flags(target->owner, bf::Active, 0);
+    for (state::IoRecord* io : sources_)
+        io->bits &= ~of::IoActive;
+    for (state::IoRecord* io : targets_) {
+        switch_on(*io);
+        if (io->input && io->owner)
+            modify(*io->owner, bf::Active, 0);
     }
     // Active children pushed from the last to the first, so children[0] is on
     // top; RESERVED0 is not tested here.
-    std::vector<BehaviorId>& stack = store_.behavior(graph)->stack;
-    stack.clear();
-    for (std::size_t k = g.children.size(); k-- > 0;) {
-        const BehaviorId sub = g.children[k];
-        if (sub == graph || !m_.behavior(sub) || !store_.behavior(sub) || !is_active(sub))
+    graph.stack.clear();
+    for (std::size_t k = graph.children.size(); k-- > 0;) {
+        state::BehaviorRecord* sub = graph.children[k];
+        if ((sub->flags & bf::Active) == 0 || sub == &graph)
             continue;
-        modify_flags(sub, bf::Reserved0, 0);
-        stack.push_back(sub);
+        modify(*sub, bf::Reserved0, 0);
+        graph.stack.push_back(sub->id);
     }
 }
 
 // CKBehavior::FindNextBehaviorsToExecute (2.3).
-void Interpreter::find_next_behaviors(BehaviorId graph, BehaviorId beh) {
-    const program::Behavior* b = m_.behavior(beh);
-    if (!b)
-        return;
-    for (IoId out : b->outputs) {
-        const program::Io* o = m_.io(out);
-        if (!o || !io_active(out))
+void Interpreter::find_next_behaviors(state::BehaviorRecord& graph, const state::BehaviorRecord& beh) {
+    for (state::IoRecord* out : beh.outputs) {
+        if ((out->bits & of::IoActive) == 0)
             continue;
-        set_io_active(out, false);
-        for (LinkId l : o->links) {
-            const program::Link* link = m_.link(l);
-            state::LinkState* ls = store_.link(l);
-            if (!link || !ls)
-                continue;
-            ls->old_flags |= lf::TriggeredThisFrame;
+        out->bits &= ~of::IoActive;
+        for (state::LinkRecord* link : out->links) {
+            link->old_flags |= lf::TriggeredThisFrame;
             if (link->initial_delay != 0) {
-                queue_link(graph, l, *ls, link->initial_delay);
+                queue_link(graph, *link);
                 continue;
             }
-            const program::Io* target = m_.io(link->end);
-            if (!target)
+            if (!link->end)
                 continue;
-            set_io_active(link->end, true);
-            const BehaviorId next = target->owner;
-            if (!is_in(*target) || next == graph || !m_.behavior(next) || !store_.behavior(next))
+            switch_on(*link->end);
+            state::BehaviorRecord* next = link->end->owner;
+            if (!link->end->input || !next || next == &graph)
                 continue;
-            modify_flags(next, bf::Active, 0);
-            if ((state_flags(next) & bf::Reserved0) != 0)
-                continue;  // already queued: keeps its place
-            modify_flags(next, bf::Reserved0, 0);
-            insert_queued(graph, next, priority(m_, next));
+            const bool queued = (next->flags & bf::Reserved0) != 0;
+            modify(*next, bf::Active | bf::Reserved0, 0);
+            if (!queued)  // else it keeps its place
+                insert_queued(graph, next->id, next->entry->priority);
         }
     }
 }
 
 // The stack insertion of FindNextBehaviorsToExecute (2.3): above the first
 // entry, from the top, whose priority is <= `p`.
-void Interpreter::insert_queued(BehaviorId graph, BehaviorId b, std::int32_t p) {
-    std::vector<BehaviorId>& stack = store_.behavior(graph)->stack;
+void Interpreter::insert_queued(state::BehaviorState& graph, BehaviorId b, std::int32_t p) {
+    std::vector<BehaviorId>& stack = graph.stack;
     std::size_t pos = stack.size();
     while (pos > 0 && p < priority(m_, stack[pos - 1]))
         --pos;
@@ -256,17 +263,16 @@ void Interpreter::insert_queued(BehaviorId graph, BehaviorId b, std::int32_t p) 
 }
 
 // CKBehavior::CheckBehaviorActivity (2.5).
-void Interpreter::check_behavior_activity(BehaviorId graph) {
+void Interpreter::check_behavior_activity(state::BehaviorRecord& graph) {
     walk_delayed(graph);
-    state::BehaviorState& gs = *store_.behavior(graph);
-    modify_flags(graph, 0, bf::Active);
-    if (!gs.delayed.empty()) {
-        modify_flags(graph, bf::Active, 0);
+    if (!graph.delayed.empty()) {
+        modify(graph, bf::Active, 0);
         return;
     }
-    for (BehaviorId sub : m_.behavior(graph)->children) {
-        if (m_.behavior(sub) && (state_flags(sub) & (bf::Active | bf::WaitsForMessage)) != 0) {
-            modify_flags(graph, bf::Active, 0);
+    modify(graph, 0, bf::Active);  // before the children: a graph can be its own
+    for (const state::BehaviorRecord* sub : graph.children) {
+        if ((sub->flags & (bf::Active | bf::WaitsForMessage)) != 0) {
+            modify(graph, bf::Active, 0);
             return;
         }
     }
@@ -274,38 +280,37 @@ void Interpreter::check_behavior_activity(BehaviorId graph) {
     // descriptor: world state, not here.
 }
 
-// The delayed-list walk of CheckBehaviorActivity (2.5, 2.6): over a copy of
-// the list; the links still counting down replace it.
-void Interpreter::walk_delayed(BehaviorId graph) {
-    std::vector<LinkId> remaining;
-    const std::vector<LinkId> delayed = store_.behavior(graph)->delayed;
-    for (LinkId l : delayed) {
-        const program::Link* link = m_.link(l);
-        state::LinkState* ls = store_.link(l);
-        if (!link || !ls)
+// The delayed-list walk of CheckBehaviorActivity (2.5, 2.6): the links still
+// counting down stay, in order. Nothing in the walk adds to the list.
+void Interpreter::walk_delayed(state::BehaviorState& graph) {
+    std::vector<LinkId>& delayed = graph.delayed;
+    std::size_t remaining = 0;
+    for (std::size_t i = 0; i < delayed.size(); ++i) {
+        const LinkId l = delayed[i];
+        state::LinkRecord* link = store_.link(l);
+        if (!link)
             continue;
-        ls->old_flags |= lf::TriggeredThisFrame;
-        ls->countdown = static_cast<std::int16_t>(ls->countdown - 1);  // SetActivationDelay stores a short
-        if (ls->countdown > 0) {
-            remaining.push_back(l);
+        link->old_flags |= lf::TriggeredThisFrame;
+        link->countdown = static_cast<std::int16_t>(link->countdown - 1);  // SetActivationDelay stores a short
+        if (link->countdown > 0) {
+            delayed[remaining++] = l;
             continue;
         }
-        ls->countdown = 0;
-        ls->old_flags &= ~lf::InDelayedList;
-        const program::Io* target = m_.io(link->end);
-        if (!target)
+        link->countdown = 0;
+        link->old_flags &= ~lf::InDelayedList;
+        if (!link->end)
             continue;
         // No IN / OUT test here, and the owner goes active before the IO.
-        if (m_.behavior(target->owner))
-            modify_flags(target->owner, bf::Active, 0);
-        set_io_active(link->end, true);
+        if (link->end->owner)
+            modify(*link->end->owner, bf::Active, 0);
+        switch_on(*link->end);
     }
-    store_.behavior(graph)->delayed = std::move(remaining);
+    delayed.resize(remaining);
 }
 
-void SchedulerSteps::queue_link(BehaviorId graph, LinkId l, std::int16_t initial) {
-    if (state::LinkState* ls = interp_.store_.link(l))
-        interp_.queue_link(graph, l, *ls, initial);
+void SchedulerSteps::queue_link(BehaviorId graph, LinkId l) {
+    if (state::LinkRecord* link = interp_.store_.link(l))
+        interp::queue_link(*interp_.store_.behavior(graph), *link);
 }
 
 // --- activation -------------------------------------------------------------

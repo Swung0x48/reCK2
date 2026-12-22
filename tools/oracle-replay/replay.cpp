@@ -15,6 +15,7 @@
 
 #include "reck2/interp/interpreter.hpp"
 #include "reck2/interp/kernel.hpp"
+#include "reck2/lean/derive.hpp"
 #include "reck2/lean/signature.hpp"
 #include "reck2/program/flags.hpp"
 #include "reck2/program/program.hpp"
@@ -78,13 +79,16 @@ bool read_call_input(const std::vector<std::string_view>& parts, Call& c) {
 
 }  // namespace
 
-Replayer::Replayer(std::istream& in, Summary& s, std::size_t max_listed, RealKernels& real, std::ostream* log)
+Replayer::Replayer(std::istream& in, Summary& s, std::size_t max_listed, RealKernels& real, const Options& options)
     : in_(in),
       s_(s),
       max_listed_(max_listed),
       real_(real),
       vm_(real.vm()),
-      log_(log),
+      log_(options.log),
+      tier1_(options.tier1),
+      derive_(options.tier1 && !options.time),
+      paths_(options.tier1 ? options.paths : nullptr),
       kernel_([this](interp::BlockContext& ctx) { return timed_ ? timed_call(ctx) : on_call(ctx); }),
       hosts_{++vm_.last_host, ++vm_.last_host} {
     vm_.kernels.add_host(hosts_.replay, kernel_);
@@ -310,7 +314,7 @@ std::int32_t Replayer::timed_call(interp::BlockContext& ctx) {
 // writes that call's c lines and returns its return value.
 std::int32_t Replayer::on_call(interp::BlockContext& ctx) {
     if (log_ && rec_ && root_)
-        log_point("call", ctx.block());
+        log_point("call", ctx.block(), !lean::local_block(vm_.module, vm_.interp.values(), ctx.block()));
     if (diverged_ || !rec_ || !root_)
         return interp::block_result::Ok;
     const std::uint32_t num = ctx.block().index;
@@ -359,8 +363,22 @@ std::int32_t Replayer::on_call(interp::BlockContext& ctx) {
 // a problem (another behaviour's state bits). A local call's c lines must be
 // inside the block's reach (lean::may_change: its own flags by the bits the
 // line changes from the store's value, which is CK's before the call).
+// A call with a row first counts the operations it reaches (the census of
+// C6); one those operations make opaque is not a local call.
 void Replayer::check_signature(const Call& c, pg::BehaviorId block) {
     const lean::Signature* row = lean::signature_of(vm_.module, block);
+    if (row) {
+        for (const std::optional<pg::Guid>& g : lean::operations_reached(vm_.module, vm_.interp.values(), block)) {
+            if (g)
+                ++s_.operations[{g->d1, g->d2}];
+            else
+                ++s_.operations_untold;
+        }
+        if (!lean::local_block(vm_.module, vm_.interp.values(), block)) {
+            ++s_.opaque_by_operations;
+            row = nullptr;
+        }
+    }
     const auto call = [this] { return where(*rec_) + ": call " + std::to_string(cursor_); };
     if (const auto it = within_.find({rec_->seq, static_cast<std::int32_t>(cursor_)}); it != within_.end()) {
         for (std::size_t k = 0; k < Summary::FrameKindCount; ++k)
@@ -399,8 +417,9 @@ void Replayer::check_signature(const Call& c, pg::BehaviorId block) {
 // gave), item by item, each value as the file writes it (an opaque one as its
 // length: its bytes may hold heap addresses) with its length: one over the
 // parameter values and the items of `block` (none at the end), one over every
-// item.
-void Replayer::log_point(const char* what, pg::BehaviorId block) {
+// item, written only where the store is `complete` (not before a local call:
+// tier 1 holds the scheduler's writes back across it, lean-code.md section 14).
+void Replayer::log_point(const char* what, pg::BehaviorId block, bool complete) {
     std::uint64_t own = 0xcbf29ce484222325ull;
     std::uint64_t all = own;
     const auto add = [](std::uint64_t& h, const Bytes& value) {
@@ -422,8 +441,11 @@ void Replayer::log_point(const char* what, pg::BehaviorId block) {
             add(own, value);
     }
     char buf[128];
-    std::snprintf(buf, sizeof buf, "%lld\t%s\t%u\t%016llx\t%016llx\n", static_cast<long long>(rec_->seq), what,
-                  block.index, static_cast<unsigned long long>(own), static_cast<unsigned long long>(all));
+    char whole[24] = "-";
+    if (complete)
+        std::snprintf(whole, sizeof whole, "%016llx", static_cast<unsigned long long>(all));
+    std::snprintf(buf, sizeof buf, "%lld\t%s\t%u\t%016llx\t%s\n", static_cast<long long>(rec_->seq), what,
+                  block.index, static_cast<unsigned long long>(own), whole);
     *log_ << buf;
 }
 
@@ -527,7 +549,8 @@ void Replayer::release(RootState& rs) {
     hold(rs.walk_ids, rs.ref_ids, -1);
     vm_.store.sync(vm_.module);
     sync_handles();
-    vm_.tier1.drop_units();  // entries freed past the edit operations (lean-code.md section 6)
+    const pg::Ref root = rs.root;
+    vm_.tier1.drop_units({&root, 1});  // freed past the edit operations (lean-code.md section 6)
     rs.walk_ids.clear();
     rs.ref_ids.clear();
     rs.installed = false;
@@ -563,6 +586,7 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
     if (!writer.write(r.struct_lines, got, error)) {
         vm_.store.sync(vm_.module);  // a half-written module still gets its state
         sync_handles();
+        vm_.tier1.drop_units();  // which entries it wrote is not known (lean-code.md section 6)
         problem(head + error);
         return false;
     }
@@ -571,6 +595,13 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
     // objects in both keep their entries.
     hold(got.walk_ids, got.ref_ids, +1);
     hold(rs.walk_ids, rs.ref_ids, -1);
+    // Written past the edit operations, so no structure version moved: a
+    // placeholder taken over, or an entry of another root rewritten, keeps its
+    // version. The units that name a written entry go, this root's (before
+    // and after) among them (lean-code.md section 6).
+    std::vector<pg::Ref> written = got.entries;
+    written.push_back(rs.root);
+    vm_.tier1.drop_units(written);
     rs.walk_ids = got.walk_ids;
     rs.ref_ids = got.ref_ids;
     vm_.store.sync(vm_.module);
@@ -1088,20 +1119,41 @@ void Replayer::replay(Record& r, RootState& rs, const std::map<std::uint32_t, By
     divergence_.clear();
     real_differs_ = false;
     // Only the execution is timed: not loading the start before it, nor the
-    // log line and the comparison after it.
+    // log line and the comparison after it. On tier 1 the root's lowering is
+    // brought up to date first, timed or not, and timed apart.
     if (s_.times) {
         timed_ = &s_.times->roots[r.root];
         timed_->name = rs.name;
         ++timed_->executions;
     }
+    if (tier1_) {
+        const Clock::time_point lowering = timed_ ? Clock::now() : Clock::time_point();
+        vm_.tier1.lower_root(rs.root);
+        if (timed_)
+            timed_->lowering_ns +=
+                std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - lowering).count();
+    }
+    const lean::Counts before = vm_.tier1.counts();
     const Clock::time_point start = timed_ ? Clock::now() : Clock::time_point();
     const std::int32_t ret = vm_.interp.execute(rs.root);
     if (timed_) {
         timed_->total_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
         timed_ = nullptr;
     }
+    const bool on_paths = tier1_ && count_paths(r, before);
+    // The judge (judge.cpp) derives now, from the program the execution ran,
+    // and compares the start after x with the end the record gives.
+    const std::optional<lean::Ran> ran = derive_ ? vm_.tier1.take_ran() : std::nullopt;
+    if (derive_ && on_paths != ran.has_value())
+        problem(where(r) + ": the Runner's counts and the branches it kept disagree on paths throughout");
+    std::optional<lean::Derived> derived;
+    std::vector<Bytes> begin;
+    if (ran) {
+        derived = lean::derive(*ran, vm_.module, vm_.interp.values());
+        begin = rs.expected;
+    }
     if (log_)
-        log_point("end", {});
+        log_point("end", {}, true);
     rec_ = nullptr;
     root_ = nullptr;
 
@@ -1127,6 +1179,15 @@ void Replayer::replay(Record& r, RootState& rs, const std::map<std::uint32_t, By
     for (const Call& c : r.calls)
         ok = apply(rs.expected, c.changes) && ok;
     ok = apply(rs.expected, r.p) && ok;
+    const std::optional<Verdict> verdict = ran && ok ? judge(r, rs, begin, derived) : std::nullopt;
+    if (paths_) {
+        *paths_ << "exec\t" << r.seq << '\t' << r.root << '\t' << r.number << '\t' << (on_paths ? 1 : 0);
+        if (verdict)
+            *paths_ << '\t' << verdict->exact << '\t' << verdict->may << '\t' << verdict->rest << '\t'
+                    << verdict->violations << '\t' << verdict->tier0.reads << '\t' << verdict->tier0.writes << '\t'
+                    << verdict->path.reads << '\t' << verdict->path.writes;
+        *paths_ << '\n';
+    }
     if (!ok) {
         rs.known = false;
         rs.synced = false;
@@ -1168,6 +1229,49 @@ void Replayer::replay(Record& r, RootState& rs, const std::map<std::uint32_t, By
     } else {
         ++s_.same;
         rs.synced = true;
+    }
+}
+
+// What the Runner counted during one replayed execution, added to its root's
+// row: every graph Execute ran on a path to its end when the ones that did
+// are all there were.
+bool Replayer::count_paths(const Record& r, const lean::Counts& before) {
+    const lean::Counts& now = vm_.tier1.counts();
+    Summary::RootPaths& p = s_.paths[r.root];
+    lean::Counts& c = p.counts;
+    const auto add = [](std::uint64_t& to, std::uint64_t a, std::uint64_t b) { to += a - b; };
+    add(c.runs, now.runs, before.runs);
+    add(c.hand_backs, now.hand_backs, before.hand_backs);
+    add(c.not_run, now.not_run, before.not_run);
+    add(c.not_closed, now.not_closed, before.not_closed);
+    add(c.on_path, now.on_path, before.on_path);
+    for (std::size_t k = 0; k < lean::ExitKindCount; ++k)
+        add(c.exits[k], now.exits[k], before.exits[k]);
+    add(c.no_tree, now.no_tree, before.no_tree);
+    add(c.over_budget, now.over_budget, before.over_budget);
+    add(c.trees, now.trees, before.trees);
+    add(c.continued, now.continued, before.continued);
+    add(c.branch_guards, now.branch_guards, before.branch_guards);
+    add(c.given_up, now.given_up, before.given_up);
+    const std::uint64_t executes = now.runs + now.not_run - before.runs - before.not_run;
+    const bool on_paths = executes > 0 && now.on_path - before.on_path == executes;
+    ++p.executions;
+    p.on_paths += on_paths ? 1 : 0;
+    return on_paths;
+}
+
+// The path listing's end (Options::paths): a line per graph with trees.
+void Replayer::list_paths() {
+    if (!paths_)
+        return;
+    for (const lean::GraphPaths& g : vm_.tier1.paths()) {
+        int root = -1;
+        for (const auto& [n, rs] : roots_)
+            if (rs.installed && rs.root == g.root)
+                root = n;
+        const pg::Behavior* b = vm_.module.behavior(g.graph);
+        *paths_ << "graph\t" << root << '\t' << (b && b->name ? *b->name : std::string()) << '\t' << g.trees << '\t'
+                << g.branches << '\t' << g.branch_guards << '\n';
     }
 }
 
@@ -1219,11 +1323,6 @@ void Replayer::process_record(Record& r) {
         ++(r.rewrite ? s_.struct_rewrite : s_.struct_first);
         const std::optional<std::uint32_t> placeholder = placeholder_state(rs.id);
         install(r, it->first, rs);
-        // The block was written past the edit operations, so no structure
-        // version moved: a placeholder taken over, or an entry of another
-        // root rewritten, keeps its version (lean-code.md section 6). After
-        // install, so that its failures are covered too.
-        vm_.tier1.drop_units();
         rs.kinds.clear();
         rs.expected.clear();
         for (MirrorItem& item : r.mirror) {
@@ -1440,6 +1539,7 @@ void Replayer::run() {
     settle_within(std::nullopt);
     s_.vm_entries = vm_.module.entry_count();
     s_.vm_objects = vm_.objects.size();
+    list_paths();
 }
 
 Summary replay(std::istream& in, const Options& options, std::size_t max_listed) {
@@ -1458,19 +1558,66 @@ Summary replay(std::istream& in, const Options& options, std::size_t max_listed)
     for (const RealKernel& k : real.kernels())
         s.real.push_back({k.name, k.guid.d1, k.guid.d2, k.version});
     s.signed_calls.resize(lean::signatures().size());
-    if (options.tier1)
+    if (options.tier1) {
         real.vm().interp.set_tier1(&real.vm().tier1);
+        real.vm().tier1.set_force_exits(options.force_exits);
+        real.vm().tier1.set_derive(!options.time);
+        s.judge_off = options.time != nullptr;
+    }
     if (options.time) {
         s.times.emplace();
         Replayer::measure_clock(*s.times);
     }
-    Replayer(in, s, max_listed, real, options.log).run();
-    if (options.tier1)
+    Replayer(in, s, max_listed, real, options).run();
+    if (options.tier1) {
         s.lean = real.vm().tier1.counts();
+        s.forced_exits = real.vm().tier1.forced_exits();
+    }
     if (options.time)
         *options.time << format_times(s);
     return s;
 }
+
+namespace {
+
+// One root's judge counts added to another's.
+void add(Summary::Judged& to, const Summary::Judged& j) {
+    to.executions += j.executions;
+    to.not_derived += j.not_derived;
+    to.exact += j.exact;
+    to.may += j.may;
+    to.may_changed += j.may_changed;
+    to.rest += j.rest;
+    to.exact_wrong += j.exact_wrong;
+    to.rest_changed += j.rest_changed;
+    to.outside += j.outside;
+    to.params_may += j.params_may;
+    to.params_may_changed += j.params_may_changed;
+    to.params_rest += j.params_rest;
+    to.params_rest_changed += j.params_rest_changed;
+    to.tier0 += j.tier0;
+    to.path += j.path;
+}
+
+// The path counts of lean::Counts, for a lean: line.
+std::string path_counts(const lean::Counts& c) {
+    std::string exits;
+    for (std::size_t k = 0; k < lean::ExitKindCount; ++k)
+        exits += (k ? ", " : "") + std::string(lean::ExitKindNames[k]) + " " + std::to_string(c.exits[k]);
+    char buf[512];
+    std::snprintf(buf, sizeof buf,
+                  "graph Executes %llu (%llu of graphs not closed): %llu on a path to the end, exits (%s), %llu no "
+                  "tree (%llu over budget); built %llu trees, %llu continued branches with %llu branch-point "
+                  "guards, %llu given up",
+                  static_cast<unsigned long long>(c.runs + c.not_run), static_cast<unsigned long long>(c.not_closed),
+                  static_cast<unsigned long long>(c.on_path), exits.c_str(), static_cast<unsigned long long>(c.no_tree),
+                  static_cast<unsigned long long>(c.over_budget), static_cast<unsigned long long>(c.trees),
+                  static_cast<unsigned long long>(c.continued), static_cast<unsigned long long>(c.branch_guards),
+                  static_cast<unsigned long long>(c.given_up));
+    return buf;
+}
+
+}  // namespace
 
 std::string format(const Summary& s) {
     if (s.refused)
@@ -1677,6 +1824,56 @@ std::string format(const Summary& s) {
                       std::to_string(n[Summary::FrameSend]) + "/" + std::to_string(n[Summary::FrameObjnext]);
         }
         line("lean: frame lines with in= a record (flag/send/objnext) by where they fell: %s", within.c_str());
+        std::uint64_t reaches = 0;
+        for (const auto& [g, n] : s.operations)
+            reaches += n;
+        line("lean: operations reached by calls with a row: %llu distinct, %llu reaches, %llu not told; %llu calls "
+             "with a row opaque by the operations they reach",
+             ull(s.operations.size()), ull(reaches), ull(s.operations_untold), ull(s.opaque_by_operations));
+        for (const auto& [g, n] : s.operations)
+            line("lean: operation %08x:%08x reached %llu times%s", g.first, g.second, ull(n),
+                 lean::reads_script_state({g.first, g.second}) ? " (reads behaviour or script state)" : "");
+        line("lean: paths: %s", path_counts(c).c_str());
+        std::uint64_t executions = 0;
+        std::uint64_t on_paths = 0;
+        for (const auto& [n, p] : s.paths) {
+            executions += p.executions;
+            on_paths += p.on_paths;
+        }
+        line("lean: paths: %llu of %llu replayed executions ran every graph Execute on a path to its end; budget %u "
+             "branches per graph; forced exits taken at %llu of %llu test exits",
+             ull(on_paths), ull(executions), lean::BranchBudget, ull(s.forced_exits.first), ull(s.forced_exits.second));
+        for (const auto& [n, p] : s.paths)
+            line("lean: paths of root %d: %llu executions, %llu on paths throughout; %s", n, ull(p.executions),
+                 ull(p.on_paths), path_counts(p.counts).c_str());
+        if (s.judge_off) {
+            out += "lean: judge: off (the time table is on)\n";
+        } else {
+            Summary::Judged all;
+            for (const auto& [n, j] : s.judged)
+                add(all, j);
+            line("lean: judge: %llu executions judged (every graph Execute on a path to its end), %llu not derived; "
+                 "scheduler slots exact %llu (ending otherwise %llu), may %llu (changed %llu), rest %llu (changed %llu), "
+                 "%llu derived slots not in the mirror",
+                 ull(all.executions), ull(all.not_derived), ull(all.exact), ull(all.exact_wrong), ull(all.may),
+                 ull(all.may_changed), ull(all.rest), ull(all.rest_changed), ull(all.outside));
+            line("lean: judge: parameter items may %llu (changed %llu), rest %llu (changed %llu); scheduler state "
+                 "reads/writes: tier 0 %llu/%llu, paths %llu/%llu",
+                 ull(all.params_may), ull(all.params_may_changed), ull(all.params_rest), ull(all.params_rest_changed),
+                 ull(all.tier0.reads), ull(all.tier0.writes), ull(all.path.reads), ull(all.path.writes));
+            for (const auto& [n, j] : s.judged) {
+                std::string sizes;
+                for (const auto& [k, count] : j.sizes)
+                    sizes += (sizes.empty() ? "" : ", ") + std::to_string(k[0]) + "/" + std::to_string(k[1]) + "/" +
+                             std::to_string(k[2]) + " x" + std::to_string(count);
+                out += "lean: judge of root " + std::to_string(n) + ": " + std::to_string(j.executions) +
+                       " executions; exact/may/rest slots per execution: " + sizes + "; violations " +
+                       std::to_string(j.exact_wrong + j.rest_changed + j.outside + j.params_rest_changed) +
+                       "; scheduler state reads/writes: tier 0 " + std::to_string(j.tier0.reads) + "/" +
+                       std::to_string(j.tier0.writes) + ", paths " + std::to_string(j.path.reads) + "/" +
+                       std::to_string(j.path.writes) + '\n';
+            }
+        }
     }
     for (const std::string& p : s.problems)
         out += "problem: " + p + '\n';
