@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <type_traits>
 #include <utility>
@@ -58,6 +59,22 @@ void put_state(S& to, const S& from) {
     }
 }
 
+// Writes a field of a record's program part; whether it held another value.
+template <typename T>
+bool put(T& field, T value) {
+    if (field == value)
+        return false;
+    field = value;
+    return true;
+}
+
+// CKBehavior::Execute looks at USEFUNCTION first, then for graph data.
+Runs runs_as(const program::Behavior& b) {
+    if ((b.flags & program::behavior_flags::UseFunction) != 0)
+        return Runs::Block;
+    return b.kind == program::BehaviorKind::Graph ? Runs::Graph : Runs::Nothing;
+}
+
 }  // namespace
 
 template <typename Self, typename F>
@@ -107,6 +124,7 @@ bool Store::operator==(const Store& o) const {
 // calls SetAsMyselfParameter(TRUE), which writes its owner's CK_ID. Only a
 // local has that meaning; on an output the bit is just a flag.
 void Store::sync(const Module& m, const ParamInit& init) {
+    std::vector<const void*> changed;
     slots_.resize(m.entry_count());
     for (std::uint32_t i = 0; i < m.entry_count(); ++i) {
         const program::Ref e = m.entry(i);
@@ -115,7 +133,10 @@ void Store::sync(const Module& m, const ParamInit& init) {
         const std::uint32_t generation = kind == Kind::Prototype ? 0 : e.generation;
         if (s.generation == generation)
             continue;
-        visit(*this, s, [](auto& pool, auto* state) { pool.remove(state); });  // freed: its state goes with it
+        visit(*this, s, [&changed](auto& pool, auto* state) {  // freed: its state goes with it
+            pool.remove(state);
+            changed.push_back(state);
+        });
         s = {generation == 0 ? Kind::Prototype : kind, generation, nullptr};
         visit(*this, s, [&s](auto& pool, auto* none) { s.state = pool.add(std::remove_pointer_t<decltype(none)>{}); });
         if (kind != Kind::Param)
@@ -128,42 +149,66 @@ void Store::sync(const Module& m, const ParamInit& init) {
             put_myself_id(m, p, value);
     }
 
-    fill_records(m);
+    fill_records(m, changed);
     std::erase_if(roots_, [&m](program::BehaviorId r) { return !m.behavior(r); });
+    if (!listener_ || changed.empty())
+        return;
+    std::sort(changed.begin(), changed.end(), std::less<>());
+    changed.erase(std::unique(changed.begin(), changed.end()), changed.end());
+    listener_->changed(changed);
 }
 
+// Whether the list was another one.
 template <typename R, typename Id>
-void Store::fill(std::vector<R*>& records, const std::vector<Id>& ids) {
-    records.clear();
-    for (const Id id : ids)
-        if (R* r = find<R>(id))
-            records.push_back(r);
+bool Store::fill(std::vector<R*>& records, const std::vector<Id>& ids) {
+    bool other = false;
+    std::size_t n = 0;
+    for (const Id id : ids) {
+        R* const r = find<R>(id);
+        if (!r)
+            continue;
+        if (n == records.size())
+            records.push_back(nullptr);
+        other |= put(records[n++], r);
+    }
+    other |= n != records.size();
+    records.resize(n);
+    return other;
 }
 
 // Every record, not only the new ones: an edit changes the lists and ends of
-// entries that stay.
-void Store::fill_records(const Module& m) {
+// entries that stay. A record whose program part changes goes into `changed`.
+void Store::fill_records(const Module& m, std::vector<const void*>& changed) {
     for (std::uint32_t i = 0; i < slots_.size(); ++i) {
         const program::Ref e = m.entry(i);
+        bool other = false;
         if (BehaviorRecord* b = find<BehaviorRecord>(e)) {
-            b->id = m.as_behavior(e);
-            b->entry = m.behavior(b->id);
-            fill(b->outputs, b->entry->outputs);
-            fill(b->links, b->entry->links);
-            fill(b->children, b->entry->children);
+            const program::Behavior& entry = *m.behavior(m.as_behavior(e));
+            const Runs runs = runs_as(entry);
+            other |= put(b->id, m.as_behavior(e));
+            other |= put(b->runs, runs);
+            other |= put(b->priority, entry.priority);
+            other |= put(b->function, entry.kind == program::BehaviorKind::Function && runs == Runs::Block
+                                          ? entry.function
+                                          : program::Kernel{});
+            other |= fill(b->outputs, entry.outputs);
+            other |= fill(b->links, entry.links);
+            other |= fill(b->children, entry.children);
         } else if (IoRecord* io = find<IoRecord>(e)) {
             const program::Io& entry = *m.io(m.as_io(e));
-            io->input =
-                (entry.object_flags & program::object_flags::IoTypeMask) == program::object_flags::IoIn;
-            io->owner = find<BehaviorRecord>(entry.owner);
-            fill(io->links, entry.links);
+            other |= put(io->input,
+                         (entry.object_flags & program::object_flags::IoTypeMask) == program::object_flags::IoIn);
+            other |= put(io->owner, find<BehaviorRecord>(entry.owner));
+            other |= fill(io->links, entry.links);
         } else if (LinkRecord* l = find<LinkRecord>(e)) {
-            l->id = m.as_link(e);
-            const program::Link& entry = *m.link(l->id);
-            l->initial_delay = entry.initial_delay;
-            l->start = find<IoRecord>(entry.start);
-            l->end = find<IoRecord>(entry.end);
+            const program::Link& entry = *m.link(m.as_link(e));
+            other |= put(l->id, m.as_link(e));
+            other |= put(l->initial_delay, entry.initial_delay);
+            other |= put(l->start, find<IoRecord>(entry.start));
+            other |= put(l->end, find<IoRecord>(entry.end));
         }
+        if (other)
+            changed.push_back(slots_[i].state);
     }
 }
 
@@ -176,6 +221,8 @@ bool Store::add_script(const Module& m, program::BehaviorId root, const ParamIni
         return false;
     roots_.push_back(root);
     sync(m, init);
+    if (listener_)
+        listener_->added(root);
     return true;
 }
 

@@ -32,11 +32,12 @@ add_library(reck2
     src/interp/interpreter.cpp
     src/interp/kernel.cpp
     src/interp/manager.cpp
-    src/lean/derive.cpp
-    src/lean/lower.cpp
-    src/lean/path.cpp
-    src/lean/runner.cpp
+    src/lean/cache.cpp
+    src/lean/compile.cpp
+    src/lean/driver.cpp
+    src/lean/executor.cpp
     src/lean/signatures.cpp
+    src/lean/source.cpp
     src/lean/text.cpp
     src/program/classes.cpp
     src/program/edit.cpp
@@ -65,6 +66,11 @@ if(NOT RECK2_SORT IN_LIST RECK2_SORT_VALUES)
 endif()
 target_compile_definitions(reck2 PUBLIC RECK2_SORT="${RECK2_SORT}")
 target_link_libraries(reck2 PRIVATE reck2_warnings)
+
+# The reference interpreter, which walks the graphs: what lean code is compared
+# with. Only tests and the replay's reference run link it.
+add_library(reck2_reference STATIC src/reference/graph_interpreter.cpp)
+target_link_libraries(reck2_reference PUBLIC reck2 PRIVATE reck2_warnings)
 
 # The CK handle layer (docs/impl/n1-handles.md H3): built only when asked for,
 # because it needs outside inputs (src/ck/CMakeLists.txt). With the option off

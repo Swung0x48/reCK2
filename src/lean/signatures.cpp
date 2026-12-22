@@ -9,9 +9,9 @@
 // render callbacks, messages it reads) does not count (definition 2).
 // Operations a call reaches (Op's bound operation, and those behind any
 // row's PARAMOP input sources) count by the operation table below: a call
-// reaching one of its operations, an operation that cannot be told or one
-// whose edits the root's version does not show is opaque (local_block). The
-// other operation functions were not each read.
+// reaching one of its operations, an operation that cannot be told or one of
+// another root is opaque (local_block). The other operation functions were not
+// each read.
 
 #include "reck2/lean/signature.hpp"
 

@@ -5,6 +5,8 @@
 #include <vector>
 
 #include "reck2/interp/interpreter.hpp"
+#include "reck2/lean/cache.hpp"
+#include "reck2/lean/driver.hpp"
 #include "reck2/program/classes.hpp"
 #include "reck2/program/edit.hpp"
 #include "reck2/program/flags.hpp"
@@ -433,8 +435,10 @@ int main() {
                   RECK2_CHECK(t, (*items)[6].value == cat(cat(u32(1), u32(0xFFFFFFFF)), u32(0)));
 
                   const reck2::value::TypeRegistry reg;
-                  const reck2::interp::KernelRegistry kernels;
+                  reck2::interp::KernelRegistry kernels;
                   reck2::interp::Interpreter in(e.m, store, reg, kernels);
+                  reck2::lean::Cache cache;
+                  const reck2::lean::Driver lean(in, cache);
                   in.execute(e.g);  // CheckBehaviorActivity at the end
                   RECK2_CHECK(t, store.behavior(e.g)->delayed.empty());
               });

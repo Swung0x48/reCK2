@@ -22,6 +22,7 @@
 #include "real_kernels.hpp"
 #include "reck2/interp/interpreter.hpp"
 #include "reck2/interp/kernel.hpp"
+#include "reck2/lean/cache.hpp"
 #include "reck2/program/program.hpp"
 #include "reck2/state/mirror.hpp"
 #include "reck2/value/values.hpp"
@@ -186,16 +187,8 @@ private:
     std::int32_t timed_call(interp::BlockContext& ctx);
     std::int32_t on_call(interp::BlockContext& ctx);
     void check_signature(const Call& c, program::BehaviorId block);
-    void log_point(const char* what, program::BehaviorId block, bool complete);
-    bool count_paths(const Record& r, const lean::Counts& before);
-    // judge.cpp: a judged record's slots by class, its violations, the accesses.
-    struct Verdict {
-        std::uint64_t exact = 0, may = 0, rest = 0, violations = 0;
-        lean::Accesses tier0, path;
-    };
-    std::optional<Verdict> judge(const Record& r, const RootState& rs, const std::vector<Bytes>& begin,
-                                 const std::optional<lean::Derived>& d);
-    void list_paths();
+    void log_point(const char* what, program::BehaviorId block);
+    void time_compiling(const RootState& rs);
     std::string where(const Record& r) const;
 
     // real.cpp
@@ -244,9 +237,6 @@ private:
     RealKernels& real_;
     vm::Vm& vm_;  // real_'s
     std::ostream* log_;  // the safe-point log (Options::log), or none
-    bool tier1_;         // Options::tier1
-    bool derive_;        // tier 1 and no time table: the judge runs (Summary::judge_off)
-    std::ostream* paths_;  // the path listing (Options::paths), or none
     interp::KernelFn kernel_;
     Hosts hosts_;
     std::map<std::pair<std::uint32_t, std::uint32_t>, Loaded> loaded_;  // by entry (index, generation)
@@ -314,6 +304,7 @@ private:
     std::string divergence_;
     bool real_differs_ = false;  // a real call of this record differed from it
     const Call* playing_ = nullptr;  // the real call in progress, whose c lines the playback operations write
+    lean::Cache timed_cache_;  // of time_compiling alone
     Times::Root* timed_ = nullptr;  // its root's row while its execution is timed
 };
 

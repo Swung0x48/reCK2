@@ -1,4 +1,4 @@
-// Tier 0 scheduler, one case per subsection of docs/notes/ck-scheduling.md
+// The scheduler on lean code, one case per subsection of docs/notes/ck-scheduling.md
 // section 2 (named in each case), plus activation and reset (1.4). The graphs
 // are built with the low-level constructors, so children keep the order they
 // are added in; toy kernels log the block's name when they run.
@@ -11,6 +11,8 @@
 
 #include "reck2/interp/interpreter.hpp"
 #include "reck2/interp/kernel.hpp"
+#include "reck2/lean/cache.hpp"
+#include "reck2/lean/driver.hpp"
 #include "reck2/interp/manager.hpp"
 #include "reck2/program/edit.hpp"
 #include "reck2/program/flags.hpp"
@@ -47,6 +49,8 @@ struct Vm {
     TypeRegistry types;
     KernelRegistry kernels;
     std::optional<Interpreter> interp;
+    reck2::lean::Cache cache;
+    std::optional<reck2::lean::Driver> lean;
     std::vector<std::string> log;
     PrototypeId toy = m.add_prototype(ToyGuid, 1);
     BehaviorId script;
@@ -85,8 +89,13 @@ struct Vm {
     // goes active), as a scene start does.
     Interpreter& start() {
         store.add_script(m, script);
+        make_interpreter().activate(script, true, true);
+        return *interp;
+    }
+
+    Interpreter& make_interpreter() {
         interp.emplace(m, store, types, kernels);
-        interp->activate(script, true, true);
+        lean.emplace(*interp, cache);
         return *interp;
     }
 
@@ -295,7 +304,7 @@ int main() {
                       vm.link(vm.script, vm.in(vm.script), vm.in(a));
                       vm.link(vm.script, vm.out(a), vm.in(b), 3);
                       vm.store.add_script(vm.m, vm.script);
-                      vm.interp.emplace(vm.m, vm.store, vm.types, vm.kernels);
+                      vm.make_interpreter();
                       // Started without a reset: the countdown is still 1.
                       *vm.store.io(vm.in(vm.script)) |= object_flags::IoActive;
                       vm.store.behavior(vm.script)->flags |= bf::Active;
@@ -419,8 +428,7 @@ int main() {
                   const BehaviorId a = vm.block(vm.script, "A", 0, 0, pass);
                   vm.link(vm.script, vm.in(vm.script), vm.in(a));
                   vm.store.add_script(vm.m, vm.script);
-                  vm.interp.emplace(vm.m, vm.store, vm.types, vm.kernels);
-                  Interpreter& in = *vm.interp;
+                  Interpreter& in = vm.make_interpreter();
                   in.request_activation(vm.script, true, true);
                   RECK2_CHECK(t, vm.flags(vm.script) == (bf::ActivateNextFrame | bf::ResetNextFrame));
                   in.apply_next_frame(vm.script);
@@ -497,7 +505,7 @@ int main() {
                   vm.m.behavior_mut(idle)->flags |= bf::Script;
                   vm.store.add_script(vm.m, vm.script);
                   vm.store.add_script(vm.m, idle);
-                  vm.interp.emplace(vm.m, vm.store, vm.types, vm.kernels);
+                  vm.make_interpreter();
                   BehaviorManager manager(*vm.interp);
                   manager.set_priority(10, 0);  // the script's owner
                   manager.set_scripts(10, {vm.script});
