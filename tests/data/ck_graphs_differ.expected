@@ -1,0 +1,108 @@
+case remove-later-script
+ frame 1
+  run A[0] B[0] C[0]
+  flags X=atel A=ael Y=atel B=ael Z=atel C=ael
+  links L1=0/0t L2=0/0t L3=0/0t
+  manager O
+  scene X Y Z
+ frame 2
+  run A[] C[]
+  flags X=atel A=ael Y=atl B=al Z=atel C=ael
+  links L1=0/0 L2=0/0t L3=0/0
+  manager O
+  scene X Z
+ frame 3
+  run A[] B[] C[]
+  flags X=atel A=ael Y=atel B=ael Z=atel C=ael
+  links L1=0/0 L2=0/0 L3=0/0
+  manager O
+  scene X Z
+ frame 4
+  run A[] B[] C[]
+  flags X=atel A=ael Y=atel B=ael Z=atel C=ael
+  links L1=0/0 L2=0/0 L3=0/0
+  manager O
+  scene X Z
+case remove-all-scripts
+ frame 1
+  run A[0] B[0] C[0]
+  flags X=atel A=ael Y=atel B=ael Z=atel C=ael
+  links L1=0/0t L2=0/0t L3=0/0t
+  manager O P
+  scene X Y Z
+ frame 2
+  run A[] C[]
+  flags X=atel A=ael Y=atl B=al Z=atel C=ael
+  links L1=0/0 L2=0/0t L3=0/0
+  manager O P
+  scene Z
+ frame 3
+  run C[]
+  flags X=atl A=al Y=atl B=al Z=atel C=ael
+  links L1=0/0 L2=0/0t L3=0/0
+  manager O P
+  scene Z
+case start-stop-cancel
+ frame 1
+  run B[0]
+  flags S=tl A=l T=atel B=ael
+  on S.in0
+  links L1=0/0 L2=0/0t
+  manager P O
+  scene T
+ frame 2
+  run B[]
+  flags S=tl A=l T=atel B=ael
+  on S.in0
+  links L1=0/0 L2=0/0
+  manager P
+  scene T
+ frame 3
+  run A[0] B[]
+  flags S=atel A=ael T=atel B=ael
+  links L1=0/0t L2=0/0
+  manager O P
+  scene T
+ frame 4
+  run A[] B[]
+  flags S=atel A=ael T=atel B=ael
+  links L1=0/0 L2=0/0
+  manager O P
+  scene T
+ frame 5
+  run A[] B[]
+  flags S=atel A=ael T=atel B=ael
+  links L1=0/0 L2=0/0
+  manager O P
+  scene T
+case stop-start-cancel
+ frame 1
+  run B[0] A[0]
+  flags S=tel A=el T=atel B=ael
+  links L1=0/0t L2=0/0t
+  manager P O
+  scene T
+ frame 2
+  run B[]
+  flags S=tl A=l T=atel B=ael
+  links L1=0/0t L2=0/0
+  manager P O
+  scene T
+ frame 3
+  run B[]
+  flags S=tl A=l T=atel B=ael
+  links L1=0/0t L2=0/0
+  manager P
+  scene T
+ frame 4
+  run A[0] B[]
+  flags S=tel A=el T=atel B=ael
+  links L1=0/0t L2=0/0
+  manager O P
+  scene T
+ frame 5
+  run B[]
+  flags S=tl A=l T=atel B=ael
+  links L1=0/0t L2=0/0
+  manager O P
+  scene T
