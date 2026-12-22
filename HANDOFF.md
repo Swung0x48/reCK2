@@ -13,6 +13,8 @@
 | 实际脚本时间，我们（第 1 步之后） | 432 | 450 | 1218 |
 | 实际脚本时间，我们（第 1b 步之后，另一场） | 330 | 386 | 968 |
 
+第 2 步的手写帧是实验，默认关，不在上表里：同一场里它把等价的玩法脚本从 80.0 / 97.3 / 316.4 降到 45.2 / 52.5 / 201.0（[`script-step2.md`](docs/measurements/script-step2.md)）。
+
 **两条管着做法的规则（用户 2026-12-22）：** 只有编译出来的精简码能执行，图只是源代码，产品里没有图解释器；执行时不核对假设，谁会打破假设谁通知。全文在设计 §2，步骤、开关和要用户定的问题在 [`script-goal.md`](docs/impl/script-goal.md)。
 
 脚本状态的保存、恢复、比较，以及作为脚本引擎装进 BallanceMMO、TAS Studio 和 TAS 播放器，也在这一阶段内（用户随后补充：“另外快照和接入不也是脚本的范畴内么”）。
@@ -39,7 +41,7 @@
 | N0 普查 | 做完 | [`docs/measurements/n0/`](docs/measurements/n0/README.md) |
 | N1 核心库、参照解释器（旧称第 0 层） | 做完，以后只在测试里用 | [`n1-core.md`](docs/impl/n1-core.md) |
 | N1 CK API 的把手层，19 种积木块真跑 | 做完 | [`n1-handles.md`](docs/impl/n1-handles.md) |
-| **现在做的：脚本部分追平 ballance-tas** | 第 1 步（空块）和第 1b 步（加分球记住旋转矩阵）做完；第 2 步（手写 Gameplay_Ingame 的帧）正在做；其余是计划 | [`script-goal.md`](docs/impl/script-goal.md) |
+| **现在做的：脚本部分追平 ballance-tas** | 第 1 步（空块）和第 1b 步（加分球记住旋转矩阵）做完；第 2 步（手写 Gameplay_Ingame 的帧）做完，结论是照计划走，它是实验，默认关，源码只在本机；下一步是第 3 步，其余是计划 | [`script-goal.md`](docs/impl/script-goal.md)；生成器要照着做的帧 [`compiled-frame.md`](docs/impl/compiled-frame.md) |
 | doyaGu 已有什么、怎么用 | 查完（只读代码） | [`upstream.md`](docs/impl/upstream.md) |
 | N2 世界状态 | W1、W3–W7 做完，只有手写测试；W0、W2、W8–W15 没做 | [`n2-world.md`](docs/impl/n2-world.md) |
 | N3 精简码（旧称第 1 层） | C0–C7 和速度基准做完，默认关闭；C8 归到 `script-goal.md` 第 4 步 | [`n3-compile.md`](docs/impl/n3-compile.md) |
@@ -136,7 +138,7 @@ flowchart TB
 
 ## 7. 还开着的问题
 
-**等用户回答的：** `script-goal.md` 第 8 节的六个问题；另外，要不要一个链 Ballanced 的“金标准工具”（`n2-world.md`“要用户定的”第 4 条）。没有回答时不做。
+**等用户回答的：** `script-goal.md` 第 8 节的七个问题；另外，要不要一个链 Ballanced 的“金标准工具”（`n2-world.md`“要用户定的”第 4 条）。没有回答时不做。
 
 **技术上没定的：**
 - JIT 后端选哪个：候选都没核实过平台支持。
