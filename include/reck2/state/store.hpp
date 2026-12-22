@@ -167,6 +167,8 @@ using ParamInit = std::function<InitialValue(program::ParamId, const program::Pa
 // address may come back as another entry's record.
 class ChangeListener {
 public:
+    // Store::add_script registered `script`.
+    virtual void added(program::BehaviorId script) = 0;
     // `records`, sorted by address, once each. Called at the end of a sync that
     // changed anything.
     virtual void changed(std::span<const void* const> records) = 0;

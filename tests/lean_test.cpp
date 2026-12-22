@@ -18,9 +18,11 @@
 
 #include "reck2/interp/interpreter.hpp"
 #include "reck2/interp/kernel.hpp"
+#include "reck2/interp/manager.hpp"
 #include "reck2/lean/cache.hpp"
 #include "reck2/lean/code.hpp"
 #include "reck2/lean/driver.hpp"
+#include "reck2/lean/executor.hpp"
 #include "reck2/lean/signature.hpp"
 #include "reck2/lean/source.hpp"
 #include "reck2/program/edit.hpp"
@@ -476,6 +478,34 @@ int main() {
                   RECK2_CHECK(t, c.stops == 2 && c.taken_out >= 1);
               });
 
+    suite.run("a kernel destroys the sub-graph it runs in, and later the script itself: each Execute ends there",
+              [](reck2::test::Suite& t) {
+                  const Counts c = compare(
+                      t,
+                      [](World& w) {
+                          const auto kill = [&w](BehaviorId g) {
+                              const Ref gone[] = {g};
+                              destroy(w.m, gone, true);
+                              w.store.sync(w.m);
+                          };
+                          const BehaviorId s = w.graph(w.script, "S");
+                          const BehaviorId k = w.block(s, "K", 0, 0, [kill, s](BlockContext&) {
+                              kill(s);
+                              return block_result::Ok;
+                          });
+                          const BehaviorId a = w.block(w.script, "A", 0, 0, [&w, kill](BlockContext&) {
+                              if (++w.runs == 2)
+                                  kill(w.script);
+                              return block_result::ActivateNextFrame;
+                          });
+                          w.link(w.script, w.in(w.script), w.in(s));
+                          w.link(w.script, w.in(w.script), w.in(a));
+                          w.link(s, w.in(s), w.in(k));
+                      },
+                      3);
+                  RECK2_CHECK(t, c.stops == 3);
+              });
+
     suite.run("a sub-graph's link from its output to its input is in the output's list, which the parent walks too",
               [](reck2::test::Suite& t) {
                   const Counts c = compare(
@@ -654,21 +684,27 @@ int main() {
         const BehaviorId a = small(w);
         w.lean.emplace(w.interp, w.cache);
         w.start();
-        w.interp.prepare({&w.script, 1});
+        BehaviorManager manager(w.interp);
+        manager.begin_pass(0.0f);
         RECK2_CHECK(t, w.cache.compiles() == 1 && w.lean->counts().batch == 1);
         for (int f = 0; f < 5; ++f)
             w.frame(f);
         const Counts& c = w.lean->counts();
         RECK2_CHECK(t, c.executes == 5 && c.on_the_spot == 0 && c.stops == 0 && w.cache.compiles() == 1);
-        // Two notices, the second of something the script does not use.
+        // Two notices, the second of something the script does not use, which
+        // does not bring its code back.
         set_priority(w.m, a, 7);
         w.store.sync(w.m);
-        const BehaviorId far = w.m.add_graph({}, "Far");
+        w.m.add_graph({}, "Far");
         w.store.sync(w.m);
-        w.interp.prepare({&far, 1});
-        RECK2_CHECK(t, c.taken_out == 1);
         w.frame(5);
-        RECK2_CHECK(t, c.on_the_spot == 1 && w.cache.compiles() == 3);
+        RECK2_CHECK(t, c.taken_out == 1 && c.on_the_spot == 1 && w.cache.compiles() == 2);
+        // The next one is made before the pass.
+        set_priority(w.m, a, 8);
+        w.store.sync(w.m);
+        manager.begin_pass(0.0f);
+        w.frame(6);
+        RECK2_CHECK(t, c.batch == 2 && c.on_the_spot == 1 && w.cache.compiles() == 3);
     });
 
     suite.run("every program fact in the records, changed alone, takes the code out", [&small](reck2::test::Suite& t) {
@@ -695,7 +731,7 @@ int main() {
             w.lean.emplace(w.interp, w.cache);
             w.lean->set_check(true);
             w.start();
-            w.interp.prepare({&w.script, 1});
+            w.interp.prepare();
             edit(w, a);
             w.store.sync(w.m);
             const bool told = w.lean->counts().taken_out == 1;
@@ -712,9 +748,12 @@ int main() {
         World w;
         small(reference);
         small(w);
+        for (World* x : {&reference, &w})
+            x->start();
         // An entry for "the script's input is on, nothing is active", which
         // leaves with A on the stack, in place of the scan.
-        Compiled made{source(w), {}};
+        Reading r = read(w.m, *w.store.behavior(w.script), {}, {});
+        Compiled made{std::move(r.source), {}};
         made.code = compile(made.source);
         const Source::Behavior& script = made.source.behaviors[0];
         const Source::Link& in = made.source.links[script.links[0]];
@@ -726,13 +765,17 @@ int main() {
                                Instr{Op::FlagSet, 0, a, bf::Active | bf::Reserved0}, Instr{Op::StackClear, 0, 0, 0},
                                Instr{Op::Push, 0, a, 0}, Instr{Op::Branch, 0, p.loop, 0}})
             made.code.code.push_back(i);
-        w.cache.put(std::move(made));
-        w.lean.emplace(w.interp, w.cache);
-        for (World* x : {&reference, &w}) {
-            x->start();
-            x->frame(0);
-        }
-        RECK2_CHECK(t, w.cache.hits() == 1 && w.cache.compiles() == 0 && w.lean->counts().stops == 0);
+        struct OneInstance final : GraphExecutor {
+            Executor executor;
+            Instance instance;
+            OneInstance(Interpreter& interp, Instance in) : executor(interp), instance(std::move(in)) {}
+            std::int32_t execute_graph(reck2::state::BehaviorRecord& graph) override {
+                executor.start(instance, graph);
+                return executor.run(0) ? executor.result() : block_result::GenericError;
+            }
+        } optimised(w.interp, link(std::make_shared<const Compiled>(std::move(made)), std::move(r.records), w.interp));
+        w.interp.set_graph_executor(&optimised);
+        RECK2_CHECK(t, reference.frame(0) == w.frame(0));
         RECK2_CHECK(t, w.log == reference.log && w.log.size() == 3 && w.store == reference.store);
     });
 
@@ -758,8 +801,8 @@ int main() {
         RECK2_CHECK(t, w.lean->counts().disagreements > 1);
     });
 
-    // The signature table and the reach of a local
-    // call (lean-code.md section 11), which C3's replay check uses.
+    // The signature table and the reach of a local call (lean-code.md section
+    // 11), which the replay's check uses.
     suite.run("a local call reaches the block's own part, the operations its inputs read and the destinations of "
               "what it writes; a row covers its prototype's own function at its version only",
               [](reck2::test::Suite& t) {
@@ -804,10 +847,9 @@ int main() {
                   RECK2_CHECK(t, reck2::lean::signature_of(w.m, b) == nullptr);
               });
 
-    // The read side of the signatures (C6): a call
-    // reaching an operation of the operation table is opaque, whatever its
-    // row; so is an Op whose operation cannot be told, and a call that reads
-    // through another root's entries.
+    // The read side of the signatures: a call reaching an operation of the
+    // operation table is opaque, whatever its row; so is an Op whose operation
+    // cannot be told, and a call that reads through another root's entries.
     suite.run("a call that reaches an operation reading script state is opaque; an Op runs the operation its GUID "
               "locals name",
               [](reck2::test::Suite& t) {

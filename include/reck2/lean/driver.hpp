@@ -6,23 +6,23 @@
 //
 // A graph Execute from outside (a script by its host, any graph by a kernel)
 // runs the instance installed for that graph; its sub-graphs run inside the
-// same instance. Without an instance the driver makes one there and then;
-// prepare() makes them for a batch of scripts before their phase.
+// same instance. The driver notes the scripts the store registers and the
+// graphs whose instance goes, and prepare() makes theirs in a batch before a
+// script phase. A graph that still has none is given one there and then.
 //
 // Nothing asks at run time whether an instance is still right. The state
 // store says when a record's program part changes or a record goes
 // (state::ChangeListener), and that takes effect at once: every instance that
 // uses the record is taken out, so the graph has none until the driver makes
-// it anew, and every Execute in progress on such an instance gets the
-// driver as its continuation. Both only ever go that way; only the driver
-// turns them back, by installing. The Execute then goes on in code of the
-// graph as it is now, at the same place.
+// it anew, and every Execute in progress on such an instance gets the driver
+// as its continuation. Both only ever go that way; only the driver turns them
+// back, by installing. The Execute then goes on in code of the graph as it is
+// now, at the same place.
 //
 // The check mode, for tests: at the start of every Execute from outside and
 // before and after every call the instance is compared with a new reading of
-// its graph, and at the start of every outermost Execute the store with the
-// module. A difference is one nobody
-// notified, and is counted.
+// its graph's records, and at the start of every outermost Execute the records
+// with the module. A difference is one nobody notified, and is counted.
 
 #include <cstdint>
 #include <memory>
@@ -47,7 +47,7 @@ struct Counts {
     std::uint64_t disagreements = 0;  // of the check mode
 };
 
-class Driver final : public interp::GraphExecutor, public state::ChangeListener, private Checker {
+class Driver final : public interp::GraphExecutor, public state::ChangeListener {
 public:
     // Becomes the interpreter's graph executor and its store's listener. The
     // cache is the host's and outlives the driver.
@@ -57,7 +57,8 @@ public:
     ~Driver();
 
     std::int32_t execute_graph(state::BehaviorRecord& graph) override;
-    void prepare(std::span<const program::BehaviorId> scripts) override;
+    void prepare() override;
+    void added(program::BehaviorId script) override;
     void changed(std::span<const void* const> records) override;
 
     void set_check(bool on);
@@ -65,7 +66,7 @@ public:
     std::uint64_t executes() const { return executor_.executes(); }  // graph Executes, those of sub-graphs too
 
 private:
-    void check(const Instance& instance) override;
+    void check(const Instance& instance);
     void check_store();
     const Instance& install(state::BehaviorRecord& graph, std::span<state::BehaviorRecord* const> queued);
     void take_out(std::unique_ptr<Instance>& instance);
@@ -77,6 +78,7 @@ private:
     Executor executor_;
     std::vector<std::unique_ptr<Instance>> instances_;  // by the graph's entry number; none: to be made
     std::vector<std::unique_ptr<Instance>> out_;        // taken out, but a frame may use them still
+    std::vector<program::BehaviorId> to_make_;          // for the next prepare()
     Counts counts_;
     bool check_ = false;
     bool in_store_check_ = false;

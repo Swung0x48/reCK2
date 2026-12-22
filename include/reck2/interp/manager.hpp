@@ -103,10 +103,9 @@ public:
 
     // CKBehaviorManager::Execute up to its execution loop: the frame time
     // into the shared behaviour context, ManageObjectsActivity, the
-    // activation pass. The scripts active then are given to the graph executor
-    // to prepare (Interpreter::prepare). Returns the scripts the activation pass activated or
-    // deactivated, in its order; the execution loop starts at the first
-    // object.
+    // activation pass; then the graph executor prepares (Interpreter::prepare).
+    // Returns the scripts the activation pass activated or deactivated, in its
+    // order; the execution loop starts at the first object.
     std::vector<program::BehaviorId> begin_pass(float delta);
 
     // The execution loop of CKBehaviorManager::Execute, with

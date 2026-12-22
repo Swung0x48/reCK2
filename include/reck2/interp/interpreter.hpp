@@ -72,8 +72,8 @@ inline constexpr std::int32_t DefaultMaxIterations = 8000;
 class GraphExecutor {
 public:
     virtual std::int32_t execute_graph(state::BehaviorRecord& graph) = 0;
-    // `scripts` are about to run: the time to make whatever they need.
-    virtual void prepare(std::span<const program::BehaviorId> /*scripts*/) {}
+    // Scripts are about to run: the time to make what new or changed ones need.
+    virtual void prepare() {}
 
 protected:
     ~GraphExecutor() = default;
@@ -88,10 +88,10 @@ public:
     // Who runs the graphs; without one a graph's Execute gives GenericError
     // and does nothing. It outlives its use here.
     void set_graph_executor(GraphExecutor* graphs) { graphs_ = graphs; }
-    // The behaviour manager's scripts of a pass, before it runs them.
-    void prepare(std::span<const program::BehaviorId> scripts) {
+    // Before a script phase.
+    void prepare() {
         if (graphs_)
-            graphs_->prepare(scripts);
+            graphs_->prepare();
     }
 
     const program::Module& module() const { return m_; }

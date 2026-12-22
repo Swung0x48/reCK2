@@ -51,21 +51,17 @@ target_link_libraries(reck2_oracle_replay PUBLIC reck2 reck2_trace_lines reck2_r
 add_executable(reck2-oracle-replay oracle-replay/main.cpp)
 target_link_libraries(reck2-oracle-replay PRIVATE reck2_oracle_replay reck2_warnings)
 
-# The hand-written trace through the tool, on lean code, in its check mode and
-# in the reference interpreter: three clean passes, or the refusal in a build
-# whose sort is not the original one.
-function(reck2_add_replay name expected)
-    add_test(NAME ${name} COMMAND reck2-oracle-replay ${ARGN} ${PROJECT_SOURCE_DIR}/tests/data/toy.trace)
-    if(NOT RECK2_SORT STREQUAL "original")
-        set(expected "RESULT: REFUSED")
-    endif()
-    set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION "${expected}")
-endfunction()
-set(reck2_on_lean_code
-    "lean: graph Executes: [1-9][0-9]* on lean code .*, 0 in the reference interpreter.*disagreements 0\n.*RESULT: ZERO-DIFFERENCES")
-reck2_add_replay(reck2_oracle_replay ${reck2_on_lean_code})
-reck2_add_replay(reck2_oracle_replay_check ${reck2_on_lean_code} --check)
-reck2_add_replay(reck2_oracle_replay_reference "RESULT: ZERO-DIFFERENCES" --reference)
+# The hand-written trace through the tool, as the product runs it: three clean
+# passes, or the refusal in a build whose sort is not the original one. The
+# check mode and the reference interpreter are oracle_replay_test's.
+if(RECK2_SORT STREQUAL "original")
+    set(reck2_expected
+        "lean: graph Executes: [1-9][0-9]* on lean code .*, 0 in the reference interpreter.*RESULT: ZERO-DIFFERENCES")
+else()
+    set(reck2_expected "RESULT: REFUSED")
+endif()
+add_test(NAME reck2_oracle_replay COMMAND reck2-oracle-replay ${PROJECT_SOURCE_DIR}/tests/data/toy.trace)
+set_tests_properties(reck2_oracle_replay PROPERTIES PASS_REGULAR_EXPRESSION "${reck2_expected}")
 
 # The time table (n3-compile.md CB) of the same trace: its shape, not its
 # numbers. The replay writes it; a second test reads it back.

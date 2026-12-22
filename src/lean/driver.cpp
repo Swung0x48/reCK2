@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <memory>
 #include <utility>
 
 namespace reck2::lean {
@@ -81,12 +82,15 @@ void Driver::go_on() {
 // Reads the graph, takes its code from the cache, which compiles it when it
 // has none, and links it. `queued`: see read().
 const Instance& Driver::install(BehaviorRecord& graph, std::span<BehaviorRecord* const> queued) {
+    Reading r = read(interp_.module(), graph, queued, options_);
+    auto made = std::make_unique<Instance>(link(cache_.get(std::move(r.source)), std::move(r.records), interp_));
+    if (!graph.id)  // destroyed while it executes: this is for the rest of that Execute, an empty graph's
+        return *out_.emplace_back(std::move(made));
     const std::size_t n = graph.id.index;
     if (n >= instances_.size())
         instances_.resize(n + 1);
     take_out(instances_[n]);
-    Reading r = read(interp_.module(), graph, queued, options_);
-    instances_[n] = std::make_unique<Instance>(link(cache_.get(std::move(r.source)), std::move(r.records), interp_));
+    instances_[n] = std::move(made);
     return *instances_[n];
 }
 
@@ -96,8 +100,8 @@ void Driver::take_out(std::unique_ptr<Instance>& instance) {
     instance.reset();
 }
 
-void Driver::prepare(std::span<const BehaviorId> scripts) {
-    for (const BehaviorId b : scripts) {
+void Driver::prepare() {
+    for (const BehaviorId b : std::exchange(to_make_, {})) {
         BehaviorRecord* const graph = interp_.store().behavior(b);
         if (!graph || graph->runs != state::Runs::Graph || (b.index < instances_.size() && instances_[b.index]))
             continue;
@@ -106,12 +110,17 @@ void Driver::prepare(std::span<const BehaviorId> scripts) {
     }
 }
 
+void Driver::added(BehaviorId script) {
+    to_make_.push_back(script);
+}
+
 void Driver::changed(std::span<const void* const> records) {
     if (in_store_check_)
         ++counts_.disagreements;
     for (std::unique_ptr<Instance>& instance : instances_) {
         if (instance && instance->uses(records)) {
             ++counts_.taken_out;
+            to_make_.push_back(instance->records.behaviors[0]->id);  // none when it is gone
             take_out(instance);
         }
     }
@@ -122,7 +131,7 @@ void Driver::changed(std::span<const void* const> records) {
 
 void Driver::set_check(bool on) {
     check_ = on;
-    executor_.set_checker(on ? this : nullptr);
+    executor_.set_check(on ? [this](const Instance& instance) { check(instance); } : Executor::Check());
 }
 
 // The store follows the module already: a sync finds nothing to do.

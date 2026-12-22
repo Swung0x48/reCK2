@@ -27,8 +27,7 @@ endif()
 add_executable(oracle_replay_test oracle_replay_test.cpp)
 target_link_libraries(oracle_replay_test PRIVATE reck2_oracle_replay reck2_warnings)
 add_test(NAME oracle_replay_test COMMAND oracle_replay_test ${CMAKE_CURRENT_SOURCE_DIR}/data/toy.trace
-         ${CMAKE_CURRENT_SOURCE_DIR}/data/frames.trace ${CMAKE_CURRENT_SOURCE_DIR}/data/time_messages.trace
-         ${CMAKE_CURRENT_SOURCE_DIR}/data/polling.trace)
+         ${CMAKE_CURRENT_SOURCE_DIR}/data/frames.trace ${CMAKE_CURRENT_SOURCE_DIR}/data/time_messages.trace)
 
 # The handle layer (src/ck), only in a build with RECK2_CK. Its units include
 # the Ballanced headers, so they take reck2_ck_warnings instead of

@@ -417,10 +417,11 @@ struct Summary {
     } frames;
 
     // What ran the graphs: the lean driver's counts (none in a reference run),
-    // the graph Executes on lean code, what its cache did, and the graph
-    // Executes the reference interpreter ran.
+    // how many of its batch instances were made at structure blocks, the graph
+    // Executes on lean code, what its cache did, and the graph Executes the
+    // reference interpreter ran.
     std::optional<lean::Counts> lean;
-    std::uint64_t lean_executes = 0, compiles = 0, cache_hits = 0;
+    std::uint64_t made_at_blocks = 0, lean_executes = 0, compiles = 0, cache_hits = 0;
     std::uint64_t reference_executes = 0;
 
     // The time tables (Options::time).

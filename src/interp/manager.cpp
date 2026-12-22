@@ -131,12 +131,7 @@ std::vector<BehaviorId> BehaviorManager::begin_pass(float delta) {
             if (interp_.apply_next_frame(list[i]))
                 acted.push_back(list[i]);
     }
-    std::vector<BehaviorId> active;
-    for (const std::uint32_t id : objects_)
-        for (const BehaviorId script : scripts(id))
-            if (interp_.is_active(script))
-                active.push_back(script);
-    interp_.prepare(active);
+    interp_.prepare();
     object_ = 0;
     entered_ = false;
     return acted;

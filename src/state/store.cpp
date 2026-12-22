@@ -221,6 +221,8 @@ bool Store::add_script(const Module& m, program::BehaviorId root, const ParamIni
         return false;
     roots_.push_back(root);
     sync(m, init);
+    if (listener_)
+        listener_->added(root);
     return true;
 }
 

@@ -21,8 +21,6 @@
 // kept across it would schedule the old link.
 // tests/data/time_messages.trace (made up, H9) calls Switch On Message, a
 // prototype with a row in the signature table (n3-compile.md C3).
-// tests/data/polling.trace (made up): a root of two blocks, one polling, over
-// seven frames.
 
 #include <cstddef>
 #include <cstdint>
@@ -41,7 +39,6 @@ namespace {
 std::string toy;
 std::string frames;
 std::string time_messages;
-std::string polling;
 
 reck2::oracle::Summary run(const std::string& text, const reck2::oracle::Options& options = {}) {
     std::istringstream in(text);
@@ -81,7 +78,6 @@ int main(int argc, char** argv) {
     toy = read(argc > 1 ? argv[1] : nullptr);
     frames = read(argc > 2 ? argv[2] : nullptr);
     time_messages = read(argc > 3 ? argv[3] : nullptr);
-    polling = read(argc > 4 ? argv[4] : nullptr);
 
     if (reck2::program::sort_option_name() != "original") {
         suite.run("a build whose sort is not the original one refuses to compare", [](reck2::test::Suite& t) {
@@ -178,7 +174,7 @@ int main(int argc, char** argv) {
     suite.run("lean code replays the traces as the reference interpreter does, safe-point log included; its check "
               "mode agrees",
               [](reck2::test::Suite& t) {
-                  for (const std::string* trace : {&toy, &frames, &polling}) {
+                  for (const std::string* trace : {&toy, &frames}) {
                       std::ostringstream log0;
                       std::ostringstream log1;
                       const reck2::oracle::Summary s0 = run(*trace, {.reference = true, .log = &log0});

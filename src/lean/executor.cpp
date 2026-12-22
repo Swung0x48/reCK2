@@ -47,10 +47,10 @@ void Executor::push(const Instance& instance, const Procedure& procedure, state:
 // In the check mode, unless the frame already goes on in the driver.
 void Executor::check_top() {
     if (frames_.back().next != StopPosition)
-        checker_->check(*frames_.back().instance);
+        check_(*frames_.back().instance);
 }
 
-template <bool Check>
+template <bool Checked>
 bool Executor::run(std::size_t base) {
     for (;;) {
         // Taken anew after every call and return: the frames may have moved,
@@ -146,10 +146,10 @@ bool Executor::run(std::size_t base) {
             case Op::CallBlock:
                 f.next = pc;
                 f.child = at.behaviors[i.a]->id;
-                if constexpr (Check)
+                if constexpr (Checked)
                     check_top();
                 interp_.execute_block(*at.behaviors[i.a], *in.functions[i.a]);
-                if constexpr (Check)
+                if constexpr (Checked)
                     check_top();
                 in_frame = false;
                 break;

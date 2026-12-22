@@ -58,9 +58,4 @@ std::shared_ptr<const Compiled> Cache::get(Source source) {
     return kept_.emplace(h, std::make_shared<const Compiled>(std::move(made)))->second;
 }
 
-void Cache::put(Compiled compiled) {
-    const std::uint64_t h = hash(compiled.source);
-    kept_.emplace(h, std::make_shared<const Compiled>(std::move(compiled)));
-}
-
 }  // namespace reck2::lean

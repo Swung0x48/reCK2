@@ -13,7 +13,7 @@ void KernelRegistry::add_host(std::uint32_t host, KernelFn fn) {
         by_host_[host] = std::move(fn);
 }
 
-const KernelFn* KernelRegistry::find(const program::Module& m, program::Kernel k) {
+const KernelFn* KernelRegistry::slot(const program::Module& m, program::Kernel k) {
     if (k.host != 0)
         return &by_host_[k.host];
     const program::Prototype* p = m.prototype(k.prototype);

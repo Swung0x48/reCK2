@@ -728,6 +728,11 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
     rs.installed = true;
     if (s_.times)
         time_compiling(rs);
+    // The trace gives a script's structure with its first record, after the
+    // pass that runs it began: what a host's load would leave to the pass.
+    const std::uint64_t made = vm_.lean.counts().batch;
+    vm_.interp.prepare();
+    s_.made_at_blocks += vm_.lean.counts().batch - made;
     return true;
 }
 
@@ -1130,14 +1135,13 @@ void Replayer::replay(Record& r, RootState& rs, const std::map<std::uint32_t, By
     divergence_.clear();
     real_differs_ = false;
     // Only the execution is timed: not loading the start before it, nor the
-    // log line and the comparison after it, nor making the root's lean code,
-    // which is made now if the manager's pass did not (a file without frames).
+    // log line and the comparison after it. The root's lean code is there
+    // since its structure block or the pass's beginning.
     if (s_.times) {
         timed_ = &s_.times->roots[r.root];
         timed_->name = rs.name;
         ++timed_->executions;
     }
-    vm_.interp.prepare({&rs.root, 1});
     const Clock::time_point start = timed_ ? Clock::now() : Clock::time_point();
     const std::int32_t ret = vm_.interp.execute(rs.root);
     if (timed_) {
@@ -1707,10 +1711,10 @@ std::string format(const Summary& s) {
         line("lean: graph Executes: %llu on lean code (%llu of them from outside a graph), %llu in the reference "
              "interpreter",
              ull(s.lean_executes), ull(c.executes), ull(s.reference_executes));
-        line("lean: instances made: %llu in a batch before a pass or an execution, %llu at an Execute that found none, "
-             "%llu to go on after a stop; %llu taken out by a notification; cache: %llu compiled, %llu found; check mode "
+        line("lean: instances made: %llu at the end of a structure block, %llu before a pass, %llu at an Execute that "
+             "found none, %llu to go on after a stop; %llu taken out by a notification; cache: %llu compiled, %llu found; check mode "
              "disagreements %llu",
-             ull(c.batch), ull(c.on_the_spot), ull(c.stops), ull(c.taken_out), ull(s.compiles), ull(s.cache_hits),
+             ull(s.made_at_blocks), ull(c.batch - s.made_at_blocks), ull(c.on_the_spot), ull(c.stops), ull(c.taken_out), ull(s.compiles), ull(s.cache_hits),
              ull(c.disagreements));
         for (std::size_t k = 0; k < s.signed_calls.size(); ++k) {
             const Summary::Signed& n = s.signed_calls[k];

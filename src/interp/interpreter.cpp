@@ -118,12 +118,12 @@ std::int32_t Interpreter::execute_block(state::BehaviorRecord& b, const KernelFn
 const KernelFn* Interpreter::function_of(const state::BehaviorRecord& b) {
     const std::uint32_t import = b.function.prototype.index;
     if (b.function.host != 0 || import >= m_.entry_count())
-        return kernels_.find(m_, b.function);
+        return kernels_.slot(m_, b.function);
     if (import >= prototype_functions_.size())
         prototype_functions_.resize(m_.entry_count());
     const KernelFn*& function = prototype_functions_[import];
     if (!function)
-        function = kernels_.find(m_, b.function);
+        function = kernels_.slot(m_, b.function);
     return function;
 }
 

@@ -15,8 +15,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "reck2/interp/interpreter.hpp"
@@ -50,17 +52,11 @@ struct Frame {
     std::int32_t result = interp::block_result::Ok;
 };
 
-// Looks at an instance before and after each call (the check mode; driver.hpp).
-class Checker {
-public:
-    virtual void check(const Instance& instance) = 0;
-
-protected:
-    ~Checker() = default;
-};
-
 class Executor {
 public:
+    // Looks at an instance before and after each call (the check mode; driver.hpp).
+    using Check = std::function<void(const Instance&)>;
+
     explicit Executor(interp::Interpreter& interp) : interp_(interp) {}
 
     // The graph Executes in progress, a sub-graph's above its parent's.
@@ -73,15 +69,15 @@ public:
     // end; gives true, and result() is what frame `base` returned. False: it
     // stopped in the top frame, which stands after the return of
     // Frame::child, or at its loop head when there is none.
-    bool run(std::size_t base) { return checker_ ? run<true>(base) : run<false>(base); }
+    bool run(std::size_t base) { return check_ ? run<true>(base) : run<false>(base); }
     std::int32_t result() const { return result_; }
 
     std::uint64_t executes() const { return executes_; }  // Executes begun
 
-    void set_checker(Checker* checker) { checker_ = checker; }
+    void set_check(Check check) { check_ = std::move(check); }
 
 private:
-    template <bool Check>
+    template <bool Checked>
     bool run(std::size_t base);
     void push(const Instance& instance, const Procedure& procedure, state::BehaviorRecord& graph);
     void check_top();
@@ -92,7 +88,7 @@ private:
     std::vector<std::uint8_t> registers_;
     std::int32_t result_ = interp::block_result::Ok;
     std::uint64_t executes_ = 0;
-    Checker* checker_ = nullptr;
+    Check check_;
 };
 
 }  // namespace reck2::lean
