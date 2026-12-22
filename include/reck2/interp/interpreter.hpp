@@ -65,11 +65,11 @@ inline constexpr std::int32_t DefaultMaxIterations = 8000;
 
 // What tier 1 did with one graph Execute (docs/spec/lean-code.md section 6).
 // NotRun: tier 0 does the whole graph. Done: tier 1 did it and `result` is
-// the graph's return value. HandBack: the program changed under a call (or
-// the stack holds an entry tier 1 has no code for); tier 0 finishes this
-// Execute from where tier 1 stood: after `pops` pops, with
-// FindNextBehaviorsToExecute for `last` (none when nothing ran since the
-// last pop).
+// the graph's return value. HandBack: tier 0 finishes this Execute from where
+// tier 1 stood: after `pops` pops, with FindNextBehaviorsToExecute for `last`
+// (none when nothing ran since the last pop). The program changed under a
+// call, a path stops before an opaque call, or the stack holds an entry tier 1
+// has no code for.
 struct GraphRun {
     enum class Outcome : std::uint8_t { NotRun, Done, HandBack };
     Outcome outcome = Outcome::NotRun;
@@ -83,7 +83,7 @@ struct GraphRun {
 // it; the interpreter does not know that module.
 class Tier1 {
 public:
-    virtual GraphRun run_graph(program::BehaviorId graph) = 0;
+    virtual GraphRun run_graph(state::BehaviorRecord& graph) = 0;
 
 protected:
     ~Tier1() = default;
@@ -197,10 +197,11 @@ private:
 };
 
 // Tier 1's way to the scheduler's state steps (docs/spec/lean-code.md
-// section 7): access by handle with the rule on entries without state, and
-// the delayed-link steps and the stack insertion, which tier 0 shares. It reaches nothing Interpreter::store() does not already
-// give; the link bits and the stack's other steps are plain store fields,
-// which tier 1 writes through store() as tier 0 does.
+// section 7): access by handle with the rule on entries without state, the
+// Execute of a record, and the delayed-link steps and the stack insertion,
+// which tier 0 shares. It reaches nothing Interpreter::store() does not
+// already give; the link bits and the stack's other steps are plain store
+// fields, which tier 1 writes itself.
 class SchedulerSteps {
 public:
     explicit SchedulerSteps(Interpreter& interp) : interp_(interp) {}
@@ -211,17 +212,18 @@ public:
     }
     bool io_active(program::IoId io) const { return interp_.io_active(io); }
     void set_io_active(program::IoId io, bool active) { interp_.set_io_active(io, active); }
+    std::int32_t execute(state::BehaviorRecord& b) { return interp_.execute(b); }
     // The delayed branch of a firing link (ck-scheduling.md 2.6); a link
     // without state is passed over, as tier 0 passes it over.
-    void queue_link(program::BehaviorId graph, program::LinkId l);
+    void queue_link(state::BehaviorState& graph, program::LinkId l);
     // The stack insertion of FindNextBehaviorsToExecute (2.3), with the
     // inserted behaviour's priority given; those already queued are read from
     // the program.
-    void insert(program::BehaviorId graph, program::BehaviorId b, std::int32_t priority) {
-        interp_.insert_queued(*interp_.store_.behavior(graph), b, priority);
+    void insert(state::BehaviorState& graph, program::BehaviorId b, std::int32_t priority) {
+        interp_.insert_queued(graph, b, priority);
     }
     // The delayed-list half of CheckBehaviorActivity (2.5).
-    void walk_delayed(program::BehaviorId graph) { interp_.walk_delayed(*interp_.store_.behavior(graph)); }
+    void walk_delayed(state::BehaviorState& graph) { interp_.walk_delayed(graph); }
 
 private:
     Interpreter& interp_;

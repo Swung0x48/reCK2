@@ -38,15 +38,15 @@
 | **现在做的：脚本部分追平 ballance-tas** | 方案定了，从第 1 步开始 | [`script-goal.md`](docs/impl/script-goal.md) |
 | doyaGu 已有什么、怎么用 | 查完（只读代码） | [`upstream.md`](docs/impl/upstream.md) |
 | N2 世界状态 | W1、W3–W7 做完，只有手写测试；W0、W2、W8–W15 没做 | [`n2-world.md`](docs/impl/n2-world.md) |
-| N3 编译（第 1 层） | C0–C6 和速度基准做完；C7 正在做，C8 没做 | [`n3-compile.md`](docs/impl/n3-compile.md) |
-| x87 | 基本运算、SSE 单精度运算、超越函数做完；没有接进引擎。下一步是原版算术的 VxMath，计划正在定 | [`x87-ops.md`](docs/spec/x87-ops.md)、[`sse-ops.md`](docs/spec/sse-ops.md)；计划写在分支 `x87-ops` 上，还没并进 main |
+| N3 编译（第 1 层） | C0–C7 和速度基准做完，默认关闭；C8 没做 | [`n3-compile.md`](docs/impl/n3-compile.md) |
+| x87 | 基本运算（libx87）、SSE 单精度运算、超越函数（Bochs）做完；没有接进引擎。下一步是四个几何积木块 | [`x87-ops.md`](docs/spec/x87-ops.md)、[`sse-ops.md`](docs/spec/sse-ops.md)；计划 [`x87.md`](docs/impl/x87.md) |
 | N4 更多积木块、N5 JIT、N6 客户端和接入 | 没开始 | 设计 §11、§12 |
 
-正在做的两条线各有自己的分支和工作树：编译线 `compile-c7`，x87 `x87-ops`。世界状态的 `n2-world` 已经并进 main。
+编译线 `compile-c7`、x87 `x87-ops`、世界状态 `n2-world` 都已并进 main。正在做的是 `script-goal.md` 第 1 步，分支 `host-step1`。
 
 **速度。**
 - 第 0 层在同样的缓存状态下仍比原版慢，1.2 到 1.4 倍。按用户的规则这是还没修完的性能缺陷。
-- 第 1 层结果正确，但目前比第 0 层慢 4 到 5 倍（C7 之前）。C7 的门槛是不慢于第 0 层，达不到就停下来报告，不放宽。
+- 第 1 层结果正确，C7 之后仍比第 0 层慢 2 到 4 倍，所以默认关闭。“不慢于第 0 层”的门槛没有达到，已经撤回，不再追：以后的速度由 `script-goal.md` 的编译帧来做。
 - 和原版比要让两边的缓存状态一样，做法和数字在 `n3-compile.md` 里 C7 前面那一段。
 
 ## 3. 哪些和真实数据对过，哪些没有

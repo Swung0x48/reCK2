@@ -13,9 +13,10 @@
 // as an activation of one of its procedures holds it.
 //
 // A closed graph's Execute first tries the path trees built for it (section
-// 12): the first tree whose entry guards hold runs; an exit leaves it for the
-// generic code. With no tree taking the entry state, the generic code runs
-// and a new tree is built beside it, while the graph's budget lasts; an exit
+// 12): the first tree whose entry guards hold runs; before an opaque call it
+// leaves the rest to tier 0, at any other exit to the generic code. With no
+// tree taking the entry state, the generic code runs and a new tree is built
+// beside it, while the graph's budget lasts; an exit
 // whose test saw a result no branch has yet is continued into a new branch
 // the same way. The trees belong to the unit and go with it. A tree holds
 // the scheduler's writes back and writes them by recipes where the state must
@@ -65,7 +66,7 @@ struct Counts {
     std::uint64_t relowered = 0;  // lowerings of a root whose last lowering was at another version
     std::uint64_t dropped = 0;    // lowerings drop_units forgot
     std::uint64_t runs = 0;                             // graph Executes a procedure ran
-    std::uint64_t hand_backs = 0;                       // of those, finished by tier 0
+    std::uint64_t hand_backs = 0;                       // of those, handed back (section 6); not a stop's
     std::uint64_t not_run = 0;                          // graph Executes left to tier 0 whole
     // Paths (section 12), among `runs`.
     std::uint64_t not_closed = 0;  // Executes of a graph that is not closed: generic code only
@@ -88,18 +89,19 @@ struct GraphPaths {
     std::uint32_t branch_guards = 0;
 };
 
+struct Branch;
 struct Compiled;
-struct Tree;
+struct PathExit;
 class Builder;
 
 class Runner final : public interp::Tier1 {
 public:
-    explicit Runner(interp::Interpreter& interp) : interp_(interp) {}
+    explicit Runner(interp::Interpreter& interp);
     Runner(const Runner&) = delete;
     Runner& operator=(const Runner&) = delete;
     ~Runner();
 
-    interp::GraphRun run_graph(program::BehaviorId graph) override;
+    interp::GraphRun run_graph(state::BehaviorRecord& graph) override;
 
     // Brings the lowering of root script `root` up to date, as the next graph
     // Execute of it would (nothing when it is current or `root` is not a root
@@ -124,10 +126,12 @@ public:
     // exit is never continued.
     void set_force_exits(bool on) { force_exits_ = on; }
 
-    // Keep the branches each outermost graph Execute ran (section 13).
+    // Keep the branches each outermost graph Execute ran (section 13); to be
+    // set before the first Execute, for a branch built without it has no events.
     void set_derive(bool on) { derive_ = on; }
     // What the last outermost graph Execute ran, when every graph Execute in
-    // it ran on a path to its end; once.
+    // it ran on a path to its end; once. A root that a kernel executes after
+    // tier 1 left the outer Execute to tier 0 counts as outermost.
     std::optional<Ran> take_ran() { return std::exchange(ran_, std::nullopt); }
 
     const Counts& counts() const { return counts_; }
@@ -139,15 +143,20 @@ public:
 
 private:
     // A root's last lowering: the version it was made at, and the unit with
-    // its trees (none: refused or dropped).
+    // its paths (none: refused or dropped).
     struct Lowered {
+        enum class State : std::uint8_t { None, Current, Dropped };
+        State state = State::None;
         std::uint32_t version = 0;
-        std::shared_ptr<Compiled> code;
-        bool dropped = false;
+        std::unique_ptr<Compiled> code;
     };
     using RootKey = std::pair<std::uint32_t, std::uint32_t>;  // the root's number and generation
-    struct Frame;
-    struct Stop;
+    // Where a graph's procedure is.
+    struct Place {
+        Compiled* code = nullptr;
+        std::uint32_t proc = 0;
+        std::uint32_t generation = 0;  // the graph's
+    };
     // A graph Execute in progress, when deriving: what it ran so far, and
     // whether every graph Execute in it ran on a path.
     struct Taking {
@@ -155,19 +164,25 @@ private:
         bool on_path = true;
     };
 
+    const Place* place(program::BehaviorId graph);
     void forget(Lowered& l);
-    std::shared_ptr<Compiled> unit_for_root(program::BehaviorId root);
-    std::shared_ptr<Compiled> current_unit(program::BehaviorId root) const;
-    bool current(const Unit& u) const;
-    interp::GraphRun execute(Compiled& c, std::size_t proc, Ran* ran);
-    void taken(std::optional<Ran> ran);
-    interp::GraphRun generic(Compiled& c, std::size_t proc, std::uint32_t pc, Frame& f, Builder* b,
-                             Tree* t, std::uint32_t exit);
-    Stop run(const Unit& u, const Procedure& p, const std::vector<Instr>& code, std::uint32_t pc, Frame& f,
-             Builder* b, Tree* t);
+    void retire(Lowered& l);
+    void taken(bool root, std::optional<Ran> ran);
+    interp::GraphRun execute(Compiled& c, std::uint32_t proc, state::BehaviorRecord& graph, Ran* ran);
+    bool enters(const Branch& b, const state::BehaviorState& graph) const;
+    interp::GraphRun on_tree(Compiled& c, std::uint32_t proc, state::BehaviorRecord& graph, Branch& tree, Ran* ran);
+    interp::GraphRun leave(Compiled& c, std::uint32_t proc, state::BehaviorRecord& graph, Branch& tree, PathExit& e,
+                           ExitKind how);
+    interp::GraphRun generic(Compiled& c, std::uint32_t proc, state::BehaviorRecord& graph, std::uint32_t pc,
+                             std::int32_t pops, Builder* b, Branch* tree, PathExit* e = nullptr);
+    interp::GraphRun run(const Compiled& c, const Procedure& p, state::BehaviorRecord& graph, std::uint32_t pc,
+                         std::int32_t pops, Builder* b);
 
     interp::Interpreter& interp_;
     std::map<RootKey, Lowered> units_;
+    std::vector<Place> places_;                       // by the graph's entry number, under the current units
+    std::uint32_t running_ = 0;                       // graph Executes in progress
+    std::vector<std::unique_ptr<Compiled>> retired_;  // out of use, but maybe running still
     Counts counts_;
     bool force_exits_ = false;
     bool derive_ = false;
