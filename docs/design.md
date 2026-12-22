@@ -1,5 +1,7 @@
 # 新 CK2：图字节码、VM 和 JIT（设计第三版草稿，2026-12-19）
 
+> **2026-12-22：** 现在按 [`impl/script-goal.md`](impl/script-goal.md) 做：reCK2 装进现成的 CK2，只在“执行一个根脚本”处接手，CK 的对象是状态的主本。和本文 §2–§5 不一致的地方以它为准。
+>
 > 状态：设计草稿。没有产品代码，没有提交。
 > 这是唯一保留的设计文档。前两版草稿里仍然有效的章节已并入本文的附录，其余作废；旧文件在仓库历史里（提交 `b2ac832` 及之前的 `docs/script-engine-design*.md`）。
 > 实测依据：`docs/notes/compact-energy-poc.md`（Gameplay_Energy 手写紧凑帧）、`docs/measurements/COMPARE.md`（和 ballance-tas 逐脚本对比）。
