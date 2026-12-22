@@ -552,7 +552,7 @@ int main() {
                                   set_link_delay(w.m, to_after, 1);
                                   set_priority(w.m, s, 1);
                                   w.store.sync(w.m);
-                                  w.interp.activate(w.script, true, false);  // a weaker notice after it changes nothing
+                                  w.interp.activate(w.script, true, false);  // an activation after it changes nothing
                               }
                               return pass(ctx);
                           });
@@ -581,7 +581,7 @@ int main() {
             3);
     });
 
-    // A fires B and then C, which its output lists in that order; D is a host's.
+    // A fires B and then C, which its output lists in that order.
     const auto small = [](World& w) {
         const BehaviorId a = w.block(w.script, "A", 0, 1, pass);
         const BehaviorId b = w.block(w.script, "B", 0, 0, pass);
