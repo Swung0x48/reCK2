@@ -45,7 +45,7 @@ void put_myself_id(const Module& m, const program::Param& p, std::vector<std::ui
 // local has that meaning; on an output the bit is just a flag.
 void Store::sync(const Module& m, const ParamInit& init) {
     while (entries_.size() < m.entry_count())
-        entries_.emplace_back();
+        entries_.push_back({});
     for (std::uint32_t i = 0; i < m.entry_count(); ++i) {
         const program::Ref e = m.entry(i);
         const std::optional<Kind> kind = m.kind(e);
@@ -115,79 +115,6 @@ bool Store::restore(const Store& saved) {
             to.param.value = from.param.value;
     }
     return true;
-}
-
-const Store::Entry* Store::find(program::Ref ref, Kind kind) const {
-    if (ref.index >= entries_.size())
-        return nullptr;
-    const Entry& s = entries_[ref.index];
-    if (!s.live || s.kind != kind || s.generation != ref.generation)
-        return nullptr;
-    return &s;
-}
-
-Store::Entry* Store::find(program::Ref ref, Kind kind) {
-    return const_cast<Entry*>(std::as_const(*this).find(ref, kind));
-}
-
-const BehaviorState* Store::behavior(program::BehaviorId id) const {
-    const Entry* s = find(id, Kind::Behavior);
-    return s ? &s->behavior : nullptr;
-}
-
-BehaviorState* Store::behavior(program::BehaviorId id) {
-    Entry* s = find(id, Kind::Behavior);
-    return s ? &s->behavior : nullptr;
-}
-
-const std::uint32_t* Store::io(program::IoId id) const {
-    const Entry* s = find(id, Kind::Io);
-    return s ? &s->io : nullptr;
-}
-
-std::uint32_t* Store::io(program::IoId id) {
-    Entry* s = find(id, Kind::Io);
-    return s ? &s->io : nullptr;
-}
-
-const LinkState* Store::link(program::LinkId id) const {
-    const Entry* s = find(id, Kind::Link);
-    return s ? &s->link : nullptr;
-}
-
-LinkState* Store::link(program::LinkId id) {
-    Entry* s = find(id, Kind::Link);
-    return s ? &s->link : nullptr;
-}
-
-const std::uint32_t* Store::param_in(program::ParamInId id) const {
-    const Entry* s = find(id, Kind::ParamIn);
-    return s ? &s->param_in : nullptr;
-}
-
-std::uint32_t* Store::param_in(program::ParamInId id) {
-    Entry* s = find(id, Kind::ParamIn);
-    return s ? &s->param_in : nullptr;
-}
-
-const ParamState* Store::param(program::ParamId id) const {
-    const Entry* s = find(id, Kind::Param);
-    return s ? &s->param : nullptr;
-}
-
-std::uint32_t* Store::param_flags(program::ParamId id) {
-    Entry* s = find(id, Kind::Param);
-    return s ? &s->param.object_flags : nullptr;
-}
-
-const OperationState* Store::operation(program::OperationId id) const {
-    const Entry* s = find(id, Kind::Operation);
-    return s ? &s->operation : nullptr;
-}
-
-OperationState* Store::operation(program::OperationId id) {
-    Entry* s = find(id, Kind::Operation);
-    return s ? &s->operation : nullptr;
 }
 
 std::optional<std::span<const std::uint8_t>> Store::value(program::ParamId id) const {

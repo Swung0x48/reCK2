@@ -33,15 +33,6 @@ bool ParamIn::is_shared() const {
     return (object_flags & object_flags::ParamInShared) != 0;
 }
 
-std::uint32_t Module::find(Ref ref, Kind kind) const {
-    if (ref.index >= slots_.size())
-        return NoIndex;
-    const Slot& slot = slots_[ref.index];
-    if (!slot.live || slot.kind != kind || slot.generation != ref.generation)
-        return NoIndex;
-    return slot.index;
-}
-
 // A number for a new entry: the last freed one (its generation was raised when
 // it was freed), else a new one. The caller sets the storage index.
 Ref Module::new_slot(Kind kind) {
@@ -60,7 +51,7 @@ Ref Module::new_slot(Kind kind) {
 
 // Stores a new entry of kind K, reusing a freed storage index of that kind.
 template <Kind K, typename T>
-Id<K> Module::push(std::deque<T>& store, T value) {
+Id<K> Module::push(StableVector<T>& store, T value) {
     auto& free = free_storage_[static_cast<std::size_t>(K)];
     std::uint32_t index;
     if (!free.empty()) {
@@ -83,7 +74,7 @@ std::uint32_t Module::generation(std::uint32_t number) const {
 // Restoring: each call takes the next number. Storage indices are laid out
 // densely; they are not observable.
 template <Kind K, typename T>
-Ref Module::restore_entry(std::deque<T>& store, std::uint32_t generation, T value) {
+Ref Module::restore_entry(StableVector<T>& store, std::uint32_t generation, T value) {
     if (generation == 0)
         return {};
     const auto number = static_cast<std::uint32_t>(slots_.size());
@@ -118,7 +109,8 @@ Ref Module::restore(std::uint32_t generation, Operation entry) {
 
 Ref Module::restore(std::uint32_t generation, Prototype entry) {
     // add_prototype keeps one import per (GUID, version); so must a decoder.
-    for (const Prototype& p : prototypes_) {
+    for (std::size_t i = 0; i < prototypes_.size(); ++i) {
+        const Prototype& p = prototypes_[i];
         if (p == entry)
             return {};
     }
@@ -177,40 +169,12 @@ bool Module::free_entry(Ref ref) {
 
 // Read and mutable access: one pair per kind.
 
-const Behavior* Module::behavior(BehaviorId id) const {
-    const std::uint32_t i = find(id, Kind::Behavior);
-    return i == NoIndex ? nullptr : &behaviors_[i];
-}
 
-const Io* Module::io(IoId id) const {
-    const std::uint32_t i = find(id, Kind::Io);
-    return i == NoIndex ? nullptr : &ios_[i];
-}
 
-const Link* Module::link(LinkId id) const {
-    const std::uint32_t i = find(id, Kind::Link);
-    return i == NoIndex ? nullptr : &links_[i];
-}
 
-const ParamIn* Module::param_in(ParamInId id) const {
-    const std::uint32_t i = find(id, Kind::ParamIn);
-    return i == NoIndex ? nullptr : &param_ins_[i];
-}
 
-const Param* Module::param(ParamId id) const {
-    const std::uint32_t i = find(id, Kind::Param);
-    return i == NoIndex ? nullptr : &params_[i];
-}
 
-const Operation* Module::operation(OperationId id) const {
-    const std::uint32_t i = find(id, Kind::Operation);
-    return i == NoIndex ? nullptr : &operations_[i];
-}
 
-const Prototype* Module::prototype(PrototypeId id) const {
-    const std::uint32_t i = find(id, Kind::Prototype);
-    return i == NoIndex ? nullptr : &prototypes_[i];
-}
 
 Behavior* Module::behavior_mut(BehaviorId id) {
     return const_cast<Behavior*>(behavior(id));

@@ -25,7 +25,7 @@
 // restore of the same size do not move it. A block may keep the pointer
 // across calls (Calculator keeps pointers into its parameters). The other
 // state records stay where they are until their entry is freed: the records
-// sit in a deque grown only at the end. A value's bytes stay for another
+// sit in a StableVector grown only at the end. A value's bytes stay for another
 // reason, the in-place write of the same size (they live in a buffer of
 // their own, which a moved record would take along).
 //
@@ -34,14 +34,15 @@
 // is m_BehaviorIteratorIndex.
 
 #include <cstdint>
-#include <deque>
 #include <functional>
+#include <utility>
 #include <optional>
 #include <span>
 #include <vector>
 
 #include "reck2/program/ids.hpp"
 #include "reck2/program/program.hpp"
+#include "reck2/program/stable.hpp"
 #include "reck2/state/world.hpp"
 
 namespace reck2::state {
@@ -213,12 +214,85 @@ private:
     const Entry* find(program::Ref ref, program::Kind kind) const;
     Entry* find(program::Ref ref, program::Kind kind);
 
-    // By entry number. A deque, grown only at the end, keeps every record
+    // By entry number. A StableVector, grown only at the end, keeps every record
     // where it is (the address rule above; a value's bytes stay through the
     // in-place write, see set_value_raw).
-    std::deque<Entry> entries_;
+    program::StableVector<Entry> entries_;
     std::vector<program::BehaviorId> roots_;  // registered, in order of registration
     World world_;
 };
+
+inline const Store::Entry* Store::find(program::Ref ref, program::Kind kind) const {
+    if (ref.index >= entries_.size())
+        return nullptr;
+    const Entry& s = entries_[ref.index];
+    if (!s.live || s.kind != kind || s.generation != ref.generation)
+        return nullptr;
+    return &s;
+}
+
+inline Store::Entry* Store::find(program::Ref ref, program::Kind kind) {
+    return const_cast<Entry*>(std::as_const(*this).find(ref, kind));
+}
+
+inline const BehaviorState* Store::behavior(program::BehaviorId id) const {
+    const Entry* s = find(id, program::Kind::Behavior);
+    return s ? &s->behavior : nullptr;
+}
+
+inline BehaviorState* Store::behavior(program::BehaviorId id) {
+    Entry* s = find(id, program::Kind::Behavior);
+    return s ? &s->behavior : nullptr;
+}
+
+inline const std::uint32_t* Store::io(program::IoId id) const {
+    const Entry* s = find(id, program::Kind::Io);
+    return s ? &s->io : nullptr;
+}
+
+inline std::uint32_t* Store::io(program::IoId id) {
+    Entry* s = find(id, program::Kind::Io);
+    return s ? &s->io : nullptr;
+}
+
+inline const LinkState* Store::link(program::LinkId id) const {
+    const Entry* s = find(id, program::Kind::Link);
+    return s ? &s->link : nullptr;
+}
+
+inline LinkState* Store::link(program::LinkId id) {
+    Entry* s = find(id, program::Kind::Link);
+    return s ? &s->link : nullptr;
+}
+
+inline const std::uint32_t* Store::param_in(program::ParamInId id) const {
+    const Entry* s = find(id, program::Kind::ParamIn);
+    return s ? &s->param_in : nullptr;
+}
+
+inline std::uint32_t* Store::param_in(program::ParamInId id) {
+    Entry* s = find(id, program::Kind::ParamIn);
+    return s ? &s->param_in : nullptr;
+}
+
+inline const ParamState* Store::param(program::ParamId id) const {
+    const Entry* s = find(id, program::Kind::Param);
+    return s ? &s->param : nullptr;
+}
+
+inline std::uint32_t* Store::param_flags(program::ParamId id) {
+    Entry* s = find(id, program::Kind::Param);
+    return s ? &s->param.object_flags : nullptr;
+}
+
+inline const OperationState* Store::operation(program::OperationId id) const {
+    const Entry* s = find(id, program::Kind::Operation);
+    return s ? &s->operation : nullptr;
+}
+
+inline OperationState* Store::operation(program::OperationId id) {
+    Entry* s = find(id, program::Kind::Operation);
+    return s ? &s->operation : nullptr;
+}
 
 }  // namespace reck2::state

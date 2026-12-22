@@ -24,7 +24,6 @@
 
 #include <array>
 #include <cstdint>
-#include <deque>
 #include <map>
 #include <optional>
 #include <string>
@@ -33,6 +32,7 @@
 
 #include "reck2/program/classes.hpp"
 #include "reck2/program/ids.hpp"
+#include "reck2/program/stable.hpp"
 
 namespace reck2::program {
 
@@ -403,9 +403,9 @@ private:
     std::uint32_t find(Ref ref, Kind kind) const;
     Ref new_slot(Kind kind);
     template <Kind K, typename T>
-    Id<K> push(std::deque<T>& store, T value);
+    Id<K> push(StableVector<T>& store, T value);
     template <Kind K, typename T>
-    Ref restore_entry(std::deque<T>& store, std::uint32_t generation, T value);
+    Ref restore_entry(StableVector<T>& store, std::uint32_t generation, T value);
     void bump(BehaviorId root);
     BehaviorId add_behavior(BehaviorId parent, BehaviorKind kind, NameView name);
     IoId add_io(BehaviorId owner, std::uint32_t direction, NameView name);
@@ -413,16 +413,16 @@ private:
     ParamId make_param(Ref owner, ParamClass cls, Guid type, NameView name);
 
     std::vector<Slot> slots_;
-    // Entries by kind. A deque keeps every element where it is when another is
-    // appended (std::deque::push_back invalidates no reference), which gives
+    // Entries by kind. A StableVector keeps every element where it is when
+    // another is appended, which gives
     // the address rule above.
-    std::deque<Behavior> behaviors_;
-    std::deque<Io> ios_;
-    std::deque<Link> links_;
-    std::deque<ParamIn> param_ins_;
-    std::deque<Param> params_;
-    std::deque<Operation> operations_;
-    std::deque<Prototype> prototypes_;
+    StableVector<Behavior> behaviors_;
+    StableVector<Io> ios_;
+    StableVector<Link> links_;
+    StableVector<ParamIn> param_ins_;
+    StableVector<Param> params_;
+    StableVector<Operation> operations_;
+    StableVector<Prototype> prototypes_;
     std::vector<PrototypeId> prototype_ids_;  // entry handle of prototypes_[i]
 
     std::vector<std::uint32_t> free_slots_;                 // freed numbers, reused last-in first-out
@@ -435,5 +435,49 @@ private:
     int batch_depth_ = 0;
     std::vector<BehaviorId> batch_roots_;  // roots touched in the open batch, in first-touch order
 };
+
+inline std::uint32_t Module::find(Ref ref, Kind kind) const {
+    if (ref.index >= slots_.size())
+        return NoIndex;
+    const Slot& slot = slots_[ref.index];
+    if (!slot.live || slot.kind != kind || slot.generation != ref.generation)
+        return NoIndex;
+    return slot.index;
+}
+
+inline const Behavior* Module::behavior(BehaviorId id) const {
+    const std::uint32_t i = find(id, Kind::Behavior);
+    return i == NoIndex ? nullptr : &behaviors_[i];
+}
+
+inline const Io* Module::io(IoId id) const {
+    const std::uint32_t i = find(id, Kind::Io);
+    return i == NoIndex ? nullptr : &ios_[i];
+}
+
+inline const Link* Module::link(LinkId id) const {
+    const std::uint32_t i = find(id, Kind::Link);
+    return i == NoIndex ? nullptr : &links_[i];
+}
+
+inline const ParamIn* Module::param_in(ParamInId id) const {
+    const std::uint32_t i = find(id, Kind::ParamIn);
+    return i == NoIndex ? nullptr : &param_ins_[i];
+}
+
+inline const Param* Module::param(ParamId id) const {
+    const std::uint32_t i = find(id, Kind::Param);
+    return i == NoIndex ? nullptr : &params_[i];
+}
+
+inline const Operation* Module::operation(OperationId id) const {
+    const std::uint32_t i = find(id, Kind::Operation);
+    return i == NoIndex ? nullptr : &operations_[i];
+}
+
+inline const Prototype* Module::prototype(PrototypeId id) const {
+    const std::uint32_t i = find(id, Kind::Prototype);
+    return i == NoIndex ? nullptr : &prototypes_[i];
+}
 
 }  // namespace reck2::program
