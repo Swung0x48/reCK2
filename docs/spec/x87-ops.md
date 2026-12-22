@@ -127,7 +127,7 @@ fsin、fcos、fsincos、fptan、fpatan、fyl2x、fyl2xp1、f2xm1，加上 fpatan
 - 每个文件按自己的条款，没有改许可证（`README.md` 的表）：8 个 SoftFloat 2b 条款的文件（超越函数本身，条款原文在 `COPYING.SoftFloat-2b`），38 个 Berkeley SoftFloat 3e 的文件（BSD-3，`bochs/cpu/softfloat3e/COPYING.txt`），2 个 LGPL 2 或更新版本的头文件（`fpu_trans.h`、`wide_int.h`，`bochs/COPYING` 是 LGPL 2.1 全文），6 个没有许可证文字的文件（`f128_67.cc`、`f128_round.cc`、4 个常数表）。这 6 个的说明写在 `README.md` 里，指向 Bochs 的 `LICENSE`（“Bochs as a whole is released under the GNU LGPL”），不写进文件，文件和哈希保持上游的样子。`COPYING.SoftFloat-2b` 收了两种 2b 文件头（7 个文件是写给 Bochs 的“extension”文件头，`softfloat-specialize.h` 是带作者段落的原版文件头）。SoftFloat 2b 条款里有赔偿 John Hauser 和 ICSI 的一条，`README.md` 写明了。
 - 编出的共享库：里面有 LGPL 的两个头文件和 Bochs 的 LGPL 说明管的 6 个文件，所以项目把整个库当作 LGPL 2.1 或更新版本（和 Bochs 一样），里面的 SoftFloat 2b、3e 部分仍按各自的条款；`glue/` 仍是 BSD-3（`README.md`）。
 - reCK2 自己写的（BSD-3）：`glue/reck2_x87_trans.h`（C 接口）、`glue/x87_trans.cc`（调用 Bochs 的函数，做 Bochs 指令处理函数在它们周围做的事；处理函数 `fpu_trans.cc` 没有导入）、`glue/bochs-config/config.h`（代替 Bochs 生成的 `config.h`：整数类型和四个宏，不是从 Bochs 复制的）、`CMakeLists.txt`。
-- 根 `CMakeLists.txt` 和 `docs/impl/conventions.md` 里“没有第三方代码”的规则记了这一个例外。
+- 根 `CMakeLists.txt` 和 `docs/impl/conventions.md` 里“没有第三方代码”的规则记着两个例外，这是其中一个（另一个是 libx87）。
 
 **文件集合。** 许可证检查时的闭包是按正则估的，没链接过，也没列头文件；链接器定下的实际集合除了头文件，和它有两处不同：
 - 去掉 13 个 `s_*.cc`（`s_add128`、`s_sub128`、`s_eq128` 等）：Bochs 的 `primitives.h` 里有它们的内联定义，Bochs 把 SoftFloat 编成静态库，链接器不拉这些成员；直接链对象文件会重复定义。
