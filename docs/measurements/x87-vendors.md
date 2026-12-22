@@ -66,7 +66,7 @@ Intel 上八条都是 **0** 差别（19.2 亿个输入，结果、标志、条�
 
 ## 核函数：镜头跟随
 
-**这是试验用的写法，不是产品里的核函数。** 它直接拿内存当操作数（`fmul dword ptr`）；CK2 宿主补丁里的核函数先用 `fld` 读入每个 float 再算，两个 NaN 里取哪一个因此可能不同，而且只有 MASM 一种写法。补丁里的那几个没有在 Linux 上编译，也没有在 AMD 上跑过，这里的结果不能算作它们的。它们进来以后，跟随只留一份：把补丁的写法放进 `follow.inc` 这种共用文件，再跑一遍本节的对照。
+**这是试验用的写法，不是产品里的核函数。** 它直接拿内存当操作数（`fmul dword ptr`）；CK2 宿主补丁里的核函数先用 `fld` 读入每个 float 再算，两个 NaN 里取哪一个因此可能不同，而且只有 MASM 一种写法。产品里的跟随是补丁 0106 的那一份（[`script-x87-kernels.md`](script-x87-kernels.md)），它和另外四个公式只在 Intel 上比过，没有在 Linux 上编译，也没有在 AMD 上跑过，这里的结果不能算作它们的。**还欠着：** 把 0106 的指令挪到 MASM、GCC、Clang 共用的文件里，在 Intel 和 AMD 上重跑本节的对照；那时去掉 `follow.inc`，跟随只留一份。
 
 TT Set Dynamic Position 的三个坐标，x87 指令写的。指令只有一份，[`follow.inc`](../../tools/x87-kernels/follow.inc)，MASM（`follow.asm`）和 GCC、Clang（`follow.S`）都包含它；三个汇编器产生的 124 个字节相同。Linux 上用 Win64 的调用约定（`ms_abi`），所以寄存器也不用改。
 
