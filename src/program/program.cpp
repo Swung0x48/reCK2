@@ -323,7 +323,7 @@ IoId Module::new_io(NameView name) {
 }
 
 LinkId Module::new_link() {
-    return push<Kind::Link>(links_, Link{.object_flags = object_flags::Visible});
+    return push<Kind::Link>(links_, Link{{}, {}, 1, object_flags::Visible, 0, {}});
 }
 
 ParamInId Module::new_param_in(Guid type, NameView name) {
