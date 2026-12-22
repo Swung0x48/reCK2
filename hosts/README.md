@@ -5,7 +5,7 @@
 | 目录 | 是什么 | 打在哪 |
 |---|---|---|
 | `ck2/` | 对 CK2（和少数积木块）的补丁，路径从 BallanceMMO 的根目录算起 | BallanceMMO `275831ae`（Ballanced `899db89`、CK2 `a821135`、CKBuildingBlocks `15ffead`），连同 BallanceTASStudio 自己的补丁 |
-| `tas-studio/` | 对无头 TAS 播放器的补丁（`engine/host`） | BallanceTASStudio `12d05b1` |
+| `tas-studio/` | 对无头 TAS 播放器的补丁（`engine/host`） | BallanceTASStudio `6cca9be`（v1.12.2） |
 | `unwatched/` | 换进去的空块（源文件，和引擎一起编译），以及它们允许改动的状态清单 | 拷进 `engine/host/` |
 | `tools/` | 读量出来的结果，比较完整状态 | — |
 
@@ -13,7 +13,7 @@
 
 ## 构建
 
-在 BallanceTASStudio `12d05b1` 的一份自己的检出里（带 `third_party/BallanceMMO` 和它的子模块、`third_party/SDL`）：
+在 BallanceTASStudio `6cca9be` 的一份自己的检出里（带 `third_party/BallanceMMO` 和它的子模块、`third_party/SDL`）：
 
 ```sh
 cp RECK2/hosts/ck2/*.diff engine/patches/common/          # 编号从 0101 起，排在它自己的补丁后面
@@ -22,9 +22,13 @@ cp RECK2/hosts/unwatched/*.h RECK2/hosts/unwatched/*.cpp engine/host/
 python engine/build/build_engine.py --flavour x64soft --out OUT
 ```
 
-环境变量见那个脚本开头的说明。它把固定的源码导出到 `OUT/src`，依次打补丁，编出 `BallanceMMOSimTool`（64 位，x87 软件模拟，RelWithDebInfo）。
+三个播放器补丁一层叠一层，不能各自单独 `git apply --check`。环境变量见那个脚本开头的说明。它把固定的源码导出到 `OUT/src`，依次打补丁，编出 `BallanceMMOSimTool`（64 位，x87 软件模拟，RelWithDebInfo）。
 
 对照：`engine/tools/gate_host.py` 放全部参考 TAS；和没打补丁的引擎比时，`trace.bin`、`events.bin`、`level.bin`、`trace.txt` 逐字节相同，`done.json` 除了三个计时字段相同。
+
+退出关卡再进一关的输入（第一关之后进第 1、2、5、6 关，各一份）也对过：打了补丁的引擎在 `--unwatched` 关、`age`、`none` 下都不崩溃，输出和没打补丁的逐字节相同。
+
+播放器补丁原来打在 `12d05b1`（v1.12.1）上。v1.12.2 修了一个错：同一次运行里退出关卡再进一关，播放器还按旧的 CK 编号认地面、钢轨的组和推力块，碰到第二关的东西时可能崩溃，或者把接触的种类认错。它只改了 `studio_host.cpp`，引擎的固定版本和它自己的补丁都没动。补丁搬过来只变了行号，内容没变。没打补丁的新旧两个引擎在 37 份参考上逐字节相同，所以没有重新计时；第 1、1b、2 步的数都是在 `12d05b1` 上量的。
 
 ## 补丁
 
