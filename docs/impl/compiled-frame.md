@@ -91,7 +91,7 @@ CK 自己的循环直接读成员，不经这些函数，所以平常的一帧�
 | 没人看欠着的记账 | 行为的 `GetFlags`、`Save`、`Copy` 的来源、`ResetExecutionTime`；线的 `GetActivationDelay`、`Save`、`Copy` 的来源；`GetProfileStats`；`CKObjectManager::DeleteObjects`；`CKBehaviorManager::RemoveAllObjects`；宿主存快照 | 有人要读 |
 | 没人把状态整个盖掉 | 宿主恢复快照 | 恢复过 |
 
-**故意不说的：** `CKBehaviorManager::PreProcess` 每帧清空“上一帧跑过谁”，听的人自己知道那张表换过了；CK 的解释器正在跑一个脚本时自己写的端口、标志和延迟，开始执行时已经说过。`SetCallbackFunction`、`SetCompatibleClassID`、输入和运算的 `SetOwner`、线的 `SetFlags` 不报：解释器执行时不读它们写的东西。参数的**值**不报，编译好的代码每次从原处读。
+**故意不说的：** `CKBehaviorManager::PreProcess` 每帧清空“上一帧跑过谁”，听的人自己知道那张表换过了；CK 的解释器正在跑一个脚本时自己写的端口、标志和延迟，开始执行时已经说过。`SetCallbackFunction`、`SetCompatibleClassID`、输入和运算的 `SetOwner`、线的 `SetFlags` 不报，`SetAsTargetable` 打开“可以有目标”时也不报（关掉它会经过 `UseTarget`，那里报）：解释器执行时不读它们写的东西。参数的**值**不报，编译好的代码每次从原处读。
 
 **“看一次”读什么**，只在收到消息之后：等着的那些块的输入；活着的子图里别的块都睡着、没有输出开着；顺路跑过的块没有输入开着；没有块还排在队里（单步执行停在半路会留下 **[测]**）；这些子图里没有别人设过次数的延迟；每个活着的子图里确实有东西让它活着（活动的块，或等消息的块）。
 

@@ -26,10 +26,10 @@
 
 | 检查 | 结果 |
 |---|---|
-| 每次执行后的状态哈希，37 条记录，1,192,042 次执行 | 不同 0；产品形式、检查模式、每 7 次交还一次（共 170,274 次），三种都是 |
+| 每次执行后的状态哈希，37 条记录，1,192,042 次执行 | 不同 0；不检查、检查模式、每 7 次交还一次（共 170,274 次），三种都是 |
 | 检查模式 | 该接的没接 0，不该接的接了 0，没人说就变了 0 |
-| 记录的结果，37 条 | 和原来逐字节相同 |
-| 中途外面重置一部分、每 7 次才写一次记账 | 171,459 个状态和 CK 自己跑的不同 0 |
+| 记录的结果，37 条 | 和打补丁之前逐字节相同；上面三种是，什么都不带的产品形式也是 |
+| 中途外面重置一部分、每 7 次才写一次记账 | 171,459 个状态和 CK 自己跑的不同 0。这一下真的改变玩法，所以 CK 自己跑也有 4 条记录离开参考；两边的记录彼此逐字节相同 |
 | 存快照、退回去再跑，37 条，515 次恢复 | 478 次接着跑完的都相同，其余 37 次只恢复、不接着跑，也相同 |
 | 存出来的快照和 CK 自己的比，SR01、HS01、HS12 | 没有说不清的差别 |
 | 从外面改图、改位置、读记账的旧例子，130 次对比 | 全部相同 |
@@ -37,26 +37,26 @@
 
 ## 把一处调用去掉
 
-连同宿主的两处，一共 127 处调用。给每一处编号，造了 144 个从外面动脚本的小例子，每次去掉一处，看有没有例子跑出和 CK 不同的状态、读到不同的数，或者被检查模式报出来。CK 自己两次都跑不出同一结果的例子不算数（3 个）。
+连同宿主的两处，一共 127 处调用。给每一处编号，造了 144 个从外面动脚本的小例子，每次去掉一处，看有没有例子跑出和 CK 不同的状态、读到不同的数，或者被检查模式报出来。CK 自己两次都跑不出同一结果的不算数：3 个例子完全不能用，另外 3 个只用能重复的那一种审计间隔。
 
 | 消息 | 处数 | 单独去掉就错 | 和同一例子里别的消息一起去掉才错 | 没能证明 |
 |---|---|---|---|---|
-| 改过，某个对象 | 92 | 43 | 24 | 25 |
-| 动过 | 12 | 7 | 2 | 3 |
+| 改过，某个对象 | 92 | 42 | 24 | 26 |
+| 动过 | 12 | 8 | 1 | 3 |
 | 有人要读 | 11 | 5 | 0 | 6 |
 | 改过，全部 | 7 | 2 | 0 | 5 |
 | 改标志，由变了的位分给“动过”或“改过” | 2 | 1 | 1 | 0 |
 | 恢复过 | 1 | 0 | 0 | 1 |
 | 删掉 | 1 | 0 | 1 | 0 |
 | 搬家 | 1 | 1 | 0 | 0 |
-| 合计 | 127 | 59 | 28 | 40 |
+| 合计 | 127 | 59 | 27 | 41 |
 
 - **第三列只说明这一组有用**，不能说组里每一处都少不了。常见的是删除：主人移走它、`PreDelete`、析构各说一次，留下任何一次都够。
 - **“恢复过”没能证明有用。** 去掉它，最密每 0.7 秒存一次、退回上百次，连端口的消息一起去掉，都没有跑错。留着它，因为不说的话，欠着的旧记账会补进刚恢复的状态里 **[推]**。
 
 **没能证明有用的，全部列在这里。** 按写者读代码，它们都改了解释器会读的东西，或者把欠着的交了出去，所以留着 **[读]**：
 
-- **有例子，去掉没看出错：** 线的 `ResetActivationDelay`；`CKBehavior` 的改标志算改图、LOAD 一类回调、`Execute`、`InitFctPtrFromGuid`、`SetVersion`、`SetOwner`、`Load`、`Save`、`ResetExecutionTime`；端口的类型位、`CKParameter::SetOwner`、`CKParameterOperation::Load`；`RegisterParameterType`、`UnRegisterParameterType`；`CKObjectManager::DeleteObjects` 和 `CKBehaviorManager::RemoveAllObjects` 的“有人要读”；宿主的“恢复过”。
+- **有例子，去掉没看出错：** 线的 `ResetActivationDelay`；`CKBehavior` 的改标志算改图、LOAD 一类回调、`Execute`、`InitFctPtrFromGuid`、`SetVersion`、`SetOwner`、`Load`、`Save`、`ResetExecutionTime`；端口的类型位、`CKParameter::SetOwner`、`CKParameterIn::PreDelete`、`CKParameterOperation::Load`；`RegisterParameterType`、`UnRegisterParameterType`；`CKObjectManager::DeleteObjects` 和 `CKBehaviorManager::RemoveAllObjects` 的“有人要读”；宿主的“恢复过”。
 - **只在复制时走到：** `Copy` 和 `RemapDependencies` 里的全部，和线的 `PostLoad`。例子里新的对象还没有接进任何图，听的人本来就不在意它。
 - **没有例子：** `RemoveInputParameter`（造的例子 CK 自己两次跑得不一样）、`ExecuteStep`、`RegisterNewManager`、`DeleteAllObjects`、`ClearAllObjects`、`CKParameter::PrepareDependencies`。
 
