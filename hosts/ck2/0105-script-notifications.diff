@@ -283,10 +283,10 @@ index bb196a7..ec1f226 100644
      virtual CKERROR SetValue(const void *buf, int size = 0);
 diff --git a/submodule/Ballanced/Source/CK2/include/CKScriptListener.h b/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
 new file mode 100644
-index 0000000..be38d49
+index 0000000..9eeec2b
 --- /dev/null
 +++ b/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,42 @@
 +#ifndef CKSCRIPTLISTENER_H
 +#define CKSCRIPTLISTENER_H
 +
@@ -313,7 +313,8 @@ index 0000000..be38d49
 +};
 +
 +// Hears about all scripts of a context; handed over with CKContext::SetScriptListener. A message covers everything the
-+// function that sends it goes on to do, so the scripts are looked at again before the next script phase, not in it.
++// function that sends it goes on to do, and what an override adds after calling it, so the scripts are looked at again
++// before the next script phase, not in the message. It may also come when nothing changes after all.
 +class CKScriptListener
 +{
 +public:

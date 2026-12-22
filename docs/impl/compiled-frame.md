@@ -61,11 +61,11 @@ CK 每帧给触发过的线做记号、把它们的延迟清零、列出并数�
 - 不走编译好的帧之前，和对象删除之前；
 - **有人读的时候：** 快照；`CKBehavior::GetFlags`、`Save`、`Copy`；线的 `GetActivationDelay`、`Save`、`Copy`；`CKContext::GetProfileStats`。这些公开函数自己先补，调用的人不用知道。例外是线的 `GetActivationDelay`：它内联在头文件里，照旧头文件编译好的代码读到的是没补的。
 
-CK 自己的循环直接读成员，不经这些函数，所以平常的一帧什么都不补。经友元直接读 `CKBehaviorManager` 里的执行表或 `m_OldFlags` 的代码，要自己先叫一次补齐，宿主的快照就是这样。
+CK 自己的循环直接读成员，不经这些函数，所以平常的一帧什么都不补。经友元直接读 `CKBehaviorManager` 里的执行表或 `m_OldFlags` 的代码，要自己先叫一次补齐，宿主的快照和它数初始状态块的那一处就是这样。
 
 ## 5. 谁说一条假设不成立了
 
-下面这些消息已经做成 CK2 的公开补丁 `0105`（接口、代价和头文件的改动见 [`hosts/README.md`](../../hosts/README.md)）。都是**改动之前**说，一条管到发消息的函数返回为止：
+下面这些消息已经做成 CK2 的公开补丁 `0105`（接口、代价和头文件的改动见 [`hosts/README.md`](../../hosts/README.md)）。都是**改动之前**说，一条管到发消息的函数返回为止；子类的函数先调用父类的、接着又写几样的（例如输出的 `Load` 接着换掉去处），也管在内。有时说了却没有改成，例如参数不对，那只是白拆一次：
 
 - **动过：** 补齐欠着的，入口改成“看一次”。只告诉那一个根脚本。
 - **改过（哪个对象）：** 链接好的帧用到了那个对象，就补齐、拆开；下一批脚本运行之前重新写下图、找结果、链接。
@@ -88,14 +88,18 @@ CK 自己的循环直接读成员，不经这些函数，所以平常的一帧�
 | 缓冲区还在原处 | `CKParameter::SetValue` 换了大小 | 搬家 |
 | 图里的对象都活着 | `CKObjectManager::UnRegisterObject`，每个对象的析构都会调用 | 删掉 |
 | 没开性能统计，管理器和类型没变，没有清空 | `EnableProfiling`、`RegisterNewManager`、`ActivateManager`、`RegisterParameterType`、`UnRegisterParameterType`、`DeleteAllObjects`、`ClearAllObjects` | 改过，全部 |
-| 没人看欠着的记账 | 行为的 `GetFlags`、`Save`、`Copy` 的来源、`ResetExecutionTime`；线的 `GetActivationDelay`、`Save`、`Copy` 的来源；`GetProfileStats`；`CKObjectManager::DeleteObjects`；`CKBehaviorManager::RemoveAllObjects`；宿主存快照 | 有人要读 |
+| 没人看欠着的记账 | 行为的 `GetFlags`、`Save`、`Copy` 的来源、`ResetExecutionTime`；线的 `GetActivationDelay`、`Save`、`Copy` 的来源；`GetProfileStats`；`CKObjectManager::DeleteObjects`；`CKBehaviorManager::RemoveAllObjects`；宿主存快照、数初始状态块 | 有人要读 |
 | 没人把状态整个盖掉 | 宿主恢复快照 | 恢复过 |
 
-**故意不说的：** `CKBehaviorManager::PreProcess` 每帧清空“上一帧跑过谁”，听的人自己知道那张表换过了；CK 的解释器正在跑一个脚本时自己写的端口、标志和延迟，开始执行时已经说过。`SetCallbackFunction`、`SetCompatibleClassID`、输入和运算的 `SetOwner`、线的 `SetFlags` 不报，`SetAsTargetable` 打开“可以有目标”时也不报（关掉它会经过 `UseTarget`，那里报）：解释器执行时不读它们写的东西。参数的**值**不报，编译好的代码每次从原处读。
+**故意不说的：** `CKBehaviorManager::PreProcess` 每帧清空“上一帧跑过谁”；0105 没有给出知道这件事的办法，生成器自己放执行器的那个补丁要在这里带一个钩子（手写的帧用一个计数）；CK 的解释器正在跑一个脚本时自己写的端口、标志和延迟，开始执行时已经说过。`SetCallbackFunction`、`SetCompatibleClassID`、输入和运算的 `SetOwner`、线的 `SetFlags` 不报，`SetAsTargetable` 打开“可以有目标”时也不报（关掉它会经过 `UseTarget`，那里报）：解释器执行时不读它们写的东西。参数的**值**不报，编译好的代码每次从原处读。运算函数的登记表（`RegisterOperationFunction`、`UnRegisterOperationFunction`、`RegisterOperationType`、`UnRegisterOperationType`）也不报：参数运算和 Op 块各自记着选好的函数，要等下一次 `Update`、`Reconstruct` 或上面三种回调才重新查表，那时会报 **[读]**；所以写图时也要看它们记着的，不要自己去查表。
 
 **“看一次”读什么**，只在收到消息之后：等着的那些块的输入；活着的子图里别的块都睡着、没有输出开着；顺路跑过的块没有输入开着；没有块还排在队里（单步执行停在半路会留下 **[测]**）；这些子图里没有别人设过次数的延迟；每个活着的子图里确实有东西让它活着（活动的块，或等消息的块）。
 
 **写图时别漏的一样：** 端口记着自己的主人（`CKBehaviorIO::SetOwner`），线把它打开时 CK 叫醒的是这个主人，不是它所在的块。两者平时相同；不同时图里要写出来，否则编出来的帧会叫错块 **[测]**。
+
+**“用到了哪些对象”别漏的一样：** 图里的参数运算，连同它的两个输入和它们的来源。换掉这种输入的来源，CK2 报的是那个输入；听的人不认得它，帧就不会拆，检查模式报“没人说就变了” **[测]**。
+
+**重新写图时小心的一样：** 积木块的声明可能已经被 `CKRemovePrototypeDeclaration` 去掉。先用 `CKGetPrototypeFromGuid` 问有没有，有才问声明：`CKGetObjectDeclarationFromGuid` 遇到不认得的 GUID 会往表里插一个空项，下一次 `CKGetPrototypeFromGuid` 就崩溃 **[测]**。CK2 原来就这样，不属于 0105。
 
 **通知不到的写者。** `CKObject::m_ObjectFlags` 从 0105 起不再公开，照新头文件编译的代码只能经过会说话的函数写。照**旧**头文件编译好的插件仍然通知不到，这些函数内联在它里面：`ModifyObjectFlags`，端口的 `Activate`、`SetType`、`SetOwner`，线的 `SetActivationDelay`、`ResetActivationDelay`、`SetInitialActivationDelay`；直接写成员的也一样（[`script-goal.md`](script-goal.md) 第 8 节问题 7）。
 

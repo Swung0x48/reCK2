@@ -75,10 +75,18 @@ index 68298ea..b467e10 100644
          const int free_count = r.get<int>();
          om->m_FreeObjectIDs.Resize(0);
 diff --git a/engine/host/studio_snapshot.cpp b/engine/host/studio_snapshot.cpp
-index 343d7f2..3d8c088 100644
+index 343d7f2..a63c4ad 100644
 --- a/engine/host/studio_snapshot.cpp
 +++ b/engine/host/studio_snapshot.cpp
-@@ -577,6 +577,7 @@ bool engine_states::capture(state &s, int64_t frame, std::string &error, bool ch
+@@ -348,6 +348,7 @@ void engine_states::start_birth_log() {
+ void engine_states::after_frame(int64_t f) {
+     if (config_.witness && f >= 0 && !states_.empty()) {   // the gate's census of the initial-condition blocks
+         CKBehaviorManager *bm = ctx_->GetBehaviorManager();
++        ctx_->ScriptRead();
+         for (int k = 0; k < bm->m_Behaviors.Size(); ++k) {
+             auto *b = static_cast<CKBehavior *>(bm->m_Behaviors[k]);
+             const char *proto = b && b->GetPrototypeName() ? b->GetPrototypeName() : nullptr;
+@@ -577,6 +578,7 @@ bool engine_states::capture(state &s, int64_t frame, std::string &error, bool ch
      s.ticks = BtsHostAccess::ticks(engine_);
      s.births = births_->size();
      s.lifetimes = lifetime_;
@@ -86,7 +94,7 @@ index 343d7f2..3d8c088 100644
      BtsCkAccess::capture(ctx_, s.ck, base_);
      // physics
      s.handle_blocks = handle_blocks(ctx_);
-@@ -949,6 +950,7 @@ restore_info engine_states::restore_file(const std::string &path) {
+@@ -949,6 +951,7 @@ restore_info engine_states::restore_file(const std::string &path) {
  }
  
  restore_info engine_states::restore_state(state &s, restore_info out) {

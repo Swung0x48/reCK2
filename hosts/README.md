@@ -101,10 +101,10 @@ TT Extra 没被碰到时，每帧为 6 个小球各算一次旋转矩阵，用�
 - **两个接口，都在新头文件 `CKScriptListener.h` 里：**
   - `CKScriptListener` 每个 `CKContext` 一个，用 `SetScriptListener` 交进去：`Edited`（图要变，附哪个对象；空表示什么都可能变）、`Relocated`（只有参数的缓冲区要搬家）、`Deleted`（对象正在析构，只有地址还能用）、`Read`（有人要读可能欠着的记账，全部脚本）、`Restored`（宿主要把状态整个盖掉）。
   - `CKScriptWatcher` 每个根脚本一个，用 `CKBehavior::SetScriptWatcher` 挂到它的每个行为上：`Moved`（脚本停在哪要被外面动，或者 CK 自己要跑它的一部分）、`Read`（只问这一个脚本）。不用全局计数，一个脚本动了不惊动别的。
-- **一条消息管到发消息的那个函数返回为止。** 听的人在下一批脚本运行之前再去看图，不在消息里看。
-- **欠着的记账：** 编译好的帧可以先不写线的次数和标记、`CKBEHAVIOR_EXECUTEDLASTFRAME` 和 `CKBehaviorManager` 的那张表、`CKStats`。凡是把这些交出去的公开函数，先发 `Read`。每帧开头 `PreProcess` 清空那张表时**不说**，听的人要自己知道表换过了。
+- **一条消息管到发消息的那个函数返回为止，** 子类接着写的也算；有时说了却没有改成。听的人在下一批脚本运行之前再去看图，不在消息里看。
+- **欠着的记账：** 编译好的帧可以先不写线的次数和标记、`CKBEHAVIOR_EXECUTEDLASTFRAME` 和 `CKBehaviorManager` 的那张表、`CKStats`。凡是把这些交出去的公开函数，先发 `Read`。每帧开头 `PreProcess` 清空那张表时**不说**，补丁也没有给出知道的办法：要用的人在自己放执行器的补丁里带一个钩子。
 - **`CKObject::m_ObjectFlags` 不再公开**（用户 2026-12-22：“不再公开这个成员”）。读用 `GetObjectFlags`，写用 `ModifyObjectFlags`：端口或参数的位真的变了，就由它发消息。唯一不说话的写法是 `CKBehaviorIO::SetActive`，只给 CK 自己的解释器用，它开始执行时已经说过。
-- **宿主那一半（`tas-studio/0004`）：** 存快照之前发 `Read`，恢复之前发 `Restored`，对象标志改用上面两个函数读写。
+- **宿主那一半（`tas-studio/0004`）：** 存快照之前、数哪些初始状态块跑过之前发 `Read`，恢复之前发 `Restored`，对象标志改用上面两个函数读写。
 
 **头文件改了什么**（照 SDK 编译的 mod 看得见）：
 
