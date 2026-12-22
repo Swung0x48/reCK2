@@ -60,7 +60,7 @@
 
 ## 5. 实现
 
-- 可移植 C++20，只用整数运算，没有宿主浮点。
+- 可移植 C++20，只用整数运算；调 libx87 时按 float 传值，不在宿主上做浮点运算。
 - `add`、`sub`、`mul`、`min`、`max`、`cmplt`、`cmpnle`、`cvtt_i32` 借用 x87 的操作（libx87 的加减乘和比较，`ops.hpp` 的读入、存出和 `ftol`），只在前面加 SSE 自己的 NaN 选择；`min`/`max`/`cmplt`/`cmpnle` 各是一次比较。
 - `rcp`、`rsqrt` 是查表加指数运算。两张表各 2048 个 `uint16_t`，编译时生成。
 
