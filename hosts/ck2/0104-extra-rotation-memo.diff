@@ -1,0 +1,82 @@
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/TT_Gravity_RT/Behaviors/Extra.cpp b/submodule/Ballanced/Source/BuildingBlocks/TT_Gravity_RT/Behaviors/Extra.cpp
+index 86056ab..373de8e 100644
+--- a/submodule/Ballanced/Source/BuildingBlocks/TT_Gravity_RT/Behaviors/Extra.cpp
++++ b/submodule/Ballanced/Source/BuildingBlocks/TT_Gravity_RT/Behaviors/Extra.cpp
+@@ -9,6 +9,7 @@
+ #if defined(VX_X87_GAME)
+ #include <ivu_x87.hxx>
+ #include <optional>
++#include <string.h>
+ #include "../../TT_InterfaceManager_RT/InterfaceManager.h"
+ #endif
+ 
+@@ -134,6 +135,22 @@ typedef enum ExtraState
+     EXTRA_NONE = -1
+ } ExtraState;
+ 
++#if defined(VX_X87_GAME)
++// The rotation matrix a small ball used last, with the bits of everything it was computed from.
++struct RotationMemo
++{
++    struct Key
++    {
++        VxVector axis;
++        float angle;
++        IVP_X87_Control control;
++    };
++    Key key = {};   // precision 0, which does not exist: no matrix yet
++    VxMatrix matrix;
++};
++static_assert(sizeof(RotationMemo::Key) == 24, "the key is compared as bytes: no padding");
++#endif
++
+ struct SmallBall
+ {
+     SmallBall *next;
+@@ -141,6 +158,9 @@ struct SmallBall
+     VxVector position;
+     float force;
+     bool flag;
++#if defined(VX_X87_GAME)
++    RotationMemo rotation;
++#endif
+ 
+     SmallBall(SmallBall *n, CK3dEntity *b, const VxVector &pos, float f, bool init)
+         : next(n), ball(b), position(pos), force(f), flag(init) {}
+@@ -186,6 +206,19 @@ static VxVector X87IdleAxis(int i)
+     const float scale = i < 3 ? 0.999755859375f : 1.000244140625f;
+     return VxVector(v[0] * scale, v[1] * scale, v[2] * scale);
+ }
++
++// vx_x87_matrix_from_rotation, computed only when one of its inputs differs from the last call's.  While the frame
++// length stays the same none does: the axis is the small ball's own, the angle is rotation speed * frame length.
++static const VxMatrix &X87IdleRotation(RotationMemo &last, const VxVector &axis, float angle)
++{
++    const RotationMemo::Key key = {axis, angle, IVP_X87_Control::current()};
++    if (memcmp(&key, &last.key, sizeof(key)) != 0)
++    {
++        vx_x87_matrix_from_rotation(&last.matrix[0][0], &axis.x, angle);
++        last.key = key;
++    }
++    return last.matrix;
++}
+ #endif
+ 
+ CK3dEntity *GetChildOfTarget(int prefixLength, const char *name, CK3dEntity *target)
+@@ -609,12 +642,12 @@ int ExecuteExtraOnIdle(const CKBehaviorContext &behcontext)
+                 // back to radius 2: the length on the stack, x and y times 1/length stored before doubling.
+                 IVP_X87_Arithmetic &x = *x87;
+                 const VxVector axis = X87IdleAxis(i - 1);   // the switch advanced i
+-                vx_x87_matrix_from_rotation(&mat[0][0], &axis.x, rotationSpeed);
++                const VxMatrix &rotation = X87IdleRotation(node->rotation, axis, rotationSpeed);
+                 auto f = [&](const F &v) { return x.load(x.store_float(v)); };
+                 auto row = [&](int c) {
+-                    return x.store_float(x.add(f(x.add(f(x.multiply(x.load(pos.x), x.load(mat[0][c]))),
+-                                                       f(x.multiply(x.load(pos.y), x.load(mat[1][c]))))),
+-                                               f(x.multiply(x.load(pos.z), x.load(mat[2][c])))));
++                    return x.store_float(x.add(f(x.add(f(x.multiply(x.load(pos.x), x.load(rotation[0][c]))),
++                                                       f(x.multiply(x.load(pos.y), x.load(rotation[1][c]))))),
++                                               f(x.multiply(x.load(pos.z), x.load(rotation[2][c])))));
+                 };
+                 newPos.Set(row(0), row(1), row(2));
+                 const F nx = x.load(newPos.x), ny = x.load(newPos.y), nz = x.load(newPos.z);

@@ -78,6 +78,17 @@ python hosts/tools/compare_scripts.py RUNS x --rows 30      # 实际和统一口
 | Show、Hide | 显不显示会被别的块读 |
 | Op、Test、Calculator、Bezier、Interpolator、Per Second、Sequencer、Parameter Selector、Get Cell、PhysicsCollDetection、PhysicsContinuousContact、TT SpeedOMeter、TT_LinearVolume、TT_GetSoundProperties、TT Extra | 算出数来给图用，哪怕最后只有声音用它 |
 
+### 0104 extra-rotation-memo：加分球记住上一次的旋转矩阵
+
+TT Extra 没被碰到时，每帧为 6 个小球各算一次旋转矩阵，用软件模拟的 `fsin`、`fcos`；帧长不变，矩阵就不变。现在每个小球记住上一次的矩阵，输入一样就直接用。没有开关，**打上就一直生效**；`--no-extra-x87` 走的是另一条路，用不到它。
+
+- **按什么找：** 算矩阵用到的全部输入，按位比：角度、轴的三个数、x87 的精度和舍入方式。这是读本来就要用的输入，不是核对一条假设。不用 float 的 `==`。
+- **记在哪：** 小球的链表节点里，每个积木块自己一串，没有全局变量，不同的 `CKContext` 之间不共用。
+- **存、退、拷贝为什么弄不错它：** 它不是状态。快照只读写节点原有的四个字段（`TTExtraListGet` / `TTExtraListSet`，没有改），不存它；恢复时节点或者原样留着，或者新建，新建的是空的。拷贝积木块时，CK 随后发 `ATTACH`，块把链表清空、重新建。就算留下的是退回以前记的，输入和矩阵也是一起写的，按位对得上才用，结果只由输入决定。
+- 位置每帧都变，所以旋转本身、拉回半径 2、测距照算。
+
+量到的数和怎么证明的在 [`docs/measurements/script-step1b.md`](../docs/measurements/script-step1b.md)。编译器的通用规则以后拿没改过的块做题：不打这一个补丁就是，别的补丁不依赖它。
+
 ## 比较完整状态：`tools/state_diff.py`
 
 球轨迹和事件相同还不够：故意让粒子早一帧死，37 份参考的轨迹、事件、哈希仍然全部相同，只有完整状态看得出来。所以另比整个引擎的状态（播放器快照里的全部内容，按对象、按字段拆开）：
