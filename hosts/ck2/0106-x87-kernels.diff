@@ -1,5 +1,5 @@
 diff --git a/cmake/BallancedHeadless.cmake b/cmake/BallancedHeadless.cmake
-index 3d7f395..095e452 100644
+index 3d7f395..89b3c2c 100644
 --- a/cmake/BallancedHeadless.cmake
 +++ b/cmake/BallancedHeadless.cmake
 @@ -7,6 +7,18 @@
@@ -21,7 +21,7 @@ index 3d7f395..095e452 100644
  function(bmmo_add_ballanced_headless BALLANCED_ROOT OUT_TARGET)
      if (TARGET BallanceMMO::BallancedHeadless)
          set(${OUT_TARGET} BallanceMMO::BallancedHeadless PARENT_SCOPE)
-@@ -143,6 +155,12 @@ function(bmmo_add_ballanced_headless BALLANCED_ROOT OUT_TARGET)
+@@ -143,6 +155,15 @@ function(bmmo_add_ballanced_headless BALLANCED_ROOT OUT_TARGET)
          target_link_libraries(CK2_3DStatic PRIVATE ivp_x87_arithmetic)
          target_link_libraries(TT_Toolbox_RTStatic PRIVATE ivp_x87_arithmetic)
          target_link_libraries(TT_Gravity_RTStatic PRIVATE ivp_x87_arithmetic)
@@ -30,6 +30,9 @@ index 3d7f395..095e452 100644
 +            target_compile_definitions(bmmo_x87_kernels INTERFACE X87_KERNELS=1)
 +            target_link_libraries(TT_Toolbox_RTStatic PRIVATE bmmo_x87_kernels)
 +            target_link_libraries(TT_Gravity_RTStatic PRIVATE bmmo_x87_kernels)
++            message(STATUS "Building blocks' x87 arithmetic: x87 instructions")
++        else ()
++            message(STATUS "Building blocks' x87 arithmetic: the software model only (slower, the same bits)")
 +        endif ()
      endif ()
      if (WIN32 AND TARGET physics_RTStatic)
@@ -220,13 +223,14 @@ index 2ebbffd..5862542 100644
      forceX *= cof;
 diff --git a/submodule/Ballanced/Source/BuildingBlocks/X87Kernels/x87_kernels.asm b/submodule/Ballanced/Source/BuildingBlocks/X87Kernels/x87_kernels.asm
 new file mode 100644
-index 0000000..4f83af3
+index 0000000..34451d6
 --- /dev/null
 +++ b/submodule/Ballanced/Source/BuildingBlocks/X87Kernels/x87_kernels.asm
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,205 @@
 +; The formulas of x87_kernels.h in x87 instructions, the operations of their models in the same order.
 +; Win64 leaf routines: the arguments are addresses, the last one is the control word (nearest, exceptions masked); the
 +; caller's word is put back and the x87 stack is left empty. Memory used: the 32 bytes above the return address.
++; The x87 stack must be empty on entry, as Win64 has it; the exception flags of the status word are left set.
 +; Every float comes in by FLD, never as the operand of an operation: FLD makes a signalling NaN quiet before the
 +; operation chooses between two NaNs, as the model does.
 +
