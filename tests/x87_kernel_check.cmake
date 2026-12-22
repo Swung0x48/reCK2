@@ -1,0 +1,87 @@
+# The x87 instructions a kernel may use, run by CTest:
+#   cmake -DROOT=<the repository> -P x87_kernel_check.cmake
+# It reads the assembly sources outside third_party and the lines the patches in hosts/ck2 add, and fails on an x87
+# instruction that is not in this list. The list is what docs/measurements/x87-vendors.md found equal, bit for bit, on
+# Intel, on AMD and in the software model, in every precision and rounding mode. The transcendentals are not: AMD
+# answers differently, so they go through the model. Something new is measured there first, then added here.
+cmake_minimum_required(VERSION 3.25)
+set(allowed
+    fld fild fst fstp fist fistp fxch
+    fld1 fldz fldpi fldl2e fldl2t fldlg2 fldln2
+    fadd faddp fiadd fsub fsubp fsubr fsubrp fisub fisubr fmul fmulp fimul fdiv fdivp fdivr fdivrp fidiv fidivr
+    fsqrt fabs fchs frndint fscale fxtract fprem fprem1
+    fcom fcomp fcompp ficom fucom fucomp fucompp fcomi fcomip fucomi fucomip ftst fxam
+    fldcw fnstcw fnstsw)   # the last three move the control and status words: no arithmetic
+# In C++ (inline assembly) only these are looked for; in an assembly source everything unknown fails.
+set(refused "fsin|fcos|fsincos|fptan|fpatan|fyl2x|fyl2xp1|f2xm1|fbld|fbstp|fisttp|ficomp|fcmov[a-z]+|_?_emit")
+
+set(found "")
+set(seen 0)
+# One line of code, in lower case: assembly (its first word is the instruction, after a label) or C++.
+function(check line assembly where)
+    string(REGEX REPLACE "//.*" "" line "${line}")
+    set(bad "")
+    if(" ${line} " MATCHES "[^a-z0-9_](${refused})[^a-z0-9_]")
+        set(bad "${CMAKE_MATCH_1}")
+    elseif(assembly AND line MATCHES "^[ \t]*([a-z0-9_.$@?]+:+[ \t]*)?(f[a-z0-9_]*)[ \t]*(.*)$")
+        set(word "${CMAKE_MATCH_2}")
+        if(word IN_LIST allowed)
+            math(EXPR seen "${seen} + 1")
+        elseif(NOT CMAKE_MATCH_3 MATCHES "^(:|=|(d[bdqtw]|equ|proc|endp|macro|real[0-9]+)([ \t]|$))" AND NOT word MATCHES "^forc?$")
+            set(bad "${word}")
+        endif()
+    elseif(assembly AND " ${line}" MATCHES "[ \t](db|[.]byte)[ \t]")
+        set(bad "${CMAKE_MATCH_1} (bytes may be any instruction)")
+    endif()
+    if(bad)
+        string(APPEND found "\n  ${where}: ${bad}")
+    endif()
+    set(found "${found}" PARENT_SCOPE)
+    set(seen ${seen} PARENT_SCOPE)
+endfunction()
+
+# The lines of a file as a list. A semicolon starts a comment in MASM and separates statements for GCC; brackets,
+# backslashes and semicolons would also break a CMake list.
+function(read_lines path masm out)
+    file(READ ${path} text)
+    if(masm)
+        string(REGEX REPLACE ";[^\n]*" "" text "${text}")
+    endif()
+    string(TOLOWER "${text}" text)
+    string(REGEX REPLACE "[][\\\r]" " " text "${text}")
+    string(REPLACE "\n" ";" text "${text}")
+    set(${out} "${text}" PARENT_SCOPE)
+endfunction()
+
+file(GLOB_RECURSE sources RELATIVE ${ROOT} ${ROOT}/hosts/*.asm ${ROOT}/src/*.asm ${ROOT}/tools/*.asm
+     ${ROOT}/hosts/*.S ${ROOT}/src/*.S ${ROOT}/tools/*.S ${ROOT}/hosts/*.inc ${ROOT}/src/*.inc ${ROOT}/tools/*.inc)
+foreach(source IN LISTS sources)
+    string(REGEX MATCH "[.]asm$" masm "${source}")
+    read_lines(${ROOT}/${source} "${masm}" lines)
+    foreach(line IN LISTS lines)
+        check("${line}" TRUE ${source})
+    endforeach()
+endforeach()
+
+file(GLOB patches RELATIVE ${ROOT} ${ROOT}/hosts/ck2/*.diff)
+foreach(patch IN LISTS patches)
+    read_lines(${ROOT}/${patch} TRUE lines)
+    set(file "")
+    foreach(line IN LISTS lines)
+        if(line MATCHES "^[+][+][+] (b/)?([^ \t]*)")
+            set(file "${CMAKE_MATCH_2}")
+        elseif(line MATCHES "^[+](.*)$")
+            set(code "${CMAKE_MATCH_1}")
+            string(REGEX MATCH "[.](asm|inc|s)$" assembly "${file}")
+            check("${code}" "${assembly}" "${patch}, ${file}")
+        endif()
+    endforeach()
+endforeach()
+
+if(seen EQUAL 0)
+    message(FATAL_ERROR "x87 kernel check: no x87 instruction found; the sources tell nothing")
+endif()
+if(found)
+    message(FATAL_ERROR "x87 kernel check: not on the list of instructions measured equal on Intel and AMD:${found}")
+endif()
+message(STATUS "x87 kernel check: ${seen} x87 instructions, all on the list")
