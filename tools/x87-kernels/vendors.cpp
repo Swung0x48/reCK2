@@ -4,7 +4,7 @@
 //     x87_vendors [inputs per instruction and control word] [threads] [name, or a prefix ending in *]
 //
 // Every input is a function of the instruction, the control word and its number alone, so two machines see the same
-// ones if the same compiler built both programs (GCC and Clang evaluate arguments in different orders). One line per
+// ones if the same compiler built both programs (GCC and Clang give different ones). One line per
 // instruction, control word and input class; the digests at its end are of the hardware's answers only and compare two
 // processors directly.
 // The model: libx87 (values by its x87_ctx_t functions, the ones reCK2 calls; exception flags by its x87_state_t
