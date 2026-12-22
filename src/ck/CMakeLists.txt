@@ -111,11 +111,26 @@ target_include_directories(reck2_tt_time_header SYSTEM INTERFACE ${RECK2_TT_TOOL
 # /EHsc /Zi /O2 /Ob1 /DNDEBUG /MD, C++20; /GR is the compiler's default), the
 # configuration the real-data checks use. On GCC and Clang no fused
 # multiply-add, as in VxMath's own build (-ffp-contract=off). No reCK2
-# warnings, no /Zc:__cplusplus. VxMath: only the files the link needs, so its
-# SIMD dispatch is never initialised (scalar tables, as in the trace build).
+# warnings, no /Zc:__cplusplus. VxMath: only the files the link needs; the
+# box intersection (VxIntersect_BoxBox.cpp, world_math.cpp calls it) names the
+# other four VxIntersect files' dispatch rebuilds, and those VxVector.cpp.
+# Its dispatch tables start as the scalar ones, and only InitVxMath,
+# VxSetSIMDOverride and VxSIMDDispatchRebuildAll replace them. Nothing here
+# calls them, and nothing does in the trace build: the last two have no
+# caller, InitVxMath only VxMath's own DllMain (src/VxMath.cpp, line 964: only
+# without VX_LIB), and the trace build links VxMath statically (BallanceMMO's
+# cmake/BallancedHeadless.cmake sets VXMATH_BUILD_STATIC ON and
+# VXMATH_BUILD_SHARED OFF; VX_LIB from VxMath's src/CMakeLists.txt, line 360).
+# So both use the scalar table.
 add_library(reck2_ck_outside OBJECT
     ${RECK2_VXMATH_DIR}/src/XString.cpp
     ${RECK2_VXMATH_DIR}/src/VxQuaternion.cpp
+    ${RECK2_VXMATH_DIR}/src/VxVector.cpp
+    ${RECK2_VXMATH_DIR}/src/VxIntersect_BoxBox.cpp
+    ${RECK2_VXMATH_DIR}/src/VxIntersect_FaceFace.cpp
+    ${RECK2_VXMATH_DIR}/src/VxIntersect_Frustum.cpp
+    ${RECK2_VXMATH_DIR}/src/VxIntersect_Plane.cpp
+    ${RECK2_VXMATH_DIR}/src/VxIntersect_Sphere.cpp
     ${RECK2_TT_TOOLBOX_DIR}/TimeManager.cpp
     ${RECK2_CK_BLOCK_SOURCES}
     ${RECK2_CK_OPERATION_SOURCES}
@@ -144,6 +159,7 @@ add_library(reck2_ck STATIC
     array.cpp
     behavior.cpp
     blocks.cpp
+    collision.cpp
     context.cpp
     declaration.cpp
     entity.cpp
@@ -163,7 +179,7 @@ target_link_libraries(reck2_ck PUBLIC reck2 reck2_ck_headers PRIVATE reck2_ck_wa
 # the world arithmetic seam, world_math.cpp, whose VxMatrix.inl inlines then
 # compute as in the trace build (there the render engine's units, MSVC x64
 # RelWithDebInfo as above, VxMath at SIMD level SSE2 without VX_SIMD_NONE, so
-# the SSE branch). The inlines need no VxMath source file.
+# the SSE branch).
 if(NOT MSVC)
     target_compile_options(reck2_ck PRIVATE -ffp-contract=off)
 endif()

@@ -2,7 +2,7 @@
 // the link needs that no step implements yet. Each one reports its name and
 // ends the process; none returns. A step that implements one moves it out of
 // this file. Today these are virtual functions of the handle classes and of
-// the input manager, which a vtable needs in every slot (the 3D entity's
+// the input and collision managers, which a vtable needs in every slot (the 3D entity's
 // among them), the members the compiled blocks call only from callbacks this
 // round does not send, and the world the operation library reaches (H8).
 // reck2::ck::fatal is the same end for a call the library cannot answer as
@@ -197,12 +197,10 @@ CKSkin* EntityHandle::CreateSkin() { fatal_stub("CK3dEntity::CreateSkin"); }
 CKBOOL EntityHandle::DestroySkin() { fatal_stub("CK3dEntity::DestroySkin"); }
 CKBOOL EntityHandle::UpdateSkin() { fatal_stub("CK3dEntity::UpdateSkin"); }
 CKSkin* EntityHandle::GetSkin() const { fatal_stub("CK3dEntity::GetSkin"); }
-void EntityHandle::UpdateBox(CKBOOL) { fatal_stub("CK3dEntity::UpdateBox"); }
 CKBOOL EntityHandle::SetBoundingBox(const VxBbox*, CKBOOL) { fatal_stub("CK3dEntity::SetBoundingBox"); }
 CKBOOL EntityHandle::GetBaryCenter(VxVector*) { fatal_stub("CK3dEntity::GetBaryCenter"); }
 float EntityHandle::GetRadius() { fatal_stub("CK3dEntity::GetRadius"); }
 const VxMatrix& EntityHandle::GetLastFrameMatrix() const { fatal_stub("CK3dEntity::GetLastFrameMatrix"); }
-const VxBbox& EntityHandle::GetBoundingBox(CKBOOL) { fatal_stub("CK3dEntity::GetBoundingBox"); }
 const VxBbox& EntityHandle::GetHierarchicalBox(CKBOOL) { fatal_stub("CK3dEntity::GetHierarchicalBox"); }
 
 // reCK2's input manager (managers.hpp): every member of CKInputManager but
@@ -237,6 +235,28 @@ void InputManager::ShowCursor(CKBOOL) { fatal_stub("CKInputManager::ShowCursor")
 CKBOOL InputManager::GetCursorVisibility() { fatal_stub("CKInputManager::GetCursorVisibility"); }
 VXCURSOR_POINTER InputManager::GetSystemCursor() { fatal_stub("CKInputManager::GetSystemCursor"); }
 void InputManager::SetSystemCursor(VXCURSOR_POINTER) { fatal_stub("CKInputManager::SetSystemCursor"); }
+
+// reCK2's collision manager (managers.hpp): every member of
+// CKCollisionManager but BoxBoxIntersection, the one a listed block calls.
+using reck2::ck::CollisionManager;
+void CollisionManager::AddObstacle(CK3dEntity*, CKBOOL, CK_GEOMETRICPRECISION, CKBOOL) { fatal_stub("CKCollisionManager::AddObstacle"); }
+int CollisionManager::AddObstaclesByName(CKLevel*, CKSTRING, CKBOOL, CK_GEOMETRICPRECISION, CKBOOL) { fatal_stub("CKCollisionManager::AddObstaclesByName"); }
+void CollisionManager::RemoveObstacle(CK3dEntity*) { fatal_stub("CKCollisionManager::RemoveObstacle"); }
+void CollisionManager::RemoveAllObstacles(CKBOOL) { fatal_stub("CKCollisionManager::RemoveAllObstacles"); }
+CKBOOL CollisionManager::IsObstacle(CK3dEntity*, CKBOOL) { fatal_stub("CKCollisionManager::IsObstacle"); }
+int CollisionManager::GetFixedObstacleCount(CKBOOL) { fatal_stub("CKCollisionManager::GetFixedObstacleCount"); }
+CK3dEntity* CollisionManager::GetFixedObstacle(int, CKBOOL) { fatal_stub("CKCollisionManager::GetFixedObstacle"); }
+int CollisionManager::GetMovingObstacleCount(CKBOOL) { fatal_stub("CKCollisionManager::GetMovingObstacleCount"); }
+CK3dEntity* CollisionManager::GetMovingObstacle(int, CKBOOL) { fatal_stub("CKCollisionManager::GetMovingObstacle"); }
+int CollisionManager::GetObstacleCount(CKBOOL) { fatal_stub("CKCollisionManager::GetObstacleCount"); }
+CK3dEntity* CollisionManager::GetObstacle(int, CKBOOL) { fatal_stub("CKCollisionManager::GetObstacle"); }
+CKBOOL CollisionManager::DetectCollision(CK3dEntity*, CK_GEOMETRICPRECISION, int, int, CK_IMPACTINFO, ImpactDesc*) { fatal_stub("CKCollisionManager::DetectCollision"); }
+CKBOOL CollisionManager::ObstacleBetween(const VxVector&, const VxVector&, float, float) { fatal_stub("CKCollisionManager::ObstacleBetween"); }
+CKBOOL CollisionManager::BoxFaceIntersection(CK3dEntity*, CKBOOL, CKBOOL, CK3dEntity*) { fatal_stub("CKCollisionManager::BoxFaceIntersection"); }
+CKBOOL CollisionManager::FaceFaceIntersection(CK3dEntity*, CK3dEntity*) { fatal_stub("CKCollisionManager::FaceFaceIntersection"); }
+CKBOOL CollisionManager::IsInCollision(CK3dEntity*, CK_GEOMETRICPRECISION, CK3dEntity*, CK_GEOMETRICPRECISION) { fatal_stub("CKCollisionManager::IsInCollision"); }
+CK3dEntity* CollisionManager::IsInCollisionWithHierarchy(CK3dEntity*, CK_GEOMETRICPRECISION, CK3dEntity*, CK_GEOMETRICPRECISION) { fatal_stub("CKCollisionManager::IsInCollisionWithHierarchy"); }
+CKBOOL CollisionManager::IsHierarchyInCollisionWithHierarchy(CK3dEntity*, CK_GEOMETRICPRECISION, CK3dEntity*, CK_GEOMETRICPRECISION, CK3dEntity**, CK3dEntity**) { fatal_stub("CKCollisionManager::IsHierarchyInCollisionWithHierarchy"); }
 
 // CKParameterIn
 void CKParameterIn::PreSave(CKFile*, CKDWORD) { fatal_stub("CKParameterIn::PreSave"); }

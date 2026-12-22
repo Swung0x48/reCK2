@@ -1,7 +1,7 @@
 #pragma once
 
 // The managers a context makes besides the parameter manager
-// (graph-bytecode.md 8.6; n2-world.md W6). Each registers itself in the
+// (graph-bytecode.md 8.6; n2-world.md W6, W7). Each registers itself in the
 // context's manager table when it is made, as in CK (managers.cpp).
 
 #include "CKAll.h"
@@ -59,6 +59,41 @@ public:
     CKBOOL GetCursorVisibility() override;
     VXCURSOR_POINTER GetSystemCursor() override;
     void SetSystemCursor(VXCURSOR_POINTER cursor) override;
+};
+
+// The collision manager: BoxBoxIntersection (collision.cpp); every other
+// member is fatal (fatal_stubs.cpp).
+class CollisionManager final : public CKCollisionManager {
+public:
+    explicit CollisionManager(CKContext* context);
+
+    CKBOOL BoxBoxIntersection(CK3dEntity* ent1, CKBOOL hiera1, CKBOOL local1, CK3dEntity* ent2, CKBOOL hiera2,
+                              CKBOOL local2) override;
+
+    void AddObstacle(CK3dEntity* ent, CKBOOL moving, CK_GEOMETRICPRECISION precision, CKBOOL hiera) override;
+    int AddObstaclesByName(CKLevel* level, CKSTRING substring, CKBOOL moving, CK_GEOMETRICPRECISION precision,
+                           CKBOOL hiera) override;
+    void RemoveObstacle(CK3dEntity* ent) override;
+    void RemoveAllObstacles(CKBOOL level) override;
+    CKBOOL IsObstacle(CK3dEntity* ent, CKBOOL moving) override;
+    int GetFixedObstacleCount(CKBOOL level) override;
+    CK3dEntity* GetFixedObstacle(int pos, CKBOOL level) override;
+    int GetMovingObstacleCount(CKBOOL level) override;
+    CK3dEntity* GetMovingObstacle(int pos, CKBOOL level) override;
+    int GetObstacleCount(CKBOOL level) override;
+    CK3dEntity* GetObstacle(int pos, CKBOOL level) override;
+    CKBOOL DetectCollision(CK3dEntity* ent, CK_GEOMETRICPRECISION precis_level, int replacementPrecision,
+                           int detectionPrecision, CK_IMPACTINFO impactFlags, ImpactDesc* imp) override;
+    CKBOOL ObstacleBetween(const VxVector& pos, const VxVector& endpos, float width, float height) override;
+    CKBOOL BoxFaceIntersection(CK3dEntity* ent1, CKBOOL hiera1, CKBOOL local1, CK3dEntity* ent2) override;
+    CKBOOL FaceFaceIntersection(CK3dEntity* ent1, CK3dEntity* ent2) override;
+    CKBOOL IsInCollision(CK3dEntity* ent, CK_GEOMETRICPRECISION precis_level1, CK3dEntity* ent2,
+                         CK_GEOMETRICPRECISION precis_level2) override;
+    CK3dEntity* IsInCollisionWithHierarchy(CK3dEntity* ent, CK_GEOMETRICPRECISION precis_level1, CK3dEntity* ent2,
+                                           CK_GEOMETRICPRECISION precis_level2) override;
+    CKBOOL IsHierarchyInCollisionWithHierarchy(CK3dEntity* ent, CK_GEOMETRICPRECISION precis_level1, CK3dEntity* ent2,
+                                               CK_GEOMETRICPRECISION precis_level2, CK3dEntity** sub,
+                                               CK3dEntity** subob) override;
 };
 
 }  // namespace reck2::ck

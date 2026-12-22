@@ -230,6 +230,7 @@ Context::Context(WIN_HANDLE window, int render_engine, CKDWORD flags) : CKContex
     // registers itself.
     tt_time_ = std::make_unique<TtTimeManager>(this);
     input_ = std::make_unique<InputManager>(this);
+    collision_ = std::make_unique<CollisionManager>(this);
     for (const RealBlock& row : real_blocks())
         if (std::optional<Declared> d = declare(row))
             prototypes_.push_back(std::move(*d));
