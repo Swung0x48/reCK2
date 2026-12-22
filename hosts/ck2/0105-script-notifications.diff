@@ -1,0 +1,2024 @@
+diff --git a/submodule/Ballanced/Source/CK2/include/CKBehavior.h b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
+index 03a18b0..4eee3c9 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKBehavior.h
++++ b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
+@@ -414,6 +414,10 @@ public:
+     void ErrorMessage(CKSTRING Error, CKDWORD Context, CKBOOL ShowOwner = TRUE, CKBOOL ShowScript = TRUE);
+     void SetPrototypeGuid(CKGUID ckguid);
+ 
++    // Set on every behavior of a root script by whoever watches it; null: nobody.
++    void SetScriptWatcher(CKScriptWatcher *watcher) { m_ScriptWatcher = watcher; }
++    CKScriptWatcher *GetScriptWatcher() const { return m_ScriptWatcher; }
++
+ protected:
+     CK_ID m_Owner;
+     CK_ID m_BehParent;
+@@ -448,6 +452,13 @@ protected:
+     static int BehaviorPrioritySort(const void *elem1, const void *elem2);
+ 
+     void ApplyPatchLoad();
++
++    void ScriptMoved() { if (m_ScriptWatcher) m_ScriptWatcher->Moved(); }
++    void ScriptRead() { if (m_ScriptWatcher) m_ScriptWatcher->Read(); }
++    void ScriptFlagsChange(CKDWORD changed);
++
++    // Behind the original fields: the 2002 DLLs have the offsets above compiled in.
++    CKScriptWatcher *m_ScriptWatcher = nullptr;
+ };
+ 
+ #endif // CKBEHAVIOR_H
+diff --git a/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h b/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
+index bcd5d9f..8b1f454 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
++++ b/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
+@@ -34,8 +34,7 @@ public:
+     *************************************************/
+     void SetType(int Type)
+     {
+-        m_ObjectFlags &= ~CK_OBJECT_IOTYPEMASK;
+-        m_ObjectFlags |= Type;
++        ModifyObjectFlags(Type, CK_OBJECT_IOTYPEMASK & ~Type);
+     }
+ 
+     /*************************************************
+@@ -55,10 +54,8 @@ public:
+     *************************************************/
+     void Activate(CKBOOL Active = TRUE)
+     {
+-        if (Active)
+-            m_ObjectFlags |= CK_BEHAVIORIO_ACTIVE;
+-        else
+-            m_ObjectFlags &= ~CK_BEHAVIORIO_ACTIVE;
++        ScriptMoved();
++        SetActive(Active);
+     }
+ 
+     /*************************************************
+@@ -82,6 +79,7 @@ public:
+ 
+     void SetOwner(CKBehavior *b)
+     {
++        m_Context->ScriptEdited(this);
+         m_OwnerBehavior = b;
+     }
+ 
+@@ -119,7 +117,19 @@ public:
+     void SetOldFlags(CKDWORD flags);
+     CKDWORD GetOldFlags();
+ 
++    // Somebody switches this port: tells whoever watches its script.
++    DLL_EXPORT void ScriptMoved();
++
+ protected:
++    // CKBehavior's own switching while it runs a script says nothing: CKBehavior::Execute has said it.
++    void SetActive(CKBOOL Active)
++    {
++        if (Active)
++            m_ObjectFlags |= CK_BEHAVIORIO_ACTIVE;
++        else
++            m_ObjectFlags &= ~CK_BEHAVIORIO_ACTIVE;
++    }
++
+     XSObjectPointerArray m_Links;
+     CKBehavior *m_OwnerBehavior;
+ };
+diff --git a/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h b/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
+index d04e07b..f58b444 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
++++ b/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
+@@ -69,11 +69,11 @@ public:
+ 
+     See also: SetInitialActivationDelay
+     *************************************************/
+-    int GetActivationDelay() { return m_ActivationDelay; }
++    int GetActivationDelay() { ScriptRead(); return m_ActivationDelay; }
+ 
+-    void SetActivationDelay(int delay) { m_ActivationDelay = delay; }
++    void SetActivationDelay(int delay) { ScriptMoved(); m_ActivationDelay = delay; }
+ 
+-    void ResetActivationDelay() { m_ActivationDelay = m_InitialActivationDelay; }
++    void ResetActivationDelay() { ScriptMoved(); m_ActivationDelay = m_InitialActivationDelay; }
+ 
+     /*************************************************
+     Summary: Management of the initial activation delay.
+@@ -91,7 +91,7 @@ public:
+ 
+     See also: ResetActivationDelay,GetActivationDelay
+     *************************************************/
+-    void SetInitialActivationDelay(int delay) { m_InitialActivationDelay = delay; }
++    void SetInitialActivationDelay(int delay) { m_Context->ScriptEdited(this); m_InitialActivationDelay = delay; }
+ 
+     int GetInitialActivationDelay() { return m_InitialActivationDelay; }
+ 
+@@ -100,13 +100,12 @@ public:
+ 
+     CKDWORD GetFlags()
+     {
+-        return m_ObjectFlags & CK_OBJECT_BEHAVIORLINKMASK;
++        return GetObjectFlags() & CK_OBJECT_BEHAVIORLINKMASK;
+     }
+ 
+     void SetFlags(CKDWORD flags)
+     {
+-        m_ObjectFlags &= ~CK_OBJECT_BEHAVIORLINKMASK;
+-        m_ObjectFlags |= flags;
++        ModifyObjectFlags(flags, CK_OBJECT_BEHAVIORLINKMASK & ~flags);
+     }
+ 
+     CKBehaviorLink(CKContext *Context, CKSTRING name = NULL);
+@@ -142,6 +141,10 @@ public:
+         return CKIsChildClassOf(iO, CKCID_BEHAVIORLINK) ? (CKBehaviorLink *)iO : NULL;
+     }
+ 
++    // The link's turns are about to change, or are looked at: tells whoever watches its script.
++    DLL_EXPORT void ScriptMoved();
++    DLL_EXPORT void ScriptRead();
++
+ protected:
+     short int m_ActivationDelay;
+     short int m_InitialActivationDelay;
+diff --git a/submodule/Ballanced/Source/CK2/include/CKContext.h b/submodule/Ballanced/Source/CK2/include/CKContext.h
+index c3a1a84..1b61361 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKContext.h
++++ b/submodule/Ballanced/Source/CK2/include/CKContext.h
+@@ -9,6 +9,7 @@
+ #include "XHashTable.h"
+ #include "VxTimeProfiler.h"
+ #include "VxMemoryPool.h"
++#include "CKScriptListener.h"
+ 
+ struct CKScriptProfile;
+ 
+@@ -161,6 +162,12 @@ public:
+     // The script phase's times (CKScriptProfile.h) go to `profile`, which stays the caller's; null (the start) = off.
+     void SetScriptProfile(CKScriptProfile *profile) { m_ScriptProfile = profile; }
+     CKScriptProfile *GetScriptProfile() const { return m_ScriptProfile; }
++
++    // Who is told before a script changes; null: nobody.
++    void SetScriptListener(CKScriptListener *listener) { m_ScriptListener = listener; }
++    CKScriptListener *GetScriptListener() const { return m_ScriptListener; }
++    void ScriptEdited(CKObject *what) { if (m_ScriptListener) m_ScriptListener->Edited(what); }
++    void ScriptRead() { if (m_ScriptListener) m_ScriptListener->Read(); }
+     void UserProfileStart(CKDWORD UserSlot);
+     float UserProfileEnd(CKDWORD UserSlot);
+     float GetLastUserProfileTime(CKDWORD UserSlot);
+@@ -347,6 +354,7 @@ public:
+ 
+     // Behind the original fields: the 2002 DLLs have the offsets above compiled in.
+     CKScriptProfile *m_ScriptProfile;
++    CKScriptListener *m_ScriptListener = nullptr;
+ };
+ 
+ #endif // CKCONTEXT_H
+diff --git a/submodule/Ballanced/Source/CK2/include/CKObject.h b/submodule/Ballanced/Source/CK2/include/CKObject.h
+index 0bb7e00..2feae15 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKObject.h
++++ b/submodule/Ballanced/Source/CK2/include/CKObject.h
+@@ -190,11 +190,15 @@ public:
+         + You rarely need to modify directly this flags through CKObject::ModifyObjectFlags instead
+         you should always use the specific access function (given between () in CK_OBJECT_FLAGS documentation)
+         which may need to perform additional operations.
++        + This is the one place where a port's or a parameter's bits change; it tells the script listener.
+ 
+     See also: CK_OBJECT_FLAGS,GetObjectFlags
+     *************************************************/
+     void ModifyObjectFlags(CKDWORD add, CKDWORD remove)
+     {
++        const CKDWORD changed = ((m_ObjectFlags | add) & ~remove) ^ m_ObjectFlags;
++        if (changed & (CK_OBJECT_IOMASK | CK_OBJECT_PARAMMASK))
++            ScriptFlagsChange(changed);
+         m_ObjectFlags |= add;
+         m_ObjectFlags &= ~remove;
+     }
+@@ -241,7 +245,13 @@ public:
+ public:
+     CK_ID m_ID;
+     char *m_Name;
+-    CKDWORD m_ObjectFlags;
++
++private:
++    friend class CKBehaviorIO; // CKBehavior's own switching of the ports, see CKBehaviorIO::SetActive
++    CKDWORD m_ObjectFlags;     // read with GetObjectFlags, written with ModifyObjectFlags
++    void ScriptFlagsChange(CKDWORD changed);
++
++public:
+     CKContext *m_Context;
+ 
+     // Flags access
+diff --git a/submodule/Ballanced/Source/CK2/include/CKParameterIn.h b/submodule/Ballanced/Source/CK2/include/CKParameterIn.h
+index 7907758..31ada38 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKParameterIn.h
++++ b/submodule/Ballanced/Source/CK2/include/CKParameterIn.h
+@@ -97,7 +97,7 @@ public:
+     ********************************************/
+     CKParameterIn *GetSharedSource()
+     {
+-        return (!(m_ObjectFlags & CK_PARAMETERIN_SHARED)) ? NULL : m_InShared;
++        return (!(GetObjectFlags() & CK_PARAMETERIN_SHARED)) ? NULL : m_InShared;
+     }
+ 
+     /*******************************************
+@@ -117,14 +117,14 @@ public:
+     ********************************************/
+     CKParameter *GetRealSource()
+     {
+-        if (!(m_ObjectFlags & CK_PARAMETERIN_SHARED))
++        if (!(GetObjectFlags() & CK_PARAMETERIN_SHARED))
+             return m_OutSource;
+ 
+         // Resolve shared chains iteratively and detect cycles.
+         CKParameterIn *slow = this;
+         CKParameterIn *fast = this;
+         while (true) {
+-            if (!(slow->m_ObjectFlags & CK_PARAMETERIN_SHARED)) {
++            if (!(slow->GetObjectFlags() & CK_PARAMETERIN_SHARED)) {
+                 return slow->m_OutSource;
+             }
+             slow = slow->m_InShared;
+@@ -133,7 +133,7 @@ public:
+             }
+ 
+             for (int i = 0; i < 2; ++i) {
+-                if (!(fast->m_ObjectFlags & CK_PARAMETERIN_SHARED)) {
++                if (!(fast->GetObjectFlags() & CK_PARAMETERIN_SHARED)) {
+                     return fast->m_OutSource;
+                 }
+                 fast = fast->m_InShared;
+@@ -164,7 +164,7 @@ public:
+     ********************************************/
+     CKParameter *GetDirectSource()
+     {
+-        if (m_ObjectFlags & CK_PARAMETERIN_SHARED)
++        if (GetObjectFlags() & CK_PARAMETERIN_SHARED)
+             return NULL;
+         return m_OutSource;
+     }
+@@ -276,11 +276,11 @@ public:
+     void Enable(CKBOOL act = TRUE)
+     {
+         if (!act)
+-            m_ObjectFlags |= CK_PARAMETERIN_DISABLED;
++            ModifyObjectFlags(CK_PARAMETERIN_DISABLED, 0);
+         else
+-            m_ObjectFlags &= ~CK_PARAMETERIN_DISABLED;
++            ModifyObjectFlags(0, CK_PARAMETERIN_DISABLED);
+     }
+-    CKBOOL IsEnabled() { return ((m_ObjectFlags & CK_PARAMETERIN_DISABLED) != CK_PARAMETERIN_DISABLED); }
++    CKBOOL IsEnabled() { return ((GetObjectFlags() & CK_PARAMETERIN_DISABLED) != CK_PARAMETERIN_DISABLED); }
+ 
+ protected:
+     CKObject *m_Owner;
+diff --git a/submodule/Ballanced/Source/CK2/include/CKParameterLocal.h b/submodule/Ballanced/Source/CK2/include/CKParameterLocal.h
+index bb196a7..ec1f226 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKParameterLocal.h
++++ b/submodule/Ballanced/Source/CK2/include/CKParameterLocal.h
+@@ -27,7 +27,7 @@ public:
+ 
+     DLL_EXPORT void SetAsMyselfParameter(CKBOOL act);
+ 
+-    CKBOOL IsMyselfParameter() { return (m_ObjectFlags & CK_PARAMETERIN_THIS); }
++    CKBOOL IsMyselfParameter() { return (GetObjectFlags() & CK_PARAMETERIN_THIS); }
+ 
+     virtual void SetOwner(CKObject *o);
+     virtual CKERROR SetValue(const void *buf, int size = 0);
+diff --git a/submodule/Ballanced/Source/CK2/include/CKScriptListener.h b/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
+new file mode 100644
+index 0000000..be38d49
+--- /dev/null
++++ b/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
+@@ -0,0 +1,41 @@
++#ifndef CKSCRIPTLISTENER_H
++#define CKSCRIPTLISTENER_H
++
++class CKObject;
++class CKParameter;
++
++// Code made from a script's graph relies on things that stay as they are: the graph, the address of a value, the place
++// where the script stands. It does not verify them while it runs. Whoever is about to change one says so first, in the
++// thread that runs the context, and CK2 does so wherever it is the writer. Without a listener CK2 behaves as before.
++//
++// Such code may also put off what CK2 would have written along the way and nobody reads between two frames: the turns
++// and marks of the links, CKBEHAVIOR_EXECUTEDLASTFRAME with CKBehaviorManager's list, the counts in CKStats. "Read" asks
++// for these. The list and its flag are emptied once per frame (CKBehaviorManager::PreProcess) without a word.
++
++// Watches one root script; set on each of its behaviors with CKBehavior::SetScriptWatcher.
++class CKScriptWatcher
++{
++public:
++    virtual void Moved() = 0;   // a behavior, port or link is switched, or CK2 itself runs a part of the script
++    virtual void Read() = 0;    // somebody reads, or clears, what may have been put off
++
++protected:
++    ~CKScriptWatcher() {}
++};
++
++// Hears about all scripts of a context; handed over with CKContext::SetScriptListener. A message covers everything the
++// function that sends it goes on to do, so the scripts are looked at again before the next script phase, not in it.
++class CKScriptListener
++{
++public:
++    virtual void Edited(CKObject *what) = 0;        // the graph changes at this object; null: anything may change
++    virtual void Relocated(CKParameter *what) = 0;  // only the buffer of the value moves
++    virtual void Deleted(CKObject *what) = 0;       // from CKObject's destructor: only the address is still good
++    virtual void Read() = 0;                        // CKScriptWatcher::Read for every script
++    virtual void Restored() = 0;                    // from the host: it overwrites the state as a whole
++
++protected:
++    ~CKScriptListener() {}
++};
++
++#endif // CKSCRIPTLISTENER_H
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
+index 139e0ce..ad70aca 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
+@@ -81,6 +81,7 @@ CK_BEHAVIOR_TYPE CKBehavior::GetType() {
+ }
+ 
+ void CKBehavior::SetType(CK_BEHAVIOR_TYPE type) {
++    m_Context->ScriptEdited(this);
+     if (type == CKBEHAVIORTYPE_SCRIPT) {
+         m_Flags |= CKBEHAVIOR_SCRIPT;
+     } else if (type == CKBEHAVIORTYPE_BASE) {
+@@ -92,20 +93,32 @@ void CKBehavior::SetType(CK_BEHAVIOR_TYPE type) {
+     }
+ }
+ 
++// Said before the flags change: what kind of behavior this is belongs to the graph, the rest is where the script stands.
++void CKBehavior::ScriptFlagsChange(CKDWORD changed) {
++    if (changed & (CKBEHAVIOR_SCRIPT | CKBEHAVIOR_BUILDINGBLOCK | CKBEHAVIOR_USEFUNCTION))
++        m_Context->ScriptEdited(this);
++    else
++        ScriptMoved();
++}
++
+ void CKBehavior::SetFlags(CK_BEHAVIOR_FLAGS flags) {
++    ScriptFlagsChange(m_Flags ^ flags);
+     m_Flags = flags;
+ }
+ 
+ CK_BEHAVIOR_FLAGS CKBehavior::GetFlags() {
++    ScriptRead();
+     return (CK_BEHAVIOR_FLAGS) m_Flags;
+ }
+ 
+ CK_BEHAVIOR_FLAGS CKBehavior::ModifyFlags(CKDWORD Add, CKDWORD Remove) {
++    ScriptFlagsChange(((m_Flags | Add) & ~Remove) ^ m_Flags);
+     m_Flags = (m_Flags | Add) & ~Remove;
+     return (CK_BEHAVIOR_FLAGS) m_Flags;
+ }
+ 
+ void CKBehavior::UseGraph() {
++    m_Context->ScriptEdited(this);
+     if (!m_GraphData) {
+         m_GraphData = new BehaviorGraphData;
+     }
+@@ -115,6 +128,7 @@ void CKBehavior::UseGraph() {
+ }
+ 
+ void CKBehavior::UseFunction() {
++    m_Context->ScriptEdited(this);
+     if (!m_BlockData) {
+         m_BlockData = new BehaviorBlockData;
+     }
+@@ -154,6 +168,7 @@ CKBeObject *CKBehavior::GetTarget() {
+ }
+ 
+ CKERROR CKBehavior::UseTarget(CKBOOL Use) {
++    m_Context->ScriptEdited(this);
+     if (!Use) {
+         // Disable target usage
+         if (m_InputTargetParam) {
+@@ -231,6 +246,7 @@ void CKBehavior::SetAsTargetable(CKBOOL target) {
+ }
+ 
+ CKParameterIn *CKBehavior::ReplaceTargetParameter(CKParameterIn *targetParam) {
++    m_Context->ScriptEdited(this);
+     if (!m_InputTargetParam || !CKIsChildClassOf(targetParam, CKCID_PARAMETERIN))
+         return nullptr;
+ 
+@@ -241,6 +257,7 @@ CKParameterIn *CKBehavior::ReplaceTargetParameter(CKParameterIn *targetParam) {
+ }
+ 
+ CKParameterIn *CKBehavior::RemoveTargetParameter() {
++    m_Context->ScriptEdited(this);
+     CK_ID oldParamID = m_InputTargetParam;
+     m_InputTargetParam = 0;
+     return (CKParameterIn *) m_Context->GetObject(oldParamID);
+@@ -255,6 +272,7 @@ void CKBehavior::SetCompatibleClassID(CK_CLASSID cid) {
+ }
+ 
+ void CKBehavior::SetFunction(CKBEHAVIORFCT fct) {
++    m_Context->ScriptEdited(this);
+     if (m_BlockData)
+         m_BlockData->m_Function = fct;
+ }
+@@ -294,6 +312,10 @@ int CKBehavior::CallCallbackFunction(CKDWORD Message) {
+         CKCB_BEHAVIORRESETINBREAKPOINT,
+     };
+ 
++    // The settings are part of the graph: they choose what a block does.
++    if (Message == CKM_BEHAVIORLOAD || Message == CKM_BEHAVIOREDITED || Message == CKM_BEHAVIORSETTINGSEDITED)
++        m_Context->ScriptEdited(this);
++
+     if (Message >= CKM_MAX_BEHAVIOR_CALLBACKS) {
+         return CK_OK;
+     }
+@@ -343,6 +365,7 @@ CKBOOL CKBehavior::IsActive() {
+ }
+ 
+ int CKBehavior::Execute(float delta) {
++    ScriptMoved();
+     int retVal = 0;
+ 
+     CKProfileTimer profiler(m_Context->m_ProfilingEnabled);
+@@ -434,6 +457,7 @@ CKBehavior *CKBehavior::GetOwnerScript() {
+ }
+ 
+ CKERROR CKBehavior::InitFromPrototype(CKBehaviorPrototype *proto) {
++    m_Context->ScriptEdited(this);
+     if (!proto)
+         return CKERR_INVALIDPARAMETER;
+ 
+@@ -472,7 +496,7 @@ CKERROR CKBehavior::InitFromPrototype(CKBehaviorPrototype *proto) {
+         CKBehaviorIO *inputIO = CreateInput(nullptr);
+         if (inputIO) {
+             inputIO->SetName(inIOList[i]->Name, TRUE);
+-            inputIO->m_ObjectFlags = inIOList[i]->Flags | (inputIO->m_ObjectFlags & ~CK_OBJECT_IOTYPEMASK);
++            inputIO->ModifyObjectFlags(inIOList[i]->Flags, CK_OBJECT_IOTYPEMASK & ~inIOList[i]->Flags);
+         }
+     }
+ 
+@@ -481,7 +505,7 @@ CKERROR CKBehavior::InitFromPrototype(CKBehaviorPrototype *proto) {
+         CKBehaviorIO *outputIO = CreateOutput(nullptr);
+         if (outputIO) {
+             outputIO->SetName(outIOList[i]->Name, TRUE);
+-            outputIO->m_ObjectFlags = outIOList[i]->Flags | (outputIO->m_ObjectFlags & ~CK_OBJECT_IOTYPEMASK);
++            outputIO->ModifyObjectFlags(outIOList[i]->Flags, CK_OBJECT_IOTYPEMASK & ~outIOList[i]->Flags);
+         }
+     }
+ 
+@@ -539,6 +563,7 @@ CKERROR CKBehavior::InitFromGuid(CKGUID Guid) {
+ }
+ 
+ CKERROR CKBehavior::InitFctPtrFromGuid(CKGUID Guid) {
++    m_Context->ScriptEdited(this);
+     if (!Guid.IsValid())
+         return CKERR_INVALIDGUID;
+ 
+@@ -551,6 +576,7 @@ CKERROR CKBehavior::InitFctPtrFromGuid(CKGUID Guid) {
+ }
+ 
+ CKERROR CKBehavior::InitFctPtrFromPrototype(CKBehaviorPrototype *proto) {
++    m_Context->ScriptEdited(this);
+     if (!m_BlockData)
+         return CKERR_INVALIDOBJECT;
+ 
+@@ -603,11 +629,13 @@ CKDWORD CKBehavior::GetVersion() {
+ }
+ 
+ void CKBehavior::SetVersion(CKDWORD version) {
++    m_Context->ScriptEdited(this);
+     if (m_BlockData)
+         m_BlockData->m_Version = version;
+ }
+ 
+ void CKBehavior::ActivateOutput(int pos, CKBOOL active) {
++    ScriptMoved();
+     if (pos < 0)
+         return;
+ 
+@@ -615,7 +643,7 @@ void CKBehavior::ActivateOutput(int pos, CKBOOL active) {
+     if (!io)
+         return;
+ 
+-    io->Activate(active);
++    io->SetActive(active);
+ }
+ 
+ CKBOOL CKBehavior::IsOutputActive(int pos) {
+@@ -627,6 +655,7 @@ CKBOOL CKBehavior::IsOutputActive(int pos) {
+ }
+ 
+ CKBehaviorIO *CKBehavior::RemoveOutput(int pos) {
++    m_Context->ScriptEdited(this);
+     CKBehaviorIO *io = GetOutput(pos);
+     if (!io)
+         return nullptr;
+@@ -669,6 +698,7 @@ int CKBehavior::AddOutput(CKSTRING name) {
+ }
+ 
+ CKBehaviorIO *CKBehavior::ReplaceOutput(int pos, CKBehaviorIO *io) {
++    m_Context->ScriptEdited(this);
+     if (pos < 0 || pos >= m_OutputArray.Size())
+         return nullptr;
+ 
+@@ -678,7 +708,8 @@ CKBehaviorIO *CKBehavior::ReplaceOutput(int pos, CKBehaviorIO *io) {
+ }
+ 
+ CKBehaviorIO *CKBehavior::CreateOutput(CKSTRING name) {
+-    const CK_OBJECTCREATION_OPTIONS options = ((m_ObjectFlags & CK_OBJECT_DYNAMIC) == CK_OBJECT_DYNAMIC)
++    m_Context->ScriptEdited(this);
++    const CK_OBJECTCREATION_OPTIONS options = ((GetObjectFlags() & CK_OBJECT_DYNAMIC) == CK_OBJECT_DYNAMIC)
+                                                   ? CK_OBJECTCREATION_DYNAMIC
+                                                   : CK_OBJECTCREATION_NONAMECHECK;
+     CKBehaviorIO *io = (CKBehaviorIO *) m_Context->CreateObject(CKCID_BEHAVIORIO, name, options, 0);
+@@ -691,6 +722,7 @@ CKBehaviorIO *CKBehavior::CreateOutput(CKSTRING name) {
+ }
+ 
+ void CKBehavior::ActivateInput(int pos, CKBOOL active) {
++    ScriptMoved();
+     if (pos < 0)
+         return;
+ 
+@@ -698,7 +730,7 @@ void CKBehavior::ActivateInput(int pos, CKBOOL active) {
+     if (!io)
+         return;
+ 
+-    io->Activate(active);
++    io->SetActive(active);
+ }
+ 
+ CKBOOL CKBehavior::IsInputActive(int pos) {
+@@ -710,6 +742,7 @@ CKBOOL CKBehavior::IsInputActive(int pos) {
+ }
+ 
+ CKBehaviorIO *CKBehavior::RemoveInput(int pos) {
++    m_Context->ScriptEdited(this);
+     CKBehaviorIO *io = GetInput(pos);
+     if (!io)
+         return nullptr;
+@@ -752,6 +785,7 @@ int CKBehavior::AddInput(CKSTRING name) {
+ }
+ 
+ CKBehaviorIO *CKBehavior::ReplaceInput(int pos, CKBehaviorIO *io) {
++    m_Context->ScriptEdited(this);
+     if (pos < 0 || pos >= m_InputArray.Size())
+         return nullptr;
+ 
+@@ -761,7 +795,8 @@ CKBehaviorIO *CKBehavior::ReplaceInput(int pos, CKBehaviorIO *io) {
+ }
+ 
+ CKBehaviorIO *CKBehavior::CreateInput(CKSTRING name) {
+-    const CK_OBJECTCREATION_OPTIONS options = ((m_ObjectFlags & CK_OBJECT_DYNAMIC) == CK_OBJECT_DYNAMIC)
++    m_Context->ScriptEdited(this);
++    const CK_OBJECTCREATION_OPTIONS options = ((GetObjectFlags() & CK_OBJECT_DYNAMIC) == CK_OBJECT_DYNAMIC)
+                                                   ? CK_OBJECTCREATION_DYNAMIC
+                                                   : CK_OBJECTCREATION_NONAMECHECK;
+     CKBehaviorIO *io = (CKBehaviorIO *) m_Context->CreateObject(CKCID_BEHAVIORIO, name, options, 0);
+@@ -774,6 +809,7 @@ CKBehaviorIO *CKBehavior::CreateInput(CKSTRING name) {
+ }
+ 
+ CKERROR CKBehavior::ExportInputParameter(CKParameterIn *p) {
++    m_Context->ScriptEdited(this);
+     if (!p)
+         return CKERR_INVALIDPARAMETER;
+     m_InParameter.PushBack(p);
+@@ -794,6 +830,7 @@ CKParameterIn *CKBehavior::CreateInputParameter(CKSTRING name, CKGUID guid) {
+ }
+ 
+ CKParameterIn *CKBehavior::InsertInputParameter(int pos, CKSTRING name, CKParameterType type) {
++    m_Context->ScriptEdited(this);
+     CKParameterIn *pin = m_Context->CreateCKParameterIn(name, type);
+     if (pin) {
+         m_InParameter.Insert(pos, pin);
+@@ -803,6 +840,7 @@ CKParameterIn *CKBehavior::InsertInputParameter(int pos, CKSTRING name, CKParame
+ }
+ 
+ void CKBehavior::AddInputParameter(CKParameterIn *in) {
++    m_Context->ScriptEdited(this);
+     if (in) {
+         m_InParameter.PushBack(in);
+         in->SetOwner(this);
+@@ -827,6 +865,7 @@ CKParameterIn *CKBehavior::GetInputParameter(int pos) {
+ }
+ 
+ CKParameterIn *CKBehavior::RemoveInputParameter(int pos) {
++    m_Context->ScriptEdited(this);
+     CKParameterIn *param = GetInputParameter(pos);
+     if (param) {
+         m_InParameter.RemoveAt(pos);
+@@ -835,6 +874,7 @@ CKParameterIn *CKBehavior::RemoveInputParameter(int pos) {
+ }
+ 
+ CKParameterIn *CKBehavior::ReplaceInputParameter(int pos, CKParameterIn *param) {
++    m_Context->ScriptEdited(this);
+     if (!param)
+         return nullptr;
+ 
+@@ -894,6 +934,7 @@ void CKBehavior::EnableInputParameter(int pos, CKBOOL enable) {
+ }
+ 
+ CKERROR CKBehavior::ExportOutputParameter(CKParameterOut *p) {
++    m_Context->ScriptEdited(this);
+     if (!p)
+         return CKERR_INVALIDPARAMETER;
+     m_OutParameter.PushBack(p);
+@@ -914,6 +955,7 @@ CKParameterOut *CKBehavior::CreateOutputParameter(CKSTRING name, CKGUID guid) {
+ }
+ 
+ CKParameterOut *CKBehavior::InsertOutputParameter(int pos, CKSTRING name, CKParameterType type) {
++    m_Context->ScriptEdited(this);
+     CKParameterOut *pout = m_Context->CreateCKParameterOut(name, type);
+     if (pout) {
+         m_OutParameter.Insert(pos, pout);
+@@ -940,6 +982,7 @@ int CKBehavior::GetOutputParameterPosition(CKParameterOut *p) {
+ }
+ 
+ CKParameterOut *CKBehavior::ReplaceOutputParameter(int pos, CKParameterOut *p) {
++    m_Context->ScriptEdited(this);
+     if (!p)
+         return nullptr;
+ 
+@@ -952,6 +995,7 @@ CKParameterOut *CKBehavior::ReplaceOutputParameter(int pos, CKParameterOut *p) {
+ }
+ 
+ CKParameterOut *CKBehavior::RemoveOutputParameter(int pos) {
++    m_Context->ScriptEdited(this);
+     CKParameterOut *param = GetOutputParameter(pos);
+     if (param) {
+         m_OutParameter.RemoveAt(pos);
+@@ -960,6 +1004,7 @@ CKParameterOut *CKBehavior::RemoveOutputParameter(int pos) {
+ }
+ 
+ void CKBehavior::AddOutputParameter(CKParameterOut *out) {
++    m_Context->ScriptEdited(this);
+     if (out) {
+         m_OutParameter.PushBack(out);
+         out->SetOwner(this);
+@@ -1077,6 +1122,7 @@ CKParameterLocal *CKBehavior::GetLocalParameter(int pos) {
+ }
+ 
+ CKParameterLocal *CKBehavior::RemoveLocalParameter(int pos) {
++    m_Context->ScriptEdited(this);
+     CKParameterLocal *param = GetLocalParameter(pos);
+     if (param) {
+         m_LocalParameter.RemoveAt(pos);
+@@ -1085,6 +1131,7 @@ CKParameterLocal *CKBehavior::RemoveLocalParameter(int pos) {
+ }
+ 
+ void CKBehavior::AddLocalParameter(CKParameterLocal *loc) {
++    m_Context->ScriptEdited(this);
+     if (loc) {
+         m_LocalParameter.PushBack(loc);
+         loc->SetOwner(this);
+@@ -1202,6 +1249,7 @@ CKBOOL CKBehavior::IsLocalParameterSetting(int pos) {
+ }
+ 
+ void CKBehavior::Activate(CKBOOL Active, CKBOOL breset) {
++    ScriptMoved();
+     if (breset || m_Flags == CKBEHAVIOR_NONE)
+         Reset();
+     if (Active)
+@@ -1211,6 +1259,7 @@ void CKBehavior::Activate(CKBOOL Active, CKBOOL breset) {
+ }
+ 
+ CKERROR CKBehavior::AddSubBehavior(CKBehavior *cbk) {
++    m_Context->ScriptEdited(this);
+     if (!m_GraphData || !cbk || cbk == this)
+         return CKERR_INVALIDPARAMETER;
+ 
+@@ -1251,6 +1300,7 @@ CKERROR CKBehavior::AddSubBehavior(CKBehavior *cbk) {
+ }
+ 
+ CKBehavior *CKBehavior::RemoveSubBehavior(CKBehavior *cbk) {
++    m_Context->ScriptEdited(this);
+     if (!m_GraphData)
+         return nullptr;
+     int pos = m_GraphData->m_SubBehaviors.GetPosition(cbk);
+@@ -1260,6 +1310,7 @@ CKBehavior *CKBehavior::RemoveSubBehavior(CKBehavior *cbk) {
+ }
+ 
+ CKBehavior *CKBehavior::RemoveSubBehavior(int pos) {
++    m_Context->ScriptEdited(this);
+     if (!m_GraphData)
+         return nullptr;
+ 
+@@ -1310,6 +1361,7 @@ int CKBehavior::GetSubBehaviorCount() {
+ }
+ 
+ CKERROR CKBehavior::AddSubBehaviorLink(CKBehaviorLink *cbkl) {
++    m_Context->ScriptEdited(this);
+     if (!m_GraphData || !cbkl)
+         return CKERR_INVALIDPARAMETER;
+     cbkl->SetOldFlags(cbkl->GetOldFlags() & ~CKBL_OLD_IN_DELAYED_LIST);
+@@ -1318,6 +1370,7 @@ CKERROR CKBehavior::AddSubBehaviorLink(CKBehaviorLink *cbkl) {
+ }
+ 
+ CKBehaviorLink *CKBehavior::RemoveSubBehaviorLink(CKBehaviorLink *cbkl) {
++    m_Context->ScriptEdited(this);
+     if (!m_GraphData)
+         return nullptr;
+     if (!m_GraphData->m_SubBehaviorLinks.Remove(cbkl))
+@@ -1327,6 +1380,7 @@ CKBehaviorLink *CKBehavior::RemoveSubBehaviorLink(CKBehaviorLink *cbkl) {
+ }
+ 
+ CKBehaviorLink *CKBehavior::RemoveSubBehaviorLink(int pos) {
++    m_Context->ScriptEdited(this);
+     if (!m_GraphData)
+         return nullptr;
+ 
+@@ -1353,6 +1407,7 @@ int CKBehavior::GetSubBehaviorLinkCount() {
+ }
+ 
+ CKERROR CKBehavior::AddParameterOperation(CKParameterOperation *op) {
++    m_Context->ScriptEdited(this);
+     if (!m_GraphData || !op)
+         return CKERR_INVALIDPARAMETER;
+     m_GraphData->m_Operations.AddIfNotHere(op);
+@@ -1367,6 +1422,7 @@ CKParameterOperation *CKBehavior::GetParameterOperation(int pos) {
+ }
+ 
+ CKParameterOperation *CKBehavior::RemoveParameterOperation(int pos) {
++    m_Context->ScriptEdited(this);
+     if (!m_GraphData)
+         return nullptr;
+ 
+@@ -1381,6 +1437,7 @@ CKParameterOperation *CKBehavior::RemoveParameterOperation(int pos) {
+ }
+ 
+ CKParameterOperation *CKBehavior::RemoveParameterOperation(CKParameterOperation *op) {
++    m_Context->ScriptEdited(this);
+     if (!m_GraphData || !op)
+         return nullptr;
+ 
+@@ -1402,6 +1459,7 @@ int CKBehavior::GetPriority() {
+ }
+ 
+ void CKBehavior::SetPriority(int priority) {
++    m_Context->ScriptEdited(this);
+     m_Priority = priority;
+ 
+     // Update parent behavior if exists
+@@ -1420,6 +1478,7 @@ float CKBehavior::GetLastExecutionTime() {
+ }
+ 
+ CKERROR CKBehavior::SetOwner(CKBeObject *owner, CKBOOL callback) {
++    m_Context->ScriptEdited(this);
+     CKBeObject *currentOwner = GetOwner();
+     if (currentOwner == owner) {
+         return SetSubBehaviorOwner(currentOwner, callback);
+@@ -1583,6 +1642,7 @@ void CKBehavior::PreSave(CKFile *file, CKDWORD flags) {
+ }
+ 
+ CKStateChunk *CKBehavior::Save(CKFile *file, CKDWORD flags) {
++    ScriptRead();
+     CKStateChunk *baseChunk = CKObject::Save(file, flags);
+     if (!file && !(flags & CK_STATESAVE_BEHAVIORONLY))
+         return baseChunk;
+@@ -1757,6 +1817,7 @@ CKStateChunk *CKBehavior::Save(CKFile *file, CKDWORD flags) {
+ }
+ 
+ CKERROR CKBehavior::Load(CKStateChunk *chunk, CKFile *file) {
++    m_Context->ScriptEdited(this);
+     if (!chunk)
+         return CKERR_INVALIDPARAMETER;
+ 
+@@ -1968,6 +2029,7 @@ void CKBehavior::PostLoad() {
+ }
+ 
+ void CKBehavior::PreDelete() {
++    m_Context->ScriptEdited(this);
+     if (m_Flags & CKBEHAVIOR_SCRIPT) {
+         CKBeObject *owner = GetOwner();
+         if (owner && !owner->IsToBeDeleted() && owner->m_ScriptArray) {
+@@ -2092,6 +2154,7 @@ CKERROR CKBehavior::PrepareDependencies(CKDependenciesContext &context) {
+ }
+ 
+ CKERROR CKBehavior::RemapDependencies(CKDependenciesContext &context) {
++    m_Context->ScriptEdited(this);
+     CKERROR err = CKObject::RemapDependencies(context);
+     if (err != CK_OK)
+         return err;
+@@ -2148,6 +2211,7 @@ CKERROR CKBehavior::RemapDependencies(CKDependenciesContext &context) {
+ }
+ 
+ CKERROR CKBehavior::Copy(CKObject &o, CKDependenciesContext &context) {
++    m_Context->ScriptEdited(this);
+     CKERROR err = CKObject::Copy(o, context);
+     if (err != CK_OK)
+         return err;
+@@ -2155,6 +2219,7 @@ CKERROR CKBehavior::Copy(CKObject &o, CKDependenciesContext &context) {
+     CKBehavior *src = (CKBehavior *) &o;
+     if (!src)
+         return CKERR_INVALIDPARAMETER;
++    src->ScriptRead();
+ 
+     // Copy simple members
+     m_InputTargetParam = src->m_InputTargetParam;
+@@ -2220,6 +2285,7 @@ CKBehavior *CKBehavior::CreateInstance(CKContext *Context) {
+ }
+ 
+ void CKBehavior::Reset() {
++    ScriptMoved();
+     if (m_GraphData) {
+         // Reset activation delays for sub-behavior links
+         for (XObjectPointerArray::Iterator it = m_GraphData->m_SubBehaviorLinks.Begin();
+@@ -2254,7 +2320,7 @@ void CKBehavior::Reset() {
+     for (XObjectPointerArray::Iterator it = m_InputArray.Begin(); it != m_InputArray.End(); ++it) {
+         CKBehaviorIO *io = (CKBehaviorIO *) *it;
+         if (io) {
+-            io->Activate(FALSE);
++            io->SetActive(FALSE);
+         }
+     }
+ 
+@@ -2262,7 +2328,7 @@ void CKBehavior::Reset() {
+     for (XObjectPointerArray::Iterator it = m_OutputArray.Begin(); it != m_OutputArray.End(); ++it) {
+         CKBehaviorIO *io = (CKBehaviorIO *) *it;
+         if (io) {
+-            io->Activate(FALSE);
++            io->SetActive(FALSE);
+         }
+     }
+ 
+@@ -2377,11 +2443,13 @@ void CKBehavior::ErrorMessage(CKSTRING Error, CKDWORD Context, CKBOOL ShowOwner,
+ }
+ 
+ void CKBehavior::SetPrototypeGuid(CKGUID ckguid) {
++    m_Context->ScriptEdited(this);
+     if (m_BlockData)
+         m_BlockData->m_Guid = ckguid;
+ }
+ 
+ void CKBehavior::SetParent(CKBehavior *parent) {
++    m_Context->ScriptEdited(this);
+     if (parent) {
+         m_BehParent = parent->GetID();
+     } else {
+@@ -2390,11 +2458,13 @@ void CKBehavior::SetParent(CKBehavior *parent) {
+ }
+ 
+ void CKBehavior::SortSubs() {
++    m_Context->ScriptEdited(this);
+     if (m_GraphData)
+         m_GraphData->m_SubBehaviors.Sort(BehaviorPrioritySort);
+ }
+ 
+ void CKBehavior::ResetExecutionTime() {
++    ScriptRead();
+     m_Flags &= ~CKBEHAVIOR_EXECUTEDLASTFRAME;
+     m_LastExecutionTime = 0.0f;
+ 
+@@ -2410,6 +2480,7 @@ void CKBehavior::ResetExecutionTime() {
+ }
+ 
+ void CKBehavior::ExecuteStepStart() {
++    ScriptMoved();
+     if (!(m_Flags & CKBEHAVIOR_EXECUTEDLASTFRAME)) {
+         CKBehaviorManager *behManager = m_Context->GetBehaviorManager();
+         m_Flags |= CKBEHAVIOR_EXECUTEDLASTFRAME;
+@@ -2430,6 +2501,7 @@ void CKBehavior::ExecuteStepStart() {
+ }
+ 
+ int CKBehavior::ExecuteStep(float delta, CKDebugContext *Context) {
++    ScriptMoved();
+     if (m_Flags & CKBEHAVIOR_USEFUNCTION) {
+         int result = ExecuteFunction();
+         Context->CurrentBehaviorAction = CKDEBUG_BEHEXECUTEDONE;
+@@ -2491,7 +2563,7 @@ int CKBehavior::InternalGetShortestDelay(CKBehavior *beh, XObjectPointerArray &b
+                 continue;
+ 
+             CKBehaviorIO *nextIO = link->m_OutIO;
+-            if (nextIO->m_ObjectFlags & CK_BEHAVIORIO_OUT)
++            if (nextIO->GetObjectFlags() & CK_BEHAVIORIO_OUT)
+                 continue;
+ 
+             CKBehavior *nextBehavior = nextIO->m_OwnerBehavior;
+@@ -2535,8 +2607,8 @@ void CKBehavior::CheckIOsActivation() {
+                 link->SetOldFlags(link->GetOldFlags() | CKBL_OLD_TRIGGERED_THIS_FRAME);
+ 
+                 if (initialDelay) {
+-                    if (link->GetActivationDelay() == 0)
+-                        link->SetActivationDelay(initialDelay);
++                    if (link->m_ActivationDelay == 0)
++                        link->m_ActivationDelay = initialDelay;
+ 
+                     if ((link->GetOldFlags() & CKBL_OLD_IN_DELAYED_LIST) == 0) {
+                         link->SetOldFlags(link->GetOldFlags() | CKBL_OLD_IN_DELAYED_LIST);
+@@ -2553,7 +2625,7 @@ void CKBehavior::CheckIOsActivation() {
+     for (int i = 0; i < deactivateCount; ++i) {
+         CKBehaviorIO *io = g_IosToDeactivate[i];
+         if (io)
+-            io->Activate(FALSE);
++            io->SetActive(FALSE);
+     }
+ 
+     for (int i = 0; i < activateCount; ++i) {
+@@ -2561,7 +2633,7 @@ void CKBehavior::CheckIOsActivation() {
+         if (!io)
+             continue;
+ 
+-        io->Activate(TRUE);
++        io->SetActive(TRUE);
+         if (io->GetType() == CK_BEHAVIORIO_IN) {
+             CKBehavior *owner = io->GetOwner();
+             if (owner)
+@@ -2597,12 +2669,12 @@ void CKBehavior::CheckBehaviorActivity() {
+             continue;
+ 
+         link->SetOldFlags(link->GetOldFlags() | CKBL_OLD_TRIGGERED_THIS_FRAME);
+-        link->SetActivationDelay(link->GetActivationDelay() - 1);
++        link->m_ActivationDelay = link->m_ActivationDelay - 1;
+ 
+-        if (link->GetActivationDelay() > 0) {
++        if (link->m_ActivationDelay > 0) {
+             remaining.PushBack(link);
+         } else {
+-            link->SetActivationDelay(0);
++            link->m_ActivationDelay = 0;
+             link->SetOldFlags(link->GetOldFlags() & ~CKBL_OLD_IN_DELAYED_LIST);
+ 
+             CKBehaviorIO *outIO = link->GetOutBehaviorIO();
+@@ -2610,7 +2682,7 @@ void CKBehavior::CheckBehaviorActivity() {
+                 CKBehavior *owner = outIO->GetOwner();
+                 if (owner)
+                     owner->ModifyFlags(CKBEHAVIOR_ACTIVE, 0);
+-                outIO->Activate(TRUE);
++                outIO->SetActive(TRUE);
+             }
+         }
+     }
+@@ -2630,7 +2702,7 @@ void CKBehavior::CheckBehaviorActivity() {
+ 
+     for (XObjectPointerArray::Iterator it = m_GraphData->m_SubBehaviors.Begin(); it != m_GraphData->m_SubBehaviors.End(); ++it) {
+         CKBehavior *sub = (CKBehavior *)*it;
+-        if (sub && (sub->GetFlags() & (CKBEHAVIOR_ACTIVE | CKBEHAVIOR_WAITSFORMESSAGE)) != 0) {
++        if (sub && (sub->m_Flags & (CKBEHAVIOR_ACTIVE | CKBEHAVIOR_WAITSFORMESSAGE)) != 0) {
+             ModifyFlags(CKBEHAVIOR_ACTIVE, 0);
+             return;
+         }
+@@ -2708,7 +2780,7 @@ void CKBehavior::FindNextBehaviorsToExecute(CKBehavior *beh) {
+         if (!outIO->IsActive())
+             continue;
+ 
+-        outIO->Activate(FALSE);
++        outIO->SetActive(FALSE);
+ 
+         for (XObjectPointerArray::Iterator linkIt = outIO->m_Links.Begin(); linkIt != outIO->m_Links.End(); ++linkIt) {
+             CKBehaviorLink *link = (CKBehaviorLink *)*linkIt;
+@@ -2721,8 +2793,8 @@ void CKBehavior::FindNextBehaviorsToExecute(CKBehavior *beh) {
+             const CKDWORD oldFlags = link->GetOldFlags();
+ 
+             if (initialDelay) {
+-                if (!link->GetActivationDelay())
+-                    link->SetActivationDelay(initialDelay);
++                if (!link->m_ActivationDelay)
++                    link->m_ActivationDelay = initialDelay;
+ 
+                 if ((oldFlags & 1u) == 0) {
+                     link->SetOldFlags(oldFlags | CKBL_OLD_IN_DELAYED_LIST);
+@@ -2734,13 +2806,13 @@ void CKBehavior::FindNextBehaviorsToExecute(CKBehavior *beh) {
+                 if (!dstIO)
+                     continue;
+ 
+-                dstIO->Activate(TRUE);
++                dstIO->SetActive(TRUE);
+ 
+                 CKBehavior *dstBeh = dstIO->GetOwner();
+                 if (dstIO->GetType() == CK_BEHAVIORIO_IN && dstBeh && dstBeh != this) {
+                     dstBeh->ModifyFlags(CKBEHAVIOR_ACTIVE, 0);
+ 
+-                    const CKDWORD dstFlags = dstBeh->GetFlags();
++                    const CKDWORD dstFlags = dstBeh->m_Flags;
+                     if ((dstFlags & CKBEHAVIOR_RESERVED0) == 0) {
+                         dstBeh->ModifyFlags(CKBEHAVIOR_RESERVED0, 0);
+ 
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBehaviorIO.cpp b/submodule/Ballanced/Source/CK2/src/CKBehaviorIO.cpp
+index 3d98e8f..99b997c 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKBehaviorIO.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBehaviorIO.cpp
+@@ -12,6 +12,11 @@ CKBehaviorIO::CKBehaviorIO(CKContext *Context, CKSTRING name) : CKObject(Context
+ 
+ CKBehaviorIO::~CKBehaviorIO() {}
+ 
++void CKBehaviorIO::ScriptMoved() {
++    if (m_OwnerBehavior)
++        m_OwnerBehavior->ScriptMoved();
++}
++
+ CK_CLASSID CKBehaviorIO::GetClassID() {
+     return m_ClassID;
+ }
+@@ -48,6 +53,7 @@ CKERROR CKBehaviorIO::Load(CKStateChunk *chunk, CKFile *file) {
+ }
+ 
+ void CKBehaviorIO::PreDelete() {
++    m_Context->ScriptEdited(this);
+     CKObject::PreDelete();
+ 
+     CKBehavior *owner = m_OwnerBehavior;
+@@ -94,6 +100,7 @@ int CKBehaviorIO::GetMemoryOccupation() {
+ }
+ 
+ CKERROR CKBehaviorIO::RemapDependencies(CKDependenciesContext &context) {
++    m_Context->ScriptEdited(this);
+     CKERROR err = CKObject::RemapDependencies(context);
+     if (err != CK_OK)
+         return err;
+@@ -103,12 +110,13 @@ CKERROR CKBehaviorIO::RemapDependencies(CKDependenciesContext &context) {
+ }
+ 
+ CKERROR CKBehaviorIO::Copy(CKObject &o, CKDependenciesContext &context) {
++    m_Context->ScriptEdited(this);
+     CKERROR err = CKObject::Copy(o, context);
+     if (err != CK_OK)
+         return err;
+ 
+-    m_ObjectFlags &= ~CK_OBJECT_IOMASK;
+-    m_ObjectFlags |= o.m_ObjectFlags & CK_OBJECT_IOMASK;
++    const CKDWORD ioFlags = o.GetObjectFlags() & CK_OBJECT_IOMASK;
++    ModifyObjectFlags(ioFlags, CK_OBJECT_IOMASK & ~ioFlags);
+ 
+     CKBehaviorIO *io = (CKBehaviorIO *)&o;
+     m_OwnerBehavior = io->m_OwnerBehavior;
+@@ -136,10 +144,11 @@ CKBehaviorIO *CKBehaviorIO::CreateInstance(CKContext *Context) {
+ }
+ 
+ void CKBehaviorIO::SetOldFlags(CKDWORD flags) {
+-    m_ObjectFlags &= ~CK_OBJECT_IOMASK;
+-    if (flags & 0x01) m_ObjectFlags |= CK_BEHAVIORIO_IN;
+-    if (flags & 0x02) m_ObjectFlags |= CK_BEHAVIORIO_OUT;
+-    if (flags & 0x100) m_ObjectFlags |= CK_BEHAVIORIO_ACTIVE;
++    CKDWORD ioFlags = 0;
++    if (flags & 0x01) ioFlags |= CK_BEHAVIORIO_IN;
++    if (flags & 0x02) ioFlags |= CK_BEHAVIORIO_OUT;
++    if (flags & 0x100) ioFlags |= CK_BEHAVIORIO_ACTIVE;
++    ModifyObjectFlags(ioFlags, CK_OBJECT_IOMASK & ~ioFlags);
+ }
+ 
+ CKDWORD CKBehaviorIO::GetOldFlags() {
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp b/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
+index 2f6f379..7706918 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
+@@ -10,6 +10,8 @@ CKERROR CKBehaviorLink::SetInBehaviorIO(CKBehaviorIO *ckbioin) {
+     if (!ckbioin)
+         return CKERR_INVALIDPARAMETER;
+ 
++    m_Context->ScriptEdited(this);
++    m_Context->ScriptEdited(ckbioin); // a port of another script perhaps
+     if (m_InIO) {
+         m_InIO->m_Links.RemoveObject(this);
+     }
+@@ -22,6 +24,7 @@ CKERROR CKBehaviorLink::SetOutBehaviorIO(CKBehaviorIO *ckbioout) {
+     if (!ckbioout)
+         return CKERR_INVALIDPARAMETER;
+ 
++    m_Context->ScriptEdited(this);
+     m_OutIO = ckbioout;
+     return CK_OK;
+ }
+@@ -36,11 +39,22 @@ CKBehaviorLink::CKBehaviorLink(CKContext *Context, CKSTRING name) : CKObject(Con
+ 
+ CKBehaviorLink::~CKBehaviorLink() {}
+ 
++void CKBehaviorLink::ScriptMoved() {
++    if (m_InIO)
++        m_InIO->ScriptMoved();
++}
++
++void CKBehaviorLink::ScriptRead() {
++    if (m_InIO && m_InIO->m_OwnerBehavior)
++        m_InIO->m_OwnerBehavior->ScriptRead();
++}
++
+ CK_CLASSID CKBehaviorLink::GetClassID() {
+     return m_ClassID;
+ }
+ 
+ CKStateChunk *CKBehaviorLink::Save(CKFile *file, CKDWORD flags) {
++    ScriptRead();
+     CKStateChunk *baseChunk = CKObject::Save(file, flags);
+     if (file || (flags & CK_STATESAVE_BEHAV_LINKONLY)) {
+         CKStateChunk *chunk = CreateCKStateChunk(CKCID_BEHAVIORLINK, file);
+@@ -63,6 +77,7 @@ CKStateChunk *CKBehaviorLink::Save(CKFile *file, CKDWORD flags) {
+ }
+ 
+ CKERROR CKBehaviorLink::Load(CKStateChunk *chunk, CKFile *file) {
++    m_Context->ScriptEdited(this);
+     if (!chunk)
+         return CKERR_INVALIDPARAMETER;
+ 
+@@ -97,13 +112,16 @@ CKERROR CKBehaviorLink::Load(CKStateChunk *chunk, CKFile *file) {
+ }
+ 
+ void CKBehaviorLink::PostLoad() {
+-    if (m_InIO)
++    if (m_InIO) {
++        m_Context->ScriptEdited(m_InIO);
+         m_InIO->m_Links.AddIfNotHere(this);
++    }
+ 
+     CKObject::PostLoad();
+ }
+ 
+ void CKBehaviorLink::PreDelete() {
++    m_Context->ScriptEdited(this);
+     CKObject::PreDelete();
+ 
+     if (m_InIO) {
+@@ -131,24 +149,29 @@ CKBOOL CKBehaviorLink::IsObjectUsed(CKObject *obj, CK_CLASSID cid) {
+ }
+ 
+ CKERROR CKBehaviorLink::RemapDependencies(CKDependenciesContext &context) {
++    m_Context->ScriptEdited(this);
+     CKERROR err = CKObject::RemapDependencies(context);
+     if (err != CK_OK)
+         return err;
+ 
+     m_InIO = (CKBehaviorIO *)context.Remap(m_InIO);
+     m_OutIO = (CKBehaviorIO *)context.Remap(m_OutIO);
+-    if (m_InIO)
++    if (m_InIO) {
++        m_Context->ScriptEdited(m_InIO);
+         m_InIO->m_Links.AddIfNotHere(this);
++    }
+ 
+     return CK_OK;
+ }
+ 
+ CKERROR CKBehaviorLink::Copy(CKObject &o, CKDependenciesContext &context) {
++    m_Context->ScriptEdited(this);
+     CKERROR err = CKObject::Copy(o, context);
+     if (err != CK_OK)
+         return err;
+ 
+     CKBehaviorLink *link = (CKBehaviorLink *)&o;
++    link->ScriptRead();
+     m_OldFlags = link->m_OldFlags & ~CKBL_OLD_IN_DELAYED_LIST;
+     m_ActivationDelay = link->m_ActivationDelay;
+     m_InitialActivationDelay = link->m_InitialActivationDelay;
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp b/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp
+index ddefe0f..e369037 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp
+@@ -29,7 +29,7 @@ CKERROR CKBehaviorManager::Execute(float delta) {
+             CKBehavior *beh = beo->GetScript(i);
+             if (!beh)
+                 continue;
+-            const CKDWORD flags = beh->GetFlags();
++            const CKDWORD flags = beh->m_Flags;
+             if (flags & (CKBEHAVIOR_ACTIVATENEXTFRAME | CKBEHAVIOR_DEACTIVATENEXTFRAME)) {
+                 CKBOOL active = (flags & CKBEHAVIOR_ACTIVATENEXTFRAME) != 0;
+                 CKBOOL reset = (flags & CKBEHAVIOR_RESETNEXTFRAME) != 0;
+@@ -139,6 +139,7 @@ void CKBehaviorManager::SortObjects() {
+ }
+ 
+ int CKBehaviorManager::RemoveAllObjects() {
++    m_Context->ScriptRead(); // while the list is still there
+     m_BeObjects.Clear();
+     m_BeObjectNextFrame.Clear();
+ 
+diff --git a/submodule/Ballanced/Source/CK2/src/CKContext.cpp b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
+index 01885cf..71a8241 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKContext.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
+@@ -705,6 +705,7 @@ CKBOOL CKContext::HasManagerDuplicates(CKBaseManager *manager) {
+ }
+ 
+ void CKContext::ActivateManager(CKBaseManager *manager, CKBOOL activate) {
++    ScriptEdited(nullptr);
+     if (!manager)
+         return;
+ 
+@@ -747,6 +748,7 @@ CKBaseManager *CKContext::GetInactiveManager(int index) {
+ }
+ 
+ CKERROR CKContext::RegisterNewManager(CKBaseManager *manager) {
++    ScriptEdited(nullptr);
+     if (!manager)
+         return CKERR_INVALIDPARAMETER;
+ 
+@@ -763,6 +765,7 @@ CKERROR CKContext::RegisterNewManager(CKBaseManager *manager) {
+ }
+ 
+ void CKContext::EnableProfiling(CKBOOL enable) {
++    ScriptEdited(nullptr);
+     m_ProfilingEnabled = enable;
+ }
+ 
+@@ -771,6 +774,7 @@ CKBOOL CKContext::IsProfilingEnable() {
+ }
+ 
+ void CKContext::GetProfileStats(CKStats *stats) {
++    ScriptRead();
+     if (stats)
+         *stats = m_ProfileStats;
+ }
+diff --git a/submodule/Ballanced/Source/CK2/src/CKFile.cpp b/submodule/Ballanced/Source/CK2/src/CKFile.cpp
+index 8ab6a52..9aa7ede 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKFile.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKFile.cpp
+@@ -998,7 +998,7 @@ void CKFile::SaveObjectAsReference(CKObject *obj) {
+ CKERROR CKFile::EndSave() {
+     for (XObjectPointerArray::Iterator it = m_ReferencedObjects.Begin(); it != m_ReferencedObjects.End(); ++it) {
+         if (*it) {
+-            (*it)->m_ObjectFlags |= CK_OBJECT_ONLYFORFILEREFERENCE;
++            (*it)->ModifyObjectFlags(CK_OBJECT_ONLYFORFILEREFERENCE, 0);
+         }
+     }
+ 
+@@ -1154,10 +1154,10 @@ CKERROR CKFile::EndSave() {
+ 
+             CK_ID objId = fileObject.Object;
+             if (fileObject.ObjPtr &&
+-                (fileObject.ObjPtr->m_ObjectFlags & CK_OBJECT_ONLYFORFILEREFERENCE) != 0) {
++                (fileObject.ObjPtr->GetObjectFlags() & CK_OBJECT_ONLYFORFILEREFERENCE) != 0) {
+                 // Mark reference entries with the sign bit so loading can detect id < 0.
+                 objId |= 0x80000000u;
+-                fileObject.ObjPtr->m_ObjectFlags &= ~CK_OBJECT_ONLYFORFILEREFERENCE;
++                fileObject.ObjPtr->ModifyObjectFlags(0, CK_OBJECT_ONLYFORFILEREFERENCE);
+             }
+ 
+             parser->Write(&objId, sizeof(CK_ID));
+diff --git a/submodule/Ballanced/Source/CK2/src/CKGroup.cpp b/submodule/Ballanced/Source/CK2/src/CKGroup.cpp
+index 78ad6da..1af7002 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKGroup.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKGroup.cpp
+@@ -127,7 +127,7 @@ void CKGroup::Show(CK_OBJECT_SHOWOPTION Show) {
+ 
+ CKGroup::CKGroup(CKContext *Context, CKSTRING Name) : CKBeObject(Context, Name) {
+     m_ClassIdUpdated = FALSE;
+-    m_ObjectFlags = CK_OBJECT_VISIBLE;
++    ModifyObjectFlags(CK_OBJECT_VISIBLE, 0);
+     m_CommonClassId = CKCID_BEOBJECT;
+     m_GroupIndex = m_Context->m_ObjectManager->GetGroupGlobalIndex();
+ }
+diff --git a/submodule/Ballanced/Source/CK2/src/CKObject.cpp b/submodule/Ballanced/Source/CK2/src/CKObject.cpp
+index 7d04a19..0049912 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKObject.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKObject.cpp
+@@ -1,4 +1,5 @@
+ #include "CKObject.h"
++#include "CKBehaviorIO.h"
+ #include "CKObjectManager.h"
+ #include "CKStateChunk.h"
+ 
+@@ -33,6 +34,18 @@ void CKObject::SetName(CKSTRING Name, CKBOOL shared) {
+     }
+ }
+ 
++// Said before the bits change. The same bits mean other things, or nothing, in objects that are no port or parameter.
++void CKObject::ScriptFlagsChange(CKDWORD changed) {
++    if (GetClassID() == CKCID_BEHAVIORIO) {
++        if (changed & CK_OBJECT_IOTYPEMASK)
++            m_Context->ScriptEdited(this);
++        else if (changed & CK_BEHAVIORIO_ACTIVE)
++            static_cast<CKBehaviorIO *>(this)->ScriptMoved();
++    } else if ((changed & CK_OBJECT_PARAMMASK) && (CKIsChildClassOf(this, CKCID_PARAMETER) || CKIsChildClassOf(this, CKCID_PARAMETERIN))) {
++        m_Context->ScriptEdited(this);
++    }
++}
++
+ void *CKObject::GetAppData() {
+     return m_Context->m_ObjectManager->GetObjectAppData(m_ID);
+ }
+diff --git a/submodule/Ballanced/Source/CK2/src/CKObjectManager.cpp b/submodule/Ballanced/Source/CK2/src/CKObjectManager.cpp
+index 0736ac8..893f435 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKObjectManager.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKObjectManager.cpp
+@@ -58,6 +58,7 @@ CKObject *CKObjectManager::GetObject(CK_ID id) {
+ }
+ 
+ CKERROR CKObjectManager::DeleteAllObjects() {
++    m_Context->ScriptEdited(nullptr); // while everything is still there
+     for (CK_CLASSID cid = 0; cid < g_MaxClassID; ++cid) {
+         m_ClassLists[cid].Clear();
+     }
+@@ -79,6 +80,7 @@ CKERROR CKObjectManager::DeleteAllObjects() {
+ }
+ 
+ CKERROR CKObjectManager::ClearAllObjects() {
++    m_Context->ScriptEdited(nullptr); // while everything is still there
+     // Bit array to track protected objects during cleanup
+     XBitArray objectsToKeep;
+     objectsToKeep.CheckSize(m_ObjectCount + 1);
+@@ -214,6 +216,7 @@ CKBOOL CKObjectManager::IsObjectSafe(CKObject *iObject) {
+ }
+ 
+ CKERROR CKObjectManager::DeleteObjects(CK_ID *obj_ids, int Count, CK_CLASSID cid, CKDWORD Flags) {
++    m_Context->ScriptRead(); // while everything is still there
+     if (m_Context->m_InClearAll)
+         return CK_OK;
+ 
+@@ -377,6 +380,8 @@ void CKObjectManager::UnRegisterObject(CK_ID id) {
+         return;
+ 
+     CKObject *obj = m_Objects[id];
++    if (CKScriptListener *listener = m_Context->GetScriptListener())
++        listener->Deleted(obj);
+ 
+     // CK2.dll only adds to free ID list if FREEID flag (0x8) is set and not in ClearAll
+     if (obj && (obj->GetObjectFlags() & CK_OBJECT_FREEID) && !m_Context->m_InClearAll) {
+diff --git a/submodule/Ballanced/Source/CK2/src/CKParameter.cpp b/submodule/Ballanced/Source/CK2/src/CKParameter.cpp
+index e598eab..5bd4061 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKParameter.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKParameter.cpp
+@@ -28,6 +28,8 @@ CKERROR CKParameter::GetValue(void *buf, CKBOOL update) {
+ 
+ CKERROR CKParameter::SetValue(const void *buf, int size) {
+     if (size > 0 && size != m_Size) {
++        if (CKScriptListener *listener = m_Context->GetScriptListener())
++            listener->Relocated(this);
+         CKBYTE *oldBuffer = m_Buffer;
+         m_Size = size;
+         delete[] oldBuffer;
+@@ -51,7 +53,7 @@ CKERROR CKParameter::CopyValue(CKParameter *param, CKBOOL UpdateParam) {
+     if (!IsCompatibleWith(param)) return CKERR_INVALIDPARAMETERTYPE;
+ 
+     if (UpdateParam) {
+-        if ((param->m_ObjectFlags & CK_PARAMETEROUT_PARAMOP) != 0) {
++        if ((param->GetObjectFlags() & CK_PARAMETEROUT_PARAMOP) != 0) {
+             ((CKParameterOut *)param)->Update();
+         }
+     }
+@@ -112,6 +114,8 @@ void CKParameter::SetType(CKParameterType type) {
+     CKParameterTypeDesc *oldType = m_ParamType;
+     if (oldType == newType) return; // Already this type
+ 
++    m_Context->ScriptEdited(this);
++
+     // Fast compatible path: old type has no custom life-cycle
+     if (oldType && !newType->CreateDefaultFunction && !oldType->DeleteFunction) {
+         // Ensure derivation tables are current
+@@ -169,6 +173,7 @@ CK_CLASSID CKParameter::GetParameterClassID() {
+ }
+ 
+ void CKParameter::SetOwner(CKObject *o) {
++    m_Context->ScriptEdited(this);
+     m_Owner = o;
+ }
+ 
+@@ -178,14 +183,14 @@ CKObject *CKParameter::GetOwner() {
+ 
+ void CKParameter::Enable(CKBOOL act) {
+     if (act) {
+-        m_ObjectFlags &= ~CK_PARAMETERIN_DISABLED;
++        ModifyObjectFlags(0, CK_PARAMETERIN_DISABLED);
+     } else {
+-        m_ObjectFlags |= CK_PARAMETERIN_DISABLED;
++        ModifyObjectFlags(CK_PARAMETERIN_DISABLED, 0);
+     }
+ }
+ 
+ CKBOOL CKParameter::IsEnabled() {
+-    return !(m_ObjectFlags & CK_PARAMETERIN_DISABLED);
++    return !(GetObjectFlags() & CK_PARAMETERIN_DISABLED);
+ }
+ 
+ CKParameter::CKParameter(CKContext *Context, CKSTRING name, int type): CKObject(Context, name) {
+@@ -254,8 +259,8 @@ CKStateChunk *CKParameter::Save(CKFile *file, CKDWORD flags) {
+ 
+     chunk->WriteGuid(GetGUID());
+ 
+-    if (!(m_ObjectFlags & CK_OBJECT_ONLYFORFILEREFERENCE)) {
+-        if ((m_ObjectFlags & CK_PARAMETEROUT_PARAMOP) || m_ParamType == nullptr) {
++    if (!(GetObjectFlags() & CK_OBJECT_ONLYFORFILEREFERENCE)) {
++        if ((GetObjectFlags() & CK_PARAMETEROUT_PARAMOP) || m_ParamType == nullptr) {
+             chunk->WriteDword(3);
+         } else if (m_ParamType->Saver_Manager.IsValid()) {
+             int val = -1;
+@@ -302,12 +307,13 @@ CKStateChunk *CKParameter::Save(CKFile *file, CKDWORD flags) {
+ }
+ 
+ CKERROR CKParameter::Load(CKStateChunk *chunk, CKFile *file) {
++    m_Context->ScriptEdited(this);
+     if (!chunk)
+         return CKERR_INVALIDPARAMETER;
+ 
+     CKObject::Load(chunk, file);
+ 
+-    m_ObjectFlags &= ~(CK_PARAMETEROUT_SETTINGS |
++    ModifyObjectFlags(0, CK_PARAMETEROUT_SETTINGS |
+         CK_PARAMETERIN_DISABLED |
+         CK_PARAMETERIN_THIS |
+         CK_PARAMETERIN_SHARED |
+@@ -483,6 +489,7 @@ CKERROR CKParameter::PrepareDependencies(CKDependenciesContext &context) {
+     }
+ 
+     if (context.IsInMode(CK_DEPENDENCIES_DELETE) && m_ParamType && m_ParamType->Valid && m_ParamType->DeleteFunction) {
++        m_Context->ScriptEdited(this);
+         m_ParamType->DeleteFunction(this);
+         m_ParamType = nullptr;
+     } else if (context.IsInMode(CK_DEPENDENCIES_BUILD)) {
+@@ -510,6 +517,7 @@ CKERROR CKParameter::PrepareDependencies(CKDependenciesContext &context) {
+ }
+ 
+ CKERROR CKParameter::RemapDependencies(CKDependenciesContext &context) {
++    m_Context->ScriptEdited(this);
+     CKERROR err = CKObject::RemapDependencies(context);
+     if (err != CK_OK) {
+         return err;
+@@ -537,13 +545,14 @@ CKERROR CKParameter::RemapDependencies(CKDependenciesContext &context) {
+ }
+ 
+ CKERROR CKParameter::Copy(CKObject &o, CKDependenciesContext &context) {
++    m_Context->ScriptEdited(this);
+     CKERROR err = CKObject::Copy(o, context);
+     if (err != CK_OK) {
+         return err;
+     }
+ 
+-    m_ObjectFlags &= ~CK_OBJECT_PARAMMASK;
+-    m_ObjectFlags |= o.GetObjectFlags() & CK_OBJECT_PARAMMASK;
++    const CKDWORD paramFlags = o.GetObjectFlags() & CK_OBJECT_PARAMMASK;
++    ModifyObjectFlags(paramFlags, CK_OBJECT_PARAMMASK & ~paramFlags);
+ 
+     CKParameter *param = (CKParameter *)&o;
+     m_Owner = param->m_Owner;
+@@ -582,8 +591,8 @@ CKParameter *CKParameter::CreateInstance(CKContext *Context) {
+ 
+ void CKParameter::MessageDeleteAfterUse(CKBOOL act) {
+     if (act) {
+-        m_ObjectFlags |= CK_PARAMETEROUT_DELETEAFTERUSE;
++        ModifyObjectFlags(CK_PARAMETEROUT_DELETEAFTERUSE, 0);
+     } else {
+-        m_ObjectFlags &= ~CK_PARAMETEROUT_DELETEAFTERUSE;
++        ModifyObjectFlags(0, CK_PARAMETEROUT_DELETEAFTERUSE);
+     }
+ }
+diff --git a/submodule/Ballanced/Source/CK2/src/CKParameterIn.cpp b/submodule/Ballanced/Source/CK2/src/CKParameterIn.cpp
+index db70d78..b512490 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKParameterIn.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKParameterIn.cpp
+@@ -32,7 +32,8 @@ CKERROR CKParameterIn::SetDirectSource(CKParameter *param) {
+         }
+     }
+ 
+-    m_ObjectFlags &= ~CK_PARAMETERIN_SHARED;
++    m_Context->ScriptEdited(this);
++    ModifyObjectFlags(0, CK_PARAMETERIN_SHARED);
+     m_OutSource = param;
+ 
+     return CK_OK;
+@@ -47,7 +48,7 @@ CKERROR CKParameterIn::ShareSourceWith(CKParameterIn *param) {
+             if (current == this) {
+                 return CKERR_INVALIDPARAMETER;
+             }
+-            if (!(current->m_ObjectFlags & CK_PARAMETERIN_SHARED)) {
++            if (!(current->GetObjectFlags() & CK_PARAMETERIN_SHARED)) {
+                 break;
+             }
+             current = current->m_InShared;
+@@ -79,7 +80,8 @@ CKERROR CKParameterIn::ShareSourceWith(CKParameterIn *param) {
+         }
+     }
+ 
+-    m_ObjectFlags |= CK_PARAMETERIN_SHARED;
++    m_Context->ScriptEdited(this);
++    ModifyObjectFlags(CK_PARAMETERIN_SHARED, 0);
+ 
+     m_InShared = param;
+ 
+@@ -90,6 +92,7 @@ void CKParameterIn::SetType(CKParameterType type, CKBOOL UpdateSource, CKSTRING
+     CKParameterIn *current = this;
+     while (true) {
+         CKParameterManager *paramManager = current->m_Context->GetParameterManager();
++        m_Context->ScriptEdited(current);
+         current->m_ParamType = paramManager->GetParameterTypeDescription(type);
+ 
+         // Update the parameter name if a new name is provided
+@@ -107,7 +110,7 @@ void CKParameterIn::SetType(CKParameterType type, CKBOOL UpdateSource, CKSTRING
+             break;
+         }
+ 
+-        if (!(current->m_ObjectFlags & CK_PARAMETERIN_SHARED)) {
++        if (!(current->GetObjectFlags() & CK_PARAMETERIN_SHARED)) {
+             CKParameter *outSource = current->m_OutSource;
+             if (outSource && CKIsChildClassOf(outSource, CKCID_PARAMETERLOCAL)) {
+                 CKBehavior *parent = ownerBehavior->GetParent();
+@@ -165,7 +168,7 @@ CKStateChunk *CKParameterIn::Save(CKFile *file, CKDWORD flags) {
+     chunk->StartWrite();
+     chunk->AddChunkAndDelete(baseChunk);
+ 
+-    if (m_ObjectFlags & CK_PARAMETERIN_SHARED) {
++    if (GetObjectFlags() & CK_PARAMETERIN_SHARED) {
+         chunk->WriteIdentifier(CK_STATESAVE_PARAMETERIN_DATASHARED);
+     } else {
+         chunk->WriteIdentifier(CK_STATESAVE_PARAMETERIN_DATASOURCE);
+@@ -178,7 +181,7 @@ CKStateChunk *CKParameterIn::Save(CKFile *file, CKDWORD flags) {
+ 
+     chunk->WriteObject(m_OutSource);
+ 
+-    if (m_ObjectFlags & CK_PARAMETERIN_DISABLED) {
++    if (GetObjectFlags() & CK_PARAMETERIN_DISABLED) {
+         chunk->WriteIdentifier(CK_STATESAVE_PARAMETERIN_DISABLED);
+     }
+ 
+@@ -198,12 +201,13 @@ static void ConvertLegacyGuid(CKGUID &guid) {
+ }
+ 
+ CKERROR CKParameterIn::Load(CKStateChunk *chunk, CKFile *file) {
++    m_Context->ScriptEdited(this);
+     if (!chunk)
+         return CKERR_INVALIDPARAMETER;
+ 
+     CKObject::Load(chunk, file);
+ 
+-    m_ObjectFlags &= ~CK_OBJECT_PARAMMASK;
++    ModifyObjectFlags(0, CK_OBJECT_PARAMMASK);
+     m_OutSource = nullptr;
+ 
+     const int dataVersion = chunk->GetDataVersion();
+@@ -222,7 +226,7 @@ CKERROR CKParameterIn::Load(CKStateChunk *chunk, CKFile *file) {
+             }
+ 
+             m_InShared = (CKParameterIn *)chunk->ReadObject(m_Context);
+-            m_ObjectFlags |= CK_PARAMETERIN_SHARED;
++            ModifyObjectFlags(CK_PARAMETERIN_SHARED, 0);
+         } else if (chunk->SeekIdentifier(CK_STATESAVE_PARAMETERIN_DATASOURCE)) {
+             CKGUID guid = chunk->ReadGuid();
+             ConvertLegacyGuid(guid);
+@@ -251,12 +255,12 @@ CKERROR CKParameterIn::Load(CKStateChunk *chunk, CKFile *file) {
+                 m_InShared = nullptr;
+             } else {
+                 m_InShared = param;
+-                m_ObjectFlags |= CK_PARAMETERIN_SHARED;
++                ModifyObjectFlags(CK_PARAMETERIN_SHARED, 0);
+             }
+         }
+ 
+         if (chunk->SeekIdentifier(CK_STATESAVE_PARAMETERIN_DISABLED)) {
+-            m_ObjectFlags |= CK_PARAMETERIN_DISABLED;
++            ModifyObjectFlags(CK_PARAMETERIN_DISABLED, 0);
+         }
+     } else {
+         // Handle legacy version (pre data version 1)
+@@ -281,12 +285,12 @@ CKERROR CKParameterIn::Load(CKStateChunk *chunk, CKFile *file) {
+                 param = (CKParameterIn *)sharedObj;
+             }
+             if (param) {
+-                m_ObjectFlags |= CK_PARAMETERIN_SHARED;
++                ModifyObjectFlags(CK_PARAMETERIN_SHARED, 0);
+                 m_InShared = param;
+             }
+         }
+ 
+-        if (!(m_ObjectFlags & CK_PARAMETERIN_SHARED) &&
++        if (!(GetObjectFlags() & CK_PARAMETERIN_SHARED) &&
+             chunk->SeekIdentifier(CK_STATESAVE_PARAMETERIN_OUTSOURCE)) {
+             CKObject *sourceObj = chunk->ReadObject(m_Context);
+             CKParameter *param = nullptr;
+@@ -303,6 +307,7 @@ CKERROR CKParameterIn::Load(CKStateChunk *chunk, CKFile *file) {
+ }
+ 
+ void CKParameterIn::PreDelete() {
++    m_Context->ScriptEdited(this);
+     if (m_Owner && !m_Owner->IsToBeDeleted()) {
+         if (CKIsChildClassOf(m_Owner, CKCID_PARAMETEROPERATION)) {
+             CKParameterOperation *pop = (CKParameterOperation *)m_Owner;
+@@ -333,6 +338,7 @@ void CKParameterIn::PreDelete() {
+ 
+ void CKParameterIn::CheckPreDeletion() {
+     if (m_OutSource && m_OutSource->IsToBeDeleted()) {
++        m_Context->ScriptEdited(this);
+         m_OutSource = nullptr;
+     }
+ }
+@@ -358,6 +364,7 @@ CKERROR CKParameterIn::PrepareDependencies(CKDependenciesContext &context) {
+ }
+ 
+ CKERROR CKParameterIn::RemapDependencies(CKDependenciesContext &context) {
++    m_Context->ScriptEdited(this);
+     CKERROR err = CKObject::RemapDependencies(context);
+     if (err != CK_OK) {
+         return err;
+@@ -365,7 +372,7 @@ CKERROR CKParameterIn::RemapDependencies(CKDependenciesContext &context) {
+ 
+     m_Owner = context.Remap(m_Owner);
+ 
+-    if (m_ObjectFlags & CK_PARAMETERIN_SHARED) {
++    if (GetObjectFlags() & CK_PARAMETERIN_SHARED) {
+         m_InShared = (CKParameterIn *)context.Remap(m_InShared);
+     } else {
+         m_OutSource = (CKParameter *)context.Remap(m_OutSource);
+@@ -375,6 +382,7 @@ CKERROR CKParameterIn::RemapDependencies(CKDependenciesContext &context) {
+ }
+ 
+ CKERROR CKParameterIn::Copy(CKObject &o, CKDependenciesContext &context) {
++    m_Context->ScriptEdited(this);
+     CKERROR err = CKObject::Copy(o, context);
+     if (err != CK_OK) {
+         return err;
+@@ -386,8 +394,8 @@ CKERROR CKParameterIn::Copy(CKObject &o, CKDependenciesContext &context) {
+     m_Owner = pin->m_Owner;
+     m_OutSource = pin->m_OutSource;
+ 
+-    m_ObjectFlags &= ~CK_OBJECT_PARAMMASK;
+-    m_ObjectFlags |= pin->m_ObjectFlags & CK_OBJECT_PARAMMASK;
++    const CKDWORD paramFlags = pin->GetObjectFlags() & CK_OBJECT_PARAMMASK;
++    ModifyObjectFlags(paramFlags, CK_OBJECT_PARAMMASK & ~paramFlags);
+ 
+     return CK_OK;
+ }
+diff --git a/submodule/Ballanced/Source/CK2/src/CKParameterLocal.cpp b/submodule/Ballanced/Source/CK2/src/CKParameterLocal.cpp
+index ab08ad7..e1b26d1 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKParameterLocal.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKParameterLocal.cpp
+@@ -8,6 +8,7 @@
+ CK_CLASSID CKParameterLocal::m_ClassID = CKCID_PARAMETERLOCAL;
+ 
+ void CKParameterLocal::SetAsMyselfParameter(CKBOOL act) {
++    m_Context->ScriptEdited(this);
+     if (act) {
+         CKObject *owner = m_Owner;
+         CKBeObject *targetObject = nullptr;
+@@ -40,42 +41,42 @@ void CKParameterLocal::SetAsMyselfParameter(CKBOOL act) {
+             *(CK_ID *)m_Buffer = targetObject ? targetObject->GetID() : 0;
+         }
+ 
+-        m_ObjectFlags |= CK_PARAMETERIN_THIS;
++        ModifyObjectFlags(CK_PARAMETERIN_THIS, 0);
+     } else {
+-        m_ObjectFlags &= ~CK_PARAMETERIN_THIS;
++        ModifyObjectFlags(0, CK_PARAMETERIN_THIS);
+     }
+ }
+ 
+ void CKParameterLocal::SetOwner(CKObject *o) {
+     CKParameter::SetOwner(o);
+-    if (m_ObjectFlags & CK_PARAMETERIN_THIS) {
++    if (GetObjectFlags() & CK_PARAMETERIN_THIS) {
+         SetAsMyselfParameter(TRUE);
+     }
+ }
+ 
+ CKERROR CKParameterLocal::SetValue(const void *buf, int size) {
+-    if (m_ObjectFlags & CK_PARAMETERIN_THIS) {
++    if (GetObjectFlags() & CK_PARAMETERIN_THIS) {
+         return CKERR_INVALIDPARAMETER;
+     }
+     return CKParameter::SetValue(buf, size);
+ }
+ 
+ CKERROR CKParameterLocal::CopyValue(CKParameter *param, CKBOOL UpdateParam) {
+-    if (m_ObjectFlags & CK_PARAMETERIN_THIS) {
++    if (GetObjectFlags() & CK_PARAMETERIN_THIS) {
+         return CKERR_INVALIDPARAMETER;
+     }
+     return CKParameter::CopyValue(param, UpdateParam);
+ }
+ 
+ void *CKParameterLocal::GetWriteDataPtr() {
+-    if (m_ObjectFlags & CK_PARAMETERIN_THIS) {
++    if (GetObjectFlags() & CK_PARAMETERIN_THIS) {
+         return nullptr;
+     }
+     return CKParameter::GetWriteDataPtr();
+ }
+ 
+ CKERROR CKParameterLocal::SetStringValue(CKSTRING Value) {
+-    if (m_ObjectFlags & CK_PARAMETERIN_THIS) {
++    if (GetObjectFlags() & CK_PARAMETERIN_THIS) {
+         return CKERR_INVALIDPARAMETER;
+     }
+     return CKParameter::SetStringValue(Value);
+@@ -90,6 +91,7 @@ CK_CLASSID CKParameterLocal::GetClassID() {
+ }
+ 
+ void CKParameterLocal::PreDelete() {
++    m_Context->ScriptEdited(this);
+     CKObject::PreDelete();
+     CKObject *owner = GetOwner();
+     if (owner && CKIsChildClassOf(owner, CKCID_BEHAVIOR) && !owner->IsToBeDeleted()) {
+@@ -105,7 +107,7 @@ void CKParameterLocal::PreDelete() {
+ }
+ 
+ CKStateChunk *CKParameterLocal::Save(CKFile *file, CKDWORD flags) {
+-    CKStateChunk *baseChunk = (m_ObjectFlags & CK_PARAMETERIN_THIS)
++    CKStateChunk *baseChunk = (GetObjectFlags() & CK_PARAMETERIN_THIS)
+                                   ? CKObject::Save(file, flags)
+                                   : CKParameter::Save(file, flags);
+ 
+@@ -113,11 +115,11 @@ CKStateChunk *CKParameterLocal::Save(CKFile *file, CKDWORD flags) {
+     chunk->StartWrite();
+     chunk->AddChunkAndDelete(baseChunk);
+ 
+-    if (m_ObjectFlags & CK_PARAMETERIN_THIS) {
++    if (GetObjectFlags() & CK_PARAMETERIN_THIS) {
+         chunk->WriteIdentifier(CK_STATESAVE_PARAMETEROUT_MYSELF);
+     }
+ 
+-    if (m_ObjectFlags & CK_PARAMETEROUT_SETTINGS) {
++    if (GetObjectFlags() & CK_PARAMETEROUT_SETTINGS) {
+         chunk->WriteIdentifier(CK_STATESAVE_PARAMETEROUT_ISSETTING);
+     }
+ 
+@@ -139,7 +141,7 @@ CKERROR CKParameterLocal::Load(CKStateChunk *chunk, CKFile *file) {
+     }
+ 
+     if (chunk->SeekIdentifier(CK_STATESAVE_PARAMETEROUT_ISSETTING)) {
+-        m_ObjectFlags |= CK_PARAMETEROUT_SETTINGS;
++        ModifyObjectFlags(CK_PARAMETEROUT_SETTINGS, 0);
+     }
+ 
+     return CK_OK;
+@@ -168,8 +170,8 @@ CKERROR CKParameterLocal::Copy(CKObject &o, CKDependenciesContext &context) {
+     }
+ 
+     CKParameterLocal *param = (CKParameterLocal *)&o;
+-    if (param->m_ObjectFlags & CK_PARAMETERIN_THIS) {
+-        m_ObjectFlags |= CK_PARAMETERIN_THIS;
++    if (param->GetObjectFlags() & CK_PARAMETERIN_THIS) {
++        ModifyObjectFlags(CK_PARAMETERIN_THIS, 0);
+     }
+     return CK_OK;
+ }
+diff --git a/submodule/Ballanced/Source/CK2/src/CKParameterManager.cpp b/submodule/Ballanced/Source/CK2/src/CKParameterManager.cpp
+index f5e62f2..fa9da16 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKParameterManager.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKParameterManager.cpp
+@@ -10,6 +10,7 @@ extern CKPluginEntry *g_TheCurrentPluginEntry;
+ extern XClassInfoArray g_CKClassInfo;
+ 
+ CKERROR CKParameterManager::RegisterParameterType(CKParameterTypeDesc *paramType) {
++    m_Context->ScriptEdited(nullptr);
+     if (ParameterGuidToType(paramType->Guid) >= 0)
+         return CKERR_INVALIDPARAMETERTYPE;
+ 
+@@ -68,6 +69,7 @@ CKERROR CKParameterManager::RegisterParameterType(CKParameterTypeDesc *paramType
+ }
+ 
+ CKERROR CKParameterManager::UnRegisterParameterType(CKGUID guid) {
++    m_Context->ScriptEdited(nullptr);
+     m_DerivationMasksUpToDate = FALSE;
+ 
+     CKParameterTypeDesc *foundDesc = nullptr;
+diff --git a/submodule/Ballanced/Source/CK2/src/CKParameterOperation.cpp b/submodule/Ballanced/Source/CK2/src/CKParameterOperation.cpp
+index 0e82254..f34d60f 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKParameterOperation.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKParameterOperation.cpp
+@@ -53,6 +53,7 @@ CKGUID CKParameterOperation::GetOperationGuid() {
+ }
+ 
+ void CKParameterOperation::Reconstruct(CKSTRING Name, CKGUID opguid, CKGUID ResGuid, CKGUID p1Guid, CKGUID p2Guid) {
++    m_Context->ScriptEdited(this);
+     m_OperationGuid = opguid;
+     m_OperationFunction = nullptr;
+     m_HasOperationFunction = FALSE;
+@@ -79,6 +80,7 @@ void CKParameterOperation::Reconstruct(CKSTRING Name, CKGUID opguid, CKGUID ResG
+ }
+ 
+ void CKParameterOperation::Update() {
++    m_Context->ScriptEdited(this);
+     CKParameterManager *pm = m_Context->GetParameterManager();
+     if (!pm) return;
+ 
+@@ -102,7 +104,7 @@ void CKParameterOperation::Update() {
+ 
+     if (m_Out) {
+         m_Out->SetOwner(this);
+-        m_Out->m_ObjectFlags |= CK_PARAMETEROUT_PARAMOP;
++        m_Out->ModifyObjectFlags(CK_PARAMETEROUT_PARAMOP, 0);
+         if (!m_Out->m_Name || (m_Out->m_Name != m_OutName && strcmp(m_Out->m_Name, m_OutName) != 0)) {
+             m_Out->SetName(m_OutName, TRUE);
+         }
+@@ -218,6 +220,7 @@ CKStateChunk *CKParameterOperation::Save(CKFile *file, CKDWORD flags) {
+ }
+ 
+ CKERROR CKParameterOperation::Load(CKStateChunk *chunk, CKFile *file) {
++    m_Context->ScriptEdited(this);
+     if (!chunk)
+         return CKERR_INVALIDPARAMETER;
+ 
+@@ -308,6 +311,7 @@ void CKParameterOperation::PostLoad() {
+ }
+ 
+ void CKParameterOperation::PreDelete() {
++    m_Context->ScriptEdited(this);
+     CKObject::PreDelete();
+     if (m_Owner && !m_Owner->IsToBeDeleted()) {
+         if (m_Owner->m_GraphData) {
+@@ -346,6 +350,7 @@ CKERROR CKParameterOperation::PrepareDependencies(CKDependenciesContext &context
+ }
+ 
+ CKERROR CKParameterOperation::RemapDependencies(CKDependenciesContext &context) {
++    m_Context->ScriptEdited(this);
+     CKERROR err = CKObject::RemapDependencies(context);
+     if (err != CK_OK)
+         return err;
+@@ -359,6 +364,7 @@ CKERROR CKParameterOperation::RemapDependencies(CKDependenciesContext &context)
+ }
+ 
+ CKERROR CKParameterOperation::Copy(CKObject &o, CKDependenciesContext &context) {
++    m_Context->ScriptEdited(this);
+     CKERROR err = CKObject::Copy(o, context);
+     if (err != CK_OK)
+         return err;
+diff --git a/submodule/Ballanced/Source/CK2/src/CKParameterOut.cpp b/submodule/Ballanced/Source/CK2/src/CKParameterOut.cpp
+index c5b2955..1550987 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKParameterOut.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKParameterOut.cpp
+@@ -7,7 +7,7 @@
+ CK_CLASSID CKParameterOut::m_ClassID = CKCID_PARAMETEROUT;
+ 
+ CKERROR CKParameterOut::GetValue(void *buf, CKBOOL update) {
+-    if (update && (m_ObjectFlags & CK_PARAMETEROUT_PARAMOP) != 0) {
++    if (update && (GetObjectFlags() & CK_PARAMETEROUT_PARAMOP) != 0) {
+         Update();
+     }
+     return CKParameter::GetValue(buf, FALSE);
+@@ -33,14 +33,14 @@ CKERROR CKParameterOut::CopyValue(CKParameter *param, CKBOOL UpdateParam) {
+ }
+ 
+ void *CKParameterOut::GetReadDataPtr(CKBOOL update) {
+-    if (update && (m_ObjectFlags & CK_PARAMETEROUT_PARAMOP) != 0) {
++    if (update && (GetObjectFlags() & CK_PARAMETEROUT_PARAMOP) != 0) {
+         Update();
+     }
+     return CKParameter::GetReadDataPtr(TRUE);
+ }
+ 
+ int CKParameterOut::GetStringValue(char *Value, CKBOOL update) {
+-    if (update && (m_ObjectFlags & CK_PARAMETEROUT_PARAMOP) != 0) {
++    if (update && (GetObjectFlags() & CK_PARAMETEROUT_PARAMOP) != 0) {
+         Update();
+     }
+     return CKParameter::GetStringValue(Value, update);
+@@ -100,6 +100,7 @@ CKERROR CKParameterOut::AddDestination(CKParameter *param, CKBOOL CheckType) {
+         }
+     }
+ 
++    m_Context->ScriptEdited(this);
+     if (!m_Destinations.AddIfNotHere(param))
+         return CKERR_ALREADYPRESENT;
+ 
+@@ -107,6 +108,7 @@ CKERROR CKParameterOut::AddDestination(CKParameter *param, CKBOOL CheckType) {
+ }
+ 
+ void CKParameterOut::RemoveDestination(CKParameter *param) {
++    m_Context->ScriptEdited(this);
+     m_Destinations.Remove(param);
+ }
+ 
+@@ -122,6 +124,7 @@ CKParameter *CKParameterOut::GetDestination(int pos) {
+ }
+ 
+ void CKParameterOut::RemoveAllDestinations() {
++    m_Context->ScriptEdited(this);
+     m_Destinations.Clear();
+ }
+ 
+@@ -172,11 +175,11 @@ CKERROR CKParameterOut::Load(CKStateChunk *chunk, CKFile *file) {
+         return err;
+     }
+ 
+-    m_ObjectFlags &= ~(CK_PARAMETEROUT_SETTINGS |
+-                       CK_PARAMETERIN_DISABLED |
+-                       CK_PARAMETERIN_THIS |
+-                       CK_PARAMETERIN_SHARED |
+-                       CK_PARAMETEROUT_DELETEAFTERUSE);
++    ModifyObjectFlags(0, CK_PARAMETEROUT_SETTINGS |
++                         CK_PARAMETERIN_DISABLED |
++                         CK_PARAMETERIN_THIS |
++                         CK_PARAMETERIN_SHARED |
++                         CK_PARAMETEROUT_DELETEAFTERUSE);
+ 
+     if (chunk->SeekIdentifier(CK_STATESAVE_PARAMETEROUT_DESTINATIONS)) {
+         m_Destinations.Clear();
+@@ -196,6 +199,7 @@ CKERROR CKParameterOut::Load(CKStateChunk *chunk, CKFile *file) {
+ }
+ 
+ void CKParameterOut::PreDelete() {
++    m_Context->ScriptEdited(this);
+     CKObject::PreDelete();
+     CKObject *owner = GetOwner();
+     if (!owner)
+@@ -244,6 +248,12 @@ void CKParameterOut::PreDelete() {
+ 
+ void CKParameterOut::CheckPreDeletion() {
+     CKObject::CheckPreDeletion();
++    for (CKObject *destination : m_Destinations) {
++        if (destination->IsToBeDeleted()) {
++            m_Context->ScriptEdited(this);
++            break;
++        }
++    }
+     m_Destinations.Check();
+ }
+ 
+diff --git a/submodule/Ballanced/Source/CK2/src/CMakeLists.txt b/submodule/Ballanced/Source/CK2/src/CMakeLists.txt
+index 2fd4591..124f417 100644
+--- a/submodule/Ballanced/Source/CK2/src/CMakeLists.txt
++++ b/submodule/Ballanced/Source/CK2/src/CMakeLists.txt
+@@ -1,5 +1,6 @@
+ set(CK2_PUBLIC_HEADERS
+         ${CK2_INCLUDE_DIR}/CKAll.h
++        ${CK2_INCLUDE_DIR}/CKScriptListener.h
+ 
+         # Defines and Global Functions
+         ${CK2_INCLUDE_DIR}/CKDefines2.h
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp b/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp
+index 32ffbdf..30ed308 100644
+--- a/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp
+@@ -367,7 +367,7 @@ CK2dEntity *RCK2dEntity::Pick(const Vx2DVector &pt, CKBOOL ignoreUnpickable) {
+     // IDA line 27-28: Check visibility and interface object flag
+     if (!IsVisible())
+         return nullptr;
+-    if ((m_ObjectFlags & CK_OBJECT_INTERFACEOBJ) != 0)
++    if ((GetObjectFlags() & CK_OBJECT_INTERFACEOBJ) != 0)
+         return nullptr;
+ 
+     // IDA line 29-30: Check if point is inside m_VtxPos (sub_100600B0 = point-in-rect test)
+@@ -789,7 +789,7 @@ CKERROR RCK2dEntity::Render(CKRenderContext *context) {
+     CK_FRAME_COST_ADD_2D_ENTITY_RENDER();
+ 
+     // Check if hidden by parent hierarchy
+-    if (m_ObjectFlags & CK_OBJECT_HIERACHICALHIDE)
++    if (GetObjectFlags() & CK_OBJECT_HIERACHICALHIDE)
+         return CK_OK;
+ 
+     // Determine visibility
+@@ -797,7 +797,7 @@ CKERROR RCK2dEntity::Render(CKRenderContext *context) {
+     if (IsVisible()) {
+         CKScene *scene = m_Context->GetCurrentScene();
+         // IDA: CKSceneObject::IsInScene(this, CurrentScene) || sub_100604B0(this)
+-        if (IsInScene(scene) || (m_ObjectFlags & CK_OBJECT_INTERFACEOBJ))
++        if (IsInScene(scene) || (GetObjectFlags() & CK_OBJECT_INTERFACEOBJ))
+             visible = TRUE;
+     }
+ 
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CK3dEntity.cpp b/submodule/Ballanced/Source/RenderEngine/src/CK3dEntity.cpp
+index 56641f0..0ae0e36 100644
+--- a/submodule/Ballanced/Source/RenderEngine/src/CK3dEntity.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CK3dEntity.cpp
+@@ -228,7 +228,7 @@ CKERROR RCK3dEntity::Load(CKStateChunk *chunk, CKFile *file) {
+ 
+         // IDA line 151-154: Sync VX_MOVEABLE_HIERARCHICALHIDE from CK_OBJECT_HIERACHICALHIDE
+         // if ( sub_1000CE70(this) ) v53 |= 0x10000000u; else v53 &= ~0x10000000u;
+-        if (m_ObjectFlags & CK_OBJECT_HIERACHICALHIDE) {
++        if (GetObjectFlags() & CK_OBJECT_HIERACHICALHIDE) {
+             moveableFlags |= VX_MOVEABLE_HIERARCHICALHIDE;
+         } else {
+             moveableFlags &= ~VX_MOVEABLE_HIERARCHICALHIDE;
+@@ -432,7 +432,7 @@ CKERROR RCK3dEntity::Load(CKStateChunk *chunk, CKFile *file) {
+ 
+     // Set default bounding box if needed
+     // Based on IDA: triggered when CK_3DENTITY_BBOXVALID (0x80000) and CK_OBJECT_INTERFACEOBJ are set
+-    if ((m_3dEntityFlags & CK_3DENTITY_PORTAL) && (m_ObjectFlags & CK_OBJECT_INTERFACEOBJ)) {
++    if ((m_3dEntityFlags & CK_3DENTITY_PORTAL) && (GetObjectFlags() & CK_OBJECT_INTERFACEOBJ)) {
+         VxBbox defaultBbox;
+         defaultBbox.Min = VxVector(-1.0f, -1.0f, -1.0f);
+         defaultBbox.Max = VxVector(1.0f, 1.0f, 1.0f);
+@@ -1165,21 +1165,21 @@ CKDWORD RCK3dEntity::ModifyMoveableFlags(CKDWORD Add, CKDWORD Remove) {
+         // Sync VX_MOVEABLE_VISIBLE with CK_OBJECT_VISIBLE
+         if ((Remove & VX_MOVEABLE_VISIBLE) != 0) {
+             // Clear CK_OBJECT_VISIBLE (0x1000) - IDA mask: 0xFFFFEFFF
+-            m_ObjectFlags &= ~CK_OBJECT_VISIBLE;
++            ModifyObjectFlags(0, CK_OBJECT_VISIBLE);
+         }
+         if ((Add & VX_MOVEABLE_VISIBLE) != 0) {
+             // Set CK_OBJECT_VISIBLE
+-            m_ObjectFlags |= CK_OBJECT_VISIBLE;
++            ModifyObjectFlags(CK_OBJECT_VISIBLE, 0);
+         }
+ 
+         // Sync VX_MOVEABLE_HIERARCHICALHIDE with CK_OBJECT_HIERACHICALHIDE
+         if ((Remove & VX_MOVEABLE_HIERARCHICALHIDE) != 0) {
+             // Clear CK_OBJECT_HIERACHICALHIDE (0x200)
+-            m_ObjectFlags &= ~CK_OBJECT_HIERACHICALHIDE;
++            ModifyObjectFlags(0, CK_OBJECT_HIERACHICALHIDE);
+         }
+         if ((Add & VX_MOVEABLE_HIERARCHICALHIDE) != 0) {
+             // Set CK_OBJECT_HIERACHICALHIDE
+-            m_ObjectFlags |= CK_OBJECT_HIERACHICALHIDE;
++            ModifyObjectFlags(CK_OBJECT_HIERACHICALHIDE, 0);
+         }
+ 
+         // Notify scene graph node
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKMesh.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKMesh.cpp
+index acc7146..e0d2be0 100644
+--- a/submodule/Ballanced/Source/RenderEngine/src/CKMesh.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CKMesh.cpp
+@@ -357,7 +357,7 @@ void ProgressiveMeshPreRenderCallback(CKRenderContext *ctx, CK3dEntity *entity,
+ RCKMesh::RCKMesh(CKContext *Context, CKSTRING name) : CKMesh(Context, name) {
+     // Match IDA at 0x1001bab0
+ 
+-    m_ObjectFlags = CK_OBJECT_VISIBLE;
++    ModifyObjectFlags(CK_OBJECT_VISIBLE, 0);
+ 
+     m_VertexWeights = nullptr;
+     m_Flags = VXMESH_VISIBLE | VXMESH_RENDERCHANNELS;
+@@ -539,9 +539,9 @@ void RCKMesh::SetFlags(CKDWORD Flags) {
+     m_Flags = Flags;
+     // Update object transparency flag based on mesh transparency flag
+     if ((m_Flags & VXMESH_VISIBLE) != 0) {
+-        m_ObjectFlags |= CK_OBJECT_VISIBLE;
++        ModifyObjectFlags(CK_OBJECT_VISIBLE, 0);
+     } else {
+-        m_ObjectFlags &= ~CK_OBJECT_VISIBLE;
++        ModifyObjectFlags(0, CK_OBJECT_VISIBLE);
+     }
+ }
+ 
+@@ -2845,7 +2845,7 @@ void CKRETestInterpolatePMGeoMorphVertex(VxVertex *result, float t, const VxVert
+ void RCKMesh::BuildRenderMesh() {
+     // Match IDA at 0x100257b1
+     // Check if object is up-to-date; if so, nothing to do
+-    if (m_ObjectFlags & CK_OBJECT_UPTODATE)
++    if (GetObjectFlags() & CK_OBJECT_UPTODATE)
+         return;
+ 
+     // Must have progressive mesh data
