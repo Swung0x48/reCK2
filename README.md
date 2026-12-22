@@ -46,7 +46,7 @@ ctest --test-dir build --output-on-failure
 ## 文档
 
 - [`docs/design.md`](docs/design.md)：设计。先看这一份。
-- [`docs/spec/`](docs/spec)：规格，包括图字节码、精简码、轨迹格式、CK 接口逐个方法的归类、x87 和 SSE 运算。
+- [`docs/spec/`](docs/spec)：规格，包括图字节码、精简码、轨迹格式、CK 接口逐个方法的归类、x87 和 SSE 运算、原版 VxMath 的函数。
 - [`docs/impl/`](docs/impl)：分步的实现计划和[代码约定](docs/impl/conventions.md)。
 - [`docs/notes/`](docs/notes)：调研记录，包括 [CK 的调度规则](docs/notes/ck-scheduling.md)。
 - [`docs/measurements/`](docs/measurements)：普查和耗时的实测。

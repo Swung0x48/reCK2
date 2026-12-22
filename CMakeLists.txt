@@ -45,6 +45,7 @@ add_library(reck2
     src/state/world.cpp
     src/value/types.cpp
     src/value/values.cpp
+    src/vxmath/vxmath.cpp
     src/x87/ops.cpp
 )
 target_include_directories(reck2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
