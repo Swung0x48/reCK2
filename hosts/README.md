@@ -100,7 +100,7 @@ python hosts/tools/state_diff.py A C --again B --except hosts/unwatched/state_ex
 BallanceMMOSimTool ... --out OUT/a --activity-log
 BallanceMMOSimTool ... --out OUT/b --activity-log --unwatched age
 python hosts/tools/activity_diff.py OUT/a OUT/b
-# none：--without '^(P_Extra_Point_(Ball_Hit)?Frame\d+|P_Extra_Life_Particle_\w+|Ball_Particle_Frame|P[CS]_\w*Flame)'
+# none：--without '^(P_Extra_Point_(Ball_Hit)?Frame\d+|P_Extra_Life_Particle_\w+|Ball_Particle_Frame|P[CS]_\w+Flames_\w*Flame)'
 ```
 
 参考 TAS 从不离开关卡，脚本被停用时的行为要另放两份输入：`python hosts/tools/menu_input.py IN.raw OUT.raw restart|quit`，然后照上面比状态和活动次序。退出会改写游戏目录里的 `Database.tdb`，用一份拷贝。
