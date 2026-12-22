@@ -124,8 +124,10 @@ struct World {
 
     // One frame: PreProcess, then the script's Execute.
     std::int32_t frame(int f) {
-        if (before_frame)
-            before_frame(f);
+        if (before_frame) {
+            before_frame(f);  // may edit the program
+            store.sync(m);
+        }
         interp.begin_frame();
         return interp.execute(script);
     }
@@ -329,8 +331,10 @@ int main() {
                           const BehaviorId cc = w.block(w.script, "C", 0, 1, pass);
                           const BehaviorId d = w.block(w.script, "D", 0, 1, pass);
                           const BehaviorId k = w.block(w.script, "K", 0, 1, [&w](BlockContext& ctx) {
-                              if (++w.runs == 1)
+                              if (++w.runs == 1) {
                                   set_link_delay(w.m, w.m.io(ctx.output(0))->links[0], 2);
+                                  w.store.sync(w.m);
+                              }
                               return pass(ctx);
                           });
                           w.link(w.script, w.in(w.script), w.in(k));
@@ -358,6 +362,7 @@ int main() {
                           const BehaviorId k = w.block(w.script, "K", 0, 0, [&w, s, su](BlockContext& ctx) {
                               if (++w.runs == 1) {
                                   set_link_delay(w.m, su, 2);
+                                  w.store.sync(w.m);
                                   *ctx.interpreter().store().io(w.in(s)) |= object_flags::IoActive;
                                   ctx.interpreter().execute(s);
                               }
@@ -584,6 +589,7 @@ int main() {
                               ctx.activate_input(0, false);
                               if (++w.runs == 3) {
                                   set_priority(w.m, b, 1);
+                                  w.store.sync(w.m);
                                   ctx.activate_output(0);
                               }
                               return block_result::ActivateNextFrame;

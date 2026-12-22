@@ -8,8 +8,9 @@
 // carries its own fields (n1-handles.md H2). The edit operations of the
 // program module do not know the store, so the owner of both calls sync()
 // after every edit: an entry the edit created gets its initial state there,
-// a freed one loses its state. The rules by which an edit changes the state
-// of existing entries are in edits.hpp.
+// a freed one loses its state, and what the records keep of the program (see
+// BehaviorRecord) follows the edit. The rules by which an edit
+// changes the state of existing entries are in edits.hpp.
 //
 // The readers below see the state of every live entry, whether a registered
 // root's walk reaches it or not (n1-handles.md H2b): a link
@@ -56,12 +57,12 @@ inline constexpr std::uint32_t TriggeredThisFrame = 0x00000002;
 
 // CKBehavior state.
 struct BehaviorState {
-    std::uint32_t flags = 0;  // the state bits of m_Flags (behavior_flags::StateMask)
     // Graph only (BehaviorGraphData): the delayed-link list m_Links, and the
     // iterator stack m_BehaviorIterators up to m_BehaviorIteratorIndex (the
     // last entry is the top).
     std::vector<program::LinkId> delayed;
     std::vector<program::BehaviorId> stack;
+    std::uint32_t flags = 0;  // the state bits of m_Flags (behavior_flags::StateMask)
 
     bool operator==(const BehaviorState&) const = default;
 };
@@ -97,6 +98,45 @@ struct OperationState {
     bool operator==(const OperationState&) const = default;
 };
 
+// The records of behaviours, links and IOs: the state of the entry, and what
+// the scheduler needs of the program, in the form CK's objects hold it: the
+// addresses of other records instead of handles. sync() fills that part; a
+// handle without state gives nullptr, and is left out of a list. It is not
+// state: a copy of the store has none until it is synced, == and restore
+// pass it over. A freed record loses its id, so a caller that kept the
+// address across a block call can tell.
+struct LinkRecord;
+struct IoRecord;
+
+struct BehaviorRecord : BehaviorState {
+    program::BehaviorId id;
+    const program::Behavior* entry = nullptr;
+    std::vector<IoRecord*> outputs;
+    std::vector<LinkRecord*> links;
+    std::vector<BehaviorRecord*> children;
+};
+
+struct IoState {
+    std::uint32_t bits = 0;  // state bits of m_ObjectFlags (active)
+
+    bool operator==(const IoState&) const = default;
+};
+
+struct IoRecord : IoState {
+    bool input = false;  // CKBehaviorIO::GetType() == CK_BEHAVIORIO_IN
+    BehaviorRecord* owner = nullptr;
+    std::vector<LinkRecord*> links;
+};
+
+struct LinkRecord : LinkState {
+    using LinkState::operator=;
+
+    std::int16_t initial_delay = 0;
+    program::LinkId id;
+    IoRecord* start = nullptr;
+    IoRecord* end = nullptr;
+};
+
 // The value a new parameter starts with, as the caller knows it (the
 // parameter type table is not part of this module): CKParameter::m_Buffer,
 // m_Size bytes in CK's layout.
@@ -120,9 +160,9 @@ public:
 
     // Brings the store level with the module: every live entry without state
     // gets its initial state (see sync in store.cpp), the state of every
-    // freed entry goes, and the registered roots whose entry was freed are
-    // forgotten. `init` gives the values of the new parameters. Call it after
-    // every edit of the module.
+    // freed entry goes, the program part of the records is filled anew, and the
+    // registered roots whose entry was freed are forgotten. `init` gives the
+    // values of the new parameters. Call it after every edit of the module.
     void sync(const program::Module& m, const ParamInit& init = {});
 
     // Registers a root script, whose graph state mirror can then be taken
@@ -143,18 +183,18 @@ public:
 
     // State of one entry; nullptr when the handle is empty, stale, of another
     // kind, or the entry is newer than the last sync.
-    const BehaviorState* behavior(program::BehaviorId id) const { return find<BehaviorState>(id); }
-    BehaviorState* behavior(program::BehaviorId id) { return find<BehaviorState>(id); }
+    const BehaviorRecord* behavior(program::BehaviorId id) const { return find<BehaviorRecord>(id); }
+    BehaviorRecord* behavior(program::BehaviorId id) { return find<BehaviorRecord>(id); }
     const std::uint32_t* io(program::IoId id) const {
-        const IoState* s = find<IoState>(id);
+        const IoRecord* s = find<IoRecord>(id);
         return s ? &s->bits : nullptr;
     }
     std::uint32_t* io(program::IoId id) {
-        IoState* s = find<IoState>(id);
+        IoRecord* s = find<IoRecord>(id);
         return s ? &s->bits : nullptr;
     }
-    const LinkState* link(program::LinkId id) const { return find<LinkState>(id); }
-    LinkState* link(program::LinkId id) { return find<LinkState>(id); }
+    const LinkRecord* link(program::LinkId id) const { return find<LinkRecord>(id); }
+    LinkRecord* link(program::LinkId id) { return find<LinkRecord>(id); }
     const std::uint32_t* param_in(program::ParamInId id) const {
         const ParamInState* s = find<ParamInState>(id);
         return s ? &s->bits : nullptr;
@@ -215,13 +255,8 @@ public:
     bool operator==(const Store& o) const;
 
 private:
-    // State bits of m_ObjectFlags: an IO's (active), an input's (DISABLED).
-    struct IoState {
-        std::uint32_t bits = 0;
-        bool operator==(const IoState&) const = default;
-    };
     struct ParamInState {
-        std::uint32_t bits = 0;
+        std::uint32_t bits = 0;  // state bits of m_ObjectFlags (DISABLED)
         bool operator==(const ParamInState&) const = default;
     };
 
@@ -235,9 +270,9 @@ private:
     };
 
     template <typename S>
-    static constexpr program::Kind KindOf = std::is_same_v<S, BehaviorState>    ? program::Kind::Behavior
-                                            : std::is_same_v<S, IoState>        ? program::Kind::Io
-                                            : std::is_same_v<S, LinkState>      ? program::Kind::Link
+    static constexpr program::Kind KindOf = std::is_same_v<S, BehaviorRecord>   ? program::Kind::Behavior
+                                            : std::is_same_v<S, IoRecord>       ? program::Kind::Io
+                                            : std::is_same_v<S, LinkRecord>     ? program::Kind::Link
                                             : std::is_same_v<S, ParamInState>   ? program::Kind::ParamIn
                                             : std::is_same_v<S, ParamState>     ? program::Kind::Param
                                                                                 : program::Kind::Operation;
@@ -259,12 +294,16 @@ private:
     template <typename Self, typename F>
     static void visit(Self& self, const Slot& s, F&& f);
 
+    void fill_records(const program::Module& m);
+    template <typename R, typename Id>
+    void fill(std::vector<R*>& records, const std::vector<Id>& ids);
+
     std::vector<Slot> slots_;  // by entry number
     // One pool per kind: the scheduler reads the state of every link of a
     // graph and of its start at every Execute, so they lie side by side.
-    program::Pool<BehaviorState> behaviors_;
-    program::Pool<IoState> ios_;
-    program::Pool<LinkState> links_;
+    program::Pool<BehaviorRecord> behaviors_;
+    program::Pool<IoRecord> ios_;
+    program::Pool<LinkRecord> links_;
     program::Pool<ParamInState> param_ins_;
     program::Pool<ParamState> params_;
     program::Pool<OperationState> operations_;

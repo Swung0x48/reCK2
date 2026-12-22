@@ -392,6 +392,27 @@ int main() {
                   RECK2_CHECK(t, (vm.flags(d) & (bf::Active | bf::Reserved0)) == 0);
               });
 
+    suite.run("a block edits its graph while it runs: the rest of the same Execute follows the edited lists",
+              [](reck2::test::Suite& t) {
+                  Vm vm;
+                  const BehaviorId b = vm.block(vm.script, "B", 0, 0, pass);
+                  const BehaviorId c = vm.block(vm.script, "C", 0, 0, pass);
+                  LinkId ab;
+                  const BehaviorId a = vm.block(vm.script, "A", 0, 1, [&](BlockContext& ctx) {
+                      // A.out leads to C instead of B, and B is destroyed.
+                      reck2::program::set_link_end(vm.m, ab, vm.in(c));
+                      reck2::program::remove_sub_behavior(vm.m, vm.script, b);
+                      vm.m.free_entry(b);
+                      vm.store.sync(vm.m);
+                      return pass(ctx);
+                  });
+                  vm.link(vm.script, vm.in(vm.script), vm.in(a));
+                  ab = vm.link(vm.script, vm.out(a), vm.in(b));
+                  vm.start();
+                  RECK2_CHECK(t, vm.frame() == "A C");
+                  RECK2_CHECK(t, (vm.flags(vm.script) & bf::Active) == 0);
+              });
+
     suite.run("2.9 flags: next-frame requests, LAUNCHEDONCE, Activate resets on a zero flag word",
               [](reck2::test::Suite& t) {
                   Vm vm;

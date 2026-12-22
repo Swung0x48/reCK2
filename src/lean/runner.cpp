@@ -397,7 +397,7 @@ Runner::Stop Runner::run(const Unit& u, const Procedure& p, const std::vector<In
                 ls->old_flags &= ~in.b;
             break;
         case Op::Queue:
-            steps.queue_link(graph, u.links[in.a].id, u.links[in.a].initial_delay);
+            steps.queue_link(graph, u.links[in.a].id);
             break;
         case Op::Delayed:
             steps.walk_delayed(graph);

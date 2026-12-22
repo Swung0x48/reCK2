@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <optional>
+#include <type_traits>
 #include <utility>
 
 #include "reck2/program/flags.hpp"
@@ -40,14 +41,31 @@ void assign_value(std::vector<std::uint8_t>& value, std::span<const std::uint8_t
         value.assign(bytes.begin(), bytes.end());
 }
 
+// The state of one record into another; its program part stays.
+template <typename S>
+void put_state(S& to, const S& from) {
+    if constexpr (std::is_same_v<S, BehaviorRecord>) {
+        static_cast<BehaviorState&>(to) = from;
+    } else if constexpr (std::is_same_v<S, IoRecord>) {
+        static_cast<IoState&>(to) = from;
+    } else if constexpr (std::is_same_v<S, LinkRecord>) {
+        static_cast<LinkState&>(to) = from;
+    } else if constexpr (std::is_same_v<S, ParamState>) {
+        to.object_flags = from.object_flags;
+        assign_value(to.value, from.value);
+    } else {
+        to = from;
+    }
+}
+
 }  // namespace
 
 template <typename Self, typename F>
 void Store::visit(Self& self, const Slot& s, F&& f) {
     switch (s.kind) {
-    case Kind::Behavior: f(self.behaviors_, static_cast<BehaviorState*>(s.state)); break;
-    case Kind::Io: f(self.ios_, static_cast<IoState*>(s.state)); break;
-    case Kind::Link: f(self.links_, static_cast<LinkState*>(s.state)); break;
+    case Kind::Behavior: f(self.behaviors_, static_cast<BehaviorRecord*>(s.state)); break;
+    case Kind::Io: f(self.ios_, static_cast<IoRecord*>(s.state)); break;
+    case Kind::Link: f(self.links_, static_cast<LinkRecord*>(s.state)); break;
     case Kind::ParamIn: f(self.param_ins_, static_cast<ParamInState*>(s.state)); break;
     case Kind::Param: f(self.params_, static_cast<ParamState*>(s.state)); break;
     case Kind::Operation: f(self.operations_, static_cast<OperationState*>(s.state)); break;
@@ -57,7 +75,11 @@ void Store::visit(Self& self, const Slot& s, F&& f) {
 
 Store::Store(const Store& o) : slots_(o.slots_), roots_(o.roots_), world_(o.world_) {
     for (Slot& s : slots_)
-        visit(*this, s, [&s](auto& pool, const auto* from) { s.state = pool.add(*from); });
+        visit(*this, s, [&s](auto& pool, const auto* from) {
+            auto* to = pool.add({});
+            put_state(*to, *from);
+            s.state = to;
+        });
 }
 
 bool Store::operator==(const Store& o) const {
@@ -106,7 +128,43 @@ void Store::sync(const Module& m, const ParamInit& init) {
             put_myself_id(m, p, value);
     }
 
+    fill_records(m);
     std::erase_if(roots_, [&m](program::BehaviorId r) { return !m.behavior(r); });
+}
+
+template <typename R, typename Id>
+void Store::fill(std::vector<R*>& records, const std::vector<Id>& ids) {
+    records.clear();
+    for (const Id id : ids)
+        if (R* r = find<R>(id))
+            records.push_back(r);
+}
+
+// Every record, not only the new ones: an edit changes the lists and ends of
+// entries that stay.
+void Store::fill_records(const Module& m) {
+    for (std::uint32_t i = 0; i < slots_.size(); ++i) {
+        const program::Ref e = m.entry(i);
+        if (BehaviorRecord* b = find<BehaviorRecord>(e)) {
+            b->id = m.as_behavior(e);
+            b->entry = m.behavior(b->id);
+            fill(b->outputs, b->entry->outputs);
+            fill(b->links, b->entry->links);
+            fill(b->children, b->entry->children);
+        } else if (IoRecord* io = find<IoRecord>(e)) {
+            const program::Io& entry = *m.io(m.as_io(e));
+            io->input =
+                (entry.object_flags & program::object_flags::IoTypeMask) == program::object_flags::IoIn;
+            io->owner = find<BehaviorRecord>(entry.owner);
+            fill(io->links, entry.links);
+        } else if (LinkRecord* l = find<LinkRecord>(e)) {
+            l->id = m.as_link(e);
+            const program::Link& entry = *m.link(l->id);
+            l->initial_delay = entry.initial_delay;
+            l->start = find<IoRecord>(entry.start);
+            l->end = find<IoRecord>(entry.end);
+        }
+    }
 }
 
 bool Store::add_script(const Module& m, program::BehaviorId root, const ParamInit& init) {
@@ -135,13 +193,7 @@ bool Store::restore(const Store& saved) {
         return false;
     for (std::size_t i = 0; i < slots_.size(); ++i)
         visit(*this, slots_[i], [&](auto&, auto* to) {
-            const auto& from = *static_cast<decltype(to)>(saved.slots_[i].state);
-            if constexpr (std::is_same_v<decltype(to), ParamState*>) {
-                to->object_flags = from.object_flags;
-                assign_value(to->value, from.value);
-            } else {
-                *to = from;
-            }
+            put_state(*to, *static_cast<decltype(to)>(saved.slots_[i].state));
         });
     return true;
 }
