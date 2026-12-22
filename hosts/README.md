@@ -11,6 +11,8 @@
 
 `ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。播放器补丁按编号打。
 
+全部补丁（`ck2/0101`–`0107`、`tas-studio/0001`–`0005`）一起打在一份干净的检出上验过一次（2026-12-22）：都能打上，编得出来，37 份参考在关、`age`、`none`、`age` 加空的和满的凸包目录、`age` 加逐脚本计时这六种开法下，都和没打补丁的引擎逐字节相同。
+
 ## 构建
 
 在 BallanceTASStudio `6cca9be` 的一份自己的检出里（带 `third_party/BallanceMMO` 和它的子模块、`third_party/SDL`）：
