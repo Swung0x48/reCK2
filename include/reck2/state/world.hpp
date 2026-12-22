@@ -4,8 +4,9 @@
 // the state scripts see that is not in a program entry, by CK_ID. A member of
 // state::Store, so Store's copy, == and restore cover it; one per VM, nothing
 // global. Families so far: the object rows (obj, W3), the entity transforms
-// (ent, W4), the groups (grp, W5) and the data arrays (arr, W5); the others
-// come with their steps.
+// (ent, W4), the groups (grp, W5), the data arrays (arr, W5), the keyboard
+// bytes (key, W6) and the TT Toolbox time manager's fields (ttime, W6); the
+// others come with their steps.
 //
 // A CK_ID is in one of three states: known (it has a row that exists), known
 // absent (the trace said it does not exist or was deleted), or unknown (no
@@ -21,6 +22,7 @@
 // array's string cells point at the array's own strings, so copy, restore
 // and every string write point them again (ArrayRow).
 
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -122,6 +124,20 @@ private:
     void point_text(std::size_t row, std::size_t column);
 };
 
+// The TT Toolbox time manager's two fields (family ttime; TT_Toolbox_RT
+// TimeManager.h), one pair per VM: the manager is no CK object. The store
+// owns them; the handle layer writes them into the manager before a block
+// call and reads them back after. The defaults are the manager's
+// constructor's (TimeManager.cpp), where CK's starts. == compares the bits.
+struct TtTime {
+    bool timing = true;  // m_Timing
+    float time = 0.0f;   // m_Time
+
+    bool operator==(const TtTime& o) const {
+        return timing == o.timing && std::bit_cast<std::uint32_t>(time) == std::bit_cast<std::uint32_t>(o.time);
+    }
+};
+
 class World {
 public:
     // The row of `id`: nullptr when unknown (and for 0); a row with exists
@@ -159,7 +175,16 @@ public:
     ArrayRow* array(std::uint32_t id);
     bool set_array(std::uint32_t id, const ArrayRow& row);
 
-    // Store::restore: puts back the rest of every row of a copy, in place.
+    // The keyboard byte of key code `code` fed before a call (family key,
+    // feed only: CKInputManager::IsKeyDown reads it); nullopt when none was.
+    std::optional<std::uint8_t> key(std::uint32_t code) const;
+    void set_key(std::uint32_t code, std::uint8_t state) { keys_[code] = state; }
+
+    // The TT Toolbox time manager's fields (family ttime).
+    TtTime& tt_time() { return tt_time_; }
+
+    // Store::restore: puts back the rest of every row of a copy, in place,
+    // and the copy's key bytes and TT time (nobody keeps their address).
     // False, and nothing changes, unless the copy has the same CK_IDs with
     // the same class and name each, and entity, group and array records for
     // the same CK_IDs.
@@ -175,6 +200,8 @@ private:
     std::map<std::uint32_t, EntityRow> entities_;  // by CK_ID
     std::map<std::uint32_t, GroupRow> groups_;     // by CK_ID
     std::map<std::uint32_t, ArrayRow> arrays_;     // by CK_ID
+    std::map<std::uint32_t, std::uint8_t> keys_;   // by key code
+    TtTime tt_time_;
 };
 
 }  // namespace reck2::state

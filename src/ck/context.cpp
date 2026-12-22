@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "handles.hpp"
+#include "managers.hpp"
 #include "reck2/program/edit.hpp"
 #include "reck2/program/flags.hpp"
 #include "reck2/state/edits.hpp"
@@ -20,11 +21,11 @@ void CKParamOpInitializeOperationFunctions(CKContext* context);
 
 // CKContext's own constructor and destructor. reCK2 keeps nothing in the
 // header's fields yet: every pointer and number starts at zero, except the
-// behaviour context's Context, and the managers come with the steps that
-// implement them (n1-handles.md H5 on). The arguments are kept where
-// CKContext::CKContext keeps them (CKContext.cpp). The behaviour context is
-// filled in the body: its own constructor nulls only four of its fields, and
-// value-initialising it would not zero the rest.
+// behaviour context's Context; the manager table is reck2::ck::Context's.
+// The arguments are kept where CKContext::CKContext keeps them
+// (CKContext.cpp). The behaviour context is filled in the body: its own
+// constructor nulls only four of its fields, and value-initialising it would
+// not zero the rest.
 CKContext::CKContext(WIN_HANDLE iWin, int iRenderEngine, CKDWORD Flags)
     : m_ObjectManager(),
       m_ParameterManager(),
@@ -116,7 +117,7 @@ CKERROR CKContext::OutputToConsole(CKSTRING str, CKBOOL bBeep) {
 
 // CKGlobals.cpp CKCreateContext / CKCloseContext, without the plugin manager
 // (CK clamps the render engine to the plugins it has) and the managers' start
-// (none exists yet).
+// (OnCKInit), which reCK2 does not do (managers.cpp).
 CKERROR CKCreateContext(CKContext** iContext, WIN_HANDLE iWin, int iRenderEngine, CKDWORD Flags) {
     if (!iContext) return CKERR_INVALIDPARAMETER;
     *iContext = new reck2::ck::Context(iWin, iRenderEngine, Flags);
@@ -225,6 +226,10 @@ Context::Context(WIN_HANDLE window, int render_engine, CKDWORD flags) : CKContex
     // these two when the context starts (ParamOp_InitInstance).
     CKParamOpInitializeOperationTypes(this);
     CKParamOpInitializeOperationFunctions(this);
+    // The plug-ins' managers (TT_Toolbox_RT.cpp CreateTimeManager); each
+    // registers itself.
+    tt_time_ = std::make_unique<TtTimeManager>(this);
+    input_ = std::make_unique<InputManager>(this);
     for (const RealBlock& row : real_blocks())
         if (std::optional<Declared> d = declare(row))
             prototypes_.push_back(std::move(*d));
@@ -856,7 +861,14 @@ interp::KernelFn Context::kernel(CKBEHAVIORFCT function) {
         // clock's: CKBehaviorManager::Execute writes the time manager's
         // delta before its pass, and blocks read it here.
         m_BehaviorContext.DeltaTime = block.delta_time();
-        return function(m_BehaviorContext);
+        // The TT time manager's fields: the store's, in the manager only
+        // for the call (head comment).
+        state::TtTime& tt = vm_.store.world().tt_time();
+        tt_time_->timing() = tt.timing;
+        tt_time_->time() = tt.time;
+        const std::int32_t result = function(m_BehaviorContext);
+        tt = {tt_time_->timing(), tt_time_->time()};
+        return result;
     };
 }
 

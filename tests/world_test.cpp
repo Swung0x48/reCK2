@@ -1,7 +1,8 @@
 // The world area through the handle layer (docs/spec/graph-bytecode.md 8.6;
-// docs/impl/n2-world.md W3, W4, W5): one handle per CK_ID, the three states
+// docs/impl/n2-world.md W3 to W6): one handle per CK_ID, the three states
 // of a CK_ID behind CKContext::GetObject, the members that take an object
-// from a parameter, the entity transforms, and the group and array members.
+// from a parameter, the entity transforms, the group and array members, and
+// the managers.
 // The CK_IDs and names are made up; the matrices are translations by small
 // powers of two, so that every expected value is exact in either VxMath
 // branch: the tests check the rules, the traces the rounding. A scale of 2
@@ -15,6 +16,7 @@
 #include <tuple>
 #include <vector>
 
+#include "TimeManager.h"
 #include "reck2/ck/context.hpp"
 #include "reck2/ck/world_math.hpp"
 #include "reck2/state/world.hpp"
@@ -80,6 +82,25 @@ void put_id(reck2::vm::Vm& vm, pg::ParamId p, std::uint32_t id) {
     std::uint8_t bytes[4];
     std::memcpy(bytes, &id, 4);
     vm.store.set_value_raw(p, bytes);
+}
+
+// Block functions making TT_Timer's calls on the TT time manager, found as
+// TT_Timer finds it (TT_Toolbox_RT/Behaviors/Timer.cpp).
+int tt_reset(const CKBehaviorContext& c) {
+    TimeManager::GetManager(c.Context)->Reset();
+    return CKBR_OK;
+}
+int tt_pause(const CKBehaviorContext& c) {
+    TimeManager::GetManager(c.Context)->Pause();
+    return CKBR_OK;
+}
+int tt_play(const CKBehaviorContext& c) {
+    TimeManager::GetManager(c.Context)->Play();
+    return CKBR_OK;
+}
+int tt_elapse(const CKBehaviorContext& c) {
+    TimeManager::GetManager(c.Context)->Elapse(c.DeltaTime);
+    return CKBR_OK;
 }
 
 // `world_test unknown`: once the world area has a record, a CK_ID without
@@ -381,6 +402,78 @@ int main(int argc, char** argv) {
                   // restore rules).
                   RECK2_CHECK(t, array->SetElementStringValue(0, 1, "xyz"));
                   RECK2_CHECK(t, std::strcmp(reinterpret_cast<const char*>(*array->GetElement(0, 1)), "xyz") == 0);
+
+                  RECK2_CHECK(t, CKCloseContext(ctx) == CK_OK);
+              });
+
+    suite.run("managers: one table by GUID; the TT time is the store's around every block call; IsKeyDown reads "
+              "the fed key bytes",
+              [](reck2::test::Suite& t) {
+                  CKContext* ctx = nullptr;
+                  if (!RECK2_CHECK(t, CKCreateContext(&ctx, nullptr, 0, 0) == CK_OK && ctx)) return;
+                  reck2::ck::Context& context = reck2::ck::context_of(*ctx);
+                  reck2::vm::Vm& vm = context.vm();
+                  reck2::state::World& world = vm.store.world();
+
+                  // The table: the context's managers, NULL for a GUID nobody
+                  // registered; a second manager of a GUID is refused and the
+                  // first stays.
+                  CKBaseManager* tt = ctx->GetManagerByGuid(TT_TIME_MANAGER_GUID);
+                  RECK2_CHECK(t, tt && ctx->GetManagerByGuid(PARAMETER_MANAGER_GUID) == ctx->GetParameterManager());
+                  RECK2_CHECK(t, ctx->GetManagerByGuid(INPUT_MANAGER_GUID) != nullptr);
+                  RECK2_CHECK(t, ctx->GetManagerByGuid(CKGUID(1, 2)) == nullptr);
+                  {
+                      TimeManager second(ctx);
+                      RECK2_CHECK(t, ctx->RegisterNewManager(&second) == CKERR_ALREADYPRESENT);
+                      RECK2_CHECK(t, ctx->GetManagerByGuid(TT_TIME_MANAGER_GUID) == tt);
+                  }
+                  RECK2_CHECK(t, ctx->RegisterNewManager(nullptr) == CKERR_INVALIDPARAMETER);
+
+                  // TT_Timer's calls, one per block call, with a frame time of
+                  // 1/2; the store's pair after each.
+                  const pg::BehaviorId b = vm.module.new_behavior("TT_Timer");
+                  vm.module.behavior_mut(b)->kind = pg::BehaviorKind::Function;
+                  vm.module.behavior_mut(b)->object_id = 2401;
+                  vm.objects[2401] = {b, nullptr};
+                  vm.store.sync(vm.module);
+                  vm.interp.set_delta_time(0.5f);
+                  reck2::interp::BlockContext block(vm.interp, b);
+                  const auto call = [&](CKBEHAVIORFCT f) { context.kernel(f)(block); };
+                  const auto is = [&](bool timing, float time) { return world.tt_time() == reck2::state::TtTime{timing, time}; };
+                  RECK2_CHECK(t, is(true, 0));  // the manager's constructor's pair
+                  call(tt_elapse);
+                  RECK2_CHECK(t, is(true, 0.5f));
+                  call(tt_pause);
+                  call(tt_elapse);
+                  RECK2_CHECK(t, is(false, 0.5f));
+                  call(tt_play);
+                  call(tt_elapse);
+                  RECK2_CHECK(t, is(true, 1));
+                  call(tt_reset);
+                  RECK2_CHECK(t, is(true, 0));
+
+                  // A pair fed from outside is what the next call sees.
+                  world.tt_time() = {false, 4};
+                  call(tt_elapse);
+                  RECK2_CHECK(t, is(false, 4));
+
+                  // Keys: KS_PRESSED in the fed byte; a key code of 256 or
+                  // more is not down and needs no byte.
+                  auto* input = static_cast<CKInputManager*>(ctx->GetManagerByGuid(INPUT_MANAGER_GUID));
+                  world.set_key(30, KS_PRESSED);
+                  world.set_key(31, 0);
+                  RECK2_CHECK(t, input->IsKeyDown(30) && !input->IsKeyDown(31) && !input->IsKeyDown(256));
+
+                  // Restore: the next call starts from the restored pair; the
+                  // key bytes come back too.
+                  world.tt_time() = {true, 2};
+                  const reck2::state::Store saved = vm.store;
+                  call(tt_elapse);
+                  world.set_key(30, 0);
+                  RECK2_CHECK(t, is(true, 2.5f) && !(vm.store == saved));
+                  RECK2_CHECK(t, vm.store.restore(saved) && vm.store == saved && input->IsKeyDown(30));
+                  call(tt_elapse);
+                  RECK2_CHECK(t, is(true, 2.5f));
 
                   RECK2_CHECK(t, CKCloseContext(ctx) == CK_OK);
               });

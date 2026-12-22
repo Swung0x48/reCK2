@@ -385,16 +385,7 @@ void add_builtin_types(value::TypeRegistry& types) {
 
 }  // namespace reck2::ck
 
-// ---- The managers
-
-// CKBaseManager.cpp: the name is a copy. The reference's destructor also takes
-// the manager out of the context's tables; reCK2's context keeps none.
-CKBaseManager::CKBaseManager(CKContext* Context, CKGUID guid, CKSTRING Name)
-    : m_ManagerGuid(guid), m_ManagerName(CKStrdup(Name)), m_Context(Context), m_ProcessingTime(0.0f) {}
-
-CKBaseManager::~CKBaseManager() {
-    delete[] m_ManagerName;
-}
+// ---- The parameter manager
 
 namespace {
 
@@ -404,9 +395,9 @@ const reck2::value::TypeRegistry& registry_of(CKContext* context) {
 
 }  // namespace
 
-// CKParameterManager.cpp's constructor, without RegisterNewManager (the
-// context keeps no manager tables) and with the type records made from the
-// VM's registry instead of CKInitializeParameterTypes (which add_builtin_types
+// CKParameterManager.cpp's constructor: it registers itself in the context's
+// manager table (managers.cpp), and the type records are made from the VM's
+// registry instead of CKInitializeParameterTypes (which add_builtin_types
 // follows): one record per type, in index order, as RegisterParameterType
 // makes it (Index, Valid), with the string function where types.cpp has one.
 // The operations are the context's (Context::add_operation_type and
@@ -422,6 +413,7 @@ CKParameterManager::CKParameterManager(CKContext* Context)
       m_Flags(nullptr),
       m_NbStructDefined(0),
       m_Structs(nullptr) {
+    m_Context->RegisterNewManager(this);
     const reck2::value::TypeRegistry& types = registry_of(Context);
     for (std::int32_t i = 0; i < types.count(); ++i) {
         const reck2::value::TypeDesc& t = *types.type_at(i);

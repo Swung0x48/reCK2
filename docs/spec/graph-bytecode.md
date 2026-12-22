@@ -529,8 +529,8 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 | `mesh` 网格 | 局部盒和 `VXMESH_BOUNDINGUPTODATE` 位，按网格 `CK_ID`，**只喂** | W7 |
 | `grp` 组 | 有序的成员 `CK_ID`（共同类号和它的有效位不进记录：读它们的 `GetCommonClassID` 这一轮没有调用者，致命） | W5 |
 | `arr` 数组 | 每列的 `CK_ARRAYTYPE`；有序的行，每行一段 `CKUINTPTR` 字；键列；排序缓存 `m_Order`、`m_ColumnIndex`；字符串单元格的字符串（列名和参数 GUID 不进记录：这一轮没有成员读它们） | W5 |
-| `key` 按键 | 调用前喂进来的那个键的字节，**只喂** | W6 |
-| `ttime` TT 时间 | TT 工具箱时间管理器的 `m_Timing`、`m_Time` | W6 |
+| `key` 按键 | 调用前喂进来的键的字节，按键码，**只喂** | W6 |
+| `ttime` TT 时间 | TT 工具箱时间管理器的 `m_Timing`、`m_Time`；没喂过时是管理器构造时的值（真、0） | W6 |
 
 行为管理器的状态（§8.5 的对象列表、下一帧计数表）在 W14 搬进世界区，那是第一个需要它可恢复的步骤。
 
@@ -568,9 +568,11 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - `SetElementValue`、`SetElementValueFromParameter` 写排序列时清 `m_Order`；`SetElementStringValue` 不清（`CKDataArray.cpp`）。查找、排序、打乱、列运算这一轮致命：它们用进程级的静态量和 C 运行库的 `rand()`，要先有每个 VM 的家。
 
 **按键和 TT 时间（W6）。**
-- 输入管理器：reCK2 自己的 `CKInputManager` 子类只实现 `IsKeyDown`，读每次调用前喂进来的那个键的字节（Key Event 只调它），其余致命。按键只喂、不拥有。
-- TT 时间管理器：钉住的 `TT_Toolbox_RT/TimeManager.h`、`TimeManager.cpp` 原样编，每个 VM 一个。**唯一的主人是状态库**：`m_Timing`、`m_Time` 存在世界区；每次真调用 TT_Timer、TT Get Time 之前 `Context` 把它们写进管理器对象，调用之后读回；`restore`、`==` 只看状态库那份。
-- 管理器表每个 VM 一张：`RegisterNewManager` 插一项，GUID 已在表里时留下先来的、返回 `CKERR_ALREADYPRESENT`；CK 另外把后来的记进不活跃表、重建排序表、按开关调 `OnCKInit`（`CKContext.cpp` `RegisterNewManager`），reCK2 不做。`GetManagerByGuid` 查同一张表，没登记的给 NULL（`CKContext.cpp` `GetManagerByGuid`）。表里：输入管理器、TT 时间管理器、碰撞子集，以后宿主登记的物理管理器。`CKBaseManager` 的构造、析构照 `CKBaseManager.cpp`。
+- 输入管理器：reCK2 自己的 `CKInputManager` 子类只实现 `IsKeyDown`（Key Event 只调它），其余致命。规则照导出构建的输入管理器；导出构建是无头的，用的是 BallanceMMO 的 `null_input_manager`（`BallanceMMOServer/sim/null_managers.cpp` `IsKeyDown`），不是 Ballanced 的 SDL 输入管理器：键码不小于 256 时给 FALSE，不要字节；否则读调用前喂进世界区的这个键的字节，带 `KS_PRESSED`（`CKInputManager.h`）就是按下。**没喂过字节的键是致命的**，不当“松开”，和“不知道”的 `CK_ID` 一样；W12 加 Key Event 的行时，门要先挡下这样的调用。`oStamp` 不是 NULL 也致命：世界区不存时间戳（Key Event 不要它；两个管理器写它的规则还不一样：`null_input_manager` 总写 0，SDL 的只在键按下时写）。按键只喂、不拥有；世界区按键码存字节，`restore` 拿回快照里的那一份。
+- TT 时间管理器：钉住的 `TT_Toolbox_RT/TimeManager.h`、`TimeManager.cpp` 原样编，每个 VM 一个，`Context` 建上下文时建它（CK 里是插件在上下文启动时建，`TT_Toolbox_RT.cpp` `CreateTimeManager`）。**唯一的主人是状态库**：`m_Timing`、`m_Time` 存在世界区，初值是管理器构造时的值（真、0），所以没喂过的世界区和 CK 的管理器从同一点开始；`Context::kernel` 在**每个**块函数调用之前把它们写进管理器对象，调用之后读回（只碰它的是 TT_Timer、TT Get Time；它们的行 W12 才加，所以这一步对每个调用都做，W12 可以收窄到这两个块）；`restore`、`==` 只看状态库那份。这两个块都不调别的块，所以嵌套的调用不会把旧值写回去。
+- 管理器表每个上下文（也就是每个 VM）一张，在 `reck2::ck::Context` 里，按 GUID 排（头文件里 `CKContext` 的哈希表字段不用）。`RegisterNewManager` 对 NULL 给 `CKERR_INVALIDPARAMETER`；GUID 已在表里时留下先来的、返回 `CKERR_ALREADYPRESENT`。CK 另外把后来的记进不活跃表、重建排序表、按开关调 `OnCKInit`（`CKContext.cpp` `RegisterNewManager`），reCK2 不做。每个管理器建的时候自己登记，和 CK 一样：参数管理器（`CKParameterManager.cpp` 的构造）、TT 时间管理器、输入管理器；以后还有碰撞子集（W7）、宿主登记的物理管理器。表不拥有管理器，它们和上下文同生死；`CKBaseManager` 的构造照 `CKBaseManager.cpp`，析构不碰上下文的表。
+- `GetManagerByGuid` 查这张表，没有的给 NULL（`CKContext.cpp` `GetManagerByGuid`）。**有一点和 CK 不同**：导出构建的表里还有 reCK2 没有的管理器（CK2 自己的对象、行为、时间、消息、属性、路径管理器，插件的渲染、声音、碰撞等管理器），问它们时 CK 给管理器，reCK2 给 NULL，块会悄悄走“没有管理器”的分支。所以每加一个块的行，都要照它的源码写明它问哪些管理器，表里没有就由门挡下。只读声明里的 `NeedManager` 不够：TT_Timer、TT Get Time 不声明就问 TT 时间管理器（`Timer.cpp`、`GetTime.cpp`）。
+- Ballanced 的输入管理器源码是第五份外部输入（`RECK2_INPUTMANAGER_DIR`，n2-world.md 要用户定的第 8 条），一行都不编：`Parameters.cpp` 登记 Key Event 读的 Keyboard Key 类型，那一行类型和 Key Event 一起来。导出构建的这个类型由 `null_managers.cpp` 登记，GUID、父类型（整数）、大小（4 字节）相同，字符串函数是另一个。
 
 **激活账本（W14）。** 只做 TT Extra 碰到的：`CKContext::GetCurrentScene`；`CKScene::Activate` / `DeActivate` 对脚本走 `ActivateScript`、对行为对象走 `ActivateBeObject`（`CKScene.cpp`），在返回之前对脚本的每个子行为同步调 `ACTIVATESCRIPT` / `DEACTIVATESCRIPT` 回调（W14 实现 `CallSubBehaviorsCallbackFunction`），条件照源码：
 - `ActivateScript`：只对 `CKBEHAVIORTYPE_SCRIPT`、只在场景里有它的描述时做事。不是当前场景只改描述的活跃位。当前场景里激活：所有者在当前场景活跃（或是关卡）时 `AddObjectNextFrame(所有者)`，标志加 `ACTIVATENEXTFRAME`（带重置再加 `RESETNEXTFRAME`）、去 `DEACTIVATENEXTFRAME`，这些每次都做；只有描述原来不活跃时才置活跃位并调回调。停用对称：标志加 `DEACTIVATENEXTFRAME`、去另两位，只有原来活跃时才清位并调回调。

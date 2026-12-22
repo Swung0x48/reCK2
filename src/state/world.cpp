@@ -166,6 +166,11 @@ bool World::set(std::map<std::uint32_t, Row>& rows, std::uint32_t id, const Row&
     return true;
 }
 
+std::optional<std::uint8_t> World::key(std::uint32_t code) const {
+    const auto it = keys_.find(code);
+    return it == keys_.end() ? std::nullopt : std::optional<std::uint8_t>(it->second);
+}
+
 bool World::restore(const World& saved) {
     const bool same_rows =
         std::equal(objects_.begin(), objects_.end(), saved.objects_.begin(), saved.objects_.end(),
@@ -188,6 +193,8 @@ bool World::restore(const World& saved) {
     put_back(entities_, saved.entities_);
     put_back(groups_, saved.groups_);
     put_back(arrays_, saved.arrays_);
+    keys_ = saved.keys_;
+    tt_time_ = saved.tt_time_;
     return true;
 }
 

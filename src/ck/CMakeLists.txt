@@ -1,9 +1,10 @@
 # The CK handle layer (docs/impl/n1-handles.md H3) and the outside code it runs.
 #
-# Four outside inputs, each the root of a checkout. A variable left empty means:
+# Five outside inputs, each the root of a checkout. A variable left empty means:
 # fetch that input at the commit the oracle traces were built from. Nothing of
 # theirs is copied into this repository, and their own CMake files are never
-# run (CK2's would fetch another VxMath, VxMath's needs SDL3).
+# run (CK2's would fetch another VxMath, VxMath's and the input manager's need
+# SDL3).
 
 include(FetchContent)
 
@@ -11,6 +12,7 @@ set(RECK2_CK2_DIR "" CACHE PATH "Checkout of Swung0x48/CK2 (headers); empty = fe
 set(RECK2_VXMATH_DIR "" CACHE PATH "Checkout of Swung0x48/VxMath; empty = fetch the pinned commit")
 set(RECK2_BUILDINGBLOCKS_DIR "" CACHE PATH "Checkout of Swung0x48/CKBuildingBlocks; empty = fetch the pinned commit")
 set(RECK2_PARAMOPS_DIR "" CACHE PATH "Checkout of doyaGu/CKParameterOperations; empty = fetch the pinned commit")
+set(RECK2_INPUTMANAGER_DIR "" CACHE PATH "Checkout of doyaGu/SdlInputManager; empty = fetch the pinned commit")
 
 # Sets `var` to the input's root: the given checkout, or a fetch of `commit`.
 function(reck2_ck_input var name repository commit)
@@ -35,10 +37,18 @@ reck2_ck_input(RECK2_BUILDINGBLOCKS_DIR reck2_buildingblocks
     https://github.com/Swung0x48/CKBuildingBlocks.git a9eb5d161707eafbc3d2403d1161512ab6b16107)
 reck2_ck_input(RECK2_PARAMOPS_DIR reck2_paramops
     https://github.com/doyaGu/CKParameterOperations.git 85767adbdf70c327fcb9da9d179285a390bd6756)
+# Ballanced's input manager (n2-world.md, decision 8), at the commit the trace
+# build's tree pins; the trace build itself is headless and leaves it out.
+# Nothing of it is compiled: reCK2's input manager is its own (managers.cpp).
+# Parameters.cpp registers the Keyboard Key parameter type Key Event reads,
+# whose row in types.cpp comes with that block.
+reck2_ck_input(RECK2_INPUTMANAGER_DIR reck2_inputmanager
+    https://github.com/doyaGu/SdlInputManager.git 62c386ccc060da97687abcb839bf6344b4842446)
 
 foreach(file IN ITEMS ${RECK2_CK2_DIR}/include/CKAll.h ${RECK2_VXMATH_DIR}/src/XString.cpp
         ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/BinarySwitch.cpp
-        ${RECK2_PARAMOPS_DIR}/ParameterOperationFunctions.cpp)
+        ${RECK2_PARAMOPS_DIR}/ParameterOperationFunctions.cpp
+        ${RECK2_INPUTMANAGER_DIR}/Parameters.cpp)
     if(NOT EXISTS ${file})
         message(FATAL_ERROR "RECK2_CK: ${file} not found; check the RECK2_*_DIR variables")
     endif()
@@ -89,6 +99,13 @@ set(RECK2_CK_OPERATION_SOURCES
     ${RECK2_PARAMOPS_DIR}/ParameterOperationFunctions.cpp
 )
 
+# The TT Toolbox time manager (graph-bytecode.md 8.6, n2-world.md W6),
+# compiled unchanged; the context makes one (managers.hpp). Its header only for
+# the units that name it (managers.hpp, world_test), not the folder's others.
+set(RECK2_TT_TOOLBOX_DIR ${RECK2_BUILDINGBLOCKS_DIR}/TT_Toolbox_RT)
+add_library(reck2_tt_time_header INTERFACE)
+target_include_directories(reck2_tt_time_header SYSTEM INTERFACE ${RECK2_TT_TOOLBOX_DIR})
+
 # The outside sources, compiled unchanged with the trace build's options: on
 # MSVC those are CMake's defaults for RelWithDebInfo (/DWIN32 /D_WINDOWS
 # /EHsc /Zi /O2 /Ob1 /DNDEBUG /MD, C++20; /GR is the compiler's default), the
@@ -99,6 +116,7 @@ set(RECK2_CK_OPERATION_SOURCES
 add_library(reck2_ck_outside OBJECT
     ${RECK2_VXMATH_DIR}/src/XString.cpp
     ${RECK2_VXMATH_DIR}/src/VxQuaternion.cpp
+    ${RECK2_TT_TOOLBOX_DIR}/TimeManager.cpp
     ${RECK2_CK_BLOCK_SOURCES}
     ${RECK2_CK_OPERATION_SOURCES}
 )
@@ -132,6 +150,7 @@ add_library(reck2_ck STATIC
     fatal_stubs.cpp
     group.cpp
     layout.cpp
+    managers.cpp
     objects.cpp
     parameter.cpp
     types.cpp
@@ -139,7 +158,7 @@ add_library(reck2_ck STATIC
     world_math.cpp
     $<TARGET_OBJECTS:reck2_ck_outside>
 )
-target_link_libraries(reck2_ck PUBLIC reck2 reck2_ck_headers PRIVATE reck2_ck_warnings)
+target_link_libraries(reck2_ck PUBLIC reck2 reck2_ck_headers PRIVATE reck2_ck_warnings reck2_tt_time_header)
 # Its own floating point unfused too: the string functions in types.cpp and
 # the world arithmetic seam, world_math.cpp, whose VxMatrix.inl inlines then
 # compute as in the trace build (there the render engine's units, MSVC x64
