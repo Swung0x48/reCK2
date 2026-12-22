@@ -20,7 +20,7 @@
 
 ## 怎么量的
 
-- 实验树 `D:\repos\BallanceMMO-strip`（Ballanced 的 x64 无头构建，可移植浮点），加诊断开关 `BMMO_DIAG_FRAMEDIFF`，补丁脚本是 `experiments/scripts/apply_n0_census.py`。
+- 本机的一棵实验树（BallanceMMO 的副本）（Ballanced 的 x64 无头构建，可移植浮点），加诊断开关 `BMMO_DIAG_FRAMEDIFF`，补丁脚本是 `experiments/scripts/apply_n0_census.py`。
 - 解释器执行（没有开任何原生档）；加载时链接计划按这棵树的默认开着。
 - 五个场景：单人安静的第 1 关 20000 tick；四份公测服务端 journal 的回放（L6、L7、L8、L13，多人）。
 - 每个根脚本每次执行前后各走一遍它的全部状态项：每块的标志、每个输入输出端口、每个局部参数和输出参数、每条连线的延迟和触发标志、每个参数运算的输出、图的簿记。
