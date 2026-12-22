@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -603,6 +604,61 @@ int main() {
                   RECK2_CHECK(t, c.hand_backs == 1 && c.lowered == 2 && c.no_tree == 3 && c.trees == 3 &&
                                      c.on_path == 1);
               });
+
+    suite.run("paths: a local call on a tree destroys a block with held-back writes and a new block takes its record: "
+              "the hand-back leaves that one alone",
+              [](reck2::test::Suite& t) {
+                  const Counts c = compare(
+                      t,
+                      [](World& w) {
+                          // A fires every frame and queues B, then K above it.
+                          // In frame 2, on a tree, K destroys B, whose ACTIVE,
+                          // in-the-stack bit and input are held back, and adds N.
+                          const BehaviorId a = w.local_block(w.script, "A", 1, [](BlockContext& ctx) {
+                              ctx.activate_input(0, false);
+                              ctx.activate_output(0);
+                              return block_result::ActivateNextFrame;
+                          });
+                          const BehaviorId b = w.local_block(w.script, "B", 0, pass);
+                          const BehaviorId k = w.local_block(w.script, "K", 0, [&w, b](BlockContext& ctx) {
+                              if (++w.runs == 3) {
+                                  const Ref gone[] = {b, w.in(b)};
+                                  destroy(w.m, gone, true);
+                                  w.store.sync(w.m);
+                                  w.local_block(w.script, "N", 0, pass);
+                                  w.store.sync(w.m);
+                              }
+                              return pass(ctx);
+                          });
+                          w.link(w.script, w.in(w.script), w.in(a));
+                          w.link(w.script, w.out(a), w.in(b));
+                          w.link(w.script, w.out(a), w.in(k));
+                      },
+                      5);
+                  // Afterwards the link to B has a stale end: not closed.
+                  RECK2_CHECK(t, c.trees == 2 && c.hand_backs == 1 && c.lowered == 2 && c.not_closed == 2);
+              });
+
+    suite.run("paths: the trees go on with the state a restore puts back", [](reck2::test::Suite& t) {
+        const auto saved = std::make_shared<std::map<const World*, Store>>();
+        const Counts c = compare(
+            t,
+            [&t, saved](World& w) {
+                // A triggers itself every third frame; the restore is between
+                // two of its runs, the snapshot from another countdown.
+                const BehaviorId a = w.local_block(w.script, "A", 1, pass);
+                w.link(w.script, w.in(w.script), w.in(a));
+                w.link(w.script, w.out(a), w.in(a), 3);
+                w.before_frame = [&t, &w, saved](int f) {
+                    if (f == 5)
+                        saved->try_emplace(&w, w.store);
+                    if (f == 10)
+                        RECK2_CHECK(t, w.store.restore(saved->at(&w)));
+                };
+            },
+            14);
+        RECK2_CHECK(t, c.lowered == 1 && c.trees == 4 && c.on_path == 10);
+    });
 
     suite.run("held-back writes: an opaque call after them reads the state tier 0 has there", [](reck2::test::Suite& t) {
         const Counts c = compare(
