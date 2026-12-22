@@ -42,7 +42,7 @@
 | x87 | 基本运算（libx87）、SSE 单精度运算、超越函数（Bochs）做完；没有接进引擎。下一步是四个几何积木块 | [`x87-ops.md`](docs/spec/x87-ops.md)、[`sse-ops.md`](docs/spec/sse-ops.md)；计划 [`x87.md`](docs/impl/x87.md) |
 | N4 更多积木块、N5 JIT、N6 客户端和接入 | 没开始 | 设计 §11、§12 |
 
-编译线 `compile-c7`、x87 `x87-ops`、世界状态 `n2-world` 都已并进 main。正在做的是 `script-goal.md` 第 1 步，分支 `host-step1`。
+编译线 `compile-c7`、x87 `x87-ops`、世界状态 `n2-world` 都已并进 main。`script-goal.md` 第 1 步（空块、脚本计时、完整状态和活动次序的比较，在 `hosts/`）已并进 main。正在做的是第 2 步（手写 Gameplay_Ingame，只在本机），以及按“只有精简码能执行”（设计文档 §2）重排后面的步骤。
 
 **速度。**
 - 第 0 层在同样的缓存状态下仍比原版慢，1.2 到 1.4 倍。按用户的规则这是还没修完的性能缺陷。
