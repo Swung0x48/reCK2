@@ -70,7 +70,7 @@
 2. 标志类型的父类型是整数，`src/ck/types.cpp` 写成没登记的“标志”类型。libnmo 从 DLL 导出的类型表也是整数。
 3. 链接移出图时清掉“在延迟列表里”的标记，规格 §8.1 写的是留着。2026-12-22 用原版 `CK2.dll` 实测：标记留着，规格对，他改错了；重新加回图里时才清（同上）。
 
-同一次实测还找到三处，新旧版源码都一样，等着报给上游（同上）：
+同一次实测还找到三处，新旧版源码都一样。2026-12-22 连同上面第 3 处一起提给了上游，都对着 `sdl`，每个带测试：脚本表 [CK2#1](https://github.com/doyaGu/CK2/pull/1)（下面前两条合成一个，它们是同一个循环），第 3 处的标记 [CK2#2](https://github.com/doyaGu/CK2/pull/2)，销毁的链接 [CK2#3](https://github.com/doyaGu/CK2/pull/3)；另有积木块 Input String 把没初始化的缓冲区拷进参数 [CKBuildingBlocks#4](https://github.com/doyaGu/CKBuildingBlocks/pull/4)。第 1 处在 `sdl` 上实际跑过，已经和原版相同，不用提。三处是：
 - `CKBeObject::ExecuteBehaviors` 的脚本个数：原版每执行一个就重读一次，Ballanced 只在开头读一次。
 - 同一个函数里，正在执行的脚本把对象的脚本全拿掉以后，读脚本表会出访问违例：原版接住它，Ballanced 没有异常处理，程序退出。只改成重读个数还是会崩，要同时检查脚本表是否还在，或者加上同样的保护。
 - 销毁正在走延迟的链接：`CKBehaviorLink::PreDelete` 没有把它从图的延迟列表里拿掉，下一帧读已释放的内存。原版也有这个毛病。
