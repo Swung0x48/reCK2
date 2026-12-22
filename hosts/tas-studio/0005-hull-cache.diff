@@ -1,0 +1,90 @@
+diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
+index 848d3e4..cf271a5 100644
+--- a/engine/host/studio_host.cpp
++++ b/engine/host/studio_host.cpp
+@@ -32,6 +32,7 @@
+ #include "CKIpionManager.h"
+ #include "CKScriptProfile.h"
+ #include "InterfaceManager.h"
++#include "PhysicsHullStore.h"
+ #include "ivp_environment.hxx"
+ #include "ivp_compact_ledge.hxx"
+ #include "ivp_mindist.hxx"
+@@ -274,6 +275,7 @@ public:
+     bool ss_cold_ = false, ss_cold_taken_ = false;
+     bool snapshot_point(std::string &error);
+     CKContext *context() const { return ctx_; }
++    const PhysicsHullStore *hull_store() const { return hulls_.get(); }
+     // --script-profile: the times measured since the last call (first: since the level load began).
+     CKScriptProfile take_script_profile() {
+         CKScriptProfile next;
+@@ -336,6 +338,7 @@ private:
+     int screen_mode_rows_ = -1;
+     bool default_mat_present_ = false;
+     CKScriptProfile script_profile_;
++    std::unique_ptr<PhysicsHullStore> hulls_;   // --hull-store
+ 
+     int64_t frame_ = 0;            // the next input frame
+     int64_t event_frame_ = 0;      // the frame the next events belong to (tail frames continue the count)
+@@ -568,6 +571,13 @@ bool Host::load(const frame_scheme &s, std::string &error) {
+     ctx_ = engine_->context();
+     if (!args_.unwatched.empty())
+         unwatched::install(ctx_, args_.unwatched == "none" ? unwatched::PARTICLES_NONE : unwatched::PARTICLES_AGE);
++    if (!args_.hull_store.empty()) {
++        std::error_code ec;
++        std::filesystem::create_directories(args_.hull_store, ec);
++        if (!std::filesystem::is_directory(args_.hull_store, ec)) return error = "--hull-store: cannot make the folder", false;
++        hulls_ = std::make_unique<PhysicsHullStore>(args_.hull_store, BMMO_PHYSICS_BUILD_ID);
++        engine_->physics()->SetHullStore(hulls_.get());
++    }
+     if (!engine_->load_composition(error)) return false;
+     // run_tas from here on. With the 2002 DLL no BMMO script patch runs: its blocks would reach the source manager
+     // (Ballrain's hl-win recipe).
+@@ -2451,6 +2461,8 @@ int run_batch(const studio_host_args &a) {
+         });
+     double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+     if (const int left = unwatched::missed(host.context())) log("--unwatched: %d blocks were not replaced", left);
++    if (const PhysicsHullStore *h = host.hull_store())
++        log("--hull-store: %d hulls taken, %d kept, %d files not usable", h->m_Taken, h->m_Kept, h->m_Refused);
+     if (!a.script_profile.empty()) {
+         std::string json = "{\n";
+         append_script_times(json, "hidden_ticks", level_load);
+@@ -3079,6 +3091,8 @@ std::vector<char *> studio_host_take_options(int argc, char **argv, studio_host_
+         else if (arg == "--script-profile" && has_value) host.script_profile = argv[++i];
+         else if (arg == "--unwatched" && has_value) host.unwatched = argv[++i];
+         else if (arg == "--activity-log") host.activity_log = true;
++        else if (arg == "--hull-store" && has_value)   // absolute before the load: the engine changes into <root>/Bin
++            host.hull_store = std::filesystem::absolute(studio_ipc::utf8_path(studio_ipc::native_to_utf8(argv[++i])));
+         else if (arg == "--map" && has_value) host.map = studio_ipc::native_to_utf8(argv[++i]);
+         else rest.push_back(argv[i]);
+     }
+@@ -3143,6 +3157,7 @@ int studio_host_main(const studio_host_args &args) {
+     else if (!host.unwatched.empty() && !host.batch) log("--unwatched is a batch option");
+     else if (host.unwatched == "none" && host.orig_random) log("--unwatched none: not with --tas-orig-random");
+     else if (host.activity_log && !host.batch) log("--activity-log is a batch option");
++    else if (!host.hull_store.empty() && use_2002(host)) log("--hull-store: the 2002 physics computes its own hulls");
+     else if (host.root.empty()) log("--root GAME is required");
+     else if (!host.physics.empty() && host.physics != "source" && (host.physics != "2002" || !kHas2002))
+         log("--physics %s: this build has %s", host.physics.c_str(), kHas2002 ? "2002 and source" : "source only");
+diff --git a/engine/host/studio_host.h b/engine/host/studio_host.h
+index 01dcd52..5eff5fa 100644
+--- a/engine/host/studio_host.h
++++ b/engine/host/studio_host.h
+@@ -69,6 +69,9 @@
+ //                         (unwatched_blocks.h). age: particles keep their random draws; none: no particles either, not
+ //                         with --tas-orig-random, whose scripts share the random numbers
+ //   --activity-log        batch only: write OUT/activity.txt, which objects' scripts run, in what order, tick by tick
++//   --hull-store DIR      keep the level's collision hulls in DIR (made if missing), so the next load of the level reads
++//                         them instead of computing them (PhysicsHullStore.h). It changes no result; engines may share
++//                         DIR, and it can be emptied whenever none runs. Not with the 2002 physics, which computes its own
+ // Every other argument is SimTool's (--boot-ticks, --tas-offset, --tas-reset-frame, ...), parsed by SimTool's own
+ // parse() in sim_tool.cpp (engine/patches/common/0001-studio-host-entry.diff), so the defaults are --tas's.
+ 
+@@ -129,6 +132,7 @@ struct studio_host_args {
+     bool rand_selftest = false; // --rand-selftest
+     std::string script_profile; // --script-profile total|scripts
+     std::string unwatched;      // --unwatched age|none
++    std::filesystem::path hull_store;   // --hull-store DIR, absolute
+     bool activity_log = false;  // --activity-log
+ };
+ 
