@@ -1,10 +1,10 @@
 #pragma once
 
 // The compiled code a host keeps, by content (docs/spec/lean-code.md section
-// 7). A Cache belongs to the host object that made it, a VM's to the VM; one
-// thread at a time uses it. The key is the whole Source, that is, everything the compiler reads:
-// the hash only finds the candidates, then the sources are compared. A script
-// copied from another gets no shortcut. In memory only.
+// 7). A Cache belongs to the host object that made it, today the VM; one
+// thread at a time uses it. The key is the whole Source, that is, everything
+// the compiler reads: the hash only finds the candidates, then the sources are
+// compared. A script copied from another gets no shortcut. In memory only.
 
 #include <cstdint>
 #include <memory>
