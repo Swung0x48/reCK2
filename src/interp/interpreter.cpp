@@ -123,7 +123,7 @@ std::int32_t Interpreter::execute(state::BehaviorRecord& b) {
 // The graph part of CKBehavior::Execute (2.1): tier 1 first, when there is
 // one; tier 0 does what it leaves.
 std::int32_t Interpreter::execute_graph(state::BehaviorRecord& graph) {
-    const GraphRun run = tier1_ ? tier1_->run_graph(graph.id) : GraphRun{};
+    const GraphRun run = tier1_ ? tier1_->run_graph(graph) : GraphRun{};
     if (run.outcome == GraphRun::Outcome::Done)
         return run.result;
     if (run.outcome == GraphRun::Outcome::NotRun)
@@ -308,9 +308,9 @@ void Interpreter::walk_delayed(state::BehaviorState& graph) {
     delayed.resize(remaining);
 }
 
-void SchedulerSteps::queue_link(BehaviorId graph, LinkId l) {
+void SchedulerSteps::queue_link(state::BehaviorState& graph, LinkId l) {
     if (state::LinkRecord* link = interp_.store_.link(l))
-        interp::queue_link(*interp_.store_.behavior(graph), *link);
+        interp::queue_link(graph, *link);
 }
 
 // --- activation -------------------------------------------------------------

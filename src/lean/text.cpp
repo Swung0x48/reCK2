@@ -19,7 +19,6 @@ namespace lf = state::link_old_flags;
 // Which operands an instruction prints, in order.
 enum class Form : std::uint8_t {
     None, Reg, Beh, BehFlags, RegBehFlags, Io, RegIo, LinkBits, Link, Pos, RegPos,
-    BehFlagsIs, IoIs, LinkIs, Value,
 };
 
 struct OpText {
@@ -28,7 +27,7 @@ struct OpText {
 };
 
 // By Op, in its order.
-constexpr std::array<OpText, 29> OpTexts = {{
+constexpr std::array<OpText, 20> OpTexts = {{
     {"ftst", Form::RegBehFlags},
     {"fset", Form::BehFlags},
     {"fclr", Form::BehFlags},
@@ -49,17 +48,8 @@ constexpr std::array<OpText, 29> OpTexts = {{
     {"brf", Form::RegPos},
     {"call", Form::Beh},
     {"ret", Form::None},
-    {"gflags", Form::BehFlagsIs},
-    {"gio", Form::IoIs},
-    {"glink", Form::LinkIs},
-    {"glist", Form::Pos},
-    {"glimit", Form::Value},
-    {"onfail", Form::Pos},
-    {"spop", Form::None},
-    {"exit", Form::Pos},
-    {"put", Form::Pos},
 }};
-static_assert(OpTexts.size() == static_cast<std::size_t>(Op::Put) + 1);
+static_assert(OpTexts.size() == static_cast<std::size_t>(Op::Ret) + 1);
 
 struct BitName {
     std::uint32_t bit;
@@ -146,14 +136,6 @@ std::string operands(const Instr& in) {
         return a;
     case Form::RegPos:
         return reg(in.r) + "," + a;
-    case Form::BehFlagsIs:
-        return "b" + a + "," + bits(in.b, FlagNames) + "=" + hex(in.r);
-    case Form::IoIs:
-        return "io" + a + "=" + std::to_string(in.r);
-    case Form::LinkIs:
-        return "l" + a + "=" + std::to_string(in.r & 0xFFFF) + ((in.r & 0x10000) != 0 ? ",queued" : "");
-    case Form::Value:
-        return std::to_string(in.r);
     }
     return "";
 }

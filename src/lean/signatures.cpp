@@ -102,14 +102,9 @@ struct ScriptStateOperation {
     const char* name;
     Guid guid;
 };
-constexpr std::array<ScriptStateOperation, 3> ScriptStateOperations = {{
+constexpr std::array<ScriptStateOperation, 1> ScriptStateOperations = {{
     // CKBoolIsActiveScript: CKBehavior::IsActive of the script its input names.
     {"Is Active", {0x2f6e7455, 0x5fb82ac8}},
-    // CKScriptGetScriptBeObjectInt / ...String: CKBeObject::GetScript, and the
-    // script's name for the second.
-    {"Get Script", {0x250020d4, 0x10d51b91}},
-    // CKIntGetScriptCountBeObject: CKBeObject::GetScriptCount.
-    {"Get Script Count", {0x551c20ba, 0x20da6d50}},
 }};
 
 void add(std::vector<Ref>& out, Ref e) {

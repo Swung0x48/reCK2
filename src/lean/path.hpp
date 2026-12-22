@@ -21,6 +21,12 @@
 // makes. An opaque call (or a sub-graph that is not local) ends the branch
 // with an exit before the pop.
 //
+// What a branch compares and writes is bound when it is made: the addresses of
+// the state words in this VM's store, with the bits and their values (C7,
+// section 15). An address holds as long as the unit does: a record stays where
+// it is until its entry is freed, which moves the root's structure version or
+// goes with drop_units.
+//
 // The scheduler's writes are held back (C6, docs/spec/lean-code.md section
 // 14): a branch writes, as a recipe of constants, only where the state must
 // be true: before a local call the called block's (or local sub-graph's) own
@@ -37,6 +43,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -49,19 +56,54 @@
 
 namespace reck2::lean {
 
-// A link's delay state as GuardLink compares it: the countdown in the low 16
-// bits, the in-the-delayed-list bit at bit 16.
-inline std::uint32_t delay_state(const state::LinkState& ls) {
-    return static_cast<std::uint16_t>(ls.countdown) |
-           ((ls.old_flags & state::link_old_flags::InDelayedList) != 0 ? 0x10000u : 0u);
-}
-
-// Held-back writes to put into the store, slot by slot (section 14).
+// Values of scheduler slots, slot by slot: guards, and the held-back writes of
+// a recipe (section 14).
 using Recipe = std::vector<std::pair<Slot, SlotValue>>;
 
-// Writes a recipe, through the steps tier 0 writes with (an entry without
-// state takes no write).
+// Writes a recipe by handle, through the steps tier 0 writes with: for a
+// hand-back, where the call before it may have freed entries.
 void put(interp::Interpreter& interp, const Recipe& r);
+
+// Bits of one word of the store.
+struct Word {
+    std::uint32_t* at = nullptr;
+    std::uint32_t mask = 0;
+    std::uint32_t value = 0;
+};
+struct Countdown {
+    std::int16_t* at = nullptr;
+    std::int16_t value = 0;
+};
+
+// A recipe bound to the store: the slots of one word are one Word. The lists
+// are the graph's.
+struct Bound {
+    std::vector<Word> words;
+    std::vector<Countdown> countdowns;
+    std::optional<std::vector<program::LinkId>> delayed;
+    std::optional<std::vector<program::BehaviorId>> stack;
+};
+
+inline bool holds(const Bound& b, const state::BehaviorState& graph) {
+    for (const Word& w : b.words)
+        if ((*w.at & w.mask) != w.value)
+            return false;
+    for (const Countdown& c : b.countdowns)
+        if (*c.at != c.value)
+            return false;
+    return !b.delayed || graph.delayed == *b.delayed;
+}
+
+inline void put(const Bound& b, state::BehaviorState& graph) {
+    for (const Word& w : b.words)
+        *w.at = (*w.at & ~w.mask) | w.value;
+    for (const Countdown& c : b.countdowns)
+        *c.at = c.value;
+    if (b.delayed)
+        graph.delayed = *b.delayed;
+    if (b.stack)
+        graph.stack = *b.stack;
+}
 
 // What a branch knows of its procedure's slots at one point, by row; and, by
 // slot, the writes it holds back and what the store holds where it knows.
@@ -79,40 +121,58 @@ struct Knowledge {
         : known(u.behaviors.size()), reach(u.behaviors.size()), io(u.ios.size()), link(u.links.size()) {}
 };
 
-// One exit of a tree: where the generic code takes over, with the pops made.
+struct Branch;
+
+// One exit of a branch: where the generic code, or before an opaque call tier
+// 0, takes over, with the pops made.
 struct PathExit {
     std::uint32_t pc = 0;  // in the unit's code: the read the test repeats, or the pop before an opaque call
     std::int32_t pops = 0;
     ExitKind kind = ExitKind::Stop;  // Stop or Unseen
-    std::uint32_t pos = 0;           // its exit instruction in the tree's code
-    std::uint32_t recipe = 0;        // the tree's recipe of every write held back here
+    Bound recipe;                    // every write held back here
     std::uint32_t tests = 0;         // tests passed on the way to it, the one leading here included
-    std::shared_ptr<const Knowledge> after;  // Unseen: what a branch continued here knows
-    std::shared_ptr<const Leaf> before;      // Unseen: what the tree's code did up to here, the test's other value included
-    bool continued = false;
-    bool forced = false;  // a forced exit was taken here
+    std::unique_ptr<Knowledge> after;  // Unseen: what a branch continued here knows
+    Leaf before;                       // Unseen, deriving: the tree's events up to here, the test's other value included
+    std::unique_ptr<Branch> next;  // Unseen: the branch continued here
+    bool forced = false;           // a forced exit was taken here
 };
 
-struct Tree {
-    std::vector<Instr> code;  // entry guards, then the first branch; continued branches appended
-    std::vector<std::shared_ptr<const Leaf>> leaves;  // per ret, the one its `a` names
-    std::vector<std::vector<program::LinkId>> lists;  // the constants of GuardList
-    std::vector<Recipe> recipes;                      // of Put, of the exits, of the calls' hand-backs
-    std::vector<PathExit> exits;
-    std::uint32_t tests = 0;  // the most tests one run through it passes
-    std::uint64_t runs = 0;   // runs that passed its entry guards (the forced-exit rotation)
+// The instructions of a branch (section 12), after its guards.
+struct Step {
+    enum class Op : std::uint8_t {
+        Put,   // write recipes[a]
+        Call,  // Interpreter::execute of `callee`; hand_backs[a] when it changed the root's program
+        Test,  // any of `word`'s bits set == (word.value != 0), else leave through exits[a]
+        Stop,  // leave through exits[a]: an opaque call is next
+        Ret,
+    };
+    Op op = Op::Ret;
+    std::uint32_t a = 0;
+    Word word = {};
+    state::BehaviorRecord* callee = nullptr;
 };
 
-// A branch the Builder made, in its own numbering: positions from the
-// branch's first instruction, exits, lists and recipes from 0.
+// What tier 0 needs to go on after a call that changed the root's program.
+struct HandBack {
+    program::BehaviorId callee;
+    std::int32_t pops = 0;
+    Recipe recipe;  // every write held back there
+};
+
+// Straight code from a start to a ret or a stop. The first branch of a tree
+// starts at the graph's entry; one continued at an exit starts there. A tree
+// is its first branch with those continued at its exits, and at theirs.
 struct Branch {
-    std::vector<Instr> code;
-    std::vector<std::vector<program::LinkId>> lists;
-    std::vector<Recipe> recipes;
+    Bound guards;             // compared at its start, before anything is written
+    std::int32_t limit = 0;   // the loop limit it needs: the pops made before its last one
+    std::vector<Step> code;
+    std::vector<Bound> recipes;
+    std::vector<HandBack> hand_backs;
     std::vector<PathExit> exits;
-    std::uint32_t guards = 0;  // guards at its start, the loop limit's included
-    std::uint32_t tests = 0;   // tests from the tree's entry to its end
-    std::shared_ptr<const Leaf> leaf;  // when it ends with a ret
+    std::shared_ptr<const Leaf> leaf;  // deriving, when it ends with a ret
+    std::uint32_t guard_count = 0;     // the slots and values its guards read, for the counts
+    std::uint32_t tests = 0;  // tests from the tree's entry to its end; a tree's first branch: the most of any
+    std::uint64_t runs = 0;   // a tree's first branch: runs its guards let in (the forced-exit rotation)
 };
 
 // Follows one execution of the generic code of procedure `p` from a start
@@ -122,27 +182,34 @@ class Builder {
 public:
     enum class State : std::uint8_t { Building, Done, GaveUp };
 
-    // A tree's first branch.
-    Builder(interp::Interpreter& interp, const Unit& u, const Procedure& p);
-    // A branch continued at Unseen exit `exit` of a tree.
-    Builder(interp::Interpreter& interp, const Unit& u, const Procedure& p, std::uint32_t exit, const PathExit& e);
+    // A tree's first branch. `derive`: keep its events for the derivation
+    // (section 13).
+    Builder(interp::Interpreter& interp, const Unit& u, const Procedure& p, bool derive);
+    // A branch continued at Unseen exit `e`.
+    Builder(interp::Interpreter& interp, const Unit& u, const Procedure& p, bool derive, const PathExit& e);
 
     void step(std::uint32_t pc, const Instr& in, std::int32_t pops);
     State state() const { return state_; }
-    Branch take();
+    std::unique_ptr<Branch> take();
 
 private:
-    void guard(Op op, std::uint32_t a, std::uint32_t b, std::uint32_t r);
+    // A guard: the slot, the value seen, and its row (a list has none).
+    struct Guard {
+        Slot slot;
+        SlotValue value;
+        std::uint32_t row = 0;
+    };
+    Bound bind(const Recipe& r) const;
     void read_flags(std::uint32_t pc, std::uint32_t row, std::uint32_t mask, std::int32_t pops);
     void read_io(std::uint32_t pc, std::uint32_t row, std::int32_t pops);
-    void test(Op read, std::uint32_t row, std::uint32_t mask, bool seen, Knowledge after, std::vector<Event> stay,
+    void test(std::uint32_t* word, std::uint32_t mask, bool seen, Knowledge after, std::vector<Event> stay,
               std::vector<Event> leave, std::uint32_t pc, std::int32_t pops);
     bool touch_link(std::uint32_t row);
     void touch_list();
     void delayed();
     void call(const Instr& in);
     void called(std::uint32_t row);
-    std::uint32_t recipe(Recipe r);
+    void put_step(const Recipe& r);
     void give_up() { state_ = State::GaveUp; }
     void learn_guards(Knowledge& k) const;
     void write(program::Ref entry, Field field);
@@ -152,24 +219,20 @@ private:
     interp::Interpreter& interp_;
     const Unit& u_;
     const Procedure& p_;
+    const bool derive_;
     Knowledge k_;
-    std::vector<Instr> guards_;
-    std::vector<Instr> body_;  // a test's branch and a stop's exit name an index of exits_
-    std::vector<std::vector<program::LinkId>> lists_;
-    std::vector<Recipe> recipes_;
-    std::vector<PathExit> exits_;
+    std::vector<Guard> guards_;
+    std::unique_ptr<Branch> branch_ = std::make_unique<Branch>();  // all but the guards so far
     std::int32_t last_pop_ = -1;  // the pops made before this branch's last pop: its loop-limit guard
     std::uint32_t tests_ = 0;
     bool answered_ = false;       // the first read is the one the exit repeats: the exit answered it
-    std::int32_t on_fail_ = -1;   // the exit a continued branch's guards leave through
     State state_ = State::Building;
+    // The writes of the last instruction: their values are taken at the next
+    // step, when the store holds them.
+    std::vector<Slot> written_;
     // What the branch derives (derive.hpp): from the tree's entry, a continued
-    // branch's prefix included. The writes of the last instruction get their
-    // values at the next step, when the store holds them.
-    std::vector<Event> events_;
-    std::vector<std::size_t> unfilled_;
-    Accesses generic_;
-    Accesses path_;  // without the guards, which are counted at take()
+    // branch's prefix included; the guards' reads are added at take().
+    Leaf leaf_;
 };
 
 }  // namespace reck2::lean

@@ -47,18 +47,8 @@ enum class Op : std::uint8_t {
     Branch,       // br a
     BranchTrue,   // brt r,a
     BranchFalse,  // brf r,a
-    Call,         // call a: Interpreter::execute of behaviour row a (in a tree, b: the recipe a hand-back writes)
+    Call,         // call a: Interpreter::execute of behaviour row a
     Ret,          // ret
-    // Path code only (section 12): a tree's code, never a unit's.
-    GuardFlags,   // gflags a,b,r: (state flags of behaviour row a) & b == r
-    GuardIo,      // gio a,r: IO row a is active == (r != 0)
-    GuardLink,    // glink a,r: link row a's countdown (low 16 bits of r) and in-the-delayed-list bit (bit 16)
-    GuardList,    // glist a: the delayed list == the tree's constant list a
-    GuardLimit,   // glimit r: the loop limit >= r
-    OnFail,       // onfail a: a failing guard from here leaves through exit a
-    StackPop,     // spop: count a pop of the stack's top (known; the stack itself is written by recipes)
-    Exit,         // exit a: back to the generic code at exit a's position, after its recipe
-    Put,          // put a: write the tree's recipe a, held-back scheduler writes (section 14)
 };
 
 struct Instr {
