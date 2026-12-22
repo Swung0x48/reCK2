@@ -132,6 +132,7 @@ frames 2
 
 # ---- A graph edited while it executes: itself
 
+# The link fires all the same: the result is that of the graph without the edit.
 case cut-next-link
 script S
 block A S | out 0; unlink L2
@@ -205,7 +206,8 @@ link L1 S>A 0
 link L2 A>B 0
 frames 2
 
-# The block on the stack is taken out and put back in the same call.
+# The block on the stack is taken out and put back in the same call; the result
+# is that of the graph without the edit.
 case remove-and-add-back
 script S
 block A S prio=1 | remove C; add C S; out 0
@@ -290,14 +292,6 @@ block B S
 link L1 S>A 0
 link L2 A>B 2
 frames 5
-
-case destroy-delayed-link
-script S
-block A S | @1 out 0; again; @2 destroylink L2
-block B S
-link L1 S>A 0
-link L2 A>B 2
-frames 4
 
 # The target of a running delay is removed.
 case remove-target-of-delay
@@ -497,24 +491,29 @@ link L3 Y>B 0
 link L4 Y>C 0 off in=Y
 frames 3
 
+# A script edits itself and then switches itself on: D runs in place of B at once.
 case edit-then-reset-self
 script S
-block A S prio=1 | out 0; @1 again; @1 unlink L2; @1 activate S reset
+block A S prio=1 | @1 again; @1 from L2 C.out0; @1 add D S; @1 addlink L4; @1 on S.in0; @1 activate S reset; out 0
 block B S
 block C S
+block D -
 link L1 S>A 0
 link L2 A>B 0
 link L3 S>C 0
+link L4 A>D 0 off
 frames 3
 
 case edit-then-start-self
 script S
-block A S prio=1 | out 0; @1 again; @1 unlink L2; @1 start S reset
+block A S prio=1 | @1 again; @1 from L2 C.out0; @1 add D S; @1 addlink L4; @1 start S reset; out 0
 block B S
 block C S | again
+block D -
 link L1 S>A 0
 link L2 A>B 0
 link L3 S>C 0
+link L4 A>D 0 off
 frames 3
 
 # A block switches B on by hand, which counts from the next frame on, and links

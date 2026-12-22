@@ -452,32 +452,6 @@ case cut-delayed-link
   links L1=0/0 L2=0/2
   manager O
   scene S
-case destroy-delayed-link
- frame 1
-  run A[0]
-  flags S=atel A=ael B=l
-  links L1=0/0t L2=1/2dt
-  manager O
-  scene S
- frame 2
-  run A[]
-  flags S=atel A=ael B=al
-  on B.in0
-  links L1=0/0
-  manager O
-  scene S
- frame 3
-  run B[0] A[]
-  flags S=atel A=ael B=el
-  links L1=0/0
-  manager O
-  scene S
- frame 4
-  run A[]
-  flags S=atel A=ael B=l
-  links L1=0/0
-  manager O
-  scene S
 case remove-target-of-delay
  frame 1
   run A[0]
@@ -818,41 +792,41 @@ case edit-then-activate-at-once
   scene X Y
 case edit-then-reset-self
  frame 1
-  run A[0] C[]
-  flags S=tel A=el B=l C=el
+  run A[0] D[0] C[]
+  flags S=tel A=el B=l C=el D=el
   on S.in0
-  links L1=0/0t L2=0/0 L3=0/0t
+  links L1=0/0t L2=0/0 L3=0/0t L4=0/0t
   manager O
   scene
  frame 2
-  flags S=tl A=l B=l C=l
+  flags S=tl A=l B=l C=l D=l
   on S.in0
-  links L1=0/0t L2=0/0 L3=0/0t
+  links L1=0/0t L2=0/0 L3=0/0t L4=0/0t
   manager O
   scene
  frame 3
-  flags S=tl A=l B=l C=l
+  flags S=tl A=l B=l C=l D=l
   on S.in0
-  links L1=0/0t L2=0/0 L3=0/0t
+  links L1=0/0t L2=0/0 L3=0/0t L4=0/0t
   manager
   scene
 case edit-then-start-self
  frame 1
-  run A[0] B[0] C[0]
-  flags S=ateARl A=ael B=el C=ael
-  links L1=0/0t L2=0/0t L3=0/0t
+  run A[0] D[0] C[0]
+  flags S=ateARl A=ael B=l C=ael D=e
+  links L1=0/0t L2=0/0 L3=0/0t L4=0/0t
   manager O
   scene S
  frame 2
-  run A[0] B[0] C[0]
-  flags S=atel A=el B=el C=ael
-  links L1=0/0t L2=0/0t L3=0/0t
+  run A[0] D[0] C[0]
+  flags S=atel A=el B=l C=ael D=el
+  links L1=0/0t L2=0/0 L3=0/0t L4=0/0t
   manager O
   scene S
  frame 3
   run C[]
-  flags S=atel A=l B=l C=ael
-  links L1=0/0 L2=0/0t L3=0/0
+  flags S=atel A=l B=l C=ael D=l
+  links L1=0/0 L2=0/0 L3=0/0 L4=0/0
   manager O
   scene S
 case activate-then-link

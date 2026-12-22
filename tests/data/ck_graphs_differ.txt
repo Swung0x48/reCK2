@@ -2,9 +2,10 @@
 # as ck_graphs.txt; ck_graphs_differ.expected holds what the original does. The
 # differences: docs/spec/ck-graphs.md.
 
-# ---- The scripts of an object change while they run: the original counts them
-# ---- again before each one, the rebuilt CK2 once, at the start.
+# ---- The scripts of an object change while they run.
 
+# The original counts them again before each one, the rebuilt CK2 once, at the
+# start.
 case remove-later-script
 script X owner=O prio=3
 block A X | again; @2 removescript Y O; @3 addscript Y O
@@ -17,7 +18,9 @@ link L2 Y>B 0
 link L3 Z>C 0
 frames 4
 
-# The rebuilt CK2 ends with an access violation here.
+# The list is gone after the first script, and both read through it. The original
+# catches the access violation and goes on with the next object; the rebuilt CK2
+# ends.
 case remove-all-scripts
 script X owner=O prio=2
 block A X | again; @2 removescript Y O; @2 removescript X O
