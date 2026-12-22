@@ -53,4 +53,29 @@ private:
     std::size_t size_ = 0;
 };
 
+// Records of one type that keep their address from add to remove; a removed
+// one's place goes to a later add.
+template <typename T>
+class Pool {
+public:
+    T* add(T value) {
+        if (free_.empty()) {
+            items_.push_back(std::move(value));
+            return &items_[items_.size() - 1];
+        }
+        T* item = free_.back();
+        free_.pop_back();
+        *item = std::move(value);
+        return item;
+    }
+    void remove(T* item) {
+        *item = T{};  // its contents go now
+        free_.push_back(item);
+    }
+
+private:
+    StableVector<T> items_;
+    std::vector<T*> free_;
+};
+
 }  // namespace reck2::program

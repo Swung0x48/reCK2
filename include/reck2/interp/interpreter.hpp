@@ -159,7 +159,8 @@ private:
     bool io_active(program::IoId io) const;
     void set_io_active(program::IoId io, bool active);
 
-    std::int32_t execute_function(program::BehaviorId b);
+    const KernelFn* kernel_of(const program::Behavior& beh);
+    std::int32_t execute_function(program::BehaviorId b, const program::Behavior& beh);
     std::int32_t execute_graph(program::BehaviorId graph);
     std::int32_t finish_graph(program::BehaviorId graph, std::int32_t pops, program::BehaviorId last);
     void check_ios_activation(program::BehaviorId graph);
@@ -167,7 +168,7 @@ private:
     void insert_queued(program::BehaviorId graph, program::BehaviorId b, std::int32_t priority);
     void check_behavior_activity(program::BehaviorId graph);
     void walk_delayed(program::BehaviorId graph);
-    void queue_link(program::BehaviorId graph, program::LinkId l, state::LinkState& ls, std::int16_t initial);
+    void queue_link(state::BehaviorState& graph, program::LinkId l, state::LinkState& ls, std::int16_t initial);
     void reset_once(program::BehaviorId b, std::vector<bool>& reached);
     void reset_execution_time_once(program::BehaviorId b, std::vector<bool>& reached);
 
@@ -175,6 +176,13 @@ private:
     state::Store& store_;
     value::Values values_;
     const KernelRegistry& kernels_;
+    // By a prototype import's entry number: its registered function, null
+    // until one is found. An import is never freed and a registered function
+    // keeps its address (KernelRegistry::find), so none goes stale.
+    std::vector<const KernelFn*> prototype_kernels_;
+    // Of check_ios_activation: kept for their memory only.
+    std::vector<std::uint32_t*> sources_;
+    std::vector<program::IoId> targets_;
 
     float delta_time_ = 0.0f;
     void* host_ = nullptr;

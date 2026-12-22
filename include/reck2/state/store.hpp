@@ -25,7 +25,7 @@
 // restore of the same size do not move it. A block may keep the pointer
 // across calls (Calculator keeps pointers into its parameters). The other
 // state records stay where they are until their entry is freed: the records
-// sit in a StableVector grown only at the end. A value's bytes stay for another
+// sit in a program::Pool. A value's bytes stay for another
 // reason, the in-place write of the same size (they live in a buffer of
 // their own, which a moved record would take along).
 //
@@ -35,6 +35,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <type_traits>
 #include <utility>
 #include <optional>
 #include <span>
@@ -113,6 +114,10 @@ using ParamInit = std::function<InitialValue(program::ParamId, const program::Pa
 
 class Store {
 public:
+    Store() = default;
+    Store(const Store& o);
+    Store& operator=(const Store&) = delete;  // restore() keeps the addresses
+
     // Brings the store level with the module: every live entry without state
     // gets its initial state (see sync in store.cpp), the state of every
     // freed entry goes, and the registered roots whose entry was freed are
@@ -138,18 +143,33 @@ public:
 
     // State of one entry; nullptr when the handle is empty, stale, of another
     // kind, or the entry is newer than the last sync.
-    const BehaviorState* behavior(program::BehaviorId id) const;
-    BehaviorState* behavior(program::BehaviorId id);
-    const std::uint32_t* io(program::IoId id) const;
-    std::uint32_t* io(program::IoId id);
-    const LinkState* link(program::LinkId id) const;
-    LinkState* link(program::LinkId id);
-    const std::uint32_t* param_in(program::ParamInId id) const;
-    std::uint32_t* param_in(program::ParamInId id);
-    const ParamState* param(program::ParamId id) const;
-    std::uint32_t* param_flags(program::ParamId id);
-    const OperationState* operation(program::OperationId id) const;
-    OperationState* operation(program::OperationId id);
+    const BehaviorState* behavior(program::BehaviorId id) const { return find<BehaviorState>(id); }
+    BehaviorState* behavior(program::BehaviorId id) { return find<BehaviorState>(id); }
+    const std::uint32_t* io(program::IoId id) const {
+        const IoState* s = find<IoState>(id);
+        return s ? &s->bits : nullptr;
+    }
+    std::uint32_t* io(program::IoId id) {
+        IoState* s = find<IoState>(id);
+        return s ? &s->bits : nullptr;
+    }
+    const LinkState* link(program::LinkId id) const { return find<LinkState>(id); }
+    LinkState* link(program::LinkId id) { return find<LinkState>(id); }
+    const std::uint32_t* param_in(program::ParamInId id) const {
+        const ParamInState* s = find<ParamInState>(id);
+        return s ? &s->bits : nullptr;
+    }
+    std::uint32_t* param_in(program::ParamInId id) {
+        ParamInState* s = find<ParamInState>(id);
+        return s ? &s->bits : nullptr;
+    }
+    const ParamState* param(program::ParamId id) const { return find<ParamState>(id); }
+    std::uint32_t* param_flags(program::ParamId id) {
+        ParamState* s = find<ParamState>(id);
+        return s ? &s->object_flags : nullptr;
+    }
+    const OperationState* operation(program::OperationId id) const { return find<OperationState>(id); }
+    OperationState* operation(program::OperationId id) { return find<OperationState>(id); }
 
     // A parameter's value bytes; nullopt when it has no state.
     std::optional<std::span<const std::uint8_t>> value(program::ParamId id) const;
@@ -192,107 +212,64 @@ public:
     const World& world() const { return world_; }
     World& world() { return world_; }
 
-    bool operator==(const Store&) const = default;
+    bool operator==(const Store& o) const;
 
 private:
-    // The state of one entry number. Only the record of its kind is used.
-    struct Entry {
-        bool live = false;  // has state
-        program::Kind kind = program::Kind::Behavior;
-        std::uint32_t generation = 0;
-        BehaviorState behavior;
-        std::uint32_t io = 0;  // state bits of the IO's m_ObjectFlags (active)
-        LinkState link;
-        std::uint32_t param_in = 0;  // state bits of the input's m_ObjectFlags (DISABLED)
-        ParamState param;
-        OperationState operation;
-
-        bool operator==(const Entry&) const = default;
+    // State bits of m_ObjectFlags: an IO's (active), an input's (DISABLED).
+    struct IoState {
+        std::uint32_t bits = 0;
+        bool operator==(const IoState&) const = default;
+    };
+    struct ParamInState {
+        std::uint32_t bits = 0;
+        bool operator==(const ParamInState&) const = default;
     };
 
-    // The entry's state; nullptr when it has none.
-    const Entry* find(program::Ref ref, program::Kind kind) const;
-    Entry* find(program::Ref ref, program::Kind kind);
+    // One entry number: where its state is. Generation 0: it has none.
+    struct Slot {
+        program::Kind kind = program::Kind::Prototype;
+        std::uint32_t generation = 0;
+        void* state = nullptr;  // in the pool of its kind
 
-    // By entry number. A StableVector, grown only at the end, keeps every record
-    // where it is (the address rule above; a value's bytes stay through the
-    // in-place write, see set_value_raw).
-    program::StableVector<Entry> entries_;
+        bool same_entry(const Slot& o) const { return kind == o.kind && generation == o.generation; }
+    };
+
+    template <typename S>
+    static constexpr program::Kind KindOf = std::is_same_v<S, BehaviorState>    ? program::Kind::Behavior
+                                            : std::is_same_v<S, IoState>        ? program::Kind::Io
+                                            : std::is_same_v<S, LinkState>      ? program::Kind::Link
+                                            : std::is_same_v<S, ParamInState>   ? program::Kind::ParamIn
+                                            : std::is_same_v<S, ParamState>     ? program::Kind::Param
+                                                                                : program::Kind::Operation;
+
+    // The state of kind S of an entry; nullptr when it has none.
+    template <typename S>
+    const S* find(program::Ref ref) const {
+        if (ref.index >= slots_.size())
+            return nullptr;
+        const Slot& s = slots_[ref.index];
+        return s.generation == ref.generation && s.kind == KindOf<S> ? static_cast<const S*>(s.state) : nullptr;
+    }
+    template <typename S>
+    S* find(program::Ref ref) {
+        return const_cast<S*>(std::as_const(*this).find<S>(ref));
+    }
+
+    // Calls f with the pool of the slot's kind and the state it points to.
+    template <typename Self, typename F>
+    static void visit(Self& self, const Slot& s, F&& f);
+
+    std::vector<Slot> slots_;  // by entry number
+    // One pool per kind: the scheduler reads the state of every link of a
+    // graph and of its start at every Execute, so they lie side by side.
+    program::Pool<BehaviorState> behaviors_;
+    program::Pool<IoState> ios_;
+    program::Pool<LinkState> links_;
+    program::Pool<ParamInState> param_ins_;
+    program::Pool<ParamState> params_;
+    program::Pool<OperationState> operations_;
     std::vector<program::BehaviorId> roots_;  // registered, in order of registration
     World world_;
 };
-
-inline const Store::Entry* Store::find(program::Ref ref, program::Kind kind) const {
-    if (ref.index >= entries_.size())
-        return nullptr;
-    const Entry& s = entries_[ref.index];
-    if (!s.live || s.kind != kind || s.generation != ref.generation)
-        return nullptr;
-    return &s;
-}
-
-inline Store::Entry* Store::find(program::Ref ref, program::Kind kind) {
-    return const_cast<Entry*>(std::as_const(*this).find(ref, kind));
-}
-
-inline const BehaviorState* Store::behavior(program::BehaviorId id) const {
-    const Entry* s = find(id, program::Kind::Behavior);
-    return s ? &s->behavior : nullptr;
-}
-
-inline BehaviorState* Store::behavior(program::BehaviorId id) {
-    Entry* s = find(id, program::Kind::Behavior);
-    return s ? &s->behavior : nullptr;
-}
-
-inline const std::uint32_t* Store::io(program::IoId id) const {
-    const Entry* s = find(id, program::Kind::Io);
-    return s ? &s->io : nullptr;
-}
-
-inline std::uint32_t* Store::io(program::IoId id) {
-    Entry* s = find(id, program::Kind::Io);
-    return s ? &s->io : nullptr;
-}
-
-inline const LinkState* Store::link(program::LinkId id) const {
-    const Entry* s = find(id, program::Kind::Link);
-    return s ? &s->link : nullptr;
-}
-
-inline LinkState* Store::link(program::LinkId id) {
-    Entry* s = find(id, program::Kind::Link);
-    return s ? &s->link : nullptr;
-}
-
-inline const std::uint32_t* Store::param_in(program::ParamInId id) const {
-    const Entry* s = find(id, program::Kind::ParamIn);
-    return s ? &s->param_in : nullptr;
-}
-
-inline std::uint32_t* Store::param_in(program::ParamInId id) {
-    Entry* s = find(id, program::Kind::ParamIn);
-    return s ? &s->param_in : nullptr;
-}
-
-inline const ParamState* Store::param(program::ParamId id) const {
-    const Entry* s = find(id, program::Kind::Param);
-    return s ? &s->param : nullptr;
-}
-
-inline std::uint32_t* Store::param_flags(program::ParamId id) {
-    Entry* s = find(id, program::Kind::Param);
-    return s ? &s->param.object_flags : nullptr;
-}
-
-inline const OperationState* Store::operation(program::OperationId id) const {
-    const Entry* s = find(id, program::Kind::Operation);
-    return s ? &s->operation : nullptr;
-}
-
-inline OperationState* Store::operation(program::OperationId id) {
-    Entry* s = find(id, program::Kind::Operation);
-    return s ? &s->operation : nullptr;
-}
 
 }  // namespace reck2::state

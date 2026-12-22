@@ -49,8 +49,9 @@ public:
     // the host function (it wins over a prototype the same Kernel also names);
     // otherwise the prototype import names the function registered for its
     // GUID and version. nullptr when nothing (or an empty function) is
-    // registered, which the
-    // scheduler treats as CK's block without a function.
+    // registered, which the scheduler treats as CK's block without a function.
+    // The address holds for the life of the registry; a replacement goes there
+    // too.
     const KernelFn* find(const program::Module& m, program::Kernel k) const;
 
 private:
