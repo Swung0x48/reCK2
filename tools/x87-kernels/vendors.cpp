@@ -4,7 +4,7 @@
 //     x87_vendors [inputs per instruction and control word] [threads] [name, or a prefix ending in *]
 //
 // Every input is a function of the instruction, the control word and its number alone, so two machines see the same
-// ones. One line per instruction, control word and input class; the digests at its end are of the hardware's answers
+// ones if the same compiler built both programs (GCC and Clang evaluate arguments in different orders). One line per instruction, control word and input class; the digests at its end are of the hardware's answers
 // only and compare two processors directly.
 // The model: libx87 (values by its x87_ctx_t functions, the ones reCK2 calls; exception flags by its x87_state_t
 // functions) and Bochs for the transcendentals and fprem/fprem1 (called below reCK2's C interface, which has neither
@@ -55,6 +55,8 @@ static_assert(offsetof(Cell, m) == 32 && offsetof(Cell, s) == 56 && offsetof(Cel
 
 #define ONE "fldt (%0)\n\t"
 #define TWO "fldt 16(%0)\n\tfldt (%0)\n\t"
+#define DEEP "fldt 16(%0)\n\tfld1\n\tfldz\n\tfldt (%0)\n\t"   // the cell's ST1 in st(3), 0 and 1 between
+#define DROP "fstp %%st(0)\n\tfstp %%st(0)\n\t"
 #define KEEP "fsts 72(%0)\n\tfstl 80(%0)\n\tfstpt 40(%0)\n\t"   // ST0
 #define KEEP2 KEEP "fstpt 56(%0)\n\t"                           // ST0, ST1
 #define HW(load, instruction, keep) \
@@ -130,6 +132,13 @@ template <Arith K, Mem M, int Into> Want arith(const Mode& m, const Cell& c) {
     w.s = Into == 0 ? arg(c, 1) : Into == 1 ? r : F80{};
     return w;
 }
+template <Arith K> Want itself(const Mode& m, const Cell& c) {   // ST0 op ST0
+    Cell twice = c;
+    twice.b = c.a, twice.bse = c.ase;
+    Want w = arith<K, None, 0>(m, twice);
+    w.s = arg(c, 1);
+    return w;
+}
 enum Unary { Sqrt, Abs, Chs, Rndint, Extract };
 template <Unary K> Want unary(const Mode& m, const Cell& c) {
     Want w;
@@ -164,6 +173,7 @@ Want scale(const Mode& m, const Cell& c) {
 }
 template <bool Pop> Want copy(const Mode&, const Cell& c) { return {arg(c, 0), Pop ? F80{} : arg(c, 0), 0, 0, 0}; }
 Want exchange(const Mode&, const Cell& c) { return {arg(c, 1), arg(c, 0), 0, 0, 0}; }
+Want drop(const Mode&, const Cell& c) { return {arg(c, 1), {}, 0, 0, 0}; }
 Want duplicate(const Mode&, const Cell& c) { return {arg(c, 1), arg(c, 0), 0, 0, 0}; }
 Want load80(const Mode&, const Cell& c) { return {arg(c, 0), {}, 0, 0, 0}; }
 template <Mem M> Want load(const Mode& m, const Cell& c) {
@@ -501,6 +511,12 @@ constexpr const char* ClassName[] = {"main", "pseudo-denormal", "unsupported", "
     {"fi" operation " m16", HW(TWO, i16 " 32(%0)", KEEP2), arith<K, I16, 0>, with_memory<I16>, Stack, C1, true}, \
     {"fi" operation " m32", HW(TWO, i32 " 32(%0)", KEEP2), arith<K, I32, 0>, with_memory<I32>, Stack, C1, true}
 #define BYTES(a, b) ".byte 0x" #a ",0x" #b   // assemblers disagree on the names of these
+// The register forms other than st(1); R is the model's K where st(3) is the destination (see below).
+#define REGISTERS(K, R, operation, st0, st3, sti) \
+    {"f" operation " st,st(0)", HW(TWO, BYTES(d8, st0), KEEP2), itself<K>, pair, Stack, C1, true}, \
+    {"f" operation " st,st(3)", HW(DEEP, BYTES(d8, st3), KEEP DROP "fstpt 56(%0)\n\t"), arith<K, None, 0>, pair, Stack, C1, true}, \
+    {"f" operation " st(3),st", HW(DEEP, BYTES(dc, sti), KEEP DROP "fstpt 56(%0)\n\t"), arith<R, None, 1>, pair, Stack, C1, true}, \
+    {"f" operation "p st(3),st", HW(DEEP, BYTES(de, sti), DROP KEEP), arith<R, None, 2>, pair, Stack, C1, true}
 #define CODES(name, hw, model, input) {name, hw, model, input, Codes, CC, false}
 #define EFLAGS "setb 92(%0)\n\tsete 93(%0)\n\tsetp 94(%0)"
 #define TRANSCENDENTAL(name, K, load, keep, input, codes) {name, HW(load, name, keep), trans<K>, input, Stack, codes, false}
@@ -599,6 +615,18 @@ const Op Ops[] = {
     TRANSCENDENTAL("fyl2x", Yl2x, TWO, KEEP, logarithm<false>, C1),
     TRANSCENDENTAL("fyl2xp1", Yl2xp1, TWO, KEEP, logarithm<true>, C1),
     TRANSCENDENTAL("f2xm1", F2xm1, ONE, KEEP, power, C1),
+    // An instruction's place in the table is part of its inputs: new ones go to the end.
+    REGISTERS(Add, Add, "add", c0, c3, c3),
+    REGISTERS(Mul, Mul, "mul", c8, cb, cb),
+    REGISTERS(Sub, SubR, "sub", e0, e3, eb),
+    REGISTERS(SubR, Sub, "subr", e8, eb, e3),
+    REGISTERS(Div, DivR, "div", f0, f3, fb),
+    REGISTERS(DivR, Div, "divr", f8, fb, f3),
+    {"fld st(0)", HW(ONE, "fld %%st(0)", KEEP2), copy<false>, one, Stack, C1, false},
+    {"fld st(3)", HW(DEEP, "fld %%st(3)", KEEP2), duplicate, one, Stack, C1, false},
+    {"fxch st(3)", HW(DEEP, "fxch %%st(3)", KEEP DROP "fstpt 56(%0)\n\t"), exchange, one, Stack, C1, false},
+    {"fstp st(0)", HW(TWO, "fstp %%st(0)", KEEP), drop, one, Stack, C1, false},
+    {"fstp st(3)", HW(DEEP, "fstp %%st(3)", DROP KEEP), copy<true>, one, Stack, C1, false},
 };
 
 Class classify(const Op& op, const Cell& c) {

@@ -14,14 +14,26 @@ set(allowed
     fldcw fnstcw fnstsw)   # the last three move the control and status words: no arithmetic
 # In C++ (inline assembly) only these are looked for; in an assembly source everything unknown fails.
 set(refused "fsin|fcos|fsincos|fptan|fpatan|fyl2x|fyl2xp1|f2xm1|fbld|fbstp|fisttp|ficomp|fcmov[a-z]+|_?_emit")
+# Raw data may be any instruction. In an assembly source: bytes and words anywhere, wider data unless it has a name
+# (a MASM constant, "two DD 40000000h"); a constant for GCC is a .float or .double. In C++ a directive with a number.
+set(raw "^[ \t]*([a-z0-9_.$@?]+:*[ \t]+)?(db|dw|s?byte|s?word)[ \t]")
+set(raw_unnamed "^[ \t]*([a-z0-9_.$@?]+:+[ \t]*)?(d[dfqt]|[sf]?dword|s?qword|tbyte)[ \t]")
+set(directive "[.](byte|[248]byte|short|hword|value|word|int|long|quad|octa|ascii|asciz|string|incbin|insn)")
 
 set(found "")
 set(seen 0)
 # One statement in lower case: assembly (its first word is the instruction, after a label) or C++.
 function(check line assembly where)
     set(bad "")
+    string(REGEX REPLACE "[a-z0-9]+[ \t]+ptr[ \t]" "" line "${line}")   # the size of an operand
     if(" ${line} " MATCHES "[^a-z0-9_](${refused})[^a-z0-9_]")
         set(bad "${CMAKE_MATCH_1}")
+    elseif(assembly AND line MATCHES "${raw}")
+        set(bad "${CMAKE_MATCH_2} (raw data may be any instruction)")
+    elseif(assembly AND line MATCHES "${raw_unnamed}")
+        set(bad "${CMAKE_MATCH_2} (raw data may be any instruction)")
+    elseif((assembly AND " ${line} " MATCHES "[ \t:]${directive}[ \t]") OR " ${line}" MATCHES "[^a-z0-9_]${directive}[ \t]+[0-9]")
+        set(bad ".${CMAKE_MATCH_1} (raw data may be any instruction)")
     elseif(assembly AND line MATCHES "^[ \t]*([a-z0-9_.$@?]+:+[ \t]*)?(f[a-z0-9_]*)[ \t]*(.*)$")
         set(word "${CMAKE_MATCH_2}")
         if(word IN_LIST allowed)
@@ -29,8 +41,6 @@ function(check line assembly where)
         elseif(NOT CMAKE_MATCH_3 MATCHES "^(:|=|(d[bdqtw]|equ|proc|endp|macro|real[0-9]+)([ \t]|$))" AND NOT word MATCHES "^forc?$")
             set(bad "${word}")
         endif()
-    elseif(assembly AND " ${line}" MATCHES "[ \t](db|[.]byte)[ \t]")
-        set(bad "${CMAKE_MATCH_1} (bytes may be any instruction)")
     endif()
     if(bad)
         string(APPEND found "\n  ${where}: ${bad}")
@@ -55,12 +65,13 @@ function(check_line line file where)
 endfunction()
 
 # The lines of a file as a list. Brackets, backslashes and semicolons would break a CMake list: the first two become
-# spaces, a semicolon the character 31.
+# spaces (with their letter for \n and \t in a string), a semicolon the character 31.
 string(ASCII 31 semicolon)
 function(read_lines path out)
     file(READ ${path} text)
     string(REPLACE ";" "${semicolon}" text "${text}")
     string(TOLOWER "${text}" text)
+    string(REGEX REPLACE "[\\][nt]" " " text "${text}")
     string(REGEX REPLACE "[][\\\r]" " " text "${text}")
     string(REPLACE "\n" ";" text "${text}")
     set(${out} "${text}" PARENT_SCOPE)
@@ -88,10 +99,10 @@ foreach(patch IN LISTS patches)
     endforeach()
 endforeach()
 
-if(seen EQUAL 0)
-    message(FATAL_ERROR "x87 kernel check: no x87 instruction found; the sources tell nothing")
-endif()
 if(found)
     message(FATAL_ERROR "x87 kernel check: not on the list of instructions measured equal on Intel and AMD:${found}")
+endif()
+if(seen EQUAL 0)
+    message(FATAL_ERROR "x87 kernel check: no x87 instruction found; the sources tell nothing")
 endif()
 message(STATUS "x87 kernel check: ${seen} x87 instructions, all on the list")
