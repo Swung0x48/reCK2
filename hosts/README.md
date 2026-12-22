@@ -1,0 +1,106 @@
+# 宿主补丁
+
+把 reCK2 装进现成的 CK2、以及用它的宿主，所需要的改动。计划见 [`docs/impl/script-goal.md`](../docs/impl/script-goal.md)。这里只有补丁和小工具；引擎的源码、游戏文件和参考 TAS 都不在仓库里。
+
+| 目录 | 是什么 | 打在哪 |
+|---|---|---|
+| `ck2/` | 对 CK2（和少数积木块）的补丁，路径从 BallanceMMO 的根目录算起 | BallanceMMO `275831ae`（Ballanced `899db89`、CK2 `a821135`、CKBuildingBlocks `15ffead`），连同 BallanceTASStudio 自己的补丁 |
+| `tas-studio/` | 对无头 TAS 播放器的补丁（`engine/host`） | BallanceTASStudio `12d05b1` |
+| `unwatched/` | 换进去的空块（源文件，和引擎一起编译），以及它们允许改动的状态清单 | 拷进 `engine/host/` |
+| `tools/` | 读量出来的结果，比较完整状态 | — |
+
+`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。三个播放器补丁按编号打。
+
+## 构建
+
+在 BallanceTASStudio `12d05b1` 的一份自己的检出里（带 `third_party/BallanceMMO` 和它的子模块、`third_party/SDL`）：
+
+```sh
+cp RECK2/hosts/ck2/*.diff engine/patches/common/          # 编号从 0101 起，排在它自己的补丁后面
+git apply RECK2/hosts/tas-studio/*.diff
+cp RECK2/hosts/unwatched/*.h RECK2/hosts/unwatched/*.cpp engine/host/
+python engine/build/build_engine.py --flavour x64soft --out OUT
+```
+
+环境变量见那个脚本开头的说明。它把固定的源码导出到 `OUT/src`，依次打补丁，编出 `BallanceMMOSimTool`（64 位，x87 软件模拟，RelWithDebInfo）。
+
+对照：`engine/tools/gate_host.py` 放全部参考 TAS；和没打补丁的引擎比时，`trace.bin`、`events.bin`、`level.bin`、`trace.txt` 逐字节相同，`done.json` 除了三个计时字段相同。
+
+## 补丁
+
+### 0101 script-profile：脚本阶段的计时
+
+- **开关：** 播放器的 `--script-profile total` 或 `--script-profile scripts`，结果写到 `OUT/script_profile.json`。不给就是关。
+- **`total`：** 每个 tick 把 CK2 自己一直在量的 `TotalBehaviorExecution` 加起来，不多读一次时钟。总数用这个。
+- **`scripts`：** 另外量每个根脚本每次执行，并把其中建凸包、载入文件的时间分出来。每次执行多读两次时钟，一次落在脚本自己的时间里，另一次和记账落在脚本以外。播放器量出读一次要多久（`clock_read_ns`），`tools/` 里的两个工具从每个脚本里按执行次数减掉。
+- **“建凸包”** 是 `CKIpionManager::BuildCollisionSurface` 整个函数；**“载入文件”** 是 `CKContext::Load`，含解析和建对象，不只是读盘。两者都只算根脚本执行期间的。
+- **分两段报：** `hidden_ticks` 是发出载入消息以后、第一帧输入之前的 34 个 tick；`frames` 是有输入的帧，载入关卡在这一段里。
+- 计时放在“逐个对象执行”的循环里，不在 `CKBehavior::Execute` 里：根脚本里再执行别的根脚本时，时间算在外层，各项相加不会重复。
+- 状态属于宿主给的那个 `CKScriptProfile` 对象，每个 `CKContext` 一个指针，放在原有字段后面（2002 年的 DLL 把前面的偏移编死了）。
+- 关着时的代价：每个根脚本执行、每个 tick、每次建凸包、每次载入各多一次空指针判断。
+
+```sh
+BallanceMMOSimTool --studio-host --batch --tas RAW --level N --root GAME --out RUNS/x-SR01-total-r1 --script-profile total
+python hosts/tools/script_times.py RUNS x SR01 --roots 40
+python hosts/tools/compare_scripts.py RUNS x --rows 30      # 实际和统一口径两个数，和 ballance-tas 自己的逐脚本输出并排
+```
+
+哪个脚本算进哪一类只写在 [`tools/script_groups.py`](tools/script_groups.py) 一张表里，每行带理由；表里没有的列为 `not classified`，不算进统一口径。
+
+### 0102 clock-only-when-profiling：只在量的时候读时钟
+
+原来每个行为、每个参数运算每执行一次都读两次时钟，没人看也读。改成只有打开 CK2 自己的 profiling（`CKContext::EnableProfiling`）时才读。没有另外的开关，**打上就一直生效**，和 `--unwatched` 无关。
+
+改的只有这些时间值本身：不开 profiling 时，各行为的 `m_ProcessingTime` 和物理的两个计时停在 0。游戏里读得到它们的只有 Exit Level 里的 Get Profiler Values（输出 HasPhysicsTime、DePhysicalizeTime）；两个输出各写进一个局部参数，没有任何输入读它们。它们是墙上时间，原版每次运行也不同。37 份参考的输出逐字节不变。
+
+### 0103 unwatched：没人看、没人听
+
+- **开关：** 播放器的 `--unwatched age` 或 `--unwatched none`（只用于 `--batch`）。不给就是关，一个积木块也不换，参考 TAS 的输出和没打补丁的引擎逐字节相同。
+- **做法：** 脚本一个不少地照跑，只把“只画画、只出声”的积木块换成什么都不做的替身：端口、输出、在哪一帧输出、在哪一帧结束都照旧。没有目标或对象时也一样，只是不返回原来的错误码；CK2 只看返回值里“下一帧还要不要跑”那一位。用 CK 自己的 `CKBehavior::SetFunction` 换，不改 CK2；在一个管理器的 `PostLoad` 里做，那时所有积木块的载入回调都跑完了，以后再载入的文件也会经过这里，拷贝出来的积木块带着替身。
+- **一张表：** [`unwatched/unwatched_blocks.cpp`](unwatched/unwatched_blocks.cpp) 的 `kTable`，每个积木块一行；玩法也用到的块写明只在哪几个脚本里换。端口行为和 Virtools 自己的 `Nop` 一样的，直接用 `Nop` 注册的函数；其余三个替身：
+  - `nop_on_target`：没有目标时照原版什么都不做、输入也留着，有目标时同 `Nop`。
+  - `work_when_triggered`：有输入的那一帧交给原来的函数（输出、第一次要建的对象都在那一帧），中间的帧只表示“还在跑”。原版会自己停下的情形（没有目标、对象没了、脚本停用后天空的实体没了）也交给原来的函数。天空的实体从 BallanceTASStudio 补丁 `0009` 的 `BtsSkyGet` 查。
+  - `no_particles`：粒子块开着就一直开着，一关就结束，没有粒子。
+- **粒子两档：**
+  - `age`：粒子块照跑，取随机数、出生、寿命、结束的那一帧都和原版一样，只是粒子不动、不变色（`ParticleManager::SetUnseen`）。
+  - `none`：一颗粒子也没有，不取随机数。**TAS 宿主用这一档**：三个爆炸脚本的随机数是宿主自己的，球不受影响。加了 `--tas-orig-random` 时它们和粒子共用随机数，播放器拒绝 `none`，用 `age`。
+- **宿主自己的块：** `ParticleManager` 认粒子块改看原型的函数，不看当前的函数，快照才认得出换了替身的粒子块。
+- **快照：** 同一档之间照常存、退。别的档存的状态，引擎当成别的引擎的状态拒绝，什么都不动。
+
+看过、没有换的：
+
+| 积木块 | 为什么 |
+|---|---|
+| Wave Player | 平时每帧只问一句放完没有；没有声卡时原版已经不干别的。什么时候结束取决于声音对象 |
+| TT Set_2DSprite | Gameplay_Energy 的 Move LifeEnd 会把精灵的位置读回来 |
+| Set Position、Rotate（表里没写的脚本） | 移动的是别的对象，没有证明只有画面用 |
+| Set 2D Material、Set Fog、Set Alpha Test、Set Material Z Buffer、载入贴图和声音、Position On Curve、Planar Filter、Text Display | 整局只执行几次 |
+| Show、Hide | 显不显示会被别的块读 |
+| Op、Test、Calculator、Bezier、Interpolator、Per Second、Sequencer、Parameter Selector、Get Cell、PhysicsCollDetection、PhysicsContinuousContact、TT SpeedOMeter、TT_LinearVolume、TT_GetSoundProperties、TT Extra | 算出数来给图用，哪怕最后只有声音用它 |
+
+## 比较完整状态：`tools/state_diff.py`
+
+球轨迹和事件相同还不够：故意让粒子早一帧死，37 份参考的轨迹、事件、哈希仍然全部相同，只有完整状态看得出来。所以另比整个引擎的状态（播放器快照里的全部内容，按对象、按字段拆开）：
+
+```sh
+R="--studio-host --batch --tas RAW --level N --root GAME --snapshots 10000 --ss-cold 1"
+BallanceMMOSimTool $R --out OUT/a --ss-export A
+BallanceMMOSimTool $R --out OUT/b --ss-export B
+BallanceMMOSimTool $R --out OUT/c --ss-export C --unwatched age
+python hosts/tools/state_diff.py A C --again B --except hosts/unwatched/state_exceptions.txt
+```
+
+- 导出的目录要先建好。`--ss-export` 总会另写 `names.txt` 和 `first_picture.bin`，不导出时没有代价。`names.txt` 按状态记名字，因为重开或退出后编号会给别的对象用。A、B 是同一个引擎、同样参数的两次运行：它们之间就不同的地方（没写过的内存）不算数。
+- 清单以外有任何一处不同就列出来，返回 1。清单每行写明字段、对象、理由；`none` 再加上 `state_exceptions_no_particles.txt`。
+- 活动对象表另比两边都有的对象的先后次序，它就是脚本执行的次序。
+
+隔一段时间存的状态看不到只跑了两帧的对象，所以每个 tick 的活动次序另外比；`none` 要把粒子对象除外：
+
+```sh
+BallanceMMOSimTool ... --out OUT/a --activity-log
+BallanceMMOSimTool ... --out OUT/b --activity-log --unwatched age
+python hosts/tools/activity_diff.py OUT/a OUT/b
+# none：--without '^(P_Extra_Point_(Ball_Hit)?Frame\d+|P_Extra_Life_Particle_\w+|Ball_Particle_Frame|P[CS]_\w+Flames_\w*Flame)'
+```
+
+参考 TAS 从不离开关卡，脚本被停用时的行为要另放两份输入：`python hosts/tools/menu_input.py IN.raw OUT.raw restart|quit`，然后照上面比状态和活动次序。退出会改写游戏目录里的 `Database.tdb`，用一份拷贝。

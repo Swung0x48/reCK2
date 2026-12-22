@@ -1,0 +1,126 @@
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleEmitter.cpp b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleEmitter.cpp
+index 67a0d91..8aa1e89 100644
+--- a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleEmitter.cpp
++++ b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleEmitter.cpp
+@@ -138,6 +138,13 @@ void ParticleEmitter::UpdateParticles(float rdeltat)
+     if (!particles)
+         return;
+ 
++    // interactors and deflectors work by position
++    if (pm->IsUnseen() && !m_InteractorsFlags && !m_DeflectorsFlags)
++    {
++        AgeParticles(rdeltat);
++        return;
++    }
++
+     VxVector minv(100000, 100000, 100000), maxv(-100000, -100000, -100000);
+     g_Min[0] = g_Min[1] = g_Min[2] = g_Min[3] = 1e6f;
+     g_Max[0] = g_Max[1] = g_Max[2] = g_Max[3] = -1e6f;
+@@ -374,6 +381,33 @@ void ParticleEmitter::UpdateParticles(float rdeltat)
+         pm->ManageObjectDeflectors(this, rdeltat);
+ }
+ 
++// The lifetime arithmetic and the list work of UpdateParticles, without the picture.
++void ParticleEmitter::AgeParticles(float rdeltat)
++{
++    Particle *particle = particles;
++    while (particle)
++    {
++        Particle *next = particle->next;
++        if (particle->m_Life > 0)
++        {
++            particle->m_Life -= (particle->m_Life < rdeltat) ? particle->m_Life : rdeltat;
++        }
++        else
++        {
++            if (particle->prev)
++                particle->prev->next = next;
++            else
++                particles = next;
++            if (next)
++                next->prev = particle->prev;
++            particle->next = m_Pool;
++            m_Pool = particle;
++            particleCount--;
++        }
++        particle = next;
++    }
++}
++
+ void ParticleEmitter::UpdateParticles2(float rdeltat)
+ {
+     ParticleManager *pm = (ParticleManager *)m_Context->GetManagerByGuid(PARTICLE_MANAGER_GUID);
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleEmitter.h b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleEmitter.h
+index ae6923a..e2716bd 100644
+--- a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleEmitter.h
++++ b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleEmitter.h
+@@ -18,6 +18,7 @@ public:
+     void InitParticleSystem();
+     // Updates the particles
+     void UpdateParticles(float deltat);
++    void AgeParticles(float deltat); // all UpdateParticles does when nobody sees them
+     void UpdateParticles2(float deltat);
+     // Add new particles
+     void AddParticles();
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.cpp b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.cpp
+index d2c4634..aff8e8a 100644
+--- a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.cpp
++++ b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.cpp
+@@ -761,7 +761,9 @@ int GeneralParticleSystem(const CKBehaviorContext &behcontext);
+ // The block's emitter, or null when the block is not a particle system.
+ ParticleEmitter *BtsParticleEmitterOf(CKBehavior *beh)
+ {
+-    if (!beh || !beh->IsUsingFunction() || beh->GetFunction() != GeneralParticleSystem || beh->GetLocalParameterCount() < 1)
++    // The prototype's function: the block's own may be a stand-in.
++    CKBehaviorPrototype *proto = beh && beh->IsUsingFunction() ? CKGetPrototypeFromGuid(beh->GetPrototypeGuid()) : NULL;
++    if (!proto || proto->GetFunction() != GeneralParticleSystem || beh->GetLocalParameterCount() < 1)
+         return NULL;
+     ParticleEmitter *em = NULL;
+     CKParameterLocal *p = beh->GetLocalParameter(0);
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.h b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.h
+index 1016e8c..16c85c6 100644
+--- a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.h
++++ b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.h
+@@ -42,6 +42,11 @@ public:
+ 
+     // Methods
+ 
++    // For a context whose picture nobody sees: particles are born, age and die as always, with the same random draws,
++    // so every block ends in the same frame, but they no longer move or change. Off at the start.
++    void SetUnseen(CKBOOL unseen) { m_Unseen = unseen; }
++    CKBOOL IsUnseen() const { return m_Unseen; }
++
+     // Particle System Creation
+     ParticleEmitter *CreateNewEmitter(CKGUID guid, CK_ID entity);
+     void DeleteEmitter(ParticleEmitter *iEmitter);
+@@ -148,6 +153,8 @@ public:
+ 
+     int m_TotalParticleCount;
+ 
++    CKBOOL m_Unseen = FALSE; // SetUnseen
++
+ protected:
+     void _InteractorsSetRemoveMesh(int iAttribute, CK_ID iMeshID, CKBOOL iAdd);
+ };
+diff --git a/BallanceMMOServer/CMakeLists.txt b/BallanceMMOServer/CMakeLists.txt
+index 9dcd59e..d937826 100644
+--- a/BallanceMMOServer/CMakeLists.txt
++++ b/BallanceMMOServer/CMakeLists.txt
+@@ -131,6 +131,7 @@ if (BMMO_BUILD_SIM)
+     add_library(BallanceMMOSim STATIC
+             sim/headless_engine.cpp sim/headless_engine.hpp
+             sim/studio_host.cpp sim/studio_ipc.cpp sim/studio_host.h sim/bts_proto.h
++            sim/unwatched_blocks.cpp sim/unwatched_blocks.h
+             sim/studio_snapshot.cpp sim/studio_snapshot.h sim/studio_ck_state.cpp sim/studio_ck_state.h
+             sim/studio_rand.cpp sim/studio_rand.h
+             sim/null_managers.cpp sim/null_managers.hpp
+@@ -175,7 +176,8 @@ if (BMMO_BUILD_SIM)
+     # UCRT's, so the stream is unchanged). The libraries are made in other directories, hence the TARGET checks.
+     target_include_directories(BallanceMMOSim PRIVATE
+             "${CMAKE_CURRENT_LIST_DIR}/../submodule/Ballanced/Source/RenderEngine/include"
+-            "${CMAKE_CURRENT_LIST_DIR}/../submodule/Ballanced/Source/BuildingBlocks/TT_Toolbox_RT")
++            "${CMAKE_CURRENT_LIST_DIR}/../submodule/Ballanced/Source/BuildingBlocks/TT_Toolbox_RT"
++            "${CMAKE_CURRENT_LIST_DIR}/../submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT")
+     foreach (_bts_target IN ITEMS CK2Static ParameterOperationsStatic 3DTransStatic BuildingBlocksAddons1Static
+             CamerasStatic CharactersStatic CollisionStatic ControllersStatic GridsStatic InterfaceStatic LightsStatic
+             LogicsStatic MaterialsStatic MeshModifiersStatic NarrativesStatic SoundsStatic VisualsStatic
