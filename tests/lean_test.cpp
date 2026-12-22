@@ -598,6 +598,158 @@ int main() {
                                      c.on_path == 1);
               });
 
+    suite.run("held-back writes: an opaque call after them reads the state tier 0 has there", [](reck2::test::Suite& t) {
+        const Counts c = compare(
+            t,
+            [](World& w) {
+                // A and C poll; A fires O every frame. On a tree the scan's
+                // writes, the stack and C's in-the-stack bit are held back
+                // when O's pop ends the branch; O logs what it finds.
+                const BehaviorId a = w.local_block(w.script, "A", 1, [](BlockContext& ctx) {
+                    ctx.activate_input(0, false);
+                    ctx.activate_output(0);
+                    return block_result::ActivateNextFrame;
+                });
+                const BehaviorId cc = w.local_block(w.script, "C", 0, [](BlockContext& ctx) {
+                    ctx.activate_input(0, false);
+                    return block_result::ActivateNextFrame;
+                });
+                const LinkId to_c = w.link(w.script, w.in(w.script), w.in(cc));
+                const BehaviorId o = w.block(w.script, "O", 0, 0, [&w, cc, to_c](BlockContext&) {
+                    const auto& s = *w.store.behavior(w.script);
+                    w.log.push_back(std::to_string(s.stack.size()) + " " +
+                                    std::to_string(w.store.behavior(cc)->flags & bf::Reserved0) + " " +
+                                    std::to_string(w.store.link(to_c)->old_flags));
+                    return block_result::Ok;
+                });
+                w.link(w.script, w.in(w.script), w.in(a));
+                w.link(w.script, w.out(a), w.in(o));
+            },
+            5);
+        using reck2::lean::ExitKind;
+        RECK2_CHECK(t, c.trees > 0 && c.exits[static_cast<std::size_t>(ExitKind::Stop)] >= 3);
+    });
+
+    suite.run("held-back writes: a ret writes what the store does not hold, an entry value a call changed included",
+              [](reck2::test::Suite& t) {
+                  const Counts c = compare(
+                      t,
+                      [](World& w) {
+                          // A polls itself through a delayed link, as Get Cell
+                          // does: its call leaves it inactive with its output
+                          // on, the tail's delayed walk sets ACTIVE and the
+                          // input again, their entry values. Every other frame
+                          // it fires B too, so the two branches leave the
+                          // link to B with different bits; made first, it is
+                          // first in the recipe. All in a sub-graph, whose ret
+                          // the parent's path runs on from.
+                          const BehaviorId s = w.graph(w.script, "S");
+                          const BehaviorId a = w.local_block(s, "A", 2, [&w](BlockContext& ctx) {
+                              ctx.activate_input(0, false);
+                              ctx.activate_output(0);
+                              if (++w.runs % 2 == 0)
+                                  ctx.activate_output(1);
+                              return block_result::Ok;
+                          });
+                          const BehaviorId b = w.local_block(s, "B", 0, pass);
+                          w.link(s, w.m.behavior(a)->outputs[1], w.in(b));
+                          w.link(s, w.in(s), w.in(a));
+                          w.link(s, w.out(a), w.in(a), 1);
+                          w.link(w.script, w.in(w.script), w.in(s));
+                      },
+                      7);
+                  // Both graphs build trees in frames 0 and 1 and run on them
+                  // after, but for the frame that continues S's.
+                  RECK2_CHECK(t, c.continued == 1 && c.on_path == 9);
+              });
+
+    suite.run("held-back writes: a sub-graph's link from its output to its input is in the output's list, which the "
+              "parent walks: the parent is not closed and holds nothing back",
+              [](reck2::test::Suite& t) {
+                  std::vector<reck2::lean::GraphPaths> paths;
+                  BehaviorId g;
+                  const Counts c = compare(
+                      t,
+                      [&g](World& w) {
+                          // U fires G's output every other run: G runs twice
+                          // in a frame, and the second scan clears the bit
+                          // the parent set after the first.
+                          g = w.graph(w.script, "G");
+                          const BehaviorId u = w.local_block(g, "U", 1, [&w](BlockContext& ctx) {
+                              ctx.activate_input(0, false);
+                              if (++w.runs % 2 != 0)
+                                  ctx.activate_output(0);
+                              return block_result::Ok;
+                          });
+                          w.link(g, w.in(g), w.in(u));
+                          w.link(g, w.out(u), w.out(g));
+                          w.link(g, w.out(g), w.in(g));
+                          w.link(w.script, w.in(w.script), w.in(g));
+                          w.before_frame = [&w](int) { *w.store.io(w.in(w.script)) |= object_flags::IoActive; };
+                      },
+                      4, &paths);
+                  RECK2_CHECK(t, c.not_closed == 4 && paths.size() == 1 && has_tree(paths, g));
+              });
+
+    suite.run("held-back writes: a delayed link moved from a sub-graph to its parent while it counts down is still in "
+              "the sub-graph's delayed list: neither graph is closed",
+              [](reck2::test::Suite& t) {
+                  const Counts c = compare(
+                      t,
+                      [](World& w) {
+                          // U polls and fires once. In frame 2 its link goes
+                          // to the script, from X to Y; S's delayed walk
+                          // still counts it down and starts Y in frame 5.
+                          const BehaviorId s = w.graph(w.script, "S");
+                          const BehaviorId u = w.local_block(s, "U", 1, [&w](BlockContext& ctx) {
+                              ctx.activate_input(0, false);
+                              if (++w.runs == 1)
+                                  ctx.activate_output(0);
+                              return block_result::ActivateNextFrame;
+                          });
+                          const BehaviorId x = w.local_block(w.script, "X", 1, pass);
+                          const BehaviorId y = w.local_block(w.script, "Y", 0, pass);
+                          w.link(s, w.in(s), w.in(u));
+                          const LinkId l = w.link(s, w.out(u), w.out(s), 6);
+                          w.link(w.script, w.in(w.script), w.in(s));
+                          w.before_frame = [&w, s, l, x, y](int f) {
+                              if (f != 2)
+                                  return;
+                              remove_sub_behavior_link(w.m, s, l);
+                              set_link_start(w.m, l, w.out(x));
+                              set_link_end(w.m, l, w.in(y));
+                              add_sub_behavior_link(w.m, w.script, l);
+                          };
+                      },
+                      8);
+                  // Neither graph is closed in the six frames after the move.
+                  RECK2_CHECK(t, c.lowered == 2 && c.not_closed == 12);
+              });
+
+    suite.run("held-back writes: a branch continued after a write does not take the slot's guard for what the store "
+              "holds",
+              [](reck2::test::Suite& t) {
+                  const Counts c = compare(
+                      t,
+                      [](World& w) {
+                          // A polls itself through a delayed link: guarded
+                          // ACTIVE, cleared by its call, set again by the
+                          // tail's delayed walk, which is held back when the
+                          // tail tests B. B stays active every other frame.
+                          const BehaviorId b = w.local_block(w.script, "B", 0, [&w](BlockContext& ctx) {
+                              ctx.activate_input(0, false);
+                              return ++w.runs % 2 == 0 ? block_result::Ok : block_result::ActivateNextFrame;
+                          });
+                          const BehaviorId a = w.local_block(w.script, "A", 1, pass);
+                          w.link(w.script, w.in(w.script), w.in(a));
+                          w.link(w.script, w.in(w.script), w.in(b));
+                          w.link(w.script, w.out(a), w.in(a), 1);
+                          w.before_frame = [&w, b](int) { w.store.behavior(b)->flags |= bf::Active; };
+                      },
+                      8);
+                  RECK2_CHECK(t, c.continued == 1 && c.on_path >= 4);
+              });
+
     suite.run("paths: an execution that reaches the loop limit builds nothing", [](reck2::test::Suite& t) {
         const Counts c = compare(
             t,
@@ -707,6 +859,58 @@ int main() {
                   w.m.behavior_mut(b)->function = Kernel{test, 0};
                   w.m.behavior_mut(b)->prototype = w.m.add_prototype({0x17d66d26, 0x726b7dec}, 0x00020000);
                   RECK2_CHECK(t, reck2::lean::signature_of(w.m, b) == nullptr);
+              });
+
+    // Not a tier comparison: the read side of the signatures (C6): a call
+    // reaching an operation of the operation table is opaque, whatever its
+    // row; so is an Op whose operation cannot be told, and a call that reads
+    // through another root's entries.
+    suite.run("a call that reaches an operation reading script state is opaque; an Op runs the operation its GUID "
+              "locals name",
+              [](reck2::test::Suite& t) {
+                  World w;
+                  constexpr Guid Int{0x5a5a0001, 0x00000001};
+                  constexpr Guid IsActive{0x2f6e7455, 0x5fb82ac8};
+                  const PrototypeId test = w.m.add_prototype({0x17d66d26, 0x726b7dec}, 0x00010000);  // "Test"
+                  const BehaviorId b = w.m.add_block(w.script, test, "T");
+                  w.m.behavior_mut(b)->function = Kernel{test, 0};
+                  const ParamInId in = w.m.add_input_param(b, Int, "A");
+                  const OperationId op1 = w.m.add_operation(w.script, {1, 1}, Int, Int, Int);
+                  w.m.set_source_raw(in, w.m.operation(op1)->out);
+                  const PrototypeId opp = w.m.add_prototype({0x2d5d6d01, 0x6a353eb0}, 0x00020000);  // "Op"
+                  const BehaviorId op = w.m.add_block(w.script, opp, "Op");
+                  w.m.behavior_mut(op)->function = Kernel{opp, 0};
+                  for (const char* name : {"fct", "guid1", "guid2"})
+                      w.m.add_local_param(op, Int, name);
+                  const auto& values = w.interp.values();
+                  RECK2_CHECK(t, reck2::lean::local_block(w.m, values, b));
+                  RECK2_CHECK(t, !reck2::lean::local_block(w.m, values, op));  // no state: not told
+                  // Another root's operation, or its input as op1's source:
+                  // an edit there does not raise this root's version.
+                  const BehaviorId other = w.m.add_graph({}, "Other");
+                  const OperationId op2 = w.m.add_operation(other, {1, 1}, Int, Int, Int);
+                  w.m.set_source_raw(in, w.m.operation(op2)->out);
+                  RECK2_CHECK(t, !reck2::lean::local_block(w.m, values, b));
+                  w.m.set_source_raw(in, w.m.operation(op1)->out);
+                  w.m.share_source_raw(w.m.operation(op1)->in1, w.m.operation(op2)->in1);
+                  RECK2_CHECK(t, !reck2::lean::local_block(w.m, values, b));
+                  w.m.set_source_raw(w.m.operation(op1)->in1, {});
+                  RECK2_CHECK(t, reck2::lean::local_block(w.m, values, b));
+                  w.m.operation_mut(op1)->operation = IsActive;
+                  RECK2_CHECK(t, reck2::lean::signature_of(w.m, b) && !reck2::lean::local_block(w.m, values, b));
+                  w.store.add_script(w.m, w.script);
+                  const auto guid = [&w, op](Guid g) {
+                      for (std::size_t k = 0; k < 2; ++k) {
+                          const std::uint32_t d = k == 0 ? g.d1 : g.d2;
+                          const std::uint8_t bytes[4] = {static_cast<std::uint8_t>(d), static_cast<std::uint8_t>(d >> 8),
+                                                         static_cast<std::uint8_t>(d >> 16), static_cast<std::uint8_t>(d >> 24)};
+                          w.store.set_value_raw(w.m.behavior(op)->local_params[k + 1], bytes);
+                      }
+                  };
+                  guid({1, 1});
+                  RECK2_CHECK(t, reck2::lean::local_block(w.m, values, op));
+                  guid(IsActive);
+                  RECK2_CHECK(t, !reck2::lean::local_block(w.m, values, op));
               });
 
     return suite.finish();

@@ -77,12 +77,14 @@ struct Options {
     // The safe-point log (docs/spec/lean-code.md section 7): a line before
     // every block call of a replayed record and one at its end, with a hash of
     // the parameter values and the called block's own items, and one of the
-    // root's whole mirror. Two runs that differ only in the tier must write
-    // the same lines.
+    // root's whole mirror ("-" before a local call, where tier 1 may hold
+    // writes back, n3-compile.md C6). Two runs that differ only in the tier
+    // must write the same lines.
     std::ostream* log = nullptr;
     // The time table (format_times, docs/impl/n3-compile.md CB): how long the
     // script executions of pass 2 took, written here at the end. The report
-    // is the same with it or without.
+    // is the same with it or without, but for the judge, which does not run
+    // with it (its branch keeping would be timed; Summary::judge_off).
     std::ostream* time = nullptr;
     // Tier 1 leaves every path run at one of its tests, in turn
     // (lean::Runner::set_force_exits, n3-compile.md C4); with tier1 only.
@@ -442,6 +444,7 @@ struct Summary {
         std::map<std::array<std::uint64_t, 3>, std::uint64_t> sizes;
     };
     std::map<int, Judged> judged;
+    bool judge_off = false;  // tier 1 with the time table: no judge
 
     // The time table (Options::time).
     std::optional<Times> times;
@@ -454,6 +457,12 @@ struct Summary {
         std::uint64_t calls = 0, changes = 0, outside = 0;
     };
     std::vector<Signed> signed_calls;
+    // The read-side census (n3-compile.md C6, lean::operations_reached): per
+    // operation GUID, how often a call with a row reaches it; the operations
+    // that could not be told (an Op of the old shape); and the calls with a
+    // row that are opaque because of the operations they reach (local_block).
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> operations;
+    std::uint64_t operations_untold = 0, opaque_by_operations = 0;
     // Frame lines (flag, send, objnext) whose in= names a call of a record,
     // by where they fell: in a local call (a flag line there is a problem: it
     // writes another behaviour's state bits), in another call, outside any

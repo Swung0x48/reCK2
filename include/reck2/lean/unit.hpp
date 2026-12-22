@@ -21,6 +21,7 @@
 
 #include "reck2/program/ids.hpp"
 #include "reck2/program/program.hpp"
+#include "reck2/value/values.hpp"
 
 namespace reck2::lean {
 
@@ -46,7 +47,7 @@ enum class Op : std::uint8_t {
     Branch,       // br a
     BranchTrue,   // brt r,a
     BranchFalse,  // brf r,a
-    Call,         // call a: Interpreter::execute of behaviour row a
+    Call,         // call a: Interpreter::execute of behaviour row a (in a tree, b: the recipe a hand-back writes)
     Ret,          // ret
     // Path code only (section 12): a tree's code, never a unit's.
     GuardFlags,   // gflags a,b,r: (state flags of behaviour row a) & b == r
@@ -55,8 +56,9 @@ enum class Op : std::uint8_t {
     GuardList,    // glist a: the delayed list == the tree's constant list a
     GuardLimit,   // glimit r: the loop limit >= r
     OnFail,       // onfail a: a failing guard from here leaves through exit a
-    StackPop,     // spop: pop the stack's top (known) and count the pop
-    Exit,         // exit a: back to the generic code at exit a's position
+    StackPop,     // spop: count a pop of the stack's top (known; the stack itself is written by recipes)
+    Exit,         // exit a: back to the generic code at exit a's position, after its recipe
+    Put,          // put a: write the tree's recipe a, held-back scheduler writes (section 14)
 };
 
 struct Instr {
@@ -128,7 +130,9 @@ inline constexpr std::array<std::string_view, RefusalCount> RefusalNames = {
 };
 
 // Lowers the root script `root`, a live graph (kind Graph, no USEFUNCTION),
-// at its current structure version.
-std::variant<Unit, Refusal> lower(const program::Module& m, program::BehaviorId root);
+// at its current structure version. `values` answers which calls are local
+// (lean::local_block reads Op's operation from the store) and gives the
+// delayed lists the closed graphs go by.
+std::variant<Unit, Refusal> lower(const program::Module& m, const value::Values& values, program::BehaviorId root);
 
 }  // namespace reck2::lean

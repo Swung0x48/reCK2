@@ -186,7 +186,7 @@ private:
     std::int32_t timed_call(interp::BlockContext& ctx);
     std::int32_t on_call(interp::BlockContext& ctx);
     void check_signature(const Call& c, program::BehaviorId block);
-    void log_point(const char* what, program::BehaviorId block);
+    void log_point(const char* what, program::BehaviorId block, bool complete);
     bool count_paths(const Record& r, const lean::Counts& before);
     // judge.cpp: a judged record's slots by class, its violations, the accesses.
     struct Verdict {
@@ -245,6 +245,7 @@ private:
     vm::Vm& vm_;  // real_'s
     std::ostream* log_;  // the safe-point log (Options::log), or none
     bool tier1_;         // Options::tier1
+    bool derive_;        // tier 1 and no time table: the judge runs (Summary::judge_off)
     std::ostream* paths_;  // the path listing (Options::paths), or none
     interp::KernelFn kernel_;
     Hosts hosts_;

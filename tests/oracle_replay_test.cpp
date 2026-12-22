@@ -26,7 +26,9 @@
 // from the first in one link start, the script's input), a result the second
 // tree has not seen (the polling block's output fires), a frame on the branch
 // continued there, and the first entry state again. The four records on
-// paths throughout go before the frame-diff judge (C5).
+// paths throughout go before the frame-diff judge (C5); the second block's
+// local parameter, which its call in record 5 writes, is in that call's
+// reach there and outside every reach in the other three.
 
 #include <array>
 #include <cstddef>
@@ -267,11 +269,15 @@ int main(int argc, char** argv) {
                   const Sizes sizes{{{7, 3, 20}, 2}, {{8, 3, 19}, 1}, {{8, 6, 16}, 1}};
                   RECK2_CHECK(t, j.executions == 4 && j.sizes == sizes);
                   RECK2_CHECK(t, j.exact_wrong == 0 && j.rest_changed == 0 && j.outside == 0 && j.not_derived == 0);
-                  // Store's ACTIVE set at the end of record 7, where Store does not run.
-                  const S f =
-                      run(with("p\t5\t01002000\nend\t0\nfinal", "p\t5\t01002000\np\t8\t01000000\nend\t0\nfinal", paths),
-                          {true});
+                  RECK2_CHECK(t, j.params_may == 1 && j.params_may_changed == 1 && j.params_rest == 3 &&
+                                     j.params_rest_changed == 0);
+                  // At the end of record 7, where Store does not run: Store's
+                  // ACTIVE set; Store's local parameter changed.
+                  const std::string end = "p\t5\t01002000\nend\t0\nfinal";
+                  const S f = run(with(end, "p\t5\t01002000\np\t8\t01000000\nend\t0\nfinal", paths), {true});
                   RECK2_CHECK(t, f.judged.count(0) == 1 && f.judged.at(0).rest_changed == 1 && !f.ok());
+                  const S g = run(with(end, "p\t5\t01002000\np\t10\t0000000006000000\nend\t0\nfinal", paths), {true});
+                  RECK2_CHECK(t, g.judged.count(0) == 1 && g.judged.at(0).params_rest_changed == 1 && !g.ok());
               });
 
     return suite.finish();
