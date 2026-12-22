@@ -8,7 +8,7 @@
 | `tas-studio/` | 对无头 TAS 播放器的补丁（`engine/host`） | BallanceTASStudio `12d05b1` |
 | `tools/` | 读量出来的结果 | — |
 
-两份同名的补丁要一起用。`ck2/` 单独也能打在上面那个 BallanceMMO 提交上（只查过能打上，没有单独编过），但没有宿主去开它。
+两份同名的补丁要一起用。
 
 ## 构建
 
