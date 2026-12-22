@@ -70,16 +70,30 @@ experiments/      在 Ballanced / BallanceMMO 上做的原型和测量脚本，�
 
 `experiments/scripts` 里的脚本带着写死的本机路径，换机器要改了才能跑。运行输出、二进制和公测录像不在仓库里。
 
+## 致谢
+
+reCK2 建立在 [doyaGu](https://github.com/doyaGu) 对 Virtools 和 Ballance 的重建工作上，没有这些项目就没有它。用到的有：
+
+- [Ballanced](https://github.com/doyaGu/Ballanced)（MIT）：能跑起来的 Ballance，轨迹都从它的引擎里录。
+- [CK2](https://github.com/doyaGu/CK2)（Apache-2.0）：行为引擎的源码级重建。CK 的规则以它为准，CK API 层直接用它的头文件。
+- [CKBuildingBlocks](https://github.com/doyaGu/CKBuildingBlocks)（Apache-2.0）：积木块。源码直接编进来跑。
+- [VxMath](https://github.com/doyaGu/VxMath)（Apache-2.0）：数学库，直接编进来用。
+- [CKParameterOperations](https://github.com/doyaGu/CKParameterOperations)（Apache-2.0）：标准参数运算，直接编进来用。
+- [CKRenderEngine](https://github.com/doyaGu/CKRenderEngine)（Apache-2.0）：实体变换和包围盒的规则来自它。
+- [SdlInputManager](https://github.com/doyaGu/SdlInputManager)（没有许可证文件，代码不编进来）：输入管理器，按键参数类型的登记以它为准。
+
+以上按固定提交在构建时拉取或只用来对照，不拷进仓库；其中几个取自 [Swung0x48](https://github.com/Swung0x48) 的 fork。
+
+也感谢 [Bochs](https://github.com/bochs-emu/Bochs) 和 John R. Hauser 的 Berkeley SoftFloat：x87 超越函数来自它们。
+
 ## 相关项目和许可
 
-- [Ballanced](https://github.com/doyaGu/Ballanced)（MIT）及其 CK2、BuildingBlocks（Apache-2.0）：现有的 CK2 源码级重建。`experiments/patches` 里对它们的补丁含有它们的源码片段，按各自的许可使用。
 - [BallanceMMO](https://github.com/Swung0x48/BallanceMMO)（BSD-3-Clause）。
 - [BallanceModLoaderPlus](https://github.com/doyaGu/BallanceModLoaderPlus)：mod 加载器，新的 CK / BML SDK 要对接它。
 - [libnmo](https://github.com/doyaGu/libnmo)（MIT）：`.nmo` 文件读写，计划用作文件前端。
-- [SdlInputManager](https://github.com/doyaGu/SdlInputManager)：Ballanced 的输入管理器，`RECK2_CK` 构建的外部输入（按固定提交拉取）。没有许可证文件。它的代码一行都不编进来、不拷进仓库；Key Event 读的 Keyboard Key 参数类型由它登记，以后只照这个事实写一行登记。
 - [ballance-tas](https://github.com/bzy-nya/ballance-tas)：没有许可证文件。这里只记录从它的文档和结构读到的事实，没有使用它的代码。
 
 本仓库自己的内容按 BSD 3-Clause 许可，见 [`LICENSE`](LICENSE)。例外：
 
-- `experiments/patches` 里来自其它项目的源码片段仍按它们各自的许可。
+- `experiments/patches` 里的补丁含有 Ballanced 及其 CK2、BuildingBlocks 等项目的源码片段，仍按它们各自的许可。
 - `third_party/bochs-fpu/bochs/` 是 [Bochs](https://github.com/bochs-emu/Bochs) 的 x87 超越函数文件，逐字节不改，每个文件按它自己的条款：SoftFloat Release 2b 条款、Berkeley SoftFloat 3e 的 BSD-3、LGPL 2 或更新版本；编出的共享库 `reck2_bochs_fpu` 整体按 LGPL 2.1 或更新版本。见那里的 [`README.md`](third_party/bochs-fpu/README.md) 和 `UPSTREAM`。
