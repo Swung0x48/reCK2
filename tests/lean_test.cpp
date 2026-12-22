@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <functional>
 #include <map>
 #include <memory>
@@ -668,6 +669,41 @@ int main() {
         RECK2_CHECK(t, c.taken_out == 1);
         w.frame(5);
         RECK2_CHECK(t, c.on_the_spot == 1 && w.cache.compiles() == 3);
+    });
+
+    suite.run("every program fact in the records, changed alone, takes the code out", [&small](reck2::test::Suite& t) {
+        const auto swapped = [](auto& list) { std::swap(list.at(0), list.at(1)); };
+        // Each keeps the others as they are; A is the script's child 0.
+        const std::pair<const char*, std::function<void(World&, BehaviorId a)>> edits[] = {
+            {"how it runs", [](World& w, BehaviorId) { w.m.behavior_mut(w.script)->flags |= bf::UseFunction; }},
+            {"priority", [](World& w, BehaviorId a) { w.m.behavior_mut(a)->priority = 7; }},
+            {"function", [](World& w, BehaviorId a) { w.m.behavior_mut(a)->function = Kernel{w.toy, 0}; }},
+            {"outputs", [&](World& w, BehaviorId a) { swapped(w.m.behavior_mut(a)->outputs); }},
+            {"a graph's links", [&](World& w, BehaviorId) { swapped(w.m.behavior_mut(w.script)->links); }},
+            {"children", [&](World& w, BehaviorId) { swapped(w.m.behavior_mut(w.script)->children); }},
+            {"IO direction", [](World& w, BehaviorId a) { w.m.io_mut(w.in(a))->object_flags ^= object_flags::IoTypeMask; }},
+            {"IO owner", [](World& w, BehaviorId a) { w.m.io_mut(w.in(a))->owner = w.script; }},
+            {"an IO's links", [&](World& w, BehaviorId a) { swapped(w.m.io_mut(w.out(a))->links); }},
+            {"delay", [](World& w, BehaviorId a) { w.m.link_mut(w.m.io(w.out(a))->links[0])->initial_delay = 1; }},
+            {"start", [](World& w, BehaviorId a) { w.m.link_mut(w.m.io(w.out(a))->links[0])->start = w.m.behavior(a)->outputs[1]; }},
+            {"end", [](World& w, BehaviorId a) { w.m.link_mut(w.m.io(w.out(a))->links[0])->end = w.in(a); }},
+        };
+        for (const auto& [name, edit] : edits) {
+            World w;
+            const BehaviorId a = small(w);
+            w.m.add_output(a, "Second");
+            w.lean.emplace(w.interp, w.cache);
+            w.lean->set_check(true);
+            w.start();
+            w.interp.prepare({&w.script, 1});
+            edit(w, a);
+            w.store.sync(w.m);
+            const bool told = w.lean->counts().taken_out == 1;
+            w.frame(0);
+            if (!RECK2_CHECK(t, told && w.lean->counts().disagreements == 0))
+                std::printf("  %s: told %d, disagreements %d\n", name, told,
+                            static_cast<int>(w.lean->counts().disagreements));
+        }
     });
 
     suite.run("an optimised entry that leaves goes on in the generic code of the same place", [&small](reck2::test::Suite& t) {

@@ -31,6 +31,11 @@ std::int32_t Driver::execute_graph(BehaviorRecord& graph) {
         ++counts_.on_the_spot;
         instance = &install(graph, {});
     }
+    if (check_) {
+        if (instance->records.behaviors[0] != &graph)
+            ++counts_.disagreements;
+        check(*instance);
+    }
     executor_.start(*instance, graph);
     while (!executor_.run(base))
         go_on();

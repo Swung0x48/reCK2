@@ -2,10 +2,11 @@
 
 // One VM (docs/impl/n1-handles.md H1, H4, H10; n3-compile.md C2): the module
 // every root's entries live in, their state, the type and kernel registries,
-// one interpreter, the compiled code with the driver that runs the graphs in it,
-// the behaviour manager, and the object table that finds an entry by its CK_ID. Whoever drives the VM
-// (the oracle replay, the handle layer's reck2::ck::Context) uses these
-// members directly; there is one of each per VM and nothing global.
+// one interpreter, the compiled code with the driver that runs the graphs in
+// it, the behaviour manager, and the object table that finds an entry by its
+// CK_ID. Whoever drives the VM (the oracle replay, the handle layer's
+// reck2::ck::Context) uses these members directly; there is one of each per
+// VM and nothing global.
 
 #include <cstdint>
 #include <map>

@@ -18,9 +18,10 @@
 // turns them back, by installing. The Execute then goes on in code of the
 // graph as it is now, at the same place.
 //
-// The check mode, for tests: before and after every call the instance is
-// compared with a new reading of its graph, and at the start of every
-// outermost Execute the store with the module. A difference is one nobody
+// The check mode, for tests: at the start of every Execute from outside and
+// before and after every call the instance is compared with a new reading of
+// its graph, and at the start of every outermost Execute the store with the
+// module. A difference is one nobody
 // notified, and is counted.
 
 #include <cstdint>
