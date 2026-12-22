@@ -1,0 +1,21 @@
+# What `--unwatched none` may change beyond state_exceptions.txt: no particle is made, so none of their random numbers
+# is drawn. What is left that uses those numbers is the music and the thunder. The three explosion scripts have
+# generators of their own (not with --tas-orig-random, which is why the host refuses the two together).
+
+particles\..*  \(Particle Systems\) <  no particles
+callbacks\.post callback .*  ^3D Entity (Ball_Particle_Frame|P[CS]_.*Flame|P_Extra_Life_Particle|P_Extra_Point_(Ball_Hit)?Frame|P_Modul_18_Particle)  a system that ends takes its callback back
+
+# A particle block switched off ends at once, not when its last particle is dead; then its script sleeps.
+behaviours\.flags  ^Behavior (\w+ Particle System\(Particle Systems\) < |SphericalParticleSystem\(Particle Systems\) < )?(P_Extra_Point_(Ball_Hit)?Frame\d+|BallParticle_Frame) script  ends earlier
+behaviour_manager\.in blocks  ^Behavior (\w+ Particle System\(Particle Systems\) < |SphericalParticleSystem\(Particle Systems\) < )?(P_Extra_Point_(Ball_Hit)?Frame\d+|BallParticle_Frame) script  ends earlier
+behaviour_manager\.(in objects|next frame)  ^3D Entity (P_Extra_Point_(Ball_Hit)?Frame\d+|P_Extra_Life_Particle_\w+|Ball_Particle_Frame)  its script ended earlier
+scenes\.flags in scene \d+  ^Behavior (P_Extra_Point_(Ball_Hit)?Frame\d+|BallParticle_Frame) script  its script ended earlier
+
+# The next random numbers of the game.
+rand\..*  .*  fewer were drawn
+(behaviours|behaviour_manager|parameters|links)\..*  < Music_(Atmo|Theme) < Music_Manager  which piece of music is next, and when
+sound\.(sound|source|times)  ^Wave Sound Music_(Atmo|Theme)_  the same
+(behaviours|behaviour_manager|parameters|links|objects)\..*  < Gameplay_Blitz  when it thunders
+(entities\.moveable flags|objects\.flags and class)  ^(Target Light Light_Blitz|3D Object SkyLayer)  whether the thunder's light and sky show
+render\.node.*  .*  the thunder's light and sky were shown at another time, last shown is last in the list
+entities\.node index  .  the same list
