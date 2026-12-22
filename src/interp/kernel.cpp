@@ -13,16 +13,11 @@ void KernelRegistry::add_host(std::uint32_t host, KernelFn fn) {
         by_host_[host] = std::move(fn);
 }
 
-const KernelFn* KernelRegistry::find(const program::Module& m, program::Kernel k) const {
-    if (k.host != 0) {
-        const auto it = by_host_.find(k.host);
-        return it == by_host_.end() || !it->second ? nullptr : &it->second;
-    }
+const KernelFn* KernelRegistry::slot(const program::Module& m, program::Kernel k) {
+    if (k.host != 0)
+        return &by_host_[k.host];
     const program::Prototype* p = m.prototype(k.prototype);
-    if (!p)
-        return nullptr;
-    const auto it = by_prototype_.find({p->guid.d1, p->guid.d2, p->version});
-    return it == by_prototype_.end() || !it->second ? nullptr : &it->second;
+    return p ? &by_prototype_[{p->guid.d1, p->guid.d2, p->version}] : &none_;
 }
 
 }  // namespace reck2::interp

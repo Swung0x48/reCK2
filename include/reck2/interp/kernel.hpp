@@ -45,16 +45,18 @@ public:
     // under the same rules.
     void add_host(std::uint32_t host, KernelFn fn);
 
-    // The function a program::Kernel names: a host number other than 0 names
-    // the host function (it wins over a prototype the same Kernel also names);
-    // otherwise the prototype import names the function registered for its
-    // GUID and version. nullptr when nothing (or an empty function) is
-    // registered, which the scheduler treats as CK's block without a function.
-    // The address holds for the life of the registry; a replacement goes there
-    // too.
-    const KernelFn* find(const program::Module& m, program::Kernel k) const;
+    // The place of the function a program::Kernel names, made when there is
+    // none: a host number other than 0 names the host function (it wins over a
+    // prototype the same Kernel also names); otherwise the prototype import
+    // names the function registered for its GUID and version. Empty while
+    // nothing is registered, which the scheduler treats as CK's block without
+    // a function, and for a Kernel that names nothing. Never nullptr; the
+    // address holds for the life of the registry, and a later registration
+    // goes there.
+    const KernelFn* slot(const program::Module& m, program::Kernel k);
 
 private:
+    KernelFn none_;
     std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>, KernelFn> by_prototype_;
     std::map<std::uint32_t, KernelFn> by_host_;
 };

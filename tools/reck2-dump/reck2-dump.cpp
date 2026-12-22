@@ -4,8 +4,7 @@
 //   reck2-dump [--lean] <file>
 //
 // With --lean it prints, instead of the module, the lean code of every root
-// graph (docs/spec/lean-code.md section 9), by entry number, or why lowering
-// refused it.
+// graph (docs/spec/lean-code.md section 9), by entry number.
 //
 // Exit code 0 on success, 1 on a bad command line, 2 when the file cannot be
 // read or does not decode.
@@ -19,42 +18,32 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <variant>
 #include <vector>
 
 #include "reck2/codec/binary.hpp"
 #include "reck2/codec/text.hpp"
-#include "reck2/lean/text.hpp"
-#include "reck2/lean/unit.hpp"
-#include "reck2/program/flags.hpp"
+#include "reck2/lean/code.hpp"
+#include "reck2/lean/source.hpp"
+#include "reck2/program/program.hpp"
 #include "reck2/state/store.hpp"
-#include "reck2/value/types.hpp"
-#include "reck2/value/values.hpp"
 
 namespace {
 
 // The lean code of every root graph: a live behaviour without a live parent
-// that Execute runs as a graph (kind Graph, no USEFUNCTION). A program file
-// has no state: an Op block's operation cannot be told, so its calls show as
-// opaque (lean-code.md section 11).
+// that Execute runs as a graph. The store is only the form the front end
+// reads the program in.
 std::string lean_text(const reck2::program::Module& m) {
     using namespace reck2::program;
     reck2::state::Store store;
-    const reck2::value::TypeRegistry types;
-    const reck2::value::Values values(m, store, types);
+    store.sync(m);
     std::string text;
     for (std::uint32_t n = 0; n < m.entry_count(); ++n) {
         const BehaviorId b = m.as_behavior(m.entry(n));
-        const Behavior* beh = m.behavior(b);
-        if (!beh || m.behavior(beh->parent) || beh->kind != BehaviorKind::Graph ||
-            (beh->flags & behavior_flags::UseFunction) != 0)
+        reck2::state::BehaviorRecord* graph = store.behavior(b);
+        if (!graph || graph->runs != reck2::state::Runs::Graph || m.behavior(m.behavior(b)->parent))
             continue;
-        const std::variant<reck2::lean::Unit, reck2::lean::Refusal> lowered = reck2::lean::lower(m, values, b);
-        if (const auto* unit = std::get_if<reck2::lean::Unit>(&lowered))
-            text += reck2::lean::dump(m, *unit);
-        else if (const auto* refusal = std::get_if<reck2::lean::Refusal>(&lowered))
-            text += "refused %" + std::to_string(n) + ": " +
-                    std::string(reck2::lean::RefusalNames[static_cast<std::size_t>(*refusal)]) + "\n";
+        const reck2::lean::Reading r = reck2::lean::read(m, *graph, {}, {});
+        text += reck2::lean::dump(m, r, reck2::lean::compile(r.source));
     }
     return text;
 }

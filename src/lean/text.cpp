@@ -1,12 +1,12 @@
-#include "reck2/lean/text.hpp"
-
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
 
+#include "reck2/lean/code.hpp"
 #include "reck2/program/flags.hpp"
+#include "reck2/program/program.hpp"
 #include "reck2/state/store.hpp"
 
 namespace reck2::lean {
@@ -18,7 +18,7 @@ namespace lf = state::link_old_flags;
 
 // Which operands an instruction prints, in order.
 enum class Form : std::uint8_t {
-    None, Reg, Beh, BehFlags, RegBehFlags, Io, RegIo, LinkBits, Link, Pos, RegPos,
+    None, Reg, Beh, BehFlags, RegBehFlags, Io, RegIo, LinkBits, Link, Pos, RegPos, Insert, Graph,
 };
 
 struct OpText {
@@ -27,7 +27,8 @@ struct OpText {
 };
 
 // By Op, in its order.
-constexpr std::array<OpText, 20> OpTexts = {{
+constexpr std::array<OpText, 22> OpTexts = {{
+    {"stop", Form::None},
     {"ftst", Form::RegBehFlags},
     {"fset", Form::BehFlags},
     {"fclr", Form::BehFlags},
@@ -41,12 +42,13 @@ constexpr std::array<OpText, 20> OpTexts = {{
     {"dany", Form::Reg},
     {"sclear", Form::None},
     {"push", Form::Beh},
-    {"insert", Form::Beh},
+    {"insert", Form::Insert},
     {"pop", Form::Pos},
     {"br", Form::Pos},
     {"brt", Form::RegPos},
     {"brf", Form::RegPos},
-    {"call", Form::Beh},
+    {"callb", Form::Beh},
+    {"callg", Form::Graph},
     {"ret", Form::None},
 }};
 static_assert(OpTexts.size() == static_cast<std::size_t>(Op::Ret) + 1);
@@ -136,50 +138,56 @@ std::string operands(const Instr& in) {
         return a;
     case Form::RegPos:
         return reg(in.r) + "," + a;
+    case Form::Insert:
+        return "b" + a + ",priority " + std::to_string(static_cast<std::int32_t>(in.b));
+    case Form::Graph:
+        return "b" + a + ",proc " + std::to_string(in.b);
     }
     return "";
 }
 
 }  // namespace
 
-std::string dump(const program::Module& m, const Unit& u) {
-    std::string s = "unit %" + std::to_string(u.root.index) + " version " + std::to_string(u.version) + "\n";
-    s += "behaviors\n";
-    for (std::size_t i = 0; i < u.behaviors.size(); ++i) {
-        const program::Behavior* b = m.behavior(u.behaviors[i].id);
-        s += "  b" + std::to_string(i) + " %" + std::to_string(u.behaviors[i].id.index) + " " +
-             (b ? quoted(b->name) : "stale") + " priority " + std::to_string(u.behaviors[i].priority) + "\n";
+std::string dump(const program::Module& m, const Reading& graph, const Code& code) {
+    const Source& source = graph.source;
+    const auto io = [](std::uint32_t n) { return n == None ? std::string("none") : "io" + std::to_string(n); };
+    std::string s = "code of %" + std::to_string(graph.records.behaviors[0]->id.index) + "\nbehaviors\n";
+    for (std::size_t i = 0; i < source.behaviors.size(); ++i) {
+        const program::BehaviorId id = graph.records.behaviors[i]->id;
+        s += "  b" + std::to_string(i) + " %" + std::to_string(id.index) + " " + quoted(m.behavior(id)->name) +
+             " priority " + std::to_string(source.behaviors[i].priority) + "\n";
     }
     s += "ios\n";
-    for (std::size_t i = 0; i < u.ios.size(); ++i) {
-        const program::Io* io = m.io(u.ios[i].id);
-        s += "  io" + std::to_string(i) + " %" + std::to_string(u.ios[i].id.index) + " " +
-             (io ? quoted(io->name) + " of %" + std::to_string(io->owner.index) : "stale") + "\n";
+    for (std::size_t i = 0; i < source.ios.size(); ++i) {
+        const std::uint32_t owner = source.ios[i].owner;
+        s += "  io" + std::to_string(i) + (source.ios[i].input ? " in" : " out") + " of " +
+             (owner == None ? "none" : "b" + std::to_string(owner)) + "\n";
     }
     s += "links\n";
-    for (std::size_t i = 0; i < u.links.size(); ++i)
-        s += "  l" + std::to_string(i) + " %" + std::to_string(u.links[i].id.index) + " delay " +
-             std::to_string(u.links[i].initial_delay) + "\n";
-    for (const Procedure& p : u.procedures) {
-        s += "proc b" + std::to_string(p.graph) + " registers " + std::to_string(p.registers) + (p.closed ? " closed" : "") +
-             "\n";
-        const std::uint32_t end = &p == &u.procedures.back() ? static_cast<std::uint32_t>(u.code.size())
-                                                              : (&p + 1)->scan;
-        for (std::uint32_t pos = p.scan; pos < end; ++pos) {
-            if (pos == p.scan)
-                s += "scan:\n";
-            if (pos == p.tail)
-                s += "tail:\n";
-            for (const SubLabel& sub : p.subs)
-                if (sub.pos == pos)
-                    s += "at b" + std::to_string(sub.row) + (sub.local ? " local" : "") + ":\n";
-            const Instr& in = u.code[pos];
-            const std::string number = std::to_string(pos);
-            s += std::string(number.size() < 6 ? 6 - number.size() : 0, ' ') + number + "  " +
-                 std::string(OpTexts[static_cast<std::size_t>(in.op)].name);
-            const std::string ops = operands(in);
-            s += (ops.empty() ? "" : " ") + ops + "\n";
+    for (std::size_t i = 0; i < source.links.size(); ++i)
+        s += "  l" + std::to_string(i) + " " + io(source.links[i].start) + " -> " + io(source.links[i].end) + " delay " +
+             std::to_string(source.links[i].delay) + "\n";
+    std::size_t next = 0;  // the procedure whose code comes next
+    const Procedure* p = nullptr;
+    for (std::uint32_t pos = 0; pos < code.code.size(); ++pos) {
+        if (next < code.procedures.size() && pos == code.procedures[next].scan) {
+            p = &code.procedures[next];
+            s += "proc " + std::to_string(next++) + " b" + std::to_string(p->graph) + "\nscan:\n";
         }
+        if (p && pos == p->loop)
+            s += "loop:\n";
+        if (p && pos == p->tail)
+            s += "tail:\n";
+        if (p)
+            for (const Procedure::Sub& sub : p->subs)
+                if (sub.pos == pos)
+                    s += "at b" + std::to_string(sub.behavior) + ":\n";
+        const Instr& in = code.code[pos];
+        const std::string number = std::to_string(pos);
+        s += std::string(number.size() < 6 ? 6 - number.size() : 0, ' ') + number + "  " +
+             std::string(OpTexts[static_cast<std::size_t>(in.op)].name);
+        const std::string ops = operands(in);
+        s += (ops.empty() ? "" : " ") + ops + "\n";
     }
     return s;
 }

@@ -50,7 +50,6 @@ std::string format_times(const Summary& s) {
         total.calls += r.calls;
         total.total_ns += r.total_ns;
         total.calls_ns += r.calls_ns;
-        total.lowering_ns += r.lowering_ns;
     }
     // By scheduling time, largest first; the root number breaks ties.
     std::stable_sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) {
@@ -60,20 +59,19 @@ std::string format_times(const Summary& s) {
     std::string out;
     char buf[256];
     std::snprintf(buf, sizeof buf,
-                  "# time: tier %d; one clock read %.1f ns, smallest step %lld ns; two reads per execution and two "
-                  "per block call, not subtracted; lowering (tier 1) is timed before the execution, not in total\n",
-                  s.lean ? 1 : 0, s.times->read_ns, static_cast<long long>(s.times->step_ns));
+                  "# time: %s; one clock read %.1f ns, smallest step %lld ns; two reads per execution and two "
+                  "per block call, not subtracted\n",
+                  s.lean ? "lean code" : "reference interpreter", s.times->read_ns, static_cast<long long>(s.times->step_ns));
     out += buf;
-    out += "root\texecutions\tcalls\ttotal_us\tcalls_us\tscheduling_us\ttotal_us_per_exec\tscheduling_us_per_exec\tlowering_us\t"
-           "name\n";
+    out += "root\texecutions\tcalls\ttotal_us\tcalls_us\tscheduling_us\ttotal_us_per_exec\tscheduling_us_per_exec\tname\n";
     const auto row = [&out, &buf](const std::string& root, const Root& r) {
         const double per = r.executions ? 1000.0 * static_cast<double>(r.executions) : 1.0;
         const std::int64_t sched = r.total_ns - r.calls_ns;
-        std::snprintf(buf, sizeof buf, "%s\t%llu\t%llu\t%.1f\t%.1f\t%.1f\t%.3f\t%.3f\t%.1f\t", root.c_str(),
+        std::snprintf(buf, sizeof buf, "%s\t%llu\t%llu\t%.1f\t%.1f\t%.1f\t%.3f\t%.3f\t", root.c_str(),
                       static_cast<unsigned long long>(r.executions), static_cast<unsigned long long>(r.calls),
                       static_cast<double>(r.total_ns) / 1000.0, static_cast<double>(r.calls_ns) / 1000.0,
                       static_cast<double>(sched) / 1000.0, static_cast<double>(r.total_ns) / per,
-                      static_cast<double>(sched) / per, static_cast<double>(r.lowering_ns) / 1000.0);
+                      static_cast<double>(sched) / per);
         out += buf;
         out += r.name;
         out += '\n';
@@ -81,6 +79,14 @@ std::string format_times(const Summary& s) {
     for (const auto& [n, r] : rows)
         row(std::to_string(n), *r);
     row("total", total);
+    const Times& t = *s.times;
+    std::snprintf(buf, sizeof buf,
+                  "# compiling every root at its structure blocks: %llu times, %llu instructions, %llu new codes; %.1f us "
+                  "with an empty cache, %.1f us with a filled one; linking, which is run time: %.1f us\n",
+                  static_cast<unsigned long long>(t.instances), static_cast<unsigned long long>(t.instructions),
+                  static_cast<unsigned long long>(t.compiled), static_cast<double>(t.empty_cache_ns) / 1000.0,
+                  static_cast<double>(t.filled_cache_ns) / 1000.0, static_cast<double>(t.link_ns) / 1000.0);
+    out += buf;
     return out;
 }
 

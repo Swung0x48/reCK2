@@ -10,12 +10,14 @@
 // whose function is another one (a host function, one a load callback put in)
 // makes an opaque call, as does a block of a prototype version without a row.
 //
-// The read side (C6): a call that reaches an operation function reading
-// behaviour or script state is opaque too, whatever its row (the operation
-// table, reads_script_state): with the scheduler's writes deferred, such a
-// function could read a value the store does not hold yet. So is one that
-// reaches an operation, or reads through an input parameter, of another root:
-// an edit there would not raise this root's version.
+// The read side: a call that reaches an operation function reading behaviour
+// or script state is opaque too, whatever its row (the operation table,
+// reads_script_state). So is one that reaches an operation, or reads through
+// an input parameter, of another root: a local call stays within its script.
+//
+// The replay's check uses the table now; compiled code does not, since generic
+// code assumes nothing of any call. It is the start of the block table
+// (script-goal.md, step 4).
 
 #include <cstdint>
 #include <optional>
@@ -47,8 +49,8 @@ std::span<const Signature> signatures();
 // GUID gives. The call is local when local_block says so too.
 const Signature* signature_of(const program::Module& m, program::BehaviorId block);
 
-// The operation table (C6): whether an operation function registered under
-// the operation GUID `operation` reads behaviour or script state.
+// The operation table: whether an operation function registered under the
+// operation GUID `operation` reads behaviour or script state.
 bool reads_script_state(program::Guid operation);
 
 // The operations a call of `block` reaches: the one its own function runs

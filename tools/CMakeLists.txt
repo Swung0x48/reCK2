@@ -15,7 +15,7 @@ set_tests_properties(reck2_dump PROPERTIES FIXTURES_REQUIRED reck2_example
 # The lean code of the same module's root graphs (docs/spec/lean-code.md).
 add_test(NAME reck2_dump_lean COMMAND reck2-dump --lean ${reck2_example_file})
 set_tests_properties(reck2_dump_lean PROPERTIES FIXTURES_REQUIRED reck2_example
-    PASS_REGULAR_EXPRESSION "unit %[0-9]+ version.*scan:.*call b[0-9]+.*tail:.*ret"
+    PASS_REGULAR_EXPRESSION "code of %[0-9]+.*scan:.*callb b[0-9]+.*tail:.*ret"
     FAIL_REGULAR_EXPRESSION "reck2-dump:")
 
 # The trace line reader, shared by the replay and reck2-proto-check.
@@ -39,35 +39,29 @@ endif()
 # library so that tests/oracle_replay_test.cpp can drive it.
 add_library(reck2_oracle_replay STATIC
     oracle-replay/frames.cpp
-    oracle-replay/judge.cpp
     oracle-replay/real.cpp
     oracle-replay/replay.cpp
     oracle-replay/structure.cpp
     oracle-replay/times.cpp
 )
 target_include_directories(reck2_oracle_replay PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/oracle-replay)
-target_link_libraries(reck2_oracle_replay PUBLIC reck2 reck2_trace_lines reck2_real_kernels PRIVATE reck2_warnings)
+target_link_libraries(reck2_oracle_replay PUBLIC reck2 reck2_trace_lines reck2_real_kernels
+    PRIVATE reck2_reference reck2_warnings)
 
 add_executable(reck2-oracle-replay oracle-replay/main.cpp)
 target_link_libraries(reck2-oracle-replay PRIVATE reck2_oracle_replay reck2_warnings)
 
-# The hand-written trace through the tool: three clean passes, or the refusal
-# in a build whose sort is not the original one.
+# The hand-written trace through the tool, as the product runs it: three clean
+# passes, or the refusal in a build whose sort is not the original one. The
+# check mode and the reference interpreter are oracle_replay_test's.
+if(RECK2_SORT STREQUAL "original")
+    set(reck2_expected
+        "lean: graph Executes: [1-9][0-9]* on lean code .*, 0 in the reference interpreter.*RESULT: ZERO-DIFFERENCES")
+else()
+    set(reck2_expected "RESULT: REFUSED")
+endif()
 add_test(NAME reck2_oracle_replay COMMAND reck2-oracle-replay ${PROJECT_SOURCE_DIR}/tests/data/toy.trace)
-if(RECK2_SORT STREQUAL "original")
-    set_tests_properties(reck2_oracle_replay PROPERTIES PASS_REGULAR_EXPRESSION "RESULT: ZERO-DIFFERENCES")
-else()
-    set_tests_properties(reck2_oracle_replay PROPERTIES PASS_REGULAR_EXPRESSION "RESULT: REFUSED")
-endif()
-
-# The same trace on tier 1 (lean code, docs/spec/lean-code.md).
-add_test(NAME reck2_oracle_replay_tier1 COMMAND reck2-oracle-replay --tier 1 ${PROJECT_SOURCE_DIR}/tests/data/toy.trace)
-if(RECK2_SORT STREQUAL "original")
-    set_tests_properties(reck2_oracle_replay_tier1 PROPERTIES PASS_REGULAR_EXPRESSION
-        "lean: graph Executes: [1-9][0-9]* on lean code.*RESULT: ZERO-DIFFERENCES")
-else()
-    set_tests_properties(reck2_oracle_replay_tier1 PROPERTIES PASS_REGULAR_EXPRESSION "RESULT: REFUSED")
-endif()
+set_tests_properties(reck2_oracle_replay PROPERTIES PASS_REGULAR_EXPRESSION "${reck2_expected}")
 
 # The time table (n3-compile.md CB) of the same trace: its shape, not its
 # numbers. The replay writes it; a second test reads it back.
@@ -79,7 +73,7 @@ if(RECK2_SORT STREQUAL "original")
         PASS_REGULAR_EXPRESSION "RESULT: ZERO-DIFFERENCES")
     add_test(NAME reck2_oracle_replay_time COMMAND ${CMAKE_COMMAND} -E cat ${reck2_toy_time})
     set_tests_properties(reck2_oracle_replay_time PROPERTIES FIXTURES_REQUIRED reck2_toy_time
-        PASS_REGULAR_EXPRESSION "^# time: tier 0[^\n]*\nroot\texecutions\tcalls\ttotal_us\tcalls_us\tscheduling_us[^\n]*\tlowering_us\tname\n([0-9]+\t[0-9]+\t[0-9]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[^\n]*\n)+total\t")
+        PASS_REGULAR_EXPRESSION "^# time: lean code[^\n]*\nroot\texecutions\tcalls\ttotal_us\tcalls_us\tscheduling_us[^\n]*\tname\n([0-9]+\t[0-9]+\t[0-9]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[-0-9.]+\t[^\n]*\n)+total\t[^\n]*\n# compiling every root at its structure blocks: [1-9]")
 endif()
 
 # Instances built from the compiled blocks' prototypes against their instances
@@ -155,3 +149,5 @@ if(RECK2_CK)
     set_tests_properties(reck2_oracle_replay_time_messages PROPERTIES PASS_REGULAR_EXPRESSION
         "real: \"Switch On Message\" [^\n]*: 1 replayed calls, 1 run real, 1 same, 0 different.*real: \"Delayer\" [^\n]*: 2 replayed calls, 2 run real, 2 same, 0 different.*took 2 call-time values[^\n]*2 outside every walk\\). 1 owners given last frame messages. 1 calls with a frame time of their own.*type index on 2 lines of registered types: 2 equal.*RESULT: ZERO-DIFFERENCES")
 endif()
+
+add_subdirectory(x87-kernels)

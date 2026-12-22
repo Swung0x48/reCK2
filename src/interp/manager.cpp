@@ -131,6 +131,7 @@ std::vector<BehaviorId> BehaviorManager::begin_pass(float delta) {
             if (interp_.apply_next_frame(list[i]))
                 acted.push_back(list[i]);
     }
+    interp_.prepare();
     object_ = 0;
     entered_ = false;
     return acted;

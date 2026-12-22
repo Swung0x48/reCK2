@@ -16,7 +16,7 @@
 //   reaches the closing mirror (the file agrees with itself);
 // - pass 2, per execution record: the store the previous records left plus
 //   the x lines must be CK's start state, with EXECUTEDLASTFRAME right before
-//   the x lines (the frame start); tier 0 executes the root once, every
+//   the x lines (the frame start); the root executes once, every
 //   block's kernel replaced by one that checks it is the block the record
 //   names next, writes that call's c lines and returns its return value; then
 //   the whole mirror must equal the start state plus x, every c and p.
@@ -39,11 +39,11 @@
 // the VM's behaviour manager (H10b): its next-frame table, object list,
 // activation pass and execution order must be the file's (frames.cpp).
 //
-// With tier 1 on (Options), every graph Executes on lean code
-// (docs/spec/lean-code.md; docs/impl/n3-compile.md C2) wherever lowering
-// takes its root; the comparison is the same.
+// The graphs run on the VM's lean driver (docs/spec/lean-code.md), or, when
+// Options asks for the reference run, in the reference interpreter; the
+// comparison is the same.
 //
-// In both tiers, every call a row of the signature table makes local
+// In both, every call a row of the signature table makes local
 // (lean::signature_of) has its c lines checked against the block's reach,
 // and the frame lines a call wrote are counted by whether it was local
 // (lean-code.md section 11, n3-compile.md C3).
@@ -67,33 +67,27 @@
 #include <utility>
 #include <vector>
 
-#include "reck2/lean/runner.hpp"
+#include "reck2/lean/driver.hpp"
 
 namespace reck2::oracle {
 
 struct Options {
-    // Graph Executes on tier 1 (the VM's lean::Runner), not tier 0 alone.
-    bool tier1 = false;
-    // The safe-point log (docs/spec/lean-code.md section 7): a line before
-    // every block call of a replayed record and one at its end, with a hash of
-    // the parameter values and the called block's own items, and one of the
-    // root's whole mirror ("-" before a local call, where tier 1 may hold
-    // writes back, n3-compile.md C6). Two runs that differ only in the tier
-    // must write the same lines.
+    // Run the graphs with the reference interpreter (reck2/reference) instead
+    // of the VM's lean driver: what the lean run is compared with, and timed
+    // against.
+    bool reference = false;
+    // The lean driver's check mode (lean::Driver::set_check): a change nobody
+    // notified makes the run fail.
+    bool check = false;
+    // The safe-point log: a line before every block call of a replayed record
+    // and one at its end, with a hash of the parameter values and the called
+    // block's own items, and one of the root's whole mirror. A lean and a
+    // reference run must write the same lines.
     std::ostream* log = nullptr;
-    // The time table (format_times, docs/impl/n3-compile.md CB): how long the
-    // script executions of pass 2 took, written here at the end. The report
-    // is the same with it or without, but for the judge, which does not run
-    // with it (its branch keeping would be timed; Summary::judge_off).
+    // The time tables (format_times): how long the script executions of pass 2
+    // took, and how long making the lean code of every root. The report is the
+    // same with it or without.
     std::ostream* time = nullptr;
-    // Tier 1 leaves every path run at one of its tests, in turn
-    // (lean::Runner::set_force_exits, n3-compile.md C4); with tier1 only.
-    bool force_exits = false;
-    // The path listing (Replayer::replay and list_paths, n3-compile.md C4, C5): a line per replayed
-    // record, whether every graph Execute in it ran on a path to its end and,
-    // when it did, what the judge counted; at the end a line per graph with
-    // trees; with tier1 only.
-    std::ostream* paths = nullptr;
 };
 
 // Why a call of a prototype with a real kernel keeps the replay kernel
@@ -136,11 +130,17 @@ struct Times {
         std::string name;  // the root line's
         std::uint64_t executions = 0, calls = 0;
         std::int64_t total_ns = 0, calls_ns = 0;
-        std::int64_t lowering_ns = 0;  // tier 1: bringing the root's lowering up to date, before the execution
     };
     std::map<int, Root> roots;  // by root number
     double read_ns = 0;         // one clock read, the mean over a run of reads before the replay
     std::int64_t step_ns = 0;   // the smallest nonzero difference of two reads in that run
+
+    // Compiling every root at its structure blocks, apart from any execution:
+    // reading the graph, looking its code up, compiling it when it is new;
+    // with a cache that began the trace empty, and once more with what is then
+    // in it. Linking the result is timed by itself.
+    std::uint64_t instances = 0, compiled = 0, instructions = 0;
+    std::int64_t empty_cache_ns = 0, filled_cache_ns = 0, link_ns = 0;
 };
 
 struct Summary {
@@ -416,41 +416,19 @@ struct Summary {
         std::uint64_t first_mirror_same = 0, first_mirror_differ = 0;
     } frames;
 
-    // Tier 1, when it was on: what the VM's lean::Runner counted.
+    // What ran the graphs: the lean driver's counts (none in a reference run),
+    // how many of its batch instances were made at structure blocks, the graph
+    // Executes on lean code, what its cache did, and the graph Executes the
+    // reference interpreter ran.
     std::optional<lean::Counts> lean;
-    // Paths (n3-compile.md C4), with tier 1 on: per root number, its replayed
-    // executions, those whose graph Executes all ran on a path to the end,
-    // and what the Runner counted during them; the distinct exits a forced
-    // exit left at, and the test exits there are, at the end.
-    struct RootPaths {
-        std::uint64_t executions = 0, on_paths = 0;
-        lean::Counts counts;
-    };
-    std::map<int, RootPaths> paths;
-    std::pair<std::uint64_t, std::uint64_t> forced_exits{0, 0};
-    // The frame-diff judge (n3-compile.md C5, judge.cpp), with tier 1 on: per
-    // root number, its executions that ran on paths throughout, judged (or
-    // not derived: a problem); their scheduler slots by class, summed, with
-    // the violations (an exact slot the record ends otherwise, a rest slot it
-    // changes, a derived slot not in the mirror); their parameter items; how
-    // many executions had each (exact, may, rest) count of slots; and the
-    // scheduler state accesses of tier 0 and of the paths.
-    struct Judged {
-        std::uint64_t executions = 0, not_derived = 0;
-        std::uint64_t exact = 0, may = 0, may_changed = 0, rest = 0;
-        std::uint64_t exact_wrong = 0, rest_changed = 0, outside = 0;
-        std::uint64_t params_may = 0, params_may_changed = 0, params_rest = 0, params_rest_changed = 0;
-        lean::Accesses tier0, path;
-        std::map<std::array<std::uint64_t, 3>, std::uint64_t> sizes;
-    };
-    std::map<int, Judged> judged;
-    bool judge_off = false;  // tier 1 with the time table: no judge
+    std::uint64_t made_at_blocks = 0, lean_executes = 0, compiles = 0, cache_hits = 0;
+    std::uint64_t reference_executes = 0;
 
-    // The time table (Options::time).
+    // The time tables (Options::time).
     std::optional<Times> times;
 
     // The signature check (docs/spec/lean-code.md section 11, n3-compile.md
-    // C3), in both tiers: per row of lean::signatures(), the local calls
+    // C3), in both runs: per row of lean::signatures(), the local calls
     // replayed, their c lines, and the c lines outside the block's reach
     // (lean::may_change; each a problem).
     struct Signed {
@@ -487,13 +465,13 @@ struct Summary {
 Summary replay(std::istream& in, const Options& options = {}, std::size_t max_listed = 20);
 
 // The summary as text, one fact per line, ending with a RESULT line. The
-// lines of tier 1 start with "lean:" and are there only when it was on; the
-// signature check's counts are lean: lines too, so a run with tier 1 off
-// gives the report it gave before the check existed.
+// lines about lean code and the signature check start with "lean:" and are
+// there only in a lean run; the others are the same in a reference run.
 std::string format(const Summary& s);
 
 // The time table (Summary::times): a line per executed root, sorted by
-// scheduling time, then a total line; empty when the replay did not time.
+// scheduling time, then a total line and one on making the lean code; empty
+// when the replay did not time.
 std::string format_times(const Summary& s);
 
 }  // namespace reck2::oracle

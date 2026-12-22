@@ -1,0 +1,1489 @@
+case order-by-priority
+ frame 1
+  run A[0] C[0] B[0] D[0]
+  flags S=tel A=el B=el C=el D=el
+  links L1=0/0t L2=0/0t L3=0/0t L4=0/0t
+  manager O
+  scene
+case order-same-priority
+ frame 1
+  run A[0] D[0] C[0] B[0]
+  flags S=atel A=ael B=ael C=ael D=ael
+  links L1=0/0t L2=0/0t L3=0/0t L4=0/0t
+  manager O
+  scene S
+ frame 2
+  run C[] B[] D[] A[] D[0] C[0] B[0]
+  flags S=atel A=ael B=ael C=ael D=ael
+  links L1=0/0 L2=0/0t L3=0/0t L4=0/0t
+  manager O
+  scene S
+case delayed-link
+ frame 1
+  run A[0]
+  flags S=atel A=ael B=l
+  links L1=0/0t L2=1/2dt
+  manager O
+  scene S
+ frame 2
+  run A[]
+  flags S=atel A=ael B=al
+  on B.in0
+  links L1=0/0 L2=0/2t
+  manager O
+  scene S
+ frame 3
+  run B[0] A[]
+  flags S=atel A=el B=el
+  links L1=0/0 L2=1/2dt
+  manager O
+  scene S
+ frame 4
+  flags S=atel A=l B=al
+  on B.in0
+  links L1=0/0 L2=0/2t
+  manager O
+  scene S
+ frame 5
+  run B[0]
+  flags S=tel A=l B=el
+  links L1=0/0 L2=0/2
+  manager O
+  scene
+case delayed-links-same-frame
+ frame 1
+  run A[0]
+  flags S=atel A=el B=l C=l
+  links L1=0/0t L2=1/2dt L3=1/2dt
+  manager O
+  scene S
+ frame 2
+  flags S=atel A=l B=al C=al
+  on B.in0 C.in0
+  links L1=0/0 L2=0/2t L3=0/2t
+  manager O
+  scene S
+ frame 3
+  run C[0] B[0]
+  flags S=tel A=l B=el C=el
+  links L1=0/0 L2=0/2 L3=0/2
+  manager O
+  scene
+case graph-in-graph
+ frame 1
+  run A[0] B[0]
+  flags S=tel G=el A=el B=el
+  links L1=0/0t L2=0/0t L3=0/0t L4=0/0t
+  manager O
+  scene
+ frame 2
+  flags S=tl G=l A=l B=l
+  links L1=0/0t L2=0/0t L3=0/0t L4=0/0t
+  manager O
+  scene
+case graph-ports
+ frame 1
+  run A[0] B[0] C[0]
+  flags S=atel A=el G=ael B=ael C=el
+  on G.in1
+  links L1=0/0t L2=0/0t L3=0/1t L4=0/0t L5=0/0 L6=0/0t L7=0/0 L8=0/0t L9=1/1
+  manager O
+  scene S
+ frame 2
+  run B[1]
+  flags S=atel A=l G=el B=el C=al
+  on C.in1
+  links L1=0/0 L2=0/0 L3=0/1 L4=0/0 L5=0/0t L6=0/0 L7=0/0t L8=0/0 L9=0/1t
+  manager O
+  scene S
+ frame 3
+  run C[1]
+  flags S=tel A=l G=l B=l C=el
+  links L1=0/0 L2=0/0 L3=0/1 L4=0/0 L5=0/0t L6=0/0 L7=0/0t L8=0/0 L9=0/1
+  manager O
+  scene
+ frame 4
+  flags S=tl A=l G=l B=l C=l
+  links L1=0/0 L2=0/0 L3=0/1 L4=0/0 L5=0/0t L6=0/0 L7=0/0t L8=0/0 L9=0/1
+  manager O
+  scene
+case loop-in-frame
+ frame 1
+  run A[0] B[0] A[0] B[0] A[0] C[0]
+  flags S=tel A=el B=el C=el
+  links L1=0/0t L2=0/0t L3=0/0t L4=0/0t
+  manager O
+  scene
+ frame 2
+  flags S=tl A=l B=l C=l
+  links L1=0/0t L2=0/0t L3=0/0t L4=0/0t
+  manager O
+  scene
+case input-left-on
+ frame 1
+  run A[0]
+  flags S=tel A=el
+  on A.in0
+  links L1=0/0t
+  manager O
+  scene
+ frame 2
+  flags S=tl A=l
+  on A.in0
+  links L1=0/0t
+  manager O
+  scene
+case no-function
+ frame 1
+  flags S=atel A=ael
+  on A.in0
+  links L1=0/0t
+  manager O
+  scene S
+ frame 2
+  flags S=atel A=ael
+  on A.in0
+  links L1=0/0
+  manager O
+  scene S
+case block-crashes
+ frame 1
+  run A[0] (message) B[0]
+  flags S=tel A=el B=el
+  links L1=0/0t L2=0/0t
+  manager O
+  scene
+ frame 2
+  flags S=tl A=l B=l
+  links L1=0/0t L2=0/0t
+  manager O
+  scene
+case objects-and-scripts
+ frame 1
+  run B[0] A[0] C[0] D[0]
+  flags S=atel A=ael T=atel B=ael U=atel C=ael V=atel D=ael
+  links L1=0/0t L2=0/0t L3=0/0t L4=0/0t
+  manager O P
+  scene S T U V
+ frame 2
+  run B[] A[] C[] D[]
+  flags S=atel A=ael T=atel B=ael U=atel C=ael V=atel D=ael
+  links L1=0/0 L2=0/0 L3=0/0 L4=0/0
+  manager O P
+  scene S T U V
+case cut-next-link
+ frame 1
+  run A[0] B[0]
+  flags S=tel A=el B=el
+  links L1=0/0t L2=0/0t
+  manager O
+  scene
+ frame 2
+  flags S=tl A=l B=l
+  links L1=0/0t L2=0/0t
+  manager O
+  scene
+case destroy-next-link
+ frame 1
+  run A[0] B[0]
+  flags S=tel A=el B=el
+  links L1=0/0t
+  manager O
+  scene
+ frame 2
+  flags S=tl A=l B=l
+  links L1=0/0t
+  manager O
+  scene
+case add-next-block
+ frame 1
+  run A[0] B[0]
+  flags S=tel A=el B=e C=l
+  links L1=0/0t L2=0/0t L3=0/0
+  manager O
+  scene
+ frame 2
+  run A[0] B[0] C[0]
+  flags S=tel A=el B=e C=el
+  links L1=0/0t L2=0/0t L3=0/0t
+  manager O
+  scene
+case add-active-block
+ frame 1
+  run C[0] A[0]
+  flags S=atel A=el B=a C=el
+  links L1=0/0t L2=0/0t
+  manager O
+  scene S
+ frame 2
+  run B[]
+  flags S=tel A=l B=e C=l
+  links L1=0/0 L2=0/0
+  manager O
+  scene
+case remove-waiting-block
+ frame 1
+  run A[0] C[0] B[0]
+  flags S=tel A=el B=el C=tel
+  links L1=0/0t L2=0/0t L3=0/0t
+  manager O
+  scene
+ frame 2
+  flags S=tl A=l B=l C=tl
+  links L1=0/0t L2=0/0t L3=0/0t
+  manager O
+  scene
+ frame 3
+  flags S=tl A=l B=l C=tl
+  links L1=0/0t L2=0/0t L3=0/0t
+  manager
+  scene
+case destroy-waiting-block
+ frame 1
+  run A[0] C[0] B[0]
+  flags S=tel A=el B=el
+  links L1=0/0t
+  manager O
+  scene
+ frame 2
+  flags S=tl A=l B=l
+  links L1=0/0t
+  manager O
+  scene
+ frame 3
+  flags S=tl A=l B=l
+  links L1=0/0t
+  manager
+  scene
+case remove-self
+ frame 1
+  run A[0] B[0]
+  flags S=tel A=atel B=el
+  links L1=0/0t L2=0/0t
+  manager O
+  scene
+ frame 2
+  flags S=tl A=atl B=l
+  links L1=0/0t L2=0/0t
+  manager O
+  scene
+ frame 3
+  flags S=tl A=atl B=l
+  links L1=0/0t L2=0/0t
+  manager
+  scene
+case destroy-self
+ frame 1
+  run A[0] B[0]
+  flags S=tel B=el
+  links L1=0/0t L2=0/0t
+  manager O
+  scene
+ frame 2
+  flags S=tl B=l
+  links L1=0/0t L2=0/0t
+  manager O
+  scene
+case remove-and-add-back
+ frame 1
+  run A[0] B[0] C[0]
+  flags S=tel A=el B=el C=el
+  links L1=0/0t L2=0/0t L3=0/0t
+  manager O
+  scene
+ frame 2
+  flags S=tl A=l B=l C=l
+  links L1=0/0t L2=0/0t L3=0/0t
+  manager O
+  scene
+case deactivate-waiting-block
+ frame 1
+  run A[0] C[0] B[0]
+  flags S=tel A=el C=el B=el
+  links L1=0/0t L2=0/0t L3=0/0t
+  manager O
+  scene
+ frame 2
+  flags S=tl A=l C=l B=l
+  links L1=0/0t L2=0/0t L3=0/0t
+  manager O
+  scene
+case link-to-another-block
+ frame 1
+  run A[0] C[0]
+  flags S=tel A=el B=l C=el
+  links L1=0/0t L2=0/0t
+  manager O
+  scene
+ frame 2
+  flags S=tl A=l B=l C=l
+  links L1=0/0t L2=0/0t
+  manager O
+  scene
+case link-from-another-block
+ frame 1
+  run A[0] C[0] B[0]
+  flags S=tel A=el B=el C=el
+  links L1=0/0t L2=0/0t L3=0/0t
+  manager O
+  scene
+ frame 2
+  flags S=tl A=l B=l C=l
+  links L1=0/0t L2=0/0t L3=0/0t
+  manager O
+  scene
+case priority-of-waiting-block
+ frame 1
+  run A[0] D[0] C[0] B[0]
+  flags S=atel A=el B=el C=ael D=ael
+  links L1=0/0t L2=0/0t L3=0/0t L4=0/0t
+  manager O
+  scene S
+ frame 2
+  run D[] C[]
+  flags S=atel A=l B=l C=ael D=ael
+  links L1=0/0 L2=0/0 L3=0/0 L4=0/0
+  manager O
+  scene S
+case delay-from-zero
+ frame 1
+  run A[0]
+  flags S=atel A=el B=l
+  links L1=0/0t L2=1/2dt
+  manager O
+  scene S
+ frame 2
+  flags S=atel A=l B=al
+  on B.in0
+  links L1=0/0 L2=0/2t
+  manager O
+  scene S
+ frame 3
+  run B[0]
+  flags S=tel A=l B=el
+  links L1=0/0 L2=0/2
+  manager O
+  scene
+case delay-to-zero-while-running
+ frame 1
+  run A[0]
+  flags S=atel A=ael B=l
+  links L1=0/0t L2=2/3dt
+  manager O
+  scene S
+ frame 2
+  run A[] B[0]
+  flags S=atel A=ael B=el
+  links L1=0/0 L2=1/0dt
+  manager O
+  scene S
+ frame 3
+  run A[]
+  flags S=atel A=ael B=al
+  on B.in0
+  links L1=0/0 L2=0/0t
+  manager O
+  scene S
+ frame 4
+  run B[0] A[] B[0]
+  flags S=atel A=ael B=el
+  links L1=0/0 L2=0/0t
+  manager O
+  scene S
+case count-changed-while-running
+ frame 1
+  run A[0]
+  flags S=atel A=ael B=l
+  links L1=0/0t L2=1/2dt
+  manager O
+  scene S
+ frame 2
+  run A[]
+  flags S=atel A=el B=l
+  links L1=0/0 L2=2/2dt
+  manager O
+  scene S
+ frame 3
+  flags S=atel A=l B=l
+  links L1=0/0 L2=1/2dt
+  manager O
+  scene S
+ frame 4
+  flags S=atel A=l B=al
+  on B.in0
+  links L1=0/0 L2=0/2t
+  manager O
+  scene S
+ frame 5
+  run B[0]
+  flags S=tel A=l B=el
+  links L1=0/0 L2=0/2
+  manager O
+  scene
+case cut-delayed-link
+ frame 1
+  run A[0]
+  flags S=atel A=ael B=l
+  links L1=0/0t L2=1/2dt
+  manager O
+  scene S
+ frame 2
+  run A[]
+  flags S=atel A=ael B=l
+  links L1=0/0 L2=1/2d
+  manager O
+  scene S
+ frame 3
+  run A[]
+  flags S=atel A=ael B=al
+  on B.in0
+  links L1=0/0 L2=0/2t
+  manager O
+  scene S
+ frame 4
+  run B[0] A[]
+  flags S=atel A=ael B=el
+  links L1=0/0 L2=0/2
+  manager O
+  scene S
+ frame 5
+  run A[]
+  flags S=atel A=ael B=l
+  links L1=0/0 L2=0/2
+  manager O
+  scene S
+case remove-target-of-delay
+ frame 1
+  run A[0]
+  flags S=atel A=ael B=l
+  links L1=0/0t L2=1/2dt
+  manager O
+  scene S
+ frame 2
+  run A[]
+  flags S=atel A=ael B=atl
+  on B.in0
+  links L1=0/0 L2=0/2t
+  manager O
+  scene S
+ frame 3
+  run A[]
+  flags S=atel A=ael B=atl
+  on B.in0
+  links L1=0/0 L2=0/2
+  manager O
+  scene S
+ frame 4
+  run A[]
+  flags S=atel A=ael B=atl
+  on B.in0
+  links L1=0/0 L2=0/2
+  manager O
+  scene S
+case remove-own-graph
+ frame 1
+  run A[0] C[0] B[0]
+  flags S=tel G=tel A=el C=el B=el
+  links L1=0/0t L2=0/0t L3=0/0t L4=0/0t L5=0/0t
+  manager O
+  scene
+ frame 2
+  flags S=tl G=tl A=l C=l B=l
+  links L1=0/0t L2=0/0t L3=0/0t L4=0/0t L5=0/0t
+  manager O
+  scene
+case edit-parent-graph
+ frame 1
+  run A[0] C[0] B[0]
+  flags S=tel G=el A=el B=el C=e
+  links L1=0/0t L2=0/0t L3=0/0t L4=0/0t L5=0/0t
+  manager O
+  scene
+ frame 2
+  flags S=tl G=l A=l B=l C=
+  links L1=0/0t L2=0/0t L3=0/0t L4=0/0t L5=0/0t
+  manager O
+  scene
+case edit-other-roots
+ frame 1
+  run A[0] A2[0] B[0] C[0] C2[0]
+  flags W=atel A=ael A2=el X=atel B=ael Y=atel C=ael C2=el
+  links L1=0/0t L2=0/0t L3=0/0t L4=0/0t L5=0/0t
+  manager O
+  scene W X Y
+ frame 2
+  run A[] A2[0] B[] C[] C2[0]
+  flags W=atel A=ael A2=tel X=atel B=ael Y=atel C=ael C2=tel
+  links L1=0/0 L2=0/0t L3=0/0 L4=0/0 L5=0/0t
+  manager O
+  scene W X Y
+ frame 3
+  run A[] A2[0] B[] C[] C2[0]
+  flags W=atel A=ael A2=el X=atel B=ael Y=atel C=ael C2=el
+  links L1=0/0 L2=0/0t L3=0/0 L4=0/0 L5=0/0t
+  manager O
+  scene W X Y
+case edit-delay-of-other-root
+ frame 1
+  run A[0] C[0]
+  flags X=atel A=ael Y=atel C=el D=l
+  links L1=0/0t L3=0/0t L4=2/3dt
+  manager O
+  scene X Y
+ frame 2
+  run A[]
+  flags X=atel A=ael Y=tel C=l D=l
+  links L1=0/0 L3=0/0 L4=2/3dt
+  manager O
+  scene X
+ frame 3
+  run A[]
+  flags X=atel A=ael Y=tl C=l D=l
+  links L1=0/0 L3=0/0 L4=2/3dt
+  manager O
+  scene X
+ frame 4
+  run A[]
+  flags X=atel A=ael Y=atel C=l D=l
+  links L1=0/0 L3=0/0 L4=1/3dt
+  manager O
+  scene X
+ frame 5
+  run A[]
+  flags X=atel A=ael Y=atel C=l D=al
+  on D.in0
+  links L1=0/0 L3=0/0 L4=0/3t
+  manager O
+  scene X
+ frame 6
+  run A[] D[0]
+  flags X=atel A=ael Y=tel C=l D=el
+  links L1=0/0 L3=0/0 L4=0/3
+  manager O
+  scene X
+ frame 7
+  run A[]
+  flags X=atel A=ael Y=tl C=l D=l
+  links L1=0/0 L3=0/0 L4=0/3
+  manager O
+  scene X
+case remove-own-script
+ frame 1
+  run A[0] A2[0] B[0]
+  flags X=atel A=ael A2=el Y=atel B=ael
+  links L1=0/0t L2=0/0t L3=0/0t
+  manager O
+  scene X Y
+ frame 2
+  run A[] A2[0]
+  flags X=atel A=ael A2=el Y=atl B=al
+  links L1=0/0 L2=0/0t L3=0/0t
+  manager O
+  scene Y
+ frame 3
+  run B[]
+  flags X=atl A=al A2=l Y=atel B=ael
+  links L1=0/0 L2=0/0t L3=0/0
+  manager O
+  scene Y
+case destroy-other-script
+ frame 1
+  run A[0] B[0]
+  flags X=atel A=ael Y=atel B=ael
+  links L1=0/0t L2=0/0t
+  manager O
+  scene X Y
+ frame 2
+  run A[] B[]
+  flags X=atel A=ael
+  links L1=0/0
+  manager O
+  scene X
+ frame 3
+  run A[]
+  flags X=atel A=ael
+  links L1=0/0
+  manager O
+  scene X
+case edit-root-further-out
+ frame 1
+  run A[0] T{ X[0] }0 B[0]
+  flags S=atel A=ael B=el C=t T=tel X=el
+  links L1=0/0t L2=0/0t L3=0/0 L4=0/0t
+  manager O
+  scene S
+ frame 2
+  run A[] T{ X[0] }0 B[0] C[0]
+  flags S=atel A=ael B=el C=e T=tel X=el
+  links L1=0/0 L2=0/0t L3=0/0t L4=0/0t
+  manager O
+  scene S
+case remove-callers-block
+ frame 1
+  run A[0] T{ X[0] }0 B[0] C[0]
+  flags S=tel A=atel B=el C=tel T=tel X=el
+  links L1=0/0t L2=0/0t L3=0/0t L4=0/0t
+  manager O
+  scene
+ frame 2
+  flags S=tl A=atl B=l C=tl T=tl X=l
+  links L1=0/0t L2=0/0t L3=0/0t L4=0/0t
+  manager O
+  scene
+ frame 3
+  flags S=tl A=atl B=l C=tl T=tl X=l
+  links L1=0/0t L2=0/0t L3=0/0t L4=0/0t
+  manager
+  scene
+case edit-between-frames
+ frame 1
+  run A[0] B[0]
+  flags S=atel A=ael B=el C=t
+  links L1=0/0t L2=0/0t L3=0/0
+  manager O
+  scene S
+ frame 2
+  run A[] B[0]
+  flags S=atel A=ael B=el C=t
+  links L1=0/0 L2=0/0t L3=0/0
+  manager O
+  scene S
+ frame 3
+  run A[] C[0] B[0]
+  flags S=atel A=ael B=el C=e
+  links L1=0/0 L2=0/0t L3=0/0t
+  manager O
+  scene S
+ frame 4
+  flags S=tel A=atl B=l C=
+  links L1=0/0 L2=0/0t L3=0/0
+  manager O
+  scene
+ frame 5
+  flags S=tl A=al B=l C=
+  links L1=0/0 L2=0/0t L3=0/0
+  manager O
+  scene
+case delay-between-frames
+ frame 1
+  run A[0]
+  flags S=atel A=ael B=l C=l
+  links L1=0/0t L2=2/3dt L3=2/3dt
+  manager O
+  scene S
+ frame 2
+  run A[]
+  flags S=atel A=ael B=al C=l
+  on B.in0
+  links L1=0/0 L2=0/3t L3=1/9dt
+  manager O
+  scene S
+ frame 3
+  run A[] B[0]
+  flags S=atel A=ael B=el C=l
+  links L1=0/0 L2=0/3 L3=4/9dt
+  manager O
+  scene S
+ frame 4
+  run A[]
+  flags S=atel A=ael B=l C=l
+  links L1=0/0 L2=0/3 L3=4/9dt
+  manager O
+  scene S
+ frame 5
+  run A[]
+  flags S=atel A=ael B=l C=l
+  links L1=0/0 L2=0/3 L3=4/9dt
+  manager O
+  scene S
+ frame 6
+  run A[]
+  flags S=atel A=ael B=l C=l
+  links L1=0/0 L2=0/3 L3=4/9dt
+  manager O
+  scene S
+ frame 7
+  run A[]
+  flags S=atel A=ael B=l C=l
+  links L1=0/0 L2=0/3 L3=4/9dt
+  manager O
+  scene S
+case remove-active-between-frames
+ frame 1
+  run B[0] A[0]
+  flags S=atel A=ael B=ael
+  links L1=0/0t L2=0/0t
+  manager O
+  scene S
+ frame 2
+  run B[]
+  flags S=atel A=atl B=ael
+  links L1=0/0 L2=0/0
+  manager O
+  scene S
+ frame 3
+  run A[] B[]
+  flags S=atel A=ael B=ael
+  links L1=0/0 L2=0/0
+  manager O
+  scene S
+case priority-between-frames
+ frame 1
+  run A[0] B[0] C[0]
+  flags S=atel A=ael B=ael C=ael
+  links L1=0/0t L2=0/0t L3=0/0t
+  manager O
+  scene S
+ frame 2
+  run C[] A[] B[]
+  flags S=atel A=ael B=ael C=ael
+  links L1=0/0 L2=0/0 L3=0/0
+  manager O
+  scene S
+ frame 3
+  run C[] B[] A[]
+  flags S=atel A=ael B=ael C=ael
+  links L1=0/0 L2=0/0 L3=0/0
+  manager O
+  scene S
+case edit-then-activate-other
+ frame 1
+  run A[0] B[0]
+  flags X=atel A=ael Y=atel B=ael C=t
+  links L1=0/0t L3=0/0t L4=0/0
+  manager O
+  scene X Y
+ frame 2
+  run A[] B[]
+  flags X=atel A=ael Y=ateARl B=ael C=
+  links L1=0/0 L3=0/0t L4=0/0
+  manager O
+  scene X Y
+ frame 3
+  run A[] C[0]
+  flags X=atel A=ael Y=atel B=l C=ael
+  links L1=0/0 L3=0/0t L4=0/0t
+  manager O
+  scene X Y
+ frame 4
+  run A[] C[]
+  flags X=atel A=ael Y=atel B=l C=ael
+  links L1=0/0 L3=0/0t L4=0/0
+  manager O
+  scene X Y
+case edit-then-activate-at-once
+ frame 1
+  run A[0] B[0]
+  flags X=atel A=ael Y=atel B=ael C=t
+  links L1=0/0t L3=0/0t L4=0/0
+  manager O
+  scene X Y
+ frame 2
+  run A[] C[0]
+  flags X=atel A=ael Y=atel B=l C=ael
+  links L1=0/0 L3=0/0t L4=0/0t
+  manager O
+  scene X Y
+ frame 3
+  run A[] C[]
+  flags X=atel A=ael Y=atel B=l C=ael
+  links L1=0/0 L3=0/0t L4=0/0
+  manager O
+  scene X Y
+case edit-then-reset-self
+ frame 1
+  run A[0] D[0] C[]
+  flags S=tel A=el B=l C=el D=el
+  on S.in0
+  links L1=0/0t L2=0/0 L3=0/0t L4=0/0t
+  manager O
+  scene
+ frame 2
+  flags S=tl A=l B=l C=l D=l
+  on S.in0
+  links L1=0/0t L2=0/0 L3=0/0t L4=0/0t
+  manager O
+  scene
+ frame 3
+  flags S=tl A=l B=l C=l D=l
+  on S.in0
+  links L1=0/0t L2=0/0 L3=0/0t L4=0/0t
+  manager
+  scene
+case edit-then-start-self
+ frame 1
+  run A[0] D[0] C[0]
+  flags S=ateARl A=ael B=l C=ael D=e
+  links L1=0/0t L2=0/0 L3=0/0t L4=0/0t
+  manager O
+  scene S
+ frame 2
+  run A[0] D[0] C[0]
+  flags S=atel A=el B=l C=ael D=el
+  links L1=0/0t L2=0/0 L3=0/0t L4=0/0t
+  manager O
+  scene S
+ frame 3
+  run C[]
+  flags S=atel A=l B=l C=ael D=l
+  links L1=0/0 L2=0/0 L3=0/0 L4=0/0
+  manager O
+  scene S
+case activate-then-link
+ frame 1
+  run A[0] C[0]
+  flags S=atel A=el B=al C=e
+  on B.in0
+  links L1=0/0t L2=0/0t
+  manager O
+  scene S
+ frame 2
+  run B[0]
+  flags S=tel A=l B=el C=
+  links L1=0/0 L2=0/0
+  manager O
+  scene
+case execute-other-script
+ frame 1
+  run A[0] T{ X[0] Y[0] }0 B[0]
+  flags S=atel A=ael B=el T=tel X=el Y=el
+  links L1=0/0t L2=0/0t L3=0/0t L4=0/0t
+  manager O
+  scene S
+ frame 2
+  run A[] T{ }0 B[0]
+  flags S=atel A=ael B=el T=tel X=l Y=l
+  links L1=0/0 L2=0/0t L3=0/0 L4=0/0
+  manager O
+  scene S
+case execute-active-script
+ frame 1
+  run A[0] T{ X[0] }0 X[]
+  flags S=atel A=ael T=atel X=ael Y=al
+  on Y.in0
+  links L1=0/0t L2=0/0 L3=0/2t
+  manager O
+  scene S T
+ frame 2
+  run A[] T{ Y[0] X[] }0 X[]
+  flags S=atel A=ael T=atel X=ael Y=ael
+  on Y.in0
+  links L1=0/0 L2=0/0 L3=0/2t
+  manager O
+  scene S T
+ frame 3
+  run A[] T{ Y[0] X[] }0 X[]
+  flags S=atel A=ael T=atel X=ael Y=ael
+  on Y.in0
+  links L1=0/0 L2=0/0 L3=0/2t
+  manager O
+  scene S T
+case reenter-root
+ frame 1
+  run A[0] S{ A[] B[0] C[0] }0 C[0]
+  flags S=tel A=el B=el C=el
+  links L1=0/0 L2=0/0 L3=0/0 L4=0/0t
+  manager O
+  scene
+ frame 2
+  flags S=tl A=l B=l C=l
+  links L1=0/0 L2=0/0 L3=0/0 L4=0/0t
+  manager O
+  scene
+case reenter-while-active
+ frame 1
+  run A[0] S{ A[] B[0] }0
+  flags S=atel A=ael B=ael
+  on B.in0
+  links L1=0/0 L2=0/0 L3=0/2t
+  manager O
+  scene S
+ frame 2
+  run A[] B[0]
+  flags S=atel A=ael B=el
+  links L1=0/0 L2=0/0 L3=1/2dt
+  manager O
+  scene S
+ frame 3
+  run A[]
+  flags S=atel A=ael B=al
+  on B.in0
+  links L1=0/0 L2=0/0 L3=0/2t
+  manager O
+  scene S
+case reenter-from-graph
+ frame 1
+  run A[0] S{ A[] B[0] }0 B[0]
+  flags S=tel G=el A=el B=el
+  links L1=0/0 L2=0/0 L3=0/0t L4=0/0t L5=0/0
+  manager O
+  scene
+ frame 2
+  flags S=tl G=l A=l B=l
+  links L1=0/0 L2=0/0 L3=0/0t L4=0/0t L5=0/0
+  manager O
+  scene
+case reenter-through-other-script
+ frame 1
+  run A[0] T{ X[0] S{ A[] B[0] }0 Y[0] }0 B[0]
+  flags S=tel A=el B=el T=tel X=el Y=el
+  links L1=0/0 L2=0/0 L3=0/0t L4=0/0t L5=0/0t
+  manager O
+  scene
+ frame 2
+  flags S=tl A=l B=l T=tl X=l Y=l
+  links L1=0/0 L2=0/0 L3=0/0t L4=0/0t L5=0/0t
+  manager O
+  scene
+case execute-graph-between-frames
+ frame 1
+  run R[0]
+  flags S=atel R=ael G=l A=l B=l C=l
+  links L1=0/0t L2=0/0 L3=2/2 L4=0/0 L5=0/0
+  manager O
+  scene S
+ frame 2
+  host G{ A[0] }0
+  run R[]
+  flags S=atel R=ael G=ael A=l B=al C=l
+  on B.in0
+  links L1=0/0 L2=0/0 L3=0/2t L4=0/0 L5=0/0
+  manager O
+  scene S
+ frame 3
+  host G{ B[0] }0
+  run R[] C[0]
+  flags S=atel R=ael G=l A=l B=l C=el
+  links L1=0/0 L2=0/0 L3=0/2 L4=0/0t L5=0/0t
+  manager O
+  scene S
+ frame 4
+  host G{ }0
+  run R[]
+  flags S=atel R=ael G=l A=l B=l C=l
+  links L1=0/0 L2=0/0 L3=0/2 L4=0/0 L5=0/0
+  manager O
+  scene S
+ frame 5
+  run R[]
+  flags S=atel R=ael G=l A=l B=l C=l
+  links L1=0/0 L2=0/0 L3=0/2 L4=0/0 L5=0/0
+  manager O
+  scene S
+case execute-graph-of-other-script
+ frame 1
+  run R[0] A[0] G{ X[0] }0
+  flags S=atel A=ael T=atel R=ael G=el X=el Y=l
+  on G.out0
+  links L1=0/0t L2=0/0t L3=0/0t L4=0/0t L5=0/0
+  manager O
+  scene S T
+ frame 2
+  run R[] Y[0] A[] G{ }0
+  flags S=atel A=ael T=atel R=ael G=el X=l Y=el
+  links L1=0/0 L2=0/0 L3=0/0 L4=0/0 L5=0/0t
+  manager O
+  scene S T
+ frame 3
+  run R[] A[] G{ }0
+  flags S=atel A=ael T=atel R=ael G=el X=l Y=l
+  links L1=0/0 L2=0/0 L3=0/0 L4=0/0 L5=0/0
+  manager O
+  scene S T
+case execute-block-between-frames
+ frame 1
+  run R[0]
+  flags S=atel R=ael A=l B=l
+  links L1=0/0t L2=0/0
+  manager O
+  scene S
+ frame 2
+  host A{ A[0] }1
+  run R[] B[0]
+  flags S=atel R=ael A=l B=el
+  links L1=0/0 L2=0/0t
+  manager O
+  scene S
+ frame 3
+  run R[]
+  flags S=atel R=ael A=l B=l
+  links L1=0/0 L2=0/0
+  manager O
+  scene S
+case wait-for-message
+ frame 1
+  run A[0]
+  flags S=atel A=wel B=l
+  links L1=0/0t L2=0/0
+  manager O
+  scene S
+ frame 2
+  flags S=atel A=wl B=l
+  links L1=0/0 L2=0/0
+  manager O
+  scene S
+ frame 3
+  flags S=atel A=l B=l
+  on A.out0
+  links L1=0/0 L2=0/0
+  manager O
+  scene S
+ frame 4
+  run B[0]
+  flags S=tel A=l B=el
+  links L1=0/0 L2=0/0t
+  manager O
+  scene
+ frame 5
+  flags S=tl A=l B=l
+  links L1=0/0 L2=0/0t
+  manager O
+  scene
+case two-waiters
+ frame 1
+  run A[0] C[0] X[0]
+  flags S=atel A=wel C=wel B=l T=atel X=ael
+  links L1=0/0t L2=0/0t L3=0/0 L4=0/0 L5=0/0 L6=0/0t
+  manager O P
+  scene S T
+ frame 2
+  run X[]
+  flags S=atel A=wl C=wl B=l T=atel X=ael
+  links L1=0/0 L2=0/0 L3=0/0 L4=0/0 L5=0/0 L6=0/0
+  manager O P
+  scene S T
+ frame 3
+  run X[]
+  flags S=atel A=l C=wl B=l T=atel X=ael
+  on A.out1
+  links L1=0/0 L2=0/0 L3=0/0 L4=0/0 L5=0/0 L6=0/0
+  manager O P
+  scene S T
+ frame 4
+  run B[1] X[]
+  flags S=atel A=l C=wl B=el T=atel X=ael
+  links L1=0/0 L2=0/0 L3=0/0 L4=0/0t L5=0/0 L6=0/0
+  manager O P
+  scene S T
+ frame 5
+  run X[]
+  flags S=atel A=l C=l B=l T=atel X=ael
+  on C.out0
+  links L1=0/0 L2=0/0 L3=0/0 L4=0/0 L5=0/0 L6=0/0
+  manager O P
+  scene S T
+ frame 6
+  run B[0] X[]
+  flags S=tel A=l C=l B=el T=atel X=ael
+  links L1=0/0 L2=0/0 L3=0/0 L4=0/0 L5=0/0t L6=0/0
+  manager O P
+  scene T
+ frame 7
+  run X[]
+  flags S=tl A=l C=l B=l T=atel X=ael
+  links L1=0/0 L2=0/0 L3=0/0 L4=0/0 L5=0/0t L6=0/0
+  manager O P
+  scene T
+case remove-waiter
+ frame 1
+  run A[0]
+  flags S=atel A=wel B=l
+  links L1=0/0t L2=0/0
+  manager O
+  scene S
+ frame 2
+  flags S=tel A=wtl B=l
+  links L1=0/0 L2=0/0
+  manager O
+  scene
+ frame 3
+  flags S=tl A=tl B=l
+  on A.out0
+  links L1=0/0 L2=0/0
+  manager O
+  scene
+ frame 4
+  flags S=tl A=l B=l
+  on A.out0
+  links L1=0/0 L2=0/0
+  manager
+  scene
+ frame 5
+  flags S=tl A=l B=l
+  on A.out0
+  links L1=0/0 L2=0/0
+  manager
+  scene
+case two-inputs
+ frame 1
+  run A[0] B[01] C[0]
+  flags S=tel A=el B=el C=el
+  on B.in1
+  links L1=0/0t L2=0/0t L3=0/0t L4=0/0t
+  manager O
+  scene
+ frame 2
+  run B[1] C[0]
+  flags S=tel A=l B=el C=el
+  links L1=0/0 L2=0/0 L3=0/0 L4=0/0t
+  manager O
+  scene
+case limit-reached
+ frame 1
+  run A[0] B[0] A[0] B[0] A[0] (message)
+  flags S=atel A=el B=aqel C=aql
+  on B.in0 C.in0
+  links L1=0/0t L2=0/0t L3=0/0t L4=0/0t
+  manager O
+  scene S
+ frame 2
+  run B[0] A[0] B[0] A[0] B[0] (message)
+  flags S=atel A=aqel B=el C=aql
+  on A.in0 C.in0
+  links L1=0/0 L2=0/0 L3=0/0t L4=0/0t
+  manager O
+  scene S
+ frame 3
+  run A[0] B[0] A[0] B[0] A[0] (message)
+  flags S=atel A=el B=aqel C=aql
+  on B.in0 C.in0
+  links L1=0/0 L2=0/0 L3=0/0t L4=0/0t
+  manager O
+  scene S
+case limit-exact
+ frame 1
+  run A[0] B[0] C[0]
+  flags S=tel A=el B=el C=el
+  links L1=0/0t L2=0/0t L3=0/0t
+  manager O
+  scene
+ frame 2
+  flags S=tl A=l B=l C=l
+  links L1=0/0t L2=0/0t L3=0/0t
+  manager O
+  scene
+case limit-in-inner-graph
+ frame 1
+  run A[0] A[0] A[0] A[0] (message) B[0]
+  flags S=atel G=ael A=aqel B=el
+  on A.in0
+  links L1=0/0t L2=0/0t L3=0/0t L4=0/0t L5=0/0t
+  manager O
+  scene S
+ frame 2
+  run A[0] A[0] A[0] A[0] (message) B[0]
+  flags S=atel G=ael A=aqel B=el
+  on A.in0
+  links L1=0/0 L2=0/0 L3=0/0t L4=0/0t L5=0/0t
+  manager O
+  scene S
+case limit-changed-while-executing
+ frame 1
+  run A[0] B[0] A[0] B[0] A[0] B[0] A[0] (message) X[0] X[0] X[0] (message)
+  flags S=atel A=el B=aqel T=atel X=aqel
+  on B.in0 X.in0
+  links L1=0/0t L2=0/0t L3=0/0t L4=0/0t L5=0/0t
+  manager O P
+  scene S T
+ frame 2
+  run B[0] A[0] B[0] (message) X[0] X[0] X[0] (message)
+  flags S=atel A=aqel B=el T=atel X=aqel
+  on A.in0 X.in0
+  links L1=0/0 L2=0/0t L3=0/0t L4=0/0 L5=0/0t
+  manager O P
+  scene S T
+ frame 3
+  run A[0] B[0] A[0] (message) X[0] X[0] X[0] X[0] X[0] (message)
+  flags S=atel A=el B=aqel T=atel X=aqel
+  on B.in0 X.in0
+  links L1=0/0 L2=0/0t L3=0/0t L4=0/0 L5=0/0t
+  manager O P
+  scene S T
+ frame 4
+  run B[0] A[0] B[0] A[0] B[0] (message) X[0] X[0] X[0] X[0] X[0] (message)
+  flags S=atel A=aqel B=el T=atel X=aqel
+  on A.in0 X.in0
+  links L1=0/0 L2=0/0t L3=0/0t L4=0/0 L5=0/0t
+  manager O P
+  scene S T
+case swap-function
+ frame 1
+  run A[0] B[0]
+  flags S=atel A=ael B=el
+  links L1=0/0t L2=0/0t
+  manager O
+  scene S
+ frame 2
+  run A'[]
+  flags S=atel A=ael B=l
+  links L1=0/0 L2=0/0
+  manager O
+  scene S
+ frame 3
+  run A[] B[0]
+  flags S=atel A=ael B=el
+  links L1=0/0 L2=0/0t
+  manager O
+  scene S
+case swap-own-function
+ frame 1
+  run A[0] B[0]
+  flags S=atel A=ael B=el C=l
+  links L1=0/0t L2=0/0t L3=0/0
+  manager O
+  scene S
+ frame 2
+  run A'[] C[0]
+  flags S=atel A=ael B=l C=el
+  links L1=0/0 L2=0/0 L3=0/0t
+  manager O
+  scene S
+ frame 3
+  run A'[] C[0]
+  flags S=atel A=ael B=l C=el
+  links L1=0/0 L2=0/0 L3=0/0t
+  manager O
+  scene S
+ frame 4
+  run A[] B[0]
+  flags S=atel A=ael B=el C=l
+  links L1=0/0 L2=0/0t L3=0/0
+  manager O
+  scene S
+case swap-waiting-function
+ frame 1
+  run A[0] B'[0] C[0]
+  flags S=atel A=ael B=el C=el
+  links L1=0/0t L2=0/0t L3=0/0t
+  manager O
+  scene S
+ frame 2
+  run A[]
+  flags S=atel A=ael B=l C=l
+  links L1=0/0 L2=0/0 L3=0/0
+  manager O
+  scene S
+case start-and-stop
+ frame 1
+  run A[0]
+  flags S=atel A=ael T=tl B=l
+  on T.in0
+  links L1=0/0t L2=0/0
+  manager O
+  scene S
+ frame 2
+  run A[] B[0]
+  flags S=atel A=ael T=atel B=ael
+  links L1=0/0 L2=0/0t
+  manager O
+  scene S T
+ frame 3
+  run B[]
+  flags S=tl A=al T=atel B=ael
+  links L1=0/0 L2=0/0
+  manager O
+  scene T
+ frame 4
+  run B[0]
+  flags S=tl A=al T=atel B=ael
+  links L1=0/0 L2=0/0t
+  manager O
+  scene T
+ frame 5
+  run B[]
+  flags S=tl A=al T=atel B=ael
+  links L1=0/0 L2=0/0
+  manager O
+  scene T
+case start-from-block
+ frame 1
+  run A[0]
+  flags S=atel A=ael T=tARl B=l C=l
+  on T.in0
+  links L1=0/0t L2=0/0 L3=2/2
+  manager O
+  scene S T
+ frame 2
+  run A[] B[0]
+  flags S=atel A=ael T=ateDl B=ael C=l
+  links L1=0/0 L2=0/0t L3=1/2dt
+  manager O
+  scene S
+ frame 3
+  run A[]
+  flags S=atel A=ael T=tAl B=al C=l
+  links L1=0/0 L2=0/0t L3=1/2dt
+  manager O
+  scene S T
+ frame 4
+  run A[] B[]
+  flags S=atel A=ael T=ateARl B=ael C=al
+  on C.in0
+  links L1=0/0 L2=0/0 L3=0/2t
+  manager O
+  scene S T
+ frame 5
+  run A[] B[0]
+  flags S=atel A=ael T=atel B=ael C=l
+  links L1=0/0 L2=0/0t L3=1/2dt
+  manager O
+  scene S T
+case idle-object-leaves-the-list
+ frame 1
+  run B[0] A[0]
+  flags S=atel A=ael T=atel B=ael
+  links L1=0/0t L2=0/0t
+  manager P O
+  scene S T
+ frame 2
+  run B[] A[]
+  flags S=tel A=el T=atel B=ael
+  links L1=0/0 L2=0/0
+  manager P O
+  scene T
+ frame 3
+  run B[]
+  flags S=tl A=l T=atel B=ael
+  links L1=0/0 L2=0/0
+  manager P O
+  scene T
+ frame 4
+  run B[]
+  flags S=atl A=l T=atel B=ael
+  on S.in0
+  links L1=0/0 L2=0/0
+  manager P
+  scene T
+ frame 5
+  run A[0] B[]
+  flags S=tel A=el T=atel B=ael
+  links L1=0/0t L2=0/0
+  manager O P
+  scene T
+ frame 6
+  run B[]
+  flags S=tl A=l T=atel B=ael
+  links L1=0/0t L2=0/0
+  manager O P
+  scene T
+ frame 7
+  run B[]
+  flags S=tl A=l T=atel B=ael
+  links L1=0/0t L2=0/0
+  manager P
+  scene T
+case stop-and-start-object
+ frame 1
+  run B[0] A[0]
+  flags S=atel A=ael T=atel B=ael
+  links L1=0/0t L2=0/0t
+  manager P O
+  scene S T
+ frame 2
+  run B[]
+  flags S=atl A=al T=atel B=ael
+  links L1=0/0t L2=0/0
+  manager P
+  scene S T
+ frame 3
+  run B[]
+  flags S=atl A=al T=atel B=ael
+  links L1=0/0t L2=0/0
+  manager P
+  scene S T
+ frame 4
+  run A[] B[]
+  flags S=atel A=ael T=atel B=ael
+  links L1=0/0 L2=0/0
+  manager O P
+  scene S T
+ frame 5
+  run A[] B[]
+  flags S=atel A=ael T=atel B=ael
+  links L1=0/0 L2=0/0
+  manager O P
+  scene S T
+case activation-callbacks
+  build A:cb3 A:cb9 A:cb15 A:cb6
+ frame 1
+  run A[0]
+  flags S=atel A=ael
+  links L1=0/0t
+  manager O
+  scene S
+ frame 2
+  run A[0]
+  flags S=atel A=ael
+  links L1=0/0t
+  manager O
+  scene S
+ frame 3
+  host A:cb17
+  flags S=tl A=al
+  links L1=0/0t
+  manager O
+  scene
+ frame 4
+  host A:cb16
+  run A[0]
+  flags S=atel A=ael
+  links L1=0/0t
+  manager O
+  scene S
+ frame 5
+  run A[0]
+  flags S=atel A=ael
+  links L1=0/0t
+  manager O
+  scene S
+case reset-with-running-delay
+ frame 1
+  run A[0]
+  flags S=atel A=ael G=l B=l
+  links L1=0/0t L2=4/5dt L3=0/0
+  manager O
+  scene S
+ frame 2
+  run A[]
+  flags S=atel A=ael G=l B=al
+  on G.out0 B.in1
+  links L1=0/0 L2=3/5dt L3=0/0
+  manager O
+  scene S
+ frame 3
+  run A[0]
+  flags S=atel A=ael G=l B=l
+  links L1=0/0t L2=4/5dt L3=0/0
+  manager O
+  scene S
+ frame 4
+  run A[0]
+  flags S=atel A=ael G=l B=l
+  links L1=0/0 L2=3/5dt L3=0/0
+  manager O
+  scene S
+case activate-graph-without-flags
+ frame 1
+  run A[0]
+  flags S=atel A=ael G=t B=
+  links L1=0/0t L2=0/0
+  manager O
+  scene S
+ frame 2
+  run A[]
+  flags S=atel A=ael G=el B=l
+  links L1=0/0 L2=0/0
+  manager O
+  scene S
+ frame 3
+  run B[0] A[]
+  flags S=atel A=ael G=el B=el
+  links L1=0/0 L2=0/0t
+  manager O
+  scene S
+ frame 4
+  run A[]
+  flags S=atel A=ael G=l B=l
+  links L1=0/0 L2=0/0t
+  manager O
+  scene S

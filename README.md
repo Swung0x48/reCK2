@@ -87,6 +87,7 @@ reCK2 建立在 [doyaGu](https://github.com/doyaGu) 对 Virtools 和 Ballance �
 - [CKParameterOperations](https://github.com/doyaGu/CKParameterOperations)（Apache-2.0）：标准参数运算，直接编进来用。
 - [CKRenderEngine](https://github.com/doyaGu/CKRenderEngine)（Apache-2.0）：实体变换和包围盒的规则来自它。
 - [SdlInputManager](https://github.com/doyaGu/SdlInputManager)（没有许可证文件，代码不编进来）：输入管理器，按键参数类型的登记以它为准。
+- [Virtools-SDK-2.1](https://github.com/doyaGu/Virtools-SDK-2.1)（没有许可证文件，不进仓库）：头文件和导入库，在本机编译对照原版 `CK2.dll` 的程序。
 
 除 libx87 外，以上按固定提交在构建时拉取或只用来对照，不拷进仓库；其中几个取自 [Swung0x48](https://github.com/Swung0x48) 的 fork。
 
