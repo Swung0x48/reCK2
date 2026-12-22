@@ -8,9 +8,9 @@
 
 | | SR01 | HS01 | HS12 |
 |---|---|---|---|
-| 等价的玩法脚本，我们 | 76.6 | 89.7 | 294.4 |
-| 等价的玩法脚本，ballance-tas（目标） | 12.7 | 14.4 | 56.4 |
-| 实际脚本时间，我们 | 431 | 450 | 1218 |
+| 等价的玩法脚本，我们 | 80.0 | 96.3 | 311.4 |
+| 等价的玩法脚本，ballance-tas（目标；带着它自己的计时） | 12.5 | 14.6 | 57.1 |
+| 实际脚本时间，我们 | 432 | 450 | 1218 |
 
 **两条管着做法的规则（用户 2026-12-22）：** 只有编译出来的精简码能执行，图只是源代码，产品里没有图解释器；执行时不核对假设，谁会打破假设谁通知。全文在设计 §2，步骤、开关和要用户定的问题在 [`script-goal.md`](docs/impl/script-goal.md)。
 
@@ -45,7 +45,7 @@
 | x87 | 基本运算（libx87）、SSE 单精度运算、超越函数（Bochs）做完；没有接进引擎。下一步是四个几何积木块 | [`x87-ops.md`](docs/spec/x87-ops.md)、[`sse-ops.md`](docs/spec/sse-ops.md)；计划 [`x87.md`](docs/impl/x87.md) |
 | N4 更多积木块、N5 JIT、N6 客户端和接入 | 没开始 | 设计 §11、§12 |
 
-编译线 `compile-c7`、x87 `x87-ops`、世界状态 `n2-world` 都已并进 main。`script-goal.md` 第 1 步的补丁和量法在分支 `host-step1`，还没有并进来；它的结果已经写在 [`script-step1.md`](docs/measurements/script-step1.md)。
+编译线 `compile-c7`、x87 `x87-ops`、世界状态 `n2-world` 都已并进 main。`script-goal.md` 第 1 步的补丁和量法在 [`hosts/`](hosts/README.md)，结果在 [`script-step1.md`](docs/measurements/script-step1.md)，也已并进 main。
 
 **速度（轨迹重放里，都是旧结构：编译和执行还没有分开）。**
 - 第 0 层在同样的缓存状态下仍比原版慢，1.2 到 1.4 倍。它以后只在测试里用，不再为它追速度；“不能比原版更慢”那条规则现在落在精简码上，是 `script-goal.md` 第 4 节设为默认的条件之一。

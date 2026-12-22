@@ -1,0 +1,36 @@
+# What `--unwatched` may change in the engine's state (hosts/tools/state_diff.py): place, object, reason; the first two
+# are patterns. Everything else is equal: activation and flags of every block, links, messages, execution lists,
+# arrays, the object set and the ids, the random state, the bodies and all of the physics.
+
+# Never set by an engine that does not draw, so they hold what the memory held before; and one reading of the computer.
+entities\.render extents  .  no picture
+picture\.draw flags  .  no picture
+2d_derived\.rects  .  no picture
+2d\.rect  SpriteText TextDisplay  no picture
+parameters\.value  < Input String\(Input String\) <  a text buffer behind the end of its text
+parameters\.value  < TT GetMemoryStatus\(  the computer's free memory at the start
+
+# Worked out from the pose when somebody asks, and the replaced blocks no longer ask. The poses are compared.
+entities\.(inverse matrix|up to date)  .  derived on request
+
+# Poses only a picture has: the fan's rotor, the lightning sphere, the extra life's sphere with its ball, the sky.
+entities\.(local matrix|world matrix|world box|hierarchical box|node box)  (P_Modul_18_Rotor|Ball_LightningSphere|P_Extra_Life_S(phere|ilverBall)|TT_Sky_Entity)  Rotate, Scale, Set Position, TT Sky
+render\.moved  (P_Modul_18_Rotor|Ball_LightningSphere|P_Extra_Life_S(phere|ilverBall)|TT_Sky_Entity)  the same objects, not moved in this frame
+
+# What the replaced blocks write.
+picture\.record  ^Material  Set Diffuse, Set Emissive, Set Texture
+picture\.record  ^(Target )?Light  Set Light Color
+picture\.record  ^Mesh (P_Extra_Life_Sphere_Mesh|SkyLayer_Mesh|AnimTrafo_Flashfield_Mesh)  TT_TextureSine, Texture Scroller
+parameters\.value  ^Parameter Local  *< TT_TextureSine\(  its own clock
+sound\.(gain|final gain|pitch|pan|priority)  ^Wave Sound  Volume, Pitch and Panning Control, TT ProximityVolumeControl
+sound\.instances  .*  Play Sound Instance
+callbacks\.post callback .*  ^2dEntity  2D Text hands its callback over every frame
+render_env\.pre callback .*  ^Render Context  TT Simple Shadow hands its callback over every frame
+
+# Operations are worked out when a block reads them: these feed only replaced blocks.
+(heap_)?parameters\.value  < Get (Material List|Current|Element|Diffuse Color|Emissive Color) < Get Colors < lntro < AnimTrafo_MF Script  feeds Set Diffuse and Set Emissive
+
+# Particles that age but do not move. Their lives and the two lists they are in are compared.
+particles\.particle \d+  .  place, colour, size of a particle
+particles\.emitter \+(268|348)  .  padding in the object, never set
+entities\.(local box|world box|hierarchical box|node box)  ^3D Entity (Ball_Particle_Frame|P[CS]_.*Flame|P_Extra_Life_Particle|P_Extra_Point_(Ball_Hit)?Frame|P_Modul_18_Particle|FourFlames_Flame_[A-D]|I_Zone_Laterne_Frame)  the box round an emitter's particles, in the level and in the menu's

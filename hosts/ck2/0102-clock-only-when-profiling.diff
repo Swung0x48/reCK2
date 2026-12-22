@@ -1,0 +1,235 @@
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
+index 27f1fae..5451a9f 100644
+--- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
++++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
+@@ -589,26 +589,32 @@ int CKIpionManager::GetPhysicsObjectCount() const
+     return m_PhysicsObjects.Size();
+ }
+ 
++static PhysicsObject *FindPhysicsObject(PhysicsObjectTable &objects, CKContext *context, CK3dEntity *entity, CKBOOL logging)
++{
++    PhysicsObjectTable::Iterator it = objects.Find(entity->GetID());
++    if (it == objects.End())
++    {
++        if (logging)
++            context->OutputToConsoleEx("You must Physicalize %s ...", entity->GetName());
++        return NULL;
++    }
++    return &*it;
++}
++
+ PhysicsObject *CKIpionManager::GetPhysicsObject(CK3dEntity *entity, CKBOOL logging)
+ {
+     if (!entity)
+         return NULL;
+ 
+-    VxTimeProfiler profiler;
+-
+     ++m_HasPhysicsCalls;
+ 
+-    PhysicsObject *obj = NULL;
+-    PhysicsObjectTable::Iterator it = m_PhysicsObjects.Find(entity->GetID());
+-    if (it == m_PhysicsObjects.End())
+-    {
+-        if (logging)
+-            m_Context->OutputToConsoleEx("You must Physicalize %s ...", entity->GetName());
+-    }
+-    else
+-    {
+-        obj = &*it;
+-    }
++    // The lookup's time is profiler output only (Get Profiler Values' HasPhysicsTime / DePhysicalizeTime), so the
++    // clock is read only while the context profiles; otherwise both times keep their values.
++    if (!m_Context->IsProfilingEnable())
++        return FindPhysicsObject(m_PhysicsObjects, m_Context, entity, logging);
++
++    VxTimeProfiler profiler;
++    PhysicsObject *obj = FindPhysicsObject(m_PhysicsObjects, m_Context, entity, logging);
+ 
+     m_DePhysicalizeTime = profiler.Current();
+     if (m_DePhysicalizeTime > m_HasPhysicsTime)
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
+index a6f5069..139e0ce 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
+@@ -15,6 +15,7 @@
+ #include "CKStateChunk.h"
+ #include "CKDependencies.h"
+ #include "CKDebugContext.h"
++#include "CKProfileTimer.h"
+ 
+ #if defined(_MSC_VER)
+ #include <excpt.h>
+@@ -344,7 +345,7 @@ CKBOOL CKBehavior::IsActive() {
+ int CKBehavior::Execute(float delta) {
+     int retVal = 0;
+ 
+-    VxTimeProfiler profiler;
++    CKProfileTimer profiler(m_Context->m_ProfilingEnabled);
+ 
+     CKBehaviorManager *behaviorManager = m_Context->GetBehaviorManager();
+     behaviorManager->m_CurrentBehavior = this;
+@@ -2417,7 +2418,7 @@ void CKBehavior::ExecuteStepStart() {
+ 
+     ++m_Context->m_Stats.BehaviorsExecuted;
+ 
+-    VxTimeProfiler profiler;
++    CKProfileTimer profiler(m_Context->m_ProfilingEnabled);
+ 
+     if (!IsUsingFunction()) {
+         CheckIOsActivation();
+@@ -2429,8 +2430,6 @@ void CKBehavior::ExecuteStepStart() {
+ }
+ 
+ int CKBehavior::ExecuteStep(float delta, CKDebugContext *Context) {
+-    VxTimeProfiler profiler;
+-
+     if (m_Flags & CKBEHAVIOR_USEFUNCTION) {
+         int result = ExecuteFunction();
+         Context->CurrentBehaviorAction = CKDEBUG_BEHEXECUTEDONE;
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp b/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp
+index 715ab97..ddefe0f 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp
+@@ -4,11 +4,12 @@
+ #include "CKDebugContext.h"
+ #include "CKStateChunk.h"
+ #include "CKCharacter.h"
++#include "CKProfileTimer.h"
+ #include "CKScriptProfile.h"
+ 
+ CKERROR CKBehaviorManager::Execute(float delta) {
+     VxTimeProfiler totalProfiler;
+-    VxTimeProfiler behaviorProfiler;
++    CKProfileTimer behaviorProfiler; // started by its first Reset, under profiling
+ 
+     // Setup execution context
+     m_Context->m_DeferDestroyObjects = TRUE;
+diff --git a/submodule/Ballanced/Source/CK2/src/CKContext.cpp b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
+index 624bda7..01885cf 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKContext.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
+@@ -13,6 +13,7 @@
+ #include "CKInterfaceManager.h"
+ #include "CKGlobals.h"
+ #include "CKFile.h"
++#include "CKProfileTimer.h"
+ #include "CKBitmapReader.h"
+ #include "CKDebugContext.h"
+ #include "CKScriptProfile.h"
+@@ -1218,7 +1219,7 @@ void CKContext::ExecuteManagersPreProcess() {
+     XManagerArray &managers = m_ManagerList[CKMANAGER_INDEX_PreProcess];
+     for (XManagerArray::Iterator it = managers.Begin(); it != managers.End(); ++it) {
+         m_CurrentManager = *it;
+-        VxTimeProfiler profiler;
++        CKProfileTimer profiler(m_ProfilingEnabled);
+         m_CurrentManager->PreProcess();
+         CKBaseManager *manager = *it;
+         manager->m_ProcessingTime += profiler.Current();
+@@ -1230,7 +1231,7 @@ void CKContext::ExecuteManagersPostProcess() {
+     XManagerArray &managers = m_ManagerList[CKMANAGER_INDEX_PostProcess];
+     for (XManagerArray::Iterator it = managers.Begin(); it != managers.End(); ++it) {
+         m_CurrentManager = *it;
+-        VxTimeProfiler profiler;
++        CKProfileTimer profiler(m_ProfilingEnabled);
+         m_CurrentManager->PostProcess();
+         CKBaseManager *manager = *it;
+         manager->m_ProcessingTime += profiler.Current();
+@@ -1405,7 +1406,7 @@ void CKContext::ExecuteManagersOnPreRender(CKRenderContext *dev) {
+     XManagerArray &managers = m_ManagerList[CKMANAGER_INDEX_OnPreRender];
+     for (XManagerArray::Iterator it = managers.Begin(); it != managers.End(); ++it) {
+         m_CurrentManager = *it;
+-        VxTimeProfiler profiler;
++        CKProfileTimer profiler(m_ProfilingEnabled);
+         m_CurrentManager->OnPreRender(dev);
+         CKBaseManager *manager = *it;
+         manager->m_ProcessingTime += profiler.Current();
+@@ -1417,7 +1418,7 @@ void CKContext::ExecuteManagersOnPostRender(CKRenderContext *dev) {
+     XManagerArray &managers = m_ManagerList[CKMANAGER_INDEX_OnPostRender];
+     for (XManagerArray::Iterator it = managers.Begin(); it != managers.End(); ++it) {
+         m_CurrentManager = *it;
+-        VxTimeProfiler profiler;
++        CKProfileTimer profiler(m_ProfilingEnabled);
+         m_CurrentManager->OnPostRender(dev);
+         CKBaseManager *manager = *it;
+         manager->m_ProcessingTime += profiler.Current();
+@@ -1429,7 +1430,7 @@ void CKContext::ExecuteManagersOnPostSpriteRender(CKRenderContext *dev) {
+     XManagerArray &managers = m_ManagerList[CKMANAGER_INDEX_OnPostSpriteRender];
+     for (XManagerArray::Iterator it = managers.Begin(); it != managers.End(); ++it) {
+         m_CurrentManager = *it;
+-        VxTimeProfiler profiler;
++        CKProfileTimer profiler(m_ProfilingEnabled);
+         m_CurrentManager->OnPostSpriteRender(dev);
+         CKBaseManager *manager = *it;
+         manager->m_ProcessingTime += profiler.Current();
+diff --git a/submodule/Ballanced/Source/CK2/src/CKParameterOperation.cpp b/submodule/Ballanced/Source/CK2/src/CKParameterOperation.cpp
+index 2bd12ff..0e82254 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKParameterOperation.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKParameterOperation.cpp
+@@ -5,6 +5,7 @@
+ #include "CKParameterIn.h"
+ #include "CKParameterOut.h"
+ #include "CKParameterManager.h"
++#include "CKProfileTimer.h"
+ 
+ CK_ID CKParameterOperation::m_ClassID = CKCID_PARAMETEROPERATION;
+ 
+@@ -29,7 +30,7 @@ CKERROR CKParameterOperation::DoOperation() {
+         return CKERR_NOTINITIALIZED;
+     }
+ 
+-    VxTimeProfiler profiler;
++    CKProfileTimer profiler(m_Context && m_Context->m_ProfilingEnabled);
+ 
+     if (m_HasOperationFunction) {
+         m_OperationFunction(m_Context, m_Out, m_In2, m_In1);
+diff --git a/submodule/Ballanced/Source/CK2/src/CKProfileTimer.h b/submodule/Ballanced/Source/CK2/src/CKProfileTimer.h
+new file mode 100644
+index 0000000..d940481
+--- /dev/null
++++ b/submodule/Ballanced/Source/CK2/src/CKProfileTimer.h
+@@ -0,0 +1,44 @@
++#ifndef CKPROFILETIMER_H
++#define CKPROFILETIMER_H
++
++#include <new>
++#include <type_traits>
++
++#include "CKTypes.h"
++#include "VxTimeProfiler.h"
++
++// A VxTimeProfiler that reads the clock only when it is started: the engine's profiler timers start only while the
++// context profiles (CKContext::m_ProfilingEnabled), so a frame without profiling reads no clock for them. A started
++// timer is the VxTimeProfiler itself, so the profiler's numbers are the same as before; one never started gives 0,
++// so a span that profiling was switched on in the middle of (the Statistics block turns it on from inside a
++// behaviour) adds nothing.
++class CKProfileTimer {
++public:
++    explicit CKProfileTimer(CKBOOL start = FALSE) : m_Started(FALSE) {
++        if (start)
++            Reset();
++    }
++
++    // Starts or restarts the timer (VxTimeProfiler::Reset).
++    void Reset() {
++        if (m_Started) {
++            m_Timer.Reset();
++        } else {
++            new (&m_Timer) VxTimeProfiler();
++            m_Started = TRUE;
++        }
++    }
++
++    // The milliseconds since the start (VxTimeProfiler::Current), 0 if the timer was never started.
++    float Current() { return m_Started ? m_Timer.Current() : 0.0f; }
++
++private:
++    CKBOOL m_Started;
++    // The union never destroys the timer, which is sound only while VxTimeProfiler has nothing to destroy.
++    static_assert(std::is_trivially_destructible<VxTimeProfiler>::value, "VxTimeProfiler must be trivially destructible");
++    union {
++        VxTimeProfiler m_Timer; // constructed by the first Reset only
++    };
++};
++
++#endif // CKPROFILETIMER_H
