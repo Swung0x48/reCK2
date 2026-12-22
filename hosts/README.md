@@ -84,7 +84,7 @@ TT Extra 没被碰到时，每帧为 6 个小球各算一次旋转矩阵，用�
 
 - **按什么找：** 算矩阵用到的全部输入，按位比：角度、轴的三个数、x87 的精度和舍入方式。这是读本来就要用的输入，不是核对一条假设。不用 float 的 `==`。
 - **记在哪：** 小球的链表节点里，每个积木块自己一串，没有全局变量，不同的 `CKContext` 之间不共用。
-- **存、退、拷贝为什么弄不错它：** 它不是状态。快照只读写节点原有的四个字段（`TTExtraListGet` / `TTExtraListSet`，没有改），不存它；恢复时节点或者原样留着，或者新建，新建的是空的。拷贝积木块时，CK 随后发 `ATTACH`，块把链表清空、重新建。就算留下的是退回以前记的，输入和矩阵也是一起写的，按位对得上才用，结果只由输入决定。
+- **存、退、拷贝为什么弄不错它：** 输入和矩阵总是一起写，全部输入按位对得上才用，而矩阵只由这些输入决定；所以不管节点是留下的、拷贝来的还是退回以前记的，用到的矩阵都是对的。它不是状态：快照只读写节点原有的四个字段（`TTExtraListGet` / `TTExtraListSet`，没有改），不存它，新建的节点是空的。拷贝积木块时，通常 CK 随后发 `ATTACH`，块重新建链表；对错不靠这一点。
 - 位置每帧都变，所以旋转本身、拉回半径 2、测距照算。
 
 量到的数和怎么证明的在 [`docs/measurements/script-step1b.md`](../docs/measurements/script-step1b.md)。编译器的通用规则以后拿没改过的块做题：不打这一个补丁就是，别的补丁不依赖它。
@@ -114,4 +114,4 @@ python hosts/tools/activity_diff.py OUT/a OUT/b
 # none：--without '^(P_Extra_Point_(Ball_Hit)?Frame\d+|P_Extra_Life_Particle_\w+|Ball_Particle_Frame|P[CS]_\w+Flames_\w*Flame)'
 ```
 
-参考 TAS 从不离开关卡，脚本被停用时的行为要另放两份输入：`python hosts/tools/menu_input.py IN.raw OUT.raw restart|quit`，然后照上面比状态和活动次序。退出会改写游戏目录里的 `Database.tdb`，用一份拷贝。
+参考 TAS 从不离开关卡，脚本被停用时的行为要另放两份输入：`python hosts/tools/menu_input.py IN.raw OUT.raw restart|quit`，然后照上面比状态和活动次序。默认只放开头 1500 帧；要看的块在这之前得已经跑过，否则用 `--frames` 放长或者换一关。退出会改写游戏目录里的 `Database.tdb`，用一份拷贝。
