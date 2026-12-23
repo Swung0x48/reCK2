@@ -148,6 +148,7 @@ flowchart TB
 **等用户回答的：** `script-goal.md` 第 8 节的七个问题用户 2026-12-22 都已答，答案写在各题开头；另外，要不要一个链 Ballanced 的“金标准工具”（`n2-world.md`“要用户定的”第 4 条）；没人看的宿主上，镜头、音乐和打雷、球影和天空要不要也不跑（[`script-strip.md`](docs/measurements/script-strip.md) 最后）。没有回答时不做。
 
 **技术上没定的：**
+- 留给 BallanceMMO 的维护者：无头引擎每个 tick 按名字找一遍 Gameplay_Ingame（`headless_engine.cpp`），看样子比 `skip` 整档省的还费时间；记住那个脚本，或者进了关卡就不再看（[`script-strip.md`](docs/measurements/script-strip.md)）。
 - JIT 后端选哪个：候选都没核实过平台支持。
 - 19 种原型把状态放在参数之外的堆上（粒子、TT Extra、物理关节等）：和玩法有关的约 8 种，计划是每种写一对存取函数（`script-goal.md` 第 3 节），还没有做。
 - 块体的跨块优化还没有计划。块体的浮点舍入点由原版机器码决定，从 C++ 源码得不出来。

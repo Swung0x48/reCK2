@@ -44,7 +44,7 @@ python engine/build/build_engine.py --flavour x64soft --out OUT
 | `skip`（0112） | 同 `age`，另外两个脚本除外 | `age` 拿掉的，加上：Sound_Manager 和 P_Extra_Life Anim Script 整个不执行，每帧不再找鼠标下面是什么 | 同上，而且宿主自己也不读这两个脚本写的东西（声音在不在放、加命球的影子显不显示），也不看 Ball_LightningSphere 活动到什么时候，没有鼠标 |
 | `none`（0103） | 每个脚本照跑 | `age` 拿掉的，加上粒子和它们的随机数 | 没人看、没人听，而且玩法不和粒子共用随机数的宿主；不能和 `--tas-orig-random` 一起用 |
 
-`skip` 是 `age` 往前一步，不是 `none` 往前一步。C++ 接口是两个函数（`unwatched::install`、`unwatched::skip`），另一种粒子的做法也能配上 `skip`。
+`skip` 是 `age` 往前一步，不是 `none` 往前一步。C++ 接口是两个函数（`unwatched::install`、`unwatched::skip`），宿主可以拿别的粒子做法配 `skip`，但只试过 `age` 加 `skip`；播放器也只给这一种。
 
 ## 补丁
 
@@ -201,4 +201,4 @@ python hosts/tools/activity_diff.py OUT/a OUT/b
 # none：--without '^(P_Extra_Point_(Ball_Hit)?Frame\d+|P_Extra_Life_Particle_\w+|Ball_Particle_Frame|P[CS]_\w+Flames_\w*Flame)'
 ```
 
-参考 TAS 从不离开关卡，也几乎不掉球，脚本被停用、换新球时的行为要另放几份输入：`python hosts/tools/menu_input.py IN.raw OUT.raw restart|quit|fall`，然后照上面比状态和活动次序。`skip` 要查的掉球用第 2 关的记录、`--frames 6000`，那时 All_Balls 排到了 All_Sound 前面。默认只放开头 1500 帧；要看的块在这之前得已经跑过，否则用 `--frames` 放长或者换一关。退出会改写游戏目录里的 `Database.tdb`，用一份拷贝。
+参考 TAS 从不离开关卡，也几乎不掉球，脚本被停用、换新球时的行为要另放几份输入：`python hosts/tools/menu_input.py IN.raw OUT.raw restart|quit|fall`，然后照上面比状态和活动次序。`skip` 要查的掉球用 SR02、`--frames 6000`，那时 All_Balls 排到了 All_Sound 前面。默认只放开头 1500 帧；要看的块在这之前得已经跑过，否则用 `--frames` 放长或者换一关。退出会改写游戏目录里的 `Database.tdb`，用一份拷贝。
