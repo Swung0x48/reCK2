@@ -131,7 +131,7 @@ int check_links(const std::vector<reck2::blocks::Kernel>& kernels, int render_en
     s.links.Prepare();
     report("a block that needs its sources, without: no kernel", !progression->GetBlockLink());
     for (int i = 0; i < progression->GetInputParameterCount(); ++i)
-        progression->GetInputParameter(i)->SetDirectSource(s.from[1]);
+        progression->GetInputParameter(i)->SetDirectSource(world.source(progression->GetInputParameter(i)->GetGUID()));
     s.links.Prepare();
     report("with: the kernel", progression->GetBlockLink() != nullptr);
 
