@@ -12,6 +12,7 @@
 #include "ParameterOperationTypes.h"
 #include "cases.hpp"
 #include "timing.hpp"
+#include "x87_kernels.h"
 
 namespace block_check {
 
@@ -149,7 +150,11 @@ void body_parts(World& world) {
     b->SetParent(nullptr);
     print("moving an entity", nanoseconds([&] { a->SetPosition(&at); sink = sink + 1; }));
     b->SetParent(a);
+    print("moving a child, in its parent's space", nanoseconds([&] { b->SetPosition(&at, a); sink = sink + 1; }));
     print("moving an entity with a child", nanoseconds([&] { a->SetPosition(&at); sink = sink + 1; }));
+    const X87Follow follow{1000.0f / 66.0f, {5.0f, 0.8f, 5.0f}, {0.3f, 0.5f, 0.3f}, {0.0f, 0.0f, 0.0f}, {1.0f, 2.0f, 3.0f}, {0.4f, 0.1f, 0.7f}, {0.02f, 0.01f, 0.03f}};
+    print("TT Set Dynamic Position's arithmetic", nanoseconds([&] { sink = sink + (X87FollowStep(follow).x > 0.0f); }));
+    print("TT Extra's, for one ball that circles", nanoseconds([&] { sink = sink + (X87OrbitStep(at, a->GetWorldMatrix()).x > 0.0f); }));
     print("an entity's box", nanoseconds([&] { sink = sink + (a->GetBoundingBox(TRUE).Max.x > 0.0f); }));
     print("a manager by its guid", nanoseconds([&] { sink = sink + (context->GetManagerByGuid(COLLISION_MANAGER_GUID) != nullptr); }));
     auto* const collisions = static_cast<CKCollisionManager*>(context->GetManagerByGuid(COLLISION_MANAGER_GUID));

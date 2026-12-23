@@ -36,7 +36,7 @@ foreach(program block-check block-check-wpo)
     target_sources(${program} PRIVATE main.cpp world.cpp cases.cpp calls.cpp links.cpp cost.cpp floor.cpp mouse.cpp
         ${ENGINE}/BallanceMMOServer/sim/rasterizer_stub.cpp)
     target_include_directories(${program} PRIVATE ${ENGINE}/BallanceMMOServer
-        ${ENGINE}/submodule/Ballanced/Source/Managers/ParameterOperations)
+        ${ENGINE}/submodule/Ballanced/Source/Managers/ParameterOperations ${blocks_root}/X87Kernels)
     target_link_libraries(${program} PRIVATE reck2_block_kernels ${engine})
     if(MSVC)
         target_compile_definitions(${program} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
