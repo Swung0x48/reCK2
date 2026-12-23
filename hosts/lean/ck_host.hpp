@@ -1,7 +1,7 @@
 #pragma once
 
 // Lean code over CK's own objects (docs/spec/lean-code.md section 12), for a
-// CK2 built from source with hosts/ck2/0108. Reading, compiling, keeping,
+// CK2 built from source with hosts/ck2/0108 and 0114. Reading, compiling, keeping,
 // linking and executing are the library's (include/reck2/lean); this file is
 // its second host, next to the state store's: the graph is read from the
 // context's behaviours, ports and links, the state is theirs, and whatever the
@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <unordered_set>
 #include <utility>
@@ -30,7 +31,13 @@ struct CKGraphAccess {
     using Block = CKBehavior*;
     using Id = CK_ID;
 
-    explicit CKGraphAccess(CKContext& context) : ck_(context), manager_(*context.GetBehaviorManager()) {}
+    // The name of the function a block has installed, by which the block's row
+    // of the block table lists it (BlockRow::also); null: no row does. Asked
+    // about functions that are not their prototype's own.
+    using FunctionName = std::function<const char*(Behavior&)>;
+
+    explicit CKGraphAccess(CKContext& context, FunctionName name = {})
+        : ck_(context), manager_(*context.GetBehaviorManager()), name_(std::move(name)) {}
 
     // The graph as it is now. Destroying an object can leave its address in a
     // list or behind a link; what does not live is left out. look_anew():
@@ -135,25 +142,26 @@ private:
     CKContext& ck_;
     CKBehaviorManager& manager_;
     std::optional<std::unordered_set<const void*>> living_;
-    std::vector<CKBEHAVIORFCT> functions_;  // that are no prototype's own; the number is the place + 1
+    FunctionName name_;
+    std::vector<CKBEHAVIORFCT> functions_;  // that nobody names; the number is the place + 1
 };
 
 namespace reck2::lean {
 
 // Runs every graph of one context on lean code from its construction to its
-// destruction. The cache is its own: two contexts share nothing. Install it
-// before anything is loaded; the context outlives it.
+// destruction. The cache is its own: two contexts share nothing. Make it before
+// anything is loaded; the context outlives it. A context has one listener and
+// that is the caller's: it passes every message on to this one too, last.
 class CkDriver final : public CKGraphExecutor, public CKScriptListener {
 public:
-    // `blocks`: Options::blocks, which set of block functions this context has.
-    explicit CkDriver(CKContext& context, std::uint32_t blocks = 0);
+    explicit CkDriver(CKContext& context, CKGraphAccess::FunctionName name = {});
     CkDriver(const CkDriver&) = delete;
     CkDriver& operator=(const CkDriver&) = delete;
     ~CkDriver();
 
-    void Prepare() override;
     int Execute(CKBehavior* graph) override;
 
+    void Prepare() override;
     void Edited(CKObject* what) override;
     void Relocated(CKParameter*) override { ++messages_.relocated; }  // the code holds no address of a value
     void Deleted(CKObject* what) override;

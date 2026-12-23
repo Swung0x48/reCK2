@@ -1,20 +1,20 @@
 diff --git a/BallanceMMOServer/CMakeLists.txt b/BallanceMMOServer/CMakeLists.txt
-index d937826..d6eaa44 100644
+index d567eeb..f6912b7 100644
 --- a/BallanceMMOServer/CMakeLists.txt
 +++ b/BallanceMMOServer/CMakeLists.txt
-@@ -152,6 +152,10 @@ if (BMMO_BUILD_SIM)
-             "${CMAKE_CURRENT_LIST_DIR}/../BallanceMMOCommon/include/config"
-             "${BMMO_PLAYER_SRC_DIR}" "${BMMO_PLAYER_GENERATED_DIR}")
-     target_link_libraries(BallanceMMOSim PUBLIC ${BMMO_HEADLESS_TARGET} bmmo_zstd)
+@@ -170,6 +170,10 @@ if (BMMO_BUILD_SIM)
+     # can tell a client running another engine revision from its own.
+     include(${CMAKE_CURRENT_LIST_DIR}/../cmake/BuildId.cmake)
+     bmmo_add_build_id(BallanceMMOSim)
 +    # Lean code for the scripts (--lean): reCK2's own compiler and executor, exported into reck2/ by build_engine.py.
 +    add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../reck2/hosts/lean reck2_lean)
 +    target_link_libraries(reck2_lean_ck PUBLIC CK2Static)
 +    target_link_libraries(BallanceMMOSim PUBLIC reck2_lean_ck)
-     # The bridge (physics_state.cpp, and the savestate's three translation
-     # units physics_savestate_*.cpp) reads IVP classes whose layout the macro
-     # changes - engine change #5 adds the per-unit movement-check countdown to
+     # Ballance TAS Studio savestates (common patch 0009): the CK half reads the render engine's entities and the
+     # TT_Toolbox time manager. The game's rand() and srand() calls are renamed to the host's generator, whose state a
+     # savestate carries (sim/studio_rand.h, forced into the engine and building-block libraries; the generator is the
 diff --git a/submodule/Ballanced/Source/CK2/include/CKBehavior.h b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
-index 611e43a..0c62d2f 100644
+index 4eee3c9..86b2c91 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKBehavior.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
 @@ -161,6 +161,7 @@ See also: CKBeObject, CKScene, CKParameterOut, CKParameterIn, CKBehaviorLink, CK
@@ -41,7 +41,7 @@ index 611e43a..0c62d2f 100644
  
      static int BehaviorPrioritySort(CKObject *o1, CKObject *o2);
 diff --git a/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h b/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
-index b09be71..3fa3065 100644
+index 8b1f454..15d568e 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
 @@ -22,6 +22,7 @@ See also: CKBehavior
@@ -53,7 +53,7 @@ index b09be71..3fa3065 100644
      friend class CKBehaviorLink;
  
 diff --git a/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h b/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
-index 813df55..4202903 100644
+index f58b444..0a2fb03 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
 @@ -38,6 +38,7 @@ See also: CKBehavior,CKBehaviorIO
@@ -65,7 +65,7 @@ index 813df55..4202903 100644
      friend class CKBehaviorIO;
  
 diff --git a/submodule/Ballanced/Source/CK2/include/CKContext.h b/submodule/Ballanced/Source/CK2/include/CKContext.h
-index 16c1465..1d0e64e 100644
+index 1b61361..7d7e6dc 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKContext.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKContext.h
 @@ -10,6 +10,7 @@
@@ -99,10 +99,10 @@ index 16c1465..1d0e64e 100644
  #endif // CKCONTEXT_H
 diff --git a/submodule/Ballanced/Source/CK2/include/CKGraphExecutor.h b/submodule/Ballanced/Source/CK2/include/CKGraphExecutor.h
 new file mode 100644
-index 0000000..816573a
+index 0000000..63c6143
 --- /dev/null
 +++ b/submodule/Ballanced/Source/CK2/include/CKGraphExecutor.h
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,19 @@
 +#ifndef CKGRAPHEXECUTOR_H
 +#define CKGRAPHEXECUTOR_H
 +
@@ -115,8 +115,7 @@ index 0000000..816573a
 +class CKGraphExecutor
 +{
 +public:
-+    virtual void Prepare() = 0;                    // scripts are about to run: the last moment before a script phase
-+    virtual int Execute(CKBehavior *graph) = 0;    // gives what CKBehavior::Execute returns
++    virtual int Execute(CKBehavior *graph) = 0;   // gives what CKBehavior::Execute returns
 +
 +protected:
 +    ~CKGraphExecutor() {}
@@ -125,7 +124,7 @@ index 0000000..816573a
 +#endif // CKGRAPHEXECUTOR_H
 diff --git a/submodule/Ballanced/Source/CK2/include/CKGraphSteps.h b/submodule/Ballanced/Source/CK2/include/CKGraphSteps.h
 new file mode 100644
-index 0000000..64a153c
+index 0000000..143b5df
 --- /dev/null
 +++ b/submodule/Ballanced/Source/CK2/include/CKGraphSteps.h
 @@ -0,0 +1,114 @@
@@ -244,7 +243,7 @@ index 0000000..64a153c
 +
 +#endif // CKGRAPHSTEPS_H
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
-index 3ea4eaf..bbd77b7 100644
+index ad70aca..edefac6 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
 @@ -3,6 +3,7 @@
@@ -419,22 +418,8 @@ index 3ea4eaf..bbd77b7 100644
                      }
                  }
              }
-diff --git a/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp b/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp
-index 9a1c19b..c2d6d03 100644
---- a/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp
-+++ b/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp
-@@ -39,6 +39,9 @@ CKERROR CKBehaviorManager::Execute(float delta) {
-         }
-     }
- 
-+    if (CKGraphExecutor *executor = m_Context->GetGraphExecutor())
-+        executor->Prepare();
-+
-     // Main execution loop
-     for (XObjectPointerArray::Iterator it = m_BeObjects.Begin(); it != m_BeObjects.End(); ++it) {
-         CKBeObject *obj = (CKBeObject *)*it;
 diff --git a/submodule/Ballanced/Source/CK2/src/CKContext.cpp b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
-index f3a9bb5..cedda14 100644
+index 71a8241..d2736de 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKContext.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
 @@ -1459,6 +1459,8 @@ void CKContext::AddProfileTime(CK_PROFILE_CATEGORY cat, float time) {

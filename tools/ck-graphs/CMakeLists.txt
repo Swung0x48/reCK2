@@ -1,7 +1,7 @@
 # The graph runner against a real CK2 (docs/spec/ck-graphs.md). Its own project:
 # reCK2's build has no real CK2. The caller says which one:
 # CK2_INCLUDE_DIRS, CK2_DEFINITIONS, CK2_LIBRARIES; RECK2_LEAN when it has
-# hosts/ck2/0108, for ck_graphs --lean.
+# hosts/ck2/0108 and 0114, for ck_graphs --lean.
 cmake_minimum_required(VERSION 3.25)
 project(ck_graphs LANGUAGES CXX)
 

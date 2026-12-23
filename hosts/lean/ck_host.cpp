@@ -12,11 +12,13 @@ reck2::lean::Source::Function CKGraphAccess::function(Behavior& b) {
     const reck2::program::Guid guid{data->m_Guid.d1, data->m_Guid.d2};
     CKBehaviorPrototype* const prototype = CKGetPrototypeFromGuid(data->m_Guid);
     if (prototype && prototype->GetFunction() == data->m_Function)
-        return {guid, data->m_Version, 0};
+        return {guid, data->m_Version, {}, 0};
+    if (const char* const name = name_ ? name_(b) : nullptr)
+        return {guid, data->m_Version, name, 0};
     auto it = std::find(functions_.begin(), functions_.end(), data->m_Function);
     if (it == functions_.end())
         it = functions_.insert(it, data->m_Function);
-    return {guid, data->m_Version, static_cast<std::uint32_t>(it - functions_.begin()) + 1};
+    return {guid, data->m_Version, {}, static_cast<std::uint32_t>(it - functions_.begin()) + 1};
 }
 
 std::vector<CKBehavior*> CKGraphAccess::queued(Behavior& graph) {
@@ -49,15 +51,13 @@ const std::unordered_set<const void*>& CKGraphAccess::living() {
 
 namespace reck2::lean {
 
-CkDriver::CkDriver(CKContext& context, std::uint32_t blocks)
-    : ck_(context), host_(context), driver_(host_, cache_, {.generic_only = true, .blocks = blocks}) {
+CkDriver::CkDriver(CKContext& context, CKGraphAccess::FunctionName name)
+    : ck_(context), host_(context, std::move(name)), driver_(host_, cache_, {.generic_only = true}) {
     ck_.SetGraphExecutor(this);
-    ck_.SetScriptListener(this);
 }
 
 CkDriver::~CkDriver() {
     ck_.SetGraphExecutor(nullptr);
-    ck_.SetScriptListener(nullptr);
 }
 
 void CkDriver::Prepare() {

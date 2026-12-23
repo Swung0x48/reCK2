@@ -5,8 +5,8 @@
 //   ck_graphs TABLE [CASE] [--pair] [--lean] [--check]
 //
 // --pair: two contexts at once, each case and the next frame by frame in turn;
-// the output is the same. Built with a CK2 that has hosts/ck2/0108 (CMake:
-// RECK2_LEAN), --lean runs the graphs as lean code and --check compares the
+// the output is the same. Built with a CK2 that has hosts/ck2/0108 and
+// 0114 (CMake: RECK2_LEAN), --lean runs the graphs as lean code and --check compares the
 // code with the graph around every call; a last line on stderr counts.
 //
 // CK objects are created and destroyed by CK2 only: the DLL may have another
@@ -495,7 +495,10 @@ public:
     World(const Case& table, bool waits, bool lean, bool check) {
         if (CKCreateContext(&context_, nullptr, 0, 0) != CK_OK || !context_) fail("CKCreateContext failed");
 #ifdef RECK2_LEAN
-        if (lean) lean_ = std::make_unique<reck2::lean::CkDriver>(*context_);
+        if (lean) {
+            lean_ = std::make_unique<reck2::lean::CkDriver>(*context_);
+            context_->SetScriptListener(lean_.get());
+        }
         if (check) lean_->driver().set_check(1);
 #else
         if (lean || check) fail("built without lean code");
@@ -514,6 +517,7 @@ public:
             stops += lean_->driver().counts().stops;
             disagreements += lean_->driver().counts().disagreements;
         }
+        context_->SetScriptListener(nullptr);
         lean_.reset();
 #endif
         CKCloseContext(context_);
