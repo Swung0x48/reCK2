@@ -4,17 +4,15 @@
 #include <string>
 #include <string_view>
 
-#include "reck2/lean/code.hpp"
+#include "reck2/lean/text.hpp"
 #include "reck2/program/flags.hpp"
-#include "reck2/program/program.hpp"
-#include "reck2/state/store.hpp"
 
 namespace reck2::lean {
 
 namespace {
 
 namespace bf = program::behavior_flags;
-namespace lf = state::link_old_flags;
+namespace lf = program::link_old_flags;
 
 // Which operands an instruction prints, in order.
 enum class Form : std::uint8_t {
@@ -148,7 +146,7 @@ std::string operands(const Instr& in) {
 
 }  // namespace
 
-std::string dump(const program::Module& m, const Reading& graph, const Code& code) {
+std::string dump(const program::Module& m, const StoreReading& graph, const Code& code) {
     const Source& source = graph.source;
     const auto io = [](std::uint32_t n) { return n == None ? std::string("none") : "io" + std::to_string(n); };
     std::string s = "code of %" + std::to_string(graph.records.behaviors[0]->id.index) + "\nbehaviors\n";

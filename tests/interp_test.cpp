@@ -12,7 +12,7 @@
 #include "reck2/interp/interpreter.hpp"
 #include "reck2/interp/kernel.hpp"
 #include "reck2/lean/cache.hpp"
-#include "reck2/lean/driver.hpp"
+#include "reck2/lean/store_host.hpp"
 #include "reck2/interp/manager.hpp"
 #include "reck2/program/edit.hpp"
 #include "reck2/program/flags.hpp"
@@ -50,7 +50,7 @@ struct Vm {
     KernelRegistry kernels;
     std::optional<Interpreter> interp;
     reck2::lean::Cache cache;
-    std::optional<reck2::lean::Driver> lean;
+    std::optional<reck2::lean::StoreDriver> lean;
     std::vector<std::string> log;
     PrototypeId toy = m.add_prototype(ToyGuid, 1);
     BehaviorId script;

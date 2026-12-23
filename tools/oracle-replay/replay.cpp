@@ -15,7 +15,7 @@
 
 #include "reck2/interp/interpreter.hpp"
 #include "reck2/interp/kernel.hpp"
-#include "reck2/lean/driver.hpp"
+#include "reck2/lean/store_host.hpp"
 #include "reck2/lean/signature.hpp"
 #include "reck2/program/flags.hpp"
 #include "reck2/program/program.hpp"
@@ -751,10 +751,11 @@ void Replayer::time_compiling(const RootState& rs) {
     const std::uint64_t compiled = timed_cache_.compiles();
     timed_cache_.get(lean::read(vm_.module, *graph, {}, {}).source);
     lap(t.empty_cache_ns);
-    lean::Reading again = lean::read(vm_.module, *graph, {}, {});
+    lean::StoreReading again = lean::read(vm_.module, *graph, {}, {});
     const std::shared_ptr<const lean::Compiled> code = timed_cache_.get(std::move(again.source));
     lap(t.filled_cache_ns);
-    lean::link(code, std::move(again.records), vm_.interp);
+    lean::StoreHost host(vm_.interp);
+    lean::link(host, code, std::move(again.records));
     lap(t.link_ns);
     ++t.instances;
     t.instructions += code->code.code.size();

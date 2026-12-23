@@ -21,10 +21,9 @@
 #include "reck2/interp/manager.hpp"
 #include "reck2/lean/cache.hpp"
 #include "reck2/lean/code.hpp"
-#include "reck2/lean/driver.hpp"
-#include "reck2/lean/executor.hpp"
 #include "reck2/lean/signature.hpp"
 #include "reck2/lean/source.hpp"
+#include "reck2/lean/store_host.hpp"
 #include "reck2/program/edit.hpp"
 #include "reck2/program/flags.hpp"
 #include "reck2/program/program.hpp"
@@ -62,7 +61,7 @@ struct World {
     Interpreter interp{m, store, types, kernels};
     reck2::reference::GraphInterpreter reference{interp};
     reck2::lean::Cache cache;
-    std::optional<reck2::lean::Driver> lean;  // the reference interpreter while there is none
+    std::optional<reck2::lean::StoreDriver> lean;  // the reference interpreter while there is none
     std::vector<std::string> log;
     std::function<void(int frame)> before_frame;
     int runs = 0;  // for kernels that act once
@@ -752,7 +751,7 @@ int main() {
             x->start();
         // An entry for "the script's input is on, nothing is active", which
         // leaves with A on the stack, in place of the scan.
-        Reading r = read(w.m, *w.store.behavior(w.script), {}, {});
+        StoreReading r = read(w.m, *w.store.behavior(w.script), {}, {});
         Compiled made{std::move(r.source), {}};
         made.code = compile(made.source);
         const Source::Behavior& script = made.source.behaviors[0];
@@ -760,20 +759,22 @@ int main() {
         const std::uint32_t a = script.children[0];
         Procedure& p = made.code.procedures[0];
         p.entry = static_cast<std::uint32_t>(made.code.code.size());
-        for (const Instr& i : {Instr{Op::LinkSet, 0, script.links[0], reck2::state::link_old_flags::TriggeredThisFrame},
+        for (const Instr& i : {Instr{Op::LinkSet, 0, script.links[0], link_old_flags::TriggeredThisFrame},
                                Instr{Op::IoClear, 0, in.start, 0}, Instr{Op::IoSet, 0, in.end, 0},
                                Instr{Op::FlagSet, 0, a, bf::Active | bf::Reserved0}, Instr{Op::StackClear, 0, 0, 0},
                                Instr{Op::Push, 0, a, 0}, Instr{Op::Branch, 0, p.loop, 0}})
             made.code.code.push_back(i);
         struct OneInstance final : GraphExecutor {
-            Executor executor;
-            Instance instance;
-            OneInstance(Interpreter& interp, Instance in) : executor(interp), instance(std::move(in)) {}
+            StoreHost host;
+            Executor<StoreHost> executor{host};
+            Instance<StoreHost> instance;
+            OneInstance(Interpreter& interp, std::shared_ptr<const Compiled> code, Records<StoreHost> records)
+                : host(interp), instance(link(host, std::move(code), std::move(records))) {}
             std::int32_t execute_graph(reck2::state::BehaviorRecord& graph) override {
                 executor.start(instance, graph);
                 return executor.run(0) ? executor.result() : block_result::GenericError;
             }
-        } optimised(w.interp, link(std::make_shared<const Compiled>(std::move(made)), std::move(r.records), w.interp));
+        } optimised(w.interp, std::make_shared<const Compiled>(std::move(made)), std::move(r.records));
         w.interp.set_graph_executor(&optimised);
         RECK2_CHECK(t, reference.frame(0) == w.frame(0));
         RECK2_CHECK(t, w.log == reference.log && w.log.size() == 3 && w.store == reference.store);

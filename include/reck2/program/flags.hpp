@@ -1,7 +1,7 @@
 #pragma once
 
-// The two CK flag words that mix program bits and state bits, split into a
-// program mask and a state mask.
+// The CK flag words. The two that mix program bits and state bits are split
+// into a program mask and a state mask.
 //
 // Values are from Ballanced's CK2 include/CKEnums.h (CK_BEHAVIOR_FLAGS,
 // CK_OBJECT_FLAGS). A bit is "state" when CK writes it while scripts run;
@@ -62,6 +62,13 @@ inline constexpr std::uint32_t StateMask = Active | WaitsForMessage | Reserved0 
                                            LaunchedOnce;
 inline constexpr std::uint32_t ProgramMask = ~StateMask;
 }  // namespace behavior_flags
+
+// CKBehaviorLink::m_OldFlags (CKBehaviorLink.h): the scheduler's own word, all
+// of it state.
+namespace link_old_flags {
+inline constexpr std::uint32_t InDelayedList = 0x00000001;
+inline constexpr std::uint32_t TriggeredThisFrame = 0x00000002;
+}  // namespace link_old_flags
 
 // CKObject::m_ObjectFlags (CK_OBJECT_FLAGS). The high bits mean different
 // things on different classes (0x10000000 is CK_BEHAVIORIO_IN on an IO and

@@ -269,7 +269,7 @@ bool Store::set_value_raw(program::ParamId id, std::span<const std::uint8_t> byt
 
 void Store::clear_in_delayed_list(program::LinkId link) {
     if (LinkState* s = this->link(link))
-        s->old_flags &= ~link_old_flags::InDelayedList;
+        s->old_flags &= ~program::link_old_flags::InDelayedList;
 }
 
 void Store::remove_delayed(program::BehaviorId graph, program::LinkId link) {
