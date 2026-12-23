@@ -16,28 +16,32 @@ index 1cbdd12..315c5a0 100644
      # units physics_savestate_*.cpp) reads IVP classes whose layout the macro
      # changes - engine change #5 adds the per-unit movement-check countdown to
 diff --git a/submodule/Ballanced/Source/CK2/include/CKBehavior.h b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
-index 0d92b7f..38cffaf 100644
+index 0d92b7f..779f6c0 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKBehavior.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
-@@ -422,7 +422,9 @@ public:
+@@ -10,6 +10,7 @@ struct BehaviorBlockData
+ {
+     CKGUID m_Guid;
+     CKBEHAVIORFCT m_Function;
++    CKBEHAVIORFCT m_Kernel = nullptr; // CKBehavior::SetBlockLink; never copied
+     CKBEHAVIORCALLBACKFCT m_Callback;
+     CKDWORD m_CallbackMask;
+     void *m_CallbackArg;
+@@ -422,7 +423,13 @@ public:
  
      // The addresses of a block's parameters and ports, for code that reaches them without this interface. CK2 only
      // keeps the pointer; whoever sets it takes it away before what it names moves. Null: nobody has linked the block.
 -    void SetBlockLink(CKBlockLink *link) { m_BlockLink = link; }
 +    // With a kernel, ExecuteFunction calls that in the place of the block's function, which GetFunction goes on naming:
 +    // it does the same, reaching the block by the link. The two come and go together.
-+    void SetBlockLink(CKBlockLink *link, CKBEHAVIORFCT kernel = nullptr) { m_BlockLink = link; m_BlockKernel = kernel; }
++    void SetBlockLink(CKBlockLink *link, CKBEHAVIORFCT kernel = nullptr) {
++        m_BlockLink = link;
++        if (m_BlockData)
++            m_BlockData->m_Kernel = kernel;
++    }
      CKBlockLink *GetBlockLink() const { return m_BlockLink; }
  
  protected:
-@@ -467,6 +469,7 @@ protected:
-     // Behind the original fields: the 2002 DLLs have the offsets above compiled in.
-     CKScriptWatcher *m_ScriptWatcher = nullptr;
-     CKBlockLink *m_BlockLink = nullptr;
-+    CKBEHAVIORFCT m_BlockKernel = nullptr;
- };
- 
- #endif // CKBEHAVIOR_H
 diff --git a/submodule/Ballanced/Source/CK2/include/CKScriptListener.h b/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
 index 8107b4b..579f292 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
@@ -51,14 +55,14 @@ index 8107b4b..579f292 100644
  protected:
      ~CKScriptListener() {}
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
-index 0b7bc6e..9e57c29 100644
+index 0b7bc6e..6378824 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
 @@ -2725,6 +2725,7 @@ int CKBehavior::ExecuteFunction() {
  
      m_Context->m_Stats.BuildingBlockExecuted++;
      m_Context->m_BehaviorContext.Behavior = this;
-+    const CKBEHAVIORFCT function = m_BlockKernel ? m_BlockKernel : m_BlockData->m_Function;
++    const CKBEHAVIORFCT function = m_BlockData->m_Kernel ? m_BlockData->m_Kernel : m_BlockData->m_Function;
  
      int result = 0;
  
