@@ -151,13 +151,20 @@ void Executor<Host>::settle(const Instance<Host>& in, Linked& linked) {
 
 template <typename Host>
 void Executor<Host>::write_out(Instance<Host>& in) {
+    using Since = typename Instance<Host>::Since;
+    if (in.since != Since::Ran)
+        return;
+    in.since = Since::Written;
     for (Linked& b : in.bodies)
         settle(in, b);
     std::size_t late_end = late_.size();
     for (std::size_t i = frames_.size(); i-- > 0;) {
         Frame<Host>& f = frames_[i];
-        if (f.instance == &in && f.body)
-            write_out(f, late_end);
+        if (f.instance == &in) {
+            in.since = Since::Ran;  // and goes on running
+            if (f.body)
+                write_out(f, late_end);
+        }
         late_end = f.late;
     }
 }
@@ -191,7 +198,12 @@ void Executor<Host>::write_out(Frame<Host>& f, std::size_t late_end) {
 
 template <typename Host>
 void Executor<Host>::forget(Instance<Host>& in) {
+    using Since = typename Instance<Host>::Since;
+    if (in.since == Since::Forgotten)
+        return;
     write_out(in);
+    if (in.since == Since::Written)
+        in.since = Since::Forgotten;
     for (Linked& b : in.bodies) {
         if (b.rest.start == Rest::Start::Body)
             b.rest.start = Rest::Start::Look;
