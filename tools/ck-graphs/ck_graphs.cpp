@@ -2,7 +2,12 @@
 // frame by frame and prints what happened (docs/spec/ck-graphs.md). Only the
 // public CK API is used, so the same source runs against any CK2 that has it.
 //
-//   ck_graphs TABLE [CASE]
+//   ck_graphs TABLE [CASE] [--pair] [--lean] [--check]
+//
+// --pair: two contexts at once, each case and the next frame by frame in turn;
+// the output is the same. Built with a CK2 that has hosts/ck2/0108 (CMake:
+// RECK2_LEAN), --lean runs the graphs as lean code and --check compares the
+// code with the graph around every call; a last line on stderr counts.
 //
 // CK objects are created and destroyed by CK2 only: the DLL may have another
 // C run-time than this program.
@@ -19,6 +24,9 @@
 #include <vector>
 
 #include "CKAll.h"
+#ifdef RECK2_LEAN
+#include "ck_host.hpp"
+#endif
 
 namespace {
 
@@ -143,8 +151,11 @@ const struct {
 
 class Run {
 public:
-    Run(CKContext& context, const Case& table) : ck_(context), case_(table) {}
-    void play();
+    Run(CKContext& context, const Case& table, std::ostream& out) : ck_(context), case_(table), out_(out) {}
+    void begin();
+    void frame(int frame);
+    void end() { ck_.SetInterfaceMode(FALSE, nullptr, nullptr); }
+    int frames() const { return case_.frames; }
 
     int execute(Node& node, bool swapped);
     void callback(Node& node, CKDWORD message) { log_ += " " + node.name + ":cb" + std::to_string(message); }
@@ -177,6 +188,7 @@ private:
     std::vector<std::unique_ptr<Node>> nodes_;  // in the order of the table
     std::vector<std::unique_ptr<Link>> links_;
     std::string log_;
+    std::ostream& out_;
 };
 
 // An access violation the compiler cannot see coming.
@@ -415,78 +427,136 @@ void Run::act(Node* self, const Words& w, bool& again) {
 }
 
 void Run::print_log(const char* title) {
-    if (!log_.empty()) std::cout << "  " << title << log_ << "\n";
+    if (!log_.empty()) out_ << "  " << title << log_ << "\n";
     log_.clear();
 }
 
 void Run::print_state() {
     std::string ports, scene;
-    std::cout << "  flags";
+    out_ << "  flags";
     for (auto& n : nodes_) {
         if (!alive(*n, n->behavior)) continue;
         CKBehavior& b = *n->behavior;
         const auto flags = CKDWORD(b.GetFlags());
-        std::cout << " " << n->name << "=";
+        out_ << " " << n->name << "=";
         for (const auto& [bit, letter] : BehaviorLetters)
-            if (flags & bit) std::cout << letter;
+            if (flags & bit) out_ << letter;
         for (int i = 0; i < b.GetInputCount(); ++i)
             if (b.IsInputActive(i)) ports += " " + n->name + ".in" + std::to_string(i);
         for (int i = 0; i < b.GetOutputCount(); ++i)
             if (b.IsOutputActive(i)) ports += " " + n->name + ".out" + std::to_string(i);
         if (n->parent.empty() && b.IsActiveInCurrentScene()) scene += " " + n->name;
     }
-    std::cout << "\n";
-    if (!ports.empty()) std::cout << "  on" << ports << "\n";
-    if (!links_.empty()) std::cout << "  links";
+    out_ << "\n";
+    if (!ports.empty()) out_ << "  on" << ports << "\n";
+    if (!links_.empty()) out_ << "  links";
     for (auto& l : links_) {
         if (!alive(*l, l->link)) continue;
         const CKDWORD flags = LinkFlags::of(*l->link);
-        std::cout << " " << l->name << "=" << l->link->GetActivationDelay() << "/"
+        out_ << " " << l->name << "=" << l->link->GetActivationDelay() << "/"
                   << l->link->GetInitialActivationDelay() << (flags & 1 ? "d" : "") << (flags & 2 ? "t" : "");
     }
-    if (!links_.empty()) std::cout << "\n";
+    if (!links_.empty()) out_ << "\n";
     CKBehaviorManager& manager = *ck_.GetBehaviorManager();
-    std::cout << "  manager";
-    for (int i = 0; i < manager.GetObjectsCount(); ++i) std::cout << " " << manager.GetObject(i)->GetName();
-    std::cout << "\n  scene" << scene << std::endl;
+    out_ << "  manager";
+    for (int i = 0; i < manager.GetObjectsCount(); ++i) out_ << " " << manager.GetObject(i)->GetName();
+    out_ << "\n  scene" << scene << std::endl;
 }
 
-void Run::play() {
-    std::cout << "case " << case_.name << std::endl;
+void Run::begin() {
+    out_ << "case " << case_.name << std::endl;
     ck_.SetInterfaceMode(FALSE, on_ui, this);
     build();
     print_log("build");
-    for (int frame = 1; frame <= case_.frames; ++frame) {
-        std::cout << " frame " << frame << std::endl;
-        if (const auto it = case_.before.find(frame); it != case_.before.end()) {
-            bool ignored = false;
-            for (const Action& a : it->second) act(nullptr, a.words, ignored);
-        }
-        print_log("host");
-        ck_.Process();
-        print_log("run");
-        print_state();
-    }
-    log_.clear();
-    ck_.SetInterfaceMode(FALSE, nullptr, nullptr);
 }
+
+void Run::frame(int frame) {
+    out_ << " frame " << frame << std::endl;
+    if (const auto it = case_.before.find(frame); it != case_.before.end()) {
+        bool ignored = false;
+        for (const Action& a : it->second) act(nullptr, a.words, ignored);
+    }
+    print_log("host");
+    ck_.Process();
+    print_log("run");
+    print_state();
+}
+
+// A context of its own, with a case in it.
+class World {
+public:
+    // `waits`: prints when it ends, not on the way.
+    World(const Case& table, bool waits, bool lean, bool check) {
+        if (CKCreateContext(&context_, nullptr, 0, 0) != CK_OK || !context_) fail("CKCreateContext failed");
+#ifdef RECK2_LEAN
+        if (lean) lean_ = std::make_unique<reck2::lean::CkDriver>(*context_);
+        if (check) lean_->driver().set_check(1);
+#else
+        if (lean || check) fail("built without lean code");
+#endif
+        run_ = std::make_unique<Run>(*context_, table, waits ? later_ : std::cout);
+        run_->begin();
+    }
+    ~World() {
+        run_->end();
+        std::cout << later_.str() << std::flush;
+#ifdef RECK2_LEAN
+        interpreted += context_->GetInterpretedGraphs();
+        if (lean_) {
+            executed += lean_->driver().executes();
+            stops += lean_->driver().counts().stops;
+            disagreements += lean_->driver().counts().disagreements;
+        }
+        lean_.reset();
+#endif
+        CKCloseContext(context_);
+    }
+    World(const World&) = delete;
+    World& operator=(const World&) = delete;
+    Run& run() { return *run_; }
+
+    static inline unsigned long long executed = 0, interpreted = 0, stops = 0, disagreements = 0;
+
+private:
+    CKContext* context_ = nullptr;
+    std::ostringstream later_;
+#ifdef RECK2_LEAN
+    std::unique_ptr<reck2::lean::CkDriver> lean_;
+#endif
+    std::unique_ptr<Run> run_;
+};
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 2) fail("usage: ck_graphs TABLE [CASE]");
+    Words names, options;
+    for (int i = 1; i < argc; ++i) (argv[i][0] == '-' ? options : names).push_back(argv[i]);
+    if (names.empty()) fail("usage: ck_graphs TABLE [CASE] [--pair] [--lean] [--check]");
     if (CKStartUp() != CK_OK) fail("CKStartUp failed");
-    bool found = false;
-    for (const Case& c : read_table(argv[1])) {
-        if (argc > 2 && c.name != argv[2]) continue;
-        found = true;
-        CKContext* context = nullptr;
-        if (CKCreateContext(&context, nullptr, 0, 0) != CK_OK || !context) fail("CKCreateContext failed");
-        Run run(*context, c);
-        run.play();
-        CKCloseContext(context);
+    const bool lean = has(options, "--lean"), check = has(options, "--check");
+    if (check && !lean) fail("--check is of --lean");
+    std::vector<Case> cases = read_table(names[0].c_str());
+    if (names.size() > 1) std::erase_if(cases, [&](const Case& c) { return c.name != names[1]; });
+    const std::size_t at_once = has(options, "--pair") ? 2 : 1;
+    for (std::size_t i = 0; i < cases.size(); i += at_once) {
+        std::vector<std::unique_ptr<World>> worlds;
+        for (std::size_t k = i; k < cases.size() && k < i + at_once; ++k)
+            worlds.push_back(std::make_unique<World>(cases[k], k > i, lean, check));
+        bool more = true;
+        for (int frame = 1; more; ++frame) {
+            more = false;
+            for (auto& w : worlds) {
+                if (frame > w->run().frames()) continue;
+                w->run().frame(frame);
+                more = true;
+            }
+        }
+        for (auto& w : worlds) w.reset();  // in order: each prints now
     }
     CKShutdown();
-    if (!found) fail("no such case");
-    return 0;
+    if (cases.empty()) fail("no such case");
+    std::cerr << "graph executions: " << World::executed << " on lean code, " << World::interpreted
+              << " in CK2's interpreter; " << World::stops << " went on in new code, " << World::disagreements
+              << " disagreements" << std::endl;
+    return World::disagreements != 0 || (lean && World::interpreted != 0);
 }
