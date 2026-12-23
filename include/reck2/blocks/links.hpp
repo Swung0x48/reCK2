@@ -11,6 +11,8 @@
 // Between a message and the next Prepare a block runs its own function through
 // CK, which is always right. Every call comes in the context's thread.
 
+#include <bitset>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -35,19 +37,22 @@ public:
     Links(const Links&) = delete;
     Links& operator=(const Links&) = delete;
 
-    // The scripts are about to run: links the blocks that have none yet. None
-    // while CK2 is profiling, so that what it times is its own.
+    // The scripts are about to run: links the blocks that have none yet. No
+    // block has one while CK2 is profiling, so that what it times is its own.
     void Prepare() override;
 
+    // A message takes links from their blocks and no more: it may come in the
+    // middle of a block, which goes on with the table it began with. The next
+    // Prepare does the rest.
     void Edited(CKObject* what) override;
-    void Relocated(CKParameter* what) override { drop_users(what); }
+    void Relocated(CKParameter* what) override { take_from_users(what); }
     void Deleted(CKObject* what) override;
     void Read() override {}  // nothing is put off
-    void Restored() override { drop_all(); }
+    void Restored() override { take_all(); }
 
     struct Counts {
         std::uint64_t linked = 0;   // links made
-        std::uint64_t dropped = 0;  // of these, taken away again
+        std::uint64_t taken = 0;    // of these, taken away again
         std::uint64_t refused = 0;  // blocks looked at that got no kernel for want of a source
         std::uint64_t link_ns = 0;  // making them, in Prepare
         std::uint64_t checks = 0, differences = 0, calls = 0;  // the test's
@@ -57,34 +62,35 @@ public:
     const std::string& first_difference() const { return first_difference_; }
 
 private:
-    // One block looked at. Refused ones have a link too, in here only: its
-    // objects say when to look again.
+    // One block looked at. A refused one has a link too, in here only: its
+    // objects say when to look again. The first of them is the block.
     struct Linked : Link {
         view::BlockFunction kernel = nullptr;  // null: refused
         std::uint64_t* calls = nullptr;
+        bool taken = false;  // from the block, which may be gone since
     };
-    using Table = std::unordered_map<CKBehavior*, std::unique_ptr<Linked>>;
 
     static int counted(const view::CKBehaviorContext& context);
+    static std::size_t bit_of(const CKObject* object);
     view::BlockFunction kernel_for(CKBehavior* block) const;
-    std::unique_ptr<Linked> make(CKBehavior* block);
     void link(CKBehavior* block);
     void link_waiting();
-    void drop(Table::iterator at, bool alive);
-    void put_aside(std::unique_ptr<Linked> linked);
-    void drop_users(CKObject* what);
-    void drop_all();
+    void take(Linked& linked);
+    void take_from_users(CKObject* what);
+    void take_all();
+    void forget(Linked& linked);
     void check();
 
     CKContext& context_;
     std::vector<Kernel> kernels_;  // those the block table names
     unsigned check_every_;
     unsigned prepares_ = 0;
-    Table links_;
-    std::unordered_map<CKObject*, std::vector<CKBehavior*>> users_;  // object -> the blocks whose links name it
-    std::vector<CK_ID> waiting_;                                     // to look at in the next Prepare
-    bool all_ = true;                                                // every block is
-    std::vector<std::unique_ptr<Linked>> dropped_;                   // freed by the next Prepare
+    std::unordered_map<CKObject*, std::unique_ptr<Linked>> links_;  // by block
+    std::unordered_map<CKObject*, std::vector<Linked*>> users_;     // object -> the links that name it
+    std::bitset<1 << 16> named_;     // by bit_of, the keys of users_ and a few more: most messages are about none
+    std::vector<Linked*> taken_;     // to forget in the next Prepare
+    std::vector<CK_ID> waiting_;     // to look at there
+    bool all_ = true;                // forget every link, look at every block
     Counts counts_;
     std::string first_difference_;
 };

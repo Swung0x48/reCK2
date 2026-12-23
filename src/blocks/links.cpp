@@ -31,14 +31,13 @@ Links::Links(CKContext& context, const std::vector<Kernel>& kernels, unsigned ch
 }
 
 Links::~Links() {
-    drop_all();
+    take_all();
 }
 
 void Links::Prepare() {
-    dropped_.clear();
     if (context_.IsProfilingEnable())
-        return;
-    if (all_ || !waiting_.empty())
+        return take_all();
+    if (all_ || !taken_.empty() || !waiting_.empty())
         link_waiting();
     if (check_every_ && ++prepares_ % check_every_ == 0)
         check();
@@ -46,17 +45,20 @@ void Links::Prepare() {
 
 void Links::Edited(CKObject* what) {
     if (!what)
-        return drop_all();
-    drop_users(what);
-    if (what->GetClassID() == CKCID_BEHAVIOR)
+        return take_all();
+    take_from_users(what);
+    if (!all_ && what->GetClassID() == CKCID_BEHAVIOR)
         waiting_.push_back(what->GetID());  // it may be a block now, or have another function
 }
 
 void Links::Deleted(CKObject* what) {
-    // By its address only: there is no block left to take a link from.
-    if (const auto at = links_.find(static_cast<CKBehavior*>(what)); at != links_.end())
-        drop(at, false);
-    drop_users(what);
+    // There is no block left to take a link from, only its address.
+    if (const auto at = links_.find(what); at != links_.end() && !at->second->taken) {
+        at->second->taken = true;
+        counts_.taken += at->second->kernel != nullptr;
+        taken_.push_back(at->second.get());
+    }
+    take_from_users(what);
 }
 
 // The kernel of the function the block has now, if it may run.
@@ -67,86 +69,99 @@ view::BlockFunction Links::kernel_for(CKBehavior* block) const {
     return kernel->function;
 }
 
-std::unique_ptr<Links::Linked> Links::make(CKBehavior* block) {
-    auto linked = std::make_unique<Linked>();
-    static_cast<Link&>(*linked) = std::move(*link_block(block));
-    linked->kernel = kernel_for(block);
-    linked->calls = &counts_.calls;
-    return linked;
-}
-
 int Links::counted(const view::CKBehaviorContext& context) {
     const auto& linked = *static_cast<const Linked*>(context.Behavior->GetBlockLink());
     ++*linked.calls;
     return linked.kernel(context);
 }
 
+std::size_t Links::bit_of(const CKObject* object) {
+    return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(object)) * 0x9e3779b97f4a7c15u >> 48;
+}
+
 void Links::link(CKBehavior* block) {
     if (!kernel_of(kernels_, block) || links_.contains(block))
         return;
-    const auto& linked = links_[block] = make(block);
-    for (CKObject* object : linked->objects)
-        users_[object].push_back(block);
-    if (!linked->kernel) {
+    Linked& linked = *(links_[block] = std::make_unique<Linked>());
+    static_cast<Link&>(linked) = std::move(*link_block(block));
+    for (CKObject* object : linked.objects) {
+        users_[object].push_back(&linked);
+        named_.set(bit_of(object));
+    }
+    linked.kernel = kernel_for(block);
+    if (!linked.kernel) {
         ++counts_.refused;
         return;
     }
     ++counts_.linked;
-    block->SetBlockLink(linked.get(), reinterpret_cast<CKBEHAVIORFCT>(check_every_ ? counted : linked->kernel));
+    linked.calls = &counts_.calls;
+    block->SetBlockLink(&linked, reinterpret_cast<CKBEHAVIORFCT>(check_every_ ? counted : linked.kernel));
 }
 
 void Links::link_waiting() {
     const auto start = std::chrono::steady_clock::now();
-    std::vector<CK_ID> blocks = std::exchange(waiting_, {});
-    if (std::exchange(all_, false)) {
+    if (all_) {
+        links_.clear();
+        users_.clear();
+        named_.reset();
         const int count = context_.GetObjectsCountByClassID(CKCID_BEHAVIOR);
         const CK_ID* const ids = context_.GetObjectsListByClassID(CKCID_BEHAVIOR);
-        blocks.assign(ids, ids + count);
+        waiting_.assign(ids, ids + count);
+        all_ = false;
+    } else {
+        for (Linked* linked : taken_)
+            forget(*linked);
     }
-    for (const CK_ID id : blocks)
+    taken_.clear();
+    for (const CK_ID id : waiting_)
         if (CKObject* const block = context_.GetObject(id); block && block->GetClassID() == CKCID_BEHAVIOR)
             link(static_cast<CKBehavior*>(block));
+    waiting_.clear();
     counts_.link_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count();
 }
 
-void Links::drop(Table::iterator at, bool alive) {
-    CKBehavior* const block = at->first;
-    for (CKObject* object : at->second->objects) {
-        const auto users = users_.find(object);
-        std::erase(users->second, block);
-        if (users->second.empty())
-            users_.erase(users);
+void Links::take(Linked& linked) {
+    if (linked.taken)
+        return;
+    linked.taken = true;
+    if (linked.kernel) {
+        ++counts_.taken;
+        unlink(static_cast<CKBehavior*>(linked.objects.front()));
     }
-    if (alive)
-        unlink(block);
-    put_aside(std::move(at->second));
-    links_.erase(at);
 }
 
-// Until the next Prepare: a block may be running on it.
-void Links::put_aside(std::unique_ptr<Linked> linked) {
-    counts_.dropped += linked->kernel != nullptr;
-    dropped_.push_back(std::move(linked));
-}
-
-void Links::drop_users(CKObject* what) {
+void Links::take_from_users(CKObject* what) {
+    if (all_ || !named_.test(bit_of(what)))
+        return;
     const auto users = users_.find(what);
     if (users == users_.end())
         return;
-    for (CKBehavior* block : std::vector(users->second)) {
-        waiting_.push_back(block->GetID());
-        drop(links_.find(block), true);
+    for (Linked* linked : users->second) {
+        if (linked->taken)
+            continue;
+        take(*linked);
+        taken_.push_back(linked);
+        waiting_.push_back(linked->objects.front()->GetID());
     }
 }
 
-void Links::drop_all() {
-    for (auto& [block, linked] : links_) {
-        unlink(block);
-        put_aside(std::move(linked));
-    }
-    links_.clear();
-    users_.clear();
+void Links::take_all() {
+    if (all_)
+        return;
+    for (const auto& [block, linked] : links_)
+        take(*linked);
     all_ = true;
+}
+
+// By addresses only: the objects may be gone.
+void Links::forget(Linked& linked) {
+    for (CKObject* object : linked.objects) {
+        const auto users = users_.find(object);
+        std::erase(users->second, &linked);
+        if (users->second.empty())
+            users_.erase(users);
+    }
+    links_.erase(linked.objects.front());
 }
 
 // What a missed message leaves behind: a link in use unlike one made now, or a
