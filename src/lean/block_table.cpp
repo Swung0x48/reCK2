@@ -61,12 +61,12 @@ constexpr BlockRow Table[] = {
     {"Delayer", {0x15d472a5, 0x3bea409f}, 0x00020000, 0, 0, Wait::Time, First, Local, "Logics/Behaviors/TimerMini.cpp"},
     // InterpolatorFloat, or the function of the output's type: port 0, input
     // parameters 0 to 2, output parameter 0.
-    {"Interpolator", {0x35503950, 0x2dde7a65}, 0x00010000, 0, 0, Wait::None, First, Local, "Logics/Behaviors/Interpolator.cpp", InterpolatorFunctions},
+    {"Interpolator", {0x35503950, 0x2dde7a65}, 0x00010000, 0, 0, Wait::None, First, Local | NeedsSources, "Logics/Behaviors/Interpolator.cpp", InterpolatorFunctions},
     // BezierProgressionTimeBased: ports, input parameters 0 to 3 (the last a
     // curve, CK2dCurve::GetY), output parameters 0 to 3, DeltaTime.
-    {"Bezier Progression", {0x6bb8699a, 0x29fb6a4b}, 0x00010005, 0, 0, Wait::None, FirstTwo, Local, "Logics/Behaviors/BezierProgression.cpp", BezierFunctions},
+    {"Bezier Progression", {0x6bb8699a, 0x29fb6a4b}, 0x00010005, 0, 0, Wait::None, FirstTwo, Local | NeedsSources, "Logics/Behaviors/BezierProgression.cpp", BezierFunctions},
     // LinearProgressionTimeBased: as above, without the curve.
-    {"Linear Progression", {0xfff45680, 0xaa512a39}, 0x00010005, 0, 0, Wait::None, FirstTwo, Local, "Logics/Behaviors/LinearProgression.cpp", LinearFunctions},
+    {"Linear Progression", {0xfff45680, 0xaa512a39}, 0x00010005, 0, 0, Wait::None, FirstTwo, Local | NeedsSources, "Logics/Behaviors/LinearProgression.cpp", LinearFunctions},
     // StreamingEventV2: every port, local parameter 0, output parameter 0.
     {"Streaming Event", {0x1f0b52bf, 0x4c3342dd}, 0x00020000, 0, 0, Wait::None, {0, {Own, Own, Own, Own}}, Local, "Logics/Behaviors/StreamingEvent.cpp", StreamingFunctions},
     // ArrayGetElement: GetTarget (reads the target parameter's real source
@@ -91,7 +91,7 @@ constexpr BlockRow Table[] = {
     // GetOwner, GetInputParameterCount, ports, the owner's
     // GetLastFrameMessageCount and GetLastFrameMessage, GetMsgType,
     // GetInputParameterValue(i), ActivateOutput(i).
-    {"Switch On Message", {0x1bb23f1d, 0x17ff14b9}, 0x00010000, Message, 0, Wait::Message, {Any, {Any, 0, Any, Any}}, Local, "Logics/Behaviors/SwitchOnMessage.cpp"},
+    {"Switch On Message", {0x1bb23f1d, 0x17ff14b9}, 0x00010000, Message, 0, Wait::Message, {Any, {Any, 0, Any, Any}}, Local | NeedsSources, "Logics/Behaviors/SwitchOnMessage.cpp"},
     // GetTarget, input parameter 0, ports 0 and 1, the message manager's
     // RegisterWait and UnRegisterWait for output 0, which set and clear
     // CKBEHAVIOR_WAITSFORMESSAGE.
@@ -105,7 +105,7 @@ constexpr BlockRow Table[] = {
     // Ports, input parameters 0 to 7, local parameters 0 to 4, output
     // parameters 0 and 1, two entities' GetPosition or GetBaryCenter. Most
     // calls are the countdown in local parameter 1.
-    {"TT Scaleable Proximity", {0x2a2a63ca, 0x00826175}, 0x00010000, Entity, 0, Wait::Countdown, {15, {15, 0, 15, 15}}, Local, "TT_Toolbox_RT/Behaviors/ScaleableProximity.cpp"},
+    {"TT Scaleable Proximity", {0x2a2a63ca, 0x00826175}, 0x00010000, Entity, 0, Wait::Countdown, {15, {15, 0, 15, 15}}, Local | NeedsSources, "TT_Toolbox_RT/Behaviors/ScaleableProximity.cpp"},
     // GetTarget, port 0, input parameters 0 to 3, CK3dEntity::Rotate.
     {"Rotate", {0xffffffee, 0xeeffffff}, 0x00010000, Entity, Entity, Wait::None, First, Local, "3DTrans/Behaviors/Rotate.cpp"},
     // GetTarget, ports, input parameters 0 to 2, the sound's SetLoopMode,
@@ -115,15 +115,15 @@ constexpr BlockRow Table[] = {
     {"Volume Control", {0x33613f21, 0x776b185b}, 0x00010000, 0, Sound, Wait::None, First, Local | Display, "Sounds/Behaviors/VolumeControl.cpp"},
     // GetTarget, port 0, input parameter 0, the sound's SetPitch. Not Display:
     // the pitch decides when the sound is over, which Wave Player tells.
-    {"Pitch Control", {0x7b7c731e, 0x175b27a3}, 0x00010000, 0, Sound, Wait::None, First, Local, "Sounds/Behaviors/FrequencyControl.cpp"},
+    {"Pitch Control", {0x7b7c731e, 0x175b27a3}, 0x00010000, 0, Sound, Wait::None, First, Local | NeedsSources, "Sounds/Behaviors/FrequencyControl.cpp"},
     // GetTarget, port 0, input parameters 0 and 1, GetVersion, the material's
     // GetDiffuse, SetDiffuse and blend modes.
-    {"Set Diffuse", {0xe1e1e1e1, 0x1e1e1e1e}, 0x00020000, Material, Material, Wait::None, First, Local | Display, "Materials-Textures/Behaviors/SetDiffuse.cpp"},
+    {"Set Diffuse", {0xe1e1e1e1, 0x1e1e1e1e}, 0x00020000, Material, Material, Wait::None, First, Local | Display | NeedsSources, "Materials-Textures/Behaviors/SetDiffuse.cpp"},
     // GetTarget, port 0, local parameters 0 to 2, input parameters 0 and 1,
     // output parameters 0 and 1, the entity's GetPosition, DeltaTime.
     {"TT SpeedOMeter", {0x51bd5521, 0x672c67bf}, 0x00010000, Entity, 0, Wait::None, First, Local, "TT_Gravity_RT/Behaviors/SpeedOMeter.cpp"},
     // Ports, local parameter 0, input parameters 0 to 4, GetPosition, SetGain.
-    {"TT ProximityVolumeControl", {0x38571b61, 0x64cd2174}, 0x00010000, Entity, Sound, Wait::Always, {2, {1, 2, 2, 2}}, Local | Display, "TT_Gravity_RT/Behaviors/ProximityVolumeControl.cpp"},
+    {"TT ProximityVolumeControl", {0x38571b61, 0x64cd2174}, 0x00010000, Entity, Sound, Wait::Always, {2, {1, 2, 2, 2}}, Local | Display | NeedsSources, "TT_Gravity_RT/Behaviors/ProximityVolumeControl.cpp"},
 
     // --- Local, called through CK.
 

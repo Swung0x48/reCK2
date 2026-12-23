@@ -1,0 +1,113 @@
+diff --git a/BallanceMMOServer/CMakeLists.txt b/BallanceMMOServer/CMakeLists.txt
+index 1cbdd12..315c5a0 100644
+--- a/BallanceMMOServer/CMakeLists.txt
++++ b/BallanceMMOServer/CMakeLists.txt
+@@ -153,6 +153,12 @@ if (BMMO_BUILD_SIM)
+             "${CMAKE_CURRENT_LIST_DIR}/../BallanceMMOCommon/include/config"
+             "${BMMO_PLAYER_SRC_DIR}" "${BMMO_PLAYER_GENERATED_DIR}")
+     target_link_libraries(BallanceMMOSim PUBLIC ${BMMO_HEADLESS_TARGET} bmmo_zstd)
++    # The block kernels (--kernels): reCK2's src/blocks, exported into reck2/ by build_engine.py, over the building
++    # blocks' sources of this tree.
++    include(${CMAKE_CURRENT_LIST_DIR}/../reck2/src/blocks/CMakeLists.txt)
++    reck2_add_block_kernels(${CMAKE_CURRENT_LIST_DIR}/../submodule/Ballanced/Source/BuildingBlocks
++            ${CMAKE_CURRENT_LIST_DIR}/../reck2/src/blocks/sources.txt IN_TABLE)
++    target_link_libraries(BallanceMMOSim PUBLIC reck2_block_kernels)
+     # The bridge (physics_state.cpp, and the savestate's three translation
+     # units physics_savestate_*.cpp) reads IVP classes whose layout the macro
+     # changes - engine change #5 adds the per-unit movement-check countdown to
+diff --git a/submodule/Ballanced/Source/CK2/include/CKBehavior.h b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
+index 0d92b7f..779f6c0 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKBehavior.h
++++ b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
+@@ -10,6 +10,7 @@ struct BehaviorBlockData
+ {
+     CKGUID m_Guid;
+     CKBEHAVIORFCT m_Function;
++    CKBEHAVIORFCT m_Kernel = nullptr; // CKBehavior::SetBlockLink; never copied
+     CKBEHAVIORCALLBACKFCT m_Callback;
+     CKDWORD m_CallbackMask;
+     void *m_CallbackArg;
+@@ -422,7 +423,13 @@ public:
+ 
+     // The addresses of a block's parameters and ports, for code that reaches them without this interface. CK2 only
+     // keeps the pointer; whoever sets it takes it away before what it names moves. Null: nobody has linked the block.
+-    void SetBlockLink(CKBlockLink *link) { m_BlockLink = link; }
++    // With a kernel, ExecuteFunction calls that in the place of the block's function, which GetFunction goes on naming:
++    // it does the same, reaching the block by the link. The two come and go together.
++    void SetBlockLink(CKBlockLink *link, CKBEHAVIORFCT kernel = nullptr) {
++        m_BlockLink = link;
++        if (m_BlockData)
++            m_BlockData->m_Kernel = kernel;
++    }
+     CKBlockLink *GetBlockLink() const { return m_BlockLink; }
+ 
+ protected:
+diff --git a/submodule/Ballanced/Source/CK2/include/CKScriptListener.h b/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
+index 8107b4b..d6601c6 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
++++ b/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
+@@ -29,6 +29,7 @@ protected:
+ class CKScriptListener
+ {
+ public:
++    virtual void Prepare() {}                       // the scripts of this frame are switched on and about to run
+     virtual void Edited(CKObject *what) = 0;        // the graph changes at this object; null: anything may change
+                                                     // a CKDataArray: its cells move, the graph does not; link again
+     virtual void Relocated(CKParameter *what) = 0;  // only the buffer of the value moves
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
+index 0b7bc6e..6378824 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
+@@ -2725,6 +2725,7 @@ int CKBehavior::ExecuteFunction() {
+ 
+     m_Context->m_Stats.BuildingBlockExecuted++;
+     m_Context->m_BehaviorContext.Behavior = this;
++    const CKBEHAVIORFCT function = m_BlockData->m_Kernel ? m_BlockData->m_Kernel : m_BlockData->m_Function;
+ 
+     int result = 0;
+ 
+@@ -2734,7 +2735,7 @@ int CKBehavior::ExecuteFunction() {
+         bool callSucceeded = false;
+ 
+         __try {
+-            result = m_BlockData->m_Function(m_Context->m_BehaviorContext);
++            result = function(m_Context->m_BehaviorContext);
+             callSucceeded = true;
+         } __except (EXCEPTION_EXECUTE_HANDLER) {
+             ErrorMessage("Error", "Execution", 1, 1);
+@@ -2746,7 +2747,7 @@ int CKBehavior::ExecuteFunction() {
+         }
+     } else {
+         __try {
+-            result = m_BlockData->m_Function(m_Context->m_BehaviorContext);
++            result = function(m_Context->m_BehaviorContext);
+         } __except (EXCEPTION_EXECUTE_HANDLER) {
+             ErrorMessage("Error", "Execution", 1, 1);
+             result = CKBR_OK;
+@@ -2755,10 +2756,10 @@ int CKBehavior::ExecuteFunction() {
+ #else
+     if (m_Context->m_ProfilingEnabled) {
+         VxTimeProfiler profiler;
+-        result = m_BlockData->m_Function(m_Context->m_BehaviorContext);
++        result = function(m_Context->m_BehaviorContext);
+         m_Context->m_Stats.BehaviorCodeExecution += profiler.Current();
+     } else {
+-        result = m_BlockData->m_Function(m_Context->m_BehaviorContext);
++        result = function(m_Context->m_BehaviorContext);
+     }
+ #endif
+ 
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp b/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp
+index 9a1c19b..b1663cc 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp
+@@ -39,6 +39,9 @@ CKERROR CKBehaviorManager::Execute(float delta) {
+         }
+     }
+ 
++    if (CKScriptListener *listener = m_Context->GetScriptListener())
++        listener->Prepare();
++
+     // Main execution loop
+     for (XObjectPointerArray::Iterator it = m_BeObjects.Begin(); it != m_BeObjects.End(); ++it) {
+         CKBeObject *obj = (CKBeObject *)*it;

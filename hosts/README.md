@@ -18,7 +18,7 @@
 
 ## 构建
 
-在 BallanceTASStudio `6cca9be` 的一份自己的检出里（带 `third_party/BallanceMMO` 和它的子模块、`third_party/SDL`）：
+在 BallanceTASStudio `6cca9be` 的一份自己的检出里（带 `third_party/BallanceMMO` 和它的子模块、`third_party/SDL`，还有 `third_party/reCK2`：本仓库的一份克隆，构建按 `build_engine.py` 里的 `RECK2_COMMIT` 从里面取核函数的源码）：
 
 ```sh
 cp RECK2/hosts/ck2/*.diff engine/patches/common/          # 编号从 0101 起，排在它自己的补丁后面
@@ -45,7 +45,7 @@ python engine/build/build_engine.py --flavour x64soft --out OUT
 - **Linux 上 Clang 编不过的那一处**（macOS 的 Apple clang 不报，不用改）在 BallanceMMO 的 `BallanceMMOCommon/include/game/sector_placement.hpp`，不在补丁里：`std::optional<job_state>::emplace()` 报“no matching member function”，大概是因为 `job_state` 带成员初始值、又定义在类里面，类没有结束以前 Clang 不认它的隐式构造函数 **[推]**。给它写一个 `job_state() {}` 就过，应当改在 BallanceMMO。在那以前：第一次编失败以后，改导出来的那一份 `OUT/src/BallanceMMOCommon/include/game/sector_placement.hpp`，再用同一条命令加 `--reuse-src` 接着编；不加的话源码会重新导出，改的就没了。
 - 参考的比较在 Linux 和 macOS 上只有一处要放宽：`trace.txt` 是文本，Windows 写的行尾是 CRLF，比之前去掉。三个二进制文件逐字节相同。
 
-播放器补丁一层叠一层，直接用上面的命令打；`git apply --check` 单独查 0001 以后的某一个，或者几个一起查，都会报错，不说明补丁坏了。环境变量见那个脚本开头的说明。它把固定的源码导出到 `OUT/src`，依次打补丁，编出 `BallanceMMOSimTool`（64 位，x87 软件模拟，RelWithDebInfo）。
+播放器补丁一层叠一层，直接用上面的命令打；`git apply --check` 单独查 0001 以后的某一个，或者几个一起查，都会报错，不说明补丁坏了。环境变量见那个脚本开头的说明。`tas-studio/0011` 起，Windows 上不增量链接：CMake 默认的增量链接让每次函数调用多跳一次，脚本慢一成多，而重新链接只多不到 1 秒（[`script-kernels-ck.md`](../docs/measurements/script-kernels-ck.md)）。它把固定的源码导出到 `OUT/src`，依次打补丁，编出 `BallanceMMOSimTool`（64 位，x87 软件模拟，RelWithDebInfo）。
 
 对照：`engine/tools/gate_host.py` 放全部参考 TAS；和没打补丁的引擎比时，`trace.bin`、`events.bin`、`level.bin`、`trace.txt` 逐字节相同，`done.json` 除了三个计时字段相同。
 
@@ -245,7 +245,18 @@ python hosts/tools/notify_census.py RUNS --script Gameplay_Ingame
 - `CKBehaviorIO` 多一个受保护的 `ActiveWord`，给出“开着”那一位所在的字。和 `SetActive` 一样，经它写不发消息，所以只给跑这个块的一方用。
 - 谁挂的谁在接线变了、参数的缓冲区搬家之前摘掉，时机由 0105 的通知给。
 
-**现在没有产品代码用它**，只有 `tools/block-check`。播放器带着它验过：`ck2/0101`–`0107`、`0113` 和 `tas-studio/0001`–`0005` 一起打在干净的检出上，37 份参考在关、`age`、`none` 三种开法下都逐字节相同（2026-12-23；不含 `ck2/0110`、`tas-studio/0008`）。播放器里没有谁挂地址表，所以这只说明补丁自己不改变什么。连同 `ck2/0110`、`tas-studio/0008` 的全部补丁，在 Linux x64（关、`age`）和 macOS ARM64 上也跑过 37 份参考，和 Windows 的参考逐位相同。
+用它的是 `0114`。没有 `0114` 时，播放器带着它验过：`ck2/0101`–`0107`、`0113` 和 `tas-studio/0001`–`0005` 一起打在干净的检出上，37 份参考在关、`age`、`none` 三种开法下都逐字节相同（2026-12-23；不含 `ck2/0110`、`tas-studio/0008`）。播放器里没有谁挂地址表，所以这只说明补丁自己不改变什么。连同 `ck2/0110`、`tas-studio/0008` 的全部补丁，在 Linux x64（关、`age`）和 macOS ARM64 上也跑过 37 份参考，和 Windows 的参考逐位相同。
+
+### 0114 block-kernels：执行图的时候调核函数
+
+有核函数的积木块（28 种，积木块自己的源码另编一遍），CK2 执行图时调核函数，不调块自己的函数。结果一样，只是读写参数不经 CK 的接口。规则在 [`docs/spec/block-table.md`](../docs/spec/block-table.md) 第 3 节，数和证明在 [`docs/measurements/script-kernels-ck.md`](../docs/measurements/script-kernels-ck.md)。
+
+- **开关：** 播放器的 `--kernels`，**默认关**。`--no-kernels` 是明说不用。不能和 2002 年的物理、`--script-notify-stats` 一起用。
+- **检查：** `--kernels-check N`（只用于 `--batch`）每 N 帧把每个块的地址表重算一遍来比，并数核函数答了几次；结束时把不一致的个数写到标准错误。用核函数的每一次都另写一行：挂了几个块，几次因为输入没有来源而不挂。
+- **CK2 里改了什么：** `SetBlockLink` 多收一个核函数，放在块自己的函数旁边，`ExecuteFunction` 有它就调它；`GetFunction` 仍然说块自己的函数。0105 的听者多一个 `Prepare`，每帧选好要跑的脚本以后、执行之前叫一次。没人用时，每次块调用多读一个空指针。每个块多 8 字节，自己分配 `BehaviorBlockData` 的代码要重新编译。
+- **谁来挂：** reCK2 的 `Links`，从 `RECK2_COMMIT` 编进引擎。它是 0105 的听者，那里只有一个位置，所以不能和别的听者一起用（`--script-notify-stats`，和 `ck2/0111` 的脚本内存块）。
+- 要先打 0105、0110、0113。`tas-studio/0011` 改了构建，不给开关也要有 `third_party/reCK2`。
+- **编过、对过的：** 无画面的 64 位引擎，Windows（MSVC）和 Linux x64（GCC）。带画面的、32 位 2002 年物理的两种和 macOS、ARM64 都还没有编过这两个补丁。
 
 ### 0111 script-image：参数的值谁写过，也说一声
 
