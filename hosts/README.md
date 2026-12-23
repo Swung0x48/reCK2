@@ -126,8 +126,9 @@ TT Set Dynamic Position 和 TT Extra 照原版的 x87 逐位算，原来全靠�
 - **开关：** 播放器的 `--unwatched draws`（`tas-studio/0007`）。介于 `age` 和 `none` 之间：别的积木块照 `age` 换；粒子块取的随机数、次序、输出和结束的那一帧都和 `age` 一样，但不再有粒子，每个粒子只记还剩多少寿命。**不是默认**，要满足什么才能当默认写在 [`docs/measurements/script-particles.md`](../docs/measurements/script-particles.md) 末尾。
 - **没有重写粒子系统。** 块还是原来的函数，发射间隔、一批几个、什么时候结束都走原来的代码；只在发射器里两处换掉：出生时按原来的次序取同样多的数，只用其中决定寿命的那一个（`DrawBirths`）；每帧只减寿命（`AgeLives`）。要取几个的规格在上面那份文件里。
 - **每个发射器自己定**（`ParticleEmitter::m_PlaceDraws`，读设置时定）：只有 Ballance 用到的四种，而且没有偏转器、没有相互作用器；其余照 `age`。加一种，就在 `DrawsToPlace` 里加一行：位置和方向一共取几个。
-- **少读输入：** 只读决定个数和寿命的那几个。块被打开时看一次，有输入接着参数运算就照旧全读，因为运算可能自己取随机数。**块开着的时候再改图接上一个运算，要到下次打开才看得到**；开着时改设置加上偏转器，已有的寿命作废。Ballance 的脚本都不这样做。
-- **快照：** 发射器的对象照旧，粒子那块内存换成一串寿命；写着 -2 的地方原来是格子数。`age` 的状态和 `draws` 的互相拒绝。
+- **少读输入：** 只读决定个数和寿命的那几个。块被打开时看一次，有输入接着参数运算就照旧全读，因为运算可能自己取随机数。**块开着的时候再改图接上一个运算，要到下次打开才看得到。** Ballance 的脚本不这样做。
+- **运行中改设置：** 加上或去掉偏转器、相互作用器，使发射器在这一档和 `age` 之间换了一边时，它从空的重新开始；`age` 里粒子还在。Ballance 的脚本也不这样做。
+- **快照：** 发射器的对象照旧，粒子那块内存换成一串寿命；原来写格子数的地方写 −2 减格子数，格子数不同的状态照样拒绝。`age` 的状态和 `draws` 的互相拒绝。
 - **状态在哪：** 开关在每个 `CKContext` 一个的 `ParticleManager` 里（`SetUnseen` 的第二个参数，载入之前设），其余在发射器里。没有全局变量。
 - **改了哪些文件：** 只有粒子系统自己的 `GeneralParticleSystem.cpp`、`ParticleEmitter.cpp/.h`、`ParticleManager.cpp/.h`，和播放器的 `studio_host.cpp/.h`；仓库里另改了 `unwatched/unwatched_blocks.cpp/.h`、`unwatched/state_exceptions.txt`（发射器大了 8 字节，空隙换了位置）和 `tools/state_diff.py`。
 - **比较状态：** `state_diff.py` 给每个发射器多比一项 `lives`，全部寿命排好序；两档都有，所以粒子没了仍然逐个比到。清单是 `state_exceptions.txt` 再加 `state_exceptions_draws.txt`。

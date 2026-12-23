@@ -38,7 +38,7 @@ index ac0322e..a1ade5c 100644
          ShowParticles(beh, FALSE);
          beh->ActivateOutput(1);
 diff --git a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleEmitter.cpp b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleEmitter.cpp
-index 8aa1e89..9f8d037 100644
+index 8aa1e89..1ced9d8 100644
 --- a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleEmitter.cpp
 +++ b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleEmitter.cpp
 @@ -3,6 +3,7 @@
@@ -220,13 +220,19 @@ index 8aa1e89..9f8d037 100644
  void ParticleEmitter::ReadSettings(CKBehavior *beh)
  {
      // Patch to see if it's not an old behavior
-@@ -1812,6 +1928,10 @@ void ParticleEmitter::ReadSettings(CKBehavior *beh)
+@@ -1812,6 +1928,16 @@ void ParticleEmitter::ReadSettings(CKBehavior *beh)
  
      // Message to deflectors...
      beh->GetLocalParameterValue(MESSAGE, &m_MessageType);
 +
 +    // interactors and deflectors work by position
-+    m_PlaceDraws = pm->IsDrawsOnly() && !m_InteractorsFlags && !m_DeflectorsFlags ? DrawsToPlace(beh->GetPrototypeGuid()) : 0;
++    const short placeDraws = pm->IsDrawsOnly() && !m_InteractorsFlags && !m_DeflectorsFlags ? DrawsToPlace(beh->GetPrototypeGuid()) : 0;
++    if (placeDraws != m_PlaceDraws)
++    {
++        // particles and lives lie in the same memory: neither can be read as the other
++        m_PlaceDraws = placeDraws;
++        InitParticleSystem();
++    }
 +    m_FewInputs = FALSE;
  }
  
@@ -272,44 +278,58 @@ index e2716bd..ac1120a 100644
      // create the particle at its initial position : depends on the emitter type
      virtual void InitiateParticle(Particle *p) = 0;
 diff --git a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.cpp b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.cpp
-index a6acac7..e37343d 100644
+index a6acac7..073c6c6 100644
 --- a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.cpp
 +++ b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.cpp
-@@ -861,6 +861,14 @@ bool BtsEmitterSave(ParticleEmitter *em, XArray<CKBYTE> &out)
+@@ -839,6 +839,9 @@ static void BtsZeroParticlePadding(Particle &p)
+     memset(b + tail, 0, sizeof(Particle) - tail);
+ }
+ 
++// Stands where the size of the pool does otherwise (-1: none) when the emitter keeps only the lives of its particles.
++static int BtsLivesMark(const ParticleEmitter *em) { return -2 - em->m_MaximumParticles; }
++
+ // The emitter as bytes: the object without its addresses, its pool with the links as indices, its impacts with their
+ // objects by id. False for an emitter of an unknown class. The CK objects the subclasses point at (CurveEmitter's
+ // m_Curve, ObjectEmitter's m_Shape) stay in the object's bytes as addresses: the engine's savestates live in this
+@@ -861,6 +864,14 @@ bool BtsEmitterSave(ParticleEmitter *em, XArray<CKBYTE> &out)
      const int size32 = (int)size;
      BtsPut(out, &size32, 4);
      BtsPut(out, object.Begin(), size);
 +    if (em->m_PlaceDraws)
 +    {
-+        // only the lives; -2 stands where the size of the pool does otherwise
-+        const int no_pool = -2;
-+        BtsPut(out, &no_pool, 4);
++        // only the lives
++        const int lives = BtsLivesMark(em);
++        BtsPut(out, &lives, 4);
 +        BtsPut(out, em->GetLives(), em->particleCount * sizeof(float));
 +        return true;
 +    }
      const int pool = em->m_BackPool ? em->m_MaximumParticles : -1;
      BtsPut(out, &pool, 4);
      Particle *base = BtsPoolBase(em);
-@@ -904,7 +912,7 @@ bool BtsEmitterLoad(ParticleEmitter *em, const CKBYTE *in, int n)
+@@ -904,8 +915,15 @@ bool BtsEmitterLoad(ParticleEmitter *em, const CKBYTE *in, int n)
      const CKBYTE *object = in + at;
      at += size32;
      memcpy(&pool, in + at, 4), at += 4;
 -    if (pool != (em->m_BackPool ? em->m_MaximumParticles : -1))
-+    if (pool != (em->m_PlaceDraws ? -2 : em->m_BackPool ? em->m_MaximumParticles : -1))
++    if (pool != (em->m_PlaceDraws ? BtsLivesMark(em) : em->m_BackPool ? em->m_MaximumParticles : -1))
          return false;
++    if (em->m_PlaceDraws)
++    {
++        int count = 0;
++        memcpy(&count, object + ((CKBYTE *)&em->particleCount - (CKBYTE *)em), 4);
++        if (n - at != count * (int)sizeof(float))
++            return false;
++    }
      // the object's own bytes, its addresses kept as they are
      size_t offsets[7], sizes[7];
-@@ -915,6 +923,15 @@ bool BtsEmitterLoad(ParticleEmitter *em, const CKBYTE *in, int n)
+     BtsEmitterPointers(em, offsets, sizes);
+@@ -915,6 +933,11 @@ bool BtsEmitterLoad(ParticleEmitter *em, const CKBYTE *in, int n)
      memcpy((void *)em, object, (size_t)size32);
      for (int i = 0; i < 7; ++i)
          memcpy((CKBYTE *)em + offsets[i], keep[i], sizes[i]);
 +    if (em->m_PlaceDraws)
 +    {
-+        // particleCount came with the object's bytes
-+        const int size = em->particleCount * (int)sizeof(float);
-+        if (at + size != n)
-+            return false;
-+        memcpy(em->GetLives(), in + at, size);
++        memcpy(em->GetLives(), in + at, n - at);
 +        return true;
 +    }
      if (em->m_BackPool ? em->m_MaximumParticles != pool : pool != -1)

@@ -152,7 +152,7 @@ def fields(part, data, run=None):
             if not e.data: continue
             emitter, pool = e.blob(), e.num('i')
             for k in range(0, len(emitter), 4): out[i, f'emitter +{k}'] = emitter[k:k + 4]
-            if pool == -2:                                 # --unwatched draws: the lives and nothing else
+            if pool < -1:                                  # --unwatched draws: the lives and nothing else
                 rest = e.data[e.at:]
                 out[i, 'lives'] = sorted(rest[k:k + 4] for k in range(0, len(rest), 4))
                 continue
