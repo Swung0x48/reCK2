@@ -3,8 +3,9 @@
     python activity_diff.py REF NEW [--without REGEX]
 
 REF and NEW are run folders, or folders of such (gate_host.py). Objects whose name the pattern finds are left out of
-both. Compared: the active objects in their order and which of their root scripts are active, whenever either changes;
-full states taken now and then do not see an object that was active for two ticks only. Exit 0: the same."""
+both, and so are the changes it finds, written "OBJECT: on SCRIPT" or "OBJECT: off SCRIPT". Compared: the active objects
+in their order and which of their root scripts are active, whenever either changes; full states taken now and then do not
+see an object that was active for two ticks only. Exit 0: the same."""
 import argparse, re, sys
 from pathlib import Path
 
@@ -17,7 +18,7 @@ def steps(path, without):
         if kind == 'N': names[first] = rest
         elif kind == 'S':
             owner, what = rest.split(' ', 1)
-            if not without.search(names[owner]): out.append((int(first), f'{names[owner]}: {what}'))
+            if not without.search(line := f'{names[owner]}: {what}'): out.append((int(first), line))
         else:
             now = [names[i] + '#' + i for i in rest.split() if not without.search(names[i])]
             if now != order: order = now; out.append((int(first), 'order: ' + ', '.join(now)))

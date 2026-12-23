@@ -18,6 +18,12 @@ enum particles {
 // keep the replacement. There is no way back: the state of a context that nobody watches is not one to look at.
 void install(CKContext *context, particles mode);
 
+// After install, before the first file, with any kind of particles: the root scripts of kSkipped, which only draw or sound,
+// are not executed at all (CKBEHAVIOR_SKIPPED), and no frame looks for the 2D entity under the mouse. They stay active in
+// CK's lists, so the order of the others does not change. The differences this makes to install alone are in
+// state_exceptions_skip.txt.
+void skip(CKContext *context);
+
 // How many blocks of the table still run their own function (a check; 0 when everything was replaced).
 int missed(CKContext *context);
 

@@ -1,7 +1,7 @@
 # What `--unwatched skip` may change against `--unwatched age` (hosts/tools/state_diff.py, beside the memory never set that
-# state_exceptions.txt names): place, object, reason. All of it belongs to the two scripts that are not executed, or to an
-# object only they write and only the picture or the loudspeaker reads. The bodies and their motion, the other scripts, the
-# random state, the ids: equal.
+# state_exceptions.txt names): place, object, reason. It belongs to the two scripts that are not executed, to an object
+# they write and only the picture or the loudspeaker reads, or it is how long Ball_LightningSphere stays active. The
+# bodies and their motion, the other scripts, the random state, the ids: equal.
 
 baseline\.byte \d  ^$  the hash of the first state: the two scripts carry a mark
 
@@ -12,6 +12,12 @@ contact_records\..*  ^$  touches Sound_Manager waits on for 0.3 s: is the ball r
 # What they wrote: whether a sound plays, and since when. Not Hit_Stone_Kuppel, which Gameplay_Tutorial waits for:
 # Sound_Manager only starts copies of the hits.
 sound\.(sound|source)  ^Wave Sound (Roll_\w+|Misc_(StartLevel|Checkpoint|Trafo|Fall|extraball|Lightning)|Menu_(click|load|dong)|Extra_Life_Blob|Music_(thunder|Highscore))$  played and stopped by Sound_Manager
+
+# Ball_LightningSphere stays active until Misc_Lightning is silent. Without a sound card that is when Sound_Manager stops it
+# for the next ball, and only if All_Balls ran first in that frame; here nobody stops it. Until then the script only asks
+# again every frame: its Wave Player's outputs lead nowhere, no script asks whether it is active, and New Ball restarts it
+# in either case. activity_diff.py: --without '^All_Balls: o(n|ff) Ball_LightningSphere$'
+(behaviours\.flags|behaviour_manager\.in blocks|scenes\.flags in scene \d+)  ^Behavior (Wave Player\(Wave Player\) < )?Ball_LightningSphere$  active for longer
 
 # The shadow under the extra life stays as it was loaded or hidden; the renderer keeps what is shown in the order it was shown.
 (objects\.flags and class|entities\.(moveable flags|node index))  ^3D Object P_Extra_Life_S(hadow|phere)$  shown by P_Extra_Life Anim Script

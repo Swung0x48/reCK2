@@ -1,54 +1,47 @@
 diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
-index 404f67f..1c84f40 100644
+index 21c1dcd..9dc81c4 100644
 --- a/engine/host/studio_host.cpp
 +++ b/engine/host/studio_host.cpp
-@@ -23,6 +23,7 @@
- #include "bts_proto.h"
- #include "bts_snapshot.h"
- #include "unwatched_blocks.h"
-+#include "unwatched_skip.h"
- #include "headless_engine.hpp"
- #include "crash_report.hpp"
- #include <bmmo_build_id.h>
-@@ -578,6 +579,7 @@ bool Host::load(const frame_scheme &s, std::string &error) {
-         hulls_ = std::make_unique<PhysicsHullStore>(args_.hull_store, BMMO_PHYSICS_BUILD_ID);
-         engine_->physics()->SetHullStore(hulls_.get());
-     }
+@@ -574,6 +574,7 @@ bool Host::load(const frame_scheme &s, std::string &error) {
+         unwatched::install(ctx_, args_.unwatched == "none"    ? unwatched::PARTICLES_NONE
+                                  : args_.unwatched == "draws" ? unwatched::PARTICLES_DRAWS
+                                                               : unwatched::PARTICLES_AGE);
 +    if (args_.unwatched == "skip") unwatched::skip(ctx_);
-     if (!engine_->load_composition(error)) return false;
-     // run_tas from here on. With the 2002 DLL no BMMO script patch runs: its blocks would reach the source manager
-     // (Ballrain's hl-win recipe).
-@@ -3152,8 +3154,8 @@ int studio_host_main(const studio_host_args &args) {
+     if (!args_.hull_store.empty()) {
+         std::error_code ec;
+         std::filesystem::create_directories(args_.hull_store, ec);
+@@ -3160,8 +3161,9 @@ int studio_host_main(const studio_host_args &args) {
      else if (!host.script_profile.empty() && host.script_profile != "total" && host.script_profile != "scripts")
          log("--script-profile is total or scripts");
      else if (!host.script_profile.empty() && !host.batch) log("--script-profile is a batch option");
--    else if (!host.unwatched.empty() && host.unwatched != "age" && host.unwatched != "none")
--        log("--unwatched is age or none");
-+    else if (!host.unwatched.empty() && host.unwatched != "age" && host.unwatched != "none" && host.unwatched != "skip")
-+        log("--unwatched is age, none or skip");
+-    else if (!host.unwatched.empty() && host.unwatched != "age" && host.unwatched != "draws" && host.unwatched != "none")
+-        log("--unwatched is age, draws or none");
++    else if (!host.unwatched.empty() && host.unwatched != "age" && host.unwatched != "draws" && host.unwatched != "none" &&
++             host.unwatched != "skip")
++        log("--unwatched is age, draws, none or skip");
      else if (!host.unwatched.empty() && !host.batch) log("--unwatched is a batch option");
      else if (host.unwatched == "none" && host.orig_random) log("--unwatched none: not with --tas-orig-random");
      else if (host.activity_log && !host.batch) log("--activity-log is a batch option");
 diff --git a/engine/host/studio_host.h b/engine/host/studio_host.h
-index 5eff5fa..ebd5da1 100644
+index 829d3d3..41ffffe 100644
 --- a/engine/host/studio_host.h
 +++ b/engine/host/studio_host.h
-@@ -67,7 +67,8 @@
- //                         file loading. It changes no result; the total alone costs no clock read
+@@ -68,7 +68,8 @@
  //   --unwatched MODE      batch only: nobody sees or hears this run, blocks that only draw or sound do nothing
- //                         (unwatched_blocks.h). age: particles keep their random draws; none: no particles either, not
--//                         with --tas-orig-random, whose scripts share the random numbers
-+//                         with --tas-orig-random, whose scripts share the random numbers; skip: age, and the root
-+//                         scripts of unwatched_skip.cpp are not executed
+ //                         (unwatched_blocks.h). age: particles keep their random draws; draws: the same draws, but of a
+ //                         particle only its life is kept; none: no particles either, not with --tas-orig-random, whose
+-//                         scripts share the random numbers
++//                         scripts share the random numbers; skip: age, and the root scripts of kSkipped
++//                         (unwatched_blocks.cpp) are not executed
  //   --activity-log        batch only: write OUT/activity.txt, which objects' scripts run, in what order, tick by tick
- //   --hull-store DIR      keep the level's collision hulls in DIR (made if missing), so the next load of the level reads
- //                         them instead of computing them (PhysicsHullStore.h). It changes no result; engines may share
-@@ -131,7 +132,7 @@ struct studio_host_args {
+ //   --script-notify-stats batch only: write OUT/script_notify.json, what CK2 told about every root script while the
+ //                         frames were played (script_notify_stats.h). It changes no result
+@@ -134,7 +135,7 @@ struct studio_host_args {
      bool ss_keep_stale = false; // --ss-keep-stale
      bool rand_selftest = false; // --rand-selftest
      std::string script_profile; // --script-profile total|scripts
--    std::string unwatched;      // --unwatched age|none
-+    std::string unwatched;      // --unwatched age|none|skip
+-    std::string unwatched;      // --unwatched age|draws|none
++    std::string unwatched;      // --unwatched age|draws|none|skip
      std::filesystem::path hull_store;   // --hull-store DIR, absolute
      bool activity_log = false;  // --activity-log
- };
+     bool script_notify_stats = false;   // --script-notify-stats

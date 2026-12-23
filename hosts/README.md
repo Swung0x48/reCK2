@@ -11,7 +11,7 @@
 
 `ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0112` 和 `tas-studio/0010` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。播放器补丁按编号打。
 
-全部补丁（`ck2/0101`–`0107`、`tas-studio/0001`–`0005`）一起打在一份干净的检出上验过一次（2026-12-22）：都能打上，编得出来，37 份参考在关、`age`、`none`、`age` 加空的和满的凸包目录、`age` 加逐脚本计时这六种开法下，都和没打补丁的引擎逐字节相同。`ck2/0112` 和 `tas-studio/0010` 是后来加的，同样在干净检出上打齐编过、对过（关、`age`、`none`、`skip`），见 [`script-strip.md`](../docs/measurements/script-strip.md)。
+全部补丁（`ck2/0101`–`0107`、`tas-studio/0001`–`0005`）一起打在一份干净的检出上验过一次（2026-12-22）：都能打上，编得出来，37 份参考在关、`age`、`none`、`age` 加空的和满的凸包目录、`age` 加逐脚本计时这六种开法下，都和没打补丁的引擎逐字节相同。`ck2/0112` 和 `tas-studio/0010` 是最后加的，对着 `ck2/0101`–`0110`、`0113` 和 `tas-studio/0001`–`0008` 生成，要和它们一起打；这样在干净检出上编过、对过（关、`age`、`draws`、`none`、`skip`），见 [`script-strip.md`](../docs/measurements/script-strip.md)。
 
 ## 构建
 
@@ -40,7 +40,8 @@ python engine/build/build_engine.py --flavour x64soft --out OUT
 |---|---|---|---|
 | 关（不给 `--unwatched`） | 全部 | 什么都不拿，和没打补丁的引擎逐字节相同 | 真实游戏、看画面的宿主，以及任何宿主 |
 | `age`（0103） | 每个脚本照跑；粒子的随机数、出生、寿命 | 只画画、只出声的积木块；粒子的位置、颜色、大小 | 没人看、没人听的宿主。公用随机数和原版一致，`--tas-orig-random` 也能用 |
-| `skip`（0112） | 同 `age`，另外两个脚本除外 | `age` 拿掉的，加上：Sound_Manager 和 P_Extra_Life Anim Script 整个不执行，每帧不再找鼠标下面是什么 | 同上，而且宿主自己也不读这两个脚本写的东西（声音在不在放、加命球的影子显不显示），没有鼠标 |
+| `draws`（0109） | 同 `age`，但每个粒子只留剩下的寿命 | `age` 拿掉的，加上粒子本身 | 同 `age` |
+| `skip`（0112） | 同 `age`，另外两个脚本除外 | `age` 拿掉的，加上：Sound_Manager 和 P_Extra_Life Anim Script 整个不执行，每帧不再找鼠标下面是什么 | 同上，而且宿主自己也不读这两个脚本写的东西（声音在不在放、加命球的影子显不显示），也不看 Ball_LightningSphere 活动到什么时候，没有鼠标 |
 | `none`（0103） | 每个脚本照跑 | `age` 拿掉的，加上粒子和它们的随机数 | 没人看、没人听，而且玩法不和粒子共用随机数的宿主；不能和 `--tas-orig-random` 一起用 |
 
 `skip` 是 `age` 往前一步，不是 `none` 往前一步。C++ 接口是两个函数（`unwatched::install`、`unwatched::skip`），另一种粒子的做法也能配上 `skip`。
@@ -100,12 +101,13 @@ python hosts/tools/compare_scripts.py RUNS x --rows 30      # 实际和统一口
 ### 0112 unwatched-skip：整个脚本不执行
 
 - **开关：** 播放器的 `--unwatched skip`，或者宿主自己在装完 0103 之后调 `unwatched::skip(context)`。不调就什么都不变。
-- **不执行的脚本：** [`unwatched/unwatched_skip.cpp`](unwatched/unwatched_skip.cpp) 的 `kScripts`，现在两个：**Sound_Manager**（滚动声、碰撞声、各种音效）和 **P_Extra_Life Anim Script**（加命球上下浮动、发光、影子）。进这张表要同时满足：它写的东西没有表外的脚本读；不取公用随机数；不发消息、不启动别的脚本；不建也不删对象。逐个脚本的检查在 [`docs/measurements/script-strip.md`](../docs/measurements/script-strip.md)。
-- **做法：** 文件载入后给这两个脚本做记号（行为标志里的一位 `CKBEHAVIOR_SKIPPED`，拷贝会带着），CK2 的 `CKBeObject::ExecuteBehaviors` 碰到有记号的就跳过，每个活动脚本多看一位。脚本照样被激活、停用、重置，留在它原来的各个列表里；主人也照样留在活动对象表里、位置不变，别的脚本的执行次序才不变。
+- **不执行的脚本：** [`unwatched/unwatched_blocks.cpp`](unwatched/unwatched_blocks.cpp) 的 `kSkipped`，现在两个：**Sound_Manager**（滚动声、碰撞声、各种音效）和 **P_Extra_Life Anim Script**（加命球上下浮动、发光、影子）。进这张表要同时满足：它写的东西没有表外的脚本读，除非读的那个脚本自己的输出哪里也不去；不取公用随机数；不发消息、不启动别的脚本；不建也不删对象。逐个脚本的检查在 [`docs/measurements/script-strip.md`](../docs/measurements/script-strip.md)。
+- **做法：** 文件载入后给这两个脚本做记号（行为标志里的一位 `CKBEHAVIOR_SKIPPED`，拷贝会带着，存进文件、从文件载入时去掉），CK2 的 `CKBeObject::ExecuteBehaviors` 碰到有记号的就跳过，每个活动脚本多看一位。脚本照样被激活、停用、重置，留在它原来的各个列表里；主人也照样留在活动对象表里、位置不变，别的脚本的执行次序才不变。
 - **和 `age` 比，CK 的对象里不同的：** 全部列在 [`unwatched/state_exceptions_skip.txt`](unwatched/state_exceptions_skip.txt)：
   - 两个脚本自己的积木块、连线、参数停在载入时的样子。Sound_Manager 不再等消息，也不在球和木板上挂碰撞监听。
   - 它播的声音在不在放、放到哪：滚动声，和过小节、变球、掉落、加命等音效。
   - 加命球影子的显示标志，和渲染器里的显示次序。
+  - Ball_LightningSphere 活动得更久：它等 Misc_Lightning 放完，`skip` 里没有人去停这个声音。多出来的时间它只是每帧再问一句，没有东西读它。
 - **鼠标：** `CKFontManager` 每帧在全部 2D 对象里找鼠标下面的那个，结果只有 Push Button 和 Drag'n'Drop 两种积木块读，游戏里一个也没有。`SetNoMouse` 之后不找，答案总是“没有”。自己做的关卡要是用了这两种块，就别用这一档。
 - **快照：** 同 0103，别的档存的状态会被拒绝。
 
@@ -186,7 +188,7 @@ python hosts/tools/state_diff.py A C --again B --except hosts/unwatched/state_ex
 ```
 
 - 导出的目录要先建好。`--ss-export` 总会另写 `names.txt` 和 `first_picture.bin`，不导出时没有代价。`names.txt` 按状态记名字，因为重开或退出后编号会给别的对象用。A、B 是同一个引擎、同样参数的两次运行：它们之间就不同的地方（没写过的内存）不算数。
-- 清单以外有任何一处不同就列出来，返回 1。清单每行写明字段、对象、理由；`none` 再加上 `state_exceptions_no_particles.txt`；`skip` 拿 `age` 作参照，再加上 `state_exceptions_skip.txt`。
+- 清单以外有任何一处不同就列出来，返回 1。清单每行写明字段、对象、理由；`none` 再加上 `state_exceptions_no_particles.txt`；`skip` 拿 `age` 作参照，再加上 `state_exceptions_skip.txt`。播放器在游戏结束以后不再存状态，那以后只能靠下面的活动次序。
 - 活动对象表另比两边都有的对象的先后次序，它就是脚本执行的次序。
 
 隔一段时间存的状态看不到只跑了两帧的对象，所以每个 tick 的活动次序另外比；`none` 要把粒子对象除外：
@@ -195,7 +197,8 @@ python hosts/tools/state_diff.py A C --again B --except hosts/unwatched/state_ex
 BallanceMMOSimTool ... --out OUT/a --activity-log
 BallanceMMOSimTool ... --out OUT/b --activity-log --unwatched age
 python hosts/tools/activity_diff.py OUT/a OUT/b
+# skip（REF 用 age）：--without '^All_Balls: o(n|ff) Ball_LightningSphere$'
 # none：--without '^(P_Extra_Point_(Ball_Hit)?Frame\d+|P_Extra_Life_Particle_\w+|Ball_Particle_Frame|P[CS]_\w+Flames_\w*Flame)'
 ```
 
-参考 TAS 从不离开关卡，脚本被停用时的行为要另放两份输入：`python hosts/tools/menu_input.py IN.raw OUT.raw restart|quit`，然后照上面比状态和活动次序。默认只放开头 1500 帧；要看的块在这之前得已经跑过，否则用 `--frames` 放长或者换一关。退出会改写游戏目录里的 `Database.tdb`，用一份拷贝。
+参考 TAS 从不离开关卡，也几乎不掉球，脚本被停用、换新球时的行为要另放几份输入：`python hosts/tools/menu_input.py IN.raw OUT.raw restart|quit|fall`，然后照上面比状态和活动次序。`skip` 要查的掉球用第 2 关的记录、`--frames 6000`，那时 All_Balls 排到了 All_Sound 前面。默认只放开头 1500 帧；要看的块在这之前得已经跑过，否则用 `--frames` 放长或者换一关。退出会改写游戏目录里的 `Database.tdb`，用一份拷贝。
