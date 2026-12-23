@@ -1,0 +1,163 @@
+diff --git a/submodule/Ballanced/Source/CK2/include/CKBehavior.h b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
+index 8bc37ed..fa6f996 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKBehavior.h
++++ b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
+@@ -478,7 +478,8 @@ protected:
+     void ApplyPatchLoad();
+ 
+     void ScriptMoved() { if (m_ScriptWatcher) m_ScriptWatcher->Moved(); }
+-    void ScriptRead() { if (m_ScriptWatcher) m_ScriptWatcher->Read(); }
++    void ScriptAnswered() { if (m_ScriptWatcher && m_ScriptWatcher->Calling != this) m_ScriptWatcher->Moved(); }
++    void ScriptRead() { if (m_ScriptWatcher && m_ScriptWatcher->Calling != this) m_ScriptWatcher->Read(); }
+     void ScriptFlagsChange(CKDWORD changed);
+ 
+     // Behind the original fields: the 2002 DLLs have the offsets above compiled in.
+diff --git a/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h b/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
+index 8753744..707ec86 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
++++ b/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
+@@ -56,7 +56,7 @@ public:
+     *************************************************/
+     void Activate(CKBOOL Active = TRUE)
+     {
+-        ScriptMoved();
++        ScriptAnswered();
+         SetActive(Active);
+     }
+ 
+@@ -121,6 +121,7 @@ public:
+ 
+     // Somebody switches this port: tells whoever watches its script.
+     DLL_EXPORT void ScriptMoved();
++    DLL_EXPORT void ScriptAnswered();   // the same, but no news from its own block (CKScriptWatcher::Calling)
+ 
+ protected:
+     // CKBehavior's own switching while it runs a script says nothing: CKBehavior::Execute has said it.
+diff --git a/submodule/Ballanced/Source/CK2/include/CKGraphSteps.h b/submodule/Ballanced/Source/CK2/include/CKGraphSteps.h
+index 143b5df..5a2947c 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKGraphSteps.h
++++ b/submodule/Ballanced/Source/CK2/include/CKGraphSteps.h
+@@ -85,8 +85,12 @@ inline void CKBehavior::WalkDelayedLinks() {
+             CKBehaviorIO *outIO = link->GetOutBehaviorIO();
+             if (outIO) {
+                 CKBehavior *owner = outIO->GetOwner();
+-                if (owner)
+-                    owner->ModifyFlags(CKBEHAVIOR_ACTIVE, 0);
++                if (owner) {
++                    // Who watches this graph and runs it knows; the link may have been moved to another graph since.
++                    if (owner->m_ScriptWatcher != m_ScriptWatcher || (owner != this && owner->m_BehParent != m_ID))
++                        owner->ScriptMoved();
++                    owner->m_Flags |= CKBEHAVIOR_ACTIVE;
++                }
+                 outIO->SetActive(TRUE);
+             }
+         }
+diff --git a/submodule/Ballanced/Source/CK2/include/CKScriptListener.h b/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
+index c5cdc88..a00963c 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
++++ b/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
+@@ -1,6 +1,7 @@
+ #ifndef CKSCRIPTLISTENER_H
+ #define CKSCRIPTLISTENER_H
+ 
++class CKBehavior;
+ class CKObject;
+ class CKParameter;
+ 
+@@ -19,6 +20,11 @@ public:
+     virtual void Moved() = 0;   // a behavior, port or link is switched, or CK2 itself runs a part of the script
+     virtual void Read() = 0;    // somebody reads, or clears, what may have been put off
+ 
++    // Whoever runs the script sets this around a call of one of its blocks, which it looks at again afterwards. What the
++    // block then does to its own ports, CKBEHAVIOR_ACTIVE and CKBEHAVIOR_WAITSFORMESSAGE, and what it reads of itself, is
++    // the answer to that call and no message. The rest of what it does is one, a Reset of itself too.
++    CKBehavior *Calling = nullptr;
++
+ protected:
+     ~CKScriptWatcher() {}
+ };
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
+index 1861748..d714748 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
+@@ -98,8 +98,10 @@ void CKBehavior::SetType(CK_BEHAVIOR_TYPE type) {
+ void CKBehavior::ScriptFlagsChange(CKDWORD changed) {
+     if (changed & (CKBEHAVIOR_SCRIPT | CKBEHAVIOR_BUILDINGBLOCK | CKBEHAVIOR_USEFUNCTION))
+         m_Context->ScriptEdited(this);
+-    else
++    else if (changed & ~(CKBEHAVIOR_ACTIVE | CKBEHAVIOR_WAITSFORMESSAGE))
+         ScriptMoved();
++    else
++        ScriptAnswered();
+ }
+ 
+ void CKBehavior::SetFlags(CK_BEHAVIOR_FLAGS flags) {
+@@ -366,7 +368,9 @@ CKBOOL CKBehavior::IsActive() {
+ }
+ 
+ int CKBehavior::Execute(float delta) {
+-    ScriptMoved();
++    // Who runs the graphs in CK2's place knows by itself what the Execute of one means for the scripts it is in.
++    if ((m_Flags & CKBEHAVIOR_USEFUNCTION) != 0 || !m_Context->GetGraphExecutor())
++        ScriptAnswered();
+     int retVal = 0;
+ 
+     CKProfileTimer profiler(m_Context->m_ProfilingEnabled);
+@@ -632,7 +636,7 @@ void CKBehavior::SetVersion(CKDWORD version) {
+ }
+ 
+ void CKBehavior::ActivateOutput(int pos, CKBOOL active) {
+-    ScriptMoved();
++    ScriptAnswered();
+     if (pos < 0)
+         return;
+ 
+@@ -719,7 +723,7 @@ CKBehaviorIO *CKBehavior::CreateOutput(CKSTRING name) {
+ }
+ 
+ void CKBehavior::ActivateInput(int pos, CKBOOL active) {
+-    ScriptMoved();
++    ScriptAnswered();
+     if (pos < 0)
+         return;
+ 
+@@ -2713,6 +2717,7 @@ int CKBehavior::ExecuteFunction() {
+ #endif
+ 
+     if (!(result & CKBR_ACTIVATENEXTFRAME)) {
++        ScriptAnswered(); // once more: the function may have run the script around this block
+         m_Flags &= ~CKBEHAVIOR_ACTIVE;
+     }
+ 
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBehaviorIO.cpp b/submodule/Ballanced/Source/CK2/src/CKBehaviorIO.cpp
+index 99b997c..3faacfb 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKBehaviorIO.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBehaviorIO.cpp
+@@ -17,6 +17,11 @@ void CKBehaviorIO::ScriptMoved() {
+         m_OwnerBehavior->ScriptMoved();
+ }
+ 
++void CKBehaviorIO::ScriptAnswered() {
++    if (m_OwnerBehavior)
++        m_OwnerBehavior->ScriptAnswered();
++}
++
+ CK_CLASSID CKBehaviorIO::GetClassID() {
+     return m_ClassID;
+ }
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp b/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
+index 4b7ba2e..4101e21 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
+@@ -50,8 +50,9 @@ void CKBehaviorLink::ScriptMoved() {
+ }
+ 
+ void CKBehaviorLink::ScriptRead() {
+-    if (m_InIO && m_InIO->m_OwnerBehavior)
+-        m_InIO->m_OwnerBehavior->ScriptRead();
++    // Not CKBehavior::ScriptRead: a block that is being called does not know what is put off of the links behind it.
++    if (m_InIO && m_InIO->m_OwnerBehavior && m_InIO->m_OwnerBehavior->m_ScriptWatcher)
++        m_InIO->m_OwnerBehavior->m_ScriptWatcher->Read();
+ }
+ 
+ CK_CLASSID CKBehaviorLink::GetClassID() {
