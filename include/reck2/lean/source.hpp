@@ -9,6 +9,7 @@
 // The front end (reader.hpp) makes it.
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "reck2/program/ids.hpp"
@@ -28,12 +29,15 @@ struct Options {
 };
 
 struct Source {
-    // Which function a block holds, named across programs: its prototype's own
-    // (by which the block table, signatures.cpp, finds its row) or a host
-    // function by its declared number, which is always opaque. All zero: none.
+    // Which function a block holds, named across programs: by what the block
+    // table (block_table.hpp) finds its row by, the prototype and, for a
+    // function a callback put in, the name the row lists (BlockRow::also);
+    // empty: the prototype's own. One that no row lists has a number of its
+    // host's instead, and is always opaque. All zero: none.
     struct Function {
         program::Guid prototype;
         std::uint32_t version = 0;
+        std::string name;
         std::uint32_t host = 0;
 
         bool operator==(const Function&) const = default;

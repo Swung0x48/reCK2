@@ -187,7 +187,6 @@ private:
     std::int32_t limit_for(std::int64_t seq);
     std::int32_t timed_call(interp::BlockContext& ctx);
     std::int32_t on_call(interp::BlockContext& ctx);
-    const lean::BlockRow* table_row(const program::Behavior& block);
     void check_signature(const Call& c, program::BehaviorId block);
     void check_opened(const Call& c, const program::Behavior& block, const lean::BlockRow& row);
     void log_point(const char* what, program::BehaviorId block);

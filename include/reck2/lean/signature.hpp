@@ -5,9 +5,9 @@
 // may change.
 //
 // The block table says it of a kind of block (block_table.hpp, the trait
-// Local). A row speaks of the prototype's own function only: a block whose
-// function is another one (a host function, one a load callback put in) makes
-// an opaque call, as does a block of a prototype version without a row.
+// Local). A row speaks of the prototype's own function and of those it lists: a
+// block with another one makes an opaque call, as does a block of a prototype
+// version without a row.
 //
 // The read side: a call that reaches an operation function reading behaviour
 // or script state is opaque too, whatever its row (the operation table,
@@ -30,25 +30,27 @@
 
 namespace reck2::lean {
 
-// The local row that covers a call of `block`, or nullptr: the block reports the
-// row's GUID and version and its function is the one the prototype of that
-// GUID gives. The call is local when local_block says so too.
-const BlockRow* signature_of(const program::Module& m, program::BehaviorId block);
+// The table's row for the function `block` has installed, or nullptr: the block
+// reports the row's GUID and version, and its function is the one the prototype
+// of that GUID gives, or a host function that the row lists by `name`, which
+// whoever installed it knows (interp::KernelRegistry::host_name); nullptr:
+// nobody can name it.
+const BlockRow* signature_of(const program::Module& m, program::BehaviorId block, const char* name);
 
 // The operation table: whether an operation function registered under the
 // operation GUID `operation` reads behaviour or script state.
 bool reads_script_state(program::Guid operation);
 
-// The operations a call of `block` reaches: the one its own function runs
+// The operations a call of `block`, which has `row`, reaches: the one its own function runs
 // (the trait RunsOp; nullopt when that cannot be told), then those behind
 // its input parameters and target (Reach::operations), by operation GUID.
 std::vector<std::optional<program::Guid>> operations_reached(const program::Module& m, const value::Values& values,
-                                                             program::BehaviorId block);
+                                                             program::BehaviorId block, const BlockRow& row);
 
-// Whether a call of `block` is a local call (definition 2): a row covers it,
-// no operation it reaches is in the operation table or cannot be told, and
+// Whether a call of `block`, which has `row`, is a local call (definition 2):
+// the row says so, no operation it reaches is in the operation table or cannot be told, and
 // the operations and the inputs on the way to them belong to the block's root.
-bool local_block(const program::Module& m, const value::Values& values, program::BehaviorId block);
+bool local_block(const program::Module& m, const value::Values& values, program::BehaviorId block, const BlockRow& row);
 
 // The state bits of its own flags a local call may change (definition 2:
 // ACTIVE and WAITSFORMESSAGE; RESERVED0, "in the stack", is the scheduler's).

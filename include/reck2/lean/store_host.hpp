@@ -29,7 +29,10 @@ public:
     using Io = state::IoRecord;
     using Link = state::LinkRecord;
 
-    explicit StoreGraph(const program::Module& m) : m_(m) {}  // it only names the prototypes
+    // The module names the prototypes, the registry the host functions; none:
+    // those have their numbers only.
+    explicit StoreGraph(const program::Module& m, const interp::KernelRegistry* functions = nullptr)
+        : m_(m), functions_(functions) {}
 
     static bool is_graph(const Behavior& b) { return b.runs == state::Runs::Graph; }
     static std::int32_t priority(const Behavior& b) { return b.priority; }
@@ -46,6 +49,7 @@ public:
 
 private:
     const program::Module& m_;
+    const interp::KernelRegistry* functions_;
 };
 
 using StoreReading = Reading<StoreGraph>;
@@ -61,7 +65,7 @@ public:
         const interp::KernelFn* function = nullptr;
     };
 
-    explicit StoreHost(interp::Interpreter& interp) : StoreGraph(interp.module()), interp_(interp) {}
+    explicit StoreHost(interp::Interpreter& interp) : StoreGraph(interp.module(), &interp.kernels()), interp_(interp) {}
 
     static std::uint32_t flags(const Behavior& b) { return b.flags; }
     static void add_flags(Behavior& b, std::uint32_t bits) { b.flags |= bits; }

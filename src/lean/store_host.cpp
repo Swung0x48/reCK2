@@ -2,13 +2,18 @@
 
 #include <algorithm>
 
+#include "reck2/lean/signature.hpp"
+
 namespace reck2::lean {
 
 Source::Function StoreGraph::function(const Behavior& b) const {
-    if (b.function.host != 0)
-        return {{}, 0, b.function.host};
+    if (b.function.host != 0) {
+        const char* const name = functions_ ? functions_->host_name(b.function.host) : nullptr;
+        const BlockRow* const row = signature_of(m_, b.id, name);
+        return row ? Source::Function{row->guid, row->version, name, 0} : Source::Function{{}, 0, {}, b.function.host};
+    }
     const program::Prototype* p = m_.prototype(b.function.prototype);
-    return p ? Source::Function{p->guid, p->version, 0} : Source::Function{};
+    return p ? Source::Function{p->guid, p->version, {}, 0} : Source::Function{};
 }
 
 StoreReading read(const program::Module& m, state::BehaviorRecord& graph,

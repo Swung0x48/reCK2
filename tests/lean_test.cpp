@@ -1428,15 +1428,37 @@ int main() {
                   RECK2_CHECK(t, !reck2::lean::may_change(r, {ItemKind::BehaviorFlags, c, c}, 0));
                   RECK2_CHECK(t, !reck2::lean::may_change(r, {ItemKind::InputIo, w.in(c), c}, 0));
 
-                  RECK2_CHECK(t, reck2::lean::signature_of(w.m, b) == nullptr);  // no function
+                  const auto row_of = [&w](BehaviorId block, const char* name = nullptr) {
+                      return reck2::lean::signature_of(w.m, block, name);
+                  };
+                  RECK2_CHECK(t, row_of(b) == nullptr);  // no function
                   w.m.behavior_mut(b)->function = Kernel{test, 0};
-                  const reck2::lean::BlockRow* row = reck2::lean::signature_of(w.m, b);
+                  const reck2::lean::BlockRow* row = row_of(b);
                   RECK2_CHECK(t, row && std::string(row->name) == "Test");
                   w.m.behavior_mut(b)->function = Kernel{{}, 7};  // a host function
-                  RECK2_CHECK(t, reck2::lean::signature_of(w.m, b) == nullptr);
+                  RECK2_CHECK(t, row_of(b) == nullptr && row_of(b, "Another") == nullptr);
                   w.m.behavior_mut(b)->function = Kernel{test, 0};
                   w.m.behavior_mut(b)->prototype = w.m.add_prototype({0x17d66d26, 0x726b7dec}, 0x00020000);
-                  RECK2_CHECK(t, reck2::lean::signature_of(w.m, b) == nullptr);
+                  RECK2_CHECK(t, row_of(b) == nullptr);
+              });
+
+    suite.run("a function a callback put in goes by the name its row lists; one no row lists by its host's number",
+              [](reck2::test::Suite& t) {
+                  using Function = reck2::lean::Source::Function;
+                  World w;
+                  constexpr Guid Interpolator{0x35503950, 0x2dde7a65};
+                  const BehaviorId b = w.m.add_block(w.script, w.m.add_prototype(Interpolator, 0x00010000), "I");
+                  w.kernels.name_host(7, "InterpolatorVector");
+                  w.kernels.name_host(8, "Another");
+                  const auto installed = [&w, b](std::uint32_t host) {
+                      w.m.behavior_mut(b)->function = Kernel{{}, host};
+                      w.store.sync(w.m);
+                      return reck2::lean::StoreHost(w.interp).function(*w.store.behavior(b));
+                  };
+                  const Function listed{Interpolator, 0x00010000, "InterpolatorVector", 0};
+                  const Function other{{}, 0, {}, 8};
+                  const Function unnamed{{}, 0, {}, 9};
+                  RECK2_CHECK(t, installed(7) == listed && installed(8) == other && installed(9) == unnamed);
               });
 
     // The read side of the signatures: a call reaching an operation of the
@@ -1459,22 +1481,25 @@ int main() {
                   w.m.behavior_mut(op)->function = Kernel{opp, 0};
                   for (const char* name : {"fct", "guid1", "guid2"})
                       w.m.add_local_param(op, Int, name);
-                  const auto& values = w.interp.values();
-                  RECK2_CHECK(t, reck2::lean::local_block(w.m, values, b));
-                  RECK2_CHECK(t, !reck2::lean::local_block(w.m, values, op));  // no state: not told
+                  const auto local = [&w](BehaviorId block) {
+                      const reck2::lean::BlockRow* row = reck2::lean::signature_of(w.m, block, nullptr);
+                      return row && reck2::lean::local_block(w.m, w.interp.values(), block, *row);
+                  };
+                  RECK2_CHECK(t, local(b));
+                  RECK2_CHECK(t, !local(op));  // no state: not told
                   // Another root's operation, or its input as op1's source:
                   // the call leaves its script.
                   const BehaviorId other = w.m.add_graph({}, "Other");
                   const OperationId op2 = w.m.add_operation(other, {1, 1}, Int, Int, Int);
                   w.m.set_source_raw(in, w.m.operation(op2)->out);
-                  RECK2_CHECK(t, !reck2::lean::local_block(w.m, values, b));
+                  RECK2_CHECK(t, !local(b));
                   w.m.set_source_raw(in, w.m.operation(op1)->out);
                   w.m.share_source_raw(w.m.operation(op1)->in1, w.m.operation(op2)->in1);
-                  RECK2_CHECK(t, !reck2::lean::local_block(w.m, values, b));
+                  RECK2_CHECK(t, !local(b));
                   w.m.set_source_raw(w.m.operation(op1)->in1, {});
-                  RECK2_CHECK(t, reck2::lean::local_block(w.m, values, b));
+                  RECK2_CHECK(t, local(b));
                   w.m.operation_mut(op1)->operation = IsActive;
-                  RECK2_CHECK(t, reck2::lean::signature_of(w.m, b) && !reck2::lean::local_block(w.m, values, b));
+                  RECK2_CHECK(t, !local(b));
                   w.store.add_script(w.m, w.script);
                   const auto guid = [&w, op](Guid g) {
                       for (std::size_t k = 0; k < 2; ++k) {
@@ -1485,9 +1510,9 @@ int main() {
                       }
                   };
                   guid({1, 1});
-                  RECK2_CHECK(t, reck2::lean::local_block(w.m, values, op));
+                  RECK2_CHECK(t, local(op));
                   guid(IsActive);
-                  RECK2_CHECK(t, !reck2::lean::local_block(w.m, values, op));
+                  RECK2_CHECK(t, !local(op));
               });
 
     return suite.finish();
