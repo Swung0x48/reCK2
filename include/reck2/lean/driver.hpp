@@ -43,6 +43,8 @@
 //   queued(graph): its stack, the top last; null for one that is gone
 //   look_anew(): the check mode is about to read; what the host remembers of
 //       what it was told may be wrong
+//   made(ns): an instance was made, reading and compiling the graph and linking
+//       took that long; whoever times scripts is not to count it as theirs
 //   Watch(driver, instance), one per instance, watch(b, Watch), unwatch(b,
 //       Watch): whoever writes or reads scheduling state of b tells `instance`,
 //       until b is another's or let go; for a host that hears of it by behaviour
@@ -271,8 +273,10 @@ typename Driver<Host>::Made& Driver<Host>::install(Behavior& graph, std::span<Be
         instances_[made.slot] = std::move(owned);
     }
     hold(made);
+    const Clock::time_point end = Clock::now();
     counts_.compile_ns += std::chrono::nanoseconds(compiled - start).count();
-    counts_.link_ns += std::chrono::nanoseconds(Clock::now() - compiled).count();
+    counts_.link_ns += std::chrono::nanoseconds(end - compiled).count();
+    host_.made(end - start);
     return made;
 }
 

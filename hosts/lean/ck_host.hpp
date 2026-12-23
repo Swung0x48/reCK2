@@ -7,6 +7,7 @@
 // context's behaviours, ports and links, the state is theirs, and whatever the
 // scheduler does not spell out is CKBehavior's own code.
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -16,6 +17,7 @@
 
 #include "CKAll.h"
 #include "CKGraphSteps.h"
+#include "CKScriptProfile.h"
 
 #include "reck2/blocks/view.hpp"
 #include "reck2/lean/cache.hpp"
@@ -144,6 +146,10 @@ struct CKGraphAccess {
     Behavior* find(Id id) { return CKBehavior::Cast(ck_.GetObject(id)); }
     static std::size_t slot(Behavior& b) { return b.GetID(); }
     bool lives(Behavior& b) { return lives(&b); }
+    void made(std::chrono::nanoseconds time) {
+        if (CKScriptProfile* const profile = ck_.GetScriptProfile())
+            profile->Compiled(std::chrono::duration<double, std::milli>(time).count());
+    }
 
     // CK2 tells it what somebody does to the behaviours of one instance.
     class Watch final : public CKScriptWatcher {
