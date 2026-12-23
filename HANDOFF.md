@@ -19,6 +19,8 @@
 
 各档换掉什么、谁能用，对照表在 [`hosts/README.md`](hosts/README.md)。同一台机器、别的场次，只看走势：`none` 的实际脚本时间，第 1 步之后 432 / 450 / 1218，第 1b 步之后 330 / 386 / 968。第二次载入时给了凸包目录，还能再省约 80（[`script-step9.md`](docs/measurements/script-step9.md)）。别的机器（13600KF、M6）上的数在各自的页里，不和上表比。
 
+**`--unwatched none` 现在是回放档**（用户 2026-12-23：“弄成ballance-tas那种，不要多余的工作”）：只答应一份 TAS 的结果相同（每个 tick 的球、事件、过关的时间），只画画、只出声的脚本和粒子都不执行，镜头不跟着球，图片和声音的内容不读。285H 上同一场的实际脚本时间 285 / 324 / 778 → **205 / 231 / 520**，给凸包目录、第二次载入 124 / 150 / 428，等价的玩法脚本 72.3 / 88.4 / 297.4 → 67.7 / 80.6 / 268.0；ballance-tas 40.7 / 46.5 / 152.8 和 12.6 / 14.4 / 57.2。上表里的 `none` 是之前的，那时只是不取粒子的随机数。去掉了什么、和 ballance-tas 逐份比、还剩什么，在 [`script-replay-tier.md`](docs/measurements/script-replay-tier.md)。
+
 第 2 步的手写帧是实验，默认关，不在上表里：同一场里它把等价的玩法脚本从 80.0 / 97.3 / 316.4 降到 45.2 / 52.5 / 201.0（[`script-step2.md`](docs/measurements/script-step2.md)）。
 
 **两条管着做法的规则（用户 2026-12-22）：** 只有编译出来的精简码能执行，图只是源代码，产品里没有图解释器；执行时不核对假设，谁会打破假设谁通知。全文在设计 §2，步骤、开关和要用户定的问题在 [`script-goal.md`](docs/impl/script-goal.md)。
@@ -150,10 +152,10 @@ flowchart TB
 
 ## 7. 还开着的问题
 
-**等用户回答的：** `script-goal.md` 第 8 节的七个问题用户 2026-12-22 都已答，答案写在各题开头；另外，要不要一个链 Ballanced 的“金标准工具”（`n2-world.md`“要用户定的”第 4 条）；没人看的宿主上，镜头、音乐和打雷、球影和天空要不要也不跑（[`script-strip.md`](docs/measurements/script-strip.md) 最后）。没有回答时不做。
+**等用户回答的：** `script-goal.md` 第 8 节的七个问题用户 2026-12-22 都已答，答案写在各题开头；另外，要不要一个链 Ballanced 的“金标准工具”（`n2-world.md`“要用户定的”第 4 条）；没人看的宿主上，镜头、音乐和打雷、球影和天空要不要也不跑（[`script-strip.md`](docs/measurements/script-strip.md) 最后）：回放档已经不跑，别的档没有动。没有回答时不做。
 
 **技术上没定的：**
-- 留给 BallanceMMO 的维护者：无头引擎每个 tick 按名字找一遍 Gameplay_Ingame（`headless_engine.cpp`），看样子比 `skip` 整档省的还费时间；记住那个脚本，或者进了关卡就不再看（[`script-strip.md`](docs/measurements/script-strip.md)）。
+- 留给 BallanceMMO 的维护者：无头引擎每个 tick 按名字找一遍 Gameplay_Ingame（`headless_engine.cpp`）。`hosts/ck2/0116` 改成载入文件之后做一次，可以直接拿去。
 - JIT 后端选哪个：候选都没核实过平台支持。
 - 19 种原型把状态放在参数之外的堆上（粒子、TT Extra、物理关节等）：和玩法有关的约 8 种，计划是每种写一对存取函数（`script-goal.md` 第 3 节），还没有做。
 - 块体的跨块优化还没有计划。块体的浮点舍入点由原版机器码决定，从 C++ 源码得不出来。

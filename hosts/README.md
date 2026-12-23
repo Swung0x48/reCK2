@@ -11,9 +11,9 @@
 | `unwatched/` | 没人看、没人听时换进去的空块、不执行的脚本（源文件，和引擎一起编译），以及它们允许改动的状态清单 | 拷进 `engine/host/` |
 | `tools/` | 读量出来的结果，比较完整状态 | — |
 
-`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0109` 和 `tas-studio/0007`、`ck2/0110` 和 `tas-studio/0008`、`ck2/0111` 和 `tas-studio/0009`、`ck2/0112` 和 `tas-studio/0010`、`ck2/0114` 和 `tas-studio/0011` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。`ck2/0108`、`0118` 和 `tas-studio/0012` 是一组，它们还要 `ck2/0114` 和 `tas-studio/0011`。`ck2/0113` 是 `0114` 的地基，`ck2/0104`、`0106`、`0117` 各自独立。两边都按编号打，没有 `tas-studio/0006`。固定的库提交（`RECK2_COMMIT`）以最后打的 `tas-studio/0012` 为准。
+`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0109` 和 `tas-studio/0007`、`ck2/0110` 和 `tas-studio/0008`、`ck2/0111` 和 `tas-studio/0009`、`ck2/0112` 和 `tas-studio/0010`、`ck2/0114` 和 `tas-studio/0011`、`ck2/0115` 和 `tas-studio/0013` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。`ck2/0108`、`0118` 和 `tas-studio/0012` 是一组，它们还要 `ck2/0114` 和 `tas-studio/0011`。`ck2/0113` 是 `0114` 的地基，`ck2/0104`、`0106`、`0116`、`0117` 各自独立。两边都按编号打，没有 `tas-studio/0006`。固定的库提交（`RECK2_COMMIT`）以最后打的 `tas-studio/0012` 为准。
 
-目录里的全部补丁一起打在一份干净的检出上验过（2026-12-23）：都能打上，编得出来，37 份参考在关、`age`、`draws`、`skip`、`none` 五种开法下，各带和不带 `--kernels`，都和没打补丁的引擎逐字节相同；`--kernels-check` 比对核函数的链接，0 处不同。Linux x64（GCC）上五种开法各 37 份也相同，那里没有跑核函数和精简码。下面几样只在 SR01、HS01、HS12 三份上验，也都逐字节相同：`--lean` 在关、`age`、`age` 加 `--kernels` 下，CK2 的图解释器执行 0 次；`--script-image check` 单独开、加 `--kernels`、加 `--kernels` 和 `age`，每个 tick 都和 CK 的对象一致；快照的退回再放（`--script-image on` 加 `--kernels`）只在 SR01 上跑过。凸包目录、逐脚本计时、`--script-notify-stats` 只和较早的几组补丁一起验过，没有带着现在的全部补丁重跑。
+目录里的全部补丁一起打在一份干净的检出上验过（2026-12-23）：都能打上，编得出来，37 份参考在关、`age`、`draws`、`skip`、`none` 五种开法下，各带和不带 `--kernels`，都和没打补丁的引擎逐字节相同；`--kernels-check` 比对核函数的链接，0 处不同。`ck2/0115` 和 `tas-studio/0013` 起 `none` 只答应结果相同，这一对和 `ck2/0116` 加上以后又都这样验过一遍，`none` 的 37 份结果相同。Linux x64（GCC）上五种开法各 37 份也相同，那里没有跑核函数和精简码。下面几样只在 SR01、HS01、HS12 三份上验，也都逐字节相同：`--lean` 在关、`age`、`age` 加 `--kernels` 下，CK2 的图解释器执行 0 次；`--script-image check` 单独开、加 `--kernels`、加 `--kernels` 和 `age`，每个 tick 都和 CK 的对象一致；快照的退回再放（`--script-image on` 加 `--kernels`）只在 SR01 上跑过。凸包目录、逐脚本计时、`--script-notify-stats` 只和较早的几组补丁一起验过，没有带着现在的全部补丁重跑。
 
 ## 构建
 
@@ -55,7 +55,7 @@ python engine/build/build_engine.py --flavour x64soft --out OUT
 
 ## 有人看、没人看：几档
 
-宿主自己选，默认是第一档。后面几档只给没有画面、没有声音的宿主；选了就不能改回来，快照只在同一档之间存、退。
+宿主自己选，默认是第一档。后面几档只给没有画面、没有声音的宿主；选了就不能改回来，快照只在同一档之间存、退。`age`、`draws`、`skip` 的输出和关着时逐字节相同；**`none` 是回放档，只答应结果相同**。
 
 | 档 | 留着什么 | 拿掉什么 | 谁能用 |
 |---|---|---|---|
@@ -63,9 +63,17 @@ python engine/build/build_engine.py --flavour x64soft --out OUT
 | `age`（0103） | 每个脚本照跑；粒子的随机数、出生、寿命 | 只画画、只出声的积木块；粒子的位置、颜色、大小 | 没人看、没人听的宿主。公用随机数和原版一致，`--tas-orig-random` 也能用 |
 | `draws`（0109） | 同 `age`，但每个粒子只留剩下的寿命 | `age` 拿掉的，加上粒子本身 | 同 `age` |
 | `skip`（0112） | 同 `age`，另外两个脚本除外 | `age` 拿掉的，加上：Sound_Manager 和 P_Extra_Life Anim Script 整个不执行，每帧不再找鼠标下面是什么 | 同上，而且宿主自己也不读这两个脚本写的东西（声音在不在放、加命球的影子显不显示），也不看 Ball_LightningSphere 活动到什么时候，没有鼠标 |
-| `none`（0103） | 每个脚本照跑 | `age` 拿掉的，加上粒子和它们的随机数 | 没人看、没人听，而且玩法不和粒子共用随机数的宿主；不能和 `--tas-orig-random` 一起用 |
+| `none`（0103，0115 起是**回放档**） | 决定回放结果的东西：玩法脚本、物理、决定按键往哪推的 Cam_OrientRef | `skip` 拿掉的，加上：其余只画画、只出声的脚本整个不执行；粒子和它们的随机数；镜头跟着球走；图片和声音文件的内容 | 只要一份 TAS 的结果的宿主：回放、验证、批量试跑。不能和 `--tas-orig-random` 一起用 |
 
-各档的时间在 [`docs/measurements/script-tiers.md`](../docs/measurements/script-tiers.md)。`skip` 是 `age` 往前一步，不是 `none` 往前一步。C++ 接口是两个函数（`unwatched::install`、`unwatched::skip`），宿主可以拿别的粒子做法配 `skip`，但只试过 `age` 加 `skip`；播放器也只给这一种。
+各档的时间在 [`docs/measurements/script-tiers.md`](../docs/measurements/script-tiers.md)，那里的 `none` 是成为回放档之前的。`skip` 是 `age` 往前一步，`none` 又是 `skip` 往前一步。
+
+**`none` 答应的结果：** 每个 tick 球的位置、朝向、速度、是哪个球；过小节、掉球、变球、加分、加命、过关、游戏结束各在哪一帧；分数、命数、过关的时间。用户 2026-12-23：“把none搞的更激进一点，弄成ballance-tas那种，不要多余的工作”。
+
+**不再答应的：** 镜头在哪里、看着哪里，任何画出来、听得到的东西，粒子，只用来看的对象，以及和别的档一样的随机数序列。所以 `none` 不再和关着时比完整状态；比的是结果，用 [`tools/replay_diff.py`](tools/replay_diff.py)，哪些字段不算结果、为什么，是它开头的一张表。参考 TAS 上实际只有镜头的位置和方向两个字段不同。
+
+**哪些宿主不能用 `none`：** 有画面或声音的；要看镜头的（TAS Studio 的时间线画面）；玩法会取公用随机数的（没有照 TAS 改过爆炸脚本的游戏，包括 BallanceMMO）。脚本是按名字认的，名字要整个相同，只有表里带 `*` 的四行（加分球的光点和闪光、火焰）看名字怎样开头：自己做的关卡如果给球要用的脚本起了这样的名字，它就不会执行，这样的关卡要用 `age` 或 `draws`。
+
+C++ 接口是一个函数 `unwatched::install(context, tier)`，每个 CKContext 调一次，状态都在那个 context 的管理器里。
 
 ## 补丁
 
@@ -104,7 +112,7 @@ python hosts/tools/compare_scripts.py RUNS x --rows 30      # 实际和统一口
   - `no_particles`：粒子块开着就一直开着，一关就结束，没有粒子。
 - **粒子三档**（中间一档 `draws` 在 0109）：
   - `age`：粒子块照跑，取随机数、出生、寿命、结束的那一帧都和原版一样，只是粒子不动、不变色（`ParticleManager::SetUnseen`）。
-  - `none`：一颗粒子也没有，不取随机数。回放 TAS 时球不受影响：播放器照 TAS 的做法改过三个变球爆炸的脚本，TAS 模式下没有爆炸，它们一个随机数也不取，所以没有哪个玩法脚本用到公用的随机数。只有同时给 `--tas-no-legacy`（不做那处改动）和 `--tas-orig-random`（爆炸改用公用的 `rand()`）时，爆炸才和粒子共用随机数，那是为了检查取数次序造出来的开法；这时播放器拒绝 `none`，用 `age` 或 `draws`。
+  - `none`：一颗粒子也没有，不取随机数（它还去掉别的，见 0115）。回放 TAS 时球不受影响：播放器照 TAS 的做法改过三个变球爆炸的脚本，TAS 模式下没有爆炸，它们一个随机数也不取，所以没有哪个玩法脚本用到公用的随机数。只有同时给 `--tas-no-legacy`（不做那处改动）和 `--tas-orig-random`（爆炸改用公用的 `rand()`）时，爆炸才和粒子共用随机数，那是为了检查取数次序造出来的开法；这时播放器拒绝 `none`，用 `age` 或 `draws`。
 - **宿主自己的块：** `ParticleManager` 认粒子块改看原型的函数，不看当前的函数，快照才认得出换了替身的粒子块。
 - **快照：** 同一档之间照常存、退。别的档存的状态，引擎当成别的引擎的状态拒绝，什么都不动。
 
@@ -121,8 +129,8 @@ python hosts/tools/compare_scripts.py RUNS x --rows 30      # 实际和统一口
 
 ### 0112 unwatched-skip：整个脚本不执行
 
-- **开关：** 播放器的 `--unwatched skip`，或者宿主自己在装完 0103 之后调 `unwatched::skip(context)`。不调就什么都不变。
-- **不执行的脚本：** [`unwatched/unwatched_blocks.cpp`](unwatched/unwatched_blocks.cpp) 的 `kSkipped`，现在两个：**Sound_Manager**（滚动声、碰撞声、各种音效）和 **P_Extra_Life Anim Script**（加命球上下浮动、发光、影子）。进这张表要同时满足：它写的东西没有表外的脚本读，除非读的那个脚本自己的输出哪里也不去；不取公用随机数；不发消息、不启动别的脚本；不建也不删对象。逐个脚本的检查在 [`docs/measurements/script-strip.md`](../docs/measurements/script-strip.md)。
+- **开关：** 播放器的 `--unwatched skip`。不给就什么都不变。
+- **不执行的脚本：** [`unwatched/unwatched_blocks.cpp`](unwatched/unwatched_blocks.cpp) 的 `kSkipped` 里没有标 `replay` 的两个：**Sound_Manager**（滚动声、碰撞声、各种音效）和 **P_Extra_Life Anim Script**（加命球上下浮动、发光、影子）。进这张表要同时满足：它写的东西没有表外的脚本读，除非读的那个脚本自己的输出哪里也不去；不取公用随机数；不发消息、不启动别的脚本；不建也不删对象。逐个脚本的检查在 [`docs/measurements/script-strip.md`](../docs/measurements/script-strip.md)。
 - **做法：** 文件载入后给这两个脚本做记号（行为标志里的一位 `CKBEHAVIOR_SKIPPED`，拷贝会带着，存进文件、从文件载入时去掉），CK2 的 `CKBeObject::ExecuteBehaviors` 碰到有记号的就跳过，每个活动脚本多看一位。脚本照样被激活、停用、重置，留在它原来的各个列表里；主人也照样留在活动对象表里、位置不变，别的脚本的执行次序才不变。
 - **和 `age` 比，CK 的对象里不同的：** 全部列在 [`unwatched/state_exceptions_skip.txt`](unwatched/state_exceptions_skip.txt)：
   - 两个脚本自己的积木块、连线、参数停在载入时的样子。Sound_Manager 不再等消息，也不在球和木板上挂碰撞监听。
@@ -131,6 +139,18 @@ python hosts/tools/compare_scripts.py RUNS x --rows 30      # 实际和统一口
   - Ball_LightningSphere 活动得更久：它等 Misc_Lightning 放完，`skip` 里没有人去停这个声音。多出来的时间它只是每帧再问一句，没有东西读它。
 - **鼠标：** `CKFontManager` 每帧在全部 2D 对象里找鼠标下面的那个，结果只有 Push Button 和 Drag'n'Drop 两种积木块读，游戏里一个也没有。`SetNoMouse` 之后不找，答案总是“没有”。自己做的关卡要是用了这两种块，就别用这一档。
 - **快照：** 同 0103，别的档存的状态会被拒绝。
+
+### 0115 replay-tier：`none` 只算回放要的
+
+- **开关：** `--unwatched none`。去掉了什么、每样多少时间、怎么验的，在 [`docs/measurements/script-replay-tier.md`](../docs/measurements/script-replay-tier.md)。
+- **不执行的脚本：** `kSkipped` 里标了 `replay` 的十几个（音乐、球影、天空、闪电球、打雷、加分球和加命球的粒子、火焰、风扇的转子和粒子）。记号和 0112 是同一个，脚本仍然留在 CK 的活动列表里，别的脚本的先后次序不变。它们停用、重开时照旧。
+- **三个积木块，** 在 `kTable` 里各一行，标着 `replay`：粒子块（原来就有）；目标是一个相机的 TT Set Dynamic Position，接到 On 只回答 On，不再每帧跟着球；名叫 PlaySound 的图里的 TT Scaleable Proximity（问哪几个风扇离球近、该响），永远不响。同一个 Set Dynamic Position 也把球拉向变球台、把 Cam_Target 拉向球，那两处照原样跑。
+- **图片和声音的内容（补丁本身）：** `CKContext::SetNoMedia(TRUE)` 以后载入的图片和声音，对象和文件名都在，内容不读：图片没有大小，声音是一段空白。默认关。
+- **快照：** 同 0103，别的档存的状态会被拒绝。
+
+### 0116 no-lookup-every-frame：宿主不再每个 tick 按名字找脚本
+
+不分档，结果逐字节相同。无头引擎原来每个 tick 把所有脚本的名字比一遍，看 Gameplay_Ingame 开始了没有，没开始就把爆炸脚本里的 Random 块再换一次。换的块只会从文件里来，所以现在改成每载入完一个文件做一次（一个管理器的 `PostLoad`），平时什么都不查。
 
 ### 0104 extra-rotation-memo：加分球记住上一次的旋转矩阵
 
@@ -339,17 +359,22 @@ python hosts/tools/state_diff.py A C --again B --except hosts/unwatched/state_ex
 ```
 
 - 导出的目录要先建好。`--ss-export` 总会另写 `names.txt` 和 `first_picture.bin`，不导出时没有代价。`names.txt` 按状态记名字，因为重开或退出后编号会给别的对象用。A、B 是同一个引擎、同样参数的两次运行：它们之间就不同的地方（没写过的内存）不算数。
-- 清单以外有任何一处不同就列出来，返回 1。清单每行写明字段、对象、理由；`draws` 再加上 `state_exceptions_draws.txt`，`none` 再加上 `state_exceptions_no_particles.txt`；`skip` 拿 `age` 作参照，再加上 `state_exceptions_skip.txt`。播放器在游戏结束以后不再存状态，那以后只能靠下面的活动次序。
+- 清单以外有任何一处不同就列出来，返回 1。清单每行写明字段、对象、理由；`draws` 再加上 `state_exceptions_draws.txt`；`skip` 拿 `age` 作参照，再加上 `state_exceptions_skip.txt`。播放器在游戏结束以后不再存状态，那以后只能靠下面的活动次序。
 - 活动对象表另比两边都有的对象的先后次序，它就是脚本执行的次序。
 
-隔一段时间存的状态看不到只跑了两帧的对象，所以每个 tick 的活动次序另外比；`none` 要把粒子对象除外：
+`none` 不比完整状态，只比结果：
+
+```sh
+python hosts/tools/replay_diff.py REFERENCE NEW
+```
+
+隔一段时间存的状态看不到只跑了两帧的对象，所以每个 tick 的活动次序另外比：
 
 ```sh
 BallanceMMOSimTool ... --out OUT/a --activity-log
 BallanceMMOSimTool ... --out OUT/b --activity-log --unwatched age
 python hosts/tools/activity_diff.py OUT/a OUT/b
 # skip（REF 用 age）：--without '^All_Balls: o(n|ff) Ball_LightningSphere$'
-# none：--without '^(P_Extra_Point_(Ball_Hit)?Frame\d+|P_Extra_Life_Particle_\w+|Ball_Particle_Frame|P[CS]_\w+Flames_\w*Flame)'
 ```
 
 参考 TAS 从不离开关卡，也几乎不掉球，脚本被停用、换新球时的行为要另放几份输入：`python hosts/tools/menu_input.py IN.raw OUT.raw restart|quit|fall`，然后照上面比状态和活动次序。`skip` 要查的掉球用 SR02、`--frames 6000`，那时 All_Balls 排到了 All_Sound 前面。默认只放开头 1500 帧；要看的块在这之前得已经跑过，否则用 `--frames` 放长或者换一关。退出会改写游戏目录里的 `Database.tdb`，用一份拷贝。
