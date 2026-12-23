@@ -25,4 +25,7 @@ int check_calls(const std::vector<reck2::blocks::Kernel>& kernels, int render_en
 // cost.cpp
 int cost(const std::vector<reck2::blocks::Kernel>& kernels, const std::string& which, int render_engine);
 
+// floor.cpp
+int floor_of_graphs(int render_engine, int rounds);
+
 }  // namespace block_check

@@ -271,6 +271,8 @@ int main(int argc, char** argv) {
         return check_calls(kernels, render_engine);
     if (mode == "cost")
         return cost(kernels, argc > 2 ? which : "", render_engine);
-    std::fprintf(stderr, "block-check list | test|control NAME|all [ROUNDS] | table | call | cost [NAME]\n");
+    if (mode == "floor")
+        return floor_of_graphs(render_engine, argc > 2 ? std::atoi(argv[2]) : 100000);
+    std::fprintf(stderr, "block-check list | test|control NAME|all [ROUNDS] | table | call | cost [NAME] | floor [ROUNDS]\n");
     return 2;
 }

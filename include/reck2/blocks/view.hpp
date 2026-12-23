@@ -122,6 +122,21 @@ class CKBehavior final : public ::CKBehavior {
             }
     }
 
+    CKBlockLink* begin(lean::KernelResult& to) {
+        to.opened = 0;
+        m_BlockLink->opened = &to.opened;
+        m_Context->m_BehaviorContext.Behavior = this;
+        return m_BlockLink;
+    }
+    void end(CKBlockLink* link, lean::KernelResult& to, int result) {
+        link->opened = nullptr;
+        if (m_BlockLink != link)
+            take_open(to);
+        to.again = (result & CKBR_ACTIVATENEXTFRAME) != 0;
+        if (!to.again)
+            m_Flags &= ~static_cast<CKDWORD>(CKBEHAVIOR_ACTIVE);
+    }
+
     // A value of a T's size, in and out of a parameter's own memory.
     template <class T>
     static bool read(const Operand* o, T* buf) {
@@ -264,28 +279,36 @@ public:
     // block is linked. As in CK2, a block that throws or crashes has done what it did until then and returned CKBR_OK,
     // where the compiler can catch both.
     int Run(BlockFunction function, lean::KernelResult& to) {
-        CKBlockLink* const link = m_BlockLink;
-        to.opened = 0;
-        link->opened = &to.opened;
-        ::CKBehaviorContext& context = m_Context->m_BehaviorContext;
-        context.Behavior = this;
+        CKBlockLink* const link = begin(to);
         const auto block = reinterpret_cast<CKBEHAVIORFCT>(function);
         int result = CKBR_OK;
 #if defined(_MSC_VER)
         __try {
-            result = block(context);
+            result = block(m_Context->m_BehaviorContext);
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             ErrorMessage(const_cast<CKSTRING>("Error"), const_cast<CKSTRING>("Execution"));
         }
 #else
-        result = block(context);
+        result = block(m_Context->m_BehaviorContext);
 #endif
-        link->opened = nullptr;
-        if (m_BlockLink != link)
-            take_open(to);
-        to.again = (result & CKBR_ACTIVATENEXTFRAME) != 0;
-        if (!to.again)
-            m_Flags &= ~static_cast<CKDWORD>(CKBEHAVIOR_ACTIVE);
+        end(link, to, result);
+        return result;
+    }
+    // The same for code compiled together with the kernel, called by its name so that the compiler sees into it. A guard
+    // around each call would keep it out: the caller has one around the whole frame. Left to itself MSVC finds every
+    // kernel too long to put in.
+    template <BlockFunction Function>
+#if defined(_MSC_VER)
+    [[msvc::forceinline]]
+#endif
+    int Call(lean::KernelResult& to) {
+        CKBlockLink* const link = begin(to);
+        int result;
+#if defined(_MSC_VER)
+        [[msvc::forceinline_calls]]
+#endif
+        result = Function(reinterpret_cast<const CKBehaviorContext&>(m_Context->m_BehaviorContext));
+        end(link, to, result);
         return result;
     }
     // The rest of CKBehavior::Execute, which Run owes, for `calls` calls.
