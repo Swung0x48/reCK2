@@ -52,7 +52,10 @@ def differences(a, b):
     t = trace(a / 'trace.bin', b / 'trace.bin')
     if isinstance(t, str): return ['trace.bin: ' + t], {}
     out = [f'trace.bin {name}: {n} ticks, first {i}: {p} / {q}'[:300] for name, (n, i, p, q) in t.items() if name not in NOT_RESULT]
-    out += [f'{f}: differs' for f in ('events.bin', 'level.bin', 'trace.txt') if (a / f).exists() and (a / f).read_bytes() != (b / f).read_bytes()]
+    for f in ('events.bin', 'level.bin', 'trace.txt'):
+        x, y = (p.read_bytes() if p.exists() else None for p in (a / f, b / f))
+        if x is None and f != 'trace.txt': out.append(f'{f}: the reference has none')   # trace.txt: only with an option of its own
+        elif x is not None and x != y: out.append(f'{f}: differs' if y is not None else f'{f}: missing')
     p, q = (json.loads((d / 'done.json').read_text()) for d in (a, b))
     out += [f'done.json {k}: {p.get(k)} / {q.get(k)}' for k in sorted(p | q) if k not in WALL_TIMES and p.get(k) != q.get(k)]
     return out, {name: v[0] for name, v in t.items() if name in NOT_RESULT}

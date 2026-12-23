@@ -19,8 +19,8 @@ enum tier {
     REPLAY,   // the ball at every tick, the game's events and the finish, and nothing they do not need: no particles and
               // so none of their random draws, every script of kSkipped left out, the camera does not follow the ball, the
               // contents of pictures and sounds are not read. A skipped script stays active in CK's lists, so the order of
-              // the others does not change. Scripts are known by their names: a custom map that gives one of these names to
-              // a script the ball needs must not be played in this tier
+              // the others does not change. Scripts are known by their names, four rows of the table by how the names
+              // begin: a custom map that gives such a name to a script the ball needs must not be played in this tier
 };
 
 // Call it once per context, before the first file is loaded; blocks loaded later are replaced as they come, copies

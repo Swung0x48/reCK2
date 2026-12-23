@@ -52,8 +52,9 @@ bool proximity(const CKBehaviorContext &context) {
     return block->GetInputParameterObject(0) && block->GetInputParameterObject(1) && block->GetInputParameterObject(4);
 }
 
-// TT Set Dynamic Position lets one object follow another. A camera that follows changes only the picture; where a key
-// pushes hangs on Cam_OrientRef, which this block does not move by itself (docs/measurements/script-replay-tier.md).
+// TT Set Dynamic Position lets one object follow another. A camera that follows changes only the picture. Where a key pushes
+// hangs on Cam_OrientRef: the camera's follow does not move it, the follow of Cam_Target does, in the last digits, and so
+// runs, like every one whose target is no camera (docs/measurements/script-replay-tier.md).
 int camera_stays(const CKBehaviorContext &context) {
     CKBehavior *block = context.Behavior;
     if (!CKIsChildClassOf(block->GetTarget(), CKCID_CAMERA))
@@ -135,7 +136,7 @@ const row kTable[] = {
 };
 
 struct skipped {
-    const char *script;   // its name, or how the names of several begin
+    const char *script;   // its name; with a * at the end, how the names of several begin
     bool replay;   // only in the REPLAY tier
 };
 
@@ -155,13 +156,19 @@ const skipped kSkipped[] = {
     {"BallParticle_Frame script", true},
     {"P_Extra_Life_Particle_Blob Script", true},
     {"P_Extra_Life_Particle_Fizz Script", true},
-    {"P_Extra_Point_Ball_HitFrame", true},
-    {"P_Extra_Point_Frame", true},
+    {"P_Extra_Point_Ball_HitFrame*", true},
+    {"P_Extra_Point_Frame*", true},
     {"P_Modul_18_Particle Script", true},
     {"PC_TwoFlames_CenterFlame script", true},
-    {"PC_TwoFlames_SmallFlame", true},
-    {"PS_FourFlames_Flame_", true},
+    {"PC_TwoFlames_SmallFlame*", true},
+    {"PS_FourFlames_Flame_*", true},
 };
+
+bool matches(const char *name, const char *pattern) {
+    const size_t length = std::strlen(pattern);
+    if (pattern[length - 1] == '*') return !std::strncmp(name, pattern, length - 1);
+    return !std::strcmp(name, pattern);
+}
 
 const CKGUID kManager(0x5be3a1c7, 0x2f904d68);
 
@@ -201,7 +208,7 @@ private:
             auto *script = static_cast<CKBehavior *>(blocks[i]);
             if (script->GetType() != CKBEHAVIORTYPE_SCRIPT || !script->GetName()) continue;
             for (const skipped &s : kSkipped)
-                if ((tier_ == REPLAY || !s.replay) && !std::strncmp(script->GetName(), s.script, std::strlen(s.script)))
+                if ((tier_ == REPLAY || !s.replay) && matches(script->GetName(), s.script))
                     script->ModifyFlags(CKBEHAVIOR_SKIPPED, 0);
         }
     }

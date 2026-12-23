@@ -14,14 +14,12 @@ index 1b61361..0447270 100644
      // Who is told before a script changes; null: nobody.
      void SetScriptListener(CKScriptListener *listener) { m_ScriptListener = listener; }
      CKScriptListener *GetScriptListener() const { return m_ScriptListener; }
-@@ -354,6 +359,7 @@ public:
+@@ -354,4 +359,5 @@ public:
  
      // Behind the original fields: the 2002 DLLs have the offsets above compiled in.
      CKScriptProfile *m_ScriptProfile;
 +    CKBOOL m_NoMedia;
      CKScriptListener *m_ScriptListener = nullptr;
- };
- 
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBitmapData.cpp b/submodule/Ballanced/Source/CK2/src/CKBitmapData.cpp
 index 07d9c56..165b90e 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBitmapData.cpp
