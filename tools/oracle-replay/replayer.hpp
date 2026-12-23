@@ -22,6 +22,7 @@
 #include "real_kernels.hpp"
 #include "reck2/interp/interpreter.hpp"
 #include "reck2/interp/kernel.hpp"
+#include "reck2/lean/block_table.hpp"
 #include "reck2/lean/cache.hpp"
 #include "reck2/program/program.hpp"
 #include "reck2/state/mirror.hpp"
@@ -186,7 +187,9 @@ private:
     std::int32_t limit_for(std::int64_t seq);
     std::int32_t timed_call(interp::BlockContext& ctx);
     std::int32_t on_call(interp::BlockContext& ctx);
+    const lean::BlockRow* table_row(const program::Behavior& block);
     void check_signature(const Call& c, program::BehaviorId block);
+    void check_opened(const Call& c, const program::Behavior& block, const lean::BlockRow& row);
     void log_point(const char* what, program::BehaviorId block);
     void time_compiling(const RootState& rs);
     std::string where(const Record& r) const;

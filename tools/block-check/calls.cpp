@@ -199,11 +199,13 @@ int check_calls(const std::vector<reck2::blocks::Kernel>& kernels, int render_en
 
     // What gets no kernel, and so is called through CK.
     const auto nop = std::find_if(kernels.begin(), kernels.end(), [](const auto& k) { return k.guid == kNop; });
+    const auto older = std::find_if(kernels.begin(), kernels.end(), [](const auto& k) { return k.name && std::string(k.name) == "Sequencer"; });
     const auto row = static_cast<std::uint32_t>(reck2::blocks::row_of(*nop) - reck2::lean::block_table().data());
     {
         Scene scene(a, nop->own);
         failed += report("the block's own function: a kernel", reck2::blocks::make_site(scene.block(), row, kernels).kernel != nullptr);
         failed += report("another block's row: none", reck2::blocks::make_site(scene.block(), row + 1, kernels).kernel == nullptr);
+        failed += report("a function of the source that its row does not name: none", !reck2::blocks::row_of(*older));
         scene.block()->SetFunction(own_ports<CKBehaviorContext>);
         failed += report("a host's function: none", reck2::blocks::make_site(scene.block(), row, kernels).kernel == nullptr);
         scene.block()->SetFunction(nop->own);
