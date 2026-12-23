@@ -26,7 +26,7 @@ note: candidate template ignored: requirement 'is_constructible_v<…::job_state
 
 `job_state` 带成员初始值，又定义在外层的类里；大概是外层的类没有结束，Clang 就不认它的隐式构造函数 **[推]**。给它写一个 `job_state() {}` 就过。这一行只加在试验用的拷贝里，**应当改在 BallanceMMO**。
 
-**Apple clang 不报，原样就过；** Studio 自己的 macOS 引擎也没有为它打补丁。写了一个十来行的小例子看原因：外层的类没有结束时就有人问过“`job_state` 能不能不带参数构造”，Apple clang 也报同一个错；没人先问就过。所以多半是 Linux 上用的 libstdc++ 在那以前就问了，macOS 的 libc++ 没有 **[推]**。
+**Apple clang 不报，原样就过；** Studio 自己的 macOS 引擎也没有为它打补丁。写了一个十来行的小例子看原因：外层的类没有结束时就用 `std::is_constructible_v<job_state>` 问过一次，Apple clang 也报同一个错；不先问就过。所以多半是 Linux 上用的 libstdc++ 在那以前就问了，macOS 的 libc++ 没有 **[推]**。
 
 ## 对得上吗
 
@@ -74,7 +74,7 @@ note: candidate template ignored: requirement 'is_constructible_v<…::job_state
 
 ## 多快：macOS ARM64
 
-Apple M6，Apple clang 21，全部补丁，一次只跑一个，两个引擎轮着跑五轮，不给凸包目录；中位数，括号里是五次的最小和最大，毫秒。两个引擎只差 `BMMO_X87_KERNELS`。macOS 不能绑核；机器安静（一分钟负载的中位数 1.8，其中 1 是我们自己），进程占到一个核的 92%–99%，中间没有睡眠。算法同 `hosts/tools/compare_scripts.py`。
+Apple M6，Apple clang 21，全部补丁，一次只跑一个，两个引擎轮着跑五轮，不给凸包目录；中位数，括号里是五次的最小和最大，毫秒。两个引擎只差 `BMMO_X87_KERNELS`。macOS 不能绑核；机器安静（一分钟负载的中位数 1.8，其中 1 是我们自己；开头是 5.2，前一批对照刚跑完），进程占到一个核的 92%–99%，中间没有睡眠。算法同 `hosts/tools/compare_scripts.py`。
 
 | 实际脚本时间 | 核函数 | 只用软件模拟 | 中位数的比 |
 |---|---|---|---|
