@@ -89,7 +89,7 @@ public:
     void Relocated(CKParameter*) override { drop(); }
     void Deleted(CKObject*) override { drop(); }
     void Read() override {}
-    void Restored() override { drop(); }
+    void Restored() override {}
 
 private:
     // The block may be running on the link: it goes on without, and the link

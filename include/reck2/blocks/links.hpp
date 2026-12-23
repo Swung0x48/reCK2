@@ -51,7 +51,9 @@ public:
     void Relocated(CKParameter* what) override { take_from_users(what); }
     void Deleted(CKObject* what) override;
     void Read() override {}  // nothing is put off
-    void Restored() override { take_all(); }
+    // Nothing a link is made of is state. Where a restore changes it all the
+    // same, that is said as any other change, about the object.
+    void Restored() override {}
 
     struct Counts {
         std::uint64_t linked = 0;   // links made

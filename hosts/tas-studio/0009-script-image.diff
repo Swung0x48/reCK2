@@ -258,7 +258,7 @@ index b467e10..c790116 100644
 +            const CKDWORD flags = r.get<CKDWORD>();
 +            const float last = r.get<float>();
 +            if (!b) return fail("behaviours");
-+            b->m_Flags = flags;
++            b->SetFlags(static_cast<CK_BEHAVIOR_FLAGS>(flags));   // says so, as put_flags does
 +            b->m_LastExecutionTime = last;
 +            const int ins = r.get<int>();
 +            if (ins != b->m_InputArray.Size()) return fail("behaviours");
@@ -288,7 +288,7 @@ index b467e10..c790116 100644
 +            const CKDWORD old = r.get<CKDWORD>();
 +            if (!l) return fail("links");
 +            l->m_ActivationDelay = delay;
-+            l->m_InitialActivationDelay = initial;
++            if (l->m_InitialActivationDelay != initial) l->SetInitialActivationDelay(initial);   // it is part of the graph
 +            l->m_OldFlags = old;
 +        }
 +        if (!r.done()) return fail("links");
@@ -329,7 +329,7 @@ index b467e10..c790116 100644
 -            const CKDWORD flags = r.get<CKDWORD>();
 -            const float last = r.get<float>();
 -            if (!b) return fail("behaviours");
--            b->m_Flags = flags;
+-            b->SetFlags(static_cast<CK_BEHAVIOR_FLAGS>(flags));   // says so, as put_flags does
 -            b->m_LastExecutionTime = last;
 -            const int ins = r.get<int>();
 -            if (ins != b->m_InputArray.Size()) return fail("behaviours");
@@ -359,7 +359,7 @@ index b467e10..c790116 100644
 -            const CKDWORD old = r.get<CKDWORD>();
 -            if (!l) return fail("links");
 -            l->m_ActivationDelay = delay;
--            l->m_InitialActivationDelay = initial;
+-            if (l->m_InitialActivationDelay != initial) l->SetInitialActivationDelay(initial);   // it is part of the graph
 -            l->m_OldFlags = old;
 -        }
 -        if (!r.done()) return fail("links");
