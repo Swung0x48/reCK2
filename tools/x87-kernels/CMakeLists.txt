@@ -1,21 +1,7 @@
 # x87 instructions against the software model (docs/measurements/x87-vendors.md). Nothing here is part of reCK2 or of
-# the default build: build the targets x87_vendors and x87_follow_test by name, on the processor to be measured.
-if(MSVC AND CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64")
-    cmake_path(GET CMAKE_CXX_COMPILER PARENT_PATH compiler_dir)
-    find_program(CMAKE_ASM_MASM_COMPILER ml64 HINTS "${compiler_dir}")
-    if(CMAKE_ASM_MASM_COMPILER)
-        enable_language(ASM_MASM)
-        set(follow follow.asm)
-    endif()
-elseif(NOT MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
-    enable_language(ASM)
-    set(follow follow.S)
+# the default build: build the target x87_vendors by name, with GCC or Clang, on the processor to be measured.
+if(NOT MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
     add_executable(x87_vendors EXCLUDE_FROM_ALL vendors.cpp)
     target_link_libraries(x87_vendors PRIVATE libx87::x87 reck2_bochs_upstream pthread)
     set_target_properties(x87_vendors PROPERTIES CXX_EXTENSIONS ON)
-endif()
-if(follow)
-    add_executable(x87_follow_test EXCLUDE_FROM_ALL follow_test.cpp ${follow})
-    set_source_files_properties(${follow} PROPERTIES OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/follow.inc)
-    target_link_libraries(x87_follow_test PRIVATE reck2)
 endif()

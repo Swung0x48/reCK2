@@ -12,11 +12,13 @@
 | 等价的玩法脚本，ballance-tas（目标；带着它自己的计时） | 12.5 | 14.6 | 57.1 |
 | 实际脚本时间，我们（第 1 步之后） | 432 | 450 | 1218 |
 | 实际脚本时间，我们（第 1b 步之后，另一场） | 330 | 386 | 968 |
-| **等价的玩法脚本，现在**（两个块用 x87 指令之后，又一场；那一场 ballance-tas 是 12.4 / 14.4 / 56.4） | **71.5** | **87.9** | **307.5** |
+| **等价的玩法脚本，现在**（两个块不再用软件模拟之后，又一场，那时还是汇编版；那一场 ballance-tas 是 12.4 / 14.4 / 56.4） | **71.5** | **87.9** | **307.5** |
 | **实际脚本时间，现在**（同一场，随机数照旧取，`--unwatched age`；之前是 366 / 453 / 1276） | **325** | **393** | **1082** |
 | 　同上，不取随机数（`none`，和上面几行同一档；之前是 323 / 385 / 980） | 284 | 321 | 784 |
 | **全部补丁装在一个引擎里**（0101–0107，再一场；等价的玩法脚本 72.8 / 88.8 / 295.3，那一场 ballance-tas 是 12.7 / 14.4 / 57.1）：实际脚本时间，`age`，不给凸包目录 | 331 | 404 | 1077 |
 | 　同上，给了凸包目录、第二次载入 | 247 | 322 | 976 |
+
+上表是 285H 笔记本的数，最后几行里两个块的 x87 算术是汇编版。现在换成了可移植的 C++，没有在那台机器上重量；在 13600KF 台式机上同一场比，实际脚本时间比汇编版多 0%–3%（[`script-x87-kernels.md`](docs/measurements/script-x87-kernels.md)）。
 
 第 2 步的手写帧是实验，默认关，不在上表里：同一场里它把等价的玩法脚本从 80.0 / 97.3 / 316.4 降到 45.2 / 52.5 / 201.0（[`script-step2.md`](docs/measurements/script-step2.md)）。
 
@@ -46,7 +48,7 @@
 | N0 普查 | 做完 | [`docs/measurements/n0/`](docs/measurements/n0/README.md) |
 | N1 核心库、参照解释器（旧称第 0 层） | 做完，以后只在测试里用 | [`n1-core.md`](docs/impl/n1-core.md) |
 | N1 CK API 的把手层，19 种积木块真跑 | 做完 | [`n1-handles.md`](docs/impl/n1-handles.md) |
-| **现在做的：脚本部分追平 ballance-tas** | 第 1 步（空块）和第 1b 步（加分球记住旋转矩阵）做完；第 6 步里的 x87 指令提前做完，默认开（[`script-x87-kernels.md`](docs/measurements/script-x87-kernels.md)）；第 2 步（手写 Gameplay_Ingame 的帧）做完，结论是照计划走，它是实验，默认关，源码只在本机；第 3 步的第一部分（轨迹重放里编译和执行分开、只跑精简码、运行时没有检查）做完，数在 [`script-step3a.md`](docs/measurements/script-step3a.md)；第 9 步（凸包存盘，第二次载入省约 80 毫秒，给了目录才开）做完，数在 [`script-step9.md`](docs/measurements/script-step9.md)；下一步是第 3 步的引擎部分，其余是计划 | [`script-goal.md`](docs/impl/script-goal.md)；生成器要照着做的帧 [`compiled-frame.md`](docs/impl/compiled-frame.md) |
+| **现在做的：脚本部分追平 ballance-tas** | 第 1 步（空块）和第 1b 步（加分球记住旋转矩阵）做完；第 6 步里的 x87 算术提前做完（可移植的 C++，每次自己证明，所有平台一份；汇编去掉了），默认开（[`script-x87-kernels.md`](docs/measurements/script-x87-kernels.md)）；第 2 步（手写 Gameplay_Ingame 的帧）做完，结论是照计划走，它是实验，默认关，源码只在本机；第 3 步的第一部分（轨迹重放里编译和执行分开、只跑精简码、运行时没有检查）做完，数在 [`script-step3a.md`](docs/measurements/script-step3a.md)；第 9 步（凸包存盘，第二次载入省约 80 毫秒，给了目录才开）做完，数在 [`script-step9.md`](docs/measurements/script-step9.md)；下一步是第 3 步的引擎部分，其余是计划 | [`script-goal.md`](docs/impl/script-goal.md)；生成器要照着做的帧 [`compiled-frame.md`](docs/impl/compiled-frame.md) |
 | doyaGu 已有什么、怎么用 | 查完（只读代码） | [`upstream.md`](docs/impl/upstream.md) |
 | N2 世界状态 | W1、W3–W7 做完，只有手写测试；W0、W2、W8–W15 没做 | [`n2-world.md`](docs/impl/n2-world.md) |
 | N3 精简码（旧称第 1 层） | 现在的规则在 [`lean-code.md`](docs/spec/lean-code.md)：编译器、缓存、链接、执行器、驱动分开，全部图只跑通用精简码。C4–C7 的路径已从代码里拿掉，第 5 步重做 | [`n3-compile.md`](docs/impl/n3-compile.md)（记录） |

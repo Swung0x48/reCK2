@@ -77,6 +77,15 @@ function(read_lines path out)
     set(${out} "${text}" PARENT_SCOPE)
 endfunction()
 
+# The check must see what it is for, also while no source holds an x87 instruction.
+check_line("fsin" sample.asm sample)
+check_line("fld1" sample.asm sample)
+if(NOT found MATCHES "sample: fsin" OR NOT seen EQUAL 1)
+    message(FATAL_ERROR "x87 kernel check: it does not recognise its own samples")
+endif()
+set(found "")
+set(seen 0)
+
 file(GLOB_RECURSE sources RELATIVE ${ROOT} ${ROOT}/hosts/*.asm ${ROOT}/src/*.asm ${ROOT}/tools/*.asm
      ${ROOT}/hosts/*.S ${ROOT}/src/*.S ${ROOT}/tools/*.S ${ROOT}/hosts/*.inc ${ROOT}/src/*.inc ${ROOT}/tools/*.inc)
 foreach(source IN LISTS sources)
@@ -101,8 +110,5 @@ endforeach()
 
 if(found)
     message(FATAL_ERROR "x87 kernel check: not on the list of instructions measured equal on Intel and AMD:${found}")
-endif()
-if(seen EQUAL 0)
-    message(FATAL_ERROR "x87 kernel check: no x87 instruction found; the sources tell nothing")
 endif()
 message(STATUS "x87 kernel check: ${seen} x87 instructions, all on the list")
