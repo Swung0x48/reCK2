@@ -21,6 +21,9 @@ inline constexpr std::uint32_t None = 0xFFFFFFFF;
 struct Options {
     // Make no bodies (body.hpp), only the generic code.
     bool generic_only = false;
+    // Blocks may have a kernel linked. Without: a body calls every block in the
+    // ordinary way and does not ask.
+    bool kernels = true;
 
     bool operator==(const Options&) const = default;
 };

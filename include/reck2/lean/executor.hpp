@@ -131,6 +131,14 @@ struct Instance {
     // Another instance keeps Rests of the same records: this one always runs
     // the generic code, and each Execute is news to that one.
     bool shared = false;
+    // What is left to do for a message about one of its records. Many come at
+    // once, about every behaviour of a script: only the first one has work.
+    enum class Since : std::uint8_t {
+        Ran,        // it is running, or ran since the last message
+        Written,    // all it owed is written out
+        Forgotten,  // and it will look where its graphs stand
+    };
+    Since since = Since::Ran;
 };
 
 template <typename Host>
@@ -271,6 +279,7 @@ public:
     // Starts an Execute of `graph`, the instance's own graph. `generic`: runs
     // no body.
     void start(Instance<Host>& instance, Behavior& graph, bool generic) {
+        instance.since = Instance<Host>::Since::Ran;
         push(instance, instance.bodies[0], graph, generic);
     }
 

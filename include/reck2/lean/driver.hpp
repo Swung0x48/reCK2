@@ -43,11 +43,14 @@
 //   queued(graph): its stack, the top last; null for one that is gone
 //   look_anew(): the check mode is about to read; what the host remembers of
 //       what it was told may be wrong
+//   made(ns): an instance was made, reading and compiling the graph and linking
+//       took that long; whoever times scripts is not to count it as theirs
 //   Watch(driver, instance), one per instance, watch(b, Watch), unwatch(b,
 //       Watch): whoever writes or reads scheduling state of b tells `instance`,
 //       until b is another's or let go; for a host that hears of it by behaviour
 
 #include <algorithm>
+#include <bitset>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -143,6 +146,9 @@ private:
     void forget_users(const void* record, const Made* but);
     bool called(const void* record) const;
     void go_on();
+    static std::size_t bit_of(const void* record) {
+        return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(record)) * 0x9e3779b97f4a7c15u >> 48;
+    }
 
     template <typename F>
     static void each_record(const Instance<Host>& in, const F& f) {
@@ -161,6 +167,7 @@ private:
     std::vector<std::unique_ptr<Made>> instances_;       // by the graph's slot; none: to be made
     std::vector<std::unique_ptr<Made>> out_;             // taken out, but a frame may use them still
     std::unordered_multimap<const void*, Made*> users_;  // the instances that use a record
+    std::bitset<1 << 16> named_;  // by bit_of, the keys of users_ and a few more: most edits are of no record in use
     std::vector<Id> to_make_;                            // for the next prepare()
     Counts counts_;
     std::uint64_t check_every_ = 0;
@@ -266,8 +273,10 @@ typename Driver<Host>::Made& Driver<Host>::install(Behavior& graph, std::span<Be
         instances_[made.slot] = std::move(owned);
     }
     hold(made);
+    const Clock::time_point end = Clock::now();
     counts_.compile_ns += std::chrono::nanoseconds(compiled - start).count();
-    counts_.link_ns += std::chrono::nanoseconds(Clock::now() - compiled).count();
+    counts_.link_ns += std::chrono::nanoseconds(end - compiled).count();
+    host_.made(end - start);
     return made;
 }
 
@@ -288,7 +297,10 @@ template <typename Host>
 void Driver<Host>::hold(Made& made) {
     if (!options_.generic_only)
         find_shared(made);
-    each_record(made, [&](const void* record) { users_.emplace(record, &made); });
+    each_record(made, [&](const void* record) {
+        users_.emplace(record, &made);
+        named_.set(bit_of(record));
+    });
     made.in_users = true;
     made.watching = is_installed(made) && !made.shared && !options_.generic_only;
     if (made.watching)
@@ -369,6 +381,8 @@ void Driver<Host>::prepare() {
 
 template <typename Host>
 void Driver<Host>::changed(const void* record) {
+    if (!named_.test(bit_of(record)))
+        return;
     for (auto it = users_.find(record); it != users_.end(); it = users_.find(record)) {
         ++counts_.taken_out;
         to_make_.push_back(it->second->graph);
@@ -380,6 +394,7 @@ template <typename Host>
 void Driver<Host>::all_changed() {
     while (!users_.empty())
         changed(users_.begin()->first);
+    named_.reset();
 }
 
 template <typename Host>

@@ -7,7 +7,7 @@
 // context's behaviours, ports and links, the state is theirs, and whatever the
 // scheduler does not spell out is CKBehavior's own code.
 
-#include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -17,6 +17,7 @@
 
 #include "CKAll.h"
 #include "CKGraphSteps.h"
+#include "CKScriptProfile.h"
 
 #include "reck2/blocks/view.hpp"
 #include "reck2/lean/cache.hpp"
@@ -43,7 +44,7 @@ struct CKGraphAccess {
     // The graph as it is now. Destroying an object can leave its address in a
     // list or behind a link; what does not live is left out. look_anew():
     // the next question asks CK2 again what lives.
-    void look_anew() { living_.clear(); }
+    void look_anew() { living_known_ = false; }
     static bool is_graph(Behavior& b) { return !(b.m_Flags & CKBEHAVIOR_USEFUNCTION) && b.m_GraphData; }
     static std::int32_t priority(Behavior& b) { return b.m_Priority; }
     reck2::lean::Source::Function function(Behavior& b);
@@ -145,6 +146,10 @@ struct CKGraphAccess {
     Behavior* find(Id id) { return CKBehavior::Cast(ck_.GetObject(id)); }
     static std::size_t slot(Behavior& b) { return b.GetID(); }
     bool lives(Behavior& b) { return lives(&b); }
+    void made(std::chrono::nanoseconds time) {
+        if (CKScriptProfile* const profile = ck_.GetScriptProfile())
+            profile->Compiled(std::chrono::duration<double, std::milli>(time).count());
+    }
 
     // CK2 tells it what somebody does to the behaviours of one instance.
     class Watch final : public CKScriptWatcher {
@@ -168,11 +173,12 @@ private:
     // The address of a dead one may be an object of another class by now.
     template <typename T>
     bool lives(T* object) {
-        return object && std::binary_search(living().begin(), living().end(), object) && T::Cast(object);
+        return object && is_living(object) && T::Cast(object);
     }
-    // The behaviours, ports and links there are, by address. A plain list: an
-    // edit in a script throws it away, which has to cost nothing.
-    const std::vector<const void*>& living();
+    bool is_living(const void* object);
+    void read_living();
+    // Where an address is in living_, or the free place it would take.
+    std::size_t place_of(const void* object) const;
     template <typename T, typename List>
     std::vector<T*> living(List& list) {
         std::vector<T*> out;
@@ -184,7 +190,11 @@ private:
 
     CKContext& ck_;
     CKBehaviorManager& manager_;
-    std::vector<const void*> living_;  // empty: to be read again
+    // The behaviours, ports and links there are: a hash table of their addresses,
+    // a power of two and at most half full; null: free. An edit in a script throws
+    // it away, which has to cost nothing.
+    std::vector<const void*> living_;
+    bool living_known_ = false;
     FunctionName name_;
     std::vector<CKBEHAVIORFCT> functions_;  // that nobody names; the number is the place + 1
 };
@@ -197,7 +207,7 @@ namespace reck2::lean {
 // that is the caller's: it passes every message on to this one too, last.
 class CkDriver final : public CKGraphExecutor, public CKScriptListener {
 public:
-    explicit CkDriver(CKContext& context, CKGraphAccess::FunctionName name = {});
+    explicit CkDriver(CKContext& context, CKGraphAccess::FunctionName name = {}, Options options = {});
     CkDriver(const CkDriver&) = delete;
     CkDriver& operator=(const CkDriver&) = delete;
     ~CkDriver();

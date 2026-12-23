@@ -242,6 +242,28 @@ index 0000000..143b5df
 +}
 +
 +#endif // CKGRAPHSTEPS_H
+diff --git a/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h b/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h
+index a7e5210..9792739 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h
++++ b/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h
+@@ -33,6 +33,17 @@ struct CKScriptProfile {
+     double PhaseMs = 0.0;   // the engine's own TotalBehaviorExecution, summed
+     std::unordered_map<CK_ID, CKScriptTime> Scripts;
+     CKScriptTime *Current = nullptr; // the root script running, while PerScript
++    int Compilations = 0;   // instances of graphs a CKGraphExecutor made
++    double CompileMs = 0.0; // ... reading, compiling and linking them; neither PhaseMs nor a script's Ms has it
++
++    // Told within the phase, and within a script if one is running: their clocks have run on through it.
++    void Compiled(double ms) {
++        ++Compilations;
++        CompileMs += ms;
++        PhaseMs -= ms;
++        if (Current)
++            Current->Ms -= ms;
++    }
+ 
+     // Runs one root script and times it.
+     void Execute(CKBehavior *script, float delta) {
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
 index ad70aca..edefac6 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp

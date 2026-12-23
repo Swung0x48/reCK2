@@ -1,6 +1,8 @@
 #include "ck_host.hpp"
 
 #include <algorithm>
+#include <bit>
+#include <cstdint>
 #include <utility>
 
 // A block has its prototype's own function, or another one somebody gave it
@@ -37,16 +39,32 @@ void CKGraphAccess::leave(Behavior& graph, Behavior& parent, Timing& timing) {
     manager_.m_CurrentBehavior = &parent;
 }
 
-const std::vector<const void*>& CKGraphAccess::living() {
-    if (living_.empty()) {
-        for (const CK_CLASSID cid : {CKCID_BEHAVIOR, CKCID_BEHAVIORIO, CKCID_BEHAVIORLINK}) {
-            const CK_ID* const ids = ck_.GetObjectsListByClassID(cid);
-            for (int i = 0; i < ck_.GetObjectsCountByClassID(cid); ++i)
-                living_.push_back(ck_.GetObject(ids[i]));
-        }
-        std::sort(living_.begin(), living_.end());
+bool CKGraphAccess::is_living(const void* object) {
+    if (!std::exchange(living_known_, true))
+        read_living();
+    return living_[place_of(object)] == object;
+}
+
+void CKGraphAccess::read_living() {
+    const CK_CLASSID classes[] = {CKCID_BEHAVIOR, CKCID_BEHAVIORIO, CKCID_BEHAVIORLINK};
+    std::size_t count = 1;
+    for (const CK_CLASSID cid : classes)
+        count += ck_.GetObjectsCountByClassID(cid);
+    living_.assign(std::bit_ceil(2 * count), nullptr);
+    for (const CK_CLASSID cid : classes) {
+        const CK_ID* const ids = ck_.GetObjectsListByClassID(cid);
+        for (int i = 0; i < ck_.GetObjectsCountByClassID(cid); ++i)
+            if (const void* const object = ck_.GetObject(ids[i]))
+                living_[place_of(object)] = object;
     }
-    return living_;
+}
+
+std::size_t CKGraphAccess::place_of(const void* object) const {
+    const std::uint64_t hash = reinterpret_cast<std::uintptr_t>(object) * 0x9e3779b97f4a7c15u;
+    std::size_t at = hash >> (64 - std::countr_zero(living_.size()));
+    while (living_[at] && living_[at] != object)
+        at = (at + 1) & (living_.size() - 1);
+    return at;
 }
 
 void CKGraphAccess::Watch::Moved() {
@@ -59,8 +77,8 @@ void CKGraphAccess::Watch::Read() {
 
 namespace reck2::lean {
 
-CkDriver::CkDriver(CKContext& context, CKGraphAccess::FunctionName name)
-    : ck_(context), host_(context, std::move(name)), driver_(host_, cache_) {
+CkDriver::CkDriver(CKContext& context, CKGraphAccess::FunctionName name, Options options)
+    : ck_(context), host_(context, std::move(name)), driver_(host_, cache_, options) {
     ck_.SetGraphExecutor(this);
 }
 

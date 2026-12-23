@@ -6,6 +6,7 @@
 // the state is the records', and what the scheduler does not spell out is the
 // interpreter's.
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -118,6 +119,7 @@ public:
     static std::size_t slot(const Behavior& b) { return b.id.index; }
     static bool lives(const Behavior& b) { return static_cast<bool>(b.id); }
     static void look_anew() {}  // it remembers nothing
+    static void made(std::chrono::nanoseconds) {}
     struct Watch {  // the store tells of every record (StoreDriver)
         Watch(Driver<StoreHost>&, Instance<StoreHost>&) {}
     };
