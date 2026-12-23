@@ -9,7 +9,7 @@ namespace reck2::reference {
 using program::BehaviorId;
 namespace bf = program::behavior_flags;
 namespace of = program::object_flags;
-namespace lf = state::link_old_flags;
+namespace lf = program::link_old_flags;
 
 namespace {
 

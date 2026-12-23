@@ -24,10 +24,9 @@
 #include "reck2/interp/manager.hpp"
 #include "reck2/lean/cache.hpp"
 #include "reck2/lean/code.hpp"
-#include "reck2/lean/driver.hpp"
-#include "reck2/lean/executor.hpp"
 #include "reck2/lean/signature.hpp"
 #include "reck2/lean/source.hpp"
+#include "reck2/lean/store_host.hpp"
 #include "reck2/program/edit.hpp"
 #include "reck2/program/flags.hpp"
 #include "reck2/program/program.hpp"
@@ -65,7 +64,7 @@ struct World {
     Interpreter interp{m, store, types, kernels};
     reck2::reference::GraphInterpreter reference{interp};
     reck2::lean::Cache cache;
-    std::optional<reck2::lean::Driver> lean;  // the reference interpreter while there is none
+    std::optional<reck2::lean::StoreDriver> lean;  // the reference interpreter while there is none
     std::vector<std::string> log;
     std::function<void(int frame)> before_frame;
     int runs = 0;  // for kernels that act once
@@ -456,6 +455,31 @@ int main() {
                   RECK2_CHECK(t, c.on_the_spot == 2 && c.stops == 1);
               });
 
+    // As CK2 does with an access violation: the kernel around it catches it.
+    suite.run("an Execute inside a kernel breaks off and the kernel goes on: so does the graph around it",
+              [](reck2::test::Suite& t) {
+                  const Counts c = compare(
+                      t,
+                      [](World& w) {
+                          const BehaviorId s = w.graph(w.script, "S");
+                          const BehaviorId u = w.block(s, "U", 0, 0, [](BlockContext&) -> std::int32_t { throw 0; });
+                          w.link(s, w.in(s), w.in(u));
+                          const BehaviorId k = w.block(w.script, "K", 0, 1, [&w, s](BlockContext& ctx) {
+                              ctx.interpreter().store().set_io(w.in(s), object_flags::IoActive);
+                              try {
+                                  ctx.interpreter().execute(s);
+                              } catch (int) {
+                              }
+                              return pass(ctx);
+                          });
+                          const BehaviorId b = w.block(w.script, "B", 0, 0, pass);
+                          w.link(w.script, w.in(w.script), w.in(k));
+                          w.link(w.script, w.out(k), w.in(b));
+                      },
+                      1);
+                  RECK2_CHECK(t, c.stops == 0);
+              });
+
     suite.run("a block RemoveSubBehavior took out is still a link's end: it runs, and the graph's code follows its "
               "priority",
               [](reck2::test::Suite& t) {
@@ -781,6 +805,22 @@ int main() {
                   RECK2_CHECK(t, cache.compiles() == before + 1);
               });
 
+    suite.run("a sub-graph with an instance of its own is shared; not without bodies, which keep nothing",
+              [](reck2::test::Suite& t) {
+                  for (const bool generic_only : {false, true}) {
+                      World w;
+                      const BehaviorId s = w.graph(w.script, "S");
+                      w.link(w.script, w.in(w.script), w.in(s));
+                      w.link(s, w.in(s), w.in(w.block(s, "U", 0, 0, pass)));
+                      w.lean.emplace(w.interp, w.cache, reck2::lean::Options{.generic_only = generic_only});
+                      w.start();
+                      w.frame(0);
+                      w.interp.execute(s);
+                      RECK2_CHECK(t, w.lean->instance(s)->shared == !generic_only);
+                      RECK2_CHECK(t, !w.lean->instance(w.script)->shared);
+                  }
+              });
+
     suite.run("prepared scripts run without a compilation; an edit between two frames makes one", [&small](reck2::test::Suite& t) {
         World w;
         const BehaviorId a = small(w);
@@ -901,7 +941,7 @@ int main() {
                   w.start();
                   w.frame(0);
                   const auto marked = [&w, ab] {
-                      return (w.store.link(ab)->old_flags & reck2::state::link_old_flags::TriggeredThisFrame) != 0;
+                      return (w.store.link(ab)->old_flags & reck2::program::link_old_flags::TriggeredThisFrame) != 0;
                   };
                   RECK2_CHECK(t, !marked());
                   w.store.look(w.store.link(ab));
@@ -916,7 +956,7 @@ int main() {
               });
 
     suite.run("a block that writes a sibling's state: the body is written out, the generic code goes on, and the next "
-              "Execute looks",
+              "Execute runs the body without a look",
               [](reck2::test::Suite& t) {
                   const Ran c = compare(
                       t,
@@ -935,7 +975,7 @@ int main() {
                           w.link(w.script, w.out(k), w.in(far), 1);  // fired after it was written out
                       },
                       4);
-                  RECK2_CHECK(t, c.generic.written_out == 1 && c.generic.looks == 2);
+                  RECK2_CHECK(t, c.generic.written_out == 1 && c.generic.looks == 1);
               });
 
     suite.run("a delay of 1 before and behind one of 3 in one frame, in a sub-graph whose parent goes on firing",
@@ -1192,7 +1232,112 @@ int main() {
                           };
                       },
                       5);
-                  RECK2_CHECK(t, once.generic.not_ready == 1 && once.generic.looks == 3);
+                  RECK2_CHECK(t, once.generic.not_ready == 1 && once.generic.looks == 2);
+              });
+
+    suite.run("something is left over for several Executes: they run the generic code and none of them looks; the "
+              "first one after it runs the body",
+              [](reck2::test::Suite& t) {
+                  // A runs in every frame; C comes behind it with a delay of 5.
+                  struct Toy {
+                      BehaviorId a, c;
+                      LinkId late;
+                  };
+                  const auto program = [](World& w) {
+                      Toy p;
+                      p.a = w.block(w.script, "A", 0, 1, [&w](BlockContext& ctx) {
+                          const std::int32_t ret = poll(ctx);
+                          ctx.activate_output(0, ++w.runs == 1);
+                          return ret;
+                      });
+                      p.c = w.block(w.script, "C", 0, 1, pass);
+                      w.link(w.script, w.in(w.script), w.in(p.a));
+                      p.late = w.link(w.script, w.out(p.a), w.in(p.c), 5);
+                      return p;
+                  };
+                  struct Case {
+                      const char* name;
+                      Build build;
+                      std::uint64_t looks, left_over;
+                  };
+                  const Case cases[] = {
+                      // The loop runs into the limit in frames 0 to 2; C stays on the stack.
+                      {"the stack and RESERVED0 after the loop limit",
+                       [](World& w) {
+                           w.interp.set_max_iterations(5);
+                           const BehaviorId a = w.block(w.script, "A", 0, 1, [&w](BlockContext& ctx) {
+                               const std::int32_t ret = poll(ctx);
+                               ctx.activate_output(0, ++w.runs < 12);
+                               return ret;
+                           });
+                           const BehaviorId b = w.block(w.script, "B", 0, 1, pass);
+                           w.link(w.script, w.in(w.script), w.in(a));
+                           w.link(w.script, w.in(w.script), w.in(w.block(w.script, "C", 0, 0, poll)));
+                           w.link(w.script, w.out(a), w.in(b));
+                           w.link(w.script, w.out(b), w.in(a));
+                       },
+                       1, 3},
+                      // C's output, until C runs in frame 5.
+                      {"a child's output somebody opened",
+                       [program](World& w) {
+                           const Toy p = program(w);
+                           w.before_frame = [&w, p](int f) {
+                               if (f == 2)
+                                   w.store.set_io(w.out(p.c), object_flags::IoActive);
+                           };
+                       },
+                       2, 4},
+                      // Moved away while it counts down.
+                      {"a link of another graph in the delayed list",
+                       [program](World& w) {
+                           const Toy p = program(w);
+                           const BehaviorId other = w.m.add_graph({}, "Other");
+                           const IoId start = w.m.add_input(other, "In");
+                           w.before_frame = [&w, p, other, start](int f) {
+                               if (f != 2)
+                                   return;
+                               remove_sub_behavior_link(w.m, w.script, p.late);
+                               set_link_start(w.m, p.late, start);
+                               add_sub_behavior_link(w.m, other, p.late);
+                           };
+                       },
+                       2, 3},
+                      // Its delay edited while it counts down.
+                      {"a link with a delay of 1 and a longer countdown",
+                       [program](World& w) {
+                           const Toy p = program(w);
+                           w.before_frame = [&w, p](int f) {
+                               if (f == 2)
+                                   set_link_delay(w.m, p.late, 1);
+                           };
+                       },
+                       2, 2},
+                  };
+                  for (const auto& c : cases) {
+                      const Ran ran = compare(t, c.build, 9);
+                      if (!RECK2_CHECK(t, ran.generic.looks == c.looks && ran.generic.not_ready == c.left_over))
+                          std::printf("  %s: %d looks, %d left over\n", c.name, static_cast<int>(ran.generic.looks),
+                                      static_cast<int>(ran.generic.not_ready));
+                  }
+              });
+
+    suite.run("the generic end of a graph stores where its sub-graph stands, which still owes the marks of its body",
+              [](reck2::test::Suite& t) {
+                  const Ran c = compare(
+                      t,
+                      [](World& w) {
+                          w.interp.set_max_iterations(5);
+                          const BehaviorId s = w.graph(w.script, "S");
+                          const BehaviorId u = w.block(s, "U", 0, 1, pass);
+                          w.link(s, w.in(s), w.in(u));
+                          w.link(s, w.out(u), w.out(s));
+                          const BehaviorId a = w.block(w.script, "A", 0, 1, pass);
+                          w.link(w.script, w.in(w.script), w.in(s));
+                          w.link(w.script, w.out(s), w.in(a));
+                          w.link(w.script, w.out(a), w.in(s));
+                      },
+                      3);
+                  RECK2_CHECK(t, c.generic.written_out == 1 && c.generic.looks == 2);
               });
 
     suite.run("whoever writes what a scheduler reads, or reads what a body owes, says so first", [](reck2::test::Suite& t) {
@@ -1206,7 +1351,7 @@ int main() {
         };
         using reck2::state::ItemKind;
         using reck2::state::LinkState;
-        namespace lf = reck2::state::link_old_flags;
+        namespace lf = reck2::program::link_old_flags;
         const auto item = [](World& w, ItemKind kind, Ref entry) {
             reck2::state::item_value(w.m, w.store, {kind, entry, w.script});
         };
@@ -1297,15 +1442,37 @@ int main() {
                   RECK2_CHECK(t, !reck2::lean::may_change(r, {ItemKind::BehaviorFlags, c, c}, 0));
                   RECK2_CHECK(t, !reck2::lean::may_change(r, {ItemKind::InputIo, w.in(c), c}, 0));
 
-                  RECK2_CHECK(t, reck2::lean::signature_of(w.m, b) == nullptr);  // no function
+                  const auto row_of = [&w](BehaviorId block, const char* name = nullptr) {
+                      return reck2::lean::signature_of(w.m, block, name);
+                  };
+                  RECK2_CHECK(t, row_of(b) == nullptr);  // no function
                   w.m.behavior_mut(b)->function = Kernel{test, 0};
-                  const reck2::lean::BlockRow* row = reck2::lean::signature_of(w.m, b);
+                  const reck2::lean::BlockRow* row = row_of(b);
                   RECK2_CHECK(t, row && std::string(row->name) == "Test");
                   w.m.behavior_mut(b)->function = Kernel{{}, 7};  // a host function
-                  RECK2_CHECK(t, reck2::lean::signature_of(w.m, b) == nullptr);
+                  RECK2_CHECK(t, row_of(b) == nullptr && row_of(b, "Another") == nullptr);
                   w.m.behavior_mut(b)->function = Kernel{test, 0};
                   w.m.behavior_mut(b)->prototype = w.m.add_prototype({0x17d66d26, 0x726b7dec}, 0x00020000);
-                  RECK2_CHECK(t, reck2::lean::signature_of(w.m, b) == nullptr);
+                  RECK2_CHECK(t, row_of(b) == nullptr);
+              });
+
+    suite.run("a function a callback put in goes by the name its row lists; one no row lists by its host's number",
+              [](reck2::test::Suite& t) {
+                  using Function = reck2::lean::Source::Function;
+                  World w;
+                  constexpr Guid Interpolator{0x35503950, 0x2dde7a65};
+                  const BehaviorId b = w.m.add_block(w.script, w.m.add_prototype(Interpolator, 0x00010000), "I");
+                  w.kernels.name_host(7, "InterpolatorVector");
+                  w.kernels.name_host(8, "Another");
+                  const auto installed = [&w, b](std::uint32_t host) {
+                      w.m.behavior_mut(b)->function = Kernel{{}, host};
+                      w.store.sync(w.m);
+                      return reck2::lean::StoreHost(w.interp).function(*w.store.behavior(b));
+                  };
+                  const Function listed{Interpolator, 0x00010000, "InterpolatorVector", 0};
+                  const Function other{{}, 0, {}, 8};
+                  const Function unnamed{{}, 0, {}, 9};
+                  RECK2_CHECK(t, installed(7) == listed && installed(8) == other && installed(9) == unnamed);
               });
 
     // The read side of the signatures: a call reaching an operation of the
@@ -1328,22 +1495,25 @@ int main() {
                   w.m.behavior_mut(op)->function = Kernel{opp, 0};
                   for (const char* name : {"fct", "guid1", "guid2"})
                       w.m.add_local_param(op, Int, name);
-                  const auto& values = w.interp.values();
-                  RECK2_CHECK(t, reck2::lean::local_block(w.m, values, b));
-                  RECK2_CHECK(t, !reck2::lean::local_block(w.m, values, op));  // no state: not told
+                  const auto local = [&w](BehaviorId block) {
+                      const reck2::lean::BlockRow* row = reck2::lean::signature_of(w.m, block, nullptr);
+                      return row && reck2::lean::local_block(w.m, w.interp.values(), block, *row);
+                  };
+                  RECK2_CHECK(t, local(b));
+                  RECK2_CHECK(t, !local(op));  // no state: not told
                   // Another root's operation, or its input as op1's source:
                   // the call leaves its script.
                   const BehaviorId other = w.m.add_graph({}, "Other");
                   const OperationId op2 = w.m.add_operation(other, {1, 1}, Int, Int, Int);
                   w.m.set_source_raw(in, w.m.operation(op2)->out);
-                  RECK2_CHECK(t, !reck2::lean::local_block(w.m, values, b));
+                  RECK2_CHECK(t, !local(b));
                   w.m.set_source_raw(in, w.m.operation(op1)->out);
                   w.m.share_source_raw(w.m.operation(op1)->in1, w.m.operation(op2)->in1);
-                  RECK2_CHECK(t, !reck2::lean::local_block(w.m, values, b));
+                  RECK2_CHECK(t, !local(b));
                   w.m.set_source_raw(w.m.operation(op1)->in1, {});
-                  RECK2_CHECK(t, reck2::lean::local_block(w.m, values, b));
+                  RECK2_CHECK(t, local(b));
                   w.m.operation_mut(op1)->operation = IsActive;
-                  RECK2_CHECK(t, reck2::lean::signature_of(w.m, b) && !reck2::lean::local_block(w.m, values, b));
+                  RECK2_CHECK(t, !local(b));
                   w.store.add_script(w.m, w.script);
                   const auto guid = [&w, op](Guid g) {
                       for (std::size_t k = 0; k < 2; ++k) {
@@ -1354,9 +1524,9 @@ int main() {
                       }
                   };
                   guid({1, 1});
-                  RECK2_CHECK(t, reck2::lean::local_block(w.m, values, op));
+                  RECK2_CHECK(t, local(op));
                   guid(IsActive);
-                  RECK2_CHECK(t, !reck2::lean::local_block(w.m, values, op));
+                  RECK2_CHECK(t, !local(op));
               });
 
     return suite.finish();

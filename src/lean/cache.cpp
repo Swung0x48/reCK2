@@ -27,6 +27,8 @@ std::uint64_t hash(const Source& s) {
         h.add(static_cast<std::uint32_t>(b.priority));
         h.add(b.function.prototype.d1);
         h.add(b.function.prototype.d2);
+        for (const char c : b.function.name)
+            h.add(static_cast<std::uint8_t>(c));
         h.add(b.function.host);
         h.add(b.links);
         h.add(b.subs);

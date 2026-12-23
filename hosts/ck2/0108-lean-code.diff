@@ -1,0 +1,447 @@
+diff --git a/BallanceMMOServer/CMakeLists.txt b/BallanceMMOServer/CMakeLists.txt
+index d567eeb..f6912b7 100644
+--- a/BallanceMMOServer/CMakeLists.txt
++++ b/BallanceMMOServer/CMakeLists.txt
+@@ -170,6 +170,10 @@ if (BMMO_BUILD_SIM)
+     # can tell a client running another engine revision from its own.
+     include(${CMAKE_CURRENT_LIST_DIR}/../cmake/BuildId.cmake)
+     bmmo_add_build_id(BallanceMMOSim)
++    # Lean code for the scripts (--lean): reCK2's own compiler and executor, exported into reck2/ by build_engine.py.
++    add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../reck2/hosts/lean reck2_lean)
++    target_link_libraries(reck2_lean_ck PUBLIC CK2Static)
++    target_link_libraries(BallanceMMOSim PUBLIC reck2_lean_ck)
+     # Ballance TAS Studio savestates (common patch 0009): the CK half reads the render engine's entities and the
+     # TT_Toolbox time manager. The game's rand() and srand() calls are renamed to the host's generator, whose state a
+     # savestate carries (sim/studio_rand.h, forced into the engine and building-block libraries; the generator is the
+diff --git a/submodule/Ballanced/Source/CK2/include/CKBehavior.h b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
+index 4eee3c9..a55d3c2 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKBehavior.h
++++ b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
+@@ -172,6 +172,7 @@ class CKBehavior : public CKSceneObject
+     friend class CKBehaviorLink;
+     friend class CKBehaviorIO;
+     friend class CKDebugContext;
++    friend struct CKGraphAccess;   // whoever runs graphs in CK2's place (CKGraphExecutor.h)
+ 
+ public:
+     //----------------------------------------------------------------
+@@ -446,6 +447,14 @@ protected:
+     void CheckBehaviorActivity();
+     int ExecuteFunction();
+     void FindNextBehaviorsToExecute(CKBehavior *beh);
++
++    // The parts of these that whoever runs graphs in their place takes over as they are: CKGraphSteps.h.
++    void BeginExecute();
++    void ClearIterators();
++    void QueueBehavior(CKBehavior *beh, int priority);
++    void QueueDelayedLink(CKBehaviorLink *link);
++    void WalkDelayedLinks();
++    void SleepInScene();
+     void HierarchyPostLoad();
+ 
+     static int BehaviorPrioritySort(CKObject *o1, CKObject *o2);
+diff --git a/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h b/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
+index 8b1f454..a7155f2 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
++++ b/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
+@@ -24,6 +24,7 @@ class CKBehaviorIO : public CKObject
+     friend class BtsCkAccess;   // Ballance TAS Studio: savestates read and write the run-time members
+     friend class CKBehavior;
+     friend class CKBehaviorLink;
++    friend struct CKGraphAccess;   // whoever runs graphs in CK2's place (CKGraphExecutor.h)
+ 
+ public:
+     /*************************************************
+diff --git a/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h b/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
+index f58b444..385a762 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
++++ b/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
+@@ -40,6 +40,7 @@ class CKBehaviorLink : public CKObject
+     friend class BtsCkAccess;   // Ballance TAS Studio: savestates read and write the run-time members
+     friend class CKBehavior;
+     friend class CKBehaviorIO;
++    friend struct CKGraphAccess;   // whoever runs graphs in CK2's place (CKGraphExecutor.h)
+ 
+ public:
+     //-------------------------------------------------------
+diff --git a/submodule/Ballanced/Source/CK2/include/CKContext.h b/submodule/Ballanced/Source/CK2/include/CKContext.h
+index 1b61361..7d7e6dc 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKContext.h
++++ b/submodule/Ballanced/Source/CK2/include/CKContext.h
+@@ -10,6 +10,7 @@
+ #include "VxTimeProfiler.h"
+ #include "VxMemoryPool.h"
+ #include "CKScriptListener.h"
++#include "CKGraphExecutor.h"
+ 
+ struct CKScriptProfile;
+ 
+@@ -168,6 +169,11 @@ public:
+     CKScriptListener *GetScriptListener() const { return m_ScriptListener; }
+     void ScriptEdited(CKObject *what) { if (m_ScriptListener) m_ScriptListener->Edited(what); }
+     void ScriptRead() { if (m_ScriptListener) m_ScriptListener->Read(); }
++    // Who runs the graphs; null: CK2's own interpreter. Single stepping (ProcessDebugStart) is refused while there is one.
++    void SetGraphExecutor(CKGraphExecutor *executor) { m_GraphExecutor = executor; }
++    CKGraphExecutor *GetGraphExecutor() const { return m_GraphExecutor; }
++    // How many graph executions CK2's own interpreter has begun.
++    unsigned long long GetInterpretedGraphs() const { return m_InterpretedGraphs; }
+     void UserProfileStart(CKDWORD UserSlot);
+     float UserProfileEnd(CKDWORD UserSlot);
+     float GetLastUserProfileTime(CKDWORD UserSlot);
+@@ -355,6 +361,8 @@ public:
+     // Behind the original fields: the 2002 DLLs have the offsets above compiled in.
+     CKScriptProfile *m_ScriptProfile;
+     CKScriptListener *m_ScriptListener = nullptr;
++    CKGraphExecutor *m_GraphExecutor = nullptr;
++    unsigned long long m_InterpretedGraphs = 0;
+ };
+ 
+ #endif // CKCONTEXT_H
+diff --git a/submodule/Ballanced/Source/CK2/include/CKGraphExecutor.h b/submodule/Ballanced/Source/CK2/include/CKGraphExecutor.h
+new file mode 100644
+index 0000000..63c6143
+--- /dev/null
++++ b/submodule/Ballanced/Source/CK2/include/CKGraphExecutor.h
+@@ -0,0 +1,19 @@
++#ifndef CKGRAPHEXECUTOR_H
++#define CKGRAPHEXECUTOR_H
++
++class CKBehavior;
++
++// Runs the graphs of a context in place of CKBehavior's own interpreter; handed over with CKContext::SetGraphExecutor.
++// CKBehavior::Execute keeps its own first and last lines; what stands between them for a graph, from the scan of the
++// links to what decides whether the graph stays active, is Execute here. The blocks are still run by
++// CKBehavior::Execute. "struct CKGraphAccess", a friend of the classes a graph is made of, is the executor's to define.
++class CKGraphExecutor
++{
++public:
++    virtual int Execute(CKBehavior *graph) = 0;   // gives what CKBehavior::Execute returns
++
++protected:
++    ~CKGraphExecutor() {}
++};
++
++#endif // CKGRAPHEXECUTOR_H
+diff --git a/submodule/Ballanced/Source/CK2/include/CKGraphSteps.h b/submodule/Ballanced/Source/CK2/include/CKGraphSteps.h
+new file mode 100644
+index 0000000..143b5df
+--- /dev/null
++++ b/submodule/Ballanced/Source/CK2/include/CKGraphSteps.h
+@@ -0,0 +1,114 @@
++#ifndef CKGRAPHSTEPS_H
++#define CKGRAPHSTEPS_H
++
++// What CKBehavior's interpreter and a CKGraphExecutor both do, in one place: the parts of a graph's execution that keep
++// its iterators, its waiting links and the context's own books. Inline, so that the interpreter is as fast as before.
++
++#include "CKBehavior.h"
++#include "CKBehaviorIO.h"
++#include "CKBehaviorLink.h"
++#include "CKBehaviorManager.h"
++#include "CKContext.h"
++#include "CKScene.h"
++
++inline void CKBehavior::BeginExecute() {
++    CKBehaviorManager *behaviorManager = m_Context->GetBehaviorManager();
++    behaviorManager->m_CurrentBehavior = this;
++    ++m_Context->m_Stats.BehaviorsExecuted;
++
++    if ((m_Flags & CKBEHAVIOR_EXECUTEDLASTFRAME) == 0) {
++        m_Flags |= CKBEHAVIOR_EXECUTEDLASTFRAME;
++        behaviorManager->m_Behaviors.PushBack(this);
++    }
++}
++
++// The iterators are empty and have room for every sub behavior.
++inline void CKBehavior::ClearIterators() {
++    m_GraphData->m_BehaviorIteratorIndex = 0;
++    const int subBehaviorCount = m_GraphData->m_SubBehaviors.Size();
++    if (subBehaviorCount > m_GraphData->m_BehaviorIteratorCount) {
++        delete[] m_GraphData->m_BehaviorIterators;
++        m_GraphData->m_BehaviorIterators = new CKBehavior *[subBehaviorCount];
++        m_GraphData->m_BehaviorIteratorCount = (CKWORD)subBehaviorCount;
++    }
++}
++
++// Into the iterators, whose last is the next to run: above the last one whose priority is not higher.
++inline void CKBehavior::QueueBehavior(CKBehavior *beh, int priority) {
++    const int currentCount = m_GraphData->m_BehaviorIteratorIndex;
++    int insertPos = currentCount - 1;
++
++    while (insertPos >= 0) {
++        if (priority >= m_GraphData->m_BehaviorIterators[insertPos]->GetPriority())
++            break;
++        --insertPos;
++    }
++
++    const int targetPos = insertPos + 1;
++    for (int i = currentCount; i > targetPos; --i)
++        m_GraphData->m_BehaviorIterators[i] = m_GraphData->m_BehaviorIterators[i - 1];
++
++    m_GraphData->m_BehaviorIterators[targetPos] = beh;
++    ++m_GraphData->m_BehaviorIteratorIndex;
++}
++
++// A link with a delay is triggered: its turns begin unless they are running, and it waits in the list once.
++inline void CKBehavior::QueueDelayedLink(CKBehaviorLink *link) {
++    if (link->m_ActivationDelay == 0)
++        link->m_ActivationDelay = link->m_InitialActivationDelay;
++
++    if ((link->GetOldFlags() & CKBL_OLD_IN_DELAYED_LIST) == 0) {
++        link->SetOldFlags(link->GetOldFlags() | CKBL_OLD_IN_DELAYED_LIST);
++        m_GraphData->m_Links.PushBack(link);
++        ++m_Context->m_Stats.BehaviorDelayedLinks;
++    }
++}
++
++// One turn of every waiting link; those whose turns are over switch their output on and leave the list.
++inline void CKBehavior::WalkDelayedLinks() {
++    XObjectPointerArray remaining;
++
++    for (XObjectPointerArray::Iterator it = m_GraphData->m_Links.Begin(); it != m_GraphData->m_Links.End(); ++it) {
++        CKBehaviorLink *link = (CKBehaviorLink *)*it;
++        if (!link)
++            continue;
++
++        link->SetOldFlags(link->GetOldFlags() | CKBL_OLD_TRIGGERED_THIS_FRAME);
++        link->m_ActivationDelay = link->m_ActivationDelay - 1;
++
++        if (link->m_ActivationDelay > 0) {
++            remaining.PushBack(link);
++        } else {
++            link->m_ActivationDelay = 0;
++            link->SetOldFlags(link->GetOldFlags() & ~CKBL_OLD_IN_DELAYED_LIST);
++
++            CKBehaviorIO *outIO = link->GetOutBehaviorIO();
++            if (outIO) {
++                CKBehavior *owner = outIO->GetOwner();
++                if (owner)
++                    owner->ModifyFlags(CKBEHAVIOR_ACTIVE, 0);
++                outIO->SetActive(TRUE);
++            }
++        }
++    }
++
++    if (!remaining.IsEmpty()) {
++        m_GraphData->m_Links.Swap(remaining);
++    } else {
++        m_GraphData->m_Links.Resize(0);
++    }
++}
++
++// A graph has nothing left to do: if it is a script, the scene no longer has it as active.
++inline void CKBehavior::SleepInScene() {
++    if ((m_Flags & CKBEHAVIOR_SCRIPT) != 0) {
++        CKScene *scene = m_Context->GetCurrentScene();
++        if (scene) {
++            CKSceneObjectDesc *desc = scene->GetSceneObjectDesc(this);
++            if (desc)
++                desc->m_Global &= ~CK_SCENEOBJECT_ACTIVE;
++        }
++    }
++}
++
++#endif // CKGRAPHSTEPS_H
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
+index ad70aca..edefac6 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
+@@ -3,6 +3,7 @@
+ #include "CKBehaviorIO.h"
+ #include "CKBehaviorLink.h"
+ #include "CKBehaviorPrototype.h"
++#include "CKGraphSteps.h"
+ #include "CKBeObject.h"
+ #include "CKScene.h"
+ #include "CKFile.h"
+@@ -371,16 +372,12 @@ int CKBehavior::Execute(float delta) {
+     CKProfileTimer profiler(m_Context->m_ProfilingEnabled);
+ 
+     CKBehaviorManager *behaviorManager = m_Context->GetBehaviorManager();
+-    behaviorManager->m_CurrentBehavior = this;
+-    ++m_Context->m_Stats.BehaviorsExecuted;
+-
+-    if ((m_Flags & CKBEHAVIOR_EXECUTEDLASTFRAME) == 0) {
+-        m_Flags |= CKBEHAVIOR_EXECUTEDLASTFRAME;
+-        behaviorManager->m_Behaviors.PushBack(this);
+-    }
++    BeginExecute();
+ 
+     if ((m_Flags & CKBEHAVIOR_USEFUNCTION) != 0) {
+         retVal = ExecuteFunction();
++    } else if (CKGraphExecutor *executor = m_Context->GetGraphExecutor()) {
++        retVal = executor->Execute(this);
+     } else {
+         CheckIOsActivation();
+ 
+@@ -2585,6 +2582,7 @@ void CKBehavior::CheckIOsActivation() {
+     if (!m_GraphData)
+         return;
+ 
++    ++m_Context->m_InterpretedGraphs;
+     int deactivateCount = 0;
+     int activateCount = 0;
+ 
+@@ -2607,14 +2605,7 @@ void CKBehavior::CheckIOsActivation() {
+                 link->SetOldFlags(link->GetOldFlags() | CKBL_OLD_TRIGGERED_THIS_FRAME);
+ 
+                 if (initialDelay) {
+-                    if (link->m_ActivationDelay == 0)
+-                        link->m_ActivationDelay = initialDelay;
+-
+-                    if ((link->GetOldFlags() & CKBL_OLD_IN_DELAYED_LIST) == 0) {
+-                        link->SetOldFlags(link->GetOldFlags() | CKBL_OLD_IN_DELAYED_LIST);
+-                        m_GraphData->m_Links.PushBack(link);
+-                        ++m_Context->m_Stats.BehaviorDelayedLinks;
+-                    }
++                    QueueDelayedLink(link);
+                 } else {
+                     g_IosToActivate[activateCount++] = link->GetOutBehaviorIO();
+                 }
+@@ -2641,15 +2632,8 @@ void CKBehavior::CheckIOsActivation() {
+         }
+     }
+ 
+-    m_GraphData->m_BehaviorIteratorIndex = 0;
+-    const int subBehaviorCount = m_GraphData->m_SubBehaviors.Size();
+-    if (subBehaviorCount > m_GraphData->m_BehaviorIteratorCount) {
+-        delete[] m_GraphData->m_BehaviorIterators;
+-        m_GraphData->m_BehaviorIterators = new CKBehavior *[subBehaviorCount];
+-        m_GraphData->m_BehaviorIteratorCount = (CKWORD)subBehaviorCount;
+-    }
+-
+-    for (int k = subBehaviorCount - 1; k >= 0; --k) {
++    ClearIterators();
++    for (int k = m_GraphData->m_SubBehaviors.Size() - 1; k >= 0; --k) {
+         CKBehavior *subBeh = (CKBehavior *)m_GraphData->m_SubBehaviors[k];
+         if (subBeh != this) {
+             if (subBeh && subBeh->IsActive()) {
+@@ -2661,38 +2645,7 @@ void CKBehavior::CheckIOsActivation() {
+ }
+ 
+ void CKBehavior::CheckBehaviorActivity() {
+-    XObjectPointerArray remaining;
+-
+-    for (XObjectPointerArray::Iterator it = m_GraphData->m_Links.Begin(); it != m_GraphData->m_Links.End(); ++it) {
+-        CKBehaviorLink *link = (CKBehaviorLink *)*it;
+-        if (!link)
+-            continue;
+-
+-        link->SetOldFlags(link->GetOldFlags() | CKBL_OLD_TRIGGERED_THIS_FRAME);
+-        link->m_ActivationDelay = link->m_ActivationDelay - 1;
+-
+-        if (link->m_ActivationDelay > 0) {
+-            remaining.PushBack(link);
+-        } else {
+-            link->m_ActivationDelay = 0;
+-            link->SetOldFlags(link->GetOldFlags() & ~CKBL_OLD_IN_DELAYED_LIST);
+-
+-            CKBehaviorIO *outIO = link->GetOutBehaviorIO();
+-            if (outIO) {
+-                CKBehavior *owner = outIO->GetOwner();
+-                if (owner)
+-                    owner->ModifyFlags(CKBEHAVIOR_ACTIVE, 0);
+-                outIO->SetActive(TRUE);
+-            }
+-        }
+-    }
+-
+-    if (!remaining.IsEmpty()) {
+-        m_GraphData->m_Links.Swap(remaining);
+-    } else {
+-        m_GraphData->m_Links.Resize(0);
+-    }
+-
++    WalkDelayedLinks();
+     ModifyFlags(0, CKBEHAVIOR_ACTIVE);
+ 
+     if (!m_GraphData->m_Links.IsEmpty()) {
+@@ -2708,14 +2661,7 @@ void CKBehavior::CheckBehaviorActivity() {
+         }
+     }
+ 
+-    if ((m_Flags & CKBEHAVIOR_SCRIPT) != 0) {
+-        CKScene *scene = m_Context->GetCurrentScene();
+-        if (scene) {
+-            CKSceneObjectDesc *desc = scene->GetSceneObjectDesc(this);
+-            if (desc)
+-                desc->m_Global &= ~CK_SCENEOBJECT_ACTIVE;
+-        }
+-    }
++    SleepInScene();
+ }
+ 
+ int CKBehavior::ExecuteFunction() {
+@@ -2789,18 +2735,8 @@ void CKBehavior::FindNextBehaviorsToExecute(CKBehavior *beh) {
+ 
+             link->SetOldFlags(link->GetOldFlags() | CKBL_OLD_TRIGGERED_THIS_FRAME);
+ 
+-            const int initialDelay = link->GetInitialActivationDelay();
+-            const CKDWORD oldFlags = link->GetOldFlags();
+-
+-            if (initialDelay) {
+-                if (!link->m_ActivationDelay)
+-                    link->m_ActivationDelay = initialDelay;
+-
+-                if ((oldFlags & 1u) == 0) {
+-                    link->SetOldFlags(oldFlags | CKBL_OLD_IN_DELAYED_LIST);
+-                    m_GraphData->m_Links.PushBack(link);
+-                    ++m_Context->m_Stats.BehaviorDelayedLinks;
+-                }
++            if (link->GetInitialActivationDelay()) {
++                QueueDelayedLink(link);
+             } else {
+                 CKBehaviorIO *dstIO = link->GetOutBehaviorIO();
+                 if (!dstIO)
+@@ -2815,23 +2751,7 @@ void CKBehavior::FindNextBehaviorsToExecute(CKBehavior *beh) {
+                     const CKDWORD dstFlags = dstBeh->m_Flags;
+                     if ((dstFlags & CKBEHAVIOR_RESERVED0) == 0) {
+                         dstBeh->ModifyFlags(CKBEHAVIOR_RESERVED0, 0);
+-
+-                        const int currentCount = m_GraphData->m_BehaviorIteratorIndex;
+-                        int insertPos = currentCount - 1;
+-                        const int priority = dstBeh->GetPriority();
+-
+-                        while (insertPos >= 0) {
+-                            if (priority >= m_GraphData->m_BehaviorIterators[insertPos]->GetPriority())
+-                                break;
+-                            --insertPos;
+-                        }
+-
+-                        const int targetPos = insertPos + 1;
+-                        for (int i = currentCount; i > targetPos; --i)
+-                            m_GraphData->m_BehaviorIterators[i] = m_GraphData->m_BehaviorIterators[i - 1];
+-
+-                        m_GraphData->m_BehaviorIterators[targetPos] = dstBeh;
+-                        ++m_GraphData->m_BehaviorIteratorIndex;
++                        QueueBehavior(dstBeh, dstBeh->GetPriority());
+                     }
+                 }
+             }
+diff --git a/submodule/Ballanced/Source/CK2/src/CKContext.cpp b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
+index 71a8241..d2736de 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKContext.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
+@@ -1459,6 +1459,8 @@ void CKContext::AddProfileTime(CK_PROFILE_CATEGORY cat, float time) {
+ CKERROR CKContext::ProcessDebugStart(float delta_time) {
+     if (!m_Playing)
+         return CKERR_PAUSED;
++    if (m_GraphExecutor)
++        return CKERR_INVALIDOPERATION;   // single stepping walks the graph
+ 
+     ExecuteManagersPreProcess();
+     CKLevel *level = GetCurrentLevel();
+diff --git a/submodule/Ballanced/Source/CK2/src/CKGlobals.cpp b/submodule/Ballanced/Source/CK2/src/CKGlobals.cpp
+index 17b62e2..86c0107 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKGlobals.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKGlobals.cpp
+@@ -358,7 +358,8 @@ XObjDeclHashTableIt CKGetPrototypeDeclarationEndIterator() {
+ }
+ 
+ CKObjectDeclaration *CKGetObjectDeclarationFromGuid(CKGUID guid) {
+-    return g_PrototypeDeclarationList[guid];
++    CKObjectDeclaration **decl = g_PrototypeDeclarationList.FindPtr(guid);   // [] would insert an empty one
++    return decl ? *decl : nullptr;
+ }
+ 
+ CKBehaviorPrototype *CKGetPrototypeFromGuid(CKGUID guid) {

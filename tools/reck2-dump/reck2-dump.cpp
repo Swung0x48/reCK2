@@ -23,7 +23,8 @@
 #include "reck2/codec/binary.hpp"
 #include "reck2/codec/text.hpp"
 #include "reck2/lean/code.hpp"
-#include "reck2/lean/source.hpp"
+#include "reck2/lean/store_host.hpp"
+#include "reck2/lean/text.hpp"
 #include "reck2/program/program.hpp"
 #include "reck2/state/store.hpp"
 
@@ -42,7 +43,7 @@ std::string lean_text(const reck2::program::Module& m) {
         reck2::state::BehaviorRecord* graph = store.behavior(b);
         if (!graph || graph->runs != reck2::state::Runs::Graph || m.behavior(m.behavior(b)->parent))
             continue;
-        const reck2::lean::Reading r = reck2::lean::read(m, *graph, {}, {});
+        const reck2::lean::StoreReading r = reck2::lean::read(m, *graph, {}, {});
         text += reck2::lean::dump(m, r, reck2::lean::compile(r.source));
     }
     return text;

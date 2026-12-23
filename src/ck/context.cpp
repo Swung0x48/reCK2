@@ -435,8 +435,10 @@ pg::Kernel Context::kernel_for(pg::BehaviorId block, CKBEHAVIORFCT function) {
     const pg::Behavior* b = m.behavior(block);
     if (!b || !function)
         return {};
+    const NamedFunction* named = nullptr;
     if (const pg::Prototype* p = m.prototype(b->prototype)) {
         const Declared* d = prototype(CKGUID(p->guid.d1, p->guid.d2));
+        named = d ? named_function(*d->block, function) : nullptr;
         if (d && d->prototype->GetFunction() == function) {
             const pg::Prototype* bound = m.prototype(b->binding);
             return {bound && bound->guid == p->guid ? b->binding : b->prototype, 0};
@@ -448,6 +450,8 @@ pg::Kernel Context::kernel_for(pg::BehaviorId block, CKBEHAVIORFCT function) {
     const std::uint32_t host = ++vm_.last_host;
     hosts_[host] = function;
     vm_.kernels.add_host(host, kernel(function));
+    if (named)
+        vm_.kernels.name_host(host, named->name);
     return {{}, host};
 }
 

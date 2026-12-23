@@ -97,6 +97,7 @@ public:
     const program::Module& module() const { return m_; }
     state::Store& store() { return store_; }
     value::Values& values() { return values_; }
+    const KernelRegistry& kernels() const { return kernels_; }
 
     // The shared CKBehaviorContext: DeltaTime (set once per frame by
     // CKBehaviorManager::Execute, read by every block) and a host pointer for

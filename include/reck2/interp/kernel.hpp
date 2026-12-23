@@ -9,7 +9,9 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <string>
 #include <tuple>
+#include <utility>
 
 #include "reck2/program/ids.hpp"
 #include "reck2/program/program.hpp"
@@ -44,6 +46,13 @@ public:
     // Registers (or replaces) the function of host number `host` (not 0),
     // under the same rules.
     void add_host(std::uint32_t host, KernelFn fn);
+    // The name the source of the function has for it, for a host function
+    // whose source is known; nullptr: nobody named it.
+    void name_host(std::uint32_t host, std::string name) { names_[host] = std::move(name); }
+    const char* host_name(std::uint32_t host) const {
+        const auto it = names_.find(host);
+        return it == names_.end() ? nullptr : it->second.c_str();
+    }
 
     // The place of the function a program::Kernel names, made when there is
     // none: a host number other than 0 names the host function (it wins over a
@@ -59,6 +68,7 @@ private:
     KernelFn none_;
     std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>, KernelFn> by_prototype_;
     std::map<std::uint32_t, KernelFn> by_host_;
+    std::map<std::uint32_t, std::string> names_;
 };
 
 }  // namespace reck2::interp

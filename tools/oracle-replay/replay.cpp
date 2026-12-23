@@ -15,7 +15,7 @@
 
 #include "reck2/interp/interpreter.hpp"
 #include "reck2/interp/kernel.hpp"
-#include "reck2/lean/driver.hpp"
+#include "reck2/lean/store_host.hpp"
 #include "reck2/lean/signature.hpp"
 #include "reck2/program/flags.hpp"
 #include "reck2/program/program.hpp"
@@ -355,23 +355,6 @@ std::int32_t Replayer::on_call(interp::BlockContext& ctx) {
     return c.ret;
 }
 
-// The block table's row for the function `block` has installed: the one its
-// prototype gives, or one its callback put in that the row names
-// (lean::holds_for). A build without the handle layer cannot name the latter.
-const lean::BlockRow* Replayer::table_row(const pg::Behavior& block) {
-    const pg::Prototype* proto = vm_.module.prototype(block.prototype);
-    const lean::BlockRow* row = proto ? lean::block_row(proto->guid, proto->version) : nullptr;
-    if (!row)
-        return nullptr;
-    if (block.function.host == 0) {
-        const pg::Prototype* installed = vm_.module.prototype(block.function.prototype);
-        return installed && installed->guid == proto->guid ? row : nullptr;
-    }
-    const std::optional<std::size_t> real = row_of(block);
-    const std::string name = real ? real_.function(*real, block.function).name : "";
-    return !name.empty() && lean::holds_for(*row, name.c_str()) ? row : nullptr;
-}
-
 // What the row says of the call's outcome (BlockRow::opens, asks_again)
 // against the record: the outputs of the block that its c lines open.
 void Replayer::check_opened(const Call& c, const pg::Behavior& block, const lean::BlockRow& row) {
@@ -408,29 +391,25 @@ void Replayer::check_opened(const Call& c, const pg::Behavior& block, const lean
 // A call with a row first counts the operations it reaches (the census of
 // C6); one those operations make opaque is not a local call.
 void Replayer::check_signature(const Call& c, pg::BehaviorId block) {
-    pg::Behavior& b = *vm_.module.behavior_mut(block);
-    const lean::BlockRow* const known = table_row(b);
-    if (known)
-        check_opened(c, b, *known);
-    // signature_of and what follows from it know the prototype's function
-    // only. One that the row names stands for it while they are asked.
-    const pg::Kernel installed = b.function;
-    if (known)
-        b.function = {b.prototype};
-    const lean::BlockRow* row = lean::signature_of(vm_.module, block);
+    const pg::Behavior& b = *vm_.module.behavior(block);
+    // A build without the handle layer names no function a callback put in.
+    const lean::BlockRow* row = lean::signature_of(vm_.module, block, vm_.kernels.host_name(b.function.host));
+    if (row)
+        check_opened(c, b, *row);
+    if (row && !row->is(lean::block::Local))
+        row = nullptr;
     if (row) {
-        for (const std::optional<pg::Guid>& g : lean::operations_reached(vm_.module, vm_.interp.values(), block)) {
+        for (const std::optional<pg::Guid>& g : lean::operations_reached(vm_.module, vm_.interp.values(), block, *row)) {
             if (g)
                 ++s_.operations[{g->d1, g->d2}];
             else
                 ++s_.operations_untold;
         }
-        if (!lean::local_block(vm_.module, vm_.interp.values(), block)) {
+        if (!lean::local_block(vm_.module, vm_.interp.values(), block, *row)) {
             ++s_.opaque_by_operations;
             row = nullptr;
         }
     }
-    b.function = installed;
     const auto call = [this] { return where(*rec_) + ": call " + std::to_string(cursor_); };
     if (const auto it = within_.find({rec_->seq, static_cast<std::int32_t>(cursor_)}); it != within_.end()) {
         for (std::size_t k = 0; k < Summary::FrameKindCount; ++k)
@@ -805,10 +784,11 @@ void Replayer::time_compiling(const RootState& rs) {
     const std::uint64_t compiled = timed_cache_.compiles();
     timed_cache_.get(lean::read(vm_.module, *graph, {}, {}).source);
     lap(t.empty_cache_ns);
-    lean::Reading again = lean::read(vm_.module, *graph, {}, {});
+    lean::StoreReading again = lean::read(vm_.module, *graph, {}, {});
     const std::shared_ptr<const lean::Compiled> code = timed_cache_.get(std::move(again.source));
     lap(t.filled_cache_ns);
-    lean::link(code, std::move(again.records), vm_.interp);
+    lean::StoreHost host(vm_.interp);
+    lean::link(host, code, std::move(again.records));
     lap(t.link_ns);
     ++t.instances;
     t.instructions += code->code.code.size();
@@ -1293,7 +1273,7 @@ void Replayer::count_bodies(const Record& r, const RootState& rs, std::uint64_t 
     ++b.executions;
     b.executes += vm_.lean.executes() - executes;
     b.generic += vm_.lean.generic() - before;
-    const lean::Instance* const instance = b.refusals.empty() ? vm_.lean.instance(rs.root) : nullptr;
+    const auto* const instance = b.refusals.empty() ? vm_.lean.instance(rs.root) : nullptr;
     if (instance)
         for (const lean::Body& body : instance->compiled->code.bodies)
             ++b.refusals[std::string(lean::text(body.refusal))];

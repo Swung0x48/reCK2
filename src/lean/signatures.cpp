@@ -79,16 +79,18 @@ bool under_root(const Module& m, const Reach& r) {
 // CK binds a block's function by GUID (CKBehavior.cpp InitFctPtrFromGuid):
 // the prototype's own function is the one an import of the block's GUID
 // names, whatever version that import has.
-const BlockRow* signature_of(const Module& m, BehaviorId block) {
+const BlockRow* signature_of(const Module& m, BehaviorId block, const char* name) {
     const Behavior* b = m.behavior(block);
     if (!b)
         return nullptr;
     const Prototype* reported = m.prototype(b->prototype);
-    const Prototype* function = b->function.host == 0 ? m.prototype(b->function.prototype) : nullptr;
-    if (!reported || !function || !(function->guid == reported->guid))
+    const BlockRow* row = reported ? block_row(reported->guid, reported->version) : nullptr;
+    if (!row)
         return nullptr;
-    const BlockRow* row = block_row(reported->guid, reported->version);
-    return row && row->is(block::Local) ? row : nullptr;
+    if (b->function.host != 0)
+        return name && holds_for(*row, name) ? row : nullptr;
+    const Prototype* function = m.prototype(b->function.prototype);
+    return function && function->guid == reported->guid ? row : nullptr;
 }
 
 bool reads_script_state(Guid operation) {
@@ -96,19 +98,20 @@ bool reads_script_state(Guid operation) {
                        [operation](const ScriptStateOperation& o) { return o.guid == operation; });
 }
 
-std::vector<std::optional<Guid>> operations_reached(const Module& m, const value::Values& values, BehaviorId block) {
+std::vector<std::optional<Guid>> operations_reached(const Module& m, const value::Values& values, BehaviorId block,
+                                                    const BlockRow& row) {
     std::vector<std::optional<Guid>> out;
-    if (const BlockRow* row = signature_of(m, block); row && row->is(block::RunsOp))
+    if (row.is(block::RunsOp))
         out.push_back(op_operation(m, values, block));
     for (const OperationId op : reach(m, values, block).operations)
         out.push_back(m.operation(op)->operation);
     return out;
 }
 
-bool local_block(const Module& m, const value::Values& values, BehaviorId block) {
-    if (!signature_of(m, block) || !under_root(m, reach(m, values, block)))
+bool local_block(const Module& m, const value::Values& values, BehaviorId block, const BlockRow& row) {
+    if (!row.is(block::Local) || !under_root(m, reach(m, values, block)))
         return false;
-    const std::vector<std::optional<Guid>> ops = operations_reached(m, values, block);
+    const std::vector<std::optional<Guid>> ops = operations_reached(m, values, block, row);
     return std::none_of(ops.begin(), ops.end(), [](const std::optional<Guid>& g) { return !g || reads_script_state(*g); });
 }
 

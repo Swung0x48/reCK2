@@ -1,0 +1,186 @@
+#pragma once
+
+// Where a graph stands between two Executes, and what a body owes the host's
+// state (docs/spec/lean-code.md section 8): a part of the executor, included by
+// executor.hpp.
+
+#include <algorithm>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+
+#include "reck2/lean/executor.hpp"
+#include "reck2/program/flags.hpp"
+
+namespace reck2::lean {
+
+template <typename Host>
+std::uint32_t Executor<Host>::delay_number(const Instance<Host>& in, const Body& body, const Link* link) {
+    for (std::uint32_t n = 0; n < body.delays.size(); ++n)
+        if (in.records.links[body.delays[n].link] == link)
+            return n;
+    return None;
+}
+
+// Reads where a graph stands, passing over child `but`. False when no body
+// starts from there: something is left on the stack or on a child's output, the
+// delayed list holds a link no arc of the body fires, or a link with a delay of
+// 1 has another countdown than 0 or 1.
+template <typename Host>
+bool Executor<Host>::look(const Instance<Host>& in, const Linked& linked, Rest& rest, std::uint32_t but) {
+    namespace bf = program::behavior_flags;
+    const Source& source = in.compiled->source;
+    const Body& body = *linked.body;
+    const Records<Host>& at = in.records;
+    const auto on = [&](std::uint32_t io) { return host_.active(*at.ios[io]); };
+
+    rest.active = rest.waiting = 0;
+    for (std::size_t k = 0; k < body.children.size(); ++k) {
+        if (k == but)
+            continue;
+        const std::uint32_t flags = host_.flags(*linked.children[k].record);
+        const std::vector<std::uint32_t>& outputs = source.behaviors[body.children[k].behavior].outputs;
+        if ((flags & bf::Reserved0) != 0 || std::any_of(outputs.begin(), outputs.end(), on))
+            return false;
+        rest.active |= std::uint64_t{(flags & bf::Active) != 0} << k;
+        rest.waiting |= std::uint64_t{(flags & bf::WaitsForMessage) != 0} << k;
+    }
+    rest.input = std::any_of(body.inputs.begin(), body.inputs.end(), on);
+
+    Behavior& graph = *at.behaviors[in.compiled->code.procedures[linked.procedure].graph];
+    bool known = true;
+    host_.each_delayed(graph, [&](const Link* l) { known &= delay_number(in, body, l) != None; });
+    const auto usual = [&](const Body::Delay& d) {
+        if (source.links[d.link].delay != 1)
+            return true;
+        Link& l = *at.links[d.link];
+        const std::int32_t countdown = host_.countdown(l);
+        bool listed = false;
+        host_.each_delayed(graph, [&](const Link* x) { listed |= x == &l; });
+        return countdown >= 0 && countdown <= 1 &&
+               listed == ((host_.marks(l) & program::link_old_flags::InDelayedList) != 0);
+    };
+    return known && host_.empty(graph) && std::all_of(body.delays.begin(), body.delays.end(), usual);
+}
+
+// Of the check mode.
+template <typename Host>
+void Executor<Host>::check_rest(const Instance<Host>& in, const Linked& linked, const Rest& rest, std::uint32_t but) {
+    const std::uint64_t compared = but == None ? ~std::uint64_t{0} : ~(std::uint64_t{1} << but);
+    Rest now;
+    if (!look(in, linked, now, but) || ((now.active ^ rest.active) & compared) != 0 ||
+        ((now.waiting ^ rest.waiting) & compared) != 0 || now.input != rest.input)
+        ++wrong_rests_;
+}
+
+// Whether a graph can start its body; its marks of the last Execute are then
+// off, as CheckIOsActivation leaves them.
+template <typename Host>
+bool Executor<Host>::ready(const Instance<Host>& in, Linked& linked) {
+    const std::uint32_t mark = program::link_old_flags::TriggeredThisFrame;
+    Rest& rest = linked.rest;
+    if (rest.start == Rest::Start::Look) {
+        ++generic_.looks;
+        store_rest(in, linked);
+    } else if (check_ && rest.start == Rest::Start::Body) {
+        check_rest(in, linked, rest, None);
+    }
+    if (rest.start == Rest::Start::Generic) {
+        ++generic_.not_ready;
+        return false;
+    }
+    if (rest.written) {  // by whom is not known: any link of the graph can have one
+        const std::uint32_t graph = in.compiled->code.procedures[linked.procedure].graph;
+        for (const std::uint32_t l : in.compiled->source.behaviors[graph].links)
+            host_.unmark(*in.records.links[l], mark);
+    }
+    for (const std::uint32_t n : linked.walked)
+        host_.unmark(*in.records.links[linked.body->delays[n].link], mark);
+    linked.walked.clear();
+    std::fill(linked.fired.begin(), linked.fired.end(), 0);
+    rest.written = false;
+    return true;
+}
+
+// Where a graph stands, from the host. The marks are not part of it: a graph
+// may still owe those of its last body.
+template <typename Host>
+void Executor<Host>::store_rest(const Instance<Host>& in, Linked& linked) {
+    linked.rest.start = look(in, linked, linked.rest) ? Rest::Start::Body : Rest::Start::Generic;
+}
+
+// The generic code of an outermost Execute has run this graph to its end. Its
+// child graphs too: it may have switched an input on after the child's own end.
+template <typename Host>
+void Executor<Host>::generic_ends(Instance<Host>& in, Linked& linked) {
+    if (in.shared || !linked.body)
+        return;
+    const auto store = [&](Linked& b) {
+        if (!b.code.empty())
+            store_rest(in, b);
+    };
+    store(linked);
+    for (const std::uint32_t g : linked.body->graphs)
+        store(in.bodies[g]);
+}
+
+// The marks of the arcs that fired.
+template <typename Host>
+void Executor<Host>::settle(const Instance<Host>& in, Linked& linked) {
+    if (linked.rest.written)
+        return;
+    for (std::size_t w = 0; w < linked.fired.size(); ++w)
+        for (std::uint64_t bits = linked.fired[w]; bits != 0; bits &= bits - 1)
+            for (const std::uint32_t l : linked.body->arcs[w * 64 + static_cast<std::size_t>(std::countr_zero(bits))])
+                host_.mark(*in.records.links[l], program::link_old_flags::TriggeredThisFrame);
+    linked.rest.written = true;
+}
+
+template <typename Host>
+void Executor<Host>::write_out(Instance<Host>& in) {
+    for (Linked& b : in.bodies)
+        settle(in, b);
+    std::size_t late_end = late_.size();
+    for (std::size_t i = frames_.size(); i-- > 0;) {
+        Frame<Host>& f = frames_[i];
+        if (f.instance == &in && f.body)
+            write_out(f, late_end);
+        late_end = f.late;
+    }
+}
+
+// All a body in progress owes; its fired links with a delay of 1 are
+// late_[f.late, late_end).
+template <typename Host>
+void Executor<Host>::write_out(Frame<Host>& f, std::size_t late_end) {
+    const Linked& linked = *f.linked;
+    settle(*f.instance, *f.linked);
+    const auto push = [&](std::size_t child) {
+        Behavior& b = *linked.children[child].record;
+        host_.add_flags(b, program::behavior_flags::Reserved0);
+        host_.push(*f.graph, b);
+    };
+    host_.clear_stack(*f.graph);
+    for (std::uint64_t first = f.first; first != 0;) {
+        const int top = 63 - std::countl_zero(first);
+        push(static_cast<std::size_t>(top));
+        first &= ~(std::uint64_t{1} << top);
+    }
+    for (std::size_t i = 0; i < f.depth; ++i)
+        push(f.queue[i]);
+    for (std::size_t i = f.late; i < late_end; ++i)
+        host_.queue_link(*f.graph, *f.instance->records.links[linked.body->delays[late_[i]].link]);
+    f.next = f.child ? f.procedure->subs[f.child_number].after : f.procedure->loop;
+    f.body = false;
+    ++generic_.written_out;
+}
+
+template <typename Host>
+void Executor<Host>::forget(Instance<Host>& in) {
+    write_out(in);
+    for (Linked& b : in.bodies)
+        if (b.rest.start == Rest::Start::Body)
+            b.rest.start = Rest::Start::Look;
+}
+
+}  // namespace reck2::lean

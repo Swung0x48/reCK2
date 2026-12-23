@@ -8,7 +8,6 @@
 // handle and no state, so every instance of the same graph shares it.
 
 #include <cstdint>
-#include <string>
 #include <vector>
 
 #include "reck2/lean/body.hpp"
@@ -93,9 +92,5 @@ struct Code {
 };
 
 Code compile(const Source& source);
-
-// The text form (section 9), for reading; nothing parses it. The records give
-// the behaviours' entry numbers and names.
-std::string dump(const program::Module& m, const Reading& graph, const Code& code);
 
 }  // namespace reck2::lean

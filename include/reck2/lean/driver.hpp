@@ -2,49 +2,60 @@
 
 // The driver (docs/spec/lean-code.md section 7): decides when a graph is
 // compiled, installs what comes out, and goes on where an execution stopped.
-// It is the graph executor of its interpreter, one per VM.
+// One per host object.
 //
-// A graph Execute from outside (a script by its host, any graph by a kernel)
+// A graph Execute from outside (a script by its host, any graph by a block)
 // runs the instance installed for that graph; its sub-graphs run inside the
-// same instance. The driver notes the scripts the store registers and the
-// graphs whose instance goes, and prepare() makes theirs in a batch before a
-// script phase. A graph that still has none is given one there and then.
+// same instance. The host tells it the graphs that will be run (added()), and
+// prepare() makes theirs, and those of graphs whose instance went, in a batch
+// before a script phase. A graph that still has none is given one there and
+// then.
 //
-// Nothing asks at run time whether an instance is still right. The state
-// store says when a record's program part changes or a record goes
-// (state::ChangeListener), and that takes effect at once: every instance that
-// uses the record is taken out, so the graph has none until the driver makes
-// it anew, and every Execute in progress on such an instance gets the driver
-// as its continuation. Both only ever go that way; only the driver turns them
-// back, by installing. The Execute then goes on in code of the graph as it is
-// now, at the same place.
+// Nothing asks at run time whether an instance is still right. Whoever changes
+// a record's program part, or takes a record away, says so (changed()), and
+// that takes effect at once: every instance that uses the record is taken out,
+// so the graph has none until the driver makes it anew, and every Execute in
+// progress on such an instance gets the driver as its continuation. Both only
+// ever go that way; only the driver turns them back, by installing. The
+// Execute then goes on in code of the graph as it is now, at the same place.
 //
-// An instance keeps where its graphs stand and may owe the store
-// (executor.hpp), so a write or a read of a record by anyone else is news to
-// the instance that holds it. Two instances can hold the same record (a kernel
-// executes a graph inside a script, a link leads into another script): then
-// only the one around the other keeps anything (Instance::shared). An Execute
-// inside another one runs the generic code.
+// An instance with bodies keeps where its graphs stand and may owe the host's
+// state (executor.hpp), so a write or a read of a record by anyone else is news
+// to the instance that holds it (touched(), reading()). Two instances can hold
+// the same record (a block executes a graph inside a script, a link leads into
+// another script): then only the one around the other keeps anything
+// (Instance::shared). An Execute inside another one runs the generic code.
+// Without bodies (Options::generic_only) nothing is kept: the host need not say
+// either, and no instance is shared.
 //
-// The check mode, for tests: at the start of every Execute from outside and
-// before and after every call the instance is compared with a new reading of
-// its graph's records, and at the start of every outermost Execute the records
-// with the module; at every start of a body its Rest, and after every call a
-// body makes what it holds in its place, with a look at the store.
-// A difference is one nobody notified, and is counted.
+// The check mode, for tests: at the start of an Execute from outside and
+// before and after a call the instance is compared with a new reading of its
+// graph; at every start of a body its Rest, and after every call a body makes
+// what it holds in its place, with a look at the host. A difference is one
+// nobody told, and is counted.
+//
+// It asks the Host, besides what reader.hpp and executor.hpp name:
+//
+//   slot(b): a small number no other living behaviour has
+//   lives(b): it was not destroyed; a graph in execution may have been, and
+//       reads as an empty one then
+//   queued(graph): its stack, the top last; null for one that is gone
+//   look_anew(): the check mode is about to read; what the host remembers of
+//       what it was told may be wrong
 
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
-#include "reck2/interp/interpreter.hpp"
 #include "reck2/lean/cache.hpp"
 #include "reck2/lean/executor.hpp"
-#include "reck2/lean/source.hpp"
-#include "reck2/program/ids.hpp"
-#include "reck2/state/store.hpp"
+#include "reck2/lean/reader.hpp"
 
 namespace reck2::lean {
 
@@ -53,56 +64,357 @@ struct Counts {
     std::uint64_t batch = 0;          // instances made by prepare()
     std::uint64_t on_the_spot = 0;    // ... at an Execute that found none
     std::uint64_t stops = 0;          // ... to go on after a stop
-    std::uint64_t taken_out = 0;      // instances a notification took out
-    std::uint64_t disagreements = 0;  // of the check mode
+    std::uint64_t taken_out = 0;      // instances taken out because something changed
+    std::uint64_t checks = 0;         // of the check mode
+    std::uint64_t disagreements = 0;
+    std::int64_t compile_ns = 0;  // reading graphs and finding or making their code
+    std::int64_t link_ns = 0;     // making instances of it
 };
 
-class Driver final : public interp::GraphExecutor, public state::ChangeListener {
+template <typename Host>
+class Driver {
 public:
-    // Becomes the interpreter's graph executor and its store's listener. The
-    // cache is the host's and outlives the driver.
-    Driver(interp::Interpreter& interp, Cache& cache, Options options = {});
+    using Behavior = typename Host::Behavior;
+    using Id = typename Host::Id;
+
+    // The host and the cache outlive the driver.
+    Driver(Host& host, Cache& cache, Options options = {})
+        : host_(host), cache_(cache), options_(options), executor_(host) {}
     Driver(const Driver&) = delete;
     Driver& operator=(const Driver&) = delete;
-    ~Driver();
 
-    std::int32_t execute_graph(state::BehaviorRecord& graph) override;
-    void prepare() override;
-    void added(program::BehaviorId script) override;
-    void changed(std::span<const void* const> records) override;
-    void touched(const void* record, const state::BehaviorRecord* owner) override;
-    void reading(const void* record) override;
+    std::int32_t execute(Behavior& graph);
+    void prepare();
 
-    void set_check(bool on);
+    // What the host tells it; a record is one of its behaviours, ports and
+    // links, by address.
+    void added(Id graph) { to_make_.push_back(graph); }
+    void changed(const void* record);
+    void all_changed();
+    // Somebody else is about to write scheduling state of `record`, to do with
+    // the behaviour `owner` (none: with more than one); null: of anything.
+    void touched(const void* record, const Behavior* owner);
+    // ... to read it.
+    void reading(const void* record);
+
+    // Compares at every `every`-th occasion; 0: never.
+    void set_check(std::uint64_t every);
     void set_leave_every(std::uint64_t n) { executor_.set_leave_every(n); }  // see there
+    // A difference the host's own check found.
+    void disagree() { ++counts_.disagreements; }
+
     const Counts& counts() const { return counts_; }
     const Generic& generic() const { return executor_.generic(); }
-    // The instance the graph has now, for reports; none: nullptr.
-    const Instance* instance(program::BehaviorId graph) const;
     std::uint64_t executes() const { return executor_.executes(); }  // graph Executes, those of sub-graphs too
+    bool executing() const { return !executor_.frames().empty(); }
+    // The instance the graph has now, for reports; none: nullptr.
+    const Instance<Host>* instance(Behavior& graph) const { return installed(graph); }
 
 private:
-    void check(const Instance& instance);
-    void check_store();
-    Instance& install(state::BehaviorRecord& graph, std::span<state::BehaviorRecord* const> queued);
-    void take_out(std::unique_ptr<Instance>& instance);
-    void hold(Instance& instance);
-    void let_go(const Instance& instance);
-    void forget_holders(const void* record, const Instance* but);
+    // One installed instance: its graph's place in instances_ and its name.
+    struct Made : Instance<Host> {
+        std::size_t slot = 0;
+        Id graph{};
+        bool in_users = false;
+    };
+
+    void check(const Instance<Host>& instance);
+    Made* installed(Behavior& graph) const;
+    bool is_installed(const Made& made) const;
+    Made& install(Behavior& graph, std::span<Behavior* const> queued);
+    void take_out(Made& made);
+    void hold(Made& made);
+    void find_shared(Made& made);
+    void let_go(Made& made);
+    void forget_users(const void* record, const Made* but);
     bool called(const void* record) const;
     void go_on();
 
-    interp::Interpreter& interp_;
+    template <typename F>
+    static void each_record(const Instance<Host>& in, const F& f) {
+        for (const void* r : in.records.behaviors)
+            f(r);
+        for (const void* r : in.records.ios)
+            f(r);
+        for (const void* r : in.records.links)
+            f(r);
+    }
+
+    Host& host_;
     Cache& cache_;
     Options options_;
-    Executor executor_;
-    std::vector<std::unique_ptr<Instance>> instances_;  // by the graph's entry number; none: to be made
-    std::vector<std::unique_ptr<Instance>> out_;        // taken out, but a frame may use them still
-    std::unordered_multimap<const void*, Instance*> holders_;  // of each record, among instances_
-    std::vector<program::BehaviorId> to_make_;          // for the next prepare()
+    Executor<Host> executor_;
+    std::vector<std::unique_ptr<Made>> instances_;       // by the graph's slot; none: to be made
+    std::vector<std::unique_ptr<Made>> out_;             // taken out, but a frame may use them still
+    std::unordered_multimap<const void*, Made*> users_;  // the instances that use a record
+    std::vector<Id> to_make_;                            // for the next prepare()
     Counts counts_;
-    bool check_ = false;
-    bool in_store_check_ = false;
+    std::uint64_t check_every_ = 0;
 };
+
+template <typename Host>
+std::int32_t Driver<Host>::execute(Behavior& graph) {
+    ++counts_.executes;
+    const std::size_t base = executor_.frames().size();
+    Made* made = installed(graph);
+    if (!made) {
+        ++counts_.on_the_spot;
+        made = &install(graph, {});
+    }
+    if (check_every_ != 0) {
+        if (made->records.behaviors[0] != &graph)
+            disagree();
+        check(*made);
+    }
+    const bool generic = base != 0 || made->shared;
+    if (generic) {
+        executor_.forget(*made);
+        if (made->shared)
+            each_record(*made, [&](const void* record) { forget_users(record, made); });
+    }
+    executor_.start(*made, graph, generic);
+    while (!executor_.run(base))
+        go_on();
+    counts_.disagreements += executor_.take_wrong_rests();
+    if (base == 0 && !out_.empty()) {
+        for (const std::unique_ptr<Made>& out : out_)
+            let_go(*out);
+        out_.clear();
+    }
+    return executor_.result();
+}
+
+// The top frame stopped: an edit during the call in progress made it the
+// driver's, or its stack holds a behaviour its code has nothing for (a block
+// put it there). Its graph as it is now is compiled with what this Execute
+// still holds, and it goes on at the same place. The frames below it are of
+// the same instance or their own; each comes here in its turn.
+template <typename Host>
+void Driver<Host>::go_on() {
+    Frame<Host> f = executor_.frames().back();
+    Behavior* const child = host_.find(f.child);  // none also when it destroyed itself
+    std::vector<Behavior*> queued = host_.queued(*f.graph);
+    if (!child && !queued.empty() && !queued.back() && f.pops <= f.limit) {
+        host_.pop(*f.graph);  // a behaviour that is gone: popped and counted, nothing runs
+        ++f.pops;
+    }
+    std::erase(queued, nullptr);
+    if (child)
+        queued.insert(queued.begin(), child);
+
+    ++counts_.stops;
+    forget_users(f.graph, nullptr);  // this Execute goes on where they do not see it
+    Made& made = install(*f.graph, queued);
+    f.instance = &made;
+    f.linked = &made.bodies[0];
+    f.procedure = &made.compiled->code.procedures[0];
+    f.next = f.procedure->loop;
+    if (child)
+        for (const Procedure::Sub& s : f.procedure->subs)
+            if (made.records.behaviors[s.behavior] == child)
+                f.next = s.after;
+    f.child = {};
+    executor_.frames().back() = f;
+}
+
+template <typename Host>
+typename Driver<Host>::Made* Driver<Host>::installed(Behavior& graph) const {
+    const std::size_t n = host_.slot(graph);
+    return n < instances_.size() ? instances_[n].get() : nullptr;
+}
+
+template <typename Host>
+bool Driver<Host>::is_installed(const Made& made) const {
+    return made.slot < instances_.size() && instances_[made.slot].get() == &made;
+}
+
+// Reads the graph, takes its code from the cache, which compiles it when it
+// has none, and links it. `queued`: see Reader::read().
+template <typename Host>
+typename Driver<Host>::Made& Driver<Host>::install(Behavior& graph, std::span<Behavior* const> queued) {
+    using Clock = std::chrono::steady_clock;
+    const Clock::time_point start = Clock::now();
+    Reading<Host> r = Reader<Host>::read(host_, graph, queued, options_);
+    std::shared_ptr<const Compiled> code = cache_.get(std::move(r.source));
+    const Clock::time_point compiled = Clock::now();
+
+    auto owned = std::make_unique<Made>();
+    Made& made = *owned;
+    static_cast<Instance<Host>&>(made) = link(host_, std::move(code), std::move(r.records));
+    if (!host_.lives(graph)) {  // destroyed while it executes: this is for the rest of that Execute, an empty graph's
+        out_.push_back(std::move(owned));
+    } else {
+        made.slot = host_.slot(graph);
+        made.graph = host_.id(graph);
+        if (made.slot >= instances_.size())
+            instances_.resize(made.slot + 1);
+        if (instances_[made.slot])
+            take_out(*instances_[made.slot]);
+        instances_[made.slot] = std::move(owned);
+    }
+    hold(made);
+    counts_.compile_ns += std::chrono::nanoseconds(compiled - start).count();
+    counts_.link_ns += std::chrono::nanoseconds(Clock::now() - compiled).count();
+    return made;
+}
+
+// From now on nothing starts on it, and no frame goes on in it.
+template <typename Host>
+void Driver<Host>::take_out(Made& made) {
+    executor_.forget(made);
+    let_go(made);
+    if (!is_installed(made))
+        return;  // out already
+    if (executing())
+        out_.push_back(std::move(instances_[made.slot]));
+    instances_[made.slot].reset();
+}
+
+// Notes the records of a new instance.
+template <typename Host>
+void Driver<Host>::hold(Made& made) {
+    if (!options_.generic_only)
+        find_shared(made);
+    each_record(made, [&](const void* record) { users_.emplace(record, &made); });
+    made.in_users = true;
+}
+
+// Of two instances that hold the same record, the one whose graph the other
+// holds is shared; both, when neither holds the other's.
+template <typename Host>
+void Driver<Host>::find_shared(Made& made) {
+    const auto holds = [](const Made& a, const Made& b) {
+        const auto& list = a.records.behaviors;
+        return std::find(list.begin(), list.end(), b.records.behaviors[0]) != list.end();
+    };
+    const std::vector<Body>& bodies = made.compiled->code.bodies;
+    made.shared = !bodies.empty() && bodies[0].refusal == Refusal::Outside;
+    each_record(made, [&](const void* record) {
+        const auto [first, last] = users_.equal_range(record);
+        for (auto it = first; it != last; ++it) {
+            Made& other = *it->second;
+            if (!is_installed(made) || !is_installed(other))
+                continue;  // what is left of a destroyed graph's Execute
+            const bool around = holds(made, other);
+            const bool inside = holds(other, made);
+            made.shared |= inside || !around;
+            if (!other.shared && (around || !inside)) {
+                executor_.forget(other);
+                other.shared = true;
+            }
+        }
+    });
+}
+
+template <typename Host>
+void Driver<Host>::let_go(Made& made) {
+    if (!std::exchange(made.in_users, false))
+        return;
+    each_record(made, [&](const void* record) {
+        const auto [first, last] = users_.equal_range(record);
+        const auto it = std::find_if(first, last, [&](const auto& user) { return user.second == &made; });
+        if (it != last)
+            users_.erase(it);
+    });
+    for (Frame<Host>& f : executor_.frames())
+        if (f.instance == &made)
+            f.next = StopPosition;
+}
+
+template <typename Host>
+void Driver<Host>::forget_users(const void* record, const Made* but) {
+    const auto [first, last] = users_.equal_range(record);
+    for (auto it = first; it != last; ++it)
+        if (it->second != but)
+            executor_.forget(*it->second);
+}
+
+// Whether `record` is the block whose call is in progress. What it does to
+// itself is no news: the call expects it.
+template <typename Host>
+bool Driver<Host>::called(const void* record) const {
+    return record && executing() && host_.find(executor_.frames().back().child) == record;
+}
+
+template <typename Host>
+void Driver<Host>::prepare() {
+    for (const Id id : std::exchange(to_make_, {})) {
+        Behavior* const graph = host_.find(id);
+        if (!graph || !host_.is_graph(*graph) || installed(*graph))
+            continue;
+        ++counts_.batch;
+        install(*graph, {});
+    }
+}
+
+template <typename Host>
+void Driver<Host>::changed(const void* record) {
+    for (auto it = users_.find(record); it != users_.end(); it = users_.find(record)) {
+        ++counts_.taken_out;
+        to_make_.push_back(it->second->graph);
+        take_out(*it->second);
+    }
+}
+
+template <typename Host>
+void Driver<Host>::all_changed() {
+    while (!users_.empty())
+        changed(users_.begin()->first);
+}
+
+template <typename Host>
+void Driver<Host>::touched(const void* record, const Behavior* owner) {
+    if (called(owner))
+        return;
+    if (record) {
+        forget_users(record, nullptr);
+        return;
+    }
+    for (const std::unique_ptr<Made>& made : instances_)
+        if (made)
+            executor_.forget(*made);
+}
+
+template <typename Host>
+void Driver<Host>::reading(const void* record) {
+    if (called(record))
+        return;
+    if (record) {
+        const auto [first, last] = users_.equal_range(record);
+        for (auto it = first; it != last; ++it)
+            executor_.write_out(*it->second);
+        return;
+    }
+    for (const std::unique_ptr<Made>& made : instances_)
+        if (made)
+            executor_.write_out(*made);
+}
+
+template <typename Host>
+void Driver<Host>::set_check(std::uint64_t every) {
+    check_every_ = every;
+    if (every != 0)
+        executor_.set_check([this](const Instance<Host>& instance) { check(instance); });
+    else
+        executor_.set_check({});
+}
+
+template <typename Host>
+void Driver<Host>::check(const Instance<Host>& instance) {
+    if (++counts_.checks % check_every_ != 0)
+        return;
+    host_.look_anew();
+    const Source& source = instance.compiled->source;
+    Behavior& graph = *instance.records.behaviors[0];
+    if (!host_.lives(graph))
+        return disagree();
+    std::vector<Behavior*> subs;
+    for (const std::uint32_t s : source.behaviors[0].subs)
+        if (Behavior* const b = instance.records.behaviors[s]; host_.lives(*b))
+            subs.push_back(b);
+    const Reading<Host> now = Reader<Host>::read(host_, graph, subs, options_);
+    if (!(now.source == source) || !(now.records == instance.records))
+        disagree();
+}
 
 }  // namespace reck2::lean

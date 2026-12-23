@@ -26,7 +26,7 @@
 **一行说的是哪个函数。** GUID 和版本不够：宿主会换掉块的函数，加载回调也会（Interpolator 按输出的类型换八种，Bezier Progression、Counter、Sequencer 按版本或设置换）。所以：
 
 - 行对两种函数成立：原型给的那个，和 `also` 点名的（`holds_for(row, name)`）。同一个文件里没有点名的旧函数不算。
-- 编译器这一侧，`lean::signature_of` 今天只认原型给的那个，别的没有行；重放工具已经按名字认了，接线时搬进 `signature_of`。名字从句柄层来，没有句柄层的构建只认前一种。
+- 编译器这一侧，`lean::signature_of` 两种都认，名字由调用的一方给：重放里从句柄层来，没有句柄层的构建只认前一种；引擎里由下一条的 `kernel_of` 按地址查出来。
 - 引擎这一侧，核函数认的是**装着的函数的地址**：`kernel_of(kernels, block)` 拿 `block->GetFunction()` 去比。一个源文件里被 `SetFunction` 装上的每个非 `static` 函数各另编一份，连同名字；`row_of` 只给行认得的那些配上行。宿主换上的函数找不到，就经 CK 调用。
 
 加一行之前要读过它的源码；`Local` 的行在注释里写明它用到的 CK 调用。读的是 BuildingBlocks 固定提交 `a9eb5d1`。
