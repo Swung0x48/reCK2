@@ -1,0 +1,106 @@
+diff --git a/BallanceMMOServer/CMakeLists.txt b/BallanceMMOServer/CMakeLists.txt
+index f29a181..1cbdd12 100644
+--- a/BallanceMMOServer/CMakeLists.txt
++++ b/BallanceMMOServer/CMakeLists.txt
+@@ -178,7 +178,8 @@ if (BMMO_BUILD_SIM)
+     target_include_directories(BallanceMMOSim PRIVATE
+             "${CMAKE_CURRENT_LIST_DIR}/../submodule/Ballanced/Source/RenderEngine/include"
+             "${CMAKE_CURRENT_LIST_DIR}/../submodule/Ballanced/Source/BuildingBlocks/TT_Toolbox_RT"
+-            "${CMAKE_CURRENT_LIST_DIR}/../submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT")
++            "${CMAKE_CURRENT_LIST_DIR}/../submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT"
++            "${CMAKE_CURRENT_LIST_DIR}/../submodule/Ballanced/Source/BuildingBlocks")
+     foreach (_bts_target IN ITEMS CK2Static ParameterOperationsStatic 3DTransStatic BuildingBlocksAddons1Static
+             CamerasStatic CharactersStatic CollisionStatic ControllersStatic GridsStatic InterfaceStatic LightsStatic
+             LogicsStatic MaterialsStatic MeshModifiersStatic NarrativesStatic SoundsStatic VisualsStatic
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/Interface/CKFontManager.cpp b/submodule/Ballanced/Source/BuildingBlocks/Interface/CKFontManager.cpp
+index 3608fae..a04e93f 100644
+--- a/submodule/Ballanced/Source/BuildingBlocks/Interface/CKFontManager.cpp
++++ b/submodule/Ballanced/Source/BuildingBlocks/Interface/CKFontManager.cpp
+@@ -615,6 +615,8 @@ CKERROR CKFontManager::PreProcess()
+ 	///
+ 	// we need to find the 2DEntity under the mouse cursor
+ 	m_EntityUnderMouse = NULL;
++	if (m_NoMouse)
++		return CK_OK;
+ 
+ 	CKInputManager *im = (CKInputManager *)m_Context->GetManagerByGuid(INPUT_MANAGER_GUID);
+ 	if (!im)
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/Interface/CKFontManager.h b/submodule/Ballanced/Source/BuildingBlocks/Interface/CKFontManager.h
+index 212ea69..c398a66 100644
+--- a/submodule/Ballanced/Source/BuildingBlocks/Interface/CKFontManager.h
++++ b/submodule/Ballanced/Source/BuildingBlocks/Interface/CKFontManager.h
+@@ -266,6 +266,8 @@ public:
+ 
+     // entity under mouse
+     CK2dEntity *GetEntityUnderMouse() { return m_EntityUnderMouse; }
++    // For a context without a mouse: nothing is ever under it, and the frame begins without the search. Off at the start.
++    void SetNoMouse(CKBOOL noMouse) { m_NoMouse = noMouse; }
+ 
+     // Text Lines
+     void ClearLines();
+@@ -343,6 +345,7 @@ private:
+ 
+     // the 2D Entity currently under the mouse cursor
+     CK2dEntity *m_EntityUnderMouse;
++    CKBOOL m_NoMouse = FALSE; // SetNoMouse
+ 
+     ///
+     // FONT DATA
+diff --git a/submodule/Ballanced/Source/CK2/include/CKEnums.h b/submodule/Ballanced/Source/CK2/include/CKEnums.h
+index 938d50c..0884653 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKEnums.h
++++ b/submodule/Ballanced/Source/CK2/include/CKEnums.h
+@@ -317,6 +317,7 @@ typedef enum CK_BEHAVIOR_FLAGS
+     CKBEHAVIOR_VARIABLEOUTPUTS               = 0x00000100,  // Behavior may have its outputs changed by editing them
+     CKBEHAVIOR_VARIABLEPARAMETERINPUTS       = 0x00000200,  // Behavior may have its number of input parameters changed by editing them
+     CKBEHAVIOR_VARIABLEPARAMETEROUTPUTS      = 0x00000400,  // Behavior may have its number of output parameters changed by editing them
++    CKBEHAVIOR_SKIPPED                       = 0x00000800,  // A script that stays active but is not executed: nobody watches this context. Never in a file
+     CKBEHAVIOR_TOPMOST                       = 0x00004000,  // No other Behavior includes this one
+     CKBEHAVIOR_BUILDINGBLOCK                 = 0x00008000,  // This behavior is a building block. Automatically set by the engine when coming from a DLL.
+     CKBEHAVIOR_MESSAGESENDER                 = 0x00010000,  // Behavior may send messages during its execution.
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp b/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp
+index a03c147..d5dbfcd 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp
+@@ -27,7 +27,8 @@ void CKBeObject::ExecuteBehaviors(float delta) {
+         for (int i = 0; i < count; ++i) {
+             CKBehavior *beh = (CKBehavior *) m_ScriptArray->GetObject(i);
+             if (beh && beh->IsActive()) {
+-                executed = TRUE;
++                executed = TRUE;   // a skipped one too: its owner stays in the list of active objects, at its place
++                if (beh->m_Flags & CKBEHAVIOR_SKIPPED) continue;
+                 CKScriptProfile *profile = m_Context->GetScriptProfile();
+                 if (profile && profile->PerScript)
+                     profile->Execute(beh, delta);
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
+index 3ea4eaf..0b7bc6e 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
+@@ -1668,7 +1668,7 @@ CKStateChunk *CKBehavior::Save(CKFile *file, CKDWORD flags) {
+         if (m_CompatibleClassID != CKCID_BEOBJECT)
+             behaviorFlags |= CKBEHAVIOR_COMPATIBLECLASSID;
+ 
+-        behaviorFlags &= ~CKBEHAVIOR_LAUNCHEDONCE;
++        behaviorFlags &= ~(CKBEHAVIOR_LAUNCHEDONCE | CKBEHAVIOR_SKIPPED);
+         behaviorChunk->WriteDword(behaviorFlags);
+ 
+         if (behaviorFlags & CKBEHAVIOR_BUILDINGBLOCK) {
+@@ -1876,7 +1876,8 @@ CKERROR CKBehavior::Load(CKStateChunk *chunk, CKFile *file) {
+                     CKBEHAVIOR_EXECUTEDLASTFRAME |
+                     CKBEHAVIOR_DEACTIVATENEXTFRAME |
+                     CKBEHAVIOR_RESETNEXTFRAME |
+-                    CKBEHAVIOR_ACTIVATENEXTFRAME);
++                    CKBEHAVIOR_ACTIVATENEXTFRAME |
++                    CKBEHAVIOR_SKIPPED);
+ 
+                 if (!(flags & CKBEHAVIOR_BUILDINGBLOCK)) {
+                     UseGraph();
+@@ -1936,7 +1937,7 @@ CKERROR CKBehavior::Load(CKStateChunk *chunk, CKFile *file) {
+                     InitFctPtrFromGuid(guid);
+                 }
+ 
+-                m_Flags &= ~(CKBEHAVIOR_ACTIVATENEXTFRAME | CKBEHAVIOR_RESETNEXTFRAME | CKBEHAVIOR_DEACTIVATENEXTFRAME | CKBEHAVIOR_EXECUTEDLASTFRAME);
++                m_Flags &= ~(CKBEHAVIOR_ACTIVATENEXTFRAME | CKBEHAVIOR_RESETNEXTFRAME | CKBEHAVIOR_DEACTIVATENEXTFRAME | CKBEHAVIOR_EXECUTEDLASTFRAME | CKBEHAVIOR_SKIPPED);
+                 m_CompatibleClassID = chunk->ReadDword();
+                 CK_BEHAVIOR_TYPE type = (CK_BEHAVIOR_TYPE)chunk->ReadDword();
+                 SetType(type);

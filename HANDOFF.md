@@ -22,6 +22,8 @@
 
 粒子块另有一档 `--unwatched draws`：随机数照旧一个个取，每个粒子只记还剩多少寿命，块在同一帧结束。结果和 `age` 相同，**还不是默认**。在另一台机器（13600KF）上同一场的实际脚本时间：`age` 374 / 462 / 1339，`draws` 340 / 399 / 1065，`none` 325 / 369 / 914；数、对照和当默认的条件在 [`script-particles.md`](docs/measurements/script-particles.md)。
 
+另外多了一档 **`--unwatched skip`**：`age` 再加上 Sound_Manager 和 P_Extra_Life Anim Script 两个脚本整个不执行，每帧不找鼠标下面是什么。在 13600KF 上（和上表的机器不同，只看同一场），实际脚本时间从 `age` 的 369 / 451 / 1315 降到 **324 / 409 / 1140**，等价的玩法脚本 88.9 / 105.9 / 394.2 → 84.9 / 104.5 / 365.4，关掉替换时是 534 / 728 / 2295。几档的对照表在 [`hosts/README.md`](hosts/README.md)，普查和留给用户定的几项（镜头、音乐、球影和天空、载入时的声音和贴图）在 [`script-strip.md`](docs/measurements/script-strip.md)。
+
 第 2 步的手写帧是实验，默认关，不在上表里：同一场里它把等价的玩法脚本从 80.0 / 97.3 / 316.4 降到 45.2 / 52.5 / 201.0（[`script-step2.md`](docs/measurements/script-step2.md)）。
 
 **两条管着做法的规则（用户 2026-12-22）：** 只有编译出来的精简码能执行，图只是源代码，产品里没有图解释器；执行时不核对假设，谁会打破假设谁通知。全文在设计 §2，步骤、开关和要用户定的问题在 [`script-goal.md`](docs/impl/script-goal.md)。
@@ -149,9 +151,10 @@ flowchart TB
 
 ## 7. 还开着的问题
 
-**等用户回答的：** `script-goal.md` 第 8 节的七个问题用户 2026-12-22 都已答，答案写在各题开头；另外，要不要一个链 Ballanced 的“金标准工具”（`n2-world.md`“要用户定的”第 4 条）。没有回答时不做。
+**等用户回答的：** `script-goal.md` 第 8 节的七个问题用户 2026-12-22 都已答，答案写在各题开头；另外，要不要一个链 Ballanced 的“金标准工具”（`n2-world.md`“要用户定的”第 4 条）；没人看的宿主上，镜头、音乐和打雷、球影和天空要不要也不跑（[`script-strip.md`](docs/measurements/script-strip.md) 最后）。没有回答时不做。
 
 **技术上没定的：**
+- 留给 BallanceMMO 的维护者：无头引擎每个 tick 按名字找一遍 Gameplay_Ingame（`headless_engine.cpp`），看样子比 `skip` 整档省的还费时间；记住那个脚本，或者进了关卡就不再看（[`script-strip.md`](docs/measurements/script-strip.md)）。
 - JIT 后端选哪个：候选都没核实过平台支持。
 - 19 种原型把状态放在参数之外的堆上（粒子、TT Extra、物理关节等）：和玩法有关的约 8 种，计划是每种写一对存取函数（`script-goal.md` 第 3 节），还没有做。
 - 块体的跨块优化还没有计划。块体的浮点舍入点由原版机器码决定，从 C++ 源码得不出来。

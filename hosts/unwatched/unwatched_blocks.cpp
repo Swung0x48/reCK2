@@ -3,6 +3,7 @@
 #include <cstring>
 
 #include "CKAll.h"
+#include "Interface/CKFontManager.h"
 #include "ParticleGuids.h"
 #include "ParticleManager.h"
 
@@ -109,6 +110,15 @@ const row kTable[] = {
     {TIMEPOINTSYSTEM_GUID, no_particles, {}},
 };
 
+// The root scripts that skip() leaves out. One is here when nothing it writes is read by a script outside this list,
+// except by one whose own outputs lead nowhere, and it takes no random number, sends no message, starts no script, makes
+// and deletes no object. That exception is Ball_LightningSphere: it asks whether Misc_Lightning still plays, which
+// Sound_Manager also stops, and may stay active for longer. Those looked at and left out: docs/measurements/script-strip.md.
+const char *const kSkipped[] = {
+    "Sound_Manager",              // rolling, hits, effects: waits for messages and touches, sets gains, plays
+    "P_Extra_Life Anim Script",   // the extra life's sphere swings and glows, its shadow is shown
+};
+
 const CKGUID kManager(0x5be3a1c7, 0x2f904d68);
 
 class manager : public CKBaseManager {
@@ -122,8 +132,11 @@ public:
     // Every file loaded ends here, after the blocks' own load callbacks; loading sets a block's function anew.
     CKERROR PostLoad() override {
         replace(true);
+        if (skips_) mark_skipped();
         return CK_OK;
     }
+
+    void skip() { skips_ = true; }
 
     // The number of blocks whose function was not the stand-in.
     int replace(bool attach) {
@@ -140,6 +153,16 @@ public:
     }
 
 private:
+    void mark_skipped() {
+        const XObjectPointerArray &blocks = m_Context->GetObjectListByType(CKCID_BEHAVIOR, TRUE);
+        for (int i = 0; i < blocks.Size(); ++i) {
+            auto *script = static_cast<CKBehavior *>(blocks[i]);
+            if (script->GetType() != CKBEHAVIORTYPE_SCRIPT || !script->GetName()) continue;
+            for (const char *name : kSkipped)
+                if (!std::strcmp(script->GetName(), name)) script->ModifyFlags(CKBEHAVIOR_SKIPPED, 0);
+        }
+    }
+
     CKBEHAVIORFCT stand_in_for(CKBehavior *block) {
         const CKGUID guid = block->GetPrototypeGuid();
         for (const row &r : kTable) {
@@ -158,6 +181,7 @@ private:
     }
 
     particles mode_;
+    bool skips_ = false;
 };
 
 manager *of(CKContext *context) { return static_cast<manager *>(context->GetManagerByGuid(kManager)); }
@@ -168,6 +192,11 @@ void install(CKContext *context, particles mode) {
     if (of(context)) return;
     ParticleManager::GetManager(context)->SetUnseen(TRUE, mode == PARTICLES_DRAWS);
     new manager(context, mode);   // the context's from here on
+}
+
+void skip(CKContext *context) {
+    of(context)->skip();
+    if (auto *fonts = static_cast<CKFontManager *>(context->GetManagerByGuid(FONT_MANAGER_GUID))) fonts->SetNoMouse(TRUE);
 }
 
 int missed(CKContext *context) { return of(context) ? of(context)->replace(false) : 0; }
