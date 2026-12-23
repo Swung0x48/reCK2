@@ -223,7 +223,7 @@ TT Set Dynamic Position 和 TT Extra 照原版的 x87 逐位算，原来全靠�
   - `GetInterpretedGraphs`：CK2 的解释器执行过几张图。
 - **单步调试**（`ProcessDebugStart`）走的是 CK2 的图解释器，所以装着执行器时返回 `CKERR_INVALIDOPERATION`。没装时不变。
 - **0108 顺手改的一处：** `CKGetObjectDeclarationFromGuid` 原来用 `[]` 查表，问一个没有登记的 GUID 会在表里留下一条空的，以后 `CKGetPrototypeFromGuid` 就去读空指针。现在只查不加，返回值不变。
-- **一个 `CKContext` 只有一个听的位置**（0105 的 `SetScriptListener`），归播放器：它自己的听者把每句话先转给核函数的 `Links`，再转给精简码的驱动，所以 `--lean` 和 `--kernels` 可以一起开。`--script-notify-stats` 要自己占这个位置，不能和它们一起开。每批脚本之前的那一下是 0114 给听者加的 `Prepare`，0108 没有自己的。
+- **一个 `CKContext` 只有一个听的位置**（0105 的 `SetScriptListener`），归播放器：它自己的听者把每句话先转给核函数的 `Links`，再转给精简码的驱动，所以 `--lean` 和 `--kernels` 可以一起开。`--script-notify-stats` 要自己占这个位置，不能和它们一起开；2002 年的物理可能改了脚本而不说，也不能。每批脚本之前的那一下是 0114 给听者加的 `Prepare`，0108 没有自己的。
 - **新脚本怎么让驱动知道：** 载入和复制都要设行为的类型，那里 0105 已经发 `Edited`，所以没有加新的通知。漏掉也不会错，只是编译落到它第一次执行的时候。
 - **状态在哪：** 驱动、缓存和实例都属于一个 `CkDriver`，一个 `CKContext` 一个，没有全局量，两个 context 之间什么都不共用。
 - **关着时的代价：** 每张图的执行多一次空指针判断和一次计数；在 285H 上整个脚本阶段多约 1% 到 2%，和噪声差不多大。
