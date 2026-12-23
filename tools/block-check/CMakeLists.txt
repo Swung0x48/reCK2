@@ -33,7 +33,7 @@ endforeach()
 add_executable(block-check)
 add_executable(block-check-wpo EXCLUDE_FROM_ALL ${units})
 foreach(program block-check block-check-wpo)
-    target_sources(${program} PRIVATE main.cpp world.cpp cases.cpp calls.cpp cost.cpp floor.cpp mouse.cpp
+    target_sources(${program} PRIVATE main.cpp world.cpp cases.cpp calls.cpp links.cpp cost.cpp floor.cpp mouse.cpp
         ${ENGINE}/BallanceMMOServer/sim/rasterizer_stub.cpp)
     target_include_directories(${program} PRIVATE ${ENGINE}/BallanceMMOServer
         ${ENGINE}/submodule/Ballanced/Source/Managers/ParameterOperations)

@@ -8,7 +8,7 @@
 // A link names memory of CK objects. Whoever makes it takes it away before
 // that memory moves or the wiring changes (unlink, call.hpp): patch 0105 says
 // when. One taken away while its block runs lives on until the call has
-// returned.
+// returned. In an engine that is class Links (links.hpp).
 
 #include <cstdint>
 #include <memory>
@@ -23,6 +23,7 @@ struct CKBlockLink {
     struct Copy {
         void* to = nullptr;
         std::uint32_t bytes = 0;
+        bool operator==(const Copy&) const = default;
     };
     // One parameter. data is null when only CK's own interface does it right:
     // no source, a source an operation computes, a buffer that changes size, a
@@ -32,6 +33,7 @@ struct CKBlockLink {
         std::uint32_t size = 0;
         std::uint32_t first = 0;  // outputs: copies[first, first + count)
         std::uint32_t count = 0;
+        bool operator==(const Operand&) const = default;
     };
 
     std::uint32_t inputs = 0, outputs = 0, locals = 0, in_ports = 0, out_ports = 0;
@@ -50,11 +52,15 @@ struct CKBlockLink {
 
 namespace reck2::blocks {
 
-// A link and what it points into.
+// A link, what it points into, and what it was read from.
 struct Link : CKBlockLink {
     std::vector<Operand> operands;
     std::vector<CKDWORD*> ports;
     std::vector<Copy> all_copies;
+    // The block, its ports and parameters, and everything on the way to a value
+    // (shared inputs, sources, destinations of destinations): the link is as it
+    // is because of these, whether it reaches their memory or leaves them to CK.
+    std::vector<CKObject*> objects;
 };
 
 // Reads the block's wiring. The block itself is left alone.
