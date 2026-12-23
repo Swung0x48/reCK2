@@ -916,7 +916,7 @@ int main() {
               });
 
     suite.run("a block that writes a sibling's state: the body is written out, the generic code goes on, and the next "
-              "Execute looks",
+              "Execute runs the body without a look",
               [](reck2::test::Suite& t) {
                   const Ran c = compare(
                       t,
@@ -935,7 +935,7 @@ int main() {
                           w.link(w.script, w.out(k), w.in(far), 1);  // fired after it was written out
                       },
                       4);
-                  RECK2_CHECK(t, c.generic.written_out == 1 && c.generic.looks == 2);
+                  RECK2_CHECK(t, c.generic.written_out == 1 && c.generic.looks == 1);
               });
 
     suite.run("a delay of 1 before and behind one of 3 in one frame, in a sub-graph whose parent goes on firing",
@@ -1192,7 +1192,112 @@ int main() {
                           };
                       },
                       5);
-                  RECK2_CHECK(t, once.generic.not_ready == 1 && once.generic.looks == 3);
+                  RECK2_CHECK(t, once.generic.not_ready == 1 && once.generic.looks == 2);
+              });
+
+    suite.run("something is left over for several Executes: they run the generic code and none of them looks; the "
+              "first one after it runs the body",
+              [](reck2::test::Suite& t) {
+                  // A runs in every frame; C comes behind it with a delay of 5.
+                  struct Toy {
+                      BehaviorId a, c;
+                      LinkId late;
+                  };
+                  const auto program = [](World& w) {
+                      Toy p;
+                      p.a = w.block(w.script, "A", 0, 1, [&w](BlockContext& ctx) {
+                          const std::int32_t ret = poll(ctx);
+                          ctx.activate_output(0, ++w.runs == 1);
+                          return ret;
+                      });
+                      p.c = w.block(w.script, "C", 0, 1, pass);
+                      w.link(w.script, w.in(w.script), w.in(p.a));
+                      p.late = w.link(w.script, w.out(p.a), w.in(p.c), 5);
+                      return p;
+                  };
+                  struct Case {
+                      const char* name;
+                      Build build;
+                      std::uint64_t looks, left_over;
+                  };
+                  const Case cases[] = {
+                      // The loop runs into the limit in frames 0 to 2; C stays on the stack.
+                      {"the stack and RESERVED0 after the loop limit",
+                       [](World& w) {
+                           w.interp.set_max_iterations(5);
+                           const BehaviorId a = w.block(w.script, "A", 0, 1, [&w](BlockContext& ctx) {
+                               const std::int32_t ret = poll(ctx);
+                               ctx.activate_output(0, ++w.runs < 12);
+                               return ret;
+                           });
+                           const BehaviorId b = w.block(w.script, "B", 0, 1, pass);
+                           w.link(w.script, w.in(w.script), w.in(a));
+                           w.link(w.script, w.in(w.script), w.in(w.block(w.script, "C", 0, 0, poll)));
+                           w.link(w.script, w.out(a), w.in(b));
+                           w.link(w.script, w.out(b), w.in(a));
+                       },
+                       1, 3},
+                      // C's output, until C runs in frame 5.
+                      {"a child's output somebody opened",
+                       [program](World& w) {
+                           const Toy p = program(w);
+                           w.before_frame = [&w, p](int f) {
+                               if (f == 2)
+                                   w.store.set_io(w.out(p.c), object_flags::IoActive);
+                           };
+                       },
+                       2, 4},
+                      // Moved away while it counts down.
+                      {"a link of another graph in the delayed list",
+                       [program](World& w) {
+                           const Toy p = program(w);
+                           const BehaviorId other = w.m.add_graph({}, "Other");
+                           const IoId start = w.m.add_input(other, "In");
+                           w.before_frame = [&w, p, other, start](int f) {
+                               if (f != 2)
+                                   return;
+                               remove_sub_behavior_link(w.m, w.script, p.late);
+                               set_link_start(w.m, p.late, start);
+                               add_sub_behavior_link(w.m, other, p.late);
+                           };
+                       },
+                       2, 3},
+                      // Its delay edited while it counts down.
+                      {"a link with a delay of 1 and a longer countdown",
+                       [program](World& w) {
+                           const Toy p = program(w);
+                           w.before_frame = [&w, p](int f) {
+                               if (f == 2)
+                                   set_link_delay(w.m, p.late, 1);
+                           };
+                       },
+                       2, 2},
+                  };
+                  for (const auto& c : cases) {
+                      const Ran ran = compare(t, c.build, 9);
+                      if (!RECK2_CHECK(t, ran.generic.looks == c.looks && ran.generic.not_ready == c.left_over))
+                          std::printf("  %s: %d looks, %d left over\n", c.name, static_cast<int>(ran.generic.looks),
+                                      static_cast<int>(ran.generic.not_ready));
+                  }
+              });
+
+    suite.run("the generic end of a graph stores where its sub-graph stands, which still owes the marks of its body",
+              [](reck2::test::Suite& t) {
+                  const Ran c = compare(
+                      t,
+                      [](World& w) {
+                          w.interp.set_max_iterations(5);
+                          const BehaviorId s = w.graph(w.script, "S");
+                          const BehaviorId u = w.block(s, "U", 0, 1, pass);
+                          w.link(s, w.in(s), w.in(u));
+                          w.link(s, w.out(u), w.out(s));
+                          const BehaviorId a = w.block(w.script, "A", 0, 1, pass);
+                          w.link(w.script, w.in(w.script), w.in(s));
+                          w.link(w.script, w.out(s), w.in(a));
+                          w.link(w.script, w.out(a), w.in(s));
+                      },
+                      3);
+                  RECK2_CHECK(t, c.generic.written_out == 1 && c.generic.looks == 2);
               });
 
     suite.run("whoever writes what a scheduler reads, or reads what a body owes, says so first", [](reck2::test::Suite& t) {

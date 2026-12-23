@@ -71,55 +71,55 @@ bool Executor::ready(const Instance& in, LinkedBody& linked) {
     Rest& rest = linked.rest;
     if (rest.start == Rest::Start::Look) {
         ++generic_.looks;
-        if (!look(in, linked, rest)) {
-            ++generic_.not_ready;
-            return false;
-        }
+        store_rest(in, linked);
+    } else if (check_ && rest.start == Rest::Start::Body) {
+        check_rest(in, linked, rest, None);
+    }
+    if (rest.start == Rest::Start::Generic) {
+        ++generic_.not_ready;
+        return false;
+    }
+    if (rest.written) {  // by whom is not known: any link of the graph can have one
         const std::uint32_t graph = in.compiled->code.procedures[linked.procedure].graph;
         for (const std::uint32_t l : in.compiled->source.behaviors[graph].links)
             in.records.links[l]->old_flags &= ~lf::TriggeredThisFrame;
-    } else {
-        if (check_)
-            check_rest(in, linked, rest, None);
-        if (rest.written)
-            mark(in, linked, false);
-        for (const std::uint32_t n : linked.walked)
-            in.records.links[linked.body->delays[n].link]->old_flags &= ~lf::TriggeredThisFrame;
     }
+    for (const std::uint32_t n : linked.walked)
+        in.records.links[linked.body->delays[n].link]->old_flags &= ~lf::TriggeredThisFrame;
     linked.walked.clear();
     std::fill(linked.fired.begin(), linked.fired.end(), 0);
     rest.written = false;
     return true;
 }
 
-// The marks of the arcs that fired, on or off.
-void Executor::mark(const Instance& in, const LinkedBody& linked, bool on) {
-    for (std::size_t w = 0; w < linked.fired.size(); ++w)
-        for (std::uint64_t bits = linked.fired[w]; bits != 0; bits &= bits - 1)
-            for (const std::uint32_t l : linked.body->arcs[w * 64 + static_cast<std::size_t>(std::countr_zero(bits))]) {
-                std::uint32_t& flags = in.records.links[l]->old_flags;
-                flags = on ? flags | lf::TriggeredThisFrame : flags & ~lf::TriggeredThisFrame;
-            }
+// Where a graph stands, from the store. The marks are not part of it: a graph
+// may still owe those of its last body.
+void Executor::store_rest(const Instance& in, LinkedBody& linked) {
+    linked.rest.start = look(in, linked, linked.rest) ? Rest::Start::Body : Rest::Start::Generic;
 }
 
-// The generic code runs this graph now: it takes back what marks there are,
-// and writes its child graphs' inputs.
-void Executor::generic_runs(Instance& in, LinkedBody& linked) {
-    const auto unknown = [](LinkedBody& b) {
-        if (b.rest.start == Rest::Start::Body)
-            b.rest.start = Rest::Start::Look;
+// The generic code of an outermost Execute has run this graph to its end. Its
+// child graphs too: it may have switched an input on after the child's own end.
+void Executor::generic_ends(Instance& in, LinkedBody& linked) {
+    if (in.shared || !linked.body)
+        return;
+    const auto store = [&](LinkedBody& b) {
+        if (!b.code.empty())
+            store_rest(in, b);
     };
-    unknown(linked);
-    linked.rest.written = true;
-    if (linked.body)
-        for (const std::uint32_t g : linked.body->graphs)
-            unknown(in.bodies[g]);
+    store(linked);
+    for (const std::uint32_t g : linked.body->graphs)
+        store(in.bodies[g]);
 }
 
+// The marks of the arcs that fired.
 void Executor::settle(const Instance& in, LinkedBody& linked) {
     if (linked.rest.written)
         return;
-    mark(in, linked, true);
+    for (std::size_t w = 0; w < linked.fired.size(); ++w)
+        for (std::uint64_t bits = linked.fired[w]; bits != 0; bits &= bits - 1)
+            for (const std::uint32_t l : linked.body->arcs[w * 64 + static_cast<std::size_t>(std::countr_zero(bits))])
+                in.records.links[l]->old_flags |= lf::TriggeredThisFrame;
     linked.rest.written = true;
 }
 
@@ -158,7 +158,6 @@ void Executor::write_out(Frame& f, std::size_t late_end) {
     f.next = f.child ? f.procedure->subs[f.child_number].after : f.procedure->loop;
     f.body = false;
     ++generic_.written_out;
-    generic_runs(*f.instance, *f.linked);
 }
 
 void Executor::forget(Instance& in) {
