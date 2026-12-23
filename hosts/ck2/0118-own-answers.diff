@@ -146,18 +146,16 @@ index 99b997c..3faacfb 100644
      return m_ClassID;
  }
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp b/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
-index 4b7ba2e..4101e21 100644
+index 4b7ba2e..b146b06 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
-@@ -50,8 +50,9 @@ void CKBehaviorLink::ScriptMoved() {
+@@ -50,8 +50,7 @@ void CKBehaviorLink::ScriptMoved() {
  }
  
  void CKBehaviorLink::ScriptRead() {
 -    if (m_InIO && m_InIO->m_OwnerBehavior)
 -        m_InIO->m_OwnerBehavior->ScriptRead();
-+    // Not CKBehavior::ScriptRead: a block that is being called does not know what is put off of the links behind it.
-+    if (m_InIO && m_InIO->m_OwnerBehavior && m_InIO->m_OwnerBehavior->m_ScriptWatcher)
-+        m_InIO->m_OwnerBehavior->m_ScriptWatcher->Read();
++    m_Context->ScriptRead(); // of every script: the behaviors at its ends may be destroyed, and it still points at them
  }
  
  CK_CLASSID CKBehaviorLink::GetClassID() {

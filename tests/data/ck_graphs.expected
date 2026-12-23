@@ -1487,3 +1487,104 @@ case activate-graph-without-flags
   links L1=0/0 L2=0/0t
   manager O
   scene S
+case execute-block-that-executes-its-root
+ frame 1
+  run B[0] A[0]
+  flags S=atel A=ael B=ael
+  links L1=0/0t L2=0/0t
+  manager O
+  scene S
+ frame 2
+  host B{ B[] S{ B[] A[] }0 }1
+  run B[] A[]
+  flags S=atel A=ael B=el
+  links L1=0/0 L2=0/0
+  manager O
+  scene S
+ frame 3
+  run A[]
+  flags S=atel A=ael B=l
+  links L1=0/0 L2=0/0
+  manager O
+  scene S
+ frame 4
+  run A[]
+  flags S=atel A=ael B=l
+  links L1=0/0 L2=0/0
+  manager O
+  scene S
+case block-resets-itself
+ frame 1
+  run A[0] B[0]
+  flags S=atel A=ael B=el
+  links L1=0/0t L2=0/0t
+  manager O
+  scene S
+ frame 2
+  run A[]
+  flags S=atel A=ael B=l
+  links L1=0/0 L2=0/0
+  manager O
+  scene S
+ frame 3
+  run A[] B[0]
+  flags S=atel A=ael B=el
+  links L1=0/0 L2=0/0t
+  manager O
+  scene S
+ frame 4
+  run A[] B[0]
+  flags S=atel A=ael B=el
+  links L1=0/0 L2=0/0t
+  manager O
+  scene S
+case block-resets-another
+ frame 1
+  run A[0] B[0] C[0]
+  flags S=atel A=ael B=ael C=el
+  links L1=0/0t L2=0/0t L3=0/0t
+  manager O
+  scene S
+ frame 2
+  run A[] B[] C[0]
+  flags S=atel A=ael B=ael C=el
+  links L1=0/0 L2=0/0 L3=0/0t
+  manager O
+  scene S
+ frame 3
+  run A[] B[] C[0]
+  flags S=atel A=ael B=ael C=el
+  links L1=0/0 L2=0/0 L3=0/0t
+  manager O
+  scene S
+ frame 4
+  run A[] B[] C[0]
+  flags S=atel A=ael B=ael C=el
+  links L1=0/0 L2=0/0 L3=0/0t
+  manager O
+  scene S
+ frame 5
+  run A[] B[] C[0]
+  flags S=atel A=ael B=ael C=el
+  links L1=0/0 L2=0/0 L3=0/0t
+  manager O
+  scene S
+case called-block-switched-by-another
+ frame 1
+  run A[0] T{ X[0] }0 C[0]
+  flags S=atel A=ael B=l C=el T=tel X=el
+  links L1=0/0t L2=0/0 L3=0/0t L4=0/0t
+  manager O
+  scene S
+ frame 2
+  run A[] T{ X[0] }0 B[0]
+  flags S=atel A=ael B=el C=l T=tel X=el
+  links L1=0/0 L2=0/0t L3=0/0 L4=0/0t
+  manager O
+  scene S
+ frame 3
+  run A[] T{ }0
+  flags S=atel A=ael B=l C=l T=tel X=l
+  links L1=0/0 L2=0/0 L3=0/0 L4=0/0
+  manager O
+  scene S

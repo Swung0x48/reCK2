@@ -873,3 +873,49 @@ link L2 G>B 0
 before 2 | add G S; on G.in0; activate G
 before 3 | on G.in0; activate G
 frames 4
+
+# ---- What a block does to itself, and who else writes meanwhile
+
+# The host runs B alone; B runs the script around it, where B goes on once more, and then B itself is done.
+case execute-block-that-executes-its-root
+script S
+block A S | again
+block B S | @1 again; @2 exec S; @3 again
+link L1 S>A 0
+link L2 S>B 0
+before 2 | exec B
+frames 4
+
+case block-resets-itself
+script S
+block A S | out 0; @2 activate A reset; again
+block B S
+link L1 S>A 0
+link L2 A>B 0
+frames 4
+
+case block-resets-another
+script S
+block A S prio=1 | again; @2 activate B reset; @3 activate B
+block B S | out 0; again
+block C S
+link L1 S>A 0
+link L2 S>B 0
+link L3 B>C 0
+frames 5
+
+# X, in another script that A executes, switches A's own ports.
+case called-block-switched-by-another
+script S prio=1
+block A S outs=2 | exec T; again
+block B S
+block C S
+script T idle
+block X T | on A.out1; @2 on A.out0; @2 off A.out1
+link L1 S>A 0
+link L2 A.0>B 0
+link L3 A.1>C 0
+link L4 T>X 0
+before 1 | on T.in0
+before 2 | on T.in0
+frames 3
