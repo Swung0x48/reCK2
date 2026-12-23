@@ -292,7 +292,7 @@ python hosts/tools/notify_census.py RUNS --script Gameplay_Ingame
 
 ### 0114 block-kernels：执行图的时候调核函数
 
-有核函数的积木块（28 种，积木块自己的源码另编一遍），CK2 执行图时调核函数，不调块自己的函数。结果一样，只是读写参数不经 CK 的接口。规则在 [`docs/spec/block-table.md`](../docs/spec/block-table.md) 第 3 节，数和证明在 [`docs/measurements/script-kernels-ck.md`](../docs/measurements/script-kernels-ck.md)。
+有核函数的积木块（34 种，积木块自己的源码另编一遍），CK2 执行图时调核函数，不调块自己的函数。结果一样，只是读写参数不经 CK 的接口。规则在 [`docs/spec/block-table.md`](../docs/spec/block-table.md) 第 3 节，数和证明在 [`docs/measurements/script-kernels-ck.md`](../docs/measurements/script-kernels-ck.md)。
 
 - **开关：** 播放器的 `--kernels`，**默认关**：设为默认的条件（没有一个脚本慢 1% 以上）还不成立，差在哪见量数那一页。`--no-kernels` 是明说不用。对照和计时的脚本要写明用哪一种，不要靠默认。不能和 2002 年的物理、`--script-notify-stats` 一起用。
 - **检查：** `--kernels-check N`（只用于 `--batch`）每 N 帧把每个块的地址表重算一遍来比，并数核函数答了几次；结束时把不一致的个数写到标准错误。用核函数的每一次都另写一行：挂了几个块，几次因为输入没有来源而不挂。
