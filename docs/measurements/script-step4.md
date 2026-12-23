@@ -2,7 +2,7 @@
 
 计划在 [`script-goal.md`](../impl/script-goal.md) 第 4、5 步；规则在 [`lean-code.md`](../spec/lean-code.md) §8、§12；补丁是 [`hosts/README.md`](../../hosts/README.md) 的 `ck2/0118` 和 `tas-studio/0012`。播放器的 `--lean` 以前在 CK2 里只跑通用精简码，现在和轨迹重放一样跑图体。**`--lean` 仍然默认关。**
 
-都是实测。三个数并列时依次是 SR01 / HS01 / HS12，单位毫秒，是整份 TAS（20590 / 25375 / 65246 个 tick）的合计。
+都是实测，用的核函数是小块的那 28 种，后来的四种大块、Timer 和 Set Position 不在里面。三个数并列时依次是 SR01 / HS01 / HS12，单位毫秒，是整份 TAS（20590 / 25375 / 65246 个 tick）的合计。
 
 ## 结论
 
