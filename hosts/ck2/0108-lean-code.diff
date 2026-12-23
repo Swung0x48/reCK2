@@ -14,17 +14,17 @@ index d567eeb..f6912b7 100644
      # TT_Toolbox time manager. The game's rand() and srand() calls are renamed to the host's generator, whose state a
      # savestate carries (sim/studio_rand.h, forced into the engine and building-block libraries; the generator is the
 diff --git a/submodule/Ballanced/Source/CK2/include/CKBehavior.h b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
-index 4eee3c9..86b2c91 100644
+index 4eee3c9..a55d3c2 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKBehavior.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
-@@ -161,6 +161,7 @@ See also: CKBeObject, CKScene, CKParameterOut, CKParameterIn, CKBehaviorLink, CK
- class CKBehavior : public CKSceneObject
- {
-     friend class BtsCkAccess;   // Ballance TAS Studio: savestates read and write the run-time members
+@@ -172,6 +172,7 @@ class CKBehavior : public CKSceneObject
+     friend class CKBehaviorLink;
+     friend class CKBehaviorIO;
+     friend class CKDebugContext;
 +    friend struct CKGraphAccess;   // whoever runs graphs in CK2's place (CKGraphExecutor.h)
-     friend class CKBehaviorManager;
-     friend class CKBeObject;
-     friend class CKFile;
+ 
+ public:
+     //----------------------------------------------------------------
 @@ -446,6 +447,14 @@ protected:
      void CheckBehaviorActivity();
      int ExecuteFunction();
@@ -41,29 +41,29 @@ index 4eee3c9..86b2c91 100644
  
      static int BehaviorPrioritySort(CKObject *o1, CKObject *o2);
 diff --git a/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h b/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
-index 8b1f454..15d568e 100644
+index 8b1f454..a7155f2 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
-@@ -22,6 +22,7 @@ See also: CKBehavior
- class CKBehaviorIO : public CKObject
- {
+@@ -24,6 +24,7 @@ class CKBehaviorIO : public CKObject
      friend class BtsCkAccess;   // Ballance TAS Studio: savestates read and write the run-time members
-+    friend struct CKGraphAccess;   // whoever runs graphs in CK2's place (CKGraphExecutor.h)
      friend class CKBehavior;
      friend class CKBehaviorLink;
++    friend struct CKGraphAccess;   // whoever runs graphs in CK2's place (CKGraphExecutor.h)
  
+ public:
+     /*************************************************
 diff --git a/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h b/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
-index f58b444..0a2fb03 100644
+index f58b444..385a762 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
-@@ -38,6 +38,7 @@ See also: CKBehavior,CKBehaviorIO
- class CKBehaviorLink : public CKObject
- {
+@@ -40,6 +40,7 @@ class CKBehaviorLink : public CKObject
      friend class BtsCkAccess;   // Ballance TAS Studio: savestates read and write the run-time members
-+    friend struct CKGraphAccess;   // whoever runs graphs in CK2's place (CKGraphExecutor.h)
      friend class CKBehavior;
      friend class CKBehaviorIO;
++    friend struct CKGraphAccess;   // whoever runs graphs in CK2's place (CKGraphExecutor.h)
  
+ public:
+     //-------------------------------------------------------
 diff --git a/submodule/Ballanced/Source/CK2/include/CKContext.h b/submodule/Ballanced/Source/CK2/include/CKContext.h
 index 1b61361..7d7e6dc 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKContext.h
