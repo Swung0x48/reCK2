@@ -16,15 +16,10 @@
 #include <unordered_map>
 #include <vector>
 
-// What the host knows about the blocks and types of its game.
-struct CKScriptImageRules {
-    bool (*Plain)(CKParameter *);        // the bytes are the value; asked again when the type changes
-    bool (*DisplayOnly)(CKBehavior *);   // only the picture or the sound depends on the block's parameters; may be null
-};
-
 class CKScriptImage final : public CKScriptListener {
 public:
-    CKScriptImage(CKContext *context, const CKScriptImageRules &rules);
+    // plain: whether the bytes of a parameter are its value, which the host knows; asked for every layout.
+    CKScriptImage(CKContext *context, bool (*plain)(CKParameter *));
     ~CKScriptImage();
     CKScriptImage(const CKScriptImage &) = delete;
     CKScriptImage &operator=(const CKScriptImage &) = delete;
@@ -37,10 +32,11 @@ public:
     int Relaid() const { return m_Relaid; }
 
     void Save(reck2::image::Saved &out);
-    // Whether the copy was made of these scripts, with the same wiring. If not, `why` names one that differs.
+    // Whether the copy was made of these scripts, with the same wiring and functions. If not, `why` names one that
+    // differs.
     bool Accepts(const reck2::image::Saved &saved, std::string &why);
-    // Writes back what differs, and says so through CK2's messages. Refuses what Accepts refuses, with nothing written;
-    // it can also stop half way, when a value without a script or a waiting link is gone.
+    // Writes back what differs, and says so through CK2's messages. False, with nothing written: what Accepts refuses,
+    // or a value without a script that the copy holds is gone.
     bool Restore(const reck2::image::Saved &saved, std::string &why);
 
     const std::shared_ptr<const reck2::image::Layout> &Layout() const { return m_Layout; }
@@ -70,11 +66,17 @@ private:
     }
     void MakeLayout();
     void ReadItem(uint32_t item);
-    bool WriteItem(uint32_t item, std::span<const uint8_t> bytes);
+    // An item to write, by its place in the live layout.
+    struct Change {
+        uint32_t Item;
+        std::span<const uint8_t> Bytes;
+    };
+    bool FindChanges(const reck2::image::Saved &saved, std::vector<Change> &out, std::string &why) const;
+    void WriteItem(const Change &change);
     int ObjectCount() const;
 
     CKContext *m_Context;
-    CKScriptImageRules m_Rules;
+    bool (*m_Plain)(CKParameter *);
     std::shared_ptr<const reck2::image::Layout> m_Layout;
     std::vector<uint8_t> m_Block;
     std::vector<CKObject *> m_Objects;      // by item

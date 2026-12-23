@@ -44,9 +44,9 @@ void Layout::begin(std::uint32_t root, std::uint64_t identity) {
     segments_.push_back({root, static_cast<std::uint32_t>(items_.size()), identity});
 }
 
-void Layout::add(ItemKind kind, std::uint32_t object, std::size_t capacity, bool display_only) {
+void Layout::add(ItemKind kind, std::uint32_t object, std::size_t capacity) {
     const auto rounded = static_cast<std::uint32_t>((capacity + 3) & ~std::size_t{3});
-    items_.push_back({object, static_cast<std::uint32_t>(bytes_), rounded, kind, display_only});
+    items_.push_back({object, static_cast<std::uint32_t>(bytes_), rounded, kind});
     bytes_ += kSizeWord + rounded;
 }
 
@@ -85,7 +85,7 @@ std::shared_ptr<const Layout> Layout::read(std::span<const std::uint8_t> in) {
             if (items[item].kind > ItemKind::Value) {
                 return nullptr;
             }
-            layout->add(items[item].kind, items[item].object, items[item].capacity, items[item].display_only);
+            layout->add(items[item].kind, items[item].object, items[item].capacity);
         }
     }
     return layout->items_ == items ? layout : nullptr;
@@ -144,7 +144,7 @@ void differing_items(const Layout& layout, std::span<const std::uint8_t> a, std:
     }
 }
 
-std::optional<Item> first_difference(const Saved& a, const Saved& b, Compare what) {
+std::optional<Item> first_difference(const Saved& a, const Saved& b) {
     const std::vector<Item>&x = a.layout->items(), &y = b.layout->items();
     const bool same_layout = a.layout == b.layout || *a.layout == *b.layout;
     if (same_layout && a.block == b.block) {
@@ -156,9 +156,6 @@ std::optional<Item> first_difference(const Saved& a, const Saved& b, Compare wha
         }
         if (x[i].object != y[i].object || x[i].kind != y[i].kind) {
             return x[i];
-        }
-        if (what == Compare::WithoutDisplay && x[i].display_only) {
-            continue;
         }
         const auto p = value(x[i], a.block), q = value(y[i], b.block);
         if (!std::ranges::equal(p, q)) {

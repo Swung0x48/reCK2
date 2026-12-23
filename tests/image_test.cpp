@@ -12,8 +12,8 @@ using Bytes = std::vector<std::uint8_t>;
 
 namespace {
 
-// Script 10 with a behavior, its waiting links and two values, the second only for the picture; script 20 with one
-// value of `room` bytes; the value 5 without a script.
+// Script 10 with a behavior, its waiting links and two values; script 20 with one value of `room` bytes;
+// the value 5 without a script.
 std::shared_ptr<const Layout> make_layout(std::uint64_t identity, std::size_t room) {
     auto l = std::make_shared<Layout>();
     l->begin(0, 0);
@@ -22,7 +22,7 @@ std::shared_ptr<const Layout> make_layout(std::uint64_t identity, std::size_t ro
     l->add(ItemKind::Behavior, 10, 8);
     l->add(ItemKind::Delayed, 10, 16);
     l->add(ItemKind::Value, 11, 3);
-    l->add(ItemKind::Value, 12, 4, true);
+    l->add(ItemKind::Value, 12, 4);
     l->begin(20, 7);
     l->add(ItemKind::Value, 21, room);
     return l;
@@ -60,14 +60,6 @@ int main() {
         std::vector<std::uint32_t> items;
         differing_items(*a.layout, a.block, b.block, items);
         RECK2_CHECK(t, (items == std::vector<std::uint32_t>{0, 3, 5}));
-    });
-
-    suite.run("what is only for the picture can be left out", [](reck2::test::Suite& t) {
-        const Saved a = make_saved(make_layout(1, 8));
-        Saved b = a;
-        set(b, 4, {0});
-        RECK2_CHECK(t, first_difference(a, b)->object == 12);
-        RECK2_CHECK(t, !first_difference(a, b, Compare::WithoutDisplay));
     });
 
     suite.run("copies with other room compare by their values", [](reck2::test::Suite& t) {

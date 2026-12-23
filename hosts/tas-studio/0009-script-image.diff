@@ -1,5 +1,5 @@
 diff --git a/engine/host/studio_ck_state.cpp b/engine/host/studio_ck_state.cpp
-index b467e10..27670ac 100644
+index b467e10..c790116 100644
 --- a/engine/host/studio_ck_state.cpp
 +++ b/engine/host/studio_ck_state.cpp
 @@ -24,10 +24,12 @@
@@ -441,20 +441,13 @@ index b467e10..27670ac 100644
      for (int p = 0; p < CK_PART_COUNT; ++p) {
          if (!ck_part_compared(p) || o.omits(p) || a.parts[p] == b.parts[p]) continue;
          size_t at = 0;
-@@ -3476,4 +3531,176 @@ std::string compare_parts(const ck_state &a, const ck_state &b, const ck_options
+@@ -3476,4 +3531,169 @@ std::string compare_parts(const ck_state &a, const ck_state &b, const ck_options
  }
  }  // namespace
  
 +// ------------------------------------------------------------------------------------------------- --script-image
 +
 +namespace {
-+// The picture-only blocks, as --unwatched has chosen them: a stand-in runs in place of the prototype's function.
-+bool runs_stand_in(CKBehavior *b) {
-+    if (!b->IsUsingFunction()) return false;
-+    CKBehaviorPrototype *p = CKGetPrototypeFromGuid(b->GetPrototypeGuid());
-+    return p && p->GetFunction() != b->GetFunction();
-+}
-+
 +double since(std::chrono::steady_clock::time_point &t) {
 +    const auto now = std::chrono::steady_clock::now();
 +    const double ms = std::chrono::duration<double, std::milli>(now - t).count();
@@ -566,7 +559,7 @@ index b467e10..27670ac 100644
 +    return "";
 +}
 +
-+script_source::script_source(CKContext *ctx) : image(ctx, {plain_value, runs_stand_in}), ctx_(ctx) {}
++script_source::script_source(CKContext *ctx) : image(ctx, plain_value), ctx_(ctx) {}
 +script_source::~script_source() = default;
 +
 +// The tick's scripts saved both ways, compared with the last tick's, and written back to the last tick's and forward
@@ -857,7 +850,7 @@ index 5eff5fa..4d1fedf 100644
      bool activity_log = false;  // --activity-log
  };
 diff --git a/engine/host/studio_snapshot.cpp b/engine/host/studio_snapshot.cpp
-index a63c4ad..af78180 100644
+index a63c4ad..f24c99f 100644
 --- a/engine/host/studio_snapshot.cpp
 +++ b/engine/host/studio_snapshot.cpp
 @@ -473,6 +473,7 @@ bool engine_states::capture_now(int64_t frame, std::string &error) {
@@ -885,42 +878,57 @@ index a63c4ad..af78180 100644
      // physics
      s.handle_blocks = handle_blocks(ctx_);
      s.forces.clear();
-@@ -853,6 +855,34 @@ std::string engine_states::compare(const state &a, const state &b, const ck_opti
+@@ -853,6 +855,49 @@ std::string engine_states::compare(const state &a, const state &b, const ck_opti
      return "";
  }
  
-+// Part of the test "tamper" with --script-image: an input of a script put on another source and back, with CK's own
-+// calls. The state is refused in between, because of that script, and accepted again.
++// Part of the test "tamper" with --script-image: an input of a block, a block's target input and a block's function each
++// changed and put back, with CK's own calls. The state is refused in between, because of that script, and accepted again.
 +void engine_states::rewire_check(const ck_state &ck, bool ahead) {
-+    const XObjectPointerArray &ins = ctx_->GetObjectListByType(CKCID_PARAMETERIN, TRUE);
-+    CKParameterIn *in = nullptr;
-+    CKParameter *was = nullptr, *other = nullptr;
-+    for (int i = 0; i < ins.Size() && !other; ++i) {
-+        in = static_cast<CKParameterIn *>(ins[i]);
++    enum { INPUT, TARGET, FUNCTION, KINDS };
++    const char *const names[KINDS] = {"an input", "the target input", "the function"};
++    bool done[KINDS] = {};
++    auto look = [&](int kind, CKBehavior *block, auto &&change, auto &&put_back) {
++        std::string first, second;
++        ck_plan plan;
++        change();
++        const bool changed = BtsCkAccess::check(ctx_, ck, plan, first, scripts_, ahead);
++        put_back();
++        const bool back = BtsCkAccess::check(ctx_, ck, plan, second, scripts_, ahead);
++        std::printf("snapshot test: change %s of %s: %s (%s); put back: %s (%s)\n", names[kind],
++                    block->GetName() ? block->GetName() : "?", changed ? "NOT REFUSED" : "refused", first.c_str(),
++                    back ? "accepted" : "REFUSED", second.c_str());
++        done[kind] = true;
++    };
++    const XObjectPointerArray ins = ctx_->GetObjectListByType(CKCID_PARAMETERIN, TRUE);
++    const XObjectPointerArray sources = ctx_->GetObjectListByType(CKCID_PARAMETER, TRUE);
++    for (int i = 0; i < ins.Size(); ++i) {
++        auto *in = static_cast<CKParameterIn *>(ins[i]);
 +        CKBehavior *block = CKBehavior::Cast(in->GetOwner());
-+        was = in->GetSharedSource() ? nullptr : in->GetDirectSource();
-+        for (int k = 0; was && block && k < block->GetOutputParameterCount() && !other; ++k)
-+            if (CKParameterOut *o = block->GetOutputParameter(k); o != was && o->GetGUID() == was->GetGUID()) other = o;
++        CKParameter *was = in->GetSharedSource() ? nullptr : in->GetDirectSource();
++        const int kind = block && block->GetTargetParameter() == in ? TARGET : INPUT;
++        if (!block || !was || done[kind]) continue;
++        for (int k = 0; k < sources.Size() && !done[kind]; ++k)
++            if (auto *other = static_cast<CKParameter *>(sources[k]); other != was && other->GetGUID() == was->GetGUID())
++                look(kind, block, [&] { in->SetDirectSource(other); }, [&] { in->SetDirectSource(was); });
 +    }
-+    if (!other) {
-+        std::printf("snapshot test: rewire: NO INPUT FOUND\n");
-+        return;
++    const XObjectPointerArray blocks = ctx_->GetObjectListByType(CKCID_BEHAVIOR, TRUE);
++    CKBehavior *one = nullptr;
++    for (int i = 0; i < blocks.Size() && !done[FUNCTION]; ++i) {
++        auto *b = static_cast<CKBehavior *>(blocks[i]);
++        if (!b->GetFunction()) continue;
++        if (!one) one = b;
++        if (const CKBEHAVIORFCT was = one->GetFunction(); b->GetFunction() != was)
++            look(FUNCTION, one, [&] { one->SetFunction(b->GetFunction()); }, [&] { one->SetFunction(was); });
 +    }
-+    std::string first, second;
-+    ck_plan plan;
-+    in->SetDirectSource(other);
-+    const bool swapped = BtsCkAccess::check(ctx_, ck, plan, first, scripts_, ahead);
-+    in->SetDirectSource(was);
-+    const bool back = BtsCkAccess::check(ctx_, ck, plan, second, scripts_, ahead);
-+    std::printf("snapshot test: rewire an input of %s: %s (%s); put back: %s (%s)\n",
-+                in->GetOwner()->GetName() ? in->GetOwner()->GetName() : "?", swapped ? "NOT REFUSED" : "refused", first.c_str(),
-+                back ? "accepted" : "REFUSED", second.c_str());
++    for (int k = 0; k < KINDS; ++k)
++        if (!done[k]) std::printf("snapshot test: change %s: NO CASE FOUND\n", names[k]);
 +}
 +
  // Test (config::test "tamper"): the check of a state with one stored field altered at a time, each of the five
  // conditions the check refuses before anything changes although only the apply could see them before (the message
  // type count, a behaviour's inputs, a 3D entity's parent made its own, its current mesh, its scene-graph node). Each
-@@ -898,18 +928,20 @@ void engine_states::tamper_check(const state &s) {
+@@ -898,18 +943,20 @@ void engine_states::tamper_check(const state &s) {
      }
      const bool ahead = s.ticks > BtsHostAccess::ticks(engine_);
      for (const alteration &a : alterations) {
@@ -942,7 +950,7 @@ index a63c4ad..af78180 100644
      if (!capture(after, s.frame, e)) {
          std::printf("snapshot test: tamper: the capture after failed: %s\n", e.c_str());
          return;
-@@ -992,7 +1024,7 @@ restore_info engine_states::restore_state(state &s, restore_info out) {
+@@ -992,7 +1039,7 @@ restore_info engine_states::restore_state(state &s, restore_info out) {
              if (!BtsCkAccess::make_unborn(ctx_, s.ck, unborn, out.reason)) return refuse();
          }
      }
@@ -951,7 +959,7 @@ index a63c4ad..af78180 100644
      bmmo::physics::physics_direct pd(phys_);
      std::set<std::string> then(s.bodies.begin(), s.bodies.end()), now;
      for (const auto &b : pd.list_bodies()) now.insert(b.name);
-@@ -1180,7 +1212,7 @@ restore_info engine_states::restore_state(state &s, restore_info out) {
+@@ -1180,7 +1227,7 @@ restore_info engine_states::restore_state(state &s, restore_info out) {
          ++out.surfaces_made;
      }
      BtsCkAccess::destroy_born(ctx_, plan);                             // T3
@@ -960,7 +968,7 @@ index a63c4ad..af78180 100644
      for (auto &[n, b] : revive) {                                      // P1
          auto *ent = static_cast<CK3dEntity *>(
              ctx_->GetObjectByNameAndParentClass(const_cast<CKSTRING>(n.c_str()), CKCID_3DENTITY, nullptr));
-@@ -1259,7 +1291,7 @@ restore_info engine_states::restore_state(state &s, restore_info out) {
+@@ -1259,7 +1306,7 @@ restore_info engine_states::restore_state(state &s, restore_info out) {
      next_mark_ = s.next_mark;
      lifetime_ = s.lifetimes;
      if (s.foreign) *births_ = s.birth_log;   // the engine's log is the restored world's from here on
@@ -969,7 +977,7 @@ index a63c4ad..af78180 100644
      if (!host_.load(s.host, e)) return lose(e);                       // H1
      *rand_state_ = s.rand_state;                                       // H2
      BtsHostAccess::ticks(engine_) = s.ticks;
-@@ -1276,7 +1308,7 @@ restore_info engine_states::restore_state(state &s, restore_info out) {
+@@ -1276,7 +1323,7 @@ restore_info engine_states::restore_state(state &s, restore_info out) {
          b.position[0] = std::nextafter(b.position[0], 1e300);
          if (!pd.set_body_state(ball.c_str(), b.position, b.rotation, b.linear, b.angular,
                                 bmmo::physics::wake_mode::keep, false, e) ||
@@ -978,7 +986,7 @@ index a63c4ad..af78180 100644
              !bmmo::physics::get_savestate(phys_, s.blob, e, nullptr))
              return lose("--ss-corrupt: " + e);
      }
-@@ -1417,6 +1449,11 @@ void put_state(sput &w, const state &s, uint64_t base_hash) {
+@@ -1417,6 +1464,11 @@ void put_state(sput &w, const state &s, uint64_t base_hash) {
      w.pod(s.ck.object_count);
      w.vec(s.ck.object_diff);
      for (int p = 0; p < CK_PART_COUNT; ++p) w.buf(s.ck.parts[p]);
@@ -990,7 +998,7 @@ index a63c4ad..af78180 100644
      w.str(s.ck.unrestorable);
      w.pod(static_cast<uint64_t>(s.ck.names.size()));
      for (auto &[id, n] : s.ck.names) w.pod(id), w.str(n);
-@@ -1455,6 +1492,11 @@ bool get_state(sget &r, state &s, uint64_t &base_hash) {
+@@ -1455,6 +1507,11 @@ bool get_state(sget &r, state &s, uint64_t &base_hash) {
      s.ck.object_count = r.pod<int32_t>();
      s.ck.object_diff = r.vec<std::pair<uint32_t, uint64_t>>();
      for (int p = 0; p < CK_PART_COUNT; ++p) s.ck.parts[p] = r.buf();

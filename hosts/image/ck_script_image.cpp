@@ -95,15 +95,11 @@ public:
             l->m_OldFlags = Take<CKDWORD>(in);
         }
     }
-    static bool WriteWaiting(CKBehavior *b, std::span<const uint8_t> in) {
+    // The links exist: they are part of the structure, which is the state's.
+    static void WriteWaiting(CKBehavior *b, std::span<const uint8_t> in) {
         b->ScriptMoved();
         b->m_GraphData->m_Links.Resize(0);
-        while (!in.empty()) {
-            CKObject *link = b->GetCKContext()->GetObject(Take<uint32_t>(in));
-            if (!link) return false;
-            b->m_GraphData->m_Links.PushBack(link);
-        }
-        return true;
+        while (!in.empty()) b->m_GraphData->m_Links.PushBack(b->GetCKContext()->GetObject(Take<uint32_t>(in)));
     }
 
     static std::span<const uint8_t> Value(CKParameter *p) {
@@ -111,7 +107,13 @@ public:
     }
     // Into the parameter itself: SetValue of an output would write its destinations too.
     static void WriteValue(CKParameter *p, std::span<const uint8_t> in) {
-        if (in.empty()) return;
+        if (in.empty()) {   // SetValue cannot take a value away
+            if (CKScriptListener *listener = p->GetCKContext()->GetScriptListener()) listener->Relocated(p);
+            p->ScriptWritten();
+            delete[] p->m_Buffer;
+            p->m_Buffer = nullptr, p->m_Size = 0;
+            return;
+        }
         if (!p->m_Buffer || static_cast<size_t>(p->m_Size) != in.size()) {
             p->CKParameter::SetValue(in.data(), static_cast<int>(in.size()));
             return;
@@ -125,7 +127,7 @@ public:
         h.Add(b), h.Add(b->GetParent()), h.Add(b->GetOwner()), h.Add(b->GetPrototypeGuid());
         h.Add(static_cast<uint32_t>(b->GetVersion())), h.Add(static_cast<uint32_t>(b->GetPriority()));
         h.Add(static_cast<uint32_t>(b->IsUsingFunction())), h.Add(static_cast<uint32_t>(b->m_CompatibleClassID));
-        h.Add(b->m_InputTargetParam);
+        AddFunction(b, h), AddInput(b->GetTargetParameter(), h);
         for (const XSObjectPointerArray *ports : {&b->m_InputArray, &b->m_OutputArray}) {
             h.Add(static_cast<uint32_t>(ports->Size()));
             for (int k = 0; k < ports->Size(); ++k) {
@@ -158,6 +160,14 @@ public:
     }
 
 private:
+    // How far the block's function is from its prototype's own: 0 unless somebody replaced it. The address itself is
+    // another one in the next process; the distance is not, as long as both are in one module.
+    static void AddFunction(CKBehavior *b, Hash &h) {
+        if (!b->IsUsingFunction()) return;
+        CKBehaviorPrototype *own = CKGetPrototypeFromGuid(b->GetPrototypeGuid());
+        const auto address = [](CKBEHAVIORFCT f) { return reinterpret_cast<uintptr_t>(f); };
+        h.Add(static_cast<uint32_t>(address(b->GetFunction()) - address(own ? own->GetFunction() : nullptr)));
+    }
     static void AddValue(CKParameter *p, Hash &h) {
         h.Add(p);
         if (p) h.Add(p->GetGUID());
@@ -176,7 +186,7 @@ private:
 
 using Access = CKScriptImageAccess;
 
-CKScriptImage::CKScriptImage(CKContext *context, const CKScriptImageRules &rules) : m_Context(context), m_Rules(rules) {
+CKScriptImage::CKScriptImage(CKContext *context, bool (*plain)(CKParameter *)) : m_Context(context), m_Plain(plain) {
     m_Context->SetScriptListener(this);
 }
 
@@ -218,7 +228,7 @@ void CKScriptImage::MakeLayout() {
     const XObjectPointerArray &parameters = m_Context->GetObjectListByType(CKCID_PARAMETER, TRUE);
     for (int i = 0; i < parameters.Size(); ++i) {
         auto *p = static_cast<CKParameter *>(parameters[i]);
-        if (m_Rules.Plain(p)) entries.push_back({RootOf(BehaviorOf(p)), IdOf(p), p, false});
+        if (m_Plain(p)) entries.push_back({RootOf(BehaviorOf(p)), IdOf(p), p, false});
     }
     std::sort(entries.begin(), entries.end(),
               [](const Entry &a, const Entry &b) { return a.Root != b.Root ? a.Root < b.Root : a.Id < b.Id; });
@@ -256,9 +266,7 @@ void CKScriptImage::MakeLayout() {
                 }
             } else {
                 auto *p = static_cast<CKParameter *>(e.Object);
-                CKBehavior *b = BehaviorOf(p);
-                layout->add(ItemKind::Value, e.Id, room(e.Id, Access::Value(p).size()),
-                            b && m_Rules.DisplayOnly && m_Rules.DisplayOnly(b));
+                layout->add(ItemKind::Value, e.Id, room(e.Id, Access::Value(p).size()));
                 if (e.Id < m_ItemOfId.size()) m_ItemOfId[e.Id] = item;
             }
         }
@@ -335,24 +343,12 @@ bool CKScriptImage::Accepts(const Saved &saved, std::string &why) {
     return false;
 }
 
-bool CKScriptImage::WriteItem(uint32_t item, std::span<const uint8_t> bytes) {
-    CKObject *o = m_Objects[item];
-    switch (m_Layout->items()[item].kind) {
-        case ItemKind::Behavior: Access::Write(static_cast<CKBehavior *>(o), bytes); break;
-        case ItemKind::Delayed: return Access::WriteWaiting(static_cast<CKBehavior *>(o), bytes);
-        case ItemKind::Value: Access::WriteValue(static_cast<CKParameter *>(o), bytes); break;
-    }
-    return true;
-}
-
-bool CKScriptImage::Restore(const Saved &saved, std::string &why) {
-    if (!Accepts(saved, why)) return false;
-    std::vector<uint32_t> differing;
+bool CKScriptImage::FindChanges(const Saved &saved, std::vector<Change> &out, std::string &why) const {
     const std::vector<Item> &live = m_Layout->items(), &old = saved.layout->items();
     if (saved.layout == m_Layout || *saved.layout == *m_Layout) {
+        std::vector<uint32_t> differing;
         reck2::image::differing_items(*m_Layout, saved.block, m_Block, differing);
-        for (const uint32_t i : differing)
-            if (!WriteItem(i, reck2::image::value(live[i], saved.block))) return why = "a waiting link of the state is gone", false;
+        for (const uint32_t i : differing) out.push_back({i, reck2::image::value(live[i], saved.block)});
         return true;
     }
     // Same scripts, other room for the values, or values without a script that came or went: item by item. Both are in
@@ -374,8 +370,23 @@ bool CKScriptImage::Restore(const Saved &saved, std::string &why) {
             return false;
         }
         const auto now = reck2::image::value(live[i], m_Block), then = reck2::image::value(old[k], saved.block);
-        if (std::ranges::equal(now, then)) continue;
-        if (!WriteItem(static_cast<uint32_t>(i), then)) return why = "a waiting link of the state is gone", false;
+        if (!std::ranges::equal(now, then)) out.push_back({static_cast<uint32_t>(i), then});
     }
+    return true;
+}
+
+void CKScriptImage::WriteItem(const Change &change) {
+    CKObject *o = m_Objects[change.Item];
+    switch (m_Layout->items()[change.Item].kind) {
+        case ItemKind::Behavior: Access::Write(static_cast<CKBehavior *>(o), change.Bytes); break;
+        case ItemKind::Delayed: Access::WriteWaiting(static_cast<CKBehavior *>(o), change.Bytes); break;
+        case ItemKind::Value: Access::WriteValue(static_cast<CKParameter *>(o), change.Bytes); break;
+    }
+}
+
+bool CKScriptImage::Restore(const Saved &saved, std::string &why) {
+    std::vector<Change> changes;
+    if (!Accepts(saved, why) || !FindChanges(saved, changes, why)) return false;
+    for (const Change &change : changes) WriteItem(change);
     return true;
 }

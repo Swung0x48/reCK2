@@ -24,8 +24,7 @@ struct Item {
     std::uint32_t offset = 0;    // of the slot
     std::uint32_t capacity = 0;  // a multiple of 4
     ItemKind kind = ItemKind::Value;
-    bool display_only = false;  // nothing but the picture or the sound depends on it
-    std::uint16_t reserved = 0;
+    std::uint8_t reserved[3] = {};
 
     bool operator==(const Item&) const = default;
 };
@@ -43,7 +42,7 @@ class Layout {
 public:
     // Starts the segment the following items go to. Roots come in ascending order.
     void begin(std::uint32_t root, std::uint64_t identity);
-    void add(ItemKind kind, std::uint32_t object, std::size_t capacity, bool display_only = false);
+    void add(ItemKind kind, std::uint32_t object, std::size_t capacity);
 
     [[nodiscard]] const std::vector<Segment>& segments() const { return segments_; }
     [[nodiscard]] const std::vector<Item>& items() const { return items_; }
@@ -81,10 +80,8 @@ struct Saved {
 void differing_items(const Layout& layout, std::span<const std::uint8_t> a, std::span<const std::uint8_t> b,
                      std::vector<std::uint32_t>& out);
 
-enum class Compare { All, WithoutDisplay };
-
 // The object whose state differs first, or is in one copy only; nothing when the copies are equal. Room left in the
 // slots does not count, so copies made with different layouts compare too.
-[[nodiscard]] std::optional<Item> first_difference(const Saved& a, const Saved& b, Compare what = Compare::All);
+[[nodiscard]] std::optional<Item> first_difference(const Saved& a, const Saved& b);
 
 }  // namespace reck2::image
