@@ -92,6 +92,10 @@ constexpr BlockRow Table[] = {
     // GetLastFrameMessageCount and GetLastFrameMessage, GetMsgType,
     // GetInputParameterValue(i), ActivateOutput(i).
     {"Switch On Message", {0x1bb23f1d, 0x17ff14b9}, 0x00010000, Message, 0, Wait::Message, {Any, {Any, 0, Any, Any}}, Local, "Logics/Behaviors/SwitchOnMessage.cpp"},
+    // GetTarget, input parameter 0, ports 0 and 1, the message manager's
+    // RegisterWait and UnRegisterWait for output 0, which set and clear
+    // CKBEHAVIOR_WAITSFORMESSAGE.
+    {"Wait Message", {0x4587ffee, 0x4587ffdd}, 0x00010000, Message, Message, Wait::Called, Opens::always(0), Local, "Logics/Behaviors/WaitMes.cpp"},
     // Ports, GetManagerByGuid(INPUT_MANAGER_GUID) and IsKeyDown, the input
     // parameters, output parameter 0 (whether they were down).
     {"Key Event", {0x1af2274b, 0x6b8c1524}, 0x00010000, Input, 0, Wait::Key, {3, {3, 0, 3, 3}}, Local, "Controllers/Behaviors/KeyEvent.cpp"},

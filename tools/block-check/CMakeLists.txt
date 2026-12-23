@@ -24,8 +24,8 @@ bmmo_add_ballanced_headless(${ENGINE}/submodule/Ballanced engine)
 include(${CMAKE_CURRENT_LIST_DIR}/../../src/blocks/CMakeLists.txt)
 reck2_add_block_kernels(${blocks_root} ${CMAKE_CURRENT_LIST_DIR}/../../src/blocks/sources.txt)
 
-add_executable(block-check main.cpp world.cpp cases.cpp calls.cpp cost.cpp
-    ${ENGINE}/BallanceMMOServer/sim/null_managers.cpp ${ENGINE}/BallanceMMOServer/sim/rasterizer_stub.cpp)
+add_executable(block-check main.cpp world.cpp cases.cpp calls.cpp cost.cpp mouse.cpp
+    ${ENGINE}/BallanceMMOServer/sim/rasterizer_stub.cpp)
 target_include_directories(block-check PRIVATE ${ENGINE}/BallanceMMOServer
     ${ENGINE}/submodule/Ballanced/Source/Managers/ParameterOperations)
 target_link_libraries(block-check PRIVATE reck2_block_kernels ${engine})

@@ -86,6 +86,8 @@ std::string compare_calls(World& own, World& other, const reck2::lean::BlockRow*
     if (!other.by_instruction()) {
         own.observe_calls(a);
         other.observe_calls(b);
+        own.scan();
+        other.scan();
         return a != b ? "ports, flags or bookkeeping" : "";
     }
     const std::uint64_t still_open = other.active_outputs();
@@ -118,14 +120,14 @@ const reck2::lean::BlockRow* any_row(const Kernel& k) {
 // 0: equal throughout. Prints one line: guid, name, result, functions met,
 // rounds built, calls, calls that changed something, comparisons of the whole
 // world, links made (every other call used the last call's), outputs opened,
-// first difference.
+// opened by a message, first difference.
 int test(const std::vector<Kernel>& kernels, CKGUID guid, bool control, int rounds, int render_engine) {
-    World own(render_engine), other(render_engine);
     const Case* special = case_of(guid);
     const Case plain{guid};
     const Case& c = special ? *special : plain;
+    World own(render_engine, c.picture), other(render_engine, c.picture);
     std::set<const Kernel*> functions;
-    int calls = 0, acted = 0, worlds = 0, built = 0, opened = 0;
+    int calls = 0, acted = 0, worlds = 0, built = 0, opened = 0, woken = 0;
     std::string a, b, before, wrong;
     std::vector<std::string> all_a, all_b;
 
@@ -154,7 +156,9 @@ int test(const std::vector<Kernel>& kernels, CKGUID guid, bool control, int roun
             const auto frame_time = [&](Random& r) { return !c.defaults && r.chance(20) ? r.number(wild) : 1000.0f / 66.0f; };
             const float delta = frame_time(ra);
             frame_time(rb);
+            woken += own.woken() != 0;
             own.observe(before);
+            const CKDWORD waited = own.block()->GetFlags() & CKBEHAVIOR_WAITSFORMESSAGE;
             const std::uint64_t active = own.active_inputs(), open = own.active_outputs();
             set_precision(precision);
             std::srand(static_cast<unsigned>(seed) + static_cast<unsigned>(step));
@@ -168,12 +172,15 @@ int test(const std::vector<Kernel>& kernels, CKGUID guid, bool control, int roun
             opened += own.active_outputs() != 0;
             own.observe(a);
             other.observe(b);
-            acted += a != before || own.active_outputs() != open;
+            const bool waits = own.block() && (own.block()->GetFlags() & CKBEHAVIOR_WAITSFORMESSAGE) != waited;
+            acted += a != before || own.active_outputs() != open || waits;
             std::string what = compare_calls(own, other, row, active, open, step % 4 == 3);
             if (result_a != result_b || (other.by_instruction() && other.result().again != ((result_a & CKBR_ACTIVATENEXTFRAME) != 0)))
                 what = "result";
             else if (row && (result_a & CKBR_ACTIVATENEXTFRAME) && !reck2::lean::asks_again(*row))
                 what = "it asks to be run again, the row says it never does";
+            else if (own.woken() != other.woken())
+                what = "an output a message opened";
             else if (rand_a != rand_b)
                 what = "random numbers drawn";
             else if (a != b)
@@ -193,9 +200,9 @@ int test(const std::vector<Kernel>& kernels, CKGUID guid, bool control, int roun
             }
         }
     }
-    std::printf("%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%s\n", guid_text(guid).c_str(), name_of(guid),
+    std::printf("%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%s\n", guid_text(guid).c_str(), name_of(guid),
                 !wrong.empty() ? "DIFFERENT" : built == 0 ? "NOT BUILT" : "equal",
-                static_cast<int>(functions.size()), built, calls, acted, worlds, other.links_made(), opened, wrong.c_str());
+                static_cast<int>(functions.size()), built, calls, acted, worlds, other.links_made(), opened, woken, wrong.c_str());
     std::fflush(stdout);
     return wrong.empty() && built ? 0 : 1;
 }

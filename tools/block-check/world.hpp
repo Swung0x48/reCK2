@@ -33,7 +33,8 @@ private:
 
 class World {
 public:
-    explicit World(int render_engine);
+    // picture: with something to draw the scene in, and a mouse that moves.
+    explicit World(int render_engine, bool picture = false);
     ~World();
     World(const World&) = delete;
     World& operator=(const World&) = delete;
@@ -80,9 +81,14 @@ public:
     void observe_calls(std::string& out) const;
     // The saved state of every object.
     void observe_all(std::vector<std::string>& out) const;
+    // The outputs that stir()'s frame opened: a message had come.
+    std::uint64_t woken() const { return woken_; }
     // How many times execute() made a link.
     int links_made() const { return links_made_; }
 
+    // The scene into the picture: the 2D entities in the mouse's reach, some of
+    // the 3D objects as floors.
+    void arrange(Random& random);
     // A value for a parameter, by its type.
     void set_value(CKParameter* p, Random& random, bool wild);
     // A parameter that a script could feed the block's input with.
@@ -93,6 +99,7 @@ private:
     class Listener;
 
     void make_objects(Random& random);
+    int floor_attribute() const;
     void wire(Random& random);
     void feed(CKParameterIn* input, Random& random);
     void drain(CKParameterOut* output, Random& random);
@@ -105,6 +112,8 @@ private:
     CKAttributeType first_attribute_ = 0;
     std::vector<CK_ID> sources_;   // what stir() gives new values
     std::vector<CK_ID> watched_;   // the parameters observe() reads
+    CKRenderContext* picture_ = nullptr;
+    std::uint64_t woken_ = 0;
     bool linked_ = false;
     int links_made_ = 0;
     reck2::blocks::Site site_;  // with a kernel: call_ runs it
@@ -114,6 +123,15 @@ private:
     std::unique_ptr<Listener> listener_;
     std::unique_ptr<reck2::blocks::Link> link_;
 };
+
+// mouse.cpp: the input manager's plugin, and what its mouse does.
+struct Mouse {
+    Vx2DVector position;
+    float wheel;
+    CKBOOL down[4];
+};
+CKPluginInfo* input_plugin_info(int index);
+Mouse& mouse(CKContext* context);
 
 // CKStartUp and the engine's building blocks; the render engine's index.
 int start_engine();

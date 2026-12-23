@@ -14,6 +14,7 @@ struct Case {
     bool tame = false;                           // no special values: the block itself breaks on them
     bool one_input = false;                      // one active input port at a time, for the same reason
     bool defaults = false;                       // the prototype's own values and an even frame time: others never end or crash the block
+    bool picture = false;                        // World's: it looks at the mouse or draws
 };
 
 const Case* case_of(CKGUID guid);

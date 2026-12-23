@@ -66,7 +66,7 @@ int start_engine() {
         return -1;
     CKPluginManager* plugins = CKGetPluginManager();
     char input[] = "NullInput", sound[] = "NullSound";
-    plugins->RegisterStaticPlugin(input, nullptr, bmmo::sim::null_input_manager_plugin_info, nullptr, nullptr);
+    plugins->RegisterStaticPlugin(input, nullptr, input_plugin_info, nullptr, nullptr);
     plugins->RegisterStaticPlugin(sound, nullptr, bmmo::sim::null_sound_manager_plugin_info, nullptr, nullptr);
     for (const auto& p : bmmo::sim::kHeadlessStaticPlugins)
         plugins->RegisterStaticPlugin(const_cast<CKSTRING>(p.name), p.get_info_count, p.get_info, p.get_reader,
@@ -101,13 +101,17 @@ private:
     World& world_;
 };
 
-World::World(int render_engine) : listener_(std::make_unique<Listener>(*this)) {
+World::World(int render_engine, bool picture) : listener_(std::make_unique<Listener>(*this)) {
     CKCreateContext(&context_, nullptr, render_engine, 0);
     context_->SetVirtoolsVersion(CK_VIRTOOLS_DEV, 0x2000043);
     context_->SetInterfaceMode(FALSE, nullptr, nullptr);
     CKTimeManager* time = context_->GetTimeManager();
     time->SetMinimumDeltaTime(1000.0f / 66.0f);
     time->SetMaximumDeltaTime(1000.0f / 66.0f);
+    if (picture) {
+        CKRECT size{0, 0, 320, 240};
+        picture_ = context_->GetRenderManager()->CreateRenderContext(nullptr, 0, &size, FALSE, 32);
+    }
     context_->SetScriptListener(listener_.get());
 }
 
@@ -125,6 +129,26 @@ CKObject* World::pick(CK_CLASSID kind, Random& random) const {
             fit.push_back(o);
     const std::uint64_t draw = random.next();
     return fit.empty() ? nullptr : fit[draw % fit.size()];
+}
+
+int World::floor_attribute() const {
+    return static_cast<CKFloorManager*>(context_->GetManagerByGuid(FLOOR_MANAGER_GUID))->GetFloorAttribute();
+}
+
+void World::arrange(Random& random) {
+    context_->GetCurrentLevel()->AddRenderContext(picture_, TRUE);
+    for (const CK_ID id : objects_) {
+        CKObject* o = context_->GetObject(id);
+        if (o->GetClassID() == CKCID_2DENTITY) {
+            const Vx2DVector at(static_cast<float>(random.below(4) * 20), static_cast<float>(random.below(4) * 20)), size(40.0f, 40.0f);
+            static_cast<CK2dEntity*>(o)->SetPosition(at);
+            static_cast<CK2dEntity*>(o)->SetSize(size);
+        } else if (o->GetClassID() == CKCID_3DOBJECT && random.chance(60)) {
+            static_cast<CK3dEntity*>(o)->SetAttribute(floor_attribute());
+            const VxVector wide(100.0f, 1.0f, 100.0f);  // so that it is seen, and under the others
+            static_cast<CK3dEntity*>(o)->SetScale(&wide);
+        }
+    }
 }
 
 void World::make_objects(Random& random) {
@@ -369,6 +393,7 @@ bool World::build(CKGUID guid, const std::function<void(World&, Random&)>& prepa
     defaults_ = defaults;
     block_ = nullptr;
     linked_ = false;
+    mouse(context_) = {};
     site_ = {};
     link_.reset();
     sources_.clear();
@@ -523,6 +548,16 @@ void World::set_value(CKParameter* p, Random& random, bool wild) {
 }
 
 void World::stir(Random& random, bool wild, bool one_input) {
+    if (picture_) {
+        Mouse& m = mouse(context_);
+        if (random.chance(50))
+            m.position = Vx2DVector(static_cast<float>(random.below(6) * 20), static_cast<float>(random.below(6) * 20));
+        m.wheel = random.chance(20) ? 1.0f : 0.0f;
+        for (CKBOOL& down : m.down)
+            if (random.chance(30))
+                down = !down;
+        picture_->Render();  // the last frame's: Process() drops what blocks hung on it
+    }
     if (unsigned char* keys = bmmo::sim::null_input_keyboard_state(context_))
         for (int k = 0; k < 8; ++k)
             if (random.chance(30))
@@ -539,6 +574,7 @@ void World::stir(Random& random, bool wild, bool one_input) {
         block_ = nullptr;
         return;
     }
+    woken_ = active_outputs();
     for (const CK_ID id : sources_)
         if (auto* p = static_cast<CKParameter*>(context_->GetObject(id)); p && !defaults_ && random.chance(40))
             set_value(p, random, wild);
@@ -713,8 +749,9 @@ void World::observe_all(std::vector<std::string>& out) const {
         state += (o->GetName() ? o->GetName() : "");
         state += '\0';
         // CK2 cannot save a structure's value on its own, and observe() reads
-        // the block's.
-        if (CKIsChildClassOf(o, CKCID_BEHAVIOR))
+        // the block's. A floor has one for an attribute.
+        if (CKIsChildClassOf(o, CKCID_BEHAVIOR) ||
+            (CKIsChildClassOf(o, CKCID_3DOBJECT) && static_cast<CKBeObject*>(o)->HasAttribute(floor_attribute())))
             continue;
         if (CKIsChildClassOf(o, CKCID_PARAMETER)) {
             add_value(state, static_cast<CKParameter*>(o));
