@@ -262,6 +262,12 @@ python hosts/tools/notify_census.py RUNS --script Gameplay_Ingame
   - `check`：同 `on`，另外每个 tick 用播放器原来的代码把脚本状态从 CK 的对象全部重读一遍，和连续块比，第一处不同就停，报出对象和它的上级。
   - `time`：同 `on`，另外每个 tick 用两种办法各存、比、退一次，写到 `OUT/script_image.txt`。
 
+### 0117 float80-copy：MSVC 逐个成员复制软件 x87 的 10 字节数
+
+只对 MSVC 生效（`#if defined(_MSC_VER) && !defined(__clang__)`），GCC 和 Clang 编出来的代码不变。物理的软件 x87 用的 10 字节数，MSVC 复制得很慢：14.38、14.44 编的引擎因此慢 1.34 到 1.56 倍，14.51 编的慢 2% 到 4%。给那个类写上逐个成员的复制就好了，但同样的写法让 GCC 16.2 编的引擎慢约 2%–4%（完整的游戏，两场；只有 HS12 超出散布），所以只对 MSVC 生效。改哪几行、每个编译器量到多少，在 [`docs/measurements/script-float80.md`](../docs/measurements/script-float80.md)。
+
+带着它，37 份参考在 Windows（MSVC）和 Linux（GCC）上五档都逐字节相同（2026-12-23）。**不同版本 MSVC 编的引擎仍然不要互相比快慢**：14.38 带着这个补丁没有计过时。更好的去处是物理源码自己的仓库，那样这个补丁就不用了。
+
 ## 比较完整状态：`tools/state_diff.py`
 
 球轨迹和事件相同还不够：故意让粒子早一帧死，37 份参考的轨迹、事件、哈希仍然全部相同，只有完整状态看得出来。所以另比整个引擎的状态（播放器快照里的全部内容，按对象、按字段拆开）：
