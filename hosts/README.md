@@ -24,7 +24,7 @@ cp RECK2/hosts/unwatched/*.h RECK2/hosts/unwatched/*.cpp engine/host/
 python engine/build/build_engine.py --flavour x64soft --out OUT
 ```
 
-**Linux 上** 命令一模一样，不用设任何环境变量（换编译器照常用 `CC`、`CXX`）。要 GCC 13 或更新、CMake 3.24 或更新、Ninja、Python 3、git；编出来的引擎只依赖 glibc。哪里验过什么（全文在 [`docs/measurements/script-ports.md`](../docs/measurements/script-ports.md)）：
+**Linux 上** 命令一模一样，不用设任何环境变量（换编译器照常用 `CC`、`CXX`）。要 GCC 13 或更新、CMake 3.24 或更新、Ninja、Python 3、git（Studio 自己的说明）；这个无画面的引擎配置时关掉了 SDL 的画面和声音，编出来只依赖 glibc。编过的环境只有两个，Studio 的 Linux 构建容器和一台装齐了开发包的 Arch，没有在光有这几样的系统上试过。哪里验过什么（全文在 [`docs/measurements/script-ports.md`](../docs/measurements/script-ports.md)）：
 
 | 平台 | 编译器 | 编 | 跑 |
 |---|---|---|---|
@@ -34,7 +34,7 @@ python engine/build/build_engine.py --flavour x64soft --out OUT
 | Linux ARM64 | Clang 23.1，在 x64 上交叉编译 | 同样改那一行，编得出、链得上 | **没有跑过** |
 | Linux ARM64 | GCC | 没有试 | 没有跑过 |
 
-- **Clang 编不过的那一处** 在 BallanceMMO 的 `BallanceMMOCommon/include/game/sector_placement.hpp`，不在补丁里：`std::optional<job_state>::emplace()` 报“no matching member function”，因为 `job_state` 带成员初始值、又定义在类里面，类没有结束以前 Clang 不认它的隐式构造函数。给它写一个 `job_state() {}` 就过；这里只在自己的拷贝里改了，应当改在 BallanceMMO。
+- **Clang 编不过的那一处** 在 BallanceMMO 的 `BallanceMMOCommon/include/game/sector_placement.hpp`，不在补丁里：`std::optional<job_state>::emplace()` 报“no matching member function”，大概是因为 `job_state` 带成员初始值、又定义在类里面，类没有结束以前 Clang 不认它的隐式构造函数 **[推]**。给它写一个 `job_state() {}` 就过；这里只在自己的拷贝里改了，应当改在 BallanceMMO。
 - 参考的比较在 Linux 上只有一处要放宽：`trace.txt` 是文本，Windows 写的行尾是 CRLF，比之前去掉。三个二进制文件逐字节相同。
 
 播放器补丁一层叠一层，直接用上面的命令打；`git apply --check` 单独查 0001 以后的某一个，或者几个一起查，都会报错，不说明补丁坏了。环境变量见那个脚本开头的说明。它把固定的源码导出到 `OUT/src`，依次打补丁，编出 `BallanceMMOSimTool`（64 位，x87 软件模拟，RelWithDebInfo）。

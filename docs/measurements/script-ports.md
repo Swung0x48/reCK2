@@ -22,7 +22,7 @@ error: no matching member function for call to 'emplace'
 note: candidate template ignored: requirement 'is_constructible_v<…::job_state>' was not satisfied
 ```
 
-`job_state` 带成员初始值，又定义在外层的类里；外层的类没有结束，Clang 就不认它的隐式构造函数，`std::optional` 把这个结论记住了。给它写一个 `job_state() {}` 就过。这一行只加在试验用的拷贝里，**应当改在 BallanceMMO**。
+`job_state` 带成员初始值，又定义在外层的类里；大概是外层的类没有结束，Clang 就不认它的隐式构造函数 **[推]**。给它写一个 `job_state() {}` 就过。这一行只加在试验用的拷贝里，**应当改在 BallanceMMO**。
 
 ## 对得上吗
 
@@ -65,9 +65,9 @@ note: candidate template ignored: requirement 'is_constructible_v<…::job_state
 
 ## 多快
 
-**只能看个大概。** 14700KF 台式机上的 WSL，是虚拟机：能绑的是虚拟的核，它落在哪个真核上由 Windows 决定，这台机器的核有快有慢；同时还有别的工作在跑，量的时候整机占用在 44% 到 96% 之间。所以不能和 285H、13600KF 的数比，也不能拿来说 Linux 比 Windows 快还是慢。
+**只能看个大概。** Linux x64（WSL）是虚拟机：能绑的是虚拟的核，它落在哪个真核上由 Windows 决定，这台机器的核有快有慢；同时还有别的工作在跑，量的时候整机占用在 44% 到 96% 之间。所以不能和 285H、13600KF 的数比，也不能拿来说 Linux 比 Windows 快还是慢。
 
-GCC 13.4，绑一个虚拟的核，两个引擎轮着跑五轮，不给凸包目录；中位数，括号里是五次的最小和最大，毫秒。两个引擎只差配置时的 `BMMO_X87_KERNELS`。算法同 `hosts/tools/compare_scripts.py`。
+GCC 13.4，绑一个虚拟的核，两个引擎轮着跑五轮，不给凸包目录；中位数，括号里是五次的最小和最大，毫秒。两个引擎只差配置时的 `BMMO_X87_KERNELS`。第一次运行（SR01，`age`，核函数）只占到那个核的 77%，没有剔除；其余都在 96% 以上。算法同 `hosts/tools/compare_scripts.py`。
 
 | 实际脚本时间 | 核函数 | 只用软件模拟 | 中位数的比 |
 |---|---|---|---|
@@ -104,6 +104,7 @@ GCC 13.4，绑一个虚拟的核，两个引擎轮着跑五轮，不给凸包目
 ## 没有做、没有证明的
 
 - **ARM64：什么都没有跑过。** 用 GCC 在 ARM64 的机器上编、过参考、核函数的次数、凸包目录、时间，全部欠着。
+- 时间只量了 GCC 13.4 编的，Clang 的没有量。
 - 服务器用的 AMD 处理器上没有跑；macOS 上没有编。
 - 带画面的引擎没有编；TAS Studio 连着引擎用（不是批处理）没有试。
 - 在安静的、能真正绑核的 Linux 机器上量时间。
