@@ -42,6 +42,7 @@
 #include <span>
 #include <vector>
 
+#include "reck2/program/flags.hpp"
 #include "reck2/program/ids.hpp"
 #include "reck2/program/program.hpp"
 #include "reck2/program/stable.hpp"
@@ -155,16 +156,20 @@ struct InitialValue {
     bool operator==(const InitialValue&) const = default;
 };
 
+// The flags of a behaviour the scheduler reads.
+inline constexpr std::uint32_t SchedulerFlags = program::behavior_flags::Active |
+                                                program::behavior_flags::WaitsForMessage |
+                                                program::behavior_flags::Reserved0;
+
 // Gives the initial value of an output, local or operation output parameter.
 // Without one every value starts empty, as a CKParameter of a type the
 // parameter manager does not know (CKParameter::CKParameter: m_Size 0, no
 // buffer).
 using ParamInit = std::function<InitialValue(program::ParamId, const program::Param&)>;
 
-// Told by sync() which records it filled otherwise than they were, and which
-// it freed, by address: whoever keeps something derived from the program part
-// of the records learns here, and only here, that it no longer holds. A freed
-// address may come back as another entry's record.
+// Whoever keeps something derived from the records learns here, and only here,
+// that it no longer holds, or that what it has not written yet is wanted. A
+// freed address may come back as another entry's record.
 class ChangeListener {
 public:
     // Store::add_script registered `script`.
@@ -172,6 +177,13 @@ public:
     // `records`, sorted by address, once each. Called at the end of a sync that
     // changed anything.
     virtual void changed(std::span<const void* const> records) = 0;
+    // Someone other than the graph executor is about to change what the
+    // scheduler reads of `record` (a behaviour with its two lists, an IO or a
+    // link); `owner` is the behaviour itself, the IO's owner, none for a link.
+    // nullptr: of any record.
+    virtual void touched(const void* record, const BehaviorRecord* owner) = 0;
+    // Someone is about to read all state of `record`; nullptr: of any record.
+    virtual void reading(const void* record) = 0;
 
 protected:
     ~ChangeListener() = default;
@@ -209,15 +221,14 @@ public:
     bool restore(const Store& saved);
 
     // State of one entry; nullptr when the handle is empty, stale, of another
-    // kind, or the entry is newer than the last sync.
+    // kind, or the entry is newer than the last sync. The records that can be
+    // written are the graph executor's; everybody else writes what a scheduler
+    // reads through the functions below, which tell the listener. A reader of
+    // the lists, of a link or of RESERVED0 calls look() first.
     const BehaviorRecord* behavior(program::BehaviorId id) const { return find<BehaviorRecord>(id); }
     BehaviorRecord* behavior(program::BehaviorId id) { return find<BehaviorRecord>(id); }
     const std::uint32_t* io(program::IoId id) const {
         const IoRecord* s = find<IoRecord>(id);
-        return s ? &s->bits : nullptr;
-    }
-    std::uint32_t* io(program::IoId id) {
-        IoRecord* s = find<IoRecord>(id);
         return s ? &s->bits : nullptr;
     }
     const LinkRecord* link(program::LinkId id) const { return find<LinkRecord>(id); }
@@ -237,6 +248,22 @@ public:
     }
     const OperationState* operation(program::OperationId id) const { return find<OperationState>(id); }
     OperationState* operation(program::OperationId id) { return find<OperationState>(id); }
+
+    // CKBehavior::ModifyFlags on the state bits.
+    void modify_flags(program::BehaviorId b, std::uint32_t add, std::uint32_t remove);
+    void set_io(program::IoId io, std::uint32_t bits);
+    void set_link(program::LinkId link, const LinkState& state);
+    void set_lists(program::BehaviorId graph, std::vector<program::LinkId> delayed,
+                   std::vector<program::BehaviorId> stack);
+    // For the listener (ChangeListener::touched, reading).
+    void touch(const void* record, const BehaviorRecord* owner) const {
+        if (listener_)
+            listener_->touched(record, owner);
+    }
+    void look(const void* record) const {
+        if (listener_)
+            listener_->reading(record);
+    }
 
     // A parameter's value bytes; nullopt when it has no state.
     std::optional<std::span<const std::uint8_t>> value(program::ParamId id) const;

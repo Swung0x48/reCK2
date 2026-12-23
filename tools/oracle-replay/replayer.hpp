@@ -189,6 +189,7 @@ private:
     void check_signature(const Call& c, program::BehaviorId block);
     void log_point(const char* what, program::BehaviorId block);
     void time_compiling(const RootState& rs);
+    void count_bodies(const Record& r, const RootState& rs, std::uint64_t executes, const lean::Generic& before);
     std::string where(const Record& r) const;
 
     // real.cpp
@@ -236,7 +237,7 @@ private:
     std::size_t max_listed_;
     RealKernels& real_;
     vm::Vm& vm_;  // real_'s
-    std::ostream* log_;  // the safe-point log (Options::log), or none
+    const Options& options_;
     interp::KernelFn kernel_;
     Hosts hosts_;
     std::map<std::pair<std::uint32_t, std::uint32_t>, Loaded> loaded_;  // by entry (index, generation)

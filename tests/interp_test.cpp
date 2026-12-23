@@ -269,7 +269,7 @@ int main() {
                   RECK2_CHECK(t, vm.frame() == "B");
                   RECK2_CHECK(t, (vm.flags(vm.script) & bf::Active) == 0);
                   // A waiting child keeps the graph alive.
-                  vm.store.behavior(b)->flags |= bf::WaitsForMessage;
+                  vm.store.modify_flags(b, bf::WaitsForMessage, 0);
                   RECK2_CHECK(t, vm.frame().empty());
                   RECK2_CHECK(t, (vm.flags(vm.script) & bf::Active) != 0);
               });
@@ -306,8 +306,8 @@ int main() {
                       vm.store.add_script(vm.m, vm.script);
                       vm.make_interpreter();
                       // Started without a reset: the countdown is still 1.
-                      *vm.store.io(vm.in(vm.script)) |= object_flags::IoActive;
-                      vm.store.behavior(vm.script)->flags |= bf::Active;
+                      vm.store.set_io(vm.in(vm.script), object_flags::IoActive);
+                      vm.store.modify_flags(vm.script, bf::Active, 0);
                       RECK2_CHECK(t, vm.frame() == "A");
                       RECK2_CHECK(t, vm.frame() == "B");
                   }
@@ -348,7 +348,7 @@ int main() {
                   const BehaviorId a = vm.block(vm.script, "A", 0, 0, [&vm, &runs, b](BlockContext& c) {
                       c.activate_input(0, false);
                       if (++runs == 1)
-                          *c.interpreter().store().io(vm.out(b)) |= object_flags::IoActive;
+                          c.interpreter().store().set_io(vm.out(b), object_flags::IoActive);
                       return runs == 1 ? block_result::ActivateNextFrame : block_result::Ok;
                   });
                   const BehaviorId c = vm.block(vm.script, "C", 0, 0, pass);
@@ -451,7 +451,7 @@ int main() {
                   in.activate(g, true, false);
                   RECK2_CHECK(t, vm.flags(g) == (bf::Active | bf::LaunchedOnce));
                   // Not 0 any more: no reset, which would clear WAITSFORMESSAGE.
-                  vm.store.behavior(g)->flags |= bf::WaitsForMessage;
+                  vm.store.modify_flags(g, bf::WaitsForMessage, 0);
                   in.activate(g, true, false);
                   RECK2_CHECK(t, vm.flags(g) == (bf::Active | bf::LaunchedOnce | bf::WaitsForMessage));
               });

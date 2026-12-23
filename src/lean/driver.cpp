@@ -10,6 +10,17 @@ namespace reck2::lean {
 using program::BehaviorId;
 using state::BehaviorRecord;
 
+namespace {
+
+std::vector<const void*> records_of(const Instance& in) {
+    std::vector<const void*> all(in.records.behaviors.begin(), in.records.behaviors.end());
+    all.insert(all.end(), in.records.ios.begin(), in.records.ios.end());
+    all.insert(all.end(), in.records.links.begin(), in.records.links.end());
+    return all;
+}
+
+}  // namespace
+
 Driver::Driver(interp::Interpreter& interp, Cache& cache, Options options)
     : interp_(interp), cache_(cache), options_(options), executor_(interp) {
     interp_.set_graph_executor(this);
@@ -18,6 +29,7 @@ Driver::Driver(interp::Interpreter& interp, Cache& cache, Options options)
 
 Driver::~Driver() {
     interp_.set_graph_executor(nullptr);
+    reading(nullptr);
     interp_.store().set_listener(nullptr);
 }
 
@@ -27,7 +39,7 @@ std::int32_t Driver::execute_graph(BehaviorRecord& graph) {
     if (check_ && base == 0)
         check_store();
     const std::size_t n = graph.id.index;
-    const Instance* instance = n < instances_.size() ? instances_[n].get() : nullptr;
+    Instance* instance = n < instances_.size() ? instances_[n].get() : nullptr;
     if (!instance) {
         ++counts_.on_the_spot;
         instance = &install(graph, {});
@@ -37,11 +49,24 @@ std::int32_t Driver::execute_graph(BehaviorRecord& graph) {
             ++counts_.disagreements;
         check(*instance);
     }
-    executor_.start(*instance, graph);
+    const bool generic = base != 0 || instance->shared;
+    if (generic) {
+        executor_.forget(*instance);
+        if (instance->shared)
+            for (const void* const r : records_of(*instance))
+                forget_holders(r, instance);
+    }
+    executor_.start(*instance, graph, generic);
     while (!executor_.run(base))
         go_on();
-    if (base == 0)
+    counts_.disagreements += executor_.take_wrong_rests();
+    if (base == 0) {
+        for (const std::uint32_t p : std::exchange(passing_, {})) {
+            take_out(instances_[p]);
+            to_make_.push_back(interp_.module().as_behavior(interp_.module().entry(p)));
+        }
         out_.clear();
+    }
     return executor_.result();
 }
 
@@ -67,7 +92,11 @@ void Driver::go_on() {
             queued.push_back(s);
 
     ++counts_.stops;
-    const Instance& instance = install(*f.graph, queued);
+    forget_holders(f.graph, nullptr);  // this Execute goes on where they do not see it
+    Instance& instance = install(*f.graph, queued);
+    const Source::Behavior& source = instance.compiled->source.behaviors[0];
+    if (f.graph->id && source.subs != source.children)
+        passing_.push_back(f.graph->id.index);
     f.instance = &instance;
     f.procedure = &instance.compiled->code.procedures[0];
     f.next = f.procedure->loop;
@@ -81,7 +110,7 @@ void Driver::go_on() {
 
 // Reads the graph, takes its code from the cache, which compiles it when it
 // has none, and links it. `queued`: see read().
-const Instance& Driver::install(BehaviorRecord& graph, std::span<BehaviorRecord* const> queued) {
+Instance& Driver::install(BehaviorRecord& graph, std::span<BehaviorRecord* const> queued) {
     Reading r = read(interp_.module(), graph, queued, options_);
     auto made = std::make_unique<Instance>(link(cache_.get(std::move(r.source)), std::move(r.records), interp_));
     if (!graph.id)  // destroyed while it executes: this is for the rest of that Execute, an empty graph's
@@ -91,13 +120,96 @@ const Instance& Driver::install(BehaviorRecord& graph, std::span<BehaviorRecord*
         instances_.resize(n + 1);
     take_out(instances_[n]);
     instances_[n] = std::move(made);
+    hold(*instances_[n]);
     return *instances_[n];
 }
 
 void Driver::take_out(std::unique_ptr<Instance>& instance) {
-    if (instance && !executor_.frames().empty())
+    if (!instance)
+        return;
+    executor_.forget(*instance);
+    let_go(*instance);
+    if (!executor_.frames().empty())
         out_.push_back(std::move(instance));
     instance.reset();
+}
+
+// Notes the records of a new instance. Of two that share one, the one whose
+// graph the other holds is shared; both, when neither holds the other's.
+void Driver::hold(Instance& in) {
+    const auto holds = [](const Instance& a, const Instance& b) {
+        const auto& list = a.records.behaviors;
+        return std::find(list.begin(), list.end(), b.records.behaviors[0]) != list.end();
+    };
+    const std::vector<Body>& bodies = in.compiled->code.bodies;
+    in.shared = !bodies.empty() && bodies[0].refusal == Refusal::Outside;
+    for (const void* const r : records_of(in)) {
+        const auto [first, last] = holders_.equal_range(r);
+        for (auto it = first; it != last; ++it) {
+            Instance& other = *it->second;
+            const bool around = holds(in, other);
+            const bool inside = holds(other, in);
+            in.shared |= inside || !around;
+            if (!other.shared && (around || !inside)) {
+                executor_.forget(other);
+                other.shared = true;
+            }
+        }
+        holders_.emplace(r, &in);
+    }
+}
+
+void Driver::let_go(const Instance& in) {
+    for (const void* const r : records_of(in)) {
+        const auto [first, last] = holders_.equal_range(r);
+        const auto it = std::find_if(first, last, [&in](const auto& h) { return h.second == &in; });
+        if (it != last)
+            holders_.erase(it);
+    }
+}
+
+void Driver::forget_holders(const void* record, const Instance* but) {
+    const auto [first, last] = holders_.equal_range(record);
+    for (auto it = first; it != last; ++it)
+        if (it->second != but)
+            executor_.forget(*it->second);
+}
+
+// Whether `record` is the block whose call is in progress. What it does to
+// itself is no news: the call expects it.
+bool Driver::called(const void* record) const {
+    const std::vector<Frame>& frames = executor_.frames();
+    return record && !frames.empty() && interp_.store().behavior(frames.back().child) == record;
+}
+
+void Driver::touched(const void* record, const BehaviorRecord* owner) {
+    if (called(owner))
+        return;
+    if (record) {
+        forget_holders(record, nullptr);
+        return;
+    }
+    for (const std::unique_ptr<Instance>& instance : instances_)
+        if (instance)
+            executor_.forget(*instance);
+}
+
+void Driver::reading(const void* record) {
+    if (in_store_check_ || called(record))
+        return;
+    if (record) {
+        const auto [first, last] = holders_.equal_range(record);
+        for (auto it = first; it != last; ++it)
+            executor_.write_out(*it->second);
+        return;
+    }
+    for (const std::unique_ptr<Instance>& instance : instances_)
+        if (instance)
+            executor_.write_out(*instance);
+}
+
+const Instance* Driver::instance(BehaviorId graph) const {
+    return graph.index < instances_.size() ? instances_[graph.index].get() : nullptr;
 }
 
 void Driver::prepare() {

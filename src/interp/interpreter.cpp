@@ -46,11 +46,6 @@ std::uint32_t Interpreter::state_flags(BehaviorId b) const {
     return s ? s->flags : 0;
 }
 
-void Interpreter::modify_flags(BehaviorId b, std::uint32_t add, std::uint32_t remove) {
-    if (state::BehaviorState* s = store_.behavior(b))
-        modify(*s, add, remove);
-}
-
 bool Interpreter::io_active(IoId io) const {
     const std::uint32_t* s = store_.io(io);
     return s && (*s & of::IoActive) != 0;
@@ -58,8 +53,8 @@ bool Interpreter::io_active(IoId io) const {
 
 // CKBehaviorIO::Activate.
 void Interpreter::set_io_active(IoId io, bool active) {
-    if (std::uint32_t* s = store_.io(io))
-        *s = active ? (*s | of::IoActive) : (*s & ~of::IoActive);
+    if (const std::uint32_t* s = std::as_const(store_).io(io))
+        store_.set_io(io, active ? (*s | of::IoActive) : (*s & ~of::IoActive));
 }
 
 bool Interpreter::is_active(BehaviorId b) const {
@@ -71,7 +66,7 @@ bool Interpreter::is_active(BehaviorId b) const {
 // CKBehaviorManager::PreProcess (CKBehaviorManager.cpp).
 void Interpreter::begin_frame() {
     for (BehaviorId b : executed_)
-        modify_flags(b, 0, bf::ExecutedLastFrame);
+        store_.modify_flags(b, 0, bf::ExecutedLastFrame);
     executed_.clear();
 }
 
@@ -98,9 +93,10 @@ std::int32_t Interpreter::execute(state::BehaviorRecord& b) {
     // A function block without USEFUNCTION: CK runs the graph path on a NULL
     // m_GraphData; here it does nothing.
     std::int32_t ret = block_result::Ok;
-    if (b.runs == state::Runs::Block)
+    if (b.runs == state::Runs::Block) {
+        store_.touch(&b, &b);  // no graph executor knows of this call
         ret = run_function(b, *function_of(b));
-    else if (b.runs == state::Runs::Graph)
+    } else if (b.runs == state::Runs::Graph)
         ret = graphs_ ? graphs_->execute_graph(b) : block_result::GenericError;
     leave();
     return ret;
@@ -188,6 +184,8 @@ void Interpreter::walk_delayed(state::BehaviorState& graph) {
         link->old_flags &= ~lf::InDelayedList;
         if (!link->end)
             continue;
+        // The list may hold another graph's link: one moved while it counts down.
+        store_.touch(link->end, nullptr);
         // No IN / OUT test here, and the owner goes active before the IO.
         if (link->end->owner)
             modify(*link->end->owner, bf::Active, 0);
@@ -204,13 +202,14 @@ void Interpreter::activate(BehaviorId b, bool active, bool reset) {
     const program::Behavior* beh = m_.behavior(b);
     if (!beh)
         return;
+    store_.look(store_.behavior(b));
     const std::uint32_t word = (beh->flags & bf::ProgramMask) | state_flags(b);
     if (reset || word == 0)
         this->reset(b);
     if (active)
-        modify_flags(b, bf::Active, 0);
+        store_.modify_flags(b, bf::Active, 0);
     else
-        modify_flags(b, 0, bf::Active);
+        store_.modify_flags(b, 0, bf::Active);
 }
 
 // One bit per module entry per call guards against a cycle of children. Its
@@ -230,19 +229,22 @@ void Interpreter::reset_once(BehaviorId b, std::vector<bool>& reached) {
     reached[b.index] = true;
     if (beh->kind == BehaviorKind::Graph) {
         for (LinkId l : beh->links)
-            if (const program::Link* link = m_.link(l))
-                if (state::LinkState* ls = store_.link(l))
-                    ls->countdown = link->initial_delay;
-        if (state::BehaviorState* s = store_.behavior(b)) {
+            if (const state::LinkRecord* s = store_.link(l)) {
+                store_.look(s);
+                state::LinkState loaded = *s;
+                loaded.countdown = m_.link(l)->initial_delay;
+                store_.set_link(l, loaded);
+            }
+        if (const state::BehaviorRecord* s = store_.behavior(b)) {
+            store_.look(s);
             for (LinkId l : s->delayed)
-                if (state::LinkState* ls = store_.link(l))
-                    ls->old_flags &= ~lf::InDelayedList;
-            s->delayed.clear();
+                store_.clear_in_delayed_list(l);
+            store_.set_lists(b, {}, s->stack);
         }
         for (BehaviorId sub : beh->children) {
             if (!m_.behavior(sub))
                 continue;
-            modify_flags(sub, 0, bf::Active);
+            store_.modify_flags(sub, 0, bf::Active);
             reset_once(sub, reached);
         }
     }
@@ -250,8 +252,8 @@ void Interpreter::reset_once(BehaviorId b, std::vector<bool>& reached) {
         set_io_active(io, false);
     for (IoId io : beh->outputs)
         set_io_active(io, false);
-    modify_flags(b, bf::LaunchedOnce,
-                 bf::WaitsForMessage | bf::ResetNextFrame | bf::DeactivateNextFrame | bf::ActivateNextFrame);
+    store_.modify_flags(b, bf::LaunchedOnce,
+                        bf::WaitsForMessage | bf::ResetNextFrame | bf::DeactivateNextFrame | bf::ActivateNextFrame);
     if ((beh->flags & bf::Script) != 0 && !beh->inputs.empty())
         set_io_active(beh->inputs[0], true);  // ActivateInput(0, TRUE)
 }
@@ -263,9 +265,10 @@ void Interpreter::request_activation(BehaviorId script, bool activate, bool rese
     if (!beh || (beh->flags & bf::Script) == 0)
         return;
     if (activate)
-        modify_flags(script, bf::ActivateNextFrame | (reset ? bf::ResetNextFrame : 0), bf::DeactivateNextFrame);
+        store_.modify_flags(script, bf::ActivateNextFrame | (reset ? bf::ResetNextFrame : 0),
+                            bf::DeactivateNextFrame);
     else
-        modify_flags(script, bf::DeactivateNextFrame, bf::ActivateNextFrame | bf::ResetNextFrame);
+        store_.modify_flags(script, bf::DeactivateNextFrame, bf::ActivateNextFrame | bf::ResetNextFrame);
 }
 
 // CKBehaviorManager::Execute, the activation pass, for one script.
@@ -274,7 +277,7 @@ bool Interpreter::apply_next_frame(BehaviorId script) {
     if ((flags & (bf::ActivateNextFrame | bf::DeactivateNextFrame)) == 0)
         return false;
     activate(script, (flags & bf::ActivateNextFrame) != 0, (flags & bf::ResetNextFrame) != 0);
-    modify_flags(script, 0, bf::ActivateNextFrame | bf::DeactivateNextFrame | bf::ResetNextFrame);
+    store_.modify_flags(script, 0, bf::ActivateNextFrame | bf::DeactivateNextFrame | bf::ResetNextFrame);
     return true;
 }
 
@@ -291,7 +294,7 @@ void Interpreter::reset_execution_time_once(BehaviorId b, std::vector<bool>& rea
     if (!beh || reached[b.index])
         return;
     reached[b.index] = true;
-    modify_flags(b, 0, bf::ExecutedLastFrame);
+    store_.modify_flags(b, 0, bf::ExecutedLastFrame);
     for (BehaviorId sub : beh->children)
         reset_execution_time_once(sub, reached);
 }

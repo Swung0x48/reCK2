@@ -91,8 +91,10 @@ std::vector<std::uint8_t> item_value(const Module& m, const Store& store, const 
     std::vector<std::uint8_t> v;
     switch (item.kind) {
     case ItemKind::BehaviorFlags:
-        if (const BehaviorState* s = store.behavior(m.as_behavior(item.entry)))
+        if (const BehaviorRecord* s = store.behavior(m.as_behavior(item.entry))) {
+            store.look(s);
             put_u32(v, s->flags);
+        }
         break;
     case ItemKind::InputIo:
     case ItemKind::OutputIo:
@@ -117,17 +119,19 @@ std::vector<std::uint8_t> item_value(const Module& m, const Store& store, const 
             put_u32(v, *s);
         break;
     case ItemKind::Link:
-        if (const LinkState* s = store.link(m.as_link(item.entry))) {
+        if (const LinkRecord* s = store.link(m.as_link(item.entry))) {
+            store.look(s);
             put_i16(v, s->countdown);
             put_u32(v, s->old_flags);
             put_u32(v, s->object_flags);
         }
         break;
     case ItemKind::GraphBookkeeping: {
-        const BehaviorState* s = store.behavior(item.behavior);
+        const BehaviorRecord* s = store.behavior(item.behavior);
         const program::Behavior* b = m.behavior(item.behavior);
         if (!s || !b)
             break;
+        store.look(s);
         put_u32(v, static_cast<std::uint32_t>(s->delayed.size()));
         for (program::LinkId l : s->delayed)
             put_u32(v, position(b->links, l));
@@ -199,24 +203,24 @@ bool load_item(const Module& m, Store& store, const ItemRef& item, std::span<con
     Reader r{value};
     switch (item.kind) {
     case ItemKind::BehaviorFlags: {
-        BehaviorState* s = store.behavior(m.as_behavior(item.entry));
-        if (!s)
+        const program::BehaviorId b = m.as_behavior(item.entry);
+        if (!store.behavior(b))
             return value.empty();
         const std::uint32_t flags = r.flags(program::behavior_flags::StateMask);
         if (!r.at_end())
             return false;
-        s->flags = flags;
+        store.modify_flags(b, flags, ~flags);
         return true;
     }
     case ItemKind::InputIo:
     case ItemKind::OutputIo: {
-        std::uint32_t* s = store.io(m.as_io(item.entry));
-        if (!s)
+        const program::IoId io = m.as_io(item.entry);
+        if (!store.io(io))
             return value.empty();
         const std::uint32_t flags = r.flags(of::state_mask(program::Kind::Io));
         if (!r.at_end())
             return false;
-        *s = flags;
+        store.set_io(io, flags);
         return true;
     }
     case ItemKind::LocalParam:
@@ -245,8 +249,8 @@ bool load_item(const Module& m, Store& store, const ItemRef& item, std::span<con
         return true;
     }
     case ItemKind::Link: {
-        LinkState* s = store.link(m.as_link(item.entry));
-        if (!s)
+        const program::LinkId link = m.as_link(item.entry);
+        if (!store.link(link))
             return value.empty();
         LinkState v;
         v.countdown = r.i16();
@@ -254,20 +258,18 @@ bool load_item(const Module& m, Store& store, const ItemRef& item, std::span<con
         v.object_flags = r.flags(of::state_mask(program::Kind::Link));
         if (!r.at_end())
             return false;
-        *s = v;
+        store.set_link(link, v);
         return true;
     }
     case ItemKind::GraphBookkeeping: {
-        BehaviorState* s = store.behavior(item.behavior);
         const program::Behavior* b = m.behavior(item.behavior);
-        if (!s || !b)
+        if (!store.behavior(item.behavior) || !b)
             return value.empty();
         std::vector<program::LinkId> delayed;
         std::vector<BehaviorId> stack;
         if (!entries_at(r, b->links, delayed) || !entries_at(r, b->children, stack) || !r.at_end())
             return false;
-        s->delayed = std::move(delayed);
-        s->stack = std::move(stack);
+        store.set_lists(item.behavior, std::move(delayed), std::move(stack));
         return true;
     }
     }

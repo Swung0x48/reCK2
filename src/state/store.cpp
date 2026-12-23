@@ -91,6 +91,7 @@ void Store::visit(Self& self, const Slot& s, F&& f) {
 }
 
 Store::Store(const Store& o) : slots_(o.slots_), roots_(o.roots_), world_(o.world_) {
+    o.look(nullptr);
     for (Slot& s : slots_)
         visit(*this, s, [&s](auto& pool, const auto* from) {
             auto* to = pool.add({});
@@ -102,6 +103,8 @@ Store::Store(const Store& o) : slots_(o.slots_), roots_(o.roots_), world_(o.worl
 bool Store::operator==(const Store& o) const {
     if (slots_.size() != o.slots_.size() || roots_ != o.roots_ || !(world_ == o.world_))
         return false;
+    look(nullptr);
+    o.look(nullptr);
     for (std::size_t i = 0; i < slots_.size(); ++i) {
         bool same = slots_[i].same_entry(o.slots_[i]);
         if (same)
@@ -124,6 +127,7 @@ bool Store::operator==(const Store& o) const {
 // calls SetAsMyselfParameter(TRUE), which writes its owner's CK_ID. Only a
 // local has that meaning; on an output the bit is just a flag.
 void Store::sync(const Module& m, const ParamInit& init) {
+    look(nullptr);  // while every record is still where it was
     std::vector<const void*> changed;
     slots_.resize(m.entry_count());
     for (std::uint32_t i = 0; i < m.entry_count(); ++i) {
@@ -238,6 +242,7 @@ bool Store::restore(const Store& saved) {
             return false;
     if (!world_.restore(saved.world_))
         return false;
+    touch(nullptr, nullptr);
     for (std::size_t i = 0; i < slots_.size(); ++i)
         visit(*this, slots_[i], [&](auto&, auto* to) {
             put_state(*to, *static_cast<decltype(to)>(saved.slots_[i].state));
@@ -267,18 +272,72 @@ bool Store::set_value_raw(program::ParamId id, std::span<const std::uint8_t> byt
     return true;
 }
 
+void Store::modify_flags(program::BehaviorId b, std::uint32_t add, std::uint32_t remove) {
+    BehaviorRecord* s = behavior(b);
+    if (!s)
+        return;
+    const auto modified = [&] { return ((s->flags | add) & ~remove) & program::behavior_flags::StateMask; };
+    if (((add | remove) & SchedulerFlags) != 0) {
+        look(s);
+        if (((s->flags ^ modified()) & SchedulerFlags) != 0)
+            touch(s, s);
+    }
+    s->flags = modified();
+}
+
+void Store::set_io(program::IoId io, std::uint32_t bits) {
+    IoRecord* s = find<IoRecord>(io);
+    if (!s)
+        return;
+    if (((s->bits ^ bits) & program::object_flags::IoActive) != 0)
+        touch(s, s->owner);
+    s->bits = bits;
+}
+
+void Store::set_link(program::LinkId link, const LinkState& state) {
+    LinkRecord* s = this->link(link);
+    if (!s)
+        return;
+    look(s);
+    if (static_cast<const LinkState&>(*s) == state)
+        return;
+    touch(s, nullptr);
+    *s = state;
+}
+
+void Store::set_lists(program::BehaviorId graph, std::vector<program::LinkId> delayed,
+                      std::vector<program::BehaviorId> stack) {
+    BehaviorRecord* s = behavior(graph);
+    if (!s)
+        return;
+    look(s);
+    if (s->delayed == delayed && s->stack == stack)
+        return;
+    touch(s, s);
+    s->delayed = std::move(delayed);
+    s->stack = std::move(stack);
+}
+
 void Store::clear_in_delayed_list(program::LinkId link) {
-    if (LinkState* s = this->link(link))
-        s->old_flags &= ~link_old_flags::InDelayedList;
+    const LinkRecord* s = this->link(link);
+    if (!s)
+        return;
+    look(s);
+    LinkState cleared = *s;
+    cleared.old_flags &= ~link_old_flags::InDelayedList;
+    set_link(link, cleared);
 }
 
 void Store::remove_delayed(program::BehaviorId graph, program::LinkId link) {
-    BehaviorState* s = behavior(graph);
+    const BehaviorRecord* s = behavior(graph);
     if (!s)
         return;
-    std::vector<program::LinkId>& delayed = s->delayed;
-    if (const auto it = std::find(delayed.begin(), delayed.end(), link); it != delayed.end())
+    look(s);
+    std::vector<program::LinkId> delayed = s->delayed;
+    if (const auto it = std::find(delayed.begin(), delayed.end(), link); it != delayed.end()) {
         delayed.erase(it);
+        set_lists(graph, std::move(delayed), s->stack);
+    }
 }
 
 void Store::reset_value(program::ParamId p, std::span<const std::uint8_t> bytes) {

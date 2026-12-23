@@ -93,7 +93,7 @@ int main() {
                   vm.store.sync(m);
                   const std::uint8_t falsy[4] = {0, 0, 0, 0};
                   vm.store.set_value_raw(cond, falsy);
-                  *vm.store.io(in) |= pg::object_flags::IoActive;
+                  vm.store.set_io(in, pg::object_flags::IoActive);
 
                   const reck2::interp::KernelFn kernel = context.kernel(declared->prototype->GetFunction());
                   reck2::interp::BlockContext block(vm.interp, b);

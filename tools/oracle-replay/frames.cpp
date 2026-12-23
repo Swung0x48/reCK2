@@ -521,7 +521,7 @@ pg::BehaviorId Replayer::script_entry(std::uint32_t id) {
     vm_.objects[id] = {b, nullptr};
     vm_.store.sync(vm_.module);
     if (const auto p = pending_.find(id); p != pending_.end())
-        vm_.store.behavior(b)->flags = p->second & bf::StateMask;
+        vm_.store.modify_flags(b, p->second, ~p->second);
     ++s_.frames.placeholders;
     return b;
 }
@@ -627,11 +627,12 @@ void Replayer::open_pass() {
     bool resets_as_lined = true;
     for (const auto& [id, l] : first) {
         const auto obj = vm_.objects.find(id);
-        state::BehaviorState* st =
-            obj != vm_.objects.end() ? vm_.store.behavior(vm_.module.as_behavior(obj->second.entry)) : nullptr;
+        const pg::BehaviorId b =
+            obj != vm_.objects.end() ? vm_.module.as_behavior(obj->second.entry) : pg::BehaviorId{};
+        const state::BehaviorState* st = vm_.store.behavior(b);
         if (st && st->flags != l->before) {
             ++f.activation_gaps;
-            st->flags = l->before;
+            vm_.store.modify_flags(b, l->before, ~l->before);
         }
         resets_as_lined = resets_as_lined && ((l->before & bf::ResetNextFrame) != 0) == (reset_lined.count(id) > 0);
     }
@@ -647,12 +648,12 @@ void Replayer::open_pass() {
     constexpr std::uint32_t Next = bf::ActivateNextFrame | bf::DeactivateNextFrame | bf::ResetNextFrame;
     for (const std::uint32_t id : unsorted) {
         for (const pg::BehaviorId b : vm_.manager.scripts(id)) {
-            state::BehaviorState* st = vm_.store.behavior(b);
+            const state::BehaviorState* st = vm_.store.behavior(b);
             const pg::Behavior* beh = vm_.module.behavior(b);
             if (st && beh && (st->flags & (bf::ActivateNextFrame | bf::DeactivateNextFrame)) &&
                 !first.count(beh->object_id)) {
                 ++f.activation_unlined;
-                st->flags &= ~Next;
+                vm_.store.modify_flags(b, 0, Next);
             }
         }
     }
@@ -709,8 +710,7 @@ void Replayer::open_pass() {
                          std::to_string(lined.size()) + " (or their reset or bits differ)");
         for (const auto& [id, l] : last)  // the file's bits, so the next prediction starts from CK's
             if (const auto obj = vm_.objects.find(id); obj != vm_.objects.end())
-                if (state::BehaviorState* st = vm_.store.behavior(vm_.module.as_behavior(obj->second.entry)))
-                    st->flags = l->after;
+                vm_.store.modify_flags(vm_.module.as_behavior(obj->second.entry), l->after, ~l->after);
     }
 
     predicted_order_.clear();
@@ -764,13 +764,18 @@ void Replayer::flag_input(std::uint32_t id, std::uint32_t before, std::uint32_t 
     }
     const pg::Ref e = obj->second.entry;
     const std::string key(write);
-    std::uint32_t* bits = nullptr;
-    if (vm_.module.kind(e) == pg::Kind::Behavior) {
-        if (state::BehaviorState* st = vm_.store.behavior(vm_.module.as_behavior(e)))
-            bits = &st->flags;
-    } else if (vm_.module.kind(e) == pg::Kind::Io) {
+    const std::uint32_t* bits = nullptr;
+    const bool io = vm_.module.kind(e) == pg::Kind::Io;
+    if (io)
         bits = vm_.store.io(vm_.module.as_io(e));
-    }
+    else if (const state::BehaviorState* st = vm_.store.behavior(vm_.module.as_behavior(e)))
+        bits = &st->flags;
+    const auto write_bits = [&](std::uint32_t value) {
+        if (io)
+            vm_.store.set_io(vm_.module.as_io(e), value);
+        else
+            vm_.store.modify_flags(vm_.module.as_behavior(e), value, ~value);
+    };
     if (!bits) {
         ++f.inputs_no_entry;
         return;
@@ -778,7 +783,7 @@ void Replayer::flag_input(std::uint32_t id, std::uint32_t before, std::uint32_t 
     bool in_step = true;
     if (*bits != before) {
         ++f.inputs_gap[key];
-        *bits = before;
+        write_bits(before);
         in_step = false;
     }
     if (vm_.module.kind(e) == pg::Kind::Behavior && (write == "activate" || write == "activate-reset")) {
@@ -788,12 +793,12 @@ void Replayer::flag_input(std::uint32_t id, std::uint32_t before, std::uint32_t 
     } else if (vm_.module.kind(e) == pg::Kind::Behavior && write == "scene" && (after & bf::DeactivateNextFrame)) {
         vm_.interp.request_activation(vm_.module.as_behavior(e), false, false);
     } else {
-        *bits = after;
+        write_bits(after);
     }
     if (*bits != after) {  // only after Activate or ActivateScript's flags: reCK2's result, a difference
         ++f.inputs_after[key];
         frame_difference("a " + key + " flag line on CK_ID " + std::to_string(id) + " leaves other bits than the VM's");
-        *bits = after;
+        write_bits(after);
         in_step = false;
     }
     if (in_step)

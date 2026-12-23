@@ -146,6 +146,62 @@ std::string operands(const Instr& in) {
     return "";
 }
 
+// By BodyOp, in its order.
+constexpr std::array<std::string_view, 10> BodyOpNames = {"begin", "ioff", "out",  "want", "wake",
+                                                          "input", "self", "late", "long", "next"};
+static_assert(BodyOpNames.size() == static_cast<std::size_t>(BodyOp::Next) + 1);
+
+std::string body_operands(const BodyInstr& in, const Body& body) {
+    const std::string a = std::to_string(in.a);
+    const auto child = [&] { return "b" + std::to_string(body.children[in.bit].behavior) + ","; };
+    switch (in.op) {
+    case BodyOp::Begin:
+    case BodyOp::Next:
+        return "";
+    case BodyOp::InputOff:
+        return " io" + a + ",arc " + std::to_string(in.arc);
+    case BodyOp::Out:
+        return " io" + a + ",arc " + std::to_string(in.arc) + "," + std::to_string(in.skip);
+    case BodyOp::Want:
+    case BodyOp::Wake:
+        return " " + child() + "io" + a;
+    case BodyOp::Input:
+        return " proc " + a + "," + std::to_string(in.bit);
+    case BodyOp::SelfOut:
+        return " io" + a;
+    case BodyOp::Late:
+        return " l" + std::to_string(body.delays[in.a].link);
+    case BodyOp::Long:
+        return " l" + a;
+    }
+    return "";
+}
+
+std::string line_number(std::size_t pos) {
+    const std::string number = std::to_string(pos);
+    return std::string(number.size() < 6 ? 6 - number.size() : 0, ' ') + number + "  ";
+}
+
+std::string dump(const Body& body) {
+    if (body.refusal != Refusal::None)
+        return "none: " + std::string(text(body.refusal)) + "\n";
+    std::string s = body.flat ? "" : "by priority\n";
+    for (std::uint32_t pos = 0; pos < body.code.size(); ++pos) {
+        for (std::size_t k = 0; k < body.inputs.size(); ++k)
+            if (body.from_input[k] == pos)
+                s += "from io" + std::to_string(body.inputs[k]) + ":\n";
+        if (body.begin == pos)
+            s += "start:\n";
+        for (const Body::Child& c : body.children)
+            if (c.segment == pos)
+                s += "after b" + std::to_string(c.behavior) + ":\n";
+        const BodyInstr& in = body.code[pos];
+        s += line_number(pos) + std::string(BodyOpNames[static_cast<std::size_t>(in.op)]) + body_operands(in, body) +
+             "\n";
+    }
+    return s;
+}
+
 }  // namespace
 
 std::string dump(const program::Module& m, const Reading& graph, const Code& code) {
@@ -183,12 +239,12 @@ std::string dump(const program::Module& m, const Reading& graph, const Code& cod
                 if (sub.pos == pos)
                     s += "at b" + std::to_string(sub.behavior) + ":\n";
         const Instr& in = code.code[pos];
-        const std::string number = std::to_string(pos);
-        s += std::string(number.size() < 6 ? 6 - number.size() : 0, ' ') + number + "  " +
-             std::string(OpTexts[static_cast<std::size_t>(in.op)].name);
+        s += line_number(pos) + std::string(OpTexts[static_cast<std::size_t>(in.op)].name);
         const std::string ops = operands(in);
         s += (ops.empty() ? "" : " ") + ops + "\n";
     }
+    for (std::size_t n = 0; n < code.bodies.size(); ++n)
+        s += "body of proc " + std::to_string(n) + "\n" + dump(code.bodies[n]);
     return s;
 }
 

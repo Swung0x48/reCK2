@@ -1,7 +1,9 @@
 // Lean code against the reference interpreter: each case builds the same toy
-// program three times, runs it in the reference interpreter in one VM, on lean
-// code in another and on lean code in the check mode in the third, and
-// compares every frame's return value, the stores and the kernel calls. Then
+// program several times, runs it in the reference interpreter in one VM and on
+// lean code in the others (as it is; in the check mode; leaving the bodies at
+// every place and at every second one; without a look at the store between the
+// frames), and compares every frame's return value, the stores and the kernel
+// calls. Then
 // the parts by themselves: the compiler, the cache, the driver, notifications;
 // and the signature table.
 
@@ -127,27 +129,50 @@ struct World {
 
 using Build = std::function<void(World&)>;
 
+struct Ran : Counts {
+    reck2::lean::Generic generic;
+};
+
 // Gives the lean run's counts.
-Counts compare(reck2::test::Suite& t, const Build& build, int frames) {
+Ran compare(reck2::test::Suite& t, const Build& build, int frames) {
     World reference;
     World lean;
     World checked;
-    for (World* w : {&reference, &lean, &checked}) {
+    World leaving;
+    World leaving2;
+    World owing;
+    World* const all[] = {&lean, &checked, &leaving, &leaving2, &owing};
+    build(reference);
+    reference.start();
+    for (World* w : all) {
         build(*w);
-        if (w != &reference)
-            w->lean.emplace(w->interp, w->cache);
+        w->lean.emplace(w->interp, w->cache);
         w->start();
     }
-    checked.lean->set_check(true);
+    for (World* w : {&checked, &leaving, &leaving2})
+        w->lean->set_check(true);
+    leaving.lean->set_leave_every(1);
+    leaving2.lean->set_leave_every(2);
     for (int f = 0; f < frames; ++f) {
         const std::int32_t ret = reference.frame(f);
-        RECK2_CHECK(t, ret == lean.frame(f) && ret == checked.frame(f));
-        RECK2_CHECK(t, reference.store == lean.store && reference.store == checked.store);
+        for (World* w : all) {
+            RECK2_CHECK(t, ret == w->frame(f));
+            RECK2_CHECK(t, (w == &owing && f + 1 < frames) || reference.store == w->store);
+        }
     }
-    RECK2_CHECK(t, reference.log == lean.log && reference.log == checked.log && !lean.log.empty());
-    RECK2_CHECK(t, reference.reference.executes() == lean.lean->executes() && lean.reference.executes() == 0);
-    RECK2_CHECK(t, checked.lean->counts().disagreements == 0);
-    return lean.lean->counts();
+    for (World* w : all) {
+        RECK2_CHECK(t, reference.log == w->log && !w->log.empty());
+        RECK2_CHECK(t, reference.reference.executes() == w->lean->executes() && w->reference.executes() == 0);
+        RECK2_CHECK(t, w->lean->counts().disagreements == 0);
+    }
+    return {lean.lean->counts(), lean.lean->generic()};
+}
+
+// Runs every frame it is active in, and fires its output.
+std::int32_t poll(BlockContext& c) {
+    c.activate_input(0, false);
+    c.activate_output(0);
+    return block_result::ActivateNextFrame;
 }
 
 // The script's graph as the compiler gets it.
@@ -238,7 +263,7 @@ int main() {
                           // B ran in frame 3; from frame 4 only its bit keeps the graph ACTIVE.
                           w.before_frame = [&w, b](int f) {
                               if (f == 4)
-                                  w.store.behavior(b)->flags |= bf::WaitsForMessage;
+                                  w.store.modify_flags(b, bf::WaitsForMessage, 0);
                           };
                       },
                       6);
@@ -343,7 +368,7 @@ int main() {
                               if (++w.runs == 1) {
                                   set_link_delay(w.m, su, 2);
                                   w.store.sync(w.m);
-                                  *ctx.interpreter().store().io(w.in(s)) |= object_flags::IoActive;
+                                  ctx.interpreter().store().set_io(w.in(s), object_flags::IoActive);
                                   ctx.interpreter().execute(s);
                               }
                               return pass(ctx);
@@ -436,7 +461,7 @@ int main() {
                           const BehaviorId other = w.m.add_graph({}, "Other");
                           const BehaviorId z = w.block(other, "Z", 0, 0, pass);
                           const BehaviorId a = w.block(w.script, "A", 0, 0, [&w, z](BlockContext& ctx) {
-                              ctx.interpreter().store().behavior(w.script)->stack.push_back(z);
+                              ctx.interpreter().store().set_lists(w.script, {}, {z});
                               return pass(ctx);
                           });
                           w.link(w.script, w.in(w.script), w.in(a));
@@ -525,7 +550,7 @@ int main() {
                           w.link(g, w.out(u), w.out(g));
                           w.link(g, w.out(g), w.in(g));
                           w.link(w.script, w.in(w.script), w.in(g));
-                          w.before_frame = [&w](int) { *w.store.io(w.in(w.script)) |= object_flags::IoActive; };
+                          w.before_frame = [&w](int) { w.store.set_io(w.in(w.script), object_flags::IoActive); };
                       },
                       4);
                   RECK2_CHECK(t, c.stops == 0);
@@ -742,43 +767,6 @@ int main() {
         }
     });
 
-    suite.run("an optimised entry that leaves goes on in the generic code of the same place", [&small](reck2::test::Suite& t) {
-        using namespace reck2::lean;
-        World reference;
-        World w;
-        small(reference);
-        small(w);
-        for (World* x : {&reference, &w})
-            x->start();
-        // An entry for "the script's input is on, nothing is active", which
-        // leaves with A on the stack, in place of the scan.
-        Reading r = read(w.m, *w.store.behavior(w.script), {}, {});
-        Compiled made{std::move(r.source), {}};
-        made.code = compile(made.source);
-        const Source::Behavior& script = made.source.behaviors[0];
-        const Source::Link& in = made.source.links[script.links[0]];
-        const std::uint32_t a = script.children[0];
-        Procedure& p = made.code.procedures[0];
-        p.entry = static_cast<std::uint32_t>(made.code.code.size());
-        for (const Instr& i : {Instr{Op::LinkSet, 0, script.links[0], reck2::state::link_old_flags::TriggeredThisFrame},
-                               Instr{Op::IoClear, 0, in.start, 0}, Instr{Op::IoSet, 0, in.end, 0},
-                               Instr{Op::FlagSet, 0, a, bf::Active | bf::Reserved0}, Instr{Op::StackClear, 0, 0, 0},
-                               Instr{Op::Push, 0, a, 0}, Instr{Op::Branch, 0, p.loop, 0}})
-            made.code.code.push_back(i);
-        struct OneInstance final : GraphExecutor {
-            Executor executor;
-            Instance instance;
-            OneInstance(Interpreter& interp, Instance in) : executor(interp), instance(std::move(in)) {}
-            std::int32_t execute_graph(reck2::state::BehaviorRecord& graph) override {
-                executor.start(instance, graph);
-                return executor.run(0) ? executor.result() : block_result::GenericError;
-            }
-        } optimised(w.interp, link(std::make_shared<const Compiled>(std::move(made)), std::move(r.records), w.interp));
-        w.interp.set_graph_executor(&optimised);
-        RECK2_CHECK(t, reference.frame(0) == w.frame(0));
-        RECK2_CHECK(t, w.log == reference.log && w.log.size() == 3 && w.store == reference.store);
-    });
-
     suite.run("the check mode reports a change nobody notified", [&small](reck2::test::Suite& t) {
         World w;
         const BehaviorId a = small(w);
@@ -799,6 +787,205 @@ int main() {
         w.interp.activate(w.script, true, true);
         w.frame(2);
         RECK2_CHECK(t, w.lean->counts().disagreements > 1);
+    });
+
+    // Bodies (lean-code.md section 8).
+    suite.run("a body runs from where the last one ended: one look, whichever children rest", [](reck2::test::Suite& t) {
+        const Ran c = compare(
+            t,
+            [](World& w) {
+                // Two loops of their own; each rests in some of the frames.
+                const auto loop = [&w](const char* name, int period) {
+                    const BehaviorId a = w.block(w.script, name, 0, 1, [n = 0, period](BlockContext& ctx) mutable {
+                        ctx.activate_input(0, false);
+                        if (++n % period == 0)
+                            ctx.activate_output(0);
+                        return n % period == 0 ? block_result::Ok : block_result::ActivateNextFrame;
+                    });
+                    w.link(w.script, w.in(w.script), w.in(a));
+                    w.link(w.script, w.out(a), w.in(a), 1);
+                };
+                loop("A", 2);
+                loop("B", 3);
+            },
+            9);
+        RECK2_CHECK(t, c.generic.looks == 1 && c.generic.not_ready + c.generic.written_out == 0);
+    });
+
+    suite.run("a body calls a block nobody knows and goes on; it does not write what is there already; it owes the "
+              "marks of its links until somebody looks",
+              [](reck2::test::Suite& t) {
+                  World w;
+                  const BehaviorId a = w.block(w.script, "A", 0, 1, poll);
+                  const BehaviorId b = w.block(w.script, "B", 0, 0, [](BlockContext&) { return block_result::ActivateNextFrame; });
+                  w.link(w.script, w.in(w.script), w.in(a));
+                  const LinkId ab = w.link(w.script, w.out(a), w.in(b));
+                  w.lean.emplace(w.interp, w.cache);
+                  w.start();
+                  w.frame(0);
+                  const auto marked = [&w, ab] {
+                      return (w.store.link(ab)->old_flags & reck2::state::link_old_flags::TriggeredThisFrame) != 0;
+                  };
+                  RECK2_CHECK(t, !marked());
+                  w.store.look(w.store.link(ab));
+                  RECK2_CHECK(t, marked());
+                  // B is active as the body knows, so taking the bit away
+                  // behind its back shows that it does not write it.
+                  w.store.behavior(b)->flags &= ~bf::Active;
+                  w.frame(1);
+                  RECK2_CHECK(t, !marked() && (w.store.behavior(b)->flags & bf::Active) == 0);
+                  const reck2::lean::Generic& g = w.lean->generic();
+                  RECK2_CHECK(t, g.looks == 1 && g.not_ready + g.refused + g.called + g.written_out == 0);
+              });
+
+    suite.run("a block that writes a sibling's state: the body is written out, the generic code goes on, and the next "
+              "Execute looks",
+              [](reck2::test::Suite& t) {
+                  const Ran c = compare(
+                      t,
+                      [](World& w) {
+                          const BehaviorId a = w.block(w.script, "A", 0, 1, poll);
+                          const BehaviorId b = w.block(w.script, "B", 0, 0, pass);
+                          const BehaviorId far = w.block(w.script, "Far", 0, 0, pass);
+                          const BehaviorId k = w.block(w.script, "K", 0, 1, [&w, far](BlockContext& ctx) {
+                              if (++w.runs == 2)
+                                  w.store.modify_flags(far, bf::Active, 0);
+                              return pass(ctx);
+                          });
+                          w.link(w.script, w.in(w.script), w.in(a));
+                          w.link(w.script, w.out(a), w.in(b));  // on the stack under K
+                          w.link(w.script, w.out(a), w.in(k));
+                          w.link(w.script, w.out(k), w.in(far), 1);  // fired after it was written out
+                      },
+                      4);
+                  RECK2_CHECK(t, c.generic.written_out == 1 && c.generic.looks == 2);
+              });
+
+    suite.run("a delay of 1 before and behind one of 3 in one frame, in a sub-graph whose parent goes on firing",
+              [](reck2::test::Suite& t) {
+                  compare(
+                      t,
+                      [](World& w) {
+                          const BehaviorId s = w.graph(w.script, "S");
+                          const BehaviorId a = w.block(s, "A", 0, 3, [&w](BlockContext& ctx) {
+                              const std::int32_t ret = poll(ctx);
+                              ctx.activate_output(1, ++w.runs % 2 != 0);
+                              ctx.activate_output(2);
+                              return ret;
+                          });
+                          const auto out = [&w, a](std::size_t n) { return w.m.behavior(a)->outputs[n]; };
+                          const BehaviorId b = w.block(s, "B", 0, 0, pass);
+                          const BehaviorId c = w.block(s, "C", 0, 0, pass);
+                          const BehaviorId d = w.block(s, "D", 0, 1, pass);
+                          w.link(s, w.in(s), w.in(a));
+                          w.link(s, out(0), w.in(b), 1);
+                          w.link(s, out(0), w.out(s));
+                          w.link(s, out(1), w.in(c), 3);
+                          w.link(s, out(2), w.in(d), 1);
+                          w.link(s, w.out(d), w.in(b), 1);
+                          const BehaviorId after = w.block(w.script, "After", 0, 0, pass);
+                          w.link(w.script, w.in(w.script), w.in(s));
+                          w.link(w.script, w.out(s), w.in(after));
+                      },
+                      9);
+              });
+
+    suite.run("priorities above and below what rests on the stack", [](reck2::test::Suite& t) {
+        const Ran c = compare(
+            t,
+            [](World& w) {
+                const BehaviorId a = w.block(w.script, "A", 0, 1, poll);
+                const BehaviorId low = w.block(w.script, "Low", -1, 0, pass);
+                const BehaviorId mid = w.block(w.script, "Mid", 1, 0, poll);
+                const BehaviorId same = w.block(w.script, "Same", 1, 0, pass);
+                const BehaviorId high = w.block(w.script, "High", 3, 0, poll);
+                const BehaviorId top = w.block(w.script, "Top", 5, 0, pass);
+                for (const BehaviorId b : {a, mid, high})
+                    w.link(w.script, w.in(w.script), w.in(b));
+                for (const BehaviorId b : {low, same, top})
+                    w.link(w.script, w.out(a), w.in(b));
+                // Children out of their order, so that what rests is, too.
+                std::swap(w.m.behavior_mut(w.script)->children[1], w.m.behavior_mut(w.script)->children[4]);
+            },
+            4);
+        RECK2_CHECK(t, c.generic.looks == 1 && c.generic.not_ready == 0);
+    });
+
+    suite.run("where a body cannot start: more children than it can count always, an output somebody left on that once",
+              [](reck2::test::Suite& t) {
+                  const Ran many = compare(
+                      t,
+                      [](World& w) {
+                          for (int i = 0; i < 65; ++i)
+                              w.link(w.script, w.in(w.script), w.in(w.block(w.script, "B", 0, 0, pass)));
+                      },
+                      2);
+                  RECK2_CHECK(t, many.generic.refused == 2 && many.generic.looks == 0);
+                  const Ran once = compare(
+                      t,
+                      [](World& w) {
+                          const BehaviorId a = w.block(w.script, "A", 0, 1, poll);
+                          const BehaviorId b = w.block(w.script, "B", 0, 0, pass);
+                          w.link(w.script, w.in(w.script), w.in(a));
+                          w.link(w.script, w.out(a), w.in(b));
+                          w.before_frame = [&w, a](int f) {
+                              if (f == 2)
+                                  w.store.set_io(w.out(a), object_flags::IoActive);
+                          };
+                      },
+                      5);
+                  RECK2_CHECK(t, once.generic.not_ready == 1 && once.generic.looks == 3);
+              });
+
+    suite.run("every writer of what a scheduler reads tells before it writes", [](reck2::test::Suite& t) {
+        struct Listener final : reck2::state::ChangeListener {
+            int touches = 0;
+            void added(BehaviorId) override {}
+            void changed(std::span<const void* const>) override {}
+            void touched(const void*, const reck2::state::BehaviorRecord*) override { ++touches; }
+            void reading(const void*) override {}
+        };
+        using reck2::state::LinkState;
+        struct Case {
+            const char* name;
+            bool news;
+            std::function<void(World&, BehaviorId a, LinkId l)> write;
+        };
+        const Case cases[] = {
+            {"flags", true, [](World& w, BehaviorId a, LinkId) { w.store.modify_flags(a, bf::WaitsForMessage, 0); }},
+            {"flags the scheduler does not read", false,
+             [](World& w, BehaviorId a, LinkId) { w.store.modify_flags(a, bf::ExecutedLastFrame | bf::ActivateNextFrame, 0); }},
+            {"the same flags", false, [](World& w, BehaviorId a, LinkId) { w.store.modify_flags(a, 0, bf::Active); }},
+            {"IO", true, [](World& w, BehaviorId a, LinkId) { w.store.set_io(w.in(a), object_flags::IoActive); }},
+            {"link", true, [](World& w, BehaviorId, LinkId l) { w.store.set_link(l, LinkState{5, 0, 0}); }},
+            {"delayed list", true, [](World& w, BehaviorId, LinkId l) { w.store.set_lists(w.script, {l}, {}); }},
+            {"IN_DELAYED_LIST", true, [](World& w, BehaviorId, LinkId l) {
+                 w.store.link(l)->old_flags = reck2::state::link_old_flags::InDelayedList;
+                 w.store.clear_in_delayed_list(l);
+             }},
+            {"a link out of the delayed list", true, [](World& w, BehaviorId, LinkId l) {
+                 w.store.behavior(w.script)->delayed = {l};
+                 w.store.remove_delayed(w.script, l);
+             }},
+            {"restore", true, [](World& w, BehaviorId, LinkId) { w.store.restore(Store(w.store)); }},
+            {"activate", true, [](World& w, BehaviorId a, LinkId) { w.interp.activate(a, true, false); }},
+            {"reset", true, [](World& w, BehaviorId, LinkId) { w.interp.reset(w.script); }},
+            {"Execute of a block", true, [](World& w, BehaviorId a, LinkId) { w.interp.execute(a); }},
+            {"a kernel's own input", true, [](World& w, BehaviorId a, LinkId) { BlockContext(w.interp, a).activate_input(0); }},
+        };
+        for (const Case& c : cases) {
+            World w;
+            const BehaviorId a = w.block(w.script, "A", 0, 0, [](BlockContext&) { return block_result::Ok; });
+            const LinkId l = w.link(w.script, w.in(w.script), w.in(a), 2);
+            w.store.add_script(w.m, w.script);
+            w.store.modify_flags(a, bf::LaunchedOnce, 0);
+            Listener listener;
+            w.store.set_listener(&listener);
+            c.write(w, a, l);
+            w.store.set_listener(nullptr);
+            if (!RECK2_CHECK(t, (listener.touches > 0) == c.news))
+                std::printf("  %s\n", c.name);
+        }
     });
 
     // The signature table and the reach of a local call (lean-code.md section
