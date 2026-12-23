@@ -19,6 +19,7 @@
 #endif
 
 #include "reck2/blocks/link.hpp"
+#include "reck2/lean/kernel_call.hpp"
 
 namespace reck2::blocks::view {
 
@@ -106,6 +107,20 @@ class CKBehavior final : public ::CKBehavior {
     static void activate(CKDWORD* port, CKBOOL active) {
         *port = active ? *port | CK_BEHAVIORIO_ACTIVE : *port & ~static_cast<CKDWORD>(CK_BEHAVIORIO_ACTIVE);
     }
+    // The outputs this block has opened in the call that runs it now; null for
+    // every other block. Only a running block switches its ports silently: who
+    // called it reads them, and nobody expects another block's to move.
+    std::uint64_t* opened() const { return m_BlockLink ? m_BlockLink->opened : nullptr; }
+
+    // The link went during the call (a string output that grew): from then on
+    // the block opened its outputs in CK.
+    void take_open(lean::KernelResult& to) {
+        for (int i = 0; i < ::CKBehavior::GetOutputCount(); ++i)
+            if (::CKBehavior::IsOutputActive(i)) {
+                ::CKBehavior::ActivateOutput(i, FALSE);
+                to.opened |= std::uint64_t{1} << i;
+            }
+    }
 
     // A value of a T's size, in and out of a parameter's own memory.
     template <class T>
@@ -133,28 +148,40 @@ class CKBehavior final : public ::CKBehavior {
 
 public:
     // Ports.
+    int GetInputCount() { return m_BlockLink ? static_cast<int>(m_BlockLink->in_ports) : ::CKBehavior::GetInputCount(); }
+    int GetOutputCount() { return m_BlockLink ? static_cast<int>(m_BlockLink->out_ports) : ::CKBehavior::GetOutputCount(); }
     CKBOOL IsInputActive(int pos) {
         const CKDWORD* port = in_port(pos);
         return port ? static_cast<CKBOOL>(*port & CK_BEHAVIORIO_ACTIVE) : ::CKBehavior::IsInputActive(pos);
     }
     CKBOOL IsOutputActive(int pos) {
-        const CKDWORD* port = out_port(pos);
-        return port ? static_cast<CKBOOL>(*port & CK_BEHAVIORIO_ACTIVE) : ::CKBehavior::IsOutputActive(pos);
+        if (opened() && out_port(pos) && (*opened() >> pos & 1))
+            return static_cast<CKBOOL>(CK_BEHAVIORIO_ACTIVE);
+        return ::CKBehavior::IsOutputActive(pos);
     }
     void ActivateInput(int pos, CKBOOL active = TRUE) {
-        if (CKDWORD* port = in_port(pos))
+        if (CKDWORD* port = opened() ? in_port(pos) : nullptr)
             activate(port, active);
         else
             ::CKBehavior::ActivateInput(pos, active);
     }
     void ActivateOutput(int pos, CKBOOL active = TRUE) {
-        if (CKDWORD* port = out_port(pos))
-            activate(port, active);
-        else
+        std::uint64_t* const bits = opened();
+        CKDWORD* const port = bits ? out_port(pos) : nullptr;
+        if (!port) {
             ::CKBehavior::ActivateOutput(pos, active);
+        } else if (active) {
+            *bits |= std::uint64_t{1} << pos;
+        } else {
+            *bits &= ~(std::uint64_t{1} << pos);
+            activate(port, FALSE);  // open since before the call
+        }
     }
 
     // Input parameters.
+    int GetInputParameterCount() {
+        return m_BlockLink ? static_cast<int>(m_BlockLink->inputs) : ::CKBehavior::GetInputParameterCount();
+    }
     CKERROR GetInputParameterValue(int pos, void* buf) { return ::CKBehavior::GetInputParameterValue(pos, buf); }
     template <class T>
     CKERROR GetInputParameterValue(int pos, T* buf) {
@@ -232,17 +259,14 @@ public:
         return CKIsChildClassOf(object, m_BlockLink->target_class) ? static_cast<CKBeObject*>(object) : nullptr;
     }
 
-    // CKBehavior::Execute of a block (Execute and ExecuteFunction, CKBehavior.cpp) with `function` in the place of
-    // its own, less what only profiling reads. As there, a block that throws or crashes has done what it did until
-    // then and returned CKBR_OK, where the compiler can catch both.
-    int Run(BlockFunction function) {
-        ScriptMoved();
-        CKBehaviorManager* manager = m_Context->GetBehaviorManager();
-        manager->m_CurrentBehavior = this;
-        if (!(m_Flags & CKBEHAVIOR_EXECUTEDLASTFRAME)) {
-            m_Flags |= CKBEHAVIOR_EXECUTEDLASTFRAME;
-            manager->m_Behaviors.PushBack(this);
-        }
+    // What the instruction does of CKBehavior::Execute (Execute and ExecuteFunction, CKBehavior.cpp), `function` in
+    // the place of the block's own; what it does not, and why that may wait, is in block-table.md section 5. The
+    // block is linked. As in CK2, a block that throws or crashes has done what it did until then and returned CKBR_OK,
+    // where the compiler can catch both.
+    int Run(BlockFunction function, lean::KernelResult& to) {
+        CKBlockLink* const link = m_BlockLink;
+        to.opened = 0;
+        link->opened = &to.opened;
         ::CKBehaviorContext& context = m_Context->m_BehaviorContext;
         context.Behavior = this;
         const auto block = reinterpret_cast<CKBEHAVIORFCT>(function);
@@ -256,10 +280,22 @@ public:
 #else
         result = block(context);
 #endif
-        if (!(result & CKBR_ACTIVATENEXTFRAME))
+        link->opened = nullptr;
+        if (m_BlockLink != link)
+            take_open(to);
+        to.again = (result & CKBR_ACTIVATENEXTFRAME) != 0;
+        if (!to.again)
             m_Flags &= ~static_cast<CKDWORD>(CKBEHAVIOR_ACTIVE);
-        manager->m_CurrentBehavior = nullptr;
         return result;
+    }
+    // The rest of CKBehavior::Execute, which Run owes, for `calls` calls.
+    void Repay(int calls) {
+        m_Context->m_Stats.BehaviorsExecuted += calls;
+        m_Context->m_Stats.BuildingBlockExecuted += calls;
+        if (!(m_Flags & CKBEHAVIOR_EXECUTEDLASTFRAME)) {
+            m_Flags |= CKBEHAVIOR_EXECUTEDLASTFRAME;
+            m_Context->GetBehaviorManager()->m_Behaviors.PushBack(this);
+        }
     }
 
     // CK's own, as the views a source declares.
@@ -362,12 +398,15 @@ namespace reck2::blocks {
 struct Kernel {
     CKGUID guid;
     CKDWORD version = 0;
+    // The function's name; null for the one the prototype gives.
+    const char* name = nullptr;
     CKBEHAVIORFCT own = nullptr;             // the engine's
     view::BlockFunction function = nullptr;  // the same source against the views
     const char* source = nullptr;            // its file, below the building blocks' root
 };
 
 struct FunctionPair {
+    const char* name;
     CKBEHAVIORFCT own;
     view::BlockFunction function;
 };

@@ -52,6 +52,8 @@ void prepare_op(World& world, Random& random) {
         const CKOperationDesc& one = known[static_cast<std::size_t>(random.below(count))];
         if (one.OpGuid == CKOGUID_CONTAIN_STRING)
             continue;  // its Boolean is the address of the match
+        if (one.OpGuid == CKOGUID_GET_MATERIAL || one.OpGuid == CKOGUID_GET_MATERIAL_LIST)
+            continue;  // a mesh's come in another order from run to run, by CK too
         const bool swap = random.chance(30);
         block->GetInputParameter(0)->SetGUID(swap ? one.P2Guid : one.P1Guid);
         block->GetInputParameter(1)->SetGUID(swap ? one.P1Guid : one.P2Guid);
@@ -68,6 +70,7 @@ const Case kCases[] = {
     {CKGUID(0x17d66d26, 0x726b7dec), prepare_test},                   // Test
     {CKGUID(0x2d5d6d01, 0x6a353eb0), prepare_op},                     // Op
     {CKGUID(0x15151652, 0xaeefffd5), prepare_identity},               // Identity
+    {CKGUID(0x060a0f8c, 0x09203b5f), nullptr, true},                  // Time Settings: a frame that never ends
     {CKGUID(0x10b16051, 0x26173b39), nullptr, true},                  // Get SubString: lengths that overflow
     {CKGUID(0x72af347c, 0x03da71e1), nullptr, true},                  // Set Physics Globals: endless steps
     {CKGUID(0x7522370e, 0x37ec15ec), nullptr, false, false, true},    // Physicalize

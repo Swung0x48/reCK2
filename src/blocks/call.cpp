@@ -6,20 +6,31 @@ namespace reck2::blocks {
 
 const lean::BlockRow* row_of(const Kernel& kernel) {
     const lean::BlockRow* row = lean::block_row({kernel.guid.d1, kernel.guid.d2}, kernel.version);
-    return row && row->kernel && std::string_view(row->kernel) == kernel.source ? row : nullptr;
+    return row && row->kernel && std::string_view(row->kernel) == kernel.source && lean::holds_for(*row, kernel.name)
+               ? row
+               : nullptr;
 }
 
 Site make_site(CKBehavior* block, std::uint32_t row, const std::vector<Kernel>& kernels) {
     const Kernel* k = kernel_of(kernels, block);
-    const bool same = k && row_of(*k) == &lean::block_table()[row];
+    const bool same = k && row_of(*k) == &lean::block_table()[row] && block->GetOutputCount() <= lean::KernelOutputs;
     return {static_cast<view::CKBehavior*>(block), same ? k->function : nullptr};
 }
 
-int run(const lean::KernelCall& call, std::span<const Site> sites, std::span<bool> registers) {
+int run(const lean::KernelCall& call, std::span<const Site> sites, std::span<lean::KernelResult> registers) {
     const Site& site = sites[call.a];
-    const int result = site.block->Run(site.kernel);
-    registers[call.r] = (result & CKBR_ACTIVATENEXTFRAME) != 0;
-    return result;
+    return site.block->Run(site.kernel, registers[call.r]);
+}
+
+void repay(const Site& site, int calls) {
+    site.block->Repay(calls);
+}
+
+void leave_open(const Site& site, std::uint64_t opened) {
+    // Through CK: what the call did may have cost the block its link.
+    for (int i = 0; i < lean::KernelOutputs; ++i)
+        if (opened >> i & 1)
+            site.block->::CKBehavior::ActivateOutput(i);
 }
 
 }  // namespace reck2::blocks

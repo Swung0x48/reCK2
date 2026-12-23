@@ -16,20 +16,28 @@ namespace reck2::blocks {
 const lean::BlockRow* row_of(const Kernel& kernel);
 
 // What an instance links a block's number to. The block's address table hangs
-// on the block (CKBehavior::SetBlockLink).
+// on the block (CKBehavior::SetBlockLink), and is there whenever it is run.
 struct Site {
     view::CKBehavior* block = nullptr;
     view::BlockFunction kernel = nullptr;
 };
 
-// The site of `block` for a call of row `row`. Without a kernel when the
-// function installed in the block is not the row's: the block must be called
-// through CK.
+// The site of `block` for a call of row `row`. Without a kernel when the row
+// does not hold for the function installed in the block, or the block has more
+// outputs than the result has bits: it must be called through CK.
 Site make_site(CKBehavior* block, std::uint32_t row, const std::vector<Kernel>& kernels);
 
-// CKBehavior::Execute of the block, its kernel in the place of its function.
-// Returns the function's result; the register gets whether it asks to be run
-// again.
-int run(const lean::KernelCall& call, std::span<const Site> sites, std::span<bool> registers);
+// The instruction. Returns the function's result. CK's objects then hold what
+// CKBehavior::Execute leaves, but for the opened outputs, which are in the
+// register, and what repay() writes.
+int run(const lean::KernelCall& call, std::span<const Site> sites, std::span<lean::KernelResult> registers);
+
+// The bookkeeping that `calls` runs of a block owe CK: once a frame, in the
+// order the blocks were first run, before anybody reads it.
+void repay(const Site& site, int calls);
+
+// Opens the outputs in CK's objects, for a caller that stops between a call
+// and what follows from it.
+void leave_open(const Site& site, std::uint64_t opened);
 
 }  // namespace reck2::blocks

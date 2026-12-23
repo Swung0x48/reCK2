@@ -5,9 +5,10 @@
 // here, never an exception elsewhere.
 //
 // A row speaks of the function the prototype of its GUID and version gives,
-// read in the building blocks' sources at the pinned commit. A block that has
-// another one installed (a host's, or one a callback put in) has no row
-// (signature_of, signature.hpp).
+// read in the building blocks' sources at the pinned commit, and of the other
+// functions of the same source it names (BlockRow::also), which the block's
+// callbacks put in. A block that has any other one installed, a host's above
+// all, has no row (holds_for).
 
 #include <cstdint>
 #include <span>
@@ -49,6 +50,19 @@ enum class Wait : std::uint8_t {
     Key,        // until a key changes
     Sound,      // until a sound is over
     Always,     // it works every frame until it is switched off
+    Called,     // it does not ask: CKBEHAVIOR_WAITSFORMESSAGE is set on it, and the message manager opens its output
+};
+
+// Which outputs a call can open, by the input it finds active: bit i is
+// output i. A block with more inputs than four does the same for the rest as
+// for the fourth.
+struct Opens {
+    std::uint32_t idle;   // none is active: it runs again, or reads none
+    std::uint32_t in[4];  // this one is
+
+    static constexpr std::uint32_t Any = ~0u;       // every one
+    static constexpr std::uint32_t Own = 1u << 31;  // the one with the input's number
+    static constexpr Opens always(std::uint32_t outputs) { return {outputs, {outputs, outputs, outputs, outputs}}; }
 };
 
 namespace block {
@@ -66,14 +80,31 @@ struct BlockRow {
     std::uint32_t reads;   // world bits
     std::uint32_t writes;  // world bits
     Wait wait;
+    Opens opens;
     std::uint8_t traits;  // block bits
     // The file, below the building blocks' root, whose function is compiled
     // against the views to be the block's kernel; nullptr: the block is called
     // through CK.
     const char* kernel;
+    // Functions of the same source that the block's callbacks install by its
+    // settings or types: every column holds for each of them too.
+    std::span<const char* const> also = {};
 
     constexpr bool is(std::uint8_t trait) const { return (traits & trait) != 0; }
 };
+
+// Whether the row speaks of the function named `function`; null: the one the
+// prototype gives. One nobody can name is not to be asked about.
+bool holds_for(const BlockRow& row, const char* function);
+
+// The outputs a call may open, output 0 the lowest bit, when the inputs whose
+// bits are set in `active` are active.
+std::uint64_t outputs_from(const BlockRow& row, std::uint64_t active);
+
+// Whether a call may ask to be run again.
+constexpr bool asks_again(const BlockRow& row) {
+    return row.wait != Wait::None && row.wait != Wait::Called;
+}
 
 // In the order of the table; a row's place is the number instructions use.
 std::span<const BlockRow> block_table();

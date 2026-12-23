@@ -442,9 +442,9 @@ void World::install(const reck2::blocks::Kernel& kernel, const std::vector<reck2
     if (const reck2::lean::BlockRow* row = reck2::blocks::row_of(kernel)) {
         call_.b = static_cast<std::uint32_t>(row - reck2::lean::block_table().data());
         site_ = reck2::blocks::make_site(block_, call_.b, kernels);
-    }
-    if (!site_.kernel)
+    } else {
         block_->SetFunction(reinterpret_cast<CKBEHAVIORFCT>(kernel.function));
+    }
 }
 
 void World::set_value(CKParameter* p, Random& random, bool wild) {
@@ -551,8 +551,8 @@ void World::stir(Random& random, bool wild, bool one_input) {
         const bool on = random.chance(i == 0 ? 60 : 25);
         block_->ActivateInput(i, one_input ? i == only : on);
     }
-    for (int i = 0; i < block_->GetOutputCount(); ++i)
-        block_->ActivateOutput(i, FALSE);
+    for (int i = 0; i < block_->GetOutputCount(); ++i)  // seldom one open already, as a message leaves it
+        block_->ActivateOutput(i, random.chance(3));
     block_->ModifyFlags(CKBEHAVIOR_ACTIVE, 0);  // as the graph does before it calls a block
 }
 
@@ -582,11 +582,46 @@ int World::execute(float delta) {
     }
     clear_stack();
     context_->m_BehaviorContext.DeltaTime = delta;
-    bool again = false;
-    const int result = site_.kernel ? reck2::blocks::run(call_, {&site_, 1}, {&again, 1}) : block_->Execute(delta);
+    const int result = site_.kernel ? reck2::blocks::run(call_, {&site_, 1}, {&result_, 1}) : block_->Execute(delta);
     if (!context_->GetObject(block_id_))
         block_ = nullptr;  // it deleted itself (Object Delete)
     return result;
+}
+
+void scan_outputs(CKBehavior* graph, CKBehavior* block) {
+    struct Graph : CKBehavior {
+        void scan(CKBehavior* sub) { FindNextBehaviorsToExecute(sub); }
+    };
+    static_cast<Graph*>(graph)->scan(block);
+}
+
+void World::scan() {
+    if (block_)
+        scan_outputs(script_, block_);
+}
+
+void World::repay() {
+    if (block_)
+        reck2::blocks::repay(site_, 1);
+}
+
+void World::leave_open() {
+    if (block_)
+        reck2::blocks::leave_open(site_, result_.opened);
+}
+
+std::uint64_t World::active_inputs() const {
+    std::uint64_t active = 0;
+    for (int i = 0; block_ && i < block_->GetInputCount(); ++i)
+        active |= std::uint64_t{block_->IsInputActive(i) != FALSE} << i;
+    return active;
+}
+
+std::uint64_t World::active_outputs() const {
+    std::uint64_t active = 0;
+    for (int i = 0; block_ && i < block_->GetOutputCount(); ++i)
+        active |= std::uint64_t{block_->IsOutputActive(i) != FALSE} << i;
+    return active;
 }
 
 bool is_pointer(CKParameter* p) {
@@ -628,8 +663,6 @@ void World::observe(std::string& out) const {
     out.clear();
     if (!block_)
         return;
-    for (int i = 0; i < block_->GetOutputCount(); ++i)
-        out += block_->IsOutputActive(i) ? 'O' : 'o';
     for (int i = 0; i < block_->GetInputParameterCount(); ++i)
         if (CKParameterIn* in = block_->GetInputParameter(i))
             add_value(out, in->GetRealSource());
@@ -644,13 +677,28 @@ void World::observe(std::string& out) const {
     add(out, rates, sizeof rates);
 }
 
-void World::observe_inputs(std::string& out) const {
+void World::observe_calls(std::string& out) const {
     out.clear();
+    const CKStats& stats = context_->m_Stats;
+    add(out, &stats.BehaviorsExecuted, sizeof stats.BehaviorsExecuted);
+    add(out, &stats.BuildingBlockExecuted, sizeof stats.BuildingBlockExecuted);
+    const XObjectPointerArray& ran = context_->GetBehaviorManager()->m_Behaviors;
+    for (CKObject** b = ran.Begin(); b != ran.End(); ++b) {
+        const CK_ID id = (*b)->GetID();
+        add(out, &id, sizeof id);
+    }
     if (!block_)
         return;
-    out += block_->IsActive() ? 'A' : 'a';
+    const CKDWORD flags = block_->GetFlags();
+    add(out, &flags, sizeof flags);
+    const auto port = [&](CKBehaviorIO* io) {
+        const CKDWORD word = io->GetObjectFlags();
+        add(out, &word, sizeof word);
+    };
     for (int i = 0; i < block_->GetInputCount(); ++i)
-        out += block_->IsInputActive(i) ? 'I' : 'i';
+        port(block_->GetInput(i));
+    for (int i = 0; i < block_->GetOutputCount(); ++i)
+        port(block_->GetOutput(i));
 }
 
 void World::observe_all(std::vector<std::string>& out) const {
