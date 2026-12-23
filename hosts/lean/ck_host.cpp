@@ -10,9 +10,8 @@ reck2::lean::Source::Function CKGraphAccess::function(Behavior& b) {
     if (!data || !data->m_Function)
         return {};
     const reck2::program::Guid guid{data->m_Guid.d1, data->m_Guid.d2};
-    // Asking for the prototype of a GUID that has no declaration may go wrong.
-    const bool declared = data->m_Guid.IsValid() && CKGetObjectDeclarationFromGuid(data->m_Guid);
-    if (declared && CKGetPrototypeFromGuid(data->m_Guid)->GetFunction() == data->m_Function)
+    CKBehaviorPrototype* const prototype = CKGetPrototypeFromGuid(data->m_Guid);
+    if (prototype && prototype->GetFunction() == data->m_Function)
         return {guid, data->m_Version, 0};
     auto it = std::find(functions_.begin(), functions_.end(), data->m_Function);
     if (it == functions_.end())
@@ -29,23 +28,14 @@ std::vector<CKBehavior*> CKGraphAccess::queued(Behavior& graph) {
     return list;
 }
 
-bool CKGraphAccess::enter(Behavior& graph) {
-    timers_.emplace_back();
-    if (ck_.m_ProfilingEnabled)
-        timers_.back().emplace();
-    graph.BeginExecute();
-    return true;
-}
-
-void CKGraphAccess::leave(Behavior& graph, Behavior& parent) {
+void CKGraphAccess::leave(Behavior& graph, Behavior& parent, Timing& timing) {
     ended(graph);
-    if (ck_.m_ProfilingEnabled && timers_.back())
-        graph.m_LastExecutionTime += timers_.back()->Current();
-    timers_.pop_back();
+    if (ck_.m_ProfilingEnabled && timing)
+        graph.m_LastExecutionTime += timing->Current();
     manager_.m_CurrentBehavior = &parent;
 }
 
-bool CKGraphAccess::lives(const void* object) {
+const std::unordered_set<const void*>& CKGraphAccess::living() {
     if (!living_) {
         living_.emplace();
         for (const CK_CLASSID cid : {CKCID_BEHAVIOR, CKCID_BEHAVIORIO, CKCID_BEHAVIORLINK}) {
@@ -54,13 +44,13 @@ bool CKGraphAccess::lives(const void* object) {
                 living_->insert(ck_.GetObject(ids[i]));
         }
     }
-    return object && living_->contains(object);
+    return *living_;
 }
 
 namespace reck2::lean {
 
 CkDriver::CkDriver(CKContext& context, std::uint32_t blocks)
-    : ck_(context), host_(context), driver_(host_, cache_, {.blocks = blocks}) {
+    : ck_(context), host_(context), driver_(host_, cache_, {.generic_only = true, .blocks = blocks}) {
     ck_.SetGraphExecutor(this);
     ck_.SetScriptListener(this);
 }

@@ -91,7 +91,9 @@ public:
     Block block(Behavior& b) { return {&b, interp_.function_of(b)}; }
     void call(const Block& b, const Behavior&) { interp_.execute_block(*b.behavior, *b.function); }
     bool enter(Behavior& graph) { return interp_.enter(graph); }
-    void leave(const Behavior&, const Behavior&) { interp_.leave(); }
+    struct Timing {};
+    static Timing timing() { return {}; }
+    void leave(const Behavior&, const Behavior&, Timing) { interp_.leave(); }
     std::int32_t limit() const { return interp_.max_iterations(); }
     static void loop_limit_hit(const Behavior&) {}  // WarnInfiniteLoop prints a console line
 

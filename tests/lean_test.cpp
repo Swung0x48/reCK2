@@ -353,6 +353,31 @@ int main() {
                   RECK2_CHECK(t, c.on_the_spot == 2 && c.stops == 1);
               });
 
+    // As CK2 does with an access violation: the kernel around it catches it.
+    suite.run("an Execute inside a kernel breaks off and the kernel goes on: so does the graph around it",
+              [](reck2::test::Suite& t) {
+                  const Counts c = compare(
+                      t,
+                      [](World& w) {
+                          const BehaviorId s = w.graph(w.script, "S");
+                          const BehaviorId u = w.block(s, "U", 0, 0, [](BlockContext&) -> std::int32_t { throw 0; });
+                          w.link(s, w.in(s), w.in(u));
+                          const BehaviorId k = w.block(w.script, "K", 0, 1, [&w, s](BlockContext& ctx) {
+                              *ctx.interpreter().store().io(w.in(s)) |= object_flags::IoActive;
+                              try {
+                                  ctx.interpreter().execute(s);
+                              } catch (int) {
+                              }
+                              return pass(ctx);
+                          });
+                          const BehaviorId b = w.block(w.script, "B", 0, 0, pass);
+                          w.link(w.script, w.in(w.script), w.in(k));
+                          w.link(w.script, w.out(k), w.in(b));
+                      },
+                      1);
+                  RECK2_CHECK(t, c.stops == 0);
+              });
+
     suite.run("a block RemoveSubBehavior took out is still a link's end: it runs, and the graph's code follows its "
               "priority",
               [](reck2::test::Suite& t) {
@@ -675,7 +700,9 @@ int main() {
                   RECK2_CHECK(t, missed_once(swap_links, swap_links));
                   const std::uint64_t before = cache.compiles();
                   cache.get(source(w, {.generic_only = true}));
-                  RECK2_CHECK(t, cache.compiles() == before + 1);
+                  cache.get(source(w, {.blocks = 1}));
+                  cache.get(source(w, {.blocks = 2}));
+                  RECK2_CHECK(t, cache.compiles() == before + 3);
               });
 
     suite.run("prepared scripts run without a compilation; an edit between two frames makes one", [&small](reck2::test::Suite& t) {

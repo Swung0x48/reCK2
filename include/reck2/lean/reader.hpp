@@ -68,20 +68,26 @@ public:
 private:
     Reader(Host& host, Options options) : host_(host) { out_.source.options = options; }
 
-    // The number of a record, given at its first use with what is read of it
-    // wherever it stands.
+    // The number of a record, given at its first use; only then is it `added`,
+    // and what stands of it wherever it is used is read.
+    struct Number {
+        std::uint32_t n;
+        bool added;
+    };
     template <typename R, typename S>
-    std::uint32_t number(R* record, std::vector<R*>& records, std::vector<S>& sources) {
+    Number number(R* record, std::vector<R*>& records, std::vector<S>& sources) {
         const auto [it, added] = numbers_.try_emplace(record, static_cast<std::uint32_t>(records.size()));
         if (added) {
             records.push_back(record);
             sources.emplace_back();
         }
-        return it->second;
+        return {it->second, added};
     }
 
     std::uint32_t behavior(Behavior* b) {
-        const std::uint32_t n = number(b, out_.records.behaviors, out_.source.behaviors);
+        const auto [n, added] = number(b, out_.records.behaviors, out_.source.behaviors);
+        if (!added)
+            return n;
         Source::Behavior& s = out_.source.behaviors[n];
         s.graph = host_.is_graph(*b);
         s.priority = host_.priority(*b);
@@ -89,7 +95,9 @@ private:
         return n;
     }
     std::uint32_t io(Io* io) {
-        const std::uint32_t n = number(io, out_.records.ios, out_.source.ios);
+        const auto [n, added] = number(io, out_.records.ios, out_.source.ios);
+        if (!added)
+            return n;
         Behavior* const by = host_.owner(*io);
         const std::uint32_t owner = by ? behavior(by) : None;
         out_.source.ios[n].owner = owner;
@@ -97,7 +105,9 @@ private:
         return n;
     }
     std::uint32_t link(Link* l) {
-        const std::uint32_t n = number(l, out_.records.links, out_.source.links);
+        const auto [n, added] = number(l, out_.records.links, out_.source.links);
+        if (!added)
+            return n;
         Io* const from = host_.start(*l);
         Io* const to = host_.end(*l);
         const std::uint32_t start = from ? io(from) : None;

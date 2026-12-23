@@ -18,8 +18,9 @@
 //   clear_stack(graph)  empty(graph)  on_top(graph, b)  pop(graph)
 //   push(graph, b)  insert(graph, b, priority)
 //   Block, block(b), call(Block, graph): Execute of a block out of `graph`
-//   enter(graph)  leave(graph, parent): what else an Execute of a sub-graph
-//       begins and ends with; false: it is not to run
+//   enter(graph)  leave(graph, parent, timing): what else an Execute of a
+//       sub-graph begins and ends with; false: it is not to run
+//   Timing, timing(): what the host notes when a graph Execute begins
 //   limit()  loop_limit_hit(graph)
 //   Id, id(b), find(Id): a name that outlives the behaviour; null when gone
 
@@ -68,6 +69,7 @@ struct Frame {
     std::int32_t pops = 0;
     std::int32_t limit = 0;  // the loop limit when the Execute began (CK reads it once)
     std::int32_t result = ResultOk;
+    typename Host::Timing timing{};
 };
 
 template <typename Host>
@@ -110,6 +112,7 @@ private:
         f.graph = &graph;
         f.next = procedure.entry;
         f.limit = host_.limit();
+        f.timing = host_.timing();
         frames_.push_back(f);
         ++executes_;
     }
@@ -224,16 +227,21 @@ bool Executor<Host>::run(std::size_t base) {
                     pc = i.a;
                 break;
             // A call's return value is ignored (2.1).
-            case Op::CallBlock:
+            case Op::CallBlock: {
+                const std::size_t depth = frames_.size();
                 f.next = pc;
                 f.child = host_.id(*at.behaviors[i.a]);
                 if constexpr (Checked)
                     check_top();
                 host_.call(in.blocks[i.a], graph);
+                // An Execute inside it that broke off left its frames: CK2
+                // catches an access violation in the block around it.
+                frames_.resize(depth);
                 if constexpr (Checked)
                     check_top();
                 in_frame = false;
                 break;
+            }
             case Op::CallGraph: {
                 Behavior& sub = *at.behaviors[i.a];
                 f.next = pc;
@@ -246,10 +254,11 @@ bool Executor<Host>::run(std::size_t base) {
             }
             case Op::Ret:
                 result_ = f.result;
+                if (frames_.size() > base + 1)
+                    host_.leave(graph, *frames_[frames_.size() - 2].graph, f.timing);
                 frames_.pop_back();
                 if (frames_.size() == base)
                     return true;
-                host_.leave(graph, *frames_.back().graph);
                 in_frame = false;
                 break;
             }

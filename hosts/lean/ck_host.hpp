@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <optional>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "CKAll.h"
@@ -82,8 +83,13 @@ struct CKGraphAccess {
         b->Execute(0.0f);
         manager_.m_CurrentBehavior = &graph;
     }
-    bool enter(Behavior& graph);
-    void leave(Behavior& graph, Behavior& parent);
+    static bool enter(Behavior& graph) {
+        graph.BeginExecute();
+        return true;
+    }
+    using Timing = std::optional<VxTimeProfiler>;  // none unless CK2 profiles
+    Timing timing() { return ck_.m_ProfilingEnabled ? Timing(std::in_place) : std::nullopt; }
+    void leave(Behavior& graph, Behavior& parent, Timing& timing);
     std::int32_t limit() { return manager_.GetBehaviorMaxIteration(); }
     static void loop_limit_hit(Behavior& graph) { graph.WarnInfiniteLoop(); }
     // What CheckBehaviorActivity ends with, once ACTIVE is decided.
@@ -98,21 +104,25 @@ struct CKGraphAccess {
     bool lives(Behavior& b) { return lives(&b); }
 
 private:
-    bool lives(const void* object);
+    // The address of a dead one may be an object of another class by now.
+    template <typename T>
+    bool lives(T* object) {
+        return object && living().contains(object) && T::Cast(object);
+    }
+    const std::unordered_set<const void*>& living();  // the behaviours, ports and links there are
     template <typename T, typename List>
     std::vector<T*> living(List& list) {
         std::vector<T*> out;
         for (CKObject** it = list.Begin(); it != list.End(); ++it)
-            if (lives(*it))
-                out.push_back(static_cast<T*>(*it));
+            if (T* const object = static_cast<T*>(*it); lives(object))
+                out.push_back(object);
         return out;
     }
 
     CKContext& ck_;
     CKBehaviorManager& manager_;
-    std::optional<std::unordered_set<const void*>> living_;  // the behaviours, ports and links there are
-    std::vector<CKBEHAVIORFCT> functions_;                   // that are no prototype's own; the number is the place + 1
-    std::vector<std::optional<VxTimeProfiler>> timers_;      // of the sub-graphs in progress; none unless CK2 profiles
+    std::optional<std::unordered_set<const void*>> living_;
+    std::vector<CKBEHAVIORFCT> functions_;  // that are no prototype's own; the number is the place + 1
 };
 
 namespace reck2::lean {

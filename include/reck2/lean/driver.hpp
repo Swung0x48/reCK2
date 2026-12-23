@@ -85,7 +85,6 @@ public:
     const Counts& counts() const { return counts_; }
     std::uint64_t executes() const { return executor_.executes(); }  // graph Executes, those of sub-graphs too
     bool executing() { return !executor_.frames().empty(); }
-    bool uses(const void* record) const { return users_.contains(record); }
 
 private:
     // One installed instance: its graph's place in instances_ and its name.

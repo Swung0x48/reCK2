@@ -154,7 +154,13 @@ public:
     Run(CKContext& context, const Case& table, std::ostream& out) : ck_(context), case_(table), out_(out) {}
     void begin();
     void frame(int frame);
-    void end() { ck_.SetInterfaceMode(FALSE, nullptr, nullptr); }
+    void end() {
+#ifdef RECK2_LEAN  // whoever looked a GUID without a declaration up before: it has no prototype, that is all
+        for (const auto& n : nodes_)
+            if (alive(*n, n->behavior)) n->behavior->GetPrototype();
+#endif
+        ck_.SetInterfaceMode(FALSE, nullptr, nullptr);
+    }
     int frames() const { return case_.frames; }
 
     int execute(Node& node, bool swapped);
@@ -503,6 +509,7 @@ public:
 #ifdef RECK2_LEAN
         interpreted += context_->GetInterpretedGraphs();
         if (lean_) {
+            if (context_->ProcessDebugStart() == CK_OK) fail("single stepping would walk the graphs");
             executed += lean_->driver().executes();
             stops += lean_->driver().counts().stops;
             disagreements += lean_->driver().counts().disagreements;
