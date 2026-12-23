@@ -10,7 +10,7 @@
 | `unwatched/` | 没人看、没人听时换进去的空块、不执行的脚本（源文件，和引擎一起编译），以及它们允许改动的状态清单 | 拷进 `engine/host/` |
 | `tools/` | 读量出来的结果，比较完整状态 | — |
 
-`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0108` 和 `tas-studio/0006`、`ck2/0109` 和 `tas-studio/0007`、`ck2/0110` 和 `tas-studio/0008`、`ck2/0112` 和 `tas-studio/0010` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。播放器补丁按编号打。
+`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0109` 和 `tas-studio/0007`、`ck2/0110` 和 `tas-studio/0008`、`ck2/0112` 和 `tas-studio/0010` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。`ck2/0108` 和 `tas-studio/0012` 也是一对，它们还要 `ck2/0114` 和 `tas-studio/0011`。播放器补丁按编号打，没有 `0006`。
 
 全部补丁（`ck2/0101`–`0107`、`tas-studio/0001`–`0005`）一起打在一份干净的检出上验过一次（2026-12-22）：都能打上，编得出来，37 份参考在关、`age`、`none`、`age` 加空的和满的凸包目录、`age` 加逐脚本计时这六种开法下，都和没打补丁的引擎逐字节相同。0106 换成现在的 C++ 以后，六种开法又都验了一次，结果一样。后来加上 `ck2/0110` 和 `tas-studio/0008` 又这样验过关、`age`、`none`，和前两种再加 `--script-notify-stats`，也都相同。加上 `ck2/0109` 和 `tas-studio/0007` 以后又验过一次，在关、`age`、`draws`、`none` 四种开法下仍然逐字节相同；没有和 `ck2/0108`、`0110`、`0111`、`0113`、改成 C++ 的 `0106`、`tas-studio/0006`、`0008`、`0009` 一起试过。主线上的全部补丁（`ck2/0101`–`0107`、`0109`、`0110`、`0112`、`0113`，`tas-studio/0001`–`0005`、`0007`、`0008`、`0010`）一起打上、编出来，37 份参考在关、`age`、`none` 下逐字节相同（2026-12-23）；`draws` 没有带着全部补丁重跑。
 
@@ -22,7 +22,7 @@
 cp RECK2/hosts/ck2/*.diff engine/patches/common/          # 编号从 0101 起，排在它自己的补丁后面
 git apply RECK2/hosts/tas-studio/*.diff
 cp RECK2/hosts/unwatched/*.h RECK2/hosts/unwatched/*.cpp engine/host/
-git clone RECK2 third_party/reCK2                         # 0108 编译它里面的精简码库
+git clone RECK2 third_party/reCK2                         # 引擎编译它里面的核函数和精简码库
 python engine/build/build_engine.py --flavour x64soft --out OUT
 ```
 
@@ -214,19 +214,19 @@ TT Set Dynamic Position 和 TT Extra 照原版的 x87 逐位算，原来全靠�
 - **开关：** 播放器的 `--lean`，只给批处理。不给就是关，和以前一样由 CK2 的图解释器走图；给了，这个 `CKContext` 里每个根脚本、每次嵌套的执行都跑 reCK2 编出来的通用精简码，CK2 的图解释器一次也不走。结果逐字节相同。不能按脚本混用。
 - **`--lean-check N`** 是测试用的：每 N 个机会（从外面来的每次执行开始时、每次块调用前后）把活的图重读一遍，和编译、链接时的比，不同就计数。规则见 [`lean-code.md`](../docs/spec/lean-code.md) §6。
 - **放完一遍时在标准错误里报**（`--ss-gate` 这类之后再恢复、再放的不在内）：精简码和 CK2 的解释器各执行了几张图；编了几份、在缓存里找到几份、花了多少，其中多少落在有输入的帧里；做了几个实例、什么时候做的、链接花了多少；收到几条通知。
-- **库怎么进引擎。** 编译器、缓存、执行器、驱动就是仓库里 `include/reck2/lean`、`src/lean` 的那一份，不改也不拷。`tas-studio/0006` 让 `build_engine.py` 每次构建都从 `third_party/reCK2` 导出 `RECK2_COMMIT` 那个提交，这个提交也算进引擎构建号；`ck2/0108` 在引擎的 CMake 里 `add_subdirectory` 它的 `hosts/lean`。改了库，先提交，再改 `RECK2_COMMIT`。`--plain` 不打补丁，也不导出它。
-- **`hosts/lean/` 只有 CK 才有的几样**（[`lean-code.md`](../docs/spec/lean-code.md) §12）：从活的图读出 `Source`；`CKGraphAccess`，指令在 CK 对象上是什么；`CkDriver`，接在 CK2 上，听 `Edited`、`Deleted`、`Restored`。别的宿主照 `hosts/lean/CMakeLists.txt` 开头写的接，载入任何东西之前装一个 `CkDriver` 就行。
+- **库怎么进引擎。** 编译器、缓存、执行器、驱动就是仓库里 `include/reck2/lean`、`src/lean` 的那一份，不改也不拷。`tas-studio/0011` 导出 `RECK2_COMMIT` 那个提交（见 0114），`tas-studio/0012` 把这个提交换成带着精简码宿主的；`ck2/0108` 在引擎的 CMake 里 `add_subdirectory` 它的 `hosts/lean`。改了库，先提交，再改 `RECK2_COMMIT`。
+- **`hosts/lean/` 只有 CK 才有的几样**（[`lean-code.md`](../docs/spec/lean-code.md) §12）：从活的图读出 `Source`；`CKGraphAccess`，指令在 CK 对象上是什么；`CkDriver`，接在 CK2 上，听 `Edited`、`Deleted`、`Restored`。别的宿主照 `hosts/lean/CMakeLists.txt` 开头写的接，载入任何东西之前做一个 `CkDriver`，再把 context 的听者收到的每句话都转给它。
 - **0108 给 CK2 加了什么：**
-  - 新头文件 `CKGraphExecutor.h`：`Execute` 接在 `CKBehavior::Execute` 执行图的那个分支，不在管理器的循环里，所以 Call Script 和重新进入的执行也归它；`Prepare` 在每批脚本执行之前叫一次。每个 `CKContext` 一个指针。块自己仍由 `CKBehavior::Execute` 执行。
+  - 新头文件 `CKGraphExecutor.h`：`Execute` 接在 `CKBehavior::Execute` 执行图的那个分支，不在管理器的循环里，所以 Call Script 和重新进入的执行也归它。每个 `CKContext` 一个指针。块自己仍由 `CKBehavior::Execute` 执行。
   - `struct CKGraphAccess`，`CKBehavior`、`CKBehaviorIO`、`CKBehaviorLink` 唯一新增的朋友，由执行的人定义。
   - 新头文件 `CKGraphSteps.h`：解释器里两边都要做的几段原样抽成内联函数：入延迟队列、走延迟队列、按优先级入栈、清栈、执行开头的登记、脚本停下时清场景里的标志。
   - `GetInterpretedGraphs`：CK2 的解释器执行过几张图。
 - **单步调试**（`ProcessDebugStart`）走的是 CK2 的图解释器，所以装着执行器时返回 `CKERR_INVALIDOPERATION`。没装时不变。
 - **0108 顺手改的一处：** `CKGetObjectDeclarationFromGuid` 原来用 `[]` 查表，问一个没有登记的 GUID 会在表里留下一条空的，以后 `CKGetPrototypeFromGuid` 就去读空指针。现在只查不加，返回值不变。
-- **一个 `CKContext` 只有一个听的位置**（0105 的 `SetScriptListener`），`--lean` 占着它。别的听者换上去，驱动就收不到通知；放完一遍时会报出来并返回 1。
+- **一个 `CKContext` 只有一个听的位置**（0105 的 `SetScriptListener`），归播放器：它自己的听者把每句话先转给核函数的 `Links`，再转给精简码的驱动，所以 `--lean` 和 `--kernels` 可以一起开。`--script-notify-stats` 要自己占这个位置，不能和它们一起开。每批脚本之前的那一下是 0114 给听者加的 `Prepare`，0108 没有自己的。
 - **新脚本怎么让驱动知道：** 载入和复制都要设行为的类型，那里 0105 已经发 `Edited`，所以没有加新的通知。漏掉也不会错，只是编译落到它第一次执行的时候。
 - **状态在哪：** 驱动、缓存和实例都属于一个 `CkDriver`，一个 `CKContext` 一个，没有全局量，两个 context 之间什么都不共用。
-- **关着时的代价：** 每张图的执行多一次空指针判断和一次计数，每批脚本多一次空指针判断；在 285H 上整个脚本阶段多约 1% 到 2%，和噪声差不多大。
+- **关着时的代价：** 每张图的执行多一次空指针判断和一次计数；在 285H 上整个脚本阶段多约 1% 到 2%，和噪声差不多大。
 - 头文件里 `CKContext` 又在末尾多了 16 字节，自己派生或分配它的代码要重新编译；别的类大小不变。
 
 量到的数和怎么证明的在 [`docs/measurements/script-step3b.md`](../docs/measurements/script-step3b.md)。

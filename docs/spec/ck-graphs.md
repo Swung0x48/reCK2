@@ -80,7 +80,7 @@ ctest --test-dir <目录>
 
 这一项测试只跑 73 个相同的例子。
 
-给的 CK2 打了 [`hosts/ck2/0108`](../../hosts/README.md) 时加 `-DRECK2_LEAN=ON`，多一项 `ck_graphs_lean`：同样的例子全部跑精简码，带检查模式，期望结果是同一份。`ck_graphs 表 [例子] [--lean] [--check] [--pair]` 可以单独跑；`--pair` 让两个 context 同时活着，每个例子和下一个一帧一帧轮流跑，结果和单独跑的一样。标准错误里最后一行报精简码和 CK2 的解释器各执行了几张图。
+给的 CK2 打了 [`hosts/ck2/0108` 和 `0114`](../../hosts/README.md) 时加 `-DRECK2_LEAN=ON`，多一项 `ck_graphs_lean`：同样的例子全部跑精简码，带检查模式，期望结果是同一份。`ck_graphs 表 [例子] [--lean] [--check] [--pair]` 可以单独跑；`--pair` 让两个 context 同时活着，每个例子和下一个一帧一帧轮流跑，结果和单独跑的一样。标准错误里最后一行报精简码和 CK2 的解释器各执行了几张图。
 
 ## 4. 原版和重建的 CK2 不同的地方
 
