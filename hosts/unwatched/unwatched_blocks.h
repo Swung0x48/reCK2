@@ -17,7 +17,7 @@ enum tier {
     SKIP,     // AGE, and the root scripts of kSkipped marked for it are not executed (CKBEHAVIOR_SKIPPED), and no frame
               // looks for the 2D entity under the mouse. The differences to AGE: state_exceptions_skip.txt
     REPLAY,   // the ball at every tick, the game's events and the finish, and nothing they do not need: no particles and
-              // so none of their random draws, every script of kSkipped left out, the
+              // so none of their random draws, every script of kSkipped left out, the camera does not follow the ball, the
               // contents of pictures and sounds are not read. A skipped script stays active in CK's lists, so the order of
               // the others does not change. Scripts are known by their names: a custom map that gives one of these names to
               // a script the ball needs must not be played in this tier

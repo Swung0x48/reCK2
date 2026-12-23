@@ -30,7 +30,7 @@ index 43ecadd..95ef57e 100644
 -//                         (unwatched_blocks.cpp) are not executed
 +//                         particle only its life is kept; skip: age, and scripts that only draw or sound are not executed;
 +//                         none: for playing a TAS back. The ball at every tick, the events and the finish are the
-+//                         same, all that only draws or sounds is left out; not with
++//                         same, all that only draws or sounds is left out and the camera does not follow; not with
 +//                         --tas-orig-random, whose scripts share the particles' random numbers
  //   --activity-log        batch only: write OUT/activity.txt, which objects' scripts run, in what order, tick by tick
  //   --script-notify-stats batch only: write OUT/script_notify.json, what CK2 told about every root script while the

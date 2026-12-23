@@ -52,6 +52,20 @@ bool proximity(const CKBehaviorContext &context) {
     return block->GetInputParameterObject(0) && block->GetInputParameterObject(1) && block->GetInputParameterObject(4);
 }
 
+// TT Set Dynamic Position lets one object follow another. A camera that follows changes only the picture; where a key
+// pushes hangs on Cam_OrientRef, which this block does not move by itself (docs/measurements/script-replay-tier.md).
+int camera_stays(const CKBehaviorContext &context) {
+    CKBehavior *block = context.Behavior;
+    if (!CKIsChildClassOf(block->GetTarget(), CKCID_CAMERA))
+        return CKGetPrototypeFromGuid(block->GetPrototypeGuid())->GetFunction()(context);
+    for (int i = 0; i < 2; ++i)   // On, Off
+        if (block->IsInputActive(i)) {
+            block->ActivateInput(i, FALSE);
+            block->ActivateOutput(i);
+        }
+    return CKBR_OK;
+}
+
 // A particle block that never has a particle: On goes on, Off ends at once. No script uses its Freeze input.
 int no_particles(const CKBehaviorContext &context) {
     CKBehavior *block = context.Behavior;
@@ -109,6 +123,7 @@ const row kTable[] = {
     {PLANARSYSTEM_GUID, no_particles, {}, true},
     {SPHERICALSYSTEM_GUID, no_particles, {}, true},
     {TIMEPOINTSYSTEM_GUID, no_particles, {}, true},
+    {CKGUID(0x0fd4755f, 0x7de22dc8), camera_stays, {}, true},          // TT Set Dynamic Position
 };
 
 struct skipped {
