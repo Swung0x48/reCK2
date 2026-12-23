@@ -65,7 +65,7 @@ index 813df55..4202903 100644
      friend class CKBehaviorIO;
  
 diff --git a/submodule/Ballanced/Source/CK2/include/CKContext.h b/submodule/Ballanced/Source/CK2/include/CKContext.h
-index 16c1465..1312f70 100644
+index 16c1465..1d0e64e 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKContext.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKContext.h
 @@ -10,6 +10,7 @@
@@ -80,7 +80,7 @@ index 16c1465..1312f70 100644
      CKScriptListener *GetScriptListener() const { return m_ScriptListener; }
      void ScriptEdited(CKObject *what) { if (m_ScriptListener) m_ScriptListener->Edited(what); }
      void ScriptRead() { if (m_ScriptListener) m_ScriptListener->Read(); }
-+    // Who runs the graphs; null: CK2's own interpreter.
++    // Who runs the graphs; null: CK2's own interpreter. Single stepping (ProcessDebugStart) is refused while there is one.
 +    void SetGraphExecutor(CKGraphExecutor *executor) { m_GraphExecutor = executor; }
 +    CKGraphExecutor *GetGraphExecutor() const { return m_GraphExecutor; }
 +    // How many graph executions CK2's own interpreter has begun.
@@ -433,3 +433,30 @@ index 9a1c19b..c2d6d03 100644
      // Main execution loop
      for (XObjectPointerArray::Iterator it = m_BeObjects.Begin(); it != m_BeObjects.End(); ++it) {
          CKBeObject *obj = (CKBeObject *)*it;
+diff --git a/submodule/Ballanced/Source/CK2/src/CKContext.cpp b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
+index f3a9bb5..cedda14 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKContext.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
+@@ -1459,6 +1459,8 @@ void CKContext::AddProfileTime(CK_PROFILE_CATEGORY cat, float time) {
+ CKERROR CKContext::ProcessDebugStart(float delta_time) {
+     if (!m_Playing)
+         return CKERR_PAUSED;
++    if (m_GraphExecutor)
++        return CKERR_INVALIDOPERATION;   // single stepping walks the graph
+ 
+     ExecuteManagersPreProcess();
+     CKLevel *level = GetCurrentLevel();
+diff --git a/submodule/Ballanced/Source/CK2/src/CKGlobals.cpp b/submodule/Ballanced/Source/CK2/src/CKGlobals.cpp
+index 17b62e2..86c0107 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKGlobals.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKGlobals.cpp
+@@ -358,7 +358,8 @@ XObjDeclHashTableIt CKGetPrototypeDeclarationEndIterator() {
+ }
+ 
+ CKObjectDeclaration *CKGetObjectDeclarationFromGuid(CKGUID guid) {
+-    return g_PrototypeDeclarationList[guid];
++    CKObjectDeclaration **decl = g_PrototypeDeclarationList.FindPtr(guid);   // [] would insert an empty one
++    return decl ? *decl : nullptr;
+ }
+ 
+ CKBehaviorPrototype *CKGetPrototypeFromGuid(CKGUID guid) {
