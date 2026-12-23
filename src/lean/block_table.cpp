@@ -124,6 +124,11 @@ constexpr BlockRow Table[] = {
     {"TT SpeedOMeter", {0x51bd5521, 0x672c67bf}, 0x00010000, Entity, 0, Wait::None, First, Local, "TT_Gravity_RT/Behaviors/SpeedOMeter.cpp"},
     // Ports, local parameter 0, input parameters 0 to 4, GetPosition, SetGain.
     {"TT ProximityVolumeControl", {0x38571b61, 0x64cd2174}, 0x00010000, Entity, Sound, Wait::Always, {2, {1, 2, 2, 2}}, Local | Display | NeedsSources, "TT_Gravity_RT/Behaviors/ProximityVolumeControl.cpp"},
+    // Ports, input parameter 0, output parameters 0 (the time so far) and 1,
+    // DeltaTime. The graph loops it by a link of one frame.
+    {"Timer", {0xa2a5a63a, 0xe4e7e8e5}, 0x00010005, 0, 0, Wait::None, FirstTwo, Local, "Logics/Behaviors/TimeTimer.cpp"},
+    // Port 0, GetTarget, input parameters 0 to 2, CK3dEntity::SetPosition.
+    {"Set Position", {0xe456e78a, 0x456789aa}, 0x00010000, Entity, Entity, Wait::None, First, Local, "3DTrans/Behaviors/SetPosition.cpp"},
 
     // --- Local, called through CK.
 
@@ -137,22 +142,33 @@ constexpr BlockRow Table[] = {
     // render callback, outside Execute.
     {"2D Text", {0x055b29fe, 0x662d5ca0}, 0x00020000, Entity | Manager, Entity, Wait::Always, {0, {1, 2, 0, 0}}, Local, nullptr},
 
-    // --- Large, or with a hold on more than its own part: called through CK.
+    // --- Large, or with a hold on more than its own part: called through CK,
+    // but for those that name a kernel.
 
     // TT_ParticleSystems_RT/GeneralParticleSystem.cpp: an emitter in the heap.
     {"TT_TimedependentPointParticlesystem", {0x569d2cc2, 0x3bcb01b9}, 0x00010000, Entity | Heap, Entity | Heap, Wait::Always, AnyOutput, Random, nullptr},
     {"PlanarParticleSystem", {0x49957bfe, 0x0ff27ffc}, 0x00010000, Entity | Heap, Entity | Heap, Wait::Always, AnyOutput, Random, nullptr},
     {"Point Particle System", {0x506b40f7, 0x30852e46}, 0x00010000, Entity | Heap, Entity | Heap, Wait::Always, AnyOutput, Random, nullptr},
-    // TT_Gravity_RT/Behaviors/Extra.cpp: activates the scripts of what it hits.
-    {"TT Extra", {0x36106bd9, 0x51813906}, 0x00010000, Entity | Group | Heap | Script, Entity | Heap | Script, Wait::Always, AnyOutput, 0, nullptr},
+    // Activates, deactivates and resets the scripts of its small balls and of
+    // the frames they leave: not Local, so a kernel but no kcall. The balls are
+    // in the heap, behind local parameter 1. Input 1 switches it off and input
+    // 2 sets it up, neither opens anything. Inputs into variables it has not set.
+    {"TT Extra", {0x36106bd9, 0x51813906}, 0x00010000, Entity | Group | Heap | Script, Entity | Heap | Script, Wait::Always, {7, {7, 0, 0, 0}}, NeedsSources, "TT_Gravity_RT/Behaviors/Extra.cpp"},
     // TT_Gravity_RT/Behaviors/Sky.cpp: switched on, it makes its mesh and entity.
     {"TT Sky", {0x36691920, 0x3b261630}, 0x00010000, Entity | Material | Heap, Entity | Material | Heap, Wait::Always, AnyOutput, Creates | Display, nullptr},
-    // TT_Toolbox_RT/Behaviors/SetDynamicPosition.cpp
-    {"TT Set Dynamic Position", {0x0fd4755f, 0x7de22dc8}, 0x00010000, Entity, Entity, Wait::Always, AnyOutput, 0, nullptr},
-    // Logics/Behaviors/GetNearestInGroup.cpp: a loop over the group.
-    {"Get Nearest In Group", {0x085207eb, 0x584950d8}, 0x00010000, Entity | Group, 0, Wait::None, AnyOutput, 0, nullptr},
-    // Collision/Behaviors/BoxBoxIntersection.cpp
-    {"Box Box Intersection", {0x64154401, 0x76cf37af}, 0x00010000, Entity, 0, Wait::None, AnyOutput, 0, nullptr},
+    // GetTarget, input parameters 0 to 11 (the floats into variables it has not
+    // set), ports 0 and 1, local parameters 0 (switched on) and 1, two entities'
+    // GetPosition, the target's SetPosition, DeltaTime, output parameter 0.
+    // Output 1 when input 1 is active, or no input while it is switched off.
+    {"TT Set Dynamic Position", {0x0fd4755f, 0x7de22dc8}, 0x00010000, Entity, Entity, Wait::Always, {2, {1, 2, 0, 0}}, Local | NeedsSources, "TT_Toolbox_RT/Behaviors/SetDynamicPosition.cpp"},
+    // Port 0, input parameters 0 to 2, of every member of the group GetObject,
+    // CKIsChildClassOf and GetPosition, the referential's Transform, output
+    // parameters 0 (first none, then the result) and 1.
+    {"Get Nearest In Group", {0x085207eb, 0x584950d8}, 0x00010000, Entity | Group, 0, Wait::None, First, Local, "Logics/Behaviors/GetNearestInGroup.cpp"},
+    // Port 0, GetManagerByGuid, input parameters 0 to 3, the collision manager's
+    // BoxBoxIntersection: GetWorldMatrix and GetBoundingBox or GetHierarchicalBox
+    // of both entities, which bring the boxes they keep up to date.
+    {"Box Box Intersection", {0x64154401, 0x76cf37af}, 0x00010000, Entity, Entity, Wait::None, FirstTwo, Local, "Collision/Behaviors/BoxBoxIntersection.cpp"},
     // Logics/Behaviors/Calculator.cpp: parses the expression; the parsed nodes
     // are in the heap, behind local parameter 1.
     {"Calculator", {0x4bc209b8, 0x5b3679b0}, 0x00020000, Heap, Heap, Wait::None, AnyOutput, 0, nullptr},

@@ -120,14 +120,15 @@ const reck2::lean::BlockRow* any_row(const Kernel& k) {
 
 // 0: equal throughout. Prints one line: guid, name, result, functions met,
 // rounds built, calls, calls that changed something, comparisons of the whole
-// world, links made (every other call used the last call's), outputs opened,
-// opened by a message, first difference.
+// world, links made (every other call used the last call's), calls that opened
+// outputs, opened by a message, the outputs ever opened (bits), first difference.
 int test(const std::vector<Kernel>& kernels, CKGUID guid, bool control, int rounds, int render_engine) {
     const Case* special = case_of(guid);
     const Case plain{guid};
     const Case& c = special ? *special : plain;
     World own(render_engine, c.picture), other(render_engine, c.picture);
     std::set<const Kernel*> functions;
+    std::uint64_t outputs = 0;
     int calls = 0, acted = 0, worlds = 0, built = 0, opened = 0, woken = 0;
     std::string a, b, before, wrong;
     std::vector<std::string> all_a, all_b;
@@ -171,6 +172,7 @@ int test(const std::vector<Kernel>& kernels, CKGUID guid, bool control, int roun
             const int rand_b = std::rand();
             ++calls;
             opened += own.active_outputs() != 0;
+            outputs |= own.active_outputs() & ~open;
             own.observe(a);
             other.observe(b);
             const bool waits = own.block() && (own.block()->GetFlags() & CKBEHAVIOR_WAITSFORMESSAGE) != waited;
@@ -201,9 +203,10 @@ int test(const std::vector<Kernel>& kernels, CKGUID guid, bool control, int roun
             }
         }
     }
-    std::printf("%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%s\n", guid_text(guid).c_str(), name_of(guid),
+    std::printf("%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%llx\t%s\n", guid_text(guid).c_str(), name_of(guid),
                 !wrong.empty() ? "DIFFERENT" : built == 0 ? "NOT BUILT" : "equal",
-                static_cast<int>(functions.size()), built, calls, acted, worlds, other.links_made(), opened, woken, wrong.c_str());
+                static_cast<int>(functions.size()), built, calls, acted, worlds, other.links_made(), opened, woken,
+                static_cast<unsigned long long>(outputs), wrong.c_str());
     std::fflush(stdout);
     return wrong.empty() && built ? 0 : 1;
 }
