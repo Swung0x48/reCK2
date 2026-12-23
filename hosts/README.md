@@ -247,9 +247,9 @@ python hosts/tools/notify_census.py RUNS --script Gameplay_Ingame
 有核函数的积木块（28 种，积木块自己的源码另编一遍），CK2 执行图时调核函数，不调块自己的函数。结果一样，只是读写参数不经 CK 的接口。规则在 [`docs/spec/block-table.md`](../docs/spec/block-table.md) 第 3 节，数和证明在 [`docs/measurements/script-kernels-ck.md`](../docs/measurements/script-kernels-ck.md)。
 
 - **开关：** 播放器的 `--kernels`，**默认关**。`--no-kernels` 是明说不用。不能和 2002 年的物理、`--script-notify-stats` 一起用。
-- **检查：** `--kernels-check N`（只用于 `--batch`）每 N 帧把每个块的地址表重算一遍来比，并数核函数答了几次；结束时把不一致的个数写到标准错误。
+- **检查：** `--kernels-check N`（只用于 `--batch`）每 N 帧把每个块的地址表重算一遍来比，并数核函数答了几次；结束时把不一致的个数写到标准错误。用核函数的每一次都另写一行：挂了几个块，几次因为输入没有来源而不挂。
 - **CK2 里改了什么：** `SetBlockLink` 多收一个核函数，放在块自己的函数旁边，`ExecuteFunction` 有它就调它；`GetFunction` 仍然说块自己的函数。0105 的听者多一个 `Prepare`，每帧选好要跑的脚本以后、执行之前叫一次。没人用时，每次块调用多读一个空指针。每个块多 8 字节，自己分配 `BehaviorBlockData` 的代码要重新编译。
-- **谁来挂：** reCK2 的 `Links`，从 `RECK2_COMMIT` 编进引擎。它是 0105 的听者，那里只有一个位置。
+- **谁来挂：** reCK2 的 `Links`，从 `RECK2_COMMIT` 编进引擎。它是 0105 的听者，那里只有一个位置，所以不能和别的听者一起用（`--script-notify-stats`，和 `ck2/0111` 的脚本内存块）。
 - 要先打 0105、0110、0113。`tas-studio/0011` 改了构建，不给开关也要有 `third_party/reCK2`。
 - **编过、对过的：** 无画面的 64 位引擎，Windows（MSVC）和 Linux x64（GCC）。带画面的、32 位 2002 年物理的两种和 macOS、ARM64 都还没有编过这两个补丁。
 
