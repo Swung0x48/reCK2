@@ -11,7 +11,7 @@
 | `unwatched/` | 没人看、没人听时换进去的空块、不执行的脚本（源文件，和引擎一起编译），以及它们允许改动的状态清单 | 拷进 `engine/host/` |
 | `tools/` | 读量出来的结果，比较完整状态 | — |
 
-`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0109` 和 `tas-studio/0007`、`ck2/0110` 和 `tas-studio/0008`、`ck2/0112` 和 `tas-studio/0010`、`ck2/0114` 和 `tas-studio/0011` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。`ck2/0108` 和 `tas-studio/0012` 也是一对，它们还要 `ck2/0114` 和 `tas-studio/0011`。播放器补丁按编号打，没有 `0006`。
+`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0109` 和 `tas-studio/0007`、`ck2/0110` 和 `tas-studio/0008`、`ck2/0111` 和 `tas-studio/0009`、`ck2/0112` 和 `tas-studio/0010`、`ck2/0114` 和 `tas-studio/0011` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。`ck2/0108` 和 `tas-studio/0012` 也是一对，它们还要 `ck2/0114` 和 `tas-studio/0011`。`ck2/0113` 是 `0114` 的地基，`ck2/0104`、`0106`、`0117` 各自独立。两边都按编号打，没有 `tas-studio/0006`。固定的库提交（`RECK2_COMMIT`）以最后打的 `tas-studio/0012` 为准。
 
 目录里的全部补丁一起打在一份干净的检出上验过（2026-12-23）：都能打上，编得出来，37 份参考在关、`age`、`draws`、`skip`、`none` 五种开法下，各带和不带 `--kernels`，都和没打补丁的引擎逐字节相同；`--kernels-check` 比对核函数的链接，0 处不同。`--lean` 只在 SR01、HS01、HS12 三份上验了关、`age` 和加 `--kernels`：逐字节相同，CK2 的图解释器执行 0 次；那次钉的库比现在早一个提交，差的是没有图体时不再找 `shared` 的实例。凸包目录、逐脚本计时、`--script-notify-stats` 只和较早的几组补丁一起验过，没有带着现在的全部补丁重跑。
 
@@ -226,7 +226,7 @@ TT Set Dynamic Position 和 TT Extra 照原版的 x87 逐位算，原来全靠�
   - `GetInterpretedGraphs`：CK2 的解释器执行过几张图。
 - **单步调试**（`ProcessDebugStart`）走的是 CK2 的图解释器，所以装着执行器时返回 `CKERR_INVALIDOPERATION`。没装时不变。
 - **0108 顺手改的一处：** `CKGetObjectDeclarationFromGuid` 原来用 `[]` 查表，问一个没有登记的 GUID 会在表里留下一条空的，以后 `CKGetPrototypeFromGuid` 就去读空指针。现在只查不加，返回值不变。
-- **一个 `CKContext` 只有一个听的位置**（0105 的 `SetScriptListener`），归播放器：它自己的听者把每句话先转给核函数的 `Links`，再转给精简码的驱动，所以 `--lean` 和 `--kernels` 可以一起开。`--script-notify-stats` 要自己占这个位置，不能和它们一起开；2002 年的物理可能改了脚本而不说，也不能。每批脚本之前的那一下是 0114 给听者加的 `Prepare`，0108 没有自己的。
+- **一个 `CKContext` 只有一个听的位置**（0105 的 `SetScriptListener`），归播放器：它自己的听者把每句话先转给核函数的 `Links`，再转给精简码的驱动，所以 `--lean` 和 `--kernels` 可以一起开。整个播放器里谁听、按什么次序，见下面的“谁在听”。2002 年的物理可能改了脚本而不说，不能和它们一起开。每批脚本之前的那一下是 0114 给听者加的 `Prepare`，0108 没有自己的。
 - **新脚本怎么让驱动知道：** 载入和复制都要设行为的类型，那里 0105 已经发 `Edited`，所以没有加新的通知。漏掉也不会错，只是编译落到它第一次执行的时候。
 - **状态在哪：** 驱动、缓存和实例都属于一个 `CkDriver`，一个 `CKContext` 一个，没有全局量，两个 context 之间什么都不共用。
 - **关着时的代价：** 每张图的执行多一次空指针判断和一次计数；在 285H 上整个脚本阶段多约 1% 到 2%，和噪声差不多大。
@@ -276,7 +276,7 @@ python hosts/tools/notify_census.py RUNS --script Gameplay_Ingame
 - **开关：** 播放器的 `--kernels`，**默认关**。`--no-kernels` 是明说不用。不能和 2002 年的物理、`--script-notify-stats` 一起用。
 - **检查：** `--kernels-check N`（只用于 `--batch`）每 N 帧把每个块的地址表重算一遍来比，并数核函数答了几次；结束时把不一致的个数写到标准错误。用核函数的每一次都另写一行：挂了几个块，几次因为输入没有来源而不挂。
 - **CK2 里改了什么：** `SetBlockLink` 多收一个核函数，放在块自己的函数旁边，`ExecuteFunction` 有它就调它；`GetFunction` 仍然说块自己的函数。0105 的听者多一个 `Prepare`，每帧选好要跑的脚本以后、执行之前叫一次。没人用时，每次块调用多读一个空指针。每个块多 8 字节，自己分配 `BehaviorBlockData` 的代码要重新编译。
-- **谁来挂：** reCK2 的 `Links`，从 `RECK2_COMMIT` 编进引擎。它是 0105 的听者，那里只有一个位置，所以不能和别的听者一起用（`--script-notify-stats`，和 `ck2/0111` 的脚本内存块）。
+- **谁来挂：** reCK2 的 `Links`，从 `RECK2_COMMIT` 编进引擎。它是 0105 的听者，由宿主把消息转给它。核函数按地址写参数，不发 0111 的 `Written`；脚本的连续块开着时（`--script-image`），`Links` 在每次调核函数之前替它对这张表里的每个参数说一声 `Written`，两样可以一起开。平时不说，也不多花时间。
 - 要先打 0105、0110、0113。`tas-studio/0011` 改了构建，不给开关也要有 `third_party/reCK2`。
 - **编过、对过的：** 无画面的 64 位引擎，Windows（MSVC）和 Linux x64（GCC）。带画面的、32 位 2002 年物理的两种和 macOS、ARM64 都还没有编过这两个补丁。
 
@@ -290,10 +290,25 @@ python hosts/tools/notify_census.py RUNS --script Gameplay_Ingame
   - `CKBehaviorLink::ScriptMoved` 也对装着这条线的图说：线的延迟和标记算图的；
   - `CheckIOsActivation` 替没跑过的行为关掉输出端口时先说。这一处 0105 漏了：Wait Message 的输出由消息管理器打开，下一帧才关。
 - **别的：** `CKScriptImageAccess` 在四个类里是友元；`BallanceMMOServer/CMakeLists.txt` 多编四个文件、多一个包含目录。
-- **宿主那一半（`tas-studio/0009`）：** 播放器的 `--script-image`，只用于 `--batch` 和源码版物理，不给就是关，什么都不建。
+- **宿主那一半（`tas-studio/0009`）：** 播放器的 `--script-image`，只用于 `--batch` 和源码版物理，不给就是关，什么都不建。可以和 `--kernels` 一起开，不能和 `--lean`、`--script-notify-stats` 一起开（下面的“谁在听”）。
   - `on`：快照里脚本那部分（行为、线、普通参数值）从连续块取、往连续块比着写回；其余照旧。开着和关着存的状态互相拒绝，`state_diff.py` 只会读关着的。
   - `check`：同 `on`，另外每个 tick 用播放器原来的代码把脚本状态从 CK 的对象全部重读一遍，和连续块比，第一处不同就停，报出对象和它的上级。
   - `time`：同 `on`，另外每个 tick 用两种办法各存、比、退一次，写到 `OUT/script_image.txt`。
+
+### 谁在听：一个位置，播放器来分
+
+`SetScriptListener` 一个 `CKContext` 只有一个位置，归宿主。播放器放进去的是它自己的一个听者（`tas-studio/0012`），把每句话按加进来的次序转给下面几位：
+
+| 次序 | 谁 | 开关 | 为什么在这里 |
+|---|---|---|---|
+| 1 | 核函数的 `Links` | `--kernels` | 块上的地址表先摘掉，别人才听到为什么 |
+| 2 | 精简码的 `CkDriver` | `--lean` | 收到消息时只摘实例 |
+| 2 | 脚本的连续块 `CKScriptImage` | `--script-image` | 只记下哪一项变了，两个 tick 之间才去读，所以排在最后 |
+
+- `Written`、`Lent` 每写一次值就来一句，只转给连续块；别人不要。
+- **`--script-image` 和 `--lean` 不能一起开**，播放器报一行就退出：连续块靠 CK2 的图解释器说谁跑过、参数什么时候写过，精简码自己写标志和端口，不说。以后要接起来，由驱动直接告诉它。
+- **`--script-notify-stats` 不能和前面三个一起开：** 它自己占着那个位置，也占着每个行为的看守。
+- `CKScriptImage` 不再自己占位置；别的宿主也要把听到的每句话转给它。
 
 ### 0117 float80-copy：MSVC 逐个成员复制软件 x87 的 10 字节数
 
