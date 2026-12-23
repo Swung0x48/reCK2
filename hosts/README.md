@@ -11,7 +11,7 @@
 
 `ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0109` 和 `tas-studio/0007` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。播放器补丁按编号打。
 
-全部补丁（`ck2/0101`–`0107`、`tas-studio/0001`–`0005`）一起打在一份干净的检出上验过一次（2026-12-22）：都能打上，编得出来，37 份参考在关、`age`、`none`、`age` 加空的和满的凸包目录、`age` 加逐脚本计时这六种开法下，都和没打补丁的引擎逐字节相同。加上 `ck2/0109` 和 `tas-studio/0007` 以后又验过一次，在关、`age`、`draws`、`none` 四种开法下仍然逐字节相同；没有和 `0108`、`0110`、`0111` 一起试过。
+全部补丁（`ck2/0101`–`0107`、`tas-studio/0001`–`0005`）一起打在一份干净的检出上验过一次（2026-12-22）：都能打上，编得出来，37 份参考在关、`age`、`none`、`age` 加空的和满的凸包目录、`age` 加逐脚本计时这六种开法下，都和没打补丁的引擎逐字节相同。加上 `ck2/0109` 和 `tas-studio/0007` 以后又验过一次，在关、`age`、`draws`、`none` 四种开法下仍然逐字节相同；没有和 `ck2/0108`、`0110`、`0111`、`tas-studio/0006`、`0008`、`0009` 一起试过。
 
 ## 构建
 
@@ -129,7 +129,7 @@ TT Set Dynamic Position 和 TT Extra 照原版的 x87 逐位算，原来全靠�
 - **少读输入：** 只读决定个数和寿命的那几个。块被打开时看一次，有输入接着参数运算就照旧全读，因为运算可能自己取随机数。**块开着的时候再改图接上一个运算，要到下次打开才看得到**；开着时改设置加上偏转器，已有的寿命作废。Ballance 的脚本都不这样做。
 - **快照：** 发射器的对象照旧，粒子那块内存换成一串寿命；写着 -2 的地方原来是格子数。`age` 的状态和 `draws` 的互相拒绝。
 - **状态在哪：** 开关在每个 `CKContext` 一个的 `ParticleManager` 里（`SetUnseen` 的第二个参数，载入之前设），其余在发射器里。没有全局变量。
-- **改了哪些文件：** 只有粒子系统自己的 `GeneralParticleSystem.cpp`、`ParticleEmitter.cpp/.h`、`ParticleManager.cpp/.h`，和播放器的 `studio_host.cpp/.h`。
+- **改了哪些文件：** 只有粒子系统自己的 `GeneralParticleSystem.cpp`、`ParticleEmitter.cpp/.h`、`ParticleManager.cpp/.h`，和播放器的 `studio_host.cpp/.h`；仓库里另改了 `unwatched/unwatched_blocks.cpp/.h`、`unwatched/state_exceptions.txt`（发射器大了 8 字节，空隙换了位置）和 `tools/state_diff.py`。
 - **比较状态：** `state_diff.py` 给每个发射器多比一项 `lives`，全部寿命排好序；两档都有，所以粒子没了仍然逐个比到。清单是 `state_exceptions.txt` 再加 `state_exceptions_draws.txt`。
 
 ### 0105 script-notifications：谁要改脚本，谁先说一声
