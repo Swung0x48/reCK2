@@ -6,10 +6,11 @@
 |---|---|---|
 | `ck2/` | 对 CK2（和少数积木块）的补丁，路径从 BallanceMMO 的根目录算起 | BallanceMMO `275831ae`（Ballanced `899db89`、CK2 `a821135`、CKBuildingBlocks `15ffead`），连同 BallanceTASStudio 自己的补丁 |
 | `tas-studio/` | 对无头 TAS 播放器的补丁（`engine/host`） | BallanceTASStudio `6cca9be`（v1.12.2） |
+| `lean/` | 精简码在 CK 对象上的那一半：读活的图、CK 对象的后端、听通知的驱动 | 不拷也不打：引擎按固定的提交编译整个仓库里的这一份（0108） |
 | `unwatched/` | 没人看、没人听时换进去的空块、不执行的脚本（源文件，和引擎一起编译），以及它们允许改动的状态清单 | 拷进 `engine/host/` |
 | `tools/` | 读量出来的结果，比较完整状态 | — |
 
-`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0109` 和 `tas-studio/0007`、`ck2/0110` 和 `tas-studio/0008`、`ck2/0112` 和 `tas-studio/0010` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。播放器补丁按编号打。
+`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0108` 和 `tas-studio/0006`、`ck2/0109` 和 `tas-studio/0007`、`ck2/0110` 和 `tas-studio/0008`、`ck2/0112` 和 `tas-studio/0010` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。播放器补丁按编号打。
 
 全部补丁（`ck2/0101`–`0107`、`tas-studio/0001`–`0005`）一起打在一份干净的检出上验过一次（2026-12-22）：都能打上，编得出来，37 份参考在关、`age`、`none`、`age` 加空的和满的凸包目录、`age` 加逐脚本计时这六种开法下，都和没打补丁的引擎逐字节相同。0106 换成现在的 C++ 以后，六种开法又都验了一次，结果一样。后来加上 `ck2/0110` 和 `tas-studio/0008` 又这样验过关、`age`、`none`，和前两种再加 `--script-notify-stats`，也都相同。加上 `ck2/0109` 和 `tas-studio/0007` 以后又验过一次，在关、`age`、`draws`、`none` 四种开法下仍然逐字节相同；没有和 `ck2/0108`、`0110`、`0111`、`0113`、改成 C++ 的 `0106`、`tas-studio/0006`、`0008`、`0009` 一起试过。主线上的全部补丁（`ck2/0101`–`0107`、`0109`、`0110`、`0112`、`0113`，`tas-studio/0001`–`0005`、`0007`、`0008`、`0010`）一起打上、编出来，37 份参考在关、`age`、`none` 下逐字节相同（2026-12-23）；`draws` 没有带着全部补丁重跑。
 
@@ -21,6 +22,7 @@
 cp RECK2/hosts/ck2/*.diff engine/patches/common/          # 编号从 0101 起，排在它自己的补丁后面
 git apply RECK2/hosts/tas-studio/*.diff
 cp RECK2/hosts/unwatched/*.h RECK2/hosts/unwatched/*.cpp engine/host/
+git clone RECK2 third_party/reCK2                         # 0108 编译它里面的精简码库
 python engine/build/build_engine.py --flavour x64soft --out OUT
 ```
 
@@ -40,7 +42,7 @@ python engine/build/build_engine.py --flavour x64soft --out OUT
 - **Linux 上 Clang 编不过的那一处**（macOS 的 Apple clang 不报，不用改）在 BallanceMMO 的 `BallanceMMOCommon/include/game/sector_placement.hpp`，不在补丁里：`std::optional<job_state>::emplace()` 报“no matching member function”，大概是因为 `job_state` 带成员初始值、又定义在类里面，类没有结束以前 Clang 不认它的隐式构造函数 **[推]**。给它写一个 `job_state() {}` 就过，应当改在 BallanceMMO。在那以前：第一次编失败以后，改导出来的那一份 `OUT/src/BallanceMMOCommon/include/game/sector_placement.hpp`，再用同一条命令加 `--reuse-src` 接着编；不加的话源码会重新导出，改的就没了。
 - 参考的比较在 Linux 和 macOS 上只有一处要放宽：`trace.txt` 是文本，Windows 写的行尾是 CRLF，比之前去掉。三个二进制文件逐字节相同。
 
-播放器补丁一层叠一层，直接用上面的命令打；`git apply --check` 单独查 0001 以后的某一个，或者几个一起查，都会报错，不说明补丁坏了。环境变量见那个脚本开头的说明。它把固定的源码导出到 `OUT/src`，依次打补丁，编出 `BallanceMMOSimTool`（64 位，x87 软件模拟，RelWithDebInfo）。
+播放器补丁一层叠一层，直接用上面的命令打；`git apply --check` 单独查 0001 以后的某一个，或者几个一起查，都会报错，不说明补丁坏了。环境变量见那个脚本开头的说明。它把固定的源码导出到 `OUT/src`，依次打补丁，再把 `third_party/reCK2` 里固定的那个提交导出到 `OUT/src/reck2`，编出 `BallanceMMOSimTool`（64 位，x87 软件模拟，RelWithDebInfo）。
 
 对照：`engine/tools/gate_host.py` 放全部参考 TAS；和没打补丁的引擎比时，`trace.bin`、`events.bin`、`level.bin`、`trace.txt` 逐字节相同，`done.json` 除了三个计时字段相同。
 
@@ -182,7 +184,7 @@ TT Set Dynamic Position 和 TT Extra 照原版的 x87 逐位算，原来全靠�
 
 ### 0105 script-notifications：谁要改脚本，谁先说一声
 
-编译好的代码执行时不核对假设，所以会打破假设的人要在**改动之前**说（[`docs/impl/script-goal.md`](../docs/impl/script-goal.md) 第 2 节）。这个补丁给 CK2 加上听的接口，和 CK2 里每个写者的那一句话。谁写什么、说哪一种，见 [`docs/impl/compiled-frame.md`](../docs/impl/compiled-frame.md) 第 5 节的表；现在还没有产品代码在听。
+编译好的代码执行时不核对假设，所以会打破假设的人要在**改动之前**说（[`docs/impl/script-goal.md`](../docs/impl/script-goal.md) 第 2 节）。这个补丁给 CK2 加上听的接口，和 CK2 里每个写者的那一句话。谁写什么、说哪一种，见 [`docs/impl/compiled-frame.md`](../docs/impl/compiled-frame.md) 第 5 节的表；听的是下面的 0108。
 
 - **没有开关，默认没人听。** 指针是空的时候 CK2 的行为和原来一样，代价是每处写者一次空指针判断；量到的在 [`docs/measurements/script-notify.md`](../docs/measurements/script-notify.md)。
 - **两个接口，都在新头文件 `CKScriptListener.h` 里：**
@@ -206,6 +208,28 @@ TT Set Dynamic Position 和 TT Extra 照原版的 x87 逐位算，原来全靠�
 `CKObject`、端口、线和参数的大小不变；`CKBehavior`、`CKContext` 在 64 位下各大 8 字节，自己派生或分配它们的代码要重新编译。
 
 **管不到的：** 已经照旧头文件编译好的代码。上面这些函数内联在它里面，直接写成员的也照样能写，都不会说话。积木块里缓存下来的可写指针不在此列：参数的值怎么写都不发消息，编译好的代码每次从原处读。
+
+### 0108 lean-code：全部图跑精简码
+
+- **开关：** 播放器的 `--lean`，只给批处理。不给就是关，和以前一样由 CK2 的图解释器走图；给了，这个 `CKContext` 里每个根脚本、每次嵌套的执行都跑 reCK2 编出来的通用精简码，CK2 的图解释器一次也不走。结果逐字节相同。不能按脚本混用。
+- **`--lean-check N`** 是测试用的：每 N 个机会（从外面来的每次执行开始时、每次块调用前后）把活的图重读一遍，和编译、链接时的比，不同就计数。规则见 [`lean-code.md`](../docs/spec/lean-code.md) §6。
+- **放完一遍时在标准错误里报**（`--ss-gate` 这类之后再恢复、再放的不在内）：精简码和 CK2 的解释器各执行了几张图；编了几份、在缓存里找到几份、花了多少，其中多少落在有输入的帧里；做了几个实例、什么时候做的、链接花了多少；收到几条通知。
+- **库怎么进引擎。** 编译器、缓存、执行器、驱动就是仓库里 `include/reck2/lean`、`src/lean` 的那一份，不改也不拷。`tas-studio/0006` 让 `build_engine.py` 每次构建都从 `third_party/reCK2` 导出 `RECK2_COMMIT` 那个提交，这个提交也算进引擎构建号；`ck2/0108` 在引擎的 CMake 里 `add_subdirectory` 它的 `hosts/lean`。改了库，先提交，再改 `RECK2_COMMIT`。`--plain` 不打补丁，也不导出它。
+- **`hosts/lean/` 只有 CK 才有的几样**（[`lean-code.md`](../docs/spec/lean-code.md) §12）：从活的图读出 `Source`；`CKGraphAccess`，指令在 CK 对象上是什么；`CkDriver`，接在 CK2 上，听 `Edited`、`Deleted`、`Restored`。别的宿主照 `hosts/lean/CMakeLists.txt` 开头写的接，载入任何东西之前装一个 `CkDriver` 就行。
+- **0108 给 CK2 加了什么：**
+  - 新头文件 `CKGraphExecutor.h`：`Execute` 接在 `CKBehavior::Execute` 执行图的那个分支，不在管理器的循环里，所以 Call Script 和重新进入的执行也归它；`Prepare` 在每批脚本执行之前叫一次。每个 `CKContext` 一个指针。块自己仍由 `CKBehavior::Execute` 执行。
+  - `struct CKGraphAccess`，`CKBehavior`、`CKBehaviorIO`、`CKBehaviorLink` 唯一新增的朋友，由执行的人定义。
+  - 新头文件 `CKGraphSteps.h`：解释器里两边都要做的几段原样抽成内联函数：入延迟队列、走延迟队列、按优先级入栈、清栈、执行开头的登记、脚本停下时清场景里的标志。
+  - `GetInterpretedGraphs`：CK2 的解释器执行过几张图。
+- **单步调试**（`ProcessDebugStart`）走的是 CK2 的图解释器，所以装着执行器时返回 `CKERR_INVALIDOPERATION`。没装时不变。
+- **0108 顺手改的一处：** `CKGetObjectDeclarationFromGuid` 原来用 `[]` 查表，问一个没有登记的 GUID 会在表里留下一条空的，以后 `CKGetPrototypeFromGuid` 就去读空指针。现在只查不加，返回值不变。
+- **一个 `CKContext` 只有一个听的位置**（0105 的 `SetScriptListener`），`--lean` 占着它。别的听者换上去，驱动就收不到通知；放完一遍时会报出来并返回 1。
+- **新脚本怎么让驱动知道：** 载入和复制都要设行为的类型，那里 0105 已经发 `Edited`，所以没有加新的通知。漏掉也不会错，只是编译落到它第一次执行的时候。
+- **状态在哪：** 驱动、缓存和实例都属于一个 `CkDriver`，一个 `CKContext` 一个，没有全局量，两个 context 之间什么都不共用。
+- **关着时的代价：** 每张图的执行多一次空指针判断和一次计数，每批脚本多一次空指针判断；在 285H 上整个脚本阶段多约 1% 到 2%，和噪声差不多大。
+- 头文件里 `CKContext` 又在末尾多了 16 字节，自己派生或分配它的代码要重新编译；别的类大小不变。
+
+量到的数和怎么证明的在 [`docs/measurements/script-step3b.md`](../docs/measurements/script-step3b.md)。
 
 ### 0110 script-notifications-arrays：数组变了形状，也先说一声
 

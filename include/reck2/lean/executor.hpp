@@ -2,73 +2,97 @@
 
 // Instances and the executor (docs/spec/lean-code.md section 7).
 //
-// An Instance is compiled code linked to one graph of this VM: the address of
-// the record behind every number the code uses, and the function of every
-// block it calls. This is the state store's link; code for CK's own objects
-// links to an address table of those, and runs in an executor over that table
-// and CK's own block call, delayed list and stack.
+// An Instance is compiled code linked to one graph of a host: what stands
+// behind every number the code uses, and how to call each of its blocks.
 //
 // The executor runs linked code. It goes where a frame says to go on, to the
 // end, and nothing else: it compiles nothing, asks no assumption whether it
 // still holds, and reads no program entry. Where the code has nothing for a
 // place it stops, and the driver (driver.hpp) goes on from there.
 //
-// A graph runs its body (body.hpp) from its Rest, which the end of its last
-// Execute stored, whichever code ran. A graph's Rest is one of: Body, the body
-// starts from what the Rest says; Generic, the generic code runs, because
-// something is left over that no body starts from, or there is no body; Look,
-// read it from the store at the next Execute (rest.cpp), which is for a graph
-// that never ran and for one that somebody else has written since. An Execute
-// inside another one stores nothing.
+// A graph runs its body (body.hpp; body_run.hpp) from its Rest, which the end
+// of its last Execute stored, whichever code ran. A graph's Rest is one of:
+// Body, the body starts from what the Rest says; Generic, the generic code
+// runs, because something is left over that no body starts from, or there is no
+// body; Look, read it from the host at the next Execute (rest.hpp), which is
+// for a graph that never ran and for one that somebody else has written since.
+// An Execute inside another one stores nothing.
 //
-// What a body owes the store:
+// What a body owes the host's state:
 // - between Executes, TRIGGEREDTHISFRAME of the links that fired in the last
 //   one: `fired`, by arc.
 // - inside one, that, the stack with its RESERVED0 bits, and the fired links
 //   with a delay of 1 (the delayed list, IN_DELAYED_LIST, the countdown), but
 //   for those before a longer one. Written out, the frame goes on in the
 //   generic code at the same place.
-// It is written out when somebody looks or writes (state::ChangeListener).
+// It is written out when somebody looks or writes (driver.hpp).
+//
+// It asks the Host (reader.hpp) for the instructions of section 4:
+//
+//   flags(b)  add_flags(b, bits)  drop_flags(b, bits)
+//   active(io)  set_active(io, on)  mark(link, bits)  unmark(link, bits)
+//   queue_link(graph, link)  walk_delayed(graph)  any_delayed(graph)
+//   scanned(graph): its links were scanned, for a host that counts them
+//   clear_stack(graph): empty, with room for every child
+//   empty(graph)  on_top(graph, b)  pop(graph)
+//   push(graph, b)  insert(graph, b, priority)
+//   Block, block(b), call(Block, graph): Execute of a block out of `graph`
+//   enter(graph)  leave(graph, parent, timing): what else an Execute of a
+//       sub-graph begins and ends with; false: it is not to run
+//   Timing, timing(): what the host notes when a graph Execute begins
+//   limit()  loop_limit_hit(graph)
+//   Id, id(b), find(Id): a name that outlives the behaviour; null when gone
+//
+// and for bodies:
+//
+//   marks(link)  countdown(link)
+//   pass_delayed(link): a link with a delay of 1 was queued and is due in this
+//       very Execute; the end of the link is the body's
+//   each_delayed(graph, f): f(Link*) for the delayed list in its order; null:
+//       one that is gone
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <span>
 #include <utility>
 #include <vector>
 
-#include "reck2/interp/interpreter.hpp"
 #include "reck2/lean/cache.hpp"
-#include "reck2/lean/source.hpp"
-#include "reck2/state/store.hpp"
+#include "reck2/lean/reader.hpp"
 
 namespace reck2::lean {
+
+// What an Execute gives (CK_BEHAVIOR_RETURN).
+inline constexpr std::int32_t ResultOk = 0;
+inline constexpr std::int32_t ResultInfiniteLoop = 8;
 
 // Where a graph stands between two Executes.
 struct Rest {
     enum class Start : std::uint8_t { Look, Body, Generic };
 
     Start start = Start::Look;
-    bool written = true;        // the store has what marks there are; else those of `fired` are owed
+    bool written = true;        // the host has what marks there are; else those of `fired` are owed
     std::uint64_t active = 0;   // the children that are ACTIVE
     std::uint64_t waiting = 0;  // ... that wait for a message
     bool input = false;         // an own input is on that starts a link
 };
 
 // A body with the addresses of its records in place of their numbers.
+template <typename Host>
 struct LinkedBody {
     struct Instr {
         BodyOp op = BodyOp::Next;
         std::uint8_t bit = 0;
         std::uint16_t arc = 0;
         std::uint32_t skip = 0;  // test, out; late: the delay's number
-        void* at = nullptr;      // the IoRecord or LinkRecord of `a`, the LinkedBody of child `bit`
+        void* at = nullptr;      // the Io or Link of `a`, the LinkedBody of child `bit`
     };
     struct Child {
-        state::BehaviorRecord* record = nullptr;
-        const interp::KernelFn* function = nullptr;  // of a block
-        LinkedBody* graph = nullptr;                 // of a graph
+        typename Host::Behavior* record = nullptr;
+        typename Host::Block block{};  // of a block
+        LinkedBody* graph = nullptr;   // of a graph
         std::int32_t priority = 0;
         std::uint32_t segment = 0;
     };
@@ -78,43 +102,95 @@ struct LinkedBody {
     std::vector<Child> children;
     std::vector<std::uint64_t> fired;  // a bit per arc
     // The links that were in the delayed list at the last tail, by number of
-    // Body::delays: the walk marks them in the store, the next start takes it
-    // back.
+    // Body::delays: the walk marks them, the next start takes it back.
     std::vector<std::uint32_t> walked;
     const Body* body = nullptr;
     std::uint32_t procedure = 0;
 };
 
+template <typename Host>
 struct Instance {
     std::shared_ptr<const Compiled> compiled;
-    Records records;                                  // by the numbers of compiled->source
-    std::vector<const interp::KernelFn*> functions;  // by behaviour number; of compiled->code.blocks
-    std::vector<LinkedBody> bodies;                   // by procedure
+    Records<Host> records;                     // by the numbers of compiled->source
+    std::vector<typename Host::Block> blocks;  // by behaviour number; of compiled->code.blocks
+    std::vector<LinkedBody<Host>> bodies;      // by procedure
     // Another instance keeps Rests of the same records: this one always runs
     // the generic code, and each Execute is news to that one.
     bool shared = false;
-
-    // Whether one of its records is among `records`, sorted by address.
-    bool uses(std::span<const void* const> records) const;
 };
 
-Instance link(std::shared_ptr<const Compiled> compiled, Records records, interp::Interpreter& interp);
+template <typename Host>
+void link_body(Instance<Host>& in, std::uint32_t procedure) {
+    LinkedBody<Host>& linked = in.bodies[procedure];
+    linked.procedure = procedure;
+    linked.rest.start = Rest::Start::Generic;
+    if (in.compiled->code.bodies.empty())
+        return;
+    const Body& body = in.compiled->code.bodies[procedure];
+    linked.body = &body;
+    if (body.refusal != Refusal::No)
+        return;
+    linked.rest.start = Rest::Start::Look;
+    linked.fired.resize((body.arcs.size() + 63) / 64);
+    for (const Body::Child& c : body.children)
+        linked.children.push_back({in.records.behaviors[c.behavior], in.blocks[c.behavior],
+                                   c.procedure == None ? nullptr : &in.bodies[c.procedure], c.priority, c.segment});
+    for (const BodyInstr& i : body.code) {
+        auto& to = linked.code.emplace_back(typename LinkedBody<Host>::Instr{
+            i.op, i.bit, static_cast<std::uint16_t>(i.arc), i.skip, nullptr});
+        switch (i.op) {
+        case BodyOp::Test:
+        case BodyOp::Out:
+        case BodyOp::Want:
+        case BodyOp::Wake:
+        case BodyOp::SelfOut:
+            to.at = in.records.ios[i.a];
+            break;
+        case BodyOp::Input:
+            to.at = linked.children[i.bit].graph;
+            break;
+        case BodyOp::Late:
+            to.skip = i.a;
+            break;
+        case BodyOp::Long:
+            to.at = in.records.links[body.delays[i.a].link];
+            break;
+        case BodyOp::Begin:
+        case BodyOp::Next:
+            break;
+        }
+    }
+}
+
+template <typename Host>
+Instance<Host> link(Host& host, std::shared_ptr<const Compiled> compiled, Records<Host> records) {
+    Instance<Host> in{std::move(compiled), std::move(records), {}, {}};
+    in.blocks.resize(in.records.behaviors.size());
+    for (const std::uint32_t b : in.compiled->code.blocks)
+        in.blocks[b] = host.block(*in.records.behaviors[b]);
+    in.bodies.resize(in.compiled->code.procedures.size());
+    for (std::uint32_t p = 0; p < in.bodies.size(); ++p)
+        link_body(in, p);
+    return in;
+}
 
 // One graph Execute in progress.
+template <typename Host>
 struct Frame {
     Frame() {}  // leaves `queue` as it is
 
-    Instance* instance = nullptr;
-    LinkedBody* linked = nullptr;
+    Instance<Host>* instance = nullptr;
+    LinkedBody<Host>* linked = nullptr;
     const Procedure* procedure = nullptr;
-    state::BehaviorRecord* graph = nullptr;
+    typename Host::Behavior* graph = nullptr;
     // The continuation: where to go on once the call in progress returns; in
     // the body's code while `body`.
     std::uint32_t next = StopPosition;
-    program::BehaviorId child;  // the behaviour that call runs; none at the loop head
+    typename Host::Id child{};  // the behaviour that call runs; none at the loop head
     std::int32_t pops = 0;
     std::int32_t limit = 0;  // the loop limit when the Execute began (CK reads it once)
-    std::int32_t result = interp::block_result::Ok;
+    std::int32_t result = ResultOk;
+    typename Host::Timing timing{};
 
     // Of a body, complete whenever something else runs. What the stack holds
     // is `queue`, its top last, above the children of `first`, the lowest on
@@ -125,17 +201,17 @@ struct Frame {
     std::uint32_t late = 0;         // where its fired links with a delay of 1 begin in Executor::late_
     std::uint64_t first = 0;
     std::uint64_t queued = 0;
-    std::uint64_t active = 0;   // as in Rest, now
+    std::uint64_t active = 0;  // as in Rest, now
     std::uint64_t waiting = 0;
     std::uint8_t queue[64];
 };
 
-// How often the generic code ran a graph that has a body, and why.
+// How often the generic code ran a graph, and why.
 struct Generic {
-    std::uint64_t looks = 0;      // starts that looked, whichever way they went on
-    std::uint64_t not_ready = 0;  // something was left over that no body starts from
-    std::uint64_t refused = 0;    // no body
-    std::uint64_t called = 0;     // called by generic code, shared or nested
+    std::uint64_t looks = 0;        // starts that looked, whichever way they went on
+    std::uint64_t not_ready = 0;    // something was left over that no body starts from
+    std::uint64_t refused = 0;      // no body
+    std::uint64_t called = 0;       // called by generic code, shared or nested
     std::uint64_t written_out = 0;  // bodies that went on in the generic code
 
     std::uint64_t executes() const { return not_ready + refused + called + written_out; }
@@ -153,20 +229,26 @@ struct Generic {
     }
 };
 
+template <typename Host>
 class Executor {
 public:
+    using Behavior = typename Host::Behavior;
+    using Io = typename Host::Io;
+    using Link = typename Host::Link;
     // Looks at an instance before and after each call (the check mode; driver.hpp).
-    using Check = std::function<void(const Instance&)>;
+    using Check = std::function<void(const Instance<Host>&)>;
 
-    explicit Executor(interp::Interpreter& interp) : interp_(interp) {}
+    explicit Executor(Host& host) : host_(host) {}
 
     // The graph Executes in progress, a sub-graph's above its parent's.
-    std::vector<Frame>& frames() { return frames_; }
-    const std::vector<Frame>& frames() const { return frames_; }
+    std::vector<Frame<Host>>& frames() { return frames_; }
+    const std::vector<Frame<Host>>& frames() const { return frames_; }
 
     // Starts an Execute of `graph`, the instance's own graph. `generic`: runs
     // no body.
-    void start(Instance& instance, state::BehaviorRecord& graph, bool generic);
+    void start(Instance<Host>& instance, Behavior& graph, bool generic) {
+        push(instance, instance.bodies[0], graph, generic);
+    }
 
     // Runs the top frame, and those below it down to number `base`, to their
     // end; gives true, and result() is what frame `base` returned. False: it
@@ -176,53 +258,57 @@ public:
     std::int32_t result() const { return result_; }
 
     std::uint64_t executes() const { return executes_; }  // Executes begun
-
     const Generic& generic() const { return generic_; }
 
     // Writes what an instance owes; its bodies in progress go on in the generic
     // code.
-    void write_out(Instance& instance);
+    void write_out(Instance<Host>& instance);
     // The same, and nothing is known of where its graphs stand.
-    void forget(Instance& instance);
+    void forget(Instance<Host>& instance);
 
     void set_check(Check check) { check_ = std::move(check); }
     // For tests, in the check mode: every n-th place a body can be left at is
     // one it is left at; 0: none.
     void set_leave_every(std::uint64_t n) { leave_every_ = n; }
-    // Of the check mode, since asked last: how often a look at the store
+    // Of the check mode, since asked last: how often a look at the host
     // contradicted a Rest, or a body in progress after a call.
     std::uint64_t take_wrong_rests() { return std::exchange(wrong_rests_, 0); }
 
 private:
+    using Linked = LinkedBody<Host>;
+
     template <bool Checked>
     bool run(std::size_t base);
+    void push(Instance<Host>& instance, Linked& linked, Behavior& graph, bool generic);
+    void call(const typename Host::Block& block, Behavior& graph);
+    void check_top();
+
+    // body_run.hpp
     template <bool Checked>
     bool run_body(std::size_t base);
-    void tail(Frame& f);
-    void walk_generic(state::BehaviorRecord& graph);
-    void push(Instance& instance, LinkedBody& linked, state::BehaviorRecord& graph, bool generic);
-    void check_top();
+    void switch_on(const Linked& linked, std::uint64_t& active, std::uint32_t child, Io& io);
+    void tail(Frame<Host>& f);
     bool leave_here() { return leave_every_ != 0 && ++places_ % leave_every_ == 0; }
 
-    // rest.cpp
-    bool ready(const Instance& instance, LinkedBody& linked);
+    // rest.hpp
+    bool ready(const Instance<Host>& instance, Linked& linked);
     // The number among Body::delays of a link; None: not one of them.
-    static std::uint32_t delay_number(const Instance& instance, const Body& body, program::LinkId link);
-    static bool look(const Instance& instance, const LinkedBody& linked, Rest& rest, std::uint32_t but = None);
-    void check_rest(const Instance& instance, const LinkedBody& linked, const Rest& rest, std::uint32_t but);
-    static void store_rest(const Instance& instance, LinkedBody& linked);
-    static void generic_ends(Instance& instance, LinkedBody& linked);
-    static void settle(const Instance& instance, LinkedBody& linked);
-    void write_out(Frame& f, std::size_t late_end);
+    static std::uint32_t delay_number(const Instance<Host>& instance, const Body& body, const Link* link);
+    bool look(const Instance<Host>& instance, const Linked& linked, Rest& rest, std::uint32_t but = None);
+    void check_rest(const Instance<Host>& instance, const Linked& linked, const Rest& rest, std::uint32_t but);
+    void store_rest(const Instance<Host>& instance, Linked& linked);
+    void generic_ends(Instance<Host>& instance, Linked& linked);
+    void settle(const Instance<Host>& instance, Linked& linked);
+    void write_out(Frame<Host>& f, std::size_t late_end);
 
-    interp::Interpreter& interp_;
-    std::vector<Frame> frames_;
+    Host& host_;
+    std::vector<Frame<Host>> frames_;
     // The fired links with a delay of 1 (Body::delays) of the bodies in
     // progress, in the order they fired, a sub-graph's after its parent's.
     std::vector<std::uint32_t> late_;
     // No register is live across a call, so all frames share them.
     std::vector<std::uint8_t> registers_;
-    std::int32_t result_ = interp::block_result::Ok;
+    std::int32_t result_ = ResultOk;
     std::uint64_t executes_ = 0;
     Generic generic_;
     std::uint64_t leave_every_ = 0;
@@ -231,4 +317,193 @@ private:
     Check check_;
 };
 
+template <typename Host>
+void Executor<Host>::push(Instance<Host>& instance, Linked& linked, Behavior& graph, bool generic) {
+    ++executes_;
+    if (registers_.size() < instance.compiled->code.registers)
+        registers_.resize(instance.compiled->code.registers);  // a body may go on in the generic code
+    Frame<Host>& f = frames_.emplace_back();
+    f.instance = &instance;
+    f.linked = &linked;
+    f.procedure = &instance.compiled->code.procedures[linked.procedure];
+    f.graph = &graph;
+    f.limit = host_.limit();
+    f.timing = host_.timing();
+    f.late = static_cast<std::uint32_t>(late_.size());
+    const Rest& rest = linked.rest;
+    if (linked.code.empty())
+        ++generic_.refused;
+    else if (generic)
+        ++generic_.called;
+    else if (ready(instance, linked)) {
+        host_.scanned(graph);
+        f.body = true;
+        f.next = rest.input ? linked.body->scan : linked.body->begin;
+        f.active = rest.active;
+        f.waiting = rest.waiting;
+        return;
+    }
+    f.next = f.procedure->scan;
+    linked.rest.written = true;  // the scan takes back what marks there are
+}
+
+// An Execute inside the block that broke off left its frames: CK2 catches an
+// access violation in the block around it.
+template <typename Host>
+void Executor<Host>::call(const typename Host::Block& block, Behavior& graph) {
+    const std::size_t depth = frames_.size();
+    const std::size_t late = late_.size();
+    host_.call(block, graph);
+    frames_.resize(depth);
+    late_.resize(late);
+}
+
+// In the check mode, unless the frame already goes on in the driver.
+template <typename Host>
+void Executor<Host>::check_top() {
+    if (frames_.back().body || frames_.back().next != StopPosition)
+        check_(*frames_.back().instance);
+}
+
+template <typename Host>
+template <bool Checked>
+bool Executor<Host>::run(std::size_t base) {
+    for (;;) {
+        // Taken anew after every call and return: the frames may have moved,
+        // and the continuation with them.
+        if (frames_.back().body) {
+            if (run_body<Checked>(base))
+                return true;
+            continue;
+        }
+        Frame<Host>& f = frames_.back();
+        Instance<Host>& in = *f.instance;
+        const Instr* const code = in.compiled->code.code.data();
+        const Records<Host>& at = in.records;
+        std::uint8_t* const reg = registers_.data();
+        Behavior& graph = *f.graph;
+        std::uint32_t pc = f.next;
+        for (bool in_frame = true; in_frame;) {
+            const Instr& i = code[pc++];
+            switch (i.op) {
+            case Op::Stop:
+                return false;
+            case Op::FlagTest:
+                reg[i.r] = (host_.flags(*at.behaviors[i.a]) & i.b) != 0;
+                break;
+            case Op::FlagSet:
+                host_.add_flags(*at.behaviors[i.a], i.b);
+                break;
+            case Op::FlagClear:
+                host_.drop_flags(*at.behaviors[i.a], i.b);
+                break;
+            case Op::IoGet:
+                reg[i.r] = host_.active(*at.ios[i.a]);
+                break;
+            case Op::IoSet:
+                host_.set_active(*at.ios[i.a], true);
+                break;
+            case Op::IoClear:
+                host_.set_active(*at.ios[i.a], false);
+                break;
+            case Op::LinkSet:
+                host_.mark(*at.links[i.a], i.b);
+                break;
+            case Op::LinkClear:
+                host_.unmark(*at.links[i.a], i.b);
+                break;
+            case Op::Queue:
+                host_.queue_link(graph, *at.links[i.a]);
+                break;
+            case Op::Delayed:
+                host_.walk_delayed(graph);
+                break;
+            case Op::DelayedAny:
+                reg[i.r] = host_.any_delayed(graph);
+                break;
+            case Op::StackClear:
+                host_.scanned(graph);
+                host_.clear_stack(graph);
+                break;
+            case Op::Push:
+                host_.push(graph, *at.behaviors[i.a]);
+                break;
+            case Op::Insert:
+                host_.insert(graph, *at.behaviors[i.a], static_cast<std::int32_t>(i.b));
+                break;
+            case Op::Pop: {
+                // The limit is tested before the count, so at most limit + 1
+                // pops.
+                if (host_.empty(graph)) {
+                    pc = i.a;
+                    break;
+                }
+                if (f.pops > f.limit) {
+                    host_.loop_limit_hit(graph);
+                    f.result = ResultInfiniteLoop;
+                    pc = i.a;
+                    break;
+                }
+                const std::vector<Procedure::Sub>& subs = f.procedure->subs;
+                const auto sub = std::find_if(subs.begin(), subs.end(), [&](const Procedure::Sub& s) {
+                    return host_.on_top(graph, *at.behaviors[s.behavior]);
+                });
+                if (sub == subs.end()) {
+                    f.child = {};
+                    return false;
+                }
+                ++f.pops;
+                host_.pop(graph);
+                pc = sub->pos;
+                break;
+            }
+            case Op::Branch:
+                pc = i.a;
+                break;
+            case Op::BranchTrue:
+            case Op::BranchFalse:
+                if ((reg[i.r] != 0) == (i.op == Op::BranchTrue))
+                    pc = i.a;
+                break;
+            // A call's return value is ignored (2.1).
+            case Op::CallBlock:
+                f.next = pc;
+                f.child = host_.id(*at.behaviors[i.a]);
+                if constexpr (Checked)
+                    check_top();
+                call(in.blocks[i.a], graph);
+                if constexpr (Checked)
+                    check_top();
+                in_frame = false;
+                break;
+            case Op::CallGraph: {
+                Behavior& sub = *at.behaviors[i.a];
+                f.next = pc;
+                f.child = host_.id(sub);
+                if (!host_.enter(sub))
+                    break;  // it did nothing
+                push(in, in.bodies[i.b], sub, true);
+                in_frame = false;
+                break;
+            }
+            case Op::Ret:
+                if (base == 0)  // else an Execute around this one may go on in these graphs
+                    generic_ends(in, *f.linked);
+                result_ = f.result;
+                late_.resize(f.late);
+                if (frames_.size() > base + 1)
+                    host_.leave(graph, *frames_[frames_.size() - 2].graph, f.timing);
+                frames_.pop_back();
+                if (frames_.size() == base)
+                    return true;
+                in_frame = false;
+                break;
+            }
+        }
+    }
+}
+
 }  // namespace reck2::lean
+
+#include "reck2/lean/body_run.hpp"
+#include "reck2/lean/rest.hpp"

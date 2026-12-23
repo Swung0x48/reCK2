@@ -14,7 +14,7 @@ using program::ParamId;
 using program::ParamInId;
 namespace bf = program::behavior_flags;
 namespace of = program::object_flags;
-namespace lf = state::link_old_flags;
+namespace lf = program::link_old_flags;
 
 namespace {
 

@@ -50,12 +50,6 @@
 
 namespace reck2::state {
 
-// CKBehaviorLink::m_OldFlags bits (CKBehaviorLink.h).
-namespace link_old_flags {
-inline constexpr std::uint32_t InDelayedList = 0x00000001;
-inline constexpr std::uint32_t TriggeredThisFrame = 0x00000002;
-}  // namespace link_old_flags
-
 // CKBehavior state.
 struct BehaviorState {
     // Graph only (BehaviorGraphData): the delayed-link list m_Links, and the

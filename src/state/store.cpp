@@ -325,7 +325,7 @@ void Store::clear_in_delayed_list(program::LinkId link) {
         return;
     look(s);
     LinkState cleared = *s;
-    cleared.old_flags &= ~link_old_flags::InDelayedList;
+    cleared.old_flags &= ~program::link_old_flags::InDelayedList;
     set_link(link, cleared);
 }
 

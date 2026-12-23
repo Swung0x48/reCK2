@@ -13,12 +13,11 @@
 
 #include "reck2/lean/code.hpp"
 #include "reck2/program/flags.hpp"
-#include "reck2/state/store.hpp"
 
 namespace reck2::lean {
 
 namespace bf = program::behavior_flags;
-namespace lf = state::link_old_flags;
+namespace lf = program::link_old_flags;
 
 namespace {
 

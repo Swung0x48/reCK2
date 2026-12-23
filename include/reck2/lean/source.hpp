@@ -6,18 +6,12 @@
 // them; nothing here says which entries, objects or addresses they are, and
 // nothing is state. So a Source is the whole key of its compiled code: two
 // that are equal compile to the same code, whichever scripts they came from.
-//
-// The front end read() makes it from the records of the state store, which
-// hold the program as CK's objects do (addresses instead of handles), and
-// gives the records in the same numbering: the address table of the instance.
+// The front end (reader.hpp) makes it.
 
 #include <cstdint>
-#include <span>
 #include <vector>
 
 #include "reck2/program/ids.hpp"
-#include "reck2/program/program.hpp"
-#include "reck2/state/store.hpp"
 
 namespace reck2::lean {
 
@@ -26,6 +20,9 @@ inline constexpr std::uint32_t None = 0xFFFFFFFF;
 struct Options {
     // Make no bodies (body.hpp), only the generic code.
     bool generic_only = false;
+    // Which set of block functions the host runs, by a number of its own: the
+    // same function may work differently under another set (hosts/unwatched).
+    std::uint32_t blocks = 0;
 
     bool operator==(const Options&) const = default;
 };
@@ -78,26 +75,5 @@ struct Source {
 
     bool operator==(const Source&) const = default;
 };
-
-// The records behind a Source's numbers.
-struct Records {
-    std::vector<state::BehaviorRecord*> behaviors;
-    std::vector<state::IoRecord*> ios;
-    std::vector<state::LinkRecord*> links;
-
-    bool operator==(const Records&) const = default;
-};
-
-struct Reading {
-    Source source;
-    Records records;
-};
-
-// Reads `graph`, a record that runs as a graph. `queued`: behaviours its code
-// must be able to go on from besides those its lists lead to, for an Execute
-// that is continued in the middle (what is on its stack, the child that just
-// returned). `m` only names the prototypes.
-Reading read(const program::Module& m, state::BehaviorRecord& graph, std::span<state::BehaviorRecord* const> queued,
-             Options options);
 
 }  // namespace reck2::lean

@@ -1,6 +1,7 @@
 # The graph runner against a real CK2 (docs/spec/ck-graphs.md). Its own project:
 # reCK2's build has no real CK2. The caller says which one:
-# CK2_INCLUDE_DIRS, CK2_DEFINITIONS, CK2_LIBRARIES.
+# CK2_INCLUDE_DIRS, CK2_DEFINITIONS, CK2_LIBRARIES; RECK2_LEAN when it has
+# hosts/ck2/0108, for ck_graphs --lean.
 cmake_minimum_required(VERSION 3.25)
 project(ck_graphs LANGUAGES CXX)
 
@@ -10,6 +11,13 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 add_executable(ck_graphs ck_graphs.cpp ${CK_GRAPHS_EXTRA_SOURCES})
 target_include_directories(ck_graphs PRIVATE ${CK2_INCLUDE_DIRS})
 target_compile_definitions(ck_graphs PRIVATE ${CK2_DEFINITIONS})
+if(RECK2_LEAN)
+    add_subdirectory(../../hosts/lean reck2_lean)
+    target_include_directories(reck2_lean_ck PUBLIC ${CK2_INCLUDE_DIRS})
+    target_compile_definitions(reck2_lean_ck PUBLIC ${CK2_DEFINITIONS})
+    target_compile_definitions(ck_graphs PRIVATE RECK2_LEAN)
+    target_link_libraries(ck_graphs PRIVATE reck2_lean_ck)
+endif()
 target_link_libraries(ck_graphs PRIVATE ${CK2_LIBRARIES})
 if(MSVC)
     # The CK headers bind string literals to char*.
@@ -23,3 +31,8 @@ set(DATA ${CMAKE_CURRENT_SOURCE_DIR}/../../tests/data)
 add_test(NAME ck_graphs COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:ck_graphs>
          -DTABLE=${DATA}/ck_graphs.txt -DEXPECTED=${DATA}/ck_graphs.expected -DRESULT=ck_graphs.result
          -P ${CMAKE_CURRENT_SOURCE_DIR}/compare.cmake)
+if(RECK2_LEAN)
+    add_test(NAME ck_graphs_lean COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:ck_graphs> "-DOPTIONS=--lean;--check;--pair"
+             -DTABLE=${DATA}/ck_graphs.txt -DEXPECTED=${DATA}/ck_graphs.expected -DRESULT=ck_graphs_lean.result
+             -P ${CMAKE_CURRENT_SOURCE_DIR}/compare.cmake)
+endif()

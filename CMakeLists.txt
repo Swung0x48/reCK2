@@ -34,14 +34,10 @@ add_library(reck2
     src/interp/manager.cpp
     src/lean/block_table.cpp
     src/lean/body.cpp
-    src/lean/body_run.cpp
     src/lean/cache.cpp
     src/lean/compile.cpp
-    src/lean/driver.cpp
-    src/lean/executor.cpp
-    src/lean/rest.cpp
     src/lean/signatures.cpp
-    src/lean/source.cpp
+    src/lean/store_host.cpp
     src/lean/text.cpp
     src/program/classes.cpp
     src/program/edit.cpp
