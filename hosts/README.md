@@ -11,7 +11,7 @@
 
 `ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0109` 和 `tas-studio/0007`、`ck2/0110` 和 `tas-studio/0008`、`ck2/0112` 和 `tas-studio/0010` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。播放器补丁按编号打。
 
-全部补丁（`ck2/0101`–`0107`、`tas-studio/0001`–`0005`）一起打在一份干净的检出上验过一次（2026-12-22）：都能打上，编得出来，37 份参考在关、`age`、`none`、`age` 加空的和满的凸包目录、`age` 加逐脚本计时这六种开法下，都和没打补丁的引擎逐字节相同。0106 换成现在的 C++ 以后，六种开法又都验了一次，结果一样。后来加上 `ck2/0110` 和 `tas-studio/0008` 又这样验过关、`age`、`none`，和前两种再加 `--script-notify-stats`，也都相同。加上 `ck2/0109` 和 `tas-studio/0007` 以后又验过一次，在关、`age`、`draws`、`none` 四种开法下仍然逐字节相同；没有和 `ck2/0108`、`0110`、`0111`、`0113`、改成 C++ 的 `0106`、`tas-studio/0006`、`0008`、`0009` 一起试过。主线上的全部补丁（`ck2/0101`–`0107`、`0109`、`0110`、`0112`、`0113`，`tas-studio/0001`–`0005`、`0007`、`0008`、`0010`）一起打上、编出来，37 份参考在关、`age`、`draws`、`skip`、`none` 下逐字节相同（2026-12-23）。各档的时间在 [`docs/measurements/script-tiers.md`](../docs/measurements/script-tiers.md)。
+全部补丁（`ck2/0101`–`0107`、`tas-studio/0001`–`0005`）一起打在一份干净的检出上验过一次（2026-12-22）：都能打上，编得出来，37 份参考在关、`age`、`none`、`age` 加空的和满的凸包目录、`age` 加逐脚本计时这六种开法下，都和没打补丁的引擎逐字节相同。0106 换成现在的 C++ 以后，六种开法又都验了一次，结果一样。后来加上 `ck2/0110` 和 `tas-studio/0008` 又这样验过关、`age`、`none`，和前两种再加 `--script-notify-stats`，也都相同。加上 `ck2/0109` 和 `tas-studio/0007` 以后又验过一次，在关、`age`、`draws`、`none` 四种开法下仍然逐字节相同；没有和 `ck2/0108`、`0110`、`0111`、`0113`、改成 C++ 的 `0106`、`tas-studio/0006`、`0008`、`0009` 一起试过。主线上的全部补丁（`ck2/0101`–`0107`、`0109`、`0110`、`0112`、`0113`，`tas-studio/0001`–`0005`、`0007`、`0008`、`0010`）一起打上、编出来，37 份参考在关、`age`、`none` 下逐字节相同（2026-12-23）；`draws` 没有带着全部补丁重跑。
 
 ## 构建
 
@@ -60,7 +60,7 @@ python engine/build/build_engine.py --flavour x64soft --out OUT
 | `skip`（0112） | 同 `age`，另外两个脚本除外 | `age` 拿掉的，加上：Sound_Manager 和 P_Extra_Life Anim Script 整个不执行，每帧不再找鼠标下面是什么 | 同上，而且宿主自己也不读这两个脚本写的东西（声音在不在放、加命球的影子显不显示），也不看 Ball_LightningSphere 活动到什么时候，没有鼠标 |
 | `none`（0103） | 每个脚本照跑 | `age` 拿掉的，加上粒子和它们的随机数 | 没人看、没人听，而且玩法不和粒子共用随机数的宿主；不能和 `--tas-orig-random` 一起用 |
 
-`skip` 是 `age` 往前一步，不是 `none` 往前一步。C++ 接口是两个函数（`unwatched::install`、`unwatched::skip`），宿主可以拿别的粒子做法配 `skip`，但只试过 `age` 加 `skip`；播放器也只给这一种。
+各档的时间在 [`docs/measurements/script-tiers.md`](../docs/measurements/script-tiers.md)。`skip` 是 `age` 往前一步，不是 `none` 往前一步。C++ 接口是两个函数（`unwatched::install`、`unwatched::skip`），宿主可以拿别的粒子做法配 `skip`，但只试过 `age` 加 `skip`；播放器也只给这一种。
 
 ## 补丁
 
