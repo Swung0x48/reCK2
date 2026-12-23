@@ -12,7 +12,7 @@
 
 `ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0109` 和 `tas-studio/0007`、`ck2/0110` 和 `tas-studio/0008`、`ck2/0111` 和 `tas-studio/0009`、`ck2/0112` 和 `tas-studio/0010` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。播放器补丁按编号打。
 
-全部补丁（`ck2/0101`–`0107`、`tas-studio/0001`–`0005`）一起打在一份干净的检出上验过一次（2026-12-22）：都能打上，编得出来，37 份参考在关、`age`、`none`、`age` 加空的和满的凸包目录、`age` 加逐脚本计时这六种开法下，都和没打补丁的引擎逐字节相同。0106 换成现在的 C++ 以后，六种开法又都验了一次，结果一样。后来加上 `ck2/0110` 和 `tas-studio/0008` 又这样验过关、`age`、`none`，和前两种再加 `--script-notify-stats`，也都相同。加上 `ck2/0109` 和 `tas-studio/0007` 以后又验过一次，在关、`age`、`draws`、`none` 四种开法下仍然逐字节相同；没有和 `ck2/0108`、`0110`、`0111`、`0113`、改成 C++ 的 `0106`、`tas-studio/0006`、`0008`、`0009` 一起试过。主线上的全部补丁（`ck2/0101`–`0107`、`0109`–`0113`，`tas-studio/0001`–`0005`、`0007`–`0010`）一起打上、编出来，37 份参考在关、`age`、`draws`、`skip`、`none` 五种开法下逐字节相同（2026-12-23）。
+全部补丁（`ck2/0101`–`0107`、`tas-studio/0001`–`0005`）一起打在一份干净的检出上验过一次（2026-12-22）：都能打上，编得出来，37 份参考在关、`age`、`none`、`age` 加空的和满的凸包目录、`age` 加逐脚本计时这六种开法下，都和没打补丁的引擎逐字节相同。0106 换成现在的 C++ 以后，六种开法又都验了一次，结果一样。后来加上 `ck2/0110` 和 `tas-studio/0008` 又这样验过关、`age`、`none`，和前两种再加 `--script-notify-stats`，也都相同。加上 `ck2/0109` 和 `tas-studio/0007` 以后又验过一次，在关、`age`、`draws`、`none` 四种开法下仍然逐字节相同；没有和 `ck2/0108`、`0110`、`0111`、`0113`、改成 C++ 的 `0106`、`tas-studio/0006`、`0008`、`0009` 一起试过。主线上的全部补丁（`ck2/0101`–`0107`、`0109`–`0113`，`tas-studio/0001`–`0005`、`0007`–`0010`）一起打上、编出来，37 份参考在关、`age`、`draws`、`skip`、`none` 五种开法下逐字节相同（2026-12-23）。当时的 19 个补丁（没有 `ck2/0111`、`tas-studio/0009`）在 Linux x64、AMD 处理器上五档也都验过，逐字节相同。
 
 `ck2/0111`、`tas-studio/0009` 后加（2026-12-23），连同上面那些从补丁文件重新编过一次：开关关着，37 份参考和没打补丁的引擎逐字节相同；开着的检查见 [`docs/measurements/script-image.md`](../docs/measurements/script-image.md)。
 
@@ -28,13 +28,14 @@ cp RECK2/hosts/image/* RECK2/src/image/script_image.cpp RECK2/include/reck2/imag
 python engine/build/build_engine.py --flavour x64soft --out OUT
 ```
 
-**Linux 上** 命令一模一样，不用另设别的环境变量；系统默认的编译器比 GCC 13 旧，或者要换编译器，就设 `CC` 和 `CXX`（Studio 的容器里已经设成 GCC 13）。要 GCC 13 或更新、CMake 3.24 或更新、Ninja、Python 3、git（Studio 自己的说明）；这个无画面的引擎配置时关掉了 SDL 的画面和声音，编出来只依赖 glibc。编过的环境只有两个，Studio 的 Linux 构建容器和一台装齐了开发包的 Arch，没有在光有这几样的系统上试过。哪里验过什么（全文在 [`docs/measurements/script-ports.md`](../docs/measurements/script-ports.md)；Linux 的几行说的是补丁 `ck2/0101`–`0107`、`tas-studio/0001`–`0005`，以后加的补丁不在内；macOS 的一行是全部补丁）：
+**Linux 上** 命令一模一样，不用另设别的环境变量；系统默认的编译器比 GCC 13 旧，或者要换编译器，就设 `CC` 和 `CXX`（Studio 的容器里已经设成 GCC 13）。要 GCC 13 或更新、CMake 3.24 或更新、Ninja、Python 3、git（Studio 自己的说明）；这个无画面的引擎配置时关掉了 SDL 的画面和声音，编出来只依赖 glibc。编过的环境只有两个，Studio 的 Linux 构建容器和一台装齐了开发包的 Arch，没有在光有这几样的系统上试过。哪里验过什么（全文在 [`docs/measurements/script-ports.md`](../docs/measurements/script-ports.md)；Linux 的 WSL 三行里，AMD 的一行是主线上的全部补丁，另外两行是补丁 `ck2/0101`–`0107`、`tas-studio/0001`–`0005`；macOS 的一行是 2026-12-23 早些时候的全部补丁，没有 `0109`、`0112` 那两对）：
 
 | 平台 | 编译器 | 编 | 跑 |
 |---|---|---|---|
 | Windows x64 | MSVC | 能 | 37 份参考，全部开法 |
-| Linux x64（WSL） | GCC 13.4、GCC 16.2 | 能，补丁一处没改 | 37 份参考，关、`age`、`none`、`age` 加空的和满的凸包目录，和 Windows 逐位相同 |
-| Linux x64（WSL） | Clang 23.1 | BallanceMMO 自己的一处要改一行（下面），补丁不用改 | 同上 |
+| Linux x64，AMD 处理器（8845HS，WSL） | GCC 16.2 | 能，什么都没改 | 37 份参考，关、`age`、`draws`、`skip`、`none`，`age` 加空的和满的凸包目录，和 Windows 逐位相同；核函数关掉的五档也相同 |
+| Linux x64，Intel 处理器（WSL） | GCC 13.4、GCC 16.2 | 能，补丁一处没改 | 37 份参考，关、`age`、`none`、`age` 加空的和满的凸包目录，和 Windows 逐位相同 |
+| Linux x64，Intel 处理器（WSL） | Clang 23.1 | BallanceMMO 自己的一处要改一行（下面），补丁不用改 | 同上 |
 | macOS ARM64（Apple M6） | Apple clang 21 | 能，什么都没改 | 37 份参考，关、`age`、`none`、`age` 加空的和满的凸包目录，和 Windows 逐位相同 |
 | Linux ARM64 | Clang 23.1，在 x64 上交叉编译 | 同样改那一行，编得出、链得上 | **没有跑过** |
 | Linux ARM64 | GCC | 没有试 | 没有跑过 |
