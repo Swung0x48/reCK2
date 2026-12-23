@@ -33,8 +33,10 @@ constexpr BlockRow Table[] = {
     // DoOpera: GetInputParameter 0 and 1, GetOutputParameter(0),
     // GetLocalParameterReadDataPtr(0) (the operation function its load
     // callback stored), that function on the three parameters, DataChanged of
-    // the output, ActivateInput(0, FALSE), ActivateOutput(0).
-    {"Op", {0x2d5d6d01, 0x6a353eb0}, 0x00020000, 0, 0, Wait::None, Local | RunsOp, "Logics/Behaviors/DoOp.cpp"},
+    // the output, ActivateInput(0, FALSE), ActivateOutput(0). What it reads,
+    // writes and draws is the operation's: some call rand(), some read
+    // entities, arrays or groups, adding to an object array changes it.
+    {"Op", {0x2d5d6d01, 0x6a353eb0}, 0x00020000, Unread, Unread, Wait::None, Local | RunsOp | Random, "Logics/Behaviors/DoOp.cpp"},
     // Port 0, the real sources and values of the inputs, GetWriteDataPtr and
     // DataChanged of the outputs, the context's DeltaTime.
     {"Per Second", {0x448e54ce, 0x75a655c5}, 0x00010000, 0, 0, Wait::None, Local, "Logics/Behaviors/PerSecond.cpp"},
@@ -87,8 +89,9 @@ constexpr BlockRow Table[] = {
     {"Wave Player", {0x5bde0e45, 0x2e2107d5}, 0x00010000, Sound, Sound, Wait::Sound, Local, "Sounds/Behaviors/WavePlay.cpp"},
     // GetTarget, port 0, input parameter 0, the sound's SetGain.
     {"Volume Control", {0x33613f21, 0x776b185b}, 0x00010000, 0, Sound, Wait::None, Local | Display, "Sounds/Behaviors/VolumeControl.cpp"},
-    // GetTarget, port 0, input parameter 0, the sound's SetPitch.
-    {"Pitch Control", {0x7b7c731e, 0x175b27a3}, 0x00010000, 0, Sound, Wait::None, Local | Display, "Sounds/Behaviors/FrequencyControl.cpp"},
+    // GetTarget, port 0, input parameter 0, the sound's SetPitch. Not Display:
+    // the pitch decides when the sound is over, which Wave Player tells.
+    {"Pitch Control", {0x7b7c731e, 0x175b27a3}, 0x00010000, 0, Sound, Wait::None, Local, "Sounds/Behaviors/FrequencyControl.cpp"},
     // GetTarget, port 0, input parameters 0 and 1, GetVersion, the material's
     // GetDiffuse, SetDiffuse and blend modes.
     {"Set Diffuse", {0xe1e1e1e1, 0x1e1e1e1e}, 0x00020000, Material, Material, Wait::None, Local | Display, "Materials-Textures/Behaviors/SetDiffuse.cpp"},
@@ -117,17 +120,18 @@ constexpr BlockRow Table[] = {
     {"PlanarParticleSystem", {0x49957bfe, 0x0ff27ffc}, 0x00010000, Entity | Heap, Entity | Heap, Wait::Always, Random, nullptr},
     {"Point Particle System", {0x506b40f7, 0x30852e46}, 0x00010000, Entity | Heap, Entity | Heap, Wait::Always, Random, nullptr},
     // TT_Gravity_RT/Behaviors/Extra.cpp: activates the scripts of what it hits.
-    {"TT Extra", {0x36106bd9, 0x51813906}, 0x00010000, Entity | Group | Heap | Script, Entity | Heap | Script, Wait::Always, Random, nullptr},
-    // TT_Gravity_RT/Behaviors/Sky.cpp
-    {"TT Sky", {0x36691920, 0x3b261630}, 0x00010000, Entity | Material | Heap, Entity | Material | Heap, Wait::Always, Display, nullptr},
+    {"TT Extra", {0x36106bd9, 0x51813906}, 0x00010000, Entity | Group | Heap | Script, Entity | Heap | Script, Wait::Always, 0, nullptr},
+    // TT_Gravity_RT/Behaviors/Sky.cpp: switched on, it makes its mesh and entity.
+    {"TT Sky", {0x36691920, 0x3b261630}, 0x00010000, Entity | Material | Heap, Entity | Material | Heap, Wait::Always, Creates | Display, nullptr},
     // TT_Toolbox_RT/Behaviors/SetDynamicPosition.cpp
     {"TT Set Dynamic Position", {0x0fd4755f, 0x7de22dc8}, 0x00010000, Entity, Entity, Wait::Always, 0, nullptr},
     // Logics/Behaviors/GetNearestInGroup.cpp: a loop over the group.
     {"Get Nearest In Group", {0x085207eb, 0x584950d8}, 0x00010000, Entity | Group, 0, Wait::None, 0, nullptr},
     // Collision/Behaviors/BoxBoxIntersection.cpp
     {"Box Box Intersection", {0x64154401, 0x76cf37af}, 0x00010000, Entity, 0, Wait::None, 0, nullptr},
-    // Logics/Behaviors/Calculator.cpp: parses the expression every call.
-    {"Calculator", {0x4bc209b8, 0x5b3679b0}, 0x00020000, 0, 0, Wait::None, 0, nullptr},
+    // Logics/Behaviors/Calculator.cpp: parses the expression; the parsed nodes
+    // are in the heap, behind local parameter 1.
+    {"Calculator", {0x4bc209b8, 0x5b3679b0}, 0x00020000, Heap, Heap, Wait::None, 0, nullptr},
     // TT_Gravity_RT/Behaviors/SimpleShadow.cpp: a render callback does the work.
     {"TT Simple Shadow", {0x7f0517c2, 0x52cc76bb}, 0x00010000, Entity, Entity | Material | Heap, Wait::Always, Creates | Display, nullptr},
     // TT_Gravity_RT/Behaviors/TextureSine.cpp: a loop over the mesh's vertices.

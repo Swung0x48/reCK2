@@ -17,8 +17,13 @@
 namespace reck2::lean {
 
 // What a call reaches outside the scripts, as bits of BlockRow::reads and
-// writes. The block's own ports and parameters, and what an input's value is
-// computed from, go without saying (lean::reach).
+// writes. The block's own ports and parameters go without saying (lean::reach).
+//
+// An operation that computes an input's value when the block reads it is NOT
+// in the block's columns: operations draw random numbers, read entities and
+// arrays, and some write to what they read. operations_reached (signature.hpp)
+// names them; each is judged by itself, and one nobody has judged may do
+// anything.
 namespace world {
 inline constexpr std::uint32_t Entity = 1u << 0;    // 3D and 2D entities: transforms, meshes, visibility
 inline constexpr std::uint32_t Array = 1u << 1;     // data arrays
@@ -51,7 +56,7 @@ inline constexpr std::uint8_t Local = 1u << 0;    // a local call (lean-code.md 
 inline constexpr std::uint8_t Random = 1u << 1;   // draws from the C library's rand()
 inline constexpr std::uint8_t Creates = 1u << 2;  // creates or deletes CK objects
 inline constexpr std::uint8_t Display = 1u << 3;  // nothing it does comes back to the game: drawing and sound only
-inline constexpr std::uint8_t RunsOp = 1u << 4;   // runs the operation its own parameters name (Op)
+inline constexpr std::uint8_t RunsOp = 1u << 4;   // runs the operation its own parameters name (Op); the other columns hold for the worst of them
 }  // namespace block
 
 struct BlockRow {

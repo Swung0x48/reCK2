@@ -73,7 +73,9 @@ std::string at_difference(const std::string& a, const std::string& b) {
     return " at " + std::to_string(at) + " of " + std::to_string(a.size());
 }
 
-// 0: equal throughout. Prints one line.
+// 0: equal throughout. Prints one line: guid, name, result, functions met,
+// rounds built, calls, calls that changed something, comparisons of the whole
+// world, links made (every other call used the last call's), first difference.
 int test(const std::vector<Kernel>& kernels, CKGUID guid, bool control, int rounds, int render_engine) {
     World own(render_engine), other(render_engine);
     const Case* special = case_of(guid);
@@ -139,9 +141,9 @@ int test(const std::vector<Kernel>& kernels, CKGUID guid, bool control, int roun
             }
         }
     }
-    std::printf("%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%s\n", guid_text(guid).c_str(), name_of(guid),
+    std::printf("%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%s\n", guid_text(guid).c_str(), name_of(guid),
                 !wrong.empty() ? "DIFFERENT" : built == 0 ? "NOT BUILT" : "equal",
-                static_cast<int>(functions.size()), built, calls, acted, worlds, wrong.c_str());
+                static_cast<int>(functions.size()), built, calls, acted, worlds, other.links_made(), wrong.c_str());
     std::fflush(stdout);
     return wrong.empty() && built ? 0 : 1;
 }

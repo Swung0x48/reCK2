@@ -416,8 +416,15 @@ bool World::build(CKGUID guid, const std::function<void(World&, Random&)>& prepa
     }
     if ((block_->GetFlags() & CKBEHAVIOR_TARGETABLE) && random.chance(60)) {
         block_->UseTarget(TRUE);
-        if (CKParameterIn* target = block_->GetTargetParameter())
+        CKParameterIn* target = block_->GetTargetParameter();
+        if (target && !defaults && random.chance(15)) {  // an object of any class, for good: GetTarget asks
+            CKParameterLocal* any = script_->CreateLocalParameter(const_cast<CKSTRING>("Any Object"), target->GetGUID());
+            const CK_ID id = pick(CKCID_OBJECT, random)->GetID();
+            any->SetValue(&id, sizeof id);
+            target->SetDirectSource(any);
+        } else if (target) {
             feed(target, random);
+        }
     }
     for (int i = 0; i < block_->GetInputParameterCount(); ++i)
         feed(block_->GetInputParameter(i), random);
@@ -535,6 +542,10 @@ void World::stir(Random& random, bool wild, bool one_input) {
     for (const CK_ID id : sources_)
         if (auto* p = static_cast<CKParameter*>(context_->GetObject(id)); p && !defaults_ && random.chance(40))
             set_value(p, random, wild);
+    if (const int n = block_->GetInputParameterCount(); n > 0 && !defaults_ && random.chance(5))
+        feed(block_->GetInputParameter(random.below(n)), random);
+    if (const int n = block_->GetOutputParameterCount(); n > 0 && !defaults_ && random.chance(3))
+        drain(block_->GetOutputParameter(random.below(n)), random);
     const int only = random.below(4);
     for (int i = 0; i < block_->GetInputCount(); ++i) {
         const bool on = random.chance(i == 0 ? 60 : 25);
@@ -547,9 +558,9 @@ void World::stir(Random& random, bool wild, bool one_input) {
 
 namespace {
 
-// Some blocks give out variables they never set (TT Scaleable Proximity: the
-// vector's axes that are not checked). What was on the stack is made the same
-// for both functions.
+// A block that reads an input without a source into a variable it has not set
+// goes on with what was on the stack (block-table.md section 6). That is made
+// the same for both functions.
 #ifdef _MSC_VER
 __declspec(noinline)
 #else
@@ -564,9 +575,10 @@ void clear_stack() {
 }  // namespace
 
 int World::execute(float delta) {
-    if (linked_) {
+    if (linked_ && !block_->GetBlockLink()) {
         link_ = reck2::blocks::link_block(block_);
         block_->SetBlockLink(link_.get());
+        ++links_made_;
     }
     clear_stack();
     context_->m_BehaviorContext.DeltaTime = delta;
@@ -574,8 +586,6 @@ int World::execute(float delta) {
     const int result = site_.kernel ? reck2::blocks::run(call_, {&site_, 1}, {&again, 1}) : block_->Execute(delta);
     if (!context_->GetObject(block_id_))
         block_ = nullptr;  // it deleted itself (Object Delete)
-    if (block_)
-        block_->SetBlockLink(nullptr);
     return result;
 }
 

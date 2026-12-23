@@ -49,10 +49,13 @@ public:
 
     // From now on execute() runs the kernel, reading through a link: by an
     // instruction (lean::KernelCall) when the block has a row in the block
-    // table, else installed in the place of the block's function.
+    // table, else installed in the place of the block's function. The link is
+    // kept from call to call and made again only when patch 0105 said that it
+    // is no longer true.
     void install(const reck2::blocks::Kernel& kernel, const std::vector<reck2::blocks::Kernel>& kernels);
 
-    // New input values, port and key states; one frame for the managers.
+    // New input values, port and key states, now and then a new wire; one
+    // frame for the managers.
     // one_input: at most one input port is active.
     void stir(Random& random, bool wild, bool one_input);
     // One CKBehavior::Execute; its result.
@@ -65,6 +68,8 @@ public:
     void observe_inputs(std::string& out) const;
     // The saved state of every object.
     void observe_all(std::vector<std::string>& out) const;
+    // How many times execute() made a link.
+    int links_made() const { return links_made_; }
 
     // A value for a parameter, by its type.
     void set_value(CKParameter* p, Random& random, bool wild);
@@ -89,6 +94,7 @@ private:
     std::vector<CK_ID> sources_;   // what stir() gives new values
     std::vector<CK_ID> watched_;   // the parameters observe() reads
     bool linked_ = false;
+    int links_made_ = 0;
     reck2::blocks::Site site_;           // with a kernel: call_ runs it
     reck2::lean::KernelCall call_{};
     bool defaults_ = false;

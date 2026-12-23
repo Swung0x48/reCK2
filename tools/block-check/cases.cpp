@@ -30,6 +30,14 @@ void prepare_test(World& world, Random& random) {
     block->GetInputParameter(2)->SetGUID(random.chance(80) ? a : types[random.below(static_cast<int>(std::size(types)))]);
 }
 
+// Now and then an output too few: the function throws, and CK goes on.
+void prepare_identity(World& world, Random& random) {
+    CKBehavior* block = world.block();
+    block->CallCallbackFunction(CKM_BEHAVIOREDITED);
+    if (random.chance(15))
+        CKDestroyObject(block->RemoveOutputParameter(0));
+}
+
 // One of the operations CK2 knows, with its own types, in either order.
 void prepare_op(World& world, Random& random) {
     CKParameterManager* types = world.context()->GetParameterManager();
@@ -59,6 +67,7 @@ const Case kCases[] = {
     {CKGUID(0x35503950, 0x2dde7a65), prepare_interpolator},           // Interpolator
     {CKGUID(0x17d66d26, 0x726b7dec), prepare_test},                   // Test
     {CKGUID(0x2d5d6d01, 0x6a353eb0), prepare_op},                     // Op
+    {CKGUID(0x15151652, 0xaeefffd5), prepare_identity},               // Identity
     {CKGUID(0x10b16051, 0x26173b39), nullptr, true},                  // Get SubString: lengths that overflow
     {CKGUID(0x72af347c, 0x03da71e1), nullptr, true},                  // Set Physics Globals: endless steps
     {CKGUID(0x7522370e, 0x37ec15ec), nullptr, false, false, true},    // Physicalize

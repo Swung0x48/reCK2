@@ -14,6 +14,10 @@
 #include <initializer_list>
 #include <vector>
 
+#if defined(_MSC_VER)
+#include <excpt.h>
+#endif
+
 #include "reck2/blocks/link.hpp"
 
 namespace reck2::blocks::view {
@@ -229,7 +233,8 @@ public:
     }
 
     // CKBehavior::Execute of a block (Execute and ExecuteFunction, CKBehavior.cpp) with `function` in the place of
-    // its own, less what only profiling reads and the catching of a crash in the block.
+    // its own, less what only profiling reads. As there, a block that throws or crashes has done what it did until
+    // then and returned CKBR_OK, where the compiler can catch both.
     int Run(BlockFunction function) {
         ScriptMoved();
         CKBehaviorManager* manager = m_Context->GetBehaviorManager();
@@ -240,7 +245,17 @@ public:
         }
         ::CKBehaviorContext& context = m_Context->m_BehaviorContext;
         context.Behavior = this;
-        const int result = reinterpret_cast<CKBEHAVIORFCT>(function)(context);
+        const auto block = reinterpret_cast<CKBEHAVIORFCT>(function);
+        int result = CKBR_OK;
+#if defined(_MSC_VER)
+        __try {
+            result = block(context);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            ErrorMessage(const_cast<CKSTRING>("Error"), const_cast<CKSTRING>("Execution"));
+        }
+#else
+        result = block(context);
+#endif
         if (!(result & CKBR_ACTIVATENEXTFRAME))
             m_Flags &= ~static_cast<CKDWORD>(CKBEHAVIOR_ACTIVE);
         manager->m_CurrentBehavior = nullptr;
