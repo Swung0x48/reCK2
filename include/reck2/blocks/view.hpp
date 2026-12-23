@@ -295,8 +295,8 @@ public:
         return result;
     }
     // The same for code compiled together with the kernel, called by its name so that the compiler sees into it. A guard
-    // around each call would keep it out: the caller has one around the whole frame. Left to itself MSVC finds every
-    // kernel too long to put in.
+    // around each call would keep it out: the caller has one around the whole frame. Left to itself MSVC put no
+    // kernel in.
     template <BlockFunction Function>
 #if defined(_MSC_VER)
     [[msvc::forceinline]]
