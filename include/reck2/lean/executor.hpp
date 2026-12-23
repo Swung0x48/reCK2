@@ -14,11 +14,12 @@
 // place it stops, and the driver (driver.hpp) goes on from there.
 //
 // A graph runs its body (body.hpp) from its Rest, which the end of its last
-// body stored; any other time the generic code. A graph's Rest is one of:
-// Body, what follows from the store without looking; Look, read it from the
-// store at the next Execute (rest.cpp), where a graph the body cannot start
-// from runs the generic code that once; Generic, always. Everything the
-// generic code runs leaves Look, so that only a body's end gives Body.
+// Execute stored, whichever code ran. A graph's Rest is one of: Body, the body
+// starts from what the Rest says; Generic, the generic code runs, because
+// something is left over that no body starts from, or there is no body; Look,
+// read it from the store at the next Execute (rest.cpp), which is for a graph
+// that never ran and for one that somebody else has written since. An Execute
+// inside another one stores nothing.
 //
 // What a body owes the store:
 // - between Executes, TRIGGEREDTHISFRAME of the links that fired in the last
@@ -49,7 +50,7 @@ struct Rest {
     enum class Start : std::uint8_t { Look, Body, Generic };
 
     Start start = Start::Look;
-    bool written = true;        // the marks of the arcs that fired are in the store
+    bool written = true;        // the store has what marks there are; else those of `fired` are owed
     std::uint64_t active = 0;   // the children that are ACTIVE
     std::uint64_t waiting = 0;  // ... that wait for a message
     bool input = false;         // an own input is on that starts a link
@@ -132,7 +133,7 @@ struct Frame {
 // How often the generic code ran a graph that has a body, and why.
 struct Generic {
     std::uint64_t looks = 0;      // starts that looked, whichever way they went on
-    std::uint64_t not_ready = 0;  // ... and found what no body starts from
+    std::uint64_t not_ready = 0;  // something was left over that no body starts from
     std::uint64_t refused = 0;    // no body
     std::uint64_t called = 0;     // called by generic code, shared or nested
     std::uint64_t written_out = 0;  // bodies that went on in the generic code
@@ -209,9 +210,9 @@ private:
     static std::uint32_t delay_number(const Instance& instance, const Body& body, program::LinkId link);
     static bool look(const Instance& instance, const LinkedBody& linked, Rest& rest, std::uint32_t but = None);
     void check_rest(const Instance& instance, const LinkedBody& linked, const Rest& rest, std::uint32_t but);
-    static void generic_runs(Instance& instance, LinkedBody& linked);
+    static void store_rest(const Instance& instance, LinkedBody& linked);
+    static void generic_ends(Instance& instance, LinkedBody& linked);
     static void settle(const Instance& instance, LinkedBody& linked);
-    static void mark(const Instance& instance, const LinkedBody& linked, bool on);
     void write_out(Frame& f, std::size_t late_end);
 
     interp::Interpreter& interp_;

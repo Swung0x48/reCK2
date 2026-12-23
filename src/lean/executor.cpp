@@ -96,7 +96,7 @@ void Executor::push(Instance& instance, LinkedBody& linked, state::BehaviorRecor
     f.limit = interp_.max_iterations();
     f.late = static_cast<std::uint32_t>(late_.size());
     const Rest& rest = linked.rest;
-    if (rest.start == Rest::Start::Generic)
+    if (linked.code.empty())
         ++generic_.refused;
     else if (generic)
         ++generic_.called;
@@ -108,7 +108,7 @@ void Executor::push(Instance& instance, LinkedBody& linked, state::BehaviorRecor
         return;
     }
     f.next = f.procedure->scan;
-    generic_runs(instance, linked);
+    linked.rest.written = true;  // the scan takes back what marks there are
 }
 
 // The list may still hold a link that an edit moved to another graph while it
@@ -251,6 +251,8 @@ bool Executor::run(std::size_t base) {
                 break;
             }
             case Op::Ret:
+                if (base == 0)  // else an Execute around this one may go on in these graphs
+                    generic_ends(in, *f.linked);
                 result_ = f.result;
                 late_.resize(f.late);
                 frames_.pop_back();
