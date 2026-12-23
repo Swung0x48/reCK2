@@ -35,7 +35,7 @@ python engine/build/build_engine.py --flavour x64soft --out OUT
 | Linux ARM64 | Clang 23.1，在 x64 上交叉编译 | 同样改那一行，编得出、链得上 | **没有跑过** |
 | Linux ARM64 | GCC | 没有试 | 没有跑过 |
 
-**macOS 上** 命令也一模一样，不用设环境变量；要 Xcode 的命令行工具、CMake 3.24 或更新、Ninja、Python 3.9 或更新、git。
+**macOS 上** 只有最后一行的 `python` 要写成 `python3`（系统只带这个名字），别的一样，不用设环境变量；要 Xcode 的命令行工具、CMake 3.24 或更新、Ninja、Python 3.9 或更新、git。
 
 - **Linux 上 Clang 编不过的那一处**（macOS 的 Apple clang 不报，不用改）在 BallanceMMO 的 `BallanceMMOCommon/include/game/sector_placement.hpp`，不在补丁里：`std::optional<job_state>::emplace()` 报“no matching member function”，大概是因为 `job_state` 带成员初始值、又定义在类里面，类没有结束以前 Clang 不认它的隐式构造函数 **[推]**。给它写一个 `job_state() {}` 就过，应当改在 BallanceMMO。在那以前：第一次编失败以后，改导出来的那一份 `OUT/src/BallanceMMOCommon/include/game/sector_placement.hpp`，再用同一条命令加 `--reuse-src` 接着编；不加的话源码会重新导出，改的就没了。
 - 参考的比较在 Linux 和 macOS 上只有一处要放宽：`trace.txt` 是文本，Windows 写的行尾是 CRLF，比之前去掉。三个二进制文件逐字节相同。
