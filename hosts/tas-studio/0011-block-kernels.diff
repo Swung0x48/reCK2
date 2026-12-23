@@ -1,5 +1,5 @@
 diff --git a/engine/build/build_engine.py b/engine/build/build_engine.py
-index ce7d0dc..cd74b1d 100644
+index ce7d0dc..72a7a7b 100644
 --- a/engine/build/build_engine.py
 +++ b/engine/build/build_engine.py
 @@ -7,6 +7,8 @@ Steps:
@@ -35,7 +35,7 @@ index ce7d0dc..cd74b1d 100644
  BMMO = REPO / "third_party" / "BallanceMMO"
  SDL = REPO / "third_party" / "SDL"
 +RECK2 = REPO / "third_party" / "reCK2"
-+RECK2_COMMIT = "4691510739c298d342fbffb9516770bc6d191514"   # its src/blocks and src/lean/block_table.cpp are compiled
++RECK2_COMMIT = "97da90e899be32cde5c39ff96f6fd748e3246f88"   # its src/blocks and src/lean/block_table.cpp are compiled
  MACOS = sys.platform == "darwin"
  FLAVOURS = {"x64soft": "x64", "x86p2002": "x86", "render": "x64"}
  FLAVOUR_CMAKE = {"render": ["-DBMMO_SIM_RENDER=ON"]}   # the option engine/patches/render adds
@@ -79,7 +79,7 @@ index ce7d0dc..cd74b1d 100644
          shutil.copy2(f, src / "BallanceMMOServer" / "sim" / f.name)
      sdl_dir = SDL
 diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
-index 9dc81c4..3f21859 100644
+index 9dc81c4..c41bb11 100644
 --- a/engine/host/studio_host.cpp
 +++ b/engine/host/studio_host.cpp
 @@ -27,6 +27,9 @@
@@ -158,7 +158,7 @@ index 9dc81c4..3f21859 100644
 +    log("--kernels: %llu blocks linked by the end of the load in %.2f ms; then %llu more in %.2f ms, %llu links taken away",
 +        static_cast<unsigned long long>(at_load.linked), at_load.link_ns * 1e-6,
 +        static_cast<unsigned long long>(c.linked - at_load.linked), (c.link_ns - at_load.link_ns) * 1e-6,
-+        static_cast<unsigned long long>(c.dropped - at_load.dropped));
++        static_cast<unsigned long long>(c.taken - at_load.taken));
 +    if (c.checks)
 +        log("--kernels-check: %llu differences at %llu occasions, %llu calls%s%s", static_cast<unsigned long long>(c.differences),
 +            static_cast<unsigned long long>(c.checks), static_cast<unsigned long long>(c.calls),
