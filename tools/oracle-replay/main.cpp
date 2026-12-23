@@ -1,13 +1,13 @@
 // reck2-oracle-replay [--reference | --check] [--leave-every <n>]
-//     [--compare-every <n>] [--log <file>] [--log-one] [--time <file>] <trace file>:
+//     [--compare-every <n>] [--log <file>] [--time <file>] <trace file>:
 // replays an oracle trace of Ballanced on reCK2 in three passes and prints
 // what it compared and the first differences (replay.hpp). The graphs run on
 // lean code; --reference runs them in the reference interpreter instead;
 // --check turns the lean driver's check mode on, --leave-every also leaves the
 // bodies at every n-th place; --compare-every compares every n-th record;
-// --log writes the safe-point log, --log-one only one call's line per record;
-// --time the time tables. Exit code 0 only when every pass is clean; 2
-// when this build refuses to compare (RECK2_SORT is not "original").
+// --log writes the safe-point log; --time the time tables. Exit code 0 only
+// when every pass is clean; 2 when this build refuses to compare (RECK2_SORT is
+// not "original").
 
 #include <charconv>
 #include <cstdint>
@@ -24,7 +24,7 @@ namespace {
 int usage() {
     std::fprintf(stderr,
                  "usage: reck2-oracle-replay [--reference | --check] [--leave-every <n>] [--compare-every <n>] "
-                 "[--log <file>] [--log-one] [--time <file>] <trace file>\n");
+                 "[--log <file>] [--time <file>] <trace file>\n");
     return 1;
 }
 
@@ -45,10 +45,6 @@ int main(int argc, char** argv) {
         const std::string_view opt = argv[arg];
         if (opt == "--reference" || opt == "--check") {
             (opt == "--check" ? options.check : options.reference) = true;
-            continue;
-        }
-        if (opt == "--log-one") {
-            options.log_one = true;
             continue;
         }
         if (arg + 2 >= argc)

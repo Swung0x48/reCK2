@@ -24,8 +24,9 @@
 // - between Executes, TRIGGEREDTHISFRAME of the links that fired in the last
 //   one: `fired`, by arc.
 // - inside one, that, the stack with its RESERVED0 bits, and the fired links
-//   with a delay of 1 (the delayed list, IN_DELAYED_LIST, the countdown).
-//   Written out, the frame goes on in the generic code at the same place.
+//   with a delay of 1 (the delayed list, IN_DELAYED_LIST, the countdown), but
+//   for those before a longer one. Written out, the frame goes on in the
+//   generic code at the same place.
 // It is written out when somebody looks or writes (state::ChangeListener).
 
 #include <cstddef>
@@ -51,7 +52,7 @@ struct Rest {
     bool written = true;        // the marks of the arcs that fired are in the store
     std::uint64_t active = 0;   // the children that are ACTIVE
     std::uint64_t waiting = 0;  // ... that wait for a message
-    std::uint64_t inputs = 0;   // the own inputs that are on (Body::inputs)
+    bool input = false;         // an own input is on that starts a link
 };
 
 // A body with the addresses of its records in place of their numbers.
@@ -60,8 +61,8 @@ struct LinkedBody {
         BodyOp op = BodyOp::Next;
         std::uint8_t bit = 0;
         std::uint16_t arc = 0;
-        std::uint32_t skip = 0;  // out; late: the delay's number
-        void* at = nullptr;      // the IoRecord, LinkRecord or LinkedBody of `a`
+        std::uint32_t skip = 0;  // test, out; late: the delay's number
+        void* at = nullptr;      // the IoRecord or LinkRecord of `a`, the LinkedBody of child `bit`
     };
     struct Child {
         state::BehaviorRecord* record = nullptr;
@@ -75,6 +76,10 @@ struct LinkedBody {
     std::vector<Instr> code;
     std::vector<Child> children;
     std::vector<std::uint64_t> fired;  // a bit per arc
+    // The links that were in the delayed list at the last tail, by number of
+    // Body::delays: the walk marks them in the store, the next start takes it
+    // back.
+    std::vector<std::uint32_t> walked;
     const Body* body = nullptr;
     std::uint32_t procedure = 0;
 };
@@ -131,6 +136,20 @@ struct Generic {
     std::uint64_t refused = 0;    // no body
     std::uint64_t called = 0;     // called by generic code, shared or nested
     std::uint64_t written_out = 0;  // bodies that went on in the generic code
+
+    std::uint64_t executes() const { return not_ready + refused + called + written_out; }
+    Generic& operator+=(const Generic& o) {
+        looks += o.looks;
+        not_ready += o.not_ready;
+        refused += o.refused;
+        called += o.called;
+        written_out += o.written_out;
+        return *this;
+    }
+    friend Generic operator-(const Generic& a, const Generic& b) {
+        return {a.looks - b.looks, a.not_ready - b.not_ready, a.refused - b.refused, a.called - b.called,
+                a.written_out - b.written_out};
+    }
 };
 
 class Executor {
@@ -169,7 +188,8 @@ public:
     // For tests, in the check mode: every n-th place a body can be left at is
     // one it is left at; 0: none.
     void set_leave_every(std::uint64_t n) { leave_every_ = n; }
-    // Of the check mode, since asked last: the Rests a look contradicted.
+    // Of the check mode, since asked last: how often a look at the store
+    // contradicted a Rest, or a body in progress after a call.
     std::uint64_t take_wrong_rests() { return std::exchange(wrong_rests_, 0); }
 
 private:
@@ -178,14 +198,18 @@ private:
     template <bool Checked>
     bool run_body(std::size_t base);
     void tail(Frame& f);
+    void walk_generic(state::BehaviorRecord& graph);
     void push(Instance& instance, LinkedBody& linked, state::BehaviorRecord& graph, bool generic);
     void check_top();
     bool leave_here() { return leave_every_ != 0 && ++places_ % leave_every_ == 0; }
 
     // rest.cpp
     bool ready(const Instance& instance, LinkedBody& linked);
-    static bool look(const Instance& instance, const LinkedBody& linked, Rest& rest);
-    static void leave_generic(Instance& instance, LinkedBody& linked);
+    // The number among Body::delays of a link; None: not one of them.
+    static std::uint32_t delay_number(const Instance& instance, const Body& body, program::LinkId link);
+    static bool look(const Instance& instance, const LinkedBody& linked, Rest& rest, std::uint32_t but = None);
+    void check_rest(const Instance& instance, const LinkedBody& linked, const Rest& rest, std::uint32_t but);
+    static void generic_runs(Instance& instance, LinkedBody& linked);
     static void settle(const Instance& instance, LinkedBody& linked);
     static void mark(const Instance& instance, const LinkedBody& linked, bool on);
     void write_out(Frame& f, std::size_t late_end);

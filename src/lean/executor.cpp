@@ -1,7 +1,6 @@
 #include "reck2/lean/executor.hpp"
 
 #include <algorithm>
-#include <bit>
 #include <cstdint>
 #include <functional>
 #include <utility>
@@ -43,7 +42,7 @@ void link_body(Instance& in, std::uint32_t procedure) {
         LinkedBody::Instr& to =
             linked.code.emplace_back(LinkedBody::Instr{i.op, i.bit, static_cast<std::uint16_t>(i.arc), i.skip, nullptr});
         switch (i.op) {
-        case BodyOp::InputOff:
+        case BodyOp::Test:
         case BodyOp::Out:
         case BodyOp::Want:
         case BodyOp::Wake:
@@ -51,13 +50,13 @@ void link_body(Instance& in, std::uint32_t procedure) {
             to.at = in.records.ios[i.a];
             break;
         case BodyOp::Input:
-            to.at = &in.bodies[i.a];
+            to.at = linked.children[i.bit].graph;
             break;
         case BodyOp::Late:
             to.skip = i.a;
-            [[fallthrough]];
+            break;
         case BodyOp::Long:
-            to.at = in.records.links[i.op == BodyOp::Late ? body.delays[i.a].link : i.a];
+            to.at = in.records.links[body.delays[i.a].link];
             break;
         case BodyOp::Begin:
         case BodyOp::Next:
@@ -103,14 +102,28 @@ void Executor::push(Instance& instance, LinkedBody& linked, state::BehaviorRecor
         ++generic_.called;
     else if (ready(instance, linked)) {
         f.body = true;
-        f.next = rest.inputs == 0 ? linked.body->begin
-                                  : linked.body->from_input[static_cast<std::size_t>(std::countr_zero(rest.inputs))];
+        f.next = rest.input ? linked.body->scan : linked.body->begin;
         f.active = rest.active;
         f.waiting = rest.waiting;
         return;
     }
     f.next = f.procedure->scan;
-    leave_generic(instance, linked);
+    generic_runs(instance, linked);
+}
+
+// The list may still hold a link that an edit moved to another graph while it
+// counts down: news to the instances that have it and the behaviour it opens.
+void Executor::walk_generic(state::BehaviorRecord& graph) {
+    const state::Store& store = interp_.store();
+    for (const program::LinkId id : graph.delayed) {
+        const state::LinkRecord* const l = store.link(id);
+        if (!l || std::find(graph.links.begin(), graph.links.end(), l) != graph.links.end())
+            continue;
+        store.touch(l, nullptr);
+        if (l->end && l->end->owner)
+            store.touch(l->end->owner, nullptr);
+    }
+    interp_.walk_delayed(graph);
 }
 
 // In the check mode, unless the frame already goes on in the driver.
@@ -168,7 +181,7 @@ bool Executor::run(std::size_t base) {
                 interp_.queue_link(*f.graph, *at.links[i.a]);
                 break;
             case Op::Delayed:
-                interp_.walk_delayed(*f.graph);
+                walk_generic(*f.graph);
                 break;
             case Op::DelayedAny:
                 reg[i.r] = !f.graph->delayed.empty();

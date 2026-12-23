@@ -1,7 +1,6 @@
 #include "reck2/interp/interpreter.hpp"
 
 #include <cstddef>
-#include <utility>
 
 #include "reck2/program/flags.hpp"
 
@@ -53,7 +52,7 @@ bool Interpreter::io_active(IoId io) const {
 
 // CKBehaviorIO::Activate.
 void Interpreter::set_io_active(IoId io, bool active) {
-    if (const std::uint32_t* s = std::as_const(store_).io(io))
+    if (const std::uint32_t* s = store_.io(io))
         store_.set_io(io, active ? (*s | of::IoActive) : (*s & ~of::IoActive));
 }
 
@@ -94,8 +93,8 @@ std::int32_t Interpreter::execute(state::BehaviorRecord& b) {
     // m_GraphData; here it does nothing.
     std::int32_t ret = block_result::Ok;
     if (b.runs == state::Runs::Block) {
-        store_.touch(&b, &b);  // no graph executor knows of this call
         ret = run_function(b, *function_of(b));
+        store_.touch(&b, &b);  // its ACTIVE: no graph executor knows of this call
     } else if (b.runs == state::Runs::Graph)
         ret = graphs_ ? graphs_->execute_graph(b) : block_result::GenericError;
     leave();
@@ -184,8 +183,6 @@ void Interpreter::walk_delayed(state::BehaviorState& graph) {
         link->old_flags &= ~lf::InDelayedList;
         if (!link->end)
             continue;
-        // The list may hold another graph's link: one moved while it counts down.
-        store_.touch(link->end, nullptr);
         // No IN / OUT test here, and the owner goes active before the IO.
         if (link->end->owner)
             modify(*link->end->owner, bf::Active, 0);

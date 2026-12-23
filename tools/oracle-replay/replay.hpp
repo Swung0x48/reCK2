@@ -90,9 +90,6 @@ struct Options {
     // block's own items, and one of the root's whole mirror. A lean and a
     // reference run must write the same lines.
     std::ostream* log = nullptr;
-    // Of those lines only one call's per record, a different one from record to
-    // record: what is read in the middle of one execution hides nothing.
-    bool log_one = false;
     // The time tables (format_times): how long the script executions of pass 2
     // took, and how long making the lean code of every root. The report is the
     // same with it or without.

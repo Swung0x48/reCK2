@@ -55,7 +55,7 @@
 
 编译线 `compile-c7`、x87 `x87-ops`、世界状态 `n2-world` 都已并进 main。`script-goal.md` 第 1 步的补丁和量法在 [`hosts/`](hosts/README.md)，结果在 [`script-step1.md`](docs/measurements/script-step1.md)、[`script-step1b.md`](docs/measurements/script-step1b.md)，也已并进 main。
 
-**速度（轨迹重放里）。** 图体的记账时间，M6 Mac mini 上（[`script-step5a.md`](docs/measurements/script-step5a.md)）：图解释器的 0.71 / 0.78 / 0.77，之前只有通用精简码是 4 倍多；还没有接进引擎，产品的数没有动。只有通用精简码的时候，285H 上（[`script-step3a.md`](docs/measurements/script-step3a.md)）：通用精简码是图解释器的 2.3 到 2.5 倍；一关全部根编一遍 3.5 到 5.4 毫秒，缓存已有 2.2 到 3.4 毫秒。以前的：
+**速度（轨迹重放里）。** 图体的记账时间，M6 Mac mini 上（[`script-step5a.md`](docs/measurements/script-step5a.md)）：图解释器的 0.76 / 0.82 / 0.79，连块调用一起算 0.90 / 0.93 / 0.95，之前只有通用精简码是 4 倍多；还没有接进引擎，产品的数没有动。只有通用精简码的时候，285H 上（[`script-step3a.md`](docs/measurements/script-step3a.md)）：通用精简码是图解释器的 2.3 到 2.5 倍；一关全部根编一遍 3.5 到 5.4 毫秒，缓存已有 2.2 到 3.4 毫秒。以前的：
 - 第 0 层在同样的缓存状态下仍比原版慢，1.2 到 1.4 倍。它以后只在测试里用，不再为它追速度；“不能比原版更慢”那条规则现在落在精简码上，是 `script-goal.md` 第 4 节设为默认的条件之一。
 - 旧的第 1 层（路径，已拿掉）结果正确，C7 之后仍比第 0 层慢 2 到 4 倍。“不慢于第 0 层”的门槛没有达到，已经撤回，不再追：以后的速度由 `script-goal.md` 第 5、6 步的优化过的精简码来做。
 - 和原版比要让两边的缓存状态一样，做法和数字在 `n3-compile.md` 里 C7 前面那一段。

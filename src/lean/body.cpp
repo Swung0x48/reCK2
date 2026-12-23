@@ -32,6 +32,11 @@ std::vector<std::uint32_t> inputs_of(const Source& s, std::uint32_t graph) {
     return inputs;
 }
 
+// Whether `io` is an input of a graph `owner` that starts a link in it.
+bool starts_link(const Source& s, std::uint32_t owner, std::uint32_t io) {
+    return s.behaviors[owner].graph && position(inputs_of(s, owner), io);
+}
+
 class BodyCompiler {
 public:
     BodyCompiler(const Source& s, const std::vector<std::uint32_t>& graphs, std::uint32_t graph)
@@ -94,21 +99,16 @@ Refusal BodyCompiler::refusal() const {
     std::size_t arcs = out_.inputs.size();
     for (const std::uint32_t c : g_.children)
         arcs += s_.behaviors[c].outputs.size();
-    if (g_.children.size() > MaxChildren || out_.inputs.size() > MaxChildren || arcs > MaxArcs)
+    if (g_.children.size() > MaxChildren || arcs > MaxArcs)
         return Refusal::Size;
-    if (g_.children != g_.subs)
-        return Refusal::ChildTwice;
-    for (const std::uint32_t l : links) {
+    const auto own = [&](std::uint32_t io) { return s_.ios[io].owner == graph_; };
+    const auto usual = [&](std::uint32_t l) {
         const Source::Link& link = s_.links[l];
-        const auto own = [&](std::uint32_t io) { return s_.ios[io].owner == graph_; };
-        if (link.start != None && s_.ios[link.start].input != own(link.start))
-            return Refusal::LinkStart;
-        if (link.end != None && s_.ios[link.end].input == own(link.end))
-            return Refusal::LinkEnd;
-        if (link.delay < 0)
-            return Refusal::Delay;
-    }
-    return listed ? Refusal::No : Refusal::LinkLists;
+        return (link.start == None || s_.ios[link.start].input == own(link.start)) &&
+               (link.end == None || s_.ios[link.end].input != own(link.end)) && link.delay >= 0;
+    };
+    return listed && g_.children == g_.subs && std::all_of(links.begin(), links.end(), usual) ? Refusal::No
+                                                                                              : Refusal::Shape;
 }
 
 std::uint32_t BodyCompiler::delay_of(std::uint32_t link) {
@@ -121,12 +121,7 @@ std::uint32_t BodyCompiler::delay_of(std::uint32_t link) {
     if (d.io != None && s_.ios[d.io].owner != graph_) {
         const std::uint32_t owner = s_.ios[d.io].owner;
         d.child = *position(g_.children, owner);
-        if (s_.behaviors[owner].graph) {
-            if (const auto k = position(inputs_of(s_, owner), d.io)) {
-                d.procedure = *position(graphs_, owner);
-                d.input = static_cast<std::uint8_t>(*k);
-            }
-        }
+        d.input = starts_link(s_, owner, d.io);
     }
     out_.delays.push_back(d);
     return static_cast<std::uint32_t>(out_.delays.size() - 1);
@@ -135,10 +130,7 @@ std::uint32_t BodyCompiler::delay_of(std::uint32_t link) {
 void BodyCompiler::fire(std::uint32_t l, BodyOp undelayed) {
     const Source::Link& link = s_.links[l];
     if (link.delay != 0) {
-        if (link.delay == 1)
-            emit(BodyOp::Late, 0, delay_of(l));
-        else
-            emit(BodyOp::Long, 0, l);
+        emit(link.delay == 1 ? BodyOp::Late : BodyOp::Long, 0, delay_of(l));
         return;
     }
     if (link.end == None)
@@ -148,29 +140,37 @@ void BodyCompiler::fire(std::uint32_t l, BodyOp undelayed) {
         emit(BodyOp::SelfOut, 0, link.end);
         return;
     }
-    emit(undelayed, *position(g_.children, owner), link.end);
-    if (s_.behaviors[owner].graph)
-        if (const auto k = position(inputs_of(s_, owner), link.end))
-            emit(BodyOp::Input, *k, *position(graphs_, owner));
+    const std::uint32_t child = *position(g_.children, owner);
+    emit(undelayed, child, link.end);
+    if (starts_link(s_, owner, link.end))
+        emit(BodyOp::Input, child);
 }
 
 void BodyCompiler::emit_all() {
-    // The scan with own input k on: the delayed links first, then the source
-    // off, then the targets on.
-    for (std::uint32_t k = 0; k < out_.inputs.size(); ++k) {
+    // The scan: the delayed links in the graph's order, then each source off
+    // and its targets on. No target is a source, so the inputs go one by one.
+    out_.scan = here();
+    for (const std::uint32_t l : g_.links) {
+        const std::uint32_t start = s_.links[l].start;
+        if (s_.links[l].delay == 0 || !position(out_.inputs, start))
+            continue;
+        const std::uint32_t test = here();
+        emit(BodyOp::Test, 0, start);
+        fire(l, BodyOp::Wake);
+        out_.code[test].skip = here();
+    }
+    for (const std::uint32_t input : out_.inputs) {
+        const std::uint32_t out = here();
+        emit(BodyOp::Out, 0, input).arc = static_cast<std::uint32_t>(out_.arcs.size());
         Body::Arc arc;
-        for (const std::uint32_t l : g_.links)
-            if (s_.links[l].start == out_.inputs[k])
-                arc.push_back(l);
-        out_.from_input.push_back(here());
-        for (const std::uint32_t l : arc)
-            if (s_.links[l].delay != 0)
-                fire(l, BodyOp::Wake);
-        emit(BodyOp::InputOff, 0, out_.inputs[k]).arc = k;
-        for (const std::uint32_t l : arc)
+        for (const std::uint32_t l : g_.links) {
+            if (s_.links[l].start != input)
+                continue;
+            arc.push_back(l);
             if (s_.links[l].delay == 0)
                 fire(l, BodyOp::Wake);
-        emit(BodyOp::Begin);
+        }
+        out_.code[out].skip = here();
         out_.arcs.push_back(std::move(arc));
     }
     out_.begin = here();
@@ -198,12 +198,8 @@ std::string_view text(Refusal refusal) {
     switch (refusal) {
     case Refusal::No: return "has a body";
     case Refusal::Outside: return "a link or a child of another graph";
-    case Refusal::Size: return "more than 64 children or inputs, or 65535 outputs";
-    case Refusal::ChildTwice: return "a child twice";
-    case Refusal::LinkStart: return "a link starts at neither an own input nor a child's output";
-    case Refusal::LinkEnd: return "a link ends on an own input or a child's output";
-    case Refusal::LinkLists: return "a child's output lists a link the graph does not";
-    case Refusal::Delay: return "a negative delay";
+    case Refusal::Size: return "more than 64 children, or 65535 inputs and outputs";
+    case Refusal::Shape: return "children or links of an unusual shape";
     }
     return "";
 }

@@ -29,7 +29,8 @@
 // The check mode, for tests: at the start of every Execute from outside and
 // before and after every call the instance is compared with a new reading of
 // its graph's records, and at the start of every outermost Execute the records
-// with the module; at every start of a body its Rest with a look at the store.
+// with the module; at every start of a body its Rest, and after every call a
+// body makes what it holds in its place, with a look at the store.
 // A difference is one nobody notified, and is counted.
 
 #include <cstdint>
@@ -97,9 +98,6 @@ private:
     Executor executor_;
     std::vector<std::unique_ptr<Instance>> instances_;  // by the graph's entry number; none: to be made
     std::vector<std::unique_ptr<Instance>> out_;        // taken out, but a frame may use them still
-    // Whose instance has code for a behaviour that was only on the stack: for
-    // the rest of that Execute.
-    std::vector<std::uint32_t> passing_;
     std::unordered_multimap<const void*, Instance*> holders_;  // of each record, among instances_
     std::vector<program::BehaviorId> to_make_;          // for the next prepare()
     Counts counts_;

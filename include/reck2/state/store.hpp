@@ -179,8 +179,9 @@ public:
     virtual void changed(std::span<const void* const> records) = 0;
     // Someone other than the graph executor is about to change what the
     // scheduler reads of `record` (a behaviour with its two lists, an IO or a
-    // link); `owner` is the behaviour itself, the IO's owner, none for a link.
-    // nullptr: of any record.
+    // link); nullptr: of any record. `owner`: during whose own call this is no
+    // news, as the graph executor reads it afterwards: the behaviour, the IO's
+    // owner; none for a link and for RESERVED0.
     virtual void touched(const void* record, const BehaviorRecord* owner) = 0;
     // Someone is about to read all state of `record`; nullptr: of any record.
     virtual void reading(const void* record) = 0;

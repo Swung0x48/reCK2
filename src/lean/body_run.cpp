@@ -79,6 +79,10 @@ bool Executor::run_body(std::size_t base) {
         for (bool in_frame = true; in_frame;) {
             const LinkedBody::Instr& i = *pc++;
             switch (i.op) {
+            case BodyOp::Test:
+                if ((static_cast<const state::IoRecord*>(i.at)->bits & of::IoActive) == 0)
+                    pc = code + i.skip;
+                break;
             case BodyOp::Out: {
                 state::IoRecord& io = *static_cast<state::IoRecord*>(i.at);
                 if ((io.bits & of::IoActive) == 0) {
@@ -98,24 +102,17 @@ bool Executor::run_body(std::size_t base) {
                 switch_on(linked, active, i.bit, *static_cast<state::IoRecord*>(i.at));
                 break;
             case BodyOp::Input:
-                static_cast<LinkedBody*>(i.at)->rest.inputs |= bit(i.bit);
-                break;
-            case BodyOp::InputOff:
-                static_cast<state::IoRecord*>(i.at)->bits &= ~of::IoActive;
-                fired[i.arc / 64] |= bit(i.arc % 64);
+                static_cast<LinkedBody*>(i.at)->rest.input = true;
                 break;
             case BodyOp::SelfOut:
                 static_cast<state::IoRecord*>(i.at)->bits |= of::IoActive;
                 break;
             case BodyOp::Late:
-                // Alone it is due at the tail of this very Execute; behind a
-                // longer one it goes the generic way.
-                if (!f->graph->delayed.empty())
-                    interp_.queue_link(*f->graph, *static_cast<state::LinkRecord*>(i.at));
-                else if (std::find(late_.begin() + f->late, late_.end(), i.skip) == late_.end())
+                // Due at the tail of this very Execute.
+                if (std::find(late_.begin() + f->late, late_.end(), i.skip) == late_.end())
                     late_.push_back(i.skip);
                 break;
-            case BodyOp::Long:
+            case BodyOp::Long:  // the list keeps the order they fired in
                 for (std::size_t n = f->late; n < late_.size(); ++n)
                     interp_.queue_link(*f->graph, *f->instance->records.links[linked.body->delays[late_[n]].link]);
                 late_.resize(f->late);
@@ -131,8 +128,8 @@ bool Executor::run_body(std::size_t base) {
                 [[fallthrough]];
             case BodyOp::Next: {
                 const bool done = (first | queued) == 0;
-                // The loop limit, a delayed list to walk: the generic code's.
-                if ((done ? !f->graph->delayed.empty() : f->pops > f->limit) || (Checked && leave_here())) {
+                // What follows the loop limit is the generic code's.
+                if ((!done && f->pops > f->limit) || (Checked && leave_here())) {
                     save();
                     write_out(*f, late_.size());
                     return false;
@@ -176,8 +173,12 @@ bool Executor::run_body(std::size_t base) {
                 f = &frames_.back();  // the call may have moved it
                 if constexpr (Checked) {
                     check_top();
-                    if (f->body && leave_here())
-                        write_out(*f, late_.size());
+                    if (f->body) {
+                        check_rest(*f->instance, *f->linked,
+                                   {Rest::Start::Body, false, f->active, f->waiting, false}, f->child_number);
+                        if (leave_here())
+                            write_out(*f, late_.size());
+                    }
                 }
                 if (!f->body)
                     return false;
@@ -189,28 +190,40 @@ bool Executor::run_body(std::size_t base) {
     }
 }
 
-// CheckBehaviorActivity (2.5) with an empty delayed list, and where the graph
-// stands now.
+// CheckBehaviorActivity (2.5), and where the graph stands now.
 void Executor::tail(Frame& f) {
     LinkedBody& linked = *f.linked;
     Rest& rest = linked.rest;
+    const std::vector<Body::Delay>& delays = linked.body->delays;
     const Records& at = f.instance->records;
     rest.start = Rest::Start::Body;
-    rest.inputs = 0;
-    for (std::size_t n = f.late; n < late_.size(); ++n) {
-        const Body::Delay& d = linked.body->delays[late_[n]];
-        at.links[d.link]->countdown = 0;
+    rest.input = false;
+    const auto open = [&](const Body::Delay& d) {
         if (d.child != None)
             switch_on(linked, f.active, d.child, *at.ios[d.io]);
         else if (d.io != None)
             at.ios[d.io]->bits |= of::IoActive;
-        if (d.procedure != None)
-            f.instance->bodies[d.procedure].rest.inputs |= bit(d.input);
+        if (d.input)
+            linked.children[d.child].graph->rest.input = true;
+    };
+    for (std::size_t n = f.late; n < late_.size(); ++n) {
+        const Body::Delay& d = delays[late_[n]];
+        at.links[d.link]->countdown = 0;
+        open(d);
     }
     late_.resize(f.late);
+    if (!f.graph->delayed.empty()) {
+        for (const program::LinkId l : f.graph->delayed)
+            linked.walked.push_back(delay_number(*f.instance, *linked.body, l));
+        interp_.walk_delayed(*f.graph);
+        for (const std::uint32_t n : linked.walked)
+            if (at.links[delays[n].link]->countdown == 0)
+                open(delays[n]);  // the walk has, but the body is to know
+    }
     rest.active = f.active;
     rest.waiting = f.waiting;
-    if (((f.active | f.waiting) != 0) != ((f.graph->flags & bf::Active) != 0))
+    const bool active = (f.active | f.waiting) != 0 || !f.graph->delayed.empty();
+    if (active != ((f.graph->flags & bf::Active) != 0))
         f.graph->flags ^= bf::Active;
 }
 

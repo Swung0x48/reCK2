@@ -60,13 +60,8 @@ std::int32_t Driver::execute_graph(BehaviorRecord& graph) {
     while (!executor_.run(base))
         go_on();
     counts_.disagreements += executor_.take_wrong_rests();
-    if (base == 0) {
-        for (const std::uint32_t p : std::exchange(passing_, {})) {
-            take_out(instances_[p]);
-            to_make_.push_back(interp_.module().as_behavior(interp_.module().entry(p)));
-        }
+    if (base == 0)
         out_.clear();
-    }
     return executor_.result();
 }
 
@@ -94,10 +89,8 @@ void Driver::go_on() {
     ++counts_.stops;
     forget_holders(f.graph, nullptr);  // this Execute goes on where they do not see it
     Instance& instance = install(*f.graph, queued);
-    const Source::Behavior& source = instance.compiled->source.behaviors[0];
-    if (f.graph->id && source.subs != source.children)
-        passing_.push_back(f.graph->id.index);
     f.instance = &instance;
+    f.linked = &instance.bodies[0];
     f.procedure = &instance.compiled->code.procedures[0];
     f.next = f.procedure->loop;
     if (child)

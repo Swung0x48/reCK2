@@ -279,8 +279,9 @@ void Store::modify_flags(program::BehaviorId b, std::uint32_t add, std::uint32_t
     const auto modified = [&] { return ((s->flags | add) & ~remove) & program::behavior_flags::StateMask; };
     if (((add | remove) & SchedulerFlags) != 0) {
         look(s);
-        if (((s->flags ^ modified()) & SchedulerFlags) != 0)
-            touch(s, s);
+        const std::uint32_t changed = (s->flags ^ modified()) & SchedulerFlags;
+        if (changed != 0)
+            touch(s, (changed & program::behavior_flags::Reserved0) == 0 ? s : nullptr);
     }
     s->flags = modified();
 }

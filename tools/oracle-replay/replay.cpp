@@ -311,9 +311,7 @@ std::int32_t Replayer::timed_call(interp::BlockContext& ctx) {
 // a call real_gate lets through runs its real kernel (call_real), any other
 // writes that call's c lines and returns its return value.
 std::int32_t Replayer::on_call(interp::BlockContext& ctx) {
-    if (options_.log && rec_ && root_ &&
-        (!options_.log_one ||
-         cursor_ == static_cast<std::uint64_t>(rec_->number) % std::max<std::size_t>(rec_->calls.size(), 1)))
+    if (options_.log && rec_ && root_)
         log_point("call", ctx.block());
     if (diverged_ || !rec_ || !root_)
         return interp::block_result::Ok;
@@ -1240,12 +1238,7 @@ void Replayer::count_bodies(const Record& r, const RootState& rs, std::uint64_t 
     b.name = rs.name;
     ++b.executions;
     b.executes += vm_.lean.executes() - executes;
-    const lean::Generic& now = vm_.lean.generic();
-    b.generic.looks += now.looks - before.looks;
-    b.generic.not_ready += now.not_ready - before.not_ready;
-    b.generic.refused += now.refused - before.refused;
-    b.generic.called += now.called - before.called;
-    b.generic.written_out += now.written_out - before.written_out;
+    b.generic += vm_.lean.generic() - before;
     const lean::Instance* const instance = b.refusals.empty() ? vm_.lean.instance(rs.root) : nullptr;
     if (instance)
         for (const lean::Body& body : instance->compiled->code.bodies)
@@ -1754,7 +1747,7 @@ std::string format(const Summary& s) {
         Summary::Bodies all;
         const auto bodies = [&line](const char* what, const Summary::Bodies& b) {
             const lean::Generic& g = b.generic;
-            const std::uint64_t generic = g.not_ready + g.refused + g.called + g.written_out;
+            const std::uint64_t generic = g.executes();
             std::string refusals;
             for (const auto& [reason, n] : b.refusals)
                 refusals += ", " + std::to_string(n) + " " + reason;
@@ -1768,11 +1761,7 @@ std::string format(const Summary& s) {
         for (const auto& [n, b] : s.bodies) {
             all.executions += b.executions;
             all.executes += b.executes;
-            all.generic.looks += b.generic.looks;
-            all.generic.not_ready += b.generic.not_ready;
-            all.generic.refused += b.generic.refused;
-            all.generic.called += b.generic.called;
-            all.generic.written_out += b.generic.written_out;
+            all.generic += b.generic;
             for (const auto& [reason, k] : b.refusals)
                 all.refusals[reason] += k;
         }

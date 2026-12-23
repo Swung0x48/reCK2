@@ -147,32 +147,31 @@ std::string operands(const Instr& in) {
 }
 
 // By BodyOp, in its order.
-constexpr std::array<std::string_view, 10> BodyOpNames = {"begin", "ioff", "out",  "want", "wake",
+constexpr std::array<std::string_view, 10> BodyOpNames = {"begin", "test", "out",  "want", "wake",
                                                           "input", "self", "late", "long", "next"};
 static_assert(BodyOpNames.size() == static_cast<std::size_t>(BodyOp::Next) + 1);
 
 std::string body_operands(const BodyInstr& in, const Body& body) {
     const std::string a = std::to_string(in.a);
-    const auto child = [&] { return "b" + std::to_string(body.children[in.bit].behavior) + ","; };
+    const auto child = [&] { return " b" + std::to_string(body.children[in.bit].behavior); };
     switch (in.op) {
     case BodyOp::Begin:
     case BodyOp::Next:
         return "";
-    case BodyOp::InputOff:
-        return " io" + a + ",arc " + std::to_string(in.arc);
+    case BodyOp::Test:
+        return " io" + a + "," + std::to_string(in.skip);
     case BodyOp::Out:
         return " io" + a + ",arc " + std::to_string(in.arc) + "," + std::to_string(in.skip);
     case BodyOp::Want:
     case BodyOp::Wake:
-        return " " + child() + "io" + a;
+        return child() + ",io" + a;
     case BodyOp::Input:
-        return " proc " + a + "," + std::to_string(in.bit);
+        return child();
     case BodyOp::SelfOut:
         return " io" + a;
     case BodyOp::Late:
-        return " l" + std::to_string(body.delays[in.a].link);
     case BodyOp::Long:
-        return " l" + a;
+        return " l" + std::to_string(body.delays[in.a].link);
     }
     return "";
 }
@@ -187,9 +186,8 @@ std::string dump(const Body& body) {
         return "none: " + std::string(text(body.refusal)) + "\n";
     std::string s = body.flat ? "" : "by priority\n";
     for (std::uint32_t pos = 0; pos < body.code.size(); ++pos) {
-        for (std::size_t k = 0; k < body.inputs.size(); ++k)
-            if (body.from_input[k] == pos)
-                s += "from io" + std::to_string(body.inputs[k]) + ":\n";
+        if (body.scan == pos && body.scan != body.begin)
+            s += "scan:\n";
         if (body.begin == pos)
             s += "start:\n";
         for (const Body::Child& c : body.children)
