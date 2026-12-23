@@ -39,7 +39,8 @@ public:
     void Save(reck2::image::Saved &out);
     // Whether the copy was made of these scripts, with the same wiring. If not, `why` names one that differs.
     bool Accepts(const reck2::image::Saved &saved, std::string &why);
-    // Writes back what differs. An accepted copy is refused only when a value without a script is gone.
+    // Writes back what differs, and says so through CK2's messages. Refuses what Accepts refuses, with nothing written;
+    // it can also stop half way, when a value without a script or a waiting link is gone.
     bool Restore(const reck2::image::Saved &saved, std::string &why);
 
     const std::shared_ptr<const reck2::image::Layout> &Layout() const { return m_Layout; }

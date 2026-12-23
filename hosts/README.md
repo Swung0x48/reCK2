@@ -154,7 +154,7 @@ TT Set Dynamic Position 和 TT Extra 照原版的 x87 逐位算，原来全靠�
 
 ### 0111 script-image：参数的值谁写过，也说一声
 
-脚本状态的连续块（设计见 [`docs/impl/script-image.md`](../docs/impl/script-image.md)）要知道每个存着的值被谁写过。0105 只管图、接线和停在哪，这个补丁补上值，叠在 0105 上面，没人听时每处多一次空指针判断。
+脚本状态的连续块（设计见 [`docs/impl/script-image.md`](../docs/impl/script-image.md)）要知道每个存着的值被谁写过。0105 只管图、接线和停在哪，这个补丁补上值，叠在 0105 上面，没人听时每处多一次空指针判断；HS12 一局写 535 万次值，等价玩法脚本量到约多 1.8%，别的看不出。
 
 - **`CKScriptListener` 多两条消息**，都有空的缺省实现，已有的听者不用改：`Written`（`SetValue`、`CopyValue`、`SetStringValue` 之前）、`Lent`（`GetWriteDataPtr` 把地址交出去）。对每个参数都说，不只对脚本里的。
 - **三处改得更准**，对按根脚本听的人没有区别，都是同一个根：

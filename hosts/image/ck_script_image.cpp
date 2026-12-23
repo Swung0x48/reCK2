@@ -79,7 +79,9 @@ public:
     }
     static bool ExecutedLastFrame(CKBehavior *b) { return (b->m_Flags & CKBEHAVIOR_EXECUTEDLASTFRAME) != 0; }
 
+    // The writers say so first, as CK2's own do; that also marks the item for the next Refresh.
     static void Write(CKBehavior *b, std::span<const uint8_t> in) {
+        b->ScriptMoved();
         b->m_Flags = Take<CKDWORD>(in), b->m_LastExecutionTime = Take<float>(in);
         const auto put = [&](CKObject *io) {
             const CKDWORD flags = Take<CKDWORD>(in);
@@ -94,6 +96,7 @@ public:
         }
     }
     static bool WriteWaiting(CKBehavior *b, std::span<const uint8_t> in) {
+        b->ScriptMoved();
         b->m_GraphData->m_Links.Resize(0);
         while (!in.empty()) {
             CKObject *link = b->GetCKContext()->GetObject(Take<uint32_t>(in));
@@ -109,8 +112,12 @@ public:
     // Into the parameter itself: SetValue of an output would write its destinations too.
     static void WriteValue(CKParameter *p, std::span<const uint8_t> in) {
         if (in.empty()) return;
-        if (p->m_Buffer && static_cast<size_t>(p->m_Size) == in.size()) std::memcpy(p->m_Buffer, in.data(), in.size());
-        else p->CKParameter::SetValue(in.data(), static_cast<int>(in.size()));
+        if (!p->m_Buffer || static_cast<size_t>(p->m_Size) != in.size()) {
+            p->CKParameter::SetValue(in.data(), static_cast<int>(in.size()));
+            return;
+        }
+        p->ScriptWritten();
+        std::memcpy(p->m_Buffer, in.data(), in.size());
     }
 
     // Everything about a behavior that says which items it has and what is wired to what.
@@ -339,16 +346,13 @@ bool CKScriptImage::WriteItem(uint32_t item, std::span<const uint8_t> bytes) {
 }
 
 bool CKScriptImage::Restore(const Saved &saved, std::string &why) {
-    Refresh();
+    if (!Accepts(saved, why)) return false;
     std::vector<uint32_t> differing;
     const std::vector<Item> &live = m_Layout->items(), &old = saved.layout->items();
     if (saved.layout == m_Layout || *saved.layout == *m_Layout) {
         reck2::image::differing_items(*m_Layout, saved.block, m_Block, differing);
-        for (const uint32_t i : differing) {
-            // The waiting links come right behind their graph: marking the graph has both read again.
-            Mark(live[i].kind == ItemKind::Delayed ? i - 1 : i);
+        for (const uint32_t i : differing)
             if (!WriteItem(i, reck2::image::value(live[i], saved.block))) return why = "a waiting link of the state is gone", false;
-        }
         return true;
     }
     // Same scripts, other room for the values, or values without a script that came or went: item by item. Both are in
@@ -371,7 +375,6 @@ bool CKScriptImage::Restore(const Saved &saved, std::string &why) {
         }
         const auto now = reck2::image::value(live[i], m_Block), then = reck2::image::value(old[k], saved.block);
         if (std::ranges::equal(now, then)) continue;
-        Mark(live[i].kind == ItemKind::Delayed ? static_cast<uint32_t>(i) - 1 : static_cast<uint32_t>(i));
         if (!WriteItem(static_cast<uint32_t>(i), then)) return why = "a waiting link of the state is gone", false;
     }
     return true;
