@@ -1,8 +1,8 @@
 diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
-index 21c1dcd..9dc81c4 100644
+index 3b00660..33eafb1 100644
 --- a/engine/host/studio_host.cpp
 +++ b/engine/host/studio_host.cpp
-@@ -574,6 +574,7 @@ bool Host::load(const frame_scheme &s, std::string &error) {
+@@ -578,6 +578,7 @@ bool Host::load(const frame_scheme &s, std::string &error) {
          unwatched::install(ctx_, args_.unwatched == "none"    ? unwatched::PARTICLES_NONE
                                   : args_.unwatched == "draws" ? unwatched::PARTICLES_DRAWS
                                                                : unwatched::PARTICLES_AGE);
@@ -10,7 +10,7 @@ index 21c1dcd..9dc81c4 100644
      if (!args_.hull_store.empty()) {
          std::error_code ec;
          std::filesystem::create_directories(args_.hull_store, ec);
-@@ -3160,8 +3161,9 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3200,8 +3201,9 @@ int studio_host_main(const studio_host_args &args) {
      else if (!host.script_profile.empty() && host.script_profile != "total" && host.script_profile != "scripts")
          log("--script-profile is total or scripts");
      else if (!host.script_profile.empty() && !host.batch) log("--script-profile is a batch option");
@@ -20,13 +20,13 @@ index 21c1dcd..9dc81c4 100644
 +             host.unwatched != "skip")
 +        log("--unwatched is age, draws, none or skip");
      else if (!host.unwatched.empty() && !host.batch) log("--unwatched is a batch option");
-     else if (host.unwatched == "none" && host.orig_random) log("--unwatched none: not with --tas-orig-random");
-     else if (host.activity_log && !host.batch) log("--activity-log is a batch option");
+     else if (!host.script_image.empty() && host.script_image != "on" && host.script_image != "check" && host.script_image != "time")
+         log("--script-image is on, check or time");
 diff --git a/engine/host/studio_host.h b/engine/host/studio_host.h
-index 829d3d3..41ffffe 100644
+index 40a0f20..43ecadd 100644
 --- a/engine/host/studio_host.h
 +++ b/engine/host/studio_host.h
-@@ -68,7 +68,8 @@
+@@ -72,7 +72,8 @@
  //   --unwatched MODE      batch only: nobody sees or hears this run, blocks that only draw or sound do nothing
  //                         (unwatched_blocks.h). age: particles keep their random draws; draws: the same draws, but of a
  //                         particle only its life is kept; none: no particles either, not with --tas-orig-random, whose
@@ -36,12 +36,12 @@ index 829d3d3..41ffffe 100644
  //   --activity-log        batch only: write OUT/activity.txt, which objects' scripts run, in what order, tick by tick
  //   --script-notify-stats batch only: write OUT/script_notify.json, what CK2 told about every root script while the
  //                         frames were played (script_notify_stats.h). It changes no result
-@@ -134,7 +135,7 @@ struct studio_host_args {
+@@ -138,7 +139,7 @@ struct studio_host_args {
      bool ss_keep_stale = false; // --ss-keep-stale
      bool rand_selftest = false; // --rand-selftest
      std::string script_profile; // --script-profile total|scripts
 -    std::string unwatched;      // --unwatched age|draws|none
 +    std::string unwatched;      // --unwatched age|draws|none|skip
+     std::string script_image;   // --script-image on|check|time
      std::filesystem::path hull_store;   // --hull-store DIR, absolute
      bool activity_log = false;  // --activity-log
-     bool script_notify_stats = false;   // --script-notify-stats

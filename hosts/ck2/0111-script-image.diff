@@ -1,0 +1,193 @@
+diff --git a/BallanceMMOServer/CMakeLists.txt b/BallanceMMOServer/CMakeLists.txt
+index 459c9e0..76bf32c 100644
+--- a/BallanceMMOServer/CMakeLists.txt
++++ b/BallanceMMOServer/CMakeLists.txt
+@@ -133,6 +133,7 @@ if (BMMO_BUILD_SIM)
+             sim/studio_host.cpp sim/studio_ipc.cpp sim/studio_host.h sim/bts_proto.h
+             sim/unwatched_blocks.cpp sim/unwatched_blocks.h
+             sim/script_notify_stats.cpp sim/script_notify_stats.h
++            sim/script_image.cpp sim/script_image.hpp sim/ck_script_image.cpp sim/ck_script_image.h
+             sim/studio_snapshot.cpp sim/studio_snapshot.h sim/studio_ck_state.cpp sim/studio_ck_state.h
+             sim/studio_rand.cpp sim/studio_rand.h
+             sim/null_managers.cpp sim/null_managers.hpp
+@@ -176,6 +177,7 @@ if (BMMO_BUILD_SIM)
+     # savestate carries (sim/studio_rand.h, forced into the engine and building-block libraries; the generator is the
+     # UCRT's, so the stream is unchanged). The libraries are made in other directories, hence the TARGET checks.
+     target_include_directories(BallanceMMOSim PRIVATE
++            "${CMAKE_CURRENT_LIST_DIR}/sim"
+             "${CMAKE_CURRENT_LIST_DIR}/../submodule/Ballanced/Source/RenderEngine/include"
+             "${CMAKE_CURRENT_LIST_DIR}/../submodule/Ballanced/Source/BuildingBlocks/TT_Toolbox_RT"
+             "${CMAKE_CURRENT_LIST_DIR}/../submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT")
+diff --git a/BallanceMMOServer/sim/reck2/image/script_image.hpp b/BallanceMMOServer/sim/reck2/image/script_image.hpp
+new file mode 100644
+index 0000000..964ae40
+--- /dev/null
++++ b/BallanceMMOServer/sim/reck2/image/script_image.hpp
+@@ -0,0 +1,3 @@
++// reCK2 names its header like this; the build copies host files into one folder.
++#pragma once
++#include "../../script_image.hpp"
+diff --git a/submodule/Ballanced/Source/CK2/include/CKBehavior.h b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
+index 4eee3c9..1ccbe12 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKBehavior.h
++++ b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
+@@ -160,6 +160,7 @@ See also: CKBeObject, CKScene, CKParameterOut, CKParameterIn, CKBehaviorLink, CK
+ ************************************************************************************/
+ class CKBehavior : public CKSceneObject
+ {
++    friend class CKScriptImageAccess;   // reCK2: the scripts' state as one block of bytes
+     friend class BtsCkAccess;   // Ballance TAS Studio: savestates read and write the run-time members
+     friend class CKBehaviorManager;
+     friend class CKBeObject;
+diff --git a/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h b/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
+index 8b1f454..d279093 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
++++ b/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
+@@ -21,6 +21,7 @@ See also: CKBehavior
+ ***************************************************************************/
+ class CKBehaviorIO : public CKObject
+ {
++    friend class CKScriptImageAccess;   // reCK2: the scripts' state as one block of bytes
+     friend class BtsCkAccess;   // Ballance TAS Studio: savestates read and write the run-time members
+     friend class CKBehavior;
+     friend class CKBehaviorLink;
+diff --git a/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h b/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
+index f58b444..73db69d 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
++++ b/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
+@@ -37,6 +37,7 @@ See also: CKBehavior,CKBehaviorIO
+ **************************************************************************/
+ class CKBehaviorLink : public CKObject
+ {
++    friend class CKScriptImageAccess;   // reCK2: the scripts' state as one block of bytes
+     friend class BtsCkAccess;   // Ballance TAS Studio: savestates read and write the run-time members
+     friend class CKBehavior;
+     friend class CKBehaviorIO;
+diff --git a/submodule/Ballanced/Source/CK2/include/CKParameter.h b/submodule/Ballanced/Source/CK2/include/CKParameter.h
+index 190c90b..3792ead 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKParameter.h
++++ b/submodule/Ballanced/Source/CK2/include/CKParameter.h
+@@ -21,6 +21,7 @@ See also: CKBehavior, CKParameterIn, CKParameterOperation
+ **********************************************************************************/
+ class CKParameter : public CKObject
+ {
++    friend class CKScriptImageAccess;   // reCK2: the scripts' state as one block of bytes
+     friend class BtsCkAccess;   // Ballance TAS Studio: savestates read and write the run-time members
+     friend class CKParameterIn;
+     friend class CKParameterManager;
+@@ -109,6 +110,9 @@ public:
+     CKParameterTypeDesc *GetParameterType() { return m_ParamType; }
+ 
+ protected:
++    // The value is about to change: tells whoever keeps a copy.
++    void ScriptWritten();
++
+     CKObject *m_Owner;
+     CKParameterTypeDesc *m_ParamType;
+     int m_Size;
+diff --git a/submodule/Ballanced/Source/CK2/include/CKScriptListener.h b/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
+index bfc1a0c..64e9a2c 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
++++ b/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
+@@ -36,6 +36,11 @@ public:
+     virtual void Read() = 0;                        // CKScriptWatcher::Read for every script
+     virtual void Restored() = 0;                    // from the host: it overwrites the state as a whole
+ 
++    // For who keeps a copy of the values: the value is written, or its address given to somebody who may write there.
++    // Said for every parameter, before it happens.
++    virtual void Written(CKParameter *) {}
++    virtual void Lent(CKParameter *) {}
++
+ protected:
+     ~CKScriptListener() {}
+ };
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
+index ad70aca..7a6259f 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
+@@ -2310,6 +2310,7 @@ void CKBehavior::Reset() {
+              it != m_GraphData->m_SubBehaviors.End(); ++it) {
+             CKBehavior *subBeh = (CKBehavior *) *it;
+             if (subBeh) {
++                subBeh->ScriptMoved();
+                 subBeh->m_Flags &= ~CKBEHAVIOR_ACTIVE; // Deactivate
+                 subBeh->Reset();                       // Recursive call
+             }
+@@ -2624,8 +2625,10 @@ void CKBehavior::CheckIOsActivation() {
+ 
+     for (int i = 0; i < deactivateCount; ++i) {
+         CKBehaviorIO *io = g_IosToDeactivate[i];
+-        if (io)
++        if (io) {
++            io->ScriptMoved(); // of a behavior that did not run: the message manager switched its output on
+             io->SetActive(FALSE);
++        }
+     }
+ 
+     for (int i = 0; i < activateCount; ++i) {
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp b/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
+index 7706918..4b7ba2e 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
+@@ -40,8 +40,13 @@ CKBehaviorLink::CKBehaviorLink(CKContext *Context, CKSTRING name) : CKObject(Con
+ CKBehaviorLink::~CKBehaviorLink() {}
+ 
+ void CKBehaviorLink::ScriptMoved() {
+-    if (m_InIO)
+-        m_InIO->ScriptMoved();
++    if (!m_InIO)
++        return;
++    m_InIO->ScriptMoved();
++    // The link stands in the graph around that behavior, or in the behavior itself when it starts at one of its inputs.
++    CKBehavior *graph = m_InIO->m_OwnerBehavior ? m_InIO->m_OwnerBehavior->GetParent() : nullptr;
++    if (graph)
++        graph->ScriptMoved();
+ }
+ 
+ void CKBehaviorLink::ScriptRead() {
+diff --git a/submodule/Ballanced/Source/CK2/src/CKParameter.cpp b/submodule/Ballanced/Source/CK2/src/CKParameter.cpp
+index 5bd4061..a5beadf 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKParameter.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKParameter.cpp
+@@ -8,6 +8,11 @@
+ 
+ CK_CLASSID CKParameter::m_ClassID = CKCID_PARAMETER;
+ 
++void CKParameter::ScriptWritten() {
++    if (CKScriptListener *listener = m_Context->GetScriptListener())
++        listener->Written(this);
++}
++
+ CKObject *CKParameter::GetValueObject(CKBOOL update) {
+     void *readPtr = GetReadDataPtr(update);
+     if (!readPtr || m_Size < (int)sizeof(CK_ID)) {
+@@ -27,6 +32,7 @@ CKERROR CKParameter::GetValue(void *buf, CKBOOL update) {
+ }
+ 
+ CKERROR CKParameter::SetValue(const void *buf, int size) {
++    ScriptWritten();
+     if (size > 0 && size != m_Size) {
+         if (CKScriptListener *listener = m_Context->GetScriptListener())
+             listener->Relocated(this);
+@@ -58,6 +64,7 @@ CKERROR CKParameter::CopyValue(CKParameter *param, CKBOOL UpdateParam) {
+         }
+     }
+ 
++    ScriptWritten();
+     m_ParamType->CopyFunction(this, param);
+     return CK_OK;
+ }
+@@ -77,10 +84,13 @@ void *CKParameter::GetReadDataPtr(CKBOOL update) {
+ }
+ 
+ void *CKParameter::GetWriteDataPtr() {
++    if (CKScriptListener *listener = m_Context->GetScriptListener())
++        listener->Lent(this);
+     return m_Buffer;
+ }
+ 
+ CKERROR CKParameter::SetStringValue(CKSTRING Value) {
++    ScriptWritten();
+     if (m_ParamType && m_ParamType->Valid && m_ParamType->StringFunction) {
+         if (!Value) {
+             return m_ParamType->StringFunction(this, nullptr, TRUE);
