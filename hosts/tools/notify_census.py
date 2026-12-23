@@ -10,6 +10,7 @@ executions before which code would be compiled or linked again. --script lists e
 Where OUT has script_profile.json too, the executions must agree with it."""
 import argparse, json, sys
 from collections import Counter, defaultdict
+from itertools import product
 from pathlib import Path
 
 ap = argparse.ArgumentParser()
@@ -39,7 +40,7 @@ for run in runs:
         frames_moved[name] += s['frames_moved']
         frames_edited[name] += s['frames_edited']
         for bits, n in s['since']:
-            since[name][frozenset((messages[i // 8], writers[i % 8]) for i in range(40) if bits >> i & 1) | ({('new', '')} if bits >> 63 else set())] += n
+            since[name][frozenset((m, w) for i, (m, w) in enumerate(product(messages, writers)) if bits >> i & 1) | ({('new', '')} if bits >> 63 else set())] += n
         for *source, n in s['sources']:
             told[name][said(*source)] += n
             everyone[said(*source)[:2]] += n
@@ -51,6 +52,7 @@ for run in runs:
         for s in json.loads((run / 'script_profile.json').read_text(encoding='utf-8', errors='replace'))['frames']['scripts']: other[s['script']] += s['executions']
         wrong += sum(here[n] != other[n] for n in here | other)
 
+if not executions.total(): sys.exit('no execution was counted: the player did not know the names of its functions')
 print(f'{len(runs)} runs, {frames} frames, {sum(executions.values())} executions; scripts whose executions differ from the profile: {wrong}')
 SHORT = ['same block', 'same script', 'other script', 'messages', 'physics', 'activation', 'host']
 

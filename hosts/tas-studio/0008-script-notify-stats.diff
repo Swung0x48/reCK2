@@ -1,9 +1,9 @@
 diff --git a/engine/host/script_notify_stats.cpp b/engine/host/script_notify_stats.cpp
 new file mode 100644
-index 0000000..fe3d33c
+index 0000000..a7ce7d5
 --- /dev/null
 +++ b/engine/host/script_notify_stats.cpp
-@@ -0,0 +1,370 @@
+@@ -0,0 +1,388 @@
 +#include "script_notify_stats.h"
 +
 +#include <algorithm>
@@ -74,10 +74,27 @@ index 0000000..fe3d33c
 +    out.push_back(SymFromAddr(process, pc, &offset, symbol) ? symbol->Name : "?");
 +    return out;
 +}
++
++void load_symbols() {
++    SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
++    SymInitialize(GetCurrentProcess(), nullptr, TRUE);   // fails when the crash reporter has done it, and then it is done
++    char program[MAX_PATH] = {};                         // the symbols are next to it
++    GetModuleFileNameA(nullptr, program, MAX_PATH - 1);
++    SymSetSearchPath(GetCurrentProcess(), std::filesystem::path(program).parent_path().string().c_str());
++}
++
++bool has_function(const char *mask) {
++    bool found = false;
++    const auto first = [](PSYMBOL_INFO, ULONG, PVOID to) -> BOOL { *static_cast<bool *>(to) = true; return FALSE; };
++    SymEnumSymbols(GetCurrentProcess(), reinterpret_cast<DWORD64>(GetModuleHandleA(nullptr)), mask, first, &found);
++    return found;
++}
 +#else
-+using addresses = std::vector<void *>;   // elsewhere it counts without saying which function
++using addresses = std::vector<void *>;   // elsewhere nothing names a function yet, so missing_function refuses
 +addresses stack_here() { return {}; }
 +std::vector<std::string> functions_at(void *) { return {}; }
++void load_symbols() {}
++bool has_function(const char *) { return false; }
 +#endif
 +
 +// The functions a message passes through on its way out of the one that changes something.
@@ -351,15 +368,16 @@ index 0000000..fe3d33c
 +    }
 +};
 +
++// The names an execution and a writer are recognised by, see note, is_whole and writer_of.
++const char *script_notify_stats::missing_function() {
++    load_symbols();
++    for (const char *mask : {"CKBehavior::Execute", "CKBehavior::ExecuteFunction", "CKBehaviorManager::Execute", "CKMessageManager::*", "CKIpionManager::*", "IVP_*"})
++        if (!has_function(mask)) return mask;
++    return nullptr;
++}
++
 +script_notify_stats::script_notify_stats(CKContext *context) : counter_(std::make_unique<counter>()) {
 +    counter_->context = context;
-+#if defined(_WIN32)
-+    SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
-+    SymInitialize(GetCurrentProcess(), nullptr, TRUE);   // fails when the crash reporter has done it, and then it is done
-+    char program[MAX_PATH] = {};                         // the symbols are next to it, and the engine has left that folder
-+    GetModuleFileNameA(nullptr, program, MAX_PATH - 1);
-+    SymSetSearchPath(GetCurrentProcess(), std::filesystem::path(program).parent_path().string().c_str());
-+#endif
 +    context->SetScriptListener(counter_.get());
 +}
 +
@@ -376,10 +394,10 @@ index 0000000..fe3d33c
 +}
 diff --git a/engine/host/script_notify_stats.h b/engine/host/script_notify_stats.h
 new file mode 100644
-index 0000000..6a2a730
+index 0000000..7481148
 --- /dev/null
 +++ b/engine/host/script_notify_stats.h
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,21 @@
 +// Counts what CK2 tells about its scripts (CKScriptListener.h): for every root script how often somebody moved it, edited
 +// what it is made of or read its bookkeeping, who did it, and in how many of its executions that had happened since the
 +// one before. It stands where compiled code will stand and changes nothing.
@@ -391,6 +409,7 @@ index 0000000..6a2a730
 +
 +class script_notify_stats {
 +public:
++    static const char *missing_function();              // asked first: one it has to recognise and has no name for, or null
 +    explicit script_notify_stats(CKContext *context);   // listens from now on, in the place of whoever did
 +    ~script_notify_stats();
 +    void before_frame();                                // scripts that are new, or were edited, are looked at (again)
@@ -401,7 +420,7 @@ index 0000000..6a2a730
 +    std::unique_ptr<counter> counter_;
 +};
 diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
-index 404f67f..7395486 100644
+index 404f67f..e5962e0 100644
 --- a/engine/host/studio_host.cpp
 +++ b/engine/host/studio_host.cpp
 @@ -22,6 +22,7 @@
@@ -445,11 +464,13 @@ index 404f67f..7395486 100644
          else if (arg == "--hull-store" && has_value)   // absolute before the load: the engine changes into <root>/Bin
              host.hull_store = std::filesystem::absolute(studio_ipc::utf8_path(studio_ipc::native_to_utf8(argv[++i])));
          else if (arg == "--map" && has_value) host.map = studio_ipc::native_to_utf8(argv[++i]);
-@@ -3157,6 +3163,7 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3157,6 +3163,9 @@ int studio_host_main(const studio_host_args &args) {
      else if (!host.unwatched.empty() && !host.batch) log("--unwatched is a batch option");
      else if (host.unwatched == "none" && host.orig_random) log("--unwatched none: not with --tas-orig-random");
      else if (host.activity_log && !host.batch) log("--activity-log is a batch option");
 +    else if (host.script_notify_stats && !host.batch) log("--script-notify-stats is a batch option");
++    else if (const char *f = host.script_notify_stats ? script_notify_stats::missing_function() : nullptr)
++        log("--script-notify-stats: nothing names %s (it needs Windows and the program's .pdb beside it)", f);
      else if (!host.hull_store.empty() && use_2002(host)) log("--hull-store: the 2002 physics computes its own hulls");
      else if (host.root.empty()) log("--root GAME is required");
      else if (!host.physics.empty() && host.physics != "source" && (host.physics != "2002" || !kHas2002))
