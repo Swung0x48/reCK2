@@ -1,0 +1,83 @@
+diff --git a/submodule/Ballanced/Source/CK2/include/CKContext.h b/submodule/Ballanced/Source/CK2/include/CKContext.h
+index 1b61361..0447270 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKContext.h
++++ b/submodule/Ballanced/Source/CK2/include/CKContext.h
+@@ -163,6 +163,11 @@ public:
+     void SetScriptProfile(CKScriptProfile *profile) { m_ScriptProfile = profile; }
+     CKScriptProfile *GetScriptProfile() const { return m_ScriptProfile; }
+ 
++    // For a context nobody sees or hears: pictures and sounds loaded from now on keep their objects and file names, but
++    // not their contents: a picture has no size, a sound is silence. Off at the start.
++    void SetNoMedia(CKBOOL noMedia) { m_NoMedia = noMedia; }
++    CKBOOL HasNoMedia() const { return m_NoMedia; }
++
+     // Who is told before a script changes; null: nobody.
+     void SetScriptListener(CKScriptListener *listener) { m_ScriptListener = listener; }
+     CKScriptListener *GetScriptListener() const { return m_ScriptListener; }
+@@ -354,4 +359,5 @@ public:
+ 
+     // Behind the original fields: the 2002 DLLs have the offsets above compiled in.
+     CKScriptProfile *m_ScriptProfile;
++    CKBOOL m_NoMedia;
+     CKScriptListener *m_ScriptListener = nullptr;
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBitmapData.cpp b/submodule/Ballanced/Source/CK2/src/CKBitmapData.cpp
+index 07d9c56..165b90e 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKBitmapData.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBitmapData.cpp
+@@ -945,6 +945,19 @@ CKBOOL CKBitmapData::DumpToChunk(CKStateChunk *chnk, CKContext *ctx, CKFile *f,
+ }
+ 
+ CKBOOL CKBitmapData::ReadFromChunk(CKStateChunk *chnk, CKContext *ctx, CKFile *f, CKDWORD Identifiers[5]) {
++    if (ctx->HasNoMedia()) {
++        const int slotCount = chnk->SeekIdentifier(Identifiers[3]) ? chnk->ReadInt() : 0;
++        if (slotCount < 0 || !SetSlotCount(slotCount))
++            return FALSE;
++        for (int i = 0; i < slotCount; ++i) {
++            XString fileName;
++            chnk->ReadString(fileName);
++            SetSlotFileName(i, fileName.Str() ? fileName.Str() : "");
++        }
++        m_BitmapFlags |= CKBITMAPDATA_INVALID;
++        return TRUE;
++    }
++
+     XBitArray slotsMissing(1);
+     CKBOOL anyDataBlockProcessed = FALSE;
+ 
+diff --git a/submodule/Ballanced/Source/CK2/src/CKContext.cpp b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
+index 71a8241..37627a5 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKContext.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
+@@ -1793,6 +1793,7 @@ CKContext::CKContext(WIN_HANDLE iWin, int iRenderEngine, CKDWORD Flags) : m_Depe
+ 
+     m_ProfilingEnabled = FALSE;
+     m_ScriptProfile = nullptr;
++    m_NoMedia = FALSE;
+     m_SelectedRenderEngine = iRenderEngine;
+     m_RenderManager = nullptr;
+ 
+diff --git a/submodule/Ballanced/Source/CK2/src/CKWaveSound.cpp b/submodule/Ballanced/Source/CK2/src/CKWaveSound.cpp
+index 346da1f..2325163 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKWaveSound.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKWaveSound.cpp
+@@ -715,8 +715,9 @@ CKERROR CKWaveSound::Recreate(CKBOOL Safe) {
+     SaveSettings();
+ 
+     CKERROR err = TryRecreate();
+-    if (err != CK_OK && Safe) {
+-        m_Context->OutputToConsole("CKError : Failed to load the sound file, creating a default blank sound.");
++    if (err != CK_OK && (Safe || m_Context->HasNoMedia())) {
++        if (!m_Context->HasNoMedia())
++            m_Context->OutputToConsole("CKError : Failed to load the sound file, creating a default blank sound.");
+ 
+         if (m_SoundReader) {
+             m_SoundReader->Release();
+@@ -782,7 +783,7 @@ CKERROR CKWaveSound::TryRecreate() {
+ 
+     Release();
+ 
+-    if (!m_FileName)
++    if (!m_FileName || m_Context->HasNoMedia())
+         return CKERR_INVALIDPARAMETER;
+ 
+     m_BufferPos = -1;

@@ -52,6 +52,28 @@ bool proximity(const CKBehaviorContext &context) {
     return block->GetInputParameterObject(0) && block->GetInputParameterObject(1) && block->GetInputParameterObject(4);
 }
 
+// TT Set Dynamic Position lets one object follow another. A camera that follows changes only the picture. Where a key pushes
+// hangs on Cam_OrientRef: the camera's follow does not move it, the follow of Cam_Target does, in the last digits, and so
+// runs, like every one whose target is no camera (docs/measurements/script-replay-tier.md).
+int camera_stays(const CKBehaviorContext &context) {
+    CKBehavior *block = context.Behavior;
+    if (!CKIsChildClassOf(block->GetTarget(), CKCID_CAMERA))
+        return CKGetPrototypeFromGuid(block->GetPrototypeGuid())->GetFunction()(context);
+    for (int i = 0; i < 2; ++i)   // On, Off
+        if (block->IsInputActive(i)) {
+            block->ActivateInput(i, FALSE);
+            block->ActivateOutput(i);
+        }
+    return CKBR_OK;
+}
+
+// A block that takes its triggers and never fires: what hangs on it does not start.
+int never(const CKBehaviorContext &context) {
+    CKBehavior *block = context.Behavior;
+    for (int i = 0; i < block->GetInputCount(); ++i) block->ActivateInput(i, FALSE);
+    return CKBR_OK;
+}
+
 // A particle block that never has a particle: On goes on, Off ends at once. No script uses its Freeze input.
 int no_particles(const CKBehaviorContext &context) {
     CKBehavior *block = context.Behavior;
@@ -69,7 +91,8 @@ const CKGUID kNop(0x302561c4, 0x0d282980);
 struct row {
     CKGUID block;
     CKBEHAVIORFCT stand_in;    // null: the function of Virtools' own Nop
-    const char *scripts[2];    // only in these root scripts; none: everywhere
+    const char *graphs[2];     // only inside graphs of these names, a root script or one in it; none: everywhere
+    bool replay = false;       // only in the REPLAY tier
 };
 
 // Every row was checked in the block's source: what it writes, and that nothing but drawing, sound or another block of
@@ -102,29 +125,57 @@ const row kTable[] = {
     {CKGUID(0x7f0517c2, 0x52cc76bb), work_when_triggered<shadow>, {}},   // TT Simple Shadow: On makes a material
     {CKGUID(0x36691920, 0x3b261630), work_when_triggered<sky>, {}},      // TT Sky: On makes a mesh and an entity
 
-    // Particles, only with PARTICLES_NONE: with the other two the blocks stay the original's and the particle manager
-    // lets the particles age unseen. When the last particle is dead the block ends; that frame hangs on the draws.
-    {POINTSYSTEM_GUID, no_particles, {}},
-    {PLANARSYSTEM_GUID, no_particles, {}},
-    {SPHERICALSYSTEM_GUID, no_particles, {}},
-    {TIMEPOINTSYSTEM_GUID, no_particles, {}},
+    // Only for a replay. Particles: in the other tiers the blocks stay the original's and the particle manager lets the
+    // particles age unseen. When the last particle is dead the block ends; that frame hangs on the draws.
+    {POINTSYSTEM_GUID, no_particles, {}, true},
+    {PLANARSYSTEM_GUID, no_particles, {}, true},
+    {SPHERICALSYSTEM_GUID, no_particles, {}, true},
+    {TIMEPOINTSYSTEM_GUID, no_particles, {}, true},
+    {CKGUID(0x0fd4755f, 0x7de22dc8), camera_stays, {}, true},          // TT Set Dynamic Position
+    {CKGUID(0x2a2a63ca, 0x00826175), never, {"PlaySound"}, true},      // TT Scaleable Proximity: which fan is heard
 };
 
-// The root scripts that skip() leaves out. One is here when nothing it writes is read by a script outside this list,
-// except by one whose own outputs lead nowhere, and it takes no random number, sends no message, starts no script, makes
-// and deletes no object. That exception is Ball_LightningSphere: it asks whether Misc_Lightning still plays, which
-// Sound_Manager also stops, and may stay active for longer. Those looked at and left out: docs/measurements/script-strip.md.
-const char *const kSkipped[] = {
-    "Sound_Manager",              // rolling, hits, effects: waits for messages and touches, sets gains, plays
-    "P_Extra_Life Anim Script",   // the extra life's sphere swings and glows, its shadow is shown
+struct skipped {
+    const char *script;   // its name; with a * at the end, how the names of several begin
+    bool replay;   // only in the REPLAY tier
 };
+
+// The root scripts that are not executed. In SKIP one is here when nothing it writes is read by a script outside this
+// list, except by one whose own outputs lead nowhere, and it takes no random number, sends no message, starts no script,
+// makes and deletes no object. That exception is Ball_LightningSphere: it asks whether Misc_Lightning still plays, which
+// Sound_Manager also stops, and may stay active for longer. REPLAY leaves out everything that only draws or sounds.
+// Those looked at and kept: docs/measurements/script-strip.md and script-replay-tier.md.
+const skipped kSkipped[] = {
+    {"Sound_Manager", false},              // rolling, hits, effects: waits for messages and touches, sets gains, plays
+    {"P_Extra_Life Anim Script", false},   // the extra life's sphere swings and glows, its shadow is shown
+    {"Music_Manager", true},
+    {"Ball_Shadow", true},
+    {"Gameplay_Sky", true},                // Gameplay_Events fades its picture
+    {"Gameplay_Blitz", true},              // lightning; its message Donner goes to Sound_Manager only
+    {"Ball_LightningSphere", true},        // around a new ball; starts the next one
+    {"BallParticle_Frame script", true},
+    {"P_Extra_Life_Particle_Blob Script", true},
+    {"P_Extra_Life_Particle_Fizz Script", true},
+    {"P_Extra_Point_Ball_HitFrame*", true},
+    {"P_Extra_Point_Frame*", true},
+    {"P_Modul_18_Particle Script", true},
+    {"PC_TwoFlames_CenterFlame script", true},
+    {"PC_TwoFlames_SmallFlame*", true},
+    {"PS_FourFlames_Flame_*", true},
+};
+
+bool matches(const char *name, const char *pattern) {
+    const size_t length = std::strlen(pattern);
+    if (pattern[length - 1] == '*') return !std::strncmp(name, pattern, length - 1);
+    return !std::strcmp(name, pattern);
+}
 
 const CKGUID kManager(0x5be3a1c7, 0x2f904d68);
 
 class manager : public CKBaseManager {
 public:
-    manager(CKContext *context, particles mode)
-        : CKBaseManager(context, kManager, const_cast<CKSTRING>("Unwatched Blocks")), mode_(mode) {
+    manager(CKContext *context, tier wanted)
+        : CKBaseManager(context, kManager, const_cast<CKSTRING>("Unwatched Blocks")), tier_(wanted) {
         context->RegisterNewManager(this);
     }
     CKDWORD GetValidFunctionsMask() override { return CKMANAGER_FUNC_PostLoad; }
@@ -132,11 +183,9 @@ public:
     // Every file loaded ends here, after the blocks' own load callbacks; loading sets a block's function anew.
     CKERROR PostLoad() override {
         replace(true);
-        if (skips_) mark_skipped();
+        if (tier_ >= SKIP) mark_skipped();
         return CK_OK;
     }
-
-    void skip() { skips_ = true; }
 
     // The number of blocks whose function was not the stand-in.
     int replace(bool attach) {
@@ -158,45 +207,40 @@ private:
         for (int i = 0; i < blocks.Size(); ++i) {
             auto *script = static_cast<CKBehavior *>(blocks[i]);
             if (script->GetType() != CKBEHAVIORTYPE_SCRIPT || !script->GetName()) continue;
-            for (const char *name : kSkipped)
-                if (!std::strcmp(script->GetName(), name)) script->ModifyFlags(CKBEHAVIOR_SKIPPED, 0);
+            for (const skipped &s : kSkipped)
+                if ((tier_ == REPLAY || !s.replay) && matches(script->GetName(), s.script))
+                    script->ModifyFlags(CKBEHAVIOR_SKIPPED, 0);
         }
     }
 
     CKBEHAVIORFCT stand_in_for(CKBehavior *block) {
         const CKGUID guid = block->GetPrototypeGuid();
         for (const row &r : kTable) {
-            if (guid != r.block || (r.scripts[0] && !in_script(block, r))) continue;
-            if (r.stand_in == no_particles && mode_ != PARTICLES_NONE) continue;
+            if (guid != r.block || (r.replay && tier_ != REPLAY) || (r.graphs[0] && !inside(block, r))) continue;
             return r.stand_in ? r.stand_in : CKGetPrototypeFromGuid(kNop)->GetFunction();
         }
         return nullptr;
     }
-    static bool in_script(CKBehavior *block, const row &r) {
-        CKBehavior *script = block->GetOwnerScript();
-        const char *name = script && script->GetName() ? script->GetName() : "";
-        for (const char *wanted : r.scripts)
-            if (wanted && !std::strcmp(name, wanted)) return true;
+    static bool inside(CKBehavior *block, const row &r) {
+        for (CKBehavior *graph = block->GetParent(); graph; graph = graph->GetParent())
+            for (const char *wanted : r.graphs)
+                if (wanted && graph->GetName() && !std::strcmp(graph->GetName(), wanted)) return true;
         return false;
     }
 
-    particles mode_;
-    bool skips_ = false;
+    tier tier_;
 };
 
 manager *of(CKContext *context) { return static_cast<manager *>(context->GetManagerByGuid(kManager)); }
 
 }  // namespace
 
-void install(CKContext *context, particles mode) {
+void install(CKContext *context, tier wanted) {
     if (of(context)) return;
-    ParticleManager::GetManager(context)->SetUnseen(TRUE, mode == PARTICLES_DRAWS);
-    new manager(context, mode);   // the context's from here on
-}
-
-void skip(CKContext *context) {
-    of(context)->skip();
-    if (auto *fonts = static_cast<CKFontManager *>(context->GetManagerByGuid(FONT_MANAGER_GUID))) fonts->SetNoMouse(TRUE);
+    ParticleManager::GetManager(context)->SetUnseen(TRUE, wanted == DRAWS);
+    if (auto *fonts = static_cast<CKFontManager *>(context->GetManagerByGuid(FONT_MANAGER_GUID))) fonts->SetNoMouse(wanted >= SKIP);
+    context->SetNoMedia(wanted == REPLAY);
+    new manager(context, wanted);   // the context's from here on
 }
 
 int missed(CKContext *context) { return of(context) ? of(context)->replace(false) : 0; }
