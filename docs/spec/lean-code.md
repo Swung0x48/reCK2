@@ -217,7 +217,7 @@ tail:
 **哪些块是本地的**，是积木块表的一栏 `Local`（[`block-table.md`](block-table.md)，`src/lean/block_table.cpp`）；以前的签名表就是现在的这张表。这样的行，它的执行函数在固定提交的 BuildingBlocks（`a9eb5d1`）上读过，只碰被调块自己的那部分图状态（§2 第 2 条），注释写它用到的 CK 调用。没有行、或者行里没有 `Local`，就是不透明的。
 
 - **一行只管它的原型自己的函数**（`lean::signature_of`）：块报的 GUID 和版本是这一行的，并且块装着的函数就是这个 GUID 的原型给的那个（`Behavior::function` 是一个原型导入，GUID 和块报的相同；CK 按 GUID 绑定函数，`CKBehavior.cpp` 的 `InitFctPtrFromGuid`，所以导入的版本不看）。宿主的函数、加载回调换上的函数、没有函数，都是不透明调用。
-- 现在 26 行有 `Local`。两份录像重放时每次调用都查，越界的 0 处，数在 [`script-blocks.md`](../measurements/script-blocks.md)。读取侧另由真块验过的只有 Switch On Message、Op、Test（H8、H9）。
+- 现在 26 行有 `Local`。两份录像重放时每次调用都查，越界的 0 处；Interpolator 除外，录像里它装的都是回调换上的函数，得不到行。数在 [`script-blocks.md`](../measurements/script-blocks.md)。读取侧另由真块验过的只有 Switch On Message、Op、Test（H8、H9）。
 - **读取侧（C6）**：有 `Local` 的行还不够，碰到运算表里的、说不出来的、或者在别的根下面的运算，调用是不透明的（见下面的运算表，`lean::local_block`）。行里的 `RunsOp` 说块自己的函数还跑一个运算，由 `op_operation` 说出是哪个（只有 Op 有）。
 - 2D Text 只有 `0x20000` 这一行，因为固定提交的源码只声明这个版本。按旧版本存下的块走同一个函数，但渲染回调按块的版本分支（`fm->m_VersionUpdate`），这一支没有另读，所以它的调用是不透明的。
 
