@@ -118,7 +118,7 @@ flowchart LR
 - **图改了**就按新的内容再查一次；改回来会重新命中。
 - **它省的是编译时间和代码占的内存**，脚本每次执行要做的事不会因此变少。
 
-**现状（2026-12-22）：** 轨迹重放里已经拆开：编译器是纯函数，结果按全部输入缓存，执行器不编译（[`spec/lean-code.md`](spec/lean-code.md)，数在 [`measurements/script-step3a.md`](measurements/script-step3a.md)）。装进 CK2 是 `impl/script-goal.md` 第 3 步的第二部分；优化过的入口还没有，是第 5 步。
+**现状（2026-12-22）：** 轨迹重放里已经拆开：编译器是纯函数，结果按全部输入缓存，执行器不编译（[`spec/lean-code.md`](spec/lean-code.md)，数在 [`measurements/script-step3a.md`](measurements/script-step3a.md)）。装进 CK2 是 `impl/script-goal.md` 第 3 步的第二部分；优化过的代码（图体，[`spec/lean-code.md`](spec/lean-code.md) §8）有了，去掉的是调度的记账，数在 [`measurements/script-step5a.md`](measurements/script-step5a.md)。
 
 ---
 
