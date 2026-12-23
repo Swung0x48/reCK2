@@ -294,7 +294,7 @@ python hosts/tools/notify_census.py RUNS --script Gameplay_Ingame
 
 有核函数的积木块（28 种，积木块自己的源码另编一遍），CK2 执行图时调核函数，不调块自己的函数。结果一样，只是读写参数不经 CK 的接口。规则在 [`docs/spec/block-table.md`](../docs/spec/block-table.md) 第 3 节，数和证明在 [`docs/measurements/script-kernels-ck.md`](../docs/measurements/script-kernels-ck.md)。
 
-- **开关：** 播放器的 `--kernels`，**默认关**。`--no-kernels` 是明说不用。不能和 2002 年的物理、`--script-notify-stats` 一起用。
+- **开关：** 播放器的 `--kernels`，**默认关**：设为默认的条件（没有一个脚本慢 1% 以上）还不成立，差在哪见量数那一页。`--no-kernels` 是明说不用。对照和计时的脚本要写明用哪一种，不要靠默认。不能和 2002 年的物理、`--script-notify-stats` 一起用。
 - **检查：** `--kernels-check N`（只用于 `--batch`）每 N 帧把每个块的地址表重算一遍来比，并数核函数答了几次；结束时把不一致的个数写到标准错误。用核函数的每一次都另写一行：挂了几个块，几次因为输入没有来源而不挂。
 - **CK2 里改了什么：** `SetBlockLink` 多收一个核函数，放在块自己的函数旁边，`ExecuteFunction` 有它就调它；`GetFunction` 仍然说块自己的函数。0105 的听者多一个 `Prepare`，每帧选好要跑的脚本以后、执行之前叫一次。没人用时，每次块调用多读一个空指针。每个块多 8 字节，自己分配 `BehaviorBlockData` 的代码要重新编译。
 - **谁来挂：** reCK2 的 `Links`，从 `RECK2_COMMIT` 编进引擎。它是 0105 的听者，由宿主把消息转给它。核函数按地址写参数，不发 0111 的 `Written`；脚本的连续块开着时（`--script-image`），`Links` 在每次调核函数之前替它对这张表里的每个参数说一声 `Written`，两样可以一起开。平时不说，也不多花时间。
