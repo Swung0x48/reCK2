@@ -1,6 +1,7 @@
 #include "reck2/lean/executor.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <functional>
 #include <utility>
 
@@ -20,33 +21,114 @@ bool Instance::uses(std::span<const void* const> changed) const {
     return any(records.behaviors) || any(records.ios) || any(records.links);
 }
 
+namespace {
+
+void link_body(Instance& in, std::uint32_t procedure) {
+    LinkedBody& linked = in.bodies[procedure];
+    linked.procedure = procedure;
+    linked.rest.start = Rest::Start::Generic;
+    if (in.compiled->code.bodies.empty())
+        return;
+    const Body& body = in.compiled->code.bodies[procedure];
+    linked.body = &body;
+    if (body.refusal != Refusal::No)
+        return;
+    linked.rest.start = Rest::Start::Look;
+    linked.fired.resize((body.arcs.size() + 63) / 64);
+    for (const Body::Child& c : body.children)
+        linked.children.push_back({in.records.behaviors[c.behavior], in.functions[c.behavior],
+                                   c.procedure == None ? nullptr : &in.bodies[c.procedure], c.priority, c.segment});
+    for (const BodyInstr& i : body.code) {
+        LinkedBody::Instr& to =
+            linked.code.emplace_back(LinkedBody::Instr{i.op, i.bit, static_cast<std::uint16_t>(i.arc), i.skip, nullptr});
+        switch (i.op) {
+        case BodyOp::Test:
+        case BodyOp::Out:
+        case BodyOp::Want:
+        case BodyOp::Wake:
+        case BodyOp::SelfOut:
+            to.at = in.records.ios[i.a];
+            break;
+        case BodyOp::Input:
+            to.at = linked.children[i.bit].graph;
+            break;
+        case BodyOp::Late:
+            to.skip = i.a;
+            break;
+        case BodyOp::Long:
+            to.at = in.records.links[body.delays[i.a].link];
+            break;
+        case BodyOp::Begin:
+        case BodyOp::Next:
+            break;
+        }
+    }
+}
+
+}  // namespace
+
 Instance link(std::shared_ptr<const Compiled> compiled, Records records, interp::Interpreter& interp) {
-    Instance in{std::move(compiled), std::move(records), {}};
+    Instance in;
+    in.compiled = std::move(compiled);
+    in.records = std::move(records);
     in.functions.resize(in.records.behaviors.size());
     for (const std::uint32_t b : in.compiled->code.blocks)
         in.functions[b] = interp.function_of(*in.records.behaviors[b]);
+    in.bodies.resize(in.compiled->code.procedures.size());
+    for (std::uint32_t p = 0; p < in.bodies.size(); ++p)
+        link_body(in, p);
     return in;
 }
 
-void Executor::start(const Instance& instance, state::BehaviorRecord& graph) {
-    push(instance, instance.compiled->code.procedures[0], graph);
+void Executor::start(Instance& instance, state::BehaviorRecord& graph, bool generic) {
+    push(instance, instance.bodies[0], graph, generic);
 }
 
-void Executor::push(const Instance& instance, const Procedure& procedure, state::BehaviorRecord& graph) {
-    registers_.resize(std::max<std::size_t>(registers_.size(), instance.compiled->code.registers));
-    Frame f;
-    f.instance = &instance;
-    f.procedure = &procedure;
-    f.graph = &graph;
-    f.next = procedure.entry;
-    f.limit = interp_.max_iterations();
-    frames_.push_back(f);
+void Executor::push(Instance& instance, LinkedBody& linked, state::BehaviorRecord& graph, bool generic) {
     ++executes_;
+    if (registers_.size() < instance.compiled->code.registers)
+        registers_.resize(instance.compiled->code.registers);  // a body may go on in the generic code
+    Frame& f = frames_.emplace_back();
+    f.instance = &instance;
+    f.linked = &linked;
+    f.procedure = &instance.compiled->code.procedures[linked.procedure];
+    f.graph = &graph;
+    f.limit = interp_.max_iterations();
+    f.late = static_cast<std::uint32_t>(late_.size());
+    const Rest& rest = linked.rest;
+    if (rest.start == Rest::Start::Generic)
+        ++generic_.refused;
+    else if (generic)
+        ++generic_.called;
+    else if (ready(instance, linked)) {
+        f.body = true;
+        f.next = rest.input ? linked.body->scan : linked.body->begin;
+        f.active = rest.active;
+        f.waiting = rest.waiting;
+        return;
+    }
+    f.next = f.procedure->scan;
+    generic_runs(instance, linked);
+}
+
+// The list may still hold a link that an edit moved to another graph while it
+// counts down: news to the instances that have it and the behaviour it opens.
+void Executor::walk_generic(state::BehaviorRecord& graph) {
+    const state::Store& store = interp_.store();
+    for (const program::LinkId id : graph.delayed) {
+        const state::LinkRecord* const l = store.link(id);
+        if (!l || std::find(graph.links.begin(), graph.links.end(), l) != graph.links.end())
+            continue;
+        store.touch(l, nullptr);
+        if (l->end && l->end->owner)
+            store.touch(l->end->owner, nullptr);
+    }
+    interp_.walk_delayed(graph);
 }
 
 // In the check mode, unless the frame already goes on in the driver.
 void Executor::check_top() {
-    if (frames_.back().next != StopPosition)
+    if (frames_.back().body || frames_.back().next != StopPosition)
         check_(*frames_.back().instance);
 }
 
@@ -55,8 +137,13 @@ bool Executor::run(std::size_t base) {
     for (;;) {
         // Taken anew after every call and return: the frames may have moved,
         // and the continuation with them.
+        if (frames_.back().body) {
+            if (run_body<Checked>(base))
+                return true;
+            continue;
+        }
         Frame& f = frames_.back();
-        const Instance& in = *f.instance;
+        Instance& in = *f.instance;
         const Instr* const code = in.compiled->code.code.data();
         const Records& at = in.records;
         std::uint8_t* const reg = registers_.data();
@@ -94,7 +181,7 @@ bool Executor::run(std::size_t base) {
                 interp_.queue_link(*f.graph, *at.links[i.a]);
                 break;
             case Op::Delayed:
-                interp_.walk_delayed(*f.graph);
+                walk_generic(*f.graph);
                 break;
             case Op::DelayedAny:
                 reg[i.r] = !f.graph->delayed.empty();
@@ -159,12 +246,13 @@ bool Executor::run(std::size_t base) {
                 f.child = graph.id;
                 if (!interp_.enter(graph))
                     break;  // too deep: it did nothing
-                push(in, in.compiled->code.procedures[i.b], graph);
+                push(in, in.bodies[i.b], graph, true);
                 in_frame = false;
                 break;
             }
             case Op::Ret:
                 result_ = f.result;
+                late_.resize(f.late);
                 frames_.pop_back();
                 if (frames_.size() == base)
                     return true;

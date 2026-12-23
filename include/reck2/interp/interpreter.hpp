@@ -171,7 +171,6 @@ private:
     friend class BlockContext;
 
     std::uint32_t state_flags(program::BehaviorId b) const;
-    void modify_flags(program::BehaviorId b, std::uint32_t add, std::uint32_t remove);
     bool io_active(program::IoId io) const;
     void set_io_active(program::IoId io, bool active);
 

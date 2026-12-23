@@ -86,7 +86,7 @@ Replayer::Replayer(std::istream& in, Summary& s, std::size_t max_listed, RealKer
       max_listed_(max_listed),
       real_(real),
       vm_(real.vm()),
-      log_(options.log),
+      options_(options),
       kernel_([this](interp::BlockContext& ctx) { return timed_ ? timed_call(ctx) : on_call(ctx); }),
       hosts_{++vm_.last_host, ++vm_.last_host} {
     vm_.kernels.add_host(hosts_.replay, kernel_);
@@ -311,7 +311,7 @@ std::int32_t Replayer::timed_call(interp::BlockContext& ctx) {
 // a call real_gate lets through runs its real kernel (call_real), any other
 // writes that call's c lines and returns its return value.
 std::int32_t Replayer::on_call(interp::BlockContext& ctx) {
-    if (log_ && rec_ && root_)
+    if (options_.log && rec_ && root_)
         log_point("call", ctx.block());
     if (diverged_ || !rec_ || !root_)
         return interp::block_result::Ok;
@@ -440,7 +440,7 @@ void Replayer::log_point(const char* what, pg::BehaviorId block) {
     char buf[128];
     std::snprintf(buf, sizeof buf, "%lld\t%s\t%u\t%016llx\t%016llx\n", static_cast<long long>(rec_->seq), what,
                   block.index, static_cast<unsigned long long>(own), static_cast<unsigned long long>(all));
-    *log_ << buf;
+    *options_.log << buf;
 }
 
 // The field rule after the replay edited the module (a structure block, a
@@ -1101,12 +1101,16 @@ void Replayer::check_start(const Record& r, RootState& rs, const std::map<std::u
 
 void Replayer::replay(Record& r, RootState& rs, const std::map<std::uint32_t, Bytes>& before_x) {
     ++s_.comparable;
+    const bool compared = s_.comparable % options_.compare_every == 0;
     const std::uint64_t start_diffs = s_.diff_start;
     // The start state. A structure block was loaded by pass 0; a root the
     // store followed gets its x lines; after a difference or a record not
     // replayed, the whole state is loaded again.
     if (r.has_struct) {
         ++s_.ff_struct_records;
+    } else if (rs.synced && !compared) {
+        for (const Change& ch : r.x)
+            load(rs, ch.item, ch.value);
     } else if (rs.synced) {
         check_start(r, rs, before_x);
     } else {
@@ -1142,13 +1146,17 @@ void Replayer::replay(Record& r, RootState& rs, const std::map<std::uint32_t, By
         timed_->name = rs.name;
         ++timed_->executions;
     }
+    const std::uint64_t executes = vm_.lean.executes();
+    const lean::Generic generic = vm_.lean.generic();
     const Clock::time_point start = timed_ ? Clock::now() : Clock::time_point();
     const std::int32_t ret = vm_.interp.execute(rs.root);
     if (timed_) {
         timed_->total_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
         timed_ = nullptr;
     }
-    if (log_)
+    if (!options_.reference)
+        count_bodies(r, rs, executes, generic);
+    if (options_.log)
         log_point("end", {});
     rec_ = nullptr;
     root_ = nullptr;
@@ -1178,6 +1186,12 @@ void Replayer::replay(Record& r, RootState& rs, const std::map<std::uint32_t, By
     if (!ok) {
         rs.known = false;
         rs.synced = false;
+        return;
+    }
+    if (!compared) {
+        ++s_.not_compared;
+        rs.synced = !differs;
+        s_.diff_records += differs ? 1 : 0;
         return;
     }
     const std::optional<std::vector<state::Item>> got = state::mirror(vm_.module, vm_.store, rs.root);
@@ -1217,6 +1231,18 @@ void Replayer::replay(Record& r, RootState& rs, const std::map<std::uint32_t, By
         ++s_.same;
         rs.synced = true;
     }
+}
+
+void Replayer::count_bodies(const Record& r, const RootState& rs, std::uint64_t executes, const lean::Generic& before) {
+    Summary::Bodies& b = s_.bodies[r.root];
+    b.name = rs.name;
+    ++b.executions;
+    b.executes += vm_.lean.executes() - executes;
+    b.generic += vm_.lean.generic() - before;
+    const lean::Instance* const instance = b.refusals.empty() ? vm_.lean.instance(rs.root) : nullptr;
+    if (instance)
+        for (const lean::Body& body : instance->compiled->code.bodies)
+            ++b.refusals[std::string(lean::text(body.refusal))];
 }
 
 void Replayer::process(Record& r) {
@@ -1505,6 +1531,7 @@ Summary replay(std::istream& in, const Options& options, std::size_t max_listed)
     if (options.reference)
         real.vm().interp.set_graph_executor(&reference);
     real.vm().lean.set_check(options.check);
+    real.vm().lean.set_leave_every(options.leave_every);
     if (options.time) {
         s.times.emplace();
         Replayer::measure_clock(*s.times);
@@ -1716,6 +1743,36 @@ std::string format(const Summary& s) {
              "disagreements %llu",
              ull(s.made_at_blocks), ull(c.batch - s.made_at_blocks), ull(c.on_the_spot), ull(c.stops), ull(c.taken_out), ull(s.compiles), ull(s.cache_hits),
              ull(c.disagreements));
+        // Bodies: a line for all roots, and one for each with less than 98 %.
+        Summary::Bodies all;
+        const auto bodies = [&line](const char* what, const Summary::Bodies& b) {
+            const lean::Generic& g = b.generic;
+            const std::uint64_t generic = g.executes();
+            std::string refusals;
+            for (const auto& [reason, n] : b.refusals)
+                refusals += ", " + std::to_string(n) + " " + reason;
+            line("lean: bodies, %s: %llu executions, %llu graph Executes, %.2f %% from start to end in a body; %llu looks; "
+                 "generic: %llu not ready, %llu refused, %llu called by generic code, %llu written out; graphs%s",
+                 what, ull(b.executions), ull(b.executes),
+                 b.executes ? 100.0 - 100.0 * static_cast<double>(generic) / static_cast<double>(b.executes) : 0.0,
+                 ull(g.looks), ull(g.not_ready), ull(g.refused), ull(g.called), ull(g.written_out), refusals.c_str());
+            return b.executes != 0 && static_cast<double>(generic) > 0.02 * static_cast<double>(b.executes);
+        };
+        for (const auto& [n, b] : s.bodies) {
+            all.executions += b.executions;
+            all.executes += b.executes;
+            all.generic += b.generic;
+            for (const auto& [reason, k] : b.refusals)
+                all.refusals[reason] += k;
+        }
+        bodies("all roots", all);
+        for (const auto& [n, b] : s.bodies) {
+            const std::string before = out;
+            if (!bodies(("root " + std::to_string(n) + " " + b.name).c_str(), b))
+                out = before;
+        }
+        if (s.not_compared > 0)
+            line("lean: %llu replayed records not compared", ull(s.not_compared));
         for (std::size_t k = 0; k < s.signed_calls.size(); ++k) {
             if (!lean::block_table()[k].is(lean::block::Local))
                 continue;

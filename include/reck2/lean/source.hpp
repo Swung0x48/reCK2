@@ -24,8 +24,7 @@ namespace reck2::lean {
 inline constexpr std::uint32_t None = 0xFFFFFFFF;
 
 struct Options {
-    // Make no optimised entries, only the generic code. No pass makes any yet,
-    // so today both values give the same code.
+    // Make no bodies (body.hpp), only the generic code.
     bool generic_only = false;
 
     bool operator==(const Options&) const = default;

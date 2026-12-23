@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "reck2/lean/body.hpp"
 #include "reck2/lean/source.hpp"
 
 namespace reck2::lean {
@@ -71,10 +72,7 @@ struct Procedure {
     };
 
     std::uint32_t graph = 0;  // behaviour
-    // Where an Execute of the graph starts: the scan, or an optimised entry,
-    // which leaves for the generic code by a branch into it.
-    std::uint32_t entry = 0;
-    std::uint32_t scan = 0;
+    std::uint32_t scan = 0;  // where an Execute of the graph starts
     std::uint32_t loop = 0;
     std::uint32_t tail = 0;
     std::vector<Sub> subs;
@@ -85,6 +83,7 @@ struct Procedure {
 struct Code {
     std::vector<Instr> code;
     std::vector<Procedure> procedures;  // [0]: of the Source's graph
+    std::vector<Body> bodies;           // by procedure; none with Options::generic_only
     std::uint32_t registers = 0;        // the most any procedure uses
     // What an instance has to link: an address per number the Source gives,
     // and the function of each of these blocks.

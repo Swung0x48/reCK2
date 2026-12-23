@@ -68,7 +68,7 @@ void Compiler::procedure(std::uint32_t graph) {
     const Source::Behavior& g = s_.behaviors[graph];
     Procedure p;
     p.graph = graph;
-    p.entry = p.scan = here();
+    p.scan = here();
     std::uint32_t registers = 1;
 
     // CheckIOsActivation (ck-scheduling.md 2.2): the graph's links in order.
@@ -204,7 +204,14 @@ void Compiler::after_call(std::uint32_t graph, std::uint32_t sub) {
 }  // namespace
 
 Code compile(const Source& source) {
-    return Compiler(source).run();
+    Code code = Compiler(source).run();
+    if (!source.options.generic_only) {
+        std::vector<std::uint32_t> graphs;
+        for (const Procedure& p : code.procedures)
+            graphs.push_back(p.graph);
+        code.bodies = make_bodies(source, graphs);
+    }
+    return code;
 }
 
 }  // namespace reck2::lean

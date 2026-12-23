@@ -166,8 +166,8 @@ int main() {
 
         // A run's worth of state: A active and queued, its out1 active, the
         // delay-3 link in flight, A's string grown, A's target disabled.
-        store.behavior(e.a)->flags = behavior_flags::Active | behavior_flags::Reserved0;
-        *store.io(e.a_out1) = object_flags::IoActive;
+        store.modify_flags(e.a, behavior_flags::Active | behavior_flags::Reserved0, 0);
+        store.set_io(e.a_out1, object_flags::IoActive);
         *store.link(e.delayed) = LinkState{2, link_old_flags::InDelayedList | link_old_flags::TriggeredThisFrame, 0};
         store.behavior(e.g)->delayed = {e.delayed};
         store.behavior(e.g)->stack = {e.a};
@@ -231,7 +231,7 @@ int main() {
         if (!RECK2_CHECK(t, store.add_script(e.m, e.g)))
             return;
         const Store fresh = store;
-        store.behavior(e.s)->flags = behavior_flags::Active;
+        store.modify_flags(e.s, behavior_flags::Active, 0);
         store.link(e.first)->old_flags = link_old_flags::TriggeredThisFrame;
         RECK2_CHECK(t, store.set_value_raw(e.r, Bytes{'x', 0}));
         RECK2_CHECK(t, !(store == fresh));
@@ -252,7 +252,7 @@ int main() {
         const ParamInit init = [&e](ParamId id, const Param& p) { return e.init(id, p); };
         if (!RECK2_CHECK(t, store.add_script(e.m, e.g, init)))
             return;
-        *store.io(e.a_out0) = object_flags::IoActive;
+        store.set_io(e.a_out0, object_flags::IoActive);
         const IoId old = e.a_out0;
         e.m.behavior_mut(e.a)->outputs.erase(e.m.behavior_mut(e.a)->outputs.begin());
         e.m.free_entry(old);
@@ -539,7 +539,7 @@ int main() {
                   Store store;
                   if (!RECK2_CHECK(t, store.add_script(e.m, e.g) && store.add_script(e.m, h)))
                       return;
-                  store.behavior(e.a)->flags = behavior_flags::Active;
+                  store.modify_flags(e.a, behavior_flags::Active, 0);
                   const std::optional<std::vector<Item>> mh = mirror(e.m, store, h);
                   if (!RECK2_CHECK(t, mh && mh->size() == 13))
                       return;

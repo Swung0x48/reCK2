@@ -19,14 +19,24 @@
 // back, by installing. The Execute then goes on in code of the graph as it is
 // now, at the same place.
 //
+// An instance keeps where its graphs stand and may owe the store
+// (executor.hpp), so a write or a read of a record by anyone else is news to
+// the instance that holds it. Two instances can hold the same record (a kernel
+// executes a graph inside a script, a link leads into another script): then
+// only the one around the other keeps anything (Instance::shared). An Execute
+// inside another one runs the generic code.
+//
 // The check mode, for tests: at the start of every Execute from outside and
 // before and after every call the instance is compared with a new reading of
 // its graph's records, and at the start of every outermost Execute the records
-// with the module. A difference is one nobody notified, and is counted.
+// with the module; at every start of a body its Rest, and after every call a
+// body makes what it holds in its place, with a look at the store.
+// A difference is one nobody notified, and is counted.
 
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <unordered_map>
 #include <vector>
 
 #include "reck2/interp/interpreter.hpp"
@@ -60,16 +70,26 @@ public:
     void prepare() override;
     void added(program::BehaviorId script) override;
     void changed(std::span<const void* const> records) override;
+    void touched(const void* record, const state::BehaviorRecord* owner) override;
+    void reading(const void* record) override;
 
     void set_check(bool on);
+    void set_leave_every(std::uint64_t n) { executor_.set_leave_every(n); }  // see there
     const Counts& counts() const { return counts_; }
+    const Generic& generic() const { return executor_.generic(); }
+    // The instance the graph has now, for reports; none: nullptr.
+    const Instance* instance(program::BehaviorId graph) const;
     std::uint64_t executes() const { return executor_.executes(); }  // graph Executes, those of sub-graphs too
 
 private:
     void check(const Instance& instance);
     void check_store();
-    const Instance& install(state::BehaviorRecord& graph, std::span<state::BehaviorRecord* const> queued);
+    Instance& install(state::BehaviorRecord& graph, std::span<state::BehaviorRecord* const> queued);
     void take_out(std::unique_ptr<Instance>& instance);
+    void hold(Instance& instance);
+    void let_go(const Instance& instance);
+    void forget_holders(const void* record, const Instance* but);
+    bool called(const void* record) const;
     void go_on();
 
     interp::Interpreter& interp_;
@@ -78,6 +98,7 @@ private:
     Executor executor_;
     std::vector<std::unique_ptr<Instance>> instances_;  // by the graph's entry number; none: to be made
     std::vector<std::unique_ptr<Instance>> out_;        // taken out, but a frame may use them still
+    std::unordered_multimap<const void*, Instance*> holders_;  // of each record, among instances_
     std::vector<program::BehaviorId> to_make_;          // for the next prepare()
     Counts counts_;
     bool check_ = false;

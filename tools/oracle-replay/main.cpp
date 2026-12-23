@@ -1,15 +1,21 @@
-// reck2-oracle-replay [--reference | --check] [--log <file>] [--time <file>] <trace file>:
+// reck2-oracle-replay [--reference | --check] [--leave-every <n>]
+//     [--compare-every <n>] [--log <file>] [--time <file>] <trace file>:
 // replays an oracle trace of Ballanced on reCK2 in three passes and prints
 // what it compared and the first differences (replay.hpp). The graphs run on
 // lean code; --reference runs them in the reference interpreter instead;
-// --check turns the lean driver's check mode on; --log writes the safe-point
-// log; --time the time tables. Exit code 0 only when every pass is clean; 2
-// when this build refuses to compare (RECK2_SORT is not "original").
+// --check turns the lean driver's check mode on, --leave-every also leaves the
+// bodies at every n-th place; --compare-every compares every n-th record;
+// --log writes the safe-point log; --time the time tables. Exit code 0 only
+// when every pass is clean; 2 when this build refuses to compare (RECK2_SORT is
+// not "original").
 
+#include <charconv>
+#include <cstdint>
 #include <cstdio>
 #include <fstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 #include "replay.hpp"
 
@@ -17,7 +23,8 @@ namespace {
 
 int usage() {
     std::fprintf(stderr,
-                 "usage: reck2-oracle-replay [--reference | --check] [--log <file>] [--time <file>] <trace file>\n");
+                 "usage: reck2-oracle-replay [--reference | --check] [--leave-every <n>] [--compare-every <n>] "
+                 "[--log <file>] [--time <file>] <trace file>\n");
     return 1;
 }
 
@@ -43,7 +50,14 @@ int main(int argc, char** argv) {
         if (arg + 2 >= argc)
             return usage();  // no value, or no trace after it: open nothing
         const char* value = argv[++arg];
-        if (opt == "--log") {
+        if (opt == "--leave-every" || opt == "--compare-every") {
+            const std::string_view number = value;
+            std::uint64_t& n = opt == "--leave-every" ? options.leave_every : options.compare_every;
+            const auto [end, error] = std::from_chars(number.data(), number.data() + number.size(), n);
+            if (error != std::errc() || end != number.data() + number.size() || n == 0)
+                return usage();
+            options.check |= opt == "--leave-every";
+        } else if (opt == "--log") {
             if (!open(log, value))
                 return 1;
             options.log = &log;

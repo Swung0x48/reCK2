@@ -79,6 +79,12 @@ struct Options {
     // The lean driver's check mode (lean::Driver::set_check): a change nobody
     // notified makes the run fail.
     bool check = false;
+    // For the check mode: leave a body at every n-th place one can be left at
+    // (lean::Executor::set_leave_every).
+    std::uint64_t leave_every = 0;
+    // Compare the state only at every n-th replayed record, so that between
+    // two nobody reads what the lean code still owes.
+    std::uint64_t compare_every = 1;
     // The safe-point log: a line before every block call of a replayed record
     // and one at its end, with a hash of the parameter values and the called
     // block's own items, and one of the root's whole mirror. A lean and a
@@ -423,6 +429,17 @@ struct Summary {
     std::optional<lean::Counts> lean;
     std::uint64_t made_at_blocks = 0, lean_executes = 0, compiles = 0, cache_hits = 0;
     std::uint64_t reference_executes = 0;
+    // What the graph Executes of each root ran: all of them, and those of the
+    // generic code by reason; the graphs without a body by reason, as the
+    // root's last instance has them.
+    struct Bodies {
+        std::string name;
+        std::uint64_t executions = 0, executes = 0;
+        lean::Generic generic;
+        std::map<std::string, std::uint64_t> refusals;
+    };
+    std::map<int, Bodies> bodies;
+    std::uint64_t not_compared = 0;  // records replayed without a comparison (Options::compare_every)
 
     // The time tables (Options::time).
     std::optional<Times> times;
