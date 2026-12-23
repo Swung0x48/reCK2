@@ -86,6 +86,8 @@ public:
     // How many times execute() made a link.
     int links_made() const { return links_made_; }
 
+    // For this block no input is ever without a source.
+    void connect_every_input() { connected_ = true; }
     // The scene into the picture: the 2D entities in the mouse's reach, some of
     // the 3D objects as floors.
     void arrange(Random& random);
@@ -120,6 +122,7 @@ private:
     reck2::lean::KernelCall call_{};
     reck2::lean::KernelResult result_;
     bool defaults_ = false;
+    bool connected_ = false;
     std::unique_ptr<Listener> listener_;
     std::unique_ptr<reck2::blocks::Link> link_;
 };
