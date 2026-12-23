@@ -120,7 +120,7 @@ int check_links(const std::vector<reck2::blocks::Kernel>& kernels, int render_en
     report("the next frame: the kernel", s.runs(2, true));
 
     const CKBEHAVIORFCT own = s.block->GetFunction();
-    s.block->SetFunction([](const CKBehaviorContext&) { return CKBR_OK; });
+    s.block->SetFunction([](const CKBehaviorContext&) -> int { return CKBR_OK; });
     s.links.Prepare();
     report("a function of the host: no kernel", !s.block->GetBlockLink());
     s.block->SetFunction(own);
