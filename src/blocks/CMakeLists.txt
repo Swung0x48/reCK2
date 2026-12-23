@@ -2,18 +2,20 @@
 # own sources, compiled a second time against the views (view.hpp).
 #
 # Included by a build that has the engine's targets: CK2Static and one
-# <module>Static per building-block module (tools/block-check).
+# <module>Static per building-block module (tools/block-check, and the player
+# with patches ck2/0114 and tas-studio/0011).
 
 add_library(reck2_block_link STATIC ${CMAKE_CURRENT_LIST_DIR}/link.cpp ${CMAKE_CURRENT_LIST_DIR}/kernel.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/call.cpp ${CMAKE_CURRENT_LIST_DIR}/../lean/block_table.cpp)
+    ${CMAKE_CURRENT_LIST_DIR}/call.cpp ${CMAKE_CURRENT_LIST_DIR}/links.cpp ${CMAKE_CURRENT_LIST_DIR}/../lean/block_table.cpp)
 target_include_directories(reck2_block_link PUBLIC ${CMAKE_CURRENT_LIST_DIR}/../../include)
 target_link_libraries(reck2_block_link PUBLIC CK2Static VxMathStatic)
 
-# reck2_add_block_kernels(ROOT SOURCES_FILE): the sources, one
-# "<module directory>/<path>" a line, below the building blocks' root ("A + B": see below). Makes
-# the target reck2_block_kernels, whose one function is
+# reck2_add_block_kernels(ROOT SOURCES_FILE [IN_TABLE]): the sources, one
+# "<module directory>/<path>" a line, below the building blocks' root ("A + B": see below); IN_TABLE: only those the
+# block table names as a kernel. Makes the target reck2_block_kernels, whose one function is
 #   void reck2_all_kernels(std::vector<reck2::blocks::Kernel>&);
 function(reck2_add_block_kernels root sources_file)
+    file(READ ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../lean/block_table.cpp table)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${sources_file})
     file(STRINGS ${sources_file} sources REGEX "^[^#]")
     set(modules)
@@ -28,6 +30,18 @@ function(reck2_add_block_kernels root sources_file)
         string(MAKE_C_IDENTIFIER ${SOURCE} UNIT)
         # "A + B": the function of B's block is in A; both make one unit.
         string(REPLACE " + " ";" files ${SOURCE})
+        if(ARGN STREQUAL "IN_TABLE")
+            set(named FALSE)
+            foreach(file IN LISTS files)
+                string(FIND "${table}" "\"${file}\"" at)
+                if(at GREATER -1)
+                    set(named TRUE)
+                endif()
+            endforeach()
+            if(NOT named)
+                continue()
+            endif()
+        endif()
         set(INCLUDES)
         set(BODY)
         set(OWN)
