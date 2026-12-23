@@ -60,7 +60,7 @@
 | N3 精简码（旧称第 1 层） | 现在的规则在 [`lean-code.md`](docs/spec/lean-code.md)：编译器、缓存、链接、执行器、驱动分开；图平常跑图体（优化过的，§8），离开了才跑通用精简码。C4–C7 的路径已从代码里拿掉 | [`n3-compile.md`](docs/impl/n3-compile.md)（记录） |
 | x87 | 基本运算（libx87）、SSE 单精度运算、超越函数（Bochs）做完；没有接进引擎。下一步是四个几何积木块 | [`x87-ops.md`](docs/spec/x87-ops.md)、[`sse-ops.md`](docs/spec/sse-ops.md)；计划 [`x87.md`](docs/impl/x87.md) |
 | 打了补丁的引擎在别的平台上 | Linux x64：带补丁 `ck2/0101`–`0107`、`tas-studio/0001`–`0005` 编了，37 份参考和 Windows 逐位相同；主线的全部补丁在 AMD 处理器（8845HS）上五档都相同，时间也量了。macOS ARM64：带全部补丁，同样逐位相同，时间也量了。**Linux ARM64 只交叉编译过，没有跑** | [`script-ports.md`](docs/measurements/script-ports.md)，怎么编在 [`hosts/README.md`](hosts/README.md) |
-| 物理的软件 x87：那个 10 字节数怎么复制 | 量完，**等定**：逐个成员复制让 MSVC 编的引擎更快（14.51 快 2%–4%，14.44 去掉 1.34 到 1.56 倍的慢），让 GCC 16.2 编的慢约 2%–4%；没有收进补丁，建议只对 MSVC 生效 | [`script-float80.md`](docs/measurements/script-float80.md) |
+| 物理的软件 x87：那个 10 字节数怎么复制 | 量完，**等定**：逐个成员复制让 MSVC 编的引擎更快（14.51 快 2%–4%，14.44 去掉 1.34 到 1.55 倍的慢），让 GCC 16.2 编的慢约 3%–4%（完整的游戏；只有 HS12 超出散布，`age` 那档分不出）；没有收进补丁，建议只对 MSVC 生效 | [`script-float80.md`](docs/measurements/script-float80.md) |
 | N4 更多积木块、N5 JIT、N6 客户端和接入 | 没开始 | 设计 §11、§12 |
 
 编译线 `compile-c7`、x87 `x87-ops`、世界状态 `n2-world` 都已并进 main。`script-goal.md` 第 1 步的补丁和量法在 [`hosts/`](hosts/README.md)，结果在 [`script-step1.md`](docs/measurements/script-step1.md)、[`script-step1b.md`](docs/measurements/script-step1b.md)，也已并进 main。

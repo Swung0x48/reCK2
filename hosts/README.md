@@ -264,7 +264,7 @@ python hosts/tools/notify_census.py RUNS --script Gameplay_Ingame
 
 ### 0117 float80-copy：建议，还没有收进来
 
-`ck2/` 里没有这个补丁，编号给它留着。物理的软件 x87 用的 10 字节数，MSVC 复制得很慢：14.38、14.44 编的引擎因此慢 1.34 到 1.56 倍，14.51 编的慢 2% 到 4%。给那个类写上逐个成员的复制就好了，但同样的写法让 GCC 16.2 编的引擎慢约 2% 到 4%，所以只该对 MSVC 生效。改哪几行、每个编译器量到多少，在 [`docs/measurements/script-float80.md`](../docs/measurements/script-float80.md)。
+`ck2/` 里没有这个补丁，编号给它留着。物理的软件 x87 用的 10 字节数，MSVC 复制得很慢：14.38、14.44 编的引擎因此慢 1.34 到 1.56 倍，14.51 编的慢 2% 到 4%。给那个类写上逐个成员的复制就好了，但同样的写法让 GCC 16.2 编的引擎慢约 3%–4%（完整的游戏；只有 HS12 超出散布，`age` 那档分不出），所以只该对 MSVC 生效。改哪几行、每个编译器量到多少，在 [`docs/measurements/script-float80.md`](../docs/measurements/script-float80.md)。
 
 在它收进来以前，**不要拿 MSVC 14.38、14.44 编的引擎和 14.51 编的比快慢**，要发布或计时的 Windows 引擎用 14.51 编。
 
