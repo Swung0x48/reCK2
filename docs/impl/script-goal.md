@@ -1,6 +1,6 @@
 # 脚本部分做到 ballance-tas 的水平（计划，2026-12-22，已复核改过两遍）
 
-> 状态：第 1、1b、2、9 步和第 6 步里的 x87 算术做完了（数在 [`script-step1.md`](../measurements/script-step1.md)、[`script-step1b.md`](../measurements/script-step1b.md)、[`script-step2.md`](../measurements/script-step2.md)、[`script-x87-kernels.md`](../measurements/script-x87-kernels.md)、[`script-step9.md`](../measurements/script-step9.md)；第 1、1b、9 步和 x87 算术的补丁和量法在 [`hosts/README.md`](../../hosts/README.md)，第 2 步是实验，不进产品）；第 3 步也做完了：先在轨迹重放里把编译和执行分开（[`script-step3a.md`](../measurements/script-step3a.md)），再装进真的 CK2，开关后面，默认关（[`script-step3b.md`](../measurements/script-step3b.md)），两边是同一个执行器；第 5 步的第一部分（去掉调度的记账）做完了（[`script-step5a.md`](../measurements/script-step5a.md)）；图体现在也在真的 CK2 里跑，`--lean` 后面，默认关，等价的玩法脚本比图解释器少两成（[`script-step4.md`](../measurements/script-step4.md)）；其余是计划。这份文件定这一阶段的做法和次序；和别的步骤计划不一致时以这里为准。设计文档 §2 的规则照用；§4、§5 说的“自己的状态库”这一阶段不用，主本是 CK 的对象（第 2 节）。
+> 状态：第 1、1b、2、9 步和第 6 步里的 x87 算术做完了（数在 [`script-step1.md`](../measurements/script-step1.md)、[`script-step1b.md`](../measurements/script-step1b.md)、[`script-step2.md`](../measurements/script-step2.md)、[`script-x87-kernels.md`](../measurements/script-x87-kernels.md)、[`script-step9.md`](../measurements/script-step9.md)；第 1、1b、9 步和 x87 算术的补丁和量法在 [`hosts/README.md`](../../hosts/README.md)，第 2 步是实验，不进产品）；第 3 步也做完了：先在轨迹重放里把编译和执行分开（[`script-step3a.md`](../measurements/script-step3a.md)），再装进真的 CK2，开关后面，默认关（[`script-step3b.md`](../measurements/script-step3b.md)），两边是同一个执行器；第 5 步的第一部分（去掉调度的记账）做完了（[`script-step5a.md`](../measurements/script-step5a.md)）；图体现在也在真的 CK2 里跑，`--lean` 后面，默认关，等价的玩法脚本比图解释器少两成（[`script-step4.md`](../measurements/script-step4.md)），和 `--kernels` 一起开时直接调核函数，少到 43.9 / 53.6 / 188.0（[`script-step5.md`](../measurements/script-step5.md)）；其余是计划。这份文件定这一阶段的做法和次序；和别的步骤计划不一致时以这里为准。设计文档 §2 的规则照用；§4、§5 说的“自己的状态库”这一阶段不用，主本是 CK 的对象（第 2 节）。
 > 标记：**[测]** 实测过；**[读]** 读代码或文档得到；**[推]** 由已有数据算出或推断，没有验证。
 > 三个数并列时依次是 SR01 / HS01 / HS12 三份 TAS，单位毫秒。
 
@@ -334,7 +334,7 @@ flowchart TB
 | 1（做完） | 跨过块调用接着走：不透明的块也不打断（第 8 节问题 3） | 上限 47% / 49% |
 | 2（重放里做完） | 入口：帧尾存下次从哪开始，去掉入口守卫。引擎里先要有“自己写的不算”（第 2 节），否则热的脚本每帧都要看，省不下来 **[测]** | 上限 18% / 16% |
 | 3（做完，限于调度状态） | 只写净变化 | 上限 13% / 12%；现在写的字 86%–90% 本来就是那个值 |
-| 4 | 小积木块写成指令，参数直接按地址读写。**核函数和指令 `kcall` 做完；CK2 自己的执行能调全部 34 种（含第 6 遍的大块；`--kernels`，默认关），等价的玩法脚本少 7 / 10 / 28 [测]**；还没接进编译器，见表后 | 调用外壳上限 12% / 13%；Ingame 的五种小块今天约 0.5 微秒一帧 **[测]** |
+| 4 | 小积木块写成指令，参数直接按地址读写。**核函数和指令 `kcall` 做完；CK2 自己的执行能调全部 34 种（含第 6 遍的大块；`--kernels`，默认关），等价的玩法脚本少 7 / 10 / 28 [测]**。**图体也直接调它们了，再省 1.4 / 2.2 / 8.2 [测]**（[`script-step5.md`](../measurements/script-step5.md)） | 调用外壳上限 12% / 13%；Ingame 的五种小块今天约 0.5 微秒一帧 **[测]** |
 | 5 | 喂给空块的死代码（要问题 5 答“可以”）；常数折叠只折图的结构，参数的值现在不折 | 死代码连同 5a，实际时间最多 54 / 66 / 198 毫秒 |
 | 6 | 大积木块的核函数（第 6 步）。**进出那一半做完**：同一份源码按视图另编，没有重写 | Ingame 一帧省约 0.2 微秒 **[测]**；里面还剩约 0.4–0.6 **[推]** |
 | 7 | 指令合并（第 8 步，明显的在写的时候就合） | 小解释器上 Ingame 154 → 123 纳秒 **[测]** |
@@ -344,7 +344,7 @@ flowchart TB
 
 - **第 4 遍先在 CK2 自己的执行里用上了。** 不等编译器，CK2 执行图时直接调核函数；省下的比小测试里少一半多，因为 CK2 的调度一点没少，游戏里每个块又多半都不在最近的缓存里 **[推]**。数在 [`script-kernels-ck.md`](../measurements/script-kernels-ck.md)。
 - **核函数为什么比小测试省得少，量过了 [测]。** 缓存里已有的，一次省 7 纳秒（中位数）；一个块第一次调反而多 89 纳秒，隔 10 毫秒以上再调多 19–43 纳秒，花在第一次碰核函数的代码和地址表上，和挂表无关。SR01 有核函数的约 1958 个块只有 866 个跑过，其中 479 个只跑一次。`kcall` 用同一批核函数和表，也会这样。数在 [`script-kernels-ck.md`](../measurements/script-kernels-ck.md)。
-- **第 4 遍做到哪，`kcall` 自己能拿走什么。** 表、28 个核函数、指令和它的测试都有了，差编译器和执行器两头。`kcall` 拿走的是 `Execute` 的外壳，和调用以后逐个看输出：它直接交出开了哪些，八成以上的“看”看的是没开的输出，都不用了。它**拿不走**块里面的事：找来源、判断类型、关自己的输入端口都还在，同一个参数两个块读还是读两次。三个小图手写成 C++ 直接调核函数，是 CK2 的七分之一到五分之二；全程序优化、强制内联都只再差 0 到 2.5 纳秒，没有跨块消掉什么 **[测]**。要更少，得让编译器看进块里（Test、Binary Switch 变成比较和跳转）。数在 [`script-blocks.md`](../measurements/script-blocks.md) 第 3 节末尾。
+- **第 4 遍做到哪，`kcall` 自己能拿走什么。** 都接上了：`--lean --kernels` 一起开时，约三分之二的块调用由图体直接调核函数（[`lean-code.md`](../spec/lean-code.md) §8.7）。等价的玩法脚本 43.9 / 53.6 / 188.0，这一步省下的只有外壳那一份的大小 **[测]**。`kcall` 拿走的是 `Execute` 的外壳，和调用以后逐个看输出：它直接交出开了哪些，八成以上的“看”看的是没开的输出，都不用了。它**拿不走**块里面的事：找来源、判断类型、关自己的输入端口都还在，同一个参数两个块读还是读两次。三个小图手写成 C++ 直接调核函数，是 CK2 的七分之一到五分之二；全程序优化、强制内联都只再差 0 到 2.5 纳秒，没有跨块消掉什么 **[测]**。要更少，得让编译器看进块里（Test、Binary Switch 变成比较和跳转）。数在 [`script-blocks.md`](../measurements/script-blocks.md) 第 3 节末尾。
 - **5a，谁能睡，谁叫醒。** 睡着就是一个存下的入口，通知一到就被提到“看一次”。
   - 等消息、激活或复位：Event_handler；只剩空块、每帧都要求再跑的 Gameplay_Sky、P_Extra_Point_Frame1–6。叫醒它们的通知第 4 步都有，而且 99.9% 以上的执行没有别人动过它们 **[测]**。它们自己真的能睡是推断 **[推]**，量到的只是现在的耗时。
   - 等按键：Gameplay_Events、暂停菜单。要宿主的输入一侧在按键变化时通知，现在没有，放在后面。
@@ -356,7 +356,7 @@ flowchart TB
   - 第一批，无状态、当帧做完：Nop、Binary Switch、Test、Op、Per Second。第二批，跨帧：Delayer、Interpolator、Bezier Progression。第三批，读外面的数据：Get Cell、Group Iterator、Switch On Message。然后是热的脚本用到的：Key Event、TT_Timer、Streaming Event。
   - 单测一套就够：同一组输入分别喂给 CK 里原来的块和写成指令的版本，比输出参数、激活的端口、返回值、块自己的状态，逐位相同；浮点取特殊值和随机值。块只占测试表的一行。本机再和原版 DLL 对照。
   - **做完的：** 上面点名的全部，加上接近检测、Wave Player、Rotate 等，一共 28 种。不是重写：积木块自己的源码按视图另编一遍，游戏用到的 152 种里 149 种这样编得过，143 种测下来逐位相同。每种的数、三种办法的比较在 [`script-blocks.md`](../measurements/script-blocks.md)。指令是 `kcall`（[`block-table.md`](../spec/block-table.md) 第 5 节），规格和一个能执行它的小函数有了。
-  - **没做的：** 编译器生成 `kcall`、执行器执行它；挂地址表和收到 0105 的通知就摘掉；Test、Binary Switch 变成比较和跳转；和原版 DLL 对照（没有能跑原版积木块的工具）。
+  - **没做的：** Test、Binary Switch 变成比较和跳转；和原版 DLL 对照（没有能跑原版积木块的工具）。
   - 另加两三张小图，查优化真的发生：喂给 Nop 的运算被删掉；连着两个 Test 只读一次同一个参数；块没走到时它的参数不求值。同一张小图量三个时间：CK 解释、精简码、直接编译成 C++。
 - **缓存：** 先做内存那一层；磁盘的等编译时间真的成问题再做。同样的输入编两次逐字节相同；每改一样键里的东西就不命中（包括只换一个块的函数）；只差初值的实例共用一份、各自的状态互不影响；开和关缓存，整局结果相同。
 - **怎么对：** 和第 3 步一样，加公测录像，加检查模式；另有一种运行强制在每个分支轮流转去通用精简码，结果不变。

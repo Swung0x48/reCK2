@@ -47,7 +47,7 @@ bool Executor<Host>::look(const Instance<Host>& in, const Linked& linked, Rest& 
     }
     rest.input = std::any_of(body.inputs.begin(), body.inputs.end(), on);
 
-    Behavior& graph = *at.behaviors[in.compiled->code.procedures[linked.procedure].graph];
+    Behavior& graph = *at.behaviors[linked.procedure->graph];
     bool known = true;
     host_.each_delayed(graph, [&](const Link* l) { known &= delay_number(in, body, l) != None; });
     const auto usual = [&](const Body::Delay& d) {
@@ -90,7 +90,7 @@ bool Executor<Host>::ready(const Instance<Host>& in, Linked& linked) {
         return false;
     }
     if (rest.marks == Rest::Marks::Any) {
-        const std::uint32_t graph = in.compiled->code.procedures[linked.procedure].graph;
+        const std::uint32_t graph = linked.procedure->graph;
         for (const std::uint32_t l : in.compiled->source.behaviors[graph].links)
             host_.unmark(*in.records.links[l], triggered);
     } else if (rest.marks == Rest::Marks::Written) {
@@ -183,7 +183,7 @@ void Executor<Host>::write_out(Frame<Host>& f, std::size_t late_end) {
         push(f.queue[i]);
     for (std::size_t i = f.late; i < late_end; ++i)
         host_.queue_link(*f.graph, *f.instance->records.links[linked.body->delays[late_[i]].link]);
-    f.next = f.child ? f.procedure->subs[f.child_number].after : f.procedure->loop;
+    f.next = f.child ? linked.procedure->subs[f.child_number].after : linked.procedure->loop;
     f.body = false;
     f.linked->rest.marks = Rest::Marks::Any;
     ++generic_.written_out;

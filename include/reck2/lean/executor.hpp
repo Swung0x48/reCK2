@@ -37,6 +37,10 @@
 //   empty(graph)  on_top(graph, b)  pop(graph)
 //   push(graph, b)  insert(graph, b, priority)
 //   Block, block(b), call(Block, graph): Execute of a block out of `graph`
+//   run_kernel(Block, KernelResult&): runs the kernel of a block the block
+//       table lets a body call by it, with all an Execute of it leaves but the
+//       opened outputs, which are in the result; false: it has none now, nothing
+//       was done, and it is to be called
 //   dropped(graph): a graph Execute that began inside a call broke off
 //   enter(graph)  leave(graph, parent, timing): what else an Execute of a
 //       sub-graph begins and ends with; false: it is not to run
@@ -61,6 +65,7 @@
 #include <vector>
 
 #include "reck2/lean/cache.hpp"
+#include "reck2/lean/kernel_call.hpp"
 #include "reck2/lean/reader.hpp"
 
 namespace reck2::lean {
@@ -84,14 +89,15 @@ struct Rest {
     bool input = false;         // an own input is on that starts a link
 };
 
-// A body with the addresses of its records in place of their numbers.
+// A body with the addresses of its records in place of their numbers. What every
+// Execute of it asks is here itself, and does not lead to the compiled code.
 template <typename Host>
 struct LinkedBody {
     struct Instr {
         BodyOp op = BodyOp::Next;
         std::uint8_t bit = 0;
         std::uint16_t arc = 0;
-        std::uint32_t skip = 0;  // test, out; late: the delay's number
+        std::uint32_t skip = 0;  // test, out, opened; late: the delay's number
         void* at = nullptr;      // the Io or Link of `a`, the LinkedBody of child `bit`
     };
     struct Child {
@@ -100,6 +106,7 @@ struct LinkedBody {
         LinkedBody* graph = nullptr;   // of a graph
         std::int32_t priority = 0;
         std::uint32_t segment = 0;
+        bool kernel = false;
     };
 
     Rest rest;
@@ -109,8 +116,10 @@ struct LinkedBody {
     // The links that were in the delayed list at the last tail, by number of
     // Body::delays: the walk marks them, the next start takes it back.
     std::vector<std::uint32_t> walked;
+    std::uint32_t scan = 0, begin = 0;  // as in Body
+    bool flat = false;
     const Body* body = nullptr;
-    std::uint32_t procedure = 0;
+    const Procedure* procedure = nullptr;
 };
 
 template <typename Host>
@@ -127,7 +136,7 @@ struct Instance {
 template <typename Host>
 void link_body(Instance<Host>& in, std::uint32_t procedure) {
     LinkedBody<Host>& linked = in.bodies[procedure];
-    linked.procedure = procedure;
+    linked.procedure = &in.compiled->code.procedures[procedure];
     linked.rest.start = Rest::Start::Generic;
     if (in.compiled->code.bodies.empty())
         return;
@@ -136,16 +145,20 @@ void link_body(Instance<Host>& in, std::uint32_t procedure) {
     if (body.refusal != Refusal::No)
         return;
     linked.rest.start = Rest::Start::Look;
+    linked.scan = body.scan;
+    linked.begin = body.begin;
+    linked.flat = body.flat;
     linked.fired.resize((body.arcs.size() + 63) / 64);
     for (const Body::Child& c : body.children)
         linked.children.push_back({in.records.behaviors[c.behavior], in.blocks[c.behavior],
-                                   c.procedure == None ? nullptr : &in.bodies[c.procedure], c.priority, c.segment});
+                                   c.procedure == None ? nullptr : &in.bodies[c.procedure], c.priority, c.segment, c.kernel});
     for (const BodyInstr& i : body.code) {
         auto& to = linked.code.emplace_back(typename LinkedBody<Host>::Instr{
             i.op, i.bit, static_cast<std::uint16_t>(i.arc), i.skip, nullptr});
         switch (i.op) {
         case BodyOp::Test:
         case BodyOp::Out:
+        case BodyOp::Opened:
         case BodyOp::Want:
         case BodyOp::Wake:
         case BodyOp::SelfOut:
@@ -186,7 +199,6 @@ struct Frame {
 
     Instance<Host>* instance = nullptr;
     LinkedBody<Host>* linked = nullptr;
-    const Procedure* procedure = nullptr;
     typename Host::Behavior* graph = nullptr;
     // The continuation: where to go on once the call in progress returns; in
     // the body's code while `body`.
@@ -234,6 +246,13 @@ struct Generic {
     }
 };
 
+// The calls of blocks.
+struct Calls {
+    std::uint64_t kernels = 0;   // by the kernel, out of a body
+    std::uint64_t ordinary = 0;  // Executes
+    std::uint64_t without = 0;   // of these, those a body would have called by a kernel, but the block had none just then
+};
+
 template <typename Host>
 class Executor {
 public:
@@ -264,6 +283,7 @@ public:
 
     std::uint64_t executes() const { return executes_; }  // Executes begun
     const Generic& generic() const { return generic_; }
+    const Calls& calls() const { return calls_; }
 
     // Writes what an instance owes; its bodies in progress go on in the generic
     // code.
@@ -286,6 +306,8 @@ private:
     bool run(std::size_t base);
     void push(Instance<Host>& instance, Linked& linked, Behavior& graph, bool generic);
     void call(const typename Host::Block& block, Behavior& graph);
+    bool run_kernel(const typename Host::Block& block, KernelResult& result);
+    void drop_frames(std::size_t depth, std::size_t late);
     void check_top();
 
     // body_run.hpp
@@ -293,6 +315,10 @@ private:
     bool run_body(std::size_t base);
     void switch_on(const Linked& linked, std::uint64_t& active, std::uint32_t child, Io& io);
     void tail(Frame<Host>& f);
+    // The outputs of a child that is called by its kernel, between their ports
+    // and a KernelResult.
+    std::uint64_t collect(const Linked& linked, const typename Linked::Child& child);
+    void leave_open(const Linked& linked, const typename Linked::Child& child, std::uint64_t opened);
     bool leave_here() { return leave_every_ != 0 && ++places_ % leave_every_ == 0; }
 
     // rest.hpp
@@ -317,6 +343,7 @@ private:
     std::int32_t result_ = ResultOk;
     std::uint64_t executes_ = 0;
     Generic generic_;
+    Calls calls_;
     std::uint64_t leave_every_ = 0;
     std::uint64_t places_ = 0;
     std::uint64_t wrong_rests_ = 0;
@@ -326,12 +353,9 @@ private:
 template <typename Host>
 void Executor<Host>::push(Instance<Host>& instance, Linked& linked, Behavior& graph, bool generic) {
     ++executes_;
-    if (registers_.size() < instance.compiled->code.registers)
-        registers_.resize(instance.compiled->code.registers);  // a body may go on in the generic code
     Frame<Host>& f = frames_.emplace_back();
     f.instance = &instance;
     f.linked = &linked;
-    f.procedure = &instance.compiled->code.procedures[linked.procedure];
     f.graph = &graph;
     f.limit = host_.limit();
     f.timing = host_.timing();
@@ -344,22 +368,41 @@ void Executor<Host>::push(Instance<Host>& instance, Linked& linked, Behavior& gr
     else if (ready(instance, linked)) {
         host_.scanned(graph);
         f.body = true;
-        f.next = rest.input ? linked.body->scan : linked.body->begin;
+        f.next = rest.input ? linked.scan : linked.begin;
         f.active = rest.active;
         f.waiting = rest.waiting;
         return;
     }
-    f.next = f.procedure->scan;
+    f.next = linked.procedure->scan;
     linked.rest.marks = Rest::Marks::Any;  // the scan takes back those there are
 }
 
-// An Execute inside the block that broke off left its frames: CK2 catches an
-// access violation in the block around it.
 template <typename Host>
 void Executor<Host>::call(const typename Host::Block& block, Behavior& graph) {
+    ++calls_.ordinary;
     const std::size_t depth = frames_.size();
     const std::size_t late = late_.size();
     host_.call(block, graph);
+    drop_frames(depth, late);
+}
+
+template <typename Host>
+bool Executor<Host>::run_kernel(const typename Host::Block& block, KernelResult& result) {
+    const std::size_t depth = frames_.size();
+    const std::size_t late = late_.size();
+    if (!host_.run_kernel(block, result)) {
+        ++calls_.without;
+        return false;
+    }
+    ++calls_.kernels;
+    drop_frames(depth, late);
+    return true;
+}
+
+// After a call: an Execute inside the block that broke off left its frames, as
+// CK2 catches an access violation in the block around it.
+template <typename Host>
+void Executor<Host>::drop_frames(std::size_t depth, std::size_t late) {
     for (; frames_.size() > depth; frames_.pop_back())
         host_.dropped(*frames_.back().graph);
     late_.resize(late);
@@ -387,6 +430,8 @@ bool Executor<Host>::run(std::size_t base) {
         Instance<Host>& in = *f.instance;
         const Instr* const code = in.compiled->code.code.data();
         const Records<Host>& at = in.records;
+        if (registers_.size() < in.compiled->code.registers)
+            registers_.resize(in.compiled->code.registers);
         std::uint8_t* const reg = registers_.data();
         Behavior& graph = *f.graph;
         std::uint32_t pc = f.next;
@@ -451,7 +496,7 @@ bool Executor<Host>::run(std::size_t base) {
                     pc = i.a;
                     break;
                 }
-                const std::vector<Procedure::Sub>& subs = f.procedure->subs;
+                const std::vector<Procedure::Sub>& subs = f.linked->procedure->subs;
                 const auto sub = std::find_if(subs.begin(), subs.end(), [&](const Procedure::Sub& s) {
                     return host_.on_top(graph, *at.behaviors[s.behavior]);
                 });

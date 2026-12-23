@@ -13,6 +13,8 @@
 #include <iterator>
 #include <string_view>
 
+#include "reck2/lean/kernel_call.hpp"
+
 namespace reck2::lean {
 
 namespace {
@@ -203,6 +205,10 @@ const BlockRow* block_row(program::Guid guid, std::uint32_t version) {
 
 bool holds_for(const BlockRow& row, const char* function) {
     return !function || std::any_of(row.also.begin(), row.also.end(), [&](const char* name) { return std::string_view(name) == function; });
+}
+
+bool called_by_kernel(const BlockRow& row, std::size_t outputs) {
+    return row.kernel && row.is(block::Local) && row.wait != Wait::Called && outputs <= KernelOutputs;
 }
 
 std::uint64_t outputs_from(const BlockRow& row, std::uint64_t active) {

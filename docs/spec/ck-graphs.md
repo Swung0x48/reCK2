@@ -4,7 +4,7 @@
 
 | 文件 | 内容 |
 |---|---|
-| `tests/data/ck_graphs.txt` | 77 个例子，原版和重建的 CK2 结果相同 |
+| `tests/data/ck_graphs.txt` | 79 个例子，原版和重建的 CK2 结果相同 |
 | `tests/data/ck_graphs.expected` | 它们的结果 |
 | `tests/data/ck_graphs_differ.txt` | 4 个例子，两边不同（见 §4） |
 | `tests/data/ck_graphs_differ.expected` | 它们的结果，以原版为准 |
@@ -35,7 +35,7 @@
 | `again` | 返回“下一帧继续”；不写就返回“完成” |
 | `wait 消息 N`、`send 消息 O` | 等消息，到了打开输出 N；给对象发消息 |
 | `crash` | 写空指针 |
-| `on X.in0`、`off X.out0` | 开关任一端口 |
+| `on X.in0`、`off X.out0` | 开关任一端口。块在自己的动作里刚用 `out` 开的输出，不要再用 `off` 关：`--lean --kernels` 下它照样触发，核函数本来就不许这样做（[`block-table.md`](block-table.md) §5） |
 | `activate X [reset]`、`deactivate X [reset]` | `CKBehavior::Activate` |
 | `start X [reset]`、`stop X`、`startobject O [reset]`、`stopobject O` | `CKScene::Activate`、`DeActivate` |
 | `exec X` | 当场执行一个行为 |
@@ -45,6 +45,7 @@
 | `delay L N`、`initial L N`、`prio B N` | 剩余延迟、初始延迟、优先级 |
 | `swap B`、`unswap B`、`nofunction B` | 换执行函数 |
 | `limit N` | 改上限 |
+| `reuse` | 把刚释放的行为和端口那样大的内存占满，读已经销毁的对象就会露馅 |
 
 ## 2. 结果怎么读
 
@@ -80,7 +81,7 @@ ctest --test-dir <目录>
 
 这一项测试只跑 77 个相同的例子。
 
-给的 CK2 打了 [`hosts/ck2/0108`、`0114` 和 `0118`](../../hosts/README.md) 时加 `-DRECK2_LEAN=ON`，多一项 `ck_graphs_lean`：同样的例子全部跑精简码，带检查模式，期望结果是同一份。`ck_graphs 表 [例子] [--pair] [--lean] [--check] [--leave]` 可以单独跑；`--pair` 让两个 context 同时活着，每个例子和下一个一帧一帧轮流跑，结果和单独跑的一样；`--leave` 只能和 `--check` 一起用，图体里每碰到三个可以离开的地方就离开一次，改走通用精简码。标准错误里最后一行报精简码和 CK2 的解释器各执行了几张图。
+给的 CK2 打了 [`hosts/ck2/0108`、`0114` 和 `0118`](../../hosts/README.md) 时加 `-DRECK2_LEAN=ON`，多两项 `ck_graphs_lean`、`ck_graphs_kernels`：同样的例子全部跑精简码，带检查模式，期望结果是同一份；后一项另给块挂上核函数。`ck_graphs 表 [例子] [--pair] [--lean] [--kernels] [--check] [--leave]` 可以单独跑；`--pair` 让两个 context 同时活着，每个例子和下一个一帧一帧轮流跑，结果和单独跑的一样；`--leave` 只能和 `--check` 一起用，图体里每碰到三个可以离开的地方就离开一次，改走通用精简码；`--kernels` 让每个块借用 Streaming Event 的那一行，它的核函数就是这个程序自己的块按视图再编一遍，由真的 `blocks::Links` 挂上、摘下，和 `--lean` 一起开时图体按核函数调用它们（会执行别人或复位自己的块除外，视图里没有这两件事）。整张表这样跑，如果没有一次核函数调用，或者没有一次碰到链接不在，就算失败。标准错误里报精简码和 CK2 的解释器各执行了几张图。
 
 ## 4. 原版和重建的 CK2 不同的地方
 

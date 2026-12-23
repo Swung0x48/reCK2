@@ -2,13 +2,16 @@
 // frame by frame and prints what happened (docs/spec/ck-graphs.md). Only the
 // public CK API is used, so the same source runs against any CK2 that has it.
 //
-//   ck_graphs TABLE [CASE] [--pair] [--lean] [--check] [--leave]
+//   ck_graphs TABLE [CASE] [--pair] [--lean] [--kernels] [--check] [--leave]
 //
 // --pair: two contexts at once, each case and the next frame by frame in turn;
 // the output is the same. Built with a CK2 that has hosts/ck2/0108, 0114
-// and 0118 (CMake: RECK2_LEAN), --lean runs the graphs as lean code, --check
-// compares the code with the graph around every call, and --leave with it takes
-// every third chance to leave a body; a last line on stderr counts.
+// and 0118 (CMake: RECK2_LEAN), --lean runs the graphs as lean code, --kernels
+// gives the blocks a kernel, this file's own block compiled against the views,
+// which blocks::Links hangs on them and a body then calls; --check compares the
+// code with the graph around every call, and each link in every frame; --leave
+// with it takes every third chance to leave a body; the last lines on stderr
+// count.
 //
 // CK objects are created and destroyed by CK2 only: the DLL may have another
 // C run-time than this program.
@@ -27,6 +30,7 @@
 #include "CKAll.h"
 #ifdef RECK2_LEAN
 #include "ck_host.hpp"
+#include "reck2/blocks/links.hpp"
 #endif
 
 namespace {
@@ -152,7 +156,8 @@ const struct {
 
 class Run {
 public:
-    Run(CKContext& context, const Case& table, std::ostream& out) : ck_(context), case_(table), out_(out) {}
+    Run(CKContext& context, const Case& table, bool kernels, std::ostream& out)
+        : ck_(context), case_(table), kernels_(kernels), out_(out) {}
     void begin();
     void frame(int frame);
     void end() {
@@ -164,7 +169,8 @@ public:
     }
     int frames() const { return case_.frames; }
 
-    int execute(Node& node, bool swapped);
+    template <class Block>
+    int execute(Node& node, Block& block, bool swapped);
     void callback(Node& node, CKDWORD message) { log_ += " " + node.name + ":cb" + std::to_string(message); }
     void console() { log_ += " (message)"; }
 
@@ -190,6 +196,8 @@ private:
 
     CKContext& ck_;
     const Case& case_;
+    const bool kernels_;
+    std::vector<std::vector<char>> reused_;
     CKLevel* level_ = nullptr;
     std::map<std::string, CKBeObject*> owners_;
     std::vector<std::unique_ptr<Node>> nodes_;  // in the order of the table
@@ -206,13 +214,25 @@ void crash() {
 
 int run_block(const CKBehaviorContext& c) {
     Node& node = *static_cast<Node*>(c.Behavior->GetAppData());
-    return node.run->execute(node, false);
+    return node.run->execute(node, *c.Behavior, false);
 }
 
 int run_swapped(const CKBehaviorContext& c) {
     Node& node = *static_cast<Node*>(c.Behavior->GetAppData());
-    return node.run->execute(node, true);
+    return node.run->execute(node, *c.Behavior, true);
 }
+
+#ifdef RECK2_LEAN
+int run_kernel(const reck2::blocks::view::CKBehaviorContext& c) {
+    Node& node = *static_cast<Node*>(c.Behavior->GetAppData());
+    return node.run->execute(node, *c.Behavior, false);
+}
+
+// run_block's, under the name and the row of a kind of block that a body calls
+// by its kernel.
+const reck2::blocks::Kernel RunKernel{CKGUID(0x1f0b52bf, 0x4c3342dd), 0x00020000, "StreamingEventV1", run_block, run_kernel,
+                                      "Logics/Behaviors/StreamingEvent.cpp"};
+#endif
 
 CKERROR run_callback(const CKBehaviorContext& c) {
     auto& node = *static_cast<Node*>(c.CallbackArg);
@@ -300,6 +320,15 @@ void Run::add_block(const Words& w) {
             edited(b.InitFromPrototype(proto));
         } else {
             b.SetFunction(run_block);
+#ifdef RECK2_LEAN
+            // Not one that does what the views have no word for: executes others, or resets itself.
+            if (kernels_ && std::none_of(n.actions.begin(), n.actions.end(), [&n](const Action& a) {
+                    return a.words[0] == "exec" || a.words == Words{"activate", n.name, "reset"};
+                })) {
+                b.SetPrototypeGuid(RunKernel.guid);
+                b.SetVersion(RunKernel.version);
+            }
+#endif
         }
     }
     const int ins = std::stoi(option(w, "ins", "1")), outs = std::stoi(option(w, "outs", "1"));
@@ -362,8 +391,8 @@ void Run::build() {
     edited(ck_.Play());
 }
 
-int Run::execute(Node& n, bool swapped) {
-    CKBehavior& b = *n.behavior;
+template <class Block>
+int Run::execute(Node& n, Block& b, bool swapped) {
     ++n.calls;
     log_ += " " + n.name + (swapped ? "'[" : "[");
     for (int i = 0; i < b.GetInputCount(); ++i) {
@@ -374,7 +403,11 @@ int Run::execute(Node& n, bool swapped) {
     log_ += "]";
     bool again = false;
     for (const Action& a : swapped ? n.swapped : n.actions)
-        if (a.call == 0 || a.call == n.calls) act(&n, a.words, again);
+        if (a.call == 0 || a.call == n.calls) {
+            if (a.words[0] == "out") b.ActivateOutput(std::stoi(a.words.at(1)), TRUE);
+            else if (a.words[0] == "take") b.ActivateInput(std::stoi(a.words.at(1)), FALSE);
+            else act(&n, a.words, again);
+        }
     return again ? CKBR_ACTIVATENEXTFRAME : CKBR_OK;
 }
 
@@ -393,8 +426,6 @@ void Run::act(Node* self, const Words& w, bool& again) {
 
     // The block itself
     if (verb == "again") again = true;
-    else if (verb == "out") self->behavior->ActivateOutput(number(1), TRUE);
-    else if (verb == "take") self->behavior->ActivateInput(number(1), FALSE);
     else if (verb == "wait") edited(messages->RegisterWait(text(arg(1)), self->behavior, number(2), self->behavior->GetOwner()));
     else if (verb == "crash") crash();
     // Ports, activation, execution
@@ -430,6 +461,10 @@ void Run::act(Node* self, const Words& w, bool& again) {
     else if (verb == "unswap") beh(1)->SetFunction(run_block);
     else if (verb == "nofunction") beh(1)->SetFunction(nullptr);
     else if (verb == "limit") ck_.GetBehaviorManager()->SetBehaviorMaxIteration(number(1));
+    else if (verb == "reuse") {  // what was just destroyed is somebody else's memory by now
+        for (const std::size_t size : {sizeof(CKBehavior), sizeof(CKBehaviorIO)})
+            for (int i = 0; i < 256; ++i) reused_.emplace_back(size, char(0xEE));
+    }
     else fail(case_.name + ": unknown action " + verb);
 }
 
@@ -489,23 +524,50 @@ void Run::frame(int frame) {
     print_state();
 }
 
+#ifdef RECK2_LEAN
+// The one listener of a context passes everything on, to the links first.
+class Listeners final : public CKScriptListener {
+public:
+    void add(CKScriptListener& one) { all_.push_back(&one); }
+    void Prepare() override { for (auto* l : all_) l->Prepare(); }
+    void Edited(CKObject* what) override { for (auto* l : all_) l->Edited(what); }
+    void Relocated(CKParameter* what) override { for (auto* l : all_) l->Relocated(what); }
+    void Deleted(CKObject* what) override { for (auto* l : all_) l->Deleted(what); }
+    void Read() override { for (auto* l : all_) l->Read(); }
+    void Restored() override { for (auto* l : all_) l->Restored(); }
+
+private:
+    std::vector<CKScriptListener*> all_;
+};
+#endif
+
+struct Options {
+    bool lean = false, kernels = false, check = false, leave = false;
+};
+
 // A context of its own, with a case in it.
 class World {
 public:
     // `waits`: prints when it ends, not on the way.
-    World(const Case& table, bool waits, bool lean, bool check, bool leave) {
+    World(const Case& table, bool waits, const Options& options) {
         if (CKCreateContext(&context_, nullptr, 0, 0) != CK_OK || !context_) fail("CKCreateContext failed");
 #ifdef RECK2_LEAN
-        if (lean) {
-            lean_ = std::make_unique<reck2::lean::CkDriver>(*context_);
-            context_->SetScriptListener(lean_.get());
+        if (options.kernels) {
+            links_ = std::make_unique<reck2::blocks::Links>(*context_, std::vector{RunKernel}, options.check);
+            listeners_.add(*links_);
         }
-        if (check) lean_->driver().set_check(1);
-        if (leave) lean_->driver().set_leave_every(3);
+        if (options.lean) {
+            lean_ = std::make_unique<reck2::lean::CkDriver>(
+                *context_, [](CKBehavior& b) { return b.GetFunction() == run_block ? RunKernel.name : nullptr; });
+            lean_->driver().set_check(options.check);
+            lean_->driver().set_leave_every(options.leave ? 3 : 0);
+            listeners_.add(*lean_);
+        }
+        if (options.kernels || options.lean) context_->SetScriptListener(&listeners_);
 #else
-        if (lean || check || leave) fail("built without lean code");
+        if (options.lean || options.kernels) fail("built without lean code");
 #endif
-        run_ = std::make_unique<Run>(*context_, table, waits ? later_ : std::cout);
+        run_ = std::make_unique<Run>(*context_, table, options.kernels, waits ? later_ : std::cout);
         run_->begin();
     }
     ~World() {
@@ -519,9 +581,13 @@ public:
             generic += lean_->driver().generic().executes();
             stops += lean_->driver().counts().stops;
             disagreements += lean_->driver().counts().disagreements;
+            kernels += lean_->driver().calls().kernels;
+            without += lean_->driver().calls().without;
         }
         context_->SetScriptListener(nullptr);
         lean_.reset();
+        if (links_) differences += links_->counts().differences;
+        links_.reset();
 #endif
         CKCloseContext(context_);
     }
@@ -530,11 +596,14 @@ public:
     Run& run() { return *run_; }
 
     static inline unsigned long long executed = 0, generic = 0, interpreted = 0, stops = 0, disagreements = 0;
+    static inline unsigned long long kernels = 0, without = 0, differences = 0;
 
 private:
     CKContext* context_ = nullptr;
     std::ostringstream later_;
 #ifdef RECK2_LEAN
+    Listeners listeners_;
+    std::unique_ptr<reck2::blocks::Links> links_;
     std::unique_ptr<reck2::lean::CkDriver> lean_;
 #endif
     std::unique_ptr<Run> run_;
@@ -545,17 +614,17 @@ private:
 int main(int argc, char** argv) {
     Words names, options;
     for (int i = 1; i < argc; ++i) (argv[i][0] == '-' ? options : names).push_back(argv[i]);
-    if (names.empty()) fail("usage: ck_graphs TABLE [CASE] [--pair] [--lean] [--check] [--leave]");
+    if (names.empty()) fail("usage: ck_graphs TABLE [CASE] [--pair] [--lean] [--kernels] [--check] [--leave]");
     if (CKStartUp() != CK_OK) fail("CKStartUp failed");
-    const bool lean = has(options, "--lean"), check = has(options, "--check"), leave = has(options, "--leave");
-    if ((check && !lean) || (leave && !check)) fail("--check is of --lean, --leave of --check");
+    const Options o{has(options, "--lean"), has(options, "--kernels"), has(options, "--check"), has(options, "--leave")};
+    if ((o.check && !o.lean) || (o.leave && !o.check)) fail("--check is of --lean, --leave of --check");
     std::vector<Case> cases = read_table(names[0].c_str());
     if (names.size() > 1) std::erase_if(cases, [&](const Case& c) { return c.name != names[1]; });
     const std::size_t at_once = has(options, "--pair") ? 2 : 1;
     for (std::size_t i = 0; i < cases.size(); i += at_once) {
         std::vector<std::unique_ptr<World>> worlds;
         for (std::size_t k = i; k < cases.size() && k < i + at_once; ++k)
-            worlds.push_back(std::make_unique<World>(cases[k], k > i, lean, check, leave));
+            worlds.push_back(std::make_unique<World>(cases[k], k > i, o));
         bool more = true;
         for (int frame = 1; more; ++frame) {
             more = false;
@@ -573,5 +642,10 @@ int main(int argc, char** argv) {
               << " not wholly in a body), " << World::interpreted
               << " in CK2's interpreter; " << World::stops << " went on in new code, " << World::disagreements
               << " disagreements" << std::endl;
-    return World::disagreements != 0 || (lean && World::interpreted != 0);
+    if (o.kernels)
+        std::cerr << "kernels: " << World::kernels << " calls out of bodies, " << World::without
+                  << " more were made through Execute for want of a link; " << World::differences
+                  << " links unlike new ones" << std::endl;
+    const bool idle = o.lean && o.kernels && names.size() == 1 && (World::kernels == 0 || World::without == 0);
+    return World::disagreements != 0 || World::differences != 0 || idle || (o.lean && World::interpreted != 0);
 }

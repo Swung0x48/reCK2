@@ -6,13 +6,15 @@
 //   kcall r,a,b   run the kernel of block a, which has row b of the block
 //                 table; r = what it did (KernelResult)
 //
-// It stands where a callb of a stood. The outputs the block opened are handed
-// over in r and their ports in CK's objects stay closed, as they are once a
-// caller has taken an open one: nothing is left to look at, if the block has a
-// row with a kernel and no output was open before. Like every instruction it holds numbers only: `a` is the Source's number of the block,
-// which each instance links to its own block and that block's address table,
-// and the operands are the places of that table, which the kernel names itself
-// (input 0, output 1...). The compiler does not make it yet.
+// The outputs the block opened are handed over in r and their ports in CK's
+// objects stay closed, as they are once a caller has taken an open one: nothing
+// is left to look at, if the block has a row with a kernel and no output was
+// open before.
+//
+// A body (body.hpp) does the same in its `next`, for the children it marks as
+// called by their kernel, and tests r in its `opened`; its host runs the kernel
+// that hangs on the block at that moment. KernelCall is the instruction by
+// itself, as tools/block-check runs it.
 
 #include <cstdint>
 

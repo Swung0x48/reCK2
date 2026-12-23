@@ -8,6 +8,8 @@
 #include <cstddef>
 #include <optional>
 
+#include "reck2/lean/block_table.hpp"
+
 namespace reck2::lean {
 
 namespace {
@@ -35,6 +37,14 @@ std::vector<std::uint32_t> inputs_of(const Source& s, std::uint32_t graph) {
 // Whether `io` is an input of a graph `owner` that starts a link in it.
 bool starts_link(const Source& s, std::uint32_t owner, std::uint32_t io) {
     return s.behaviors[owner].graph && position(inputs_of(s, owner), io);
+}
+
+// Whether a body calls a child by its kernel: the block table answers for the
+// function it holds.
+bool by_kernel(const Source::Behavior& b) {
+    const Source::Function& f = b.function;
+    const BlockRow* const row = b.graph || f.host != 0 ? nullptr : block_row(f.prototype, f.version);
+    return row && holds_for(*row, f.name.empty() ? nullptr : f.name.c_str()) && called_by_kernel(*row, b.outputs.size());
 }
 
 class BodyCompiler {
@@ -178,11 +188,13 @@ void BodyCompiler::emit_all() {
 
     for (const std::uint32_t c : g_.children) {
         const Source::Behavior& child = s_.behaviors[c];
-        out_.children.push_back({c, child.graph ? *position(graphs_, c) : None, child.priority, here()});
+        const bool kernel = by_kernel(child);
+        out_.children.push_back({c, child.graph ? *position(graphs_, c) : None, child.priority, here(), kernel});
         out_.flat = out_.flat && child.priority == out_.children[0].priority;
-        for (const std::uint32_t o : child.outputs) {
+        for (std::uint32_t n = 0; n < child.outputs.size(); ++n) {
+            const std::uint32_t o = child.outputs[n];
             const std::uint32_t out = here();
-            emit(BodyOp::Out, 0, o).arc = static_cast<std::uint32_t>(out_.arcs.size());
+            emit(kernel ? BodyOp::Opened : BodyOp::Out, kernel ? n : 0, o).arc = static_cast<std::uint32_t>(out_.arcs.size());
             for (const std::uint32_t l : s_.ios[o].links)
                 fire(l, BodyOp::Want);
             out_.code[out].skip = here();

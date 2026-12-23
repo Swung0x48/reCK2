@@ -12,9 +12,14 @@ add_executable(ck_graphs ck_graphs.cpp ${CK_GRAPHS_EXTRA_SOURCES})
 target_include_directories(ck_graphs PRIVATE ${CK2_INCLUDE_DIRS})
 target_compile_definitions(ck_graphs PRIVATE ${CK2_DEFINITIONS})
 if(RECK2_LEAN)
+    # The library links its engine's targets by their names.
+    add_library(CK2Static INTERFACE)
+    target_include_directories(CK2Static INTERFACE ${CK2_INCLUDE_DIRS})
+    target_compile_definitions(CK2Static INTERFACE ${CK2_DEFINITIONS})
+    target_link_libraries(CK2Static INTERFACE ${CK2_LIBRARIES})
+    add_library(VxMathStatic INTERFACE)
+    include(../../src/blocks/CMakeLists.txt)
     add_subdirectory(../../hosts/lean reck2_lean)
-    target_include_directories(reck2_lean_ck PUBLIC ${CK2_INCLUDE_DIRS})
-    target_compile_definitions(reck2_lean_ck PUBLIC ${CK2_DEFINITIONS})
     target_compile_definitions(ck_graphs PRIVATE RECK2_LEAN)
     target_link_libraries(ck_graphs PRIVATE reck2_lean_ck)
 endif()
@@ -34,5 +39,8 @@ add_test(NAME ck_graphs COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:ck_grap
 if(RECK2_LEAN)
     add_test(NAME ck_graphs_lean COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:ck_graphs> "-DOPTIONS=--lean;--check;--pair"
              -DTABLE=${DATA}/ck_graphs.txt -DEXPECTED=${DATA}/ck_graphs.expected -DRESULT=ck_graphs_lean.result
+             -P ${CMAKE_CURRENT_SOURCE_DIR}/compare.cmake)
+    add_test(NAME ck_graphs_kernels COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:ck_graphs> "-DOPTIONS=--lean;--kernels;--check"
+             -DTABLE=${DATA}/ck_graphs.txt -DEXPECTED=${DATA}/ck_graphs.expected -DRESULT=ck_graphs_kernels.result
              -P ${CMAKE_CURRENT_SOURCE_DIR}/compare.cmake)
 endif()

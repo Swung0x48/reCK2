@@ -45,6 +45,7 @@ bool Executor<Host>::run_body(std::size_t base) {
         std::uint64_t queued = f->queued;
         std::uint64_t active = f->active;
         std::uint32_t depth = f->depth;
+        std::uint64_t opened = 0;  // by the last call, if it was by a kernel
         const auto save = [&] {
             f->first = first;
             f->queued = queued;
@@ -55,26 +56,31 @@ bool Executor<Host>::run_body(std::size_t base) {
         // FindNextBehaviorsToExecute inserts (ck-scheduling.md 2.3).
         const auto queue = [&](std::uint8_t child) {
             std::uint32_t at = depth++;
-            if (!linked.body->flat)
+            if (!linked.flat)
                 for (; at > 0 && children[child].priority < children[f->queue[at - 1]].priority; --at)
                     f->queue[at] = f->queue[at - 1];
             f->queue[at] = child;
             queued |= child_bit(child);
         };
-        // The call of f->child is over: what it left of its own.
-        const auto returned = [&] {
-            const auto put = [n = f->child_number](std::uint64_t& word, bool on) {
-                word = (word & ~child_bit(n)) | std::uint64_t{on} << n;
-            };
-            const typename Linked::Child& c = children[f->child_number];
-            const std::uint32_t flags = host_.flags(*c.record);
+        // The call of f->child is over. What an ordinary one left of its own:
+        const auto put = [&](std::uint64_t& word, bool on) {
+            word = (word & ~child_bit(f->child_number)) | std::uint64_t{on} << f->child_number;
+        };
+        const auto read_flags = [&] {
+            const std::uint32_t flags = host_.flags(*children[f->child_number].record);
             put(active, (flags & bf::Active) != 0);
             put(f->waiting, (flags & bf::WaitsForMessage) != 0);
+        };
+        const auto after = [&] {
             f->child = {};
-            return code + c.segment;
+            return code + children[f->child_number].segment;
         };
 
-        const typename Linked::Instr* pc = f->child ? returned() : code + f->next;
+        const typename Linked::Instr* pc = code + f->next;
+        if (f->child) {
+            read_flags();
+            pc = after();
+        }
         for (bool in_frame = true; in_frame;) {
             const typename Linked::Instr& i = *pc++;
             switch (i.op) {
@@ -92,6 +98,12 @@ bool Executor<Host>::run_body(std::size_t base) {
                 fired[i.arc / 64] |= child_bit(i.arc % 64);
                 break;
             }
+            case BodyOp::Opened:
+                if ((opened & child_bit(i.bit)) == 0)
+                    pc = code + i.skip;
+                else
+                    fired[i.arc / 64] |= child_bit(i.arc % 64);
+                break;
             case BodyOp::Want:
                 switch_on(linked, active, i.bit, *static_cast<Io*>(i.at));
                 if (((first | queued) & child_bit(i.bit)) == 0)
@@ -119,7 +131,7 @@ bool Executor<Host>::run_body(std::size_t base) {
                 break;
             case BodyOp::Begin:
                 first = active;
-                if (!linked.body->flat)  // a priority may put one between them
+                if (!linked.flat)  // a priority may put one between them
                     for (; first != 0; first &= ~child_bit(f->queue[depth - 1])) {
                         f->queue[depth++] = static_cast<std::uint8_t>(63 - std::countl_zero(first));
                         queued |= child_bit(f->queue[depth - 1]);
@@ -163,32 +175,72 @@ bool Executor<Host>::run_body(std::size_t base) {
                         push(*f->instance, *child.graph, *child.record, false);
                         in_frame = false;
                     } else {
-                        pc = returned();  // it did nothing
+                        read_flags();  // it did nothing
+                        pc = after();
                     }
                     break;
                 }
                 if constexpr (Checked)
                     check_top();
-                call(child.block, *f->graph);
+                KernelResult result;
+                const bool ran = child.kernel && run_kernel(child.block, result);
+                if (!ran)
+                    call(child.block, *f->graph);
                 f = &frames_.back();  // the call may have moved it
-                if constexpr (Checked) {
+                if constexpr (Checked)
                     check_top();
-                    if (f->body) {
+                if (f->body) {
+                    if (ran) {
+                        put(active, result.again);
+                    } else {
+                        read_flags();
+                        if (child.kernel)
+                            result.opened = collect(linked, child);
+                    }
+                    if constexpr (Checked) {
+                        // After a kernel call no output of the child is on either.
                         check_rest(*f->instance, *f->linked,
-                                   {Rest::Start::Body, Rest::Marks::Any, f->active, f->waiting, false},
-                                   f->child_number);
+                                   {Rest::Start::Body, Rest::Marks::Any, active, f->waiting, false},
+                                   child.kernel ? None : number);
                         if (leave_here())
                             write_out(*f, late_.size());
                     }
                 }
-                if (!f->body)
+                if (!f->body) {
+                    leave_open(linked, child, result.opened);
                     return false;
-                pc = returned();
+                }
+                opened = result.opened;
+                pc = after();
                 break;
             }
             }
         }
     }
+}
+
+// Off the ports, as the test of an output takes them.
+template <typename Host>
+std::uint64_t Executor<Host>::collect(const Linked& linked, const typename Linked::Child& child) {
+    const typename Linked::Instr* const code = linked.code.data();
+    std::uint64_t opened = 0;
+    for (const auto* i = code + child.segment; i->op == BodyOp::Opened; i = code + i->skip) {
+        Io& io = *static_cast<Io*>(i->at);
+        if (host_.active(io)) {
+            host_.set_active(io, false);
+            opened |= child_bit(i->bit);
+        }
+    }
+    return opened;
+}
+
+// For the generic code, which looks at the ports.
+template <typename Host>
+void Executor<Host>::leave_open(const Linked& linked, const typename Linked::Child& child, std::uint64_t opened) {
+    const typename Linked::Instr* const code = linked.code.data();
+    for (const auto* i = code + child.segment; i->op == BodyOp::Opened; i = code + i->skip)
+        if ((opened & child_bit(i->bit)) != 0)
+            host_.set_active(*static_cast<Io*>(i->at), true);
 }
 
 // CheckBehaviorActivity (2.5), and where the graph stands now.

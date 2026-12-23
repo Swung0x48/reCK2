@@ -1588,3 +1588,40 @@ case called-block-switched-by-another
   links L1=0/0 L2=0/0 L3=0/0 L4=0/0
   manager O
   scene S
+case block-edits-itself-between-its-outputs
+ frame 1
+  run A[0] C[0]
+  flags S=atel A=ael B=l C=el
+  links L1=0/0t L2=0/0 L3=0/0t L4=1/1 L5=0/0
+  manager O
+  scene S
+ frame 2
+  run A[] C[0] B[0] A[0] B[0]
+  flags S=atel A=el B=el C=ael
+  on C.in0
+  links L1=0/0 L2=0/0t L3=0/0t L4=0/1t L5=0/0t
+  manager O
+  scene S
+ frame 3
+  run C[0]
+  flags S=tel A=l B=l C=el
+  links L1=0/0 L2=0/0 L3=0/0 L4=0/1 L5=0/0
+  manager O
+  scene
+ frame 4
+  flags S=tl A=l B=l C=l
+  links L1=0/0 L2=0/0 L3=0/0 L4=0/1 L5=0/0
+  manager O
+  scene
+case delay-of-a-destroyed-blocks-link
+ frame 1
+  run A[0]
+  flags S=atel A=ael B=l
+  links L1=0/0t L2=2/2
+  manager O
+  scene S
+ frame 2
+  flags S=tl B=l
+  links L1=0/0t L2=5/2
+  manager O
+  scene S

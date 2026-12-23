@@ -104,6 +104,7 @@ public:
 
     Block block(Behavior& b) { return {&b, interp_.function_of(b)}; }
     void call(const Block& b, const Behavior&) { interp_.execute_block(*b.behavior, *b.function); }
+    static bool run_kernel(const Block&, KernelResult&) { return false; }  // a recorded call opens the ports
     static void dropped(const Behavior&) {}
     bool enter(Behavior& graph) { return interp_.enter(graph); }
     struct Timing {};
@@ -150,6 +151,7 @@ public:
     void set_leave_every(std::uint64_t n) { driver_.set_leave_every(n); }  // Executor::set_leave_every
     const Counts& counts() const { return driver_.counts(); }
     const Generic& generic() const { return driver_.generic(); }
+    const Calls& calls() const { return driver_.calls(); }
     // The instance the graph has now, for reports; none: nullptr.
     const Instance<StoreHost>* instance(program::BehaviorId graph) const;
     std::uint64_t executes() const { return driver_.executes(); }

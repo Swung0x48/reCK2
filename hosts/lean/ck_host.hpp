@@ -7,17 +7,18 @@
 // context's behaviours, ports and links, the state is theirs, and whatever the
 // scheduler does not spell out is CKBehavior's own code.
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <optional>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include "CKAll.h"
 #include "CKGraphSteps.h"
 
+#include "reck2/blocks/view.hpp"
 #include "reck2/lean/cache.hpp"
 #include "reck2/lean/driver.hpp"
 #include "reck2/lean/source.hpp"
@@ -42,7 +43,7 @@ struct CKGraphAccess {
     // The graph as it is now. Destroying an object can leave its address in a
     // list or behind a link; what does not live is left out. look_anew():
     // the next question asks CK2 again what lives.
-    void look_anew() { living_.reset(); }
+    void look_anew() { living_.clear(); }
     static bool is_graph(Behavior& b) { return !(b.m_Flags & CKBEHAVIOR_USEFUNCTION) && b.m_GraphData; }
     static std::int32_t priority(Behavior& b) { return b.m_Priority; }
     reck2::lean::Source::Function function(Behavior& b);
@@ -109,6 +110,18 @@ struct CKGraphAccess {
         }
         manager_.m_CurrentBehavior = &graph;
     }
+    // The kernel is there while the block has a link (blocks::Links). Calling
+    // stays null: the kernel says nothing of what it does to its own block, and
+    // the body does not look at the block again, so whatever is said is news.
+    static bool run_kernel(Block b, reck2::lean::KernelResult& result) {
+        const CKBEHAVIORFCT kernel = b->m_BlockData->m_Kernel;
+        if (!kernel)
+            return false;
+        auto& block = static_cast<reck2::blocks::view::CKBehavior&>(*b);
+        block.Repay(1);
+        block.Run(reinterpret_cast<reck2::blocks::view::BlockFunction>(kernel), result);
+        return true;
+    }
     static void dropped(Behavior& graph) {
         if (CKScriptWatcher* const watcher = graph.GetScriptWatcher())
             watcher->Calling = nullptr;
@@ -155,9 +168,11 @@ private:
     // The address of a dead one may be an object of another class by now.
     template <typename T>
     bool lives(T* object) {
-        return object && living().contains(object) && T::Cast(object);
+        return object && std::binary_search(living().begin(), living().end(), object) && T::Cast(object);
     }
-    const std::unordered_set<const void*>& living();  // the behaviours, ports and links there are
+    // The behaviours, ports and links there are, by address. A plain list: an
+    // edit in a script throws it away, which has to cost nothing.
+    const std::vector<const void*>& living();
     template <typename T, typename List>
     std::vector<T*> living(List& list) {
         std::vector<T*> out;
@@ -169,7 +184,7 @@ private:
 
     CKContext& ck_;
     CKBehaviorManager& manager_;
-    std::optional<std::unordered_set<const void*>> living_;
+    std::vector<const void*> living_;  // empty: to be read again
     FunctionName name_;
     std::vector<CKBEHAVIORFCT> functions_;  // that nobody names; the number is the place + 1
 };

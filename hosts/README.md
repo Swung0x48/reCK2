@@ -13,7 +13,7 @@
 
 `ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0109` 和 `tas-studio/0007`、`ck2/0110` 和 `tas-studio/0008`、`ck2/0111` 和 `tas-studio/0009`、`ck2/0112` 和 `tas-studio/0010`、`ck2/0114` 和 `tas-studio/0011`、`ck2/0115` 和 `tas-studio/0013` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。`ck2/0108`、`0118` 和 `tas-studio/0012` 是一组，它们还要 `ck2/0114` 和 `tas-studio/0011`。`ck2/0113` 是 `0114` 的地基，`ck2/0104`、`0106`、`0116`、`0117` 各自独立。两边都按编号打，没有 `tas-studio/0006`。固定的库提交（`RECK2_COMMIT`）以最后打的 `tas-studio/0012` 为准。
 
-目录里的全部补丁一起打在一份干净的检出上验过（2026-12-23）：都能打上，编得出来，37 份参考在关、`age`、`draws`、`skip`、`none` 五种开法下，各带和不带 `--kernels`，都和没打补丁的引擎逐字节相同；`--kernels-check` 比对核函数的链接，0 处不同。`ck2/0115` 和 `tas-studio/0013` 起 `none` 只答应结果相同，这一对和 `ck2/0116` 加上以后又都这样验过一遍，`none` 的 37 份结果相同。`ck2/0118` 加上以后，全部补丁又这样验过一遍。Linux x64（GCC）上五种开法各 37 份也相同，那里没有单独跑过核函数。下面几样只在 SR01、HS01、HS12 三份上验，也都逐字节相同：`--lean` 在关、`age`、`age` 加 `--kernels` 下，CK2 的图解释器执行 0 次（Windows 和 Linux x64）；`--script-image check` 加 `--kernels`，每个 tick 都和 CK 的对象一致（单独开、再加 `age` 是在 `0118` 以前跑的）；快照的退回再放（`--script-image on` 加 `--kernels`）只在 SR01 上跑过。凸包目录、逐脚本计时、`--script-notify-stats` 只和较早的几组补丁一起验过，没有带着现在的全部补丁重跑。
+目录里的全部补丁一起打在一份干净的检出上验过（2026-12-23）：都能打上，编得出来，37 份参考在关、`age`、`draws`、`skip`、`none` 五种开法下，各带和不带 `--kernels`，都和没打补丁的引擎逐字节相同；`--kernels-check` 比对核函数的链接，0 处不同。`ck2/0115` 和 `tas-studio/0013` 起 `none` 只答应结果相同，这一对和 `ck2/0116` 加上以后又都这样验过一遍，`none` 的 37 份结果相同。`ck2/0118` 加上以后，全部补丁又这样验过一遍；它后来又改过（倒数的写者），图体又接上了核函数，那以后重验的见 [`script-step5.md`](../docs/measurements/script-step5.md)。Linux x64（GCC）上五种开法各 37 份也相同，那里没有单独跑过核函数。下面几样只在 SR01、HS01、HS12 三份上验，也都逐字节相同：`--lean` 在关、`age`、`age` 加 `--kernels` 下，CK2 的图解释器执行 0 次（Windows 和 Linux x64），和 `none` 加 `--kernels` 一起开时结果相同（Windows）；`--script-image check` 加 `--kernels`，每个 tick 都和 CK 的对象一致（单独开、再加 `age` 是在 `0118` 以前跑的）；快照的退回再放（`--script-image on` 加 `--kernels`）只在 SR01 上跑过。凸包目录、逐脚本计时、`--script-notify-stats` 只和较早的几组补丁一起验过，没有带着现在的全部补丁重跑。
 
 ## 构建
 
@@ -236,11 +236,12 @@ TT Set Dynamic Position 和 TT Extra 照原版的 x87 逐位算，原来全靠�
 
 - **开关：** 播放器的 `--lean`，只给批处理。不给就是关，和以前一样由 CK2 的图解释器走图；给了，这个 `CKContext` 里每个根脚本、每次嵌套的执行都跑 reCK2 编出来的精简码，平常是优化过的图体，CK2 的图解释器一次也不走。结果逐字节相同。不能按脚本混用。
 - **`--lean-check N`** 是测试用的：每 N 个机会（从外面来的每次执行开始时、每次块调用前后）把活的图重读一遍，和编译、链接时的比，不同就计数。规则见 [`lean-code.md`](../docs/spec/lean-code.md) §6。
-- **放完一遍时在标准错误里报**（`--ss-gate` 这类之后再恢复、再放的不在内）：精简码和 CK2 的解释器各执行了几张图；其中几次从头到尾在图体里，看了几次停在哪里，没有跑图体的各是什么原因；编了几份、在缓存里找到几份、花了多少，其中多少落在有输入的帧里；做了几个实例、什么时候做的、链接花了多少；收到几条通知。
+- **和 `--kernels` 一起开**，图体直接调核函数，不经 `CKBehavior::Execute`（[`lean-code.md`](../docs/spec/lean-code.md) §8.7）；单独开 `--lean`，块全部照常 `Execute`。
+- **放完一遍时在标准错误里报**（`--ss-gate` 这类之后再恢复、再放的不在内）：精简码和 CK2 的解释器各执行了几张图；块调用里几次按核函数、几次照常、其中几次是因为当时没有挂着链接；其中几次从头到尾在图体里，看了几次停在哪里，没有跑图体的各是什么原因；编了几份、在缓存里找到几份、花了多少，其中多少落在有输入的帧里；做了几个实例、什么时候做的、链接花了多少；收到几条通知。
 - **库怎么进引擎。** 编译器、缓存、执行器、驱动就是仓库里 `include/reck2/lean`、`src/lean` 的那一份，不改也不拷。`tas-studio/0011` 导出 `RECK2_COMMIT` 那个提交（见 0114），`tas-studio/0012` 把这个提交换成带着精简码宿主的；`ck2/0108` 在引擎的 CMake 里 `add_subdirectory` 它的 `hosts/lean`。改了库，先提交，再改 `RECK2_COMMIT`。
 - **`hosts/lean/` 只有 CK 才有的几样**（[`lean-code.md`](../docs/spec/lean-code.md) §12）：从活的图读出 `Source`；`CKGraphAccess`，指令在 CK 对象上是什么；`CkDriver`，接在 CK2 上，听 `Edited`、`Deleted`、`Restored`、`Read`，给每个实例的行为放一个看守。别的宿主照 `hosts/lean/CMakeLists.txt` 开头写的接，载入任何东西之前做一个 `CkDriver`，再把 context 的听者收到的每句话都转给它。
 - **0108 给 CK2 加了什么：**
-  - 新头文件 `CKGraphExecutor.h`：`Execute` 接在 `CKBehavior::Execute` 执行图的那个分支，不在管理器的循环里，所以 Call Script 和重新进入的执行也归它。每个 `CKContext` 一个指针。块自己仍由 `CKBehavior::Execute` 执行。
+  - 新头文件 `CKGraphExecutor.h`：`Execute` 接在 `CKBehavior::Execute` 执行图的那个分支，不在管理器的循环里，所以 Call Script 和重新进入的执行也归它。每个 `CKContext` 一个指针。块自己由 `CKBehavior::Execute` 执行，或由图体按核函数调用。
   - `struct CKGraphAccess`，`CKBehavior`、`CKBehaviorIO`、`CKBehaviorLink` 唯一新增的朋友，由执行的人定义。
   - 新头文件 `CKGraphSteps.h`：解释器里两边都要做的几段原样抽成内联函数：入延迟队列、走延迟队列、按优先级入栈、清栈、执行开头的登记、脚本停下时清场景里的标志。
   - `GetInterpretedGraphs`：CK2 的解释器执行过几张图。
@@ -253,7 +254,7 @@ TT Set Dynamic Position 和 TT Extra 照原版的 x87 逐位算，原来全靠�
 - **关着时的代价：** 每张图的执行多一次空指针判断和一次计数；在 285H 上整个脚本阶段多约 1% 到 2%，和噪声差不多大。
 - 头文件里 `CKContext` 又在末尾多了 16 字节，自己派生或分配它的代码要重新编译；别的类大小不变。
 
-量到的数和怎么证明的在 [`docs/measurements/script-step3b.md`](../docs/measurements/script-step3b.md)（通用精简码）和 [`script-step4.md`](../docs/measurements/script-step4.md)（图体）。
+量到的数和怎么证明的在 [`docs/measurements/script-step3b.md`](../docs/measurements/script-step3b.md)（通用精简码）、[`script-step4.md`](../docs/measurements/script-step4.md)（图体）和 [`script-step5.md`](../docs/measurements/script-step5.md)（图体直接调核函数）。
 
 ### 0110 script-notifications-arrays：数组变了形状，也先说一声
 
@@ -343,7 +344,7 @@ python hosts/tools/notify_census.py RUNS --script Gameplay_Ingame
 
 - 没有人写 `Calling` 时，除了下面两条，说话的地方只差一处：`Execute` 收掉 ACTIVE 之前多说一次。脚本的连续块和 `--script-notify-stats` 因此不受影响。装着图执行器（0108）时，图的 `Execute` 不说，由执行器自己决定。
 - 0108 的 `WalkDelayedLinks` 直接写 ACTIVE，只在终点不是这张图自己的子行为时，或者看守不是同一个时才说。所以 CK2 自己的解释器走延迟队列时，对图自己和它的子行为也不说了；图的 `Execute` 开头已经对这个脚本说过。
-- `CKBehaviorLink::GetActivationDelay` 改为对所有脚本说 `Read`，不再顺着链接的端口去找看守：积木块毁掉自己以后，CK2 还留着连在它上面的链接，端口已经不在了，原来那样会读到释放掉的内存（`ck_graphs` 的 `destroy-self`）。拷贝和存盘照旧顺着端口找，CK2 自己在那里也要读端口；改写倒数也照旧。
+- `CKBehaviorLink::GetActivationDelay` 改为对所有脚本说 `Read`，`SetActivationDelay`、`ResetActivationDelay` 改为发 `Edited`，都不再顺着链接的端口去找看守，`CKBehaviorLink::ScriptMoved` 因此拿掉了：积木块毁掉自己以后，CK2 还留着连在它上面的链接，端口已经不在了，原来那样会读到释放掉的内存（`ck_graphs` 的 `destroy-self`、`delay-of-a-destroyed-blocks-link`）。拷贝和存盘照旧顺着端口找，CK2 自己在那里也要读端口。这两个改倒数的函数引擎自己不调，只有宿主或积木块会，所以多摘一次实例不要紧。
 - 新增 `CKBehavior::ScriptAnswered`（受保护）、`CKBehaviorIO::ScriptAnswered`；没有看守时每处仍是一次空指针判断。规则在 [`lean-code.md`](../docs/spec/lean-code.md) §8.4、§12。
 
 ## 比较完整状态：`tools/state_diff.py`

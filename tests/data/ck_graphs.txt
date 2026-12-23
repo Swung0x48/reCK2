@@ -919,3 +919,29 @@ link L4 T>X 0
 before 1 | on T.in0
 before 2 | on T.in0
 frames 3
+
+# ---- What a kernel call hands over, and what becomes of it when its link goes
+
+# A edits itself after it has opened an output and before it opens another; B
+# then starts it once more in the same frame.
+case block-edits-itself-between-its-outputs
+script S
+block A S outs=3 | @1 out 2; @1 again; @2 out 2; @2 prio A 1; @2 out 0; @3 out 1; @3 out 0; @4 out 1; @4 again; @5 out 0
+block B S | @1 out 0
+block C S
+link L1 S>A 0
+link L2 A.0>B 0
+link L3 A.2>C 0
+link L4 A.1>C 1
+link L5 B>A 0
+frames 4
+
+# The countdown of a link whose block is destroyed: CK2 keeps the link, and its end in the block.
+case delay-of-a-destroyed-blocks-link
+script S
+block A S | again
+block B S
+link L1 S>A 0
+link L2 A>B 2
+before 2 | deactivate S; destroy A; reuse; delay L2 5
+frames 2

@@ -69,6 +69,7 @@ struct World {
     std::function<void(int frame)> before_frame;
     int runs = 0;  // for kernels that act once
     PrototypeId toy = m.add_prototype(ToyGuid, 1);
+    PrototypeId event = m.add_prototype({0x1f0b52bf, 0x4c3342dd}, 0x00020000);
     BehaviorId script;
     std::uint32_t next_host = 1;
 
@@ -95,6 +96,14 @@ struct World {
             log.push_back(name);
             return body(c);
         });
+        return b;
+    }
+    // Such a block of a kind that a body calls by its kernel (Streaming Event,
+    // by a function its row lists). The kernel stays what it is.
+    BehaviorId kernel_block(BehaviorId graph, const std::string& name, std::int32_t priority, int outs, Body body) {
+        const BehaviorId b = block(graph, name, priority, outs, std::move(body));
+        m.behavior_mut(b)->prototype = event;
+        kernels.name_host(m.behavior(b)->function.host, "StreamingEventV1");
         return b;
     }
     // A sub-graph with one input and one output.
@@ -131,6 +140,7 @@ using Build = std::function<void(World&)>;
 
 struct Ran : Counts {
     reck2::lean::Generic generic;
+    reck2::lean::Calls calls;
 };
 
 // Gives the lean run's counts.
@@ -165,7 +175,7 @@ Ran compare(reck2::test::Suite& t, const Build& build, int frames) {
         RECK2_CHECK(t, reference.reference.executes() == w->lean->executes() && w->reference.executes() == 0);
         RECK2_CHECK(t, w->lean->counts().disagreements == 0);
     }
-    return {lean.lean->counts(), lean.lean->generic()};
+    return {lean.lean->counts(), lean.lean->generic(), lean.lean->calls()};
 }
 
 // Runs every frame it is active in, and fires its output.
@@ -230,7 +240,9 @@ void random_program(World& w, std::uint32_t seed) {
         for (std::size_t n = 2 + below(4); n > 0; --n) {
             const std::int32_t priority = flat ? 0 : static_cast<std::int32_t>(below(3));
             const bool graph = depth < 2 && below(4) == 0;
-            const BehaviorId b = graph ? w.graph(g, "G") : w.block(g, "B" + std::to_string(w.next_host), priority, 2, kernel);
+            const auto block = below(2) == 0 ? &World::block : &World::kernel_block;
+            const BehaviorId b =
+                graph ? w.graph(g, "G") : (w.*block)(g, "B" + std::to_string(w.next_host), priority, 2, kernel);
             if (graph)
                 fill(b, depth + 1);
             else
@@ -978,6 +990,37 @@ int main() {
                   RECK2_CHECK(t, c.generic.written_out == 1 && c.generic.looks == 1);
               });
 
+    suite.run("a kernel call: its outputs from the lowest up, whatever order they opened in, each with all its links; "
+              "left open for the generic code when the body ends in it",
+              [](reck2::test::Suite& t) {
+                  const Ran c = compare(
+                      t,
+                      [](World& w) {
+                          const BehaviorId far = w.block(w.script, "Far", 0, 0, pass);
+                          const BehaviorId a = w.kernel_block(w.script, "A", 0, 4, [&w, far](BlockContext& ctx) {
+                              const bool again = poll(ctx) == block_result::ActivateNextFrame && ++w.runs != 4;
+                              ctx.activate_output(3);
+                              ctx.activate_output(1);
+                              ctx.activate_output(0, w.runs % 2 == 0);
+                              if (w.runs == 3)
+                                  w.store.modify_flags(far, bf::Active, 0);
+                              return again ? block_result::ActivateNextFrame : block_result::Ok;
+                          });
+                          const auto out = [&w, a](std::size_t n) { return w.m.behavior(a)->outputs[n]; };
+                          const BehaviorId b = w.block(w.script, "B", 0, 0, pass);
+                          const BehaviorId d = w.kernel_block(w.script, "D", 0, 1, pass);
+                          w.link(w.script, w.in(w.script), w.in(a));
+                          w.link(w.script, out(0), w.in(b));
+                          w.link(w.script, out(1), w.in(d), 1);
+                          w.link(w.script, out(1), w.in(b));
+                          w.link(w.script, out(3), w.in(d));  // output 2 has no link
+                          w.link(w.script, out(3), w.in(b), 2);
+                      },
+                      7);
+                  RECK2_CHECK(t, c.generic.written_out == 1 && c.calls.kernels == 0 && c.calls.without != 0 &&
+                                     c.calls.without < c.calls.ordinary);
+              });
+
     suite.run("a delay of 1 before and behind one of 3 in one frame, in a sub-graph whose parent goes on firing",
               [](reck2::test::Suite& t) {
                   compare(
@@ -1515,6 +1558,44 @@ int main() {
                   const Function unnamed{{}, 0, {}, 9};
                   RECK2_CHECK(t, installed(7) == listed && installed(8) == other && installed(9) == unnamed);
               });
+
+    suite.run("which blocks a body calls by their kernel", [](reck2::test::Suite& t) {
+        struct Case {
+            const char* name;
+            Guid prototype;
+            std::uint32_t version;
+            int outs;
+            const char* function;  // null: the prototype's
+            bool kernel;
+        };
+        const Case cases[] = {
+            {"Test", {0x17d66d26, 0x726b7dec}, 0x00010000, 2, nullptr, true},
+            {"Test, 64 outputs", {0x17d66d26, 0x726b7dec}, 0x00010000, 64, nullptr, true},
+            {"Test, 65 outputs", {0x17d66d26, 0x726b7dec}, 0x00010000, 65, nullptr, false},
+            {"Test, a version without a row", {0x17d66d26, 0x726b7dec}, 0x00020000, 2, nullptr, false},
+            {"Test, a host's function", {0x17d66d26, 0x726b7dec}, 0x00010000, 2, "Another", false},
+            {"Interpolator, a function its row lists", {0x35503950, 0x2dde7a65}, 0x00010000, 1, "InterpolatorInt", true},
+            {"2D Text, no kernel", {0x055b29fe, 0x662d5ca0}, 0x00020000, 1, nullptr, false},
+            {"Wait Message, its output is opened from outside", {0x4587ffee, 0x4587ffdd}, 0x00010000, 1, nullptr, false},
+            {"TT Extra, it switches other scripts", {0x36106bd9, 0x51813906}, 0x00010000, 3, nullptr, false},
+        };
+        for (const Case& c : cases) {
+            World w;
+            const BehaviorId b = w.block(w.script, "B", 0, c.outs, pass);
+            const PrototypeId prototype = w.m.add_prototype(c.prototype, c.version);
+            w.m.behavior_mut(b)->prototype = prototype;
+            if (c.function)
+                w.kernels.name_host(w.m.behavior(b)->function.host, c.function);
+            else
+                w.m.behavior_mut(b)->function = Kernel{prototype, 0};
+            w.lean.emplace(w.interp, w.cache);
+            w.store.add_script(w.m, w.script);
+            w.interp.prepare();
+            const auto* const made = w.lean->instance(w.script);
+            if (!RECK2_CHECK(t, made && made->compiled->code.bodies[0].children[0].kernel == c.kernel))
+                std::printf("  %s\n", c.name);
+        }
+    });
 
     // The read side of the signatures: a call reaching an operation of the
     // operation table is opaque, whatever its row; so is an Op whose operation
