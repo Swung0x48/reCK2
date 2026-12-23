@@ -6,12 +6,15 @@
 |---|---|---|
 | `ck2/` | 对 CK2（和少数积木块）的补丁，路径从 BallanceMMO 的根目录算起 | BallanceMMO `275831ae`（Ballanced `899db89`、CK2 `a821135`、CKBuildingBlocks `15ffead`），连同 BallanceTASStudio 自己的补丁 |
 | `tas-studio/` | 对无头 TAS 播放器的补丁（`engine/host`） | BallanceTASStudio `6cca9be`（v1.12.2） |
+| `image/` | 脚本状态的连续块里认识 CK 的那一半（源文件，和引擎一起编译） | 连同 `src/image/`、`include/reck2/image/` 的两个文件拷进 `engine/host/` |
 | `unwatched/` | 换进去的空块（源文件，和引擎一起编译），以及它们允许改动的状态清单 | 拷进 `engine/host/` |
 | `tools/` | 读量出来的结果，比较完整状态 | — |
 
-`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。播放器补丁按编号打。
+`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0111` 和 `tas-studio/0009` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。播放器补丁按编号打。
 
 全部补丁（`ck2/0101`–`0107`、`tas-studio/0001`–`0005`）一起打在一份干净的检出上验过一次（2026-12-22）：都能打上，编得出来，37 份参考在关、`age`、`none`、`age` 加空的和满的凸包目录、`age` 加逐脚本计时这六种开法下，都和没打补丁的引擎逐字节相同。
+
+`ck2/0111`、`tas-studio/0009` 后加（2026-12-23），连同上面那些从补丁文件重新编过一次：开关关着，37 份参考和没打补丁的引擎逐字节相同；开着的检查见 [`docs/measurements/script-image.md`](../docs/measurements/script-image.md)。
 
 ## 构建
 
@@ -21,6 +24,7 @@
 cp RECK2/hosts/ck2/*.diff engine/patches/common/          # 编号从 0101 起，排在它自己的补丁后面
 git apply RECK2/hosts/tas-studio/*.diff
 cp RECK2/hosts/unwatched/*.h RECK2/hosts/unwatched/*.cpp engine/host/
+cp RECK2/hosts/image/* RECK2/src/image/script_image.cpp RECK2/include/reck2/image/script_image.hpp engine/host/
 python engine/build/build_engine.py --flavour x64soft --out OUT
 ```
 
@@ -147,6 +151,21 @@ TT Set Dynamic Position 和 TT Extra 照原版的 x87 逐位算，原来全靠�
 `CKObject`、端口、线和参数的大小不变；`CKBehavior`、`CKContext` 在 64 位下各大 8 字节，自己派生或分配它们的代码要重新编译。
 
 **管不到的：** 已经照旧头文件编译好的代码。上面这些函数内联在它里面，直接写成员的也照样能写，都不会说话。积木块里缓存下来的可写指针不在此列：参数的值怎么写都不发消息，编译好的代码每次从原处读。
+
+### 0111 script-image：参数的值谁写过，也说一声
+
+脚本状态的连续块（设计见 [`docs/impl/script-image.md`](../docs/impl/script-image.md)）要知道每个存着的值被谁写过。0105 只管图、接线和停在哪，这个补丁补上值，叠在 0105 上面，没人听时每处多一次空指针判断。
+
+- **`CKScriptListener` 多两条消息**，都有空的缺省实现，已有的听者不用改：`Written`（`SetValue`、`CopyValue`、`SetStringValue` 之前）、`Lent`（`GetWriteDataPtr` 把地址交出去）。对每个参数都说，不只对脚本里的。
+- **三处改得更准**，对按根脚本听的人没有区别，都是同一个根：
+  - `CKBehavior::Reset` 停用子行为时，对子行为自己说，不只对外层的图说；
+  - `CKBehaviorLink::ScriptMoved` 也对装着这条线的图说：线的延迟和标记算图的；
+  - `CheckIOsActivation` 替没跑过的行为关掉输出端口时先说。这一处 0105 漏了：Wait Message 的输出由消息管理器打开，下一帧才关。
+- **别的：** `CKScriptImageAccess` 在四个类里是友元；`BallanceMMOServer/CMakeLists.txt` 多编四个文件、多一个包含目录。
+- **宿主那一半（`tas-studio/0009`）：** 播放器的 `--script-image`，只用于 `--batch` 和源码版物理，不给就是关，什么都不建。
+  - `on`：快照里脚本那部分（行为、线、普通参数值）从连续块取、往连续块比着写回；其余照旧。开着和关着存的状态互相拒绝，`state_diff.py` 只会读关着的。
+  - `check`：同 `on`，另外每个 tick 用播放器原来的代码把脚本状态从 CK 的对象全部重读一遍，和连续块比，第一处不同就停，报出对象和它的上级。
+  - `time`：同 `on`，另外每个 tick 用两种办法各存、比、退一次，写到 `OUT/script_image.txt`。
 
 ## 比较完整状态：`tools/state_diff.py`
 

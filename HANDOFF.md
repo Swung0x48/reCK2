@@ -47,6 +47,7 @@
 | N1 核心库、参照解释器（旧称第 0 层） | 做完，以后只在测试里用 | [`n1-core.md`](docs/impl/n1-core.md) |
 | N1 CK API 的把手层，19 种积木块真跑 | 做完 | [`n1-handles.md`](docs/impl/n1-handles.md) |
 | **现在做的：脚本部分追平 ballance-tas** | 第 1 步（空块）和第 1b 步（加分球记住旋转矩阵）做完；第 6 步里的 x87 指令提前做完，默认开（[`script-x87-kernels.md`](docs/measurements/script-x87-kernels.md)）；第 2 步（手写 Gameplay_Ingame 的帧）做完，结论是照计划走，它是实验，默认关，源码只在本机；第 3 步的第一部分（轨迹重放里编译和执行分开、只跑精简码、运行时没有检查）做完，数在 [`script-step3a.md`](docs/measurements/script-step3a.md)；第 9 步（凸包存盘，第二次载入省约 80 毫秒，给了目录才开）做完，数在 [`script-step9.md`](docs/measurements/script-step9.md)；下一步是第 3 步的引擎部分，其余是计划 | [`script-goal.md`](docs/impl/script-goal.md)；生成器要照着做的帧 [`compiled-frame.md`](docs/impl/compiled-frame.md) |
+| 脚本状态的保存、恢复、比较（`script-goal.md` 第 7 步） | 第一版做完，配 CK 自己的解释器，播放器里默认关：存 25–31 微秒（原来 1.07–1.31 毫秒），退一个 tick 47–61 微秒，比 8–11 微秒。没有的：世界行、只退选定的根脚本、BallanceMMO 的接入、和编译代码接起来 | [`script-image.md`](docs/impl/script-image.md)，数在 [`measurements/script-image.md`](docs/measurements/script-image.md) |
 | doyaGu 已有什么、怎么用 | 查完（只读代码） | [`upstream.md`](docs/impl/upstream.md) |
 | N2 世界状态 | W1、W3–W7 做完，只有手写测试；W0、W2、W8–W15 没做 | [`n2-world.md`](docs/impl/n2-world.md) |
 | N3 精简码（旧称第 1 层） | 现在的规则在 [`lean-code.md`](docs/spec/lean-code.md)：编译器、缓存、链接、执行器、驱动分开，全部图只跑通用精简码。C4–C7 的路径已从代码里拿掉，第 5 步重做 | [`n3-compile.md`](docs/impl/n3-compile.md)（记录） |
