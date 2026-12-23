@@ -420,7 +420,7 @@ index 0000000..7481148
 +    std::unique_ptr<counter> counter_;
 +};
 diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
-index 404f67f..e5962e0 100644
+index 0a7bf1e..21c1dcd 100644
 --- a/engine/host/studio_host.cpp
 +++ b/engine/host/studio_host.cpp
 @@ -22,6 +22,7 @@
@@ -431,7 +431,7 @@ index 404f67f..e5962e0 100644
  #include "unwatched_blocks.h"
  #include "headless_engine.hpp"
  #include "crash_report.hpp"
-@@ -2429,6 +2430,8 @@ int run_batch(const studio_host_args &a) {
+@@ -2431,6 +2432,8 @@ int run_batch(const studio_host_args &a) {
      const uint32_t flags = BTS_RUN_STOP_AT_FINISH | (a.stop_at_gameover ? BTS_RUN_STOP_AT_GAMEOVER : 0u);
      std::optional<activity_log> activity;
      if (a.activity_log) activity.emplace(out / "activity.txt");
@@ -440,7 +440,7 @@ index 404f67f..e5962e0 100644
      const CKScriptProfile level_load = host.take_script_profile();   // the hidden ticks before frame 0
      const auto t0 = std::chrono::steady_clock::now();
      const run_result r = run(
-@@ -2440,6 +2443,7 @@ int run_batch(const studio_host_args &a) {
+@@ -2442,6 +2445,7 @@ int run_batch(const studio_host_args &a) {
              if (!a.ss_cold_import.empty() && host.states() && !host.states()->frames().empty()) return 0;
  #endif
              in = frames[static_cast<size_t>(f)];
@@ -448,7 +448,7 @@ index 404f67f..e5962e0 100644
              return 1;
          },
          [&](const bts_trace_record &rec) {
-@@ -2463,6 +2467,7 @@ int run_batch(const studio_host_args &a) {
+@@ -2465,6 +2469,7 @@ int run_batch(const studio_host_args &a) {
      if (const int left = unwatched::missed(host.context())) log("--unwatched: %d blocks were not replaced", left);
      if (const PhysicsHullStore *h = host.hull_store())
          log("--hull-store: %d hulls taken, %d kept, %d files not usable", h->m_Taken, h->m_Kept, h->m_Refused);
@@ -456,7 +456,7 @@ index 404f67f..e5962e0 100644
      if (!a.script_profile.empty()) {
          std::string json = "{\n";
          append_script_times(json, "hidden_ticks", level_load);
-@@ -3091,6 +3096,7 @@ std::vector<char *> studio_host_take_options(int argc, char **argv, studio_host_
+@@ -3093,6 +3098,7 @@ std::vector<char *> studio_host_take_options(int argc, char **argv, studio_host_
          else if (arg == "--script-profile" && has_value) host.script_profile = argv[++i];
          else if (arg == "--unwatched" && has_value) host.unwatched = argv[++i];
          else if (arg == "--activity-log") host.activity_log = true;
@@ -464,7 +464,7 @@ index 404f67f..e5962e0 100644
          else if (arg == "--hull-store" && has_value)   // absolute before the load: the engine changes into <root>/Bin
              host.hull_store = std::filesystem::absolute(studio_ipc::utf8_path(studio_ipc::native_to_utf8(argv[++i])));
          else if (arg == "--map" && has_value) host.map = studio_ipc::native_to_utf8(argv[++i]);
-@@ -3157,6 +3163,9 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3159,6 +3165,9 @@ int studio_host_main(const studio_host_args &args) {
      else if (!host.unwatched.empty() && !host.batch) log("--unwatched is a batch option");
      else if (host.unwatched == "none" && host.orig_random) log("--unwatched none: not with --tas-orig-random");
      else if (host.activity_log && !host.batch) log("--activity-log is a batch option");
@@ -475,20 +475,20 @@ index 404f67f..e5962e0 100644
      else if (host.root.empty()) log("--root GAME is required");
      else if (!host.physics.empty() && host.physics != "source" && (host.physics != "2002" || !kHas2002))
 diff --git a/engine/host/studio_host.h b/engine/host/studio_host.h
-index 5eff5fa..fc49392 100644
+index 686fe20..829d3d3 100644
 --- a/engine/host/studio_host.h
 +++ b/engine/host/studio_host.h
-@@ -69,6 +69,8 @@
- //                         (unwatched_blocks.h). age: particles keep their random draws; none: no particles either, not
- //                         with --tas-orig-random, whose scripts share the random numbers
+@@ -70,6 +70,8 @@
+ //                         particle only its life is kept; none: no particles either, not with --tas-orig-random, whose
+ //                         scripts share the random numbers
  //   --activity-log        batch only: write OUT/activity.txt, which objects' scripts run, in what order, tick by tick
 +//   --script-notify-stats batch only: write OUT/script_notify.json, what CK2 told about every root script while the
 +//                         frames were played (script_notify_stats.h). It changes no result
  //   --hull-store DIR      keep the level's collision hulls in DIR (made if missing), so the next load of the level reads
  //                         them instead of computing them (PhysicsHullStore.h). It changes no result; engines may share
  //                         DIR, and it can be emptied whenever none runs. Not with the 2002 physics, which computes its own
-@@ -134,6 +136,7 @@ struct studio_host_args {
-     std::string unwatched;      // --unwatched age|none
+@@ -135,6 +137,7 @@ struct studio_host_args {
+     std::string unwatched;      // --unwatched age|draws|none
      std::filesystem::path hull_store;   // --hull-store DIR, absolute
      bool activity_log = false;  // --activity-log
 +    bool script_notify_stats = false;   // --script-notify-stats

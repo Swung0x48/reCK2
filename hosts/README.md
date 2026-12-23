@@ -9,9 +9,9 @@
 | `unwatched/` | 换进去的空块（源文件，和引擎一起编译），以及它们允许改动的状态清单 | 拷进 `engine/host/` |
 | `tools/` | 读量出来的结果，比较完整状态 | — |
 
-`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0110` 和 `tas-studio/0008` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。播放器补丁按编号打。
+`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0109` 和 `tas-studio/0007`、`ck2/0110` 和 `tas-studio/0008` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。播放器补丁按编号打。
 
-全部补丁（`ck2/0101`–`0107`、`tas-studio/0001`–`0005`）一起打在一份干净的检出上验过一次（2026-12-22）：都能打上，编得出来，37 份参考在关、`age`、`none`、`age` 加空的和满的凸包目录、`age` 加逐脚本计时这六种开法下，都和没打补丁的引擎逐字节相同。0106 换成现在的 C++ 以后，六种开法又都验了一次，结果一样。后来加上 `ck2/0110` 和 `tas-studio/0008` 又这样验过关、`age`、`none`，和前两种再加 `--script-notify-stats`，也都相同。
+全部补丁（`ck2/0101`–`0107`、`tas-studio/0001`–`0005`）一起打在一份干净的检出上验过一次（2026-12-22）：都能打上，编得出来，37 份参考在关、`age`、`none`、`age` 加空的和满的凸包目录、`age` 加逐脚本计时这六种开法下，都和没打补丁的引擎逐字节相同。0106 换成现在的 C++ 以后，六种开法又都验了一次，结果一样。后来加上 `ck2/0110` 和 `tas-studio/0008` 又这样验过关、`age`、`none`，和前两种再加 `--script-notify-stats`，也都相同。加上 `ck2/0109` 和 `tas-studio/0007` 以后又验过一次，在关、`age`、`draws`、`none` 四种开法下仍然逐字节相同；没有和 `ck2/0108`、`0110`、`0111`、`0113`、改成 C++ 的 `0106`、`tas-studio/0006`、`0008`、`0009` 一起试过。
 
 ## 构建
 
@@ -77,15 +77,15 @@ python hosts/tools/compare_scripts.py RUNS x --rows 30      # 实际和统一口
 
 ### 0103 unwatched：没人看、没人听
 
-- **开关：** 播放器的 `--unwatched age` 或 `--unwatched none`（只用于 `--batch`）。不给就是关，一个积木块也不换，参考 TAS 的输出和没打补丁的引擎逐字节相同。
+- **开关：** 播放器的 `--unwatched age`、`draws`（0109 起）或 `none`（只用于 `--batch`）。不给就是关，一个积木块也不换，参考 TAS 的输出和没打补丁的引擎逐字节相同。
 - **做法：** 脚本一个不少地照跑，只把“只画画、只出声”的积木块换成什么都不做的替身：端口、输出、在哪一帧输出、在哪一帧结束都照旧。没有目标或对象时也一样，只是不返回原来的错误码；CK2 只看返回值里“下一帧还要不要跑”那一位。用 CK 自己的 `CKBehavior::SetFunction` 换，不改 CK2；在一个管理器的 `PostLoad` 里做，那时所有积木块的载入回调都跑完了，以后再载入的文件也会经过这里，拷贝出来的积木块带着替身。
 - **一张表：** [`unwatched/unwatched_blocks.cpp`](unwatched/unwatched_blocks.cpp) 的 `kTable`，每个积木块一行；玩法也用到的块写明只在哪几个脚本里换。端口行为和 Virtools 自己的 `Nop` 一样的，直接用 `Nop` 注册的函数；其余三个替身：
   - `nop_on_target`：没有目标时照原版什么都不做、输入也留着，有目标时同 `Nop`。
   - `work_when_triggered`：有输入的那一帧交给原来的函数（输出、第一次要建的对象都在那一帧），中间的帧只表示“还在跑”。原版会自己停下的情形（没有目标、对象没了、脚本停用后天空的实体没了）也交给原来的函数。天空的实体从 BallanceTASStudio 补丁 `0009` 的 `BtsSkyGet` 查。
   - `no_particles`：粒子块开着就一直开着，一关就结束，没有粒子。
-- **粒子两档：**
+- **粒子三档**（中间一档 `draws` 在 0109）：
   - `age`：粒子块照跑，取随机数、出生、寿命、结束的那一帧都和原版一样，只是粒子不动、不变色（`ParticleManager::SetUnseen`）。
-  - `none`：一颗粒子也没有，不取随机数。**TAS 宿主用这一档**：三个爆炸脚本的随机数是宿主自己的，球不受影响。加了 `--tas-orig-random` 时它们和粒子共用随机数，播放器拒绝 `none`，用 `age`。
+  - `none`：一颗粒子也没有，不取随机数。**TAS 宿主用这一档**：三个爆炸脚本的随机数是宿主自己的，球不受影响。加了 `--tas-orig-random` 时它们和粒子共用随机数，播放器拒绝 `none`，用 `age` 或 `draws`。
 - **宿主自己的块：** `ParticleManager` 认粒子块改看原型的函数，不看当前的函数，快照才认得出换了替身的粒子块。
 - **快照：** 同一档之间照常存、退。别的档存的状态，引擎当成别的引擎的状态拒绝，什么都不动。
 
@@ -140,6 +140,18 @@ TT Set Dynamic Position 和 TT Extra 照原版的 x87 逐位算，原来全靠�
 - **状态在哪：** 目录和三个计数在宿主的一个 `PhysicsHullStore` 里，物理管理器只拿着指针；没有全局变量。运行结束时在标准错误里报取了几个、存了几个、几个不能用。
 
 量到的数和怎么证明的在 [`docs/measurements/script-step9.md`](../docs/measurements/script-step9.md)。
+
+### 0109 particle-draws：粒子只留下取随机数和结束的那一帧
+
+- **开关：** 播放器的 `--unwatched draws`（`tas-studio/0007`）。介于 `age` 和 `none` 之间：别的积木块照 `age` 换；粒子块取的随机数、次序、输出和结束的那一帧都和 `age` 一样，但不再有粒子，每个粒子只记还剩多少寿命。**不是默认**，要满足什么才能当默认写在 [`docs/measurements/script-particles.md`](../docs/measurements/script-particles.md) 末尾。
+- **没有重写粒子系统。** 块还是原来的函数，发射间隔、一批几个、什么时候结束都走原来的代码；只在发射器里两处换掉：出生时按原来的次序取同样多的数，只用其中决定寿命的那一个（`DrawBirths`）；每帧只减寿命（`AgeLives`）。要取几个的规格在上面那份文件里。
+- **每个发射器自己定**（`ParticleEmitter::m_PlaceDraws`，读设置时定）：只有 Ballance 用到的四种，而且没有偏转器、没有相互作用器；其余照 `age`。加一种，就在 `DrawsToPlace` 里加一行：位置和方向一共取几个。
+- **少读输入：** 只读决定个数和寿命的那几个。块被打开时看一次，有输入接着参数运算就照旧全读，因为运算可能自己取随机数。**块开着的时候再改图接上一个运算，要到下次打开才看得到。** Ballance 的脚本不这样做。
+- **运行中改设置：** 加上或去掉偏转器、相互作用器，使发射器在这一档和 `age` 之间换了一边时，它从空的重新开始；`age` 里粒子还在。Ballance 的脚本也不这样做。
+- **快照：** 发射器的对象照旧，粒子那块内存换成一串寿命；原来写格子数的地方写 −2 减格子数，格子数不同的状态照样拒绝。`age` 的状态和 `draws` 的互相拒绝。
+- **状态在哪：** 开关在每个 `CKContext` 一个的 `ParticleManager` 里（`SetUnseen` 的第二个参数，载入之前设），其余在发射器里。没有全局变量。
+- **改了哪些文件：** 只有粒子系统自己的 `GeneralParticleSystem.cpp`、`ParticleEmitter.cpp/.h`、`ParticleManager.cpp/.h`，和播放器的 `studio_host.cpp/.h`；仓库里另改了 `unwatched/unwatched_blocks.cpp/.h`、`unwatched/state_exceptions.txt`（发射器大了 8 字节，空隙换了位置）和 `tools/state_diff.py`。
+- **比较状态：** `state_diff.py` 给每个发射器多比一项 `lives`，全部寿命排好序；两档都有，所以粒子没了仍然逐个比到。清单是 `state_exceptions.txt` 再加 `state_exceptions_draws.txt`。
 
 ### 0105 script-notifications：谁要改脚本，谁先说一声
 
@@ -216,7 +228,7 @@ python hosts/tools/state_diff.py A C --again B --except hosts/unwatched/state_ex
 ```
 
 - 导出的目录要先建好。`--ss-export` 总会另写 `names.txt` 和 `first_picture.bin`，不导出时没有代价。`names.txt` 按状态记名字，因为重开或退出后编号会给别的对象用。A、B 是同一个引擎、同样参数的两次运行：它们之间就不同的地方（没写过的内存）不算数。
-- 清单以外有任何一处不同就列出来，返回 1。清单每行写明字段、对象、理由；`none` 再加上 `state_exceptions_no_particles.txt`。
+- 清单以外有任何一处不同就列出来，返回 1。清单每行写明字段、对象、理由；`draws` 再加上 `state_exceptions_draws.txt`，`none` 再加上 `state_exceptions_no_particles.txt`。
 - 活动对象表另比两边都有的对象的先后次序，它就是脚本执行的次序。
 
 隔一段时间存的状态看不到只跑了两帧的对象，所以每个 tick 的活动次序另外比；`none` 要把粒子对象除外：

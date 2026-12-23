@@ -101,7 +101,7 @@ const row kTable[] = {
     {CKGUID(0x7f0517c2, 0x52cc76bb), work_when_triggered<shadow>, {}},   // TT Simple Shadow: On makes a material
     {CKGUID(0x36691920, 0x3b261630), work_when_triggered<sky>, {}},      // TT Sky: On makes a mesh and an entity
 
-    // Particles, only with PARTICLES_NONE: with PARTICLES_AGE the blocks stay the original's and the particle manager
+    // Particles, only with PARTICLES_NONE: with the other two the blocks stay the original's and the particle manager
     // lets the particles age unseen. When the last particle is dead the block ends; that frame hangs on the draws.
     {POINTSYSTEM_GUID, no_particles, {}},
     {PLANARSYSTEM_GUID, no_particles, {}},
@@ -144,7 +144,7 @@ private:
         const CKGUID guid = block->GetPrototypeGuid();
         for (const row &r : kTable) {
             if (guid != r.block || (r.scripts[0] && !in_script(block, r))) continue;
-            if (r.stand_in == no_particles && mode_ == PARTICLES_AGE) continue;
+            if (r.stand_in == no_particles && mode_ != PARTICLES_NONE) continue;
             return r.stand_in ? r.stand_in : CKGetPrototypeFromGuid(kNop)->GetFunction();
         }
         return nullptr;
@@ -166,7 +166,7 @@ manager *of(CKContext *context) { return static_cast<manager *>(context->GetMana
 
 void install(CKContext *context, particles mode) {
     if (of(context)) return;
-    ParticleManager::GetManager(context)->SetUnseen(TRUE);
+    ParticleManager::GetManager(context)->SetUnseen(TRUE, mode == PARTICLES_DRAWS);
     new manager(context, mode);   // the context's from here on
 }
 

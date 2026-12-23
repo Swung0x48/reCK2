@@ -1,0 +1,8 @@
+# What `--unwatched draws` changes besides the places of state_exceptions.txt: of a particle only what is left of its
+# life is kept. Compared all the same: the lives of every emitter (`lives`, in order of size), the times it has saved up,
+# and the random state.
+
+particles\.(alive|free|impacts)  \(Particle Systems\)  no pool of particles
+particles\.emitter \+328  \(Particle Systems\)  that this emitter keeps only the lives (m_PlaceDraws, m_FewInputs)
+particles\.emitter \+(336|340|344)  TT_TimedependentPointParticlesystem  where it was at the last birth
+particles\.emitter \+12  \(Particle Systems\)  the texture, an input that is no longer read

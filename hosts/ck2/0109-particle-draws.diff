@@ -1,0 +1,362 @@
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/GeneralParticleSystem.cpp b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/GeneralParticleSystem.cpp
+index ac0322e..a1ade5c 100644
+--- a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/GeneralParticleSystem.cpp
++++ b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/GeneralParticleSystem.cpp
+@@ -126,6 +126,17 @@ void ShowParticles(CKBehavior *beh, CKBOOL show)
+     }
+ }
+ 
++static CKBOOL HasComputedInput(CKBehavior *beh)
++{
++    for (int i = 0; i < beh->GetInputParameterCount(); ++i)
++    {
++        CKParameter *source = beh->GetInputParameter(i)->GetRealSource();
++        if (source && source->GetOwner() && source->GetOwner()->GetClassID() == CKCID_PARAMETEROPERATION)
++            return TRUE;
++    }
++    return FALSE;
++}
++
+ int GeneralParticleSystem(const CKBehaviorContext &behcontext)
+ {
+     CKBehavior *beh = behcontext.Behavior;
+@@ -193,6 +204,7 @@ int GeneralParticleSystem(const CKBehaviorContext &behcontext)
+ 
+                 activity |= ACTIVE;
+                 ShowParticles(beh);
++                pe->m_FewInputs = pe->m_PlaceDraws && !HasComputedInput(beh);
+             }
+             else
+             {
+@@ -297,7 +309,7 @@ int GeneralParticleSystem(const CKBehaviorContext &behcontext)
+     // This section of code can go into the render call back, and return premature
+     // if particle is shutdown
+     // if there is no more particles and the behavior is inactive
+-    if (!activity && !(pe->GetParticles()))
++    if (!activity && !pe->particleCount)
+     {
+         ShowParticles(beh, FALSE);
+         beh->ActivateOutput(1);
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleEmitter.cpp b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleEmitter.cpp
+index 8aa1e89..1ced9d8 100644
+--- a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleEmitter.cpp
++++ b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleEmitter.cpp
+@@ -3,6 +3,7 @@
+ #include <stdio.h>
+ 
+ #include "ParticleEmitter.h"
++#include "ParticleGuids.h"
+ #include "ParticleManager.h"
+ #include "ParticleSystemRenderCallbacks.h"
+ 
+@@ -93,6 +94,8 @@ ParticleEmitter::ParticleEmitter(CKContext *ctx, CK_ID entity, const char *name)
+ 
+     m_DeltaTime = 0.0f;
+     m_Active = FALSE;
++    m_PlaceDraws = 0;
++    m_FewInputs = FALSE;
+ 
+     InitParticleSystem();
+ };
+@@ -126,6 +129,12 @@ void ParticleEmitter::InitParticleSystem()
+ 
+ void ParticleEmitter::UpdateParticles(float rdeltat)
+ {
++    if (m_PlaceDraws) // without deflectors, so without impacts
++    {
++        AgeLives(rdeltat);
++        return;
++    }
++
+     ParticleManager *pm = (ParticleManager *)m_Context->GetManagerByGuid(PARTICLE_MANAGER_GUID);
+ 
+     // We clear the impact array
+@@ -408,6 +417,26 @@ void ParticleEmitter::AgeParticles(float rdeltat)
+     }
+ }
+ 
++// A particle whose life has run out is removed one update later, and until then it takes a place under the maximum.
++void ParticleEmitter::AgeLives(float rdeltat)
++{
++    float *lives = GetLives();
++    const int count = particleCount;
++    int left = 0;
++    for (int i = 0; i < count; ++i)
++        left += lives[i] > 0;
++    if (left < count)
++    {
++        left = 0;
++        for (int i = 0; i < count; ++i)
++            if (lives[i] > 0)
++                lives[left++] = lives[i];
++        particleCount = left;
++    }
++    for (int i = 0; i < left; ++i)
++        lives[i] -= (lives[i] < rdeltat) ? lives[i] : rdeltat;
++}
++
+ void ParticleEmitter::UpdateParticles2(float rdeltat)
+ {
+     ParticleManager *pm = (ParticleManager *)m_Context->GetManagerByGuid(PARTICLE_MANAGER_GUID);
+@@ -640,6 +669,12 @@ void ParticleEmitter::AddParticles()
+     if (emits <= 0)
+         return;
+ 
++    if (m_PlaceDraws)
++    {
++        DrawBirths(emits);
++        return;
++    }
++
+     do
+     {
+         if (m_Pool != NULL && particleCount < totalParticles)
+@@ -911,6 +946,54 @@ void ParticleEmitter::AddParticles()
+     } while (--emits);
+ }
+ 
++// The births of AddParticles and AddParticles2: the same draws in the same order, of which only the lifetime is used.
++// Without interactors and deflectors, so without the draws for bounce, weight and surface.
++void ParticleEmitter::DrawBirths(int births)
++{
++    int before = m_PlaceDraws + 1; // and the density
++    if (m_VariancesFlags & PV_SPEED)
++        before += 1;
++    if (m_RenderMode == PR_OBJECT) // which object of the group
++        before += 1;
++    if ((m_VariancesFlags & PV_ANGULARSPEED) &&
++        (m_RenderMode == PR_SPRITE || m_RenderMode == PR_FSPRITE || m_RenderMode == PR_OBJECT))
++        before += 1;
++
++    int after = 0;
++    if (m_VariancesFlags & PV_INITIALCOLOR)
++        after += 4;
++    if ((m_EvolutionsFlags & PE_COLOR) && (m_VariancesFlags & PV_ENDINGCOLOR))
++        after += 4;
++    if (m_VariancesFlags & PV_INITIALSIZE)
++        after += 1;
++    if ((m_EvolutionsFlags & PE_SIZE) && (m_VariancesFlags & PV_ENDINGSIZE))
++        after += 1;
++    if (m_RenderMode == PR_SPRITE || (m_RenderMode >= PR_OSPRITE && m_RenderMode <= PR_PSPRITE))
++    {
++        if (m_VariancesFlags & PV_INITIALTEXTURE)
++            after += 1;
++        if ((m_EvolutionsFlags & PE_TEXTURE) && m_TextureFrameCount > 1 && (m_VariancesFlags & PV_SPEEDTEXTURE))
++            after += 1;
++    }
++
++    float *lives = GetLives();
++    do
++    {
++        if (particleCount >= m_MaximumParticles || particleCount >= totalParticles)
++            break;
++        for (int i = 0; i < before; ++i)
++            rand();
++        float life = m_Life;
++        if (m_VariancesFlags & PV_LIFESPAN)
++            life = m_Life + m_LifeVariation * RANDNUM;
++        if (life <= 0.0f)
++            life = 0.001f;
++        lives[particleCount++] = life;
++        for (int i = 0; i < after; ++i)
++            rand();
++    } while (--births > 0);
++}
++
+ void ParticleEmitter::AddParticles2()
+ {
+     CK3dEntity *ent = (CK3dEntity *)m_Context->GetObject(m_Entity);
+@@ -951,6 +1034,12 @@ void ParticleEmitter::AddParticles2()
+ 
+             self->m_Time = 0.0f;
+ 
++            if (m_PlaceDraws)
++            {
++                DrawBirths(emitCount);
++                return;
++            }
++
+             VxVector pos;
+             ent->GetPosition(&pos);
+ 
+@@ -1506,6 +1595,20 @@ void ParticleEmitter::InitiateDirection(Particle *p)
+ 
+ void ParticleEmitter::ReadInputs(CKBehavior *beh)
+ {
++    if (m_FewInputs)
++    {
++        beh->GetInputParameterValue(LIFE, &m_Life);
++        if (m_VariancesFlags & PV_LIFESPAN)
++            beh->GetInputParameterValue(LIFEVARIATION, &m_LifeVariation);
++        beh->GetInputParameterValue(NUMBER, &totalParticles);
++        beh->GetInputParameterValue(EMITION, &emitsPerFrame);
++        if (m_VariancesFlags & PV_EMISSION)
++            beh->GetInputParameterValue(EMITIONVARIATION, &emitsVar);
++        if ((m_EvolutionsFlags & PE_TEXTURE) && (m_VariancesFlags & PV_SPEEDTEXTURE))
++            beh->GetInputParameterValue(TEXTURECOUNT, &m_TextureFrameCount);
++        return;
++    }
++
+     beh->GetInputParameterValue(YAWVARIATION, &m_YawVariation);
+     beh->GetInputParameterValue(PITCHVARIATION, &m_PitchVariation);
+     beh->GetInputParameterValue(SPEED, &m_Speed);
+@@ -1618,6 +1721,19 @@ void ParticleEmitter::ReadInputs(CKBehavior *beh)
+     }
+ }
+ 
++// The random numbers InitiateParticle and InitiateDirection draw, for the kinds of emitter Ballance has. The other kinds
++// always keep their particles.
++static short DrawsToPlace(CKGUID guid)
++{
++    if (guid == POINTSYSTEM_GUID || guid == TIMEPOINTSYSTEM_GUID)
++        return 0 + 4;
++    if (guid == PLANARSYSTEM_GUID)
++        return 2 + 4;
++    if (guid == SPHERICALSYSTEM_GUID)
++        return 3;
++    return 0;
++}
++
+ void ParticleEmitter::ReadSettings(CKBehavior *beh)
+ {
+     // Patch to see if it's not an old behavior
+@@ -1812,6 +1928,16 @@ void ParticleEmitter::ReadSettings(CKBehavior *beh)
+ 
+     // Message to deflectors...
+     beh->GetLocalParameterValue(MESSAGE, &m_MessageType);
++
++    // interactors and deflectors work by position
++    const short placeDraws = pm->IsDrawsOnly() && !m_InteractorsFlags && !m_DeflectorsFlags ? DrawsToPlace(beh->GetPrototypeGuid()) : 0;
++    if (placeDraws != m_PlaceDraws)
++    {
++        // particles and lives lie in the same memory: neither can be read as the other
++        m_PlaceDraws = placeDraws;
++        InitParticleSystem();
++    }
++    m_FewInputs = FALSE;
+ }
+ 
+ void ParticleEmitter::SetState(CKRenderContext *dev, CKBOOL gouraud)
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleEmitter.h b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleEmitter.h
+index e2716bd..ac1120a 100644
+--- a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleEmitter.h
++++ b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleEmitter.h
+@@ -19,16 +19,21 @@ public:
+     // Updates the particles
+     void UpdateParticles(float deltat);
+     void AgeParticles(float deltat); // all UpdateParticles does when nobody sees them
++    void AgeLives(float deltat);     // the same when only the lives are kept
+     void UpdateParticles2(float deltat);
+     // Add new particles
+     void AddParticles();
+     void AddParticles2();
+     void AddParticles3();
++    void DrawBirths(int births); // what they do to every particle, when only the lives are kept
+ 
+     void SetState(CKRenderContext *dev, CKBOOL gouraud = FALSE);
+ 
+     Particle *GetParticles() { return particles; }
+ 
++    // With m_PlaceDraws: what is left of the life of each of the particleCount particles, in the pool's memory.
++    float *GetLives() { return (float *)(((uintptr_t)(m_BackPool + 15)) & ~(uintptr_t)15); }
++
+     // the emitter 3d entity
+     CK_ID m_Entity;
+     CK_ID m_Texture;
+@@ -148,6 +153,13 @@ public:
+     float m_DeltaTime;
+     CKBOOL m_Active;
+ 
++    // 0: the emitter keeps its particles. Otherwise (ParticleManager::SetUnseen) it keeps only their lives, and this is
++    // how many random numbers a birth draws for the place and the direction.
++    short m_PlaceDraws;
++    // Then ReadInputs reads only the inputs that decide how many are drawn and how long they live. Settled when the block
++    // is switched on: not when an operation computes one of its inputs, as it runs when read and may draw numbers too.
++    short m_FewInputs;
++
+ protected:
+     // create the particle at its initial position : depends on the emitter type
+     virtual void InitiateParticle(Particle *p) = 0;
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.cpp b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.cpp
+index a6acac7..073c6c6 100644
+--- a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.cpp
++++ b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.cpp
+@@ -839,6 +839,9 @@ static void BtsZeroParticlePadding(Particle &p)
+     memset(b + tail, 0, sizeof(Particle) - tail);
+ }
+ 
++// Stands where the size of the pool does otherwise (-1: none) when the emitter keeps only the lives of its particles.
++static int BtsLivesMark(const ParticleEmitter *em) { return -2 - em->m_MaximumParticles; }
++
+ // The emitter as bytes: the object without its addresses, its pool with the links as indices, its impacts with their
+ // objects by id. False for an emitter of an unknown class. The CK objects the subclasses point at (CurveEmitter's
+ // m_Curve, ObjectEmitter's m_Shape) stay in the object's bytes as addresses: the engine's savestates live in this
+@@ -861,6 +864,14 @@ bool BtsEmitterSave(ParticleEmitter *em, XArray<CKBYTE> &out)
+     const int size32 = (int)size;
+     BtsPut(out, &size32, 4);
+     BtsPut(out, object.Begin(), size);
++    if (em->m_PlaceDraws)
++    {
++        // only the lives
++        const int lives = BtsLivesMark(em);
++        BtsPut(out, &lives, 4);
++        BtsPut(out, em->GetLives(), em->particleCount * sizeof(float));
++        return true;
++    }
+     const int pool = em->m_BackPool ? em->m_MaximumParticles : -1;
+     BtsPut(out, &pool, 4);
+     Particle *base = BtsPoolBase(em);
+@@ -904,8 +915,15 @@ bool BtsEmitterLoad(ParticleEmitter *em, const CKBYTE *in, int n)
+     const CKBYTE *object = in + at;
+     at += size32;
+     memcpy(&pool, in + at, 4), at += 4;
+-    if (pool != (em->m_BackPool ? em->m_MaximumParticles : -1))
++    if (pool != (em->m_PlaceDraws ? BtsLivesMark(em) : em->m_BackPool ? em->m_MaximumParticles : -1))
+         return false;
++    if (em->m_PlaceDraws)
++    {
++        int count = 0;
++        memcpy(&count, object + ((CKBYTE *)&em->particleCount - (CKBYTE *)em), 4);
++        if (n - at != count * (int)sizeof(float))
++            return false;
++    }
+     // the object's own bytes, its addresses kept as they are
+     size_t offsets[7], sizes[7];
+     BtsEmitterPointers(em, offsets, sizes);
+@@ -915,6 +933,11 @@ bool BtsEmitterLoad(ParticleEmitter *em, const CKBYTE *in, int n)
+     memcpy((void *)em, object, (size_t)size32);
+     for (int i = 0; i < 7; ++i)
+         memcpy((CKBYTE *)em + offsets[i], keep[i], sizes[i]);
++    if (em->m_PlaceDraws)
++    {
++        memcpy(em->GetLives(), in + at, n - at);
++        return true;
++    }
+     if (em->m_BackPool ? em->m_MaximumParticles != pool : pool != -1)
+         return false;
+     Particle *base = BtsPoolBase(em);
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.h b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.h
+index 16c85c6..e128944 100644
+--- a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.h
++++ b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.h
+@@ -44,8 +44,11 @@ public:
+ 
+     // For a context whose picture nobody sees: particles are born, age and die as always, with the same random draws,
+     // so every block ends in the same frame, but they no longer move or change. Off at the start.
+-    void SetUnseen(CKBOOL unseen) { m_Unseen = unseen; }
++    // With drawsOnly no particle is kept either, only what is left of its life (ParticleEmitter::m_PlaceDraws); set it
++    // before a block is loaded.
++    void SetUnseen(CKBOOL unseen, CKBOOL drawsOnly = FALSE) { m_Unseen = unseen; m_DrawsOnly = drawsOnly; }
+     CKBOOL IsUnseen() const { return m_Unseen; }
++    CKBOOL IsDrawsOnly() const { return m_DrawsOnly; }
+ 
+     // Particle System Creation
+     ParticleEmitter *CreateNewEmitter(CKGUID guid, CK_ID entity);
+@@ -154,6 +157,7 @@ public:
+     int m_TotalParticleCount;
+ 
+     CKBOOL m_Unseen = FALSE; // SetUnseen
++    CKBOOL m_DrawsOnly = FALSE;
+ 
+ protected:
+     void _InteractorsSetRemoveMesh(int iAttribute, CK_ID iMeshID, CKBOOL iAdd);
