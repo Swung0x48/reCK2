@@ -65,7 +65,7 @@ python engine/build/build_engine.py --flavour x64soft --out OUT
 | `skip`（0112） | 同 `age`，另外两个脚本除外 | `age` 拿掉的，加上：Sound_Manager 和 P_Extra_Life Anim Script 整个不执行，每帧不再找鼠标下面是什么 | 同上，而且宿主自己也不读这两个脚本写的东西（声音在不在放、加命球的影子显不显示），也不看 Ball_LightningSphere 活动到什么时候，没有鼠标 |
 | `none`（0103） | 每个脚本照跑 | `age` 拿掉的，加上粒子和它们的随机数 | 没人看、没人听，而且玩法不和粒子共用随机数的宿主；不能和 `--tas-orig-random` 一起用 |
 
-`skip` 是 `age` 往前一步，不是 `none` 往前一步。C++ 接口是两个函数（`unwatched::install`、`unwatched::skip`），宿主可以拿别的粒子做法配 `skip`，但只试过 `age` 加 `skip`；播放器也只给这一种。
+各档的时间在 [`docs/measurements/script-tiers.md`](../docs/measurements/script-tiers.md)。`skip` 是 `age` 往前一步，不是 `none` 往前一步。C++ 接口是两个函数（`unwatched::install`、`unwatched::skip`），宿主可以拿别的粒子做法配 `skip`，但只试过 `age` 加 `skip`；播放器也只给这一种。
 
 ## 补丁
 
