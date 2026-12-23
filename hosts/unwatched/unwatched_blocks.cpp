@@ -112,7 +112,7 @@ const row kTable[] = {
 };
 
 struct skipped {
-    const char *script;
+    const char *script;   // its name, or how the names of several begin
     bool replay;   // only in the REPLAY tier
 };
 
@@ -209,6 +209,7 @@ void install(CKContext *context, tier wanted) {
     if (of(context)) return;
     ParticleManager::GetManager(context)->SetUnseen(TRUE, wanted == DRAWS);
     if (auto *fonts = static_cast<CKFontManager *>(context->GetManagerByGuid(FONT_MANAGER_GUID))) fonts->SetNoMouse(wanted >= SKIP);
+    context->SetNoMedia(wanted == REPLAY);
     new manager(context, wanted);   // the context's from here on
 }
 
