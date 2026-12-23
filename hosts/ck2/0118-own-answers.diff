@@ -33,6 +33,29 @@ index 8753744..707ec86 100644
  
  protected:
      // CKBehavior's own switching while it runs a script says nothing: CKBehavior::Execute has said it.
+diff --git a/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h b/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
+index 483203b..e9d9f9d 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
++++ b/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
+@@ -71,7 +71,7 @@ public:
+ 
+     See also: SetInitialActivationDelay
+     *************************************************/
+-    int GetActivationDelay() { ScriptRead(); return m_ActivationDelay; }
++    DLL_EXPORT int GetActivationDelay();
+ 
+     void SetActivationDelay(int delay) { ScriptMoved(); m_ActivationDelay = delay; }
+ 
+@@ -143,7 +143,8 @@ public:
+         return CKIsChildClassOf(iO, CKCID_BEHAVIORLINK) ? (CKBehaviorLink *)iO : NULL;
+     }
+ 
+-    // The link's turns are about to change, or are looked at: tells whoever watches its script.
++    // The link's turns are about to change, or are looked at: tells whoever watches its script. Both go by the port the
++    // link starts at, which has to be there.
+     DLL_EXPORT void ScriptMoved();
+     DLL_EXPORT void ScriptRead();
+ 
 diff --git a/submodule/Ballanced/Source/CK2/include/CKGraphSteps.h b/submodule/Ballanced/Source/CK2/include/CKGraphSteps.h
 index 143b5df..5a2947c 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKGraphSteps.h
@@ -146,16 +169,23 @@ index 99b997c..3faacfb 100644
      return m_ClassID;
  }
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp b/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
-index 4b7ba2e..b146b06 100644
+index 4b7ba2e..20c6072 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
-@@ -50,8 +50,7 @@ void CKBehaviorLink::ScriptMoved() {
+@@ -50,8 +50,14 @@ void CKBehaviorLink::ScriptMoved() {
  }
  
  void CKBehaviorLink::ScriptRead() {
 -    if (m_InIO && m_InIO->m_OwnerBehavior)
 -        m_InIO->m_OwnerBehavior->ScriptRead();
-+    m_Context->ScriptRead(); // of every script: the behaviors at its ends may be destroyed, and it still points at them
++    // Not CKBehavior::ScriptRead: a block that is being called does not know what is put off of the links behind it.
++    if (m_InIO && m_InIO->m_OwnerBehavior && m_InIO->m_OwnerBehavior->m_ScriptWatcher)
++        m_InIO->m_OwnerBehavior->m_ScriptWatcher->Read();
++}
++
++int CKBehaviorLink::GetActivationDelay() {
++    m_Context->ScriptRead(); // of every script: the ports at its ends may be destroyed, and it still points at them
++    return m_ActivationDelay;
  }
  
  CK_CLASSID CKBehaviorLink::GetClassID() {
