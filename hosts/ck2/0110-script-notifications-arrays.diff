@@ -1,0 +1,161 @@
+diff --git a/submodule/Ballanced/Source/CK2/include/CKScriptListener.h b/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
+index 9eeec2b..bfc1a0c 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
++++ b/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
+@@ -30,6 +30,7 @@ class CKScriptListener
+ {
+ public:
+     virtual void Edited(CKObject *what) = 0;        // the graph changes at this object; null: anything may change
++                                                    // a CKDataArray: its cells move, the graph does not; link again
+     virtual void Relocated(CKParameter *what) = 0;  // only the buffer of the value moves
+     virtual void Deleted(CKObject *what) = 0;       // from CKObject's destructor: only the address is still good
+     virtual void Read() = 0;                        // CKScriptWatcher::Read for every script
+diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp
+index 30b1254..22406a5 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp
+@@ -140,7 +140,12 @@ CKUINTPTR CKDataArray::g_Value = 0;
+ CKUINTPTR CKDataArray::g_ValueSize = 0;
+ ArraySortFunction CKDataArray::g_SortFunction = nullptr;
+ 
++// An array is no part of a script's graph, but code made from one may keep the address of a cell. So ScriptEdited comes
++// with the array when its rows or columns are added, removed, reordered or change type, or when another parameter is put
++// into a cell. Writing a value, a text or an object into a cell says nothing, as with a parameter.
++// A text gets a new buffer each time: keep the address of the cell, never the pointer in it.
+ void CKDataArray::InsertColumn(int cdest, CK_ARRAYTYPE type, CKSTRING name, CKGUID paramGuid) {
++    m_Context->ScriptEdited(this);
+     if (!name) return;
+     if (cdest >= m_FormatArray.Size()) return;
+ 
+@@ -201,6 +206,7 @@ void CKDataArray::InsertColumn(int cdest, CK_ARRAYTYPE type, CKSTRING name, CKGU
+ }
+ 
+ void CKDataArray::MoveColumn(int csrc, int cdest) {
++    m_Context->ScriptEdited(this);
+     const int colCount = m_FormatArray.Size();
+ 
+     if (csrc < 0 || csrc >= colCount)
+@@ -224,6 +230,7 @@ void CKDataArray::MoveColumn(int csrc, int cdest) {
+ }
+ 
+ void CKDataArray::RemoveColumn(int c) {
++    m_Context->ScriptEdited(this);
+     if (c < 0 || c >= m_FormatArray.Size()) return;
+ 
+     // Update sorting state if needed
+@@ -287,6 +294,7 @@ CKSTRING CKDataArray::GetColumnName(int c) {
+ }
+ 
+ void CKDataArray::SetColumnType(int c, CK_ARRAYTYPE newType, CKGUID paramGuid) {
++    m_Context->ScriptEdited(this);
+     if (c < 0 || c >= m_FormatArray.Size()) return;
+ 
+     ColumnFormat *format = m_FormatArray[c];
+@@ -643,6 +651,7 @@ CKBOOL CKDataArray::SetElementObject(int i, int c, CKObject *object) {
+ }
+ 
+ CKBOOL CKDataArray::PasteShortcut(int i, int c, CKParameter *pout) {
++    m_Context->ScriptEdited(this);
+     if (i < 0 || i >= m_DataMatrix.Size() || c < 0 || c >= m_FormatArray.Size() || !pout)
+         return FALSE;
+ 
+@@ -669,6 +678,7 @@ CKBOOL CKDataArray::PasteShortcut(int i, int c, CKParameter *pout) {
+ }
+ 
+ CKParameterOut *CKDataArray::RemoveShortcut(int i, int c) {
++    m_Context->ScriptEdited(this);
+     CKUINTPTR *element = GetElement(i, c);
+     if (!element)
+         return nullptr;
+@@ -1037,6 +1047,7 @@ CKDataRow *CKDataArray::GetRow(int n) {
+ }
+ 
+ void CKDataArray::AddRow() {
++    m_Context->ScriptEdited(this);
+     if (m_Order) {
+         m_Order = FALSE;
+     }
+@@ -1063,6 +1074,7 @@ void CKDataArray::AddRow() {
+ }
+ 
+ CKDataRow *CKDataArray::InsertRow(int n) {
++    m_Context->ScriptEdited(this);
+     if (m_Order) {
+         m_Order = FALSE;
+     }
+@@ -1159,6 +1171,7 @@ CKDataRow *CKDataArray::FindRow(int c, CK_COMPOPERATOR op, CKUINTPTR key, int si
+ }
+ 
+ void CKDataArray::RemoveRow(int n) {
++    m_Context->ScriptEdited(this);
+     if (n < 0 || n >= m_DataMatrix.Size())
+         return;
+ 
+@@ -1193,6 +1206,7 @@ void CKDataArray::RemoveRow(int n) {
+ }
+ 
+ void CKDataArray::MoveRow(int rsrc, int rdst) {
++    m_Context->ScriptEdited(this);
+     const int rowCount = m_DataMatrix.Size();
+     if (rsrc < 0 || rsrc >= rowCount)
+         return;
+@@ -1218,6 +1232,7 @@ void CKDataArray::MoveRow(int rsrc, int rdst) {
+ }
+ 
+ void CKDataArray::SwapRows(int i1, int i2) {
++    m_Context->ScriptEdited(this);
+     const int rowCount = m_DataMatrix.Size();
+     if (i1 < 0 || i1 >= rowCount)
+         return;
+@@ -1232,6 +1247,7 @@ void CKDataArray::SwapRows(int i1, int i2) {
+ }
+ 
+ void CKDataArray::Clear(CKBOOL Params) {
++    m_Context->ScriptEdited(this);
+     XArray<CK_ID> paramsToDestroy;
+ 
+     for (int i = m_DataMatrix.Size() - 1; i >= 0; --i) {
+@@ -1547,6 +1563,7 @@ void CKDataArray::ColumnsOperate(int c1, CK_BINARYOPERATOR op, int c2, int cr) {
+ }
+ 
+ void CKDataArray::Sort(int c, CKBOOL ascending) {
++    m_Context->ScriptEdited(this);
+     if (c < 0 || c >= m_FormatArray.Size())
+         return;
+ 
+@@ -1864,6 +1881,7 @@ CKStateChunk *CKDataArray::Save(CKFile *file, CKDWORD flags) {
+ }
+ 
+ CKERROR CKDataArray::Load(CKStateChunk *chunk, CKFile *file) {
++    m_Context->ScriptEdited(this);
+     if (!chunk)
+         return CKERR_INVALIDPARAMETER;
+ 
+@@ -2060,6 +2078,7 @@ void CKDataArray::CheckPreDeletion() {
+             if (param->IsToBeDeleted() && param->GetOwner() != this) {
+                 CKParameterOut *newParam = m_Context->CreateCKParameterOut(nullptr, param->GetType(), IsDynamic());
+                 if (newParam) {
++                    m_Context->ScriptEdited(this);
+                     newParam->CopyValue(param, TRUE);
+                     newParam->SetOwner(this);
+                     element = (CKUINTPTR) newParam;
+@@ -2239,6 +2258,7 @@ CKERROR CKDataArray::PrepareDependencies(CKDependenciesContext &context) {
+ }
+ 
+ CKERROR CKDataArray::RemapDependencies(CKDependenciesContext &context) {
++    m_Context->ScriptEdited(this);
+     CKERROR err = CKBeObject::RemapDependencies(context);
+     if (err != CK_OK)
+         return err;
+diff --git a/BallanceMMOServer/CMakeLists.txt b/BallanceMMOServer/CMakeLists.txt
+index d937826..f29a181 100644
+--- a/BallanceMMOServer/CMakeLists.txt
++++ b/BallanceMMOServer/CMakeLists.txt
+@@ -132,6 +132,7 @@ if (BMMO_BUILD_SIM)
+             sim/headless_engine.cpp sim/headless_engine.hpp
+             sim/studio_host.cpp sim/studio_ipc.cpp sim/studio_host.h sim/bts_proto.h
+             sim/unwatched_blocks.cpp sim/unwatched_blocks.h
++            sim/script_notify_stats.cpp sim/script_notify_stats.h
+             sim/studio_snapshot.cpp sim/studio_snapshot.h sim/studio_ck_state.cpp sim/studio_ck_state.h
+             sim/studio_rand.cpp sim/studio_rand.h
+             sim/null_managers.cpp sim/null_managers.hpp

@@ -86,6 +86,7 @@ CK 自己的循环直接读成员，不经这些函数，所以平常的一帧�
 | | 参数：`SetType`、`SetOwner`、`Load`、`Copy`、`RemapDependencies`、删除时的清理，和标志里归参数用的几位 | 改过 |
 | | 输入：`SetDirectSource`、`ShareSourceWith`、`SetType`（沿共享的链每一个都报）、`Load`、`Copy`、`RemapDependencies`、`PreDelete`、来源要被删掉；输出：增减去处、去处要被删掉、`PreDelete`；局部：`SetAsMyselfParameter`、`PreDelete`；运算：`Reconstruct`、`Update`、`Load`、`Copy`、`RemapDependencies`、`PreDelete` | 改过 |
 | 缓冲区还在原处 | `CKParameter::SetValue` 换了大小 | 搬家 |
+| 数组的格子还在原处，格子里还是那个参数 | `CKDataArray` 的 `InsertColumn`、`MoveColumn`、`RemoveColumn`、`SetColumnType`、`PasteShortcut`、`RemoveShortcut`、`AddRow`、`InsertRow`、`RemoveRow`、`MoveRow`、`SwapRows`、`Clear`、`Sort`、`Load`、`CheckPreDeletion`、`RemapDependencies`（`0110`）。别的（拷贝、去重、倒序、打乱、从文件读行）都经过它们 | 改过，附那个数组。只有存着格子地址的帧才管，重新链接就够 |
 | 图里的对象都活着 | `CKObjectManager::UnRegisterObject`，每个对象的析构都会调用 | 删掉 |
 | 没开性能统计，管理器和类型没变，没有清空 | `EnableProfiling`、`RegisterNewManager`、`ActivateManager`、`RegisterParameterType`、`UnRegisterParameterType`、`DeleteAllObjects`、`ClearAllObjects` | 改过，全部 |
 | 没人看欠着的记账 | 行为的 `GetFlags`、`Save`、`Copy` 的来源、`ResetExecutionTime`；线的 `GetActivationDelay`、`Save`、`Copy` 的来源；`GetProfileStats`；`CKObjectManager::DeleteObjects`；`CKBehaviorManager::RemoveAllObjects`；宿主存快照、数初始状态块 | 有人要读 |
@@ -105,7 +106,11 @@ CK 自己的循环直接读成员，不经这些函数，所以平常的一帧�
 
 **另外当成已知的：** 按键从输入管理器的键盘表读，认定表的地址不变、`IsKeyDown` 就是看表里“按下”那一位。现有的两种输入管理器都这样写 **[读]**，换别的要先看。
 
-**这张表还缺的：** 正在执行当中被改的“续点”（这一帧从不调用没有签名的块，用不到它）；数组；物理。
+往数组格子里写数、文字、对象也不报，和参数的值一样，每次从原处读。写文字会换掉字符缓冲区，所以能存的只有格子的地址，里面的字符指针每次重取。
+
+**这张表还缺的：** 正在执行当中被改的“续点”（这一帧从不调用没有签名的块，用不到它）。物理的回调、排队的回调和消息不缺：它们打开没有在执行的块的端口，走的就是上表第一行 **[测]**。组也不缺：积木块按编号找组、按下标取成员，没有存着的地址 **[读]**。
+
+**真的一局里谁说得最多 [测]：** 积木块写自己的端口，平均每帧 64 次；别的人加起来每帧 0.5 次。前一种不算“动过”（调用返回后反正重读），热的玩法脚本才有 99.9% 的执行不用看（上限：前提是要用的入口都编过）；算的话一次都不剩。数在 [`script-notify-census.md`](../measurements/script-notify-census.md)。
 
 **怎么知道没漏。** 手写的 Ingame 帧接在 0105 上，重做了第 6 节的全部检查；另外把每一处调用单独去掉，看有没有例子因此跑错或被报出来。结果，和没能证明有用的那些，在 [`script-notify.md`](../measurements/script-notify.md)。
 
