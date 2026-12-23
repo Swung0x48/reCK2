@@ -30,6 +30,10 @@
 
 加一行之前要读过它的源码；`Local` 的行在注释里写明它用到的 CK 调用。读的是 BuildingBlocks 固定提交 `a9eb5d1`。
 
+**有核函数不等于 `Local`。** `kernel` 只说这个块的源码能按视图跑出同样的结果；`Local` 说的是它只动自己。TT Extra 有前者没有后者（它开关别的脚本）：引擎可以换上核函数，`lean::signature_of` 仍然不认它。反过来 `writes` 里可以有 `Entity` 而仍是 `Local`：Set Position、TT Set Dynamic Position 移动实体，Box Box Intersection 让实体重算自己存着的包围盒，都不碰脚本的图状态。
+
+**源文件里有可改的全局数据，就不能有核函数**，除非回调不写它：另编的那一份有自己的一套，回调填的是引擎的那一套（Calculator）。
+
 ## 2. 核函数怎么来：同一份源码，换一套类
 
 **不重写。** 积木块的源文件原样再编一遍，这一遍里 `CKBehavior`、`CKParameterIn` 等名字指的是**视图**（`include/reck2/blocks/view.hpp`）。
