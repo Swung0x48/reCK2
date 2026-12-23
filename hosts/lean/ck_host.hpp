@@ -201,7 +201,7 @@ namespace reck2::lean {
 // that is the caller's: it passes every message on to this one too, last.
 class CkDriver final : public CKGraphExecutor, public CKScriptListener {
 public:
-    explicit CkDriver(CKContext& context, CKGraphAccess::FunctionName name = {});
+    explicit CkDriver(CKContext& context, CKGraphAccess::FunctionName name = {}, Options options = {});
     CkDriver(const CkDriver&) = delete;
     CkDriver& operator=(const CkDriver&) = delete;
     ~CkDriver();

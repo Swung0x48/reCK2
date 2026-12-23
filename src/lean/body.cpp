@@ -188,7 +188,7 @@ void BodyCompiler::emit_all() {
 
     for (const std::uint32_t c : g_.children) {
         const Source::Behavior& child = s_.behaviors[c];
-        const bool kernel = by_kernel(child);
+        const bool kernel = s_.options.kernels && by_kernel(child);
         out_.children.push_back({c, child.graph ? *position(graphs_, c) : None, child.priority, here(), kernel});
         out_.flat = out_.flat && child.priority == out_.children[0].priority;
         for (std::uint32_t n = 0; n < child.outputs.size(); ++n) {

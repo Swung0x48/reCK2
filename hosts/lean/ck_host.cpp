@@ -77,8 +77,8 @@ void CKGraphAccess::Watch::Read() {
 
 namespace reck2::lean {
 
-CkDriver::CkDriver(CKContext& context, CKGraphAccess::FunctionName name)
-    : ck_(context), host_(context, std::move(name)), driver_(host_, cache_) {
+CkDriver::CkDriver(CKContext& context, CKGraphAccess::FunctionName name, Options options)
+    : ck_(context), host_(context, std::move(name)), driver_(host_, cache_, options) {
     ck_.SetGraphExecutor(this);
 }
 

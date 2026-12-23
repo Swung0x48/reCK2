@@ -1594,6 +1594,8 @@ int main() {
             const auto* const made = w.lean->instance(w.script);
             if (!RECK2_CHECK(t, made && made->compiled->code.bodies[0].children[0].kernel == c.kernel))
                 std::printf("  %s\n", c.name);
+            const auto without = w.cache.get(source(w, {.kernels = false}));
+            RECK2_CHECK(t, !without->code.bodies[0].children[0].kernel);
         }
     });
 
