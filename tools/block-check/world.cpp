@@ -95,8 +95,8 @@ private:
     // The block may be running on the link: it goes on without, and the link
     // itself is freed with the next one.
     void drop() {
-        if (world_.block_ && world_.block_->GetBlockLink())
-            world_.block_->SetBlockLink(nullptr);
+        if (world_.block_)
+            reck2::blocks::unlink(world_.block_);
     }
     World& world_;
 };

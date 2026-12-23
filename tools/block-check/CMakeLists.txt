@@ -40,6 +40,7 @@ foreach(program block-check block-check-wpo)
     target_link_libraries(${program} PRIVATE reck2_block_kernels ${engine})
     if(MSVC)
         target_compile_definitions(${program} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+        target_link_options(${program} PRIVATE /INCREMENTAL:NO)  # else every call takes a jump more, and the times say so
     endif()
 endforeach()
 target_include_directories(block-check-wpo PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src/blocks

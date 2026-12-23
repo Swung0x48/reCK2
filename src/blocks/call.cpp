@@ -1,8 +1,20 @@
 #include "reck2/blocks/call.hpp"
 
 #include <string_view>
+#include <utility>
 
 namespace reck2::blocks {
+
+namespace {
+
+// Through CK: the block may have no link any more.
+void open_ports(CKBehavior* block, std::uint64_t opened) {
+    for (int i = 0; i < lean::KernelOutputs; ++i)
+        if (opened >> i & 1)
+            block->CKBehavior::ActivateOutput(i);
+}
+
+}  // namespace
 
 const lean::BlockRow* row_of(const Kernel& kernel) {
     const lean::BlockRow* row = lean::block_row({kernel.guid.d1, kernel.guid.d2}, kernel.version);
@@ -27,10 +39,14 @@ void repay(const Site& site, int calls) {
 }
 
 void leave_open(const Site& site, std::uint64_t opened) {
-    // Through CK: what the call did may have cost the block its link.
-    for (int i = 0; i < lean::KernelOutputs; ++i)
-        if (opened >> i & 1)
-            site.block->::CKBehavior::ActivateOutput(i);
+    open_ports(site.block, opened);
+}
+
+void unlink(CKBehavior* block) {
+    const CKBlockLink* const link = block->GetBlockLink();
+    block->SetBlockLink(nullptr);
+    if (link && link->opened)
+        open_ports(block, std::exchange(*link->opened, 0));
 }
 
 }  // namespace reck2::blocks

@@ -16,12 +16,19 @@ namespace block_check {
 
 namespace {
 
-// The other behaviour a block reaches for: the one next to it in the script.
+// The other behaviour a block reaches for: the scene's other block of four
+// outputs. The script keeps its behaviours in an order of its own.
 template <class Context>
 auto* neighbour(const Context& c) {
     auto* const script = c.Behavior->GetParent();
-    return script->GetSubBehavior(script->GetSubBehaviorCount() - 1);
+    for (int i = 0;; ++i)
+        if (auto* const b = script->GetSubBehavior(i); b != c.Behavior && b->GetOutputCount() == 4)
+            return b;
 }
+
+// What patch 0105's listener does when a call changes the wiring.
+void lose_link(CKBehavior*) {}
+void lose_link(reck2::blocks::view::CKBehavior* block) { reck2::blocks::unlink(block); }
 
 template <class Context>
 int own_ports(const Context& c) {
@@ -57,6 +64,21 @@ int others_ports(const Context& c) {
 }
 
 template <class Context>
+int loses_link(const Context& c) {
+    auto* const b = c.Behavior;
+    b->ActivateOutput(0);
+    b->ActivateOutput(1);
+    lose_link(b);
+    int seen = b->IsOutputActive(1) != 0;
+    b->ActivateOutput(1, FALSE);
+    b->ActivateOutput(3);
+    for (int i = 0; i < 4; ++i)
+        seen = seen * 2 + (b->IsOutputActive(i) != 0);
+    b->SetLocalParameterValue(0, &seen);
+    return CKBR_OK;
+}
+
+template <class Context>
 int throws(const Context& c) {
     c.Behavior->ActivateInput(0, FALSE);
     c.Behavior->ActivateOutput(3);
@@ -81,6 +103,7 @@ const struct {
 } kBlocks[] = {
     {"its own ports", own_ports<CKBehaviorContext>, own_ports<ViewContext>},
     {"another block's ports", others_ports<CKBehaviorContext>, others_ports<ViewContext>},
+    {"it loses its link", loses_link<CKBehaviorContext>, loses_link<ViewContext>},
 #ifdef _MSC_VER
     {"it throws", throws<CKBehaviorContext>, throws<ViewContext>},
     {"it crashes", crashes<CKBehaviorContext>, crashes<ViewContext>},
@@ -189,7 +212,7 @@ int check_calls(const std::vector<reck2::blocks::Kernel>& kernels, int render_en
                     }
                 }
                 const std::string want = ck.state(), got = ours.state();
-                const bool good = result == expected && want == got;
+                const bool good = result == expected && want == got && !link->opened;
                 failed += report((std::string(made_up.name) + (other_linked ? ", the other linked, " : ", ") + then).c_str(), good);
                 if (!good)
                     std::printf("  CK    %s\n  call  %s\n", want.c_str(), got.c_str());

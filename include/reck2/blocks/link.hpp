@@ -6,8 +6,9 @@
 // ck2/0113) hangs it on the block; the views (view.hpp) read it.
 //
 // A link names memory of CK objects. Whoever makes it takes it away before
-// that memory moves or the wiring changes: patch 0105 says when. One taken away
-// while its block runs lives on until the call has returned.
+// that memory moves or the wiring changes (unlink, call.hpp): patch 0105 says
+// when. One taken away while its block runs lives on until the call has
+// returned.
 
 #include <cstdint>
 #include <memory>

@@ -40,4 +40,9 @@ void repay(const Site& site, int calls);
 // and what follows from it.
 void leave_open(const Site& site, std::uint64_t opened);
 
+// Takes the link away from a block. This way and not by SetBlockLink when the
+// block may be running: what it has opened so far goes into CK's ports, where
+// it looks from then on.
+void unlink(CKBehavior* block);
+
 }  // namespace reck2::blocks
