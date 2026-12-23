@@ -29,6 +29,7 @@ add_subdirectory(third_party/libx87 SYSTEM)
 add_library(reck2
     src/codec/binary.cpp
     src/codec/text.cpp
+    src/image/script_image.cpp
     src/interp/interpreter.cpp
     src/interp/kernel.cpp
     src/interp/manager.cpp

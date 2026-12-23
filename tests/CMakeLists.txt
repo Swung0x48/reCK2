@@ -6,6 +6,7 @@ function(reck2_add_test name)
 endfunction()
 
 reck2_add_test(codec_test)
+reck2_add_test(image_test)
 reck2_add_test(interp_test)
 reck2_add_test(lean_test)
 target_link_libraries(lean_test PRIVATE reck2_reference)
