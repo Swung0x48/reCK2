@@ -1,5 +1,5 @@
 diff --git a/engine/build/build_engine.py b/engine/build/build_engine.py
-index ce7d0dc..ecb9e14 100644
+index ce7d0dc..18099bd 100644
 --- a/engine/build/build_engine.py
 +++ b/engine/build/build_engine.py
 @@ -7,6 +7,8 @@ Steps:
@@ -25,7 +25,7 @@ index ce7d0dc..ecb9e14 100644
  BMMO = REPO / "third_party" / "BallanceMMO"
  SDL = REPO / "third_party" / "SDL"
 +RECK2 = REPO / "third_party" / "reCK2"
-+RECK2_COMMIT = "97da90e899be32cde5c39ff96f6fd748e3246f88"   # its src/blocks and src/lean/block_table.cpp are compiled
++RECK2_COMMIT = "c9138243839e5da03dc6c4e8727b2726e296f20d"   # its src/blocks and src/lean/block_table.cpp are compiled
  MACOS = sys.platform == "darwin"
  FLAVOURS = {"x64soft": "x64", "x86p2002": "x86", "render": "x64"}
  FLAVOUR_CMAKE = {"render": ["-DBMMO_SIM_RENDER=ON"]}   # the option engine/patches/render adds
@@ -60,7 +60,7 @@ index ce7d0dc..ecb9e14 100644
          installed = env_path(f"BTS_VCPKG_INSTALLED_{arch.upper()}")
          cfg += [f"-DCMAKE_TOOLCHAIN_FILE={vcpkg}/scripts/buildsystems/vcpkg.cmake",
 diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
-index 9dc81c4..6786e75 100644
+index 9dc81c4..0d9a774 100644
 --- a/engine/host/studio_host.cpp
 +++ b/engine/host/studio_host.cpp
 @@ -27,6 +27,9 @@
@@ -127,16 +127,17 @@ index 9dc81c4..6786e75 100644
      if (!args_.hull_store.empty()) {
          std::error_code ec;
          std::filesystem::create_directories(args_.hull_store, ec);
-@@ -2389,6 +2412,18 @@ private:
+@@ -2389,6 +2412,19 @@ private:
      std::unordered_map<CK_ID, bool> active_;
  };
  
 +void log_links(const reck2::blocks::Links &links, const reck2::blocks::Links::Counts &at_load) {
 +    const reck2::blocks::Links::Counts &c = links.counts();
-+    log("--kernels: %llu blocks linked by the end of the load in %.2f ms; then %llu more in %.2f ms, %llu links taken away",
++    log("--kernels: %llu blocks linked by the end of the load in %.2f ms; then %llu more in %.2f ms, %llu links taken away; "
++        "%llu times none for want of a source",
 +        static_cast<unsigned long long>(at_load.linked), at_load.link_ns * 1e-6,
 +        static_cast<unsigned long long>(c.linked - at_load.linked), (c.link_ns - at_load.link_ns) * 1e-6,
-+        static_cast<unsigned long long>(c.taken - at_load.taken));
++        static_cast<unsigned long long>(c.taken - at_load.taken), static_cast<unsigned long long>(c.refused));
 +    if (c.checks)
 +        log("--kernels-check: %llu differences at %llu occasions, %llu calls%s%s", static_cast<unsigned long long>(c.differences),
 +            static_cast<unsigned long long>(c.checks), static_cast<unsigned long long>(c.calls),
@@ -146,7 +147,7 @@ index 9dc81c4..6786e75 100644
  int run_batch(const studio_host_args &a) {
      std::vector<bts_input_frame> frames;
      if (FILE *f = std::fopen(a.tas.c_str(), "rb")) {
-@@ -2435,6 +2470,7 @@ int run_batch(const studio_host_args &a) {
+@@ -2435,6 +2471,7 @@ int run_batch(const studio_host_args &a) {
      if (a.activity_log) activity.emplace(out / "activity.txt");
      std::optional<script_notify_stats> notify_stats;
      if (a.script_notify_stats) notify_stats.emplace(host.context());
@@ -154,7 +155,7 @@ index 9dc81c4..6786e75 100644
      const CKScriptProfile level_load = host.take_script_profile();   // the hidden ticks before frame 0
      const auto t0 = std::chrono::steady_clock::now();
      const run_result r = run(
-@@ -2470,6 +2506,7 @@ int run_batch(const studio_host_args &a) {
+@@ -2470,6 +2507,7 @@ int run_batch(const studio_host_args &a) {
      if (const int left = unwatched::missed(host.context())) log("--unwatched: %d blocks were not replaced", left);
      if (const PhysicsHullStore *h = host.hull_store())
          log("--hull-store: %d hulls taken, %d kept, %d files not usable", h->m_Taken, h->m_Kept, h->m_Refused);
@@ -162,7 +163,7 @@ index 9dc81c4..6786e75 100644
      if (notify_stats) notify_stats->write(out / "script_notify.json");
      if (!a.script_profile.empty()) {
          std::string json = "{\n";
-@@ -3100,6 +3137,9 @@ std::vector<char *> studio_host_take_options(int argc, char **argv, studio_host_
+@@ -3100,6 +3138,9 @@ std::vector<char *> studio_host_take_options(int argc, char **argv, studio_host_
          else if (arg == "--unwatched" && has_value) host.unwatched = argv[++i];
          else if (arg == "--activity-log") host.activity_log = true;
          else if (arg == "--script-notify-stats") host.script_notify_stats = true;
@@ -172,7 +173,7 @@ index 9dc81c4..6786e75 100644
          else if (arg == "--hull-store" && has_value)   // absolute before the load: the engine changes into <root>/Bin
              host.hull_store = std::filesystem::absolute(studio_ipc::utf8_path(studio_ipc::native_to_utf8(argv[++i])));
          else if (arg == "--map" && has_value) host.map = studio_ipc::native_to_utf8(argv[++i]);
-@@ -3168,6 +3208,8 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3168,6 +3209,8 @@ int studio_host_main(const studio_host_args &args) {
      else if (host.unwatched == "none" && host.orig_random) log("--unwatched none: not with --tas-orig-random");
      else if (host.activity_log && !host.batch) log("--activity-log is a batch option");
      else if (host.script_notify_stats && !host.batch) log("--script-notify-stats is a batch option");
