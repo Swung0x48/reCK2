@@ -13,7 +13,7 @@
 
 `ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0109` 和 `tas-studio/0007`、`ck2/0110` 和 `tas-studio/0008`、`ck2/0111` 和 `tas-studio/0009`、`ck2/0112` 和 `tas-studio/0010`、`ck2/0114` 和 `tas-studio/0011`、`ck2/0115` 和 `tas-studio/0013` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。`ck2/0108`、`0118` 和 `tas-studio/0012` 是一组，它们还要 `ck2/0114` 和 `tas-studio/0011`。`ck2/0113` 是 `0114` 的地基，`ck2/0104`、`0106`、`0116`、`0117` 各自独立。两边都按编号打，没有 `tas-studio/0006`。固定的库提交（`RECK2_COMMIT`）以最后打的 `tas-studio/0012` 为准。
 
-目录里的全部补丁一起打在一份干净的检出上验过（2026-12-23）：都能打上，编得出来，37 份参考在关、`age`、`draws`、`skip`、`none` 五种开法下，各带和不带 `--kernels`，都和没打补丁的引擎逐字节相同；`--kernels-check` 比对核函数的链接，0 处不同。`ck2/0115` 和 `tas-studio/0013` 起 `none` 只答应结果相同，这一对和 `ck2/0116` 加上以后又都这样验过一遍，`none` 的 37 份结果相同。Linux x64（GCC）上五种开法各 37 份也相同，那里没有跑核函数和精简码。下面几样只在 SR01、HS01、HS12 三份上验，也都逐字节相同：`--lean` 在关、`age`、`age` 加 `--kernels` 下，CK2 的图解释器执行 0 次；`--script-image check` 单独开、加 `--kernels`、加 `--kernels` 和 `age`，每个 tick 都和 CK 的对象一致；快照的退回再放（`--script-image on` 加 `--kernels`）只在 SR01 上跑过。凸包目录、逐脚本计时、`--script-notify-stats` 只和较早的几组补丁一起验过，没有带着现在的全部补丁重跑。
+目录里的全部补丁一起打在一份干净的检出上验过（2026-12-23）：都能打上，编得出来，37 份参考在关、`age`、`draws`、`skip`、`none` 五种开法下，各带和不带 `--kernels`，都和没打补丁的引擎逐字节相同；`--kernels-check` 比对核函数的链接，0 处不同。`ck2/0115` 和 `tas-studio/0013` 起 `none` 只答应结果相同，这一对和 `ck2/0116` 加上以后又都这样验过一遍，`none` 的 37 份结果相同。`ck2/0118` 加上以后，全部补丁又这样验过一遍。Linux x64（GCC）上五种开法各 37 份也相同，那里没有单独跑过核函数。下面几样只在 SR01、HS01、HS12 三份上验，也都逐字节相同：`--lean` 在关、`age`、`age` 加 `--kernels` 下，CK2 的图解释器执行 0 次（Windows 和 Linux x64）；`--script-image check` 加 `--kernels`，每个 tick 都和 CK 的对象一致（单独开、再加 `age` 是在 `0118` 以前跑的）；快照的退回再放（`--script-image on` 加 `--kernels`）只在 SR01 上跑过。凸包目录、逐脚本计时、`--script-notify-stats` 只和较早的几组补丁一起验过，没有带着现在的全部补丁重跑。
 
 ## 构建
 
@@ -253,7 +253,7 @@ TT Set Dynamic Position 和 TT Extra 照原版的 x87 逐位算，原来全靠�
 - **关着时的代价：** 每张图的执行多一次空指针判断和一次计数；在 285H 上整个脚本阶段多约 1% 到 2%，和噪声差不多大。
 - 头文件里 `CKContext` 又在末尾多了 16 字节，自己派生或分配它的代码要重新编译；别的类大小不变。
 
-量到的数和怎么证明的在 [`docs/measurements/script-step3b.md`](../docs/measurements/script-step3b.md)。
+量到的数和怎么证明的在 [`docs/measurements/script-step3b.md`](../docs/measurements/script-step3b.md)（通用精简码）和 [`script-step4.md`](../docs/measurements/script-step4.md)（图体）。
 
 ### 0110 script-notifications-arrays：数组变了形状，也先说一声
 
