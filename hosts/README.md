@@ -13,7 +13,7 @@
 
 `ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0109` 和 `tas-studio/0007`、`ck2/0110` 和 `tas-studio/0008`、`ck2/0111` 和 `tas-studio/0009`、`ck2/0112` 和 `tas-studio/0010`、`ck2/0114` 和 `tas-studio/0011` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。`ck2/0108` 和 `tas-studio/0012` 也是一对，它们还要 `ck2/0114` 和 `tas-studio/0011`。`ck2/0113` 是 `0114` 的地基，`ck2/0104`、`0106`、`0117` 各自独立。两边都按编号打，没有 `tas-studio/0006`。固定的库提交（`RECK2_COMMIT`）以最后打的 `tas-studio/0012` 为准。
 
-目录里的全部补丁一起打在一份干净的检出上验过（2026-12-23）：都能打上，编得出来，37 份参考在关、`age`、`draws`、`skip`、`none` 五种开法下，各带和不带 `--kernels`，都和没打补丁的引擎逐字节相同；`--kernels-check` 比对核函数的链接，0 处不同。`--lean` 只在 SR01、HS01、HS12 三份上验了关、`age` 和加 `--kernels`：逐字节相同，CK2 的图解释器执行 0 次；那次钉的库比现在早一个提交，差的是没有图体时不再找 `shared` 的实例。凸包目录、逐脚本计时、`--script-notify-stats` 只和较早的几组补丁一起验过，没有带着现在的全部补丁重跑。
+目录里的全部补丁一起打在一份干净的检出上验过（2026-12-23）：都能打上，编得出来，37 份参考在关、`age`、`draws`、`skip`、`none` 五种开法下，各带和不带 `--kernels`，都和没打补丁的引擎逐字节相同；`--kernels-check` 比对核函数的链接，0 处不同。Linux x64（GCC）上五种开法各 37 份也相同，那里没有跑核函数和精简码。下面几样只在 SR01、HS01、HS12 三份上验，也都逐字节相同：`--lean` 在关、`age`、`age` 加 `--kernels` 下，CK2 的图解释器执行 0 次；`--script-image check` 单独开、加 `--kernels`、加 `--kernels` 和 `age`，每个 tick 都和 CK 的对象一致；快照的退回再放（`--script-image on` 加 `--kernels`）只在 SR01 上跑过。凸包目录、逐脚本计时、`--script-notify-stats` 只和较早的几组补丁一起验过，没有带着现在的全部补丁重跑。
 
 ## 构建
 
