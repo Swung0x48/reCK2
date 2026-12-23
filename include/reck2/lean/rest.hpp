@@ -77,7 +77,7 @@ void Executor<Host>::check_rest(const Instance<Host>& in, const Linked& linked, 
 // off, as CheckIOsActivation leaves them.
 template <typename Host>
 bool Executor<Host>::ready(const Instance<Host>& in, Linked& linked) {
-    const std::uint32_t mark = program::link_old_flags::TriggeredThisFrame;
+    const std::uint32_t triggered = program::link_old_flags::TriggeredThisFrame;
     Rest& rest = linked.rest;
     if (rest.start == Rest::Start::Look) {
         ++generic_.looks;
@@ -89,17 +89,34 @@ bool Executor<Host>::ready(const Instance<Host>& in, Linked& linked) {
         ++generic_.not_ready;
         return false;
     }
-    if (rest.written) {  // by whom is not known: any link of the graph can have one
+    if (rest.marks == Rest::Marks::Any) {
         const std::uint32_t graph = in.compiled->code.procedures[linked.procedure].graph;
         for (const std::uint32_t l : in.compiled->source.behaviors[graph].links)
-            host_.unmark(*in.records.links[l], mark);
+            host_.unmark(*in.records.links[l], triggered);
+    } else if (rest.marks == Rest::Marks::Written) {
+        mark(in, linked, false);
     }
     for (const std::uint32_t n : linked.walked)
-        host_.unmark(*in.records.links[linked.body->delays[n].link], mark);
+        host_.unmark(*in.records.links[linked.body->delays[n].link], triggered);
     linked.walked.clear();
     std::fill(linked.fired.begin(), linked.fired.end(), 0);
-    rest.written = false;
+    rest.marks = Rest::Marks::Owed;
     return true;
+}
+
+// The marks of the arcs that fired, on or off.
+template <typename Host>
+void Executor<Host>::mark(const Instance<Host>& in, const Linked& linked, bool on) {
+    const std::uint32_t triggered = program::link_old_flags::TriggeredThisFrame;
+    for (std::size_t w = 0; w < linked.fired.size(); ++w)
+        for (std::uint64_t bits = linked.fired[w]; bits != 0; bits &= bits - 1)
+            for (const std::uint32_t l : linked.body->arcs[w * 64 + static_cast<std::size_t>(std::countr_zero(bits))]) {
+                Link& link = *in.records.links[l];
+                if (on)
+                    host_.mark(link, triggered);
+                else
+                    host_.unmark(link, triggered);
+            }
 }
 
 // Where a graph stands, from the host. The marks are not part of it: a graph
@@ -124,16 +141,12 @@ void Executor<Host>::generic_ends(Instance<Host>& in, Linked& linked) {
         store(in.bodies[g]);
 }
 
-// The marks of the arcs that fired.
 template <typename Host>
 void Executor<Host>::settle(const Instance<Host>& in, Linked& linked) {
-    if (linked.rest.written)
+    if (linked.rest.marks != Rest::Marks::Owed)
         return;
-    for (std::size_t w = 0; w < linked.fired.size(); ++w)
-        for (std::uint64_t bits = linked.fired[w]; bits != 0; bits &= bits - 1)
-            for (const std::uint32_t l : linked.body->arcs[w * 64 + static_cast<std::size_t>(std::countr_zero(bits))])
-                host_.mark(*in.records.links[l], program::link_old_flags::TriggeredThisFrame);
-    linked.rest.written = true;
+    mark(in, linked, true);
+    linked.rest.marks = Rest::Marks::Written;
 }
 
 template <typename Host>
@@ -172,15 +185,18 @@ void Executor<Host>::write_out(Frame<Host>& f, std::size_t late_end) {
         host_.queue_link(*f.graph, *f.instance->records.links[linked.body->delays[late_[i]].link]);
     f.next = f.child ? f.procedure->subs[f.child_number].after : f.procedure->loop;
     f.body = false;
+    f.linked->rest.marks = Rest::Marks::Any;
     ++generic_.written_out;
 }
 
 template <typename Host>
 void Executor<Host>::forget(Instance<Host>& in) {
     write_out(in);
-    for (Linked& b : in.bodies)
+    for (Linked& b : in.bodies) {
         if (b.rest.start == Rest::Start::Body)
             b.rest.start = Rest::Start::Look;
+        b.rest.marks = Rest::Marks::Any;
+    }
 }
 
 }  // namespace reck2::lean

@@ -175,7 +175,8 @@ bool Executor<Host>::run_body(std::size_t base) {
                     check_top();
                     if (f->body) {
                         check_rest(*f->instance, *f->linked,
-                                   {Rest::Start::Body, false, f->active, f->waiting, false}, f->child_number);
+                                   {Rest::Start::Body, Rest::Marks::Any, f->active, f->waiting, false},
+                                   f->child_number);
                         if (leave_here())
                             write_out(*f, late_.size());
                     }

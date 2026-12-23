@@ -71,9 +71,13 @@ inline constexpr std::int32_t ResultInfiniteLoop = 8;
 // Where a graph stands between two Executes.
 struct Rest {
     enum class Start : std::uint8_t { Look, Body, Generic };
+    // TRIGGEREDTHISFRAME of the graph's links: those of `fired`, which the
+    // host has not yet; the same, and it has them; any, made by others than
+    // the body.
+    enum class Marks : std::uint8_t { Owed, Written, Any };
 
     Start start = Start::Look;
-    bool written = true;        // the host has what marks there are; else those of `fired` are owed
+    Marks marks = Marks::Any;
     std::uint64_t active = 0;   // the children that are ACTIVE
     std::uint64_t waiting = 0;  // ... that wait for a message
     bool input = false;         // an own input is on that starts a link
@@ -299,6 +303,7 @@ private:
     void store_rest(const Instance<Host>& instance, Linked& linked);
     void generic_ends(Instance<Host>& instance, Linked& linked);
     void settle(const Instance<Host>& instance, Linked& linked);
+    void mark(const Instance<Host>& instance, const Linked& linked, bool on);
     void write_out(Frame<Host>& f, std::size_t late_end);
 
     Host& host_;
@@ -344,7 +349,7 @@ void Executor<Host>::push(Instance<Host>& instance, Linked& linked, Behavior& gr
         return;
     }
     f.next = f.procedure->scan;
-    linked.rest.written = true;  // the scan takes back what marks there are
+    linked.rest.marks = Rest::Marks::Any;  // the scan takes back those there are
 }
 
 // An Execute inside the block that broke off left its frames: CK2 catches an
