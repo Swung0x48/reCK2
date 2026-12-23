@@ -8,6 +8,7 @@
 //                                          differs here says nothing about kernels
 //   block-check table                      the block table against the kernels
 //   block-check call                       the instruction, by blocks made up to be awkward
+//   block-check links                      who hangs the links in an engine: what happens to them in a level
 //   block-check cost [NAME]                nanoseconds a call, both ways, of the blocks the table has a kernel for
 //
 // NAME is a guid or a part of a kernel's source name. With `all` every block
@@ -269,10 +270,12 @@ int main(int argc, char** argv) {
         return check_table(kernels) ? 1 : 0;
     if (mode == "call")
         return check_calls(kernels, render_engine);
+    if (mode == "links")
+        return check_links(kernels, render_engine);
     if (mode == "cost")
         return cost(kernels, argc > 2 ? which : "", render_engine);
     if (mode == "floor")
         return floor_of_graphs(render_engine, argc > 2 ? std::atoi(argv[2]) : 100000);
-    std::fprintf(stderr, "block-check list | test|control NAME|all [ROUNDS] | table | call | cost [NAME] | floor [ROUNDS]\n");
+    std::fprintf(stderr, "block-check list | test|control NAME|all [ROUNDS] | table | call | links | cost [NAME] | floor [ROUNDS]\n");
     return 2;
 }

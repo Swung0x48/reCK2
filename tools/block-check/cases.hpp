@@ -22,6 +22,9 @@ const Case* case_of(CKGUID guid);
 // calls.cpp
 int check_calls(const std::vector<reck2::blocks::Kernel>& kernels, int render_engine);
 
+// links.cpp
+int check_links(const std::vector<reck2::blocks::Kernel>& kernels, int render_engine);
+
 // cost.cpp
 int cost(const std::vector<reck2::blocks::Kernel>& kernels, const std::string& which, int render_engine);
 
