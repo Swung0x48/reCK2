@@ -19,6 +19,9 @@ struct Case {
 
 const Case* case_of(CKGUID guid);
 
+// TT Extra's.
+void make_extra(World& world, Random& random);
+
 // calls.cpp
 int check_calls(const std::vector<reck2::blocks::Kernel>& kernels, int render_engine);
 

@@ -309,7 +309,7 @@ void World::feed(CKParameterIn* input, Random& random) {
         input->SetDirectSource(value);
         return;
     }
-    if (random.chance(6)) {
+    if (random.chance(6) && !connected_) {
         input->SetDirectSource(nullptr);  // not connected
         return;
     }
@@ -391,6 +391,7 @@ void World::wire(Random& random) {
 
 bool World::build(CKGUID guid, const std::function<void(World&, Random&)>& prepare, bool defaults, Random& random) {
     defaults_ = defaults;
+    connected_ = false;
     block_ = nullptr;
     linked_ = false;
     mouse(context_) = {};

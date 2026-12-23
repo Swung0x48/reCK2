@@ -88,6 +88,7 @@ void prepare_mouse(World& world, Random& random) {
 }
 
 const Case kCases[] = {
+    {CKGUID(0x36106bd9, 0x51813906), make_extra},                      // TT Extra
     {CKGUID(0x49064205, 0x10e72f7a), prepare_key_row},                // Get Key Row
     {CKGUID(0x014d010b, 0x015d010b), prepare_mouse, false, false, false, true},    // Mouse Waiter
     {CKGUID(0x14d325d1, 0x6748654e), prepare_picture, false, false, false, true},  // TT PushButton2
@@ -108,6 +109,44 @@ const Case kCases[] = {
 };
 
 }  // namespace
+
+// The extra point the block wants below its owner: a floor, a centre and six
+// small balls, by name, each with a frame that has a script; and in every group
+// frames to put where a ball was caught.
+void make_extra(World& world, Random& random) {
+    world.connect_every_input();  // its row says NeedsSources
+    CKContext* context = world.context();
+    CKLevel* level = context->GetCurrentLevel();
+    const auto make = [&](const char* name, CK3dEntity* parent) {
+        auto* e = static_cast<CK3dEntity*>(context->CreateObject(CKCID_3DOBJECT, const_cast<CKSTRING>(name)));
+        const VxVector at(random.number(false), random.number(false), random.number(false));
+        e->SetPosition(&at);
+        e->SetParent(parent);
+        level->AddObject(e);
+        return e;
+    };
+    const auto scripted = [&](CK3dEntity* e) {
+        char name[] = "Small Script";
+        auto* script = static_cast<CKBehavior*>(context->CreateObject(CKCID_BEHAVIOR, name));
+        script->SetType(CKBEHAVIORTYPE_SCRIPT);
+        script->UseGraph();
+        e->AddScript(script);
+    };
+    auto* point = static_cast<CK3dEntity*>(world.script()->GetOwner());
+    make("P_Extra_Point_Floor", point);
+    char ball[] = "P_Extra_Point_Ball0";
+    const XObjectPointerArray& groups = context->GetObjectListByType(CKCID_GROUP, TRUE);
+    for (CKObject** g = groups.Begin(); g != groups.End(); ++g)
+        static_cast<CKGroup*>(*g)->Clear();
+    for (int i = 0; i <= 6; ++i) {
+        ball[18] = static_cast<char>('0' + i);
+        scripted(make("Frame", make(ball, point)));
+        CK3dEntity* left = make("Hit Frame", nullptr);
+        scripted(left);
+        for (CKObject** g = groups.Begin(); g != groups.End(); ++g)
+            static_cast<CKGroup*>(*g)->AddObject(left);
+    }
+}
 
 const Case* case_of(CKGUID guid) {
     const Case* c = std::find_if(std::begin(kCases), std::end(kCases), [&](const Case& e) { return CKGUID(e.guid) == guid; });
