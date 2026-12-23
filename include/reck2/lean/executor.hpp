@@ -48,9 +48,12 @@ namespace reck2::lean {
 // Where a graph stands between two Executes.
 struct Rest {
     enum class Start : std::uint8_t { Look, Body, Generic };
+    // TRIGGEREDTHISFRAME of the graph's links: those of `fired`, not in the
+    // store yet; the same, in the store; any, made by others than the body.
+    enum class Marks : std::uint8_t { Owed, Written, Any };
 
     Start start = Start::Look;
-    bool written = true;        // the store has what marks there are; else those of `fired` are owed
+    Marks marks = Marks::Any;
     std::uint64_t active = 0;   // the children that are ACTIVE
     std::uint64_t waiting = 0;  // ... that wait for a message
     bool input = false;         // an own input is on that starts a link
@@ -213,6 +216,7 @@ private:
     static void store_rest(const Instance& instance, LinkedBody& linked);
     static void generic_ends(Instance& instance, LinkedBody& linked);
     static void settle(const Instance& instance, LinkedBody& linked);
+    static void mark(const Instance& instance, const LinkedBody& linked, bool on);
     void write_out(Frame& f, std::size_t late_end);
 
     interp::Interpreter& interp_;

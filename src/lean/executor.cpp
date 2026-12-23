@@ -108,7 +108,7 @@ void Executor::push(Instance& instance, LinkedBody& linked, state::BehaviorRecor
         return;
     }
     f.next = f.procedure->scan;
-    linked.rest.written = true;  // the scan takes back what marks there are
+    linked.rest.marks = Rest::Marks::Any;  // the scan takes back those there are
 }
 
 // The list may still hold a link that an edit moved to another graph while it

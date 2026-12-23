@@ -1247,6 +1247,16 @@ int main() {
                            };
                        },
                        2, 4},
+                      // Written there by somebody; the scan empties it.
+                      {"a stack without RESERVED0",
+                       [program](World& w) {
+                           const Toy p = program(w);
+                           w.before_frame = [&w, p](int f) {
+                               if (f == 2)
+                                   w.store.set_lists(w.script, w.store.behavior(w.script)->delayed, {p.c});
+                           };
+                       },
+                       2, 1},
                       // Moved away while it counts down.
                       {"a link of another graph in the delayed list",
                        [program](World& w) {
@@ -1281,14 +1291,19 @@ int main() {
                   }
               });
 
-    suite.run("the generic end of a graph stores where its sub-graph stands, which still owes the marks of its body",
+    suite.run("the generic end of a graph stores where its sub-graph stands, which still owes the marks of its body "
+              "until it runs again",
               [](reck2::test::Suite& t) {
                   const Ran c = compare(
                       t,
                       [](World& w) {
                           w.interp.set_max_iterations(5);
                           const BehaviorId s = w.graph(w.script, "S");
-                          const BehaviorId u = w.block(s, "U", 0, 1, pass);
+                          const BehaviorId u = w.block(s, "U", 0, 1, [&w](BlockContext& ctx) {
+                              const std::int32_t ret = pass(ctx);
+                              ctx.activate_output(0, ++w.runs < 4);  // the limit ends frame 0 after the third
+                              return ret;
+                          });
                           w.link(s, w.in(s), w.in(u));
                           w.link(s, w.out(u), w.out(s));
                           const BehaviorId a = w.block(w.script, "A", 0, 1, pass);
@@ -1296,8 +1311,34 @@ int main() {
                           w.link(w.script, w.out(s), w.in(a));
                           w.link(w.script, w.out(a), w.in(s));
                       },
-                      3);
+                      2);
                   RECK2_CHECK(t, c.generic.written_out == 1 && c.generic.looks == 2);
+              });
+
+    suite.run("an Execute inside another one stores nothing: a sub-graph run by the host goes on after a block of it has "
+              "run the script",
+              [](reck2::test::Suite& t) {
+                  compare(
+                      t,
+                      [](World& w) {
+                          const BehaviorId s = w.graph(w.script, "S");
+                          const BehaviorId u = w.block(s, "U", 0, 1, [&w](BlockContext& ctx) {
+                              if (std::exchange(w.runs, 0) == 1)
+                                  ctx.interpreter().execute(w.script);
+                              return pass(ctx);
+                          });
+                          w.link(s, w.in(s), w.in(u));
+                          w.link(s, w.out(u), w.in(w.block(s, "V", 0, 0, poll)));
+                          w.link(w.script, w.in(w.script), w.in(w.block(w.script, "K", 0, 0, poll)));
+                          w.before_frame = [&w, s](int f) {
+                              if (f != 2)
+                                  return;
+                              w.runs = 1;
+                              w.store.set_io(w.in(s), object_flags::IoActive);
+                              w.interp.execute(s);
+                          };
+                      },
+                      5);
               });
 
     suite.run("whoever writes what a scheduler reads, or reads what a body owes, says so first", [](reck2::test::Suite& t) {
