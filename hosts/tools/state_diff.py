@@ -17,6 +17,7 @@ meshes sky callbacks render_env dependencies objects allocator'''.split()
 # Moveable flags that say which of an entity's derived values (inverse matrix, boxes, screen extents) were worked out
 # since it moved, whose box was set by hand (particle blocks do), and that it moved in this frame.
 DERIVED = 0x00400000 | 0x00004000 | 0x00000020 | 0x00020000 | 0x00000010 | 0x00000004 | 0x40000000
+BLOCK_PARTS = ('handle_blocks', 'listeners', 'contacts')   # of the physics, by block
 PICTURE = ('materials', 'lights', 'cameras', 'textures', 'scene_env', 'meshes')
 
 
@@ -186,6 +187,22 @@ def fields(part, data, run=None):
             out[i, 'light, fog, camera'] = r.take(28)
             if r.num('B'):
                 for _ in range(3): callbacks(i)
+    elif part == 'messages':                               # per type the blocks that wait, in order; what came this frame
+        for t in range(r.num('i')):
+            waiting = [(r.num(), r.num(), r.num()) for _ in range(r.num('i'))]
+            out[0, f'order of type {t}'] = [block for _, block, _ in waiting]
+            for owner, block, output in waiting: out[block, f'waits for type {t}'] = owner, output
+        out[0, 'this frame'] = r.data[r.at:]
+    elif part == 'opaque':
+        while r.more():
+            i, kind, values = r.num(), r.take(1), []
+            while (k := r.num('i')) != -1: values.append((k, r.blob()))
+            out[i, 'set'] = kind, values
+    elif part == 'handle_blocks': out = {(i, 'has a handle'): True for i in r.ids(len(data) // 4)}
+    elif part in ('listeners', 'contacts'):
+        while r.more():
+            i = r.num()
+            out[i, 'on'], out[i, 'values'] = r.take(4), r.take({'listeners': 36, 'contacts': 272}[part])
     else: out = words(data)
     return out
 
@@ -205,10 +222,10 @@ def diff(a, b, runs):
     for part in a:
         if part == 'picture': x, y = (fields(part, s[part], run) for s, run in zip((a, b), runs))
         elif a[part] == b[part]: continue
-        elif part in PARTS: x, y = fields(part, a[part]), fields(part, b[part])
+        elif part in (*PARTS, *BLOCK_PARTS): x, y = fields(part, a[part]), fields(part, b[part])
         else: x, y = words(a[part]), words(b[part])
-        for name in ('order of objects', 'order of blocks'):   # of what both have: membership is a value per object
-            if (0, name) in x: x[0, name], y[0, name] = ([i for i in s[0, name] if i in t[0, name]] for s, t in ((x, y), (y, x)))
+        for name in [name for i, name in x if not i and name.startswith('order of')]:   # of what both have: membership is a value per object
+            if (0, name) in y: x[0, name], y[0, name] = ([i for i in s[0, name] if i in t[0, name]] for s, t in ((x, y), (y, x)))
         for key in x.keys() | y.keys():
             if x.get(key) != y.get(key):
                 who = names[0].get(key[0]) or names[1].get(key[0]) or f'gone (id {key[0]})' if key[0] else ''

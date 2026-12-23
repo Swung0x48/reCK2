@@ -21,10 +21,15 @@ TABLE = [   # group, the whole name of the script, reason; "here" = with --unwat
     ('ball pieces', r'Ball_(ResetPieces|Explosion)_\w+', 'the resets are not timed over there'),
     ('ball pieces', r'Ball_Stone Script', 'one execution here, none over there'),
     ('menu, tutorial', r'Menu_\w+|MenuLevel_Init|Loading_Screen|Gameplay_Tutorial', 'pictures and texts, or a few executions'),
-    ('display, sound', r'Sound_Manager|Music_Manager', 'not run over there'),
-    ('display, sound', r'Gameplay_(Sky|Blitz)|Ball_(Shadow|LightningSphere|PaperWind)|BallParticle_Frame script', 'not run over there, or only while something changes'),
-    ('display, sound', r'P_Extra_Life Anim Script|P_Extra_Life_Particle_\w+ Script|P_Extra_Point_(Ball_Hit)?Frame\d+ script', 'the same'),
-    ('display, sound', r'P_Modul_18_Particle Script|PC_TwoFlames_(Center|Small)Flame\w* script|PS_FourFlames_Flame_\w +script', 'the same'),
+    # not run over there, or only while something changes; the reason says why --unwatched skip leaves it out or cannot
+    ('display, sound', r'Sound_Manager|P_Extra_Life Anim Script', 'skipped: sounds, a picture\'s pose and shadow, read by nobody'),
+    ('display, sound', r'Music_Manager|Gameplay_Blitz', 'draw shared random numbers; the thunder also sends messages'),
+    ('display, sound', r'Ball_Shadow|Gameplay_Sky', 'make a material, a mesh and an entity; Gameplay_Events fades the sky\'s'),
+    ('display, sound', r'Ball_LightningSphere', 'starts BallParticle_Frame script'),
+    ('display, sound', r'Ball_PaperWind', 'pushes the bodies of the pieces'),
+    ('display, sound', r'Ball_CollSound_Pieces', 'ends by itself, a skipped script would not; not seen running'),
+    ('display, sound', r'BallParticle_Frame script|P_Extra_Life_Particle_\w+ Script|P_Extra_Point_(Ball_Hit)?Frame\d+ script', 'particles: shared random numbers'),
+    ('display, sound', r'P_Modul_18_Particle Script|PC_TwoFlames_(Center|Small)Flame\w* script|PS_FourFlames_Flame_\w +script', 'particles: shared random numbers'),
     ('load', r'Levelinit_build|Loading_Manager|Delete_LoadID|Gameplay_Refresh|\w+_Init', 'hulls and files are taken off, the other side reads both from tables outside its scripts'),
 ]
 

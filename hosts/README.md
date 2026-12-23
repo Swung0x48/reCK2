@@ -6,10 +6,10 @@
 |---|---|---|
 | `ck2/` | 对 CK2（和少数积木块）的补丁，路径从 BallanceMMO 的根目录算起 | BallanceMMO `275831ae`（Ballanced `899db89`、CK2 `a821135`、CKBuildingBlocks `15ffead`），连同 BallanceTASStudio 自己的补丁 |
 | `tas-studio/` | 对无头 TAS 播放器的补丁（`engine/host`） | BallanceTASStudio `6cca9be`（v1.12.2） |
-| `unwatched/` | 换进去的空块（源文件，和引擎一起编译），以及它们允许改动的状态清单 | 拷进 `engine/host/` |
+| `unwatched/` | 没人看、没人听时换进去的空块、不执行的脚本（源文件，和引擎一起编译），以及它们允许改动的状态清单 | 拷进 `engine/host/` |
 | `tools/` | 读量出来的结果，比较完整状态 | — |
 
-`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。播放器补丁按编号打。
+`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0112` 和 `tas-studio/0010` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。播放器补丁按编号打。
 
 全部补丁（`ck2/0101`–`0107`、`tas-studio/0001`–`0005`）一起打在一份干净的检出上验过一次（2026-12-22）：都能打上，编得出来，37 份参考在关、`age`、`none`、`age` 加空的和满的凸包目录、`age` 加逐脚本计时这六种开法下，都和没打补丁的引擎逐字节相同。
 
@@ -31,6 +31,19 @@ python engine/build/build_engine.py --flavour x64soft --out OUT
 退出关卡再进一关的输入（第一关之后进第 1、2、5、6 关，各一份）也对过：打了补丁的引擎在 `--unwatched` 关、`age`、`none` 下都不崩溃，输出和没打补丁的逐字节相同。第二关里按键对不上，球反复掉下去直到游戏结束，没有过小节，也没有过关，所以这只说明再进一关和之后的几次重生没问题，不等于完整打过第二关。
 
 播放器补丁原来打在 `12d05b1`（v1.12.1）上。v1.12.2 修了一个错：同一次运行里退出关卡再进一关，播放器还按旧的 CK 编号认地面、钢轨的组和推力块，碰到第二关的东西时可能崩溃，或者把接触的种类认错。引擎部分只改了 `studio_host.cpp`，引擎的固定版本和它自己的补丁都没动。补丁搬过来只变了行号，内容没变。没打补丁的新旧两个引擎在 37 份参考上逐字节相同，所以没有重新计时。
+
+## 有人看、没人看：几档
+
+宿主自己选，默认是第一档。后面几档只给没有画面、没有声音的宿主；选了就不能改回来，快照只在同一档之间存、退。
+
+| 档 | 留着什么 | 拿掉什么 | 谁能用 |
+|---|---|---|---|
+| 关（不给 `--unwatched`） | 全部 | 什么都不拿，和没打补丁的引擎逐字节相同 | 真实游戏、看画面的宿主，以及任何宿主 |
+| `age`（0103） | 每个脚本照跑；粒子的随机数、出生、寿命 | 只画画、只出声的积木块；粒子的位置、颜色、大小 | 没人看、没人听的宿主。公用随机数和原版一致，`--tas-orig-random` 也能用 |
+| `skip`（0112） | 同 `age`，另外两个脚本除外 | `age` 拿掉的，加上：Sound_Manager 和 P_Extra_Life Anim Script 整个不执行，每帧不再找鼠标下面是什么 | 同上，而且宿主自己也不读这两个脚本写的东西（声音在不在放、加命球的影子显不显示），没有鼠标 |
+| `none`（0103） | 每个脚本照跑 | `age` 拿掉的，加上粒子和它们的随机数 | 没人看、没人听，而且玩法不和粒子共用随机数的宿主；不能和 `--tas-orig-random` 一起用 |
+
+`skip` 是 `age` 往前一步，不是 `none` 往前一步。C++ 接口是两个函数（`unwatched::install`、`unwatched::skip`），另一种粒子的做法也能配上 `skip`。
 
 ## 补丁
 
@@ -83,6 +96,18 @@ python hosts/tools/compare_scripts.py RUNS x --rows 30      # 实际和统一口
 | Set 2D Material、Set Fog、Set Alpha Test、Set Material Z Buffer、载入贴图和声音、Position On Curve、Planar Filter、Text Display | 整局只执行几次 |
 | Show、Hide | 显不显示会被别的块读 |
 | Op、Test、Calculator、Bezier、Interpolator、Per Second、Sequencer、Parameter Selector、Get Cell、PhysicsCollDetection、PhysicsContinuousContact、TT SpeedOMeter、TT_LinearVolume、TT_GetSoundProperties、TT Extra | 算出数来给图用，哪怕最后只有声音用它 |
+
+### 0112 unwatched-skip：整个脚本不执行
+
+- **开关：** 播放器的 `--unwatched skip`，或者宿主自己在装完 0103 之后调 `unwatched::skip(context)`。不调就什么都不变。
+- **不执行的脚本：** [`unwatched/unwatched_skip.cpp`](unwatched/unwatched_skip.cpp) 的 `kScripts`，现在两个：**Sound_Manager**（滚动声、碰撞声、各种音效）和 **P_Extra_Life Anim Script**（加命球上下浮动、发光、影子）。进这张表要同时满足：它写的东西没有表外的脚本读；不取公用随机数；不发消息、不启动别的脚本；不建也不删对象。逐个脚本的检查在 [`docs/measurements/script-strip.md`](../docs/measurements/script-strip.md)。
+- **做法：** 文件载入后给这两个脚本做记号（行为标志里的一位 `CKBEHAVIOR_SKIPPED`，拷贝会带着），CK2 的 `CKBeObject::ExecuteBehaviors` 碰到有记号的就跳过，每个活动脚本多看一位。脚本照样被激活、停用、重置，留在它原来的各个列表里；主人也照样留在活动对象表里、位置不变，别的脚本的执行次序才不变。
+- **和 `age` 比，CK 的对象里不同的：** 全部列在 [`unwatched/state_exceptions_skip.txt`](unwatched/state_exceptions_skip.txt)：
+  - 两个脚本自己的积木块、连线、参数停在载入时的样子。Sound_Manager 不再等消息，也不在球和木板上挂碰撞监听。
+  - 它播的声音在不在放、放到哪：滚动声，和过小节、变球、掉落、加命等音效。
+  - 加命球影子的显示标志，和渲染器里的显示次序。
+- **鼠标：** `CKFontManager` 每帧在全部 2D 对象里找鼠标下面的那个，结果只有 Push Button 和 Drag'n'Drop 两种积木块读，游戏里一个也没有。`SetNoMouse` 之后不找，答案总是“没有”。自己做的关卡要是用了这两种块，就别用这一档。
+- **快照：** 同 0103，别的档存的状态会被拒绝。
 
 ### 0104 extra-rotation-memo：加分球记住上一次的旋转矩阵
 
@@ -161,7 +186,7 @@ python hosts/tools/state_diff.py A C --again B --except hosts/unwatched/state_ex
 ```
 
 - 导出的目录要先建好。`--ss-export` 总会另写 `names.txt` 和 `first_picture.bin`，不导出时没有代价。`names.txt` 按状态记名字，因为重开或退出后编号会给别的对象用。A、B 是同一个引擎、同样参数的两次运行：它们之间就不同的地方（没写过的内存）不算数。
-- 清单以外有任何一处不同就列出来，返回 1。清单每行写明字段、对象、理由；`none` 再加上 `state_exceptions_no_particles.txt`。
+- 清单以外有任何一处不同就列出来，返回 1。清单每行写明字段、对象、理由；`none` 再加上 `state_exceptions_no_particles.txt`；`skip` 拿 `age` 作参照，再加上 `state_exceptions_skip.txt`。
 - 活动对象表另比两边都有的对象的先后次序，它就是脚本执行的次序。
 
 隔一段时间存的状态看不到只跑了两帧的对象，所以每个 tick 的活动次序另外比；`none` 要把粒子对象除外：
