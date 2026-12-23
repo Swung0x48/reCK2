@@ -66,6 +66,13 @@ int camera_stays(const CKBehaviorContext &context) {
     return CKBR_OK;
 }
 
+// A block that takes its triggers and never fires: what hangs on it does not start.
+int never(const CKBehaviorContext &context) {
+    CKBehavior *block = context.Behavior;
+    for (int i = 0; i < block->GetInputCount(); ++i) block->ActivateInput(i, FALSE);
+    return CKBR_OK;
+}
+
 // A particle block that never has a particle: On goes on, Off ends at once. No script uses its Freeze input.
 int no_particles(const CKBehaviorContext &context) {
     CKBehavior *block = context.Behavior;
@@ -124,6 +131,7 @@ const row kTable[] = {
     {SPHERICALSYSTEM_GUID, no_particles, {}, true},
     {TIMEPOINTSYSTEM_GUID, no_particles, {}, true},
     {CKGUID(0x0fd4755f, 0x7de22dc8), camera_stays, {}, true},          // TT Set Dynamic Position
+    {CKGUID(0x2a2a63ca, 0x00826175), never, {"PlaySound"}, true},      // TT Scaleable Proximity: which fan is heard
 };
 
 struct skipped {
