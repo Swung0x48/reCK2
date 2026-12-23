@@ -11,6 +11,7 @@ namespace unwatched {
 
 enum particles {
     PARTICLES_AGE,      // born, age and die with the same random draws: every particle block ends in the same frame
+    PARTICLES_DRAWS,    // the same, but of a particle only what is left of its life is kept
     PARTICLES_NONE,     // none are born: no random draws, a block switched off ends in that frame
 };
 

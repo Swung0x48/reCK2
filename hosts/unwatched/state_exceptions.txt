@@ -32,5 +32,5 @@ render_env\.pre callback .*  ^Render Context  TT Simple Shadow hands its callbac
 
 # Particles that age but do not move. Their lives and the two lists they are in are compared.
 particles\.particle \d+  .  place, colour, size of a particle
-particles\.emitter \+(268|348)  .  padding in the object, never set
+particles\.emitter \+(268|332|356)  .  padding in the object, never set
 entities\.(local box|world box|hierarchical box|node box)  ^3D Entity (Ball_Particle_Frame|P[CS]_.*Flame|P_Extra_Life_Particle|P_Extra_Point_(Ball_Hit)?Frame|P_Modul_18_Particle|FourFlames_Flame_[A-D]|I_Zone_Laterne_Frame)  the box round an emitter's particles, in the level and in the menu's

@@ -152,6 +152,10 @@ def fields(part, data, run=None):
             if not e.data: continue
             emitter, pool = e.blob(), e.num('i')
             for k in range(0, len(emitter), 4): out[i, f'emitter +{k}'] = emitter[k:k + 4]
+            if pool == -2:                                 # --unwatched draws: the lives and nothing else
+                rest = e.data[e.at:]
+                out[i, 'lives'] = sorted(rest[k:k + 4] for k in range(0, len(rest), 4))
+                continue
             each = (len(e.data) - e.at) // pool if pool > 0 else 0
             impacts = Reader(e.data[-4:]).num('i') if pool > 0 else 0
             each = (len(e.data) - e.at - 12) // pool if pool > 0 and not impacts else each
@@ -164,6 +168,7 @@ def fields(part, data, run=None):
                 k, chain = e.num('i'), []
                 while k >= 0: chain.append((k, life[k]) if name == 'alive' else k); k = after[k]
                 out[i, name] = chain
+            out[i, 'lives'] = sorted(value for _, value in out[i, 'alive'])
             out[i, 'impacts'] = e.data[e.at:]
     elif part == 'sound':
         count = r.num('i')
