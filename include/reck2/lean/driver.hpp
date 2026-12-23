@@ -221,10 +221,9 @@ void Driver<Host>::go_on() {
     Made& made = install(*f.graph, queued);
     f.instance = &made;
     f.linked = &made.bodies[0];
-    f.procedure = &made.compiled->code.procedures[0];
-    f.next = f.procedure->loop;
+    f.next = f.linked->procedure->loop;
     if (child)
-        for (const Procedure::Sub& s : f.procedure->subs)
+        for (const Procedure::Sub& s : f.linked->procedure->subs)
             if (made.records.behaviors[s.behavior] == child)
                 f.next = s.after;
     f.child = {};

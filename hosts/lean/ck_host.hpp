@@ -7,11 +7,11 @@
 // context's behaviours, ports and links, the state is theirs, and whatever the
 // scheduler does not spell out is CKBehavior's own code.
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <optional>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -43,7 +43,7 @@ struct CKGraphAccess {
     // The graph as it is now. Destroying an object can leave its address in a
     // list or behind a link; what does not live is left out. look_anew():
     // the next question asks CK2 again what lives.
-    void look_anew() { living_.reset(); }
+    void look_anew() { living_.clear(); }
     static bool is_graph(Behavior& b) { return !(b.m_Flags & CKBEHAVIOR_USEFUNCTION) && b.m_GraphData; }
     static std::int32_t priority(Behavior& b) { return b.m_Priority; }
     reck2::lean::Source::Function function(Behavior& b);
@@ -168,9 +168,11 @@ private:
     // The address of a dead one may be an object of another class by now.
     template <typename T>
     bool lives(T* object) {
-        return object && living().contains(object) && T::Cast(object);
+        return object && std::binary_search(living().begin(), living().end(), object) && T::Cast(object);
     }
-    const std::unordered_set<const void*>& living();  // the behaviours, ports and links there are
+    // The behaviours, ports and links there are, by address. A plain list: an
+    // edit in a script throws it away, which has to cost nothing.
+    const std::vector<const void*>& living();
     template <typename T, typename List>
     std::vector<T*> living(List& list) {
         std::vector<T*> out;
@@ -182,7 +184,7 @@ private:
 
     CKContext& ck_;
     CKBehaviorManager& manager_;
-    std::optional<std::unordered_set<const void*>> living_;
+    std::vector<const void*> living_;  // empty: to be read again
     FunctionName name_;
     std::vector<CKBEHAVIORFCT> functions_;  // that nobody names; the number is the place + 1
 };

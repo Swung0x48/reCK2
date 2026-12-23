@@ -37,16 +37,16 @@ void CKGraphAccess::leave(Behavior& graph, Behavior& parent, Timing& timing) {
     manager_.m_CurrentBehavior = &parent;
 }
 
-const std::unordered_set<const void*>& CKGraphAccess::living() {
-    if (!living_) {
-        living_.emplace();
+const std::vector<const void*>& CKGraphAccess::living() {
+    if (living_.empty()) {
         for (const CK_CLASSID cid : {CKCID_BEHAVIOR, CKCID_BEHAVIORIO, CKCID_BEHAVIORLINK}) {
             const CK_ID* const ids = ck_.GetObjectsListByClassID(cid);
             for (int i = 0; i < ck_.GetObjectsCountByClassID(cid); ++i)
-                living_->insert(ck_.GetObject(ids[i]));
+                living_.push_back(ck_.GetObject(ids[i]));
         }
+        std::sort(living_.begin(), living_.end());
     }
-    return *living_;
+    return living_;
 }
 
 void CKGraphAccess::Watch::Moved() {

@@ -56,7 +56,7 @@ bool Executor<Host>::run_body(std::size_t base) {
         // FindNextBehaviorsToExecute inserts (ck-scheduling.md 2.3).
         const auto queue = [&](std::uint8_t child) {
             std::uint32_t at = depth++;
-            if (!linked.body->flat)
+            if (!linked.flat)
                 for (; at > 0 && children[child].priority < children[f->queue[at - 1]].priority; --at)
                     f->queue[at] = f->queue[at - 1];
             f->queue[at] = child;
@@ -131,7 +131,7 @@ bool Executor<Host>::run_body(std::size_t base) {
                 break;
             case BodyOp::Begin:
                 first = active;
-                if (!linked.body->flat)  // a priority may put one between them
+                if (!linked.flat)  // a priority may put one between them
                     for (; first != 0; first &= ~child_bit(f->queue[depth - 1])) {
                         f->queue[depth++] = static_cast<std::uint8_t>(63 - std::countl_zero(first));
                         queued |= child_bit(f->queue[depth - 1]);

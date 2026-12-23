@@ -89,7 +89,8 @@ struct Rest {
     bool input = false;         // an own input is on that starts a link
 };
 
-// A body with the addresses of its records in place of their numbers.
+// A body with the addresses of its records in place of their numbers. What every
+// Execute of it asks is here itself, and does not lead to the compiled code.
 template <typename Host>
 struct LinkedBody {
     struct Instr {
@@ -115,8 +116,10 @@ struct LinkedBody {
     // The links that were in the delayed list at the last tail, by number of
     // Body::delays: the walk marks them, the next start takes it back.
     std::vector<std::uint32_t> walked;
+    std::uint32_t scan = 0, begin = 0;  // as in Body
+    bool flat = false;
     const Body* body = nullptr;
-    std::uint32_t procedure = 0;
+    const Procedure* procedure = nullptr;
 };
 
 template <typename Host>
@@ -133,7 +136,7 @@ struct Instance {
 template <typename Host>
 void link_body(Instance<Host>& in, std::uint32_t procedure) {
     LinkedBody<Host>& linked = in.bodies[procedure];
-    linked.procedure = procedure;
+    linked.procedure = &in.compiled->code.procedures[procedure];
     linked.rest.start = Rest::Start::Generic;
     if (in.compiled->code.bodies.empty())
         return;
@@ -142,6 +145,9 @@ void link_body(Instance<Host>& in, std::uint32_t procedure) {
     if (body.refusal != Refusal::No)
         return;
     linked.rest.start = Rest::Start::Look;
+    linked.scan = body.scan;
+    linked.begin = body.begin;
+    linked.flat = body.flat;
     linked.fired.resize((body.arcs.size() + 63) / 64);
     for (const Body::Child& c : body.children)
         linked.children.push_back({in.records.behaviors[c.behavior], in.blocks[c.behavior],
@@ -193,7 +199,6 @@ struct Frame {
 
     Instance<Host>* instance = nullptr;
     LinkedBody<Host>* linked = nullptr;
-    const Procedure* procedure = nullptr;
     typename Host::Behavior* graph = nullptr;
     // The continuation: where to go on once the call in progress returns; in
     // the body's code while `body`.
@@ -348,12 +353,9 @@ private:
 template <typename Host>
 void Executor<Host>::push(Instance<Host>& instance, Linked& linked, Behavior& graph, bool generic) {
     ++executes_;
-    if (registers_.size() < instance.compiled->code.registers)
-        registers_.resize(instance.compiled->code.registers);  // a body may go on in the generic code
     Frame<Host>& f = frames_.emplace_back();
     f.instance = &instance;
     f.linked = &linked;
-    f.procedure = &instance.compiled->code.procedures[linked.procedure];
     f.graph = &graph;
     f.limit = host_.limit();
     f.timing = host_.timing();
@@ -366,12 +368,12 @@ void Executor<Host>::push(Instance<Host>& instance, Linked& linked, Behavior& gr
     else if (ready(instance, linked)) {
         host_.scanned(graph);
         f.body = true;
-        f.next = rest.input ? linked.body->scan : linked.body->begin;
+        f.next = rest.input ? linked.scan : linked.begin;
         f.active = rest.active;
         f.waiting = rest.waiting;
         return;
     }
-    f.next = f.procedure->scan;
+    f.next = linked.procedure->scan;
     linked.rest.marks = Rest::Marks::Any;  // the scan takes back those there are
 }
 
@@ -428,6 +430,8 @@ bool Executor<Host>::run(std::size_t base) {
         Instance<Host>& in = *f.instance;
         const Instr* const code = in.compiled->code.code.data();
         const Records<Host>& at = in.records;
+        if (registers_.size() < in.compiled->code.registers)
+            registers_.resize(in.compiled->code.registers);
         std::uint8_t* const reg = registers_.data();
         Behavior& graph = *f.graph;
         std::uint32_t pc = f.next;
@@ -492,7 +496,7 @@ bool Executor<Host>::run(std::size_t base) {
                     pc = i.a;
                     break;
                 }
-                const std::vector<Procedure::Sub>& subs = f.procedure->subs;
+                const std::vector<Procedure::Sub>& subs = f.linked->procedure->subs;
                 const auto sub = std::find_if(subs.begin(), subs.end(), [&](const Procedure::Sub& s) {
                     return host_.on_top(graph, *at.behaviors[s.behavior]);
                 });
