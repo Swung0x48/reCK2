@@ -58,7 +58,7 @@
 | N2 世界状态 | W1、W3–W7 做完，只有手写测试；W0、W2、W8–W15 没做 | [`n2-world.md`](docs/impl/n2-world.md) |
 | N3 精简码（旧称第 1 层） | 现在的规则在 [`lean-code.md`](docs/spec/lean-code.md)：编译器、缓存、链接、执行器、驱动分开；图平常跑图体（优化过的，§8），离开了才跑通用精简码。C4–C7 的路径已从代码里拿掉 | [`n3-compile.md`](docs/impl/n3-compile.md)（记录） |
 | x87 | 基本运算（libx87）、SSE 单精度运算、超越函数（Bochs）做完；没有接进引擎。下一步是四个几何积木块 | [`x87-ops.md`](docs/spec/x87-ops.md)、[`sse-ops.md`](docs/spec/sse-ops.md)；计划 [`x87.md`](docs/impl/x87.md) |
-| 打了补丁的引擎在别的平台上 | Linux x64：带补丁 `ck2/0101`–`0107`、`tas-studio/0001`–`0005` 编了，37 份参考和 Windows 逐位相同。macOS ARM64：带全部补丁，同样逐位相同，时间也量了。**Linux ARM64 只交叉编译过，没有跑** | [`script-ports.md`](docs/measurements/script-ports.md)，怎么编在 [`hosts/README.md`](hosts/README.md) |
+| 打了补丁的引擎在别的平台上 | Linux x64：带补丁 `ck2/0101`–`0107`、`tas-studio/0001`–`0005` 编了，37 份参考和 Windows 逐位相同；主线的全部补丁在 AMD 处理器（8845HS）上五档都相同，时间也量了。macOS ARM64：带全部补丁，同样逐位相同，时间也量了。**Linux ARM64 只交叉编译过，没有跑** | [`script-ports.md`](docs/measurements/script-ports.md)，怎么编在 [`hosts/README.md`](hosts/README.md) |
 | N4 更多积木块、N5 JIT、N6 客户端和接入 | 没开始 | 设计 §11、§12 |
 
 编译线 `compile-c7`、x87 `x87-ops`、世界状态 `n2-world` 都已并进 main。`script-goal.md` 第 1 步的补丁和量法在 [`hosts/`](hosts/README.md)，结果在 [`script-step1.md`](docs/measurements/script-step1.md)、[`script-step1b.md`](docs/measurements/script-step1b.md)，也已并进 main。
