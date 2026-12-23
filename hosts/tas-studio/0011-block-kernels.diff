@@ -60,7 +60,7 @@ index ce7d0dc..ecb9e14 100644
          installed = env_path(f"BTS_VCPKG_INSTALLED_{arch.upper()}")
          cfg += [f"-DCMAKE_TOOLCHAIN_FILE={vcpkg}/scripts/buildsystems/vcpkg.cmake",
 diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
-index 9dc81c4..c41bb11 100644
+index 9dc81c4..6786e75 100644
 --- a/engine/host/studio_host.cpp
 +++ b/engine/host/studio_host.cpp
 @@ -27,6 +27,9 @@
@@ -73,20 +73,17 @@ index 9dc81c4..c41bb11 100644
  
  #include "CKAll.h"
  #include "CKBehaviorManager.h"
-@@ -224,11 +227,26 @@ void fnv(uint64_t &h, const void *p, size_t n) {
+@@ -224,11 +227,23 @@ void fnv(uint64_t &h, const void *p, size_t n) {
      for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const uint8_t *>(p)[i]) * 1099511628211ull;
  }
  
-+// Whether blocks run their kernels when neither option says so: where that is gated, the x64 engine without a picture.
-+#if defined(BTS_PHYS2002_HOST) || defined(BTS_RENDER_HOST)
++// Whether blocks run their kernels when neither option says so.
 +constexpr bool kKernelsByDefault = false;
-+#else
-+constexpr bool kKernelsByDefault = false;
-+#endif
 +
-+// They need the context's one listener, as --script-notify-stats does.
++// The 2002 physics may write into the scripts without telling CK2, and there is one place for who is told.
++bool may_use_kernels(const studio_host_args &a) { return !use_2002(a) && !a.script_notify_stats; }
 +bool use_kernels(const studio_host_args &a) {
-+    return a.kernels < 0 ? kKernelsByDefault && !a.script_notify_stats : a.kernels != 0;
++    return may_use_kernels(a) && (a.kernels < 0 ? kKernelsByDefault : a.kernels != 0);
 +}
 +
  class Host {
@@ -101,7 +98,7 @@ index 9dc81c4..c41bb11 100644
  
      // Boot to the main menu, apply the legacy edit, load the level and run the hidden offset ticks (run_tas).
      bool load(const frame_scheme &s, std::string &error);
-@@ -277,6 +295,7 @@ public:
+@@ -277,6 +292,7 @@ public:
      bool snapshot_point(std::string &error);
      CKContext *context() const { return ctx_; }
      const PhysicsHullStore *hull_store() const { return hulls_.get(); }
@@ -109,7 +106,7 @@ index 9dc81c4..c41bb11 100644
      // --script-profile: the times measured since the last call (first: since the level load began).
      CKScriptProfile take_script_profile() {
          CKScriptProfile next;
-@@ -328,6 +347,7 @@ private:
+@@ -328,6 +344,7 @@ private:
      std::unique_ptr<PhysicsHullStore> hulls_;   // --hull-store; before engine_, which uses it to its end
      std::unique_ptr<headless_engine> engine_;
      CKContext *ctx_ = nullptr;
@@ -117,7 +114,7 @@ index 9dc81c4..c41bb11 100644
      CKIpionManager *phys_ = nullptr;   // the source physics' manager; null with the 2002 DLL
      // Every SetPhysicsForce block of the scene, and whether its root script is Gameplay_Ingame (the keys' forces);
      // taken with the level blob, the scripts are all loaded then, and again (due) when the player enters a level later
-@@ -575,6 +595,12 @@ bool Host::load(const frame_scheme &s, std::string &error) {
+@@ -575,6 +592,12 @@ bool Host::load(const frame_scheme &s, std::string &error) {
                                   : args_.unwatched == "draws" ? unwatched::PARTICLES_DRAWS
                                                                : unwatched::PARTICLES_AGE);
      if (args_.unwatched == "skip") unwatched::skip(ctx_);
@@ -130,7 +127,7 @@ index 9dc81c4..c41bb11 100644
      if (!args_.hull_store.empty()) {
          std::error_code ec;
          std::filesystem::create_directories(args_.hull_store, ec);
-@@ -2389,6 +2415,18 @@ private:
+@@ -2389,6 +2412,18 @@ private:
      std::unordered_map<CK_ID, bool> active_;
  };
  
@@ -149,7 +146,7 @@ index 9dc81c4..c41bb11 100644
  int run_batch(const studio_host_args &a) {
      std::vector<bts_input_frame> frames;
      if (FILE *f = std::fopen(a.tas.c_str(), "rb")) {
-@@ -2435,6 +2473,7 @@ int run_batch(const studio_host_args &a) {
+@@ -2435,6 +2470,7 @@ int run_batch(const studio_host_args &a) {
      if (a.activity_log) activity.emplace(out / "activity.txt");
      std::optional<script_notify_stats> notify_stats;
      if (a.script_notify_stats) notify_stats.emplace(host.context());
@@ -157,7 +154,7 @@ index 9dc81c4..c41bb11 100644
      const CKScriptProfile level_load = host.take_script_profile();   // the hidden ticks before frame 0
      const auto t0 = std::chrono::steady_clock::now();
      const run_result r = run(
-@@ -2470,6 +2509,7 @@ int run_batch(const studio_host_args &a) {
+@@ -2470,6 +2506,7 @@ int run_batch(const studio_host_args &a) {
      if (const int left = unwatched::missed(host.context())) log("--unwatched: %d blocks were not replaced", left);
      if (const PhysicsHullStore *h = host.hull_store())
          log("--hull-store: %d hulls taken, %d kept, %d files not usable", h->m_Taken, h->m_Kept, h->m_Refused);
@@ -165,7 +162,7 @@ index 9dc81c4..c41bb11 100644
      if (notify_stats) notify_stats->write(out / "script_notify.json");
      if (!a.script_profile.empty()) {
          std::string json = "{\n";
-@@ -3100,6 +3140,9 @@ std::vector<char *> studio_host_take_options(int argc, char **argv, studio_host_
+@@ -3100,6 +3137,9 @@ std::vector<char *> studio_host_take_options(int argc, char **argv, studio_host_
          else if (arg == "--unwatched" && has_value) host.unwatched = argv[++i];
          else if (arg == "--activity-log") host.activity_log = true;
          else if (arg == "--script-notify-stats") host.script_notify_stats = true;
@@ -175,11 +172,11 @@ index 9dc81c4..c41bb11 100644
          else if (arg == "--hull-store" && has_value)   // absolute before the load: the engine changes into <root>/Bin
              host.hull_store = std::filesystem::absolute(studio_ipc::utf8_path(studio_ipc::native_to_utf8(argv[++i])));
          else if (arg == "--map" && has_value) host.map = studio_ipc::native_to_utf8(argv[++i]);
-@@ -3168,6 +3211,8 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3168,6 +3208,8 @@ int studio_host_main(const studio_host_args &args) {
      else if (host.unwatched == "none" && host.orig_random) log("--unwatched none: not with --tas-orig-random");
      else if (host.activity_log && !host.batch) log("--activity-log is a batch option");
      else if (host.script_notify_stats && !host.batch) log("--script-notify-stats is a batch option");
-+    else if (host.script_notify_stats && host.kernels > 0) log("--script-notify-stats: not with --kernels, both listen to CK2");
++    else if (host.kernels > 0 && !may_use_kernels(host)) log("--kernels: not with the 2002 physics or --script-notify-stats");
 +    else if (host.kernels_check && (!host.batch || !use_kernels(host))) log("--kernels-check is a batch option, with the kernels on");
      else if (const char *f = host.script_notify_stats ? script_notify_stats::missing_function() : nullptr)
          log("--script-notify-stats: nothing names %s (it needs Windows and the program's .pdb beside it)", f);
