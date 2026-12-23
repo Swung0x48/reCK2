@@ -186,12 +186,9 @@ private:
 
 using Access = CKScriptImageAccess;
 
-CKScriptImage::CKScriptImage(CKContext *context, bool (*plain)(CKParameter *)) : m_Context(context), m_Plain(plain) {
-    m_Context->SetScriptListener(this);
-}
+CKScriptImage::CKScriptImage(CKContext *context, bool (*plain)(CKParameter *)) : m_Context(context), m_Plain(plain) {}
 
 CKScriptImage::~CKScriptImage() {
-    m_Context->SetScriptListener(nullptr);
     const XObjectPointerArray &behaviors = m_Context->GetObjectListByType(CKCID_BEHAVIOR, TRUE);
     for (int i = 0; i < behaviors.Size(); ++i) static_cast<CKBehavior *>(behaviors[i])->SetScriptWatcher(nullptr);
 }

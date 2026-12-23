@@ -5,7 +5,8 @@
 // memory, and what blocks keep outside their parameters, are the host's to save.
 //
 // One per context, made by the host and used in the thread that runs the context, between two ticks. It takes the
-// context's one CKScriptListener and the CKScriptWatcher of every behavior.
+// CKScriptWatcher of every behavior. The context's one CKScriptListener is the caller's, who passes every message on to
+// this. It hears nothing of scripts run by a CKGraphExecutor, or of what block kernels write unless their Links announce.
 #pragma once
 
 #include "CKAll.h"

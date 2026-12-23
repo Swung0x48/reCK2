@@ -26,7 +26,8 @@ bool same(const Link& a, const Link& b) {
 
 }  // namespace
 
-Links::Links(CKContext& context, const std::vector<Kernel>& kernels, unsigned check) : context_(context), check_every_(check) {
+Links::Links(CKContext& context, const std::vector<Kernel>& kernels, unsigned check, bool announce)
+    : context_(context), check_every_(check), announce_(announce) {
     std::copy_if(kernels.begin(), kernels.end(), std::back_inserter(kernels_), [](const Kernel& k) { return row_of(k); });
 }
 
@@ -69,9 +70,11 @@ view::BlockFunction Links::kernel_for(CKBehavior* block) const {
     return kernel->function;
 }
 
-int Links::counted(const view::CKBehaviorContext& context) {
+int Links::attended(const view::CKBehaviorContext& context) {
     const auto& linked = *static_cast<const Linked*>(context.Behavior->GetBlockLink());
-    ++*linked.calls;
+    ++linked.owner->counts_.calls;
+    for (CKParameter* value : linked.announced)
+        linked.owner->context_.GetScriptListener()->Written(value);
     return linked.kernel(context);
 }
 
@@ -94,8 +97,12 @@ void Links::link(CKBehavior* block) {
         return;
     }
     ++counts_.linked;
-    linked.calls = &counts_.calls;
-    block->SetBlockLink(&linked, reinterpret_cast<CKBEHAVIORFCT>(check_every_ ? counted : linked.kernel));
+    linked.owner = this;
+    if (announce_)
+        for (CKObject* object : linked.objects)
+            if (CKIsChildClassOf(object, CKCID_PARAMETER))
+                linked.announced.push_back(static_cast<CKParameter*>(object));
+    block->SetBlockLink(&linked, reinterpret_cast<CKBEHAVIORFCT>(check_every_ || announce_ ? attended : linked.kernel));
 }
 
 void Links::link_waiting() {

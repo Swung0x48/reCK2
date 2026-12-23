@@ -30,7 +30,10 @@ class Links final : public CKScriptListener {
 public:
     // check: a test's mode. At every check-th Prepare each link is compared
     // with one made anew, and the kernels' calls are counted. 0: off.
-    Links(CKContext& context, const std::vector<Kernel>& kernels, unsigned check = 0);
+    // announce: the context's listener is to hear Written (patch 0111) as it
+    // does without kernels. They write by address, so before each call it is
+    // told of every value the link names.
+    Links(CKContext& context, const std::vector<Kernel>& kernels, unsigned check = 0, bool announce = false);
     // Takes every link away. The context must be there still, and tell nobody
     // of its end through this.
     ~Links();
@@ -66,11 +69,13 @@ private:
     // objects say when to look again. The first of them is the block.
     struct Linked : Link {
         view::BlockFunction kernel = nullptr;  // null: refused
-        std::uint64_t* calls = nullptr;
+        Links* owner = nullptr;
+        std::vector<CKParameter*> announced;
         bool taken = false;  // from the block, which may be gone since
     };
 
-    static int counted(const view::CKBehaviorContext& context);
+    // In the place of a kernel when its calls are counted or announced.
+    static int attended(const view::CKBehaviorContext& context);
     static std::size_t bit_of(const CKObject* object);
     view::BlockFunction kernel_for(CKBehavior* block) const;
     void link(CKBehavior* block);
@@ -84,6 +89,7 @@ private:
     CKContext& context_;
     std::vector<Kernel> kernels_;  // those the block table names
     unsigned check_every_;
+    bool announce_;
     unsigned prepares_ = 0;
     std::unordered_map<CKObject*, std::unique_ptr<Linked>> links_;  // by block
     std::unordered_map<CKObject*, std::vector<Linked*>> users_;     // object -> the links that name it
