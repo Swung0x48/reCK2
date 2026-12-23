@@ -60,7 +60,7 @@ index ce7d0dc..18099bd 100644
          installed = env_path(f"BTS_VCPKG_INSTALLED_{arch.upper()}")
          cfg += [f"-DCMAKE_TOOLCHAIN_FILE={vcpkg}/scripts/buildsystems/vcpkg.cmake",
 diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
-index 9dc81c4..0d9a774 100644
+index 9dc81c4..5e2c966 100644
 --- a/engine/host/studio_host.cpp
 +++ b/engine/host/studio_host.cpp
 @@ -27,6 +27,9 @@
@@ -155,24 +155,24 @@ index 9dc81c4..0d9a774 100644
      const CKScriptProfile level_load = host.take_script_profile();   // the hidden ticks before frame 0
      const auto t0 = std::chrono::steady_clock::now();
      const run_result r = run(
-@@ -2470,6 +2507,7 @@ int run_batch(const studio_host_args &a) {
+@@ -2468,6 +2505,7 @@ int run_batch(const studio_host_args &a) {
+         });
+     double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
      if (const int left = unwatched::missed(host.context())) log("--unwatched: %d blocks were not replaced", left);
++    if (host.links()) log_links(*host.links(), links_at_load);
      if (const PhysicsHullStore *h = host.hull_store())
          log("--hull-store: %d hulls taken, %d kept, %d files not usable", h->m_Taken, h->m_Kept, h->m_Refused);
-+    if (host.links()) log_links(*host.links(), links_at_load);
      if (notify_stats) notify_stats->write(out / "script_notify.json");
-     if (!a.script_profile.empty()) {
-         std::string json = "{\n";
-@@ -3100,6 +3138,9 @@ std::vector<char *> studio_host_take_options(int argc, char **argv, studio_host_
-         else if (arg == "--unwatched" && has_value) host.unwatched = argv[++i];
-         else if (arg == "--activity-log") host.activity_log = true;
-         else if (arg == "--script-notify-stats") host.script_notify_stats = true;
-+        else if (arg == "--kernels") host.kernels = 1;
-+        else if (arg == "--no-kernels") host.kernels = 0;
-+        else if (arg == "--kernels-check" && has_value) host.kernels_check = std::strtoul(argv[++i], nullptr, 10);
+@@ -3103,6 +3141,9 @@ std::vector<char *> studio_host_take_options(int argc, char **argv, studio_host_
          else if (arg == "--hull-store" && has_value)   // absolute before the load: the engine changes into <root>/Bin
              host.hull_store = std::filesystem::absolute(studio_ipc::utf8_path(studio_ipc::native_to_utf8(argv[++i])));
          else if (arg == "--map" && has_value) host.map = studio_ipc::native_to_utf8(argv[++i]);
++        else if (arg == "--kernels") host.kernels = 1;
++        else if (arg == "--no-kernels") host.kernels = 0;
++        else if (arg == "--kernels-check" && has_value) host.kernels_check = std::strtoul(argv[++i], nullptr, 10);
+         else rest.push_back(argv[i]);
+     }
+     return rest;
 @@ -3168,6 +3209,8 @@ int studio_host_main(const studio_host_args &args) {
      else if (host.unwatched == "none" && host.orig_random) log("--unwatched none: not with --tas-orig-random");
      else if (host.activity_log && !host.batch) log("--activity-log is a batch option");

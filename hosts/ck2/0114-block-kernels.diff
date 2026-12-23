@@ -43,17 +43,17 @@ index 0d92b7f..779f6c0 100644
  
  protected:
 diff --git a/submodule/Ballanced/Source/CK2/include/CKScriptListener.h b/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
-index 8107b4b..579f292 100644
+index 8107b4b..d6601c6 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
-@@ -35,6 +35,7 @@ public:
-     virtual void Deleted(CKObject *what) = 0;       // from CKObject's destructor: only the address is still good
-     virtual void Read() = 0;                        // CKScriptWatcher::Read for every script
-     virtual void Restored() = 0;                    // from the host: it overwrites the state as a whole
+@@ -29,6 +29,7 @@ protected:
+ class CKScriptListener
+ {
+ public:
 +    virtual void Prepare() {}                       // the scripts of this frame are switched on and about to run
- 
- protected:
-     ~CKScriptListener() {}
+     virtual void Edited(CKObject *what) = 0;        // the graph changes at this object; null: anything may change
+                                                     // a CKDataArray: its cells move, the graph does not; link again
+     virtual void Relocated(CKParameter *what) = 0;  // only the buffer of the value moves
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
 index 0b7bc6e..6378824 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
