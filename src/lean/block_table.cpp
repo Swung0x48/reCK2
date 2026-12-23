@@ -91,7 +91,7 @@ constexpr BlockRow Table[] = {
     // GetOwner, GetInputParameterCount, ports, the owner's
     // GetLastFrameMessageCount and GetLastFrameMessage, GetMsgType,
     // GetInputParameterValue(i), ActivateOutput(i).
-    {"Switch On Message", {0x1bb23f1d, 0x17ff14b9}, 0x00010000, Message, 0, Wait::Message, {Any, {Any, 0, Any, Any}}, Local, "Logics/Behaviors/SwitchOnMessage.cpp"},
+    {"Switch On Message", {0x1bb23f1d, 0x17ff14b9}, 0x00010000, Message, 0, Wait::Message, {Any, {Any, 0, Any, Any}}, Local | NeedsSources, "Logics/Behaviors/SwitchOnMessage.cpp"},
     // GetTarget, input parameter 0, ports 0 and 1, the message manager's
     // RegisterWait and UnRegisterWait for output 0, which set and clear
     // CKBEHAVIOR_WAITSFORMESSAGE.
@@ -115,10 +115,10 @@ constexpr BlockRow Table[] = {
     {"Volume Control", {0x33613f21, 0x776b185b}, 0x00010000, 0, Sound, Wait::None, First, Local | Display, "Sounds/Behaviors/VolumeControl.cpp"},
     // GetTarget, port 0, input parameter 0, the sound's SetPitch. Not Display:
     // the pitch decides when the sound is over, which Wave Player tells.
-    {"Pitch Control", {0x7b7c731e, 0x175b27a3}, 0x00010000, 0, Sound, Wait::None, First, Local, "Sounds/Behaviors/FrequencyControl.cpp"},
+    {"Pitch Control", {0x7b7c731e, 0x175b27a3}, 0x00010000, 0, Sound, Wait::None, First, Local | NeedsSources, "Sounds/Behaviors/FrequencyControl.cpp"},
     // GetTarget, port 0, input parameters 0 and 1, GetVersion, the material's
     // GetDiffuse, SetDiffuse and blend modes.
-    {"Set Diffuse", {0xe1e1e1e1, 0x1e1e1e1e}, 0x00020000, Material, Material, Wait::None, First, Local | Display, "Materials-Textures/Behaviors/SetDiffuse.cpp"},
+    {"Set Diffuse", {0xe1e1e1e1, 0x1e1e1e1e}, 0x00020000, Material, Material, Wait::None, First, Local | Display | NeedsSources, "Materials-Textures/Behaviors/SetDiffuse.cpp"},
     // GetTarget, port 0, local parameters 0 to 2, input parameters 0 and 1,
     // output parameters 0 and 1, the entity's GetPosition, DeltaTime.
     {"TT SpeedOMeter", {0x51bd5521, 0x672c67bf}, 0x00010000, Entity, 0, Wait::None, First, Local, "TT_Gravity_RT/Behaviors/SpeedOMeter.cpp"},
