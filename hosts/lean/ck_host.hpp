@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "CKAll.h"
+#include "CKGraphSteps.h"
 
 #include "reck2/lean/cache.hpp"
 #include "reck2/lean/driver.hpp"

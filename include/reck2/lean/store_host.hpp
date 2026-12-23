@@ -99,6 +99,7 @@ public:
     Behavior* find(Id id) { return interp_.store().behavior(id); }
     static std::size_t slot(const Behavior& b) { return b.id.index; }
     static bool lives(const Behavior& b) { return static_cast<bool>(b.id); }
+    static void touched() {}  // it remembers nothing
 
 private:
     interp::Interpreter& interp_;

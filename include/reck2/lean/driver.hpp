@@ -29,6 +29,8 @@
 //   lives(b): it was not destroyed; a graph in execution may have been, and
 //       reads as an empty one then
 //   queued(graph): its stack, the top last; null for one that is gone
+//   touched(): the check mode is about to read; what the host remembers of
+//       what it was told may be wrong
 
 #include <chrono>
 #include <cstddef>
@@ -280,6 +282,7 @@ template <typename Host>
 void Driver<Host>::check(const Instance<Host>& instance) {
     if (++counts_.checks % check_every_ != 0)
         return;
+    host_.touched();
     const Source& source = instance.compiled->source;
     Behavior& graph = *instance.records.behaviors[0];
     if (!host_.lives(graph))
