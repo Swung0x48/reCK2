@@ -890,6 +890,29 @@ int main() {
                       9);
               });
 
+    suite.run("a delay of 1 into a sub-graph, once written out between its firing and the tail",
+              [](reck2::test::Suite& t) {
+                  const Ran c = compare(
+                      t,
+                      [](World& w) {
+                          const BehaviorId a = w.block(w.script, "A", 0, 1, poll);
+                          const BehaviorId s = w.graph(w.script, "S");
+                          const BehaviorId u = w.block(s, "U", 0, 0, pass);
+                          const BehaviorId far = w.block(w.script, "Far", 0, 0, pass);
+                          const BehaviorId k = w.block(w.script, "K", 0, 0, [&w, far](BlockContext& ctx) {
+                              if (++w.runs == 2)
+                                  w.store.modify_flags(far, bf::Active, 0);
+                              return pass(ctx);
+                          });
+                          w.link(w.script, w.in(w.script), w.in(a));
+                          w.link(w.script, w.out(a), w.in(s), 1);
+                          w.link(w.script, w.out(a), w.in(k));
+                          w.link(s, w.in(s), w.in(u));
+                      },
+                      4);
+                  RECK2_CHECK(t, c.generic.written_out == 1);
+              });
+
     suite.run("priorities above and below what rests on the stack", [](reck2::test::Suite& t) {
         const Ran c = compare(
             t,
@@ -937,41 +960,57 @@ int main() {
                   RECK2_CHECK(t, once.generic.not_ready == 1 && once.generic.looks == 3);
               });
 
-    suite.run("every writer of what a scheduler reads tells before it writes", [](reck2::test::Suite& t) {
+    suite.run("whoever writes what a scheduler reads, or reads what a body owes, says so first", [](reck2::test::Suite& t) {
         struct Listener final : reck2::state::ChangeListener {
             int touches = 0;
+            int looks = 0;
             void added(BehaviorId) override {}
             void changed(std::span<const void* const>) override {}
             void touched(const void*, const reck2::state::BehaviorRecord*) override { ++touches; }
-            void reading(const void*) override {}
+            void reading(const void*) override { ++looks; }
         };
+        using reck2::state::ItemKind;
         using reck2::state::LinkState;
+        namespace lf = reck2::state::link_old_flags;
+        const auto item = [](World& w, ItemKind kind, Ref entry) {
+            reck2::state::item_value(w.m, w.store, {kind, entry, w.script});
+        };
         struct Case {
             const char* name;
-            bool news;
-            std::function<void(World&, BehaviorId a, LinkId l)> write;
+            int touches;
+            int looks;
+            std::function<void(World&, BehaviorId a, LinkId l)> run;
         };
         const Case cases[] = {
-            {"flags", true, [](World& w, BehaviorId a, LinkId) { w.store.modify_flags(a, bf::WaitsForMessage, 0); }},
-            {"flags the scheduler does not read", false,
-             [](World& w, BehaviorId a, LinkId) { w.store.modify_flags(a, bf::ExecutedLastFrame | bf::ActivateNextFrame, 0); }},
-            {"the same flags", false, [](World& w, BehaviorId a, LinkId) { w.store.modify_flags(a, 0, bf::Active); }},
-            {"IO", true, [](World& w, BehaviorId a, LinkId) { w.store.set_io(w.in(a), object_flags::IoActive); }},
-            {"link", true, [](World& w, BehaviorId, LinkId l) { w.store.set_link(l, LinkState{5, 0, 0}); }},
-            {"delayed list", true, [](World& w, BehaviorId, LinkId l) { w.store.set_lists(w.script, {l}, {}); }},
-            {"IN_DELAYED_LIST", true, [](World& w, BehaviorId, LinkId l) {
-                 w.store.link(l)->old_flags = reck2::state::link_old_flags::InDelayedList;
+            {"flags", 1, 1, [](World& w, BehaviorId a, LinkId) { w.store.modify_flags(a, bf::WaitsForMessage, 0); }},
+            {"the same flags", 0, 1, [](World& w, BehaviorId a, LinkId) { w.store.modify_flags(a, 0, bf::Active); }},
+            {"flags the scheduler does not read", 0, 0,
+             [](World& w, BehaviorId a, LinkId) { w.store.modify_flags(a, bf::ExecutedLastFrame, 0); }},
+            {"IO", 1, 0, [](World& w, BehaviorId a, LinkId) { w.store.set_io(w.in(a), object_flags::IoActive); }},
+            {"link", 1, 1, [](World& w, BehaviorId, LinkId l) { w.store.set_link(l, LinkState{5, 0, 0}); }},
+            {"delayed list", 1, 1, [](World& w, BehaviorId, LinkId l) { w.store.set_lists(w.script, {l}, {}); }},
+            {"IN_DELAYED_LIST off", 1, 2, [](World& w, BehaviorId, LinkId l) {
+                 w.store.link(l)->old_flags = lf::InDelayedList;
                  w.store.clear_in_delayed_list(l);
              }},
-            {"a link out of the delayed list", true, [](World& w, BehaviorId, LinkId l) {
+            {"a link out of the delayed list", 1, 2, [](World& w, BehaviorId, LinkId l) {
                  w.store.behavior(w.script)->delayed = {l};
                  w.store.remove_delayed(w.script, l);
              }},
-            {"restore", true, [](World& w, BehaviorId, LinkId) { w.store.restore(Store(w.store)); }},
-            {"activate", true, [](World& w, BehaviorId a, LinkId) { w.interp.activate(a, true, false); }},
-            {"reset", true, [](World& w, BehaviorId, LinkId) { w.interp.reset(w.script); }},
-            {"Execute of a block", true, [](World& w, BehaviorId a, LinkId) { w.interp.execute(a); }},
-            {"a kernel's own input", true, [](World& w, BehaviorId a, LinkId) { BlockContext(w.interp, a).activate_input(0); }},
+            {"activate", 1, 2, [](World& w, BehaviorId a, LinkId) { w.interp.activate(a, true, false); }},
+            {"reset", 2, 7, [](World& w, BehaviorId, LinkId) { w.interp.reset(w.script); }},
+            {"Execute of a block", 1, 0, [](World& w, BehaviorId a, LinkId) { w.interp.execute(a); }},
+            {"a kernel's own input", 1, 0,
+             [](World& w, BehaviorId a, LinkId) { BlockContext(w.interp, a).activate_input(0); }},
+            {"copy", 0, 1, [](World& w, BehaviorId, LinkId) { Store copy(w.store); }},
+            {"copy and compare", 0, 2, [](World& w, BehaviorId, LinkId) { (void)(w.store == Store(w.store)); }},
+            {"copy and compare, on the right", 0, 2,
+             [](World& w, BehaviorId, LinkId) { (void)(Store(w.store) == w.store); }},
+            {"restore", 1, 1, [](World& w, BehaviorId, LinkId) { w.store.restore(Store(w.store)); }},
+            {"sync", 0, 1, [](World& w, BehaviorId, LinkId) { w.store.sync(w.m); }},
+            {"mirror: flags", 0, 1, [&item](World& w, BehaviorId a, LinkId) { item(w, ItemKind::BehaviorFlags, a); }},
+            {"mirror: link", 0, 1, [&item](World& w, BehaviorId, LinkId l) { item(w, ItemKind::Link, l); }},
+            {"mirror: lists", 0, 1, [&item](World& w, BehaviorId, LinkId) { item(w, ItemKind::GraphBookkeeping, w.script); }},
         };
         for (const Case& c : cases) {
             World w;
@@ -981,10 +1020,10 @@ int main() {
             w.store.modify_flags(a, bf::LaunchedOnce, 0);
             Listener listener;
             w.store.set_listener(&listener);
-            c.write(w, a, l);
+            c.run(w, a, l);
             w.store.set_listener(nullptr);
-            if (!RECK2_CHECK(t, (listener.touches > 0) == c.news))
-                std::printf("  %s\n", c.name);
+            if (!RECK2_CHECK(t, listener.touches == c.touches && listener.looks == c.looks))
+                std::printf("  %s: %d written, %d read\n", c.name, listener.touches, listener.looks);
         }
     });
 

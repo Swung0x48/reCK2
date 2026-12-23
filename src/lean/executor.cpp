@@ -32,7 +32,7 @@ void link_body(Instance& in, std::uint32_t procedure) {
         return;
     const Body& body = in.compiled->code.bodies[procedure];
     linked.body = &body;
-    if (body.refusal != Refusal::None)
+    if (body.refusal != Refusal::No)
         return;
     linked.rest.start = Rest::Start::Look;
     linked.fired.resize((body.arcs.size() + 63) / 64);
@@ -69,7 +69,9 @@ void link_body(Instance& in, std::uint32_t procedure) {
 }  // namespace
 
 Instance link(std::shared_ptr<const Compiled> compiled, Records records, interp::Interpreter& interp) {
-    Instance in{std::move(compiled), std::move(records), {}};
+    Instance in;
+    in.compiled = std::move(compiled);
+    in.records = std::move(records);
     in.functions.resize(in.records.behaviors.size());
     for (const std::uint32_t b : in.compiled->code.blocks)
         in.functions[b] = interp.function_of(*in.records.behaviors[b]);

@@ -183,7 +183,7 @@ std::string line_number(std::size_t pos) {
 }
 
 std::string dump(const Body& body) {
-    if (body.refusal != Refusal::None)
+    if (body.refusal != Refusal::No)
         return "none: " + std::string(text(body.refusal)) + "\n";
     std::string s = body.flat ? "" : "by priority\n";
     for (std::uint32_t pos = 0; pos < body.code.size(); ++pos) {

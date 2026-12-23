@@ -24,7 +24,7 @@ namespace reck2::lean {
 
 // Why a graph has no body and always runs the generic code.
 enum class Refusal : std::uint8_t {
-    None,
+    No,
     Outside,     // a link that starts or ends at a behaviour of another graph, or a child of two graphs: every
                  // graph of the instance is refused, and what it does is news to the instances it reaches into
     Size,        // more than 64 children or own inputs, or 65535 outputs of children
@@ -85,7 +85,7 @@ struct Body {
         bool operator==(const Child&) const = default;
     };
 
-    Refusal refusal = Refusal::None;
+    Refusal refusal = Refusal::No;
     std::vector<std::uint32_t> graphs;  // the procedures of its child graphs; also of a refused one
     std::vector<BodyInstr> code;  // none of a refused one, nor what follows
     std::uint32_t begin = 0;

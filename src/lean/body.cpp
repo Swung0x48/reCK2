@@ -43,7 +43,7 @@ public:
                 out_.graphs.push_back(*position(graphs_, c));
         out_.inputs = inputs_of(s_, graph_);
         out_.refusal = refusal();
-        if (out_.refusal == Refusal::None)
+        if (out_.refusal == Refusal::No)
             emit_all();
         return std::move(out_);
     }
@@ -87,7 +87,7 @@ Refusal BodyCompiler::refusal() const {
     for (const std::uint32_t c : g_.children) {
         std::size_t parents = c == 0 ? 1 : 0;  // the Source's own graph is nobody's child
         for (const std::uint32_t g : graphs_)
-            parents += position(s_.behaviors[g].children, c) ? 1 : 0;
+            parents += std::size_t{position(s_.behaviors[g].children, c).has_value()};
         if (parents != 1)
             return Refusal::Outside;
     }
@@ -108,7 +108,7 @@ Refusal BodyCompiler::refusal() const {
         if (link.delay < 0)
             return Refusal::Delay;
     }
-    return listed ? Refusal::None : Refusal::LinkLists;
+    return listed ? Refusal::No : Refusal::LinkLists;
 }
 
 std::uint32_t BodyCompiler::delay_of(std::uint32_t link) {
@@ -196,7 +196,7 @@ void BodyCompiler::emit_all() {
 
 std::string_view text(Refusal refusal) {
     switch (refusal) {
-    case Refusal::None: return "has a body";
+    case Refusal::No: return "has a body";
     case Refusal::Outside: return "a link or a child of another graph";
     case Refusal::Size: return "more than 64 children or inputs, or 65535 outputs";
     case Refusal::ChildTwice: return "a child twice";
