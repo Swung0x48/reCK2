@@ -2,12 +2,13 @@
 // frame by frame and prints what happened (docs/spec/ck-graphs.md). Only the
 // public CK API is used, so the same source runs against any CK2 that has it.
 //
-//   ck_graphs TABLE [CASE] [--pair] [--lean] [--check]
+//   ck_graphs TABLE [CASE] [--pair] [--lean] [--check] [--leave]
 //
 // --pair: two contexts at once, each case and the next frame by frame in turn;
-// the output is the same. Built with a CK2 that has hosts/ck2/0108 and
-// 0114 (CMake: RECK2_LEAN), --lean runs the graphs as lean code and --check compares the
-// code with the graph around every call; a last line on stderr counts.
+// the output is the same. Built with a CK2 that has hosts/ck2/0108, 0114
+// and 0118 (CMake: RECK2_LEAN), --lean runs the graphs as lean code, --check
+// compares the code with the graph around every call, and --leave with it takes
+// every third chance to leave a body; a last line on stderr counts.
 //
 // CK objects are created and destroyed by CK2 only: the DLL may have another
 // C run-time than this program.
@@ -492,7 +493,7 @@ void Run::frame(int frame) {
 class World {
 public:
     // `waits`: prints when it ends, not on the way.
-    World(const Case& table, bool waits, bool lean, bool check) {
+    World(const Case& table, bool waits, bool lean, bool check, bool leave) {
         if (CKCreateContext(&context_, nullptr, 0, 0) != CK_OK || !context_) fail("CKCreateContext failed");
 #ifdef RECK2_LEAN
         if (lean) {
@@ -500,8 +501,9 @@ public:
             context_->SetScriptListener(lean_.get());
         }
         if (check) lean_->driver().set_check(1);
+        if (leave) lean_->driver().set_leave_every(3);
 #else
-        if (lean || check) fail("built without lean code");
+        if (lean || check || leave) fail("built without lean code");
 #endif
         run_ = std::make_unique<Run>(*context_, table, waits ? later_ : std::cout);
         run_->begin();
@@ -514,6 +516,7 @@ public:
         if (lean_) {
             if (context_->ProcessDebugStart() == CK_OK) fail("single stepping would walk the graphs");
             executed += lean_->driver().executes();
+            generic += lean_->driver().generic().executes();
             stops += lean_->driver().counts().stops;
             disagreements += lean_->driver().counts().disagreements;
         }
@@ -526,7 +529,7 @@ public:
     World& operator=(const World&) = delete;
     Run& run() { return *run_; }
 
-    static inline unsigned long long executed = 0, interpreted = 0, stops = 0, disagreements = 0;
+    static inline unsigned long long executed = 0, generic = 0, interpreted = 0, stops = 0, disagreements = 0;
 
 private:
     CKContext* context_ = nullptr;
@@ -542,17 +545,17 @@ private:
 int main(int argc, char** argv) {
     Words names, options;
     for (int i = 1; i < argc; ++i) (argv[i][0] == '-' ? options : names).push_back(argv[i]);
-    if (names.empty()) fail("usage: ck_graphs TABLE [CASE] [--pair] [--lean] [--check]");
+    if (names.empty()) fail("usage: ck_graphs TABLE [CASE] [--pair] [--lean] [--check] [--leave]");
     if (CKStartUp() != CK_OK) fail("CKStartUp failed");
-    const bool lean = has(options, "--lean"), check = has(options, "--check");
-    if (check && !lean) fail("--check is of --lean");
+    const bool lean = has(options, "--lean"), check = has(options, "--check"), leave = has(options, "--leave");
+    if ((check && !lean) || (leave && !check)) fail("--check is of --lean, --leave of --check");
     std::vector<Case> cases = read_table(names[0].c_str());
     if (names.size() > 1) std::erase_if(cases, [&](const Case& c) { return c.name != names[1]; });
     const std::size_t at_once = has(options, "--pair") ? 2 : 1;
     for (std::size_t i = 0; i < cases.size(); i += at_once) {
         std::vector<std::unique_ptr<World>> worlds;
         for (std::size_t k = i; k < cases.size() && k < i + at_once; ++k)
-            worlds.push_back(std::make_unique<World>(cases[k], k > i, lean, check));
+            worlds.push_back(std::make_unique<World>(cases[k], k > i, lean, check, leave));
         bool more = true;
         for (int frame = 1; more; ++frame) {
             more = false;
@@ -566,7 +569,8 @@ int main(int argc, char** argv) {
     }
     CKShutdown();
     if (cases.empty()) fail("no such case");
-    std::cerr << "graph executions: " << World::executed << " on lean code, " << World::interpreted
+    std::cerr << "graph executions: " << World::executed << " on lean code (" << World::generic
+              << " not wholly in a body), " << World::interpreted
               << " in CK2's interpreter; " << World::stops << " went on in new code, " << World::disagreements
               << " disagreements" << std::endl;
     return World::disagreements != 0 || (lean && World::interpreted != 0);

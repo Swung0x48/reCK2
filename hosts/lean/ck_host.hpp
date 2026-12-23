@@ -1,7 +1,7 @@
 #pragma once
 
 // Lean code over CK's own objects (docs/spec/lean-code.md section 12), for a
-// CK2 built from source with hosts/ck2/0108 and 0114. Reading, compiling, keeping,
+// CK2 built from source with hosts/ck2/0108, 0114 and 0118. Reading, compiling, keeping,
 // linking and executing are the library's (include/reck2/lean); this file is
 // its second host, next to the state store's: the graph is read from the
 // context's behaviours, ports and links, the state is theirs, and whatever the
@@ -100,8 +100,18 @@ struct CKGraphAccess {
     // CKBehaviorContext.
     static Block block(Behavior& b) { return &b; }
     void call(Block b, Behavior& graph) {
-        b->Execute(0.0f);
+        if (CKScriptWatcher* const watcher = b->GetScriptWatcher()) {
+            Behavior* const outer = std::exchange(watcher->Calling, b);
+            b->Execute(0.0f);
+            watcher->Calling = outer;
+        } else {
+            b->Execute(0.0f);
+        }
         manager_.m_CurrentBehavior = &graph;
+    }
+    static void dropped(Behavior& graph) {
+        if (CKScriptWatcher* const watcher = graph.GetScriptWatcher())
+            watcher->Calling = nullptr;
     }
     static bool enter(Behavior& graph) {
         graph.BeginExecute();
@@ -122,6 +132,24 @@ struct CKGraphAccess {
     Behavior* find(Id id) { return CKBehavior::Cast(ck_.GetObject(id)); }
     static std::size_t slot(Behavior& b) { return b.GetID(); }
     bool lives(Behavior& b) { return lives(&b); }
+
+    // CK2 tells it what somebody does to the behaviours of one instance.
+    class Watch final : public CKScriptWatcher {
+    public:
+        Watch(reck2::lean::Driver<CKGraphAccess>& driver, reck2::lean::Instance<CKGraphAccess>& instance)
+            : driver_(driver), instance_(instance) {}
+        void Moved() override;
+        void Read() override;
+
+    private:
+        reck2::lean::Driver<CKGraphAccess>& driver_;
+        reck2::lean::Instance<CKGraphAccess>& instance_;
+    };
+    static void watch(Behavior& b, Watch& watch) { b.SetScriptWatcher(&watch); }
+    static void unwatch(Behavior& b, const Watch& watch) {
+        if (b.GetScriptWatcher() == &watch)
+            b.SetScriptWatcher(nullptr);
+    }
 
 private:
     // The address of a dead one may be an object of another class by now.
@@ -165,11 +193,11 @@ public:
     void Edited(CKObject* what) override;
     void Relocated(CKParameter*) override { ++messages_.relocated; }  // the code holds no address of a value
     void Deleted(CKObject* what) override;
-    void Read() override {}  // nothing is put off
+    void Read() override;
     void Restored() override;
 
     struct Messages {
-        std::uint64_t edited = 0, relocated = 0, deleted = 0, restored = 0;
+        std::uint64_t edited = 0, relocated = 0, deleted = 0, restored = 0;  // Moved and Read: Counts
     };
     const Messages& messages() const { return messages_; }
     const Cache& cache() const { return cache_; }

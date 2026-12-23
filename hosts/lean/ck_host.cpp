@@ -49,14 +49,23 @@ const std::unordered_set<const void*>& CKGraphAccess::living() {
     return *living_;
 }
 
+void CKGraphAccess::Watch::Moved() {
+    driver_.touched(instance_);
+}
+
+void CKGraphAccess::Watch::Read() {
+    driver_.reading(instance_);
+}
+
 namespace reck2::lean {
 
 CkDriver::CkDriver(CKContext& context, CKGraphAccess::FunctionName name)
-    : ck_(context), host_(context, std::move(name)), driver_(host_, cache_, {.generic_only = true}) {
+    : ck_(context), host_(context, std::move(name)), driver_(host_, cache_) {
     ck_.SetGraphExecutor(this);
 }
 
 CkDriver::~CkDriver() {
+    driver_.all_changed();  // nothing is owed, nothing watched
     ck_.SetGraphExecutor(nullptr);
 }
 
@@ -94,7 +103,12 @@ void CkDriver::Deleted(CKObject* what) {
     driver_.changed(what);
 }
 
-// The host overwrites priorities and delays with the rest of the state.
+void CkDriver::Read() {
+    driver_.reading(nullptr);
+}
+
+// The host overwrites priorities and delays with the rest of the state, so the
+// code goes with what is known of where the scripts stand.
 void CkDriver::Restored() {
     ++messages_.restored;
     driver_.all_changed();

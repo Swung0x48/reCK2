@@ -104,6 +104,7 @@ public:
 
     Block block(Behavior& b) { return {&b, interp_.function_of(b)}; }
     void call(const Block& b, const Behavior&) { interp_.execute_block(*b.behavior, *b.function); }
+    static void dropped(const Behavior&) {}
     bool enter(Behavior& graph) { return interp_.enter(graph); }
     struct Timing {};
     static Timing timing() { return {}; }
@@ -116,6 +117,11 @@ public:
     static std::size_t slot(const Behavior& b) { return b.id.index; }
     static bool lives(const Behavior& b) { return static_cast<bool>(b.id); }
     static void look_anew() {}  // it remembers nothing
+    struct Watch {  // the store tells of every record (StoreDriver)
+        Watch(Driver<StoreHost>&, Instance<StoreHost>&) {}
+    };
+    static void watch(const Behavior&, const Watch&) {}
+    static void unwatch(const Behavior&, const Watch&) {}
 
 private:
     interp::Interpreter& interp_;

@@ -21,7 +21,8 @@
 //
 // An instance with bodies keeps where its graphs stand and may owe the host's
 // state (executor.hpp), so a write or a read of a record by anyone else is news
-// to the instance that holds it (touched(), reading()). Two instances can hold
+// to the instance that holds it (touched(), reading()): the host hears of it
+// for all records, or watches the behaviours it is given. Two instances can hold
 // the same record (a block executes a graph inside a script, a link leads into
 // another script): then only the one around the other keeps anything
 // (Instance::shared). An Execute inside another one runs the generic code.
@@ -42,6 +43,9 @@
 //   queued(graph): its stack, the top last; null for one that is gone
 //   look_anew(): the check mode is about to read; what the host remembers of
 //       what it was told may be wrong
+//   Watch(driver, instance), one per instance, watch(b, Watch), unwatch(b,
+//       Watch): whoever writes or reads scheduling state of b tells `instance`,
+//       until b is another's or let go; for a host that hears of it by behaviour
 
 #include <algorithm>
 #include <chrono>
@@ -67,6 +71,8 @@ struct Counts {
     std::uint64_t taken_out = 0;      // instances taken out because something changed
     std::uint64_t checks = 0;         // of the check mode
     std::uint64_t disagreements = 0;
+    std::uint64_t touched = 0;  // told that somebody else writes scheduling state
+    std::uint64_t reading = 0;  // ... reads it
     std::int64_t compile_ns = 0;  // reading graphs and finding or making their code
     std::int64_t link_ns = 0;     // making instances of it
 };
@@ -96,6 +102,9 @@ public:
     void touched(const void* record, const Behavior* owner);
     // ... to read it.
     void reading(const void* record);
+    // The same of a behaviour the instance watches.
+    void touched(Instance<Host>& instance);
+    void reading(Instance<Host>& instance);
 
     // Compares at every `every`-th occasion; 0: never.
     void set_check(std::uint64_t every);
@@ -113,9 +122,13 @@ public:
 private:
     // One installed instance: its graph's place in instances_ and its name.
     struct Made : Instance<Host> {
+        explicit Made(Driver& driver) : watch(driver, *this) {}
+
+        typename Host::Watch watch;
         std::size_t slot = 0;
         Id graph{};
         bool in_users = false;
+        bool watching = false;
     };
 
     void check(const Instance<Host>& instance);
@@ -238,7 +251,7 @@ typename Driver<Host>::Made& Driver<Host>::install(Behavior& graph, std::span<Be
     std::shared_ptr<const Compiled> code = cache_.get(std::move(r.source));
     const Clock::time_point compiled = Clock::now();
 
-    auto owned = std::make_unique<Made>();
+    auto owned = std::make_unique<Made>(*this);
     Made& made = *owned;
     static_cast<Instance<Host>&>(made) = link(host_, std::move(code), std::move(r.records));
     if (!host_.lives(graph)) {  // destroyed while it executes: this is for the rest of that Execute, an empty graph's
@@ -277,6 +290,10 @@ void Driver<Host>::hold(Made& made) {
         find_shared(made);
     each_record(made, [&](const void* record) { users_.emplace(record, &made); });
     made.in_users = true;
+    made.watching = is_installed(made) && !made.shared && !options_.generic_only;
+    if (made.watching)
+        for (Behavior* const b : made.records.behaviors)
+            host_.watch(*b, made.watch);
 }
 
 // Of two instances that hold the same record, the one whose graph the other
@@ -316,6 +333,9 @@ void Driver<Host>::let_go(Made& made) {
         if (it != last)
             users_.erase(it);
     });
+    if (made.watching)
+        for (Behavior* const b : made.records.behaviors)
+            host_.unwatch(*b, made.watch);
     for (Frame<Host>& f : executor_.frames())
         if (f.instance == &made)
             f.next = StopPosition;
@@ -366,6 +386,7 @@ template <typename Host>
 void Driver<Host>::touched(const void* record, const Behavior* owner) {
     if (called(owner))
         return;
+    ++counts_.touched;
     if (record) {
         forget_users(record, nullptr);
         return;
@@ -379,6 +400,7 @@ template <typename Host>
 void Driver<Host>::reading(const void* record) {
     if (called(record))
         return;
+    ++counts_.reading;
     if (record) {
         const auto [first, last] = users_.equal_range(record);
         for (auto it = first; it != last; ++it)
@@ -388,6 +410,18 @@ void Driver<Host>::reading(const void* record) {
     for (const std::unique_ptr<Made>& made : instances_)
         if (made)
             executor_.write_out(*made);
+}
+
+template <typename Host>
+void Driver<Host>::touched(Instance<Host>& instance) {
+    ++counts_.touched;
+    executor_.forget(instance);
+}
+
+template <typename Host>
+void Driver<Host>::reading(Instance<Host>& instance) {
+    ++counts_.reading;
+    executor_.write_out(instance);
 }
 
 template <typename Host>

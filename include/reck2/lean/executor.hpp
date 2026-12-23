@@ -37,6 +37,7 @@
 //   empty(graph)  on_top(graph, b)  pop(graph)
 //   push(graph, b)  insert(graph, b, priority)
 //   Block, block(b), call(Block, graph): Execute of a block out of `graph`
+//   dropped(graph): a graph Execute that began inside a call broke off
 //   enter(graph)  leave(graph, parent, timing): what else an Execute of a
 //       sub-graph begins and ends with; false: it is not to run
 //   Timing, timing(): what the host notes when a graph Execute begins
@@ -359,7 +360,8 @@ void Executor<Host>::call(const typename Host::Block& block, Behavior& graph) {
     const std::size_t depth = frames_.size();
     const std::size_t late = late_.size();
     host_.call(block, graph);
-    frames_.resize(depth);
+    for (; frames_.size() > depth; frames_.pop_back())
+        host_.dropped(*frames_.back().graph);
     late_.resize(late);
 }
 
