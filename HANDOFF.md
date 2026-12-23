@@ -48,11 +48,12 @@
 | N0 普查 | 做完 | [`docs/measurements/n0/`](docs/measurements/n0/README.md) |
 | N1 核心库、参照解释器（旧称第 0 层） | 做完，以后只在测试里用 | [`n1-core.md`](docs/impl/n1-core.md) |
 | N1 CK API 的把手层，19 种积木块真跑 | 做完 | [`n1-handles.md`](docs/impl/n1-handles.md) |
-| **现在做的：脚本部分追平 ballance-tas** | 第 1 步（空块）和第 1b 步（加分球记住旋转矩阵）做完；第 6 步里的 x87 算术提前做完（可移植的 C++，每次自己证明，所有平台一份；汇编去掉了），默认开（[`script-x87-kernels.md`](docs/measurements/script-x87-kernels.md)）；第 2 步（手写 Gameplay_Ingame 的帧）做完，结论是照计划走，它是实验，默认关，源码只在本机；第 3 步的第一部分（轨迹重放里编译和执行分开、只跑精简码、运行时没有检查）做完，数在 [`script-step3a.md`](docs/measurements/script-step3a.md)；第 9 步（凸包存盘，第二次载入省约 80 毫秒，给了目录才开）做完，数在 [`script-step9.md`](docs/measurements/script-step9.md)；全部补丁在 Linux x64 上也编了、过了参考，和 Windows 逐位相同，Linux ARM64 只交叉编译过、没有跑（[`script-ports.md`](docs/measurements/script-ports.md)）；下一步是第 3 步的引擎部分，其余是计划 | [`script-goal.md`](docs/impl/script-goal.md)；生成器要照着做的帧 [`compiled-frame.md`](docs/impl/compiled-frame.md) |
+| **现在做的：脚本部分追平 ballance-tas** | 第 1 步（空块）和第 1b 步（加分球记住旋转矩阵）做完；第 6 步里的 x87 算术提前做完（可移植的 C++，每次自己证明，所有平台一份；汇编去掉了），默认开（[`script-x87-kernels.md`](docs/measurements/script-x87-kernels.md)）；第 2 步（手写 Gameplay_Ingame 的帧）做完，结论是照计划走，它是实验，默认关，源码只在本机；第 3 步的第一部分（轨迹重放里编译和执行分开、只跑精简码、运行时没有检查）做完，数在 [`script-step3a.md`](docs/measurements/script-step3a.md)；第 9 步（凸包存盘，第二次载入省约 80 毫秒，给了目录才开）做完，数在 [`script-step9.md`](docs/measurements/script-step9.md)；下一步是第 3 步的引擎部分，其余是计划 | [`script-goal.md`](docs/impl/script-goal.md)；生成器要照着做的帧 [`compiled-frame.md`](docs/impl/compiled-frame.md) |
 | doyaGu 已有什么、怎么用 | 查完（只读代码） | [`upstream.md`](docs/impl/upstream.md) |
 | N2 世界状态 | W1、W3–W7 做完，只有手写测试；W0、W2、W8–W15 没做 | [`n2-world.md`](docs/impl/n2-world.md) |
 | N3 精简码（旧称第 1 层） | 现在的规则在 [`lean-code.md`](docs/spec/lean-code.md)：编译器、缓存、链接、执行器、驱动分开，全部图只跑通用精简码。C4–C7 的路径已从代码里拿掉，第 5 步重做 | [`n3-compile.md`](docs/impl/n3-compile.md)（记录） |
 | x87 | 基本运算（libx87）、SSE 单精度运算、超越函数（Bochs）做完；没有接进引擎。下一步是四个几何积木块 | [`x87-ops.md`](docs/spec/x87-ops.md)、[`sse-ops.md`](docs/spec/sse-ops.md)；计划 [`x87.md`](docs/impl/x87.md) |
+| 打了补丁的引擎在别的平台上 | Linux x64：带补丁 `ck2/0101`–`0107`、`tas-studio/0001`–`0005` 编了，37 份参考和 Windows 逐位相同。**Linux ARM64 只交叉编译过，没有跑** | [`script-ports.md`](docs/measurements/script-ports.md)，怎么编在 [`hosts/README.md`](hosts/README.md) |
 | N4 更多积木块、N5 JIT、N6 客户端和接入 | 没开始 | 设计 §11、§12 |
 
 编译线 `compile-c7`、x87 `x87-ops`、世界状态 `n2-world` 都已并进 main。`script-goal.md` 第 1 步的补丁和量法在 [`hosts/`](hosts/README.md)，结果在 [`script-step1.md`](docs/measurements/script-step1.md)、[`script-step1b.md`](docs/measurements/script-step1b.md)，也已并进 main。
