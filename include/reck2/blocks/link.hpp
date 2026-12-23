@@ -1,0 +1,58 @@
+#pragma once
+
+// The address table of one linked block (docs/spec/block-table.md section 3):
+// where the values of its parameters and the bits of its ports are, resolved
+// once from the block as it is wired. CKBehavior::SetBlockLink (host patch
+// ck2/0110) hangs it on the block; the views (view.hpp) read it.
+//
+// A link names memory of CK objects. Whoever makes it takes it away before
+// that memory moves or the wiring changes: patch 0105 says when.
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include "CKAll.h"
+
+struct CKBlockLink {
+    // What CK does after an output is written: the bytes also go here, in
+    // CKParameterOut::DataChanged's order, the destinations of destinations
+    // included.
+    struct Copy {
+        void* to = nullptr;
+        std::uint32_t bytes = 0;
+    };
+    // One parameter. data is null when only CK's own interface does it right:
+    // no source, a source an operation computes, a buffer that changes size, a
+    // destination whose type has a copy function of its own.
+    struct Operand {
+        void* data = nullptr;
+        std::uint32_t size = 0;
+        std::uint32_t first = 0;  // outputs: copies[first, first + count)
+        std::uint32_t count = 0;
+    };
+
+    std::uint32_t inputs = 0, outputs = 0, locals = 0, in_ports = 0, out_ports = 0;
+    const Operand* input = nullptr;
+    const Operand* output = nullptr;
+    const Operand* local = nullptr;
+    CKDWORD* const* in_port = nullptr;  // the word with the port's CK_BEHAVIORIO_ACTIVE bit
+    CKDWORD* const* out_port = nullptr;
+    const Copy* copies = nullptr;
+    Operand target;              // the target parameter's value; null as above, or no target parameter
+    CK_CLASSID target_class = 0;  // what the object must be (CKBehavior::GetTarget)
+};
+
+namespace reck2::blocks {
+
+// A link and what it points into.
+struct Link : CKBlockLink {
+    std::vector<Operand> operands;
+    std::vector<CKDWORD*> ports;
+    std::vector<Copy> all_copies;
+};
+
+// Reads the block's wiring. The block itself is left alone.
+std::unique_ptr<Link> link_block(CKBehavior* block);
+
+}  // namespace reck2::blocks

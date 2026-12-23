@@ -1,0 +1,79 @@
+#include "cases.hpp"
+
+#include <algorithm>
+#include <iterator>
+
+#include "CKAll.h"
+#include "ParameterOperationTypes.h"
+
+namespace block_check {
+
+namespace {
+
+// Types for the block's first output, which chooses the function installed.
+void prepare_interpolator(World& world, Random& random) {
+    const CKGUID types[] = {CKPGUID_FLOAT, CKPGUID_VECTOR, CKPGUID_2DVECTOR,   CKPGUID_INT, CKPGUID_COLOR,
+                            CKPGUID_COLOR, CKPGUID_MATRIX, CKPGUID_QUATERNION, CKPGUID_RECT};
+    CKBehavior* block = world.block();
+    block->GetOutputParameter(0)->SetGUID(types[random.below(static_cast<int>(std::size(types)))]);
+    CKBOOL hsv = random.below(2);
+    block->SetLocalParameterValue(0, &hsv);
+    block->CallCallbackFunction(CKM_BEHAVIOREDITED);
+}
+
+// Any two inputs' types, comparable or not.
+void prepare_test(World& world, Random& random) {
+    const CKGUID types[] = {CKPGUID_FLOAT, CKPGUID_INT, CKPGUID_BOOL, CKPGUID_STRING, CKPGUID_3DENTITY, CKPGUID_ANGLE};
+    CKBehavior* block = world.block();
+    const CKGUID a = types[random.below(static_cast<int>(std::size(types)))];
+    block->GetInputParameter(1)->SetGUID(a);
+    block->GetInputParameter(2)->SetGUID(random.chance(80) ? a : types[random.below(static_cast<int>(std::size(types)))]);
+}
+
+// One of the operations CK2 knows, with its own types, in either order.
+void prepare_op(World& world, Random& random) {
+    CKParameterManager* types = world.context()->GetParameterManager();
+    CKBehavior* block = world.block();
+    for (int tries = 0; tries < 50; ++tries) {
+        const CKOperationType op = random.below(types->GetParameterOperationCount());
+        const int count = types->GetAvailableOperationsDesc(types->OperationCodeToGuid(op), nullptr, nullptr, nullptr, nullptr);
+        if (count <= 0)
+            continue;
+        std::vector<CKOperationDesc> known(static_cast<std::size_t>(count));
+        types->GetAvailableOperationsDesc(types->OperationCodeToGuid(op), nullptr, nullptr, nullptr, known.data());
+        const CKOperationDesc& one = known[static_cast<std::size_t>(random.below(count))];
+        if (one.OpGuid == CKOGUID_CONTAIN_STRING)
+            continue;  // its Boolean is the address of the match
+        const bool swap = random.chance(30);
+        block->GetInputParameter(0)->SetGUID(swap ? one.P2Guid : one.P1Guid);
+        block->GetInputParameter(1)->SetGUID(swap ? one.P1Guid : one.P2Guid);
+        block->GetOutputParameter(0)->SetGUID(one.ResGuid);
+        block->SetLocalParameterValue(1, &one.OpGuid.d1);
+        block->SetLocalParameterValue(2, &one.OpGuid.d2);
+        block->CallCallbackFunction(CKM_BEHAVIORLOAD);
+        return;
+    }
+}
+
+const Case kCases[] = {
+    {CKGUID(0x35503950, 0x2dde7a65), prepare_interpolator},           // Interpolator
+    {CKGUID(0x17d66d26, 0x726b7dec), prepare_test},                   // Test
+    {CKGUID(0x2d5d6d01, 0x6a353eb0), prepare_op},                     // Op
+    {CKGUID(0x10b16051, 0x26173b39), nullptr, true},                  // Get SubString: lengths that overflow
+    {CKGUID(0x72af347c, 0x03da71e1), nullptr, true},                  // Set Physics Globals: endless steps
+    {CKGUID(0x7522370e, 0x37ec15ec), nullptr, false, false, true},    // Physicalize
+    {CKGUID(0x569d2cc2, 0x3bcb01b9), nullptr, false, false, true},    // the four particle systems
+    {CKGUID(0x49957bfe, 0x0ff27ffc), nullptr, false, false, true},
+    {CKGUID(0x506b40f7, 0x30852e46), nullptr, false, false, true},
+    {CKGUID(0x67c88f47, 0x8880721e), nullptr, false, false, true},
+    {CKGUID(0x4bcd2f9d, 0x382652e2), nullptr, false, true},           // Create String: reads the string Clear freed
+};
+
+}  // namespace
+
+const Case* case_of(CKGUID guid) {
+    const Case* c = std::find_if(std::begin(kCases), std::end(kCases), [&](const Case& e) { return CKGUID(e.guid) == guid; });
+    return c == std::end(kCases) ? nullptr : c;
+}
+
+}  // namespace block_check

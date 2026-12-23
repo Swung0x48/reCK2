@@ -1,0 +1,16 @@
+// Generated (src/blocks/CMakeLists.txt): the kernels of
+// @SOURCE@,
+// the file itself, compiled against the views.
+#include "CKAll.h"
+@INCLUDES@
+#include "reck2/blocks/view.hpp"
+@VIEWS@
+@OWN@// Inside namespace view the name CKBehavior means view::CKBehavior, and so for
+// every class with a view. The unit's own namespace keeps the source's own
+// functions and file-scope objects apart from the engine's copy.
+namespace reck2::blocks::view::unit_@UNIT@ {
+#include "names.inc"
+@BODY@}
+
+void reck2_kernels_@UNIT@(std::vector<reck2::blocks::Kernel>& out) {
+@TAKE@}
