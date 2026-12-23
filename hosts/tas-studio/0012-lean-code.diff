@@ -34,7 +34,7 @@ index a7ce7d5..0635dc0 100644
      return false;
  }
 diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
-index f9941a9..9a352c6 100644
+index f9941a9..d41ef42 100644
 --- a/engine/host/studio_host.cpp
 +++ b/engine/host/studio_host.cpp
 @@ -26,7 +26,9 @@
@@ -163,8 +163,8 @@ index f9941a9..9a352c6 100644
 +            "%llu nested or shared, %llu left a body", d->driver().executes() - g.executes(), g.looks, g.not_ready, g.refused,
 +            g.called, g.written_out);
 +        const reck2::lean::Calls &k = d->driver().calls();
-+        log("--lean: blocks called: %llu by their kernel, %llu by an ordinary call (%llu of them because the kernel's link "
-+            "was gone)", k.kernels, k.ordinary, k.without);
++        log("--lean: blocks called: %llu by their kernel, %llu by an ordinary call (%llu of them because the block had "
++            "no kernel linked just then)", k.kernels, k.ordinary, k.without);
 +        log("--lean: %llu codes compiled, %llu found again, %.3f ms; %llu instances (%llu before a script phase, %llu when "
 +            "asked for, %llu in the middle of an execution), %llu taken out, linked in %.3f ms",
 +            d->cache().compiles(), d->cache().hits(), c.compile_ns * 1e-6, c.batch + c.on_the_spot + c.stops, c.batch,

@@ -35,7 +35,7 @@
 | `again` | 返回“下一帧继续”；不写就返回“完成” |
 | `wait 消息 N`、`send 消息 O` | 等消息，到了打开输出 N；给对象发消息 |
 | `crash` | 写空指针 |
-| `on X.in0`、`off X.out0` | 开关任一端口 |
+| `on X.in0`、`off X.out0` | 开关任一端口。块在自己的动作里刚用 `out` 开的输出，不要再用 `off` 关：`--lean --kernels` 下它照样触发，核函数本来就不许这样做（[`block-table.md`](block-table.md) §5） |
 | `activate X [reset]`、`deactivate X [reset]` | `CKBehavior::Activate` |
 | `start X [reset]`、`stop X`、`startobject O [reset]`、`stopobject O` | `CKScene::Activate`、`DeActivate` |
 | `exec X` | 当场执行一个行为 |
