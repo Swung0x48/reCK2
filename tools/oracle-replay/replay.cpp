@@ -355,6 +355,50 @@ std::int32_t Replayer::on_call(interp::BlockContext& ctx) {
     return c.ret;
 }
 
+// The block table's row for the function `block` has installed: the one its
+// prototype gives, or one its callback put in that the row names
+// (lean::holds_for). A build without the handle layer cannot name the latter.
+const lean::BlockRow* Replayer::table_row(const pg::Behavior& block) {
+    const pg::Prototype* proto = vm_.module.prototype(block.prototype);
+    const lean::BlockRow* row = proto ? lean::block_row(proto->guid, proto->version) : nullptr;
+    if (!row)
+        return nullptr;
+    if (block.function.host == 0) {
+        const pg::Prototype* installed = vm_.module.prototype(block.function.prototype);
+        return installed && installed->guid == proto->guid ? row : nullptr;
+    }
+    const std::optional<std::size_t> real = row_of(block);
+    const std::string name = real ? real_.function(*real, block.function).name : "";
+    return !name.empty() && lean::holds_for(*row, name.c_str()) ? row : nullptr;
+}
+
+// What the row says of the call's outcome (BlockRow::opens, asks_again)
+// against the record: the outputs of the block that its c lines open.
+void Replayer::check_opened(const Call& c, const pg::Behavior& block, const lean::BlockRow& row) {
+    const auto open = [this](pg::IoId io) {
+        const std::uint32_t* flags = vm_.store.io(io);
+        return flags && (*flags & pg::object_flags::IoActive) != 0;
+    };
+    std::uint64_t active = 0;
+    for (std::size_t i = 0; i < block.inputs.size() && i < 64; ++i)
+        active |= std::uint64_t{open(block.inputs[i])} << i;
+    const std::uint64_t may_open = lean::outputs_from(row, active);
+    ++s_.outcomes;
+    bool wrong = (c.ret & 1) != 0 && !lean::asks_again(row);
+    for (const Change& ch : c.changes) {
+        if (ch.item >= root_->items.size() || ch.value.size() != 4)
+            continue;
+        const auto out = std::find(block.outputs.begin(), block.outputs.end(), vm_.module.as_io(root_->items[ch.item].entry));
+        if (out == block.outputs.end() || !(u32_at(ch.value, 0) & pg::object_flags::IoActive) || open(*out))
+            continue;
+        ++s_.opened;
+        wrong = wrong || !(may_open >> (out - block.outputs.begin()) & 1);
+    }
+    if (wrong)
+        problem(where(*rec_) + ": call " + std::to_string(cursor_) + " of " + row.name +
+                " ends in a way its row of the block table rules out");
+}
+
 // The signature check (n3-compile.md C3) of the call `c` the record names
 // next, of `block`, before it runs (real or not). The frame lines held for
 // it count as in a local call or in another; a flag line in a local call is
@@ -364,6 +408,15 @@ std::int32_t Replayer::on_call(interp::BlockContext& ctx) {
 // A call with a row first counts the operations it reaches (the census of
 // C6); one those operations make opaque is not a local call.
 void Replayer::check_signature(const Call& c, pg::BehaviorId block) {
+    pg::Behavior& b = *vm_.module.behavior_mut(block);
+    const lean::BlockRow* const known = table_row(b);
+    if (known)
+        check_opened(c, b, *known);
+    // signature_of and what follows from it know the prototype's function
+    // only. One that the row names stands for it while they are asked.
+    const pg::Kernel installed = b.function;
+    if (known)
+        b.function = {b.prototype};
     const lean::BlockRow* row = lean::signature_of(vm_.module, block);
     if (row) {
         for (const std::optional<pg::Guid>& g : lean::operations_reached(vm_.module, vm_.interp.values(), block)) {
@@ -377,6 +430,7 @@ void Replayer::check_signature(const Call& c, pg::BehaviorId block) {
             row = nullptr;
         }
     }
+    b.function = installed;
     const auto call = [this] { return where(*rec_) + ": call " + std::to_string(cursor_); };
     if (const auto it = within_.find({rec_->seq, static_cast<std::int32_t>(cursor_)}); it != within_.end()) {
         for (std::size_t k = 0; k < Summary::FrameKindCount; ++k)
@@ -1780,6 +1834,8 @@ std::string format(const Summary& s) {
             line("lean: signature %s: %llu local calls, %llu c lines, %llu outside the block's reach",
                  lean::block_table()[k].name, ull(n.calls), ull(n.changes), ull(n.outside));
         }
+        line("lean: outcomes against the block table: %llu calls with a row, %llu outputs opened", ull(s.outcomes),
+             ull(s.opened));
         std::string within;
         const char* places[] = {"local calls", "other calls", "no call", "calls not replayed"};
         for (std::size_t w = 0; w < Summary::WithinCount; ++w) {

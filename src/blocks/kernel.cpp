@@ -14,11 +14,11 @@ void take_kernels(std::vector<Kernel>& out, CKObjectDeclaration* declaration, co
         bool named = false;
         for (const FunctionPair& pair : pairs) {
             named = named || pair.function == main;
-            out.push_back({guid, version, pair.own, pair.function, source});
+            out.push_back({guid, version, pair.function == main ? nullptr : pair.name, pair.own, pair.function, source});
         }
         CKBehaviorPrototype* engines = named ? nullptr : CKGetPrototypeFromGuid(guid);
         if (engines)
-            out.push_back({guid, version, engines->GetFunction(), main, source});
+            out.push_back({guid, version, nullptr, engines->GetFunction(), main, source});
     }
     delete prototype;
     delete declaration;

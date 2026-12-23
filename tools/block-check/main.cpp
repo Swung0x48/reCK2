@@ -7,6 +7,7 @@
 //   block-check control NAME|all [ROUNDS]  own function against itself: what
 //                                          differs here says nothing about kernels
 //   block-check table                      the block table against the kernels
+//   block-check call                       the instruction, by blocks made up to be awkward
 //   block-check cost [NAME]                nanoseconds a call, both ways, of the blocks the table has a kernel for
 //
 // NAME is a guid or a part of a kernel's source name. With `all` every block
@@ -73,17 +74,61 @@ std::string at_difference(const std::string& a, const std::string& b) {
     return " at " + std::to_string(at) + " of " + std::to_string(a.size());
 }
 
+// What the call of a kernel left of the graph's state against what CK's left,
+// port word by port word, and what follows from the two. Empty: the same.
+// open: the outputs that were open before; row: null for a block without one.
+std::string compare_calls(World& own, World& other, const reck2::lean::BlockRow* row, std::uint64_t active,
+                          std::uint64_t open, bool leave) {
+    const std::uint64_t left = own.active_outputs();
+    if (row && ((left & ~open) & ~reck2::lean::outputs_from(*row, active)))
+        return "an output that the row says cannot open";
+    std::string a, b;
+    if (!other.by_instruction()) {
+        own.observe_calls(a);
+        other.observe_calls(b);
+        own.scan();
+        other.scan();
+        return a != b ? "ports, flags or bookkeeping" : "";
+    }
+    const std::uint64_t still_open = other.active_outputs();
+    if (left != (still_open | other.result().opened))
+        return "outputs opened";
+    if (still_open & ~open)
+        return "an output opened behind the instruction's back";
+    other.repay();
+    if (leave) {
+        other.leave_open();
+        own.observe_calls(a);
+        other.observe_calls(b);
+        if (a != b)
+            return "ports, flags or bookkeeping, outputs left open";
+    }
+    own.scan();
+    if (leave || still_open)  // else nobody has to look
+        other.scan();
+    own.observe_calls(a);
+    other.observe_calls(b);
+    return a != b ? "ports, flags or bookkeeping, outputs taken" : "";
+}
+
+// The row that holds for a kernel's function, with a kernel in it or not.
+const reck2::lean::BlockRow* any_row(const Kernel& k) {
+    const reck2::lean::BlockRow* row = reck2::lean::block_row({k.guid.d1, k.guid.d2}, k.version);
+    return row && reck2::lean::holds_for(*row, k.name) ? row : nullptr;
+}
+
 // 0: equal throughout. Prints one line: guid, name, result, functions met,
 // rounds built, calls, calls that changed something, comparisons of the whole
-// world, links made (every other call used the last call's), first difference.
+// world, links made (every other call used the last call's), outputs opened,
+// opened by a message, first difference.
 int test(const std::vector<Kernel>& kernels, CKGUID guid, bool control, int rounds, int render_engine) {
-    World own(render_engine), other(render_engine);
     const Case* special = case_of(guid);
     const Case plain{guid};
     const Case& c = special ? *special : plain;
+    World own(render_engine, c.picture), other(render_engine, c.picture);
     std::set<const Kernel*> functions;
-    int calls = 0, acted = 0, worlds = 0, built = 0;
-    std::string a, b, in_a, in_b, before, wrong;
+    int calls = 0, acted = 0, worlds = 0, built = 0, opened = 0, woken = 0;
+    std::string a, b, before, wrong;
     std::vector<std::string> all_a, all_b;
 
     for (int round = 0; round < rounds && wrong.empty(); ++round) {
@@ -94,6 +139,7 @@ int test(const std::vector<Kernel>& kernels, CKGUID guid, bool control, int roun
         const Kernel* kernel = reck2::blocks::kernel_of(kernels, own.block());
         if (!kernel)
             continue;  // a function no kernel was made of
+        const reck2::lean::BlockRow* row = any_row(*kernel);
         ++built;
         functions.insert(kernel);
         if (!control)
@@ -110,7 +156,10 @@ int test(const std::vector<Kernel>& kernels, CKGUID guid, bool control, int roun
             const auto frame_time = [&](Random& r) { return !c.defaults && r.chance(20) ? r.number(wild) : 1000.0f / 66.0f; };
             const float delta = frame_time(ra);
             frame_time(rb);
+            woken += own.woken() != 0;
             own.observe(before);
+            const CKDWORD waited = own.block()->GetFlags() & CKBEHAVIOR_WAITSFORMESSAGE;
+            const std::uint64_t active = own.active_inputs(), open = own.active_outputs();
             set_precision(precision);
             std::srand(static_cast<unsigned>(seed) + static_cast<unsigned>(step));
             const int result_a = own.execute(delta);
@@ -120,14 +169,24 @@ int test(const std::vector<Kernel>& kernels, CKGUID guid, bool control, int roun
             const int result_b = other.execute(delta);
             const int rand_b = std::rand();
             ++calls;
+            opened += own.active_outputs() != 0;
             own.observe(a);
             other.observe(b);
-            own.observe_inputs(in_a);
-            other.observe_inputs(in_b);
-            acted += a != before;
-            if (result_a != result_b || rand_a != rand_b || a != b || in_a != in_b)
-                wrong = "round " + std::to_string(round) + " step " + std::to_string(step) + ": " +
-                        (result_a != result_b ? "result" : rand_a != rand_b ? "random numbers drawn" : in_a != in_b ? "input ports" : "outputs or parameters" + at_difference(a, b));
+            const bool waits = own.block() && (own.block()->GetFlags() & CKBEHAVIOR_WAITSFORMESSAGE) != waited;
+            acted += a != before || own.active_outputs() != open || waits;
+            std::string what = compare_calls(own, other, row, active, open, step % 4 == 3);
+            if (result_a != result_b || (other.by_instruction() && other.result().again != ((result_a & CKBR_ACTIVATENEXTFRAME) != 0)))
+                what = "result";
+            else if (row && (result_a & CKBR_ACTIVATENEXTFRAME) && !reck2::lean::asks_again(*row))
+                what = "it asks to be run again, the row says it never does";
+            else if (own.woken() != other.woken())
+                what = "an output a message opened";
+            else if (rand_a != rand_b)
+                what = "random numbers drawn";
+            else if (a != b)
+                what = "parameters" + at_difference(a, b);
+            if (!what.empty())
+                wrong = "round " + std::to_string(round) + " step " + std::to_string(step) + ": " + what;
             if (wrong.empty() && step % 8 == 7) {
                 own.observe_all(all_a);
                 other.observe_all(all_b);
@@ -141,9 +200,9 @@ int test(const std::vector<Kernel>& kernels, CKGUID guid, bool control, int roun
             }
         }
     }
-    std::printf("%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%s\n", guid_text(guid).c_str(), name_of(guid),
+    std::printf("%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%s\n", guid_text(guid).c_str(), name_of(guid),
                 !wrong.empty() ? "DIFFERENT" : built == 0 ? "NOT BUILT" : "equal",
-                static_cast<int>(functions.size()), built, calls, acted, worlds, other.links_made(), wrong.c_str());
+                static_cast<int>(functions.size()), built, calls, acted, worlds, other.links_made(), opened, woken, wrong.c_str());
     std::fflush(stdout);
     return wrong.empty() && built ? 0 : 1;
 }
@@ -180,7 +239,8 @@ int main(int argc, char** argv) {
 
     if (mode == "list") {
         for (const auto& k : kernels)
-            std::printf("%s\t%08x\t%s\t%s\n", guid_text(k.guid).c_str(), static_cast<unsigned>(k.version), name_of(k.guid), k.source);
+            std::printf("%s\t%08x\t%s\t%s\t%s\n", guid_text(k.guid).c_str(), static_cast<unsigned>(k.version), name_of(k.guid), k.source,
+                        k.name ? k.name : "");
         return 0;
     }
     if (mode == "test" || mode == "control") {
@@ -207,8 +267,12 @@ int main(int argc, char** argv) {
     }
     if (mode == "table")
         return check_table(kernels) ? 1 : 0;
+    if (mode == "call")
+        return check_calls(kernels, render_engine);
     if (mode == "cost")
         return cost(kernels, argc > 2 ? which : "", render_engine);
-    std::fprintf(stderr, "block-check list | test|control NAME|all [ROUNDS] | table | cost [NAME]\n");
+    if (mode == "floor")
+        return floor_of_graphs(render_engine, argc > 2 ? std::atoi(argv[2]) : 100000);
+    std::fprintf(stderr, "block-check list | test|control NAME|all [ROUNDS] | table | call | cost [NAME] | floor [ROUNDS]\n");
     return 2;
 }

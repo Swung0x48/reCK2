@@ -52,6 +52,8 @@ void prepare_op(World& world, Random& random) {
         const CKOperationDesc& one = known[static_cast<std::size_t>(random.below(count))];
         if (one.OpGuid == CKOGUID_CONTAIN_STRING)
             continue;  // its Boolean is the address of the match
+        if (one.OpGuid == CKOGUID_GET_MATERIAL || one.OpGuid == CKOGUID_GET_MATERIAL_LIST)
+            continue;  // a mesh's come in another order from run to run, by CK too
         const bool swap = random.chance(30);
         block->GetInputParameter(0)->SetGUID(swap ? one.P2Guid : one.P1Guid);
         block->GetInputParameter(1)->SetGUID(swap ? one.P1Guid : one.P2Guid);
@@ -63,11 +65,38 @@ void prepare_op(World& world, Random& random) {
     }
 }
 
+// Arrays with a column to search in; the block then makes its parameters.
+void prepare_key_row(World& world, Random& random) {
+    const int column = random.below(4);
+    const XObjectPointerArray& arrays = world.context()->GetObjectListByType(CKCID_DATAARRAY, TRUE);
+    for (CKObject** a = arrays.Begin(); a != arrays.End(); ++a)
+        static_cast<CKDataArray*>(*a)->SetKeyColumn(column);
+    world.block()->CallCallbackFunction(CKM_BEHAVIOREDITED);
+}
+
+// A picture and a mouse over it.
+void prepare_picture(World& world, Random& random) {
+    world.arrange(random);
+}
+void prepare_mouse(World& world, Random& random) {
+    world.arrange(random);
+    CKBehavior* block = world.block();
+    for (int i = 0; i < block->GetLocalParameterCount(); ++i)
+        if (random.chance(50))
+            world.set_value(block->GetLocalParameter(i), random, false);
+    block->CallCallbackFunction(CKM_BEHAVIORSETTINGSEDITED);
+}
+
 const Case kCases[] = {
+    {CKGUID(0x49064205, 0x10e72f7a), prepare_key_row},                // Get Key Row
+    {CKGUID(0x014d010b, 0x015d010b), prepare_mouse, false, false, false, true},    // Mouse Waiter
+    {CKGUID(0x14d325d1, 0x6748654e), prepare_picture, false, false, false, true},  // TT PushButton2
+    {CKGUID(0x7f0517c2, 0x52cc76bb), prepare_picture, false, false, false, true},  // TT Simple Shadow
     {CKGUID(0x35503950, 0x2dde7a65), prepare_interpolator},           // Interpolator
     {CKGUID(0x17d66d26, 0x726b7dec), prepare_test},                   // Test
     {CKGUID(0x2d5d6d01, 0x6a353eb0), prepare_op},                     // Op
     {CKGUID(0x15151652, 0xaeefffd5), prepare_identity},               // Identity
+    {CKGUID(0x060a0f8c, 0x09203b5f), nullptr, true},                  // Time Settings: a frame that never ends
     {CKGUID(0x10b16051, 0x26173b39), nullptr, true},                  // Get SubString: lengths that overflow
     {CKGUID(0x72af347c, 0x03da71e1), nullptr, true},                  // Set Physics Globals: endless steps
     {CKGUID(0x7522370e, 0x37ec15ec), nullptr, false, false, true},    // Physicalize

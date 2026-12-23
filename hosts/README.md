@@ -201,7 +201,7 @@ python hosts/tools/notify_census.py RUNS --script Gameplay_Ingame
 - `CKBehaviorIO` 多一个受保护的 `ActiveWord`，给出“开着”那一位所在的字。和 `SetActive` 一样，经它写不发消息，所以只给跑这个块的一方用。
 - 谁挂的谁在接线变了、参数的缓冲区搬家之前摘掉，时机由 0105 的通知给。
 
-**现在没有产品代码用它**，只有 `tools/block-check`。上面“一起打上验过”的那次不含它；带着它的 37 份参考在 Linux x64（关、`age`）和 macOS ARM64 上跑过，和 Windows 的参考逐位相同。
+**现在没有产品代码用它**，只有 `tools/block-check`。播放器带着它验过：`ck2/0101`–`0107`、`0113` 和 `tas-studio/0001`–`0005` 一起打在干净的检出上，37 份参考在关、`age`、`none` 三种开法下都逐字节相同（2026-12-23；不含 `ck2/0110`、`tas-studio/0008`）。播放器里没有谁挂地址表，所以这只说明补丁自己不改变什么。连同 `ck2/0110`、`tas-studio/0008` 的全部补丁，在 Linux x64（关、`age`）和 macOS ARM64 上也跑过 37 份参考，和 Windows 的参考逐位相同。
 
 ## 比较完整状态：`tools/state_diff.py`
 

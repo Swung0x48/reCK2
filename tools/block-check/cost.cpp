@@ -1,19 +1,16 @@
-// What a call costs: the block's own function through CK's interface, its
-// kernel through the link, each with and without CKBehavior::Execute around
-// it. Nanoseconds, the least of many short runs, on one core.
+// What a call costs: the block as CK's graph runs it (CKBehavior::Execute and
+// the scan of its outputs) against its kernel run by the instruction
+// (lean::KernelCall), which hands the opened outputs over. Nanoseconds, the
+// least of many short runs taken in turn, on one core.
 
 #include <algorithm>
-#include <chrono>
+#include <array>
 #include <cstdio>
 #include <cstring>
-#include <limits>
 
 #include "ParameterOperationTypes.h"
 #include "cases.hpp"
-
-#ifdef _WIN32
-#include <windows.h>
-#endif
+#include "timing.hpp"
 
 namespace block_check {
 
@@ -21,46 +18,23 @@ namespace {
 
 using reck2::blocks::Kernel;
 
-constexpr int kCalls = 500;
-constexpr int kRuns = 400;
-
-void hold_one_core() {
-#ifdef _WIN32
-    SetThreadAffinityMask(GetCurrentThread(), DWORD_PTR{1} << 4);
-    SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
-#endif
-}
-
-template <class F>
-double nanoseconds(F&& call) {
-    double least = std::numeric_limits<double>::max();
-    for (int run = 0; run < kRuns; ++run) {
-        const auto from = std::chrono::steady_clock::now();
-        for (int i = 0; i < kCalls; ++i)
-            call();
-        const std::chrono::duration<double, std::nano> spent = std::chrono::steady_clock::now() - from;
-        least = std::min(least, spent.count() / kCalls);
-    }
-    return least;
-}
-
-int nothing(const CKBehaviorContext&) { return CKBR_OK; }
-
 // One block, called over and over with the same inputs and the same state of
-// its own.
+// its own, each time as if for the first time in a frame.
 class Bench {
 public:
-    explicit Bench(World& world) : block_(world.block()), link_(reck2::blocks::link_block(block_)) {
-        context_ = world.context()->m_BehaviorContext;
-        context_.Behavior = block_;
-        context_.DeltaTime = 1000.0f / 66.0f;
+    Bench(World& world, const std::vector<Kernel>& kernels, std::uint32_t row)
+        : block_(world.block()), graph_(world.script()), link_(reck2::blocks::link_block(block_)),
+          site_(reck2::blocks::make_site(block_, row, kernels)), manager_(world.context()->GetBehaviorManager()) {
+        call_.b = row;
+        block_->SetBlockLink(link_.get());
         for (std::uint32_t i = 0; i < link_->outputs + link_->locals; ++i)
             state_.insert(state_.end(), bytes(i), bytes(i) + link_->output[i].size);
     }
-    // through: CKBehavior::Execute, or the bare function.
-    double cost(CKBEHAVIORFCT function, bool linked, bool through, bool input) {
-        block_->SetFunction(function);
-        block_->SetBlockLink(linked ? link_.get() : nullptr);
+    ~Bench() { block_->SetBlockLink(nullptr); }
+
+    // CK, the instruction, the instruction and what it owes; without what
+    // sets the next call up. input: the first input port is active.
+    std::array<double, 3> cost(bool input) {
         CKDWORD* const in = link_->in_ports ? link_->in_port[0] : &spare_;
         const auto prepare = [&] {
             const unsigned char* from = state_.data();
@@ -68,25 +42,46 @@ public:
                 std::memcpy(bytes(i), from, link_->output[i].size);
                 from += link_->output[i].size;
             }
-            for (std::uint32_t i = 0; i < link_->out_ports; ++i)
-                *link_->out_port[i] &= ~static_cast<CKDWORD>(CK_BEHAVIORIO_ACTIVE);
+            block_->ModifyFlags(0, CKBEHAVIOR_EXECUTEDLASTFRAME);
+            manager_->m_Behaviors.Resize(0);
             if (input)
                 *in |= CK_BEHAVIORIO_ACTIVE;
         };
-        const volatile CKBEHAVIORFCT direct = function;
-        const double spent = through ? nanoseconds([&] { prepare(); block_->Execute(context_.DeltaTime); })
-                                     : nanoseconds([&] { prepare(); direct(context_); });
-        block_->SetBlockLink(nullptr);
-        return spent;
+        const float delta = 1000.0f / 66.0f;
+        const auto least = nanoseconds(prepare,
+            [&] { prepare(); block_->Execute(delta); scan_outputs(graph_, block_); },
+            [&] { prepare(); opened_ = opened_ + call(); },
+            [&] { prepare(); opened_ = opened_ + call(); reck2::blocks::repay(site_, 1); });
+        return {least[1] - least[0], least[2] - least[0], least[3] - least[0]};
+    }
+    // The outputs a call opens.
+    int opened(bool input) {
+        if (input)
+            *link_->in_port[0] |= CK_BEHAVIORIO_ACTIVE;
+        block_->Execute(1000.0f / 66.0f);
+        int n = 0;
+        for (std::uint32_t i = 0; i < link_->out_ports; ++i)
+            n += (*link_->out_port[i] & CK_BEHAVIORIO_ACTIVE) != 0;
+        scan_outputs(graph_, block_);
+        return n;
     }
 
 private:
+    std::uint64_t call() {
+        reck2::lean::KernelResult result;
+        reck2::blocks::run(call_, {&site_, 1}, {&result, 1});
+        return result.opened + result.again;
+    }
     // The outputs' values and behind them the locals'.
     unsigned char* bytes(std::uint32_t i) const { return static_cast<unsigned char*>(link_->output[i].data); }
 
     CKBehavior* block_;
+    CKBehavior* graph_;
     std::unique_ptr<reck2::blocks::Link> link_;
-    CKBehaviorContext context_;
+    reck2::blocks::Site site_;
+    CKBehaviorManager* manager_;
+    reck2::lean::KernelCall call_{};
+    volatile std::uint64_t opened_ = 0;
     CKDWORD spare_ = 0;
     std::vector<unsigned char> state_;
 };
@@ -99,8 +94,8 @@ void parts(const char* title, Behavior* volatile block) {
     int n = 0;
     volatile int sink = 0;
     Behavior* const b = block;
-    const double loop = nanoseconds([&] { sink = sink + 1; });
-    const auto print = [&](const char* what, double ns) { std::printf("part\t%s\t%s\t%.1f\n", title, what, std::max(0.0, ns - loop)); };
+    const double loop = nanoseconds([&] { sink = sink + 1; })[0];
+    const auto print = [&](const char* what, std::array<double, 1> ns) { std::printf("part\t%s\t%s\t%.1f\n", title, what, std::max(0.0, ns[0] - loop)); };
     print("read an input", nanoseconds([&] { b->GetInputParameterValue(1, &f); sink = sink + 1; }));
     print("write an output, no destination", nanoseconds([&] { b->SetOutputParameterValue(0, &f); sink = sink + 1; }));
     print("write an output, one destination", nanoseconds([&] { b->SetOutputParameterValue(1, &f); sink = sink + 1; }));
@@ -108,7 +103,6 @@ void parts(const char* title, Behavior* volatile block) {
     print("read a local", nanoseconds([&] { b->GetLocalParameterValue(0, &n); sink = sink + 1; }));
     print("write a local", nanoseconds([&] { b->SetLocalParameterValue(0, &n); sink = sink + 1; }));
     print("ask an input port", nanoseconds([&] { sink = sink + b->IsInputActive(0); }));
-    print("set an output port", nanoseconds([&] { b->ActivateOutput(0); sink = sink + 1; }));
     print("read an object", nanoseconds([&] { sink = sink + (b->GetInputParameterObject(2) != nullptr); }));
 }
 
@@ -158,17 +152,13 @@ void measure(World& world, const std::vector<Kernel>& kernels, const Kernel& k, 
         connect(world, i, 1);
     if (state)
         state(world.block());
-    const Kernel* installed = reck2::blocks::kernel_of(kernels, world.block());
-    if (!installed)
-        return;
-    Bench bench(world);
-    const auto kernel = reinterpret_cast<CKBEHAVIORFCT>(installed->function);
-    for (const bool input : {true, false})
-        std::printf("block\t%s%s%s\t%s\t%.1f\t%.1f\t%.1f\t%.1f\t%.1f\t%.1f\n", CKGetObjectDeclarationFromGuid(k.guid)->GetName(),
-                    *what ? ", " : "", what, input ? "on" : "off", bench.cost(nothing, false, false, input),
-                    bench.cost(nothing, false, true, input), bench.cost(installed->own, false, false, input),
-                    bench.cost(installed->own, false, true, input), bench.cost(kernel, true, false, input),
-                    bench.cost(kernel, true, true, input));
+    const reck2::lean::BlockRow* row = reck2::blocks::row_of(k);
+    Bench bench(world, kernels, static_cast<std::uint32_t>(row - reck2::lean::block_table().data()));
+    for (const bool input : {true, false}) {
+        const auto ns = bench.cost(input);
+        std::printf("block\t%s%s%s\t%s\t%d\t%d\t%.1f\t%.1f\t%.1f\n", row->name, *what ? ", " : "", what, input ? "on" : "off",
+                    bench.opened(input), world.block()->GetOutputCount(), ns[0], ns[1], ns[2]);
+    }
     std::fflush(stdout);
 }
 
@@ -188,9 +178,9 @@ int cost(const std::vector<Kernel>& kernels, const std::string& which, int rende
         parts("view", static_cast<reck2::blocks::view::CKBehavior*>(world.block()));
         world.block()->SetBlockLink(nullptr);
     }
-    // Every output with one destination, every input fed by a parameter of the
-    // script. "input": whether the first input port is active.
-    std::printf("block\tname\tinput\tnothing, bare\tnothing, Execute\town, bare\town, Execute\tkernel, bare\tkernel, Execute\n");
+    // Every output parameter with one destination, every input fed by a
+    // parameter of the script. "input": whether the first input port is active.
+    std::printf("block\tname\tinput\topened\tof\tCK\tcall\tcall and owed\n");
     const Kernel* last = nullptr;
     for (const Kernel& k : kernels) {
         if (!reck2::blocks::row_of(k) || (!which.empty() && !std::strstr(k.source, which.c_str())) ||

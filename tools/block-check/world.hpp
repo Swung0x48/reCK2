@@ -33,7 +33,8 @@ private:
 
 class World {
 public:
-    explicit World(int render_engine);
+    // picture: with something to draw the scene in, and a mouse that moves.
+    explicit World(int render_engine, bool picture = false);
     ~World();
     World(const World&) = delete;
     World& operator=(const World&) = delete;
@@ -58,19 +59,36 @@ public:
     // frame for the managers.
     // one_input: at most one input port is active.
     void stir(Random& random, bool wild, bool one_input);
-    // One CKBehavior::Execute; its result.
+    bool by_instruction() const { return site_.kernel != nullptr; }
+    // One call, by CKBehavior::Execute or by the instruction; its result.
     int execute(float delta);
+    // What the graph does with the outputs after CKBehavior::Execute.
+    void scan();
+    // After the instruction: what it handed over, what it owes, its outputs
+    // opened after all.
+    const reck2::lean::KernelResult& result() const { return result_; }
+    void repay();
+    void leave_open();
 
-    // What the block gives its caller: output ports, the values of its
-    // parameters and of what hangs on them.
+    // The inputs and the outputs whose ports are active in CK's objects.
+    std::uint64_t active_inputs() const;
+    std::uint64_t active_outputs() const;
+
+    // The values of the block's parameters and of what hangs on them.
     void observe(std::string& out) const;
-    // The input ports, and whether it runs again.
-    void observe_inputs(std::string& out) const;
+    // The words of its ports, its flags, and what CK books of a call: the
+    // list of the behaviours run in this frame and the counts.
+    void observe_calls(std::string& out) const;
     // The saved state of every object.
     void observe_all(std::vector<std::string>& out) const;
+    // The outputs that stir()'s frame opened: a message had come.
+    std::uint64_t woken() const { return woken_; }
     // How many times execute() made a link.
     int links_made() const { return links_made_; }
 
+    // The scene into the picture: the 2D entities in the mouse's reach, some of
+    // the 3D objects as floors.
+    void arrange(Random& random);
     // A value for a parameter, by its type.
     void set_value(CKParameter* p, Random& random, bool wild);
     // A parameter that a script could feed the block's input with.
@@ -81,6 +99,7 @@ private:
     class Listener;
 
     void make_objects(Random& random);
+    int floor_attribute() const;
     void wire(Random& random);
     void feed(CKParameterIn* input, Random& random);
     void drain(CKParameterOut* output, Random& random);
@@ -93,17 +112,32 @@ private:
     CKAttributeType first_attribute_ = 0;
     std::vector<CK_ID> sources_;   // what stir() gives new values
     std::vector<CK_ID> watched_;   // the parameters observe() reads
+    CKRenderContext* picture_ = nullptr;
+    std::uint64_t woken_ = 0;
     bool linked_ = false;
     int links_made_ = 0;
-    reck2::blocks::Site site_;           // with a kernel: call_ runs it
+    reck2::blocks::Site site_;  // with a kernel: call_ runs it
     reck2::lean::KernelCall call_{};
+    reck2::lean::KernelResult result_;
     bool defaults_ = false;
     std::unique_ptr<Listener> listener_;
     std::unique_ptr<reck2::blocks::Link> link_;
 };
 
+// mouse.cpp: the input manager's plugin, and what its mouse does.
+struct Mouse {
+    Vx2DVector position;
+    float wheel;
+    CKBOOL down[4];
+};
+CKPluginInfo* input_plugin_info(int index);
+Mouse& mouse(CKContext* context);
+
 // CKStartUp and the engine's building blocks; the render engine's index.
 int start_engine();
+
+// CKBehavior's scan of a sub-behaviour's outputs (FindNextBehaviorsToExecute).
+void scan_outputs(CKBehavior* graph, CKBehavior* block);
 
 // The type's value is a pointer or a handle, different in two worlds.
 bool is_pointer(CKParameter* p);

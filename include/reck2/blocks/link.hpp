@@ -6,7 +6,9 @@
 // ck2/0113) hangs it on the block; the views (view.hpp) read it.
 //
 // A link names memory of CK objects. Whoever makes it takes it away before
-// that memory moves or the wiring changes: patch 0105 says when.
+// that memory moves or the wiring changes (unlink, call.hpp): patch 0105 says
+// when. One taken away while its block runs lives on until the call has
+// returned.
 
 #include <cstdint>
 #include <memory>
@@ -41,6 +43,9 @@ struct CKBlockLink {
     const Copy* copies = nullptr;
     Operand target;              // the target parameter's value; null as above, or no target parameter
     CK_CLASSID target_class = 0;  // what the object must be (CKBehavior::GetTarget)
+    // Set only while the instruction runs the block (view.hpp, CKBehavior::Run):
+    // the outputs it opens are bits here, output 0 the lowest, not in their words.
+    std::uint64_t* opened = nullptr;
 };
 
 namespace reck2::blocks {

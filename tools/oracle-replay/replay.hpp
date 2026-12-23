@@ -452,6 +452,9 @@ struct Summary {
         std::uint64_t calls = 0, changes = 0, outside = 0;
     };
     std::vector<Signed> signed_calls;
+    // The calls whose outcome was held against their row (the outputs it may
+    // open, whether it may ask to run again), and the outputs they opened.
+    std::uint64_t outcomes = 0, opened = 0;
     // The read-side census (n3-compile.md C6, lean::operations_reached): per
     // operation GUID, how often a call with a row reaches it; the operations
     // that could not be told (an Op of the old shape); and the calls with a

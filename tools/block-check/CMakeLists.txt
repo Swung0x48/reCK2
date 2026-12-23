@@ -24,11 +24,30 @@ bmmo_add_ballanced_headless(${ENGINE}/submodule/Ballanced engine)
 include(${CMAKE_CURRENT_LIST_DIR}/../../src/blocks/CMakeLists.txt)
 reck2_add_block_kernels(${blocks_root} ${CMAKE_CURRENT_LIST_DIR}/../../src/blocks/sources.txt)
 
-add_executable(block-check main.cpp world.cpp cases.cpp cost.cpp
-    ${ENGINE}/BallanceMMOServer/sim/null_managers.cpp ${ENGINE}/BallanceMMOServer/sim/rasterizer_stub.cpp)
-target_include_directories(block-check PRIVATE ${ENGINE}/BallanceMMOServer
-    ${ENGINE}/submodule/Ballanced/Source/Managers/ParameterOperations)
-target_link_libraries(block-check PRIVATE reck2_block_kernels ${engine})
+# block-check-wpo: the same program with the kernels that floor.cpp calls
+# compiled into it, for the optimiser to look across files; for its mode `floor`.
+set(units)
+foreach(block Nop Test DoOp)
+    list(APPEND units ${CMAKE_CURRENT_BINARY_DIR}/block_kernels/Logics_Behaviors_${block}_cpp.cpp)
+endforeach()
+add_executable(block-check)
+add_executable(block-check-wpo EXCLUDE_FROM_ALL ${units})
+foreach(program block-check block-check-wpo)
+    target_sources(${program} PRIVATE main.cpp world.cpp cases.cpp calls.cpp cost.cpp floor.cpp mouse.cpp
+        ${ENGINE}/BallanceMMOServer/sim/rasterizer_stub.cpp)
+    target_include_directories(${program} PRIVATE ${ENGINE}/BallanceMMOServer
+        ${ENGINE}/submodule/Ballanced/Source/Managers/ParameterOperations)
+    target_link_libraries(${program} PRIVATE reck2_block_kernels ${engine})
+    if(MSVC)
+        target_compile_definitions(${program} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+        target_link_options(${program} PRIVATE /INCREMENTAL:NO)  # else every call takes a jump more, and the times say so
+    endif()
+endforeach()
+target_include_directories(block-check-wpo PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src/blocks
+    $<TARGET_PROPERTY:reck2_kernels_Logics,INCLUDE_DIRECTORIES>)
+target_compile_definitions(block-check-wpo PRIVATE $<TARGET_PROPERTY:reck2_kernels_Logics,COMPILE_DEFINITIONS>)
+target_compile_options(block-check-wpo PRIVATE $<TARGET_PROPERTY:reck2_kernels_Logics,COMPILE_OPTIONS>)
+set_target_properties(block-check-wpo PROPERTIES INTERPROCEDURAL_OPTIMIZATION ON)
 if(MSVC)
-    target_compile_definitions(block-check PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_compile_options(block-check-wpo PRIVATE /Ob2)  # RelWithDebInfo inlines only what is marked inline
 endif()
