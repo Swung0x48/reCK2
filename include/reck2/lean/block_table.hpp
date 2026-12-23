@@ -71,6 +71,10 @@ inline constexpr std::uint8_t Random = 1u << 1;   // draws from the C library's 
 inline constexpr std::uint8_t Creates = 1u << 2;  // creates or deletes CK objects
 inline constexpr std::uint8_t Display = 1u << 3;  // nothing it does comes back to the game: drawing and sound only
 inline constexpr std::uint8_t RunsOp = 1u << 4;   // runs the operation its own parameters name (Op); the other columns hold for the worst of them
+// Its function reads inputs into variables it has not set, so an input without
+// a source gives whatever the stack held: a kernel would find something else
+// there. No kernel while an input has no source.
+inline constexpr std::uint8_t NeedsSources = 1u << 5;
 }  // namespace block
 
 struct BlockRow {
