@@ -125,11 +125,11 @@ void CkDriver::Read() {
     driver_.reading(nullptr);
 }
 
-// The host overwrites priorities and delays with the rest of the state, so the
-// code goes with what is known of where the scripts stand.
+// Where the scripts stand is looked at anew. Nothing the code is made of is
+// state; where a restore changes it all the same, Edited says so.
 void CkDriver::Restored() {
     ++messages_.restored;
-    driver_.all_changed();
+    driver_.touched(nullptr, nullptr);
 }
 
 }  // namespace reck2::lean
