@@ -86,8 +86,11 @@ endif()
 set(found "")
 set(seen 0)
 
-file(GLOB_RECURSE sources RELATIVE ${ROOT} ${ROOT}/hosts/*.asm ${ROOT}/src/*.asm ${ROOT}/tools/*.asm
-     ${ROOT}/hosts/*.S ${ROOT}/src/*.S ${ROOT}/tools/*.S ${ROOT}/hosts/*.inc ${ROOT}/src/*.inc ${ROOT}/tools/*.inc)
+set(globs "")
+foreach(dir hosts src tools experiments)
+    list(APPEND globs ${ROOT}/${dir}/*.asm ${ROOT}/${dir}/*.S ${ROOT}/${dir}/*.inc)
+endforeach()
+file(GLOB_RECURSE sources RELATIVE ${ROOT} ${globs})
 foreach(source IN LISTS sources)
     read_lines(${ROOT}/${source} lines)
     foreach(line IN LISTS lines)

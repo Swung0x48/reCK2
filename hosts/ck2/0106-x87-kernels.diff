@@ -219,7 +219,7 @@ index 2ebbffd..5862542 100644
      forceX *= cof;
 diff --git a/submodule/Ballanced/Source/BuildingBlocks/X87Kernels/x87_kernels.cpp b/submodule/Ballanced/Source/BuildingBlocks/X87Kernels/x87_kernels.cpp
 new file mode 100644
-index 0000000..84ffd8f
+index 0000000..792d4eb
 --- /dev/null
 +++ b/submodule/Ballanced/Source/BuildingBlocks/X87Kernels/x87_kernels.cpp
 @@ -0,0 +1,343 @@
@@ -287,7 +287,8 @@ index 0000000..84ffd8f
 +                                     f(x.multiply(x.load(position.z), x.load(rotation[2][c])))));
 +    const F nx = x.load(out.x), ny = x.load(out.y), nz = x.load(out.z);
 +    const F m = x.square_root(x.add(x.add(x.multiply(nz, nz), x.multiply(ny, ny)), x.multiply(nx, nx)));
-+    if (x.compare(m, x.load(2.0f)) != IVP_X87_Arithmetic::EQUAL)
++    const IVP_X87_Arithmetic::Relation than2 = x.compare(m, x.load(2.0f));
++    if (than2 == IVP_X87_Arithmetic::LESS || than2 == IVP_X87_Arithmetic::GREATER)   // test ah,0x40: a NaN is left alone too
 +    {
 +        const F r = x.divide(x.load(1.0f), m);
 +        const F hx = f(x.multiply(r, nx)), hy = f(x.multiply(ny, r)), hz = x.multiply(r, nz);
@@ -335,8 +336,7 @@ index 0000000..84ffd8f
 +    const F dy = x.subtract(x.load(b.y), x.load(a.y));
 +    const F dz = x.subtract(x.load(b.z), x.load(a.z));
 +    const F d2 = x.add(x.add(x.multiply(dz, dz), x.multiply(dy, dy)), x.multiply(dx, dx));
-+    const IVP_X87_Arithmetic::Relation r = x.compare(d2, x.load(square));
-+    return r == IVP_X87_Arithmetic::LESS || r == IVP_X87_Arithmetic::EQUAL;   // test ah,0x41
++    return x.compare(d2, x.load(square)) != IVP_X87_Arithmetic::GREATER;   // test ah,0x41: a NaN counts as within
 +}
 +
 +// ---- The kernels at 64 bits: true if `out` is proved ----------------------------------------------------------------
@@ -494,27 +494,27 @@ index 0000000..84ffd8f
 +}
 +
 +// The compared number is the register's, so a distance exactly on the limit is decided too. An overflow does no harm: the
-+// register is beyond every finite float, as infinity is. A NaN is refused as a product or, as the limit, never reached.
++// register is beyond every finite float, as infinity is. A NaN in the points is refused; a NaN limit is within, as in the model.
 +bool Within24(const VxVector &a, const VxVector &b, float square, bool &out)
 +{
 +    const float dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, x = dx * dx, y = dy * dy, z = dz * dz, d = z + y + x;
-+    out = d <= square;
++    out = !(d > square);
 +    return Fine(x, dx, dx) & Fine(y, dy, dy) & Fine(z, dz, dz);
 +}
 +
 +// ---- Which one ------------------------------------------------------------------------------------------------------
 +
-+// Does this thread round to nearest and keep denormals? The host decides that, so it is read every time.
++// Does this thread round to nearest, keep denormals and trap nothing? The host decides that, so it is read every time.
 +inline bool PlainThread()
 +{
 +#if defined(_M_X64) || defined(__x86_64__)
-+    return (_mm_getcsr() & 0xe040) == 0;               // MXCSR: flush to zero, rounding, denormals are zeros
++    return (_mm_getcsr() & 0xffc0) == 0x1f80;          // MXCSR: flush to zero, rounding, all masked, denormals are zeros
 +#elif defined(_M_ARM64)
-+    return (_ReadStatusReg(ARM64_FPCR) & 0x1c00007) == 0;
++    return (_ReadStatusReg(ARM64_FPCR) & 0x1c09f07) == 0;
 +#elif defined(__aarch64__)
 +    unsigned long fpcr;
 +    __asm__ __volatile__("mrs %0, fpcr" : "=r"(fpcr));
-+    return (fpcr & 0x1c00007) == 0;                    // FPCR: flush to zero, rounding; the other ways of Arm's FEAT_AFP
++    return (fpcr & 0x1c09f07) == 0;                    // FPCR: flush to zero, rounding, traps; the other ways of Arm's FEAT_AFP
 +#else
 +    return false;
 +#endif
