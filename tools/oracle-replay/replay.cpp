@@ -364,7 +364,7 @@ std::int32_t Replayer::on_call(interp::BlockContext& ctx) {
 // A call with a row first counts the operations it reaches (the census of
 // C6); one those operations make opaque is not a local call.
 void Replayer::check_signature(const Call& c, pg::BehaviorId block) {
-    const lean::Signature* row = lean::signature_of(vm_.module, block);
+    const lean::BlockRow* row = lean::signature_of(vm_.module, block);
     if (row) {
         for (const std::optional<pg::Guid>& g : lean::operations_reached(vm_.module, vm_.interp.values(), block)) {
             if (g)
@@ -387,7 +387,7 @@ void Replayer::check_signature(const Call& c, pg::BehaviorId block) {
     }
     if (!row)
         return;
-    Summary::Signed& n = s_.signed_calls[static_cast<std::size_t>(row - lean::signatures().data())];
+    Summary::Signed& n = s_.signed_calls[static_cast<std::size_t>(row - lean::block_table().data())];
     ++n.calls;
     const lean::Reach reach = lean::reach(vm_.module, vm_.interp.values(), block);
     for (const Change& ch : c.changes) {
@@ -1500,7 +1500,7 @@ Summary replay(std::istream& in, const Options& options, std::size_t max_listed)
     RealKernels real;
     for (const RealKernel& k : real.kernels())
         s.real.push_back({k.name, k.guid.d1, k.guid.d2, k.version});
-    s.signed_calls.resize(lean::signatures().size());
+    s.signed_calls.resize(lean::block_table().size());
     reference::GraphInterpreter reference(real.vm().interp);
     if (options.reference)
         real.vm().interp.set_graph_executor(&reference);
@@ -1717,9 +1717,11 @@ std::string format(const Summary& s) {
              ull(s.made_at_blocks), ull(c.batch - s.made_at_blocks), ull(c.on_the_spot), ull(c.stops), ull(c.taken_out), ull(s.compiles), ull(s.cache_hits),
              ull(c.disagreements));
         for (std::size_t k = 0; k < s.signed_calls.size(); ++k) {
+            if (!lean::block_table()[k].is(lean::block::Local))
+                continue;
             const Summary::Signed& n = s.signed_calls[k];
             line("lean: signature %s: %llu local calls, %llu c lines, %llu outside the block's reach",
-                 lean::signatures()[k].name, ull(n.calls), ull(n.changes), ull(n.outside));
+                 lean::block_table()[k].name, ull(n.calls), ull(n.changes), ull(n.outside));
         }
         std::string within;
         const char* places[] = {"local calls", "other calls", "no call", "calls not replayed"};
