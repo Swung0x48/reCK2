@@ -1576,6 +1576,7 @@ Summary replay(std::istream& in, const Options& options, std::size_t max_listed)
         const vm::Vm& vm = real.vm();
         s.lean = vm.lean.counts();
         s.lean_executes = vm.lean.executes();
+        s.lean_calls = vm.lean.calls();
         s.compiles = vm.cache.compiles();
         s.cache_hits = vm.cache.hits();
         if (s.lean->disagreements > 0) {
@@ -1777,6 +1778,8 @@ std::string format(const Summary& s) {
              "disagreements %llu",
              ull(s.made_at_blocks), ull(c.batch - s.made_at_blocks), ull(c.on_the_spot), ull(c.stops), ull(c.taken_out), ull(s.compiles), ull(s.cache_hits),
              ull(c.disagreements));
+        line("lean: block calls: %llu, %llu of them out of a body that an engine makes by the block's kernel",
+             ull(s.lean_calls.ordinary), ull(s.lean_calls.without));
         // Bodies: a line for all roots, and one for each with less than 98 %.
         Summary::Bodies all;
         const auto bodies = [&line](const char* what, const Summary::Bodies& b) {

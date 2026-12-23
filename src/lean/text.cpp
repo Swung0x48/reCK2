@@ -145,8 +145,8 @@ std::string operands(const Instr& in) {
 }
 
 // By BodyOp, in its order.
-constexpr std::array<std::string_view, 10> BodyOpNames = {"begin", "test", "out",  "want", "wake",
-                                                          "input", "self", "late", "long", "next"};
+constexpr std::array<std::string_view, 11> BodyOpNames = {"begin", "test",  "out",  "opened", "want", "wake",
+                                                          "input", "self", "late", "long",   "next"};
 static_assert(BodyOpNames.size() == static_cast<std::size_t>(BodyOp::Next) + 1);
 
 std::string body_operands(const BodyInstr& in, const Body& body) {
@@ -160,6 +160,8 @@ std::string body_operands(const BodyInstr& in, const Body& body) {
         return " io" + a + "," + std::to_string(in.skip);
     case BodyOp::Out:
         return " io" + a + ",arc " + std::to_string(in.arc) + "," + std::to_string(in.skip);
+    case BodyOp::Opened:
+        return " " + std::to_string(in.bit) + ",arc " + std::to_string(in.arc) + "," + std::to_string(in.skip);
     case BodyOp::Want:
     case BodyOp::Wake:
         return child() + ",io" + a;
@@ -190,7 +192,7 @@ std::string dump(const Body& body) {
             s += "start:\n";
         for (const Body::Child& c : body.children)
             if (c.segment == pos)
-                s += "after b" + std::to_string(c.behavior) + ":\n";
+                s += (c.kernel ? "after kcall b" : "after b") + std::to_string(c.behavior) + ":\n";
         const BodyInstr& in = body.code[pos];
         s += line_number(pos) + std::string(BodyOpNames[static_cast<std::size_t>(in.op)]) + body_operands(in, body) +
              "\n";

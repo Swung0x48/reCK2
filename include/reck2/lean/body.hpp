@@ -4,7 +4,9 @@
 // Fixed when it is compiled: what follows each answer of each child. Left to
 // run time: which of the children that are on comes next. A body has one
 // segment per child, for when its call has returned: the tests of its outputs
-// and what each fired output starts. It runs from where the script stood when
+// and what each fired output starts. A child the block table lets it call by its
+// kernel (called_by_kernel) hands over which outputs it opened, and its segment
+// tests that instead of the ports. It runs from where the script stood when
 // its last Execute ended (rest.hpp) and never looks at the graph.
 //
 // Every call is taken as unknown: what it can read is in the store before it,
@@ -37,6 +39,7 @@ enum class BodyOp : std::uint8_t {
     Begin,      // begin: the first stack, every child that is active; goes on as next
     Test,       // test a,b: own input a is off: go to b
     Out,        // out a,arc,b: own input or output a is on: switch it off, arc fired; else go to b
+    Opened,     // opened bit,arc,b: the kernel call just made opened output number `bit`: arc fired; else go to b
     Want,       // want bit,a: input a of child `bit` on, the child active and, unless it is, queued
     Wake,       // wake bit,a: the same without the queue (before `begin`)
     Input,      // input bit: child `bit`, a graph, has an input on that starts a link
@@ -48,10 +51,10 @@ enum class BodyOp : std::uint8_t {
 
 struct BodyInstr {
     BodyOp op = BodyOp::Next;
-    std::uint8_t bit = 0;    // child number
+    std::uint8_t bit = 0;    // child number; opened: output number
     std::uint32_t a = 0;     // IO or delay number
-    std::uint32_t arc = 0;   // out
-    std::uint32_t skip = 0;  // test, out: where to go on when it is off
+    std::uint32_t arc = 0;   // out, opened
+    std::uint32_t skip = 0;  // test, out, opened: where to go on when it is off
 
     bool operator==(const BodyInstr&) const = default;
 };
@@ -76,6 +79,7 @@ struct Body {
         std::uint32_t procedure = None;  // of a graph
         std::int32_t priority = 0;
         std::uint32_t segment = 0;  // where it goes on when its call has returned
+        bool kernel = false;        // called by its kernel: the segment begins with an `opened` per output
 
         bool operator==(const Child&) const = default;
     };

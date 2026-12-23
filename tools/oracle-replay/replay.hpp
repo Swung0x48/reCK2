@@ -427,6 +427,7 @@ struct Summary {
     // Executes on lean code, what its cache did, and the graph Executes the
     // reference interpreter ran.
     std::optional<lean::Counts> lean;
+    lean::Calls lean_calls;
     std::uint64_t made_at_blocks = 0, lean_executes = 0, compiles = 0, cache_hits = 0;
     std::uint64_t reference_executes = 0;
     // What the graph Executes of each root ran: all of them, and those of the

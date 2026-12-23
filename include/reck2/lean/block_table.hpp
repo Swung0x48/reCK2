@@ -10,6 +10,7 @@
 // callbacks put in. A block that has any other one installed, a host's above
 // all, has no row (holds_for).
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 
@@ -100,6 +101,12 @@ struct BlockRow {
 // Whether the row speaks of the function named `function`; null: the one the
 // prototype gives. One nobody can name is not to be asked about.
 bool holds_for(const BlockRow& row, const char* function);
+
+// Whether a body runs the block's kernel itself (kcall, body.hpp) when it has
+// `outputs` outputs. Not one that reaches other scripts (Local: having a kernel
+// does not say so), not one whose output somebody else opens later (Wait::Called),
+// and not one with more outputs than KernelResult has bits.
+bool called_by_kernel(const BlockRow& row, std::size_t outputs);
 
 // The outputs a call may open, output 0 the lowest bit, when the inputs whose
 // bits are set in `active` are active.

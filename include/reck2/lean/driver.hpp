@@ -114,6 +114,7 @@ public:
 
     const Counts& counts() const { return counts_; }
     const Generic& generic() const { return executor_.generic(); }
+    const Calls& calls() const { return executor_.calls(); }
     std::uint64_t executes() const { return executor_.executes(); }  // graph Executes, those of sub-graphs too
     bool executing() const { return !executor_.frames().empty(); }
     // The instance the graph has now, for reports; none: nullptr.

@@ -18,6 +18,7 @@
 #include "CKAll.h"
 #include "CKGraphSteps.h"
 
+#include "reck2/blocks/view.hpp"
 #include "reck2/lean/cache.hpp"
 #include "reck2/lean/driver.hpp"
 #include "reck2/lean/source.hpp"
@@ -108,6 +109,18 @@ struct CKGraphAccess {
             b->Execute(0.0f);
         }
         manager_.m_CurrentBehavior = &graph;
+    }
+    // The kernel is there while the block has a link (blocks::Links). Calling
+    // stays null: the kernel says nothing of what it does to its own block, and
+    // the body does not look at the block again, so whatever is said is news.
+    static bool run_kernel(Block b, reck2::lean::KernelResult& result) {
+        const CKBEHAVIORFCT kernel = b->m_BlockData->m_Kernel;
+        if (!kernel)
+            return false;
+        auto& block = static_cast<reck2::blocks::view::CKBehavior&>(*b);
+        block.Repay(1);
+        block.Run(reinterpret_cast<reck2::blocks::view::BlockFunction>(kernel), result);
+        return true;
     }
     static void dropped(Behavior& graph) {
         if (CKScriptWatcher* const watcher = graph.GetScriptWatcher())
