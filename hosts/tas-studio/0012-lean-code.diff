@@ -16,7 +16,7 @@ index 18099bd..474743e 100644
  SDL = REPO / "third_party" / "SDL"
  RECK2 = REPO / "third_party" / "reCK2"
 -RECK2_COMMIT = "c9138243839e5da03dc6c4e8727b2726e296f20d"   # its src/blocks and src/lean/block_table.cpp are compiled
-+RECK2_COMMIT = "b788a6190b48fbb1dc3bf21b448618e56ecf3c87"   # its src/blocks, src/lean and hosts/lean are compiled
++RECK2_COMMIT = "0c183291bfadec7c0d1301e046632a4dbd7f26f6"   # its src/blocks, src/lean and hosts/lean are compiled
  MACOS = sys.platform == "darwin"
  FLAVOURS = {"x64soft": "x64", "x86p2002": "x86", "render": "x64"}
  FLAVOUR_CMAKE = {"render": ["-DBMMO_SIM_RENDER=ON"]}   # the option engine/patches/render adds
