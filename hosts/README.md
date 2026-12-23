@@ -24,18 +24,21 @@ cp RECK2/hosts/unwatched/*.h RECK2/hosts/unwatched/*.cpp engine/host/
 python engine/build/build_engine.py --flavour x64soft --out OUT
 ```
 
-**Linux 上** 命令一模一样，不用另设别的环境变量；系统默认的编译器比 GCC 13 旧，或者要换编译器，就设 `CC` 和 `CXX`（Studio 的容器里已经设成 GCC 13）。要 GCC 13 或更新、CMake 3.24 或更新、Ninja、Python 3、git（Studio 自己的说明）；这个无画面的引擎配置时关掉了 SDL 的画面和声音，编出来只依赖 glibc。编过的环境只有两个，Studio 的 Linux 构建容器和一台装齐了开发包的 Arch，没有在光有这几样的系统上试过。哪里验过什么（全文在 [`docs/measurements/script-ports.md`](../docs/measurements/script-ports.md)；Linux 的几行说的是补丁 `ck2/0101`–`0107`、`tas-studio/0001`–`0005`，以后加的补丁不在内）：
+**Linux 上** 命令一模一样，不用另设别的环境变量；系统默认的编译器比 GCC 13 旧，或者要换编译器，就设 `CC` 和 `CXX`（Studio 的容器里已经设成 GCC 13）。要 GCC 13 或更新、CMake 3.24 或更新、Ninja、Python 3、git（Studio 自己的说明）；这个无画面的引擎配置时关掉了 SDL 的画面和声音，编出来只依赖 glibc。编过的环境只有两个，Studio 的 Linux 构建容器和一台装齐了开发包的 Arch，没有在光有这几样的系统上试过。哪里验过什么（全文在 [`docs/measurements/script-ports.md`](../docs/measurements/script-ports.md)；Linux 的几行说的是补丁 `ck2/0101`–`0107`、`tas-studio/0001`–`0005`，以后加的补丁不在内；macOS 的一行是全部补丁）：
 
 | 平台 | 编译器 | 编 | 跑 |
 |---|---|---|---|
 | Windows x64 | MSVC | 能 | 37 份参考，全部开法 |
 | Linux x64（WSL） | GCC 13.4、GCC 16.2 | 能，补丁一处没改 | 37 份参考，关、`age`、`none`、`age` 加空的和满的凸包目录，和 Windows 逐位相同 |
 | Linux x64（WSL） | Clang 23.1 | BallanceMMO 自己的一处要改一行（下面），补丁不用改 | 同上 |
+| macOS ARM64（Apple M6） | Apple clang 21 | 能，什么都没改 | 37 份参考，关、`age`、`none`、`age` 加空的和满的凸包目录，和 Windows 逐位相同 |
 | Linux ARM64 | Clang 23.1，在 x64 上交叉编译 | 同样改那一行，编得出、链得上 | **没有跑过** |
 | Linux ARM64 | GCC | 没有试 | 没有跑过 |
 
-- **Clang 编不过的那一处** 在 BallanceMMO 的 `BallanceMMOCommon/include/game/sector_placement.hpp`，不在补丁里：`std::optional<job_state>::emplace()` 报“no matching member function”，大概是因为 `job_state` 带成员初始值、又定义在类里面，类没有结束以前 Clang 不认它的隐式构造函数 **[推]**。给它写一个 `job_state() {}` 就过，应当改在 BallanceMMO。在那以前：第一次编失败以后，改导出来的那一份 `OUT/src/BallanceMMOCommon/include/game/sector_placement.hpp`，再用同一条命令加 `--reuse-src` 接着编；不加的话源码会重新导出，改的就没了。
-- 参考的比较在 Linux 上只有一处要放宽：`trace.txt` 是文本，Windows 写的行尾是 CRLF，比之前去掉。三个二进制文件逐字节相同。
+**macOS 上** 命令也一模一样，不用设环境变量；要 Xcode 的命令行工具、CMake 3.24 或更新、Ninja、Python 3.9 或更新、git。
+
+- **Linux 上 Clang 编不过的那一处**（macOS 的 Apple clang 不报，不用改）在 BallanceMMO 的 `BallanceMMOCommon/include/game/sector_placement.hpp`，不在补丁里：`std::optional<job_state>::emplace()` 报“no matching member function”，大概是因为 `job_state` 带成员初始值、又定义在类里面，类没有结束以前 Clang 不认它的隐式构造函数 **[推]**。给它写一个 `job_state() {}` 就过，应当改在 BallanceMMO。在那以前：第一次编失败以后，改导出来的那一份 `OUT/src/BallanceMMOCommon/include/game/sector_placement.hpp`，再用同一条命令加 `--reuse-src` 接着编；不加的话源码会重新导出，改的就没了。
+- 参考的比较在 Linux 和 macOS 上只有一处要放宽：`trace.txt` 是文本，Windows 写的行尾是 CRLF，比之前去掉。三个二进制文件逐字节相同。
 
 播放器补丁一层叠一层，直接用上面的命令打；`git apply --check` 单独查 0001 以后的某一个，或者几个一起查，都会报错，不说明补丁坏了。环境变量见那个脚本开头的说明。它把固定的源码导出到 `OUT/src`，依次打补丁，编出 `BallanceMMOSimTool`（64 位，x87 软件模拟，RelWithDebInfo）。
 
@@ -119,7 +122,7 @@ TT Set Dynamic Position 和 TT Extra 照原版的 x87 逐位算，原来全靠�
 - **什么时候用核函数：** 线程的 x87 设置是 64 位或 24 位、就近舍入，而且线程的普通浮点设置也是就近舍入、不把非规格化数当零、浮点异常全屏蔽（x64 看 MXCSR，ARM64 看 FPCR）。两样每次都读，不符合就走软件模拟。
 - **编译选项：** 这个文件不能合并 `a × b + c`，也不能 fast-math。它自己是一个静态库 `bmmo_x87_kernels`，`cmake/BallancedHeadless.cmake` 给它加 `/fp:precise` 或 `-fno-fast-math -ffp-contract=off`，排在全局选项后面；MSVC 上文件里还有一行关掉合并的声明；编译器自己说开着 fast-math 时，核函数不编进去。
 - `-DBMMO_X87_KERNELS=OFF` 只用软件模拟，结果相同，给对照用。用了哪一种，配置时打印一行。
-- **在 Linux 引擎里也验过：** 编进核函数的那一种，每次都和模型比，次数和退回的次数同 Windows 完全一样；`OFF` 的也过了参考。ARM64 的引擎没有跑过。
+- **在 Linux x64 和 macOS ARM64 的引擎里也验过：** 编进核函数的那一种，每次都和模型比，次数和退回的次数同 Windows 完全一样；`OFF` 的也过了参考。
 - `--no-extra-x87` 走的仍是 TT Extra 普通浮点的那条路，和这里无关；Set Dynamic Position 不受它管。
 
 量到的数和怎么证明的在 [`docs/measurements/script-x87-kernels.md`](../docs/measurements/script-x87-kernels.md)。
@@ -131,7 +134,7 @@ TT Set Dynamic Position 和 TT Extra 照原版的 x87 逐位算，原来全靠�
 - **怎么找：** 文件名是全部输入的哈希，**打开以后再把全部输入逐字节比一遍**：格式版本、引擎构建号、缩放、当时的 x87 精度和舍入、每个网格的顶点位置，凹的网格再加面。只和构建号不同的引擎同用一个目录没有关系，各存各的；换了引擎版本，第一次载入重算。构建号由固定的源码、补丁和构建配方算出；**换了编译器，或者直接改了导出的源码再增量编译，构建号不变**，这时要换一个空目录。
 - **不用它的时候：** 文件缺了、断了、多了一个字节、坏了、是别的输入的，都当作没有，现算一遍，再用好的换掉它。校验和从输入接着算到碰撞面，所以别的凸包接在对的输入后面也认得出；连校验和一起伪造的认不出，这只是本机的缓存，不防这个。写不进去也只是下次再算。
 - **几个引擎同用一个目录：** 先写在旁边，写完再改名，读的人看不到半个文件；两边同时写同一个，内容相同，谁先谁后都行；别人正开着那个文件时改名会失败，不计入“存了几个”，所以取的加存的可以比凸包总数少。引擎中途被杀会留下一个 `.part`，没有人读它。没有引擎在跑时可以随时把目录清空；旧版本引擎的文件不会自己消失。
-- **Linux 上** 用法相同；算出来的 632 个文件，名字和内容都和 Windows 的逐字节相同。
+- **Linux 和 macOS ARM64 上** 用法相同，算出来的 632 块碰撞面和 Windows 的逐字节相同。Linux 上文件名也相同；macOS 上构建号另是一个（Studio 把它给 SDL 打的补丁也算进去），所以文件名和文件头不同，两边的目录不能互相取用。
 - **x87 精度：** 原版第一次算凸包会把线程的精度提到 64 位，以后不降。从盘上取到时在同一处照样提，和进程内的记忆一样。
 - **和进程内的记忆（BallanceMMO 的引擎改动 #24）：** 键是同一个（多了网格的个数和面），放回去的办法也一样。凸的先问记忆，再问盘，再算；凹的不进记忆，和以前一样。
 - **状态在哪：** 目录和三个计数在宿主的一个 `PhysicsHullStore` 里，物理管理器只拿着指针；没有全局变量。运行结束时在标准错误里报取了几个、存了几个、几个不能用。
@@ -198,7 +201,7 @@ python hosts/tools/notify_census.py RUNS --script Gameplay_Ingame
 - `CKBehaviorIO` 多一个受保护的 `ActiveWord`，给出“开着”那一位所在的字。和 `SetActive` 一样，经它写不发消息，所以只给跑这个块的一方用。
 - 谁挂的谁在接线变了、参数的缓冲区搬家之前摘掉，时机由 0105 的通知给。
 
-**现在没有产品代码用它**，只有 `tools/block-check`。上面“一起打上验过”的那次不含它，37 份参考没有带着它跑过。
+**现在没有产品代码用它**，只有 `tools/block-check`。上面“一起打上验过”的那次不含它；带着它的 37 份参考在 Linux x64（关、`age`）和 macOS ARM64 上跑过，和 Windows 的参考逐位相同。
 
 ## 比较完整状态：`tools/state_diff.py`
 
