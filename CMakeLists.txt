@@ -32,6 +32,7 @@ add_library(reck2
     src/interp/interpreter.cpp
     src/interp/kernel.cpp
     src/interp/manager.cpp
+    src/lean/block_table.cpp
     src/lean/cache.cpp
     src/lean/compile.cpp
     src/lean/driver.cpp

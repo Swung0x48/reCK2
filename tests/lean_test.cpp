@@ -838,7 +838,7 @@ int main() {
 
                   RECK2_CHECK(t, reck2::lean::signature_of(w.m, b) == nullptr);  // no function
                   w.m.behavior_mut(b)->function = Kernel{test, 0};
-                  const reck2::lean::Signature* row = reck2::lean::signature_of(w.m, b);
+                  const reck2::lean::BlockRow* row = reck2::lean::signature_of(w.m, b);
                   RECK2_CHECK(t, row && std::string(row->name) == "Test");
                   w.m.behavior_mut(b)->function = Kernel{{}, 7};  // a host function
                   RECK2_CHECK(t, reck2::lean::signature_of(w.m, b) == nullptr);

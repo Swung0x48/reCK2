@@ -1,0 +1,24 @@
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "world.hpp"
+
+namespace block_check {
+
+// What the generated wiring must do differently for a block.
+struct Case {
+    CKGUID guid;
+    void (*prepare)(World&, Random&) = nullptr;  // in place of random settings
+    bool tame = false;                           // no special values: the block itself breaks on them
+    bool one_input = false;                      // one active input port at a time, for the same reason
+    bool defaults = false;                       // the prototype's own values and an even frame time: others never end or crash the block
+};
+
+const Case* case_of(CKGUID guid);
+
+// cost.cpp
+int cost(const std::vector<reck2::blocks::Kernel>& kernels, const std::string& which, int render_engine);
+
+}  // namespace block_check

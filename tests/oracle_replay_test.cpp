@@ -195,25 +195,25 @@ int main(int argc, char** argv) {
               [](reck2::test::Suite& t) {
                   using S = reck2::oracle::Summary;
                   std::size_t row = 0;
-                  while (row < reck2::lean::signatures().size() &&
-                         std::string(reck2::lean::signatures()[row].name) != "Switch On Message")
+                  while (row < reck2::lean::block_table().size() &&
+                         std::string(reck2::lean::block_table()[row].name) != "Switch On Message")
                       ++row;
                   // Call 2: the block clears its On input and activates its first output.
                   const S s = run(time_messages);
-                  RECK2_CHECK(t, s.ok() && s.signed_calls.size() == reck2::lean::signatures().size());
+                  RECK2_CHECK(t, s.ok() && s.signed_calls.size() == reck2::lean::block_table().size());
                   if (!RECK2_CHECK(t, row < s.signed_calls.size()))
                       return;
                   const S::Signed& n = s.signed_calls[row];
                   RECK2_CHECK(t, n.calls == 1 && n.changes == 2 && n.outside == 0);
                   // Lines the exporter would write inside call 2 (local), call 1
-                  // (Delayer, no row) and outside any call of the record.
+                  // (Delayer, made one of a version without a row) and outside any call of the record.
                   const S f = run(with("exec\t0\t1\tseq=1",
                                        "flag\t999\t00000000\t00000001\tactivate\tloop\tin=1/2\n"
                                        "send\t3\tsingle\tsender=50\tto=50\tin=1/2\n"
                                        "send\t3\tsingle\tsender=50\tto=50\tin=1/1\n"
                                        "objnext\t50\t1\tin=1/-1\n"
                                        "exec\t0\t1\tseq=1",
-                                       time_messages));
+                                       with("ver=20000", "ver=10000", time_messages)));
                   RECK2_CHECK(t, f.within[S::InLocal][S::FrameFlag] == 1 && f.within[S::InLocal][S::FrameSend] == 1);
                   RECK2_CHECK(t, f.within[S::InOther][S::FrameSend] == 1 && f.within[S::InNoCall][S::FrameObjnext] == 1);
                   RECK2_CHECK(t, f.problem_count == 1 && f.diff_records == 0);

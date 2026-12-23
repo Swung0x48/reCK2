@@ -1,0 +1,47 @@
+diff --git a/submodule/Ballanced/Source/CK2/include/CKBehavior.h b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
+index 4eee3c9..5443404 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKBehavior.h
++++ b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
+@@ -3,6 +3,8 @@
+ 
+ #include "CKSceneObject.h"
+ #include "XObjectArray.h"
++
++struct CKBlockLink; // defined by whoever links blocks, CKBehavior::SetBlockLink
+ 
+ struct BehaviorBlockData
+ {
+@@ -418,6 +420,11 @@
+     void SetScriptWatcher(CKScriptWatcher *watcher) { m_ScriptWatcher = watcher; }
+     CKScriptWatcher *GetScriptWatcher() const { return m_ScriptWatcher; }
+ 
++    // The addresses of a block's parameters and ports, for code that reaches them without this interface. CK2 only
++    // keeps the pointer; whoever sets it takes it away before what it names moves. Null: nobody has linked the block.
++    void SetBlockLink(CKBlockLink *link) { m_BlockLink = link; }
++    CKBlockLink *GetBlockLink() const { return m_BlockLink; }
++
+ protected:
+     CK_ID m_Owner;
+     CK_ID m_BehParent;
+@@ -459,6 +466,7 @@
+ 
+     // Behind the original fields: the 2002 DLLs have the offsets above compiled in.
+     CKScriptWatcher *m_ScriptWatcher = nullptr;
++    CKBlockLink *m_BlockLink = nullptr;
+ };
+ 
+ #endif // CKBEHAVIOR_H
+diff --git a/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h b/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
+index 8b1f454..fe1e05c 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
++++ b/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
+@@ -130,6 +130,9 @@
+             m_ObjectFlags &= ~CK_BEHAVIORIO_ACTIVE;
+     }
+ 
++    // The word with the port's CK_BEHAVIORIO_ACTIVE bit, for a block's link: written like SetActive, silently.
++    CKDWORD *ActiveWord() { return &m_ObjectFlags; }
++
+     XSObjectPointerArray m_Links;
+     CKBehavior *m_OwnerBehavior;
+ };

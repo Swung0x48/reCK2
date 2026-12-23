@@ -1,0 +1,156 @@
+# The sources of the 152 kinds of block the game's scripts run (docs/measurements/n0/protos.md), below the
+# building blocks' root. One a line.
+3DTrans/Behaviors/AddScale.cpp
+3DTrans/Behaviors/PlayAnimEntity.cpp
+3DTrans/Behaviors/Rotate.cpp
+# Not linked: it uses a function that the module keeps in its registration file.
+# 3DTrans/Behaviors/SetCurveStep.cpp
+3DTrans/Behaviors/SetParent.cpp
+3DTrans/Behaviors/SetPosition.cpp
+3DTrans/Behaviors/SetWorldMatrix.cpp
+BuildingBlocksAddons1/Behaviors/TimeSettings.cpp
+Cameras/Behaviors/SetAsActiveCamera.cpp
+Collision/Behaviors/BoxBoxIntersection.cpp
+Controllers/Behaviors/KeyEvent.cpp
+Controllers/Behaviors/MouseWaiter.cpp
+Interface/Behaviors/SetFontProperties.cpp
+Interface/Behaviors/Text3D.cpp + Interface/Behaviors/Text2D.cpp
+Interface/Behaviors/TextDisplay.cpp
+Lights/Behaviors/SetColorLight.cpp
+Logics/Behaviors/ArrayGeneralFunctions.cpp + Logics/Behaviors/AddArray.cpp
+Logics/Behaviors/AddToGroup.cpp
+Logics/Behaviors/ArrayGeneralFunctions.cpp + Logics/Behaviors/ArrayChangeValueIf.cpp
+Logics/Behaviors/ArrayClear.cpp
+Logics/Behaviors/ArrayGeneralFunctions.cpp + Logics/Behaviors/ArrayGetElement.cpp
+Logics/Behaviors/ArrayGeneralFunctions.cpp + Logics/Behaviors/ArrayGetHighest.cpp
+Logics/Behaviors/ArrayGeneralFunctions.cpp + Logics/Behaviors/ArrayGetLine.cpp
+Logics/Behaviors/ArrayGeneralFunctions.cpp + Logics/Behaviors/ArrayInsertColumn.cpp
+Logics/Behaviors/ArrayGeneralFunctions.cpp + Logics/Behaviors/ArrayIterator.cpp
+Logics/Behaviors/ArrayGeneralFunctions.cpp + Logics/Behaviors/ArrayIteratorIf.cpp
+Logics/Behaviors/ArrayGeneralFunctions.cpp + Logics/Behaviors/ArrayRemoveColum.cpp
+Logics/Behaviors/ArrayGeneralFunctions.cpp + Logics/Behaviors/ArrayRemoveIf.cpp
+Logics/Behaviors/ArrayGeneralFunctions.cpp + Logics/Behaviors/ArraySearch.cpp
+Logics/Behaviors/ArrayGeneralFunctions.cpp + Logics/Behaviors/ArraySetElement.cpp
+Logics/Behaviors/ArrayGeneralFunctions.cpp + Logics/Behaviors/ArraySetLine.cpp
+Logics/Behaviors/ArraySort.cpp
+Logics/Behaviors/ArrayGeneralFunctions.cpp + Logics/Behaviors/ArrayTestRow.cpp
+Logics/Behaviors/ArrayGeneralFunctions.cpp + Logics/Behaviors/ArrayValueCount.cpp
+Logics/Behaviors/BezierProgression.cpp
+Logics/Behaviors/BinaryMemory.cpp
+Logics/Behaviors/BinarySwitch.cpp
+Logics/Behaviors/BroadcastMessage.cpp
+Logics/Behaviors/Calculator.cpp - Calculator.h
+Logics/Behaviors/CollectionIterator.cpp
+Logics/Behaviors/Counter.cpp
+Logics/Behaviors/CreateString.cpp
+Logics/Behaviors/CutString.cpp
+Logics/Behaviors/DoOp.cpp
+Logics/Behaviors/FillGroupByType.cpp
+Logics/Behaviors/ArrayGeneralFunctions.cpp + Logics/Behaviors/GetArray.cpp
+Logics/Behaviors/GetNearestInGroup.cpp
+Logics/Behaviors/GroupIterator.cpp
+Logics/Behaviors/HasAttribute.cpp
+Logics/Behaviors/Identity.cpp
+Logics/Behaviors/hsv_rgb.cpp + Logics/Behaviors/Interpolator.cpp
+Logics/Behaviors/LinearProgression.cpp
+Logics/Behaviors/LoadString.cpp
+Logics/Behaviors/Mini Calculator.cpp
+Logics/Behaviors/Nop.cpp
+Logics/Behaviors/ObjectsWithAttributeIt.cpp
+Logics/Behaviors/ParameterSelector.cpp
+Logics/Behaviors/PerSecond.cpp
+Logics/Behaviors/Random.cpp
+Logics/Behaviors/RandomSwitch.cpp
+Logics/Behaviors/RayIntersection.cpp
+Logics/Behaviors/SendMes.cpp
+Logics/Behaviors/sequencer.cpp
+Logics/Behaviors/SetAttribute.cpp
+Logics/Behaviors/SetComponent.cpp
+Logics/Behaviors/SplitString.cpp
+Logics/Behaviors/StreamingEvent.cpp
+Logics/Behaviors/SwitchOnMessage.cpp
+Logics/Behaviors/SwitchOnParameter.cpp
+Logics/Behaviors/Test.cpp
+Logics/Behaviors/Threshold.cpp
+Logics/Behaviors/TimerMini.cpp
+Logics/Behaviors/TimeTimer.cpp
+Logics/Behaviors/WaitForAll.cpp
+Logics/Behaviors/WaitMes.cpp
+Materials-Textures/Behaviors/ChangeTextureSlot.cpp
+Materials-Textures/Behaviors/ChangeTextureVideoFormat.cpp
+Materials-Textures/Behaviors/SetAlphaTest.cpp
+Materials-Textures/Behaviors/SetBlendModes.cpp
+Materials-Textures/Behaviors/SetDiffuse.cpp
+Materials-Textures/Behaviors/SetEmissive.cpp
+Materials-Textures/Behaviors/SetPrelitColor.cpp
+Materials-Textures/Behaviors/SetTexture.cpp
+Materials-Textures/Behaviors/SetZBuffer.cpp
+Narratives/Behaviors/ActivateScript.cpp
+Narratives/Behaviors/DeactivateObject.cpp
+Narratives/Behaviors/DeactivateScript.cpp
+Narratives/Behaviors/ExecuteScript.cpp
+Narratives/Behaviors/ObjectCopier.cpp
+Narratives/Behaviors/ObjectCreator.cpp
+Narratives/Behaviors/ObjectDeleter.cpp
+Narratives/Behaviors/ObjectLoader.cpp
+Narratives/Behaviors/RestoreIC.cpp
+Narratives/Behaviors/SoundLoader.cpp
+Narratives/Behaviors/TextureLoader.cpp
+physics_RT/Behaviors/Physicalize.cpp
+physics_RT/Behaviors/PhysicsBallJoint.cpp
+physics_RT/Behaviors/PhysicsCollisionDetection.cpp
+# Not compiled: it takes a CKBehavior from a class of the physics module, whose header names the real one.
+# physics_RT/Behaviors/PhysicsContinuousContact.cpp
+# Not linked: the host's two C functions in it cannot exist twice.
+# physics_RT/Behaviors/PhysicsForce.cpp
+physics_RT/Behaviors/PhysicsHinge.cpp
+physics_RT/Behaviors/PhysicsImpulse.cpp
+physics_RT/Behaviors/PhysicsWakeUp.cpp
+physics_RT/Behaviors/SetPhysicsGlobals.cpp
+physics_RT/Behaviors/SetPhysicsSlider.cpp
+physics_RT/Behaviors/SetPhysicsSpring.cpp
+Sounds/Behaviors/FrequencyControl.cpp
+Sounds/Behaviors/PanningControl.cpp
+Sounds/Behaviors/PlaySoundInstance.cpp
+Sounds/Behaviors/VolumeControl.cpp
+Sounds/Behaviors/WavePlay.cpp
+TT_DatabaseManager_RT/Behaviors/LoadDatabase.cpp
+TT_DatabaseManager_RT/Behaviors/SetDatabaseProperties.cpp
+TT_Gravity_RT/Behaviors/Extra.cpp
+TT_Gravity_RT/Behaviors/GetSoundProperties.cpp
+TT_Gravity_RT/Behaviors/ProximityVolumeControl.cpp
+TT_Gravity_RT/Behaviors/SimpleShadow.cpp
+TT_Gravity_RT/Behaviors/Sky.cpp
+TT_Gravity_RT/Behaviors/SpeedOMeter.cpp
+TT_Gravity_RT/Behaviors/TextureSine.cpp
+TT_InterfaceManager_RT/Behaviors/ChangeScreenMode.cpp
+TT_InterfaceManager_RT/Behaviors/ListDriver.cpp
+TT_InterfaceManager_RT/Behaviors/ListScreenModes.cpp
+TT_InterfaceManager_RT/Behaviors/PlayerActive.cpp
+TT_ParticleSystems_RT/GeneralParticleSystem.cpp + TT_ParticleSystems_RT/PlanarParticleSystem.cpp
+TT_ParticleSystems_RT/GeneralParticleSystem.cpp + TT_ParticleSystems_RT/PointParticleSystem.cpp
+TT_ParticleSystems_RT/GeneralParticleSystem.cpp + TT_ParticleSystems_RT/SphericalParticleSystem.cpp
+TT_ParticleSystems_RT/GeneralParticleSystem.cpp + TT_ParticleSystems_RT/TimeDependentPointParticleSystem.cpp
+TT_Toolbox_RT/Behaviors/ConvertPixelHomogen.cpp
+TT_Toolbox_RT/Behaviors/CreateFontEx.cpp
+TT_Toolbox_RT/Behaviors/Debug.cpp
+TT_Toolbox_RT/Behaviors/FlushTextures.cpp
+TT_Toolbox_RT/Behaviors/GetMemoryStatus.cpp
+TT_Toolbox_RT/Behaviors/LinearVolume.cpp
+TT_Toolbox_RT/Behaviors/LookAt.cpp
+TT_Toolbox_RT/Behaviors/OperationSystem.cpp
+TT_Toolbox_RT/Behaviors/PreloadTextures.cpp
+TT_Toolbox_RT/Behaviors/PushButton2.cpp
+TT_Toolbox_RT/Behaviors/ReflectionMapping.cpp
+TT_Toolbox_RT/Behaviors/RestoreIC.cpp
+TT_Toolbox_RT/Behaviors/SaveIC.cpp
+TT_Toolbox_RT/Behaviors/ScaleableProximity.cpp
+TT_Toolbox_RT/Behaviors/Set2DSprite.cpp
+TT_Toolbox_RT/Behaviors/SetDynamicPosition.cpp
+TT_Toolbox_RT/Behaviors/SplitString.cpp
+TT_Toolbox_RT/Behaviors/Timer.cpp
+Visuals/Behaviors/Hide.cpp + Visuals/Behaviors/Show.cpp
+Visuals/Behaviors/Set2DMaterial.cpp
+Visuals/Behaviors/ShowMouseCursor.cpp
+WorldEnvironment/Behaviors/SetBackgroundColor.cpp
+WorldEnvironment/Behaviors/SetFog.cpp

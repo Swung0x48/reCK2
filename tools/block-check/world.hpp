@@ -1,0 +1,111 @@
+#pragma once
+
+// One CKContext with a small scene and one block in it. The check makes two
+// of them, alike to the last object id, and gives the block's own function to
+// one and its kernel to the other.
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "reck2/blocks/call.hpp"
+
+namespace block_check {
+
+// splitmix64; both worlds draw the same numbers.
+class Random {
+public:
+    explicit Random(std::uint64_t seed) : state_(seed) {}
+    std::uint64_t next();
+    int below(int n) { return static_cast<int>(next() % static_cast<std::uint64_t>(n)); }
+    bool chance(int percent) { return below(100) < percent; }
+    // Ordinary values, and one in ten, when wild, a zero, infinity, NaN,
+    // denormal or a random pattern.
+    float number(bool wild);
+    int integer(bool wild);
+
+private:
+    std::uint64_t state_;
+};
+
+class World {
+public:
+    explicit World(int render_engine);
+    ~World();
+    World(const World&) = delete;
+    World& operator=(const World&) = delete;
+
+    CKContext* context() const { return context_; }
+    CKBehavior* block() const { return block_; }
+    CKBehavior* script() const { return script_; }
+
+    // An empty scene, its objects, and the block, wired as `random` says.
+    // defaults: with the values its prototype declares, for good.
+    // False when the block cannot be made.
+    bool build(CKGUID block, const std::function<void(World&, Random&)>& prepare, bool defaults, Random& random);
+
+    // From now on execute() runs the kernel, reading through a link: by an
+    // instruction (lean::KernelCall) when the block has a row in the block
+    // table, else installed in the place of the block's function. The link is
+    // kept from call to call and made again only when patch 0105 said that it
+    // is no longer true.
+    void install(const reck2::blocks::Kernel& kernel, const std::vector<reck2::blocks::Kernel>& kernels);
+
+    // New input values, port and key states, now and then a new wire; one
+    // frame for the managers.
+    // one_input: at most one input port is active.
+    void stir(Random& random, bool wild, bool one_input);
+    // One CKBehavior::Execute; its result.
+    int execute(float delta);
+
+    // What the block gives its caller: output ports, the values of its
+    // parameters and of what hangs on them.
+    void observe(std::string& out) const;
+    // The input ports, and whether it runs again.
+    void observe_inputs(std::string& out) const;
+    // The saved state of every object.
+    void observe_all(std::vector<std::string>& out) const;
+    // How many times execute() made a link.
+    int links_made() const { return links_made_; }
+
+    // A value for a parameter, by its type.
+    void set_value(CKParameter* p, Random& random, bool wild);
+    // A parameter that a script could feed the block's input with.
+    CKParameterLocal* source(CKGUID type);
+    CKObject* pick(CK_CLASSID kind, Random& random) const;
+
+private:
+    class Listener;
+
+    void make_objects(Random& random);
+    void wire(Random& random);
+    void feed(CKParameterIn* input, Random& random);
+    void drain(CKParameterOut* output, Random& random);
+
+    CKContext* context_ = nullptr;
+    CKBehavior* script_ = nullptr;
+    CKBehavior* block_ = nullptr;
+    CK_ID block_id_ = 0;
+    std::vector<CK_ID> objects_;
+    CKAttributeType first_attribute_ = 0;
+    std::vector<CK_ID> sources_;   // what stir() gives new values
+    std::vector<CK_ID> watched_;   // the parameters observe() reads
+    bool linked_ = false;
+    int links_made_ = 0;
+    reck2::blocks::Site site_;           // with a kernel: call_ runs it
+    reck2::lean::KernelCall call_{};
+    bool defaults_ = false;
+    std::unique_ptr<Listener> listener_;
+    std::unique_ptr<reck2::blocks::Link> link_;
+};
+
+// CKStartUp and the engine's building blocks; the render engine's index.
+int start_engine();
+
+// The type's value is a pointer or a handle, different in two worlds.
+bool is_pointer(CKParameter* p);
+
+}  // namespace block_check

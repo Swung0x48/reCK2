@@ -1,0 +1,162 @@
+// The block table (docs/spec/block-table.md). Every row was read in the
+// source its comment or its kernel names, at the pinned BuildingBlocks commit.
+//
+// Local rows: the comment names the CK calls the function makes, so that a
+// reader can check that it touches only the block's own part of the graph
+// state: no other behaviour's state, no program edit, no script activated,
+// reset or executed. What it does to the world is in reads and writes.
+// Operations a call reaches count by the operation table (signatures.cpp).
+
+#include "reck2/lean/block_table.hpp"
+
+#include <algorithm>
+#include <iterator>
+
+namespace reck2::lean {
+
+namespace {
+
+using namespace world;
+using namespace block;
+
+constexpr BlockRow Table[] = {
+    // --- Local, small: the kernels.
+
+    // ActivateInput and ActivateOutput of every port.
+    {"Nop", {0x302561c4, 0x0d282980}, 0x00010000, 0, 0, Wait::None, Local, "Logics/Behaviors/Nop.cpp"},
+    // ActivateInput(0), GetInputParameterValue(0), ActivateOutput 0 or 1.
+    {"Binary Switch", {0xeb506901, 0x984afccc}, 0x00010000, 0, 0, Wait::None, Local, "Logics/Behaviors/BinarySwitch.cpp"},
+    // ActivateInput(0, FALSE), GetInputParameterValue(0), GetInputParameter 1
+    // and 2 with GetGUID, GetReadDataPtr and GetValue, the parameter
+    // manager's IsDerivedFrom, ActivateOutput 0 or 1.
+    {"Test", {0x17d66d26, 0x726b7dec}, 0x00010000, 0, 0, Wait::None, Local, "Logics/Behaviors/Test.cpp"},
+    // DoOpera: GetInputParameter 0 and 1, GetOutputParameter(0),
+    // GetLocalParameterReadDataPtr(0) (the operation function its load
+    // callback stored), that function on the three parameters, DataChanged of
+    // the output, ActivateInput(0, FALSE), ActivateOutput(0). What it reads,
+    // writes and draws is the operation's: some call rand(), some read
+    // entities, arrays or groups, adding to an object array changes it.
+    {"Op", {0x2d5d6d01, 0x6a353eb0}, 0x00020000, Unread, Unread, Wait::None, Local | RunsOp | Random, "Logics/Behaviors/DoOp.cpp"},
+    // Port 0, the real sources and values of the inputs, GetWriteDataPtr and
+    // DataChanged of the outputs, the context's DeltaTime.
+    {"Per Second", {0x448e54ce, 0x75a655c5}, 0x00010000, 0, 0, Wait::None, Local, "Logics/Behaviors/PerSecond.cpp"},
+    // GetInputParameterValue, SetOutputParameterValue, port 0.
+    {"Identity", {0x15151652, 0xaeefffd5}, 0x00010000, 0, 0, Wait::None, Local, "Logics/Behaviors/Identity.cpp"},
+    // TimerMini: ports 0, input parameter 0, output parameter 0 (the time so
+    // far), DeltaTime.
+    {"Delayer", {0x15d472a5, 0x3bea409f}, 0x00020000, 0, 0, Wait::Time, Local, "Logics/Behaviors/TimerMini.cpp"},
+    // InterpolatorFloat: port 0, input parameters 0 to 2, output parameter 0.
+    // The callback puts in another function for another output type.
+    {"Interpolator", {0x35503950, 0x2dde7a65}, 0x00010000, 0, 0, Wait::None, Local, "Logics/Behaviors/Interpolator.cpp"},
+    // BezierProgressionTimeBased: ports, input parameters 0 to 3 (the last a
+    // curve, CK2dCurve::GetY), output parameters 0 to 3, DeltaTime.
+    {"Bezier Progression", {0x6bb8699a, 0x29fb6a4b}, 0x00010005, 0, 0, Wait::None, Local, "Logics/Behaviors/BezierProgression.cpp"},
+    // LinearProgressionTimeBased: as above, without the curve.
+    {"Linear Progression", {0xfff45680, 0xaa512a39}, 0x00010005, 0, 0, Wait::None, Local, "Logics/Behaviors/LinearProgression.cpp"},
+    // StreamingEventV2: every port, local parameter 0, output parameter 0.
+    {"Streaming Event", {0x1f0b52bf, 0x4c3342dd}, 0x00020000, 0, 0, Wait::None, Local, "Logics/Behaviors/StreamingEvent.cpp"},
+    // ArrayGetElement: GetTarget (reads the target parameter's real source
+    // with update), GetInputParameterValue 0 and 1, the array's GetElement and
+    // GetColumnType, GetOutputParameter(0) with GetGUID, GetParameterClassID,
+    // SetValue or CopyValue from a parameter the array holds,
+    // CKContext::GetObject, CKIsChildClassOf, port 0, ActivateOutput 0 or 1.
+    {"Get Cell", {0x33b99f51, 0x07d95c45}, 0x00010000, Array, 0, Wait::None, Local, "Logics/Behaviors/ArrayGetElement.cpp"},
+    // ArraySetElement: GetTarget, GetInputParameterValue 0 and 1,
+    // GetInputParameter(2)->GetRealSource, the array's
+    // SetElementValueFromParameter, port 0, ActivateOutput 0 or 1.
+    {"Set Cell", {0x30ed1c6d, 0x4a3b7067}, 0x00010000, Array, Array, Wait::None, Local, "Logics/Behaviors/ArraySetElement.cpp"},
+    // Ports, GetInputParameterObject(0), the group's GetObjectCount and
+    // GetObject, output parameters 0 and 1 or local parameter 0 (the place).
+    {"Group Iterator", {0x6050252f, 0x3aa82d40}, 0x00010000, Group, 0, Wait::None, Local, "Logics/Behaviors/GroupIterator.cpp"},
+    // GetOwner, GetInputParameterCount, ports, the owner's
+    // GetLastFrameMessageCount and GetLastFrameMessage, GetMsgType,
+    // GetInputParameterValue(i), ActivateOutput(i).
+    {"Switch On Message", {0x1bb23f1d, 0x17ff14b9}, 0x00010000, Message, 0, Wait::Message, Local, "Logics/Behaviors/SwitchOnMessage.cpp"},
+    // Ports, GetManagerByGuid(INPUT_MANAGER_GUID) and IsKeyDown, the input
+    // parameters, output parameter 0 (whether they were down).
+    {"Key Event", {0x1af2274b, 0x6b8c1524}, 0x00010000, Input, 0, Wait::Key, Local, "Controllers/Behaviors/KeyEvent.cpp"},
+    // The TT TimeManager (TimeManager.h: Reset, Pause, Play, Now, Elapse write
+    // its own two fields), ports 0 to 3, DeltaTime, SetOutputParameterValue(0).
+    {"TT_Timer", {0x6ac67901, 0x7d2a6059}, 0x00010000, Manager, Manager, Wait::Always, Local, "TT_Toolbox_RT/Behaviors/Timer.cpp"},
+    // Ports, input parameters 0 to 7, local parameters 0 to 4, output
+    // parameters 0 and 1, two entities' GetPosition or GetBaryCenter. Most
+    // calls are the countdown in local parameter 1.
+    {"TT Scaleable Proximity", {0x2a2a63ca, 0x00826175}, 0x00010000, Entity, 0, Wait::Countdown, Local, "TT_Toolbox_RT/Behaviors/ScaleableProximity.cpp"},
+    // GetTarget, port 0, input parameters 0 to 3, CK3dEntity::Rotate.
+    {"Rotate", {0xffffffee, 0xeeffffff}, 0x00010000, Entity, Entity, Wait::None, Local, "3DTrans/Behaviors/Rotate.cpp"},
+    // GetTarget, ports, input parameters 0 to 2, the sound's SetLoopMode,
+    // Play, Stop, Pause, Resume, IsPlaying.
+    {"Wave Player", {0x5bde0e45, 0x2e2107d5}, 0x00010000, Sound, Sound, Wait::Sound, Local, "Sounds/Behaviors/WavePlay.cpp"},
+    // GetTarget, port 0, input parameter 0, the sound's SetGain.
+    {"Volume Control", {0x33613f21, 0x776b185b}, 0x00010000, 0, Sound, Wait::None, Local | Display, "Sounds/Behaviors/VolumeControl.cpp"},
+    // GetTarget, port 0, input parameter 0, the sound's SetPitch. Not Display:
+    // the pitch decides when the sound is over, which Wave Player tells.
+    {"Pitch Control", {0x7b7c731e, 0x175b27a3}, 0x00010000, 0, Sound, Wait::None, Local, "Sounds/Behaviors/FrequencyControl.cpp"},
+    // GetTarget, port 0, input parameters 0 and 1, GetVersion, the material's
+    // GetDiffuse, SetDiffuse and blend modes.
+    {"Set Diffuse", {0xe1e1e1e1, 0x1e1e1e1e}, 0x00020000, Material, Material, Wait::None, Local | Display, "Materials-Textures/Behaviors/SetDiffuse.cpp"},
+    // GetTarget, port 0, local parameters 0 to 2, input parameters 0 and 1,
+    // output parameters 0 and 1, the entity's GetPosition, DeltaTime.
+    {"TT SpeedOMeter", {0x51bd5521, 0x672c67bf}, 0x00010000, Entity, 0, Wait::None, Local, "TT_Gravity_RT/Behaviors/SpeedOMeter.cpp"},
+    // Ports, local parameter 0, input parameters 0 to 4, GetPosition, SetGain.
+    {"TT ProximityVolumeControl", {0x38571b61, 0x64cd2174}, 0x00010000, Entity, Sound, Wait::Always, Local | Display, "TT_Gravity_RT/Behaviors/ProximityVolumeControl.cpp"},
+
+    // --- Local, called through CK.
+
+    // Interface/Behaviors/Text2D.cpp, Text2D: GetTarget, ports 0 and 1,
+    // GetLocalParameterValue(0), the 2D entity's AddPostRenderCallBack; with
+    // the Multiple option it calls Text2DRenderCallback itself, whose Multiple
+    // branch reads its input parameters (GetInputParameterValue,
+    // GetInputParameterReadDataPtr, GetInputParameterObject), GetVersion,
+    // CKGetObject and draws through the font manager and the render context.
+    // The other branch writes output parameters 0 and 1, but only from the
+    // render callback, outside Execute.
+    {"2D Text", {0x055b29fe, 0x662d5ca0}, 0x00020000, Entity | Manager, Entity, Wait::Always, Local, nullptr},
+
+    // --- Large, or with a hold on more than its own part: called through CK.
+
+    // TT_ParticleSystems_RT/GeneralParticleSystem.cpp: an emitter in the heap.
+    {"TT_TimedependentPointParticlesystem", {0x569d2cc2, 0x3bcb01b9}, 0x00010000, Entity | Heap, Entity | Heap, Wait::Always, Random, nullptr},
+    {"PlanarParticleSystem", {0x49957bfe, 0x0ff27ffc}, 0x00010000, Entity | Heap, Entity | Heap, Wait::Always, Random, nullptr},
+    {"Point Particle System", {0x506b40f7, 0x30852e46}, 0x00010000, Entity | Heap, Entity | Heap, Wait::Always, Random, nullptr},
+    // TT_Gravity_RT/Behaviors/Extra.cpp: activates the scripts of what it hits.
+    {"TT Extra", {0x36106bd9, 0x51813906}, 0x00010000, Entity | Group | Heap | Script, Entity | Heap | Script, Wait::Always, 0, nullptr},
+    // TT_Gravity_RT/Behaviors/Sky.cpp: switched on, it makes its mesh and entity.
+    {"TT Sky", {0x36691920, 0x3b261630}, 0x00010000, Entity | Material | Heap, Entity | Material | Heap, Wait::Always, Creates | Display, nullptr},
+    // TT_Toolbox_RT/Behaviors/SetDynamicPosition.cpp
+    {"TT Set Dynamic Position", {0x0fd4755f, 0x7de22dc8}, 0x00010000, Entity, Entity, Wait::Always, 0, nullptr},
+    // Logics/Behaviors/GetNearestInGroup.cpp: a loop over the group.
+    {"Get Nearest In Group", {0x085207eb, 0x584950d8}, 0x00010000, Entity | Group, 0, Wait::None, 0, nullptr},
+    // Collision/Behaviors/BoxBoxIntersection.cpp
+    {"Box Box Intersection", {0x64154401, 0x76cf37af}, 0x00010000, Entity, 0, Wait::None, 0, nullptr},
+    // Logics/Behaviors/Calculator.cpp: parses the expression; the parsed nodes
+    // are in the heap, behind local parameter 1.
+    {"Calculator", {0x4bc209b8, 0x5b3679b0}, 0x00020000, Heap, Heap, Wait::None, 0, nullptr},
+    // TT_Gravity_RT/Behaviors/SimpleShadow.cpp: a render callback does the work.
+    {"TT Simple Shadow", {0x7f0517c2, 0x52cc76bb}, 0x00010000, Entity, Entity | Material | Heap, Wait::Always, Creates | Display, nullptr},
+    // TT_Gravity_RT/Behaviors/TextureSine.cpp: a loop over the mesh's vertices.
+    {"TT_TextureSine", {0x009c1208, 0x3a8d779e}, 0x00010000, Material, Material, Wait::None, Display, nullptr},
+    // physics_RT/Behaviors: objects of the physics engine.
+    {"Physicalize", {0x7522370e, 0x37ec15ec}, 0x00010000, Entity | Physics, Physics, Wait::None, 0, nullptr},
+    {"PhysicsCollDetection", {0x7435488d, 0x201d1188}, 0x00010001, Physics | Heap, Physics | Heap, Wait::Always, 0, nullptr},
+    {"PhysicsContinuousContact", {0x199e4cf1, 0x545a78fe}, 0x00010001, Physics | Heap, Physics | Heap, Wait::Always, 0, nullptr},
+    {"SetPhysicsForce", {0x56e20c57, 0x0b926068}, 0x00010000, Entity | Physics | Heap, Physics | Heap, Wait::None, 0, nullptr},
+    // Narratives/Behaviors: files, copies.
+    {"Object Load", {0x7bd977d7, 0x26396c0c}, 0x00010000, Unread, Unread, Wait::None, Creates, nullptr},
+    {"Sound Load", {0x02bc537c, 0x147c22e0}, 0x00010000, Unread, Unread, Wait::None, Creates, nullptr},
+    {"Object Copy", {0x3f6b0ac7, 0x47d20f78}, 0x00020000, Unread, Unread, Wait::None, Creates, nullptr},
+};
+
+}  // namespace
+
+std::span<const BlockRow> block_table() {
+    return Table;
+}
+
+const BlockRow* block_row(program::Guid guid, std::uint32_t version) {
+    const auto row = std::find_if(std::begin(Table), std::end(Table),
+                                  [&](const BlockRow& r) { return r.guid == guid && r.version == version; });
+    return row == std::end(Table) ? nullptr : row;
+}
+
+}  // namespace reck2::lean

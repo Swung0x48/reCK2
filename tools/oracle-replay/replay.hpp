@@ -428,7 +428,7 @@ struct Summary {
     std::optional<Times> times;
 
     // The signature check (docs/spec/lean-code.md section 11, n3-compile.md
-    // C3), in both runs: per row of lean::signatures(), the local calls
+    // C3), in both runs: per row of lean::block_table(), the local calls
     // replayed, their c lines, and the c lines outside the block's reach
     // (lean::may_change; each a problem).
     struct Signed {
