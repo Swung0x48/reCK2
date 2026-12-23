@@ -153,7 +153,8 @@ constexpr BlockRow Table[] = {
     // the frames they leave: not Local, so a kernel but no kcall. The balls are
     // in the heap, behind local parameter 1. Input 1 switches it off and input
     // 2 sets it up, neither opens anything. Inputs into variables it has not set.
-    {"TT Extra", {0x36106bd9, 0x51813906}, 0x00010000, Entity | Group | Heap | Script, Entity | Heap | Script, Wait::Always, {7, {7, 0, 0, 0}}, NeedsSources, "TT_Gravity_RT/Behaviors/Extra.cpp"},
+    // The interface manager's switch says x87 formulas or float ones.
+    {"TT Extra", {0x36106bd9, 0x51813906}, 0x00010000, Entity | Group | Manager | Heap | Script, Entity | Heap | Script, Wait::Always, {7, {7, 0, 0, 0}}, NeedsSources, "TT_Gravity_RT/Behaviors/Extra.cpp"},
     // TT_Gravity_RT/Behaviors/Sky.cpp: switched on, it makes its mesh and entity.
     {"TT Sky", {0x36691920, 0x3b261630}, 0x00010000, Entity | Material | Heap, Entity | Material | Heap, Wait::Always, AnyOutput, Creates | Display, nullptr},
     // GetTarget, input parameters 0 to 11 (the floats into variables it has not
