@@ -341,8 +341,8 @@ python hosts/tools/notify_census.py RUNS --script Gameplay_Ingame
 
 0105 的看守（`CKScriptWatcher`）多一个字段 `Calling`：谁在执行这个脚本，谁就在调用一个块的前后写上、放回。`Calling` 是自己的时候，下面几处不说话：`ActivateInput`、`ActivateOutput`、端口的 `Activate`、只动 ACTIVE 或“等消息”的标志改动、`Execute` 的第一行和收掉 ACTIVE 的那一处、读自己的标志。别的照旧，`Reset` 自己也照旧说。
 
-- 没有人写 `Calling` 时，说话的地方只多不少：`Execute` 收掉 ACTIVE 之前多说一次。脚本的连续块和 `--script-notify-stats` 因此不受影响。装着图执行器（0108）时，图的 `Execute` 不说，由执行器自己决定。
-- 0108 的 `WalkDelayedLinks` 直接写 ACTIVE，只在终点不是这张图自己的子行为时，或者看守不是同一个时才说。
+- 没有人写 `Calling` 时，除了下面两条，说话的地方只差一处：`Execute` 收掉 ACTIVE 之前多说一次。脚本的连续块和 `--script-notify-stats` 因此不受影响。装着图执行器（0108）时，图的 `Execute` 不说，由执行器自己决定。
+- 0108 的 `WalkDelayedLinks` 直接写 ACTIVE，只在终点不是这张图自己的子行为时，或者看守不是同一个时才说。所以 CK2 自己的解释器走延迟队列时，对图自己和它的子行为也不说了；图的 `Execute` 开头已经对这个脚本说过。
 - `CKBehaviorLink::GetActivationDelay` 改为对所有脚本说 `Read`，不再顺着链接的端口去找看守：积木块毁掉自己以后，CK2 还留着连在它上面的链接，端口已经不在了，原来那样会读到释放掉的内存（`ck_graphs` 的 `destroy-self`）。拷贝和存盘照旧顺着端口找，CK2 自己在那里也要读端口；改写倒数也照旧。
 - 新增 `CKBehavior::ScriptAnswered`（受保护）、`CKBehaviorIO::ScriptAnswered`；没有看守时每处仍是一次空指针判断。规则在 [`lean-code.md`](../docs/spec/lean-code.md) §8.4、§12。
 

@@ -4,7 +4,7 @@
 
 | 文件 | 内容 |
 |---|---|
-| `tests/data/ck_graphs.txt` | 73 个例子，原版和重建的 CK2 结果相同 |
+| `tests/data/ck_graphs.txt` | 77 个例子，原版和重建的 CK2 结果相同 |
 | `tests/data/ck_graphs.expected` | 它们的结果 |
 | `tests/data/ck_graphs_differ.txt` | 4 个例子，两边不同（见 §4） |
 | `tests/data/ck_graphs_differ.expected` | 它们的结果，以原版为准 |
@@ -78,9 +78,9 @@ cmake --build <目录>
 ctest --test-dir <目录>
 ```
 
-这一项测试只跑 73 个相同的例子。
+这一项测试只跑 77 个相同的例子。
 
-给的 CK2 打了 [`hosts/ck2/0108` 和 `0114`](../../hosts/README.md) 时加 `-DRECK2_LEAN=ON`，多一项 `ck_graphs_lean`：同样的例子全部跑精简码，带检查模式，期望结果是同一份。`ck_graphs 表 [例子] [--lean] [--check] [--pair]` 可以单独跑；`--pair` 让两个 context 同时活着，每个例子和下一个一帧一帧轮流跑，结果和单独跑的一样。标准错误里最后一行报精简码和 CK2 的解释器各执行了几张图。
+给的 CK2 打了 [`hosts/ck2/0108`、`0114` 和 `0118`](../../hosts/README.md) 时加 `-DRECK2_LEAN=ON`，多一项 `ck_graphs_lean`：同样的例子全部跑精简码，带检查模式，期望结果是同一份。`ck_graphs 表 [例子] [--pair] [--lean] [--check] [--leave]` 可以单独跑；`--pair` 让两个 context 同时活着，每个例子和下一个一帧一帧轮流跑，结果和单独跑的一样；`--leave` 只能和 `--check` 一起用，图体里每碰到三个可以离开的地方就离开一次，改走通用精简码。标准错误里最后一行报精简码和 CK2 的解释器各执行了几张图。
 
 ## 4. 原版和重建的 CK2 不同的地方
 
