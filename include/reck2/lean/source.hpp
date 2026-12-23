@@ -21,9 +21,6 @@ inline constexpr std::uint32_t None = 0xFFFFFFFF;
 struct Options {
     // Make no bodies (body.hpp), only the generic code.
     bool generic_only = false;
-    // Which set of block functions the host runs, by a number of its own: the
-    // same function may work differently under another set (hosts/unwatched).
-    std::uint32_t blocks = 0;
 
     bool operator==(const Options&) const = default;
 };

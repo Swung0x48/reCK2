@@ -5,7 +5,7 @@
 // run time: which of the children that are on comes next. A body has one
 // segment per child, for when its call has returned: the tests of its outputs
 // and what each fired output starts. It runs from where the script stood when
-// its last Execute ended (rest.cpp) and never looks at the graph.
+// its last Execute ended (rest.hpp) and never looks at the graph.
 //
 // Every call is taken as unknown: what it can read is in the store before it,
 // and its own scheduling state is read again after it. What a body leaves

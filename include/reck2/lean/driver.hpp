@@ -21,11 +21,12 @@
 //
 // An instance with bodies keeps where its graphs stand and may owe the host's
 // state (executor.hpp), so a write or a read of a record by anyone else is news
-// to the instance that holds it (touched(), reading()). A host without bodies
-// (Options::generic_only) need not say either. Two instances can hold the same
-// record (a block executes a graph inside a script, a link leads into another
-// script): then only the one around the other keeps anything
+// to the instance that holds it (touched(), reading()). Two instances can hold
+// the same record (a block executes a graph inside a script, a link leads into
+// another script): then only the one around the other keeps anything
 // (Instance::shared). An Execute inside another one runs the generic code.
+// Without bodies (Options::generic_only) nothing is kept: the host need not say
+// either, and no instance is shared.
 //
 // The check mode, for tests: at the start of an Execute from outside and
 // before and after a call the instance is compared with a new reading of its
@@ -123,6 +124,7 @@ private:
     Made& install(Behavior& graph, std::span<Behavior* const> queued);
     void take_out(Made& made);
     void hold(Made& made);
+    void find_shared(Made& made);
     void let_go(Made& made);
     void forget_users(const void* record, const Made* but);
     bool called(const void* record) const;
@@ -268,10 +270,19 @@ void Driver<Host>::take_out(Made& made) {
     instances_[made.slot].reset();
 }
 
-// Notes the records of a new instance. Of two that share one, the one whose
-// graph the other holds is shared; both, when neither holds the other's.
+// Notes the records of a new instance.
 template <typename Host>
 void Driver<Host>::hold(Made& made) {
+    if (!options_.generic_only)
+        find_shared(made);
+    each_record(made, [&](const void* record) { users_.emplace(record, &made); });
+    made.in_users = true;
+}
+
+// Of two instances that hold the same record, the one whose graph the other
+// holds is shared; both, when neither holds the other's.
+template <typename Host>
+void Driver<Host>::find_shared(Made& made) {
     const auto holds = [](const Made& a, const Made& b) {
         const auto& list = a.records.behaviors;
         return std::find(list.begin(), list.end(), b.records.behaviors[0]) != list.end();
@@ -292,9 +303,7 @@ void Driver<Host>::hold(Made& made) {
                 other.shared = true;
             }
         }
-        users_.emplace(record, &made);
     });
-    made.in_users = true;
 }
 
 template <typename Host>

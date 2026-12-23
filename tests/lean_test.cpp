@@ -802,9 +802,23 @@ int main() {
                   RECK2_CHECK(t, missed_once(swap_links, swap_links));
                   const std::uint64_t before = cache.compiles();
                   cache.get(source(w, {.generic_only = true}));
-                  cache.get(source(w, {.blocks = 1}));
-                  cache.get(source(w, {.blocks = 2}));
-                  RECK2_CHECK(t, cache.compiles() == before + 3);
+                  RECK2_CHECK(t, cache.compiles() == before + 1);
+              });
+
+    suite.run("a sub-graph with an instance of its own is shared; not without bodies, which keep nothing",
+              [](reck2::test::Suite& t) {
+                  for (const bool generic_only : {false, true}) {
+                      World w;
+                      const BehaviorId s = w.graph(w.script, "S");
+                      w.link(w.script, w.in(w.script), w.in(s));
+                      w.link(s, w.in(s), w.in(w.block(s, "U", 0, 0, pass)));
+                      w.lean.emplace(w.interp, w.cache, reck2::lean::Options{.generic_only = generic_only});
+                      w.start();
+                      w.frame(0);
+                      w.interp.execute(s);
+                      RECK2_CHECK(t, w.lean->instance(s)->shared == !generic_only);
+                      RECK2_CHECK(t, !w.lean->instance(w.script)->shared);
+                  }
               });
 
     suite.run("prepared scripts run without a compilation; an edit between two frames makes one", [&small](reck2::test::Suite& t) {
