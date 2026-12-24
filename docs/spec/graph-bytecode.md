@@ -266,6 +266,8 @@ class 60 parent=19
 
 ```
 行为    block.add / block.remove          子行为进出一张图（带位置）
+        block.set_parent                  只换父图，不动列表和所属对象
+        block.reorder                     子行为在同一优先级里换位置
         block.init                        按原型建好 IO 和参数
         block.set_kind                    图 / 函数块
         block.set_kernel                  执行函数、回调、绑定
@@ -274,6 +276,7 @@ class 60 parent=19
         block.set_priority                优先级
         block.set_flags                   行为标志字的程序位（S3 加上）
 IO      io.add / io.remove / io.replace / io.set_type
+        io.reorder                        从一个端口出去的链接换次序
 链接    link.add / link.remove / link.set_ends / link.set_delay
         link.set_flags                    链接对象标志的程序位（S3 加上）
 参数    param.add / param.remove / param.replace / param.export

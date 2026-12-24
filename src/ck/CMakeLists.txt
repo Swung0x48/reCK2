@@ -1,10 +1,11 @@
 # The CK layer (docs/impl/n1-handles.md H3) and the outside code it runs.
 #
 # Five outside inputs, each the root of a checkout. A variable left empty means:
-# fetch that input at the commit the oracle traces were built from. Nothing of
-# theirs is copied into this repository, and their own CMake files are never
-# run (CK2's would fetch another VxMath, VxMath's and the input manager's need
-# SDL3).
+# fetch that input at the commit below. CK2's is the one the engines are built
+# from too (sdk/engine.py reads it here, hosts/tas-studio names it again); the
+# others are those the oracle traces were built from. Nothing of theirs is
+# copied into this repository, and their own CMake files are never run (CK2's
+# would fetch another VxMath, VxMath's and the input manager's need SDL3).
 
 include(FetchContent)
 
@@ -30,7 +31,7 @@ function(reck2_ck_input var name repository commit)
 endfunction()
 
 reck2_ck_input(RECK2_CK2_DIR reck2_ck2
-    https://github.com/Swung0x48/CK2.git 18ad76109020b81f8c25a3b8780474fff86ed96b)
+    https://github.com/Swung0x48/CK2.git 50fb908a9a0639d2e070c3c019152e87b8e46746)
 reck2_ck_input(RECK2_VXMATH_DIR reck2_vxmath
     https://github.com/Swung0x48/VxMath.git 3c0fff40b38fe45f726d88d114940476efc3a101)
 reck2_ck_input(RECK2_BUILDINGBLOCKS_DIR reck2_buildingblocks

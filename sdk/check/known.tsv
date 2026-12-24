@@ -12,4 +12,6 @@ CK2/src/CKParameterOperation.cpp	leaves	its class is reCK2's own
 CK2/src/CKParameterOut.cpp	leaves	its class is reCK2's own
 BallanceMMOCommon/include/game/sector_placement.hpp	theirs	Clang refuses std::optional::emplace of a nested class with default member initializers
 CK2/src/CKMessage.cpp	bits	CK_PARAMETEROUT_DELETEAFTERUSE is no script state: CKParameter leaves that bit in CKObject's word
+CK2/src/CKRuntimeSnapshot.cpp	bits	the same bit; and CK2's build leaves the file out unless it is asked for
+CK2/tests/CKMessageDeliveryTest.cpp	bits	the same bit, in CK2's own tests
 Logics/Behaviors/CreateString.cpp	bits	asks a CKParameterLocal, whose own functions answer

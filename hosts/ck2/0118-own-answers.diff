@@ -1,8 +1,8 @@
 diff --git a/submodule/Ballanced/Source/CK2/include/CKBehavior.h b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
-index 8bc37ed..fa6f996 100644
+index f1d3ceb..b8de48c 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKBehavior.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
-@@ -478,7 +478,8 @@ protected:
+@@ -486,7 +486,8 @@ protected:
      void ApplyPatchLoad();
  
      void ScriptMoved() { if (m_ScriptWatcher) m_ScriptWatcher->Moved(); }
@@ -13,7 +13,7 @@ index 8bc37ed..fa6f996 100644
  
      // Behind the original fields: the 2002 DLLs have the offsets above compiled in.
 diff --git a/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h b/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
-index 8753744..707ec86 100644
+index 80c0ea1..2727387 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
 @@ -56,7 +56,7 @@ public:
@@ -25,7 +25,7 @@ index 8753744..707ec86 100644
          SetActive(Active);
      }
  
-@@ -121,6 +121,7 @@ public:
+@@ -129,6 +129,7 @@ public:
  
      // Somebody switches this port: tells whoever watches its script.
      DLL_EXPORT void ScriptMoved();
@@ -34,7 +34,7 @@ index 8753744..707ec86 100644
  protected:
      // CKBehavior's own switching while it runs a script says nothing: CKBehavior::Execute has said it.
 diff --git a/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h b/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
-index 483203b..85016f6 100644
+index 6c34b3e..27aac81 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
 @@ -71,11 +71,11 @@ public:
@@ -50,9 +50,9 @@ index 483203b..85016f6 100644
 -    void ResetActivationDelay() { ScriptMoved(); m_ActivationDelay = m_InitialActivationDelay; }
 +    void ResetActivationDelay() { m_Context->ScriptEdited(this); m_ActivationDelay = m_InitialActivationDelay; }
  
-     /*************************************************
-     Summary: Management of the initial activation delay.
-@@ -143,8 +143,8 @@ public:
+     // TRUE while this link has an activation in the graph's delayed queue.
+     // A configured/current delay alone does not imply a pending activation.
+@@ -148,8 +148,8 @@ public:
          return CKIsChildClassOf(iO, CKCID_BEHAVIORLINK) ? (CKBehaviorLink *)iO : NULL;
      }
  
@@ -83,7 +83,7 @@ index 143b5df..5a2947c 100644
              }
          }
 diff --git a/submodule/Ballanced/Source/CK2/include/CKScriptListener.h b/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
-index c5cdc88..a00963c 100644
+index 045a53e..cf5eef2 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
 @@ -1,6 +1,7 @@
@@ -107,10 +107,10 @@ index c5cdc88..a00963c 100644
      ~CKScriptWatcher() {}
  };
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
-index 1861748..d714748 100644
+index 683040a..efb28dd 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
-@@ -98,8 +98,10 @@ void CKBehavior::SetType(CK_BEHAVIOR_TYPE type) {
+@@ -99,8 +99,10 @@ void CKBehavior::SetType(CK_BEHAVIOR_TYPE type) {
  void CKBehavior::ScriptFlagsChange(CKDWORD changed) {
      if (changed & (CKBEHAVIOR_SCRIPT | CKBEHAVIOR_BUILDINGBLOCK | CKBEHAVIOR_USEFUNCTION))
          m_Context->ScriptEdited(this);
@@ -122,7 +122,7 @@ index 1861748..d714748 100644
  }
  
  void CKBehavior::SetFlags(CK_BEHAVIOR_FLAGS flags) {
-@@ -366,7 +368,9 @@ CKBOOL CKBehavior::IsActive() {
+@@ -367,7 +369,9 @@ CKBOOL CKBehavior::IsActive() {
  }
  
  int CKBehavior::Execute(float delta) {
@@ -133,7 +133,7 @@ index 1861748..d714748 100644
      int retVal = 0;
  
      CKProfileTimer profiler(m_Context->m_ProfilingEnabled);
-@@ -632,7 +636,7 @@ void CKBehavior::SetVersion(CKDWORD version) {
+@@ -633,7 +637,7 @@ void CKBehavior::SetVersion(CKDWORD version) {
  }
  
  void CKBehavior::ActivateOutput(int pos, CKBOOL active) {
@@ -142,7 +142,7 @@ index 1861748..d714748 100644
      if (pos < 0)
          return;
  
-@@ -719,7 +723,7 @@ CKBehaviorIO *CKBehavior::CreateOutput(CKSTRING name) {
+@@ -720,7 +724,7 @@ CKBehaviorIO *CKBehavior::CreateOutput(CKSTRING name) {
  }
  
  void CKBehavior::ActivateInput(int pos, CKBOOL active) {
@@ -151,7 +151,7 @@ index 1861748..d714748 100644
      if (pos < 0)
          return;
  
-@@ -2713,6 +2717,7 @@ int CKBehavior::ExecuteFunction() {
+@@ -2742,6 +2746,7 @@ int CKBehavior::ExecuteFunction() {
  #endif
  
      if (!(result & CKBR_ACTIVATENEXTFRAME)) {
@@ -160,10 +160,10 @@ index 1861748..d714748 100644
      }
  
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehaviorIO.cpp b/submodule/Ballanced/Source/CK2/src/CKBehaviorIO.cpp
-index 99b997c..3faacfb 100644
+index 4a7ead9..6d02dc2 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBehaviorIO.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKBehaviorIO.cpp
-@@ -17,6 +17,11 @@ void CKBehaviorIO::ScriptMoved() {
+@@ -40,6 +40,11 @@ void CKBehaviorIO::ScriptMoved() {
          m_OwnerBehavior->ScriptMoved();
  }
  
@@ -176,10 +176,10 @@ index 99b997c..3faacfb 100644
      return m_ClassID;
  }
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp b/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
-index 4b7ba2e..686ea3c 100644
+index 1510e82..cf8f005 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
-@@ -39,19 +39,15 @@ CKBehaviorLink::CKBehaviorLink(CKContext *Context, CKSTRING name) : CKObject(Con
+@@ -43,19 +43,15 @@ CKBehaviorLink::CKBehaviorLink(CKContext *Context, CKSTRING name) : CKObject(Con
  
  CKBehaviorLink::~CKBehaviorLink() {}
  

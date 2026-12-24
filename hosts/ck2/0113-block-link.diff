@@ -1,17 +1,17 @@
 diff --git a/submodule/Ballanced/Source/CK2/include/CKBehavior.h b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
-index 4eee3c9..5443404 100644
+index 822d68c..7f5f7ec 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKBehavior.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
-@@ -3,6 +3,8 @@
- 
+@@ -4,6 +4,8 @@
  #include "CKSceneObject.h"
  #include "XObjectArray.h"
-+
-+struct CKBlockLink; // defined by whoever links blocks, CKBehavior::SetBlockLink
  
++struct CKBlockLink; // defined by whoever links blocks, CKBehavior::SetBlockLink
++
  struct BehaviorBlockData
  {
-@@ -418,6 +420,11 @@
+     CKGUID m_Guid;
+@@ -428,6 +430,11 @@ public:
      void SetScriptWatcher(CKScriptWatcher *watcher) { m_ScriptWatcher = watcher; }
      CKScriptWatcher *GetScriptWatcher() const { return m_ScriptWatcher; }
  
@@ -21,9 +21,9 @@ index 4eee3c9..5443404 100644
 +    CKBlockLink *GetBlockLink() const { return m_BlockLink; }
 +
  protected:
+     friend class CKSnapshotCodec;
      CK_ID m_Owner;
-     CK_ID m_BehParent;
-@@ -459,6 +466,7 @@
+@@ -477,6 +484,7 @@ protected:
  
      // Behind the original fields: the 2002 DLLs have the offsets above compiled in.
      CKScriptWatcher *m_ScriptWatcher = nullptr;
@@ -32,10 +32,10 @@ index 4eee3c9..5443404 100644
  
  #endif // CKBEHAVIOR_H
 diff --git a/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h b/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
-index 8b1f454..fe1e05c 100644
+index 83b374a..80c0ea1 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
-@@ -130,6 +130,9 @@
+@@ -140,6 +140,9 @@ protected:
              m_ObjectFlags &= ~CK_BEHAVIORIO_ACTIVE;
      }
  

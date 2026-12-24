@@ -24,7 +24,7 @@ index c542c54..27f1fae 100644
      int ledgeCount = 0;
  
 diff --git a/submodule/Ballanced/Source/CK2/include/CKContext.h b/submodule/Ballanced/Source/CK2/include/CKContext.h
-index 94641cc..c3a1a84 100644
+index a4d722a..f75a7af 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKContext.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKContext.h
 @@ -10,6 +10,8 @@
@@ -36,7 +36,7 @@ index 94641cc..c3a1a84 100644
  //-------------------------------------------------------------------------
  
  typedef XClassArray<CKClassDesc> XClassInfoArray;
-@@ -156,6 +158,9 @@ public:
+@@ -168,6 +170,9 @@ public:
      void EnableProfiling(CKBOOL enable);
      CKBOOL IsProfilingEnable();
      void GetProfileStats(CKStats *stats);
@@ -46,10 +46,10 @@ index 94641cc..c3a1a84 100644
      void UserProfileStart(CKDWORD UserSlot);
      float UserProfileEnd(CKDWORD UserSlot);
      float GetLastUserProfileTime(CKDWORD UserSlot);
-@@ -339,6 +344,9 @@ public:
-     CKBOOL m_InDynamicCreationMode;
+@@ -357,6 +362,9 @@ public:
      XObjectArray m_CopyObjects;
      XObjectPointerArray m_ObjectsUnused;
+     CKDWORD m_RandomState;
 +
 +    // Behind the original fields: the 2002 DLLs have the offsets above compiled in.
 +    CKScriptProfile *m_ScriptProfile;
@@ -58,7 +58,7 @@ index 94641cc..c3a1a84 100644
  #endif // CKCONTEXT_H
 diff --git a/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h b/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h
 new file mode 100644
-index 0000000..4f46ea8
+index 0000000..a13bd6d
 --- /dev/null
 +++ b/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h
 @@ -0,0 +1,104 @@
@@ -167,18 +167,18 @@ index 0000000..4f46ea8
 +
 +#endif // CKSCRIPTPROFILE_H
 diff --git a/submodule/Ballanced/Source/CK2/src/CKContext.cpp b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
-index fbad328..624bda7 100644
+index 2d9c9fc..652fbcc 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKContext.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
-@@ -15,6 +15,7 @@
- #include "CKFile.h"
+@@ -16,6 +16,7 @@
+ #include "CKProfileTimer.h"
  #include "CKBitmapReader.h"
  #include "CKDebugContext.h"
 +#include "CKScriptProfile.h"
  #include "CKLevel.h"
  #include "CKScene.h"
  #include "CKRenderContext.h"
-@@ -881,6 +882,7 @@ CKERROR CKContext::Load(CKSTRING FileName, CKObjectArray *liste, CK_LOAD_FLAGS L
+@@ -890,6 +891,7 @@ CKERROR CKContext::Load(CKSTRING FileName, CKObjectArray *liste, CK_LOAD_FLAGS L
      if (!FileName)
          return CKERR_INVALIDPARAMETER;
      m_LastFileLoaded = FileName;
@@ -186,7 +186,7 @@ index fbad328..624bda7 100644
      return g_ThePluginManager.Load(this, FileName, liste, LoadFlags, nullptr, ReaderGuid);
  }
  
-@@ -1785,6 +1787,7 @@ CKContext::CKContext(WIN_HANDLE iWin, int iRenderEngine, CKDWORD Flags) : m_Depe
+@@ -1813,6 +1815,7 @@ CKContext::CKContext(WIN_HANDLE iWin, int iRenderEngine, CKDWORD Flags) : m_Depe
      m_BehaviorContext.Context = this;
  
      m_ProfilingEnabled = FALSE;

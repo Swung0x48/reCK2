@@ -14,7 +14,7 @@ index d567eeb..f6912b7 100644
      # TT_Toolbox time manager. The game's rand() and srand() calls are renamed to the host's generator, whose state a
      # savestate carries (sim/studio_rand.h, forced into the engine and building-block libraries; the generator is the
 diff --git a/submodule/Ballanced/Source/CK2/include/CKBehavior.h b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
-index 4eee3c9..a55d3c2 100644
+index ef72439..b85f8cf 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKBehavior.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
 @@ -172,6 +172,7 @@ class CKBehavior : public CKSceneObject
@@ -25,7 +25,7 @@ index 4eee3c9..a55d3c2 100644
  
  public:
      //----------------------------------------------------------------
-@@ -446,6 +447,14 @@ protected:
+@@ -454,6 +455,14 @@ protected:
      void CheckBehaviorActivity();
      int ExecuteFunction();
      void FindNextBehaviorsToExecute(CKBehavior *beh);
@@ -41,7 +41,7 @@ index 4eee3c9..a55d3c2 100644
  
      static int BehaviorPrioritySort(CKObject *o1, CKObject *o2);
 diff --git a/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h b/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
-index 8b1f454..a7155f2 100644
+index 9df6914..c6a2e55 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
 @@ -24,6 +24,7 @@ class CKBehaviorIO : public CKObject
@@ -53,7 +53,7 @@ index 8b1f454..a7155f2 100644
  public:
      /*************************************************
 diff --git a/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h b/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
-index f58b444..385a762 100644
+index f205c32..9181f90 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
 @@ -40,6 +40,7 @@ class CKBehaviorLink : public CKObject
@@ -65,7 +65,7 @@ index f58b444..385a762 100644
  public:
      //-------------------------------------------------------
 diff --git a/submodule/Ballanced/Source/CK2/include/CKContext.h b/submodule/Ballanced/Source/CK2/include/CKContext.h
-index 1b61361..7d7e6dc 100644
+index 3feb8f1..63fec2d 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKContext.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKContext.h
 @@ -10,6 +10,7 @@
@@ -76,7 +76,7 @@ index 1b61361..7d7e6dc 100644
  
  struct CKScriptProfile;
  
-@@ -168,6 +169,11 @@ public:
+@@ -180,6 +181,11 @@ public:
      CKScriptListener *GetScriptListener() const { return m_ScriptListener; }
      void ScriptEdited(CKObject *what) { if (m_ScriptListener) m_ScriptListener->Edited(what); }
      void ScriptRead() { if (m_ScriptListener) m_ScriptListener->Read(); }
@@ -88,7 +88,7 @@ index 1b61361..7d7e6dc 100644
      void UserProfileStart(CKDWORD UserSlot);
      float UserProfileEnd(CKDWORD UserSlot);
      float GetLastUserProfileTime(CKDWORD UserSlot);
-@@ -355,6 +361,8 @@ public:
+@@ -373,6 +379,8 @@ public:
      // Behind the original fields: the 2002 DLLs have the offsets above compiled in.
      CKScriptProfile *m_ScriptProfile;
      CKScriptListener *m_ScriptListener = nullptr;
@@ -265,7 +265,7 @@ index a7e5210..9792739 100644
      // Runs one root script and times it.
      void Execute(CKBehavior *script, float delta) {
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
-index ad70aca..edefac6 100644
+index 9b8829c..368e879 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
 @@ -3,6 +3,7 @@
@@ -275,8 +275,8 @@ index ad70aca..edefac6 100644
 +#include "CKGraphSteps.h"
  #include "CKBeObject.h"
  #include "CKScene.h"
- #include "CKFile.h"
-@@ -371,16 +372,12 @@ int CKBehavior::Execute(float delta) {
+ #include "CKSortPointers.h"
+@@ -372,16 +373,12 @@ int CKBehavior::Execute(float delta) {
      CKProfileTimer profiler(m_Context->m_ProfilingEnabled);
  
      CKBehaviorManager *behaviorManager = m_Context->GetBehaviorManager();
@@ -296,7 +296,7 @@ index ad70aca..edefac6 100644
      } else {
          CheckIOsActivation();
  
-@@ -2585,6 +2582,7 @@ void CKBehavior::CheckIOsActivation() {
+@@ -2614,6 +2611,7 @@ void CKBehavior::CheckIOsActivation() {
      if (!m_GraphData)
          return;
  
@@ -304,7 +304,7 @@ index ad70aca..edefac6 100644
      int deactivateCount = 0;
      int activateCount = 0;
  
-@@ -2607,14 +2605,7 @@ void CKBehavior::CheckIOsActivation() {
+@@ -2636,14 +2634,7 @@ void CKBehavior::CheckIOsActivation() {
                  link->SetOldFlags(link->GetOldFlags() | CKBL_OLD_TRIGGERED_THIS_FRAME);
  
                  if (initialDelay) {
@@ -320,7 +320,7 @@ index ad70aca..edefac6 100644
                  } else {
                      g_IosToActivate[activateCount++] = link->GetOutBehaviorIO();
                  }
-@@ -2641,15 +2632,8 @@ void CKBehavior::CheckIOsActivation() {
+@@ -2670,15 +2661,8 @@ void CKBehavior::CheckIOsActivation() {
          }
      }
  
@@ -338,7 +338,7 @@ index ad70aca..edefac6 100644
          CKBehavior *subBeh = (CKBehavior *)m_GraphData->m_SubBehaviors[k];
          if (subBeh != this) {
              if (subBeh && subBeh->IsActive()) {
-@@ -2661,38 +2645,7 @@ void CKBehavior::CheckIOsActivation() {
+@@ -2690,38 +2674,7 @@ void CKBehavior::CheckIOsActivation() {
  }
  
  void CKBehavior::CheckBehaviorActivity() {
@@ -378,7 +378,7 @@ index ad70aca..edefac6 100644
      ModifyFlags(0, CKBEHAVIOR_ACTIVE);
  
      if (!m_GraphData->m_Links.IsEmpty()) {
-@@ -2708,14 +2661,7 @@ void CKBehavior::CheckBehaviorActivity() {
+@@ -2737,14 +2690,7 @@ void CKBehavior::CheckBehaviorActivity() {
          }
      }
  
@@ -394,7 +394,7 @@ index ad70aca..edefac6 100644
  }
  
  int CKBehavior::ExecuteFunction() {
-@@ -2789,18 +2735,8 @@ void CKBehavior::FindNextBehaviorsToExecute(CKBehavior *beh) {
+@@ -2818,18 +2764,8 @@ void CKBehavior::FindNextBehaviorsToExecute(CKBehavior *beh) {
  
              link->SetOldFlags(link->GetOldFlags() | CKBL_OLD_TRIGGERED_THIS_FRAME);
  
@@ -415,7 +415,7 @@ index ad70aca..edefac6 100644
              } else {
                  CKBehaviorIO *dstIO = link->GetOutBehaviorIO();
                  if (!dstIO)
-@@ -2815,23 +2751,7 @@ void CKBehavior::FindNextBehaviorsToExecute(CKBehavior *beh) {
+@@ -2844,23 +2780,7 @@ void CKBehavior::FindNextBehaviorsToExecute(CKBehavior *beh) {
                      const CKDWORD dstFlags = dstBeh->m_Flags;
                      if ((dstFlags & CKBEHAVIOR_RESERVED0) == 0) {
                          dstBeh->ModifyFlags(CKBEHAVIOR_RESERVED0, 0);
@@ -441,29 +441,15 @@ index ad70aca..edefac6 100644
                  }
              }
 diff --git a/submodule/Ballanced/Source/CK2/src/CKContext.cpp b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
-index 71a8241..d2736de 100644
+index 2b328af..ec79972 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKContext.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
-@@ -1459,6 +1459,8 @@ void CKContext::AddProfileTime(CK_PROFILE_CATEGORY cat, float time) {
+@@ -1467,6 +1467,8 @@ void CKContext::AddProfileTime(CK_PROFILE_CATEGORY cat, float time) {
  CKERROR CKContext::ProcessDebugStart(float delta_time) {
      if (!m_Playing)
          return CKERR_PAUSED;
 +    if (m_GraphExecutor)
 +        return CKERR_INVALIDOPERATION;   // single stepping walks the graph
  
-     ExecuteManagersPreProcess();
-     CKLevel *level = GetCurrentLevel();
-diff --git a/submodule/Ballanced/Source/CK2/src/CKGlobals.cpp b/submodule/Ballanced/Source/CK2/src/CKGlobals.cpp
-index 17b62e2..86c0107 100644
---- a/submodule/Ballanced/Source/CK2/src/CKGlobals.cpp
-+++ b/submodule/Ballanced/Source/CK2/src/CKGlobals.cpp
-@@ -358,7 +358,8 @@ XObjDeclHashTableIt CKGetPrototypeDeclarationEndIterator() {
- }
- 
- CKObjectDeclaration *CKGetObjectDeclarationFromGuid(CKGUID guid) {
--    return g_PrototypeDeclarationList[guid];
-+    CKObjectDeclaration **decl = g_PrototypeDeclarationList.FindPtr(guid);   // [] would insert an empty one
-+    return decl ? *decl : nullptr;
- }
- 
- CKBehaviorPrototype *CKGetPrototypeFromGuid(CKGUID guid) {
+     PreProcessFrame();
+     return m_BehaviorManager->ExecuteDebugStart(delta_time);

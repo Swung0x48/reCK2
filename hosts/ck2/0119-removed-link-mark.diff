@@ -1,0 +1,75 @@
+A link taken out of its graph while its delay runs keeps the mark that says it is queued until it is added again, as in the
+original; the newer CK2 clears it, so the link's source would queue it once more although it is in no graph. This is our
+own proposal to that CK2 (branch fix/removed-link-pending-mark of the fork); when the commit CK2_COMMIT names holds it,
+this patch goes. Shown by the small graphs cut-delayed-link, edit-delay-of-other-root and delay-between-frames.
+
+diff --git a/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h b/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
+index 27aac81..b466630 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
++++ b/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
+@@ -12,6 +12,10 @@ enum CK_BEHAVIORLINK_OLD_FLAGS : CKDWORD {
+     // Link has been triggered/parsed this frame by activation propagation.
+     // (The engine toggles this bit while scanning sub-behavior links.)
+     CKBL_OLD_TRIGGERED_THIS_FRAME = 0x00000002,
++
++    // Link was taken out of its graph while queued. CKBL_OLD_IN_DELAYED_LIST stays set until the link
++    // is added again, so that the link is not queued meanwhile, but no activation is pending.
++    CKBL_OLD_REMOVED_WHILE_DELAYED = 0x00000004,
+ };
+ 
+ /***********************************************************************
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
+index efb28dd..fc4f288 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
+@@ -1389,7 +1389,7 @@ CKERROR CKBehavior::AddSubBehaviorLink(CKBehaviorLink *cbkl) {
+     m_Context->ScriptEdited(this);
+     if (!m_GraphData || !cbkl)
+         return CKERR_INVALIDPARAMETER;
+-    cbkl->SetOldFlags(cbkl->GetOldFlags() & ~CKBL_OLD_IN_DELAYED_LIST);
++    cbkl->SetOldFlags(cbkl->GetOldFlags() & ~(CKBL_OLD_IN_DELAYED_LIST | CKBL_OLD_REMOVED_WHILE_DELAYED));
+     m_GraphData->m_SubBehaviorLinks.AddIfNotHere(cbkl);
+     return CK_OK;
+ }
+@@ -1401,7 +1401,8 @@ CKBehaviorLink *CKBehavior::RemoveSubBehaviorLink(CKBehaviorLink *cbkl) {
+     if (!m_GraphData->m_SubBehaviorLinks.Remove(cbkl))
+         return nullptr;
+     m_GraphData->m_Links.Remove(cbkl);
+-    cbkl->SetOldFlags(cbkl->GetOldFlags() & ~CKBL_OLD_IN_DELAYED_LIST);
++    if (cbkl->HasOldFlag(CKBL_OLD_IN_DELAYED_LIST))
++        cbkl->SetOldFlag(CKBL_OLD_REMOVED_WHILE_DELAYED);
+     return cbkl;
+ }
+ 
+@@ -1417,7 +1418,8 @@ CKBehaviorLink *CKBehavior::RemoveSubBehaviorLink(int pos) {
+     CKBehaviorLink *plink = (CKBehaviorLink *) subBehaviorLinks[pos];
+     subBehaviorLinks.RemoveAt(pos);
+     m_GraphData->m_Links.Remove(plink);
+-    plink->SetOldFlags(plink->GetOldFlags() & ~CKBL_OLD_IN_DELAYED_LIST);
++    if (plink->HasOldFlag(CKBL_OLD_IN_DELAYED_LIST))
++        plink->SetOldFlag(CKBL_OLD_REMOVED_WHILE_DELAYED);
+     return plink;
+ }
+ 
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp b/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
+index cf8f005..d7d2d80 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
+@@ -7,7 +7,7 @@
+ CK_CLASSID CKBehaviorLink::m_ClassID = CKCID_BEHAVIORLINK;
+ 
+ CKBOOL CKBehaviorLink::IsActivationPending() {
+-    return (m_OldFlags & CKBL_OLD_IN_DELAYED_LIST) != 0;
++    return (m_OldFlags & (CKBL_OLD_IN_DELAYED_LIST | CKBL_OLD_REMOVED_WHILE_DELAYED)) == CKBL_OLD_IN_DELAYED_LIST;
+ }
+ 
+ CKERROR CKBehaviorLink::SetInBehaviorIO(CKBehaviorIO *ckbioin) {
+@@ -186,7 +186,7 @@ CKERROR CKBehaviorLink::Copy(CKObject &o, CKDependenciesContext &context) {
+ 
+     CKBehaviorLink *link = (CKBehaviorLink *)&o;
+     link->ScriptRead();
+-    m_OldFlags = link->m_OldFlags & ~CKBL_OLD_IN_DELAYED_LIST;
++    m_OldFlags = link->m_OldFlags & ~(CKBL_OLD_IN_DELAYED_LIST | CKBL_OLD_REMOVED_WHILE_DELAYED);
+     m_ActivationDelay = link->m_ActivationDelay;
+     m_InitialActivationDelay = link->m_InitialActivationDelay;
+     m_InIO = link->m_InIO;

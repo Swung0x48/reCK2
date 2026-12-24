@@ -28,6 +28,7 @@ CKBehavior	IsParentScriptActiveInScene	CKScene *scn	read	scene activity (world)
 CKBehavior	GetShortestDelay	CKBehavior *beh	sread	
 CKBehavior	GetOwner		sread	GetObject(block.owner_object) (CKBehavior.cpp GetOwner); world.obj (W3): the object of the owner's object row, one per CK_ID; also called outside any gate by Switch On Message's LOAD / ATTACH callback, so the owner's row comes before the load message (graph-bytecode.md 8.6, W12)
 CKBehavior	GetParent		sread	
+CKBehavior	SetParent	CKBehavior *parent	edit	block.set_parent
 CKBehavior	GetOwnerScript		sread	
 CKBehavior	InitFromPrototype	CKBehaviorPrototype *proto	edit	block.init, with a new object for every port and parameter and the output and local defaults
 CKBehavior	InitFromGuid	CKGUID Guid	edit	block.init
@@ -111,6 +112,7 @@ CKBehavior	RemoveSubBehavior	CKBehavior *cbk	edit	block.remove
 CKBehavior	RemoveSubBehavior	int pos	edit	block.remove
 CKBehavior	GetSubBehavior	int pos	sread	
 CKBehavior	GetSubBehaviorCount		sread	
+CKBehavior	MoveSubBehavior	int src, int dst	edit	block.reorder
 CKBehavior	AddSubBehaviorLink	CKBehaviorLink *cbkl	edit	link.add
 CKBehavior	RemoveSubBehaviorLink	CKBehaviorLink *cbkl	edit	link.remove
 CKBehavior	RemoveSubBehaviorLink	int pos	edit	link.remove
@@ -141,6 +143,9 @@ CKBehaviorIO	Activate	CKBOOL Active = TRUE	write	activation
 CKBehaviorIO	IsActive		read	activation
 CKBehaviorIO	GetOwner		sread	
 CKBehaviorIO	SetOwner	CKBehavior *b	edit	set_owner
+CKBehaviorIO	GetLinkCount		sread	
+CKBehaviorIO	GetLink	int pos	sread	
+CKBehaviorIO	MoveLink	int src, int dst	edit	io.reorder
 CKBehaviorIO	Cast	CKObject *iO	other	
 CKBehaviorIO	SetOldFlags	CKDWORD flags	edit+write	io.set_type (IN / OUT bits) + active bit (state)
 CKBehaviorIO	GetOldFlags		sread+read	IN / OUT bits (program) + active bit (state)
@@ -151,6 +156,7 @@ CKBehaviorLink	GetInBehaviorIO		sread
 CKBehaviorLink	GetActivationDelay		read	link delay counter
 CKBehaviorLink	SetActivationDelay	int delay	write	link delay counter
 CKBehaviorLink	ResetActivationDelay		write	link delay counter
+CKBehaviorLink	IsActivationPending		sread+read	a graph lists it (program) + its countdown runs (state)
 CKBehaviorLink	SetInitialActivationDelay	int delay	edit	link.set_delay
 CKBehaviorLink	GetInitialActivationDelay		sread	
 CKBehaviorLink	GetFlags		sread+read	RESERVED bit (program) + ACTIVATEDLASTFRAME (state)
@@ -414,6 +420,7 @@ CKBehaviorIO	GetClassID		other	class number, a constant
 CKBehaviorIO	Save	CKFile *file, CKDWORD flags	other	object service: its chunk: the structure from the program module, the state from the record or the value
 CKBehaviorIO	Load	CKStateChunk *chunk, CKFile *file	other	object service: reads its chunk, every old form of it included, into the program module, the record or the value
 CKBehaviorIO	PreDelete		other	object service: leaves its behavior; links of the graph and its parent that name it lose that end
+CKBehaviorIO	CheckPreDeletion		other	object service: forgets its owner when that goes
 CKBehaviorIO	GetMemoryOccupation		other	object service: bytes, for an editor; part of no result
 CKBehaviorIO	RemapDependencies	CKDependenciesContext &context	other	object service: after a copy: what it names, replaced by the copies
 CKBehaviorIO	Copy	CKObject &o, CKDependenciesContext &context	other	object service: takes structure, state and value of the original (value: by the copy function of the type)
@@ -430,6 +437,7 @@ CKBehaviorLink	Save	CKFile *file, CKDWORD flags	other	object service: its chunk:
 CKBehaviorLink	Load	CKStateChunk *chunk, CKFile *file	other	object service: reads its chunk, every old form of it included, into the program module, the record or the value
 CKBehaviorLink	PostLoad		other	object service: enters itself in its start port's list
 CKBehaviorLink	PreDelete		other	object service: leaves its start port's list and its graph
+CKBehaviorLink	CheckPreDeletion		other	object service: forgets the end that goes
 CKBehaviorLink	GetMemoryOccupation		other	object service: bytes, for an editor; part of no result
 CKBehaviorLink	IsObjectUsed	CKObject *obj, CK_CLASSID cid	other	object service: whether it names the object
 CKBehaviorLink	RemapDependencies	CKDependenciesContext &context	other	object service: after a copy: what it names, replaced by the copies

@@ -113,8 +113,9 @@ void CKParameterOperation::Update() {
     SetName(types->OperationGuidToName(operation), TRUE);
 
     const auto name = [](CKObject* o, const char* fixed) {
-        if (!o->GetName() || std::strcmp(o->GetName(), fixed) != 0)
+        if (!o->GetName())
             o->SetName(const_cast<char*>(fixed), TRUE);
+        reck2::own::share_name(*o, fixed);
     };
     CKGUID in1 = CKPGUID_NONE, in2 = CKPGUID_NONE, result = CKPGUID_NONE;
     if (CKParameterIn* const p = GetInParameter1()) {

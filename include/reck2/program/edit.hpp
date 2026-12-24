@@ -86,6 +86,8 @@ bool set_object_flags(Module& m, Ref entry, std::uint32_t mask, std::uint32_t bi
 
 // block.add / block.remove: CKBehavior::AddSubBehavior, RemoveSubBehavior.
 bool add_sub_behavior(Module& m, BehaviorId graph, BehaviorId child);
+// block.set_parent: CKBehavior::SetParent; no list and no owner changes.
+bool set_parent(Module& m, BehaviorId b, BehaviorId parent);
 // Its last part: lists a child that has its parent and owner already, whatever its class; whoever gave it those has
 // asked for the class.
 void list_sub_behavior(Module& m, BehaviorId graph, BehaviorId child);
@@ -134,6 +136,8 @@ bool modify_flags(Module& m, BehaviorId b, std::uint32_t add, std::uint32_t remo
 // CK_ID; 0 or an undeclared object is no owner.
 bool set_owner(Module& m, BehaviorId b, std::uint32_t object);
 
+// block.reorder: CKBehavior::MoveSubBehavior, within one priority.
+bool move_sub_behavior(Module& m, BehaviorId graph, std::size_t from, std::size_t to);
 // Not in CK: the children in this order, whatever their priorities. False, and nothing changes, unless `order` is what
 // the graph has now, each once.
 bool set_child_order(Module& m, BehaviorId graph, std::span<const BehaviorId> order);
@@ -157,6 +161,8 @@ bool set_io_type(Module& m, IoId io, std::uint32_t type);
 bool set_io_old_flags(Module& m, IoId io, std::uint32_t old_flags);
 // set_owner: CKBehaviorIO::SetOwner.
 bool set_io_owner(Module& m, IoId io, BehaviorId owner);
+// io.reorder: CKBehaviorIO::MoveLink, among the links that start there.
+bool move_io_link(Module& m, IoId io, std::size_t from, std::size_t to);
 
 // -------------------------------------------------------------------- links
 

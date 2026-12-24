@@ -243,6 +243,31 @@ void unload(Run& run) {
     run.last.clear();
 }
 
+// What stays when the other end goes: a port that is in no list of its behavior, links that are in no graph. Then which
+// classes are told of whose deletion, as each class registered it.
+void cut(Run& run) {
+    const auto create = [&](CK_CLASSID cid, const char* name) {
+        return run.context.CreateObject(cid, const_cast<CKSTRING>(name));
+    };
+    auto* behavior = static_cast<CKBehavior*>(create(CKCID_BEHAVIOR, "goes"));
+    behavior->CreateOutput(const_cast<CKSTRING>("without its owner"));
+    behavior->RemoveOutput(0);
+    run.context.DestroyObject(behavior);
+    for (const bool start_goes : {true, false}) {
+        auto* start = static_cast<CKBehaviorIO*>(create(CKCID_BEHAVIORIO, "start"));
+        auto* end = static_cast<CKBehaviorIO*>(create(CKCID_BEHAVIORIO, "end"));
+        auto* link = static_cast<CKBehaviorLink*>(create(CKCID_BEHAVIORLINK, "with one end"));
+        link->SetInBehaviorIO(start);
+        link->SetOutBehaviorIO(end);
+        run.context.DestroyObject(start_goes ? start : end);
+    }
+    run.records << "@told-of-deletions\n";
+    for (CK_CLASSID told = 1; told < CKGetClassCount(); ++told)
+        for (CK_CLASSID goes = 1; goes < CKGetClassCount(); ++goes)
+            if (CKGetClassDesc(told)->ToBeNotify.IsSet(goes))
+                run.records << "  " << CKClassIDToString(told) << ": " << CKClassIDToString(goes) << '\n';
+}
+
 // One behavior from every prototype.
 void make(Run& run) {
     for (CKBehaviorPrototype* p : run.prototypes)
@@ -277,13 +302,13 @@ void old(Run& run) { ck_load::load_old_shapes(run.context, *g_callbacks.out); }
 void frames(Run& run) { ck_load::run_frames(run.context, run.records); }
 
 const std::map<std::string, void (*)(Run&)> kSteps = {
-    {"reset", reset}, {"copy", copy}, {"unload", unload}, {"make", make}, {"sort", sort}, {"old", old}, {"save", save},
-    {"frames", frames}};
+    {"reset", reset}, {"copy", copy}, {"unload", unload}, {"cut", cut}, {"make", make}, {"sort", sort}, {"old", old},
+    {"save", save}, {"frames", frames}};
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 4) fail("usage: ck_load ROOT OUT FILE... [reset|copy|unload|make|sort|old|save|frames]...");
+    if (argc < 4) fail("usage: ck_load ROOT OUT FILE... [reset|copy|unload|cut|make|sort|old|save|frames]...");
     const fs::path root = fs::canonical(argv[1]);
     const fs::path out_path = fs::absolute(argv[2]);
     std::ofstream out(out_path, std::ios::binary);

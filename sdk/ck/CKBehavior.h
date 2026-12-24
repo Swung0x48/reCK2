@@ -1,5 +1,5 @@
 // The public part follows include/CKBehavior.h of doyaGu's CK2 (https://github.com/doyaGu/CK2, Apache License 2.0),
-// at Swung0x48/CK2 18ad761; this file stays under that licence. Changed by reCK2: comments shortened, private part
+// at Swung0x48/CK2 50fb908; this file stays under that licence. Changed by reCK2: comments shortened, private part
 // and inline bodies its own; ports, flags and countdowns are in the record of the node, the graph in the program
 // module.
 #ifndef CKBEHAVIOR_H
@@ -70,6 +70,8 @@ public:
     // Owner Functions
     DLL_EXPORT CKBeObject *GetOwner();
     DLL_EXPORT CKBehavior *GetParent();
+    // Only what GetParent answers. AddSubBehavior and RemoveSubBehavior also list the child and give it its owner.
+    DLL_EXPORT void SetParent(CKBehavior *parent);
     DLL_EXPORT CKBehavior *GetOwnerScript();
 
     // Creation From prototype
@@ -186,6 +188,8 @@ public:
     DLL_EXPORT CKBehavior *RemoveSubBehavior(int pos);
     DLL_EXPORT CKBehavior *GetSubBehavior(int pos);
     DLL_EXPORT int GetSubBehaviorCount();
+    // Moves a child to dst, those between shift. Refused if one of them, dst included, has another priority.
+    DLL_EXPORT CKERROR MoveSubBehavior(int src, int dst);
     // Not in CK: puts the sub-behaviors in this order, whatever their priorities. FALSE, and nothing changes, unless
     // `order` is what the graph has now, each once.
     DLL_EXPORT CKBOOL SetSubBehaviorOrder(CKBehavior *const *order, int count);

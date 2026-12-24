@@ -1,5 +1,5 @@
 // The object services of CKBehaviorIO and CKBehaviorLink. They follow src/CKBehaviorIO.cpp and src/CKBehaviorLink.cpp of
-// doyaGu's CK2 (https://github.com/doyaGu/CK2, Apache License 2.0), at Swung0x48/CK2 18ad761; this file stays under that
+// doyaGu's CK2 (https://github.com/doyaGu/CK2, Apache License 2.0), at Swung0x48/CK2 50fb908; this file stays under that
 // licence. Changed by reCK2: what they read and write is the program module and the records of the scripts' state.
 
 #include "services.hpp"
@@ -92,6 +92,7 @@ CKSTRING CKBehaviorIO::GetDependencies(int i, int mode) {
 }
 
 void CKBehaviorIO::Register() {
+    CKCLASSNOTIFYFROM(CKBehaviorIO, CKBehavior);
     CKCLASSDEFAULTOPTIONS(CKBehaviorIO, CK_DEPENDENCIES_COPY);
 }
 
@@ -232,6 +233,7 @@ CKSTRING CKBehaviorLink::GetDependencies(int i, int mode) {
 }
 
 void CKBehaviorLink::Register() {
+    CKCLASSNOTIFYFROM(CKBehaviorLink, CKBehaviorIO);
     CKCLASSDEFAULTOPTIONS(CKBehaviorLink, CK_DEPENDENCIES_COPY);
 }
 

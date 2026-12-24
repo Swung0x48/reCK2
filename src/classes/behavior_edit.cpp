@@ -275,16 +275,12 @@ CKERROR CKBehavior::AddSubBehavior(CKBehavior* cbk) {
 
     pg::Module& m = engine_->scripts.module;
     pg::Batch batch(m);
-    const auto set_parent = [&](pg::BehaviorId parent) {
-        m.touch(cbk->id_);
-        m.behavior_mut(cbk->id_)->parent = parent;
-    };
     // The callbacks find the child in its new place, before it is listed there.
     const pg::BehaviorId last_parent = cbk->node_->parent;
     CKBeObject* const last_owner = cbk->GetOwner();
-    set_parent(id_);
+    pg::set_parent(m, cbk->id_, id_);
     if (const CKERROR err = cbk->SetOwner(owner, TRUE); err != CK_OK) {
-        set_parent(last_parent);
+        pg::set_parent(m, cbk->id_, last_parent);
         cbk->SetOwner(last_owner, TRUE);
         return err;
     }
@@ -299,6 +295,17 @@ CKBehavior* CKBehavior::RemoveSubBehavior(CKBehavior* cbk) {
 CKBehavior* CKBehavior::RemoveSubBehavior(int pos) {
     return object<CKBehavior>(*engine_,
                               pg::remove_sub_behavior(engine_->scripts.module, id_, static_cast<std::size_t>(pos)));
+}
+
+void CKBehavior::SetParent(CKBehavior* parent) {
+    pg::set_parent(engine_->scripts.module, id_, Access::id(parent));
+}
+
+CKERROR CKBehavior::MoveSubBehavior(int src, int dst) {
+    return pg::move_sub_behavior(engine_->scripts.module, id_, static_cast<std::size_t>(src),
+                                 static_cast<std::size_t>(dst))
+               ? CK_OK
+               : CKERR_INVALIDPARAMETER;
 }
 
 CKBOOL CKBehavior::SetSubBehaviorOrder(CKBehavior* const* order, int count) {

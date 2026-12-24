@@ -1,5 +1,5 @@
 diff --git a/BallanceMMOServer/CMakeLists.txt b/BallanceMMOServer/CMakeLists.txt
-index 459c9e0..76bf32c 100644
+index 194c731..b867486 100644
 --- a/BallanceMMOServer/CMakeLists.txt
 +++ b/BallanceMMOServer/CMakeLists.txt
 @@ -133,6 +133,7 @@ if (BMMO_BUILD_SIM)
@@ -10,7 +10,7 @@ index 459c9e0..76bf32c 100644
              sim/studio_snapshot.cpp sim/studio_snapshot.h sim/studio_ck_state.cpp sim/studio_ck_state.h
              sim/studio_rand.cpp sim/studio_rand.h
              sim/null_managers.cpp sim/null_managers.hpp
-@@ -176,6 +177,7 @@ if (BMMO_BUILD_SIM)
+@@ -180,6 +181,7 @@ if (BMMO_BUILD_SIM)
      # savestate carries (sim/studio_rand.h, forced into the engine and building-block libraries; the generator is the
      # UCRT's, so the stream is unchanged). The libraries are made in other directories, hence the TARGET checks.
      target_include_directories(BallanceMMOSim PRIVATE
@@ -28,7 +28,7 @@ index 0000000..964ae40
 +#pragma once
 +#include "../../script_image.hpp"
 diff --git a/submodule/Ballanced/Source/CK2/include/CKBehavior.h b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
-index 4eee3c9..1ccbe12 100644
+index b85f8cf..822d68c 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKBehavior.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
 @@ -160,6 +160,7 @@ See also: CKBeObject, CKScene, CKParameterOut, CKParameterIn, CKBehaviorLink, CK
@@ -40,7 +40,7 @@ index 4eee3c9..1ccbe12 100644
      friend class CKBehaviorManager;
      friend class CKBeObject;
 diff --git a/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h b/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
-index 8b1f454..d279093 100644
+index c6a2e55..83b374a 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKBehaviorIO.h
 @@ -21,6 +21,7 @@ See also: CKBehavior
@@ -52,7 +52,7 @@ index 8b1f454..d279093 100644
      friend class CKBehavior;
      friend class CKBehaviorLink;
 diff --git a/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h b/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
-index f58b444..73db69d 100644
+index 9181f90..6c34b3e 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
 @@ -37,6 +37,7 @@ See also: CKBehavior,CKBehaviorIO
@@ -86,7 +86,7 @@ index 190c90b..3792ead 100644
      CKParameterTypeDesc *m_ParamType;
      int m_Size;
 diff --git a/submodule/Ballanced/Source/CK2/include/CKScriptListener.h b/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
-index bfc1a0c..64e9a2c 100644
+index ce9c3f8..c0c41a2 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
 @@ -36,6 +36,11 @@ public:
@@ -102,10 +102,10 @@ index bfc1a0c..64e9a2c 100644
      ~CKScriptListener() {}
  };
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
-index ad70aca..7a6259f 100644
+index 368e879..f187ddc 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
-@@ -2310,6 +2310,7 @@ void CKBehavior::Reset() {
+@@ -2333,6 +2333,7 @@ void CKBehavior::Reset() {
               it != m_GraphData->m_SubBehaviors.End(); ++it) {
              CKBehavior *subBeh = (CKBehavior *) *it;
              if (subBeh) {
@@ -113,7 +113,7 @@ index ad70aca..7a6259f 100644
                  subBeh->m_Flags &= ~CKBEHAVIOR_ACTIVE; // Deactivate
                  subBeh->Reset();                       // Recursive call
              }
-@@ -2624,8 +2625,10 @@ void CKBehavior::CheckIOsActivation() {
+@@ -2644,8 +2645,10 @@ void CKBehavior::CheckIOsActivation() {
  
      for (int i = 0; i < deactivateCount; ++i) {
          CKBehaviorIO *io = g_IosToDeactivate[i];
@@ -126,10 +126,10 @@ index ad70aca..7a6259f 100644
  
      for (int i = 0; i < activateCount; ++i) {
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp b/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
-index 7706918..4b7ba2e 100644
+index dbf03fa..1510e82 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
-@@ -40,8 +40,13 @@ CKBehaviorLink::CKBehaviorLink(CKContext *Context, CKSTRING name) : CKObject(Con
+@@ -44,8 +44,13 @@ CKBehaviorLink::CKBehaviorLink(CKContext *Context, CKSTRING name) : CKObject(Con
  CKBehaviorLink::~CKBehaviorLink() {}
  
  void CKBehaviorLink::ScriptMoved() {

@@ -1,8 +1,8 @@
 diff --git a/submodule/Ballanced/Source/CK2/include/CKContext.h b/submodule/Ballanced/Source/CK2/include/CKContext.h
-index 1b61361..0447270 100644
+index 63fec2d..1834727 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKContext.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKContext.h
-@@ -163,6 +163,11 @@ public:
+@@ -176,6 +176,11 @@ public:
      void SetScriptProfile(CKScriptProfile *profile) { m_ScriptProfile = profile; }
      CKScriptProfile *GetScriptProfile() const { return m_ScriptProfile; }
  
@@ -14,17 +14,19 @@ index 1b61361..0447270 100644
      // Who is told before a script changes; null: nobody.
      void SetScriptListener(CKScriptListener *listener) { m_ScriptListener = listener; }
      CKScriptListener *GetScriptListener() const { return m_ScriptListener; }
-@@ -354,4 +359,5 @@ public:
+@@ -378,6 +383,7 @@ public:
  
      // Behind the original fields: the 2002 DLLs have the offsets above compiled in.
      CKScriptProfile *m_ScriptProfile;
 +    CKBOOL m_NoMedia;
      CKScriptListener *m_ScriptListener = nullptr;
+     CKGraphExecutor *m_GraphExecutor = nullptr;
+     unsigned long long m_InterpretedGraphs = 0;
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBitmapData.cpp b/submodule/Ballanced/Source/CK2/src/CKBitmapData.cpp
-index 07d9c56..165b90e 100644
+index bc38063..2c20210 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBitmapData.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKBitmapData.cpp
-@@ -945,6 +945,19 @@ CKBOOL CKBitmapData::DumpToChunk(CKStateChunk *chnk, CKContext *ctx, CKFile *f,
+@@ -944,6 +944,19 @@ CKBOOL CKBitmapData::DumpToChunk(CKStateChunk *chnk, CKContext *ctx, CKFile *f,
  }
  
  CKBOOL CKBitmapData::ReadFromChunk(CKStateChunk *chnk, CKContext *ctx, CKFile *f, CKDWORD Identifiers[5]) {
@@ -45,10 +47,10 @@ index 07d9c56..165b90e 100644
      CKBOOL anyDataBlockProcessed = FALSE;
  
 diff --git a/submodule/Ballanced/Source/CK2/src/CKContext.cpp b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
-index 71a8241..37627a5 100644
+index ec79972..a3e7987 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKContext.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
-@@ -1793,6 +1793,7 @@ CKContext::CKContext(WIN_HANDLE iWin, int iRenderEngine, CKDWORD Flags) : m_Depe
+@@ -1822,6 +1822,7 @@ CKContext::CKContext(WIN_HANDLE iWin, int iRenderEngine, CKDWORD Flags) : m_Depe
  
      m_ProfilingEnabled = FALSE;
      m_ScriptProfile = nullptr;
@@ -57,10 +59,10 @@ index 71a8241..37627a5 100644
      m_RenderManager = nullptr;
  
 diff --git a/submodule/Ballanced/Source/CK2/src/CKWaveSound.cpp b/submodule/Ballanced/Source/CK2/src/CKWaveSound.cpp
-index 346da1f..2325163 100644
+index 761fa5a..5e0ac19 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKWaveSound.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKWaveSound.cpp
-@@ -715,8 +715,9 @@ CKERROR CKWaveSound::Recreate(CKBOOL Safe) {
+@@ -718,8 +718,9 @@ CKERROR CKWaveSound::Recreate(CKBOOL Safe) {
      SaveSettings();
  
      CKERROR err = TryRecreate();
@@ -72,7 +74,7 @@ index 346da1f..2325163 100644
  
          if (m_SoundReader) {
              m_SoundReader->Release();
-@@ -782,7 +783,7 @@ CKERROR CKWaveSound::TryRecreate() {
+@@ -785,7 +786,7 @@ CKERROR CKWaveSound::TryRecreate() {
  
      Release();
  

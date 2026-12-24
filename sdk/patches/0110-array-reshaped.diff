@@ -2,7 +2,7 @@ A CKDataArray says when its cells move: code made from a script may keep the add
 own behavior manager. From hosts/ck2/0110.
 
 diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp
-index 30b1254..fa9fd6e 100644
+index ae7b5bd..af30add 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp
 @@ -1,5 +1,6 @@
@@ -11,8 +11,8 @@ index 30b1254..fa9fd6e 100644
 +#include "CKBehaviorManager.h"
  #include "CKFile.h"
  #include "CKGroup.h"
- #include "CKParameter.h"
-@@ -140,7 +141,12 @@ CKUINTPTR CKDataArray::g_Value = 0;
+ #include "CKSortPointers.h"
+@@ -141,7 +142,12 @@ CKUINTPTR CKDataArray::g_Value = 0;
  CKUINTPTR CKDataArray::g_ValueSize = 0;
  ArraySortFunction CKDataArray::g_SortFunction = nullptr;
  
@@ -25,7 +25,7 @@ index 30b1254..fa9fd6e 100644
      if (!name) return;
      if (cdest >= m_FormatArray.Size()) return;
  
-@@ -201,6 +207,7 @@ void CKDataArray::InsertColumn(int cdest, CK_ARRAYTYPE type, CKSTRING name, CKGU
+@@ -202,6 +208,7 @@ void CKDataArray::InsertColumn(int cdest, CK_ARRAYTYPE type, CKSTRING name, CKGU
  }
  
  void CKDataArray::MoveColumn(int csrc, int cdest) {
@@ -33,7 +33,7 @@ index 30b1254..fa9fd6e 100644
      const int colCount = m_FormatArray.Size();
  
      if (csrc < 0 || csrc >= colCount)
-@@ -224,6 +231,7 @@ void CKDataArray::MoveColumn(int csrc, int cdest) {
+@@ -225,6 +232,7 @@ void CKDataArray::MoveColumn(int csrc, int cdest) {
  }
  
  void CKDataArray::RemoveColumn(int c) {
@@ -41,7 +41,7 @@ index 30b1254..fa9fd6e 100644
      if (c < 0 || c >= m_FormatArray.Size()) return;
  
      // Update sorting state if needed
-@@ -287,6 +295,7 @@ CKSTRING CKDataArray::GetColumnName(int c) {
+@@ -288,6 +296,7 @@ CKSTRING CKDataArray::GetColumnName(int c) {
  }
  
  void CKDataArray::SetColumnType(int c, CK_ARRAYTYPE newType, CKGUID paramGuid) {
@@ -49,7 +49,7 @@ index 30b1254..fa9fd6e 100644
      if (c < 0 || c >= m_FormatArray.Size()) return;
  
      ColumnFormat *format = m_FormatArray[c];
-@@ -643,6 +652,7 @@ CKBOOL CKDataArray::SetElementObject(int i, int c, CKObject *object) {
+@@ -644,6 +653,7 @@ CKBOOL CKDataArray::SetElementObject(int i, int c, CKObject *object) {
  }
  
  CKBOOL CKDataArray::PasteShortcut(int i, int c, CKParameter *pout) {
@@ -57,7 +57,7 @@ index 30b1254..fa9fd6e 100644
      if (i < 0 || i >= m_DataMatrix.Size() || c < 0 || c >= m_FormatArray.Size() || !pout)
          return FALSE;
  
-@@ -669,6 +679,7 @@ CKBOOL CKDataArray::PasteShortcut(int i, int c, CKParameter *pout) {
+@@ -670,6 +680,7 @@ CKBOOL CKDataArray::PasteShortcut(int i, int c, CKParameter *pout) {
  }
  
  CKParameterOut *CKDataArray::RemoveShortcut(int i, int c) {
@@ -65,7 +65,7 @@ index 30b1254..fa9fd6e 100644
      CKUINTPTR *element = GetElement(i, c);
      if (!element)
          return nullptr;
-@@ -1037,6 +1048,7 @@ CKDataRow *CKDataArray::GetRow(int n) {
+@@ -1036,6 +1047,7 @@ CKDataRow *CKDataArray::GetRow(int n) {
  }
  
  void CKDataArray::AddRow() {
@@ -73,7 +73,7 @@ index 30b1254..fa9fd6e 100644
      if (m_Order) {
          m_Order = FALSE;
      }
-@@ -1063,6 +1075,7 @@ void CKDataArray::AddRow() {
+@@ -1062,6 +1074,7 @@ void CKDataArray::AddRow() {
  }
  
  CKDataRow *CKDataArray::InsertRow(int n) {
@@ -81,7 +81,7 @@ index 30b1254..fa9fd6e 100644
      if (m_Order) {
          m_Order = FALSE;
      }
-@@ -1159,6 +1172,7 @@ CKDataRow *CKDataArray::FindRow(int c, CK_COMPOPERATOR op, CKUINTPTR key, int si
+@@ -1158,6 +1171,7 @@ CKDataRow *CKDataArray::FindRow(int c, CK_COMPOPERATOR op, CKUINTPTR key, int si
  }
  
  void CKDataArray::RemoveRow(int n) {
@@ -89,7 +89,7 @@ index 30b1254..fa9fd6e 100644
      if (n < 0 || n >= m_DataMatrix.Size())
          return;
  
-@@ -1193,6 +1207,7 @@ void CKDataArray::RemoveRow(int n) {
+@@ -1192,6 +1206,7 @@ void CKDataArray::RemoveRow(int n) {
  }
  
  void CKDataArray::MoveRow(int rsrc, int rdst) {
@@ -97,7 +97,7 @@ index 30b1254..fa9fd6e 100644
      const int rowCount = m_DataMatrix.Size();
      if (rsrc < 0 || rsrc >= rowCount)
          return;
-@@ -1218,6 +1233,7 @@ void CKDataArray::MoveRow(int rsrc, int rdst) {
+@@ -1217,6 +1232,7 @@ void CKDataArray::MoveRow(int rsrc, int rdst) {
  }
  
  void CKDataArray::SwapRows(int i1, int i2) {
@@ -105,15 +105,15 @@ index 30b1254..fa9fd6e 100644
      const int rowCount = m_DataMatrix.Size();
      if (i1 < 0 || i1 >= rowCount)
          return;
-@@ -1232,6 +1248,7 @@ void CKDataArray::SwapRows(int i1, int i2) {
+@@ -1231,6 +1247,7 @@ void CKDataArray::SwapRows(int i1, int i2) {
  }
  
  void CKDataArray::Clear(CKBOOL Params) {
 +    m_Context->GetBehaviorManager()->ArrayReshaped(this);
      XArray<CK_ID> paramsToDestroy;
  
-     for (int i = m_DataMatrix.Size() - 1; i >= 0; --i) {
-@@ -1547,6 +1564,7 @@ void CKDataArray::ColumnsOperate(int c1, CK_BINARYOPERATOR op, int c2, int cr) {
+     for (int i = 0; i < m_DataMatrix.Size(); ++i) {
+@@ -1546,6 +1563,7 @@ void CKDataArray::ColumnsOperate(int c1, CK_BINARYOPERATOR op, int c2, int cr) {
  }
  
  void CKDataArray::Sort(int c, CKBOOL ascending) {
@@ -121,7 +121,7 @@ index 30b1254..fa9fd6e 100644
      if (c < 0 || c >= m_FormatArray.Size())
          return;
  
-@@ -1864,6 +1882,7 @@ CKStateChunk *CKDataArray::Save(CKFile *file, CKDWORD flags) {
+@@ -1863,6 +1881,7 @@ CKStateChunk *CKDataArray::Save(CKFile *file, CKDWORD flags) {
  }
  
  CKERROR CKDataArray::Load(CKStateChunk *chunk, CKFile *file) {
@@ -129,7 +129,7 @@ index 30b1254..fa9fd6e 100644
      if (!chunk)
          return CKERR_INVALIDPARAMETER;
  
-@@ -2060,6 +2079,7 @@ void CKDataArray::CheckPreDeletion() {
+@@ -2059,6 +2078,7 @@ void CKDataArray::CheckPreDeletion() {
              if (param->IsToBeDeleted() && param->GetOwner() != this) {
                  CKParameterOut *newParam = m_Context->CreateCKParameterOut(nullptr, param->GetType(), IsDynamic());
                  if (newParam) {
@@ -137,7 +137,7 @@ index 30b1254..fa9fd6e 100644
                      newParam->CopyValue(param, TRUE);
                      newParam->SetOwner(this);
                      element = (CKUINTPTR) newParam;
-@@ -2239,6 +2259,7 @@ CKERROR CKDataArray::PrepareDependencies(CKDependenciesContext &context) {
+@@ -2238,6 +2258,7 @@ CKERROR CKDataArray::PrepareDependencies(CKDependenciesContext &context) {
  }
  
  CKERROR CKDataArray::RemapDependencies(CKDependenciesContext &context) {

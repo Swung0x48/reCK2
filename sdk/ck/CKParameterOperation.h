@@ -1,5 +1,5 @@
 // The public part follows include/CKParameterOperation.h of doyaGu's CK2 (https://github.com/doyaGu/CK2, Apache
-// License 2.0), at Swung0x48/CK2 18ad761; this file stays under that licence. Changed by reCK2: comments shortened,
+// License 2.0), at Swung0x48/CK2 50fb908; this file stays under that licence. Changed by reCK2: comments shortened,
 // private part and inline bodies its own; its parameters and owner are in the program module.
 #ifndef CKPARAMETEROPERATION_H
 #define CKPARAMETEROPERATION_H
