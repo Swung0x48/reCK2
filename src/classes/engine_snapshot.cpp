@@ -48,6 +48,11 @@ const AddressRow* EngineSnapshots::row_of(CKParameter& value) const {
     return row == rows_.end() ? nullptr : &*row;
 }
 
+void EngineSnapshots::renumbered(CKObject& object) {
+    if (const program::Ref entry = Access::entry(&object))
+        program::set_object_id(engine_.scripts.module, entry, object.GetID());
+}
+
 void EngineSnapshots::take(EngineSnapshot& into) {
     scripts_.take(into.scripts);
     into.frame = frame_record(*ck_.GetBehaviorManager());

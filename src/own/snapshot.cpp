@@ -225,22 +225,44 @@ std::optional<Difference> ScriptSnapshots::compare(const ScriptSnapshot& a, cons
         const std::uint32_t begin = item.offset == 0 ? 0 : s.ends_[item.offset - 1];
         return std::span(s.sized_).subspan(begin, s.ends_[item.offset] - begin);
     };
+    // Both lists go by entry number. A value made again with its old CK_ID has another entry: such are paired after.
+    const auto part = [&](const Item& x, const Item& y) -> std::optional<Difference> {
+        const auto ca = content(a, x);
+        const auto cb = content(b, y);
+        const auto [da, db] = std::ranges::mismatch(ca, cb);
+        if (da == ca.end() && db == cb.end())
+            return {};
+        return Difference{ca.size() == cb.size() || !x.at ? Difference::What::State : Difference::What::Gone, x.entry, x.kind,
+                          x.object, static_cast<std::uint32_t>(da - ca.begin())};
+    };
+    std::vector<const Item*> only_a, only_b;
     auto ia = a.map_->items.begin();
     auto ib = b.map_->items.begin();
-    for (; ia != a.map_->items.end() && ib != b.map_->items.end(); ++ia, ++ib) {
-        if (ia->entry != ib->entry)
-            break;
-        const auto ca = content(a, *ia);
-        const auto cb = content(b, *ib);
-        const auto [da, db] = std::ranges::mismatch(ca, cb);
-        if (da != ca.end() || db != cb.end())
-            return Difference{ca.size() == cb.size() || !ia->at ? Difference::What::State : Difference::What::Gone, ia->entry,
-                              ia->kind, ia->object, static_cast<std::uint32_t>(da - ca.begin())};
+    while (ia != a.map_->items.end() || ib != b.map_->items.end()) {
+        if (ib == b.map_->items.end() || (ia != a.map_->items.end() && ia->entry.index < ib->entry.index)) {
+            only_a.push_back(&*ia++);
+        } else if (ia == a.map_->items.end() || ia->entry.index > ib->entry.index) {
+            only_b.push_back(&*ib++);
+        } else if (ia->entry != ib->entry) {
+            only_a.push_back(&*ia++);
+            only_b.push_back(&*ib++);
+        } else if (const auto d = part(*ia++, *ib++)) {
+            return d;
+        }
     }
-    if (ia == a.map_->items.end() && ib == b.map_->items.end())
-        return {};
-    const Item& alone = ib == b.map_->items.end() || (ia != a.map_->items.end() && ia->entry.index < ib->entry.index) ? *ia : *ib;
-    return Difference{Difference::What::Gone, alone.entry, alone.kind, alone.object};
+    std::ranges::sort(only_a, {}, &Item::object);
+    std::ranges::sort(only_b, {}, &Item::object);
+    for (std::size_t i = 0; i < only_a.size() || i < only_b.size(); ++i) {
+        const Item* const x = i < only_a.size() ? only_a[i] : nullptr;
+        const Item* const y = i < only_b.size() ? only_b[i] : nullptr;
+        if (!x || !y || x->object != y->object || x->kind != Kind::Param || y->kind != Kind::Param || x->type != y->type) {
+            const Item& alone = !y || (x && x->object < y->object) ? *x : *y;
+            return Difference{Difference::What::Gone, alone.entry, alone.kind, alone.object};
+        }
+        if (const auto d = part(*x, *y))
+            return d;
+    }
+    return {};
 }
 
 }  // namespace reck2::own

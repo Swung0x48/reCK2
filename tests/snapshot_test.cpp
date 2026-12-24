@@ -179,8 +179,14 @@ int main() {
                   const std::optional<Difference> gone = snapshots.put_back(from);
                   RECK2_CHECK(t, gone && gone->what == Difference::What::Gone && gone->object == 70);
                   const ParamId again = cell(8);
+                  ScriptSnapshot now;
+                  snapshots.take(now);
+                  const std::optional<Difference> other = ScriptSnapshots::compare(from, now);
+                  RECK2_CHECK(t, other && other->what == Difference::What::State && other->object == 70 && other->byte == 3);
                   RECK2_CHECK(t, !snapshots.put_back(from, [&](std::uint32_t id) { return id == 70 ? again : ParamId{}; }));
                   RECK2_CHECK(t, s.nodes.value(again)->data[3] == 7);
+                  snapshots.take(now);
+                  RECK2_CHECK(t, !ScriptSnapshots::compare(from, now));
               });
 
     suite.run("The frame record comes back with its order and with the entry whose requests cancel out",

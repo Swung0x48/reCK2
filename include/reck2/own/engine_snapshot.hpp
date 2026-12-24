@@ -55,6 +55,9 @@ public:
     // The rows outlive the snapshots.
     explicit EngineSnapshots(CKContext& context, std::span<const AddressRow> rows = {});
 
+    // The host gave an object it made again the number it had (its m_ID).
+    void renumbered(CKObject& object);
+
     // `into` keeps its memory for the next one.
     void take(EngineSnapshot& into);
     // These say what is wrong, before they write anything but for a `load` that fails. The second put_back can refuse

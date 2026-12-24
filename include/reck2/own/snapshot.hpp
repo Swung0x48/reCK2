@@ -106,6 +106,7 @@ public:
     // Why it is refused, before anything was written.
     std::optional<Difference> put_back(const ScriptSnapshot& from, const FindValue& find = {});
 
+    // A value made again with its old CK_ID is the same one.
     static std::optional<Difference> compare(const ScriptSnapshot& a, const ScriptSnapshot& b);
 
 private:
