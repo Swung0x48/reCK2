@@ -16,6 +16,8 @@
 
 #include "CKAll.h"
 
+#include "reck2/lean/block_table.hpp"
+
 struct CKBlockLink {
     // What CK does after an output is written: the bytes also go here, in
     // CKParameterOut::DataChanged's order, the destinations of destinations
@@ -62,6 +64,13 @@ struct Link : CKBlockLink {
     // is because of these, whether it reaches their memory or leaves them to CK.
     std::vector<CKObject*> objects;
 };
+
+// Values of the parameter's type keep their size.
+bool fixed_size(CKParameter* p);
+
+// Whether a block of this kind may run as something else than CK's own: one whose row says NeedsSources only when every
+// input has a source.
+bool has_its_sources(const lean::BlockRow& row, CKBehavior* block);
 
 // Reads the block's wiring. The block itself is left alone.
 std::unique_ptr<Link> link_block(CKBehavior* block);

@@ -78,6 +78,19 @@ inline constexpr std::uint8_t RunsOp = 1u << 4;   // runs the operation its own 
 inline constexpr std::uint8_t NeedsSources = 1u << 5;
 }  // namespace block
 
+// How the block's source is compiled into printed code, for one block of a
+// script (print_cpp.hpp): the kernel's file, and of it
+struct SiteRow {
+    const char* function = nullptr;  // the block's; nullptr: no site
+    const char* fill = nullptr;      // a function that makes the prototype and fills a table in file scope as it does
+    program::Guid manager = {};      // the one manager it asks the context for
+    const char* manager_class = nullptr;  // ... by this class's GetManager
+    // A call with an input on is an ordinary one. Its source then activates
+    // scripts and reads its CKBehaviorContext again, into which the callbacks
+    // CK ran have put another block: CK's own context is part of the result.
+    bool at_rest = false;
+};
+
 struct BlockRow {
     const char* name;  // the prototype's
     program::Guid guid;
@@ -94,6 +107,7 @@ struct BlockRow {
     // Functions of the same source that the block's callbacks install by its
     // settings or types: every column holds for each of them too.
     std::span<const char* const> also = {};
+    SiteRow site = {};
 
     constexpr bool is(std::uint8_t trait) const { return (traits & trait) != 0; }
 };
@@ -121,5 +135,14 @@ constexpr bool asks_again(const BlockRow& row) {
 std::span<const BlockRow> block_table();
 
 const BlockRow* block_row(program::Guid guid, std::uint32_t version);
+
+// The operations that go into the site of the block that runs them (RunsOp): the engine's own function, by its name in
+// ParameterOperationFunctions.cpp, and what it is registered under. Which one a block runs is what its types select, so
+// whoever asks compares functions, not types. One without a row runs by the block's kernel.
+struct OperationRow {
+    const char* function;
+    program::Guid operation, result, first, second;
+};
+std::span<const OperationRow> operation_table();
 
 }  // namespace reck2::lean
