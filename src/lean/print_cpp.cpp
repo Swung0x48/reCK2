@@ -9,6 +9,10 @@
 #include "reck2/lean/body.hpp"
 #include "reck2/lean/native.hpp"
 
+#ifndef RECK2_PRINTER_REVISION
+#error "include src/lean/printer_revision.cmake where this file is compiled"
+#endif
+
 namespace reck2::lean {
 
 namespace {
@@ -661,6 +665,7 @@ bool may_have_site(const Source::Function& function) {
 
 std::vector<std::uint32_t> key_of(const Compiled& script, const Placement& placement) {
     Key key;
+    key.put(std::uint32_t{RECK2_PRINTER_REVISION});
     const Source& source = script.source;
     key.put(static_cast<std::uint32_t>(source.behaviors.size()));
     for (std::uint32_t b = 0; b < source.behaviors.size(); ++b) {

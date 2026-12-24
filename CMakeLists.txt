@@ -55,6 +55,7 @@ add_library(reck2
     src/vxmath/vxmath.cpp
     src/x87/ops.cpp
 )
+include(src/lean/printer_revision.cmake)
 target_include_directories(reck2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(reck2 PUBLIC libx87::x87)
 

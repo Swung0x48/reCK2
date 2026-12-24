@@ -74,7 +74,7 @@ protected:
 // Whether a block of this kind can have a site at all.
 bool may_have_site(const Source::Function& function);
 
-// Everything the printed code holds as a constant.
+// Everything the printed code holds as a constant, and first which printer it is of (printer_revision.cmake).
 std::vector<std::uint32_t> key_of(const Compiled& script, const Placement& placement);
 
 // The C++; `name` is an identifier. Empty: a graph of it has no body, or more than 64 links with a delay.
