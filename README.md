@@ -98,7 +98,7 @@ reCK2 建立在 [doyaGu](https://github.com/doyaGu) 对 Virtools 和 Ballance �
 - [BallanceMMO](https://github.com/Swung0x48/BallanceMMO)（BSD-3-Clause）。
 - [BallanceModLoaderPlus](https://github.com/doyaGu/BallanceModLoaderPlus)：mod 加载器，新的 CK / BML SDK 要对接它。
 - [libnmo](https://github.com/doyaGu/libnmo)（MIT）：`.nmo` 文件读写，计划用作文件前端。
-- [ballance-tas](https://github.com/bzy-nya/ballance-tas)：没有许可证文件。这里只记录从它的文档和结构读到的事实，没有使用它的代码。
+- [ballance-tas](https://github.com/bzy-nya/ballance-tas)：2026-12-24 起按 GPL-3.0 许可（此前没有许可证文件）。本仓库是 BSD 3-Clause，所以只记录从它的文档、结构和源码读到的事实与做法，没有复制或改写它的代码。
 
 本仓库自己的内容按 BSD 3-Clause 许可，见 [`LICENSE`](LICENSE)。例外：
 
