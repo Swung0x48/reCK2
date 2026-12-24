@@ -53,6 +53,15 @@ struct Item {
     bool operator==(const Item&) const = default;
 };
 
+// What of an item's value is a result: everything but what an execution on
+// compiled code does not leave (own/own_host.hpp), namely
+// - of a behaviour's flags EXECUTEDLASTFRAME,
+// - of a link's TRIGGEREDTHISFRAME,
+// - of a graph's delayed list the order: all links that are due open their
+//   ports and do nothing else, whichever comes first.
+// Two executions agree when these do.
+std::vector<std::uint8_t> result_of(ItemKind kind, std::span<const std::uint8_t> value);
+
 // The positions of a root's mirror, in order. Empty when `root` is not a
 // valid behaviour.
 std::vector<ItemRef> walk(const program::Module& m, program::BehaviorId root);

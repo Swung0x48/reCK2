@@ -155,6 +155,13 @@ public:
     // false: too deep, it does nothing. leave() ends an Execute that began.
     bool enter(state::BehaviorRecord& b);
     void leave() { --depth_; }
+    // The depth alone.
+    bool nest() {
+        if (depth_ >= MaxExecuteDepth)
+            return false;
+        ++depth_;
+        return true;
+    }
     // Execute of a block whose function is known, and of any behaviour.
     std::int32_t execute_block(state::BehaviorRecord& b, const KernelFn& function);
     std::int32_t execute(state::BehaviorRecord& b);
@@ -170,6 +177,11 @@ public:
 
 private:
     friend class BlockContext;
+
+    // Nested Execute calls deeper than this do nothing. CK has no limit and
+    // overflows the stack on a cycle of children that never ends; real graphs
+    // nest a few dozen levels at most.
+    static constexpr std::size_t MaxExecuteDepth = 1024;
 
     std::uint32_t state_flags(program::BehaviorId b) const;
     bool io_active(program::IoId io) const;

@@ -45,6 +45,8 @@
 //       what it was told may be wrong
 //   made(ns): an instance was made, reading and compiling the graph and linking
 //       took that long; whoever times scripts is not to count it as theirs
+//   pack(instance): a host that owns the state puts that of the instance's
+//       script into its block (lean/layout.hpp); no Execute is in progress
 //   Watch(driver, instance), one per instance, watch(b, Watch), unwatch(b,
 //       Watch): whoever writes or reads scheduling state of b tells `instance`,
 //       until b is another's or let go; for a host that hears of it by behaviour
@@ -88,7 +90,9 @@ public:
 
     // The host and the cache outlive the driver.
     Driver(Host& host, Cache& cache, Options options = {})
-        : host_(host), cache_(cache), options_(options), executor_(host) {}
+        : host_(host), cache_(cache), options_(options), executor_(host) {
+        options_.owned = OwnsState<Host>;
+    }
     Driver(const Driver&) = delete;
     Driver& operator=(const Driver&) = delete;
 
@@ -100,6 +104,9 @@ public:
     void added(Id graph) { to_make_.push_back(graph); }
     void changed(const void* record);
     void all_changed();
+    // An edit of the script with this root: every instance with a behaviour of
+    // it is taken out. For a host that gives the slot of a behaviour's root, root(b).
+    void edited(std::size_t root);
     // Somebody else is about to write scheduling state of `record`, to do with
     // the behaviour `owner` (none: with more than one); null: of anything.
     void touched(const void* record, const Behavior* owner);
@@ -131,6 +138,7 @@ private:
         typename Host::Watch watch;
         std::size_t slot = 0;
         Id graph{};
+        std::vector<std::size_t> roots;  // of its behaviours, by slot
         bool in_users = false;
         bool watching = false;
     };
@@ -168,6 +176,7 @@ private:
     std::vector<std::unique_ptr<Made>> out_;             // taken out, but a frame may use them still
     std::unordered_multimap<const void*, Made*> users_;  // the instances that use a record
     std::bitset<1 << 16> named_;  // by bit_of, the keys of users_ and a few more: most edits are of no record in use
+    std::unordered_multimap<std::size_t, Made*> of_root_;  // the instances with behaviours of a root, by its slot
     std::vector<Id> to_make_;                            // for the next prepare()
     Counts counts_;
     std::uint64_t check_every_ = 0;
@@ -181,6 +190,8 @@ std::int32_t Driver<Host>::execute(Behavior& graph) {
     if (!made) {
         ++counts_.on_the_spot;
         made = &install(graph, {});
+        if constexpr (OwnsState<Host>)
+            to_make_.push_back(made->graph);  // its records lie loose until then
     }
     if (check_every_ != 0) {
         if (made->records.behaviors[0] != &graph)
@@ -301,6 +312,13 @@ void Driver<Host>::hold(Made& made) {
         users_.emplace(record, &made);
         named_.set(bit_of(record));
     });
+    if constexpr (requires(Behavior& b) { host_.root(b); })
+        for (const Behavior* const b : made.records.behaviors)
+            if (const std::size_t root = host_.root(*b);
+                std::find(made.roots.begin(), made.roots.end(), root) == made.roots.end()) {
+                made.roots.push_back(root);
+                of_root_.emplace(root, &made);
+            }
     made.in_users = true;
     made.watching = is_installed(made) && !made.shared && !options_.generic_only;
     if (made.watching)
@@ -345,6 +363,10 @@ void Driver<Host>::let_go(Made& made) {
         if (it != last)
             users_.erase(it);
     });
+    for (const std::size_t root : std::exchange(made.roots, {})) {
+        const auto [first, last] = of_root_.equal_range(root);
+        of_root_.erase(std::find_if(first, last, [&](const auto& user) { return user.second == &made; }));
+    }
     if (made.watching)
         for (Behavior* const b : made.records.behaviors)
             host_.unwatch(*b, made.watch);
@@ -372,10 +394,27 @@ template <typename Host>
 void Driver<Host>::prepare() {
     for (const Id id : std::exchange(to_make_, {})) {
         Behavior* const graph = host_.find(id);
-        if (!graph || !host_.is_graph(*graph) || installed(*graph))
+        if (!graph || !host_.is_graph(*graph))
             continue;
-        ++counts_.batch;
-        install(*graph, {});
+        if (!installed(*graph)) {
+            ++counts_.batch;
+            install(*graph, {});
+        }
+        if constexpr (OwnsState<Host>) {
+            if (executing())
+                to_make_.push_back(id);
+            else
+                host_.pack(*installed(*graph));
+        }
+    }
+}
+
+template <typename Host>
+void Driver<Host>::edited(std::size_t root) {
+    for (auto it = of_root_.find(root); it != of_root_.end(); it = of_root_.find(root)) {
+        ++counts_.taken_out;
+        to_make_.push_back(it->second->graph);
+        take_out(*it->second);
     }
 }
 

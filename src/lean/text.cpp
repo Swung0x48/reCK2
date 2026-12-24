@@ -202,7 +202,7 @@ std::string dump(const Body& body) {
 
 }  // namespace
 
-std::string dump(const program::Module& m, const StoreReading& graph, const Code& code) {
+std::string dump(const program::Module& m, const own::OwnReading& graph, const Code& code) {
     const Source& source = graph.source;
     const auto io = [](std::uint32_t n) { return n == None ? std::string("none") : "io" + std::to_string(n); };
     std::string s = "code of %" + std::to_string(graph.records.behaviors[0]->id.index) + "\nbehaviors\n";
@@ -221,6 +221,21 @@ std::string dump(const program::Module& m, const StoreReading& graph, const Code
     for (std::size_t i = 0; i < source.links.size(); ++i)
         s += "  l" + std::to_string(i) + " " + io(source.links[i].start) + " -> " + io(source.links[i].end) + " delay " +
              std::to_string(source.links[i].delay) + "\n";
+    if (const Layout& layout = code.layout; layout.bytes != 0) {
+        const auto place = [](const char* what, std::size_t n, std::uint32_t at) {
+            return at == None ? std::string()
+                              : "  " + (what + std::to_string(n)) + " at " + std::to_string(at) + "\n";
+        };
+        s += "layout, " + std::to_string(layout.bytes) + " bytes\n";
+        for (std::size_t i = 0; i < source.behaviors.size(); ++i)
+            s += place("b", i, layout.records[i]);
+        for (std::uint32_t i = 0; i < source.ios.size(); ++i)
+            s += place("io", i, layout.port(source, i));
+        for (std::uint32_t i = 0; i < source.links.size(); ++i)
+            s += place("l", i, layout.countdown(source, i));
+        for (std::size_t i = 0; i < layout.graphs.size(); ++i)
+            s += place("graph ", i, layout.graphs[i]) + place("queue ", i, layout.queues[i]);
+    }
     std::size_t next = 0;  // the procedure whose code comes next
     const Procedure* p = nullptr;
     for (std::uint32_t pos = 0; pos < code.code.size(); ++pos) {

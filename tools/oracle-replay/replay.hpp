@@ -67,7 +67,7 @@
 #include <utility>
 #include <vector>
 
-#include "reck2/lean/store_host.hpp"
+#include "reck2/own/own_host.hpp"
 
 namespace reck2::oracle {
 

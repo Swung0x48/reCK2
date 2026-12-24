@@ -51,8 +51,13 @@ int main() {
                   n.add(p.m, more);
                   *n.port(more) = PortActive;
                   RECK2_CHECK(t, n.alone(more));
-                  std::vector<Ref> moved;
-                  n.level(p.m, p.a, moved);
+                  struct : Follower {
+                      std::vector<Ref> all;
+                      void moved(std::span<const Ref> entries) override { all.assign(entries.begin(), entries.end()); }
+                  } follower;
+                  n.set_follower(&follower);
+                  n.level(p.m, p.a);
+                  const std::vector<Ref>& moved = follower.all;
                   const auto has = [&moved](Ref r) { return std::ranges::find(moved, r) != moved.end(); };
                   RECK2_CHECK(t, moved.size() == 4 && has(p.a) && has(p.in) && has(p.out) && has(more));
                   RECK2_CHECK(t, n.node(p.a)->flags == behavior_flags::Active && n.node(p.a)->shape.inputs == 2);
@@ -85,6 +90,36 @@ int main() {
                   p.m.free_entry(p.a);
                   n.level(p.m);
                   RECK2_CHECK(t, !n.node(p.a) && n.port(p.out) && *n.port(p.out) == PortActive);
+              });
+
+    suite.run("packing puts records side by side and says who moved; a value stays; an edit takes one record out again",
+              [](reck2::test::Suite& t) {
+                  Graph p;
+                  Nodes n;
+                  n.level(p.m);
+                  n.value(p.local)->resize(4);
+                  const std::uint8_t* const bytes = n.value(p.local)->data.get();
+                  *n.port(p.out) = PortActive;
+                  *n.countdown(p.link) = {7, 1};
+                  Node& g = *n.find(p.g);
+                  Node& a = *n.find(p.a);
+                  const std::uint32_t second = 16 + static_cast<std::uint32_t>(NodeRecord::bytes(g.record->shape));
+                  struct : Follower {
+                      std::size_t told = 0;
+                      void moved(std::span<const Ref> entries) override { told += entries.size(); }
+                  } follower;
+                  n.set_follower(&follower);
+                  const Nodes::Placed placed[] = {{&g, 16}, {&a, second}};
+                  const Block block = n.pack(placed, second + NodeRecord::bytes(a.record->shape));
+                  RECK2_CHECK(t, follower.told == 5);  // two records, two ports, a link
+                  RECK2_CHECK(t, reinterpret_cast<std::byte*>(a.record) == block.get() + second);
+                  RECK2_CHECK(t, n.port(p.out) == a.record->outputs() && *n.port(p.out) == PortActive);
+                  RECK2_CHECK(t, n.countdown(p.link) == g.record->countdowns() && n.countdown(p.link)->left == 7);
+
+                  p.m.add_input(p.a, "More");
+                  n.level(p.m);
+                  RECK2_CHECK(t, g.memory == block && a.memory != block && *n.port(p.out) == PortActive);
+                  RECK2_CHECK(t, n.value(p.local)->data.get() == bytes);
               });
 
     suite.run("a copy has the same state in other places", [](reck2::test::Suite& t) {

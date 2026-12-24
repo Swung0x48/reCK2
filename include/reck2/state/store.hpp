@@ -107,7 +107,7 @@ enum class Runs : std::uint8_t {
 
 struct BehaviorRecord : BehaviorState {
     program::BehaviorId id;
-    own::NodeRecord* node = nullptr;
+    const own::Node* node = nullptr;
     Runs runs = Runs::Nothing;
     std::int32_t priority = 0;
     program::Kernel function;  // of a block; none for a graph flagged USEFUNCTION, which has no block data
@@ -116,26 +116,29 @@ struct BehaviorRecord : BehaviorState {
     std::vector<BehaviorRecord*> children;
 
     // The state bits of m_Flags (behavior_flags::StateMask), the interpreter's bookkeeping among them.
-    std::uint32_t& flags() const { return node->flags; }
+    std::uint32_t& flags() const { return node->record->flags; }
 };
 
 struct IoRecord {
-    std::uint32_t* port = nullptr;  // state bits of m_ObjectFlags (active)
+    const own::Port* port = nullptr;
     bool input = false;  // CKBehaviorIO::GetType() == CK_BEHAVIORIO_IN
     BehaviorRecord* owner = nullptr;
     std::vector<LinkRecord*> links;
+
+    std::uint32_t& flags() const { return *port->word; }  // state bits of m_ObjectFlags (active)
 };
 
 struct LinkRecord {
-    own::Countdown* down = nullptr;
+    const own::Arc* arc = nullptr;
     std::uint32_t triggered = 0;     // m_OldFlags but for InDelayedList, which is down->waiting
     std::uint32_t object_flags = 0;
 
+    own::Countdown& down() const { return *arc->down; }
     LinkState state() const {
-        return {down->left, triggered | (down->waiting ? program::link_old_flags::InDelayedList : 0u), object_flags};
+        return {down().left, triggered | (down().waiting ? program::link_old_flags::InDelayedList : 0u), object_flags};
     }
     LinkRecord& operator=(const LinkState& s) {
-        *down = {s.countdown, static_cast<std::uint16_t>((s.old_flags & program::link_old_flags::InDelayedList) != 0)};
+        down() = {s.countdown, static_cast<std::uint16_t>((s.old_flags & program::link_old_flags::InDelayedList) != 0)};
         triggered = s.old_flags & ~program::link_old_flags::InDelayedList;
         object_flags = s.object_flags;
         return *this;
@@ -167,24 +170,21 @@ inline constexpr std::uint32_t SchedulerFlags = program::behavior_flags::Active 
 // buffer).
 using ParamInit = std::function<InitialValue(program::ParamId, const program::Param&)>;
 
-// Whoever keeps something derived from the records learns here, and only here,
-// that it no longer holds, or that what it has not written yet is wanted. A
-// freed address may come back as another entry's record.
+// Whoever keeps something derived from the state learns here that it no longer
+// holds, or that what it has not written yet is wanted. What changes of the
+// program the module tells (program::Watcher).
 class ChangeListener {
 public:
     // Store::add_script registered `script`.
     virtual void added(program::BehaviorId script) = 0;
-    // `records`, sorted by address, once each. Called at the end of a sync that
-    // changed anything.
-    virtual void changed(std::span<const void* const> records) = 0;
     // Someone other than the graph executor is about to change what the
-    // scheduler reads of `record` (a behaviour with its two lists, an IO or a
-    // link); nullptr: of any record. `owner`: during whose own call this is no
-    // news, as the graph executor reads it afterwards: the behaviour, the IO's
-    // owner; none for a link and for RESERVED0.
-    virtual void touched(const void* record, const BehaviorRecord* owner) = 0;
-    // Someone is about to read all state of `record`; nullptr: of any record.
-    virtual void reading(const void* record) = 0;
+    // scheduler reads of `entry` (a behaviour with its two lists, an IO or a
+    // link); none: of any. `owner`: during whose own call this is no news, as
+    // the graph executor reads it afterwards: the behaviour, the IO's owner;
+    // none for a link and for RESERVED0.
+    virtual void touched(program::Ref entry, program::BehaviorId owner) = 0;
+    // Someone is about to read all state of `entry`; none: of any.
+    virtual void reading(program::Ref entry) = 0;
 
 protected:
     ~ChangeListener() = default;
@@ -204,6 +204,7 @@ public:
     // registered roots whose entry was freed are forgotten. `init` gives the
     // values of the new parameters. Call it after every edit of the module.
     void sync(const program::Module& m, const ParamInit& init = {});
+    own::Nodes& nodes() const { return *nodes_; }
     // The listener outlives its use here; none by default. A copy has none.
     void set_listener(ChangeListener* listener) { listener_ = listener; }
 
@@ -249,13 +250,13 @@ public:
     void set_lists(program::BehaviorId graph, std::vector<program::LinkId> delayed,
                    std::vector<program::BehaviorId> stack);
     // For the listener (ChangeListener::touched, reading).
-    void touch(const void* record, const BehaviorRecord* owner) const {
+    void touch(program::Ref entry, program::BehaviorId owner) const {
         if (listener_)
-            listener_->touched(record, owner);
+            listener_->touched(entry, owner);
     }
-    void look(const void* record) const {
+    void look(program::Ref entry) const {
         if (listener_)
-            listener_->reading(record);
+            listener_->reading(entry);
     }
 
     // A parameter's value bytes; nullopt when it has no state.
@@ -334,15 +335,16 @@ private:
     template <typename Self, typename F>
     static void visit(Self& self, const Slot& s, F&& f);
 
-    void fill_records(const program::Module& m, std::vector<const void*>& changed);
+    void fill_records(const program::Module& m);
     void find_state(const Slot& s, program::Ref entry);  // the record's addresses in nodes_
     template <typename R, typename Id>
-    bool fill(std::vector<R*>& records, const std::vector<Id>& ids);
+    void fill(std::vector<R*>& records, const std::vector<Id>& ids);
 
     std::unique_ptr<own::Nodes> own_;  // none: the caller's
     own::Nodes* nodes_;
     std::vector<Slot> slots_;  // by entry number
-    own::NodeRecord gone_;     // the flags of a freed behaviour: an Execute of it in progress still writes them
+    own::NodeRecord gone_record_;
+    own::Node gone_{&gone_record_};  // the flags of a freed behaviour: an Execute of it in progress still writes them
     // One pool per kind: the scheduler reads the state of every link of a
     // graph and of its start at every Execute, so they lie side by side.
     program::Pool<BehaviorRecord> behaviors_;

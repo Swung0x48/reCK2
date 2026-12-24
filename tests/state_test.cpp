@@ -6,7 +6,7 @@
 
 #include "reck2/interp/interpreter.hpp"
 #include "reck2/lean/cache.hpp"
-#include "reck2/lean/store_host.hpp"
+#include "reck2/vm/graph_driver.hpp"
 #include "reck2/program/classes.hpp"
 #include "reck2/program/edit.hpp"
 #include "reck2/program/flags.hpp"
@@ -438,8 +438,9 @@ int main() {
                   reck2::interp::KernelRegistry kernels;
                   reck2::interp::Interpreter in(e.m, store, reg, kernels);
                   reck2::lean::Cache cache;
-                  const reck2::lean::StoreDriver lean(in, cache);
+                  const reck2::vm::GraphDriver lean(e.m, in, cache);
                   in.execute(e.g);  // CheckBehaviorActivity at the end
+                  store.look(e.g);
                   RECK2_CHECK(t, store.behavior(e.g)->delayed.empty());
               });
 
@@ -548,7 +549,7 @@ int main() {
                   RECK2_CHECK(t, !(*mh)[5].entry && !(*mh)[6].entry && store.param(stray) != nullptr);
                   RECK2_CHECK(t, (*mh)[7].kind == ItemKind::BehaviorFlags && (*mh)[7].entry == Ref(e.a));
                   RECK2_CHECK(t, (*mh)[7].value == u32(behavior_flags::Active));
-                  RECK2_CHECK(t, store.link(loose) && store.link(loose)->down->left == 1);  // outside every walk
+                  RECK2_CHECK(t, store.link(loose) && store.link(loose)->down().left == 1);  // outside every walk
                   RECK2_CHECK(t, mirror(e.m, store, e.g)->size() == 21);
 
                   // A behaviour whose parent was freed is a root (CKBehavior::GetParent gives NULL).

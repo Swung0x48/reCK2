@@ -1,18 +1,27 @@
 #pragma once
 
-// The scripts' state, loose: every node's record (record.hpp) and every parameter's value (value.hpp) in an allocation
-// of its own, found by the entry of the program module it belongs to. Everybody who runs or edits scripts works on this
-// one copy: the classes (sdk/ck) hold addresses into it, the store of the reference interpreter (state/store.hpp) too.
+// The scripts' state: every node's record (record.hpp) and every parameter's value (value.hpp), found by the entry of
+// the program module it belongs to. Everybody who runs or edits scripts works on this one copy: the classes (sdk/ck)
+// hold addresses into it, the store of the reference interpreter (state/store.hpp) and compiled code (own_host.hpp) too.
 //
 // An entry has its state from add() until it is freed. A port's word lies in the record of the behaviour that lists the
 // port, a link's countdown in that of its graph; one that no list names has a place of its own. A record has the size
 // its lists give, so an edit of a list makes another record: level() moves the words and says whose place changed.
 // A port or a link lies in one list; found in two, the list levelled last has it.
+//
+// A record is loose at first, in memory of its own (blocks.hpp). pack() puts those of one script side by side into its
+// block. A value stays where it is until its size changes, whatever happens to its script.
+//
+// Where a record, a port's word or a countdown lies now is in one small object per entry (Node, Port, Arc), which stays
+// where it is as long as the entry lives. Whoever follows those need not hear of moves; whoever keeps the address itself
+// is told (Follower).
 
+#include <cstddef>
 #include <cstdint>
-#include <memory>
+#include <span>
 #include <vector>
 
+#include "reck2/own/blocks.hpp"
 #include "reck2/own/record.hpp"
 #include "reck2/own/value.hpp"
 #include "reck2/program/program.hpp"
@@ -20,89 +29,138 @@
 
 namespace reck2::own {
 
+// The state of a behaviour.
+struct Node {
+    NodeRecord* record = nullptr;  // never null; of one that is gone: nobody's
+    program::BehaviorId id;        // empty: gone
+    // Of a graph that generic code runs: what is still to do, the top last.
+    std::vector<program::BehaviorId> stack;
+
+    Block memory;                      // where the record lies
+    std::vector<program::IoId> ports;  // inputs, then outputs, as they lie in the record
+    std::vector<program::LinkId> links;
+
+    std::uint32_t* port(std::size_t i) const { return record->inputs() + i; }
+    Countdown* countdown(std::size_t i) const { return record->countdowns() + i; }
+    // Which word of the record; NoIndex: it lies elsewhere.
+    std::uint32_t place(const std::uint32_t* port) const;
+    std::uint32_t place(const Countdown* countdown) const;
+};
+
+struct Port {
+    std::uint32_t* word = nullptr;
+    program::IoId id;
+    bool alone = false;  // in no record
+};
+
+struct Arc {
+    Countdown* down = nullptr;
+    program::LinkId id;
+    bool alone = false;
+};
+
+// Keeps addresses of records, port words or countdowns.
+class Follower {
+public:
+    // The state of these entries lies elsewhere now.
+    virtual void moved(std::span<const program::Ref> entries) = 0;
+
+protected:
+    ~Follower() = default;
+};
+
 class Nodes {
 public:
     Nodes() = default;
-    Nodes(const Nodes& o);  // the state, in places of its own
+    Nodes(const Nodes& o);  // the state, in places of its own, every record loose
     Nodes& operator=(const Nodes&) = delete;
 
+    void set_follower(Follower* follower) { follower_ = follower; }
+
     // The state of an entry; nullptr without one (an empty or stale handle).
+    Node* find(program::BehaviorId id) const { return at<Node>(id, program::Kind::Behavior); }
+    Port* find(program::IoId id) const { return at<Port>(id, program::Kind::Io); }
+    Arc* find(program::LinkId id) const { return at<Arc>(id, program::Kind::Link); }
+    // ... and where it lies now.
     NodeRecord* node(program::BehaviorId id) const {
-        const Slot* s = find(id, program::Kind::Behavior);
-        return s ? static_cast<Node*>(s->at)->record() : nullptr;
+        const Node* const n = find(id);
+        return n ? n->record : nullptr;
     }
-    std::uint32_t* port(program::IoId id) const { return at<std::uint32_t>(id, program::Kind::Io); }
-    Countdown* countdown(program::LinkId id) const { return at<Countdown>(id, program::Kind::Link); }
+    std::uint32_t* port(program::IoId id) const {
+        const Port* const p = find(id);
+        return p ? p->word : nullptr;
+    }
+    Countdown* countdown(program::LinkId id) const {
+        const Arc* const a = find(id);
+        return a ? a->down : nullptr;
+    }
     ParamValue* value(program::ParamId id) const { return at<ParamValue>(id, program::Kind::Param); }
     // An input parameter has no value; its state is the bits of its flag word.
     std::uint32_t* bits(program::ParamInId id) const { return at<std::uint32_t>(id, program::Kind::ParamIn); }
 
     // Whether no list has the port.
     bool alone(program::IoId id) const {
-        const Slot* s = find(id, program::Kind::Io);
-        return s && s->alone;
+        const Port* const p = find(id);
+        return p && p->alone;
     }
 
     bool has(program::Ref id) const { return id.index < slots_.size() && slots_[id.index].generation == id.generation; }
 
     // The initial state of a new entry: nothing runs, a countdown of 1, an empty value.
     void add(const program::Module& m, program::Ref entry);
-    // Ends the state of an entry that goes. `moved`, here and in level, gets the entries whose state lies elsewhere now.
-    void remove(program::Ref entry, std::vector<program::Ref>& moved) {
-        if (has(entry))
-            drop(slots_[entry.index], &moved);
-    }
+    // Ends the state of an entry that goes.
+    void remove(program::Ref entry);
     // After an edit of the lists of `b`.
-    void level(const program::Module& m, program::BehaviorId b, std::vector<program::Ref>& moved);
+    void level(const program::Module& m, program::BehaviorId b);
     // After any edits: every entry, the freed ones included. The new entries.
     std::vector<program::Ref> level(const program::Module& m);
 
-private:
-    struct Node {
-        std::unique_ptr<std::uint32_t[]> memory;
-        std::vector<program::IoId> ports;  // inputs, then outputs, as they lie in the record
-        std::vector<program::LinkId> links;
-
-        NodeRecord* record() const { return reinterpret_cast<NodeRecord*>(memory.get()); }
-        std::uint32_t* port(std::size_t i) const { return record()->inputs() + i; }
-        Countdown* countdown(std::size_t i) const { return record()->countdowns() + i; }
-        bool holds(const void* at) const;
-        bool lists(const program::Behavior& b) const;  // what `b` lists
+    // Where pack() puts a record.
+    struct Placed {
+        Node* node;
+        std::uint32_t at;
     };
+    // The records of one script into a new block of `bytes`, whose other bytes are zero. Not while a script runs. A
+    // record that lay in another block leaves it.
+    Block pack(std::span<const Placed> records, std::size_t bytes);
 
+private:
     // One entry number. Generation 0: it has no state.
     struct Slot {
         program::Kind kind = program::Kind::Prototype;
         std::uint32_t generation = 0;
         void* at = nullptr;
-        bool alone = false;  // a port or a link in no record
     };
 
-    const Slot* find(program::Ref id, program::Kind kind) const {
+    template <typename T>
+    T* at(program::Ref id, program::Kind kind) const {
         if (id.index >= slots_.size())
             return nullptr;
         const Slot& s = slots_[id.index];
-        return s.generation == id.generation && s.kind == kind ? &s : nullptr;
-    }
-    Slot* find(program::Ref id, program::Kind kind) {
-        return const_cast<Slot*>(static_cast<const Nodes*>(this)->find(id, kind));
-    }
-    template <typename T>
-    T* at(program::Ref id, program::Kind kind) const {
-        const Slot* s = find(id, kind);
-        return s ? static_cast<T*>(s->at) : nullptr;
+        return s.generation == id.generation && s.kind == kind ? static_cast<T*>(s.at) : nullptr;
     }
 
-    static Node make(const program::Behavior& b);
-    void put(Slot& s, void* place);  // moves a port's or a link's state; nullptr: a place of its own
-    void leave(const Node& node, std::vector<program::Ref>* moved);
-    void drop(Slot& s, std::vector<program::Ref>* moved = nullptr);
+    bool lists(const Node& node, const program::Behavior& b) const;  // what `b` lists
+    void take(Node& node, const NodeRecord& from);
+    void leave(const Node& node);
+    template <typename T, typename Word>
+    void put(T& entry, Word* T::*where, program::Pool<Word>& own, Word* place);
+    void drop(Slot& s);
+    void tell();
 
     std::vector<Slot> slots_;  // by entry number
     program::Pool<Node> nodes_;
+    program::Pool<Port> ports_;
+    program::Pool<Arc> arcs_;
     program::Pool<std::uint32_t> words_;  // of ports alone, and the bits of input parameters
     program::Pool<Countdown> countdowns_;
     program::Pool<ParamValue> values_;
+    // The state of what is gone, for who has not heard yet: written and never read.
+    NodeRecord gone_;
+    std::uint32_t gone_port_ = 0;
+    Countdown gone_countdown_;
+    std::vector<program::Ref> moved_;  // not told yet
+    Follower* follower_ = nullptr;
 };
 
 // The program and its scripts' state.

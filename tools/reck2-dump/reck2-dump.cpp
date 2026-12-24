@@ -23,7 +23,7 @@
 #include "reck2/codec/binary.hpp"
 #include "reck2/codec/text.hpp"
 #include "reck2/lean/code.hpp"
-#include "reck2/lean/store_host.hpp"
+#include "reck2/own/own_host.hpp"
 #include "reck2/lean/text.hpp"
 #include "reck2/program/program.hpp"
 #include "reck2/state/store.hpp"
@@ -31,19 +31,19 @@
 namespace {
 
 // The lean code of every root graph: a live behaviour without a live parent
-// that Execute runs as a graph. The store is only the form the front end
-// reads the program in.
+// that Execute runs as a graph.
 std::string lean_text(const reck2::program::Module& m) {
     using namespace reck2::program;
-    reck2::state::Store store;
-    store.sync(m);
+    reck2::own::Nodes nodes;
+    nodes.level(m);
+    const reck2::own::OwnGraph graphs(m, nodes);
     std::string text;
     for (std::uint32_t n = 0; n < m.entry_count(); ++n) {
         const BehaviorId b = m.as_behavior(m.entry(n));
-        reck2::state::BehaviorRecord* graph = store.behavior(b);
-        if (!graph || graph->runs != reck2::state::Runs::Graph || m.behavior(m.behavior(b)->parent))
+        reck2::own::Node* const graph = nodes.find(b);
+        if (!graph || !graphs.is_graph(*graph) || m.behavior(m.behavior(b)->parent))
             continue;
-        const reck2::lean::StoreReading r = reck2::lean::read(m, *graph, {}, {});
+        const reck2::own::OwnReading r = reck2::own::read(m, nodes, *graph, {}, {});
         text += reck2::lean::dump(m, r, reck2::lean::compile(r.source));
     }
     return text;

@@ -183,6 +183,9 @@ private:
     void replay(Record& r, RootState& rs, const std::map<std::uint32_t, Bytes>& before_x);
     bool apply(std::vector<Bytes>& state, const std::vector<Change>& lines);
     bool load(const RootState& rs, std::size_t item, std::span<const std::uint8_t> file_value);
+    // What of a value the two sides are compared by: all of it in a reference
+    // run, else what is a result (state::result_of).
+    Bytes compared_value(const RootState& rs, std::size_t item, const Bytes& value) const;
     Bytes as_file_value(const RootState& rs, std::size_t item, const Bytes& value) const;
     std::int32_t limit_for(std::int64_t seq);
     std::int32_t timed_call(interp::BlockContext& ctx);

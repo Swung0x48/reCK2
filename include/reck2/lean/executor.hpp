@@ -74,6 +74,11 @@ namespace reck2::lean {
 inline constexpr std::int32_t ResultOk = 0;
 inline constexpr std::int32_t ResultInfiniteLoop = 8;
 
+// Whether the host has marks for the links that fired. One that owns the state
+// has none, and nothing here keeps account of them.
+template <typename Host>
+inline constexpr bool KeepsMarks = !OwnsState<Host>;
+
 // Where a graph stands between two Executes.
 struct Rest {
     enum class Start : std::uint8_t { Look, Body, Generic };
@@ -156,7 +161,8 @@ void link_body(Instance<Host>& in, std::uint32_t procedure) {
     linked.scan = body.scan;
     linked.begin = body.begin;
     linked.flat = body.flat;
-    linked.fired.resize((body.arcs.size() + 63) / 64);
+    if constexpr (KeepsMarks<Host>)
+        linked.fired.resize((body.arcs.size() + 63) / 64);
     for (const Body::Child& c : body.children)
         linked.children.push_back({in.records.behaviors[c.behavior], in.blocks[c.behavior],
                                    c.procedure == None ? nullptr : &in.bodies[c.procedure], c.priority, c.segment, c.kernel});

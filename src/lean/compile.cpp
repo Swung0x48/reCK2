@@ -39,6 +39,10 @@ private:
         out_.code.push_back({op, r, a, b});
         return here() - 1;
     }
+    void mark(Op op, std::uint32_t link) {
+        if (!s_.options.owned)
+            emit(op, link, lf::TriggeredThisFrame);
+    }
     // A forward branch on register r; patch() makes it land here.
     std::uint32_t branch(Op op, std::uint32_t r) { return emit(op, 0, 0, r); }
     void patch(std::uint32_t pos) { out_.code[pos].a = here(); }
@@ -78,13 +82,13 @@ void Compiler::procedure(std::uint32_t graph) {
     std::vector<Fired> fired;
     for (const std::uint32_t l : g.links) {
         const Source::Link& link = s_.links[l];
-        emit(Op::LinkClear, l, lf::TriggeredThisFrame);
+        mark(Op::LinkClear, l);
         if (link.start == None)
             continue;  // reads as inactive
         const std::uint32_t r = registers++;
         emit(Op::IoGet, link.start, 0, r);
         const std::uint32_t skip = branch(Op::BranchFalse, r);
-        emit(Op::LinkSet, l, lf::TriggeredThisFrame);
+        mark(Op::LinkSet, l);
         if (link.delay != 0)
             emit(Op::Queue, l);
         patch(skip);
@@ -177,7 +181,7 @@ void Compiler::after_call(std::uint32_t graph, std::uint32_t sub) {
         emit(Op::IoClear, out);
         for (const std::uint32_t l : s_.ios[out].links) {
             const Source::Link& link = s_.links[l];
-            emit(Op::LinkSet, l, lf::TriggeredThisFrame);
+            mark(Op::LinkSet, l);
             if (link.delay != 0) {
                 emit(Op::Queue, l);
                 continue;
@@ -204,12 +208,13 @@ void Compiler::after_call(std::uint32_t graph, std::uint32_t sub) {
 
 Code compile(const Source& source) {
     Code code = Compiler(source).run();
-    if (!source.options.generic_only) {
-        std::vector<std::uint32_t> graphs;
-        for (const Procedure& p : code.procedures)
-            graphs.push_back(p.graph);
+    std::vector<std::uint32_t> graphs;
+    for (const Procedure& p : code.procedures)
+        graphs.push_back(p.graph);
+    if (!source.options.generic_only)
         code.bodies = make_bodies(source, graphs);
-    }
+    if (source.options.owned)
+        code.layout = make_layout(source, graphs);
     return code;
 }
 

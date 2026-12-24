@@ -89,6 +89,10 @@ bool Executor<Host>::ready(const Instance<Host>& in, Linked& linked) {
         ++generic_.not_ready;
         return false;
     }
+    if constexpr (!KeepsMarks<Host>) {
+        linked.walked.clear();
+        return true;
+    }
     if (rest.marks == Rest::Marks::Any) {
         const std::uint32_t graph = linked.procedure->graph;
         for (const std::uint32_t l : in.compiled->source.behaviors[graph].links)
@@ -143,7 +147,7 @@ void Executor<Host>::generic_ends(Instance<Host>& in, Linked& linked) {
 
 template <typename Host>
 void Executor<Host>::settle(const Instance<Host>& in, Linked& linked) {
-    if (linked.rest.marks != Rest::Marks::Owed)
+    if (!KeepsMarks<Host> || linked.rest.marks != Rest::Marks::Owed)
         return;
     mark(in, linked, true);
     linked.rest.marks = Rest::Marks::Written;
