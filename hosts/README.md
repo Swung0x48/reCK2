@@ -85,9 +85,9 @@ C++ 接口是一个函数 `unwatched::install(context, tier)`，每个 CKContext
 
 CK2 用本仓库自己选的提交：上游 `sdl` 分支的 `5b2283a`，加我们的两个提交（64 位的局部参数、只在量的时候读时钟），在 `Swung0x48/CK2` 的 `reck2/sdl` 分支。BallanceMMO 和 BallanceTASStudio 固定的版本没有动，所以要的改动都在这里：
 
-- **`tas-studio/0014`**：`build_engine.py` 导出 CK2 时，用 `third_party/CK2` 里的 `CK2_COMMIT` 代替 Ballanced 记着的那个提交，并把它写进构建编号和源码的戳。`--plain` 不变。快照读写对象表，改成走 `CKObjectManager` 的函数。新的 context 有自己的一串随机数，用时间作种子；播放器像对 C 库的那一串一样给它固定的种子（新播放器在 `own/0001`）。
+- **`tas-studio/0014`**：`build_engine.py` 导出 CK2 时，用 `third_party/CK2` 里的 `CK2_COMMIT` 代替 Ballanced 记着的那个提交，并把它写进构建编号和源码的戳。`--plain` 不变。快照读写对象表，改成走 `CKObjectManager` 的函数。新的 context 有自己的一串随机数，用时间作种子；播放器像对 C 库的那一串一样给它固定的种子（新播放器在 `own/0001`）。这一串的状态快照里没有存；在新的 CK2 上退回一份快照也没有跑过。
 - **`ck2/0009`**：Studio 自己的 `0009` 在新的 CK2 上重做的一份，文件名相同，拷过去就替掉它。另外多两个函数，`MoveSlot` 和 `ReserveSlots`：对象表在新的 CK2 里是私有的，一格除了对象还有它的寿命号。
-- **`ck2/0100`**：新的 `CKRenderContext` 多五个纯虚函数，固定着的 RenderEngine 没有。三个查询照它现有的状态回答；渲染选项的回调它没有，设的时候返回 FALSE。游戏里没有谁调用这五个。
+- **`ck2/0100`**：新的 `CKRenderContext` 多五个纯虚函数，固定着的 RenderEngine 没有。三个查询照它现有的状态回答；渲染选项的回调它没有，设的时候返回 FALSE；按 CK API 的说明，还没有人设过时该是 TRUE。游戏里没有谁调用这五个。
 - **`ck2/0119`**：新的 CK2 在链接从图里拿掉时顺手清掉“在排队”的记号，原版留着，直到它再加回来。这里照原版改回来；它也是我们提给那边的一个改动（分支 `fix/removed-link-pending-mark`），`CK2_COMMIT` 哪天带上了它，这个补丁就去掉。小图 `cut-delayed-link`、`edit-delay-of-other-root`、`delay-between-frames` 看得见。
 
 CK2 要 CMake 3.25 或更新，GCC 下它给用到它的每个目标加 `-fno-devirtualize`。

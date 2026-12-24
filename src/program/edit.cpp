@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <span>
 #include <utility>
 
 #include "reck2/program/flags.hpp"
@@ -639,8 +640,9 @@ bool move_sub_behavior(Module& m, BehaviorId graph, std::size_t from, std::size_
     Behavior* g = m.behavior_mut(graph);
     if (!is_graph(g) || std::max(from, to) >= g->children.size())
         return false;
-    // The children are sorted, so the priorities between two equal ones are equal too.
-    if (priority_sort(m, g->children[from], g->children[to]) != 0)
+    const auto [first, last] = std::minmax(from, to);
+    const auto differs = [&, moved = g->children[from]](BehaviorId child) { return priority_sort(m, child, moved) != 0; };
+    if (std::ranges::any_of(std::span(g->children).subspan(first, last - first + 1), differs))
         return false;
     move_item(g->children, from, to);
     m.touch(graph);

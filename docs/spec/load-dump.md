@@ -27,12 +27,13 @@
 | `reset` | 场景里每个对象的初值读回去 | 不带文件的 `Load` |
 | `copy` | 每个带脚本的对象复制一份 | `Copy`、`PrepareDependencies`、`RemapDependencies` |
 | `unload` | 删掉上一个文件的对象 | 删除时的检查和通知，编号的归还 |
+| `cut` | 删掉一个行为，它有一个端口已经不在表里；删掉两条不在图里的链接的起点或终点；再写下哪些类登记了要听哪些类的删除 | 留下的一方的 `CheckPreDeletion`，`Register` 里的 `CKCLASSNOTIFYFROM` |
 | `sort` | 带脚本的对象交给行为管理器排序 | 优先级相等时的次序 |
 | `old` | 把游戏文件里没有的 23 种数据块各写一个，读进新对象，再走加载的收尾 | `Load` 的旧格式分支、不带文件的 `Load`、`ApplyPatchLoad` 的改正 |
 | `frames` | 自己造关卡、场景和几个带脚本的对象，跑十帧（§7）；单独做，不加载文件 | 行为管理器的一帧 |
 | `save` | 把关卡当成要存的文件过一遍，写下文件里会有哪些对象、按什么次序；再写下每个脚本对象存出来的数据块 | `PreSave`、`Save` |
 
-`dumps.py make` 做：`base.cmo` 一份；游戏其余每个文件各一份（都在 `base.cmo` 之上，各用一个进程）；指定的测试地图；游戏总是一起加载的那些文件放在一个 context 里一份（`all-entities`）；七份带步骤的。
+`dumps.py make` 做：`base.cmo` 一份；游戏其余每个文件各一份（都在 `base.cmo` 之上，各用一个进程）；指定的测试地图；游戏总是一起加载的那些文件放在一个 context 里一份（`all-entities`）；八份带步骤的。
 
 对象编号是这个程序的加载顺序产生的，不是游戏里的编号；两边顺序相同，所以能比。
 
@@ -47,6 +48,7 @@
 | `#n 类 "名字"` | 一个对象，按编号排。字段见下表 |
 | `@saved` | `save`：要存的对象，按 `PreSave` 产生的次序 |
 | `@chunks-of-#n 类 "名字"` | `save`：一个脚本对象的数据块，逐字写十六进制（`ConvertToBuffer` 给的，连同对象、子块、管理器三张表）。带文件一份，不带文件一份，参数再加只被引用时的一份 |
+| `@told-of-deletions` | `cut`：每行一对类，前一个要听后一个的删除 |
 | `@chunk-of-the-manager` | `save`：行为管理器的数据块 |
 | `@context` `@behavior-manager` `@message-types` `@attribute-types` | 当前关卡；行为管理器里的对象按次序；消息和属性的类型表 |
 | `@frame 第几帧` | `frames`：这一帧开始时的下一帧表按次序；跑了哪些脚本，各看到什么；结束时的对象列表和每个脚本的状态位 |

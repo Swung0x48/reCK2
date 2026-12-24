@@ -1,7 +1,7 @@
 # The patches of an engine whose script classes are reCK2's own (sdk/ck), in the order they apply, over the same sources
 # as hosts/ck2; sdk/engine.py builds it. "own" behind a name: it needs those classes, so the reference build, the same
 # world with the other implementation's script classes, leaves it out. Not in the list, of hosts/ck2: 0111, 0113, 0114
-# and 0118 whole, and what 0101, 0102, 0105, 0108, 0110 and 0112 change in the script classes: those classes are not
+# and 0118 whole, and what 0101, 0105, 0108, 0110 and 0112 change in the script classes: those classes are not
 # CK2's any more. Of the build lines the two for hosts/unwatched are in (0103, 0112), the rest is the reference player's.
 hosts/ck2/0009-studio-savestate-access.diff
 hosts/ck2/0100-render-context.diff

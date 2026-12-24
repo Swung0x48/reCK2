@@ -1,6 +1,6 @@
 The render engine under the newer CK2: that CK2's CKRenderContext asks for five functions this RenderEngine does not have.
 Three queries answer from the state it keeps. The callback on the render options is not there: setting one is refused,
-which its description allows a caller to see. Nothing in the game calls any of the five.
+though the CK API promises TRUE while none is set. Nothing in the game calls any of the five.
 
 diff --git a/submodule/Ballanced/Source/RenderEngine/include/RCKRenderContext.h b/submodule/Ballanced/Source/RenderEngine/include/RCKRenderContext.h
 index ccebb97..fa2d102 100644

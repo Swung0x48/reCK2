@@ -274,6 +274,11 @@ int main() {
                   RECK2_CHECK(t, script->MoveSubBehavior(0, 2) == CK_OK && script->GetSubBehavior(0) == child[1] &&
                                      script->GetSubBehavior(1) == child[2] && script->GetSubBehavior(2) == child[0]);
                   RECK2_CHECK(t, edited(c.get()) == 1);
+                  CKBehavior* const between[] = {child[1], child[3], child[2], child[0]};
+                  script->SetSubBehaviorOrder(between, 4);
+                  RECK2_CHECK(t, script->MoveSubBehavior(0, 2) != CK_OK && script->MoveSubBehavior(3, 0) != CK_OK);
+                  RECK2_CHECK(t, script->MoveSubBehavior(3, 2) == CK_OK && script->GetSubBehavior(2) == child[0]);
+                  edited(c.get());
                   RECK2_CHECK(t, out->MoveLink(2, 0) == CK_OK && out->GetLinkCount() == 3 && edited(c.get()) == 1);
                   RECK2_CHECK(t, out->GetLink(0) == link[2] && out->GetLink(1) == link[0] && out->GetLink(2) == link[1]);
 
