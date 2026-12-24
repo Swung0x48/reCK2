@@ -180,6 +180,10 @@ std::string value(CKParameter& p) {
     return bytes(data, size);
 }
 
+// Bits of GetFlags that reCK2's classes do not keep: the other implementation's scheduler marks what ran in a frame, for
+// itself alone (docs/spec/load-dump.md, 9).
+constexpr CKDWORD kNotKept = CKBEHAVIOR_EXECUTEDLASTFRAME;
+
 class Objects {
 public:
     Objects(CKContext& context, const Functions& functions, std::ostream& out)
@@ -216,7 +220,7 @@ private:
     void behavior(CKBehavior& b) {
         field("flags", hex(b.GetObjectFlags()));
         field("type", static_cast<int>(b.GetType()));
-        field("behavior flags", hex(b.GetFlags()));
+        field("behavior flags", hex(b.GetFlags() & ~kNotKept));
         field("prototype", guid(b.GetPrototypeGuid()) + ' ' + text(b.GetPrototypeName()));
         field("version", hex(b.GetVersion()));
         field("function", function(b));
