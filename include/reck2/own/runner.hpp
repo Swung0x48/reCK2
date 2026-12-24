@@ -30,9 +30,11 @@ public:
 
     // A member of the classes is about to write the scheduler's state of `behavior`: whether it is active or waits for a
     // message, its ports, the countdowns of its links. A runner that keeps some of it elsewhere writes it back now and
-    // reads it again later. Not told: a port's own Activate and a link's SetActivationDelay, which only store a word.
-    // The message manager wakes a block by a port's Activate and then clears WaitsForMessage, which is told: a runner
-    // that keeps ports elsewhere must not write over that port.
+    // reads it again later. Not told: ActivateInput, a block's own outputs in its call, a link's SetActivationDelay.
+    // Those words have one home, the record, and a runner looks there: at a graph's inputs when it starts, at a block's
+    // outputs after its call, at a countdown when its link fires or waits. Not told either, and missed until that
+    // block's next call: CKBehavior::ActivateOutput on a block that is not running. Nearly every block calls that
+    // member, so nothing is asked in it; CKBehaviorIO::Activate says it.
     virtual void touched(program::BehaviorId behavior) = 0;
 
 protected:

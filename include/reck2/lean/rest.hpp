@@ -30,8 +30,8 @@ bool Executor<Host>::input_on(const Instance<Host>& in, const Body& body) const 
 
 // Reads where a graph stands, passing over child `but`. False when no body
 // starts from there: something is left on the stack or on a child's output, the
-// delayed list holds a link no arc of the body fires, or a link with a delay of
-// 1 has another countdown than 0 or 1.
+// delayed list holds a link no arc of the body fires, or, of a host that is told
+// of every writer, a link with a delay of 1 has another countdown than 0 or 1.
 template <typename Host>
 bool Executor<Host>::look(const Instance<Host>& in, const Linked& linked, Rest& rest, std::uint32_t but) {
     namespace bf = program::behavior_flags;
@@ -57,8 +57,8 @@ bool Executor<Host>::look(const Instance<Host>& in, const Linked& linked, Rest& 
     bool known = true;
     host_.each_delayed(graph, [&](const Link* l) { known &= delay_number(in, body, l) != None; });
     const auto usual = [&](const Body::Delay& d) {
-        if (source.links[d.link].delay != 1)
-            return true;
+        if (OwnsState<Host> || source.links[d.link].delay != 1)
+            return true;  // the tail goes by what the countdown says
         Link& l = *at.links[d.link];
         const std::int32_t countdown = host_.countdown(l);
         bool listed = false;

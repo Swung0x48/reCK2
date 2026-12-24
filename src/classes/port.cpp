@@ -44,6 +44,13 @@ void CKBehaviorIO::SetOwner(CKBehavior* b) {
     pg::set_io_owner(engine_->scripts.module, id_, Access::id(b));
 }
 
+// A block's own outputs are looked at after its call; one that somebody else switches, compiled code has to hear of.
+void CKBehaviorIO::Activate(CKBOOL Active) {
+    if ((node_->object_flags & of::IoOut) && Access::id(m_Context->m_BehaviorManager->m_CurrentBehavior) != node_->owner)
+        engine_->touched(node_->owner);
+    *state_ = Active ? reck2::own::PortActive : 0;
+}
+
 CKDWORD CKBehaviorIO::GetObjectFlags() {
     return m_ObjectFlags | (node_->object_flags & of::IoTypeMask) | *state_;
 }
@@ -51,7 +58,10 @@ CKDWORD CKBehaviorIO::GetObjectFlags() {
 void CKBehaviorIO::ModifyObjectFlags(CKDWORD add, CKDWORD remove) {
     const CKDWORD flags = (GetObjectFlags() | add) & ~remove;
     pg::set_object_flags(engine_->scripts.module, id_, of::IoTypeMask, flags);
-    *state_ = flags & reck2::own::PortActive;
+    if (const std::uint32_t open = flags & reck2::own::PortActive; open != *state_) {
+        engine_->touched(node_->owner);
+        *state_ = open;
+    }
     m_ObjectFlags = flags & ~(of::IoTypeMask | of::IoActive);
 }
 

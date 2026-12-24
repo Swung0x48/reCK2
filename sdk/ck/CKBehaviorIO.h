@@ -23,7 +23,7 @@ class CKBehaviorIO : public CKObject
 public:
     void SetType(int Type);
     int GetType();
-    void Activate(CKBOOL Active = TRUE) { *state_ = Active ? reck2::own::PortActive : 0; }
+    void Activate(CKBOOL Active = TRUE);
     CKBOOL IsActive() { return static_cast<CKBOOL>(*state_); }
     CKBehavior *GetOwner();
     void SetOwner(CKBehavior *b);

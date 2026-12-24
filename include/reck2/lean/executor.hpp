@@ -51,8 +51,9 @@
 // and for bodies:
 //
 //   marks(link)  countdown(link)
-//   pass_delayed(link): a link with a delay of 1 was queued and is due in this
-//       very Execute; the end of the link is the body's
+//   pass_delayed(link): a link with a delay of 1 fired and is due in this very
+//       Execute, the end of the link is the body's; false: it is not due, its
+//       countdown says so, and it is to be queued
 //   each_delayed(graph, f): f(Link*) for the delayed list in its order; null:
 //       one that is gone
 

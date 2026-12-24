@@ -1381,22 +1381,20 @@ int main() {
 
     suite.run("the check mode reports a state written during a call that nobody notified, in that very Execute",
               [](reck2::test::Suite& t) {
-                  const std::function<void(World&, BehaviorId far, LinkId late)> writes[] = {
-                      [](World& w, BehaviorId far, LinkId) { w.store.behavior(far)->flags() |= bf::Active; },
-                      [](World& w, BehaviorId far, LinkId) { w.store.behavior(far)->flags() |= bf::WaitsForMessage; },
-                      [](World& w, BehaviorId, LinkId late) { w.store.link(late)->down().left = 3; },
+                  const std::function<void(World&, BehaviorId far)> writes[] = {
+                      [](World& w, BehaviorId far) { w.store.behavior(far)->flags() |= bf::Active; },
+                      [](World& w, BehaviorId far) { w.store.behavior(far)->flags() |= bf::WaitsForMessage; },
                   };
                   for (const auto& write : writes) {
                       World w;
                       const BehaviorId far = w.block(w.script, "Far", 0, 0, pass);
-                      LinkId late;
                       const BehaviorId a = w.block(w.script, "A", 0, 1, [&](BlockContext&) {
                           if (++w.runs == 2)
-                              write(w, far, late);
+                              write(w, far);
                           return block_result::ActivateNextFrame;
                       });
                       w.link(w.script, w.in(w.script), w.in(a));
-                      late = w.link(w.script, w.out(a), w.in(far), 1);
+                      w.link(w.script, w.out(a), w.in(far), 1);
                       w.lean.emplace(w.m, w.interp, w.cache);
                       w.lean->set_check(true);
                       w.start();
@@ -1406,6 +1404,33 @@ int main() {
                       RECK2_CHECK(t, w.lean->counts().disagreements != 0);
                   }
               });
+
+    suite.run("a countdown somebody writes, in a call or between frames, and tells nobody", [](reck2::test::Suite& t) {
+        for (const int delay : {1, 2})
+            for (const int left : {-3, 0, 1, 2, 4})
+                for (const int when : {1, 2, 3, 4, 5, 6})
+                    compare(
+                        t,
+                        [=](World& w) {
+                            const auto late = std::make_shared<LinkId>();
+                            const auto write = [&w, late, left] { w.store.link(*late)->down().left = static_cast<std::int16_t>(left); };
+                            const BehaviorId a = w.block(w.script, "A", 0, 1, [&w, write, when](BlockContext& c) {
+                                ++w.runs;
+                                if (w.runs == when)
+                                    write();
+                                c.activate_output(0, w.runs % 5 == 2);
+                                return block_result::ActivateNextFrame;
+                            });
+                            w.link(w.script, w.in(w.script), w.in(a));
+                            *late = w.link(w.script, w.out(a), w.in(w.block(w.script, "B", 0, 0, pass)),
+                                           static_cast<std::int16_t>(delay));
+                            w.before_frame = [write, when](int f) {
+                                if (f == when + 5)
+                                    write();
+                            };
+                        },
+                        16);
+    });
 
     suite.run("random programs", [](reck2::test::Suite& t) {
         for (std::uint32_t seed = 0; seed < 200; ++seed)
@@ -1511,7 +1536,7 @@ int main() {
                            };
                        },
                        2, 4},
-                      // Its delay edited while it counts down.
+                      // Its delay edited while it counts down: no reason, the tail goes by the countdown.
                       {"a link with a delay of 1 and a longer countdown",
                        [program](World& w) {
                            const Toy p = program(w);
@@ -1520,7 +1545,7 @@ int main() {
                                    set_link_delay(w.m, p.late, 1);
                            };
                        },
-                       2, 2},
+                       2, 0},
                   };
                   for (const auto& c : cases) {
                       const Ran ran = compare(t, c.build, 9);

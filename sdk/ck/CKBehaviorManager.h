@@ -49,11 +49,15 @@ public:
     virtual CKERROR OnCKPause();
     virtual CKERROR PreProcess();
     virtual CKERROR PreClearAll();
+    virtual CKERROR PreLoad();
+    virtual CKERROR PostLoad();
     virtual CKERROR SequenceDeleted(CK_ID *objids, int count);
     virtual CKERROR SequenceToBeDeleted(CK_ID *objids, int count);
     virtual CKDWORD GetValidFunctionsMask()
     {
         return CKMANAGER_FUNC_PreClearAll |
+               CKMANAGER_FUNC_PreLoad |
+               CKMANAGER_FUNC_PostLoad |
                CKMANAGER_FUNC_OnCKPause |
                CKMANAGER_FUNC_PreProcess |
                CKMANAGER_FUNC_OnSequenceDeleted |

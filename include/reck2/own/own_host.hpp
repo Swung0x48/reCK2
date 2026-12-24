@@ -112,7 +112,13 @@ public:
         return l.down->waiting ? program::link_old_flags::InDelayedList : 0;
     }
     static std::int16_t countdown(const Link& l) { return l.down->left; }
-    static void pass_delayed(Link& l) { l.down->left = 0; }
+    // Not one that counts down already, by whatever somebody wrote into it: that goes the way of a longer delay.
+    static bool pass_delayed(Link& l) {
+        if (l.down->left > 1 || l.down->waiting)
+            return false;
+        l.down->left = 0;
+        return true;
+    }
     void queue_link(const Behavior& graph, Link& l) const;
     void walk_delayed(Behavior& graph) const;
     static bool any_delayed(const Behavior& graph);
