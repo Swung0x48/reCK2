@@ -44,6 +44,8 @@
 
 **脚本自己跑在 reCK2 的数据上了。** 一个根脚本的状态在一块内存里，布局是编译结果的一部分；大小固定的参数值住在不搬家的竞技场里；精简码经 `OwnHost` 直接在上面跑，以前那份抄来的记录（`StoreHost`）没有了；积木块的核函数配的是我们的类，地址表凭通知收走、用到再填。三份轨迹照抄效果和跑真核函数都是零差异。写在 [`lean-code.md`](docs/spec/lean-code.md) §5.1 和 [`block-table.md`](docs/spec/block-table.md) 第 3 节。带帧循环的宿主有了，见开头。还没有的：印出来的代码接进去，先要定它和解释的代码怎么共用“哪些子行为开着”（§5.1，那里有装播放器时弄清的几条）；有一种写入还没有人说（§10）。**没了结的性能缺陷：** 重放里每次执行的记账比以前的 `StoreHost` 慢约 11%（测得），原因没有证实，数和量法在 §10。
 
+**新播放器能存、能退快照了。** 脚本那一半由 reCK2 存取，世界那一半照旧是宿主的；退回以后接着跑，和没退过的一样。谁管什么、退回的次序和还拒绝的，在 [`own-player-gate.md`](docs/impl/own-player-gate.md) 的“快照”。还没有的：和界面连着时的快照、写到文件里的状态、只退几个脚本。
+
 **印出来的代码在主线里，还没有宿主用它。** 打印程序（`src/lean/print_cpp.cpp`）把一个脚本的函数体和它的积木块印成一份 C++，写法、钥匙和还没折掉的在 [`native-code.md`](docs/spec/native-code.md)。每个脚本编译成自己的一个模块，经一张函数表用引擎，按清单逐字节核对后装载（第 4 节）；`tools/aot` 印、编译、写出一个脚本的模块。真的播放器里的对照要等接它的宿主。
 
 ## 1. 这个工程是什么
@@ -68,7 +70,7 @@
 | x87 | 基本运算（libx87）、SSE 单精度运算、超越函数（Bochs）做完；没有接进引擎。下一步是四个几何积木块 | [`x87-ops.md`](docs/spec/x87-ops.md)、[`sse-ops.md`](docs/spec/sse-ops.md)；计划 [`x87.md`](docs/impl/x87.md) |
 | 打了补丁的引擎在别的平台上 | Linux x64：带补丁 `ck2/0101`–`0107`、`tas-studio/0001`–`0005` 编了，37 份参考和 Windows 逐位相同；主线的全部补丁在 AMD 处理器（8845HS）上五档都相同，时间也量了。macOS ARM64：带全部补丁，同样逐位相同，时间也量了。**Linux ARM64 只交叉编译过，没有跑** | [`script-ports.md`](docs/measurements/script-ports.md)，怎么编在 [`hosts/README.md`](hosts/README.md) |
 | 物理的软件 x87：那个 10 字节数怎么复制 | 量完，只对 MSVC 生效，收进了补丁 `ck2/0117`：逐个成员复制让 MSVC 编的引擎更快（14.51 快 2%–4%，14.44 去掉 1.34 到 1.55 倍的慢），让 GCC 16.2 编的慢约 2%–4%（完整的游戏，两场；只有 HS12 超出散布）；更好的去处是物理源码自己的仓库 | [`script-float80.md`](docs/measurements/script-float80.md) |
-| 换到新的 CK2（上游 `5b2283a` 加我们的两个提交） | 做完。两个播放器都在它上面，两个系统上逐字节相同。22 份参考和旧的不同，都来自数组归还对象编号这一处，原版也这样做；计分的 32 份结束的帧和分数不变，参考换了一组 | [`hosts/README.md`](hosts/README.md)“换到新的 CK2”，[`new-ck2-references.md`](docs/measurements/new-ck2-references.md) |
+| 换到新的 CK2（上游 `5b2283a` 加我们的三个提交） | 做完。两个播放器都在它上面，两个系统上逐字节相同。22 份参考和旧的不同，都来自数组归还对象编号这一处，原版也这样做；计分的 32 份结束的帧和分数不变，参考换了一组 | [`hosts/README.md`](hosts/README.md)“换到新的 CK2”，[`new-ck2-references.md`](docs/measurements/new-ck2-references.md) |
 | N4 更多积木块、N5 JIT、N6 客户端和接入 | 没开始 | 设计 §11、§12 |
 
 编译线 `compile-c7`、x87 `x87-ops`、世界状态 `n2-world` 都已并进 main。`script-goal.md` 第 1 步的补丁和量法在 [`hosts/`](hosts/README.md)，结果在 [`script-step1.md`](docs/measurements/script-step1.md)、[`script-step1b.md`](docs/measurements/script-step1b.md)，也已并进 main。

@@ -5,6 +5,7 @@
 #ifndef CKBEHAVIOR_H
 #define CKBEHAVIOR_H
 
+#include "CKBehaviorManager.h"
 #include "CKSceneObject.h"
 #include "XObjectArray.h"
 
@@ -88,8 +89,10 @@ public:
     // Outputs
     DLL_EXPORT void ActivateOutput(int pos, CKBOOL active = TRUE)
     {
-        if (std::uint32_t *port = Output(pos))
+        if (std::uint32_t *port = Output(pos)) {
+            BeforeOutput();
             *port = active ? reck2::own::PortActive : 0;
+        }
     }
     DLL_EXPORT CKBOOL IsOutputActive(int pos)
     {
@@ -286,6 +289,15 @@ protected:                            // for the views the blocks' kernels are c
 
     float execution_time_ = 0.0f;
     CKStateChunk *interface_chunk_ = nullptr;
+
+    // Before one of its outputs is switched, by this class or by the port. A block's own outputs are looked at after its
+    // call; one that is switched at any other time, whoever runs the scripts has to hear of (reck2/own/runner.hpp).
+    void BeforeOutput()
+    {
+        if (m_Context->m_BehaviorManager->m_CurrentBehavior != this)
+            TellRunner();
+    }
+    DLL_EXPORT void TellRunner();
 
     std::uint32_t *Input(int pos) const
     {

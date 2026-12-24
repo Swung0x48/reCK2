@@ -129,7 +129,7 @@ int main() {
                   const auto made = [&](std::int32_t bytes, bool fixed) {
                       const ParamId p = m.new_param(ParamClass::Local, {1, 2}, std::nullopt);
                       n.add(m, p);
-                      n.settle(p, fixed);
+                      n.settle(p, fixed ? ValueKind::Fixed : ValueKind::Sized);
                       n.resize(p, bytes);
                       return p;
                   };

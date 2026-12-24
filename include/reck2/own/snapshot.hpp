@@ -1,0 +1,124 @@
+#pragma once
+
+// Snapshots of the scripts' state in memory: every node's record and every parameter's value, taken and put back in
+// place. Everything lies in few pieces of memory that hold no address (the scripts' blocks, the arenas' chunks), so both
+// are a copy per piece and nothing moves: links, objects, instances and tables of addresses stay right.
+//
+// - Where the pieces are and which entry's state lies where in them is the Map. The copies taken while no entry came,
+//   went or moved share one. A copy put back after that goes entry by entry.
+// - A script is known by its root's handle and structure version (Module::touch): a copy goes back only to the scripts it
+//   was taken from, unedited. A value outside the scripts (an array's cell, an attribute's) can have gone and been made
+//   again with its old CK_ID; it is found by that then.
+// - A string, or whatever else has a size of its own, is kept with its size. One that is an address (value.hpp) is named
+//   and nothing more: what it leads to is somebody else's to keep (engine_snapshot.hpp).
+// - A record is taken where it lies, loose or in its script's block: packing belongs to compiling, and a copy fits both.
+//
+// Not kept, because running a script never changes it: whether an input is disabled; because nobody can see it between
+// two frames: a graph's stack (record.hpp).
+//
+// Between two frames only: neither while a script runs. What an instance remembers of where its graphs stand has to go
+// before a copy is put back (ScriptRunner::touched).
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "reck2/own/nodes.hpp"
+
+namespace reck2::own {
+
+class ScriptSnapshots;
+
+class ScriptSnapshot {
+public:
+    std::size_t bytes() const { return state_.size() + sized_.size() + ends_.size() * sizeof(ends_[0]); }
+    // The values that are addresses.
+    const std::vector<program::ParamId>& addresses() const { return map_->addresses; }
+
+private:
+    friend class ScriptSnapshots;
+
+    struct Root {
+        program::BehaviorId id;
+        std::uint32_t version;
+        bool operator==(const Root&) const = default;
+    };
+    struct Piece {
+        std::byte* at;
+        std::uint32_t bytes;
+        std::uint32_t offset;
+    };
+    // The state of one entry: a record, the word of a port or link no list has, a value.
+    struct Item {
+        program::Ref entry;
+        program::Kind kind;
+        std::uint32_t object;  // its CK_ID
+        program::Guid type;    // of a value
+        std::byte* at;         // nullptr: a value with a size of its own
+        std::uint32_t offset;  // or its number among those
+        std::uint32_t bytes;
+    };
+    struct Map {
+        std::uint64_t edits = 0;   // Module::edits, Nodes::places when it was made
+        std::uint64_t places = 0;
+        std::vector<Root> roots;   // by entry number, as the items
+        std::vector<Piece> pieces;
+        std::uint32_t bytes = 0;
+        std::vector<Item> items;
+        std::vector<const ParamValue*> sized;
+        std::vector<program::ParamId> addresses;
+    };
+
+    std::shared_ptr<const Map> map_;
+    std::vector<std::byte> state_;     // the pieces
+    std::vector<std::byte> sized_;     // the values of `sized` one after the other
+    std::vector<std::uint32_t> ends_;  // of each in it
+};
+
+// Where two states part.
+struct Difference {
+    enum class What : std::uint8_t {
+        Script,  // in one of them only, or edited since
+        Gone,    // an entry that is in one of them only, or of another size
+        State,
+    };
+    What what;
+    program::Ref entry;
+    program::Kind kind;
+    std::uint32_t object;    // its CK_ID when the snapshot was taken
+    std::uint32_t byte = 0;  // of a record or a value: the first that differs
+};
+std::string text(const program::Module& m, const Difference& difference);
+
+class ScriptSnapshots {
+public:
+    explicit ScriptSnapshots(Scripts& scripts) : m_(scripts.module), nodes_(scripts.nodes) {}
+
+    // `into` keeps its memory for the next one.
+    void take(ScriptSnapshot& into);
+    // Whether the scripts are those of `from`.
+    std::optional<Difference> check(const ScriptSnapshot& from);
+    // The value a CK_ID names now; empty: none.
+    using FindValue = std::function<program::ParamId(std::uint32_t object)>;
+    // Why it is refused, before anything was written.
+    std::optional<Difference> put_back(const ScriptSnapshot& from, const FindValue& find = {});
+
+    // A value made again with its old CK_ID is the same one.
+    static std::optional<Difference> compare(const ScriptSnapshot& a, const ScriptSnapshot& b);
+
+private:
+    using Map = ScriptSnapshot::Map;
+    using Item = ScriptSnapshot::Item;
+
+    const std::shared_ptr<const Map>& map();
+    std::shared_ptr<const Map> make_map() const;
+
+    const program::Module& m_;
+    Nodes& nodes_;
+    std::shared_ptr<const Map> map_;  // the last one made
+};
+
+}  // namespace reck2::own

@@ -8,7 +8,8 @@ set(CK_LOAD ${CMAKE_CURRENT_LIST_DIR})
 add_executable(ck_load ${CK_LOAD}/main.cpp ${CK_LOAD}/dump.cpp ${CK_LOAD}/old_shapes.cpp ${CK_LOAD}/frames.cpp
     ${HOST}/null_managers.cpp ${HOST}/rasterizer_stub.cpp ${HOST}/studio_rand.cpp)
 if(RECK2_OWN_CLASSES)
-    target_sources(ck_load PRIVATE ${CK_LOAD}/links_own.cpp)
+    target_sources(ck_load PRIVATE ${CK_LOAD}/links_own.cpp ${CK_LOAD}/snapshots.cpp)
+    target_link_libraries(ck_load PRIVATE reck2_block_link)
     # The player writes the same dump of its world (--dump-objects).
     target_sources(BallanceMMOSim PRIVATE ${CK_LOAD}/dump.cpp ${CK_LOAD}/links_own.cpp)
     target_include_directories(BallanceMMOSim PRIVATE ${CK_LOAD})

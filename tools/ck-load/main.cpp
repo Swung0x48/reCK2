@@ -301,14 +301,18 @@ void old(Run& run) { ck_load::load_old_shapes(run.context, *g_callbacks.out); }
 
 void frames(Run& run) { ck_load::run_frames(run.context, run.records); }
 
+void snapshot(Run& run) {
+    if (!ck_load::check_snapshots(run.context, std::cerr)) fail("a snapshot did not come back");
+}
+
 const std::map<std::string, void (*)(Run&)> kSteps = {
     {"reset", reset}, {"copy", copy}, {"unload", unload}, {"cut", cut}, {"make", make}, {"sort", sort}, {"old", old},
-    {"save", save}, {"frames", frames}};
+    {"save", save}, {"frames", frames}, {"snapshot", snapshot}};
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 4) fail("usage: ck_load ROOT OUT FILE... [reset|copy|unload|cut|make|sort|old|save|frames]...");
+    if (argc < 4) fail("usage: ck_load ROOT OUT FILE... [reset|copy|unload|cut|make|sort|old|save|frames|snapshot]...");
     const fs::path root = fs::canonical(argv[1]);
     const fs::path out_path = fs::absolute(argv[2]);
     std::ofstream out(out_path, std::ios::binary);

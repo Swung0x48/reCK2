@@ -118,9 +118,13 @@ public:
     // After any edits: every entry, the freed ones included. The new entries.
     std::vector<program::Ref> level(const program::Module& m);
 
-    // Whether the type of a value fixes its size, and so where its bytes lie (value.hpp). For whoever knows the types,
-    // before the value has any.
-    void settle(program::ParamId id, bool fixed_size);
+    // Another number whenever an entry came or went, or a record, a port's word, a countdown or a value of a fixed size
+    // lies elsewhere.
+    std::uint64_t places() const { return places_; }
+
+    // What the type of a value says of it, and so where its bytes lie (value.hpp). For whoever knows the types, before
+    // the value has any.
+    void settle(program::ParamId id, ValueKind kind);
     // Another size gives the value new bytes, all zero, in another place, and says so; the same size keeps them.
     void resize(program::ParamId id, std::int32_t bytes);
     void assign(program::ParamId id, std::span<const std::uint8_t> bytes);
@@ -182,6 +186,7 @@ private:
     NodeRecord gone_;
     std::uint32_t gone_port_ = 0;
     Countdown gone_countdown_;
+    std::uint64_t places_ = 0;
     std::vector<program::Ref> moved_;  // not told yet
     std::vector<Follower*> followers_;
 };

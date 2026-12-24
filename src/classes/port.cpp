@@ -66,10 +66,10 @@ void CKBehaviorIO::CheckPreDeletion() {
     engine_->scripts.module.io_mut(id_)->owner = {};
 }
 
-// A block's own outputs are looked at after its call; one that somebody else switches, compiled code has to hear of.
 void CKBehaviorIO::Activate(CKBOOL Active) {
-    if ((node_->object_flags & of::IoOut) && Access::id(m_Context->m_BehaviorManager->m_CurrentBehavior) != node_->owner)
-        engine_->touched(node_->owner);
+    if (node_->object_flags & of::IoOut)
+        if (CKBehavior* const owner = GetOwner())
+            Access::before_output(*owner);
     *state_ = Active ? reck2::own::PortActive : 0;
 }
 

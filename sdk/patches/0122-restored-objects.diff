@@ -1,0 +1,41 @@
+A restore of the player gives an object made again the lifetime it had, so that handles in a snapshot name it, and puts
+the context's random sequence back. Both need a word CKObjectManager and CKContext keep to themselves.
+
+diff --git a/submodule/Ballanced/Source/CK2/include/CKObjectManager.h b/submodule/Ballanced/Source/CK2/include/CKObjectManager.h
+--- a/submodule/Ballanced/Source/CK2/include/CKObjectManager.h
++++ b/submodule/Ballanced/Source/CK2/include/CKObjectManager.h
+@@ -96,6 +96,8 @@
+     // Ballance TAS Studio: a savestate restore puts objects back at the numbers they had.
+     // The object of slot `from`, and nothing else, moves to slot `to`; its own number is the caller's to write.
+     void MoveSlot(CK_ID from, CK_ID to);
++    // The object of a slot is again the one a handle of that lifetime names.
++    void SetLifetime(CK_ID id, CKQWORD lifetime);
+     // Room for the numbers below count; no object is made.
+     void ReserveSlots(int count);
+ 
+diff --git a/submodule/Ballanced/Source/CK2/src/CKObjectManager.cpp b/submodule/Ballanced/Source/CK2/src/CKObjectManager.cpp
+--- a/submodule/Ballanced/Source/CK2/src/CKObjectManager.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKObjectManager.cpp
+@@ -83,6 +83,10 @@
+ void CKObjectManager::MoveSlot(CK_ID from, CK_ID to) {
+     m_ObjectSlots[to] = m_ObjectSlots[from];
+     m_ObjectSlots[from] = {};
++}
++
++void CKObjectManager::SetLifetime(CK_ID id, CKQWORD lifetime) {
++    m_ObjectSlots[id].Lifetime = lifetime;
+ }
+ 
+ void CKObjectManager::ReserveSlots(int count) {
+diff --git a/submodule/Ballanced/Source/CK2/include/CKContext.h b/submodule/Ballanced/Source/CK2/include/CKContext.h
+--- a/submodule/Ballanced/Source/CK2/include/CKContext.h
++++ b/submodule/Ballanced/Source/CK2/include/CKContext.h
+@@ -53,6 +53,8 @@
+     // creation and before loading content. Play/Reset do not rewind it.
+     // Use on the context's thread, or synchronize access to that context.
+     void SetRandomSeed(CKDWORD seed);
++    // The seed from which the sequence goes on as it would now, for a snapshot.
++    CKDWORD GetRandomSeed() const { return m_RandomState; }
+     int Random();
+     //------------------------------------------------------
+     // Objects Management

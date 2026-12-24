@@ -22,19 +22,35 @@
 
 namespace reck2::own {
 
+// What a type says of its values.
+enum class ValueKind : std::uint8_t {
+    Fixed,    // their size: the value lies in an arena
+    Sized,    // plain bytes, as many as somebody gives it
+    Address,  // they are or hold an address, or own memory
+};
+
 // Values side by side in the order they were made, in chunks that stay. A place goes to a later value of its size.
 class ValueArena {
 public:
     std::uint8_t* add(std::size_t bytes);  // all zero; aligned as an object of that size may need it
     void remove(std::uint8_t* at, std::size_t bytes);
     std::size_t values() const { return values_; }
+    // Calls f(std::span<std::byte>) with the part in use of each chunk.
+    template <typename F>
+    void each_chunk(const F& f) const {
+        for (const Chunk& c : chunks_)
+            f(std::span(c.memory.get(), c.used));
+    }
 
 private:
     static constexpr std::size_t ChunkBytes = 16 * 1024;
 
-    std::vector<std::unique_ptr<std::byte[]>> chunks_;
-    std::size_t used_ = 0;  // of the last chunk
-    std::size_t room_ = 0;  // its size
+    struct Chunk {
+        std::unique_ptr<std::byte[]> memory;
+        std::size_t room = 0;
+        std::size_t used = 0;
+    };
+    std::vector<Chunk> chunks_;  // only the last one has room
     std::size_t values_ = 0;
     struct Free {
         std::size_t bytes;
@@ -52,6 +68,7 @@ struct ReleaseValue {
 struct ParamValue {
     std::unique_ptr<std::uint8_t[], ReleaseValue> data;  // CKParameter's buffer; none for size 0
     std::int32_t size = 0;
+    ValueKind kind = ValueKind::Sized;
     std::uint32_t bits = 0;             // the state bits of its flag word (program::object_flags::state_mask)
     std::shared_ptr<ValueArena> arena;  // where its bytes go; null: each time an allocation of its own
 

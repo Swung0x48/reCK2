@@ -1,0 +1,1314 @@
+The snapshots of the player (--snapshots and the --ss- options). The scripts, their values and the behaviour manager's lists
+are reCK2's own snapshot (reck2/own/engine_snapshot.hpp), taken, checked, put back and compared by its calls; what was
+read and written here of the script classes field by field is gone. The world's parts stay the Studio's, on the object
+table and the flags as this CK2 has them, with two more: every object's lifetime (CKObjectHandle) and the context's random
+sequence. The counts of --script-profile runs are part of the host's half, so a restore puts them back.
+
+diff --git a/engine/host/studio_ck_state.cpp b/engine/host/studio_ck_state.cpp
+--- a/engine/host/studio_ck_state.cpp
++++ b/engine/host/studio_ck_state.cpp
+@@ -100,7 +100,7 @@ namespace bts_ss {
+ namespace {
+ 
+ const char *const kPartNames[CK_PART_COUNT] = {
+-    "ck_time", "tt_time", "behaviours", "links", "parameters", "beobjects", "messages", "behaviour_manager", "scenes",
++    "ck_time", "tt_time", "beobjects", "messages", "scenes",
+     "arrays", "entities", "render_lists", "2d_entities", "tt_extra", "tt_shadow", "particles", "input", "sound",
+     "groups", "attributes", "heap_parameters", "opaque_blocks", "2d_derived", "materials", "lights", "cameras",
+     "textures", "scene_environment", "meshes", "tt_sky", "render_callbacks", "render_context", "dependency_options", "objects",
+@@ -225,6 +225,7 @@ bool same_shadow(const BtsShadowImage &a, const BtsShadowImage &b) {
+ }
+ 
+ uint32_t id_of(CKObject *o) { return o ? static_cast<uint32_t>(o->GetID()) : 0u; }
++const char *name_of(CKObject *o) { return o && o->GetName() ? o->GetName() : ""; }
+ 
+ // The opaque parameter types of BallanceMMO's script capture (script_replay is_opaque): their bytes are an address or
+ // a container, not a value. Their blocks' heap state is the business of the handlers (TT Extra, the physics blocks).
+@@ -243,10 +244,12 @@ uint32_t fingerprint(CKObject *o) {
+     return (h ^ (h >> 16)) & 0xFFFFu;
+ }
+ 
++void put_flags(CKObject *o, CKDWORD flags) { o->ModifyObjectFlags(flags, ~flags); }
++
+ uint64_t entry_of(CKObject *o) {
+     if (!o) return 0;
+     const uint32_t print = (static_cast<uint32_t>(o->GetClassID() + 1) & 0xFFFFu) | (fingerprint(o) << 16);
+-    return static_cast<uint64_t>(print) << 32 | o->m_ObjectFlags;
++    return static_cast<uint64_t>(print) << 32 | o->GetObjectFlags();
+ }
+ CK_CLASSID class_of(uint64_t entry) { return static_cast<CK_CLASSID>(((entry >> 32) & 0xFFFFu) - 1); }
+ bool same_object(uint64_t a, uint64_t b) { return (a >> 32) == (b >> 32); }
+@@ -709,7 +712,7 @@ uint64_t argument_code(const void *arg) {
+         g_codec.objects_made = true;
+         CKObjectManager *om = g_codec.ctx->m_ObjectManager;
+         for (int id = 1; id <= om->m_ObjectCount; ++id)
+-            if (om->m_Objects[id]) g_codec.objects.emplace(om->m_Objects[id], static_cast<uint32_t>(id));
++            if (om->GetObject(id)) g_codec.objects.emplace(om->GetObject(id), static_cast<uint32_t>(id));
+     }
+     if (auto o = g_codec.objects.find(arg); o != g_codec.objects.end()) return 1ull << 56 | o->second;
+     // an address nothing here can name: only this process reads its number back (capture marks such a state)
+@@ -850,15 +853,32 @@ ck_state::~ck_state() {
+     for (CKMessage *m : messages) m->Release();
+ }
+ 
+-uint64_t ck_state::object_entry(uint32_t id) const {
+-    auto it = std::lower_bound(object_diff.begin(), object_diff.end(), std::make_pair(id, uint64_t(0)),
++namespace {
++uint64_t of_id(uint32_t id, const std::vector<std::pair<uint32_t, uint64_t>> &diff, const std::vector<uint64_t> &base) {
++    auto it = std::lower_bound(diff.begin(), diff.end(), std::make_pair(id, uint64_t(0)),
+                                [](const auto &a, const auto &b) { return a.first < b.first; });
+-    if (it != object_diff.end() && it->first == id) return it->second;
+-    return id < base->objects.size() ? base->objects[id] : 0;
++    if (it != diff.end() && it->first == id) return it->second;
++    return id < base.size() ? base[id] : 0;
++}
++}  // namespace
++
++uint64_t ck_state::object_entry(uint32_t id) const { return of_id(id, object_diff, base->objects); }
++uint64_t ck_state::object_lifetime(uint32_t id) const { return of_id(id, lifetime_diff, base->lifetimes); }
++const std::string &ck_state::object_name(uint32_t id) const {
++    static const std::string none;
++    const auto it = std::lower_bound(names.begin(), names.end(), id, [](const auto &a, uint32_t b) { return a.first < b; });
++    if (it != names.end() && it->first == id) return it->second;
++    return id < base->names.size() ? base->names[id] : none;
++}
++bool ck_state::has(CKContext *ctx, CKObject *now) const {
++    const uint32_t id = id_of(now);
++    if (!now || static_cast<int32_t>(id) > object_count || !same_object(object_entry(id), entry_of(now))) return false;
++    return ctx->GetObjectHandle(now->GetID()).Lifetime == object_lifetime(id) || (*name_of(now) && object_name(id) == name_of(now));
+ }
+ 
+ size_t ck_state::size() const {
+-    size_t n = object_diff.size() * 12 + messages.size() * sizeof(void *);
++    size_t n = object_diff.size() * 12 + messages.size() * sizeof(void *) + scripts.bytes() +
++               lifetime_diff.size() * 12;
+     for (const bytes &p : parts) n += p.size();
+     return n;
+ }
+@@ -894,7 +914,8 @@ uint64_t BtsCkAccess::initial_conditions(CKContext *ctx, const std::unordered_se
+ }
+ 
+ 
+-void BtsCkAccess::capture(CKContext *ctx, ck_state &s, std::shared_ptr<const ck_baseline> &base) {
++void BtsCkAccess::capture(CKContext *ctx, ck_state &s, std::shared_ptr<const ck_baseline> &base,
++                          reck2::own::EngineSnapshots &scripts) {
+     codec_reset(ctx);
+     g_codec.local_written = 0;
+     // A callback argument nothing can name (argument_code) would be another process's address in a state read from a
+@@ -908,13 +929,16 @@ void BtsCkAccess::capture(CKContext *ctx, ck_state &s, std::shared_ptr<const ck_
+     } mark{s};
+     CKObjectManager *om = ctx->m_ObjectManager;
+     // The object set: one pass over the id table (ids 1..m_ObjectCount).
+-    std::vector<uint64_t> objects(static_cast<size_t>(om->m_ObjectCount) + 1, 0);
+-    for (int id = 1; id <= om->m_ObjectCount; ++id) objects[id] = entry_of(om->m_Objects[id]);
++    std::vector<uint64_t> objects(static_cast<size_t>(om->m_ObjectCount) + 1, 0), lifetimes = objects;
++    for (int id = 1; id <= om->m_ObjectCount; ++id)
++        objects[id] = entry_of(om->GetObject(id)), lifetimes[id] = om->GetObjectHandle(id).Lifetime;
+     std::shared_ptr<ck_baseline> fresh;   // the baseline this capture makes (the engine's first state)
+     if (!base) {
+         auto b = std::make_shared<ck_baseline>();
+         fresh = b;
+         b->objects = objects;
++        b->lifetimes = lifetimes;
++        for (int id = 0; id <= om->m_ObjectCount; ++id) b->names.emplace_back(name_of(id ? om->GetObject(id) : nullptr));
+         b->class_lists.resize(om->m_ClassLists.Size());
+         for (int c = 0; c < om->m_ClassLists.Size(); ++c)
+             for (int k = 0; k < om->m_ClassLists[c].Size(); ++k) b->class_lists[c].push_back(om->m_ClassLists[c][k]);
+@@ -924,12 +948,14 @@ void BtsCkAccess::capture(CKContext *ctx, ck_state &s, std::shared_ptr<const ck_
+     s.base = base;
+     s.object_count = om->m_ObjectCount;
+     s.object_diff.clear();
++    s.lifetime_diff.clear();
+     s.names.clear();
+     for (uint32_t id = 1; id < objects.size(); ++id) {
+         const uint64_t was = id < base->objects.size() ? base->objects[id] : 0;
+         if (objects[id] != was) s.object_diff.emplace_back(id, objects[id]);
+-        if (objects[id] && !same_object(objects[id], was))
+-            s.names.emplace_back(id, om->m_Objects[id]->GetName() ? om->m_Objects[id]->GetName() : "");
++        const bool another = lifetimes[id] != (id < base->lifetimes.size() ? base->lifetimes[id] : 0);
++        if (another) s.lifetime_diff.emplace_back(id, lifetimes[id]);
++        if (objects[id] && (another || !same_object(objects[id], was))) s.names.emplace_back(id, name_of(om->GetObject(id)));
+     }
+     for (uint32_t id = static_cast<uint32_t>(objects.size()); id < base->objects.size(); ++id)
+         if (base->objects[id]) s.object_diff.emplace_back(id, 0);
+@@ -958,6 +984,7 @@ void BtsCkAccess::capture(CKContext *ctx, ck_state &s, std::shared_ptr<const ck_
+     }
+     {
+         writer w{s.parts[CK_TIME]};
++        w.put(ctx->GetRandomSeed());
+         CKTimeManager *tm = ctx->GetTimeManager();
+         // m_LastTime, m_CurrentTime, m_DeltaTimeFree and the chronometers are wall clock: live, not carried.
+         w.put(tm->m_MainTickCount), w.put(tm->m_PlayTime), w.put(tm->m_DeltaTime), w.put(tm->m_LimitFrameRate);
+@@ -971,25 +998,16 @@ void BtsCkAccess::capture(CKContext *ctx, ck_state &s, std::shared_ptr<const ck_
+         w.put(static_cast<uint8_t>(tt ? 1 : 0));
+         if (tt) w.put(tt->m_Timing), w.put(tt->m_Time);
+     }
++    scripts.take(s.scripts);
+     {
+-        writer w{s.parts[CK_BEHAVIOURS]};
+         writer x{s.parts[CK_EXTRA]};
+         writer sh{s.parts[CK_SHADOW]};
+         writer pa{s.parts[CK_PARTICLES]};
+         writer sk{s.parts[CK_SKY]};
+         XArray<CKBYTE> emitter;
+         const XObjectPointerArray &bs = list(ctx, CKCID_BEHAVIOR);
+-        w.put(bs.Size());
+         for (int i = 0; i < bs.Size(); ++i) {
+             auto *b = static_cast<CKBehavior *>(bs[i]);
+-            w.put(id_of(b)), w.put(b->m_Flags), w.put(b->m_LastExecutionTime);
+-            w.put(b->m_InputArray.Size());
+-            for (int k = 0; k < b->m_InputArray.Size(); ++k) w.put(b->m_InputArray[k]->m_ObjectFlags);
+-            w.put(b->m_OutputArray.Size());
+-            for (int k = 0; k < b->m_OutputArray.Size(); ++k) w.put(b->m_OutputArray[k]->m_ObjectFlags);
+-            const int delayed = b->m_GraphData ? b->m_GraphData->m_Links.Size() : -1;
+-            w.put(delayed);
+-            for (int k = 0; k < delayed; ++k) w.put(id_of(b->m_GraphData->m_Links[k]));
+             if (ParticleEmitter *em = BtsParticleEmitterOf(b)) {
+                 const bool known = BtsEmitterSave(em, emitter);
+                 pa.put(id_of(b));
+@@ -1019,34 +1037,21 @@ void BtsCkAccess::capture(CKContext *ctx, ck_state &s, std::shared_ptr<const ck_
+         }
+     }
+     {
+-        writer w{s.parts[CK_LINKS]};
+-        const XObjectPointerArray &ls = list(ctx, CKCID_BEHAVIORLINK);
+-        w.put(ls.Size());
+-        for (int i = 0; i < ls.Size(); ++i) {
+-            auto *l = static_cast<CKBehaviorLink *>(ls[i]);
+-            w.put(id_of(l)), w.put(l->m_ActivationDelay), w.put(l->m_InitialActivationDelay), w.put(l->m_OldFlags);
+-        }
+-    }
+-    {
+-        // Plain values as bytes; a type with a save function (it owns heap memory: its bytes are an address) through
+-        // that function; the opaque types are the blocks' business (CK_OPAQUE).
+-        writer w{s.parts[CK_PARAMS]};
+         writer h{s.parts[CK_HEAP_PARAMS]};
+         bytes chunk;
+         const XObjectPointerArray &ps = list(ctx, CKCID_PARAMETER);
+         for (int i = 0; i < ps.Size(); ++i) {
+             auto *p = static_cast<CKParameter *>(ps[i]);
+-            if (dependency_type(p->GetGUID())) continue;
+-            if (heap_type(p)) {
+-                save_value(p, chunk);
+-                h.put(id_of(p));
+-                h.put_bytes(chunk.data(), chunk.size());
+-                continue;
+-            }
+-            if (opaque(p->GetGUID())) continue;
+-            w.put(id_of(p));
+-            w.put_bytes(p->m_Buffer, p->m_Buffer && p->m_Size > 0 ? static_cast<size_t>(p->m_Size) : 0);
++            if (dependency_type(p->GetGUID()) || !heap_type(p)) continue;
++            save_value(p, chunk);
++            h.put(id_of(p));
++            h.put_bytes(chunk.data(), chunk.size());
+         }
++        // reCK2 keeps no address; every other one has to be a value the parts here carry or check, but for the opaque
++        // types: of those write_opaque looks at the locals of the blocks, and nobody at the rest.
++        for (CKParameter *p : scripts.addresses(s.scripts))
++            if (s.unrestorable.empty() && !heap_type(p) && !dependency_type(p->GetGUID()) && !opaque(p->GetGUID()))
++                s.unrestorable = "the parameter " + std::to_string(id_of(p)) + " holds an address no part carries";
+     }
+     write_opaque(ctx, s.parts[CK_OPAQUE], s.unrestorable);
+     {   // groups: members in order (each member's group bit follows from the list)
+@@ -1104,21 +1109,6 @@ void BtsCkAccess::capture(CKContext *ctx, ck_state &s, std::shared_ptr<const ck_
+         w.put(mm->m_LastFrameObjects.Size());
+         for (int k = 0; k < mm->m_LastFrameObjects.Size(); ++k) w.put(id_of(mm->m_LastFrameObjects[k]));
+     }
+-    {
+-        writer w{s.parts[CK_BEHMANAGER]};
+-        CKBehaviorManager *bm = ctx->GetBehaviorManager();
+-        w.put(bm->m_BeObjects.Size());
+-        for (int k = 0; k < bm->m_BeObjects.Size(); ++k) w.put(id_of(bm->m_BeObjects[k]));
+-        w.put(bm->m_Behaviors.Size());
+-        for (int k = 0; k < bm->m_Behaviors.Size(); ++k) w.put(id_of(bm->m_Behaviors[k]));
+-        // The hash table's order is its layout, not state: written sorted by key.
+-        std::vector<std::pair<uint32_t, int>> next;
+-        for (BeObjectTableIt it = bm->m_BeObjectNextFrame.Begin(); it != bm->m_BeObjectNextFrame.End(); ++it)
+-            next.emplace_back(static_cast<uint32_t>(it.GetKey()), *it);
+-        std::sort(next.begin(), next.end());
+-        w.put(static_cast<int>(next.size()));
+-        for (auto &[k, v] : next) w.put(k), w.put(v);
+-    }
+     {
+         writer w{s.parts[CK_SCENES]};
+         const XObjectPointerArray &ss = list(ctx, CKCID_SCENE);
+@@ -1143,7 +1133,7 @@ void BtsCkAccess::capture(CKContext *ctx, ck_state &s, std::shared_ptr<const ck_
+             w.put(id_of(a)), w.put(cols), w.put(rows);
+             for (int c = 0; c < cols; ++c) {
+                 w.put(static_cast<int>(a->GetColumnType(c)));
+-                // A parameter cell's bytes are written back raw: a type whose bytes point at memory it owns (or an
++                // A parameter cell's bytes are put back raw: a type whose bytes point at memory it owns (or an
+                 // opaque one) would get an address the restore does not make. None is seen; one marks the state.
+                 if (a->GetColumnType(c) != CKARRAYTYPE_PARAMETER || !s.unrestorable.empty()) continue;
+                 const CKGUID g = a->GetColumnParameterGuid(c);
+@@ -1164,8 +1154,7 @@ void BtsCkAccess::capture(CKContext *ctx, ck_state &s, std::shared_ptr<const ck_
+                         }
+                         case CKARRAYTYPE_PARAMETER: {
+                             auto *p = reinterpret_cast<CKParameter *>(v);
+-                            w.put(id_of(p));
+-                            if (p) w.put_bytes(p->m_Buffer, p->m_Buffer ? static_cast<size_t>(p->m_Size) : 0);
++                            w.put(id_of(p));   // its value is among the scripts'
+                             break;
+                         }
+                         case CKARRAYTYPE_OBJECT: w.put(static_cast<uint32_t>(v)); break;   // a CK id
+@@ -1426,7 +1415,7 @@ void BtsCkAccess::witness(CKContext *ctx, ck_witness &out) {
+     CKObjectManager *om = ctx->m_ObjectManager;
+     std::vector<uint8_t> buf;
+     for (int id = 1; id <= om->m_ObjectCount; ++id) {
+-        CKObject *o = om->m_Objects[id];
++        CKObject *o = om->GetObject(id);
+         if (!o) continue;
+         if (witness_skips(ctx, o)) {
+             ++out.skipped;
+@@ -1456,7 +1445,7 @@ void BtsCkAccess::witness(CKContext *ctx, ck_witness &out) {
+     for (int i = 0; i < es.Size(); ++i) {
+         auto *e = static_cast<RCK3dEntity *>(es[i]);
+         out.entity_at.emplace_back(id_of(e), out.entities.size());
+-        w.put(id_of(e)), w.put(e->m_ObjectFlags), w.put(id_of(e->m_Parent));
++        w.put(id_of(e)), w.put(e->GetObjectFlags()), w.put(id_of(e->m_Parent));
+         w.put(e->m_Meshes.Size());
+         for (int k = 0; k < e->m_Meshes.Size(); ++k) w.put(id_of(e->m_Meshes[k]));
+         w.put(id_of(reinterpret_cast<CKObject *>(e->m_CurrentMesh))), w.put(e->m_Place);
+@@ -1886,7 +1875,8 @@ bool BtsCkAccess::picture_write(CKContext *ctx, CKObject *o, int part, const uin
+ 
+ // ------------------------------------------------------------------------------------------------- check
+ 
+-bool BtsCkAccess::check(CKContext *ctx, const ck_state &s, ck_plan &plan, std::string &why, bool ahead) {
++bool BtsCkAccess::check(CKContext *ctx, const ck_state &s, ck_plan &plan, std::string &why,
++                        reck2::own::EngineSnapshots &scripts, bool ahead) {
+     codec_reset(ctx);
+     CKObjectManager *om = ctx->m_ObjectManager;
+     plan = ck_plan{};
+@@ -1906,7 +1896,7 @@ bool BtsCkAccess::check(CKContext *ctx, const ck_state &s, ck_plan &plan, std::s
+                     if (types[c] == CKARRAYTYPE_STRING) r.get<uint8_t>(), r.get_bytes(len);
+                     else if (types[c] == CKARRAYTYPE_PARAMETER) {
+                         const uint32_t id = r.get<uint32_t>();
+-                        if (id) cells.insert(id), r.get_bytes(len);
++                        if (id) cells.insert(id);
+                     } else r.get<uint32_t>();
+                 }
+         }
+@@ -1927,10 +1917,13 @@ bool BtsCkAccess::check(CKContext *ctx, const ck_state &s, ck_plan &plan, std::s
+     std::string not_made;
+     const int top = std::max<int>(om->m_ObjectCount, s.object_count);
+     for (int id = 1; id <= top; ++id) {
+-        CKObject *now = id <= om->m_ObjectCount ? om->m_Objects[id] : nullptr;
++        CKObject *now = id <= om->m_ObjectCount ? om->GetObject(id) : nullptr;
+         const uint64_t was = id <= s.object_count ? s.object_entry(static_cast<uint32_t>(id)) : 0;
+         const uint64_t is = entry_of(now);
+-        if (was && is && same_object(was, is)) continue;
++        // a cell and a shadow's material have no name of their own: the state's arrays and shadows name them by number
++        const bool named_by_parts = was && is && same_object(was, is) &&
++                                    (cells.count(static_cast<uint32_t>(id)) || shadow_materials.count(static_cast<uint32_t>(id)));
++        if (s.has(ctx, now) || named_by_parts) continue;
+         if (is) {   // born since the state (or the id taken by another object)
+             const CK_CLASSID c = now->GetClassID();
+             if (!born_allowed(c)) {
+@@ -2102,9 +2095,7 @@ bool BtsCkAccess::check(CKContext *ctx, const ck_state &s, ck_plan &plan, std::s
+                 for (int c = 0; c < cols; ++c) {
+                     uint32_t len = 0;
+                     if (types[c] == CKARRAYTYPE_STRING) r.get<uint8_t>(), r.get_bytes(len);
+-                    else if (types[c] == CKARRAYTYPE_PARAMETER) {
+-                        if (r.get<uint32_t>()) r.get_bytes(len);
+-                    } else r.get<uint32_t>();
++                    else r.get<uint32_t>();
+                 }
+         }
+         reader e{s.parts[CK_2D]};
+@@ -2130,7 +2121,7 @@ bool BtsCkAccess::check(CKContext *ctx, const ck_state &s, ck_plan &plan, std::s
+         }
+     }
+     // What the apply cannot change and checks again (a difference there would lose the engine): the message types,
+-    // each behaviour's inputs, outputs and graph data, each 3D entity's scene-graph node and current mesh, and the
++    // which scripts there are and that none was edited, each 3D entity's scene-graph node and current mesh, and the
+     // stored hierarchies (the apply sets every parent through SetParent, detaching first, so a tree is always
+     // reachable from any live hierarchy; SetParent refuses only a cycle or a place under a place).
+     // An object in a reason: its name and id (a gone or nameless object by its id).
+@@ -2144,30 +2135,9 @@ bool BtsCkAccess::check(CKContext *ctx, const ck_state &s, ck_plan &plan, std::s
+             return false;
+         }
+     }
+-    {
+-        reader r{s.parts[CK_BEHAVIOURS]};
+-        const int n = r.get<int>();
+-        for (int i = 0; i < n && !r.bad; ++i) {
+-            const uint32_t bid = r.get<uint32_t>();
+-            CKObject *o = ctx->GetObject(bid);
+-            r.get<CKDWORD>(), r.get<float>();
+-            const int ins = r.get<int>();
+-            r.at += static_cast<size_t>(ins > 0 ? ins : 0) * 4;
+-            const int outs = r.get<int>();
+-            r.at += static_cast<size_t>(outs > 0 ? outs : 0) * 4;
+-            const int delayed = r.get<int>();
+-            r.at += static_cast<size_t>(delayed > 0 ? delayed : 0) * 4;
+-            auto *b = o && o->GetClassID() == CKCID_BEHAVIOR ? static_cast<CKBehavior *>(o) : nullptr;
+-            if (!b || ins != b->m_InputArray.Size() || outs != b->m_OutputArray.Size() ||
+-                (delayed < 0) != (b->m_GraphData == nullptr)) {
+-                why = "the inputs or outputs of the behaviour " + named(o, bid) + " changed after the state";
+-                return false;
+-            }
+-        }
+-        if (!r.done()) {
+-            why = "the stored behaviours do not read back";
+-            return false;
+-        }
++    if (const auto wrong = scripts.check(s.scripts)) {
++        why = "the scripts: " + *wrong;
++        return false;
+     }
+     {
+         reader r{s.parts[CK_ENTITIES]};
+@@ -2255,33 +2225,33 @@ void BtsCkAccess::destroy_born(CKContext *ctx, const ck_plan &plan) {
+ namespace {
+ // A parameter out of type `type` moved to `old_id` (its fresh id given back): a data-array cell destroyed after the
+ // state (the pause menu remakes its cells) comes back as the object it was. The allocator is written at the end.
+-CKParameterOut *make_at(CKContext *ctx, uint32_t old_id, const CKGUID &type, bool dynamic) {
++CKParameterOut *make_at(CKContext *ctx, reck2::own::EngineSnapshots &scripts, uint32_t old_id, const CKGUID &type,
++                        bool dynamic) {
+     CKObjectManager *om = ctx->m_ObjectManager;
+     // The old id may be on the free list (an object destroyed with CK_OBJECT_FREEID): taken off first, so the next
+     // object made cannot get it.
+     for (int k = om->m_FreeObjectIDs.Size() - 1; k >= 0; --k)
+         if (static_cast<uint32_t>(om->m_FreeObjectIDs[k]) == old_id) om->m_FreeObjectIDs.RemoveAt(k);
+-    if (old_id == 0 || static_cast<int>(old_id) >= om->m_AllocatedObjectCount || om->m_Objects[old_id]) return nullptr;
++    if (old_id == 0 || static_cast<int>(old_id) >= om->m_AllocatedObjectCount || om->GetObject(old_id)) return nullptr;
+     CKParameterOut *p = ctx->CreateCKParameterOut(nullptr, type, dynamic ? TRUE : FALSE);
+     if (!p) return nullptr;
+     const CK_ID fresh = p->GetID();
+-    om->m_Objects[fresh] = nullptr;
+-    om->m_Objects[old_id] = p;
++    om->MoveSlot(fresh, old_id);
+     p->m_ID = old_id;
++    scripts.renumbered(*p);
++    // Its class list names it by its id until the allocator's write, for whoever lists the parameters before.
++    XObjectArray &cells = om->m_ClassLists[CKCID_PARAMETEROUT];
++    for (int k = cells.Size() - 1; k >= 0; --k)
++        if (cells[k] == fresh) {
++            cells[k] = old_id;
++            break;
++        }
+     return p;
+ }
+ }  // namespace
+ 
+-void BtsCkAccess::write_param(CKParameter *p, const uint8_t *data, uint32_t n) {
+-    if (static_cast<uint32_t>(p->m_Size) != n || !p->m_Buffer) {
+-        if (n) p->CKParameter::SetValue(const_cast<uint8_t *>(data), static_cast<int>(n));
+-    } else if (n) {
+-        std::memcpy(p->m_Buffer, data, n);
+-    }
+-}
+-
+ bool BtsCkAccess::restore_ck(CKContext *ctx, const ck_state &s, const ck_options &o, std::string &error,
+-                             int *parsed) {
++                             reck2::own::EngineSnapshots &scripts, int *parsed) {
+     codec_reset(ctx);
+     auto fail = [&](const char *part) {
+         error = std::string("the stored part ") + part + " does not read back";
+@@ -2295,20 +2265,14 @@ bool BtsCkAccess::restore_ck(CKContext *ctx, const ck_state &s, const ck_options
+         CKObjectManager *om = ctx->m_ObjectManager;
+         if (s.object_count + 1 >= om->m_AllocatedObjectCount) {
+             const int grown = s.object_count + 101;
+-            auto **table = new CKObject *[grown];
+-            std::memset(table, 0, sizeof(CKObject *) * static_cast<size_t>(grown));
+-            if (om->m_Objects) {
+-                std::memcpy(table, om->m_Objects, sizeof(CKObject *) * static_cast<size_t>(om->m_AllocatedObjectCount));
+-                delete[] om->m_Objects;
+-            }
+-            om->m_Objects = table;
+-            om->m_AllocatedObjectCount = grown;
++            om->ReserveSlots(grown);
+         }
+         if (om->m_ObjectCount < s.object_count) om->m_ObjectCount = s.object_count;
+         om->m_FreeObjectIDs.Resize(0);
+     }
+     if (!o.omits(CK_TIME)) {   // C1 time
+         reader r{s.parts[CK_TIME]};
++        r.get<CKDWORD>();   // the random sequence goes last: a block a later step calls may draw from it
+         CKTimeManager *tm = ctx->GetTimeManager();
+         tm->m_MainTickCount = r.get<CKDWORD>();
+         tm->m_PlayTime = r.get<float>();
+@@ -2377,9 +2341,8 @@ bool BtsCkAccess::restore_ck(CKContext *ctx, const ck_state &s, const ck_options
+                             cell = 0;
+                             continue;
+                         }
+-                        const uint8_t *value = r.get_bytes(len);
+                         auto *p = static_cast<CKParameter *>(ctx->GetObject(id));
+-                        if (!p) p = make_at(ctx, id, a->GetColumnParameterGuid(c), a->IsDynamic());
++                        if (!p) p = make_at(ctx, scripts, id, a->GetColumnParameterGuid(c), a->IsDynamic());
+                         if (p && !p->GetOwner()) p->SetOwner(a);
+                         // A cell AddRow just made (or any other the state does not hold) is not the state's object.
+                         auto *had = reinterpret_cast<CKParameter *>(cell);
+@@ -2390,7 +2353,6 @@ bool BtsCkAccess::restore_ck(CKContext *ctx, const ck_state &s, const ck_options
+                             return false;
+                         }
+                         cell = reinterpret_cast<CKUINTPTR>(p);
+-                        write_param(p, value, len);
+                     } else {
+                         cell = r.get<uint32_t>();
+                     }
+@@ -2411,8 +2373,7 @@ bool BtsCkAccess::restore_ck(CKContext *ctx, const ck_state &s, const ck_options
+                 CKMaterial *mat = BtsShadowMakeMaterial(b);
+                 if (!mat) return fail("tt_shadow");
+                 const CK_ID fresh = mat->GetID();
+-                om->m_Objects[fresh] = nullptr;
+-                om->m_Objects[want.matID] = mat;
++                om->MoveSlot(fresh, want.matID);
+                 mat->m_ID = want.matID;
+                 // Its class list still names the fresh id until the allocator's write (E): name the old one, so the
+                 // passes that list objects by class before it (the picture records at C7) reach the material.
+@@ -2424,50 +2385,12 @@ bool BtsCkAccess::restore_ck(CKContext *ctx, const ck_state &s, const ck_options
+         }
+         if (!r.done()) return fail("tt_shadow");
+     }
+-    if (!o.omits(CK_BEHAVIOURS)) {   // C3 behaviours, IO flags, delayed-link lists (behaviour flags again at E)
+-        reader r{s.parts[CK_BEHAVIOURS]};
+-        const int n = r.get<int>();
+-        for (int i = 0; i < n && !r.bad; ++i) {
+-            auto *b = static_cast<CKBehavior *>(ctx->GetObject(r.get<uint32_t>()));
+-            const CKDWORD flags = r.get<CKDWORD>();
+-            const float last = r.get<float>();
+-            if (!b) return fail("behaviours");
+-            b->m_Flags = flags;
+-            b->m_LastExecutionTime = last;
+-            const int ins = r.get<int>();
+-            if (ins != b->m_InputArray.Size()) return fail("behaviours");
+-            for (int k = 0; k < ins; ++k) b->m_InputArray[k]->m_ObjectFlags = r.get<CKDWORD>();
+-            const int outs = r.get<int>();
+-            if (outs != b->m_OutputArray.Size()) return fail("behaviours");
+-            for (int k = 0; k < outs; ++k) b->m_OutputArray[k]->m_ObjectFlags = r.get<CKDWORD>();
+-            const int delayed = r.get<int>();
+-            if ((delayed < 0) != (b->m_GraphData == nullptr)) return fail("behaviours");
+-            if (delayed >= 0) {
+-                b->m_GraphData->m_Links.Resize(0);
+-                for (int k = 0; k < delayed; ++k) {
+-                    CKObject *l = ctx->GetObject(r.get<uint32_t>());
+-                    if (!l) return fail("behaviours");
+-                    b->m_GraphData->m_Links.PushBack(l);
+-                }
+-            }
+-        }
+-        if (!r.done()) return fail("behaviours");
+-    }
+-    if (!o.omits(CK_LINKS)) {
+-        reader r{s.parts[CK_LINKS]};
+-        const int n = r.get<int>();
+-        for (int i = 0; i < n && !r.bad; ++i) {
+-            auto *l = static_cast<CKBehaviorLink *>(ctx->GetObject(r.get<uint32_t>()));
+-            const short delay = r.get<short>(), initial = r.get<short>();
+-            const CKDWORD old = r.get<CKDWORD>();
+-            if (!l) return fail("links");
+-            l->m_ActivationDelay = delay;
+-            l->m_InitialActivationDelay = initial;
+-            l->m_OldFlags = old;
+-        }
+-        if (!r.done()) return fail("links");
++    {   // the objects the state's handles name: one made again since is the state's from here on
++        CKObjectManager *om = ctx->m_ObjectManager;
++        for (int id = 1; id <= s.object_count; ++id)
++            if (om->GetObject(id)) om->SetLifetime(id, s.object_lifetime(static_cast<uint32_t>(id)));
+     }
+-    if (!o.omits(CK_PARAMS)) {   // C4 parameter values, into their own buffers (no SetValue: it would copy into every destination)
++    {   // C3, C4 all of the scripts and the frame record (again at E)
+         // A Calculator's node stack was parsed from the expression its string local holds now: where the restore
+         // writes another expression there, the node stack is parsed again from it (below).
+         std::vector<std::pair<CKBehavior *, std::string>> calculators;
+@@ -2478,19 +2401,7 @@ bool BtsCkAccess::restore_ck(CKContext *ctx, const ck_state &s, const ck_options
+             const char *e = static_cast<const char *>(b->GetLocalParameterReadDataPtr(0));
+             calculators.emplace_back(b, e ? e : "");
+         }
+-        reader r{s.parts[CK_PARAMS]};
+-        while (!r.bad && r.at < r.b.size()) {
+-            const uint32_t id = r.get<uint32_t>();
+-            auto *p = static_cast<CKParameter *>(ctx->GetObject(id));
+-            uint32_t len = 0;
+-            const uint8_t *value = r.get_bytes(len);
+-            if (!p) {
+-                error = "the parameter " + std::to_string(id) + " of the state is gone";
+-                return false;
+-            }
+-            write_param(p, value, len);
+-        }
+-        if (!r.done()) return fail("parameters");
++        if (const auto wrong = scripts.put_back(s.scripts)) return error = "the scripts: " + *wrong, false;
+         for (auto &[b, was] : calculators) {
+             const char *e = static_cast<const char *>(b->GetLocalParameterReadDataPtr(0));
+             if ((e ? e : "") == was) continue;
+@@ -2861,7 +2772,8 @@ bool BtsCkAccess::restore_ck(CKContext *ctx, const ck_state &s, const ck_options
+     return true;
+ }
+ 
+-bool BtsCkAccess::restore_final(CKContext *ctx, const ck_state &s, const ck_options &o, std::string &error) {
++bool BtsCkAccess::restore_final(CKContext *ctx, const ck_state &s, const ck_options &o, std::string &error,
++                                reck2::own::EngineSnapshots &scripts) {
+     codec_reset(ctx);
+     auto fail = [&](const char *part) {
+         error = std::string("the stored part ") + part + " does not read back";
+@@ -2998,56 +2910,11 @@ bool BtsCkAccess::restore_final(CKContext *ctx, const ck_state &s, const ck_opti
+         }
+         if (!r.done()) return fail("render_lists");
+     }
+-    if (!o.omits(CK_BEHMANAGER)) {
+-        reader r{s.parts[CK_BEHMANAGER]};
+-        CKBehaviorManager *bm = ctx->GetBehaviorManager();
+-        for (XObjectPointerArray *a : {&bm->m_BeObjects, &bm->m_Behaviors}) {
+-            const int n = r.get<int>();
+-            a->Resize(0);
+-            for (int k = 0; k < n; ++k) {
+-                CKObject *o = ctx->GetObject(r.get<uint32_t>());
+-                if (!o) return fail("behaviour_manager");
+-                a->PushBack(o);
+-            }
+-        }
+-        bm->m_BeObjectNextFrame.Clear();
+-        const int next = r.get<int>();
+-        for (int k = 0; k < next; ++k) {
+-            const uint32_t key = r.get<uint32_t>();
+-            const int v = r.get<int>();
+-            bm->m_BeObjectNextFrame.Insert(key, v, TRUE);
+-        }
+-        if (!r.done()) return fail("behaviour_manager");
+-    }
+-    if (!o.omits(CK_BEHAVIOURS)) {   // behaviour flags again: a call of phases T to P may have set or cleared one
+-        reader r{s.parts[CK_BEHAVIOURS]};
+-        const int n = r.get<int>();
+-        for (int i = 0; i < n && !r.bad; ++i) {
+-            auto *b = static_cast<CKBehavior *>(ctx->GetObject(r.get<uint32_t>()));
+-            const CKDWORD flags = r.get<CKDWORD>();
+-            r.get<float>();
+-            if (b) b->m_Flags = flags;
+-            // IO flags again: a handler of phase P may have activated an output (a contact block's data, cleared)
+-            const int ins = r.get<int>();
+-            for (int k = 0; k < ins; ++k) {
+-                const CKDWORD f = r.get<CKDWORD>();
+-                if (b && k < b->m_InputArray.Size()) b->m_InputArray[k]->m_ObjectFlags = f;
+-            }
+-            const int outs = r.get<int>();
+-            for (int k = 0; k < outs; ++k) {
+-                const CKDWORD f = r.get<CKDWORD>();
+-                if (b && k < b->m_OutputArray.Size()) b->m_OutputArray[k]->m_ObjectFlags = f;
+-            }
+-            const int delayed = r.get<int>();
+-            if (delayed > 0) r.at += delayed * sizeof(uint32_t);
+-        }
+-        if (!r.done()) return fail("behaviours");
+-    }
+     {   // the allocator and the object flags
+         CKObjectManager *om = ctx->m_ObjectManager;
+         if (om->m_ObjectCount > s.object_count)
+             for (int id = s.object_count + 1; id <= om->m_ObjectCount; ++id)
+-                if (om->m_Objects[id]) {
++                if (om->GetObject(id)) {
+                     error = "an object above the state's last id is still alive";
+                     return false;
+                 }
+@@ -3057,7 +2924,7 @@ bool BtsCkAccess::restore_final(CKContext *ctx, const ck_state &s, const ck_opti
+         }
+         om->m_ObjectCount = s.object_count;
+         for (int id = 1; id <= s.object_count; ++id)
+-            if (CKObject *o = om->m_Objects[id]) o->m_ObjectFlags = static_cast<CKDWORD>(s.object_entry(id));
++            if (CKObject *o = om->GetObject(id)) put_flags(o, static_cast<CKDWORD>(s.object_entry(id)));
+         reader r{s.parts[CK_ALLOCATOR]};
+         const int free_count = r.get<int>();
+         om->m_FreeObjectIDs.Resize(0);
+@@ -3076,18 +2943,23 @@ bool BtsCkAccess::restore_final(CKContext *ctx, const ck_state &s, const ck_opti
+         get_list(om->m_DynamicObjects, s.base->dynamic);
+         if (!r.done()) return fail("allocator");
+     }
++    ctx->SetRandomSeed(reader{s.parts[CK_TIME]}.get<CKDWORD>());
++    // The scripts and the frame record again: the blocks called since may have opened a port, written a value or asked
++    // for an object's next frame. No call into the engine follows.
++    if (const auto wrong = scripts.put_back(s.scripts)) return error = "the scripts: " + *wrong, false;
+     return true;
+ }
+ 
+-std::string BtsCkAccess::differing_parts(const ck_state &a, const ck_state &b) {
+-    std::string out;
++std::string BtsCkAccess::differing_parts(const ck_state &a, const ck_state &b, const reck2::own::EngineSnapshots &scripts) {
++    std::string out = scripts.compare(a.scripts, b.scripts) ? "scripts" : "";
+     for (int p = 0; p < CK_PART_COUNT; ++p)
+         if (ck_part_compared(p) && a.parts[p] != b.parts[p]) out += std::string(out.empty() ? "" : ", ") + ck_part_name(p);
+     return out;
+ }
+ 
+ namespace {
+-std::string compare_parts(const ck_state &a, const ck_state &b, const ck_options &o);
++std::string compare_parts(const ck_state &a, const ck_state &b, const ck_options &o,
++                          const reck2::own::EngineSnapshots &scripts);
+ }
+ 
+ // The first difference named (compare_parts), with the bytes around it in both states (16 from the first differing
+@@ -3109,8 +2981,8 @@ bool BtsCkAccess::unborn(CKContext *ctx, const ck_state &s, std::vector<uint32_t
+     }
+     for (int id = 1; id <= s.object_count; ++id) {
+         const uint64_t was = s.object_entry(static_cast<uint32_t>(id));
+-        CKObject *now = id <= om->m_ObjectCount ? om->m_Objects[id] : nullptr;
+-        if (!was || (now && same_object(was, entry_of(now)))) continue;
++        CKObject *now = id <= om->m_ObjectCount ? om->GetObject(id) : nullptr;
++        if (!was || s.has(ctx, now)) continue;
+         const CK_CLASSID c = class_of(was);
+         if (!(c == CKCID_2DENTITY || (c == CKCID_MATERIAL && !shadow_materials.count(static_cast<uint32_t>(id)))))
+             continue;   // a class not made here: the check's to judge
+@@ -3127,39 +2999,30 @@ bool BtsCkAccess::make_unborn(CKContext *ctx, const ck_state &s, const std::vect
+     // every object made here gets an id past the state's last one first, then moves to its own
+     if (om->m_AllocatedObjectCount <= s.object_count + 1 + static_cast<int>(ids.size())) {
+         const int grown = s.object_count + 4096 + static_cast<int>(ids.size());
+-        auto **table = new CKObject *[grown];
+-        std::memset(table, 0, sizeof(CKObject *) * static_cast<size_t>(grown));
+-        if (om->m_Objects) {
+-            std::memcpy(table, om->m_Objects, sizeof(CKObject *) * static_cast<size_t>(om->m_AllocatedObjectCount));
+-            delete[] om->m_Objects;
+-        }
+-        om->m_Objects = table;
+-        om->m_AllocatedObjectCount = grown;
++        om->ReserveSlots(grown);
+     }
+     if (om->m_ObjectCount < s.object_count) om->m_ObjectCount = s.object_count;
+     om->m_FreeObjectIDs.Resize(0);
+     {   // the objects sitting at their ids go first (their array cells cleared, as before any destruction)
+         ck_plan gone;
+         for (uint32_t id : ids)
+-            if (static_cast<int>(id) <= om->m_ObjectCount && om->m_Objects[id]) gone.born.push_back(id);
++            if (static_cast<int>(id) <= om->m_ObjectCount && om->GetObject(id)) gone.born.push_back(id);
+         if (!gone.born.empty()) {
+             clear_born_cells(ctx, gone);
+             destroy_born(ctx, gone);
+             om->m_FreeObjectIDs.Resize(0);
+         }
+     }
+-    std::unordered_map<uint32_t, std::string> names(s.names.begin(), s.names.end());
+     std::unordered_set<uint32_t> made(ids.begin(), ids.end());
+     for (uint32_t id : ids) {
+         const uint64_t was = s.object_entry(id);
+         const bool dynamic = (static_cast<CKDWORD>(was) & CK_OBJECT_DYNAMIC) != 0;
+-        const std::string &name = names[id];
++        const std::string &name = s.object_name(id);
+         CKObject *o = ctx->CreateObject(class_of(was), name.empty() ? nullptr : const_cast<CKSTRING>(name.c_str()),
+                                         dynamic ? CK_OBJECTCREATION_DYNAMIC : CK_OBJECTCREATION_NONAMECHECK);
+-        if (!o || om->m_Objects[id]) return error = "an object of the state could not be made", false;
++        if (!o || om->GetObject(id)) return error = "an object of the state could not be made", false;
+         const CK_ID fresh = o->GetID();
+-        om->m_Objects[fresh] = nullptr;
+-        om->m_Objects[id] = o;
++        om->MoveSlot(fresh, id);
+         o->m_ID = id;
+         // the lists that name it by id (the steps before the allocator's final write walk them)
+         for (int c = 0; c < om->m_ClassLists.Size(); ++c)
+@@ -3279,8 +3142,9 @@ bool BtsCkAccess::revive(CKContext *ctx, ck_state &s, std::string &error) {
+     return true;
+ }
+ 
+-std::string BtsCkAccess::compare(const ck_state &a, const ck_state &b, const ck_options &o) {
+-    std::string named = compare_parts(a, b, o);
++std::string BtsCkAccess::compare(const ck_state &a, const ck_state &b, const reck2::own::EngineSnapshots &scripts,
++                                 const ck_options &o) {
++    std::string named = compare_parts(a, b, o, scripts);
+     if (named.empty()) return named;
+     for (int p = 0; p < CK_PART_COUNT; ++p) {
+         if (!ck_part_compared(p) || o.omits(p) || a.parts[p] == b.parts[p]) continue;
+@@ -3299,38 +3163,13 @@ std::string BtsCkAccess::compare(const ck_state &a, const ck_state &b, const ck_
+ }
+ 
+ namespace {
+-std::string compare_parts(const ck_state &a, const ck_state &b, const ck_options &o) {
++std::string compare_parts(const ck_state &a, const ck_state &b, const ck_options &o,
++                          const reck2::own::EngineSnapshots &scripts) {
++    if (const auto d = scripts.compare(a.scripts, b.scripts)) return "the scripts: " + *d;
+     for (int p = 0; p < CK_PART_COUNT; ++p) {
+         if (!ck_part_compared(p) || o.omits(p) || a.parts[p] == b.parts[p]) continue;
+         size_t at = 0;
+         while (at < a.parts[p].size() && at < b.parts[p].size() && a.parts[p][at] == b.parts[p][at]) ++at;
+-        if (p == CK_BEHAVIOURS) {   // name the behaviour and the field
+-            reader x{a.parts[p]}, y{b.parts[p]};
+-            const int n = x.get<int>();
+-            y.get<int>();
+-            for (int i = 0; i < n && !x.bad && !y.bad; ++i) {
+-                const size_t start = x.at;
+-                const uint32_t id = x.get<uint32_t>();
+-                y.get<uint32_t>();
+-                const char *field = nullptr;
+-                if (x.get<CKDWORD>() != y.get<CKDWORD>()) field = "flags";
+-                if (x.get<float>() != y.get<float>() && !field) field = "last execution time";
+-                for (int io = 0; io < 2; ++io) {
+-                    const int m = x.get<int>();
+-                    if (m != y.get<int>() && !field) field = "IO count";
+-                    for (int k = 0; k < m; ++k)
+-                        if (x.get<CKDWORD>() != y.get<CKDWORD>() && !field) field = io ? "output flags" : "input flags";
+-                }
+-                const int d = x.get<int>();
+-                if (d != y.get<int>() && !field) field = "delayed links";
+-                for (int k = 0; k < d; ++k)
+-                    if (x.get<uint32_t>() != y.get<uint32_t>() && !field) field = "delayed links";
+-                if (field || x.at > at) {
+-                    (void)start;
+-                    return std::string("behaviours: id ") + std::to_string(id) + " " + (field ? field : "?");
+-                }
+-            }
+-        }
+         if (p == CK_ARRAYS) {   // name the array
+             reader x{a.parts[p]}, y{b.parts[p]};
+             const int n = x.get<int>();
+@@ -3348,9 +3187,7 @@ std::string compare_parts(const ck_state &a, const ck_state &b, const ck_options
+                         for (int c = 0; c < cols; ++c) {
+                             uint32_t len = 0;
+                             if (types[c] == CKARRAYTYPE_STRING) z->get<uint8_t>(), z->get_bytes(len);
+-                            else if (types[c] == CKARRAYTYPE_PARAMETER) {
+-                                if (z->get<uint32_t>()) z->get_bytes(len);
+-                            } else z->get<uint32_t>();
++                            else z->get<uint32_t>();
+                         }
+                 if (x.at > at || id != id_b)
+                     return "arrays: id " + std::to_string(id) + " rows " + std::to_string(rows) + " / " +
+@@ -3410,15 +3247,6 @@ std::string compare_parts(const ck_state &a, const ck_state &b, const ck_options
+             }
+             return std::string(ck_part_name(p)) + ": the list of records differing from the first state";
+         }
+-        if (p == CK_PARAMS) {   // name the parameter
+-            reader x{a.parts[p]};
+-            while (!x.bad && x.at < x.b.size()) {
+-                const uint32_t id = x.get<uint32_t>();
+-                uint32_t len = 0;
+-                x.get_bytes(len);
+-                if (x.at > at) return std::string("parameters: id ") + std::to_string(id);
+-            }
+-        }
+         if (p == CK_ENTITIES) {   // name the entity and the field
+             reader x{a.parts[p]};
+             const int n = x.get<int>();
+diff --git a/engine/host/studio_ck_state.h b/engine/host/studio_ck_state.h
+--- a/engine/host/studio_ck_state.h
++++ b/engine/host/studio_ck_state.h
+@@ -14,6 +14,8 @@
+ #include <unordered_set>
+ #include <vector>
+ 
++#include "reck2/own/engine_snapshot.hpp"
++
+ class CKContext;
+ class CKObject;
+ class CKMessage;
+@@ -27,18 +29,15 @@ namespace bts_ss {
+ 
+ using bytes = std::vector<uint8_t>;
+ 
+-// The parts, in the order a capture writes them. The names are what size reports and a failed verify print.
++// The parts, in the order a capture writes them. Behaviours, links, plain parameter values and the behaviour manager's
++// lists are none of them: reCK2 keeps those itself (ck_state::scripts). The names are what size reports and a failed verify print.
+ enum ck_part : int {
+-    CK_TIME,        // CK time manager (deterministic fields)
++    CK_TIME,        // CK time manager (deterministic fields), the context's random sequence
+     CK_TT_TIME,     // the TT_Toolbox chronometer
+-    CK_BEHAVIOURS,  // behaviour flags, IO flags, each graph's delayed-link list
+-    CK_LINKS,       // link delays and old flags
+-    CK_PARAMS,      // parameter values (plain bytes)
+     CK_BEOBJECTS,   // waiting flag, priority, last execution time, last-frame messages
+     CK_MESSAGES,    // message manager: wait lists, messages received this frame, last-frame objects
+-    CK_BEHMANAGER,  // behaviour manager: object order, next-frame table, executed list
+     CK_SCENES,      // scene descriptor flags
+-    CK_ARRAYS,      // data arrays: rows and cells (parameter cells by id with their value)
++    CK_ARRAYS,      // data arrays: rows and cells (parameter cells by id)
+     CK_ENTITIES,    // 3D entities: parent, children order, matrices, flags, boxes
+     CK_RENDER,      // render manager: moved entities, last frame's entities
+     CK_2D,          // 2D entities: rects, flags, parent, children order, material, z order
+@@ -96,6 +95,8 @@ struct ck_options {
+ // The first state's object table and lists, shared by every later state of the engine (states store differences).
+ struct ck_baseline {
+     std::vector<uint64_t> objects;                 // by id: fingerprint << 32 | object flags; 0: no object
++    std::vector<uint64_t> lifetimes;               // by id: the one CKObjectHandle names (CKObjectManager)
++    std::vector<std::string> names;                // by id
+     std::unordered_map<uint32_t, bytes> picture;   // by id: the picture record of every material, light, camera,
+                                                    // texture, scene and mesh at the first state
+     std::vector<std::vector<uint32_t>> class_lists;
+@@ -107,11 +108,15 @@ struct ck_state {
+     int32_t object_count = 0;                       // the allocator's last id
+     std::vector<std::pair<uint32_t, uint64_t>> object_diff;   // ids whose entry differs from the baseline's
+     bytes parts[CK_PART_COUNT];
++    std::vector<std::pair<uint32_t, uint64_t>> lifetime_diff;   // the same for the lifetimes. Not compared: what a run
++                                                                // makes again after a restore has new ones
++    reck2::own::EngineSnapshot scripts;
+     std::vector<CKMessage *> messages;              // held (AddRef) for the restore, in the order the parts name them
+     std::vector<bmmo::sim::null_sound_source> sources;   // the wave sounds' null sources, in the sound part's order
+     std::vector<bmmo::sim::null_sound_minion> minions;   // the sound minions (sources named again at the restore)
+     std::string unrestorable;                       // why no restore can be exact to this state ("": it can)
+-    // The names of the state's objects the first state did not have (a restore forward makes them by class and name).
++    // The names of the state's objects the first state did not have (a restore forward makes them by class and name; an
++    // object made again is known by them), in id order.
+     std::vector<std::pair<uint32_t, std::string>> names;
+     // The identity of every scene object's initial conditions (the chunks TT Save IC and Set IC write and Restore IC
+     // reads): per scene and object, the chunk's address and size, hashed in id order. Checked at a restore, not
+@@ -123,6 +128,11 @@ struct ck_state {
+     ck_state &operator=(const ck_state &) = delete;
+     ~ck_state();
+     uint64_t object_entry(uint32_t id) const;      // the entry of id at this state
++    uint64_t object_lifetime(uint32_t id) const;
++    const std::string &object_name(uint32_t id) const;
++    // Whether `now` is the object the state has at its id: the very same, or one of its class (with a parameter's type,
++    // a behaviour's prototype) and name made again there since. The number alone says nothing: it is given out again.
++    bool has(CKContext *ctx, CKObject *now) const;
+     size_t size() const;
+ };
+ 
+@@ -163,7 +173,8 @@ struct ck_witness {
+ class BtsCkAccess {
+ public:
+     // Reads every part. base: the engine's baseline, made from this capture when null.
+-    static void capture(CKContext *ctx, bts_ss::ck_state &out, std::shared_ptr<const bts_ss::ck_baseline> &base);
++    static void capture(CKContext *ctx, bts_ss::ck_state &out, std::shared_ptr<const bts_ss::ck_baseline> &base,
++                        reck2::own::EngineSnapshots &scripts);
+     static uint32_t message_recipient(CKMessage *m);
+     // The live members of a state read from a file (its messages, sound sources and minions), made from its parts.
+     static bool revive(CKContext *ctx, bts_ss::ck_state &s, std::string &error);
+@@ -187,7 +198,7 @@ public:
+     // attribute lists differ from the world's once the objects born since are left out; touches nothing. `ahead`: the
+     // state is later than the world (a restore forward), so an object of the state missing now has not been made yet.
+     static bool check(CKContext *ctx, const bts_ss::ck_state &s, bts_ss::ck_plan &plan, std::string &why,
+-                      bool ahead = false);
++                      reck2::own::EngineSnapshots &scripts, bool ahead = false);
+     // T0: data-array cells pointing at a born parameter set to 0, so nothing reads a destroyed object.
+     static void clear_born_cells(CKContext *ctx, const bts_ss::ck_plan &plan);
+     // T1: every TT Simple Shadow whose struct is not the state's reset (its material and struct go).
+@@ -198,17 +209,18 @@ public:
+     // behaviours, links, parameters, BeObjects and messages, TT Extra, hierarchy, input).
+     // `parsed` (optional) counts the Calculators whose expression the restore changed and parsed again.
+     static bool restore_ck(CKContext *ctx, const bts_ss::ck_state &s, const bts_ss::ck_options &o, std::string &error,
+-                           int *parsed = nullptr);
++                           reck2::own::EngineSnapshots &scripts, int *parsed = nullptr);
+     // E: the final raw write that no API call follows (entities, render and behaviour manager lists, behaviour flags,
+     // object flags, the allocator).
+     static bool restore_final(CKContext *ctx, const bts_ss::ck_state &s, const bts_ss::ck_options &o,
+-                              std::string &error);
++                              std::string &error, reck2::own::EngineSnapshots &scripts);
+     // The first compared part in which two states differ, with the first differing byte offset; empty when equal.
+     // Parts the options omit are left out.
+     static std::string compare(const bts_ss::ck_state &a, const bts_ss::ck_state &b,
+-                               const bts_ss::ck_options &o = {});
++                               const reck2::own::EngineSnapshots &scripts, const bts_ss::ck_options &o = {});
+     // Every part in which two states differ, by name ("a, b, c"); empty when equal.
+-    static std::string differing_parts(const bts_ss::ck_state &a, const bts_ss::ck_state &b);
++    static std::string differing_parts(const bts_ss::ck_state &a, const bts_ss::ck_state &b,
++                                       const reck2::own::EngineSnapshots &scripts);
+ 
+     // The render build, around every Render() (render/studio_render.cpp). A draw keeps the transparent objects it sees
+     // in a list that outlives it and stamps each with the render context's draw count; the next draw keeps the listed
+diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
+--- a/engine/host/studio_host.cpp
++++ b/engine/host/studio_host.cpp
+@@ -302,6 +302,8 @@ public:
+         next.PerBehavior = script_profile_.PerBehavior;
+         return std::exchange(script_profile_, next);
+     }
++    // With --script-profile runs: how often every behaviour ran since then. A restore puts the state's counts back.
++    const auto &runs() const { return script_profile_.Runs; }
+ #ifndef BTS_NO_SNAPSHOTS
+     bts_ss::engine_states *states() { return ss_.get(); }
+ #endif
+@@ -1328,6 +1330,11 @@ void Host::save_host(std::vector<uint8_t> &out) const {
+     uint64_t level_hash = 1469598103934665603ull;
+     fnv(level_hash, level_.data(), level_.size());
+     w.put(static_cast<uint64_t>(level_.size())), w.put(level_hash);
++    w.put(static_cast<uint32_t>(script_profile_.Runs.size()));
++    for (const auto &[behavior, n] : script_profile_.Runs) {
++        w.put(behavior.first), w.put(n), w.put(static_cast<uint32_t>(behavior.second.size()));
++        out.insert(out.end(), behavior.second.begin(), behavior.second.end());
++    }
+ }
+ 
+ bool Host::load_host(const std::vector<uint8_t> &in, std::string &error) {
+@@ -1352,6 +1359,15 @@ bool Host::load_host(const std::vector<uint8_t> &in, std::string &error) {
+     const uint64_t level_size = r.get<uint64_t>(), level_hash = r.get<uint64_t>();
+     uint64_t now_hash = 1469598103934665603ull;
+     fnv(now_hash, level_.data(), level_.size());
++    script_profile_.Runs.clear();
++    for (uint32_t left = r.get<uint32_t>(); left && !r.bad; --left) {
++        const CK_ID id = r.get<CK_ID>();
++        const uint64_t n = r.get<uint64_t>();
++        const uint32_t size = r.get<uint32_t>();
++        if (r.at + size > in.size()) r.bad = true;
++        else script_profile_.Runs.emplace(std::pair(id, std::string(in.begin() + r.at, in.begin() + r.at + size)), n);
++        r.at += size;
++    }
+     if (r.bad || r.at != in.size()) error = "the host's part does not read back";
+     else if (level_size != level_.size() || level_hash != now_hash) error = "the level blob differs from the state's";
+     if (!error.empty()) return false;
+@@ -1702,9 +1718,9 @@ bool write_states_report(const std::filesystem::path &out, Host &host, const std
+     std::snprintf(line, sizeof(line),
+                   "],\n \"total_bytes\": %zu,\n \"capture_ms_mean\": %.3f,\n \"capture_ms_max\": %.3f,\n"
+                   " \"run_seconds\": %.3f,\n \"last_state\": {\"frame\": %lld, \"bytes\": %zu, \"host\": %zu,"
+-                  " \"blob\": %zu, \"physics\": %zu, \"ck\": %zu, \"ck_parts\": {",
++                  " \"blob\": %zu, \"physics\": %zu, \"ck\": %zu, \"scripts\": %zu, \"ck_parts\": {",
+                   ss.total_bytes(), capture_ms.empty() ? 0.0 : sum / capture_ms.size(), top, run_seconds,
+-                  static_cast<long long>(c.frame), c.total, c.host, c.blob, c.physics, c.ck);
++                  static_cast<long long>(c.frame), c.total, c.host, c.blob, c.physics, c.ck, c.scripts);
+     json += line;
+     for (int p = 0; p < bts_ss::CK_PART_COUNT; ++p)
+         json += std::string(p ? ", " : "") + "\"" + bts_ss::ck_part_name(p) + "\": " + std::to_string(c.ck_parts[p]);
+@@ -1919,8 +1935,9 @@ bool picture_sink(int64_t frame, int width, int height, const std::vector<unsign
+ // OUT/ss_gate.json holds one entry per restore.
+ int snapshot_gate(const studio_host_args &a, const std::filesystem::path &out, Host &host,
+                    const std::vector<bts_input_frame> &frames, const std::vector<bts_trace_record> &straight,
+-                   const bts_msg_done &straight_done, const run_result &straight_run) {
++                   const bts_msg_done &straight_done, const run_result &straight_run, const CKScriptProfile &straight_profile) {
+     bts_ss::engine_states &ss = *host.states();
++    const std::vector<uint8_t> straight_level = host.level_blob();
+     const std::vector<uint8_t> straight_events = host.events();
+     const std::vector<int64_t> states = ss.frames();
+     std::vector<size_t> pick;
+@@ -2028,6 +2045,8 @@ int snapshot_gate(const studio_host_args &a, const std::filesystem::path &out, H
+             else if (rr.tail_frames != straight_run.tail_frames) end_diff = "SR tail frames";
+             else if (std::memcmp(&rr.sr_at_finish, &straight_run.sr_at_finish, sizeof(double))) end_diff = "SR at finish";
+             else if (host.events() != straight_events) end_diff = "events";
++            else if (host.level_blob() != straight_level) end_diff = "level blob";
++            else if (host.runs() != straight_profile.Runs) end_diff = "how often a behaviour ran";
+             if (!rr.error.empty() && end_diff.empty()) end_diff = "error: " + rr.error;
+             if (first_bad >= 0 || !end_diff.empty()) outcome = "differs";
+         }
+@@ -2543,12 +2562,13 @@ int run_batch(const studio_host_args &a) {
+     log_scripts(host, kernels_at_load, check);
+     if (const PhysicsHullStore *h = host.hull_store())
+         log("--hull-store: %d hulls taken, %d kept, %d files not usable", h->m_Taken, h->m_Kept, h->m_Refused);
+-    if (a.script_profile == "runs") write_runs(out / "runs.tsv", level_load, host.take_script_profile());
++    const CKScriptProfile frames_profile = host.take_script_profile();
++    if (a.script_profile == "runs") write_runs(out / "runs.tsv", level_load, frames_profile);
+     else if (!a.script_profile.empty()) {
+         std::string json = "{\n";
+         append_script_times(json, "hidden_ticks", level_load);
+         json += ",\n";
+-        append_script_times(json, "frames", host.take_script_profile());
++        append_script_times(json, "frames", frames_profile);
+         json += ",\n \"clock_read_ns\": " + std::to_string(clock_read_ms() * 1e6) + "\n}\n";
+         write_file(out / "script_profile.json", json.data(), json.size());
+     }
+@@ -2653,6 +2673,7 @@ int run_batch(const studio_host_args &a) {
+         }
+         secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count();
+         ok &= write_file(out / "ss_edit.json", edit_json.data(), edit_json.size());
++        if (a.script_profile == "runs") write_runs(out / "runs.tsv", level_load, host.take_script_profile());
+     }
+ #endif
+     // A failed continuation writes no edited outputs: nothing may pass for the edited run's.
+@@ -2685,7 +2706,7 @@ int run_batch(const studio_host_args &a) {
+                 ok &= write_file(out / ("ss_dump_" + std::to_string(a.ss_dump) + "_names.txt"), names.data(), names.size());
+             }
+         }
+-        if (a.ss_gate) ok &= snapshot_gate(a, out, host, frames, records, straight_done, r) == 0;
++        if (a.ss_gate) ok &= snapshot_gate(a, out, host, frames, records, straight_done, r, frames_profile) == 0;
+         if (!a.ss_export.empty()) {
+             std::string e;
+             if (!host.states()->export_states(a.ss_export, e)) log("--ss-export: %s", e.c_str()), ok = false;
+@@ -2831,7 +2852,8 @@ int run_ipc(const studio_host_args &a) {
+     shared_block shm;
+     const bool shm_ok = shm.open(a.shm, error);
+     ipc_snapshots ss;
+-    ss.capable = kHasSnapshots && !use_2002(a);
++    // Not yet: over the pipe a state goes to a file, and reCK2's half has no written form.
++    ss.capable = false;
+     bts_msg_hello hello{};
+     hello.proto_version = BTS_PROTO_VERSION;
+     hello.engine_flags = (use_2002(a) ? BTS_ENGINE_PHYS2002 : BTS_ENGINE_X87_SOFT) | (ss.capable ? BTS_ENGINE_SNAPSHOTS : 0u);
+@@ -3226,6 +3248,8 @@ int studio_host_main(const studio_host_args &args) {
+     else if (!bad_test.empty()) log("--ss-test: %s", bad_test.c_str());
+     else if (!bad_render.empty()) log("--ss-keep-render: %s is not groups, vertices or textures", bad_render.c_str());
+     else if (ss_asked && !kHasSnapshots) log("--snapshots: this build keeps no snapshots");
++    else if (!host.ss_cold_import.empty() || !host.ss_export.empty() || !host.ss_census.empty())
++        log("--ss-export, --ss-cold-import and --ss-census: a state of this player has no written form yet");
+     else if (ss_batch_only && !host.batch) log("--snapshots and --ss-* are batch options (IPC mode takes --ss-test alone)");
+     else if (ss_asked && host.batch && !(host.snapshot_ms > 0)) log("the snapshot options need --snapshots MS (MS > 0)");
+     else if (host.ss_pictures && !host.ss_gate) log("--ss-pictures is an option of --ss-gate");
+diff --git a/engine/host/studio_host.h b/engine/host/studio_host.h
+--- a/engine/host/studio_host.h
++++ b/engine/host/studio_host.h
+@@ -38,7 +38,8 @@
+ //   --ss-test LIST        test only, ";"-separated: globals@F=K/T (before frame F the gravity times K and the time
+ //                         factor T, T < 0 kept), omit-globals (restores leave out the physics globals), tamper (the
+ //                         first restore first checks the state with each of five stored fields altered: each must be
+-//                         refused and the world must not change), omit-surfaces (restores leave the named collision
++//                         refused and the world must not change), reuse (before the
++//                         first restore: a state is refused when an object's number is another's since), omit-surfaces (restores leave the named collision
+ //                         surfaces as they are and do not compare them), lose (every restore fails after its apply,
+ //                         so the engine is lost). Also accepted in IPC mode, without --snapshots
+ //   --ss-edit RAW         after the run, the edited continuation: restore the newest state at or before the first
+@@ -84,7 +85,9 @@
+ //   --hull-store DIR      keep the level's collision hulls in DIR (made if missing), so the next load of the level reads
+ //                         them instead of computing them (PhysicsHullStore.h). It changes no result; engines may share
+ //                         DIR, and it can be emptied whenever none runs
+-// This player keeps no snapshots yet (BTS_NO_SNAPSHOTS): it refuses a run with one of the options for them.
++// A snapshot of this player is reCK2's snapshot of the scripts beside the Studio's parts of the world. It has no written
++// form yet: --ss-export, --ss-cold-import and --ss-census are refused, and in IPC mode the player keeps no snapshots.
++// With --script-profile runs a restore puts the counts back too, and --ss-gate compares them.
+ // Every other argument is SimTool's (--boot-ticks, --tas-offset, --tas-reset-frame, ...), parsed by SimTool's own
+ // parse() in sim_tool.cpp (engine/patches/common/0001-studio-host-entry.diff), so the defaults are --tas's.
+ 
+diff --git a/engine/host/studio_snapshot.cpp b/engine/host/studio_snapshot.cpp
+--- a/engine/host/studio_snapshot.cpp
++++ b/engine/host/studio_snapshot.cpp
+@@ -237,7 +237,8 @@ template <class T> bool same_pod(const T &a, const T &b) { return std::memcmp(&a
+ // One item of a test-switch list: globals@F=K/T, omit-globals or tamper. False when malformed.
+ bool parse_test_item(const std::string &item, int64_t &frame, double &scale, double &factor, std::string &kind) {
+     kind.clear();
+-    if (item == "omit-globals" || item == "tamper" || item == "omit-surfaces" || item == "lose") {
++    if (item == "omit-globals" || item == "tamper" || item == "omit-surfaces" || item == "lose" ||
++        item == "reuse") {
+         kind = item;
+         return true;
+     }
+@@ -276,7 +277,7 @@ bool test_spec_ok(const std::string &spec, std::string &why) {
+         double k, t;
+         std::string kind;
+         if (!parse_test_item(item, f, k, t, kind)) {
+-            why = "\"" + item + "\" is not globals@FRAME=GRAVITY_SCALE/TIME_FACTOR, omit-globals, tamper, omit-surfaces or lose";
++            why = "\"" + item + "\" is not globals@FRAME=GRAVITY_SCALE/TIME_FACTOR, omit-globals, tamper, reuse, omit-surfaces or lose";
+             return false;
+         }
+     }
+@@ -286,7 +287,7 @@ bool test_spec_ok(const std::string &spec, std::string &why) {
+ engine_states::engine_states(const config &c, bmmo::sim::headless_engine &engine, CKIpionManager *physics,
+                              uint32_t *rand_state, host_half host)
+     : config_(c), engine_(engine), ctx_(engine.context()), phys_(physics), rand_state_(rand_state),
+-      host_(std::move(host)), births_(new std::vector<birth>), next_mark_(c.interval_ms) {
++      host_(std::move(host)), scripts_(*engine.context()), births_(new std::vector<birth>), next_mark_(c.interval_ms) {
+     for (const std::string &item : split_items(c.test)) {
+         globals_change g{};
+         std::string kind;
+@@ -294,6 +295,7 @@ engine_states::engine_states(const config &c, bmmo::sim::headless_engine &engine
+         if (kind == "globals") globals_changes_.push_back(g);
+         omit_globals_ |= kind == "omit-globals";
+         tamper_ |= kind == "tamper";
++        reuse_ |= kind == "reuse";
+         omit_surfaces_ |= kind == "omit-surfaces";
+         test_lose_ |= kind == "lose";
+     }
+@@ -346,21 +348,6 @@ void engine_states::start_birth_log() {
+ }
+ 
+ void engine_states::after_frame(int64_t f) {
+-    if (config_.witness && f >= 0 && !states_.empty()) {   // the gate's census of the initial-condition blocks
+-        CKBehaviorManager *bm = ctx_->GetBehaviorManager();
+-        for (int k = 0; k < bm->m_Behaviors.Size(); ++k) {
+-            auto *b = static_cast<CKBehavior *>(bm->m_Behaviors[k]);
+-            const char *proto = b && b->GetPrototypeName() ? b->GetPrototypeName() : nullptr;
+-            if (!proto) continue;
+-            for (const char *ic : kIcBlocks)
+-                if (!std::strcmp(proto, ic) && !ic_seen_.count(ic)) {
+-                    ic_seen_[ic] = f;
+-                    std::printf("snapshot census: the block %s (id %u) executed in frame %lld, after the first state\n",
+-                                proto, static_cast<unsigned>(b->GetID()), static_cast<long long>(f));
+-                    std::fflush(stdout);
+-                }
+-        }
+-    }
+     CKIpionManager *phys = phys_ ? phys_ : engine_.physics();
+     if (!phys) return;
+     const std::string text = bmmo::physics::drain_event_log(phys);
+@@ -447,7 +434,7 @@ bool engine_states::capture_now(int64_t frame, std::string &error) {
+                     was.blob.data(), was.blob.size(), s->blob.data(), s->blob.size(), false, 1);
+             else if (was.blob == s->blob)
+                 first_difference_ += "; physics blob equal";
+-            first_difference_ += "; CK parts differing: " + BtsCkAccess::differing_parts(was.ck, s->ck);
++            first_difference_ += "; CK parts differing: " + BtsCkAccess::differing_parts(was.ck, s->ck, scripts_);
+             if (was.host != s->host) first_difference_ += "; host members differ";
+             if (was.rand_state != s->rand_state) first_difference_ += "; rand differs";
+         }
+@@ -472,6 +459,7 @@ bool engine_states::capture_now(int64_t frame, std::string &error) {
+     last_.host = s->host.size();
+     last_.ck = s->ck.size();
+     for (int p = 0; p < CK_PART_COUNT; ++p) last_.ck_parts[p] = s->ck.parts[p].size();
++    last_.scripts = s->ck.scripts.bytes();
+     last_.blob = s->blob.size();
+     last_.physics = s->physics_size();
+     last_.total = last_.host + last_.ck + last_.blob + last_.physics;
+@@ -576,7 +564,7 @@ bool engine_states::capture(state &s, int64_t frame, std::string &error, bool ch
+     s.ticks = BtsHostAccess::ticks(engine_);
+     s.births = births_->size();
+     s.lifetimes = lifetime_;
+-    BtsCkAccess::capture(ctx_, s.ck, base_);
++    BtsCkAccess::capture(ctx_, s.ck, base_, scripts_);
+     // physics
+     s.handle_blocks = handle_blocks(ctx_);
+     s.forces.clear();
+@@ -701,7 +689,7 @@ std::string engine_states::compare(const state &a, const state &b, const ck_opti
+         return out;
+     }
+     if (a.ck.unrestorable != b.ck.unrestorable) return "unrestorable mark: " + a.ck.unrestorable + " / " + b.ck.unrestorable;
+-    const std::string ck = BtsCkAccess::compare(a.ck, b.ck, o);
++    const std::string ck = BtsCkAccess::compare(a.ck, b.ck, scripts_, o);
+     if (!ck.empty()) {
+         if (ck.find("parameters: id ") == 0) {   // the parameter's owner path
+             auto *pp = static_cast<CKParameter *>(ctx_->GetObject(static_cast<CK_ID>(std::strtoul(ck.c_str() + 15, nullptr, 10))));
+@@ -850,9 +838,9 @@ std::string engine_states::compare(const state &a, const state &b, const ck_opti
+     return "";
+ }
+ 
+-// Test (config::test "tamper"): the check of a state with one stored field altered at a time, each of the five
++// Test (config::test "tamper"): the check of a state with one stored field altered at a time, each of the four
+ // conditions the check refuses before anything changes although only the apply could see them before (the message
+-// type count, a behaviour's inputs, a 3D entity's parent made its own, its current mesh, its scene-graph node). Each
++// type count, a 3D entity's parent made its own, its current mesh, its scene-graph node). Each
+ // must be refused for its own reason, and a capture after them must equal one before (nothing changed).
+ void engine_states::tamper_check(const state &s) {
+     auto &ck = const_cast<ck_state &>(s.ck);   // altered and put back before this returns
+@@ -878,7 +866,6 @@ void engine_states::tamper_check(const state &s) {
+     };
+     const alteration alterations[] = {
+         {"message type count", CK_MESSAGES, [&](bytes &b) { return put(b, 0, get(b, 0) + 1); }, "message types"},
+-        {"behaviour inputs", CK_BEHAVIOURS, [&](bytes &b) { return put(b, 16, get(b, 16) + 1); }, "inputs or outputs"},
+         {"entity hierarchy", CK_ENTITIES, [&](bytes &b) { return put(b, 8, get(b, 4)); }, "hierarchy"},
+         {"current mesh", CK_ENTITIES, [&](bytes &b) { return put(b, mesh_at, 0xFFFFFFF0u); }, "current mesh"},
+         {"scene-graph node", CK_ENTITIES, [&](bytes &b) {
+@@ -900,7 +887,7 @@ void engine_states::tamper_check(const state &s) {
+         bool refused = false, altered = a.edit(ck.parts[a.part]);
+         if (altered) {
+             ck_plan plan;
+-            refused = !BtsCkAccess::check(ctx_, ck, plan, why, ahead);
++            refused = !BtsCkAccess::check(ctx_, ck, plan, why, scripts_, ahead);
+         }
+         ck.parts[a.part] = kept;
+         std::printf("snapshot test: tamper %s at state %lld: %s (%s)\n", a.what, static_cast<long long>(s.frame),
+@@ -916,6 +903,32 @@ void engine_states::tamper_check(const state &s) {
+     std::fflush(stdout);
+ }
+ 
++// Test (config::test "reuse"): a state with a dynamic group is refused when another group has the number since, and
++// taken when a group of that name was made there again. A number drawn from the random sequence is for the restore that
++// follows to take back; its own check sees it if it does not.
++void engine_states::reuse_check() {
++    const auto make = [&](const char *name) {
++        return ctx_->CreateObject(CKCID_GROUP, const_cast<CKSTRING>(name), CK_OBJECTCREATION_DYNAMIC);
++    };
++    CKObject *group = make("snapshot test, one");
++    const CK_ID id = group->GetID();
++    state with;
++    std::string e;
++    if (!capture(with, 0, e)) std::printf("snapshot test: reuse: the capture failed: %s\n", e.c_str());
++    for (const char *name : {"snapshot test, another", "snapshot test, one"}) {
++        ctx_->DestroyObject(group);
++        group = make(name);
++        ck_plan plan;
++        std::string why;
++        const bool taken = BtsCkAccess::check(ctx_, with.ck, plan, why, scripts_, false);
++        std::printf("snapshot test: reuse: number %s, \"%s\" there: %s (%s)\n", group->GetID() == id ? "given out again" : "NOT GIVEN OUT AGAIN",
++                    name, taken ? "taken" : "refused", why.c_str());
++    }
++    ctx_->DestroyObject(group);
++    ctx_->Random();
++    std::fflush(stdout);
++}
++
+ restore_info engine_states::restore(int64_t frame_max, int64_t drop_after_frame) {
+     restore_info out;
+     // Stale states go first, whatever the outcome: a refused or lost restore must not leave them to a later one.
+@@ -963,6 +976,10 @@ restore_info engine_states::restore_state(state &s, restore_info out) {
+         tamper_ = false;
+         tamper_check(s);
+     }
++    if (reuse_) {
++        reuse_ = false;
++        reuse_check();
++    }
+     // ---- check: nothing changes before every step is known to be possible
+     ck_plan plan;
+     // A state later than the world (a restore forward): its tick count is ahead of the engine's. The objects
+@@ -988,7 +1005,7 @@ restore_info engine_states::restore_state(state &s, restore_info out) {
+             if (!BtsCkAccess::make_unborn(ctx_, s.ck, unborn, out.reason)) return refuse();
+         }
+     }
+-    if (!BtsCkAccess::check(ctx_, s.ck, plan, out.reason, ahead)) return refuse();
++    if (!BtsCkAccess::check(ctx_, s.ck, plan, out.reason, scripts_, ahead)) return refuse();
+     bmmo::physics::physics_direct pd(phys_);
+     std::set<std::string> then(s.bodies.begin(), s.bodies.end()), now;
+     for (const auto &b : pd.list_bodies()) now.insert(b.name);
+@@ -1176,7 +1193,7 @@ restore_info engine_states::restore_state(state &s, restore_info out) {
+         ++out.surfaces_made;
+     }
+     BtsCkAccess::destroy_born(ctx_, plan);                             // T3
+-    if (!BtsCkAccess::restore_ck(ctx_, s.ck, config_.options, e, &out.calculators_parsed)) return lose(e);   // C1-C8
++    if (!BtsCkAccess::restore_ck(ctx_, s.ck, config_.options, e, scripts_, &out.calculators_parsed)) return lose(e);   // C1-C8
+     for (auto &[n, b] : revive) {                                      // P1
+         auto *ent = static_cast<CK3dEntity *>(
+             ctx_->GetObjectByNameAndParentClass(const_cast<CKSTRING>(n.c_str()), CKCID_3DENTITY, nullptr));
+@@ -1255,7 +1272,7 @@ restore_info engine_states::restore_state(state &s, restore_info out) {
+     next_mark_ = s.next_mark;
+     lifetime_ = s.lifetimes;
+     if (s.foreign) *births_ = s.birth_log;   // the engine's log is the restored world's from here on
+-    if (!BtsCkAccess::restore_final(ctx_, s.ck, config_.options, e)) return lose(e);   // E
++    if (!BtsCkAccess::restore_final(ctx_, s.ck, config_.options, e, scripts_)) return lose(e);   // E
+     if (!host_.load(s.host, e)) return lose(e);                       // H1
+     *rand_state_ = s.rand_state;                                       // H2
+     BtsHostAccess::ticks(engine_) = s.ticks;
+@@ -1272,7 +1289,7 @@ restore_info engine_states::restore_state(state &s, restore_info out) {
+         b.position[0] = std::nextafter(b.position[0], 1e300);
+         if (!pd.set_body_state(ball.c_str(), b.position, b.rotation, b.linear, b.angular,
+                                bmmo::physics::wake_mode::keep, false, e) ||
+-            !BtsCkAccess::restore_final(ctx_, s.ck, config_.options, e) ||
++            !BtsCkAccess::restore_final(ctx_, s.ck, config_.options, e, scripts_) ||
+             !bmmo::physics::get_savestate(phys_, s.blob, e, nullptr))
+             return lose("--ss-corrupt: " + e);
+     }
+@@ -1301,7 +1318,6 @@ restore_info engine_states::restore_state(state &s, restore_info out) {
+ // a file any engine process of this build restores
+ 
+ namespace {
+-
+ struct sput {
+     bytes &b;
+     template <class T> void pod(const T &v) {
+@@ -1524,6 +1540,8 @@ bool get_births(sget &l, std::vector<engine_states::birth> &births) {
+ // (most states of a level name the same ones). Every file is written beside its name and moved there, so a reader
+ // never sees half a file. Paths are UTF-8. `size`: the bytes this call wrote, the surface files it made included.
+ bool engine_states::write_state_file(const state &s, const std::string &path, size_t &size, std::string &error) const {
++    // The bytes below have no place for reCK2's half yet, and half a state may not pass for one.
++    if (s.ck.scripts.bytes()) return error = "a state of this player has no written form yet", false;
+     using studio_ipc::utf8_path;
+     const std::string dir = folder_of(path);
+     std::error_code ec;
+@@ -1636,7 +1654,7 @@ std::string engine_states::census(const std::string &dir) const {
+             ck_options only;
+             for (int q = 0; q < CK_PART_COUNT; ++q)
+                 if (q != p) only.omit.push_back(q);
+-            std::string what = BtsCkAccess::compare(s.ck, own->ck, only);
++            std::string what = BtsCkAccess::compare(s.ck, own->ck, scripts_, only);
+             const size_t at = what.find(": id ");
+             if (at != std::string::npos) {
+                 CKObject *o = ctx_->GetObject(static_cast<CK_ID>(std::strtoul(what.c_str() + at + 5, nullptr, 10)));
+diff --git a/engine/host/studio_snapshot.h b/engine/host/studio_snapshot.h
+--- a/engine/host/studio_snapshot.h
++++ b/engine/host/studio_snapshot.h
+@@ -44,6 +44,8 @@ struct config {
+                                  //   omit-globals   restores leave out the physics globals (a negative control)
+                                  //   tamper         the first restore first checks the state with each of five stored
+                                  //                  fields altered; each must be refused with the world unchanged
++                                 //   reuse          before the first restore: a state is refused when an object's
++                                 //                  number is another's since
+                                  //   omit-surfaces  restores leave the named collision surfaces as they are (neither
+                                  //                  dropped nor made again) and do not compare them (a negative control)
+                                  //   lose           every restore fails after its apply, so the engine is lost (a
+@@ -67,6 +69,7 @@ struct capture_info {
+     double ms = 0;
+     size_t host = 0, ck = 0, blob = 0, physics = 0, total = 0;
+     size_t ck_parts[CK_PART_COUNT] = {};
++    size_t scripts = 0;
+ };
+ 
+ struct restore_info {
+@@ -207,6 +210,7 @@ private:
+     CKIpionManager *phys_;
+     uint32_t *rand_state_;
+     host_half host_;
++    reck2::own::EngineSnapshots scripts_;   // reCK2's half of every state
+     std::shared_ptr<const ck_baseline> base_;
+     std::map<int64_t, std::unique_ptr<state>> states_;
+     std::vector<int64_t> dropped_;
+@@ -247,12 +251,10 @@ private:
+         double factor;
+     };
+     std::vector<globals_change> globals_changes_;
+-    bool omit_globals_ = false, tamper_ = false, omit_surfaces_ = false, test_lose_ = false;
++    bool omit_globals_ = false, tamper_ = false, reuse_ = false, omit_surfaces_ = false, test_lose_ = false;
+     void test_hooks(int64_t frame);
+     void tamper_check(const state &s);
+-    // The gate's census (with the witness) of the blocks that read or write a scene's initial conditions: per
+-    // prototype the frames after the first state in which one executed (reported once per prototype).
+-    std::map<std::string, int64_t> ic_seen_;
++    void reuse_check();
+ };
+ 
+ }  // namespace bts_ss

@@ -24,14 +24,14 @@ std::uint8_t* ValueArena::add(std::size_t bytes) {
             return at;
         }
     const std::size_t mask = alignment(bytes) - 1;
-    used_ = (used_ + mask) & ~mask;
-    if (used_ + bytes > room_) {
-        room_ = std::max(ChunkBytes, bytes);
-        used_ = 0;
-        chunks_.push_back(std::make_unique<std::byte[]>(room_));
+    const auto aligned = [mask](std::size_t used) { return (used + mask) & ~mask; };
+    if (chunks_.empty() || aligned(chunks_.back().used) + bytes > chunks_.back().room) {
+        const std::size_t room = std::max(ChunkBytes, bytes);
+        chunks_.push_back({std::make_unique<std::byte[]>(room), room});
     }
-    auto* const at = reinterpret_cast<std::uint8_t*>(chunks_.back().get() + used_);
-    used_ += bytes;
+    Chunk& chunk = chunks_.back();
+    auto* const at = reinterpret_cast<std::uint8_t*>(chunk.memory.get() + aligned(chunk.used));
+    chunk.used = aligned(chunk.used) + bytes;
     return at;
 }
 

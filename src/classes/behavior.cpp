@@ -487,6 +487,10 @@ void CKBehavior::Reset() {
         ActivateInput(0, TRUE);
 }
 
+void CKBehavior::TellRunner() {
+    engine_->touched(id_);
+}
+
 // A flag word of 0 says that nothing has reset the behavior yet: Reset leaves LAUNCHEDONCE in it.
 void CKBehavior::Activate(CKBOOL Active, CKBOOL breset) {
     if (breset || Access::flags(*this) == 0)

@@ -46,6 +46,7 @@ add_library(reck2
     src/own/blocks.cpp
     src/own/nodes.cpp
     src/own/own_host.cpp
+    src/own/snapshot.cpp
     src/own/value.cpp
     src/program/classes.cpp
     src/program/edit.cpp

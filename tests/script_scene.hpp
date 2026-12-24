@@ -1,0 +1,90 @@
+#pragma once
+
+// A script of the classes on compiled code, for the tests of what runs it and of its snapshots.
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "CKAll.h"
+#include "reck2/blocks/runner.hpp"
+
+void reck2_all_kernels(std::vector<reck2::blocks::Kernel>& out);
+
+namespace reck2::test {
+
+struct Scene;
+inline std::map<CKContext*, Scene*> scenes;  // for the function of the blocks
+
+// A script of blocks that write down that they ran.
+struct Scene {
+    struct Close {
+        void operator()(CKContext* c) const { CKCloseContext(c); }
+    };
+    std::unique_ptr<CKContext, Close> context;
+    std::unique_ptr<reck2::blocks::GraphRunner> runner;
+    CKBehavior* script = nullptr;
+    std::string log;
+    std::function<int(CKBehavior*)> during;  // what a block does beside passing on
+
+    explicit Scene(bool kernels = true) {
+        CKContext* c = nullptr;
+        CKCreateContext(&c, nullptr, 0, 0);
+        context.reset(c);
+        scenes[c] = this;
+        std::vector<reck2::blocks::Kernel> all;
+        reck2_all_kernels(all);
+        runner = reck2::blocks::make_runner(*c, all, kernels);
+        script = make("Script");
+        script->UseGraph();
+        script->SetType(CKBEHAVIORTYPE_SCRIPT);
+        script->CreateInput(const_cast<char*>("In"));
+    }
+    ~Scene() {
+        runner.reset();
+        scenes.erase(context.get());
+    }
+    CKBehavior* make(const char* name) {
+        return static_cast<CKBehavior*>(context->CreateObject(CKCID_BEHAVIOR, const_cast<char*>(name)));
+    }
+    // A block with an input and an output that passes on what comes.
+    CKBehavior* block(const char* name) {
+        CKBehavior* const b = make(name);
+        b->SetFunction([](const CKBehaviorContext& c) -> int {
+            Scene& s = *scenes.at(c.Context);
+            s.log += c.Behavior->GetName();
+            c.Behavior->ActivateInput(0, FALSE);
+            c.Behavior->ActivateOutput(0);
+            return s.during ? s.during(c.Behavior) : CKBR_OK;
+        });
+        b->CreateInput(const_cast<char*>("In"));
+        b->CreateOutput(const_cast<char*>("Out"));
+        script->AddSubBehavior(b);
+        return b;
+    }
+    CKBehaviorLink* link(CKBehaviorIO* from, CKBehaviorIO* to, int delay) {
+        auto* const l = static_cast<CKBehaviorLink*>(context->CreateObject(CKCID_BEHAVIORLINK));
+        l->SetInBehaviorIO(from);
+        l->SetOutBehaviorIO(to);
+        l->SetInitialActivationDelay(delay);
+        l->ResetActivationDelay();
+        script->AddSubBehaviorLink(l);
+        return l;
+    }
+    // Who ran in the next frame.
+    std::string frame() {
+        log.clear();
+        runner->prepare();
+        if (script->IsActive())
+            script->Execute(20.0f);
+        return log;
+    }
+    void start() {
+        script->Activate(TRUE, FALSE);
+        script->ActivateInput(0);
+    }
+};
+
+}  // namespace reck2::test

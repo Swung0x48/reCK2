@@ -97,6 +97,7 @@ void Nodes::add(const Module& m, Ref entry) {
     Slot& s = slots_[entry.index];
     drop(s);
     s = {*m.kind(entry), entry.generation, nullptr};
+    ++places_;
     switch (s.kind) {
     case Kind::Behavior: {
         Node node;
@@ -119,6 +120,7 @@ void Nodes::add(const Module& m, Ref entry) {
 void Nodes::drop(Slot& s) {
     if (s.generation == 0)
         return;
+    ++places_;
     switch (s.kind) {
     case Kind::Behavior: {
         auto* const node = static_cast<Node*>(s.at);
@@ -190,6 +192,7 @@ void Nodes::level(const Module& m, program::BehaviorId id) {
     Node* const node = find(id);
     if (!b || !node || lists(*node, *b))
         return;
+    ++places_;
     const Node before = *node;  // keeps its record alive
     const NodeShape shape = shape_of(*b);
     node->memory = new_block(NodeRecord::bytes(shape));
@@ -229,8 +232,11 @@ std::vector<Ref> Nodes::level(const Module& m) {
     return fresh;
 }
 
-void Nodes::settle(program::ParamId id, bool fixed_size) {
+void Nodes::settle(program::ParamId id, ValueKind kind) {
     ParamValue& v = *value(id);
+    v.kind = kind;
+    ++places_;
+    const bool fixed_size = kind == ValueKind::Fixed;
     const std::shared_ptr<ValueArena> to = fixed_size ? arena_ : nullptr;
     if (static_cast<bool>(v.arena) == fixed_size && v.size != 0)
         return;
@@ -249,6 +255,8 @@ void Nodes::resize(program::ParamId id, std::int32_t bytes) {
     if (bytes == v.size)
         return;
     v.resize(bytes);
+    if (v.kind == ValueKind::Fixed)
+        ++places_;
     moved_.push_back(id);
     tell();
 }
@@ -266,6 +274,7 @@ Nodes::FileValues::~FileValues() {
 }
 
 Block Nodes::pack(std::span<const Placed> records, std::size_t bytes) {
+    ++places_;
     Block block = new_block(bytes);
     for (const auto& [node, at] : records) {
         const Block old = std::exchange(node->memory, block);

@@ -6,24 +6,24 @@
 python sdk/engine.py --studio STUDIO --ck2 CK2 --out OUT --target BallanceMMOSimTool
 ```
 
-现在：能玩。每个根脚本从第一帧起就跑在 reCK2 自己的类上，由 `blocks::GraphRunner`（[`blocks/runner.hpp`](../../include/reck2/blocks/runner.hpp)）执行，图走图体，积木块走自己的函数或核函数；播放器在载入 `base.cmo` 之前装上它，和 context 一样长寿。37 份参考在 Windows 和 Linux 上五档都和今天的播放器相同（下面“门槛”）。没有的：快照、单步、印出来的代码。链接缺名字时，名字和谁要用它写在 `OUT/missing.tsv`。
+现在：能玩。每个根脚本从第一帧起就跑在 reCK2 自己的类上，由 `blocks::GraphRunner`（[`blocks/runner.hpp`](../../include/reck2/blocks/runner.hpp)）执行，图走图体，积木块走自己的函数或核函数；播放器在载入 `base.cmo` 之前装上它，和 context 一样长寿。37 份参考在 Windows 和 Linux 上五档都和今天的播放器相同（下面“门槛”）。快照在批处理里能存、能退（下面“快照”）。没有的：和界面连着时的快照、单步、印出来的代码。链接缺名字时，名字和谁要用它写在 `OUT/missing.tsv`。
 
 跑完时日志里有一行 `scripts:`，说图执行了几次，其中几次整个在图体里，剩下的为什么不是。
 
 ## 播放器的补丁逐条去了哪里
 
-播放器自己的代码里，除了快照那两个文件，没有一处伸进脚本的类。事件的读取和当前球的读取本来就走公开的成员。
+播放器自己的代码里，没有一处伸进脚本的类，快照也不例外：脚本的一半由 `EngineSnapshots` 存取。事件的读取和当前球的读取本来就走公开的成员。
 
 伸进脚本类的（`文件#n` 是那份补丁里这个文件的第几处改动）：
 
 | 旧的（`hosts/tas-studio`） | 伸进去读写什么 | 现在 |
 |---|---|---|
 | `0003` `studio_host.cpp#4`、`#6` | 每个 tick 谁的脚本在跑：`GetObjectsCount`、`GetObject`、`GetScript`、`IsActive` | 照旧，全是公开的成员 |
-| `0003` `studio_snapshot.cpp#1`、`#2`，`studio_host.cpp#3` | 快照里对象的路径：`GetParent`、`GetOwner`、`GetInBehaviorIO` | 随快照去掉 |
-| `0004` `studio_ck_state.cpp#1`–`#7` | 直接读写 `m_ObjectFlags`、`m_Flags`、端口数组、`m_InitialActivationDelay` | 随快照去掉；落地 2 拷脚本自己的块 |
+| `0003` `studio_snapshot.cpp#1`、`#2`，`studio_host.cpp#3` | 快照里对象的路径：`GetParent`、`GetOwner`、`GetInBehaviorIO` | 去掉：名字由 `EngineSnapshots::compare` 说 |
+| `0004` `studio_ck_state.cpp#1`–`#7` | 直接读写 `m_ObjectFlags`、`m_Flags`、端口数组、`m_InitialActivationDelay` | 脚本的去掉，对象的标志走 `GetObjectFlags`、`ModifyObjectFlags`（`hosts/own/0002`） |
 | `0004` `studio_snapshot.cpp#1`–`#3` | 告诉监听者读过、恢复过（`ScriptRead`、`Restored`） | 去掉：没有监听者 |
 | `0008` 全部，`0012` `script_notify_stats.cpp` | 监听者，数通知 | 去掉：没有通知 |
-| `0009` `studio_ck_state.*`、`studio_snapshot.*` 全部，`studio_host.cpp#1`–`#7` | `CKScriptImage`：脚本的标志和值从一个连续块存取，和它的计时、报告 | 随快照去掉；落地 2 的块就是它要的 |
+| `0009` `studio_ck_state.*`、`studio_snapshot.*` 全部，`studio_host.cpp#1`–`#7` | `CKScriptImage`：脚本的标志和值从一个连续块存取，和它的计时、报告 | 去掉：脚本自己的块就是它要的 |
 | `0011` `studio_host.cpp#2`–`#10` | `reck2::blocks::Links`：把积木块接上核函数，数和对照 | 换成 `blocks::Kernels`，只在图体里用；`--kernels`（默认开）、`--no-kernels`、`--kernels-check N` 和那一行日志照旧。接上的个数比今天的播放器少（306 对 1962）：今天的在载入时把有核函数的块全接上，这里第一次被图体调用时才接；核函数答掉的调用差不多一样多，37 份一共 7900 万对 8062 万次 |
 | `0012` `studio_host.cpp#1`–`#8`、`#10`–`#14` | `CkDriver`、监听者的列表、`--lean`、`--lean-check` | 去掉：只有一种执行方式 |
 
@@ -39,7 +39,49 @@ python sdk/engine.py --studio STUDIO --ck2 CK2 --out OUT --target BallanceMMOSim
 
 其余的改动是选项的读法、帮助和日志，跟着它们的那一项走。
 
-**快照。** `sdk/patches/0122` 不编译 `studio_snapshot.*` 和 `studio_ck_state.*`，并定义 `BTS_NO_SNAPSHOTS`。批处理里要快照的选项（`--snapshots MS` 和 `--ss-` 开头的），播放器说一句 `--snapshots: this build keeps no snapshots`，以状态 2 结束；单独一个 `--ss-cold-frame` 没有意义，和从前一样不理会。和界面连着时，开头的消息说明没有快照，快照设置不理会并说一声，恢复的请求被拒绝。落地 2 把那个文件拆开：世界的一半照旧，脚本的一半换成块的拷贝；那时去掉 `0122`。
+快照的改动单独一份：[`0002-snapshots.diff`](../../hosts/own/0002-snapshots.diff)，见下。
+
+## 快照
+
+`--snapshots MS` 每隔 MS 毫秒的游戏时间存一份；`--ss-gate SEED` 跑完以后把每一份打乱次序各退一次，都接着跑到底，和没退过的那次比：轨迹、事件、关卡、后来的每一份状态、每个行为跑了几次（要 `--script-profile runs`）。`--ss-edit RAW` 退回去再跑，`OUT` 里就是接着跑出来的文件。
+
+**状态是谁的**
+
+| 谁 | 什么 |
+|---|---|
+| reCK2（[`engine_snapshot.hpp`](../../include/reck2/own/engine_snapshot.hpp)） | 行为、端口、线、图里的各张表；大小固定的参数值；下一帧要跑的对象表 |
+| 宿主的世界那一半（`studio_ck_state.*`） | 对象的编号、标志和寿命，编号怎么分；数据表、消息、组、场景、实体、网格、材质、画图的次序；自己占内存的参数值；自己占内存的积木块（影子、天空、粒子、加分球、弹簧和铰链）；CK 的时间和 context 的随机数 |
+| 宿主的物理那一半，和它自己 | 刚体、接触、表面；C 的随机数、tick 数、事件、每个行为的次数 |
+
+**对象怎么认**（`ck_state::has`）。编号和类（参数再加类型，行为再加原型）相同，并且寿命（`CKObjectHandle` 里的那个数）也相同，就是同一个。只有寿命不同的，要名字也相同才算是重新造过的同一个，没有名字的不算：退回以后重放时再造的对象，编号和上一次一样，寿命一定是新的，光按寿命拒绝，下一次就退不回来了。数据表单元格的参数和 `TT Simple Shadow` 的材质例外，它们由状态里的数据表、影子按编号点名。别的一律当作旧的死了、新的后来才有。认完以后把状态里的寿命写回去，所以 `FrameRecord` 按寿命认得到它们；寿命不进比较。`0122` 给宿主加的就是这一个写法，和读随机数的种子。`--ss-test reuse` 查这一条：同类的另一个对象拿到同一个编号，拒绝；同名的重新造在那里，接受。
+
+**退回的次序**
+
+1. 先查，不动任何东西：宿主查它那一半，`EngineSnapshots::check` 查脚本。查不过就拒绝，接着跑没有影响。
+2. 销毁以后才有的对象；影子、刚体和表面腾出来。
+3. 时间；数据表，单元格里的参数对象按原来的编号重新造。
+4. 全部对象的寿命，然后脚本，第一次（`put_back`）。`Calculator` 的表达式变了就重新解析。
+5. 其余的世界：占内存的参数值、消息、组、场景、网格、积木块。
+6. 物理。
+7. 实体、画图的次序、编号的分配、对象的标志、随机数。
+8. 脚本，第二次。第 5、6 步要调用引擎和积木块，它们可能打开端口、写参数、把对象放进下一帧。之后不再调用引擎。
+9. 宿主自己的；再存一份，和要退的那份比，不同就算丢了，不再往下跑。
+
+和今天的播放器比，改了三处：脚本的四步（行为、线、参数值、下一帧的表）合成第 4 步一次；第 8 步整个再写一遍，以前只补几样；单元格的参数造好换回旧编号以后要告诉 reCK2 一声（`renumbered`）。
+
+**证明（测得，2026-12-24，开发机，`age`，带和不带核函数各一遍）。** 三份记录每 7 秒存一份：SR01 退 15 次、HS01 17 次、HS12 42 次，全部相同；没退过的那次等于参考。每份里有一次只退不接着跑（它后面那次向前退），其余都跑到底。菜单输入每 2 秒存一份：
+
+- `fall`，掉三次命再到游戏结束（第 1919、3448、4977、6506 帧）：退 16 次全部相同，例如从结尾（6508 以后）退到第 529 帧，越过全部四次。
+- `pause`，第 1501 帧进菜单，2050 帧回来：退 13 次全部相同（带核函数那一遍是每 3 秒一份，10 次），其中一份就存在菜单里（第 1585 帧）。
+- `restart`、`quit`：离开关卡以后的那两次（重放和向前各一次）相同，离开以前的 8 次（第 529–2641 帧的状态）都拒绝。关卡的对象在离开时销毁了，状态里没有重新造它们要的内容：`quit` 说的是行为 42353，`restart` 说的是一个 2D 对象。
+
+今天的播放器在同样的地方存、退，结果逐行一样，拒绝的也是那 8 次。
+
+**种的错。** 播放器自带的几样都照旧管用：退的时候不写数据表（`--ss-omit arrays`）、把球挪最小的一步（`--ss-corrupt`），接着跑的六次都报不同；改坏状态里的一处（`--ss-test tamper`）都拒绝，世界没有动；`--ss-witness` 另用每个对象自己的 `Save` 作旁证，也相同。脚本整个不写回，比较也看不见它：门槛的 8 次全报出来，`pause` 有几份只有次数不同。另外两个在这些记录里没报出来，因为它们在那里不改变任何东西，各有自己的检查：随机数不写回，`--ss-test reuse`（在第一次退回以前抽一个数）退完比较就报 `ck_time` 不同；第 8 步不做，`snapshot_test` 里两次 `put_back` 之间打开端口、写值、要下一帧的那一例看得见。认对象时不看寿命，`--ss-test reuse` 也看得见：同类的另一个对象被当成原来的。
+
+**大小和时间**（测得，开发机，SR01，每 10 秒一份，不带核函数，各三遍）：一份约 1.3 MB（7 份 9.27 MB，今天的播放器 10.15 MB）；存 5.8–6.3 毫秒（今天的 6.4–6.5），退 7.4–7.5（7.4–7.6），退完再比 4.5–4.6（5.4）。脚本那一半在里面 0.29–0.39 MB，单独存约 14 微秒、放回约 35 微秒；时间几乎全在世界那一半。
+
+**还拒绝的：** 离开过关卡的（上面）；`--ss-export`、`--ss-cold-import`、`--ss-census`，因为状态还没有写到文件里的形式；和界面连着时，因为那里的状态要写进文件：开头的消息说明没有快照。
 
 ## 每个行为跑了几次
 
@@ -71,9 +113,12 @@ python sdk/engine.py --studio STUDIO --ck2 CK2 --out OUT --target BallanceMMOSim
 | `check+k` | 接上的链接和重新做的相同 | 37 份；接上的个数和调用的次数要重新记 |
 | `runs` | 输出、每个行为的次数、谁在跑（`activity_diff.py`） | SR01、HS01、HS12，五档；再加三份菜单输入（重开、退出、掉落） |
 | `graphs` | 小图和原版的行为相同，八种走法：单独、`--pair`、`--check`、`--check --leave`，各带和不带核函数（[`ck-graphs.md`](../spec/ck-graphs.md) §3） | 全部 80 张，Windows |
+| `snap` | 从快照接着跑和没退过一样（上面“快照”） | SR01、HS01、HS12，带和不带核函数；再加 `fall`、`pause`；一共退 64 次 |
 | `objects` | 每个对象的编号，和公开的 API 答它什么：两个播放器的 `--dump-objects` 逐字节相同（[`load-dump.md`](../spec/load-dump.md) §8） | SR01、HS01、HS12，`age`；关卡读完时和跑完时各一份，由 `runs` 的那几次顺带写 |
 
-**不再要的：** `--lean` 的几行和 `--lean-check`、`ck_graphs` 的精简码几种走法、`--script-image check`。它们检查的是旧的做法（`ck_graphs` 的 `--pair`、`--check`、`--leave` 在新播放器这一边留着）。完整状态的比较（`state_diff.py`）要快照，落地 2 才回来，在那以前由每档的次数代替。
+**不再要的：** `--lean` 的几行和 `--lean-check`、`ck_graphs` 的精简码几种走法、`--script-image check`。它们检查的是旧的做法（`ck_graphs` 的 `--pair`、`--check`、`--leave` 在新播放器这一边留着）。两个播放器之间完整状态的比较（`state_diff.py`）要写到文件里的状态，还没有，由每档的次数代替。
+
+**加上 `snap` 以后（2026-12-24，测得）：** 两台机器每一行全部相同；`snap` 8 次，一共退 64 次，Windows 43 秒，Linux（AMD）56 秒。
 
 **过了没有（2026-12-24，测得）。** 换到新的 CK2 以后，按新的一组参考（[`new-ck2-references.md`](../measurements/new-ck2-references.md)），两台机器每一行又都全部相同；接上的积木块现在是 432（`skip` 427，`none` 423）。下面是换以前那一次。Windows：五档带和不带核函数、`check+k` 各 37 份全部相同，`runs` 18 次全部相同，`graphs` 640 次全部相同；Linux（AMD）同样，没有 `graphs`。每个行为的次数在 SR01、HS01、HS12 上是 250 万、318 万、1016 万次（`age`），0 个行为不同。种了两个错：管理器丢掉一次激活请求，输出和次数都相同，`activity.txt` 六次全报出（SR01 从第 13 帧起停用的次序不同）；`Gameplay_Ingame` 图体里一条弧接到前一个孩子，输出一个字节不变，次数六次全报出（27–30 个行为，例如 `SetPhysicsForce` 多跑一次）。同一天加上 `objects`，两台机器各 6 份全部相同。给它种的错在开发机上用同一个比较看的，不是一次门槛：`TT Sky` 的局部参数少报一个，三份记录的输出和次数都相同，六份转储都不同，点名 `TT Sky` 的 `local value 3` 和那个参数的 `owner`。
 

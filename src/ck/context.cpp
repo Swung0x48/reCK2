@@ -711,6 +711,15 @@ CKObject* CKContext::GetObject(CK_ID ObjID) {
     return reck2::ck::context_of(*this).object(ObjID);
 }
 
+// The stand-in tells no lifetimes apart.
+CKObjectHandle CKContext::GetObjectHandle(CK_ID Id) {
+    return GetObject(Id) ? CKObjectHandle{Id, 1} : CKObjectHandle{};
+}
+
+CKObject* CKContext::GetObjectByHandle(const CKObjectHandle& Handle) {
+    return Handle.Lifetime ? GetObject(Handle.Id) : nullptr;
+}
+
 CKObject* CKContext::CreateObject(CK_CLASSID cid, CKSTRING Name, CK_OBJECTCREATION_OPTIONS Options, CK_CREATIONMODE*) {
     return reck2::ck::context_of(*this).create(cid, Name, (Options & CK_OBJECTCREATION_DYNAMIC) != 0);
 }

@@ -1,0 +1,80 @@
+#include "reck2/own/engine_snapshot.hpp"
+
+#include <algorithm>
+
+#include "access.hpp"
+#include "services.hpp"
+
+namespace reck2::own {
+
+namespace {
+
+std::optional<std::string> say(const program::Module& m, const std::optional<Difference>& d) {
+    return d ? std::optional(text(m, *d)) : std::nullopt;
+}
+
+bool same(const FrameRecord& a, const FrameRecord& b) {
+    const auto one = [](const CKObjectHandle& x, const CKObjectHandle& y) { return x.Id == y.Id && x.Lifetime == y.Lifetime; };
+    if (!std::ranges::equal(a.objects, b.objects, one) || a.next_frame.Size() != b.next_frame.Size())
+        return false;
+    auto j = b.next_frame.Begin();
+    for (auto i = a.next_frame.Begin(); i != a.next_frame.End(); ++i, ++j)
+        if (i.GetKey() != j.GetKey() || *i != *j)
+            return false;
+    return true;
+}
+
+}  // namespace
+
+std::size_t EngineSnapshot::bytes() const {
+    return scripts.bytes() + frame.objects.size() * sizeof(frame.objects[0]);
+}
+
+EngineSnapshots::EngineSnapshots(CKContext& context)
+    : ck_(context), engine_(Access::engine(&context)), scripts_(engine_.scripts) {}
+
+void EngineSnapshots::renumbered(CKObject& object) {
+    if (const program::Ref entry = Access::entry(&object))
+        program::set_object_id(engine_.scripts.module, entry, object.GetID());
+}
+
+void EngineSnapshots::take(EngineSnapshot& into) {
+    scripts_.take(into.scripts);
+    into.frame = frame_record(*ck_.GetBehaviorManager());
+}
+
+std::optional<std::string> EngineSnapshots::check(const EngineSnapshot& from) {
+    return say(engine_.scripts.module, scripts_.check(from.scripts));
+}
+
+std::optional<std::string> EngineSnapshots::put_back(const EngineSnapshot& from) {
+    CKBehaviorManager& manager = *ck_.GetBehaviorManager();
+    if (!fits(manager, from.frame))
+        return "an active object of the frame record is gone";
+    engine_.touched({});
+    if (const std::optional<Difference> d =
+            scripts_.put_back(from.scripts, [this](std::uint32_t object) {
+            return entry_as<program::Kind::Param>(engine_, ck_.GetObject(object));
+        }))
+        return say(engine_.scripts.module, d);
+    own::put_back(manager, from.frame);
+    return {};
+}
+
+std::optional<std::string> EngineSnapshots::compare(const EngineSnapshot& a, const EngineSnapshot& b) const {
+    if (const std::optional<Difference> d = ScriptSnapshots::compare(a.scripts, b.scripts))
+        return say(engine_.scripts.module, d);
+    return same(a.frame, b.frame) ? std::nullopt : std::optional<std::string>("the frame record differs");
+}
+
+std::vector<CKParameter*> EngineSnapshots::addresses(const EngineSnapshot& of) const {
+    std::vector<CKParameter*> list;
+    for (const program::ParamId id : of.scripts.addresses())
+        if (const ParamValue* const v = engine_.scripts.nodes.value(id);
+            v && std::ranges::any_of(v->bytes(), [](std::uint8_t byte) { return byte != 0; }))
+            if (CKObject* const p = engine_.object(id))
+                list.push_back(static_cast<CKParameter*>(p));
+    return list;
+}
+
+}  // namespace reck2::own

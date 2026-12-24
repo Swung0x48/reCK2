@@ -53,7 +53,7 @@ CK_CLASSID CKParameter::GetClassID() {
 }
 
 void Access::settle(CKParameter& p) {
-    p.engine_->scripts.nodes.settle(p.id_, reck2::own::fixed_size(*p.type_));
+    p.engine_->scripts.nodes.settle(p.id_, reck2::own::value_kind(*p.type_));
 }
 
 // The value a type starts with.
