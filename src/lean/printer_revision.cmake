@@ -9,7 +9,7 @@ foreach(file IN ITEMS
         include/reck2/lean/block_table.hpp include/reck2/lean/kernel_call.hpp
         include/reck2/lean/native.hpp include/reck2/lean/native_steps.hpp
         include/reck2/blocks/site_view.hpp include/reck2/blocks/site_view.inc)
-    set(file ${CMAKE_CURRENT_LIST_DIR}/../../${file})
+    cmake_path(SET file NORMALIZE ${CMAKE_CURRENT_LIST_DIR}/../../${file})
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${file})
     file(READ ${file} text)
     string(REPLACE "\r" "" text "${text}")  # one hash for a checkout with either line end

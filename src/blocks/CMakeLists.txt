@@ -5,7 +5,7 @@
 # <module>Static per building-block module.
 
 add_library(reck2_block_link STATIC ${CMAKE_CURRENT_LIST_DIR}/link.cpp ${CMAKE_CURRENT_LIST_DIR}/kernel.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/kernels.cpp ${CMAKE_CURRENT_LIST_DIR}/runner.cpp)
+    ${CMAKE_CURRENT_LIST_DIR}/kernels.cpp ${CMAKE_CURRENT_LIST_DIR}/runner.cpp ${CMAKE_CURRENT_LIST_DIR}/sites.cpp)
 target_link_libraries(reck2_block_link PUBLIC reck2 CK2Static VxMathStatic)
 
 # The engine's library of a building-block module, from the name of the module's directory.
@@ -194,100 +194,141 @@ function(reck2_operation_sources source out)
     endforeach()
 endfunction()
 
-# reck2_add_native_code(TARGET LOOKUP PROLOGUE ROOT [FILE...]): compiles what the printer wrote (docs/spec/native-code.md),
-# <script>.cpp each, into the object library TARGET with the function
-#   const reck2::lean::native::Module* reck2::lean::native::LOOKUP(std::span<const std::uint32_t> key);
-# PROLOGUE: text that goes before a file's own; empty as a rule. ROOT: the building blocks'.
-function(reck2_add_native_code target lookup prologue root)
-    set(folder ${CMAKE_CURRENT_BINARY_DIR}/${target})
-    reck2_operation_sources(${root}/../Managers/ParameterOperations/ParameterOperationFunctions.cpp ${folder}/operations)
+# reck2_module_kit(ROOT OPERATIONS HEADERS...): what a printed script needs to be compiled into a module
+# (docs/spec/native-code.md section 4), and who the engine is that gives its functions. ROOT: the building blocks',
+# OPERATIONS: the engine's file of all operations, HEADERS: the folders of the engine's headers. Makes
+#   headers/<source>      the headers of each source the block table gives a site, below ROOT
+#   operations/<name>.inc
+#   module_<config>.rsp   the compiler's arguments but for the files (reck2_build_module, tools/aot)
+# in the folder RECK2_MODULE_KIT, and the target reck2_engine_table.
+function(reck2_module_kit root operations)
+    set(kit ${CMAKE_CURRENT_BINARY_DIR}/module_kit)
+    set(RECK2_MODULE_KIT ${kit} PARENT_SCOPE)
+    reck2_operation_sources(${operations} ${kit}/operations)
+    cmake_path(SET reck2 NORMALIZE ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../..)
+    set(table ${reck2}src/lean/block_table.cpp)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${table})
+    file(READ ${table} rows)
+    string(REGEX MATCHALL "\"[^\"\n]+[.]cpp\", ([{][}]|[A-Za-z]+), [{]\"" rows "${rows}")
+    set(read ${operations})  # every file that decides what a site does
     set(libraries ParameterOperationsStatic)
-    set(units)
-    set(declared)
-    set(listed)
-    foreach(file IN LISTS ARGN)
-        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${file})
-        get_filename_component(name ${file} NAME_WE)
-        # The headers of the blocks' sources first: inside a site their names would mean the site's classes.
-        file(STRINGS ${file} sources REGEX "^#include \".*[.]cpp\"")
-        list(REMOVE_DUPLICATES sources)
+    foreach(row IN LISTS rows)
+        string(REGEX REPLACE "^\"([^\"]+)\".*" "\\1" source ${row})
+        if(NOT EXISTS ${root}/${source})
+            continue()
+        endif()
+        list(APPEND read ${root}/${source})
+        string(REGEX REPLACE "/.*" "" module ${source})
+        reck2_module_library(library ${module})
+        list(APPEND libraries ${library})
+        get_filename_component(beside ${root}/${source} DIRECTORY)
+        file(STRINGS ${root}/${source} lines REGEX "^[ \t]*#[ \t]*include")
         set(includes)
-        set(folders)
-        foreach(source IN LISTS sources)
-            string(REGEX REPLACE "^#include \"(.*)\"" "\\1" source ${source})
-            string(REGEX REPLACE "/.*" "" module ${source})
-            reck2_module_library(library ${module})
-            list(APPEND libraries ${library})
-            list(APPEND folders ${root}/${module})
-            get_filename_component(beside ${root}/${source} DIRECTORY)
-            file(STRINGS ${root}/${source} lines REGEX "^[ \t]*#[ \t]*include")
-            foreach(line IN LISTS lines)
-                string(REGEX MATCH "\"(.*)\"" quoted "${line}")
-                if(quoted AND EXISTS ${beside}/${CMAKE_MATCH_1})
-                    set(line "#include \"${beside}/${CMAKE_MATCH_1}\"")
+        foreach(line IN LISTS lines)
+            string(REGEX MATCH "\"(.*)\"" quoted "${line}")
+            set(header ${CMAKE_MATCH_1})
+            foreach(folder IN ITEMS ${beside} ${root}/${module})
+                if(quoted AND EXISTS ${folder}/${header})
+                    cmake_path(RELATIVE_PATH folder BASE_DIRECTORY ${root} OUTPUT_VARIABLE at)
+                    cmake_path(SET at NORMALIZE ${at}/${header})
+                    list(APPEND read ${root}/${at})
+                    set(line "#include \"${at}\"")
+                    break()
                 endif()
-                list(APPEND includes ${line})
             endforeach()
+            # Some have no guard, and two sources may name the same one.
+            string(MAKE_C_IDENTIFIER "RECK2_${line}" guard)
+            string(APPEND includes "#ifndef ${guard}\n#define ${guard}\n${line}\n#endif\n")
         endforeach()
-        list(REMOVE_DUPLICATES includes)
-        list(JOIN includes "\n" includes)
-        file(CONFIGURE OUTPUT ${folder}/${name}.cpp @ONLY CONTENT
-"// Generated (src/blocks/CMakeLists.txt): one printed script.
-#include \"CKAll.h\"
-@includes@
-@prologue@
-#include \"reck2/blocks/site_view.hpp\"
-namespace @target@ {
-#include \"@file@\"
-}
-namespace reck2::lean::native {
-extern const Module @target@_@name@;
-const Module @target@_@name@ = ::@target@::script_@name@::module;
-}
-")
-        list(REMOVE_DUPLICATES folders)
-        set_source_files_properties(${folder}/${name}.cpp PROPERTIES INCLUDE_DIRECTORIES "${folders}")
-        list(APPEND units ${folder}/${name}.cpp)
-        string(APPEND declared "extern const Module ${target}_${name};\n")
-        string(APPEND listed "&${target}_${name}, ")
+        file(CONFIGURE OUTPUT ${kit}/headers/${source} CONTENT "${includes}" @ONLY)
     endforeach()
+
+    # A script is one unit with sites of several libraries, so they are compiled as their blocks are only if all those
+    # are compiled alike; else module.hpp stops the unit. The x87 definitions, which only sources that use them read,
+    # and the encoding of the sources do not count.
     list(REMOVE_DUPLICATES libraries)
-    file(CONFIGURE OUTPUT ${folder}/lookup.cpp @ONLY CONTENT
-"// Generated (src/blocks/CMakeLists.txt): the printed scripts of this build.
-#ifdef RECK2_MODULES_DIFFER
-#error \"the engine compiles these modules with different options, so one unit cannot hold sites of them all: @libraries@\"
-#endif
-#include <algorithm>
-#include \"reck2/lean/native.hpp\"
-namespace reck2::lean::native {
-@declared@const Module* @lookup@(std::span<const std::uint32_t> key) {
-    for (const Module* const module : {@listed@static_cast<const Module*>(nullptr)})
-        if (module && std::ranges::equal(module->key, key)) {
-            module->prepare();
-            return module;
-        }
-    return nullptr;
-}
-}
-")
-    add_library(${target} OBJECT ${folder}/lookup.cpp ${units})
-    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../include ${folder} ${root})
-    # A script is one unit and holds sites of several modules, so the sites are compiled as their blocks are only if the
-    # modules are all compiled alike; else lookup.cpp stops the build. Two differences do not count: the x87 definitions,
-    # which only sources that use them read, and the encoding of the sources (the operations are plain ASCII).
+    set(definitions)
+    set(options)
+    set(folders)
+    set(differ)
     set(first)
     foreach(library IN LISTS libraries)
-        set(definitions $<TARGET_PROPERTY:${library},COMPILE_DEFINITIONS>)
-        set(options $<FILTER:$<TARGET_PROPERTY:${library},COMPILE_OPTIONS>,EXCLUDE,^/utf-8$>)
-        set(compared "$<FILTER:${definitions},EXCLUDE,X87> ${options}")
+        if(NOT TARGET ${library})
+            continue()
+        endif()
+        set(defined $<TARGET_PROPERTY:${library},COMPILE_DEFINITIONS>)
+        set(opted $<FILTER:$<TARGET_PROPERTY:${library},COMPILE_OPTIONS>,EXCLUDE,^/utf-8$>)
+        set(compared "$<FILTER:${defined},EXCLUDE,X87> ${opted}")
         if(NOT first)
             set(first "${compared}")
         endif()
-        target_include_directories(${target} PRIVATE $<TARGET_PROPERTY:${library},INCLUDE_DIRECTORIES>)
-        target_compile_definitions(${target} PRIVATE ${definitions} "$<$<NOT:$<STREQUAL:${first},${compared}>>:RECK2_MODULES_DIFFER>")
-        target_compile_options(${target} PRIVATE ${options})
+        list(APPEND definitions ${defined})
+        list(APPEND options ${opted})
+        list(APPEND folders $<TARGET_PROPERTY:${library},INCLUDE_DIRECTORIES>)
+        list(APPEND differ $<$<NOT:$<STREQUAL:${first},${compared}>>:RECK2_MODULES_DIFFER>)
     endforeach()
-    target_compile_options(${target} PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
-    target_compile_features(${target} PRIVATE cxx_std_20)
-    target_link_libraries(${target} PRIVATE reck2_block_link)
+    if(MSVC)
+        set(object_format msvc)
+        list(APPEND options /fp:precise)
+        set(as_module /nologo /LD /MD /O2 /DNDEBUG /EHsc /std:c++20 /bigobj /w /DWIN32 /D_WINDOWS)
+    else()
+        set(object_format itanium)
+        list(APPEND options -ffp-contract=off)
+        set(as_module -shared -fPIC -O2 -DNDEBUG -std=c++20 -w -fvisibility=hidden -ffunction-sections -fdata-sections
+            -Wl,--gc-sections -Wl,-z,defs)
+    endif()
+    set(definitions $<REMOVE_DUPLICATES:${definitions};${differ}>)
+    set(options $<REMOVE_DUPLICATES:${options}>)
+    set(folders $<REMOVE_DUPLICATES:${kit};${reck2}include;${root};${ARGN};${folders}>)
+
+    # Who the engine is: what the sites are made of, and for which machine and object format. Printed code and the site
+    # view are in the key already (printer_revision.cmake).
+    foreach(name IN ITEMS engine_table.hpp engine_table.inc module.hpp)
+        list(APPEND read ${reck2}include/reck2/blocks/${name})
+    endforeach()
+    foreach(folder IN LISTS ARGN)
+        file(GLOB headers ${folder}/*.h ${folder}/*.hpp ${folder}/*.hxx ${folder}/*.inl ${folder}/*.inc)
+        list(APPEND read ${headers})
+    endforeach()
+    list(REMOVE_DUPLICATES read)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${read})
+    set(hashes)
+    foreach(file IN LISTS read)
+        file(READ ${file} text)
+        string(REPLACE "\r" "" text "${text}")  # as in printer_revision.cmake
+        string(SHA256 hash "${text}")
+        list(APPEND hashes ${hash})
+    endforeach()
+    list(SORT hashes)
+    string(SHA256 hash "${hashes}")
+    string(SUBSTRING ${hash} 0 12 hash)
+    string(TOLOWER ${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR} machine)
+    file(GENERATE OUTPUT ${kit}/engine_$<CONFIG>.inc CONTENT
+"constexpr const char* EngineName = \"${hash}-${machine}-${object_format}\";
+constexpr const char* ModuleOptions = R\"reck2($<JOIN:${definitions}, > $<JOIN:$<FILTER:${options},EXCLUDE,[/\\\\].*[/\\\\]>, >)reck2\";
+")
+    add_library(reck2_engine_table STATIC ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/engine_table.cpp)
+    target_link_libraries(reck2_engine_table PUBLIC reck2_block_link)
+    # Public: whether the table has the x87 rows is a definition's to say.
+    target_include_directories(reck2_engine_table PUBLIC "${folders}")
+    target_compile_definitions(reck2_engine_table PUBLIC "${definitions}" PRIVATE RECK2_ENGINE_NAME="engine_$<CONFIG>.inc")
+    target_compile_options(reck2_engine_table PRIVATE "${options}")
+
+    list(JOIN as_module "\n" as_module)
+    # SHELL: is CMake's word for an option of two parts. ($<LIST:...> wants CMake 3.27.)
+    file(GENERATE OUTPUT ${kit}/module_$<CONFIG>.rsp CONTENT
+"${as_module}\n-D$<JOIN:${definitions},\n-D>\n$<JOIN:$<LIST:TRANSFORM,${options},REPLACE,^SHELL:(.*),\\1>,\n>\n-I\"$<JOIN:${folders},\"\n-I\">\"\n")
+endfunction()
+
+# reck2_build_module(BINARY SCRIPT KIT): BINARY is made from the printed file SCRIPT, by the compiler of this build.
+function(reck2_build_module binary script kit)
+    get_filename_component(folder ${binary} DIRECTORY)
+    if(MSVC)
+        set(out /Fe${binary})
+    else()
+        set(out -o ${binary})
+    endif()
+    add_custom_command(OUTPUT ${binary}
+        COMMAND ${CMAKE_CXX_COMPILER} @${kit}/module_$<CONFIG>.rsp ${script} ${out}
+        DEPENDS ${script} ${kit}/module_$<CONFIG>.rsp WORKING_DIRECTORY ${folder} COMMAND_EXPAND_LISTS VERBATIM)
 endfunction()
