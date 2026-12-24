@@ -110,7 +110,7 @@ struct Vm {
         return s;
     }
 
-    std::uint32_t flags(BehaviorId b) const { return store.behavior(b)->flags; }
+    std::uint32_t flags(BehaviorId b) const { return store.behavior(b)->flags(); }
     bool active(IoId io) const { return (*store.io(io) & object_flags::IoActive) != 0; }
 };
 
@@ -229,7 +229,7 @@ int main() {
         in.begin_frame();
         RECK2_CHECK(t, in.execute(vm.script) == block_result::InfiniteLoop);
         RECK2_CHECK(t, vm.log == (std::vector<std::string>{"X", "Y", "X", "Y"}));
-        const BehaviorState& s = *vm.store.behavior(vm.script);
+        const reck2::state::BehaviorRecord& s = *vm.store.behavior(vm.script);
         RECK2_CHECK(t, s.stack == std::vector<BehaviorId>{x});
         RECK2_CHECK(t, (vm.flags(x) & bf::Reserved0) != 0);
         RECK2_CHECK(t, (vm.flags(vm.script) & bf::Active) != 0);  // CheckBehaviorActivity still ran
@@ -288,12 +288,12 @@ int main() {
                       const LinkId l = vm.link(vm.script, vm.out(a), vm.in(b), 2);
                       vm.start();  // the reset loads the countdown: 2
                       RECK2_CHECK(t, vm.frame() == "A");
-                      RECK2_CHECK(t, vm.store.link(l)->countdown == 1);
-                      RECK2_CHECK(t, vm.store.link(l)->old_flags ==
+                      RECK2_CHECK(t, vm.store.link(l)->down->left == 1);
+                      RECK2_CHECK(t, vm.store.link(l)->state().old_flags ==
                                          (link_old_flags::InDelayedList | link_old_flags::TriggeredThisFrame));
                       // A fires the link again in flight: not restarted, not listed twice.
                       RECK2_CHECK(t, vm.frame() == "A");
-                      RECK2_CHECK(t, vm.store.link(l)->countdown == 0);
+                      RECK2_CHECK(t, vm.store.link(l)->down->left == 0);
                       RECK2_CHECK(t, vm.store.behavior(vm.script)->delayed.empty());
                       RECK2_CHECK(t, vm.frame() == "B");  // triggered in frame 1: runs in 1 + 2
                   }
@@ -396,7 +396,7 @@ int main() {
                   // input and sets C ACTIVE, but only children are pushed.
                   RECK2_CHECK(t, vm.frame() == "A D B");
                   RECK2_CHECK(t, vm.store.link(ab) &&
-                                     (vm.store.link(ab)->old_flags & link_old_flags::TriggeredThisFrame) != 0);
+                                     (vm.store.link(ab)->state().old_flags & link_old_flags::TriggeredThisFrame) != 0);
                   RECK2_CHECK(t, (vm.flags(c) & bf::Active) != 0 && vm.active(vm.in(c)));
                   RECK2_CHECK(t, (vm.flags(d) & (bf::Active | bf::Reserved0)) == 0);
               });
@@ -469,10 +469,10 @@ int main() {
                   Interpreter& in = vm.start();
                   vm.frame();
                   vm.frame();
-                  RECK2_CHECK(t, vm.store.link(l)->countdown == 3);
+                  RECK2_CHECK(t, vm.store.link(l)->down->left == 3);
                   in.reset(vm.script);
-                  RECK2_CHECK(t, vm.store.link(l)->countdown == 5);
-                  RECK2_CHECK(t, vm.store.link(l)->old_flags == link_old_flags::TriggeredThisFrame);
+                  RECK2_CHECK(t, vm.store.link(l)->down->left == 5);
+                  RECK2_CHECK(t, vm.store.link(l)->state().old_flags == link_old_flags::TriggeredThisFrame);
                   RECK2_CHECK(t, vm.store.behavior(vm.script)->delayed.empty());
                   RECK2_CHECK(t, (vm.flags(a) & bf::Active) == 0);
                   RECK2_CHECK(t, (vm.flags(vm.script) & bf::Active) != 0);  // its own ACTIVE stays

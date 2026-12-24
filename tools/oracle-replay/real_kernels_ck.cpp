@@ -1,4 +1,4 @@
-// RealKernels in a build with the handle layer: the VM of a CKContext made by
+// RealKernels in a build with the CK layer: the VM of a CKContext made by
 // CKCreateContext, and one row per prototype the context built from the
 // RealBlocks rows (Context::prototypes), with the row's rule; a block's
 // function goes through Context::function_of and Context::kernel.
@@ -63,16 +63,16 @@ RealFunction RealKernels::function(std::size_t row, program::Kernel k) {
 
 bool RealKernels::load(program::BehaviorId block, program::Guid guid) {
     ck::Context& context = ck::context_of(*impl_->context);
-    CKBehavior* handle = context.behavior(block);
-    if (!handle || handle->InitFctPtrFromGuid(CKGUID(guid.d1, guid.d2)) != CK_OK)
+    CKBehavior* b = context.behavior(block);
+    if (!b || b->InitFctPtrFromGuid(CKGUID(guid.d1, guid.d2)) != CK_OK)
         return false;
-    handle->CallCallbackFunction(CKM_BEHAVIORLOAD);
+    b->CallCallbackFunction(CKM_BEHAVIORLOAD);
     return true;
 }
 
 void RealKernels::reload(program::BehaviorId block) {
-    if (CKBehavior* handle = ck::context_of(*impl_->context).behavior(block))
-        handle->CallCallbackFunction(CKM_BEHAVIORLOAD);
+    if (CKBehavior* b = ck::context_of(*impl_->context).behavior(block))
+        b->CallCallbackFunction(CKM_BEHAVIORLOAD);
 }
 
 void RealKernels::set_last_frame_messages(std::uint32_t owner, std::span<const std::int32_t> types) {
@@ -81,7 +81,8 @@ void RealKernels::set_last_frame_messages(std::uint32_t owner, std::span<const s
 }
 
 std::optional<std::uint32_t> RealKernels::callback_mask(program::PrototypeId import) const {
-    const std::optional<CKDWORD> mask = ck::context_of(*impl_->context).callback_mask(import);
+    const std::optional<CKDWORD> mask =
+        ck::Context::callback_mask(ck::context_of(*impl_->context).vm().module.prototype(import));
     return mask ? std::optional<std::uint32_t>(static_cast<std::uint32_t>(*mask)) : std::nullopt;
 }
 

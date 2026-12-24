@@ -10,6 +10,7 @@ reck2_add_test(image_test)
 reck2_add_test(interp_test)
 reck2_add_test(lean_test)
 target_link_libraries(lean_test PRIVATE reck2_reference)
+reck2_add_test(nodes_test)
 reck2_add_test(program_test)
 reck2_add_test(record_test)
 reck2_add_test(sse_test)
@@ -31,24 +32,19 @@ target_link_libraries(oracle_replay_test PRIVATE reck2_oracle_replay reck2_warni
 add_test(NAME oracle_replay_test COMMAND oracle_replay_test ${CMAKE_CURRENT_SOURCE_DIR}/data/toy.trace
          ${CMAKE_CURRENT_SOURCE_DIR}/data/frames.trace ${CMAKE_CURRENT_SOURCE_DIR}/data/time_messages.trace)
 
-# The handle layer (src/ck), only in a build with RECK2_CK. Its units include
+# The CK layer (src/ck), only in a build with RECK2_CK. Its units include
 # the Ballanced headers, so they take reck2_ck_warnings instead of
 # reck2_warnings (no /Zc:__cplusplus, src/ck/CMakeLists.txt).
 if(RECK2_CK)
     add_executable(ck_test ck_test.cpp)
     target_link_libraries(ck_test PRIVATE reck2_ck reck2_ck_warnings)
     add_test(NAME ck_test COMMAND ck_test)
+    add_executable(classes_test classes_test.cpp)
+    target_link_libraries(classes_test PRIVATE reck2_ck reck2_ck_warnings)
+    add_test(NAME classes_test COMMAND classes_test)
     add_executable(world_test world_test.cpp)
     target_link_libraries(world_test PRIVATE reck2_ck reck2_ck_warnings reck2_tt_time_header)
     add_test(NAME world_test COMMAND world_test)
     add_test(NAME world_test_unknown COMMAND world_test unknown)
     set_tests_properties(world_test_unknown PROPERTIES PASS_REGULAR_EXPRESSION "has no world record")
-
-    # The blocks of this round use no inline member that writes or reads a
-    # state bit of m_ObjectFlags (src/ck/inline_check.cmake).
-    # Lists go in joined with "|", so that no step splits them.
-    string(REPLACE ";" "|" reck2_lister "${RECK2_SYMBOL_LISTER}")
-    add_test(NAME ck_inline_check COMMAND ${CMAKE_COMMAND} "-DLISTER=${reck2_lister}"
-        "-DOBJECTS=$<JOIN:$<TARGET_OBJECTS:reck2_ck_inline_check>,|>"
-        -P ${PROJECT_SOURCE_DIR}/src/ck/inline_check.cmake)
 endif()

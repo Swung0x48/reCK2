@@ -1,10 +1,7 @@
 #pragma once
 
-// The handle classes of parameters (n1-handles.md H5) and operations (H8). A handle is an object
-// of the header class itself; these final classes add no member and no
-// virtual function, only reCK2's access to the protected fields the field
-// rule writes (Context::sync, context.cpp). A building block sees the header
-// class and its layout. The world handles (graph-bytecode.md 8.6) follow.
+// The world objects a block reaches (graph-bytecode.md 8.6): the header classes themselves with access to the world
+// area. The script classes are not here (src/classes).
 
 #include <cstddef>
 #include <type_traits>
@@ -24,50 +21,10 @@ CK_CLASSID world_class_id(CKContext& context, CK_ID id);
 state::World& world_of(CKContext* context);
 [[noreturn]] void no_record(CK_ID id, const char* family);
 
-// The field rule on a world handle with a row (context.cpp): m_Name is the
+// The fields of a world handle with a row (context.cpp): m_Name is the
 // row's own string, m_ObjectFlags its display bits (the inline IsVisible and
 // IsHierarchicallyHide read them). m_ID is the handle's from the start.
 void write_world_fields(CKObject& h, const state::ObjectRow& row);
-
-class ParamInHandle final : public CKParameterIn {
-public:
-    ParamInHandle(CKContext* context, CKSTRING name) : CKParameterIn(context, name, -1) {}
-
-    CKObject*& owner() { return m_Owner; }
-    CKParameterTypeDesc*& type() { return m_ParamType; }
-    // The union m_OutSource / m_InShared, as the shared bit of m_ObjectFlags
-    // says which member it is (CKParameterIn.h).
-    CKParameter*& out_source() { return m_OutSource; }
-    CKParameterIn*& in_shared() { return m_InShared; }
-    const CKObject* source() const {
-        return (m_ObjectFlags & CK_PARAMETERIN_SHARED) ? static_cast<const CKObject*>(m_InShared) : m_OutSource;
-    }
-};
-
-// CKParameterOut or CKParameterLocal.
-template <class Base>
-class ParamHandle final : public Base {
-public:
-    ParamHandle(CKContext* context, CKSTRING name) : Base(context, name) {}
-
-    CKObject*& owner() { return this->m_Owner; }
-    CKParameterTypeDesc*& type() { return this->m_ParamType; }
-};
-
-using ParamOutHandle = ParamHandle<CKParameterOut>;
-using ParamLocalHandle = ParamHandle<CKParameterLocal>;
-
-// CKParameterOperation (H8): its three parameters and its GUID. Its owner,
-// m_Owner, has public inline accessors in the header.
-class OperationHandle final : public CKParameterOperation {
-public:
-    OperationHandle(CKContext* context, CKSTRING name) : CKParameterOperation(context, name) {}
-
-    CKParameterIn*& in1() { return m_In1; }
-    CKParameterIn*& in2() { return m_In2; }
-    CKParameterOut*& out() { return m_Out; }
-    CKGUID& guid() { return m_OperationGuid; }
-};
 
 // What every world handle is (graph-bytecode.md 8.6; Context::world_object):
 // an object of a header class `Base` with no entry, one per CK_ID for its
@@ -77,7 +34,7 @@ public:
 // last frame, which whoever drives the VM gives it (CKMessageManager delivers
 // them in CK: RemoveAllLastFrameMessage, then AddLastFrameMessage per
 // message), and the waiting count of SetAsWaitingForMessages. m_Name points at
-// the row's name (the field rule, write_world_fields), which the handle does
+// the row's name (write_world_fields), which the handle does
 // not own.
 //
 // Base is built by its constructor from a context and a name (NULL: m_Name

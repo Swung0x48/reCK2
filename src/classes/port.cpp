@@ -1,0 +1,136 @@
+// CKBehaviorIO and CKBehaviorLink.
+
+#include "access.hpp"
+
+namespace pg = reck2::program;
+namespace of = reck2::program::object_flags;
+using reck2::own::Access;
+using reck2::own::object;
+
+CK_CLASSID CKBehaviorIO::m_ClassID = CKCID_BEHAVIORIO;
+CK_CLASSID CKBehaviorLink::m_ClassID = CKCID_BEHAVIORLINK;
+
+CKBehaviorIO::CKBehaviorIO(CKContext* Context, CKSTRING name)
+    : CKObject(Context, name), engine_(&Access::engine(Context)) {
+    pg::Module& m = engine_->scripts.module;
+    id_ = m.as_io(engine_->take(pg::Kind::Io));
+    if (!id_)
+        id_ = m.new_io(reck2::own::view(name));
+    node_ = m.io(id_);
+    engine_->hold(id_, *this);
+}
+
+CKBehaviorIO::~CKBehaviorIO() {
+    engine_->release(id_, *this);
+}
+
+CK_CLASSID CKBehaviorIO::GetClassID() {
+    return m_ClassID;
+}
+
+void CKBehaviorIO::SetType(int Type) {
+    ModifyObjectFlags(static_cast<CKDWORD>(Type), CK_OBJECT_IOTYPEMASK & ~static_cast<CKDWORD>(Type));
+}
+
+int CKBehaviorIO::GetType() {
+    return static_cast<int>(node_->object_flags & of::IoTypeMask);
+}
+
+CKBehavior* CKBehaviorIO::GetOwner() {
+    return object<CKBehavior>(*engine_, node_->owner);
+}
+
+void CKBehaviorIO::SetOwner(CKBehavior* b) {
+    pg::set_io_owner(engine_->scripts.module, id_, Access::id(b));
+}
+
+CKDWORD CKBehaviorIO::GetObjectFlags() {
+    return m_ObjectFlags | (node_->object_flags & of::IoTypeMask) | *state_;
+}
+
+void CKBehaviorIO::ModifyObjectFlags(CKDWORD add, CKDWORD remove) {
+    const CKDWORD flags = (GetObjectFlags() | add) & ~remove;
+    pg::set_object_flags(engine_->scripts.module, id_, of::IoTypeMask, flags);
+    *state_ = flags & reck2::own::PortActive;
+    m_ObjectFlags = flags & ~(of::IoTypeMask | of::IoActive);
+}
+
+// The flags of files before version 2: 1 input, 2 output, 0x100 active.
+void CKBehaviorIO::SetOldFlags(CKDWORD flags) {
+    CKDWORD mine = 0;
+    if (flags & 0x01) mine |= CK_BEHAVIORIO_IN;
+    if (flags & 0x02) mine |= CK_BEHAVIORIO_OUT;
+    if (flags & 0x100) mine |= CK_BEHAVIORIO_ACTIVE;
+    ModifyObjectFlags(mine, CK_OBJECT_IOMASK & ~mine);
+}
+
+CKDWORD CKBehaviorIO::GetOldFlags() {
+    const CKDWORD flags = GetObjectFlags();
+    return (flags & CK_BEHAVIORIO_IN ? 0x01 : 0) | (flags & CK_BEHAVIORIO_OUT ? 0x02 : 0) |
+           (flags & CK_BEHAVIORIO_ACTIVE ? 0x100 : 0);
+}
+
+CKBehaviorLink::CKBehaviorLink(CKContext* Context, CKSTRING name)
+    : CKObject(Context, name), engine_(&Access::engine(Context)) {
+    pg::Module& m = engine_->scripts.module;
+    id_ = m.as_link(engine_->take(pg::Kind::Link));
+    if (!id_)
+        id_ = m.new_link();
+    node_ = m.link(id_);
+    engine_->hold(id_, *this);
+}
+
+CKBehaviorLink::~CKBehaviorLink() {
+    engine_->release(id_, *this);
+}
+
+CK_CLASSID CKBehaviorLink::GetClassID() {
+    return m_ClassID;
+}
+
+CKERROR CKBehaviorLink::SetInBehaviorIO(CKBehaviorIO* ckbioin) {
+    return pg::set_link_start(engine_->scripts.module, id_, Access::id(ckbioin)) ? CK_OK : CKERR_INVALIDPARAMETER;
+}
+
+CKERROR CKBehaviorLink::SetOutBehaviorIO(CKBehaviorIO* ckbioout) {
+    return pg::set_link_end(engine_->scripts.module, id_, Access::id(ckbioout)) ? CK_OK : CKERR_INVALIDPARAMETER;
+}
+
+CKBehaviorIO* CKBehaviorLink::GetInBehaviorIO() {
+    return object<CKBehaviorIO>(*engine_, node_->start);
+}
+
+CKBehaviorIO* CKBehaviorLink::GetOutBehaviorIO() {
+    return object<CKBehaviorIO>(*engine_, node_->end);
+}
+
+void CKBehaviorLink::ResetActivationDelay() {
+    state_->left = node_->initial_delay;
+}
+
+void CKBehaviorLink::SetInitialActivationDelay(int delay) {
+    pg::set_link_delay(engine_->scripts.module, id_, delay);
+}
+
+int CKBehaviorLink::GetInitialActivationDelay() {
+    return node_->initial_delay;
+}
+
+CKDWORD CKBehaviorLink::GetFlags() {
+    return GetObjectFlags() & CK_OBJECT_BEHAVIORLINKMASK;
+}
+
+void CKBehaviorLink::SetFlags(CKDWORD flags) {
+    ModifyObjectFlags(flags, CK_OBJECT_BEHAVIORLINKMASK & ~flags);
+}
+
+// "Reserved" is the program's. Nothing in CK2 or a block writes "activated last frame"; it stays in CKObject's word.
+CKDWORD CKBehaviorLink::GetObjectFlags() {
+    return m_ObjectFlags | (node_->object_flags & of::LinkReserved);
+}
+
+void CKBehaviorLink::ModifyObjectFlags(CKDWORD add, CKDWORD remove) {
+    const CKDWORD flags = (GetObjectFlags() | add) & ~remove;
+    pg::set_object_flags(engine_->scripts.module, id_, of::LinkReserved, flags);
+    m_ObjectFlags = flags & ~of::LinkReserved;
+}

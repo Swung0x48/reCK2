@@ -34,6 +34,9 @@ inline constexpr std::uint32_t VariableInputs = 0x00000080;
 inline constexpr std::uint32_t VariableOutputs = 0x00000100;
 inline constexpr std::uint32_t VariableParameterInputs = 0x00000200;
 inline constexpr std::uint32_t VariableParameterOutputs = 0x00000400;
+// A script that stays active and is not run, because nobody watches: no name in CKEnums.h, CKBEHAVIOR_SKIPPED in the
+// engine's patches (sdk/patches/0112).
+inline constexpr std::uint32_t Skipped = 0x00000800;
 inline constexpr std::uint32_t Topmost = 0x00004000;
 inline constexpr std::uint32_t BuildingBlock = 0x00008000;
 inline constexpr std::uint32_t MessageSender = 0x00010000;
@@ -53,13 +56,14 @@ inline constexpr std::uint32_t Locked = 0x20000000;
 inline constexpr std::uint32_t InternallyCreatedLocalParams = 0x40000000;
 inline constexpr std::uint32_t LaunchedOnce = 0x80000000;
 
-// Bits CK writes at run time. LAUNCHEDONCE: set by CKBehavior::Reset, cleared by
-// Load and dropped by Save, never read. LOCKED is not here: only
+// Bits written at run time. LAUNCHEDONCE: set by CKBehavior::Reset, cleared by
+// Load and dropped by Save, read only by Activate, which resets a behaviour
+// whose whole word is 0. LOCKED is not here: only
 // InitFctPtrFromPrototype (prototype binding) sets it, and Save leaves it out of
 // the saved word for non-building-blocks (CKBehavior::Save).
 inline constexpr std::uint32_t StateMask = Active | WaitsForMessage | Reserved0 | ExecutedLastFrame |
                                            DeactivateNextFrame | ResetNextFrame | ActivateNextFrame |
-                                           LaunchedOnce;
+                                           LaunchedOnce | Skipped;
 inline constexpr std::uint32_t ProgramMask = ~StateMask;
 }  // namespace behavior_flags
 

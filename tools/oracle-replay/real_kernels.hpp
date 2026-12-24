@@ -1,7 +1,7 @@
 #pragma once
 
 // The VM a replay runs in and the real kernels of this build
-// (docs/impl/n1-handles.md H4 to H7). A build with the handle layer (RECK2_CK)
+// (docs/impl/n1-handles.md H4 to H7). A build with the CK layer (RECK2_CK)
 // keeps the VM inside a reck2::ck::Context, so that the handles and the
 // replay see one module, one store and one object table, and gives every
 // RealBlocks row its block's unchanged functions as kernels, and runs the
@@ -92,18 +92,18 @@ public:
     void reload(program::BehaviorId block);
     // The messages the world object `owner` received last frame
     // (reck2::ck::Context::set_last_frame_messages); nothing without the
-    // handle layer.
+    // CK layer.
     void set_last_frame_messages(std::uint32_t owner, std::span<const std::int32_t> types);
     // The callback mask a block bound from `import` took (Context::
     // callback_mask); std::nullopt for none.
     std::optional<std::uint32_t> callback_mask(program::PrototypeId import) const;
     // The operation function a registry number names (value::TypeRegistry::
-    // add_operation); nothing without the handle layer.
+    // add_operation); nothing without the CK layer.
     RealOperation operation(std::uint32_t number) const;
 
-    // The field rule after an edit of the module (reck2::ck::Context::sync),
-    // and the handles against their entries: all, or those of `entries`.
-    // Nothing without the handle layer.
+    // The objects told of an edit of the module (reck2::ck::Context::sync), and
+    // checked against their entries: all, or those of `entries`.
+    // Nothing without the CK layer.
     void sync();
     FieldCheck check_fields();
     FieldCheck check_fields(std::span<const program::Ref> entries);

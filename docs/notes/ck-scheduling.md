@@ -293,7 +293,7 @@ is active" (`CKEnums.h:390`); Ballanced deactivates unconditionally. Retail: **n
 | `DEACTIVATENEXTFRAME` / `ACTIVATENEXTFRAME` / `RESETNEXTFRAME` | applied by the activation pass, scripts only (1.2, 1.4) |
 | `SCRIPT` 0x2 | `Reset` activates input 0; `CheckBehaviorActivity` clears scene flag |
 | `LOCKED` 0x20000000 | edit/copy only (`CKBeObject.cpp:706,778`); no effect on execution |
-| `LAUNCHEDONCE` 0x80000000 | set by `Reset`, never read in CK2 or BB sources |
+| `LAUNCHEDONCE` 0x80000000 | set by `Reset`; read only as part of the whole word, by `Activate`, which resets first when the word is 0 |
 | `PRIORITY` 0x4, `COMPATIBLECLASSID` 0x10 | file-format markers only |
 
 Priority is the `m_Priority` field (sort key of scripts, sub-behaviours, stack insertion).

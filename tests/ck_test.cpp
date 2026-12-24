@@ -1,9 +1,8 @@
-// The handle layer (docs/impl/n1-handles.md H3 to H7): CKCreateContext gives
-// a reCK2 context behind a CKContext, a handle reaches its entry by its CK_ID
-// through its own context, a compiled block's function runs through the
-// handle on the VM's store, the parameter handles follow the field rule, a
-// block is built from a prototype as CK builds it, and a load callback
-// gives a block its function and retypes its inputs.
+// The script classes in the stand-in world (src/ck): an object stands for the
+// entry of its row, a compiled block's function runs on the VM's store, sync
+// tells the objects of an edit of the module, a block is built from a
+// prototype as CK builds it, and a load callback gives a block its function
+// and retypes its inputs. The edits are classes_test's.
 // The CK_IDs and names are made up.
 
 #include <cstring>
@@ -20,7 +19,7 @@
 int main() {
     reck2::test::Suite suite;
 
-    suite.run("CKCreateContext gives a reCK2 context; a handle reaches its entry through m_Context and m_ID",
+    suite.run("CKCreateContext gives a reCK2 context; sync makes the object of an entry that has a row",
               [](reck2::test::Suite& t) {
                   CKContext* ctx = nullptr;
                   if (!RECK2_CHECK(t, CKCreateContext(&ctx, nullptr, 0, 0) == CK_OK && ctx)) return;
@@ -29,9 +28,11 @@ int main() {
                   const auto entry = vm.module.new_behavior("Switch");
                   vm.module.behavior_mut(entry)->object_id = 1201;
 
-                  // No handle until the object table has the entry in its CK_ID's row.
+                  // No object until the object table has the entry in its CK_ID's row.
+                  context.sync();
                   RECK2_CHECK(t, context.behavior(entry) == nullptr);
                   vm.objects[1201] = {entry, nullptr};
+                  context.sync();
 
                   CKBehavior* beh = context.behavior(entry);
                   if (!RECK2_CHECK(t, beh != nullptr)) return;
@@ -41,20 +42,16 @@ int main() {
                   RECK2_CHECK(t, beh->GetClassID() == CKCID_BEHAVIOR);
                   RECK2_CHECK(t, context.entry_of(*beh) == reck2::program::Ref(entry));
 
-                  // One handle per CK object: asking again gives the same one,
-                  // and an object that merely carries the same CK_ID is not it.
-                  RECK2_CHECK(t, context.behavior(entry) == beh);
+                  // An object that merely carries the same CK_ID is not it.
                   {
                       CKBehavior stranger(ctx, nullptr);
                       stranger.m_ID = 1201;
-                      RECK2_CHECK(t, !context.entry_of(stranger));
+                      RECK2_CHECK(t, context.entry_of(stranger) != reck2::program::Ref(entry));
                   }
 
-                  // The handle goes with its row (the entry freed, its CK_ID free
-                  // for another object).
-                  const std::weak_ptr<void> handle = vm.objects[1201].handle;
+                  // The object goes with its row, and the entry with the object.
                   vm.objects.erase(1201);
-                  RECK2_CHECK(t, handle.expired());
+                  RECK2_CHECK(t, context.behavior(entry) == nullptr && vm.module.behavior(entry) == nullptr);
 
                   RECK2_CHECK(t, CKCloseContext(ctx) == CK_OK);
               });
@@ -94,6 +91,7 @@ int main() {
                   const std::uint8_t falsy[4] = {0, 0, 0, 0};
                   vm.store.set_value_raw(cond, falsy);
                   vm.store.set_io(in, pg::object_flags::IoActive);
+                  context.sync();
 
                   const reck2::interp::KernelFn kernel = context.kernel(declared->prototype->GetFunction());
                   reck2::interp::BlockContext block(vm.interp, b);
@@ -106,7 +104,7 @@ int main() {
                   RECK2_CHECK(t, CKCloseContext(ctx) == CK_OK);
               });
 
-    suite.run("CK's own types answer through the parameter manager; parameter handles follow the field rule",
+    suite.run("CK's own types answer through the parameter manager; sync tells a parameter of an edit",
               [](reck2::test::Suite& t) {
                   CKContext* ctx = nullptr;
                   if (!RECK2_CHECK(t, CKCreateContext(&ctx, nullptr, 0, 0) == CK_OK && ctx)) return;
@@ -136,6 +134,7 @@ int main() {
                   vm.objects[1402] = {local, nullptr};
                   vm.objects[1403] = {pin, nullptr};
                   vm.store.sync(m);
+                  context.sync();
 
                   CKParameterIn* in = context.param_in(pin);
                   if (!RECK2_CHECK(t, in != nullptr)) return;
@@ -143,7 +142,7 @@ int main() {
                   RECK2_CHECK(t, in->GetGUID() == CKPGUID_FLOAT);
                   RECK2_CHECK(t, context.check_fields().differing == 0);
 
-                  // An edit of the module: the handle follows at the next sync, not before.
+                  // An edit of the module: the object has its new type after the next sync, not before.
                   m.param_in_mut(pin)->type = pg::Guid{0x1ad52a8e, 0x5e741920};  // CKPGUID_BOOL
                   m.param_in_mut(pin)->source = {};
                   RECK2_CHECK(t, context.check_fields().differing == 1);
@@ -152,12 +151,12 @@ int main() {
                   RECK2_CHECK(t, in->GetGUID() == CKPGUID_BOOL);
                   RECK2_CHECK(t, in->GetRealSource() == nullptr);
 
-                  // No state bit is published on a handle: the disabled bit is
-                  // the store's, and one written on the handle is a difference.
+                  // The disabled bit is the state's, wherever it is asked for or written.
                   *vm.store.param_in(pin) |= pg::object_flags::ParamDisabled;
+                  RECK2_CHECK(t, !in->IsEnabled() && (in->GetObjectFlags() & CK_PARAMETERIN_DISABLED));
+                  in->ModifyObjectFlags(0, CK_PARAMETERIN_DISABLED);
+                  RECK2_CHECK(t, in->IsEnabled() && *vm.store.param_in(pin) == 0);
                   RECK2_CHECK(t, context.check_fields().differing == 0);
-                  in->ModifyObjectFlags(CK_PARAMETERIN_DISABLED, 0);
-                  RECK2_CHECK(t, context.check_fields().differing == 1);
 
                   RECK2_CHECK(t, CKCloseContext(ctx) == CK_OK);
               });
@@ -185,7 +184,7 @@ int main() {
                   proto->DeclareLocalParameter("Lost", unknown);
                   proto->DeclareSetting("S", CKPGUID_INT, " +7");
 
-                  CKBehavior* beh = context.create_behavior(nullptr);
+                  CKBehavior* beh = static_cast<CKBehavior*>(context.CreateObject(CKCID_BEHAVIOR));
                   if (!RECK2_CHECK(t, beh && beh->GetID() == 1)) return;
                   if (!RECK2_CHECK(t, beh->InitFromPrototype(proto.get()) == CK_OK)) return;
                   const pg::Behavior& b = *m.behavior(m.as_behavior(*context.entry_of(*beh)));
@@ -213,7 +212,6 @@ int main() {
                   RECK2_CHECK(t, (m.param(b.local_params[0])->object_flags & CK_PARAMETEROUT_SETTINGS) == 0);
 
                   RECK2_CHECK(t, m.prototype(b.prototype)->version == 0x10000);
-                  RECK2_CHECK(t, context.callback_mask(b.binding) == CKDWORD(CKCB_BEHAVIORALL));
                   RECK2_CHECK(t, context.check_fields().differing == 0);
 
                   RECK2_CHECK(t, CKCloseContext(ctx) == CK_OK);
@@ -227,7 +225,7 @@ int main() {
                   RECK2_CHECK(t, context.prototypes().size() == reck2::ck::real_blocks().size());
                   const auto build = [&context](CKGUID guid) -> CKBehavior* {
                       const reck2::ck::Declared* d = context.prototype(guid);
-                      CKBehavior* beh = d ? context.create_behavior(nullptr) : nullptr;
+                      CKBehavior* beh = d ? static_cast<CKBehavior*>(context.CreateObject(CKCID_BEHAVIOR)) : nullptr;
                       return beh && beh->InitFromPrototype(d->prototype.get()) == CK_OK ? beh : nullptr;
                   };
 
@@ -269,7 +267,7 @@ int main() {
                   reck2::vm::Vm& vm = context.vm();
                   const auto build = [&context](CKGUID guid) -> CKBehavior* {
                       const reck2::ck::Declared* d = context.prototype(guid);
-                      CKBehavior* beh = d ? context.create_behavior(nullptr) : nullptr;
+                      CKBehavior* beh = d ? static_cast<CKBehavior*>(context.CreateObject(CKCID_BEHAVIOR)) : nullptr;
                       return beh && beh->InitFromPrototype(d->prototype.get()) == CK_OK ? beh : nullptr;
                   };
                   const auto name_of = [&context](CKBehavior* beh, CKGUID guid) -> std::string {
@@ -295,7 +293,7 @@ int main() {
                   RECK2_CHECK(t, vm.module.behavior(counter_entry)->function.host == 0);
 
                   // An Interpolator whose output became a Vector: InterpolatorVector,
-                  // and A and B become Vectors, which their handles show at once.
+                  // and A and B become Vectors, which GetGUID shows at once.
                   const CKGUID interpolator_guid(0x35503950, 0x2dde7a65);
                   CKBehavior* interpolator = build(interpolator_guid);
                   if (!RECK2_CHECK(t, interpolator != nullptr)) return;
@@ -327,16 +325,6 @@ int main() {
                   RECK2_CHECK(t, std::strcmp(current->GetName(), "Current Frame") == 0);
                   RECK2_CHECK(t, current->GetGUID() == CKPGUID_INT);
                   RECK2_CHECK(t, context.check_fields().differing == 0);
-
-                  // No message reaches a callback whose mask lacks it: a block
-                  // never bound in this context has none.
-                  const auto bare = vm.module.new_behavior("Bare");
-                  pg::use_function(vm.module, bare);
-                  vm.module.behavior_mut(bare)->callback = vm.module.behavior(counter_entry)->callback;
-                  vm.module.behavior_mut(bare)->object_id = 9000;
-                  vm.objects[9000] = {bare, nullptr};
-                  RECK2_CHECK(t, context.call_callback(bare, CKM_BEHAVIORLOAD) == CK_OK);
-                  RECK2_CHECK(t, vm.module.behavior(bare)->function == pg::Kernel{});
 
                   RECK2_CHECK(t, CKCloseContext(ctx) == CK_OK);
               });

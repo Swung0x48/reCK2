@@ -96,15 +96,24 @@ private:
 
 // --------------------------------------------------------------- any entry
 
+// Module::touch for the root of any entry.
+void touch_entry(Module& m, Ref entry);
+
 // CKObject::SetName on any entry (CKObject.cpp): the name becomes `name`,
 // shared (NAMESHARED) or a copy of its own; a NULL name clears NAMESHARED.
 // False for a stale handle.
 bool set_name(Module& m, Ref entry, NameView name, bool shared);
 
+// CKObject::ModifyObjectFlags on any entry: the bits of `mask` in its flag word become those of `bits`.
+bool set_object_flags(Module& m, Ref entry, std::uint32_t mask, std::uint32_t bits);
+
 // ---------------------------------------------------------------- behaviour
 
 // block.add / block.remove: CKBehavior::AddSubBehavior, RemoveSubBehavior.
 bool add_sub_behavior(Module& m, BehaviorId graph, BehaviorId child);
+// Its last part: lists a child that has its parent and owner already, whatever its class; whoever gave it those has
+// asked for the class.
+void list_sub_behavior(Module& m, BehaviorId graph, BehaviorId child);
 BehaviorId remove_sub_behavior(Module& m, BehaviorId graph, std::size_t pos);
 BehaviorId remove_sub_behavior(Module& m, BehaviorId graph, BehaviorId child);
 
@@ -141,6 +150,8 @@ bool set_prototype_guid(Module& m, BehaviorId block, Guid guid);
 bool use_target(Module& m, BehaviorId b, bool use, Guid type);
 ParamInId replace_target_parameter(Module& m, BehaviorId b, ParamInId target);
 ParamInId remove_target_parameter(Module& m, BehaviorId b);
+// UseTarget(TRUE) with the parameter already made: `b` had no target.
+bool set_target_parameter(Module& m, BehaviorId b, ParamInId target);
 
 // block.set_priority: CKBehavior::SetPriority.
 bool set_priority(Module& m, BehaviorId b, std::int32_t priority);
@@ -155,10 +166,16 @@ bool modify_flags(Module& m, BehaviorId b, std::uint32_t add, std::uint32_t remo
 bool set_owner(Module& m, BehaviorId b, std::uint32_t object);
 bool set_sub_behavior_owner(Module& m, BehaviorId b, std::uint32_t object);
 
+// Not in CK: the children in this order, whatever their priorities. False, and nothing changes, unless `order` is what
+// the graph has now, each once.
+bool set_child_order(Module& m, BehaviorId graph, std::span<const BehaviorId> order);
+
 // ---------------------------------------------------------------------- IO
 
 // io.add: CKBehavior::CreateInput / CreateOutput (AddInput / AddOutput).
 IoId create_io(Module& m, BehaviorId b, IoDirection dir, NameView name);
+// The same with the IO already made.
+bool add_io(Module& m, BehaviorId b, IoDirection dir, IoId io);
 // io.remove: RemoveInput / RemoveOutput (detach only) and DeleteInput /
 // DeleteOutput (detach and destroy).
 IoId remove_io(Module& m, BehaviorId b, IoDirection dir, std::size_t pos);
@@ -213,6 +230,11 @@ ParamId replace_output_param(Module& m, BehaviorId b, std::size_t pos, ParamId o
 // param.export: ExportInputParameter, ExportOutputParameter.
 bool export_input_param(Module& m, BehaviorId b, ParamInId in);
 bool export_output_param(Module& m, BehaviorId b, ParamId out);
+// The same for a local parameter, which CK has no function for; and at a place in the list. The owners stay: whoever
+// adds a parameter sets its owner next. A place outside the list leaves the list alone, as XArray::Insert does.
+bool export_local_param(Module& m, BehaviorId b, ParamId local);
+bool export_input_param_at(Module& m, BehaviorId b, std::ptrdiff_t pos, ParamInId in);
+bool export_output_param_at(Module& m, BehaviorId b, std::ptrdiff_t pos, ParamId out);
 
 // param.set_type: CKParameter::SetType / SetGUID, CKParameterIn::SetType /
 // SetGUID (with UpdateSource and NewName).
@@ -238,6 +260,8 @@ bool set_as_myself_parameter(Module& m, ParamId local, bool myself);
 // ShareSourceWith.
 bool set_direct_source(Module& m, ParamInId in, ParamId source);
 bool share_source_with(Module& m, ParamInId in, ParamInId other);
+// What it refuses: a circle of shared inputs, and a chain deeper than 1024.
+bool may_share(const Module& m, ParamInId in, ParamInId other);
 
 // param.add_dest / param.remove_dest: CKParameterOut::AddDestination,
 // RemoveDestination, RemoveAllDestinations.
@@ -263,6 +287,9 @@ OperationId remove_parameter_operation(Module& m, BehaviorId graph, OperationId 
 bool reconstruct_operation(Module& m, OperationId op, Guid operation, Guid out_type, Guid in1_type,
                            Guid in2_type, NameView name);
 bool update_operation(Module& m, OperationId op, NameView name);
+
+// The operation's three parameters, already made; each may be none.
+bool set_operation_params(Module& m, OperationId op, ParamInId in1, ParamInId in2, ParamId out);
 
 // set_owner: CKParameterOperation::SetOwner.
 bool set_operation_owner(Module& m, OperationId op, BehaviorId owner);

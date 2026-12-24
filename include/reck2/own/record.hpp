@@ -27,16 +27,15 @@ namespace reck2::own {
 // it by address (blocks/link.hpp).
 inline constexpr std::uint32_t PortActive = program::object_flags::IoActive;
 
-// The bit of a script that stays active and is not run, because nobody watches (CKBEHAVIOR_SKIPPED, a name only the
-// engine's patches know: sdk/patches/0112).
-inline constexpr std::uint32_t Skipped = 0x00000800;
-
-// The flags a record holds: those that decide what runs. The other bits of behavior_flags::StateMask are bookkeeping
-// nothing that runs reads (Reserved0, ExecutedLastFrame, LaunchedOnce) and stay zero; other bits are the program's.
+// The flags a record holds: those that decide what runs, and LaunchedOnce, by which CKBehavior::Activate tells what was
+// never reset. The other bits of behavior_flags::StateMask (Reserved0, ExecutedLastFrame) are bookkeeping nobody outside
+// the scheduler reads: only the reference interpreter keeps them, in the same word; the engine leaves them zero. All
+// other bits are the program's.
 inline constexpr std::uint32_t RecordFlags =
     program::behavior_flags::Active | program::behavior_flags::WaitsForMessage |
     program::behavior_flags::ActivateNextFrame | program::behavior_flags::DeactivateNextFrame |
-    program::behavior_flags::ResetNextFrame | Skipped;
+    program::behavior_flags::ResetNextFrame | program::behavior_flags::Skipped |
+    program::behavior_flags::LaunchedOnce;
 
 struct Countdown {
     std::int16_t left = 1;      // CKBehaviorLink::GetActivationDelay

@@ -18,7 +18,7 @@
 namespace reck2::oracle {
 
 // Host numbers in program::Kernel, taken from the VM's counter (Vm::last_host)
-// so that the handle layer's never coincide with them. Blocks with fn=host get
+// so that the CK layer's never coincide with them. Blocks with fn=host get
 // the replay kernel under `replay`; callbacks named "host" get `callback`,
 // which nothing registers (no message reaches a callback no prototype gives).
 struct Hosts {

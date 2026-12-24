@@ -41,6 +41,7 @@ add_library(reck2
     src/lean/signatures.cpp
     src/lean/store_host.cpp
     src/lean/text.cpp
+    src/own/nodes.cpp
     src/program/classes.cpp
     src/program/edit.cpp
     src/program/program.cpp
@@ -74,10 +75,10 @@ target_link_libraries(reck2 PRIVATE reck2_warnings)
 add_library(reck2_reference STATIC src/reference/graph_interpreter.cpp)
 target_link_libraries(reck2_reference PUBLIC reck2 PRIVATE reck2_warnings)
 
-# The CK handle layer (docs/impl/n1-handles.md H3): built only when asked for,
+# The CK layer (docs/impl/n1-handles.md H3): built only when asked for,
 # because it needs outside inputs (src/ck/CMakeLists.txt). With the option off
 # nothing is fetched and nothing outside the repository is used.
-option(RECK2_CK "Build the CK handle layer and the building blocks it runs (needs outside inputs)" OFF)
+option(RECK2_CK "Build the CK layer and the building blocks it runs (needs outside inputs)" OFF)
 if(RECK2_CK)
     add_subdirectory(src/ck)
     add_subdirectory(sdk)

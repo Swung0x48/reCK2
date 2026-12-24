@@ -11,52 +11,52 @@ CKBehavior	IsTargetable		sread
 CKBehavior	GetTarget		read	world.obj (W3): without a target parameter the owner (GetObject(m_Owner)); else the CK_ID in the target parameter's real source through CKContext::GetObject (0 without a source, so NULL), NULL unless CKIsChildClassOf(obj, TypeToClassID(target type)) (CKBehavior.cpp GetTarget); a source wider than a CK_ID: fatal (GetValue copies m_Size bytes into the 4-byte id, a stack overrun in CK); also called outside any gate by Set Cell's LOAD / ATTACH / EDITED callback (ArraySetElement.cpp ArraySetElementCallBack): the object it reaches must be known before the load message, else the block is not bound (graph-bytecode.md 8.6, W12)
 CKBehavior	UseTarget	CKBOOL Use = TRUE	edit	block.set_target
 CKBehavior	IsUsingTarget		sread	
-CKBehavior	GetTargetParameter		sread	the handle of the entry's target input; NULL without one (CKBehavior.cpp GetTargetParameter)
+CKBehavior	GetTargetParameter		sread	the entry's target input; NULL without one (CKBehavior.cpp GetTargetParameter)
 CKBehavior	SetAsTargetable	CKBOOL target = TRUE	edit	block.set_meta
 CKBehavior	ReplaceTargetParameter	CKParameterIn *targetParam	edit	block.set_target
 CKBehavior	RemoveTargetParameter		edit	block.set_target
 CKBehavior	GetCompatibleClassID		sread	
 CKBehavior	SetCompatibleClassID	CK_CLASSID cid	edit	block.set_meta
-CKBehavior	SetFunction	CKBEHAVIORFCT fct	edit	block.set_kernel; in the handle layer a function no prototype gives gets a host number and its kernel (Context::kernel_for)
-CKBehavior	GetFunction		sread	block.function as the CK function (Context::function_of)
+CKBehavior	SetFunction	CKBEHAVIORFCT fct	edit	block.set_kernel; a function no prototype gives has a number of the engine (own::Engine::number)
+CKBehavior	GetFunction		sread	the CK function of the block, kept beside its kernel
 CKBehavior	SetCallbackFunction	CKBEHAVIORCALLBACKFCT fct	edit	block.set_kernel
-CKBehavior	CallCallbackFunction	CKDWORD Message	exec	calls the block's callback when the mask of its binding has the message's bit (Context::call_callback)
+CKBehavior	CallCallbackFunction	CKDWORD Message	exec	calls the block's callback when the mask of its binding has the message's bit
 CKBehavior	CallSubBehaviorsCallbackFunction	CKDWORD Message, CKGUID *behguid = NULL	exec	calls callbacks
 CKBehavior	IsActive		read	activation
 CKBehavior	Execute	float delta	exec	runs the behaviour
 CKBehavior	IsParentScriptActiveInScene	CKScene *scn	read	scene activity (world)
 CKBehavior	GetShortestDelay	CKBehavior *beh	sread	
-CKBehavior	GetOwner		sread	GetObject(block.owner_object) (CKBehavior.cpp GetOwner); world.obj (W3): the handle built from the owner's object row, one per CK_ID; also called outside any gate by Switch On Message's LOAD / ATTACH callback, so the owner's row comes before the load message (graph-bytecode.md 8.6, W12)
+CKBehavior	GetOwner		sread	GetObject(block.owner_object) (CKBehavior.cpp GetOwner); world.obj (W3): the object of the owner's object row, one per CK_ID; also called outside any gate by Switch On Message's LOAD / ATTACH callback, so the owner's row comes before the load message (graph-bytecode.md 8.6, W12)
 CKBehavior	GetParent		sread	
 CKBehavior	GetOwnerScript		sread	
-CKBehavior	InitFromPrototype	CKBehaviorPrototype *proto	edit	block.init; in the handle layer also the new objects' CK_IDs and rows and the output and local defaults (Context::init_from_prototype)
+CKBehavior	InitFromPrototype	CKBehaviorPrototype *proto	edit	block.init, with a new object for every port and parameter and the output and local defaults
 CKBehavior	InitFromGuid	CKGUID Guid	edit	block.init
-CKBehavior	InitFctPtrFromGuid	CKGUID Guid	edit	block.set_kernel; the handle layer records the prototype's callback mask and argument with the binding (Context::init_fct_ptr)
+CKBehavior	InitFctPtrFromGuid	CKGUID Guid	edit	block.set_kernel; the object keeps the prototype's callback, its mask and its argument
 CKBehavior	InitFctPtrFromPrototype	CKBehaviorPrototype *proto	edit	block.set_kernel
 CKBehavior	GetPrototypeGuid		sread	
 CKBehavior	GetPrototype		sread	
 CKBehavior	GetPrototypeName		sread	
 CKBehavior	GetVersion		sread	the version of the block's prototype import
 CKBehavior	SetVersion	CKDWORD version	edit	block.set_meta
-CKBehavior	ActivateOutput	int pos, CKBOOL active = TRUE	write	io bit (handle: src/ck/behavior.cpp)
+CKBehavior	ActivateOutput	int pos, CKBOOL active = TRUE	write	io bit
 CKBehavior	IsOutputActive	int pos	read	io bit
 CKBehavior	RemoveOutput	int pos	edit	io.remove
 CKBehavior	DeleteOutput	int pos	edit	io.remove
 CKBehavior	GetOutput	int pos	sread	
-CKBehavior	GetOutputCount		sread	(handle: src/ck/behavior.cpp)
+CKBehavior	GetOutputCount		sread	
 CKBehavior	GetOutputPosition	CKBehaviorIO *io	sread	
 CKBehavior	AddOutput	CKSTRING name	edit	io.add
-CKBehavior	ReplaceOutput	int pos, CKBehaviorIO *io	edit	io.replace
+CKBehavior	ReplaceOutput	int pos, CKBehaviorIO *io	edit	io.replace; NULL for a port that lies in a list already (CK would list it twice); a place emptied with NULL still keeps what Activate and IsActive by number write and read there, until the next edit of the ports or Reset; CK finds no port and answers FALSE
 CKBehavior	CreateOutput	CKSTRING name	edit	io.add
-CKBehavior	ActivateInput	int pos, CKBOOL active = TRUE	write	io bit (handle: src/ck/behavior.cpp)
-CKBehavior	IsInputActive	int pos	read	io bit (handle: src/ck/behavior.cpp)
+CKBehavior	ActivateInput	int pos, CKBOOL active = TRUE	write	io bit
+CKBehavior	IsInputActive	int pos	read	io bit
 CKBehavior	RemoveInput	int pos	edit	io.remove
 CKBehavior	DeleteInput	int pos	edit	io.remove
 CKBehavior	GetInput	int pos	sread	
-CKBehavior	GetInputCount		sread	(handle: src/ck/behavior.cpp)
+CKBehavior	GetInputCount		sread	
 CKBehavior	GetInputPosition	CKBehaviorIO *io	sread	
 CKBehavior	AddInput	CKSTRING name	edit	io.add
-CKBehavior	ReplaceInput	int pos, CKBehaviorIO *io	edit	io.replace
+CKBehavior	ReplaceInput	int pos, CKBehaviorIO *io	edit	io.replace; NULL for a port that lies in a list already (CK would list it twice); a place emptied with NULL still keeps what Activate and IsActive by number write and read there, until the next edit of the ports or Reset; CK finds no port and answers FALSE
 CKBehavior	CreateInput	CKSTRING name	edit	io.add
 CKBehavior	ExportInputParameter	CKParameterIn *p	edit	param.export
 CKBehavior	CreateInputParameter	CKSTRING name, CKParameterType type	edit	param.add
@@ -64,11 +64,11 @@ CKBehavior	CreateInputParameter	CKSTRING name, CKGUID guid	edit	param.add
 CKBehavior	InsertInputParameter	int pos, CKSTRING name, CKParameterType type	edit	param.add
 CKBehavior	AddInputParameter	CKParameterIn *in	edit	param.add
 CKBehavior	GetInputParameterPosition	CKParameterIn *in	sread	
-CKBehavior	GetInputParameter	int pos	sread	the input parameter's handle (src/ck/behavior.cpp)
+CKBehavior	GetInputParameter	int pos	sread	the input parameter at the position
 CKBehavior	RemoveInputParameter	int pos	edit	param.remove
 CKBehavior	ReplaceInputParameter	int pos, CKParameterIn *param	edit	param.replace
-CKBehavior	GetInputParameterCount		sread	(handle: src/ck/behavior.cpp)
-CKBehavior	GetInputParameterValue	int pos, void *buf	read	value (may evaluate an operation) (handle: src/ck/behavior.cpp)
+CKBehavior	GetInputParameterCount		sread	
+CKBehavior	GetInputParameterValue	int pos, void *buf	read	value (may evaluate an operation)
 CKBehavior	GetInputParameterReadDataPtr	int pos	ptr	value (may evaluate an operation)
 CKBehavior	GetInputParameterObject	int pos	read	value of the real source (may evaluate an operation) as a CK_ID, then CKContext::GetObject; world.obj (W3); no source or an unset value gives 0, so NULL; a source wider than a CK_ID: fatal (GetValue copies m_Size bytes into the 4-byte id, a stack overrun in CK; CKBehavior.cpp GetInputParameterObject)
 CKBehavior	IsInputParameterEnabled	int pos	read	enabled bit
@@ -77,14 +77,14 @@ CKBehavior	ExportOutputParameter	CKParameterOut *p	edit	param.export
 CKBehavior	CreateOutputParameter	CKSTRING name, CKParameterType type	edit	param.add
 CKBehavior	CreateOutputParameter	CKSTRING name, CKGUID guid	edit	param.add
 CKBehavior	InsertOutputParameter	int pos, CKSTRING name, CKParameterType type	edit	param.add
-CKBehavior	GetOutputParameter	int pos	sread	the output parameter's handle (src/ck/behavior.cpp)
+CKBehavior	GetOutputParameter	int pos	sread	the output parameter at the position
 CKBehavior	GetOutputParameterPosition	CKParameterOut *p	sread	
 CKBehavior	ReplaceOutputParameter	int pos, CKParameterOut *p	edit	param.replace
 CKBehavior	RemoveOutputParameter	int pos	edit	param.remove
 CKBehavior	AddOutputParameter	CKParameterOut *out	edit	param.add
-CKBehavior	GetOutputParameterCount		sread	(handle: src/ck/behavior.cpp)
-CKBehavior	GetOutputParameterValue	int pos, void *buf	read	value (handle: through the parameter's GetValue)
-CKBehavior	SetOutputParameterValue	int pos, const void *buf, int size = 0	write	value (propagates to destinations) (handle: through the parameter's SetValue)
+CKBehavior	GetOutputParameterCount		sread	
+CKBehavior	GetOutputParameterValue	int pos, void *buf	read	value
+CKBehavior	SetOutputParameterValue	int pos, const void *buf, int size = 0	write	value (propagates to destinations)
 CKBehavior	GetOutputParameterWriteDataPtr	int pos	ptr	value, no propagation
 CKBehavior	SetOutputParameterObject	int pos, CKObject *obj	write	value (propagates to destinations): the object's CK_ID, 0 for NULL; world.obj (W3); a parameter wider than a CK_ID: fatal (SetValue without a size copies the parameter's own size from the 4-byte id, an overread in CK; CKBehavior.cpp SetOutputParameterObject)
 CKBehavior	GetOutputParameterObject	int pos	read	value as a CK_ID, then CKContext::GetObject; world.obj (W3); a value wider than a CK_ID: fatal (GetValue copies m_Size bytes into the 4-byte id, a stack overrun in CK; CKBehavior.cpp GetOutputParameterObject)
@@ -93,19 +93,19 @@ CKBehavior	EnableOutputParameter	int pos, CKBOOL enable	write	enabled bit
 CKBehavior	SetInputParameterDefaultValue	CKParameterIn *pin, CKParameter *plink	write	value
 CKBehavior	CreateLocalParameter	CKSTRING name, CKParameterType type	edit	param.add
 CKBehavior	CreateLocalParameter	CKSTRING name, CKGUID guid	edit	param.add
-CKBehavior	GetLocalParameter	int pos	sread	the local parameter's handle (src/ck/behavior.cpp)
+CKBehavior	GetLocalParameter	int pos	sread	the local parameter at the position
 CKBehavior	RemoveLocalParameter	int pos	edit	param.remove
 CKBehavior	AddLocalParameter	CKParameterLocal *loc	edit	param.add
 CKBehavior	GetLocalParameterPosition	CKParameterLocal *	sread	
-CKBehavior	GetLocalParameterCount		sread	(handle: src/ck/behavior.cpp)
-CKBehavior	GetLocalParameterValue	int pos, void *buf	read	value (handle: through the parameter's GetValue)
-CKBehavior	SetLocalParameterValue	int pos, const void *buf, int size = 0	write	value (handle: through the parameter's SetValue)
+CKBehavior	GetLocalParameterCount		sread	
+CKBehavior	GetLocalParameterValue	int pos, void *buf	read	value
+CKBehavior	SetLocalParameterValue	int pos, const void *buf, int size = 0	write	value
 CKBehavior	GetLocalParameterWriteDataPtr	int pos	ptr	value, no propagation
 CKBehavior	GetLocalParameterReadDataPtr	int pos	ptr	value
 CKBehavior	GetLocalParameterObject	int pos	read	value as a CK_ID (first 4 bytes of a wider value, BallanceMMO engine change #21), then CKContext::GetObject; world.obj (W3)
 CKBehavior	SetLocalParameterObject	int pos, CKObject *obj	write	value: the object's CK_ID, 0 for NULL, zero-extended to a wider value (engine change #21); world.obj (W3)
 CKBehavior	IsLocalParameterSetting	int pos	sread	
-CKBehavior	Activate	CKBOOL Active = TRUE, CKBOOL breset = FALSE	write	activation; on another script from a block (TT Extra) world.scene (W14): Reset first when breset or the whole flag word is 0 (CKBehavior.cpp Activate)
+CKBehavior	Activate	CKBOOL Active = TRUE, CKBOOL breset = FALSE	write	activation; on another script from a block (TT Extra) world.scene (W14): Reset first when breset or the whole flag word is 0 (CKBehavior.cpp Activate); ours keeps LAUNCHEDONCE but not EXECUTEDLASTFRAME, so a graph that ran this frame, was never reset and has no other flag is reset here and not in CK (every known caller activates scripts, whose word has SCRIPT)
 CKBehavior	AddSubBehavior	CKBehavior *cbk	edit	block.add
 CKBehavior	RemoveSubBehavior	CKBehavior *cbk	edit	block.remove
 CKBehavior	RemoveSubBehavior	int pos	edit	block.remove
@@ -157,18 +157,18 @@ CKBehaviorLink	GetFlags		sread+read	RESERVED bit (program) + ACTIVATEDLASTFRAME 
 CKBehaviorLink	SetFlags	CKDWORD flags	edit+write	link.set_flags (program bits) + ACTIVATEDLASTFRAME (state)
 CKBehaviorLink	Cast	CKObject *iO	other	
 CKParameter	GetValueObject	CKBOOL update = TRUE	read	value (may evaluate an operation); NULL when the value is shorter than a CK_ID, else its first 4 bytes through CKContext::GetObject (CKParameter.cpp GetValueObject); world.obj (W3)
-CKParameter	GetValue	void *buf, CKBOOL update = TRUE	read	value (may evaluate an operation) (handle: src/ck/parameter.cpp, value::Values)
-CKParameter	SetValue	const void *buf, int size = 0	write	value, no propagation here; only the CKParameterOut override propagates (handle: src/ck/parameter.cpp)
-CKParameter	CopyValue	CKParameter *param, CKBOOL UpdateParam = TRUE	write	value, no propagation here; only the CKParameterOut override propagates (handle: src/ck/parameter.cpp)
+CKParameter	GetValue	void *buf, CKBOOL update = TRUE	read	value (may evaluate an operation)
+CKParameter	SetValue	const void *buf, int size = 0	write	value, no propagation here; only the CKParameterOut override propagates
+CKParameter	CopyValue	CKParameter *param, CKBOOL UpdateParam = TRUE	write	value, no propagation here; only the CKParameterOut override propagates
 CKParameter	IsCompatibleWith	CKParameter *param	sread	
-CKParameter	GetDataSize		read	value size (handle: src/ck/parameter.cpp)
-CKParameter	GetReadDataPtr	CKBOOL update = TRUE	ptr	value (may evaluate an operation) (handle: a pointer into the store)
-CKParameter	GetWriteDataPtr		ptr	value, no propagation (handle: a pointer into the store)
+CKParameter	GetDataSize		read	value size
+CKParameter	GetReadDataPtr	CKBOOL update = TRUE	ptr	value (may evaluate an operation)
+CKParameter	GetWriteDataPtr		ptr	value, no propagation
 CKParameter	SetStringValue	CKSTRING Value	write	value through the type's string function, which calls the virtual SetValue (propagates only for an output)
 CKParameter	GetStringValue	char *Value, CKBOOL update = TRUE	read	value (may evaluate an operation)
 CKParameter	GetType		sread	
-CKParameter	SetType	CKParameterType type	edit	param.set_type (state::set_param_type; Context::set_param_type, H9)
-CKParameter	GetGUID		sread	m_ParamType's GUID (field rule)
+CKParameter	SetType	CKParameterType type	edit	param.set_type
+CKParameter	GetGUID		sread	the type's GUID
 CKParameter	SetGUID	CKGUID guid	edit	param.set_type through ParameterGuidToType (H9)
 CKParameter	GetParameterClassID		sread	the class (Cid) of m_ParamType, 0 without a type (CKParameter.cpp GetParameterClassID); Get Cell reads it (W5)
 CKParameter	SetOwner	CKObject *o	edit	set_owner
@@ -178,28 +178,28 @@ CKParameter	IsEnabled		read	enabled bit
 CKParameter	Cast	CKObject *iO	other	
 CKParameter	MessageDeleteAfterUse	CKBOOL act	write	DELETEAFTERUSE bit
 CKParameter	GetParameterType		sread	
-CKParameterIn	GetValue	void *buf	read	value (may evaluate an operation) (header inline, through the handles' fields)
-CKParameterIn	GetReadDataPtr		ptr	value (may evaluate an operation) (header inline, through the handles' fields)
+CKParameterIn	GetValue	void *buf	read	value (may evaluate an operation)
+CKParameterIn	GetReadDataPtr		ptr	value (may evaluate an operation)
 CKParameterIn	GetSharedSource		sread	
-CKParameterIn	GetRealSource		sread	header inline: m_OutSource / m_InShared of the handles (field rule)
+CKParameterIn	GetRealSource		sread	direct source, or that of the shared input
 CKParameterIn	GetDirectSource		sread	
 CKParameterIn	SetDirectSource	CKParameter *param	edit	param.set_source
 CKParameterIn	ShareSourceWith	CKParameterIn *param	edit	param.share_source
-CKParameterIn	SetType	CKParameterType type, CKBOOL UpdateSource = FALSE, CKSTRING NewName = NULL	edit	param.set_type; with UpdateSource the parent's local takes the type as CKParameter::SetType does (state::set_param_in_type), then the field rule
+CKParameterIn	SetType	CKParameterType type, CKBOOL UpdateSource = FALSE, CKSTRING NewName = NULL	edit	param.set_type; with UpdateSource the parent's local takes the type as CKParameter::SetType does
 CKParameterIn	SetGUID	CKGUID guid, CKBOOL UpdateSource = FALSE, CKSTRING NewName = NULL	edit	param.set_type, as SetType
-CKParameterIn	GetType		sread	header inline: m_ParamType (field rule)
-CKParameterIn	GetGUID		sread	header inline: m_ParamType (field rule)
+CKParameterIn	GetType		sread	
+CKParameterIn	GetGUID		sread	the type's GUID
 CKParameterIn	SetOwner	CKObject *o	edit	set_owner
 CKParameterIn	GetOwner		sread	
 CKParameterIn	Cast	CKObject *iO	other	
 CKParameterIn	Enable	CKBOOL act = TRUE	write	enabled bit
 CKParameterIn	IsEnabled		read	enabled bit
-CKParameterOut	GetValue	void *buf, CKBOOL update = TRUE	read	value (may evaluate an operation) (handle: src/ck/parameter.cpp)
-CKParameterOut	SetValue	const void *buf, int size = 0	write	value (propagates to destinations) (handle: src/ck/parameter.cpp)
-CKParameterOut	CopyValue	CKParameter *param, CKBOOL UpdateParam = TRUE	write	value (propagates to destinations) (handle: src/ck/parameter.cpp)
-CKParameterOut	GetReadDataPtr	CKBOOL update = TRUE	ptr	value (may evaluate an operation) (handle: src/ck/parameter.cpp)
+CKParameterOut	GetValue	void *buf, CKBOOL update = TRUE	read	value (may evaluate an operation)
+CKParameterOut	SetValue	const void *buf, int size = 0	write	value (propagates to destinations)
+CKParameterOut	CopyValue	CKParameter *param, CKBOOL UpdateParam = TRUE	write	value (propagates to destinations)
+CKParameterOut	GetReadDataPtr	CKBOOL update = TRUE	ptr	value (may evaluate an operation)
 CKParameterOut	GetStringValue	char *Value, CKBOOL update = TRUE	read	value (may evaluate an operation)
-CKParameterOut	DataChanged		write	propagation to destinations (handle: value::Values::data_changed)
+CKParameterOut	DataChanged		write	propagation to destinations
 CKParameterOut	AddDestination	CKParameter *param, CKBOOL CheckType = TRUE	edit	param.add_dest
 CKParameterOut	RemoveDestination	CKParameter *param	edit	param.remove_dest
 CKParameterOut	GetDestinationCount		sread	
@@ -210,9 +210,9 @@ CKParameterOut	Update		exec	evaluates the owning operation
 CKParameterLocal	SetAsMyselfParameter	CKBOOL act	edit	param.set_meta
 CKParameterLocal	IsMyselfParameter		sread	
 CKParameterLocal	SetOwner	CKObject *o	edit	set_owner
-CKParameterLocal	SetValue	const void *buf, int size = 0	write	value, no propagation; refused for a myself parameter (handle: src/ck/parameter.cpp)
-CKParameterLocal	CopyValue	CKParameter *param, CKBOOL UpdateParam = TRUE	write	value, no propagation; refused for a myself parameter (handle: src/ck/parameter.cpp)
-CKParameterLocal	GetWriteDataPtr		ptr	value, no propagation (handle: src/ck/parameter.cpp)
+CKParameterLocal	SetValue	const void *buf, int size = 0	write	value, no propagation; refused for a myself parameter
+CKParameterLocal	CopyValue	CKParameter *param, CKBOOL UpdateParam = TRUE	write	value, no propagation; refused for a myself parameter
+CKParameterLocal	GetWriteDataPtr		ptr	value, no propagation
 CKParameterLocal	SetStringValue	CKSTRING Value	write	value through the type's string function, no propagation; refused for a myself parameter
 CKParameterLocal	Cast	CKObject *iO	other	
 CKParameterOperation	GetInParameter1		sread	
@@ -233,9 +233,9 @@ CKParameterOperation	Cast	CKObject *iO	other
 (global)	CKStrupr	char *string	other	ASCII letters upper-cased in place (src/ck/objects.cpp)
 (global)	CreateCKObjectDeclaration	CKSTRING Name	decl	declaration of a compiled block (src/ck/declaration.cpp)
 (global)	CreateCKBehaviorPrototype	CKSTRING Name	decl	prototype of a compiled block
-CKObject	CKObject	CKContext *Context, CKSTRING name = NULL	other	handle construction: m_Context, m_Name; m_ID from Context::behavior
+CKObject	CKObject	CKContext *Context, CKSTRING name = NULL	other	m_Context, a copy of the name, the next CK_ID
 CKObject	GetClassID		other	class id constant; a world handle's class is the class of its object row (W3), so Box Box, Proximity and Physicalize read the row through it
-CKObject	SetName	CKSTRING Name, CKBOOL shared = FALSE	edit	program::set_name on the handle's entry, then the field rule (Context::set_name, H9); on a world object fatal: no renames this round (graph-bytecode.md 8.6)
+CKObject	SetName	CKSTRING Name, CKBOOL shared = FALSE	edit	the stand-in world (src/ck) keeps a copy and calls program::set_name for an entry; on a world object fatal there: no renames (graph-bytecode.md 8.6)
 CKBeObject	CKBeObject	CKContext *Context, CKSTRING name = NULL	other	world object handle (WorldObjectHandle, H9): no scripts, no messages, not waiting; W3 builds the handle from the object row's class instead (one per CK_ID) and moves the messages and the waiting count into it; a trace without world records keeps the H9 handle
 CKBeObject	GetLastFrameMessageCount		sread	the messages the replay gave the world object (Context::set_last_frame_messages, H9)
 CKBeObject	GetLastFrameMessage	int pos	sread	the messages the replay gave the world object (H9)
@@ -243,7 +243,7 @@ CKBeObject	SetAsWaitingForMessages	CKBOOL wait = TRUE	other	the world object's w
 CKMessage	CKMessage	CKContext *context	other	a message of no type with one reference (H9); AddRef / Release as CKMessage.cpp
 CKSceneObject	CKSceneObject	CKContext *Context, CKSTRING name = NULL	other	handle construction
 CKSceneObject	GetClassID		other	class id constant
-CKBehavior	CKBehavior	CKContext *Context, CKSTRING name = NULL	other	handle of a behaviour entry, owned by its object table row (Context::behavior)
+CKBehavior	CKBehavior	CKContext *Context, CKSTRING name = NULL	other	a new object with its entry in the program module
 CKBehavior	GetClassID		other	class id constant
 CKObjectDeclaration	SetDescription	CKSTRING Description	decl	declaration field
 CKObjectDeclaration	SetGuid	CKGUID guid	decl	declaration field (prototype GUID)
@@ -269,17 +269,17 @@ CKBehaviorPrototype	SetFlags	CK_BEHAVIORPROTOTYPE_FLAGS flags	decl	prototype fla
 CKBehaviorPrototype	SetApplyToClassID	CK_CLASSID cid	decl	prototype class (from the declaration)
 CKBehaviorPrototype	SetFunction	CKBEHAVIORFCT fct	decl	prototype function
 CKBehaviorPrototype	GetFunction		decl	prototype function (the real kernel, reck2::ck::Context::kernel)
-CKParameterIn	CKParameterIn	CKContext *Context, CKSTRING name = NULL, int type = 0	other	handle of an input parameter entry, fields by the field rule (Context::param_in)
-CKParameter	CKParameter	CKContext *Context, CKSTRING name = NULL, int type = -1	other	handle construction; the value stays in the store (m_Buffer, m_Size not kept)
-CKParameterOut	CKParameterOut	CKContext *Context, CKSTRING name = NULL	other	handle of an output parameter entry (Context::param)
-CKParameterLocal	CKParameterLocal	CKContext *Context, CKSTRING name = NULL, int type = -1	other	handle of a local parameter entry (Context::param)
+CKParameterIn	CKParameterIn	CKContext *Context, CKSTRING name = NULL, int type = 0	other	a new object with its entry in the program module
+CKParameter	CKParameter	CKContext *Context, CKSTRING name = NULL, int type = -1	other	a new object with its entry in the program module
+CKParameterOut	CKParameterOut	CKContext *Context, CKSTRING name = NULL	other	a new object with its entry in the program module
+CKParameterLocal	CKParameterLocal	CKContext *Context, CKSTRING name = NULL, int type = -1	other	a new object with its entry in the program module
 CKContext	GetParameterManager		sread	the context's parameter manager
 CKContext	OutputToConsole	CKSTRING str, CKBOOL bBeep = TRUE	other	nothing without an interface callback (none in reCK2)
 CKParameterManager	CKParameterManager	CKContext *Context	other	type records made from the VM's registry, CK's own types (src/ck/types.cpp); registers itself in the context's manager table (W6), as CKParameterManager.cpp's constructor does
 CKParameterManager	ParameterGuidToType	CKGUID guid	sread	value::TypeRegistry::index_of
 CKParameterManager	IsDerivedFrom	CKGUID guid1, CKGUID parent	sread	value::TypeRegistry::is_derived_from
 CKParameterManager	IsDerivedFrom	CKParameterType child, CKParameterType parent	sread	value::TypeRegistry::is_derived_from
-CKParameterManager	GetParameterTypeDescription	int type	sread	the type's record (m_ParamType of a handle)
+CKParameterManager	GetParameterTypeDescription	int type	sread	the type's record
 CKParameterManager	GetParameterTypeDescription	CKGUID guid	sread	the type's record
 CKBehaviorPrototype	DeclareLocalParameter	CKSTRING name, CKGUID guid_type, CKSTRING defaultval = NULL	decl	prototype local parameter
 CKBehaviorPrototype	DeclareSetting	CKSTRING name, CKGUID guid_type, CKSTRING defaultval = NULL	decl	prototype setting (a local parameter)
@@ -289,15 +289,15 @@ CKBehaviorPrototype	GetGuid		decl	prototype GUID
 CKBehaviorPrototype	GetApplyToClassID		decl	prototype class
 CKBehaviorPrototype	GetBehaviorFlags		decl	prototype behaviour flags
 CKBehaviorPrototype	GetBehaviorCallbackFct		decl	prototype callback
-CKParameterOperation	CKParameterOperation	CKContext *Context, CKSTRING name = NULL	other	handle of an operation entry: m_In1, m_In2, m_Out, m_Owner, m_OperationGuid by the field rule (Context::sync)
+CKParameterOperation	CKParameterOperation	CKContext *Context, CKSTRING name = NULL	other	a new object with its entry in the program module
 CKParameterOperation	GetClassID		other	class id constant
 CKParameterManager	RegisterOperationType	CKGUID OpCode, CKSTRING name	other	the context's operation types (Context::add_operation_type)
 CKParameterManager	RegisterOperationFunction	CKGUID operation, CKGUID type_paramres, CKGUID type_param1, CKGUID type_param2, CK_PARAMETEROPERATION op	other	value::TypeRegistry::add_operation, the CK function kept by number (Context::add_operation_function)
 CKParameterManager	GetOperationFunction	CKGUID operation, CKGUID type_paramres, CKGUID type_param1, CKGUID type_param2	sread	value::TypeRegistry::find_operation, the CK function of the number
-CKObject	GetID		read	header inline m_ID (field rule); for a world handle the CK_ID of its object row (world.obj, W3)
-CKObject	GetName		ptr	header inline m_Name: program entries by the field rule (H9); a world handle's m_Name points at its object row's own string (world.obj, W3), valid while the row lives
+CKObject	GetID		read	header inline m_ID; for a world handle the CK_ID of its object row (world.obj, W3)
+CKObject	GetName		ptr	header inline m_Name: the object's own copy; a world handle's m_Name points at its object row's own string (world.obj, W3), valid while the row lives
 CKObject	GetCKContext		other	header inline m_Context
-CKObject	IsVisible		read	virtual; the header inline m_ObjectFlags & CK_OBJECT_VISIBLE answers for a non-entity world handle (the field rule keeps the display bits, W3); the render engine overrides it for entities as CKObject::IsVisible() && !IsHiddenByParent() (RCK3dEntity::IsVisible walks the parents' hide flags), so an entity handle makes it fatal (W4); no built caller (the only listed one is 2D Text's render callback); not on the inline_check list
+CKObject	IsVisible		read	virtual; the header inline m_ObjectFlags & CK_OBJECT_VISIBLE answers for a non-entity world handle (the field rule keeps the display bits, W3); the render engine overrides it for entities as CKObject::IsVisible() && !IsHiddenByParent() (RCK3dEntity::IsVisible walks the parents' hide flags), so an entity handle makes it fatal (W4); no built caller (the only listed one is 2D Text's render callback)
 CKObject	Show	CK_OBJECT_SHOWOPTION show = CKSHOW	write	fatal (W3): no listed block shows a non-entity object; entities: CK3dEntity Show (W4)
 CKBeObject	GetScript	int pos	read	world.obj (W3 stores it, W14 is the first caller): the object row's script array, NULL out of range (CKBeObject.cpp GetScript reads m_ScriptArray, not the behaviour manager)
 CKBeObject	GetScriptCount		read	world.obj (W3 stores it, W14 is the first caller): length of the object row's script array

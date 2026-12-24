@@ -2,7 +2,9 @@
 
 // Script state (docs/spec/graph-bytecode.md sections 2 and 8): every state
 // field of the entries of a program. A Store belongs to one VM; nothing here
-// is global.
+// is global. What decides what runs and the values lie in own::Nodes, one copy
+// the classes (sdk/ck) work on too; the rest, the interpreter's bookkeeping,
+// is the store's.
 //
 // An entry has its state from its creation until it is freed, as a CK object
 // carries its own fields (n1-handles.md H2). The edit operations of the
@@ -36,12 +38,14 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <type_traits>
 #include <utility>
 #include <optional>
 #include <span>
 #include <vector>
 
+#include "reck2/own/nodes.hpp"
 #include "reck2/program/flags.hpp"
 #include "reck2/program/ids.hpp"
 #include "reck2/program/program.hpp"
@@ -50,14 +54,13 @@
 
 namespace reck2::state {
 
-// CKBehavior state.
+// CKBehavior state, but for its flags, which are in the node's record.
 struct BehaviorState {
     // Graph only (BehaviorGraphData): the delayed-link list m_Links, and the
     // iterator stack m_BehaviorIterators up to m_BehaviorIteratorIndex (the
     // last entry is the top).
     std::vector<program::LinkId> delayed;
     std::vector<program::BehaviorId> stack;
-    std::uint32_t flags = 0;  // the state bits of m_Flags (behavior_flags::StateMask)
 
     bool operator==(const BehaviorState&) const = default;
 };
@@ -71,14 +74,6 @@ struct LinkState {
     std::uint32_t object_flags = 0;  // state bits of m_ObjectFlags (ACTIVATEDLASTFRAME)
 
     bool operator==(const LinkState&) const = default;
-};
-
-// CKParameter state of an output, local or operation output parameter.
-struct ParamState {
-    std::uint32_t object_flags = 0;  // state bits of m_ObjectFlags (DISABLED, DELETEAFTERUSE)
-    std::vector<std::uint8_t> value;  // m_Buffer, m_Size bytes in CK's layout
-
-    bool operator==(const ParamState&) const = default;
 };
 
 // CKParameterOperation's binding (m_OperationFunction, m_HasOperationFunction):
@@ -112,28 +107,39 @@ enum class Runs : std::uint8_t {
 
 struct BehaviorRecord : BehaviorState {
     program::BehaviorId id;
+    own::NodeRecord* node = nullptr;
     Runs runs = Runs::Nothing;
     std::int32_t priority = 0;
     program::Kernel function;  // of a block; none for a graph flagged USEFUNCTION, which has no block data
     std::vector<IoRecord*> outputs;
     std::vector<LinkRecord*> links;
     std::vector<BehaviorRecord*> children;
+
+    // The state bits of m_Flags (behavior_flags::StateMask), the interpreter's bookkeeping among them.
+    std::uint32_t& flags() const { return node->flags; }
 };
 
-struct IoState {
-    std::uint32_t bits = 0;  // state bits of m_ObjectFlags (active)
-
-    bool operator==(const IoState&) const = default;
-};
-
-struct IoRecord : IoState {
+struct IoRecord {
+    std::uint32_t* port = nullptr;  // state bits of m_ObjectFlags (active)
     bool input = false;  // CKBehaviorIO::GetType() == CK_BEHAVIORIO_IN
     BehaviorRecord* owner = nullptr;
     std::vector<LinkRecord*> links;
 };
 
-struct LinkRecord : LinkState {
-    using LinkState::operator=;
+struct LinkRecord {
+    own::Countdown* down = nullptr;
+    std::uint32_t triggered = 0;     // m_OldFlags but for InDelayedList, which is down->waiting
+    std::uint32_t object_flags = 0;
+
+    LinkState state() const {
+        return {down->left, triggered | (down->waiting ? program::link_old_flags::InDelayedList : 0u), object_flags};
+    }
+    LinkRecord& operator=(const LinkState& s) {
+        *down = {s.countdown, static_cast<std::uint16_t>((s.old_flags & program::link_old_flags::InDelayedList) != 0)};
+        triggered = s.old_flags & ~program::link_old_flags::InDelayedList;
+        object_flags = s.object_flags;
+        return *this;
+    }
 
     std::int16_t initial_delay = 0;
     program::LinkId id;
@@ -186,7 +192,9 @@ protected:
 
 class Store {
 public:
-    Store() = default;
+    // On state others work on too, which outlives the store; without: on its own.
+    explicit Store(own::Nodes& nodes) : nodes_(&nodes) {}
+    Store() : own_(std::make_unique<own::Nodes>()), nodes_(own_.get()) {}
     Store(const Store& o);
     Store& operator=(const Store&) = delete;  // restore() keeps the addresses
 
@@ -222,24 +230,14 @@ public:
     // the lists, of a link or of RESERVED0 calls look() first.
     const BehaviorRecord* behavior(program::BehaviorId id) const { return find<BehaviorRecord>(id); }
     BehaviorRecord* behavior(program::BehaviorId id) { return find<BehaviorRecord>(id); }
-    const std::uint32_t* io(program::IoId id) const {
-        const IoRecord* s = find<IoRecord>(id);
-        return s ? &s->bits : nullptr;
-    }
+    const std::uint32_t* io(program::IoId id) const { return nodes_->port(id); }
     const LinkRecord* link(program::LinkId id) const { return find<LinkRecord>(id); }
     LinkRecord* link(program::LinkId id) { return find<LinkRecord>(id); }
-    const std::uint32_t* param_in(program::ParamInId id) const {
-        const ParamInState* s = find<ParamInState>(id);
-        return s ? &s->bits : nullptr;
-    }
-    std::uint32_t* param_in(program::ParamInId id) {
-        ParamInState* s = find<ParamInState>(id);
-        return s ? &s->bits : nullptr;
-    }
-    const ParamState* param(program::ParamId id) const { return find<ParamState>(id); }
+    std::uint32_t* param_in(program::ParamInId id) const { return nodes_->bits(id); }
+    const own::ParamValue* param(program::ParamId id) const { return nodes_->value(id); }
     std::uint32_t* param_flags(program::ParamId id) {
-        ParamState* s = find<ParamState>(id);
-        return s ? &s->object_flags : nullptr;
+        own::ParamValue* s = nodes_->value(id);
+        return s ? &s->bits : nullptr;
     }
     const OperationState* operation(program::OperationId id) const { return find<OperationState>(id); }
     OperationState* operation(program::OperationId id) { return find<OperationState>(id); }
@@ -304,12 +302,7 @@ public:
     bool operator==(const Store& o) const;
 
 private:
-    struct ParamInState {
-        std::uint32_t bits = 0;  // state bits of m_ObjectFlags (DISABLED)
-        bool operator==(const ParamInState&) const = default;
-    };
-
-    // One entry number: where its state is. Generation 0: it has none.
+    // One entry number: where its record is; a parameter has none (nodes_). Generation 0: the entry has no state.
     struct Slot {
         program::Kind kind = program::Kind::Prototype;
         std::uint32_t generation = 0;
@@ -322,8 +315,6 @@ private:
     static constexpr program::Kind KindOf = std::is_same_v<S, BehaviorRecord>   ? program::Kind::Behavior
                                             : std::is_same_v<S, IoRecord>       ? program::Kind::Io
                                             : std::is_same_v<S, LinkRecord>     ? program::Kind::Link
-                                            : std::is_same_v<S, ParamInState>   ? program::Kind::ParamIn
-                                            : std::is_same_v<S, ParamState>     ? program::Kind::Param
                                                                                 : program::Kind::Operation;
 
     // The state of kind S of an entry; nullptr when it has none.
@@ -339,22 +330,24 @@ private:
         return const_cast<S*>(std::as_const(*this).find<S>(ref));
     }
 
-    // Calls f with the pool of the slot's kind and the state it points to.
+    // Calls f with the pool of the slot's kind and the record it points to; not for a parameter.
     template <typename Self, typename F>
     static void visit(Self& self, const Slot& s, F&& f);
 
     void fill_records(const program::Module& m, std::vector<const void*>& changed);
+    void find_state(const Slot& s, program::Ref entry);  // the record's addresses in nodes_
     template <typename R, typename Id>
     bool fill(std::vector<R*>& records, const std::vector<Id>& ids);
 
+    std::unique_ptr<own::Nodes> own_;  // none: the caller's
+    own::Nodes* nodes_;
     std::vector<Slot> slots_;  // by entry number
+    own::NodeRecord gone_;     // the flags of a freed behaviour: an Execute of it in progress still writes them
     // One pool per kind: the scheduler reads the state of every link of a
     // graph and of its start at every Execute, so they lie side by side.
     program::Pool<BehaviorRecord> behaviors_;
     program::Pool<IoRecord> ios_;
     program::Pool<LinkRecord> links_;
-    program::Pool<ParamInState> param_ins_;
-    program::Pool<ParamState> params_;
     program::Pool<OperationState> operations_;
     std::vector<program::BehaviorId> roots_;  // registered, in order of registration
     World world_;

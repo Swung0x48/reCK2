@@ -202,7 +202,7 @@ int main() {
         Store to;
         if (!RECK2_CHECK(t, from.add_script(e.m, e.g) && to.add_script(e.m, e.g)))
             return;
-        from.behavior(e.a)->flags = behavior_flags::Active | behavior_flags::Reserved0;
+        from.behavior(e.a)->flags() = behavior_flags::Active | behavior_flags::Reserved0;
         *from.link(e.delayed) = LinkState{-2, link_old_flags::InDelayedList, object_flags::LinkActivatedLastFrame};
         from.behavior(e.g)->delayed = {e.delayed};
         from.behavior(e.g)->stack = {e.s, e.a};
@@ -232,7 +232,7 @@ int main() {
             return;
         const Store fresh = store;
         store.modify_flags(e.s, behavior_flags::Active, 0);
-        store.link(e.first)->old_flags = link_old_flags::TriggeredThisFrame;
+        *store.link(e.first) = LinkState{1, link_old_flags::TriggeredThisFrame, 0};
         RECK2_CHECK(t, store.set_value_raw(e.r, Bytes{'x', 0}));
         RECK2_CHECK(t, !(store == fresh));
         RECK2_CHECK(t, store.restore(fresh));
@@ -264,9 +264,9 @@ int main() {
         store.sync(e.m, init);
         RECK2_CHECK(t, store.io(old) == nullptr);
         RECK2_CHECK(t, store.io(out) && *store.io(out) == 0);  // constructor state, not the old IO's
-        RECK2_CHECK(t, store.link(l) && *store.link(l) == LinkState{});  // countdown 1, not the delay
+        RECK2_CHECK(t, store.link(l) && store.link(l)->state() == LinkState{});  // countdown 1, not the delay
         RECK2_CHECK(t, store.value(local) && Bytes(store.value(local)->begin(), store.value(local)->end()) == Bytes(4, 0));
-        RECK2_CHECK(t, store.behavior(e.a) && store.behavior(e.a)->flags == 0);
+        RECK2_CHECK(t, store.behavior(e.a) && store.behavior(e.a)->flags() == 0);
     });
 
     suite.run("addresses: a value and a name stay where they are", [](reck2::test::Suite& t) {
@@ -281,7 +281,7 @@ int main() {
         const std::uint8_t* value = store.value(e.count)->data();
         // Records themselves: these stay because the store's records do not
         // move (a value's bytes would stay even if they did).
-        const LinkState* link = store.link(e.first);
+        const reck2::state::LinkRecord* link = store.link(e.first);
         const std::uint32_t* io = store.io(e.a_in);
         const Store copy = store;
 
@@ -389,12 +389,12 @@ int main() {
         Store store;
         if (!RECK2_CHECK(t, store.add_script(e.m, e.g)))
             return;
-        store.link(e.first)->old_flags = link_old_flags::InDelayedList | link_old_flags::TriggeredThisFrame;
+        *store.link(e.first) = LinkState{1, link_old_flags::InDelayedList | link_old_flags::TriggeredThisFrame, 0};
         RECK2_CHECK(t, reck2::state::add_sub_behavior_link(e.m, store, e.g, e.first));  // already in G
-        RECK2_CHECK(t, store.link(e.first)->old_flags == link_old_flags::TriggeredThisFrame);
-        store.link(e.first)->old_flags = link_old_flags::InDelayedList;
+        RECK2_CHECK(t, store.link(e.first)->state().old_flags == link_old_flags::TriggeredThisFrame);
+        *store.link(e.first) = LinkState{1, link_old_flags::InDelayedList, 0};
         RECK2_CHECK(t, !reck2::state::add_sub_behavior_link(e.m, store, e.a, e.first));  // not a graph
-        RECK2_CHECK(t, store.link(e.first)->old_flags == link_old_flags::InDelayedList);
+        RECK2_CHECK(t, store.link(e.first)->state().old_flags == link_old_flags::InDelayedList);
     });
 
     suite.run("RemoveSubBehaviorLink takes the link out of the delayed list; the link keeps its bit",
@@ -410,7 +410,7 @@ int main() {
                   // Back with the program edit alone, the bit shows.
                   reck2::program::add_sub_behavior_link(e.m, e.g, e.delayed);
                   store.sync(e.m);
-                  RECK2_CHECK(t, store.link(e.delayed)->old_flags == link_old_flags::InDelayedList);
+                  RECK2_CHECK(t, store.link(e.delayed)->state().old_flags == link_old_flags::InDelayedList);
                   RECK2_CHECK(t, reck2::state::remove_sub_behavior_link(e.m, store, e.g, std::size_t{1}) == e.delayed);
                   RECK2_CHECK(t, store.behavior(e.g)->delayed == std::vector<LinkId>{e.first});
               });
@@ -548,7 +548,7 @@ int main() {
                   RECK2_CHECK(t, !(*mh)[5].entry && !(*mh)[6].entry && store.param(stray) != nullptr);
                   RECK2_CHECK(t, (*mh)[7].kind == ItemKind::BehaviorFlags && (*mh)[7].entry == Ref(e.a));
                   RECK2_CHECK(t, (*mh)[7].value == u32(behavior_flags::Active));
-                  RECK2_CHECK(t, store.link(loose) && store.link(loose)->countdown == 1);  // outside every walk
+                  RECK2_CHECK(t, store.link(loose) && store.link(loose)->down->left == 1);  // outside every walk
                   RECK2_CHECK(t, mirror(e.m, store, e.g)->size() == 21);
 
                   // A behaviour whose parent was freed is a root (CKBehavior::GetParent gives NULL).

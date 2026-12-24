@@ -68,24 +68,24 @@ public:
 
     explicit StoreHost(interp::Interpreter& interp) : StoreGraph(interp.module(), &interp.kernels()), interp_(interp) {}
 
-    static std::uint32_t flags(const Behavior& b) { return b.flags; }
-    static void add_flags(Behavior& b, std::uint32_t bits) { b.flags |= bits; }
-    static void drop_flags(Behavior& b, std::uint32_t bits) { b.flags &= ~bits; }
-    static bool active(const Io& io) { return (io.bits & program::object_flags::IoActive) != 0; }
+    static std::uint32_t flags(const Behavior& b) { return b.flags(); }
+    static void add_flags(Behavior& b, std::uint32_t bits) { b.flags() |= bits; }
+    static void drop_flags(Behavior& b, std::uint32_t bits) { b.flags() &= ~bits; }
+    static bool active(const Io& io) { return (*io.port & program::object_flags::IoActive) != 0; }
     static void set_active(Io& io, bool on) {
         if (on)
-            io.bits |= program::object_flags::IoActive;
+            *io.port |= program::object_flags::IoActive;
         else
-            io.bits &= ~program::object_flags::IoActive;
+            *io.port &= ~program::object_flags::IoActive;
     }
-    static void mark(Link& l, std::uint32_t bits) { l.old_flags |= bits; }
-    static void unmark(Link& l, std::uint32_t bits) { l.old_flags &= ~bits; }
+    static void mark(Link& l, std::uint32_t bits) { l.triggered |= bits; }
+    static void unmark(Link& l, std::uint32_t bits) { l.triggered &= ~bits; }
     void queue_link(Behavior& graph, Link& l) { interp_.queue_link(graph, l); }
     void walk_delayed(Behavior& graph);
     static bool any_delayed(const Behavior& graph) { return !graph.delayed.empty(); }
-    static std::uint32_t marks(const Link& l) { return l.old_flags; }
-    static std::int16_t countdown(const Link& l) { return l.countdown; }
-    static void pass_delayed(Link& l) { l.countdown = 0; }
+    static std::uint32_t marks(const Link& l) { return l.state().old_flags; }
+    static std::int16_t countdown(const Link& l) { return l.down->left; }
+    static void pass_delayed(Link& l) { l.down->left = 0; }
     template <typename F>
     void each_delayed(const Behavior& graph, const F& f) const {
         for (const program::LinkId l : graph.delayed)
