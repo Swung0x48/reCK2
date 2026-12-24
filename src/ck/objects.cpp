@@ -165,6 +165,44 @@ CKERROR CKBeObject::RemoveAllLastFrameMessage() {
     return CK_OK;
 }
 
+// The script list of an object is the context's (Context::set_scripts), by CK_ID: a script that is gone is no script here,
+// where CK's list would have dropped it.
+int CKBeObject::GetScriptCount() {
+    return static_cast<int>(reck2::ck::context_of(*m_Context).scripts(m_ID).size());
+}
+
+CKBehavior* CKBeObject::GetScript(int pos) {
+    reck2::ck::Context& context = reck2::ck::context_of(*m_Context);
+    CKObject* const script = context.script_object(reck2::own::at(context.scripts(m_ID), pos));
+    return script && script->GetClassID() == CKCID_BEHAVIOR ? static_cast<CKBehavior*>(script) : nullptr;
+}
+
+// CKBeObject.cpp, without what follows a new priority there: a sort of the active objects when the object is in the
+// current scene. There is no scene here.
+int CKBeObject::GetPriority() {
+    return m_Priority;
+}
+
+void CKBeObject::SetPriority(int priority) {
+    m_Priority = priority;
+}
+
+int CKBeObject::BeObjectPrioritySort(const void* o1, const void* o2) {
+    CKBeObject* const a = *static_cast<CKBeObject* const*>(o1);
+    CKBeObject* const b = *static_cast<CKBeObject* const*>(o2);
+    return a && b ? b->GetPriority() - a->GetPriority() : 0;
+}
+
+// CKBeObject.cpp and, for the marks of what ran last frame that the reference interpreter keeps, CKBehavior.cpp.
+void CKBeObject::ResetExecutionTime() {
+    m_LastExecutionTime = 0.0f;
+    for (int i = 0; i < GetScriptCount(); ++i)
+        if (CKBehavior* const script = GetScript(i)) {
+            script->ResetExecutionTime();
+            reck2::ck::context_of(*m_Context).vm().interp.reset_execution_time(reck2::own::Access::id(script));
+        }
+}
+
 // CKMessage.cpp: a message of no type, sent to a single object, with one
 // reference, freed by its last Release. No parameters are ever attached here.
 CKMessage::CKMessage(CKContext* context)

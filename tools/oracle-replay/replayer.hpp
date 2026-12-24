@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <istream>
 #include <map>
 #include <optional>
@@ -148,7 +149,7 @@ struct Reach {
 
 // --- the replay ------------------------------------------------------------------
 
-class Replayer {
+class Replayer final : private FrameLoop::Follower {
 public:
     Replayer(std::istream& in, Summary& s, std::size_t max_listed, RealKernels& real, const Options& options);
 
@@ -161,6 +162,8 @@ public:
 
 private:
     bool next();
+    // Reads lines until `done` holds or the file ends.
+    void read_lines(const std::function<bool()>& done);
     void problem(const std::string& what);
     void difference(const std::string& what);
     bool read_mirror(std::vector<MirrorItem>& out);
@@ -225,7 +228,8 @@ private:
     bool opening_line(const std::vector<std::string_view>& parts) const;
     void open_pass();
     std::vector<std::uint32_t> manage_preview(bool& appended);
-    void advance();
+    void activated(const FrameLoop::Scripts& acted) override;
+    void run(program::BehaviorId script) override;
     void drive_record(const Record& r);
     void drive_objects_line();
     program::BehaviorId script_entry(std::uint32_t id);
@@ -239,6 +243,7 @@ private:
     std::size_t max_listed_;
     RealKernels& real_;
     vm::Vm& vm_;  // real_'s
+    FrameLoop& frames_;  // real_'s
     const Options& options_;
     interp::KernelFn kernel_;
     Hosts hosts_;
@@ -254,6 +259,9 @@ private:
 
     std::string line_;
     std::uint64_t lineno_ = 0;
+    bool again_ = false;     // the next line is the one read last
+    bool given_up_ = false;  // a record or mirror could not be read
+    int tail_root_ = -1;     // of the tail line whose x lines come
     std::map<std::pair<std::uint32_t, std::uint32_t>, TypeLine> types_;  // by GUID
     std::map<int, RootState> roots_;
     std::vector<std::pair<std::int64_t, std::int32_t>> limits_;  // (max seq before the line, value)
@@ -280,11 +288,12 @@ private:
     // replayed (the lines come before their record; check_signature).
     std::map<std::pair<std::int64_t, std::int32_t>, std::array<std::uint64_t, Summary::FrameKindCount>> within_;
 
-    // Frame driving (frames.cpp, H10b): the VM's behaviour manager runs the
-    // frames. From a pass line to the first line that is not an objects,
-    // scripts or pass-part flag line (the opening) the lists are taken in and
-    // the activation pass's flag lines kept; then the manager runs its pass
-    // (open_pass) and the execution loop follows the records (the loop).
+    // Frame driving (frames.cpp, H10b): a behaviour manager runs the frames.
+    // From a pass line to the first line that is not an objects, scripts or
+    // pass-part flag line (the opening) the lists are taken in and the
+    // activation pass's flag lines kept; then the manager runs its pass
+    // (open_pass), and for every script of its loop the replay reads on to the
+    // end of that script's record (run).
     enum class Stage : std::uint8_t { None, Opening, Loop };
     struct FlagLine {
         std::uint32_t id = 0;
@@ -295,7 +304,11 @@ private:
     Stage stage_ = Stage::None;
     bool next_empty_ = false;               // the pass's next= was empty
     std::vector<FlagLine> activation_;      // the opening's flag lines
-    std::optional<program::BehaviorId> predicted_;  // the script the loop runs next
+    std::vector<std::uint32_t> unsorted_;   // the list ManageObjectsActivity leaves, before its sort
+    bool appended_ = false;                 // ... and whether it sorts
+    bool resets_as_lined_ = true;
+    std::optional<program::BehaviorId> predicted_;  // the script the loop runs
+    bool ran_ = false;                      // ... and its record has been replayed
     std::vector<std::uint32_t> predicted_order_;    // CK_IDs of the scripts the loop ran
     bool pass_diverged_ = false;            // a record of the pass was not the predicted script
 

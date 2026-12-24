@@ -6,7 +6,7 @@
 python sdk/engine.py --studio STUDIO --out OUT --target BallanceMMOSimTool
 ```
 
-现在：能编、能链接，还不能跑一帧，因为帧循环没有建（[`no_frame.cpp`](../../src/classes/no_frame.cpp)）。链接缺名字时，名字和谁要用它写在 `OUT/missing.tsv`。
+现在：能编、能链接，还不能跑一帧：帧循环有了（[`frame.cpp`](../../src/classes/frame.cpp)），跑脚本的驱动还没有装进引擎（[`runner.hpp`](../../include/reck2/own/runner.hpp)）。链接缺名字时，名字和谁要用它写在 `OUT/missing.tsv`。
 
 ## 播放器的补丁逐条去了哪里
 
@@ -47,7 +47,7 @@ python sdk/engine.py --studio STUDIO --out OUT --target BallanceMMOSimTool
 
 比的是整场运行里每个行为的总数。同一个行为在一帧里少跑一次、在另一帧里多跑一次，总数不变，这里看不出来；谁在跑（`activity.txt`）逐 tick 比，但只到根脚本。
 
-新播放器现在还不数：没有代码调用 `CKScriptProfile::Ran`。新的帧循环要做到：
+新播放器现在还不数：没有代码调用 `CKScriptProfile::Ran`。帧循环只认根脚本，也不知道一个脚本怎么跑，所以数是装上去的 `ScriptRunner` 的事。它要做到：
 
 - `PerBehavior` 为真时，每跑一次调用一次 `Ran`，核函数答掉的调用也算。
 - 不开时不花时间：数不数在交出 `CKScriptProfile` 时定下，不是每帧、每次执行去问。

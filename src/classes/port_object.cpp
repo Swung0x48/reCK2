@@ -130,7 +130,8 @@ CKStateChunk* CKBehaviorLink::Save(CKFile* file, CKDWORD flags) {
     return chunk;
 }
 
-// PostLoad lists the link at its start.
+// The link leaves the list of its start, and PostLoad lists it at the one it has then. Without a file nobody calls
+// PostLoad, and the link stays out: so in CK.
 CKERROR CKBehaviorLink::Load(CKStateChunk* chunk, CKFile* file) {
     if (!chunk)
         return CKERR_INVALIDPARAMETER;
@@ -153,14 +154,12 @@ CKERROR CKBehaviorLink::Load(CKStateChunk* chunk, CKFile* file) {
         if (chunk->SeekIdentifier(CK_STATESAVE_BEHAV_LINK_DELAY))
             next.initial_delay = static_cast<std::int16_t>(chunk->ReadInt());
     }
-    if (next == *node_)
-        return CK_OK;
     pg::Module& m = engine_->scripts.module;
     pg::Batch batch(m);
-    if (pg::Io* const start = m.io_mut(node_->start); start && next.start != node_->start) {
-        reck2::own::erase(start->links, id_);
+    if (pg::Io* const start = m.io_mut(node_->start); start && reck2::own::erase(start->links, id_))
         m.touch(start->owner);
-    }
+    if (next == *node_)
+        return CK_OK;
     *m.link_mut(id_) = std::move(next);
     pg::touch_entry(m, id_);
     return CK_OK;

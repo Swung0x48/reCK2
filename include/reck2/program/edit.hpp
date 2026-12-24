@@ -155,6 +155,8 @@ bool set_target_parameter(Module& m, BehaviorId b, ParamInId target);
 
 // block.set_priority: CKBehavior::SetPriority.
 bool set_priority(Module& m, BehaviorId b, std::int32_t priority);
+// CKBehavior::SortSubs: the children by priority, after their entries were written one by one.
+void sort_subs(Module& m, BehaviorId graph);
 
 // block.set_flags: the program part of CKBehavior::SetFlags and ModifyFlags.
 // The state bits of the word go to the state store, not here.

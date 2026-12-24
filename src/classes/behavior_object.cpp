@@ -58,16 +58,9 @@ void load_states(CKContext* context, CKStateChunk& chunk, CKDWORD identifier) {
     }
 }
 
-// The behavior's owner in the module, which has to know the object's class.
-void set_owner_object(Engine& engine, pg::BehaviorId b, CKObject* owner) {
-    pg::Module& m = engine.scripts.module;
-    if (owner) {
-        CKParameterManager* const types = owner->GetCKContext()->GetParameterManager();
-        const CK_CLASSID cid = owner->GetClassID();
-        m.declare_object(owner->GetID(), {static_cast<std::uint32_t>(cid),
-                                          reck2::own::guid(types->ParameterTypeToGuid(types->ClassIDToType(cid)))});
-    }
-    m.behavior_mut(b)->owner_object = owner ? owner->GetID() : 0;
+void read_owner(Engine& engine, CKBehavior& b, CKStateChunk& chunk) {
+    CKObject* const owner = chunk.ReadObject(b.GetCKContext());
+    reck2::own::set_owner_object(engine, Access::id(&b), owner ? owner->GetID() : 0, owner);
 }
 
 // The files of data version 5 and later keep a behavior in one piece.
@@ -118,7 +111,7 @@ void load_old_program(CKBehavior& b, Engine& engine, CKStateChunk& chunk) {
         node.compatible_class = chunk.ReadDword();
         b.SetType(static_cast<CK_BEHAVIOR_TYPE>(chunk.ReadDword()));
         node.priority = chunk.ReadInt();
-        set_owner_object(engine, Access::id(&b), chunk.ReadObject(context));
+        read_owner(engine, b, chunk);
         const CKDWORD version = chunk.ReadDword();
         b.SetVersion(version ? version : 0x00010000);  // of a graph it is nothing
     } else {
@@ -135,7 +128,7 @@ void load_old_program(CKBehavior& b, Engine& engine, CKStateChunk& chunk) {
         if (chunk.SeekIdentifier(CK_STATESAVE_BEHAVIORTYPE))
             b.SetType(static_cast<CK_BEHAVIOR_TYPE>(chunk.ReadDword()));
         if (chunk.SeekIdentifier(CK_STATESAVE_BEHAVIOROWNER))
-            set_owner_object(engine, Access::id(&b), chunk.ReadObject(context));
+            read_owner(engine, b, chunk);
         if (chunk.SeekIdentifier(CK_STATESAVE_BEHAVIORPRIORITY))
             node.priority = chunk.ReadInt();
         if (chunk.SeekIdentifier(CK_STATESAVE_BEHAVIORTARGET))
@@ -187,17 +180,14 @@ void settle(Engine& engine, CKBehavior& b) {
     for (int i = 0; i < b.GetOutputCount(); ++i)
         own(b.GetOutput(i), proto ? proto->GetOutIOName(i) : nullptr);
 
-    CKBehavior* last = nullptr;
     for (int i = 0; i < b.GetSubBehaviorCount(); ++i)
         if (CKBehavior* const child = b.GetSubBehavior(i)) {
             pg::Behavior& node = *m.behavior_mut(Access::id(child));
             node.parent = Access::id(&b);
             node.flags &= ~bf::Topmost;
             settle(engine, *child);
-            last = child;
         }
-    if (last)
-        pg::set_priority(m, Access::id(last), last->GetPriority());  // sorts the children
+    pg::sort_subs(m, Access::id(&b));
     for (int i = 0; i < b.GetParameterOperationCount(); ++i)
         if (CKParameterOperation* const operation = b.GetParameterOperation(i)) {
             operation->SetOwner(&b);
@@ -440,7 +430,8 @@ CKERROR CKBehavior::RemapDependencies(CKDependenciesContext& context) {
     CK_ID owner = node.owner_object;
     const bool copied = owner && context.IsDependenciesHere(owner);
     owner = context.RemapID(owner);
-    set_owner_object(*engine_, id_, m_Context->GetObject(owner));
+    CKObject* const object = m_Context->GetObject(owner);
+    reck2::own::set_owner_object(*engine_, id_, object ? owner : 0, object);
     if (copied && !owner)
         RemoveFromAllScenes();
 

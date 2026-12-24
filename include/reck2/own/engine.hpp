@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "reck2/own/nodes.hpp"
+#include "reck2/own/runner.hpp"
 #include "reck2/program/program.hpp"
 
 class CKObject;
@@ -25,6 +26,14 @@ namespace reck2::own {
 
 struct Engine {
     Scripts scripts;
+
+    // Who runs the scripts (runner.hpp); its owner installs it here, before the first frame. nullptr: nobody.
+    ScriptRunner* runner = nullptr;
+    // For the members of the classes, before they write the scheduler's state of `b`.
+    void touched(program::BehaviorId b) const {
+        if (runner)
+            runner->touched(b);
+    }
 
     // The object of an entry; nullptr for an empty or stale handle, and for an entry that has none yet.
     CKObject* object(program::Ref entry) const {

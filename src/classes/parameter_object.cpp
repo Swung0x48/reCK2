@@ -291,10 +291,10 @@ CKStateChunk* CKParameterOut::Save(CKFile* file, CKDWORD flags) {
 CKERROR CKParameterOut::Load(CKStateChunk* chunk, CKFile* file) {
     if (!chunk)
         return CKERR_INVALIDPARAMETER;
-    if (const CKERROR err = CKParameter::Load(chunk, file); err != CK_OK)
-        return err;
+    // As the original, not doyaGu's: a value of an unknown type is an error, and the destinations are read all the same.
+    const CKERROR result = CKParameter::Load(chunk, file);
     if (!chunk->SeekIdentifier(CK_STATESAVE_PARAMETEROUT_DESTINATIONS))
-        return CK_OK;
+        return result;
     std::vector<pg::ParamId> saved;
     for (int left = chunk->ReadInt(); left > 0; --left) {
         pg::ParamId id;
@@ -303,12 +303,12 @@ CKERROR CKParameterOut::Load(CKStateChunk* chunk, CKFile* file) {
             saved.push_back(id);
     }
     if (saved == node_->destinations)
-        return CK_OK;
+        return result;
     pg::Batch batch(engine_->scripts.module);
     RemoveAllDestinations();
     for (const pg::Ref id : saved)
         AddDestination(static_cast<CKParameter*>(engine_->object(id)), FALSE);
-    return CK_OK;
+    return result;
 }
 
 // Inside a script that stays: out of the lists of its owner and of every graph above, and out of its operation.
