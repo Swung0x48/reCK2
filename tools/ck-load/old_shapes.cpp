@@ -51,9 +51,10 @@ void value(CKStateChunk& c, CKGUID type, int size, const void* data) {
 
 void number(CKStateChunk& c, int n) { value(c, CKPGUID_INT, sizeof n, &n); }
 
-const char* first_attribute(CKContext& k) {
+// The last one: the first has the number 0, which a value nobody read has too.
+const char* an_attribute(CKContext& k) {
     CKAttributeManager* attributes = k.GetAttributeManager();
-    for (int i = 0; i < attributes->GetAttributeCount(); ++i)
+    for (int i = attributes->GetAttributeCount(); i-- > 0;)
         if (attributes->IsAttributeIndexValid(i)) return attributes->GetAttributeNameByType(i);
     return "";
 }
@@ -124,7 +125,7 @@ const Shape kShapes[] = {
         value(c, CKPGUID_OLDMESSAGE, sizeof text, text);
     }},
     {"old attribute", CKCID_PARAMETERLOCAL, 4, true, [](CKContext& k, CKStateChunk& c) {
-        const std::string text = first_attribute(k);
+        const std::string text = an_attribute(k);
         value(c, CKPGUID_OLDATTRIBUTE, static_cast<int>(text.size()) + 1, text.c_str());
     }},
     {"old time", CKCID_PARAMETERLOCAL, 4, true, [](CKContext&, CKStateChunk& c) {
