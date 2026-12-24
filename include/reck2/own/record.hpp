@@ -32,7 +32,7 @@ inline constexpr std::uint32_t PortActive = program::object_flags::IoActive;
 inline constexpr std::uint32_t Skipped = 0x00000800;
 
 // The flags a record holds: those that decide what runs. The other bits of behavior_flags::StateMask are bookkeeping
-// nothing asks for (Reserved0, ExecutedLastFrame, LaunchedOnce) and read as zero; every other bit is the program's.
+// nothing that runs reads (Reserved0, ExecutedLastFrame, LaunchedOnce) and stay zero; other bits are the program's.
 inline constexpr std::uint32_t RecordFlags =
     program::behavior_flags::Active | program::behavior_flags::WaitsForMessage |
     program::behavior_flags::ActivateNextFrame | program::behavior_flags::DeactivateNextFrame |
