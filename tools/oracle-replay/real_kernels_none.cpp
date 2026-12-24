@@ -1,4 +1,4 @@
-// RealKernels in a build without the handle layer: a plain VM, no real kernel,
+// RealKernels in a build without the CK layer: a plain VM, no real kernel,
 // no handle.
 
 #include "real_kernels.hpp"

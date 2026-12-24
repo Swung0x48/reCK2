@@ -847,7 +847,7 @@ int main() {
                   }
                   w.frame(0);
                   RECK2_CHECK(t, cache.compiles() == 1 && w.log == std::vector<std::string>({"A", "C", "B"}));
-                  RECK2_CHECK(t, other.log.empty() && (other.store.behavior(other.script)->flags & bf::Active) != 0);
+                  RECK2_CHECK(t, other.log.empty() && (other.store.behavior(other.script)->flags() & bf::Active) != 0);
                   other.frame(0);
                   RECK2_CHECK(t, cache.compiles() == 1 && cache.hits() == 1 && other.log == w.log);
                   w.lean.reset();  // before the cache
@@ -1017,16 +1017,16 @@ int main() {
                   w.start();
                   w.frame(0);
                   const auto marked = [&w, ab] {
-                      return (w.store.link(ab)->old_flags & reck2::program::link_old_flags::TriggeredThisFrame) != 0;
+                      return (w.store.link(ab)->state().old_flags & reck2::program::link_old_flags::TriggeredThisFrame) != 0;
                   };
                   RECK2_CHECK(t, !marked());
                   w.store.look(w.store.link(ab));
                   RECK2_CHECK(t, marked());
                   // B is active as the body knows, so taking the bit away
                   // behind its back shows that it does not write it.
-                  w.store.behavior(b)->flags &= ~bf::Active;
+                  w.store.behavior(b)->flags() &= ~bf::Active;
                   w.frame(1);
-                  RECK2_CHECK(t, !marked() && (w.store.behavior(b)->flags & bf::Active) == 0);
+                  RECK2_CHECK(t, !marked() && (w.store.behavior(b)->flags() & bf::Active) == 0);
                   const reck2::lean::Generic& g = w.lean->generic();
                   RECK2_CHECK(t, g.looks == 1 && g.not_ready + g.refused + g.called + g.written_out == 0);
               });
@@ -1265,9 +1265,9 @@ int main() {
     suite.run("the check mode reports a state written during a call that nobody notified, in that very Execute",
               [](reck2::test::Suite& t) {
                   const std::function<void(World&, BehaviorId far, LinkId late)> writes[] = {
-                      [](World& w, BehaviorId far, LinkId) { w.store.behavior(far)->flags |= bf::Active; },
-                      [](World& w, BehaviorId far, LinkId) { w.store.behavior(far)->flags |= bf::WaitsForMessage; },
-                      [](World& w, BehaviorId, LinkId late) { w.store.link(late)->countdown = 3; },
+                      [](World& w, BehaviorId far, LinkId) { w.store.behavior(far)->flags() |= bf::Active; },
+                      [](World& w, BehaviorId far, LinkId) { w.store.behavior(far)->flags() |= bf::WaitsForMessage; },
+                      [](World& w, BehaviorId, LinkId late) { w.store.link(late)->down->left = 3; },
                   };
                   for (const auto& write : writes) {
                       World w;
@@ -1518,7 +1518,7 @@ int main() {
             {"link", 1, 1, [](World& w, BehaviorId, LinkId l) { w.store.set_link(l, LinkState{5, 0, 0}); }},
             {"delayed list", 1, 1, [](World& w, BehaviorId, LinkId l) { w.store.set_lists(w.script, {l}, {}); }},
             {"IN_DELAYED_LIST off", 1, 2, [](World& w, BehaviorId, LinkId l) {
-                 w.store.link(l)->old_flags = lf::InDelayedList;
+                 *w.store.link(l) = LinkState{1, lf::InDelayedList, 0};
                  w.store.clear_in_delayed_list(l);
              }},
             {"a link out of the delayed list", 1, 2, [](World& w, BehaviorId, LinkId l) {

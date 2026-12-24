@@ -1,4 +1,4 @@
-// The world area through the handle layer (docs/spec/graph-bytecode.md 8.6;
+// The world area of the stand-in world (docs/spec/graph-bytecode.md 8.6;
 // docs/impl/n2-world.md W3 to W7): one handle per CK_ID, the three states
 // of a CK_ID behind CKContext::GetObject, the members that take an object
 // from a parameter, the entity transforms, the bounding boxes, the group
@@ -135,6 +135,7 @@ int main(int argc, char** argv) {
                   vm.module.behavior_mut(b)->owner_object = 500;
                   vm.objects[2001] = {b, nullptr};
                   vm.store.sync(vm.module);
+                  context.sync();
                   CKBehavior* beh = context.behavior(b);
 
                   // No world record yet (round two's traces): the owner is a
@@ -199,6 +200,7 @@ int main(int argc, char** argv) {
                   m.param_mut(out)->owner = b;
                   vm.objects[2106] = {out, nullptr};
                   vm.store.sync(m, [&vm](pg::ParamId, const pg::Param& p) { return vm.types.initial_value(p.type); });
+                  context.sync();
                   put_id(vm, target_id, 600);
                   put_id(vm, in_id, 601);
 
@@ -254,6 +256,7 @@ int main(int argc, char** argv) {
                   vm.module.behavior_mut(script)->owner_object = 811;
                   vm.objects[2201] = {script, nullptr};
                   vm.store.sync(vm.module);
+                  context.sync();
                   const reck2::state::Store saved = vm.store;
                   const CKMessageType types[] = {5};
                   context.set_last_frame_messages(811, types);
@@ -481,6 +484,7 @@ int main(int argc, char** argv) {
                   vm.store.sync(vm.module, [&vm](pg::ParamId, const pg::Param& p) {
                       return vm.types.initial_value(p.type);
                   });
+                  context.sync();
                   put_id(vm, value, 0xffffffffu);
                   RECK2_CHECK(t, array->SetElementStringValue(1, 0, "-1"));
                   RECK2_CHECK(t, *array->GetElement(1, 0) == ~CKUINTPTR{0} && world.array(910)->order);
@@ -525,6 +529,7 @@ int main(int argc, char** argv) {
                   vm.module.behavior_mut(b)->object_id = 2401;
                   vm.objects[2401] = {b, nullptr};
                   vm.store.sync(vm.module);
+                  context.sync();
                   vm.interp.set_delta_time(0.5f);
                   reck2::interp::BlockContext block(vm.interp, b);
                   const auto call = [&](CKBEHAVIORFCT f) { context.kernel(f)(block); };

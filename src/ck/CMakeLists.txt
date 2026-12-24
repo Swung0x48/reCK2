@@ -1,4 +1,4 @@
-# The CK handle layer (docs/impl/n1-handles.md H3) and the outside code it runs.
+# The CK layer (docs/impl/n1-handles.md H3) and the outside code it runs.
 #
 # Five outside inputs, each the root of a checkout. A variable left empty means:
 # fetch that input at the commit the oracle traces were built from. Nothing of
@@ -54,14 +54,23 @@ foreach(file IN ITEMS ${RECK2_CK2_DIR}/include/CKAll.h ${RECK2_VXMATH_DIR}/src/X
     endif()
 endforeach()
 
-# What every unit that includes the Ballanced headers needs. The headers are
-# outside code: SYSTEM, so reCK2's warnings do not reach them. CKDefines.h
-# tests WIN32, not _WIN32. On MSVC every such unit also gets the
-# __cplusplus check (same_cplusplus.h) as a forced include, the outside
-# sources included, so that a unit compiled with /Zc:__cplusplus fails.
+# The CK SDK (sdk/make_sdk.cmake): the headers of the other implementation
+# with reCK2's own script classes in place of its. Every unit of this build
+# that includes a CK header sees these and no others.
+include(${PROJECT_SOURCE_DIR}/sdk/make_sdk.cmake)
+set(RECK2_CK_SDK ${PROJECT_BINARY_DIR}/ck-sdk)
+reck2_make_sdk(${RECK2_CK2_DIR}/include ${RECK2_CK_SDK})
+file(GLOB reck2_own_headers CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/sdk/ck/*.h)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${reck2_own_headers})
+
+# What every unit that includes the CK headers needs. They are SYSTEM, so
+# reCK2's warnings do not reach them. CKDefines.h tests WIN32, not _WIN32. On
+# MSVC every such unit also gets the __cplusplus check (same_cplusplus.h) as a
+# forced include, the outside sources included, so that a unit compiled with
+# /Zc:__cplusplus fails.
 add_library(reck2_ck_headers INTERFACE)
-target_include_directories(reck2_ck_headers SYSTEM INTERFACE
-    ${RECK2_CK2_DIR}/include ${RECK2_VXMATH_DIR}/include)
+target_include_directories(reck2_ck_headers SYSTEM INTERFACE ${RECK2_CK_SDK} ${RECK2_VXMATH_DIR}/include)
+target_include_directories(reck2_ck_headers INTERFACE ${PROJECT_SOURCE_DIR}/include)
 target_compile_definitions(reck2_ck_headers INTERFACE CK_LIB VX_LIB $<$<PLATFORM_ID:Windows>:WIN32 _WINDOWS>)
 target_compile_options(reck2_ck_headers INTERFACE
     $<$<CXX_COMPILER_ID:MSVC>:/FI${CMAKE_CURRENT_SOURCE_DIR}/same_cplusplus.h>)
@@ -155,9 +164,26 @@ else()
     target_link_libraries(reck2_ck_warnings INTERFACE reck2_warnings)
 endif()
 
+# The script classes (sdk/ck). They use the rest of CK2 only through its API,
+# so any program that has it, the other implementation or the stand-in below,
+# can take them. Objects, because the two need each other.
+add_library(reck2_classes OBJECT
+    ../classes/behavior.cpp
+    ../classes/behavior_edit.cpp
+    ../classes/engine.cpp
+    ../classes/manager.cpp
+    ../classes/operation.cpp
+    ../classes/parameter.cpp
+    ../classes/parameter_in.cpp
+    ../classes/port.cpp
+    ../classes/prototype.cpp
+)
+target_link_libraries(reck2_classes PUBLIC reck2 reck2_ck_headers PRIVATE reck2_ck_warnings)
+target_compile_definitions(reck2_classes PRIVATE NOMINMAX)
+
+# The stand-in for the rest of CK2.
 add_library(reck2_ck STATIC
     array.cpp
-    behavior.cpp
     blocks.cpp
     collision.cpp
     context.cpp
@@ -165,11 +191,11 @@ add_library(reck2_ck STATIC
     entity.cpp
     fatal_stubs.cpp
     group.cpp
-    layout.cpp
     managers.cpp
     objects.cpp
-    parameter.cpp
     types.cpp
+    unwritten.cpp
+    $<TARGET_OBJECTS:reck2_classes>
     vx_time.cpp
     world_math.cpp
     $<TARGET_OBJECTS:reck2_ck_outside>
@@ -183,25 +209,3 @@ target_link_libraries(reck2_ck PUBLIC reck2 reck2_ck_headers PRIVATE reck2_ck_wa
 if(NOT MSVC)
     target_compile_options(reck2_ck PRIVATE -ffp-contract=off)
 endif()
-
-# The inline check (n1-handles.md H5, the field rule): the handle layer never
-# writes a state bit into a handle's m_ObjectFlags, so no block of this round
-# and no operation function may use an inline member of the headers that
-# writes m_ObjectFlags or reads a state bit out of it (inline_check.cmake has
-# the list). The block and operation sources are compiled once more without
-# inlining, so that every inline member they use is emitted into their
-# objects, and tests/CMakeLists.txt runs the check on those objects. Nothing
-# links them. On MSVC /Ob0 overrides the configuration's /Ob1, and cl says so
-# once per object (warning D9025).
-add_library(reck2_ck_inline_check OBJECT ${RECK2_CK_BLOCK_SOURCES} ${RECK2_CK_OPERATION_SOURCES})
-target_link_libraries(reck2_ck_inline_check PRIVATE reck2_ck_headers)
-if(MSVC)
-    target_compile_options(reck2_ck_inline_check PRIVATE /w /Ob0)
-    get_filename_component(reck2_linker_dir ${CMAKE_LINKER} DIRECTORY)
-    find_program(reck2_dumpbin dumpbin HINTS ${reck2_linker_dir} REQUIRED)
-    set(RECK2_SYMBOL_LISTER ${reck2_dumpbin} /symbols PARENT_SCOPE)
-else()
-    target_compile_options(reck2_ck_inline_check PRIVATE -w -fno-inline)
-    set(RECK2_SYMBOL_LISTER ${CMAKE_NM} -C PARENT_SCOPE)
-endif()
-set_target_properties(reck2_ck_inline_check PROPERTIES COMPILE_WARNING_AS_ERROR OFF)

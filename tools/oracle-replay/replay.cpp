@@ -392,7 +392,7 @@ void Replayer::check_opened(const Call& c, const pg::Behavior& block, const lean
 // C6); one those operations make opaque is not a local call.
 void Replayer::check_signature(const Call& c, pg::BehaviorId block) {
     const pg::Behavior& b = *vm_.module.behavior(block);
-    // A build without the handle layer names no function a callback put in.
+    // A build without the CK layer names no function a callback put in.
     const lean::BlockRow* row = lean::signature_of(vm_.module, block, vm_.kernels.host_name(b.function.host));
     if (row)
         check_opened(c, b, *row);
@@ -476,16 +476,15 @@ void Replayer::log_point(const char* what, pg::BehaviorId block) {
     *options_.log << buf;
 }
 
-// The field rule after the replay edited the module (a structure block, a
-// release): every handle's fields written again, then every handle checked
-// against its entry. A difference is a problem of the edit.
+// After the replay edited the module (a structure block, a release): every
+// object is told, then checked against its entry. A difference is a problem of the edit.
 void Replayer::sync_handles() {
     real_.sync();
     const FieldCheck f = real_.check_fields();
     s_.field_checks += f.checked;
     s_.field_differing += f.differing;
     if (f.differing)
-        problem("after the field rule a handle differs from its entry, " + f.first);
+        problem("after an edit an object differs from its entry, " + f.first);
 }
 
 // A type line against the VM's registry, in a build that registers types
@@ -802,7 +801,7 @@ std::pair<std::uint32_t, std::uint32_t> key_of(pg::Ref e) {
 }
 
 // A program::Kernel as the structure lines name it (oracle-trace.md 4.3):
-// "proto" for a prototype import's function or callback (the handle layer
+// "proto" for a prototype import's function or callback (the CK layer
 // names the prototype's own one so, Context::kernel_for), "host" for any
 // other, "none" for none.
 std::string_view kernel_text(pg::Kernel k) {

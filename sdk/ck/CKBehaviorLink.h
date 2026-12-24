@@ -14,6 +14,7 @@ struct Link;
 }
 namespace reck2::own {
 struct Access;
+struct Engine;
 }
 
 class CKBehaviorLink : public CKObject
@@ -67,12 +68,13 @@ public:
 private:
     friend struct reck2::own::Access; // reCK2's own code
 
+    // What reCK2 keeps for its context: the table its entry and every other object is found in.
+    reck2::own::Engine *engine_ = nullptr;
     // Its entry in the program module.
     reck2::program::LinkId id_;
     const reck2::program::Link *node_ = nullptr;
-    // Its countdown in the record of its graph; a link in no record has its own.
-    reck2::own::Countdown alone_;
-    reck2::own::Countdown *state_ = &alone_;
+    // Its countdown, in the record of its graph or alone.
+    reck2::own::Countdown *state_ = nullptr;
 };
 
 #endif // CKBEHAVIORLINK_H

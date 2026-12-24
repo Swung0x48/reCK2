@@ -49,7 +49,7 @@ struct ObjectRow {
 };
 
 // A 4x4 matrix in VxMatrix's layout (four rows of four floats), 16-byte
-// aligned; the handle layer hands it out as a const VxMatrix& (src/ck checks
+// aligned; the CK layer hands it out as a const VxMatrix& (src/ck checks
 // the layout). == compares the bits.
 struct Matrix {
     alignas(16) float m[4][4] = {};
@@ -150,7 +150,7 @@ private:
 
 // The TT Toolbox time manager's two fields (family ttime; TT_Toolbox_RT
 // TimeManager.h), one pair per VM: the manager is no CK object. The store
-// owns them; the handle layer writes them into the manager before a block
+// owns them; the CK layer writes them into the manager before a block
 // call and reads them back after. The defaults are the manager's
 // constructor's (TimeManager.cpp), where CK's starts. == compares the bits.
 struct TtTime {

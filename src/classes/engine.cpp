@@ -1,0 +1,124 @@
+#include "reck2/own/engine.hpp"
+
+#include <algorithm>
+#include <utility>
+
+#include "access.hpp"
+
+namespace reck2::own {
+
+using program::Kind;
+using program::Ref;
+
+Ref Engine::take(Kind kind) {
+    return scripts.module.kind(waiting_) == kind ? std::exchange(waiting_, {}) : Ref{};
+}
+
+bool Engine::hold(Ref entry, CKObject& object) {
+    if (entry.index >= objects_.size())
+        objects_.resize(std::max<std::size_t>(entry.index + 1, objects_.size() * 2));
+    objects_[entry.index] = {entry.generation, &object};
+    const bool fresh = !scripts.nodes.has(entry);
+    if (fresh)
+        scripts.nodes.add(scripts.module, entry);
+    Access::place(scripts.nodes, entry, *scripts.module.kind(entry), object);
+    program::set_object_id(scripts.module, entry, object.m_ID);
+    return fresh;
+}
+
+void Engine::release(Ref entry, const CKObject& object) {
+    if (this->object(entry) != &object)
+        return;
+    objects_[entry.index] = {};
+    moved_.clear();
+    scripts.nodes.remove(entry, moved_);
+    place_moved();
+    scripts.module.free_entry(entry);
+}
+
+void Engine::level(program::BehaviorId b) {
+    moved_.clear();
+    scripts.nodes.level(scripts.module, b, moved_);
+    place_moved();
+}
+
+void Engine::place_moved() {
+    for (const Ref entry : moved_)
+        if (CKObject* o = object(entry))
+            Access::place(scripts.nodes, entry, *scripts.module.kind(entry), *o);
+}
+
+void Engine::refresh() {
+    for (std::uint32_t i = 0; i < objects_.size(); ++i) {
+        const Ref entry = scripts.module.entry(i);
+        CKObject* const o = object(entry);
+        if (!o)
+            continue;
+        const Kind kind = *scripts.module.kind(entry);
+        Access::place(scripts.nodes, entry, kind, *o);
+        if (kind == Kind::Param)
+            Access::retype(*static_cast<CKParameter*>(o));
+        else if (kind == Kind::ParamIn)
+            Access::retype(*static_cast<CKParameterIn*>(o));
+    }
+}
+
+std::uint32_t Engine::number(Function function) {
+    const auto it = std::find(functions_.begin(), functions_.end(), function);
+    const auto i = static_cast<std::uint32_t>(it - functions_.begin());
+    if (it == functions_.end())
+        functions_.push_back(function);
+    return FirstFunction + i;
+}
+
+Ref Access::entry(CKObject* o) {
+    if (!o)
+        return {};
+    switch (o->GetClassID()) {
+    case CKCID_BEHAVIOR: return id(static_cast<CKBehavior*>(o));
+    case CKCID_BEHAVIORIO: return id(static_cast<CKBehaviorIO*>(o));
+    case CKCID_BEHAVIORLINK: return id(static_cast<CKBehaviorLink*>(o));
+    case CKCID_PARAMETERIN: return id(static_cast<CKParameterIn*>(o));
+    case CKCID_PARAMETER:
+    case CKCID_PARAMETEROUT:
+    case CKCID_PARAMETERLOCAL: return id(static_cast<CKParameter*>(o));
+    case CKCID_PARAMETEROPERATION: return id(static_cast<CKParameterOperation*>(o));
+    default: return {};
+    }
+}
+
+void Access::place(const Nodes& nodes, Ref entry, Kind kind, CKObject& o) {
+    switch (kind) {
+    case Kind::Behavior: static_cast<CKBehavior&>(o).state_ = nodes.node({entry.index, entry.generation}); break;
+    case Kind::Io: static_cast<CKBehaviorIO&>(o).state_ = nodes.port({entry.index, entry.generation}); break;
+    case Kind::Link: static_cast<CKBehaviorLink&>(o).state_ = nodes.countdown({entry.index, entry.generation}); break;
+    case Kind::Param: static_cast<CKParameter&>(o).value_ = nodes.value({entry.index, entry.generation}); break;
+    case Kind::ParamIn: static_cast<CKParameterIn&>(o).bits_ = nodes.bits({entry.index, entry.generation}); break;
+    case Kind::Operation:
+    case Kind::Prototype: break;
+    }
+}
+
+bool Access::placed(const Nodes& nodes, Ref entry, CKObject& o) {
+    switch (o.GetClassID()) {
+    case CKCID_BEHAVIOR: return static_cast<CKBehavior&>(o).state_ == nodes.node({entry.index, entry.generation});
+    case CKCID_BEHAVIORIO: return static_cast<CKBehaviorIO&>(o).state_ == nodes.port({entry.index, entry.generation});
+    case CKCID_BEHAVIORLINK:
+        return static_cast<CKBehaviorLink&>(o).state_ == nodes.countdown({entry.index, entry.generation});
+    case CKCID_PARAMETEROUT:
+    case CKCID_PARAMETERLOCAL:
+        return static_cast<CKParameter&>(o).value_ == nodes.value({entry.index, entry.generation});
+    case CKCID_PARAMETERIN: return static_cast<CKParameterIn&>(o).bits_ == nodes.bits({entry.index, entry.generation});
+    default: return true;
+    }
+}
+
+void Access::retype(CKParameter& p) {
+    p.type_ = p.m_Context->GetParameterManager()->GetParameterTypeDescription(guid(p.node_->type));
+}
+
+void Access::retype(CKParameterIn& p) {
+    p.type_ = p.m_Context->GetParameterManager()->GetParameterTypeDescription(guid(p.node_->type));
+}
+
+}  // namespace reck2::own

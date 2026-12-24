@@ -48,7 +48,7 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure --no-tests=error
 
-  # The CK handle layer (docs/impl/n1-handles.md H3). No path variable is
+  # The CK layer (docs/impl/n1-handles.md H3). No path variable is
   # given, so the build fetches the outside inputs at their pinned commits.
   windows-msvc-ck:
     runs-on: windows-latest

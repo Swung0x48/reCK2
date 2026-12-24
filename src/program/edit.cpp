@@ -127,9 +127,13 @@ BehaviorId owner_behavior(const Module& m, Ref ref) {
     return {};
 }
 
+}  // namespace
+
 void touch_entry(Module& m, Ref ref) {
     m.touch(owner_behavior(m, ref));
 }
+
+namespace {
 
 // The type a "myself" local takes under `owner` (SetAsMyselfParameter): the
 // owning behaviour's object's type, CKPGUID_BEOBJECT without one.
@@ -263,6 +267,35 @@ bool set_name(Module& m, Ref entry, NameView name, bool shared) {
     return true;
 }
 
+namespace {
+
+std::uint32_t* object_flags_field(Module& m, Ref ref) {
+    switch (m.kind(ref).value_or(Kind::Prototype)) {
+    case Kind::Behavior: return &m.behavior_mut(m.as_behavior(ref))->object_flags;
+    case Kind::Io: return &m.io_mut(m.as_io(ref))->object_flags;
+    case Kind::Link: return &m.link_mut(m.as_link(ref))->object_flags;
+    case Kind::ParamIn: return &m.param_in_mut(m.as_param_in(ref))->object_flags;
+    case Kind::Param: return &m.param_mut(m.as_param(ref))->object_flags;
+    case Kind::Operation: return &m.operation_mut(m.as_operation(ref))->object_flags;
+    case Kind::Prototype: break;
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+bool set_object_flags(Module& m, Ref entry, std::uint32_t mask, std::uint32_t bits) {
+    std::uint32_t* const field = object_flags_field(m, entry);
+    if (field == nullptr)
+        return false;
+    const std::uint32_t flags = (*field & ~mask) | (bits & mask);
+    if (flags != *field) {
+        *field = flags;
+        touch_entry(m, entry);
+    }
+    return true;
+}
+
 // ---------------------------------------------------------------- behaviour
 
 bool add_sub_behavior(Module& m, BehaviorId graph, BehaviorId child) {
@@ -279,6 +312,13 @@ bool add_sub_behavior(Module& m, BehaviorId graph, BehaviorId child) {
     // The child is not taken out of an old parent's list (CK does not either).
     m.behavior_mut(child)->parent = graph;
     set_owner_impl(m, child, owner, 0);
+    list_sub_behavior(m, graph, child);
+    return true;
+}
+
+void list_sub_behavior(Module& m, BehaviorId graph, BehaviorId child) {
+    Batch batch(m);
+    m.touch(child);
     m.behavior_mut(child)->flags &= ~behavior_flags::Topmost;
     add_if_not_here(m.behavior_mut(graph)->children, child);
     sort_subs(m, graph);
@@ -287,7 +327,6 @@ bool add_sub_behavior(Module& m, BehaviorId graph, BehaviorId child) {
     if (!sub.target && m.classes().is_child_of(sub.compatible_class, parent.compatible_class))
         parent.compatible_class = sub.compatible_class;
     m.touch(graph);
-    return true;
 }
 
 BehaviorId remove_sub_behavior(Module& m, BehaviorId graph, std::size_t pos) {
@@ -539,15 +578,23 @@ bool use_target(Module& m, BehaviorId id, bool use, Guid type) {
     if (!b->target) {
         Batch batch(m);
         m.touch(id);
-        const ParamInId target = m.new_param_in(type, "Target");
-        m.param_in_mut(target)->owner = id;
-        Behavior& self = *m.behavior_mut(id);
-        self.target = target;
-        // This behaviour no longer constrains the owner class: recompute the
-        // parent's from the children without a target.
-        if (Behavior* parent = m.behavior_mut(self.parent))
-            parent->compatible_class = compatible_class_of_subs(m, *parent);
+        set_target_parameter(m, id, m.new_param_in(type, "Target"));
     }
+    return true;
+}
+
+bool set_target_parameter(Module& m, BehaviorId id, ParamInId target) {
+    Behavior* b = m.behavior_mut(id);
+    ParamIn* in = m.param_in_mut(target);
+    if (b == nullptr || b->target || in == nullptr)
+        return false;
+    in->owner = id;
+    b->target = target;
+    // This behaviour no longer constrains the owner class: recompute the
+    // parent's from the children without a target.
+    if (Behavior* parent = m.behavior_mut(b->parent))
+        parent->compatible_class = compatible_class_of_subs(m, *parent);
+    m.touch(id);
     return true;
 }
 
@@ -625,6 +672,15 @@ bool set_sub_behavior_owner(Module& m, BehaviorId id, std::uint32_t object) {
     return set_sub_owner_impl(m, id, m.object(object) != nullptr ? object : 0, 0);
 }
 
+bool set_child_order(Module& m, BehaviorId graph, std::span<const BehaviorId> order) {
+    Behavior* g = m.behavior_mut(graph);
+    if (!is_graph(g) || !std::is_permutation(order.begin(), order.end(), g->children.begin(), g->children.end()))
+        return false;
+    g->children.assign(order.begin(), order.end());
+    m.touch(graph);
+    return true;
+}
+
 // ---------------------------------------------------------------------- IO
 
 IoId create_io(Module& m, BehaviorId owner, IoDirection dir, NameView name) {
@@ -635,12 +691,21 @@ IoId create_io(Module& m, BehaviorId owner, IoDirection dir, NameView name) {
     // A dynamic behaviour creates dynamic IOs (CK_OBJECTCREATION_DYNAMIC).
     if ((m.behavior(owner)->object_flags & object_flags::Dynamic) == object_flags::Dynamic)
         io.object_flags |= object_flags::Dynamic;
-    io.owner = owner;
-    io.object_flags = (io.object_flags & ~object_flags::IoTypeMask) |
-                      (dir == IoDirection::In ? object_flags::IoIn : object_flags::IoOut);
-    io_list(*m.behavior_mut(owner), dir).push_back(id);
-    m.touch(owner);
+    add_io(m, owner, dir, id);
     return id;
+}
+
+bool add_io(Module& m, BehaviorId owner, IoDirection dir, IoId id) {
+    Behavior* b = m.behavior_mut(owner);
+    Io* io = m.io_mut(id);
+    if (b == nullptr || io == nullptr)
+        return false;
+    io->owner = owner;
+    io->object_flags = (io->object_flags & ~object_flags::IoTypeMask) |
+                       (dir == IoDirection::In ? object_flags::IoIn : object_flags::IoOut);
+    io_list(*b, dir).push_back(id);
+    m.touch(owner);
+    return true;
 }
 
 IoId remove_io(Module& m, BehaviorId owner, IoDirection dir, std::size_t pos) {
@@ -818,11 +883,8 @@ ParamInId insert_input_param(Module& m, BehaviorId b, std::ptrdiff_t pos, Guid t
     if (m.behavior(b) == nullptr)
         return {};
     const ParamInId id = m.new_param_in(type, name);
-    std::vector<ParamInId>& list = m.behavior_mut(b)->input_params;
-    if (pos >= 0 && static_cast<std::size_t>(pos) <= list.size())
-        list.insert(list.begin() + pos, id);
     m.param_in_mut(id)->owner = b;
-    m.touch(b);
+    export_input_param_at(m, b, pos, id);
     return id;
 }
 
@@ -848,11 +910,8 @@ ParamId insert_output_param(Module& m, BehaviorId b, std::ptrdiff_t pos, Guid ty
     if (m.behavior(b) == nullptr)
         return {};
     const ParamId id = m.new_param(ParamClass::Out, type, name);
-    std::vector<ParamId>& list = m.behavior_mut(b)->output_params;
-    if (pos >= 0 && static_cast<std::size_t>(pos) <= list.size())
-        list.insert(list.begin() + pos, id);
     m.param_mut(id)->owner = b;
-    m.touch(b);
+    export_output_param_at(m, b, pos, id);
     return id;
 }
 
@@ -954,6 +1013,42 @@ bool export_output_param(Module& m, BehaviorId b, ParamId out) {
     return true;
 }
 
+bool export_local_param(Module& m, BehaviorId b, ParamId local) {
+    const Param* p = m.param(local);
+    if (m.behavior(b) == nullptr || p == nullptr || p->cls != ParamClass::Local)
+        return false;
+    m.behavior_mut(b)->local_params.push_back(local);
+    m.touch(b);
+    return true;
+}
+
+namespace {
+
+template <typename T>
+void insert_at(std::vector<T>& list, std::ptrdiff_t pos, T x) {
+    if (pos >= 0 && static_cast<std::size_t>(pos) <= list.size())
+        list.insert(list.begin() + pos, x);
+}
+
+}  // namespace
+
+bool export_input_param_at(Module& m, BehaviorId b, std::ptrdiff_t pos, ParamInId in) {
+    if (m.behavior(b) == nullptr || m.param_in(in) == nullptr)
+        return false;
+    insert_at(m.behavior_mut(b)->input_params, pos, in);
+    m.touch(b);
+    return true;
+}
+
+bool export_output_param_at(Module& m, BehaviorId b, std::ptrdiff_t pos, ParamId out) {
+    const Param* p = m.param(out);
+    if (m.behavior(b) == nullptr || p == nullptr || p->cls != ParamClass::Out)
+        return false;
+    insert_at(m.behavior_mut(b)->output_params, pos, out);
+    m.touch(b);
+    return true;
+}
+
 bool set_param_type(Module& m, ParamId id, Guid type) {
     Param* p = m.param_mut(id);
     if (p == nullptr)
@@ -1041,10 +1136,7 @@ bool set_direct_source(Module& m, ParamInId in, ParamId source) {
     return true;
 }
 
-bool share_source_with(Module& m, ParamInId in, ParamInId other) {
-    if (m.param_in(in) == nullptr || (other && m.param_in(other) == nullptr))
-        return false;
-    // Refuse a cycle of shared inputs, and a chain deeper than 1024.
+bool may_share(const Module& m, ParamInId in, ParamInId other) {
     ParamInId current = other;
     for (int depth = 0; m.param_in(current) != nullptr;) {
         if (current == in)
@@ -1056,6 +1148,12 @@ bool share_source_with(Module& m, ParamInId in, ParamInId other) {
         if (++depth > 1024)
             return false;
     }
+    return true;
+}
+
+bool share_source_with(Module& m, ParamInId in, ParamInId other) {
+    if (m.param_in(in) == nullptr || (other && m.param_in(other) == nullptr) || !may_share(m, in, other))
+        return false;
     m.share_source_raw(in, other);
     touch_entry(m, in);
     return true;
@@ -1256,6 +1354,18 @@ bool update_operation(Module& m, OperationId id, NameView name) {
     return true;
 }
 
+bool set_operation_params(Module& m, OperationId id, ParamInId in1, ParamInId in2, ParamId out) {
+    Operation* op = m.operation_mut(id);
+    if (op == nullptr || (in1 && m.param_in(in1) == nullptr) || (in2 && m.param_in(in2) == nullptr) ||
+        (out && m.param(out) == nullptr))
+        return false;
+    op->in1 = in1;
+    op->in2 = in2;
+    op->out = out;
+    m.touch(op->owner);
+    return true;
+}
+
 bool set_operation_owner(Module& m, OperationId id, BehaviorId owner) {
     Operation* op = m.operation_mut(id);
     if (op == nullptr || (owner && m.behavior(owner) == nullptr))
@@ -1290,8 +1400,10 @@ bool set_object_id(Module& m, Ref ref, std::uint32_t object_id) {
     std::uint32_t* field = object_id_field(m, ref);
     if (field == nullptr)
         return false;
-    *field = object_id;
-    touch_entry(m, ref);
+    if (*field != object_id) {
+        *field = object_id;
+        touch_entry(m, ref);
+    }
     return true;
 }
 

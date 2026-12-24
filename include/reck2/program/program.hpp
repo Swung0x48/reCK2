@@ -305,6 +305,12 @@ public:
     void begin_batch();
     void end_batch();
 
+    // What has been edited, for whoever keeps something made from the program: the number of version increases of all
+    // roots so far, and the behaviours that had one as a root since the last call, each once, in the order of the
+    // first (those freed since are left out; one may be no root any more).
+    std::uint64_t edits() const { return edits_; }
+    std::vector<BehaviorId> take_edited();
+
     // Constructors of floating entries, as CKContext::CreateObject makes them:
     // no owner, in no list. A new CKBehavior is a function block without a
     // prototype, flagged BUILDINGBLOCK | TOPMOST | USEFUNCTION
@@ -445,6 +451,9 @@ private:
 
     int batch_depth_ = 0;
     std::vector<BehaviorId> batch_roots_;  // roots touched in the open batch, in first-touch order
+    std::uint64_t edits_ = 0;
+    std::vector<std::uint32_t> edited_;  // entry numbers
+    std::vector<bool> is_edited_;        // by entry number
 };
 
 }  // namespace reck2::program

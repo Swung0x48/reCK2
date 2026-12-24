@@ -95,20 +95,22 @@ flowchart TB
 
 ### 标志字的拆分
 
-两个字各有一个状态位掩码，程序位掩码是它的补，所以两者不相交、合起来是全部 32 位，整字读写拆开再合上不丢东西。**判据：脚本执行时 CK 会写的位是状态位，其余的位（包括 `CKEnums.h` 里没有名字的位，比如行为标志的 `0x800`–`0x2000`）都是程序位**，它们只在编辑、加载、复制、绑定原型时变。**例外只有一个**：链接的 `ACTIVATEDLASTFRAME` 没有人写，按 `CKEnums.h` 的说明算状态位（见下面对象标志的表）。具名常量在 `include/reck2/program/flags.hpp`。
+两个字各有一个状态位掩码，程序位掩码是它的补，所以两者不相交、合起来是全部 32 位，整字读写拆开再合上不丢东西。**判据：脚本执行时 CK 会写的位是状态位，其余的位（包括 `CKEnums.h` 里没有名字的位，比如行为标志的 `0x1000`、`0x2000`）都是程序位**，它们只在编辑、加载、复制、绑定原型时变。**例外有两个**：行为标志的 `0x800` 在 `CKEnums.h` 里没有名字，是引擎补丁给“没人看、保持活着但不执行”的脚本用的（`sdk/patches/0112`），宿主在运行中写它，算状态位；链接的 `ACTIVATEDLASTFRAME` 没有人写，按 `CKEnums.h` 的说明算状态位（见下面对象标志的表）。具名常量在 `include/reck2/program/flags.hpp`。
 
-**行为标志（`CKBehavior::m_Flags`）**，状态位掩码 `0x90F00041`：
+**行为标志（`CKBehavior::m_Flags`）**，状态位掩码 `0x90F00841`：
 
 | 位 | 名字 | 谁写（Ballanced CK2） |
 |---|---|---|
 | `0x00000001` | 活着 `ACTIVE` | `Activate`、`CheckIOsActivation`、`CheckBehaviorActivity`、`FindNextBehaviorsToExecute`、`ExecuteFunction`（`CKBehavior.cpp:2692-2693`）、`Reset` 对子行为（`:2247`） |
 | `0x00000040` | 在等消息 `WAITSFORMESSAGE` | `CKMessageManager::RegisterWait` / `UnRegisterWait` / 投递，`Reset` |
+| `0x00000800` | 没人看所以不执行 `Skipped` | 引擎补丁里的宿主代码，不是 CK2 |
 | `0x00100000` | 在栈里 `RESERVED0` | `CKBehavior::Execute`、`CheckIOsActivation`、`FindNextBehaviorsToExecute` |
 | `0x00200000` | 上一帧执行过 `EXECUTEDLASTFRAME` | `CKBehavior::Execute`、`CKBehaviorManager` |
 | `0x00400000` `0x00800000` `0x10000000` | 下一帧停用 / 重置 / 激活 | `CKScene::ActivateScript`（激活请求，`CKScene.cpp:276-304`）、`CKBehaviorManager::Execute`（应用后清掉）、`CKScene::Init`（`CKScene.cpp:612`）、`CKDebugContext.cpp:71-73`、`Reset` |
-| `0x80000000` | 启动过一次 `LAUNCHEDONCE` | `Reset` 设上（`CKBehavior.cpp:2269`）；`Load` 清掉（`:1954`），`Save` 不写出（`:1611`）；CK2 和积木块源码里没有人读 |
+| `0x80000000` | 启动过一次 `LAUNCHEDONCE` | `Reset` 设上（`CKBehavior.cpp:2269`）；`Load` 清掉（`:1954`），`Save` 不写出（`:1611`）；没有人单独读它，但 `Activate`（`:1205`）在整个字为 0 时先 `Reset`，靠它知道已经重置过 |
 
 其余都是程序位。几个要说明的：
+- **一个节点的记录（`own/record.hpp` 的 `RecordFlags`）只有决定谁执行的那几位**：活着、等消息、下一帧的三位、不执行，加上 `LAUNCHEDONCE`（`Activate` 要用，见上表）。`RESERVED0`、`EXECUTEDLASTFRAME` 是调度自己的记账：调度之外没有人读（积木块、运算、播放器和两个宿主都搜过），所以 `GetFlags` 不保证给出它们；对照用的解释器把它们记在同一个字里，新引擎不产生。
 - **锁定 `LOCKED`（`0x20000000`）是程序位**：只有绑定原型时写（`InitFctPtrFromPrototype`，`CKBehavior.cpp:563-571`，沿父图向上传）；存盘时不是积木块的行为在写出的那个字里不带它（`Save`，`:1601-1604`，`m_Flags` 本身不改）；只在编辑和复制时读（`CKBeObject.cpp:706,778`），不影响执行。
 - `PRIORITY`（`0x4`）和 `COMPATIBLECLASSID`（`0x10`）只是文件格式的标记：`Load` 把它们去掉（`:1812-1818`），`Save` 按字段临时加上。它们仍算程序位，因为 `SetFlags` 能设上。
 
@@ -321,6 +323,8 @@ IO      io.add / io.remove / io.replace / io.set_type
 其它（编辑器数据、类型转换、报错）     12
 ```
 
+后来表扩成脚本一侧十一个类的全部公开成员（463 行）加上用到的世界接口；`sdk/check/members.py` 检查表、另一份实现的头文件和 `sdk/ck` 三者一致。
+
 第二轮从 H3 起，实现一个不在这 227 行里的成员时，在表末尾加它的一行（种类和去向填好）。H3 加了 35 行：声明块用的 `CKObjectDeclaration`、`CKBehaviorPrototype` 的成员和两个 `Create*` 函数，种类是新的 `decl`（块描述自己，进声明和原型，不进程序）；context 的创建和关闭、把手的构造、`GetClassID`、`CKStrdup` / `CKDeletePointer`，种类 `other`。只连到 `FatalStubs` 的成员不加行。构造函数只列三个把手类的，析构函数不列（`CKContext`、声明、原型和描述记录的构造、析构跟着它们的创建函数和类走，不单独成行）。自由函数第一列写 `(global)`。H4 加了 `CKBehaviorPrototype::GetFunction` 一行，并在原有的 `ActivateInput`、`ActivateOutput`、`GetInputParameterValue` 三行的去向后注明把手层的实现。上面的分类数字只数原来的 227 行。
 
 S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBehaviorLink::SetFlags` / `GetFlags` 从“写状态 / 读状态”改成“混在一起”（前者写 IO 的方向位，`CKBehaviorIO.cpp:138-143`；后者清掉链接掩码的两位再把整个参数或进去，`CKBehaviorLink.h:105-109`；两者都会改到程序位）；`CKParameter::MessageDeleteAfterUse` 从“其它”改成“写状态”（它只写用后删除位，§2 已把这一位算作状态）；`CKBehavior::SetFlags` / `ModifyFlags` 的去向写成 `block.set_flags`。其余 77 个编辑类接口的去向和实现一致。
@@ -521,7 +525,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - 没有世界记录的轨迹（W8 之前的全部）照第二轮 H9 不变：所有者是普通的 `CKBeObject` 把手，需求位里带世界族的块一律由门挡住。“没有世界记录”按世界区数：世界区里一条记录都没有时，不知道的 `CK_ID` 给一个没有行的普通 `CKBeObject` 把手（类是 `CKCID_BEOBJECT`）；有了第一条记录，不知道的就是致命的。H9 的上一帧消息和等消息计数搬进按类建的把手（W3）：投递、`GetOwner`、`GetTarget`、`GetObject` 都经同一张表（`Context::world_object`），所以一个 `CK_ID` 只有一个把手。
 - **行的类和名字一旦知道就不再变**（W3）：把手的 C++ 类和 `m_Name` 跟着它们走一生。所以世界区拒绝给一个已有类的行换类或换名字（重放报问题，W11），`restore` 要求每个 `CK_ID` 的类和名字都相同、`CK_ID` 一个不多一个不少，否则什么都不改；“确知没有”留着原来的类和名字。改名（`SetName`）这一轮没有。
 - 把手类按行的类定（`Context::handle_class`）：`CKBeObject` 之下、又不在 `CKRenderObject` 之下的类给普通的 `CKBeObject`（`WorldObjectHandle`，W3）；`CKCID_3DENTITY` 和 `CKCID_3DOBJECT` 给实体把手（`EntityHandle`，W4；`CK3dObject.h` 不加虚函数，所以一个类管两个）；`CKCID_GROUP`、`CKCID_DATAARRAY` 给组、数组把手（`GroupHandle`、`ArrayHandle`，W5；没有类从它们派生），它们导出的成员由 reCK2 直接定义在头文件的类上，读写组、数组记录。渲染对象在头文件里是纯虚函数的接口，块经把手调它们，所以只有虚函数全在的类才有把手：`CK2dEntity`、`CK3dEntity` 之下另加虚函数的类（摄像机、灯、角色……）、`CKBeObject` 之外的类都没有。行的类没有把手类时要把手是致命的；一个把手一生是建它时的那个类，后来的行要另一个把手类也是致命的（W4）。
-- 字段规则（`src/ck/handles.hpp` 头注释）给世界把手保留三样头文件内联要读的字段：`m_ID`、指向对象行字符串的 `m_Name`、`m_ObjectFlags` 的显示位（`CK_OBJECT_VISIBLE`、`CK_OBJECT_HIERACHICALHIDE`）。显示位由字段规则保留在把手上，所以 `IsHierarchicallyHide`（非虚的内联）和 `IsVisible` 的头文件内联读到的就是对的字，不进 `inline_check.cmake` 的禁用单子；`IsHierarchicallyHide` 在列出的块里也没有调用者。（计划 W3 写的是“加 `IsVisible`、`IsHierarchicallyHide`”；加进禁用单子反而会禁掉对的读。）`m_ObjectFlags` 的其余位世界把手不保留，所以读它们的 `CKObject` 内联（`IsDynamic`、`IsToBeDeleted`、`IsUpToDate`、`IsPrivate`、`IsNotToBeSaved`、`IsInterfaceObj`）进禁用单子（W4；今天编进来的块都不用它们）；`CK3dEntity`、`CKRenderObject`、`CKBeObject` 没有读字段的内联成员。世界把手不进 `check_fields`：没有世界记录的轨迹上也有 H9 的所有者把手，算进去会改变今天重放输出里的计数；有行的世界把手的字段在建把手时和每次 `Context::sync` 时写（写世界区的一方之后调它，和编辑模块之后一样）。`IsVisible` 是虚函数，渲染引擎给实体覆盖成 `CKObject::IsVisible() && !IsHiddenByParent()`（`RCK3dEntity::IsVisible`，要走父的隐藏位），所以对实体不是读一个字段；列出的源码里它唯一的调用者是 2D Text 的渲染回调，不编进来。实体把手（W4）把它覆盖成致命，直到有调用者；非实体的世界把手用头文件的内联。其余成员读写世界区；没实现的成员中止，在 `ck-api-map.tsv` 有一行。
+- `write_world_fields`（`src/ck/handles.hpp`）给世界把手保留三样头文件内联要读的字段：`m_ID`、指向对象行字符串的 `m_Name`、`m_ObjectFlags` 的显示位（`CK_OBJECT_VISIBLE`、`CK_OBJECT_HIERACHICALHIDE`）。显示位保留在把手上，所以 `IsHierarchicallyHide`（非虚的内联）和 `IsVisible` 的头文件内联读到的就是对的字；`IsHierarchicallyHide` 在列出的块里也没有调用者。`m_ObjectFlags` 的其余位世界把手不保留，所以读它们的 `CKObject` 内联（`IsDynamic`、`IsToBeDeleted`、`IsUpToDate`、`IsPrivate`、`IsNotToBeSaved`、`IsInterfaceObj`）在世界把手上答不对；编进来的块都不用它们，没有检查拦着，加新块时要看一眼；`CK3dEntity`、`CKRenderObject`、`CKBeObject` 没有读字段的内联成员。世界把手不进 `check_fields`：没有世界记录的轨迹上也有 H9 的所有者把手，算进去会改变今天重放输出里的计数；有行的世界把手的字段在建把手时和每次 `Context::sync` 时写（写世界区的一方之后调它，和编辑模块之后一样）。`IsVisible` 是虚函数，渲染引擎给实体覆盖成 `CKObject::IsVisible() && !IsHiddenByParent()`（`RCK3dEntity::IsVisible`，要走父的隐藏位），所以对实体不是读一个字段；列出的源码里它唯一的调用者是 2D Text 的渲染回调，不编进来。实体把手（W4）把它覆盖成致命，直到有调用者；非实体的世界把手用头文件的内联。其余成员读写世界区；没实现的成员中止，在 `ck-api-map.tsv` 有一行。
 
 **每一族的记录。** 第一列也是轨迹里世界记录的族名（见下面“轨迹里的世界记录”）。
 

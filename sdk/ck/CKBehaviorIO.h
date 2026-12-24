@@ -15,6 +15,7 @@ struct Io;
 }
 namespace reck2::own {
 struct Access;
+struct Engine;
 }
 
 class CKBehaviorIO : public CKObject
@@ -63,12 +64,13 @@ public:
 private:
     friend struct reck2::own::Access; // reCK2's own code
 
+    // What reCK2 keeps for its context: the table its entry and every other object is found in.
+    reck2::own::Engine *engine_ = nullptr;
     // Its entry in the program module.
     reck2::program::IoId id_;
     const reck2::program::Io *node_ = nullptr;
-    // Its word in the record of its behavior; a port in no record has its own.
-    std::uint32_t alone_ = 0;
-    std::uint32_t *state_ = &alone_;
+    // Its word, in the record of its behavior or alone.
+    std::uint32_t *state_ = nullptr;
 };
 
 #endif // CKBEHAVIORIO_H

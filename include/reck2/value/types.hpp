@@ -46,7 +46,7 @@ enum class CopyKind : std::uint8_t {
 using CopyFn = std::function<void(Values& v, program::ParamId dest, program::ParamId src)>;
 
 // CKParameterTypeDesc, the fields the value rules use, and its name and
-// flags (what the handle layer's CKParameterTypeDesc and the oracle's type
+// flags (what the CK layer's CKParameterTypeDesc and the oracle's type
 // lines carry).
 struct TypeDesc {
     program::Guid guid;

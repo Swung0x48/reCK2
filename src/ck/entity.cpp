@@ -239,7 +239,7 @@ const VxBbox& EntityHandle::GetBoundingBox(CKBOOL Local) {
 }
 
 // RCK3dEntity::Show: CKObject::Show on the object flags (the object row,
-// then the handle's display bits, the field rule), then the moveable
+// then the handle's display bits), then the moveable
 // VISIBLE and HIERARCHICALHIDE bits. The scene graph notice is render-only.
 void EntityHandle::Show(CK_OBJECT_SHOWOPTION show) {
     state::World& world = world_of(m_Context);

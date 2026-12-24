@@ -1,5 +1,5 @@
-// FatalStubs (docs/impl/n1-handles.md, the rules of the round): CK functions
-// the link needs that no step implements yet. Each one reports its name and
+// CK functions of the world the link needs that the stand-in does not have
+// (those of the script classes are in unwritten.cpp). Each one reports its name and
 // ends the process; none returns. A step that implements one moves it out of
 // this file. Today these are virtual functions of the handle classes and of
 // the input and collision managers, which a vtable needs in every slot (the
@@ -58,17 +58,6 @@ int CKSceneObject::GetMemoryOccupation() { fatal_stub("CKSceneObject::GetMemoryO
 void CKSceneObject::AddToScene(CKScene*, CKBOOL) { fatal_stub("CKSceneObject::AddToScene"); }
 void CKSceneObject::RemoveFromScene(CKScene*, CKBOOL) { fatal_stub("CKSceneObject::RemoveFromScene"); }
 
-// CKBehavior
-void CKBehavior::PreSave(CKFile*, CKDWORD) { fatal_stub("CKBehavior::PreSave"); }
-CKStateChunk* CKBehavior::Save(CKFile*, CKDWORD) { fatal_stub("CKBehavior::Save"); }
-CKERROR CKBehavior::Load(CKStateChunk*, CKFile*) { fatal_stub("CKBehavior::Load"); }
-void CKBehavior::PostLoad() { fatal_stub("CKBehavior::PostLoad"); }
-void CKBehavior::PreDelete() { fatal_stub("CKBehavior::PreDelete"); }
-int CKBehavior::GetMemoryOccupation() { fatal_stub("CKBehavior::GetMemoryOccupation"); }
-CKBOOL CKBehavior::IsObjectUsed(CKObject*, CK_CLASSID) { fatal_stub("CKBehavior::IsObjectUsed"); }
-CKERROR CKBehavior::PrepareDependencies(CKDependenciesContext&) { fatal_stub("CKBehavior::PrepareDependencies"); }
-CKERROR CKBehavior::RemapDependencies(CKDependenciesContext&) { fatal_stub("CKBehavior::RemapDependencies"); }
-CKERROR CKBehavior::Copy(CKObject&, CKDependenciesContext&) { fatal_stub("CKBehavior::Copy"); }
 
 // CKBeObject (a world object, H9: only its last frame messages are real)
 void CKBeObject::ApplyPatchForOlderVersion(int, CKFileObject*) { fatal_stub("CKBeObject::ApplyPatchForOlderVersion"); }
@@ -259,97 +248,20 @@ CKBOOL CollisionManager::IsInCollision(CK3dEntity*, CK_GEOMETRICPRECISION, CK3dE
 CK3dEntity* CollisionManager::IsInCollisionWithHierarchy(CK3dEntity*, CK_GEOMETRICPRECISION, CK3dEntity*, CK_GEOMETRICPRECISION) { fatal_stub("CKCollisionManager::IsInCollisionWithHierarchy"); }
 CKBOOL CollisionManager::IsHierarchyInCollisionWithHierarchy(CK3dEntity*, CK_GEOMETRICPRECISION, CK3dEntity*, CK_GEOMETRICPRECISION, CK3dEntity**, CK3dEntity**) { fatal_stub("CKCollisionManager::IsHierarchyInCollisionWithHierarchy"); }
 
-// CKParameterIn
-void CKParameterIn::PreSave(CKFile*, CKDWORD) { fatal_stub("CKParameterIn::PreSave"); }
-CKStateChunk* CKParameterIn::Save(CKFile*, CKDWORD) { fatal_stub("CKParameterIn::Save"); }
-CKERROR CKParameterIn::Load(CKStateChunk*, CKFile*) { fatal_stub("CKParameterIn::Load"); }
-void CKParameterIn::PreDelete() { fatal_stub("CKParameterIn::PreDelete"); }
-void CKParameterIn::CheckPreDeletion() { fatal_stub("CKParameterIn::CheckPreDeletion"); }
-int CKParameterIn::GetMemoryOccupation() { fatal_stub("CKParameterIn::GetMemoryOccupation"); }
-CKBOOL CKParameterIn::IsObjectUsed(CKObject*, CK_CLASSID) { fatal_stub("CKParameterIn::IsObjectUsed"); }
-CKERROR CKParameterIn::PrepareDependencies(CKDependenciesContext&) { fatal_stub("CKParameterIn::PrepareDependencies"); }
-CKERROR CKParameterIn::RemapDependencies(CKDependenciesContext&) { fatal_stub("CKParameterIn::RemapDependencies"); }
-CKERROR CKParameterIn::Copy(CKObject&, CKDependenciesContext&) { fatal_stub("CKParameterIn::Copy"); }
 
-// CKParameter
-int CKParameter::GetStringValue(char*, CKBOOL) { fatal_stub("CKParameter::GetStringValue"); }
-void CKParameter::SetOwner(CKObject*) { fatal_stub("CKParameter::SetOwner"); }
-void CKParameter::PreSave(CKFile*, CKDWORD) { fatal_stub("CKParameter::PreSave"); }
-CKStateChunk* CKParameter::Save(CKFile*, CKDWORD) { fatal_stub("CKParameter::Save"); }
-CKERROR CKParameter::Load(CKStateChunk*, CKFile*) { fatal_stub("CKParameter::Load"); }
-void CKParameter::CheckPostDeletion() { fatal_stub("CKParameter::CheckPostDeletion"); }
-int CKParameter::GetMemoryOccupation() { fatal_stub("CKParameter::GetMemoryOccupation"); }
-CKBOOL CKParameter::IsObjectUsed(CKObject*, CK_CLASSID) { fatal_stub("CKParameter::IsObjectUsed"); }
-CKERROR CKParameter::PrepareDependencies(CKDependenciesContext&) { fatal_stub("CKParameter::PrepareDependencies"); }
-CKERROR CKParameter::RemapDependencies(CKDependenciesContext&) { fatal_stub("CKParameter::RemapDependencies"); }
-CKERROR CKParameter::Copy(CKObject&, CKDependenciesContext&) { fatal_stub("CKParameter::Copy"); }
 
-// CKParameterOut
-int CKParameterOut::GetStringValue(char*, CKBOOL) { fatal_stub("CKParameterOut::GetStringValue"); }
-void CKParameterOut::PreSave(CKFile*, CKDWORD) { fatal_stub("CKParameterOut::PreSave"); }
-CKStateChunk* CKParameterOut::Save(CKFile*, CKDWORD) { fatal_stub("CKParameterOut::Save"); }
-CKERROR CKParameterOut::Load(CKStateChunk*, CKFile*) { fatal_stub("CKParameterOut::Load"); }
-void CKParameterOut::PreDelete() { fatal_stub("CKParameterOut::PreDelete"); }
-void CKParameterOut::CheckPreDeletion() { fatal_stub("CKParameterOut::CheckPreDeletion"); }
-int CKParameterOut::GetMemoryOccupation() { fatal_stub("CKParameterOut::GetMemoryOccupation"); }
-CKBOOL CKParameterOut::IsObjectUsed(CKObject*, CK_CLASSID) { fatal_stub("CKParameterOut::IsObjectUsed"); }
-CKERROR CKParameterOut::PrepareDependencies(CKDependenciesContext&) { fatal_stub("CKParameterOut::PrepareDependencies"); }
-CKERROR CKParameterOut::RemapDependencies(CKDependenciesContext&) { fatal_stub("CKParameterOut::RemapDependencies"); }
-CKERROR CKParameterOut::Copy(CKObject&, CKDependenciesContext&) { fatal_stub("CKParameterOut::Copy"); }
 
-// CKParameterLocal
-void CKParameterLocal::SetOwner(CKObject*) { fatal_stub("CKParameterLocal::SetOwner"); }
-void CKParameterLocal::PreDelete() { fatal_stub("CKParameterLocal::PreDelete"); }
-CKStateChunk* CKParameterLocal::Save(CKFile*, CKDWORD) { fatal_stub("CKParameterLocal::Save"); }
-CKERROR CKParameterLocal::Load(CKStateChunk*, CKFile*) { fatal_stub("CKParameterLocal::Load"); }
-int CKParameterLocal::GetMemoryOccupation() { fatal_stub("CKParameterLocal::GetMemoryOccupation"); }
-CKERROR CKParameterLocal::PrepareDependencies(CKDependenciesContext&) { fatal_stub("CKParameterLocal::PrepareDependencies"); }
-CKERROR CKParameterLocal::RemapDependencies(CKDependenciesContext&) { fatal_stub("CKParameterLocal::RemapDependencies"); }
-CKERROR CKParameterLocal::Copy(CKObject&, CKDependenciesContext&) { fatal_stub("CKParameterLocal::Copy"); }
 
-// CKParameterOperation
-void CKParameterOperation::PreSave(CKFile*, CKDWORD) { fatal_stub("CKParameterOperation::PreSave"); }
-CKStateChunk* CKParameterOperation::Save(CKFile*, CKDWORD) { fatal_stub("CKParameterOperation::Save"); }
-CKERROR CKParameterOperation::Load(CKStateChunk*, CKFile*) { fatal_stub("CKParameterOperation::Load"); }
-void CKParameterOperation::PostLoad() { fatal_stub("CKParameterOperation::PostLoad"); }
-void CKParameterOperation::PreDelete() { fatal_stub("CKParameterOperation::PreDelete"); }
-int CKParameterOperation::GetMemoryOccupation() { fatal_stub("CKParameterOperation::GetMemoryOccupation"); }
-CKBOOL CKParameterOperation::IsObjectUsed(CKObject*, CK_CLASSID) { fatal_stub("CKParameterOperation::IsObjectUsed"); }
-CKERROR CKParameterOperation::PrepareDependencies(CKDependenciesContext&) {
-    fatal_stub("CKParameterOperation::PrepareDependencies");
-}
-CKERROR CKParameterOperation::RemapDependencies(CKDependenciesContext&) {
-    fatal_stub("CKParameterOperation::RemapDependencies");
-}
-CKERROR CKParameterOperation::Copy(CKObject&, CKDependenciesContext&) { fatal_stub("CKParameterOperation::Copy"); }
 
 // Members the compiled blocks call only from callbacks this round does not
 // send (edited, delete; H7 sends load only).
-int CKBehavior::AddOutput(CKSTRING) { fatal_stub("CKBehavior::AddOutput"); }
-CKERROR CKBehavior::DeleteOutput(int) { fatal_stub("CKBehavior::DeleteOutput"); }
-CKParameterIn* CKBehavior::CreateInputParameter(CKSTRING, CKParameterType) { fatal_stub("CKBehavior::CreateInputParameter"); }
-CKParameterIn* CKBehavior::CreateInputParameter(CKSTRING, CKGUID) { fatal_stub("CKBehavior::CreateInputParameter"); }
-CKParameterIn* CKBehavior::RemoveInputParameter(int) { fatal_stub("CKBehavior::RemoveInputParameter"); }
-CKParameterOut* CKBehavior::CreateOutputParameter(CKSTRING, CKParameterType) { fatal_stub("CKBehavior::CreateOutputParameter"); }
-CKParameterOut* CKBehavior::RemoveOutputParameter(int) { fatal_stub("CKBehavior::RemoveOutputParameter"); }
-CKParameterType CKParameter::GetType() { fatal_stub("CKParameter::GetType"); }
 // Timer's and Linear Progression's load callbacks on an instance saved by an
 // older version (none in the traces).
-void CKBehavior::SetVersion(CKDWORD) { fatal_stub("CKBehavior::SetVersion"); }
 void CKDestroyObject(CKObject*, CKDWORD, CKDependencies*) { fatal_stub("CKDestroyObject"); }
 // Op's callback (DoOp.cpp): the edited message, and the load of an instance
 // saved with two locals (none in the traces), which creates the third.
-CKParameterLocal* CKBehavior::CreateLocalParameter(CKSTRING, CKGUID) { fatal_stub("CKBehavior::CreateLocalParameter"); }
-CKObject* CKContext::CreateObject(CK_CLASSID, CKSTRING, CK_OBJECTCREATION_OPTIONS, CK_CREATIONMODE*) {
-    fatal_stub("CKContext::CreateObject");
-}
 CKERROR CKContext::DestroyObject(CK_ID, CKDWORD, CKDependencies*) { fatal_stub("CKContext::DestroyObject"); }
-CKERROR CKContext::DestroyObject(CKObject*, CKDWORD, CKDependencies*) { fatal_stub("CKContext::DestroyObject"); }
 CKDWORD CKContext::SendInterfaceMessage(CKDWORD, CKDWORD, CKDWORD) { fatal_stub("CKContext::SendInterfaceMessage"); }
-CKGUID CKParameterOperation::GetOperationGuid() { fatal_stub("CKParameterOperation::GetOperationGuid"); }
-void CKParameterOperation::Reconstruct(CKSTRING, CKGUID, CKGUID, CKGUID, CKGUID) {
-    fatal_stub("CKParameterOperation::Reconstruct");
-}
 
 // The world the operation library reaches (H8): objects, scenes, groups,
 // arrays, sounds, curves, textures, the time and render managers. None of
@@ -357,7 +269,6 @@ void CKParameterOperation::Reconstruct(CKSTRING, CKGUID, CKGUID, CKGUID, CKGUID)
 // on a division by zero (HandleDivByZero*), which its rule refuses; the
 // oracle replay runs no other (the rest are played back). Anything else that
 // evaluates an operation reaching the world ends here.
-CKBOOL CKIsChildClassOf(CK_CLASSID, CK_CLASSID) { fatal_stub("CKIsChildClassOf"); }
 CKObject* CKContext::GetObjectByNameAndParentClass(CKSTRING, CK_CLASSID, CKObject*) {
     fatal_stub("CKContext::GetObjectByNameAndParentClass");
 }
@@ -367,8 +278,6 @@ CKRenderContext* CKContext::GetPlayerRenderContext() { fatal_stub("CKContext::Ge
 CKRenderManager* CKContext::GetRenderManager() { fatal_stub("CKContext::GetRenderManager"); }
 CKTimeManager* CKContext::GetTimeManager() { fatal_stub("CKContext::GetTimeManager"); }
 CKERROR CKContext::OutputToConsoleEx(CKSTRING, ...) { fatal_stub("CKContext::OutputToConsoleEx"); }
-CKObject* CKParameter::GetOwner() { fatal_stub("CKParameter::GetOwner"); }
-CKBOOL CKBehavior::IsActive() { fatal_stub("CKBehavior::IsActive"); }
 CKBOOL CKSceneObject::IsActiveInCurrentScene() { fatal_stub("CKSceneObject::IsActiveInCurrentScene"); }
 CKBehavior* CKBeObject::GetScript(int) { fatal_stub("CKBeObject::GetScript"); }
 int CKBeObject::GetScriptCount() { fatal_stub("CKBeObject::GetScriptCount"); }
@@ -404,3 +313,10 @@ CKBOOL XObjectArray::AddIfNotHere(CK_ID) { fatal_stub("XObjectArray::AddIfNotHer
 CKBOOL XObjectArray::FindObject(CKObject*) const { fatal_stub("XObjectArray::FindObject"); }
 CKBOOL XObjectArray::RemoveObject(CKObject*) { fatal_stub("XObjectArray::RemoveObject"); }
 CKObject* XObjectArray::GetObject(CKContext*, unsigned int) const { fatal_stub("XObjectArray::GetObject"); }
+
+// What the script classes ask of the world beyond that
+CKStateChunk::~CKStateChunk() = default;  // nothing here makes one
+CK_SCENEOBJECT_FLAGS CKScene::GetObjectFlags(CKSceneObject*) { fatal_stub("CKScene::GetObjectFlags"); }
+CKBOOL CKSceneObject::IsInScene(CKScene*) { fatal_stub("CKSceneObject::IsInScene"); }
+void CKBeObject::SortScripts() { fatal_stub("CKBeObject::SortScripts"); }
+int CKBeObject::BeObjectPrioritySort(const void*, const void*) { fatal_stub("CKBeObject::BeObjectPrioritySort"); }
