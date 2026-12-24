@@ -34,7 +34,8 @@ public:
     DLL_EXPORT CK_PARAMETEROPERATION GetOperationFunction();
 
     CKParameterOperation(CKContext *Context, CKSTRING name = NULL);
-    CKParameterOperation(CKContext *Context, CKSTRING name, CKGUID OpGuid, CKGUID ResGuid, CKGUID P1Guid, CKGUID P2Guid);
+    CKParameterOperation(CKContext *Context, CKSTRING name, CKGUID OpGuid, CKGUID ResGuid, CKGUID P1Guid,
+                         CKGUID P2Guid);
     virtual ~CKParameterOperation();
     virtual CK_CLASSID GetClassID();
 

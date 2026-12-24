@@ -6,8 +6,9 @@
 The database names every unit with its own options; only the include folder is exchanged.
 known.tsv (path end, kind, reason) names what is not expected to compile, with why:
   leaves  the unit is not part of the new build (left out here)
-  later   this file, a unit or a header, takes a field and is changed in a later step. A unit is known to fail if every
-          one of its errors lies in such a file; a row no error lies in is stale
+  later   this file, a unit or a header, takes a field and is changed in a later step; a row no error lies in is stale
+  theirs  an error in this file has nothing to do with the folder: some compiler refuses it with the build's own as well
+A unit is known to fail if every one of its errors lies in a file of the last two kinds.
 Exit status 0: every other unit compiles and no row is stale. MSVC: needs cl's environment (check.py sets it).
 """
 import argparse
@@ -73,12 +74,12 @@ def main():
     p.add_argument("--compiler", default="")
     p.add_argument("--jobs", type=int, default=4)
     a = p.parse_args()
-    leaves, later = set(), set()
+    leaves, later, theirs = set(), set(), set()
     if a.known:
         for row in a.known.read_text(encoding="utf-8").splitlines():
             if row and not row.startswith("#"):
                 end, kind, _ = row.split("\t")
-                {"leaves": leaves, "later": later}.get(kind, set()).add("/" + end)
+                {"leaves": leaves, "later": later, "theirs": theirs}.get(kind, set()).add("/" + end)
 
     old = os.path.normpath(a.old) if os.name == "nt" else a.old
     units = [e for e in json.loads(a.database.read_text()) if e["file"].endswith((".cpp", ".cxx")) and
@@ -87,21 +88,21 @@ def main():
     with ThreadPoolExecutor(a.jobs) as pool:
         results = list(pool.map(lambda e: compile_unit(e, old, a.new, a.compiler), remaining))
 
-    def later_row(error):
+    def row_of(error):
         found = ERROR.search(error)
-        return found and next((end for end in later if slashes(found[1]).endswith(end)), None)
+        return found and next((end for end in later | theirs if slashes(found[1]).endswith(end)), None)
 
     failed = [(e, errors) for e, errors in zip(remaining, results) if errors]
-    known = [(e, errors) for e, errors in failed if all(map(later_row, errors))]
+    known = [(e, errors) for e, errors in failed if all(map(row_of, errors))]
     bad = [x for x in failed if x not in known]
-    stale = later - {later_row(error) for _, errors in failed for error in errors} if not a.only else set()
+    stale = later - {row_of(error) for _, errors in failed for error in errors} if not a.only else set()
     with open(a.log, "w", encoding="utf-8") as log:
-        for title, group in (("FAILS", bad), ("KNOWN, LATER", known)):
+        for title, group in (("FAILS", bad), ("KNOWN", known)):
             for entry, errors in group:
                 print(f"=== {title}: {slashes(entry['file'])}", *errors, sep="\n", file=log)
-    print(f"compile check: {len(remaining)} units, {len(remaining) - len(failed)} compile, {len(bad)} fail, {len(known)} "
-          f"known to fail until a later step; {len(units) - len(remaining)} files left out")
-    for title, group in (("fails", bad), ("known, later", known)):
+    print(f"compile check: {len(remaining)} units, {len(remaining) - len(failed)} compile, {len(bad)} fail, "
+          f"{len(known)} known to fail; {len(units) - len(remaining)} files left out")
+    for title, group in (("fails", bad), ("known", known)):
         for entry, errors in group:
             print(f"  {title}: {slashes(entry['file'])} ({len(errors)} errors)")
     for end in sorted(stale):

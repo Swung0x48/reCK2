@@ -99,7 +99,8 @@ def main():
     wrong += [f"a row without a member: {' '.join(r)}" for r in sorted(rows - members)]
     if a.unit:
         a.unit.write_text(UNIT_HEAD + "\n".join(unit) + "\n", encoding="utf-8", newline="\n")
-    print(f"members: {len(members)} in {len(classes)} classes, {len(rows)} rows, {len(wrong)} wrong", *wrong, sep="\n  ")
+    print(f"members: {len(members)} in {len(classes)} classes, {len(rows)} rows, {len(wrong)} wrong", *wrong,
+          sep="\n  ")
     return 1 if wrong else 0
 
 

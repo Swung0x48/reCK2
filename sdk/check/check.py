@@ -1,14 +1,15 @@
 """The check of sdk/ck over everything an engine is made of: every source that is rebuilt compiles unchanged.
 
-    python sdk/check/check.py --studio <checkout of BallanceTASStudio with its submodules> --out DIR [--compiler clang++]
+    python sdk/check/check.py --studio <checkout of BallanceTASStudio with its submodules> --out DIR
+                              [--compiler clang++]
 
-It needs the engine's sources and what its configure step needs (engine/build/build_engine.py of the Studio names it), so
-it is run by hand; what can be checked without them is in sdk/CMakeLists.txt and runs with every build that has RECK2_CK.
+It needs the engine's sources and what its configure step needs (engine/build/build_engine.py of the Studio names it),
+so it is run by hand; what can be checked without them is in sdk/CMakeLists.txt and runs with every RECK2_CK build.
 In DIR it
-  1. exports the engine at the Studio's commit STUDIO with the patches of sdk/patches/order.txt, and configures it, no more;
+  1. exports the engine at the Studio's commit STUDIO with the patches of sdk/patches/order.txt and configures it;
   2. makes the SDK folder from the CK2 headers of that tree (make_sdk.cmake);
-  3. checks the members (members.py) and compiles every unit that sees CK2 against the SDK folder (compile_check.py);
-  4. looks for script bits asked of a CKObject's flag word, which has none of them any more.
+  3. looks for script bits asked of a CKObject's flag word, which has none of them any more;
+  4. checks the members (members.py) and compiles every unit that sees CK2 against the SDK folder (compile_check.py).
 known.tsv says what is not expected to compile, and why. A second run uses the tree that is there.
 """
 import argparse

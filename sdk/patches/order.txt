@@ -1,7 +1,7 @@
-# The patches of an engine whose script classes are reCK2's own (sdk/ck), in the order they apply, over the same sources as
-# hosts/ck2. No engine is built from this list yet. Not in it, of hosts/ck2: 0111, 0113, 0114 and 0118 whole, and what 0101,
-# 0102, 0105, 0108, 0110 and 0112 change in the script classes: those classes are not CK2's any more. Of the build lines the
-# two for hosts/unwatched are in (0103, 0112), the rest is the reference player's.
+# The patches of an engine whose script classes are reCK2's own (sdk/ck), in the order they apply, over the same sources
+# as hosts/ck2. No engine is built from this list yet. Not in it, of hosts/ck2: 0111, 0113, 0114 and 0118 whole, and what
+# 0101, 0102, 0105, 0108, 0110 and 0112 change in the script classes: those classes are not CK2's any more. Of the build
+# lines the two for hosts/unwatched are in (0103, 0112), the rest is the reference player's.
 sdk/patches/0101-script-profile.diff
 sdk/patches/0102-clock-only-when-profiling.diff
 hosts/ck2/0103-unwatched-blocks.diff
