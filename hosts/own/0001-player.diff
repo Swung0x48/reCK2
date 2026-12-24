@@ -1,13 +1,16 @@
 The player on reCK2's classes: the Studio's own with the options of a run nobody watches, a script profile that can count
-every behavior's runs, the activity log and the store of hulls. It keeps no snapshots yet. What became of the reference
-player's patches (hosts/tas-studio), hunk by hunk: docs/impl/own-player-gate.md.
+every behavior's runs, the activity log, the dump of the objects and the store of hulls. It keeps no snapshots yet. What
+became of the reference player's patches (hosts/tas-studio), hunk by hunk: docs/impl/own-player-gate.md.
 
 diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
-index 92af022..c27bbc4 100644
+index 92af022..a658568 100644
 --- a/engine/host/studio_host.cpp
 +++ b/engine/host/studio_host.cpp
-@@ -22,13 +22,20 @@
+@@ -20,15 +20,23 @@
+ // (x86p2002/phys2002.h): then the IVP fields, the clock and its reset go through the DLL's memory.
+ 
  #include "studio_host.h"
++#include "dump.hpp"   // reCK2/tools/ck-load
  #include "bts_proto.h"
  #include "bts_snapshot.h"
 +#include "unwatched_blocks.h"
@@ -27,7 +30,7 @@ index 92af022..c27bbc4 100644
  #include "ivp_environment.hxx"
  #include "ivp_compact_ledge.hxx"
  #include "ivp_mindist.hxx"
-@@ -36,12 +43,13 @@
+@@ -36,12 +44,13 @@
  #include <physics/physics_state.hpp>
  #include <game/script_replay.hpp>
  #ifdef BTS_PHYS2002_HOST
@@ -42,7 +45,7 @@ index 92af022..c27bbc4 100644
  #include "studio_snapshot.h"
  #endif
  
-@@ -56,8 +64,10 @@
+@@ -56,8 +65,10 @@
  #include <cstdlib>
  #include <cstring>
  #include <filesystem>
@@ -53,7 +56,7 @@ index 92af022..c27bbc4 100644
  #include <memory>
  #include <random>
  #include <string>
-@@ -88,9 +98,12 @@ std::vector<std::string> split_list(const std::string &list) {
+@@ -88,9 +99,12 @@ std::vector<std::string> split_list(const std::string &list) {
  }
  #ifdef BTS_PHYS2002_HOST
  constexpr bool kHas2002 = true;
@@ -67,7 +70,7 @@ index 92af022..c27bbc4 100644
  constexpr bool kHasSnapshots = true;
  #endif
  
-@@ -217,6 +230,16 @@ void fnv(uint64_t &h, const void *p, size_t n) {
+@@ -217,6 +231,16 @@ void fnv(uint64_t &h, const void *p, size_t n) {
      for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const uint8_t *>(p)[i]) * 1099511628211ull;
  }
  
@@ -84,7 +87,7 @@ index 92af022..c27bbc4 100644
  class Host {
  public:
      explicit Host(const studio_host_args &args) : args_(args) {}
-@@ -269,7 +292,16 @@ public:
+@@ -269,7 +293,16 @@ public:
      bool ss_cold_ = false, ss_cold_taken_ = false;
      bool snapshot_point(std::string &error);
      CKContext *context() const { return ctx_; }
@@ -102,7 +105,7 @@ index 92af022..c27bbc4 100644
      bts_ss::engine_states *states() { return ss_.get(); }
  #endif
  
-@@ -311,8 +343,10 @@ private:
+@@ -311,8 +344,10 @@ private:
      const studio_host_args &args_;
      std::function<void(int32_t, const std::string &)> sink_;
      frame_scheme scheme_{};
@@ -113,7 +116,7 @@ index 92af022..c27bbc4 100644
      CKIpionManager *phys_ = nullptr;   // the source physics' manager; null with the 2002 DLL
      // Every SetPhysicsForce block of the scene, and whether its root script is Gameplay_Ingame (the keys' forces);
      // taken with the level blob, the scripts are all loaded then, and again (due) when the player enters a level later
-@@ -324,6 +358,7 @@ private:
+@@ -324,6 +359,7 @@ private:
      double boot_seconds_ = 0;
      int screen_mode_rows_ = -1;
      bool default_mat_present_ = false;
@@ -121,7 +124,7 @@ index 92af022..c27bbc4 100644
  
      int64_t frame_ = 0;            // the next input frame
      int64_t event_frame_ = 0;      // the frame the next events belong to (tail frames continue the count)
-@@ -379,7 +414,7 @@ private:
+@@ -379,7 +415,7 @@ private:
      std::function<void()> saved_sink_;
      std::function<void(const std::vector<uint8_t> &)> piece_sink_;
      std::unordered_set<uint64_t> pieces_sent_;
@@ -130,7 +133,7 @@ index 92af022..c27bbc4 100644
      std::unique_ptr<bts_ss::engine_states> ss_;
  #endif
  };
-@@ -553,15 +588,34 @@ bool Host::load(const frame_scheme &s, std::string &error) {
+@@ -553,15 +589,34 @@ bool Host::load(const frame_scheme &s, std::string &error) {
      bts_rand_bind(&rand_state_);
      bts_srand(1);
      std::srand(1);
@@ -167,7 +170,7 @@ index 92af022..c27bbc4 100644
      if ((ss_interval_ > 0 || ss_store_) && !p2002_) {   // the birth log listens before the level's bodies are made
          bts_ss::config c;
          c.interval_ms = ss_interval_;
-@@ -584,10 +638,14 @@ bool Host::load(const frame_scheme &s, std::string &error) {
+@@ -584,10 +639,14 @@ bool Host::load(const frame_scheme &s, std::string &error) {
      }
  #endif
      engine_->set_reset_precision_on_load(s.reset_precision);
@@ -183,7 +186,7 @@ index 92af022..c27bbc4 100644
          // drained every tick: the physics event log keeps at most 256 KB, and the level's build fills it
          if (ss_) ss_->after_frame(-1);
  #endif
-@@ -679,7 +737,7 @@ bool Host::play(const bts_input_frame &in, bts_trace_record &rec, std::string &e
+@@ -679,7 +738,7 @@ bool Host::play(const bts_input_frame &in, bts_trace_record &rec, std::string &e
      }
      tick_inputs(in.delta_ms, in.keys);
      if (!engine_->tick(error)) return false;
@@ -192,7 +195,7 @@ index 92af022..c27bbc4 100644
      if (ss_) ss_->after_frame(frame_);
  #endif
      last_delta_ = in.delta_ms;
-@@ -1185,7 +1243,7 @@ void Host::store_contact(bts_trace_contact &c, const VxVector &centre, CK3dEntit
+@@ -1185,7 +1244,7 @@ void Host::store_contact(bts_trace_contact &c, const VxVector &centre, CK3dEntit
  // ------------------------------------------------------------------------------------------------- snapshots
  
  bool Host::snapshot_point(std::string &error) {
@@ -201,7 +204,7 @@ index 92af022..c27bbc4 100644
      // No state after LevelFinish or a game over (the SR tail is not a frame), none before the level blob, the level
      // start and the camera navigation switched on after it: the level's start-up scripts still change the world for a
      // few frames after the level start (level 1: the TrafoType attributes of the three balls three frames after it, the
-@@ -1215,7 +1273,7 @@ bool Host::snapshot_point(std::string &error) {
+@@ -1215,7 +1274,7 @@ bool Host::snapshot_point(std::string &error) {
  }
  
  bool Host::configure_snapshots(double interval_ms, bool verify, const std::string &store, const std::string &tag) {
@@ -210,7 +213,7 @@ index 92af022..c27bbc4 100644
      if (!ss_) return false;
      ss_->set_store(store, tag);
      ss_->configure(interval_ms, 0, verify, game_time_);
-@@ -1627,7 +1685,7 @@ struct trace_file_header {
+@@ -1627,7 +1686,7 @@ struct trace_file_header {
  };
  static_assert(sizeof(trace_file_header) == 32, "trace.bin header");
  
@@ -219,7 +222,7 @@ index 92af022..c27bbc4 100644
  // OUT/ss_states.json: the states the run took, their size by part and the capture times.
  bool write_states_report(const std::filesystem::path &out, Host &host, const std::vector<double> &capture_ms,
                           double run_seconds) {
-@@ -2289,6 +2347,114 @@ int rand_selftest() {
+@@ -2289,6 +2348,114 @@ int rand_selftest() {
  #endif
  }
  
@@ -334,7 +337,7 @@ index 92af022..c27bbc4 100644
  int run_batch(const studio_host_args &a) {
      std::vector<bts_input_frame> frames;
      if (FILE *f = std::fopen(a.tas.c_str(), "rb")) {
-@@ -2300,7 +2466,7 @@ int run_batch(const studio_host_args &a) {
+@@ -2300,7 +2467,7 @@ int run_batch(const studio_host_args &a) {
          log("--batch needs --tas RAW (frames), --level N and --out DIR");
          return 2;
      }
@@ -343,7 +346,7 @@ index 92af022..c27bbc4 100644
      edit_plan edit;
      if (!a.ss_edit.empty()) {
          std::string why;
-@@ -2324,19 +2490,25 @@ int run_batch(const studio_host_args &a) {
+@@ -2324,19 +2491,26 @@ int run_batch(const studio_host_args &a) {
      }
      std::vector<double> capture_ms;   // per state taken by the straight run
      [[maybe_unused]] int64_t counted_frame = -1;
@@ -361,6 +364,7 @@ index 92af022..c27bbc4 100644
 +    const reck2::blocks::Kernels::Counts kernels_at_load = kernels ? kernels->counts() : reck2::blocks::Kernels::Counts{};
 +    kernels_check check;
 +    const CKScriptProfile level_load = host.take_script_profile();   // the hidden ticks before frame 0
++    const bool dumped = !a.dump_objects || ck_load::dump_file(*host.context(), out / "objects-load.txt", false);
      const auto t0 = std::chrono::steady_clock::now();
      const run_result r = run(
          host, flags, -1, kDefaultSrTail,
@@ -371,7 +375,7 @@ index 92af022..c27bbc4 100644
              // the cold flow plays no further than its first state
              if (!a.ss_cold_import.empty() && host.states() && !host.states()->frames().empty()) return 0;
  #endif
-@@ -2345,7 +2517,9 @@ int run_batch(const studio_host_args &a) {
+@@ -2345,7 +2519,9 @@ int run_batch(const studio_host_args &a) {
          },
          [&](const bts_trace_record &rec) {
              records.push_back(rec);
@@ -382,7 +386,7 @@ index 92af022..c27bbc4 100644
              // one entry per kept capture (a budget may since have dropped the state)
              if (host.states() && host.states()->last_capture().frame == rec.frame && counted_frame != rec.frame) {
                  capture_ms.push_back(host.states()->last_capture().ms);
-@@ -2360,6 +2534,19 @@ int run_batch(const studio_host_args &a) {
+@@ -2360,6 +2536,19 @@ int run_batch(const studio_host_args &a) {
              return true;
          });
      double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -402,7 +406,7 @@ index 92af022..c27bbc4 100644
      if (text) std::fclose(text);
      // trace.bin, events.bin, level.bin and done.json of the run that ended with rr (from frame 0), into dir
      auto write_outputs = [&](const std::filesystem::path &dir, const run_result &rr, double run_secs) {
-@@ -2402,7 +2589,7 @@ int run_batch(const studio_host_args &a) {
+@@ -2402,7 +2591,7 @@ int run_batch(const studio_host_args &a) {
      };
      bool ok = true;
      run_result end = r;   // the run OUT/'s outputs describe
@@ -411,7 +415,7 @@ index 92af022..c27bbc4 100644
      if (!a.ss_cold_import.empty() && r.end_reason != BTS_END_ERROR) {
          // The cold flow: this process has played to its first state only. It takes the state of frame F another
          // process wrote, restores it and plays the record from there to its end.
-@@ -2447,7 +2634,7 @@ int run_batch(const studio_host_args &a) {
+@@ -2447,7 +2636,7 @@ int run_batch(const studio_host_args &a) {
          if (outcome != "restored") ok = false;
      }
  #endif
@@ -420,7 +424,7 @@ index 92af022..c27bbc4 100644
      bts_msg_done straight_done;
      fill_done(straight_done, host, 0, r);
      if (!a.ss_edit.empty() && r.end_reason != BTS_END_ERROR) {
-@@ -2465,7 +2652,7 @@ int run_batch(const studio_host_args &a) {
+@@ -2465,7 +2654,7 @@ int run_batch(const studio_host_args &a) {
  #endif
      // A failed continuation writes no edited outputs: nothing may pass for the edited run's.
      if (end.end_reason != BTS_END_ERROR || a.ss_edit.empty()) ok &= write_outputs(out, end, secs);
@@ -429,7 +433,15 @@ index 92af022..c27bbc4 100644
      if (host.states() && end.end_reason != BTS_END_ERROR) {
          ok &= write_states_report(out, host, capture_ms, secs);
          if (a.ss_dump >= 0) {
-@@ -2661,7 +2848,7 @@ int run_ipc(const studio_host_args &a) {
+@@ -2508,6 +2697,7 @@ int run_batch(const studio_host_args &a) {
+         std::_Exit(ok && end.end_reason != BTS_END_ERROR ? 0 : 1);
+     }
+ #endif
++    if (a.dump_objects) ok &= dumped && ck_load::dump_file(*host.context(), out / "objects-end.txt", true);
+     return ok && end.end_reason != BTS_END_ERROR ? 0 : 1;
+ }
+ 
+@@ -2661,7 +2851,7 @@ int run_ipc(const studio_host_args &a) {
      uint32_t type = 0;
      // The SAVED message of the state just taken and written to the store.
      auto send_saved = [&]() {
@@ -438,7 +450,7 @@ index 92af022..c27bbc4 100644
          bts_ss::engine_states &st = *host->states();
          if (st.last_saved().frame < 0) return;   // no file was written
          bts_msg_saved m{};
-@@ -2783,7 +2970,7 @@ int run_ipc(const studio_host_args &a) {
+@@ -2783,7 +2973,7 @@ int run_ipc(const studio_host_args &a) {
                  send_restored(BTS_RESTORE_REFUSED, us(), -1, 0, "this engine keeps no snapshots");
                  continue;
              }
@@ -447,7 +459,7 @@ index 92af022..c27bbc4 100644
              bts_ss::engine_states *st = host ? host->states() : nullptr;
              if (!st) {
                  ss.refused = true;
-@@ -2977,6 +3164,14 @@ std::vector<char *> studio_host_take_options(int argc, char **argv, studio_host_
+@@ -2977,6 +3167,15 @@ std::vector<char *> studio_host_take_options(int argc, char **argv, studio_host_
          else if (arg == "--ss-edit-stale" && has_value) host.ss_edit_stale = argv[++i];
          else if (arg == "--ss-keep-stale") host.ss_keep_stale = true;
          else if (arg == "--rand-selftest") host.rand_selftest = true;
@@ -457,12 +469,13 @@ index 92af022..c27bbc4 100644
 +        else if (arg == "--kernels-check" && has_value) host.kernels_check = std::strtoul(argv[++i], nullptr, 10);
 +        else if (arg == "--unwatched" && has_value) host.unwatched = argv[++i];
 +        else if (arg == "--activity-log") host.activity_log = true;
++        else if (arg == "--dump-objects") host.dump_objects = true;
 +        else if (arg == "--hull-store" && has_value)   // absolute before the load: the engine changes into <root>/Bin
 +            host.hull_store = std::filesystem::absolute(studio_ipc::utf8_path(studio_ipc::native_to_utf8(argv[++i])));
          else if (arg == "--map" && has_value) host.map = studio_ipc::native_to_utf8(argv[++i]);
          else rest.push_back(argv[i]);
      }
-@@ -3002,7 +3197,8 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3002,7 +3201,8 @@ int studio_host_main(const studio_host_args &args) {
                            host.ss_witness || !host.ss_omit.empty() || host.ss_corrupt || host.ss_budget_mb != 0 ||
                            host.ss_dump >= 0 || !host.ss_test.empty() || !host.ss_edit.empty() || host.ss_edit_from >= 0 ||
                            !host.ss_edit_stale.empty() || host.ss_keep_stale || host.ss_pictures ||
@@ -472,7 +485,7 @@ index 92af022..c27bbc4 100644
      const bool edit_args = host.ss_edit_from >= 0 || !host.ss_edit_stale.empty() || host.ss_keep_stale;
      // IPC mode takes --ss-test alone (its states come from the core's configuration)
      const bool ss_batch_only = ss_asked && !(host.ss_test.size() && host.snapshot_ms == 0 && !host.ss_gate &&
-@@ -3011,7 +3207,7 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3011,7 +3211,7 @@ int studio_host_main(const studio_host_args &args) {
                                               host.ss_dump < 0 && host.ss_edit.empty() && !edit_args &&
                                               !host.ss_pictures && host.ss_keep_render.empty());
      std::string bad_part, bad_test, bad_render;
@@ -481,7 +494,7 @@ index 92af022..c27bbc4 100644
      for (const std::string &item : split_list(host.ss_omit))
          if (!bts_ss::ck_part_omittable(bts_ss::ck_part_of(item))) bad_part = item;
      bts_ss::test_spec_ok(host.ss_test, bad_test);
-@@ -3033,6 +3229,17 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3033,6 +3233,18 @@ int studio_host_main(const studio_host_args &args) {
      else if (!host.ss_edit.empty() && (host.ss_gate || !host.trace_text.empty()))
          log("--ss-edit runs alone: not with --ss-gate or --trace-text");
      else if (ss_asked && use_2002(host)) log("--snapshots: the 2002 physics keeps no snapshots");
@@ -495,15 +508,16 @@ index 92af022..c27bbc4 100644
 +    else if (!host.unwatched.empty() && !host.batch) log("--unwatched is a batch option");
 +    else if (host.unwatched == "none" && host.orig_random) log("--unwatched none: not with --tas-orig-random");
 +    else if (host.activity_log && !host.batch) log("--activity-log is a batch option");
++    else if (host.dump_objects && !host.batch) log("--dump-objects is a batch option");
 +    else if (host.kernels_check && (!host.batch || !use_kernels(host))) log("--kernels-check is a batch option, with the kernels on");
      else if (host.root.empty()) log("--root GAME is required");
      else if (!host.physics.empty() && host.physics != "source" && (host.physics != "2002" || !kHas2002))
          log("--physics %s: this build has %s", host.physics.c_str(), kHas2002 ? "2002 and source" : "source only");
 diff --git a/engine/host/studio_host.h b/engine/host/studio_host.h
-index 432f7f1..171c956 100644
+index 432f7f1..d8d278b 100644
 --- a/engine/host/studio_host.h
 +++ b/engine/host/studio_host.h
-@@ -62,6 +62,26 @@
+@@ -62,6 +62,28 @@
  //                         hardware buffer; textures: a texture's copy in video memory), so the picture comparison must
  //                         find it
  //   --rand-selftest       compare the game's rand generator with the C library's over 10^6 draws, and exit
@@ -518,6 +532,8 @@ index 432f7f1..171c956 100644
 +//                         same, all that only draws or sounds is left out and the camera does not follow; not with
 +//                         --tas-orig-random, whose scripts share the particles' random numbers
 +//   --activity-log        batch only: write OUT/activity.txt, which objects' scripts run, in what order, tick by tick
++//   --dump-objects        batch only: write OUT/objects-load.txt, before the first frame, and OUT/objects-end.txt, after the
++//                         last: every object under its number, and what the CK API answers of it (reCK2/tools/ck-load)
 +//   --kernels             bodies run the blocks that have one by their kernel (reck2/blocks/kernels.hpp: the block's own
 +//                         source, reaching its parameters by address) in the place of their function. It changes no result
 +//   --no-kernels          every block runs its own function. Without either option the build's default holds
@@ -530,7 +546,7 @@ index 432f7f1..171c956 100644
  // Every other argument is SimTool's (--boot-ticks, --tas-offset, --tas-reset-frame, ...), parsed by SimTool's own
  // parse() in sim_tool.cpp (engine/patches/common/0001-studio-host-entry.diff), so the defaults are --tas's.
  
-@@ -120,6 +140,12 @@ struct studio_host_args {
+@@ -120,6 +142,13 @@ struct studio_host_args {
      std::string ss_edit_stale;  // --ss-edit-stale A,P,Q[,T]
      bool ss_keep_stale = false; // --ss-keep-stale
      bool rand_selftest = false; // --rand-selftest
@@ -538,6 +554,7 @@ index 432f7f1..171c956 100644
 +    std::string unwatched;      // --unwatched age|draws|none|skip
 +    std::filesystem::path hull_store;   // --hull-store DIR, absolute
 +    bool activity_log = false;  // --activity-log
++    bool dump_objects = false;  // --dump-objects
 +    int kernels = -1;           // --kernels: 1, --no-kernels: 0; -1: the build's default
 +    unsigned kernels_check = 0; // --kernels-check N
  };

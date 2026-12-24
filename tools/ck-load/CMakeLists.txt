@@ -9,6 +9,9 @@ add_executable(ck_load ${CK_LOAD}/main.cpp ${CK_LOAD}/dump.cpp ${CK_LOAD}/old_sh
     ${HOST}/null_managers.cpp ${HOST}/rasterizer_stub.cpp ${HOST}/studio_rand.cpp)
 if(RECK2_OWN_CLASSES)
     target_sources(ck_load PRIVATE ${CK_LOAD}/links_own.cpp)
+    # The player writes the same dump of its world (--dump-objects).
+    target_sources(BallanceMMOSim PRIVATE ${CK_LOAD}/dump.cpp ${CK_LOAD}/links_own.cpp)
+    target_include_directories(BallanceMMOSim PRIVATE ${CK_LOAD})
 else()
     target_sources(ck_load PRIVATE ${CK_LOAD}/links_ck2.cpp)
 endif()

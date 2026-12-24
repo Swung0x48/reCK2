@@ -1,6 +1,7 @@
 // What the CK API shows of a context's scripts, as text (docs/spec/load-dump.md).
 #pragma once
 
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <ostream>
@@ -11,8 +12,12 @@
 
 namespace ck_load {
 
+// Every prototype there is, by guid.
+std::vector<CKBehaviorPrototype*> all_prototypes();
+
 // Block functions under the prototype that brings them; of several with the same function the first.
 using Functions = std::map<CKBEHAVIORFCT, CKBehaviorPrototype*>;
+Functions functions_of(const std::vector<CKBehaviorPrototype*>& prototypes);
 
 // The objects by number, then the lists the managers keep.
 void dump_objects(CKContext& context, const Functions& functions, std::ostream& out);
@@ -21,6 +26,10 @@ void dump_world(CKContext& context, std::ostream& out);
 void dump_chunks(CKContext& context, CKFile& file, std::ostream& out);
 // The numbers the next new objects get. Makes objects: the last thing done with a context.
 void dump_next_numbers(CKContext& context, std::ostream& out);
+
+// What a player writes of its world between two frames, to a file of its own: the objects and the lists; `last`: also the
+// next numbers. False: it was not written whole.
+bool dump_file(CKContext& context, const std::filesystem::path& path, bool last);
 
 // The links that leave a port, in the order the script phase takes them. The API has no such question, so there is one
 // answer per set of script classes: links_ck2.cpp for the other implementation's.

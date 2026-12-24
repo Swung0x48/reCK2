@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 
 namespace ck_load {
 
@@ -31,6 +32,24 @@ std::string guid(CKGUID g) {
 
 std::string name(CKBehaviorPrototype* prototype) {
     return prototype ? guid(prototype->GetGuid()) + ' ' + text(prototype->GetName()) : "none";
+}
+
+std::vector<CKBehaviorPrototype*> all_prototypes() {
+    std::vector<CKBehaviorPrototype*> all;
+    for (int i = 0; i < CKGetPrototypeDeclarationCount(); ++i)
+        if (CKBehaviorPrototype* p = CKGetPrototypeFromGuid(CKGetPrototypeDeclaration(i)->GetGuid())) all.push_back(p);
+    std::sort(all.begin(), all.end(), [](CKBehaviorPrototype* a, CKBehaviorPrototype* b) {
+        const CKGUID x = a->GetGuid(), y = b->GetGuid();
+        return x.d1 != y.d1 ? x.d1 < y.d1 : x.d2 < y.d2;
+    });
+    return all;
+}
+
+Functions functions_of(const std::vector<CKBehaviorPrototype*>& prototypes) {
+    Functions functions;
+    for (CKBehaviorPrototype* p : prototypes)
+        if (p->GetFunction()) functions.emplace(p->GetFunction(), p);
+    return functions;
 }
 
 namespace {
@@ -400,6 +419,16 @@ void dump_next_numbers(CKContext& context, std::ostream& out) {
         next = object->GetID();
         out << "  next " << i << ": #" << next << '\n';
     }
+}
+
+bool dump_file(CKContext& context, const std::filesystem::path& path, bool last) {
+    std::ofstream out(path, std::ios::binary);
+    dump_objects(context, functions_of(all_prototypes()), out);
+    dump_world(context, out);
+    if (last) dump_next_numbers(context, out);
+    out << "@end\n";
+    out.close();
+    return !out.fail();
 }
 
 }  // namespace ck_load
