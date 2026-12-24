@@ -55,9 +55,12 @@ bool proximity(const CKBehaviorContext &context) {
 // TT Set Dynamic Position lets one object follow another. A camera that follows changes only the picture. Where a key pushes
 // hangs on Cam_OrientRef: the camera's follow does not move it, the follow of Cam_Target does, in the last digits, and so
 // runs, like every one whose target is no camera (docs/measurements/script-replay-tier.md).
+bool moves_camera(CKBehavior *block) { return CKIsChildClassOf(block->GetTarget(), CKCID_CAMERA) != FALSE; }
+
+// Asks again: the target may have changed since the block was replaced.
 int camera_stays(const CKBehaviorContext &context) {
     CKBehavior *block = context.Behavior;
-    if (!CKIsChildClassOf(block->GetTarget(), CKCID_CAMERA))
+    if (!moves_camera(block))
         return CKGetPrototypeFromGuid(block->GetPrototypeGuid())->GetFunction()(context);
     for (int i = 0; i < 2; ++i)   // On, Off
         if (block->IsInputActive(i)) {
@@ -93,6 +96,7 @@ struct row {
     CKBEHAVIORFCT stand_in;    // null: the function of Virtools' own Nop
     const char *graphs[2];     // only inside graphs of these names, a root script or one in it; none: everywhere
     bool replay = false;       // only in the REPLAY tier
+    bool (*only)(CKBehavior *) = nullptr;   // only blocks it says yes to after a load; the others keep their kernel
 };
 
 // Every row was checked in the block's source: what it writes, and that nothing but drawing, sound or another block of
@@ -131,7 +135,7 @@ const row kTable[] = {
     {PLANARSYSTEM_GUID, no_particles, {}, true},
     {SPHERICALSYSTEM_GUID, no_particles, {}, true},
     {TIMEPOINTSYSTEM_GUID, no_particles, {}, true},
-    {CKGUID(0x0fd4755f, 0x7de22dc8), camera_stays, {}, true},          // TT Set Dynamic Position
+    {CKGUID(0x0fd4755f, 0x7de22dc8), camera_stays, {}, true, moves_camera},   // TT Set Dynamic Position
     {CKGUID(0x2a2a63ca, 0x00826175), never, {"PlaySound"}, true},      // TT Scaleable Proximity: which fan is heard
 };
 
@@ -216,7 +220,8 @@ private:
     CKBEHAVIORFCT stand_in_for(CKBehavior *block) {
         const CKGUID guid = block->GetPrototypeGuid();
         for (const row &r : kTable) {
-            if (guid != r.block || (r.replay && tier_ != REPLAY) || (r.graphs[0] && !inside(block, r))) continue;
+            if (guid != r.block || (r.replay && tier_ != REPLAY) || (r.graphs[0] && !inside(block, r)) ||
+                (r.only && !r.only(block))) continue;
             return r.stand_in ? r.stand_in : CKGetPrototypeFromGuid(kNop)->GetFunction();
         }
         return nullptr;
