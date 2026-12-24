@@ -532,8 +532,8 @@ std::optional<std::uint32_t> Replayer::placeholder_state(std::uint32_t id) const
     const auto it = vm_.objects.find(id);
     if (s_.frames.frames == 0 || it == vm_.objects.end() || holding_.count(id))
         return std::nullopt;
-    const state::BehaviorState* st = vm_.store.behavior(vm_.module.as_behavior(it->second.entry));
-    return st ? std::optional<std::uint32_t>(st->flags) : std::nullopt;
+    const state::BehaviorRecord* st = vm_.store.behavior(vm_.module.as_behavior(it->second.entry));
+    return st ? std::optional<std::uint32_t>(st->flags()) : std::nullopt;
 }
 
 // A script's first mirror against the bits the driving left on its
@@ -580,10 +580,10 @@ std::vector<std::uint32_t> Replayer::manage_preview(bool& appended) {
                 const pg::BehaviorId b = todo.back();
                 todo.pop_back();
                 const pg::Behavior* beh = vm_.module.behavior(b);
-                const state::BehaviorState* st = vm_.store.behavior(b);
+                const state::BehaviorRecord* st = vm_.store.behavior(b);
                 if (!beh || !st || !seen.insert(b.index).second)
                     continue;
-                if (st->flags & Elf)
+                if (st->flags() & Elf)
                     ++f.reset_time_bits;
                 todo.insert(todo.end(), beh->children.begin(), beh->children.end());
             }
@@ -629,8 +629,8 @@ void Replayer::open_pass() {
         const auto obj = vm_.objects.find(id);
         const pg::BehaviorId b =
             obj != vm_.objects.end() ? vm_.module.as_behavior(obj->second.entry) : pg::BehaviorId{};
-        const state::BehaviorState* st = vm_.store.behavior(b);
-        if (st && st->flags != l->before) {
+        const state::BehaviorRecord* st = vm_.store.behavior(b);
+        if (st && st->flags() != l->before) {
             ++f.activation_gaps;
             vm_.store.modify_flags(b, l->before, ~l->before);
         }
@@ -648,9 +648,9 @@ void Replayer::open_pass() {
     constexpr std::uint32_t Next = bf::ActivateNextFrame | bf::DeactivateNextFrame | bf::ResetNextFrame;
     for (const std::uint32_t id : unsorted) {
         for (const pg::BehaviorId b : vm_.manager.scripts(id)) {
-            const state::BehaviorState* st = vm_.store.behavior(b);
+            const state::BehaviorRecord* st = vm_.store.behavior(b);
             const pg::Behavior* beh = vm_.module.behavior(b);
-            if (st && beh && (st->flags & (bf::ActivateNextFrame | bf::DeactivateNextFrame)) &&
+            if (st && beh && (st->flags() & (bf::ActivateNextFrame | bf::DeactivateNextFrame)) &&
                 !first.count(beh->object_id)) {
                 ++f.activation_unlined;
                 vm_.store.modify_flags(b, 0, Next);
@@ -698,8 +698,8 @@ void Replayer::open_pass() {
                                               : (was & bf::ResetNextFrame) != 0 ? f.resets : f.activations);
         if ((was & bf::ActivateNextFrame) && (was & bf::ResetNextFrame) && !holding_.count(id))
             ++f.placeholder_resets;  // only its flag word shows: no structure of it is known
-        const state::BehaviorState* st = vm_.store.behavior(b);
-        bits_as_lined = bits_as_lined && st && st->flags == last[id]->after;
+        const state::BehaviorRecord* st = vm_.store.behavior(b);
+        bits_as_lined = bits_as_lined && st && st->flags() == last[id]->after;
     }
     if (acted_ids == lined && resets_as_lined && bits_as_lined) {
         f.activation_predicted += acted.size();
@@ -768,8 +768,8 @@ void Replayer::flag_input(std::uint32_t id, std::uint32_t before, std::uint32_t 
     const bool io = vm_.module.kind(e) == pg::Kind::Io;
     if (io)
         bits = vm_.store.io(vm_.module.as_io(e));
-    else if (const state::BehaviorState* st = vm_.store.behavior(vm_.module.as_behavior(e)))
-        bits = &st->flags;
+    else if (const state::BehaviorRecord* st = vm_.store.behavior(vm_.module.as_behavior(e)))
+        bits = &st->flags();
     const auto write_bits = [&](std::uint32_t value) {
         if (io)
             vm_.store.set_io(vm_.module.as_io(e), value);

@@ -95,20 +95,22 @@ flowchart TB
 
 ### 标志字的拆分
 
-两个字各有一个状态位掩码，程序位掩码是它的补，所以两者不相交、合起来是全部 32 位，整字读写拆开再合上不丢东西。**判据：脚本执行时 CK 会写的位是状态位，其余的位（包括 `CKEnums.h` 里没有名字的位，比如行为标志的 `0x800`–`0x2000`）都是程序位**，它们只在编辑、加载、复制、绑定原型时变。**例外只有一个**：链接的 `ACTIVATEDLASTFRAME` 没有人写，按 `CKEnums.h` 的说明算状态位（见下面对象标志的表）。具名常量在 `include/reck2/program/flags.hpp`。
+两个字各有一个状态位掩码，程序位掩码是它的补，所以两者不相交、合起来是全部 32 位，整字读写拆开再合上不丢东西。**判据：脚本执行时 CK 会写的位是状态位，其余的位（包括 `CKEnums.h` 里没有名字的位，比如行为标志的 `0x1000`、`0x2000`）都是程序位**，它们只在编辑、加载、复制、绑定原型时变。**例外有两个**：行为标志的 `0x800` 在 `CKEnums.h` 里没有名字，是引擎补丁给“没人看、保持活着但不执行”的脚本用的（`sdk/patches/0112`），宿主在运行中写它，算状态位；链接的 `ACTIVATEDLASTFRAME` 没有人写，按 `CKEnums.h` 的说明算状态位（见下面对象标志的表）。具名常量在 `include/reck2/program/flags.hpp`。
 
-**行为标志（`CKBehavior::m_Flags`）**，状态位掩码 `0x90F00041`：
+**行为标志（`CKBehavior::m_Flags`）**，状态位掩码 `0x90F00841`：
 
 | 位 | 名字 | 谁写（Ballanced CK2） |
 |---|---|---|
 | `0x00000001` | 活着 `ACTIVE` | `Activate`、`CheckIOsActivation`、`CheckBehaviorActivity`、`FindNextBehaviorsToExecute`、`ExecuteFunction`（`CKBehavior.cpp:2692-2693`）、`Reset` 对子行为（`:2247`） |
 | `0x00000040` | 在等消息 `WAITSFORMESSAGE` | `CKMessageManager::RegisterWait` / `UnRegisterWait` / 投递，`Reset` |
+| `0x00000800` | 没人看所以不执行 `Skipped` | 引擎补丁里的宿主代码，不是 CK2 |
 | `0x00100000` | 在栈里 `RESERVED0` | `CKBehavior::Execute`、`CheckIOsActivation`、`FindNextBehaviorsToExecute` |
 | `0x00200000` | 上一帧执行过 `EXECUTEDLASTFRAME` | `CKBehavior::Execute`、`CKBehaviorManager` |
 | `0x00400000` `0x00800000` `0x10000000` | 下一帧停用 / 重置 / 激活 | `CKScene::ActivateScript`（激活请求，`CKScene.cpp:276-304`）、`CKBehaviorManager::Execute`（应用后清掉）、`CKScene::Init`（`CKScene.cpp:612`）、`CKDebugContext.cpp:71-73`、`Reset` |
 | `0x80000000` | 启动过一次 `LAUNCHEDONCE` | `Reset` 设上（`CKBehavior.cpp:2269`）；`Load` 清掉（`:1954`），`Save` 不写出（`:1611`）；CK2 和积木块源码里没有人读 |
 
 其余都是程序位。几个要说明的：
+- **一个节点的记录（`own/record.hpp` 的 `RecordFlags`）只有决定谁执行的那几位**：活着、等消息、下一帧的三位、不执行。`RESERVED0`、`EXECUTEDLASTFRAME`、`LAUNCHEDONCE` 是调度自己的记账：调度之外没有人读（积木块、运算、播放器和两个宿主都搜过；唯一的例子是 BallanceMMO 的存档把 `LAUNCHEDONCE` 原样存回），所以 `GetFlags` 不保证给出它们；对照用的解释器把它们记在同一个字里，新引擎不产生。
 - **锁定 `LOCKED`（`0x20000000`）是程序位**：只有绑定原型时写（`InitFctPtrFromPrototype`，`CKBehavior.cpp:563-571`，沿父图向上传）；存盘时不是积木块的行为在写出的那个字里不带它（`Save`，`:1601-1604`，`m_Flags` 本身不改）；只在编辑和复制时读（`CKBeObject.cpp:706,778`），不影响执行。
 - `PRIORITY`（`0x4`）和 `COMPATIBLECLASSID`（`0x10`）只是文件格式的标记：`Load` 把它们去掉（`:1812-1818`），`Save` 按字段临时加上。它们仍算程序位，因为 `SetFlags` 能设上。
 

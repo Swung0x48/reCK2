@@ -17,7 +17,7 @@ void multiply_vector(VxVector* result, const VxMatrix& m, const VxVector* v) {
     Vx3DMultiplyMatrixVector(result, m, v);
 }
 
-// The one floating-point expression the handle layer writes out itself: the
+// The one floating-point expression the CK layer writes out itself: the
 // render engine computes it inline (Source/RenderEngine/src/CK3dEntity.cpp,
 // RCK3dEntity::WorldPositionChanged), so its order of operations is part of
 // the result and is kept here: inv[3][j] = -(inv[0][j]*tx + inv[1][j]*ty +

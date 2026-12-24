@@ -230,7 +230,7 @@ int main() {
     suite.run("the state bits of each flag word", [](reck2::test::Suite& t) {
         using namespace behavior_flags;
         // ProgramMask is ~StateMask; the value is the one the spec states.
-        RECK2_CHECK(t, StateMask == 0x90F00041u);
+        RECK2_CHECK(t, StateMask == 0x90F00841u);
         RECK2_CHECK(t, (StateMask & LaunchedOnce) != 0);
         RECK2_CHECK(t, (ProgramMask & Locked) != 0);
         RECK2_CHECK(t, (StateMask & (Active | WaitsForMessage | ActivateNextFrame)) ==

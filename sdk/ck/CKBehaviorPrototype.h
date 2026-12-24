@@ -7,6 +7,11 @@
 #include "CKObject.h"
 #include "CKObjectDeclaration.h"
 
+namespace reck2::own
+{
+struct Access;
+}
+
 #define STRINGDUPLICATION
 
 #ifdef STRINGDUPLICATION
@@ -120,6 +125,7 @@ public:
     virtual CKBOOL IsRunTime() { return FALSE; }
 
 private:
+    friend struct reck2::own::Access; // reCK2's own code
     struct Declared;
     Declared *declared_ = nullptr;
 };

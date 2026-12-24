@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "../classes/access.hpp"
 #include "handles.hpp"
 #include "managers.hpp"
 #include "reck2/program/edit.hpp"
@@ -103,6 +104,10 @@ CKParameterManager* CKContext::GetParameterManager() {
     return m_ParameterManager;
 }
 
+CKBehaviorManager* CKContext::GetBehaviorManager() {
+    return m_BehaviorManager;
+}
+
 // CKContext.cpp OutputToConsole: nothing without an interface callback, which
 // no reCK2 context has.
 CKERROR CKContext::OutputToConsole(CKSTRING str, CKBOOL bBeep) {
@@ -113,6 +118,11 @@ CKERROR CKContext::OutputToConsole(CKSTRING str, CKBOOL bBeep) {
     cbs.DoBeep = bBeep;
     cbs.ConsoleString = str;
     return m_UICallBackFct(cbs, m_InterfaceModeData);
+}
+
+// The same with a format; nothing to format for, without that callback.
+CKERROR CKContext::OutputToConsoleExBeep(CKSTRING format, ...) {
+    return OutputToConsole(format, TRUE);
 }
 
 // CKGlobals.cpp CKCreateContext / CKCloseContext, without the plugin manager
@@ -136,88 +146,95 @@ namespace pg = reck2::program;
 
 namespace {
 
-// The handle classes by entry kind; nullptr for a kind without one yet.
-CKObject* make_handle(Context& context, const pg::Module& m, pg::Ref entry) {
-    const char* name = nullptr;
-    const auto named = [&name](const pg::Name& n) { name = n ? n->c_str() : nullptr; };
-    switch (m.kind(entry).value_or(pg::Kind::Prototype)) {
-    case pg::Kind::Behavior:
-        named(m.behavior(m.as_behavior(entry))->name);
-        return new CKBehavior(&context, name);
-    case pg::Kind::ParamIn:
-        named(m.param_in(m.as_param_in(entry))->name);
-        return new ParamInHandle(&context, name);
-    case pg::Kind::Param: {
-        const pg::Param& p = *m.param(m.as_param(entry));
-        named(p.name);
-        if (p.cls == pg::ParamClass::Out)
-            return new ParamOutHandle(&context, name);
-        return new ParamLocalHandle(&context, name);
-    }
-    case pg::Kind::Operation:
-        named(m.operation(m.as_operation(entry))->name);
-        return new OperationHandle(&context, name);
-    default:
-        return nullptr;
-    }
-}
-
-// The fields every entry shares with CKObject.
+// What every entry shares with CKObject.
 struct Common {
     std::uint32_t object_id;
     std::uint32_t object_flags;
     const pg::Name* name;
+    CK_CLASSID cid;
 };
 
 std::optional<Common> common_of(const pg::Module& m, pg::Ref entry) {
-    const auto of = [](const auto* e) -> std::optional<Common> {
-        if (!e)
-            return std::nullopt;
-        return Common{e->object_id, e->object_flags, &e->name};
+    static const pg::Name none;
+    const auto of = [](const auto& e, const pg::Name& name, CK_CLASSID cid) {
+        return Common{e.object_id, e.object_flags, &name, cid};
     };
     switch (m.kind(entry).value_or(pg::Kind::Prototype)) {
-    case pg::Kind::Behavior:
-        return of(m.behavior(m.as_behavior(entry)));
-    case pg::Kind::ParamIn:
-        return of(m.param_in(m.as_param_in(entry)));
-    case pg::Kind::Param:
-        return of(m.param(m.as_param(entry)));
-    case pg::Kind::Operation:
-        return of(m.operation(m.as_operation(entry)));
-    default:
-        return std::nullopt;
+    case pg::Kind::Behavior: {
+        const pg::Behavior& b = *m.behavior(m.as_behavior(entry));
+        return of(b, b.name, CKCID_BEHAVIOR);
     }
+    case pg::Kind::Io: {
+        const pg::Io& io = *m.io(m.as_io(entry));
+        return of(io, io.name, CKCID_BEHAVIORIO);
+    }
+    case pg::Kind::Link: return of(*m.link(m.as_link(entry)), none, CKCID_BEHAVIORLINK);
+    case pg::Kind::ParamIn: {
+        const pg::ParamIn& p = *m.param_in(m.as_param_in(entry));
+        return of(p, p.name, CKCID_PARAMETERIN);
+    }
+    case pg::Kind::Param: {
+        const pg::Param& p = *m.param(m.as_param(entry));
+        return of(p, p.name, p.cls == pg::ParamClass::Out ? CKCID_PARAMETEROUT : CKCID_PARAMETERLOCAL);
+    }
+    case pg::Kind::Operation: {
+        const pg::Operation& o = *m.operation(m.as_operation(entry));
+        return of(o, o.name, CKCID_PARAMETEROPERATION);
+    }
+    case pg::Kind::Prototype: break;
+    }
+    return std::nullopt;
 }
 
-// m_ObjectFlags of a handle: the entry's program bits, except NAMESHARED. A
-// handle owns a copy of its name (CKObject's constructor), which ~CKObject
-// frees only without that bit.
-std::uint32_t handle_flags(std::uint32_t object_flags) {
-    return object_flags & ~pg::object_flags::NameShared;
+// The bits of an entry's flag word that CKObject's word has too: not those the classes answer from the entry and the
+// state themselves, and not NAMESHARED, because every object here owns a copy of its name.
+constexpr CKDWORD CommonFlags =
+    ~(pg::object_flags::ParamMask | pg::object_flags::IoMask | pg::object_flags::NameShared);
+
+// The whole flag word of an object. The member of the class, not CKObject's: the function is not virtual.
+CKDWORD flags_of(CKObject& o) {
+    switch (o.GetClassID()) {
+    case CKCID_BEHAVIORIO: return static_cast<CKBehaviorIO&>(o).GetObjectFlags();
+    case CKCID_BEHAVIORLINK: return static_cast<CKBehaviorLink&>(o).GetObjectFlags();
+    case CKCID_PARAMETERIN: return static_cast<CKParameterIn&>(o).GetObjectFlags();
+    case CKCID_PARAMETEROUT:
+    case CKCID_PARAMETERLOCAL: return static_cast<CKParameter&>(o).GetObjectFlags();
+    default: return o.GetObjectFlags();
+    }
 }
 
 bool same_name(const char* have, const pg::Name& want) {
     return want ? have && std::strcmp(have, want->c_str()) == 0 : have == nullptr;
 }
 
-CK_CLASSID class_of(const pg::Module& m, pg::Ref entry) {
-    switch (m.kind(entry).value_or(pg::Kind::Prototype)) {
-    case pg::Kind::Behavior:
-        return CKCID_BEHAVIOR;
-    case pg::Kind::ParamIn:
-        return CKCID_PARAMETERIN;
-    case pg::Kind::Param:
-        return m.param(m.as_param(entry))->cls == pg::ParamClass::Out ? CKCID_PARAMETEROUT : CKCID_PARAMETERLOCAL;
-    case pg::Kind::Operation:
-        return CKCID_PARAMETEROPERATION;
-    default:
-        return 0;
+CKObject* make(CKContext* context, CK_CLASSID cid, CKSTRING name) {
+    switch (cid) {
+    case CKCID_BEHAVIOR: return new CKBehavior(context, name);
+    case CKCID_BEHAVIORIO: return new CKBehaviorIO(context, name);
+    case CKCID_BEHAVIORLINK: return new CKBehaviorLink(context, name);
+    case CKCID_PARAMETERIN: return new CKParameterIn(context, name, -1);
+    case CKCID_PARAMETEROUT: return new CKParameterOut(context, name);
+    case CKCID_PARAMETERLOCAL: return new CKParameterLocal(context, name);
+    case CKCID_PARAMETEROPERATION: return new CKParameterOperation(context, name);
+    default: fatal("CKContext::CreateObject of a class that is no script class");
     }
+}
+
+// An operation function the host gave the registry (the replay's playback), as CK's operations call theirs.
+void run_registered(CKContext* context, CKParameterOut* out, CKParameterIn* in1, CKParameterIn* in2) {
+    vm::Vm& vm = context_of(*context).vm();
+    const pg::OperationId operation = vm.module.as_operation(vm.module.param(own::Access::id(out))->owner);
+    (*vm.types.operation_function(vm.store.operation(operation)->function))(
+        vm.interp.values(), own::Access::id(out), own::Access::id(in1), own::Access::id(in2));
 }
 
 }  // namespace
 
-Context::Context(WIN_HANDLE window, int render_engine, CKDWORD flags) : CKContext(window, render_engine, flags) {
+Context::Context(WIN_HANDLE window, int render_engine, CKDWORD flags)
+    : CKContext(window, render_engine, flags),
+      behaviors_(std::make_unique<CKBehaviorManager>(this)),
+      vm_(own::Access::engine(*behaviors_).scripts) {
+    m_BehaviorManager = behaviors_.get();
     add_builtin_types(vm_.types);
     parameters_ = std::make_unique<CKParameterManager>(this);
     m_ParameterManager = parameters_.get();
@@ -231,309 +248,82 @@ Context::Context(WIN_HANDLE window, int render_engine, CKDWORD flags) : CKContex
     tt_time_ = std::make_unique<TtTimeManager>(this);
     input_ = std::make_unique<InputManager>(this);
     collision_ = std::make_unique<CollisionManager>(this);
-    for (const RealBlock& row : real_blocks())
-        if (std::optional<Declared> d = declare(row))
-            prototypes_.push_back(std::move(*d));
 }
 
 Context::~Context() = default;
 
-const Declared* Context::prototype(CKGUID guid) const {
-    for (const Declared& d : prototypes_)
+std::span<const Declared> Context::prototypes() {
+    static const std::vector<Declared> all = [] {
+        std::vector<Declared> r;
+        for (const RealBlock& row : real_blocks())
+            if (std::optional<Declared> d = declare(row))
+                r.push_back(std::move(*d));
+        return r;
+    }();
+    return all;
+}
+
+const Declared* Context::prototype(CKGUID guid) {
+    for (const Declared& d : prototypes())
         if (d.declaration->GetGuid() == guid)
             return &d;
     return nullptr;
 }
 
-// CKObjectManager::RegisterObject, the creation half: the next `count`
-// CK_IDs are the ones after the last handed out, and their rows must be free
-// (they are, unless the table was filled from outside).
-bool Context::ids_free(std::size_t count) const {
-    for (std::size_t k = 1; k <= count; ++k)
-        if (vm_.objects.contains(vm_.last_object_id + static_cast<std::uint32_t>(k)))
-            return false;
-    return true;
+// CKObjectManager::RegisterObject: the CK_ID after the last handed out that no
+// row has.
+CK_ID Context::take_id() {
+    if (given_id_ != 0)
+        return given_id_;
+    do
+        ++vm_.last_object_id;
+    while (vm_.objects.contains(vm_.last_object_id));
+    return vm_.last_object_id;
 }
 
-// The next CK_ID on a new entry, and its row (CKObject::CKObject registers
-// the object as it is constructed). ids_free first.
-void Context::add_object(pg::Ref entry) {
-    const std::uint32_t id = ++vm_.last_object_id;
-    pg::set_object_id(vm_.module, entry, id);
-    vm_.objects[id] = {entry, nullptr};
-}
-
-CKBehavior* Context::create_behavior(CKSTRING name) {
-    if (!ids_free(1))
-        return nullptr;
-    const pg::BehaviorId b = vm_.module.new_behavior(name ? pg::NameView(name) : pg::NameView());
-    add_object(b);
-    vm_.store.sync(vm_.module);
-    return behavior(b);
-}
-
-namespace {
-
-// What InitFromPrototype creates from a prototype, as the program's
-// description, and the CK descriptions of the output and local parameters it
-// creates, whose defaults it writes. CKContext::CreateCKParameterIn and
-// CreateCKParameterLocal create nothing for a type the parameter manager does
-// not know (CheckParamTypeValidity), so such an input or local parameter is
-// left out; CreateCKParameterOut creates the parameter without a type (its
-// GUID reads 0).
-struct Described {
-    pg::PrototypeDesc desc;
-    std::vector<const CKPARAMETER_DESC*> outputs;
-    std::vector<const CKPARAMETER_DESC*> locals;
-};
-
-pg::Name name_of(CKSTRING s) {
-    return s ? pg::Name(s) : pg::Name();
-}
-
-Described describe(CKBehaviorPrototype& proto, const value::TypeRegistry& types) {
-    Described r;
-    pg::PrototypeDesc& d = r.desc;
-    const char* name = proto.GetName();
-    d.name = name ? name : "";
-    d.behavior_flags = static_cast<std::uint32_t>(proto.GetBehaviorFlags());
-    d.apply_to = static_cast<std::uint32_t>(proto.GetApplyToClassID());
-    d.has_function = proto.GetFunction() != nullptr;
-    d.has_callback = proto.GetBehaviorCallbackFct() != nullptr;
-    for (int i = 0; i < proto.GetInputCount(); ++i)
-        d.inputs.push_back({name_of(proto.GetInIOList()[i]->Name), proto.GetInIOList()[i]->Flags});
-    for (int i = 0; i < proto.GetOutputCount(); ++i)
-        d.outputs.push_back({name_of(proto.GetOutIOList()[i]->Name), proto.GetOutIOList()[i]->Flags});
-    const auto type_of = [&types](CKGUID g) -> std::optional<pg::Guid> {
-        const pg::Guid t{g.d1, g.d2};
-        return types.type(t) ? std::optional<pg::Guid>(t) : std::nullopt;
-    };
-    for (int i = 0; i < proto.GetInParameterCount(); ++i) {
-        const CKPARAMETER_DESC& p = *proto.GetInParameterList()[i];
-        if (const auto t = type_of(p.Guid))
-            d.input_params.push_back({name_of(p.Name), *t});
+CKObject* Context::create(CK_CLASSID cid, CKSTRING name, bool dynamic) {
+    const std::shared_ptr<CKObject> o(make(this, cid, name));
+    vm_.objects[o->GetID()] = {own::Access::entry(o.get()), o};
+    if (dynamic) {
+        o->ModifyObjectFlags(CK_OBJECT_DYNAMIC, 0);
+        pg::set_object_flags(vm_.module, own::Access::entry(o.get()), CK_OBJECT_DYNAMIC, CK_OBJECT_DYNAMIC);
     }
-    for (int i = 0; i < proto.GetOutParameterCount(); ++i) {
-        const CKPARAMETER_DESC& p = *proto.GetOutParameterList()[i];
-        d.output_params.push_back({name_of(p.Name), type_of(p.Guid).value_or(pg::Guid{})});
-        r.outputs.push_back(&p);
-    }
-    for (int i = 0; i < proto.GetLocalParameterCount(); ++i) {
-        const CKPARAMETER_DESC& p = *proto.GetLocalParameterList()[i];
-        if (const auto t = type_of(p.Guid)) {
-            d.local_params.push_back({name_of(p.Name), *t});
-            r.locals.push_back(&p);
-        }
-    }
-    return r;
+    return o.get();
 }
 
-// The default of a new output or local parameter (InitFromPrototype): its
-// text through SetStringValue, else its bytes through SetValue, else none.
-// An input parameter gets none, and a setting is created as a plain local
-// parameter (no CK_PARAMETEROUT_SETTINGS). CK ignores the result; here a
-// default that cannot be written makes InitFromPrototype return the error
-// (the objects made so far stay), because reCK2 gives a string function only
-// to the types the compiled blocks need (types.cpp), so an instance never
-// silently differs from CK's. On an output parameter without a type CK's
-// SetStringValue fails and the failure is dropped, so a text default writes
-// nothing there; a bytes default is written (CKParameter::SetValue has no
-// type check).
-CKERROR write_default(CKParameter* p, const CKPARAMETER_DESC& d) {
-    if (!p)
-        return CKERR_INVALIDOBJECT;
-    if (d.DefaultValueString)
-        return p->SetStringValue(d.DefaultValueString);
-    if (d.DefaultValue && d.DefaultValueSize)
-        return p->SetValue(d.DefaultValue, d.DefaultValueSize);
+CKERROR Context::destroy(CKObject* object, bool notify) {
+    const pg::Ref entry = own::Access::entry(object);
+    if (!entry)
+        return CKERR_INVALIDPARAMETER;
+    const pg::Ref going[] = {entry};
+    pg::destroy(vm_.module, going, notify);
+    std::erase_if(vm_.objects, [&](const auto& row) { return !vm_.module.kind(row.second.entry); });
     return CK_OK;
 }
 
-}  // namespace
-
-// CKBehavior.cpp InitFromPrototype, step by step: the name and the function
-// and callback (program::init_from_prototype, which also takes the
-// prototype's behaviour flags and class), the version from the block's
-// object declaration (0x10000 without one; CKGetObjectDeclarationFromGuid
-// is the context's table here), then the IOs and parameters in creation
-// order, each a new object with the next CK_ID, then the defaults.
-CKERROR Context::init_from_prototype(pg::BehaviorId block, CKBehaviorPrototype& proto, Callback callback) {
-    pg::Module& m = vm_.module;
-    const Described d = describe(proto, vm_.types);
-    const pg::PrototypeDesc& desc = d.desc;
-    if (!ids_free(desc.inputs.size() + desc.outputs.size() + desc.input_params.size() + desc.output_params.size() +
-                  desc.local_params.size()))
-        return CKERR_INVALIDOPERATION;
-    const CKGUID guid = proto.GetGuid();
-    const Declared* declared = prototype(guid);
-    const pg::PrototypeId import =
-        m.add_prototype({guid.d1, guid.d2}, declared ? declared->declaration->GetVersion() : 0x10000u);
-
-    // InitFromPrototype appends to the block's lists.
-    const pg::Behavior& b = *m.behavior(block);
-    const std::size_t in0 = b.inputs.size(), out0 = b.outputs.size(), pin0 = b.input_params.size(),
-                      pout0 = b.output_params.size(), loc0 = b.local_params.size();
-    {
-        pg::Batch batch(m);  // one version increase of the root for all of it
-        if (!pg::init_from_prototype(m, block, import, desc))
-            return CKERR_INVALIDOBJECT;
-        // CreateInput, CreateOutput, CreateInputParameter, CreateOutputParameter
-        // and CreateLocalParameter each create an object (CKContext::CreateObject),
-        // which takes its CK_ID as it is constructed.
-        const auto add_from = [this](const auto& list, std::size_t first) {
-            for (std::size_t i = first; i < list.size(); ++i)
-                add_object(list[i]);
-        };
-        add_from(b.inputs, in0);
-        add_from(b.outputs, out0);
-        add_from(b.input_params, pin0);
-        add_from(b.output_params, pout0);
-        add_from(b.local_params, loc0);
-    }
-    vm_.store.sync(m, [this](pg::ParamId, const pg::Param& p) { return vm_.types.initial_value(p.type); });
-    sync();
-    callbacks_[import.index] = callback;
-
-    for (std::size_t i = 0; i < d.outputs.size(); ++i) {
-        if (desc.output_params[i].type == pg::Guid{} && d.outputs[i]->DefaultValueString)
-            continue;  // no type: the text default writes nothing (write_default)
-        if (const CKERROR e = write_default(param(b.output_params[pout0 + i]), *d.outputs[i]); e != CK_OK)
-            return e;
-    }
-    for (std::size_t i = 0; i < d.locals.size(); ++i)
-        if (const CKERROR e = write_default(param(b.local_params[loc0 + i]), *d.locals[i]); e != CK_OK)
-            return e;
-    return CK_OK;
-}
-
-// CKBehavior.cpp InitFctPtrFromGuid, then InitFctPtrFromPrototype. The
-// import is the prototype's GUID with its declaration's version, as in
-// InitFromPrototype.
-CKERROR Context::init_fct_ptr(pg::BehaviorId block, CKBehaviorPrototype& proto, Callback callback) {
-    pg::Module& m = vm_.module;
-    const pg::PrototypeDesc desc = describe(proto, vm_.types).desc;
-    const CKGUID guid = proto.GetGuid();
-    const Declared* declared = prototype(guid);
-    const pg::PrototypeId import =
-        m.add_prototype({guid.d1, guid.d2}, declared ? declared->declaration->GetVersion() : 0x10000u);
-    if (!pg::init_fct_ptr_from_guid(m, block, import, desc))
-        return CKERR_INVALIDOBJECT;
-    callbacks_[import.index] = callback;
-    return CK_OK;
-}
-
-std::optional<CKDWORD> Context::callback_mask(pg::PrototypeId import) const {
-    const auto it = callbacks_.find(import.index);
-    return it == callbacks_.end() ? std::nullopt : std::optional<CKDWORD>(it->second.mask);
-}
-
-// The prototype's function of the block's GUID (what CKDiagOracle calls
-// "proto") is named by the block's binding when that has the block's GUID,
-// else by the block's prototype import; the KernelRegistry finds it there.
-pg::Kernel Context::kernel_for(pg::BehaviorId block, CKBEHAVIORFCT function) {
-    const pg::Module& m = vm_.module;
-    const pg::Behavior* b = m.behavior(block);
-    if (!b || !function)
-        return {};
-    const NamedFunction* named = nullptr;
-    if (const pg::Prototype* p = m.prototype(b->prototype)) {
-        const Declared* d = prototype(CKGUID(p->guid.d1, p->guid.d2));
-        named = d ? named_function(*d->block, function) : nullptr;
-        if (d && d->prototype->GetFunction() == function) {
-            const pg::Prototype* bound = m.prototype(b->binding);
-            return {bound && bound->guid == p->guid ? b->binding : b->prototype, 0};
-        }
-    }
-    for (const auto& [host, f] : hosts_)
-        if (f == function)
-            return {{}, host};
-    const std::uint32_t host = ++vm_.last_host;
-    hosts_[host] = function;
-    vm_.kernels.add_host(host, kernel(function));
-    if (named)
-        vm_.kernels.name_host(host, named->name);
-    return {{}, host};
+std::optional<CKDWORD> Context::callback_mask(const pg::Prototype* import) {
+    const Declared* d = import ? prototype(own::guid(import->guid)) : nullptr;
+    return d ? std::optional<CKDWORD>(own::Access::declared(*d->prototype).callback_mask) : std::nullopt;
 }
 
 CKBEHAVIORFCT Context::function_of(pg::Kernel k) const {
-    if (k.host != 0) {
-        const auto it = hosts_.find(k.host);
-        return it == hosts_.end() ? nullptr : it->second;
-    }
+    if (k.host != 0)
+        return reinterpret_cast<CKBEHAVIORFCT>(own::Access::engine(*behaviors_).function(k.host));
     const pg::Prototype* p = vm_.module.prototype(k.prototype);
-    const Declared* d = p ? prototype(CKGUID(p->guid.d1, p->guid.d2)) : nullptr;
+    const Declared* d = p ? prototype(own::guid(p->guid)) : nullptr;
     return d ? d->prototype->GetFunction() : nullptr;
 }
 
-CKBEHAVIORCALLBACKFCT Context::callback_of(pg::Kernel k) const {
-    const pg::Prototype* p = k.host == 0 ? vm_.module.prototype(k.prototype) : nullptr;
-    const Declared* d = p ? prototype(CKGUID(p->guid.d1, p->guid.d2)) : nullptr;
-    return d ? d->prototype->GetBehaviorCallbackFct() : nullptr;
-}
-
-// CKBehavior.cpp CallCallbackFunction: the message's bit in CK's table (a
-// message past it, or an unused slot, reaches no callback).
-int Context::call_callback(pg::BehaviorId block, CKDWORD message) {
-    static constexpr CKDWORD MessageFlags[CKM_MAX_BEHAVIOR_CALLBACKS] = {
-        0,
-        CKCB_BEHAVIORPRESAVE,
-        CKCB_BEHAVIORDELETE,
-        CKCB_BEHAVIORATTACH,
-        CKCB_BEHAVIORDETACH,
-        CKCB_BEHAVIORPAUSE,
-        CKCB_BEHAVIORRESUME,
-        CKCB_BEHAVIORCREATE,
-        0,
-        CKCB_BEHAVIORRESET,
-        CKCB_BEHAVIORPOSTSAVE,
-        CKCB_BEHAVIORLOAD,
-        CKCB_BEHAVIOREDITED,
-        CKCB_BEHAVIORSETTINGSEDITED,
-        CKCB_BEHAVIORREADSTATE,
-        CKCB_BEHAVIORNEWSCENE,
-        CKCB_BEHAVIORACTIVATESCRIPT,
-        CKCB_BEHAVIORDEACTIVATESCRIPT,
-        CKCB_BEHAVIORRESETINBREAKPOINT,
-    };
-    const pg::Behavior* b = vm_.module.behavior(block);
-    if (message >= CKM_MAX_BEHAVIOR_CALLBACKS || !b || b->kind != pg::BehaviorKind::Function)
-        return CK_OK;
-    const CKBEHAVIORCALLBACKFCT callback = callback_of(b->callback);
-    const auto bound = callbacks_.find(b->binding.index);
-    CKBehavior* handle = behavior(block);
-    if (!callback || !handle || bound == callbacks_.end() || !vm_.module.prototype(b->binding) ||
-        !(MessageFlags[message] & bound->second.mask))
-        return CK_OK;
-    m_BehaviorContext.CallbackArg = bound->second.arg;
-    m_BehaviorContext.CallbackMessage = message;
-    m_BehaviorContext.Behavior = handle;
-    return callback(m_BehaviorContext);
-}
-
-void Context::set_param_in_type(pg::ParamInId in, CKParameterType type, bool update_source, CKSTRING new_name) {
-    const CKParameterTypeDesc* d = parameters_->GetParameterTypeDescription(type);
-    const pg::Guid guid = d ? pg::Guid{d->Guid.d1, d->Guid.d2} : pg::Guid{};
-    state::set_param_in_type(vm_.module, vm_.store, vm_.types, in, guid, update_source,
-                             new_name ? std::optional<std::string_view>(new_name) : std::nullopt);
-    vm_.store.sync(vm_.module);
-    sync();
-}
-
-// CKParameter::SetType on a parameter entry (state::set_param_type), then
-// Store::sync and the field rule.
-void Context::set_param_type(pg::ParamId p, CKParameterType type) {
-    const CKParameterTypeDesc* d = parameters_->GetParameterTypeDescription(type);
-    if (!d)
-        return;  // CK returns at once for an unknown type
-    state::set_param_type(vm_.module, vm_.store, vm_.types, p, pg::Guid{d->Guid.d1, d->Guid.d2});
-    vm_.store.sync(vm_.module);
-    sync();
-}
-
-// CKObject::SetName on an entry (program::set_name), then the field rule.
-void Context::set_name(pg::Ref entry, CKSTRING name, bool shared) {
-    pg::set_name(vm_.module, entry, name ? std::optional<std::string_view>(name) : std::nullopt, shared);
-    sync();
+void Context::register_functions() {
+    const own::Engine& engine = own::Access::engine(*behaviors_);
+    for (; registered_ < engine.function_count(); ++registered_) {
+        const std::uint32_t number = own::Engine::FirstFunction + registered_;
+        const auto function = reinterpret_cast<CKBEHAVIORFCT>(engine.function(number));
+        vm_.kernels.add_host(number, kernel(function));
+        for (const Declared& d : prototypes())
+            if (const NamedFunction* named = named_function(*d.block, function))
+                vm_.kernels.name_host(number, named->name);
+    }
 }
 
 // The world handle class of a CK class (graph-bytecode.md 8.6): it decides a
@@ -567,11 +357,7 @@ CKObject* Context::object(CK_ID id) {
     const auto row = vm_.objects.find(id);
     if (row == vm_.objects.end())
         return world_object(id);
-    if (CKObject* h = handle(row->second.entry))
-        return h;
-    // CK gives the object (an IO, a link); NULL would say it does not exist.
-    const std::string what = "CKContext::GetObject: no handle for the entry of CK_ID " + std::to_string(id);
-    fatal(what.c_str());
+    return static_cast<CKObject*>(row->second.handle.get());
 }
 
 CKBeObject* Context::world_object(CK_ID id) {
@@ -599,12 +385,14 @@ CKBeObject* Context::world_object(CK_ID id) {
     }
     if (!slot.object) {
         slot.kind = kind;
+        given_id_ = id;
         switch (kind) {
         case HandleClass::Entity: slot.object = std::make_unique<EntityHandle>(this, id); break;
         case HandleClass::Group: slot.object = std::make_unique<GroupHandle>(this, id); break;
         case HandleClass::Array: slot.object = std::make_unique<ArrayHandle>(this, id); break;
         default: slot.object = std::make_unique<WorldObjectHandle>(this, id); break;
         }
+        given_id_ = 0;
         if (row)
             write_world_fields(*slot.object, *row);
     }
@@ -624,95 +412,16 @@ void Context::set_last_frame_messages(CK_ID owner, std::span<const CKMessageType
     }
 }
 
-// The object table's row of an entry, when the row holds this very entry.
-vm::Object* Context::row_of(pg::Ref entry) {
-    const std::optional<Common> c = common_of(vm_.module, entry);
-    const auto row = c ? vm_.objects.find(c->object_id) : vm_.objects.end();
-    return row != vm_.objects.end() && row->second.entry == entry ? &row->second : nullptr;
+CKBehavior* Context::behavior(pg::BehaviorId entry) const {
+    return own::object<CKBehavior>(own::Access::engine(*behaviors_), entry);
 }
 
-CKObject* Context::existing(pg::Ref entry) {
-    vm::Object* row = row_of(entry);
-    return row ? static_cast<CKObject*>(row->handle.get()) : nullptr;
+CKParameterIn* Context::param_in(pg::ParamInId entry) const {
+    return own::object<CKParameterIn>(own::Access::engine(*behaviors_), entry);
 }
 
-CKObject* Context::handle(pg::Ref entry) {
-    vm::Object* row = row_of(entry);
-    if (!row)
-        return nullptr;
-    if (!row->handle) {
-        // Owned as a CKObject (its destructor is virtual), so that the row's
-        // pointer is the CKObject a handle's own address gives (entry_of).
-        // The row holds it before its fields are written, so that a pointer
-        // back to it (a shared chain through itself) finds it.
-        std::shared_ptr<CKObject> made(make_handle(*this, vm_.module, entry));
-        if (!made)
-            return nullptr;
-        row->handle = made;
-        write_fields(entry, *made);
-    }
-    return static_cast<CKObject*>(row->handle.get());
-}
-
-CKBehavior* Context::behavior(pg::BehaviorId entry) {
-    return vm_.module.behavior(entry) ? static_cast<CKBehavior*>(handle(entry)) : nullptr;
-}
-
-CKParameterIn* Context::param_in(pg::ParamInId entry) {
-    return vm_.module.param_in(entry) ? static_cast<CKParameterIn*>(handle(entry)) : nullptr;
-}
-
-CKParameter* Context::param(pg::ParamId entry) {
-    return vm_.module.param(entry) ? static_cast<CKParameter*>(handle(entry)) : nullptr;
-}
-
-// The field rule (head comment of context.hpp). An owner is a behaviour or
-// an operation (an operation's parameters point at its OperationHandle).
-// m_ParamType is the parameter manager's record of the type, NULL for an
-// unregistered one (CKParameter's and CKParameterIn's constructors take it
-// from GetParameterTypeDescription).
-void Context::write_fields(pg::Ref entry, CKObject& h) {
-    const pg::Module& m = vm_.module;
-    const std::optional<Common> found = common_of(m, entry);
-    if (!found)
-        return;  // the entry is gone: check_fields reports it
-    const Common& c = *found;
-    h.m_ID = c.object_id;
-    h.m_ObjectFlags = handle_flags(c.object_flags);
-    if (!same_name(h.m_Name, *c.name)) {
-        CKDeletePointer(h.m_Name);
-        h.m_Name = CKStrdup(*c.name ? (*c.name)->c_str() : nullptr);
-    }
-    const auto type_of = [this](pg::Guid t) {
-        return parameters_->GetParameterTypeDescription(CKGUID(t.d1, t.d2));
-    };
-    if (const pg::ParamIn* p = m.param_in(m.as_param_in(entry))) {
-        auto& in = static_cast<ParamInHandle&>(h);
-        in.owner() = handle(p->owner);
-        in.type() = type_of(p->type);
-        if (p->is_shared())
-            in.in_shared() = param_in(m.as_param_in(p->source));
-        else
-            in.out_source() = param(m.as_param(p->source));
-    } else if (const pg::Param* q = m.param(m.as_param(entry))) {
-        CKObject* owner = handle(q->owner);
-        CKParameterTypeDesc* type = type_of(q->type);
-        if (q->cls == pg::ParamClass::Out) {
-            static_cast<ParamOutHandle&>(h).owner() = owner;
-            static_cast<ParamOutHandle&>(h).type() = type;
-        } else {
-            static_cast<ParamLocalHandle&>(h).owner() = owner;
-            static_cast<ParamLocalHandle&>(h).type() = type;
-        }
-    } else if (const pg::Operation* o = m.operation(m.as_operation(entry))) {
-        auto& op = static_cast<OperationHandle&>(h);
-        op.in1() = param_in(o->in1);
-        op.in2() = param_in(o->in2);
-        const pg::Param* out = m.param(o->out);
-        op.out() = out && out->cls == pg::ParamClass::Out ? static_cast<CKParameterOut*>(param(o->out)) : nullptr;
-        op.SetOwner(behavior(o->owner));
-        op.guid() = CKGUID(o->operation.d1, o->operation.d2);
-    }
+CKParameter* Context::param(pg::ParamId entry) const {
+    return own::object<CKParameter>(own::Access::engine(*behaviors_), entry);
 }
 
 // CKParameterManager.cpp RegisterOperationType: a name that is NULL or empty
@@ -734,7 +443,7 @@ CKOperationType Context::add_operation_type(CKGUID operation, CKSTRING name) {
 
 // CKParameterManager.cpp RegisterOperationFunction: refused for an operation
 // type not registered. The function runs as CKParameterOperation::DoOperation
-// calls it, with the context and the handles of the operation's parameters
+// calls it, with the context and the operation's parameters
 // (NULL for a missing one).
 CKERROR Context::add_operation_function(CKGUID operation, CKGUID res, CKGUID p1, CKGUID p2,
                                         CK_PARAMETEROPERATION fn) {
@@ -746,9 +455,9 @@ CKERROR Context::add_operation_function(CKGUID operation, CKGUID res, CKGUID p1,
         guid(operation), guid(res), guid(p1), guid(p2),
         [this, fn](value::Values&, pg::ParamId out, pg::ParamInId in1, pg::ParamInId in2) {
             const pg::Param* o = vm_.module.param(out);
-            CKParameterOut* res_handle =
+            CKParameterOut* res =
                 o && o->cls == pg::ParamClass::Out ? static_cast<CKParameterOut*>(param(out)) : nullptr;
-            fn(this, res_handle, param_in(in1), param_in(in2));
+            fn(this, res, param_in(in1), param_in(in2));
         });
     operations_[number] = fn;
     return CK_OK;
@@ -759,72 +468,94 @@ CK_PARAMETEROPERATION Context::operation_of(std::uint32_t number) const {
     return it == operations_.end() ? nullptr : it->second;
 }
 
+CKSTRING Context::operation_name(CKGUID operation) {
+    for (OperationType& t : operation_types_)
+        if (t.guid == operation)
+            return t.name.data();
+    return nullptr;
+}
+
 void Context::sync() {
+    own::Engine& engine = own::Access::engine(*behaviors_);
+    for (auto& [id, row] : vm_.objects) {
+        const std::optional<Common> c = row.handle ? std::nullopt : common_of(vm_.module, row.entry);
+        if (!c)
+            continue;
+        engine.adopt(row.entry);
+        given_id_ = id;
+        row.handle = std::shared_ptr<CKObject>(make(this, c->cid, *c->name ? const_cast<char*>((*c->name)->c_str()) : nullptr));
+    }
+    given_id_ = 0;
+    engine.refresh();
     for (auto& [id, row] : vm_.objects)
         if (row.handle)
-            write_fields(row.entry, *static_cast<CKObject*>(row.handle.get()));
+            tell(row.entry, *static_cast<CKObject*>(row.handle.get()));
     for (auto& [id, slot] : world_)
         if (const state::ObjectRow* row = vm_.store.world().object(id))
             write_world_fields(*slot.object, *row);
+    register_functions();
 }
 
-// What write_fields would write, against what the handle holds; pointer
-// fields name existing handles only (nothing is made here). Empty when the
-// handle agrees.
-std::string Context::differs(pg::Ref entry, CKObject& h) {
+void Context::tell(pg::Ref entry, CKObject& o) {
+    const pg::Module& m = vm_.module;
+    const std::optional<Common> c = common_of(m, entry);
+    if (!c)
+        return;  // the entry is gone: check_fields reports it
+    o.m_ObjectFlags = (o.m_ObjectFlags & ~CommonFlags) | (c->object_flags & CommonFlags);
+    if (!same_name(o.m_Name, *c->name)) {
+        CKDeletePointer(o.m_Name);
+        o.m_Name = CKStrdup(*c->name ? const_cast<char*>((*c->name)->c_str()) : nullptr);
+    }
+    if (const pg::Behavior* b = m.behavior(m.as_behavior(entry))) {
+        const pg::Prototype* named = m.prototype(b->callback.prototype);
+        const Declared* d = named ? prototype(own::guid(named->guid)) : nullptr;
+        const auto* declared = d ? &own::Access::declared(*d->prototype) : nullptr;
+        own::Access::bind(static_cast<CKBehavior&>(o), function_of(b->function),
+                          declared ? declared->callback : nullptr, declared ? declared->callback_mask : 0,
+                          declared ? declared->callback_arg : nullptr);
+    } else if (const pg::OperationId id = m.as_operation(entry); m.operation(id)) {
+        // 0: nobody but the class bound it.
+        const state::OperationState* s = vm_.store.operation(id);
+        if (s && s->function != 0) {
+            const CK_PARAMETEROPERATION function = operation_of(s->function);
+            own::Access::bind(static_cast<CKParameterOperation&>(o), function ? function : run_registered,
+                              s->swapped);
+        }
+    }
+}
+
+// What the object says against its entry. Empty when they agree.
+std::string Context::differs(pg::Ref entry, CKObject& o) const {
     const pg::Module& m = vm_.module;
     const std::optional<Common> c = common_of(m, entry);
     if (!c)
         return "its entry is gone";
-    if (h.GetClassID() != class_of(m, entry))
-        return "class " + std::to_string(h.GetClassID());
-    if (h.m_ID != c->object_id)
-        return "m_ID " + std::to_string(h.m_ID);
-    if (h.m_Context != this)
-        return "m_Context";
-    if (h.m_ObjectFlags != handle_flags(c->object_flags))
-        return "m_ObjectFlags " + std::to_string(h.m_ObjectFlags);
-    if (!same_name(h.m_Name, *c->name))
-        return "m_Name";
-    const auto type_of = [this](pg::Guid t) {
-        return parameters_->GetParameterTypeDescription(CKGUID(t.d1, t.d2));
-    };
-    if (const pg::ParamIn* p = m.param_in(m.as_param_in(entry))) {
-        auto& in = static_cast<ParamInHandle&>(h);
-        if (in.owner() != existing(p->owner))
-            return "m_Owner";
-        if (in.type() != type_of(p->type))
-            return "m_ParamType";
-        if (in.source() != existing(p->source))
-            return p->is_shared() ? "m_InShared" : "m_OutSource";
-    } else if (const pg::Param* q = m.param(m.as_param(entry))) {
-        CKObject* owner = q->cls == pg::ParamClass::Out ? static_cast<ParamOutHandle&>(h).owner()
-                                                         : static_cast<ParamLocalHandle&>(h).owner();
-        CKParameterTypeDesc* type = q->cls == pg::ParamClass::Out ? static_cast<ParamOutHandle&>(h).type()
-                                                                   : static_cast<ParamLocalHandle&>(h).type();
-        if (owner != existing(q->owner))
-            return "m_Owner";
-        if (type != type_of(q->type))
-            return "m_ParamType";
-    } else if (const pg::Operation* o = m.operation(m.as_operation(entry))) {
-        auto& op = static_cast<OperationHandle&>(h);
-        const pg::Param* out = m.param(o->out);
-        const CKObject* want_out = out && out->cls == pg::ParamClass::Out ? existing(o->out) : nullptr;
-        if (op.in1() != existing(o->in1) || op.in2() != existing(o->in2) || op.out() != want_out)
-            return "m_In1, m_In2 or m_Out";
-        if (op.GetOwner() != existing(o->owner))
-            return "m_Owner";
-        if (op.guid() != CKGUID(o->operation.d1, o->operation.d2))
-            return "m_OperationGuid";
-    }
+    if (own::Access::entry(&o) != entry || own::Access::engine(*behaviors_).object(entry) != &o)
+        return "another entry";
+    if (o.GetClassID() != c->cid)
+        return "class " + std::to_string(o.GetClassID());
+    if (o.GetID() != c->object_id)
+        return "CK_ID in the module " + std::to_string(c->object_id);
+    if (!same_name(o.GetName(), *c->name))
+        return "name";
+    const std::uint32_t program = pg::object_flags::program_mask(*m.kind(entry)) & ~pg::object_flags::NameShared;
+    if ((flags_of(o) & program) != (c->object_flags & program))
+        return "flags " + std::to_string(flags_of(o)) + ", in the module " + std::to_string(c->object_flags);
+    if (!own::Access::placed(own::Access::engine(*behaviors_).scripts.nodes, entry, o))
+        return "the place of its state";
+    const auto known = [this](pg::Guid t) { return own::guid(vm_.types.reported(t)); };
+    if (const pg::ParamIn* p = m.param_in(m.as_param_in(entry)))
+        return static_cast<CKParameterIn&>(o).GetGUID() == known(p->type) ? "" : "type";
+    if (const pg::Param* p = m.param(m.as_param(entry)))
+        return static_cast<CKParameter&>(o).GetGUID() == known(p->type) ? "" : "type";
     return {};
 }
 
-void Context::check_one(pg::Ref entry, CKObject& h, FieldCheck& r) {
+void Context::check_one(pg::Ref entry, CKObject& o, FieldCheck& r) const {
     ++r.checked;
-    const std::string d = differs(entry, h);
+    const std::string d = differs(entry, o);
     if (!d.empty() && r.differing++ == 0)
-        r.first = "CK_ID " + std::to_string(h.m_ID) + ": " + d;
+        r.first = "CK_ID " + std::to_string(o.GetID()) + ": " + d;
 }
 
 Context::FieldCheck Context::check_fields() {
@@ -838,16 +569,14 @@ Context::FieldCheck Context::check_fields() {
 Context::FieldCheck Context::check_fields(std::span<const pg::Ref> entries) {
     FieldCheck r;
     for (const pg::Ref e : entries)
-        if (CKObject* h = existing(e))
-            check_one(e, *h, r);
+        if (CKObject* o = own::Access::engine(*behaviors_).object(e))
+            check_one(e, *o, r);
     return r;
 }
 
-std::optional<pg::Ref> Context::entry_of(const CKObject& handle) const {
-    const auto row = vm_.objects.find(handle.m_ID);
-    if (row == vm_.objects.end() || row->second.handle.get() != static_cast<const void*>(&handle))
-        return std::nullopt;
-    return row->second.entry;
+std::optional<pg::Ref> Context::entry_of(CKObject& object) const {
+    const pg::Ref entry = own::Access::entry(&object);
+    return entry ? std::optional<pg::Ref>(entry) : std::nullopt;
 }
 
 // CKBehavior::ExecuteFunction (CKBehavior.cpp), from the point where the
@@ -858,10 +587,10 @@ std::optional<pg::Ref> Context::entry_of(const CKObject& handle) const {
 // does not verify).
 interp::KernelFn Context::kernel(CKBEHAVIORFCT function) {
     return [this, function](interp::BlockContext& block) -> std::int32_t {
-        CKBehavior* handle = behavior(block.block());
-        if (!handle || !function)
+        CKBehavior* self = behavior(block.block());
+        if (!self || !function)
             return CKBR_GENERICERROR;
-        m_BehaviorContext.Behavior = handle;
+        m_BehaviorContext.Behavior = self;
         // The frame time is the VM's (Interpreter::set_delta_time), never a
         // clock's: CKBehaviorManager::Execute writes the time manager's
         // delta before its pass, and blocks read it here.
@@ -871,8 +600,15 @@ interp::KernelFn Context::kernel(CKBEHAVIORFCT function) {
         state::TtTime& tt = vm_.store.world().tt_time();
         tt_time_->timing() = tt.timing;
         tt_time_->time() = tt.time;
+        const std::uint64_t edits = vm_.module.edits();
         const std::int32_t result = function(m_BehaviorContext);
         tt = {tt_time_->timing(), tt_time_->time()};
+        // What the block changed of the program goes to the interpreter's
+        // records, and a function it gave itself gets a kernel.
+        if (vm_.module.edits() != edits) {
+            vm_.store.sync(vm_.module);
+            register_functions();
+        }
         return result;
     };
 }
@@ -901,4 +637,54 @@ CK_CLASSID world_class_id(CKContext& context, CK_ID id) {
 // gives NULL only for an object that does not exist; here Context::object.
 CKObject* CKContext::GetObject(CK_ID ObjID) {
     return reck2::ck::context_of(*this).object(ObjID);
+}
+
+CKObject* CKContext::CreateObject(CK_CLASSID cid, CKSTRING Name, CK_OBJECTCREATION_OPTIONS Options, CK_CREATIONMODE*) {
+    return reck2::ck::context_of(*this).create(cid, Name, (Options & CK_OBJECTCREATION_DYNAMIC) != 0);
+}
+
+CKERROR CKContext::DestroyObject(CKObject* obj, CKDWORD Flags, CKDependencies*) {
+    return reck2::ck::context_of(*this).destroy(obj, !(Flags & CK_DESTROY_NONOTIFY));
+}
+
+// CKContext.cpp: an input or a local of a type the manager does not know is
+// not made; an output is, without a type.
+CKParameterIn* CKContext::CreateCKParameterIn(CKSTRING Name, CKParameterType type, CKBOOL Dynamic) {
+    if (!m_ParameterManager->GetParameterTypeDescription(type))
+        return nullptr;
+    auto* p = static_cast<CKParameterIn*>(reck2::ck::context_of(*this).create(CKCID_PARAMETERIN, Name, Dynamic));
+    p->SetType(type);
+    return p;
+}
+
+CKParameterOut* CKContext::CreateCKParameterOut(CKSTRING Name, CKParameterType type, CKBOOL Dynamic) {
+    auto* p = static_cast<CKParameterOut*>(reck2::ck::context_of(*this).create(CKCID_PARAMETEROUT, Name, Dynamic));
+    p->SetType(type);
+    return p;
+}
+
+CKParameterLocal* CKContext::CreateCKParameterLocal(CKSTRING Name, CKParameterType type, CKBOOL Dynamic) {
+    if (!m_ParameterManager->GetParameterTypeDescription(type))
+        return nullptr;
+    auto* p = static_cast<CKParameterLocal*>(reck2::ck::context_of(*this).create(CKCID_PARAMETERLOCAL, Name, Dynamic));
+    p->SetType(type);
+    return p;
+}
+
+CKParameterIn* CKContext::CreateCKParameterIn(CKSTRING Name, CKGUID guid, CKBOOL Dynamic) {
+    return CreateCKParameterIn(Name, m_ParameterManager->ParameterGuidToType(guid), Dynamic);
+}
+
+CKParameterOut* CKContext::CreateCKParameterOut(CKSTRING Name, CKGUID guid, CKBOOL Dynamic) {
+    return CreateCKParameterOut(Name, m_ParameterManager->ParameterGuidToType(guid), Dynamic);
+}
+
+CKBehaviorPrototype* CKGetPrototypeFromGuid(CKGUID guid) {
+    const reck2::ck::Declared* d = reck2::ck::Context::prototype(guid);
+    return d ? d->prototype.get() : nullptr;
+}
+
+CKObjectDeclaration* CKGetObjectDeclarationFromGuid(CKGUID guid) {
+    const reck2::ck::Declared* d = reck2::ck::Context::prototype(guid);
+    return d ? d->declaration.get() : nullptr;
 }

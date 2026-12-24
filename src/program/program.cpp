@@ -279,8 +279,28 @@ void Module::drop_scripts(std::uint32_t object) {
 // Structure versions.
 
 void Module::bump(BehaviorId root) {
-    if (Behavior* b = behavior_mut(root))
-        ++b->structure_version;
+    Behavior* b = behavior_mut(root);
+    if (!b)
+        return;
+    ++b->structure_version;
+    ++edits_;
+    if (is_edited_.size() <= root.index)
+        is_edited_.resize(slots_.size());
+    if (!is_edited_[root.index]) {
+        is_edited_[root.index] = true;
+        edited_.push_back(root.index);
+    }
+}
+
+std::vector<BehaviorId> Module::take_edited() {
+    std::vector<BehaviorId> roots;
+    for (const std::uint32_t number : edited_) {
+        is_edited_[number] = false;
+        if (const BehaviorId root = as_behavior(entry(number)))
+            roots.push_back(root);
+    }
+    edited_.clear();
+    return roots;
 }
 
 void Module::touch(BehaviorId id) {

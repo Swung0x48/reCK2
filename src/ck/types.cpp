@@ -75,6 +75,55 @@ struct ClassType {
     const char* name;
 };
 
+// CK2's classes and the render engine's, in class id order. A render
+// engine class registers its parameter type with the same macro in its
+// Register (Ballanced's RenderEngine, RCK*::Register; its name is its
+// GetClassName); the class ids, parents and GUIDs are the headers'
+// (CKDefines.h, CKEnums.h). All of the render engine's classes with a
+// parameter type are here (n1-handles.md H8, H9) except Keyed Animation
+// and Grid: they register the GUID of Animation and of 3D Entity, which
+// CKParameterManager::RegisterParameterType refuses before it takes a
+// slot, so they have no type and take no index.
+const ClassType Classes[] = {
+    {CKCID_OBJECT, CKPGUID_OBJECT, "Basic Object"},
+    {CKCID_STATE, CKPGUID_STATE, "State"},
+    {CKCID_BEHAVIOR, CKPGUID_BEHAVIOR, "Behavior"},
+    {CKCID_SCENE, CKPGUID_SCENE, "Scene"},
+    {CKCID_SCENEOBJECT, CKPGUID_SCENEOBJECT, "Scene Object"},
+    {CKCID_KINEMATICCHAIN, CKPGUID_KINEMATICCHAIN, "Kinematic Chain"},
+    {CKCID_OBJECTANIMATION, CKPGUID_OBJECTANIMATION, "ObjectAnimation"},
+    {CKCID_ANIMATION, CKPGUID_ANIMATION, "Animation"},
+    {CKCID_BEOBJECT, CKPGUID_BEOBJECT, "Behavioral Object"},
+    {CKCID_SYNCHRO, CKPGUID_SYNCHRO, "Synchronization Object"},
+    {CKCID_LEVEL, CKPGUID_LEVEL, "Level"},
+    {CKCID_PLACE, CKPGUID_PLACE, "Place"},
+    {CKCID_GROUP, CKPGUID_GROUP, "Group"},
+    {CKCID_SOUND, CKPGUID_SOUND, "Sound"},
+    {CKCID_WAVESOUND, CKPGUID_WAVESOUND, "Wave Sound"},
+    {CKCID_MIDISOUND, CKPGUID_MIDISOUND, "Midi Sound"},
+    {CKCID_2DENTITY, CKPGUID_2DENTITY, "2dEntity"},
+    {CKCID_SPRITE, CKPGUID_SPRITE, "Sprite"},
+    {CKCID_SPRITETEXT, CKPGUID_SPRITETEXT, "SpriteText"},
+    {CKCID_MATERIAL, CKPGUID_MATERIAL, "Material"},
+    {CKCID_TEXTURE, CKPGUID_TEXTURE, "Texture"},
+    {CKCID_MESH, CKPGUID_MESH, "Mesh"},
+    {CKCID_3DENTITY, CKPGUID_3DENTITY, "3D Entity"},
+    {CKCID_CAMERA, CKPGUID_CAMERA, "Camera"},
+    {CKCID_TARGETCAMERA, CKPGUID_TARGETCAMERA, "Target Camera"},
+    {CKCID_CURVEPOINT, CKPGUID_CURVEPOINT, "Curve Point"},
+    {CKCID_SPRITE3D, CKPGUID_SPRITE3D, "3D Sprite"},
+    {CKCID_LIGHT, CKPGUID_LIGHT, "Light"},
+    {CKCID_TARGETLIGHT, CKPGUID_TARGETLIGHT, "Target Light"},
+    {CKCID_CHARACTER, CKPGUID_CHARACTER, "Character"},
+    {CKCID_3DOBJECT, CKPGUID_OBJECT3D, "3D Object"},
+    {CKCID_BODYPART, CKPGUID_BODYPART, "BodyPart"},
+    {CKCID_CURVE, CKPGUID_CURVE, "Curve"},
+    {CKCID_RENDEROBJECT, CKPGUID_RENDEROBJECT, "Render Object"},
+    {CKCID_CRITICALSECTION, CKPGUID_CRITICALSECTION, "Critical Section"},
+    {CKCID_DATAARRAY, CKPGUID_DATAARRAY, "Array"},
+    {CKCID_PATCHMESH, CKPGUID_PATCHMESH, "Patch Mesh"},
+};
+
 // The object type of a class: CKInitializeParameterTypes' class loop. It is
 // derived from the type of the nearest ancestor class that has one, else from
 // nothing; an object parameter holds a CK_ID (Dword copier).
@@ -254,6 +303,13 @@ CK_PARAMETERSTRINGFUNCTION string_function(CKGUID type) {
     return nullptr;
 }
 
+CKGUID class_type_guid(CK_CLASSID cid) {
+    for (const ClassType& c : Classes)
+        if (c.cid == cid)
+            return c.guid;
+    return CKGUID();
+}
+
 void add_builtin_types(value::TypeRegistry& types) {
     const BuiltinType fixed[] = {
         {CKPGUID_NONE, "None", CKGUID(0, 0), 0, 0, CopyKind::SetValue, 0},
@@ -310,54 +366,6 @@ void add_builtin_types(value::TypeRegistry& types) {
         enumeration(CKPGUID_SCENERESETFLAGS, "Scene Reset Options"),
         flags(CKPGUID_RENDEROPTIONS, "Render Options"),
     };
-    // CK2's classes and the render engine's, in class id order. A render
-    // engine class registers its parameter type with the same macro in its
-    // Register (Ballanced's RenderEngine, RCK*::Register; its name is its
-    // GetClassName); the class ids, parents and GUIDs are the headers'
-    // (CKDefines.h, CKEnums.h). All of the render engine's classes with a
-    // parameter type are here (n1-handles.md H8, H9) except Keyed Animation
-    // and Grid: they register the GUID of Animation and of 3D Entity, which
-    // CKParameterManager::RegisterParameterType refuses before it takes a
-    // slot, so they have no type and take no index.
-    const ClassType classes[] = {
-        {CKCID_OBJECT, CKPGUID_OBJECT, "Basic Object"},
-        {CKCID_STATE, CKPGUID_STATE, "State"},
-        {CKCID_BEHAVIOR, CKPGUID_BEHAVIOR, "Behavior"},
-        {CKCID_SCENE, CKPGUID_SCENE, "Scene"},
-        {CKCID_SCENEOBJECT, CKPGUID_SCENEOBJECT, "Scene Object"},
-        {CKCID_KINEMATICCHAIN, CKPGUID_KINEMATICCHAIN, "Kinematic Chain"},
-        {CKCID_OBJECTANIMATION, CKPGUID_OBJECTANIMATION, "ObjectAnimation"},
-        {CKCID_ANIMATION, CKPGUID_ANIMATION, "Animation"},
-        {CKCID_BEOBJECT, CKPGUID_BEOBJECT, "Behavioral Object"},
-        {CKCID_SYNCHRO, CKPGUID_SYNCHRO, "Synchronization Object"},
-        {CKCID_LEVEL, CKPGUID_LEVEL, "Level"},
-        {CKCID_PLACE, CKPGUID_PLACE, "Place"},
-        {CKCID_GROUP, CKPGUID_GROUP, "Group"},
-        {CKCID_SOUND, CKPGUID_SOUND, "Sound"},
-        {CKCID_WAVESOUND, CKPGUID_WAVESOUND, "Wave Sound"},
-        {CKCID_MIDISOUND, CKPGUID_MIDISOUND, "Midi Sound"},
-        {CKCID_2DENTITY, CKPGUID_2DENTITY, "2dEntity"},
-        {CKCID_SPRITE, CKPGUID_SPRITE, "Sprite"},
-        {CKCID_SPRITETEXT, CKPGUID_SPRITETEXT, "SpriteText"},
-        {CKCID_MATERIAL, CKPGUID_MATERIAL, "Material"},
-        {CKCID_TEXTURE, CKPGUID_TEXTURE, "Texture"},
-        {CKCID_MESH, CKPGUID_MESH, "Mesh"},
-        {CKCID_3DENTITY, CKPGUID_3DENTITY, "3D Entity"},
-        {CKCID_CAMERA, CKPGUID_CAMERA, "Camera"},
-        {CKCID_TARGETCAMERA, CKPGUID_TARGETCAMERA, "Target Camera"},
-        {CKCID_CURVEPOINT, CKPGUID_CURVEPOINT, "Curve Point"},
-        {CKCID_SPRITE3D, CKPGUID_SPRITE3D, "3D Sprite"},
-        {CKCID_LIGHT, CKPGUID_LIGHT, "Light"},
-        {CKCID_TARGETLIGHT, CKPGUID_TARGETLIGHT, "Target Light"},
-        {CKCID_CHARACTER, CKPGUID_CHARACTER, "Character"},
-        {CKCID_3DOBJECT, CKPGUID_OBJECT3D, "3D Object"},
-        {CKCID_BODYPART, CKPGUID_BODYPART, "BodyPart"},
-        {CKCID_CURVE, CKPGUID_CURVE, "Curve"},
-        {CKCID_RENDEROBJECT, CKPGUID_RENDEROBJECT, "Render Object"},
-        {CKCID_CRITICALSECTION, CKPGUID_CRITICALSECTION, "Critical Section"},
-        {CKCID_DATAARRAY, CKPGUID_DATAARRAY, "Array"},
-        {CKCID_PATCHMESH, CKPGUID_PATCHMESH, "Patch Mesh"},
-    };
     const BuiltinType last[] = {
         enumeration(CKPGUID_CLASSID, "Registered Class"),
         enumeration(CKPGUID_PARAMETERTYPE, "Registered Parameter"),
@@ -377,8 +385,8 @@ void add_builtin_types(value::TypeRegistry& types) {
     for (const BuiltinType& t : fixed)
         add(t);
     const program::ClassHierarchy hierarchy;
-    for (const ClassType& c : classes)
-        add(class_type(c, classes, std::size(classes), hierarchy));
+    for (const ClassType& c : Classes)
+        add(class_type(c, Classes, std::size(Classes), hierarchy));
     for (const BuiltinType& t : last)
         add(t);
 }
@@ -391,6 +399,35 @@ namespace {
 
 const reck2::value::TypeRegistry& registry_of(CKContext* context) {
     return reck2::ck::context_of(*context).vm().types;
+}
+
+// The copiers of CKCallbackFunctions.cpp, by CopyKind; a custom one copies nothing, as no compiled block copies such a
+// value.
+void copy_by_set_value(CKParameter* dest, CKParameter* src) {
+    dest->SetValue(src->GetReadDataPtr(FALSE), src->GetDataSize());
+}
+void copy_bytes(CKParameter* dest, CKParameter* src, int size) {
+    if (size > 0)
+        std::memmove(dest->GetWriteDataPtr(), src->GetReadDataPtr(FALSE), static_cast<std::size_t>(size));
+}
+void copy_dword(CKParameter* dest, CKParameter* src) {
+    if (dest->GetDataSize() >= 4 && src->GetDataSize() >= 4)
+        copy_bytes(dest, src, 4);
+}
+void copy_memory(CKParameter* dest, CKParameter* src) {
+    copy_bytes(dest, src, dest->GetDataSize() < src->GetDataSize() ? dest->GetDataSize() : src->GetDataSize());
+}
+void copy_nothing(CKParameter*, CKParameter*) {}
+
+CK_PARAMETERCOPYFUNCTION copier(reck2::value::CopyKind kind) {
+    switch (kind) {
+    case reck2::value::CopyKind::SetValue: return copy_by_set_value;
+    case reck2::value::CopyKind::Dword: return copy_dword;
+    case reck2::value::CopyKind::Memcpy: return copy_memory;
+    case reck2::value::CopyKind::Nope:
+    case reck2::value::CopyKind::Custom: break;
+    }
+    return copy_nothing;
 }
 
 }  // namespace
@@ -427,6 +464,7 @@ CKParameterManager::CKParameterManager(CKContext* Context)
         d->dwFlags = t.flags;
         d->Cid = t.class_id;
         d->StringFunction = reck2::ck::string_function(d->Guid);
+        d->CopyFunction = copier(t.copy);
         m_RegisteredTypes.PushBack(d);
     }
 }
@@ -475,6 +513,28 @@ CKBOOL CKParameterManager::IsDerivedFrom(CKParameterType child, CKParameterType 
 
 CKBOOL CKParameterManager::IsDerivedFrom(CKGUID guid1, CKGUID parent) {
     return IsDerivedFrom(ParameterGuidToType(guid1), ParameterGuidToType(parent));
+}
+
+CKBOOL CKParameterManager::IsTypeCompatible(CKParameterType type1, CKParameterType type2) {
+    return IsDerivedFrom(type1, type2) || IsDerivedFrom(type2, type1);
+}
+
+CKGUID CKParameterManager::ParameterTypeToGuid(CKParameterType type) {
+    const CKParameterTypeDesc* d = GetParameterTypeDescription(type);
+    return d ? d->Guid : CKGUID();
+}
+
+// CKParameterManager.cpp ClassIDToGuid: the type its class was registered with; the zero GUID for a class without one.
+CKGUID CKParameterManager::ClassIDToGuid(CK_CLASSID cid) {
+    return reck2::ck::class_type_guid(cid);
+}
+
+CKParameterType CKParameterManager::ClassIDToType(CK_CLASSID cid) {
+    return ParameterGuidToType(ClassIDToGuid(cid));
+}
+
+CKSTRING CKParameterManager::OperationGuidToName(CKGUID guid) {
+    return reck2::ck::context_of(*m_Context).operation_name(guid);
 }
 
 CKOperationType CKParameterManager::RegisterOperationType(CKGUID OpCode, CKSTRING name) {

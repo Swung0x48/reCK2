@@ -93,7 +93,7 @@ std::vector<std::uint8_t> item_value(const Module& m, const Store& store, const 
     case ItemKind::BehaviorFlags:
         if (const BehaviorRecord* s = store.behavior(m.as_behavior(item.entry))) {
             store.look(s);
-            put_u32(v, s->flags);
+            put_u32(v, s->flags());
         }
         break;
     case ItemKind::InputIo:
@@ -105,11 +105,11 @@ std::vector<std::uint8_t> item_value(const Module& m, const Store& store, const 
     case ItemKind::OutputParam:
     case ItemKind::OperationOutput: {
         const program::ParamId p = m.as_param(item.entry);
-        const ParamState* s = store.param(p);
+        const own::ParamValue* s = store.param(p);
         if (!s)
             break;
-        put_u32(v, s->object_flags);
-        v.insert(v.end(), s->value.begin(), s->value.end());
+        put_u32(v, s->bits);
+        v.insert(v.end(), s->bytes().begin(), s->bytes().end());
         break;
     }
     case ItemKind::InputParam:
@@ -121,9 +121,10 @@ std::vector<std::uint8_t> item_value(const Module& m, const Store& store, const 
     case ItemKind::Link:
         if (const LinkRecord* s = store.link(m.as_link(item.entry))) {
             store.look(s);
-            put_i16(v, s->countdown);
-            put_u32(v, s->old_flags);
-            put_u32(v, s->object_flags);
+            const LinkState state = s->state();
+            put_i16(v, state.countdown);
+            put_u32(v, state.old_flags);
+            put_u32(v, state.object_flags);
         }
         break;
     case ItemKind::GraphBookkeeping: {

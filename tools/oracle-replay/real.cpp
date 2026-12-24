@@ -469,11 +469,11 @@ std::optional<std::int32_t> Replayer::call_real(interp::BlockContext& ctx, const
 // CKParameterOperation::Update) and in Reconstruct, never later; every
 // operation of a structure block is bound the same way when its entry first
 // appears (Values::bind, with the operation library's functions in the
-// registry in a build with the handle layer), and keeps that binding
+// registry in a build with the CK layer), and keeps that binding
 // through later structure blocks. An operation bound to a function
 // RealOperations lists keeps it, as does one bound to none (DoOperation then
 // copies In1's source, which the value module does; in a build without the
-// handle layer the registry has no operation function, so every operation is
+// CK layer the registry has no operation function, so every operation is
 // bound to none, and no real call evaluates one there). Any other is bound to
 // the playback operation function instead (play_operation): the library's
 // world and random operations. Operations met again with another GUID or

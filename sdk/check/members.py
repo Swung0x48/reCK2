@@ -6,7 +6,7 @@ Three questions, asked of the public part of the classes in sdk/ck:
   - has every member of the other implementation a row in the map, and every row a member?
   - does reCK2's header declare each one word for word, defaults and `virtual` included?
   - with --unit: a C++ file that names every one with its exact type. Compiled against a header folder it says that
-    the folder has them; linked, that they have bodies.
+    the folder has them; linked, that they have bodies (`extern` keeps the pointers in the object file).
 Exit status 0: yes to both.
 """
 import argparse
@@ -59,7 +59,7 @@ def named(name, declaration):
     if m["name"].startswith("~"):
         return f"static_assert(std::has_virtual_destructor_v<{name}>);"
     kind = "*" if m["what"] == "static " else f"{name}::*"
-    return f"const auto member_{{}} = static_cast<{m['type'].strip()} ({kind})({parameters})>(&{name}::{m['name']});"
+    return f"extern const auto member_{{}} = static_cast<{m['type'].strip()} ({kind})({parameters})>(&{name}::{m['name']});"
 
 
 UNIT_HEAD = """// Written by sdk/check/members.py from docs/spec/ck-api-map.tsv and the other implementation's headers.
@@ -98,7 +98,7 @@ def main():
     wrong += [f"no row in the map: {' '.join(m)}" for m in sorted(members - rows)]
     wrong += [f"a row without a member: {' '.join(r)}" for r in sorted(rows - members)]
     if a.unit:
-        a.unit.write_text(UNIT_HEAD + "\n".join(unit) + "\n", encoding="utf-8", newline="\n")
+        a.unit.write_text(UNIT_HEAD + "\n".join(unit) + "\n\nint main() {}\n", encoding="utf-8", newline="\n")
     print(f"members: {len(members)} in {len(classes)} classes, {len(rows)} rows, {len(wrong)} wrong", *wrong,
           sep="\n  ")
     return 1 if wrong else 0
