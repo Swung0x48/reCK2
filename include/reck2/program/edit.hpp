@@ -12,18 +12,15 @@
 // - parameter type compatibility (CKParameterManager::IsDerivedFrom and the
 //   type's class) for SetDirectSource, ShareSourceWith and AddDestination, and
 //   whether a type GUID is registered at all: the caller checks before calling;
-//   copy() cannot leave that to the caller: CKParameterOut::Copy re-adds the
-//   destinations with AddDestination(param, TRUE), which also drops the
-//   incompatible ones; copy() keeps them;
-// - behaviour callbacks (CKM_BEHAVIORATTACH / DETACH in SetOwner, deletion and
-//   copy): the interpreter calls them; a callback that refuses and makes CK
-//   roll back is not modelled here;
-// - state: parameter values (defaults from a prototype, the reset by SetType,
-//   the CK_ID a "myself" local holds) and the link and delayed-list state
-//   that AddSubBehaviorLink and RemoveSubBehaviorLink change. The state
-//   module has these edits with their state part (state/edits.hpp);
-// - scenes, names made unique, and the copy of an object's script list when
-//   the world copies the object: world operations.
+// - behaviour callbacks (CKM_BEHAVIORATTACH / DETACH in SetOwner and deletion),
+//   and one that refuses and makes CK roll back: the caller's;
+// - state: parameter values (the reset by SetType, the CK_ID a "myself" local
+//   holds) and the link and delayed-list state that AddSubBehaviorLink and
+//   RemoveSubBehaviorLink change (state/edits.hpp);
+// - scenes: world operations.
+//
+// Making a behaviour from its prototype, rebuilding an operation and copying
+// are the script classes' own (src/classes): they make objects.
 //
 // A successful edit raises the structure version of every root it touched
 // once (Module::touch); a refused edit changes nothing. A whole-word flag write
@@ -36,7 +33,6 @@
 #include <cstdint>
 #include <optional>
 #include <span>
-#include <string>
 #include <string_view>
 #include <vector>
 
@@ -53,32 +49,11 @@ enum class BehaviorType : std::uint8_t { Base, Script, Behavior };
 
 enum class IoDirection : std::uint8_t { In, Out };
 
-// The parts of a CKBehaviorPrototype the program reads (CKBehaviorPrototype,
-// CKBEHAVIORIO_DESC, CKPARAMETER_DESC). The world holds the prototypes.
-// An IO or parameter description may have a NULL name (DeclareLocalParameter
-// (NULL, ...) is common in the building blocks); the prototype's own name is
-// an XString and never NULL.
-struct IoDesc {
-    Name name;
-    std::uint32_t flags = 0;  // CKBEHAVIORIO_DESC::Flags: the direction bits
-};
-
-struct ParamDesc {
-    Name name;
-    Guid type;
-};
-
+// What init_fct_ptr_from_prototype reads of a CKBehaviorPrototype.
 struct PrototypeDesc {
-    std::string name;
     std::uint32_t behavior_flags = 0;  // GetBehaviorFlags
-    std::uint32_t apply_to = ClassIdBeObject;  // GetApplyToClassID
-    bool has_function = false;  // GetFunction() != NULL
-    bool has_callback = false;  // m_CallbackFctPtr != NULL
-    std::vector<IoDesc> inputs;
-    std::vector<IoDesc> outputs;
-    std::vector<ParamDesc> input_params;
-    std::vector<ParamDesc> output_params;
-    std::vector<ParamDesc> local_params;
+    bool has_function = false;         // GetFunction() != NULL
+    bool has_callback = false;         // m_CallbackFctPtr != NULL
 };
 
 // A batch: every root touched between construction and destruction gets one
@@ -117,24 +92,16 @@ void list_sub_behavior(Module& m, BehaviorId graph, BehaviorId child);
 BehaviorId remove_sub_behavior(Module& m, BehaviorId graph, std::size_t pos);
 BehaviorId remove_sub_behavior(Module& m, BehaviorId graph, BehaviorId child);
 
-// block.init: CKBehavior::InitFromPrototype and InitFromGuid. `import` is the
-// prototype's GUID with the version CK takes from the object declaration
-// (0x10000 when there is none). The new IOs and parameters are appended to
-// the block's lists in CK's creation order: inputs, outputs, input, output
-// and local parameters.
-bool init_from_prototype(Module& m, BehaviorId block, PrototypeId import, const PrototypeDesc& proto);
-
 // block.set_kind: CKBehavior::UseGraph, UseFunction.
 bool use_graph(Module& m, BehaviorId b);
 bool use_function(Module& m, BehaviorId b);
 
 // block.set_kernel: CKBehavior::SetFunction, SetCallbackFunction,
-// InitFctPtrFromPrototype, InitFctPtrFromGuid. Only a function block has
+// InitFctPtrFromPrototype. Only a function block has
 // these; on a graph CK does nothing and so do these (false).
 bool set_function(Module& m, BehaviorId block, Kernel function);
 bool set_callback_function(Module& m, BehaviorId block, Kernel callback);
 bool init_fct_ptr_from_prototype(Module& m, BehaviorId block, PrototypeId import, const PrototypeDesc& proto);
-bool init_fct_ptr_from_guid(Module& m, BehaviorId block, PrototypeId import, const PrototypeDesc& proto);
 
 // block.set_meta: CKBehavior::SetType, SetAsTargetable, SetCompatibleClassID,
 // SetVersion, SetPrototypeGuid.
@@ -164,7 +131,6 @@ bool modify_flags(Module& m, BehaviorId b, std::uint32_t add, std::uint32_t remo
 // set_owner: CKBehavior::SetOwner and SetSubBehaviorOwner. `object` is a
 // CK_ID; 0 or an undeclared object is no owner.
 bool set_owner(Module& m, BehaviorId b, std::uint32_t object);
-bool set_sub_behavior_owner(Module& m, BehaviorId b, std::uint32_t object);
 
 // Not in CK: the children in this order, whatever their priorities. False, and nothing changes, unless `order` is what
 // the graph has now, each once.
@@ -213,7 +179,6 @@ ParamInId create_input_param(Module& m, BehaviorId b, Guid type, NameView name);
 ParamInId insert_input_param(Module& m, BehaviorId b, std::ptrdiff_t pos, Guid type, NameView name);
 bool add_input_param(Module& m, BehaviorId b, ParamInId in);
 ParamId create_output_param(Module& m, BehaviorId b, Guid type, NameView name);
-ParamId insert_output_param(Module& m, BehaviorId b, std::ptrdiff_t pos, Guid type, NameView name);
 bool add_output_param(Module& m, BehaviorId b, ParamId out);
 ParamId create_local_param(Module& m, BehaviorId b, Guid type, NameView name);
 bool add_local_param(Module& m, BehaviorId b, ParamId local);
@@ -281,13 +246,6 @@ bool add_parameter_operation(Module& m, BehaviorId graph, OperationId op);
 OperationId remove_parameter_operation(Module& m, BehaviorId graph, std::size_t pos);
 OperationId remove_parameter_operation(Module& m, BehaviorId graph, OperationId op);
 
-// op.rebuild: CKParameterOperation::Reconstruct and Update. `name` is
-// CKParameterManager::OperationGuidToName of the operation GUID; Reconstruct's
-// own Name argument is unused in CK.
-bool reconstruct_operation(Module& m, OperationId op, Guid operation, Guid out_type, Guid in1_type,
-                           Guid in2_type, NameView name);
-bool update_operation(Module& m, OperationId op, NameView name);
-
 // The operation's three parameters, already made; each may be none.
 bool set_operation_params(Module& m, OperationId op, ParamInId in1, ParamInId in2, ParamId out);
 
@@ -306,14 +264,13 @@ bool set_object_id(Module& m, Ref ref, std::uint32_t object_id);
 bool attach_script(Module& m, std::uint32_t object, BehaviorId script);
 BehaviorId detach_script(Module& m, std::uint32_t object, std::size_t pos);
 BehaviorId detach_script(Module& m, std::uint32_t object, BehaviorId script);
-bool detach_all_scripts(Module& m, std::uint32_t object);
 
 // destroy: what CKContext::DestroyObjects does to the program.
 //
-// dependencies() gives the entries CK destroys (or copies) with `roots`: the
+// dependencies() gives the entries CK destroys with `roots`: the
 // closure of PrepareDependencies, in the order CK first reaches them. CK then
 // processes the set in the iteration order of its CK_ID hash map, which only
-// the world can reproduce; destroy() and copy() take the set in that order.
+// the world can reproduce; destroy() takes the set in that order.
 std::vector<Ref> dependencies(const Module& m, std::span<const Ref> roots);
 
 // Destroys `entries`, in this order: CKObjectManager::DeleteObjects marks them
@@ -324,21 +281,5 @@ std::vector<Ref> dependencies(const Module& m, std::span<const Ref> roots);
 // name a destroyed entry hold a stale handle, where CK holds a dangling
 // pointer or CK_ID.
 void destroy(Module& m, std::span<const Ref> entries, bool notify);
-
-// copy: CKDependenciesContext::Copy for program entries. `items` are the
-// entries to copy with the CK_ID of each copy, in the order of CK's hash map.
-// References to copied entries are remapped to the copies; references to
-// anything else stay, as CK's Remap leaves objects outside the set alone.
-// `objects` maps world objects copied in the same operation (old CK_ID, new
-// CK_ID) for the behaviours' owners. Returns the copies, in item order.
-struct CopyItem {
-    Ref source;
-    std::uint32_t object_id = 0;
-};
-struct ObjectRemap {
-    std::uint32_t from = 0;
-    std::uint32_t to = 0;
-};
-std::vector<Ref> copy(Module& m, std::span<const CopyItem> items, std::span<const ObjectRemap> objects);
 
 }  // namespace reck2::program

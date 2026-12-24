@@ -339,13 +339,4 @@ void Store::remove_delayed(program::BehaviorId graph, program::LinkId link) {
     }
 }
 
-void Store::reset_value(program::ParamId p, std::span<const std::uint8_t> bytes) {
-    set_value_raw(p, bytes);
-}
-
-void Store::write_myself(const Module& m, program::ParamId local) {
-    if (const program::Param* p = m.param(local))
-        put_myself_id(m, *p, value_mut(local));
-}
-
 }  // namespace reck2::state

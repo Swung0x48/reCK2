@@ -59,14 +59,6 @@ struct TypeDesc {
     std::uint32_t flags = 0;     // dwFlags (CK_PARAMETERTYPE_FLAGS)
 };
 
-// What CKParameter::SetType does to a parameter whose type changes
-// (TypeRegistry::retype).
-enum class Retype : std::uint8_t {
-    None,   // the new type is not registered, or is the old one: SetType returns, the type stays
-    Keep,   // the type changes and the value stays (the compatible path)
-    Reset,  // the type changes and the value becomes the new type's initial value
-};
-
 // CK_PARAMETEROPERATION: computes `out` from `in1` and `in2`. It reads its
 // inputs itself, through Values: CK's operation functions read
 // GetRealSource()->GetReadDataPtr(TRUE), so a chain of operations runs
@@ -111,16 +103,6 @@ public:
     // constructor): default_size zero bytes; empty for an unregistered type.
     // CreateDefaultFunction is not modelled. Fits state::ParamInit.
     state::InitialValue initial_value(program::Guid type) const;
-
-    // CKParameter::SetType from type `from` to type `to`, followed step by
-    // step (CKParameter.cpp): an unregistered `to`, or the same type, changes
-    // nothing; a registered `from` that is derived from `to` or the other way
-    // round (DerivationMask, both directions), and whose class is 0 or a
-    // child of `to`'s class (CKIsChildClassOf), keeps the value; anything
-    // else, an unregistered `from` included, resets it. CreateDefaultFunction
-    // and DeleteFunction are not modelled: every type counts as having
-    // neither, which is the condition of the compatible path.
-    Retype retype(program::Guid from, program::Guid to, const program::ClassHierarchy& classes) const;
 
     // CKParameterManager::RegisterOperationFunction, without the separate
     // RegisterOperationType step: registers (or replaces) the function for an

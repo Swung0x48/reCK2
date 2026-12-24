@@ -286,15 +286,6 @@ public:
     // out of the graph's delayed list m_Links: the first occurrence
     // (XArray::Remove). The link keeps CKBL_OLD_IN_DELAYED_LIST.
     void remove_delayed(program::BehaviorId graph, program::LinkId link);
-    // CKParameter::SetType's full rebuild: the value becomes `bytes` (the new
-    // type's default value).
-    void reset_value(program::ParamId p, std::span<const std::uint8_t> bytes);
-    // The end of CKParameterLocal::SetAsMyselfParameter(TRUE): the CK_ID of
-    // the owner behaviour's owner object goes into the first four bytes,
-    // little endian, when the value has at least four (0 when the owner is
-    // not a behaviour or its object is not declared: CKContext::GetObject
-    // gives NULL).
-    void write_myself(const program::Module& m, program::ParamId local);
 
     // The world area (world.hpp): covered by copy, == and restore.
     const World& world() const { return world_; }

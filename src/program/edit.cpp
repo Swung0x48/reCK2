@@ -361,52 +361,6 @@ BehaviorId remove_sub_behavior(Module& m, BehaviorId graph, BehaviorId child) {
     return remove_sub_behavior(m, graph, static_cast<std::size_t>(it - g->children.begin()));
 }
 
-bool init_from_prototype(Module& m, BehaviorId block, PrototypeId import, const PrototypeDesc& proto) {
-    if (!is_block(m.behavior(block)) || m.prototype(import) == nullptr)
-        return false;
-    Batch batch(m);
-    m.touch(block);
-    // The block, its IOs and its parameters are named with SetName(name, TRUE)
-    // (CKBehavior::InitFromPrototype): NAMESHARED set, or cleared for a NULL
-    // description name.
-    {
-        Behavior& b = *m.behavior_mut(block);
-        set_name(b.name, b.object_flags, proto.name, true);
-    }
-    init_fct_ptr_from_prototype(m, block, import, proto);
-    Behavior& b = *m.behavior_mut(block);
-    b.prototype = import;  // m_Guid, and m_Version from the object declaration
-    b.flags = (b.flags & ~behavior_flags::Script) | behavior_flags::BuildingBlock;  // SetType(BASE)
-    b.compatible_class = proto.apply_to;
-
-    // CreateInput(NULL), then the name and the direction bits of the
-    // description; likewise outputs.
-    const auto add_ios = [&](IoDirection dir, const std::vector<IoDesc>& descs) {
-        for (const IoDesc& d : descs) {
-            const IoId id = create_io(m, block, dir, std::nullopt);
-            Io& io = *m.io_mut(id);
-            set_name(io.name, io.object_flags, d.name, true);
-            io.object_flags = (d.flags | (io.object_flags & ~object_flags::IoTypeMask)) &
-                              object_flags::program_mask(Kind::Io);
-        }
-    };
-    add_ios(IoDirection::In, proto.inputs);
-    add_ios(IoDirection::Out, proto.outputs);
-    for (const ParamDesc& d : proto.input_params) {
-        ParamIn& p = *m.param_in_mut(create_input_param(m, block, d.type, std::nullopt));
-        set_name(p.name, p.object_flags, d.name, true);
-    }
-    for (const ParamDesc& d : proto.output_params) {
-        Param& p = *m.param_mut(create_output_param(m, block, d.type, std::nullopt));
-        set_name(p.name, p.object_flags, d.name, true);
-    }
-    for (const ParamDesc& d : proto.local_params) {
-        Param& p = *m.param_mut(create_local_param(m, block, d.type, std::nullopt));
-        set_name(p.name, p.object_flags, d.name, true);
-    }
-    return true;
-}
-
 bool use_graph(Module& m, BehaviorId id) {
     Behavior* b = m.behavior_mut(id);
     if (b == nullptr)
@@ -484,16 +438,6 @@ bool init_fct_ptr_from_prototype(Module& m, BehaviorId block, PrototypeId import
         use_function(m, block);
     }
     return true;
-}
-
-bool init_fct_ptr_from_guid(Module& m, BehaviorId block, PrototypeId import, const PrototypeDesc& proto) {
-    Behavior* b = m.behavior_mut(block);
-    const Prototype* p = m.prototype(import);
-    if (!is_block(b) || p == nullptr || p->guid == Guid{})
-        return false;
-    Batch batch(m);
-    b->prototype = import_for(m, p->guid, prototype_version(m, *b));  // m_Guid only
-    return init_fct_ptr_from_prototype(m, block, import, proto);
 }
 
 bool set_type(Module& m, BehaviorId id, BehaviorType type) {
@@ -664,14 +608,6 @@ bool set_owner(Module& m, BehaviorId id, std::uint32_t object) {
     Batch batch(m);
     m.touch(id);
     return set_owner_impl(m, id, object, 0);
-}
-
-bool set_sub_behavior_owner(Module& m, BehaviorId id, std::uint32_t object) {
-    if (m.behavior(id) == nullptr)
-        return false;
-    Batch batch(m);
-    m.touch(id);
-    return set_sub_owner_impl(m, id, m.object(object) != nullptr ? object : 0, 0);
 }
 
 bool set_child_order(Module& m, BehaviorId graph, std::span<const BehaviorId> order) {
@@ -905,15 +841,6 @@ ParamId create_output_param(Module& m, BehaviorId b, Guid type, NameView name) {
     const ParamId id = m.add_output_param(b, type, name);
     if (id)
         m.touch(b);
-    return id;
-}
-
-ParamId insert_output_param(Module& m, BehaviorId b, std::ptrdiff_t pos, Guid type, NameView name) {
-    if (m.behavior(b) == nullptr)
-        return {};
-    const ParamId id = m.new_param(ParamClass::Out, type, name);
-    m.param_mut(id)->owner = b;
-    export_output_param_at(m, b, pos, id);
     return id;
 }
 
@@ -1285,77 +1212,6 @@ OperationId remove_parameter_operation(Module& m, BehaviorId graph, OperationId 
     return op;
 }
 
-bool reconstruct_operation(Module& m, OperationId id, Guid operation, Guid out_type, Guid in1_type,
-                           Guid in2_type, NameView name) {
-    if (m.operation(id) == nullptr)
-        return false;
-    Batch batch(m);
-    const bool dynamic =
-        (m.operation(id)->object_flags & object_flags::Dynamic) == object_flags::Dynamic;
-    const auto mark = [dynamic](std::uint32_t& flags) {
-        if (dynamic)
-            flags |= object_flags::Dynamic;
-    };
-    m.operation_mut(id)->operation = operation;
-    // Existing parameters are retyped; missing ones are created unnamed.
-    if (m.param_in(m.operation(id)->in1) != nullptr) {
-        set_param_in_type(m, m.operation(id)->in1, in1_type, false, std::nullopt);
-    } else {
-        const ParamInId in1 = m.new_param_in(in1_type, std::nullopt);
-        mark(m.param_in_mut(in1)->object_flags);
-        m.operation_mut(id)->in1 = in1;
-    }
-    if (m.param_in(m.operation(id)->in2) != nullptr) {
-        set_param_in_type(m, m.operation(id)->in2, in2_type, false, std::nullopt);
-    } else {
-        const ParamInId in2 = m.new_param_in(in2_type, std::nullopt);
-        mark(m.param_in_mut(in2)->object_flags);
-        m.operation_mut(id)->in2 = in2;
-    }
-    if (m.param(m.operation(id)->out) != nullptr) {
-        set_param_type(m, m.operation(id)->out, out_type);
-    } else {
-        const ParamId out = m.new_param(ParamClass::Out, out_type, std::nullopt);
-        mark(m.param_mut(out)->object_flags);
-        m.operation_mut(id)->out = out;
-    }
-    return update_operation(m, id, name);
-}
-
-// CKParameterOperation::Update: the operation's name, and its three
-// parameters owned by it with the fixed names; the output flagged PARAMOP.
-// The function lookup is not a program field (S6).
-bool update_operation(Module& m, OperationId id, NameView name) {
-    Operation* op = m.operation_mut(id);
-    if (op == nullptr)
-        return false;
-    // Names are set with SetName(..., TRUE) (a NULL operation name, from an
-    // unknown code, clears NAMESHARED); a parameter that already has its
-    // fixed name is left alone.
-    const auto name_shared = [](Name& field, std::uint32_t& flags, NameView value) {
-        set_name(field, flags, value, true);
-    };
-    name_shared(op->name, op->object_flags, name);
-    if (ParamIn* in1 = m.param_in_mut(op->in1)) {
-        in1->owner = id;
-        if (in1->name != "Pin 0")
-            name_shared(in1->name, in1->object_flags, "Pin 0");
-    }
-    if (ParamIn* in2 = m.param_in_mut(op->in2)) {
-        in2->owner = id;
-        if (in2->name != "Pin 1")
-            name_shared(in2->name, in2->object_flags, "Pin 1");
-    }
-    if (Param* out = m.param_mut(op->out)) {
-        out->owner = id;
-        out->object_flags |= object_flags::ParamOutParamOp;
-        if (out->name != "Pout 0")
-            name_shared(out->name, out->object_flags, "Pout 0");
-    }
-    m.touch(op->owner);
-    return true;
-}
-
 bool set_operation_params(Module& m, OperationId id, ParamInId in1, ParamInId in2, ParamId out) {
     Operation* op = m.operation_mut(id);
     if (op == nullptr || (in1 && m.param_in(in1) == nullptr) || (in2 && m.param_in(in2) == nullptr) ||
@@ -1450,15 +1306,6 @@ BehaviorId detach_script(Module& m, std::uint32_t object, BehaviorId script) {
     if (it == list->end())
         return {};
     return detach_script(m, object, static_cast<std::size_t>(it - list->begin()));
-}
-
-bool detach_all_scripts(Module& m, std::uint32_t object) {
-    Batch batch(m);
-    while (m.scripts(object) != nullptr && !m.scripts(object)->empty()) {
-        if (!detach_script(m, object, std::size_t{0}))
-            return false;
-    }
-    return true;
 }
 
 namespace {
@@ -1724,208 +1571,6 @@ void destroy(Module& m, std::span<const Ref> entries, bool notify) {
         pre_delete(m, r, going);
     for (const Ref r : live)
         m.free_entry(r);
-}
-
-std::vector<Ref> copy(Module& m, std::span<const CopyItem> items, std::span<const ObjectRemap> objects) {
-    Batch batch(m);
-    std::vector<std::pair<Ref, Ref>> map;  // source -> copy, in item order
-
-    // CKObject::Copy keeps only these two bits of the source's object flags,
-    // then copies the name with the source's NAMESHARED bit
-    // (SetName(name, shared)); each class then copies its own mask.
-    constexpr std::uint32_t Shown =
-        object_flags::Visible | object_flags::HierarchicalHide | object_flags::NameShared;
-    const auto shown = [](std::uint32_t fresh, std::uint32_t src) { return (fresh & ~Shown) | (src & Shown); };
-
-    // Create every copy, in item order, from its source (Copy of each class).
-    std::vector<Ref> copies;
-    for (const CopyItem& item : items) {
-        Ref dst;
-        switch (m.kind(item.source).value_or(Kind::Prototype)) {
-        case Kind::Behavior: {
-            Behavior src = *m.behavior(m.as_behavior(item.source));
-            const BehaviorId id = m.new_behavior(src.name);
-            Behavior& b = *m.behavior_mut(id);
-            src.object_flags = shown(b.object_flags, src.object_flags);
-            src.structure_version = 0;
-            b = std::move(src);
-            dst = id;
-            break;
-        }
-        case Kind::Io: {
-            const Io src = *m.io(m.as_io(item.source));
-            const IoId id = m.new_io(src.name);
-            Io& io = *m.io_mut(id);
-            io.object_flags = (shown(io.object_flags, src.object_flags) & ~object_flags::IoMask) |
-                              (src.object_flags & object_flags::IoMask);
-            io.owner = src.owner;
-            dst = id;
-            break;
-        }
-        case Kind::Link: {
-            const Link src = *m.link(m.as_link(item.source));
-            const LinkId id = m.new_link();
-            Link& l = *m.link_mut(id);
-            l.name = src.name;
-            l.object_flags = shown(l.object_flags, src.object_flags);
-            l.initial_delay = src.initial_delay;
-            l.start = src.start;
-            l.end = src.end;
-            dst = id;
-            break;
-        }
-        case Kind::ParamIn: {
-            const ParamIn src = *m.param_in(m.as_param_in(item.source));
-            const ParamInId id = m.new_param_in(src.type, src.name);
-            ParamIn& p = *m.param_in_mut(id);
-            p.object_flags = (shown(p.object_flags, src.object_flags) & ~object_flags::ParamMask) |
-                             (src.object_flags & object_flags::ParamMask);
-            p.owner = src.owner;
-            p.source = src.source;
-            dst = id;
-            break;
-        }
-        case Kind::Param: {
-            const Param src = *m.param(m.as_param(item.source));
-            const ParamId id = m.new_param(src.cls, src.type, src.name);
-            Param& p = *m.param_mut(id);
-            p.object_flags = (shown(p.object_flags, src.object_flags) & ~object_flags::ParamMask) |
-                             (src.object_flags & object_flags::ParamMask);
-            p.owner = src.owner;
-            dst = id;
-            // CKParameterOut::Copy re-adds each destination with AddDestination,
-            // which drops "myself" locals and repeats (its type check is not
-            // modelled). The copy still carries the source's owner: no version.
-            for (const ParamId d : src.destinations)
-                add_destination_impl(m, id, d);
-            break;
-        }
-        case Kind::Operation: {
-            const Operation src = *m.operation(m.as_operation(item.source));
-            const OperationId id = m.new_operation(src.name);
-            Operation& op = *m.operation_mut(id);
-            const std::uint32_t flags = shown(op.object_flags, src.object_flags);
-            op = src;
-            op.object_flags = flags;
-            dst = id;
-            break;
-        }
-        case Kind::Prototype:
-            break;
-        }
-        if (dst) {
-            *object_id_field(m, dst) = item.object_id;
-            map.emplace_back(item.source, dst);
-        }
-        copies.push_back(dst);
-    }
-
-    // Lookups by entry number: the source each copy came from, and which
-    // entries are copies.
-    std::vector<Ref> source_at(m.entry_count());
-    std::vector<Ref> copy_at(m.entry_count());
-    std::vector<bool> is_copy(m.entry_count(), false);
-    for (const auto& [from, to] : map) {
-        source_at[from.index] = from;
-        copy_at[from.index] = to;
-        is_copy[to.index] = true;
-    }
-    const auto remap = [&source_at, &copy_at](Ref r) {
-        if (r && r.index < source_at.size() && source_at[r.index] == r)
-            return copy_at[r.index];
-        return r;
-    };
-    const auto remap_as = [&remap]<Kind K>(Id<K> id) {
-        const Ref r = remap(id);
-        return Id<K>{r.index, r.generation};
-    };
-    const auto remap_list = [&remap_as](auto& list) {
-        for (auto& x : list)
-            x = remap_as(x);
-    };
-
-    // Remap every copy, in item order (RemapDependencies of each class).
-    for (const auto& [from, to] : map) {
-        switch (*m.kind(to)) {
-        case Kind::Behavior: {
-            const BehaviorId id = m.as_behavior(to);
-            Behavior& b = *m.behavior_mut(id);
-            for (const ObjectRemap& o : objects) {
-                if (o.from == b.owner_object && b.owner_object != 0) {
-                    b.owner_object = o.to;
-                    break;
-                }
-            }
-            b.parent = remap_as(b.parent);
-            b.target = remap_as(b.target);
-            remap_list(b.inputs);
-            remap_list(b.outputs);
-            remap_list(b.input_params);
-            remap_list(b.output_params);
-            remap_list(b.local_params);
-            remap_list(b.children);
-            remap_list(b.links);
-            remap_list(b.operations);
-            // Every local in the list, copied or not, is given to the copy; one
-            // that is not a copy leaves its old root.
-            const std::vector<ParamId> locals = b.local_params;
-            for (const ParamId local : locals) {
-                if (m.param(local) == nullptr)
-                    continue;
-                if (!is_copy[local.index])
-                    touch_entry(m, local);
-                set_local_owner(m, local, id);
-            }
-            m.touch(id);
-            break;
-        }
-        case Kind::Io: {
-            Io& io = *m.io_mut(m.as_io(to));
-            io.owner = remap_as(io.owner);
-            break;
-        }
-        case Kind::Link: {
-            const LinkId id = m.as_link(to);
-            Link& l = *m.link_mut(id);
-            l.start = remap_as(l.start);
-            l.end = remap_as(l.end);
-            // The copy joins its start IO's list, in remap order; the start may
-            // be an IO outside the copied set.
-            if (Io* start = m.io_mut(l.start)) {
-                add_if_not_here(start->links, id);
-                m.touch(start->owner);
-            }
-            break;
-        }
-        case Kind::ParamIn: {
-            ParamIn& p = *m.param_in_mut(m.as_param_in(to));
-            p.owner = remap(p.owner);
-            p.source = remap(p.source);
-            break;
-        }
-        case Kind::Param: {
-            Param& p = *m.param_mut(m.as_param(to));
-            p.owner = remap(p.owner);
-            remap_list(p.destinations);
-            break;
-        }
-        case Kind::Operation: {
-            const OperationId id = m.as_operation(to);
-            Operation& op = *m.operation_mut(id);
-            op.in1 = remap_as(op.in1);
-            op.in2 = remap_as(op.in2);
-            op.out = remap_as(op.out);
-            op.owner = remap_as(op.owner);
-            const Name name = op.name;
-            update_operation(m, id, name);
-            break;
-        }
-        case Kind::Prototype:
-            break;
-        }
-        touch_entry(m, to);
-    }
-    return copies;
 }
 
 }  // namespace reck2::program
