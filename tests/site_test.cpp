@@ -144,8 +144,6 @@ public:
         : scene_(scene), sites_(sites), module_(module), state_(scene.node().memory.get()) {
         for (const reck2::own::Node* const n : scene.instance().records.behaviors)
             blocks_.push_back(reck2::own::object<CKBehavior>(scene.engine(), n->id));
-        constexpr std::uint32_t Root = 0;
-        native::at<native::Graph>(state_, sites.placement.graph(Root)).input = 1;
     }
     void frame() {
         scene_.context->m_BehaviorContext.DeltaTime = FrameTime;
@@ -162,8 +160,8 @@ private:
         blocks_[behavior]->Execute(FrameTime);
         return blocks_[behavior]->IsActive() != FALSE;
     }
-    bool left(std::uint32_t, std::uint32_t, std::uint64_t) override { return false; }
-    void never_ends(std::uint32_t) override {}
+    bool left(std::uint32_t, std::uint32_t, std::uint64_t, bool) override { return false; }
+    bool never_ends(std::uint32_t) override { return false; }
 
     const Scene& scene_;
     const reck2::blocks::Sites& sites_;

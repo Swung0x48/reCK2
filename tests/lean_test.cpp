@@ -54,6 +54,7 @@ using reck2::state::Store;
 namespace {
 
 namespace bf = behavior_flags;
+namespace native = reck2::lean::native;
 using Body = std::function<std::int32_t(BlockContext&)>;
 
 constexpr Guid ToyGuid{0x70790001, 0x00000001};
@@ -329,12 +330,12 @@ struct Places final : reck2::lean::Placement {
     std::uint32_t graph(std::uint32_t p) const override { return base + 32 * p; }
     std::uint32_t queue(std::uint32_t p) const override { return base + 1000 + 96 * p; }
     std::uint32_t port(std::uint32_t io) const override { return base + 2000 + 4 * io; }
-    std::uint32_t countdown(std::uint32_t link) const override { return base + 3000 + 2 * link; }
+    std::uint32_t countdown(std::uint32_t link) const override { return base + 3000 + 4 * link; }
     const reck2::lean::SiteShape* site(std::uint32_t) const override { return &shape; }
 };
 
-// A script to print: A, then a child graph with B, whose second output is a link with a delay to C.
-void script_to_print(World& w) {
+// A script to print: A, then a child graph with B, whose second output is a link with a delay of 1 to C. Gives that link.
+LinkId script_to_print(World& w) {
     const BehaviorId a = w.block(w.script, "A", 0, 1, poll);
     const BehaviorId sub = w.graph(w.script, "Sub");
     // Its second output every other time, and then it runs on by itself.
@@ -351,7 +352,7 @@ void script_to_print(World& w) {
     w.link(w.script, w.out(a), w.in(sub));
     w.link(sub, w.in(sub), w.in(b));
     w.link(sub, w.out(b), w.out(sub), 2);
-    w.link(sub, w.m.behavior(b)->outputs[1], w.in(c), 1);
+    return w.link(sub, w.m.behavior(b)->outputs[1], w.in(c), 1);
 }
 
 struct Printed {
@@ -380,17 +381,28 @@ struct Printed {
 };
 
 // Runs that printed code on the script's own block, in a world whose driver has packed it.
-class PrintedRun final : public reck2::lean::native::Host {
+class PrintedRun final : public native::Host {
 public:
-    PrintedRun(World& w, const reck2::lean::native::Module& module) : w_(w), module_(module) {
+    PrintedRun(World& w, const native::Module& module) : w_(w), module_(module) {
         w.lean->prepare();
         in_ = w.lean->instance(w.script);
         block_ = w.store.nodes().find(w.script)->memory;
-        for_graphs([this](std::uint32_t p, reck2::lean::native::Graph& g) {
-            for (const std::uint32_t io : body(p).inputs)
-                g.input |= *port(io) != 0;
-        });
     }
+
+    int ended = 0;  // how often the loop limit was hit
+    // Somebody writes the state of its graph while this behaviour runs.
+    static constexpr std::uint64_t Written = 0b11;
+    std::uint32_t written_in = reck2::lean::None;
+    struct Left {
+        std::uint32_t graph, child;
+        std::uint64_t opened;
+        bool again;
+        std::int32_t calls;
+        std::uint64_t active;
+
+        bool operator==(const Left&) const = default;
+    };
+    std::vector<Left> left_at;
 
     void frame() {
         w_.interp.begin_frame();
@@ -401,13 +413,10 @@ public:
 private:
     const reck2::lean::Compiled& script() const { return *in_->compiled; }
     const reck2::lean::Body& body(std::uint32_t p) const { return script().code.bodies[p]; }
-    std::uint32_t* port(std::uint32_t io) const {
-        return reinterpret_cast<std::uint32_t*>(block_.get() + script().code.layout.port(script().source, io));
-    }
     template <typename F>
     void for_graphs(F f) {
         for (std::uint32_t p = 0; p < script().code.bodies.size(); ++p)
-            f(p, reck2::lean::native::at<reck2::lean::native::Graph>(block_.get(), script().code.layout.graphs[p]));
+            f(p, native::at<native::Graph>(block_.get(), script().code.layout.graphs[p]));
     }
     void write(std::uint32_t behavior, bool active) const {
         std::uint32_t& flags = in_->records.behaviors[behavior]->record->flags;
@@ -419,32 +428,56 @@ private:
         write_graphs();
         const reck2::state::BehaviorRecord* const b = w_.store.behavior(in_->records.behaviors[behavior]->id);
         w_.interp.execute_block(*const_cast<reck2::state::BehaviorRecord*>(b), *w_.interp.function_of(*b));
+        if (behavior == written_in) {
+            native::at<native::Header>(block_.get(), native::HeaderAt).changed = 1;
+            for_graphs([](std::uint32_t, native::Graph& g) { g.active = Written; });
+        }
         return (b->flags() & bf::Active) != 0;
     }
-    bool left(std::uint32_t, std::uint32_t, std::uint64_t) override { return false; }
-    void never_ends(std::uint32_t) override {}
+    bool left(std::uint32_t graph, std::uint32_t child, std::uint64_t opened, bool again) override {
+        const reck2::lean::Layout& layout = script().code.layout;
+        left_at.push_back({graph, child, opened, again, native::at<native::Queue>(block_.get(), layout.queues[graph]).calls,
+                           native::at<native::Graph>(block_.get(), layout.graphs[graph]).active});
+        return false;
+    }
+    // What a body leaves there: the stack with its marks, and the tail (Executor::write_out, Op::Pop).
+    bool never_ends(std::uint32_t p) override {
+        ++ended;
+        write_graphs();
+        const auto& q = native::at<native::Queue>(block_.get(), script().code.layout.queues[p]);
+        reck2::own::Node& graph = *in_->records.behaviors[script().code.procedures[p].graph];
+        const auto push = [&](std::size_t child) {
+            reck2::own::Node& b = *in_->records.behaviors[body(p).children[child].behavior];
+            b.record->flags |= bf::Reserved0;
+            graph.stack.push_back(b.id);
+        };
+        graph.stack.clear();
+        for (std::size_t child = 64; child-- > 0;)
+            if (q.first >> child & 1)
+                push(child);
+        std::for_each(q.child, q.child + q.depth, push);
+        reck2::own::OwnHost host(w_.m, w_.store.nodes(), *w_.lean);
+        for (std::size_t n = 0; n < body(p).delays.size(); ++n)
+            if (q.late >> n & 1)
+                host.queue_link(graph, *in_->records.links[body(p).delays[n].link]);
+        host.walk_delayed(graph);
+        return host.any_delayed(graph) || std::ranges::any_of(body(p).children, [this](const reck2::lean::Body::Child& c) {
+                   return (in_->records.behaviors[c.behavior]->record->flags & (bf::Active | bf::WaitsForMessage)) != 0;
+               });
+    }
 
 public:
     // The masks of the graphs as the records have it.
     void write_graphs() {
-        for_graphs([this](std::uint32_t p, const reck2::lean::native::Graph& g) {
+        for_graphs([this](std::uint32_t p, const native::Graph& g) {
             for (std::size_t i = 0; i < body(p).children.size(); ++i)
                 write(body(p).children[i].behavior, g.active >> i & 1);
-            for (std::size_t i = 0; i < body(p).delays.size(); ++i) {
-                const std::uint32_t link = body(p).delays[i].link;
-                reck2::own::Countdown& down = *in_->records.links[link]->down;
-                down.waiting = g.delayed >> i & 1;
-                // It does not write the countdown of a link that waits one turn, which is over in the same Execute; the
-                // others leave 0. Either way the next turn is one.
-                if (script().source.links[link].delay == 1 && !down.waiting)
-                    down.left = 0;
-            }
         });
     }
 
 private:
     World& w_;
-    const reck2::lean::native::Module& module_;
+    const native::Module& module_;
     const reck2::lean::Instance<reck2::own::OwnHost>* in_ = nullptr;
     reck2::own::Block block_;
 };
@@ -1906,15 +1939,20 @@ int main(int argc, char** argv) {
                   World generic;
                   World body;
                   World printed;
+                  LinkId link;
                   for (World* w : {&reference, &generic, &body, &printed})
-                      script_to_print(*w);
+                      link = script_to_print(*w);
                   generic.lean.emplace(generic.m, generic.interp, generic.cache, reck2::lean::Options{.generic_only = true});
                   body.lean.emplace(body.m, body.interp, body.cache);
                   printed.lean.emplace(printed.m, printed.interp, printed.cache);
                   for (World* w : {&reference, &generic, &body, &printed})
                       w->start();
                   PrintedRun run(printed, *loaded.module);
+                  bool waited = false;
                   for (int f = 0; f < 12; ++f) {
+                      if (f == 5)  // somebody gives the link with a delay of 1 another turn
+                          for (World* w : {&reference, &generic, &body, &printed})
+                              w->store.nodes().find(link)->down->left = 2;
                       reference.frame(f);
                       generic.frame(f);
                       body.frame(f);
@@ -1922,9 +1960,57 @@ int main(int argc, char** argv) {
                       run.write_graphs();
                       for (const World* w : {&generic, &body, &printed})
                           RECK2_CHECK(t, same_results(reference, *w) && w->log == reference.log);
+                      waited |= printed.store.nodes().find(link)->down->waiting != 0;
                   }
+                  RECK2_CHECK(t, waited);
                   RECK2_CHECK(t, generic.lean->generic().executes() > 0 && body.lean->generic().executes() == 0 &&
                                      printed.lean->executes() == 0);
+              });
+
+    suite.run("printed code at the loop limit: the child that was next does not run and is left on the stack, and interpreted "
+              "code goes on from there",
+              [&shelf](reck2::test::Suite& t) {
+                  const reck2::lean::LoadedModule loaded = shelf.load();
+                  RECK2_CHECK(t, loaded.module);
+                  if (!loaded.module)
+                      return;
+                  World reference;
+                  World printed;
+                  for (World* w : {&reference, &printed}) {
+                      script_to_print(*w);
+                      w->interp.set_max_iterations(0);  // one child in an Execute
+                  }
+                  printed.lean.emplace(printed.m, printed.interp, printed.cache);
+                  for (World* w : {&reference, &printed})
+                      w->start();
+                  PrintedRun run(printed, *loaded.module);
+                  RECK2_CHECK(t, reference.frame(0) == block_result::InfiniteLoop);
+                  run.frame();
+                  RECK2_CHECK(t, run.ended == 1 && printed.log == std::vector<std::string>{"A"});
+                  RECK2_CHECK(t, same_results(reference, printed) && printed.log == reference.log);
+                  for (int f = 1; f < 6; ++f) {
+                      RECK2_CHECK(t, reference.frame(f) == printed.frame(f));
+                      RECK2_CHECK(t, same_results(reference, printed) && printed.log == reference.log);
+                  }
+                  RECK2_CHECK(t, printed.log.size() > 3);
+              });
+
+    suite.run("printed code that cannot go on leaves every graph around the child, and what was written meanwhile stays",
+              [&shelf](reck2::test::Suite& t) {
+                  const reck2::lean::LoadedModule loaded = shelf.load();
+                  RECK2_CHECK(t, loaded.module);
+                  if (!loaded.module)
+                      return;
+                  World w;
+                  script_to_print(w);
+                  w.lean.emplace(w.m, w.interp, w.cache);
+                  w.start();
+                  PrintedRun run(w, *loaded.module);
+                  run.written_in = 3;  // B, the first child of the child graph, which is the second one of the script
+                  run.frame();
+                  const std::vector<PrintedRun::Left> expected = {{1, 0, 0, true, 0, PrintedRun::Written},
+                                                                  {0, 1, 0, false, 1, PrintedRun::Written}};
+                  RECK2_CHECK(t, run.left_at == expected);
               });
 
     suite.run("of the modules of a name the one is loaded whose manifest has every byte as wanted; of the others is said what differs",
@@ -1974,6 +2060,15 @@ int main(int argc, char** argv) {
                   as_expected(t, toy.text("site"), "printed_site.cpp");
                   const std::vector<std::uint32_t> key = key_of(toy.script, toy.places);
                   RECK2_CHECK(t, key == key_of(toy.script, toy.places));
+                  // A function no prototype gives has a number that is each process's own.
+                  std::uint32_t& number = std::ranges::find_if(toy.script.source.behaviors, [](const auto& b) {
+                                              return b.function.host != 0;
+                                          })->function.host;
+                  number += 1;
+                  RECK2_CHECK(t, key == key_of(toy.script, toy.places));
+                  number = 0;
+                  RECK2_CHECK(t, key != key_of(toy.script, toy.places));
+                  number = 1;
                   toy.places.base = 8;
                   RECK2_CHECK(t, key != key_of(toy.script, toy.places));
               });

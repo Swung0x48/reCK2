@@ -111,10 +111,6 @@ void PrintedScript::read_masks() {
             graph.active |= std::uint64_t{(flags(body.children[i].behavior) & bf::Active) != 0} << i;
             graph.waiting |= std::uint64_t{(flags(body.children[i].behavior) & bf::WaitsForMessage) != 0} << i;
         }
-        for (std::size_t i = 0; i < body.delays.size(); ++i)
-            graph.delayed |= std::uint64_t{script_.records.links[body.delays[i].link]->down->waiting != 0} << i;
-        for (const std::uint32_t io : body.inputs)
-            graph.input |= *script_.records.ios[io]->word != 0;
     }
 }
 
@@ -126,14 +122,6 @@ void PrintedScript::write_masks() const {
         for (std::size_t i = 0; i < body.children.size(); ++i) {
             std::uint32_t& flags = script_.records.behaviors[body.children[i].behavior]->record->flags;
             flags = graph.active >> i & 1 ? flags | bf::Active : flags & ~bf::Active;
-        }
-        for (std::size_t i = 0; i < body.delays.size(); ++i) {
-            const std::uint32_t link = body.delays[i].link;
-            own::Countdown& down = *script_.records.links[link]->down;
-            down.waiting = graph.delayed >> i & 1;
-            // Printed code opens a link that waits one turn without a look at its countdown, which bodies leave at 0.
-            if (code.source.links[link].delay == 1 && !down.waiting)
-                down.left = 0;
         }
     }
 }
@@ -155,11 +143,11 @@ void PrintedScript::disturbed() {
     trap("somebody else wrote its state or edited it while it ran");
 }
 
-bool PrintedScript::left(std::uint32_t, std::uint32_t, std::uint64_t) {
+bool PrintedScript::left(std::uint32_t, std::uint32_t, std::uint64_t, bool) {
     trap("it was to be left in the middle");
 }
 
-void PrintedScript::never_ends(std::uint32_t) {
+bool PrintedScript::never_ends(std::uint32_t) {
     trap("the limit on loops is reached");
 }
 

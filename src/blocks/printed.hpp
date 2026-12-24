@@ -45,12 +45,12 @@ private:
     // native::Host
     std::uint64_t kernel(std::uint32_t behavior, bool& again) override;
     bool call(std::uint32_t behavior) override;
-    bool left(std::uint32_t graph, std::uint32_t child, std::uint64_t opened) override;
-    void never_ends(std::uint32_t graph) override;
+    bool left(std::uint32_t graph, std::uint32_t child, std::uint64_t opened, bool again) override;
+    bool never_ends(std::uint32_t graph) override;
     void visited(std::uint32_t behavior) override;
 
-    // Which children are on and which links wait is in the records; printed code has it in masks of its own
-    // (native::Graph) while it runs. For the time of an ordinary call the records have it again.
+    // Which children are on is in the records; printed code has it in masks of its own (native::Graph) while it runs.
+    // For the time of an ordinary call the records have it again.
     void read_masks();
     void write_masks() const;
 

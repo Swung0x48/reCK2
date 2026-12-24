@@ -60,7 +60,7 @@ public:
     virtual std::uint32_t graph(std::uint32_t procedure) const = 0;    // a native::Graph
     virtual std::uint32_t queue(std::uint32_t procedure) const = 0;    // a native::Queue
     virtual std::uint32_t port(std::uint32_t io) const = 0;            // 32 bits
-    virtual std::uint32_t countdown(std::uint32_t link) const = 0;     // 16 bits
+    virtual std::uint32_t countdown(std::uint32_t link) const = 0;     // a native::Countdown
     // The shape of a block; null: it gets no site.
     virtual const SiteShape* site(std::uint32_t behavior) const = 0;
     // What the script itself calls them, for comments; empty: nobody knows. No part of the key: two scripts that share
