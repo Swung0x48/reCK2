@@ -21,7 +21,8 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-RECK2 = Path(__file__).resolve().parents[2] / "include"
+RECK2 = Path(__file__).resolve().parents[2]
+OURS = [RECK2 / "include", RECK2 / "tools/ck-load"]  # what the player and the headers of the folder take from here
 ERROR = re.compile(r"^\s*(.+?)(?:\(\d+\)|:\d+:\d+): (?:fatal )?error\b")
 
 
@@ -34,13 +35,13 @@ def command(entry, old, new, compiler):
     line = entry["command"]
     if "cl.exe" in line.split(" ", 1)[0].lower():
         line = re.sub(r" (/Fo|/Fd)\S+| (/FS|/Zi|/O2|/Ob1|-c)(?= )", "", line)
-        line = line.replace(f"-I{old}", f"-I{new} -I{RECK2}")
+        line = line.replace(f"-I{old}", " ".join(f"-I{folder}" for folder in [new, *OURS]))
         return line.replace(" /nologo", " /nologo /Zs /w /showIncludes", 1), True
     args = shlex.split(line)
     if "-o" in args:
         at = args.index("-o")
         del args[at:at + 2]
-    args = [a for a in args if a != "-c"] + ["-fsyntax-only", "-w", "-I", str(RECK2)]
+    args = [a for a in args if a != "-c"] + ["-fsyntax-only", "-w", *(f"-I{folder}" for folder in OURS)]
     at = next(i for i, a in enumerate(args) if a.endswith(old))
     args[at] = args[at].replace(old, new)
     if compiler:
