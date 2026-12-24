@@ -2,9 +2,15 @@
 // into the scheduler's state it is not told of or that come from the wrong side. That whole games run as they should is
 // the player's gate.
 
+#include <algorithm>
+#include <memory>
+#include <string>
 #include <utility>
 
+#include "../src/classes/access.hpp"
 #include "CKAll.h"
+#include "reck2/blocks/sites.hpp"
+#include "reck2/lean/native_steps.hpp"
 #include "script_scene.hpp"
 #include "test.hpp"
 
@@ -13,6 +19,22 @@ using reck2::test::Scene;
 namespace {
 
 const CKGUID BinarySwitch(0xeb506901, 0x984afccc);
+
+// What stands in for the printed code of a script in which one block is on for good.
+struct ByHand {
+    static inline std::uint32_t graph = 0, output = 0;  // where its state and the block's output lie
+    static inline std::uint32_t behavior = 0;            // the block's number
+    static inline std::uint64_t bit = 0;                 // as a child
+    static bool run(const reck2::lean::native::Frame& f) {
+        namespace native = reck2::lean::native;
+        native::at<native::Header>(f.s, native::HeaderAt).at = behavior;
+        const bool again = f.host->call(behavior);
+        native::at<std::uint32_t>(f.s, output) = 0;
+        native::at<native::Graph>(f.s, graph).active = again ? bit : 0;
+        return again;
+    }
+    static inline const reck2::lean::native::Module module{{}, run, [] {}};
+};
 
 }  // namespace
 
@@ -153,6 +175,89 @@ int main() {
                       s.frame();
                       RECK2_CHECK(t, seen == 1);
                   }
+              });
+
+    suite.run("printed code runs an outermost Execute of a packed script at rest; else bodies do, and it is said why",
+              [](reck2::test::Suite& t) {
+                  using reck2::lean::Way;
+                  Scene s(false);
+                  CKBehavior* const a = s.block("a");
+                  s.link(s.script->GetInput(0), a->GetInput(0), 0);
+                  // A block that never runs, for a value the code would name.
+                  CKBehavior* const choice = s.make("Switch");
+                  choice->InitFromGuid(BinarySwitch);
+                  s.script->AddSubBehavior(choice);
+                  CKParameterLocal* const condition = s.script->CreateLocalParameter(const_cast<char*>("c"), CKPGUID_BOOL);
+                  choice->GetInputParameter(0)->SetDirectSource(condition);
+                  CKBehavior* const outer = s.make("Outer");  // another script, whose block executes the first
+                  outer->UseGraph();
+                  outer->SetType(CKBEHAVIORTYPE_SCRIPT);
+
+                  const reck2::program::BehaviorId id_of_a = reck2::own::Access::id(a);
+                  int asked = 0;
+                  std::uint32_t size = 0;  // of the condition, as the code would have it
+                  s.runner->use_printed([&](const auto& script, const reck2::blocks::Sites& sites, const std::string& name, bool counted) {
+                      RECK2_CHECK(t, !counted);
+                      if (name != "Script")
+                          return std::shared_ptr<const reck2::lean::native::Module>();
+                      ++asked;
+                      size = sites.placement.sites.empty() ? 0 : sites.placement.sites.begin()->second.in[0].place.size;
+                      ByHand::graph = sites.placement.graph(0);
+                      const auto& children = script.compiled->code.bodies[0].children;
+                      const auto is_a = [&](const auto& child) { return script.records.behaviors[child.behavior]->id == id_of_a; };
+                      const auto child = std::ranges::find_if(children, is_a);
+                      ByHand::behavior = child->behavior;
+                      ByHand::bit = std::uint64_t{1} << (child - children.begin());
+                      ByHand::output = sites.placement.port(script.compiled->source.behaviors[child->behavior].outputs[0]);
+                      return std::shared_ptr<const reck2::lean::native::Module>(std::shared_ptr<void>(), &ByHand::module);
+                  });
+                  s.during = [](CKBehavior*) { return CKBR_ACTIVATENEXTFRAME; };
+                  const auto ran = [&](Way way) { return s.runner->ran().at("Script")[static_cast<std::size_t>(way)]; };
+
+                  s.start();
+                  a->Activate(TRUE, FALSE);
+                  s.script->ActivateInput(0, FALSE);
+                  RECK2_CHECK(t, s.frame() == "a" && s.frame() == "a" && a->IsActive() && s.script->IsActive());
+                  RECK2_CHECK(t, asked == 1 && size == sizeof(CKBOOL) && ran(Way::Native) == 2);
+
+                  // Somebody writes between two frames: it looks again and goes on.
+                  a->Activate(TRUE, FALSE);
+                  RECK2_CHECK(t, s.frame() == "a" && ran(Way::Native) == 3);
+
+                  // Out of another script's block.
+                  const auto by_outer = [](const CKBehaviorContext& c) -> int {
+                      reck2::test::scenes.at(c.Context)->script->Execute(20.0f);
+                      return CKBR_ACTIVATENEXTFRAME;
+                  };
+                  CKBehavior* const calls = s.make("Calls");
+                  calls->SetFunction(by_outer);
+                  outer->AddSubBehavior(calls);
+                  s.runner->prepare();
+                  s.log.clear();
+                  outer->Activate(TRUE, FALSE);
+                  calls->Activate(TRUE, FALSE);
+                  outer->Execute(20.0f);
+                  RECK2_CHECK(t, s.log == "a" && ran(Way::Nested) == 1 && ran(Way::Native) == 3);
+                  outer->Activate(FALSE, FALSE);
+                  RECK2_CHECK(t, s.frame() == "a" && ran(Way::Native) == 4);
+
+                  // A value of another size: the code named the old one.
+                  const CKWORD half = TRUE;
+                  condition->SetValue(&half, sizeof half);
+                  s.script->Execute(20.0f);
+                  RECK2_CHECK(t, ran(Way::TakenOut) == 1);
+                  RECK2_CHECK(t, s.frame() == "a" && asked == 2 && size == sizeof half && ran(Way::Native) == 5);
+
+                  // An edit makes another instance.
+                  s.context->DestroyObject(choice);
+                  s.script->Execute(20.0f);
+                  RECK2_CHECK(t, ran(Way::NotPacked) == 1);
+                  RECK2_CHECK(t, s.frame() == "a" && asked == 3 && size == 0 && ran(Way::Native) == 6);
+
+                  // What no body starts from: an output that is on, and is taken in that frame.
+                  a->GetOutput(0)->Activate(TRUE);
+                  RECK2_CHECK(t, s.frame() == "a" && ran(Way::NotAtRest) == 1);
+                  RECK2_CHECK(t, s.frame() == "a");
               });
 
     return suite.finish();

@@ -5,7 +5,8 @@
 # <module>Static per building-block module.
 
 add_library(reck2_block_link STATIC ${CMAKE_CURRENT_LIST_DIR}/link.cpp ${CMAKE_CURRENT_LIST_DIR}/kernel.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/kernels.cpp ${CMAKE_CURRENT_LIST_DIR}/runner.cpp ${CMAKE_CURRENT_LIST_DIR}/sites.cpp)
+    ${CMAKE_CURRENT_LIST_DIR}/kernels.cpp ${CMAKE_CURRENT_LIST_DIR}/runner.cpp ${CMAKE_CURRENT_LIST_DIR}/sites.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/printed.cpp)
 target_link_libraries(reck2_block_link PUBLIC reck2 CK2Static VxMathStatic)
 
 # The engine's library of a building-block module, from the name of the module's directory.
@@ -241,7 +242,7 @@ function(reck2_module_kit root operations)
     string(REGEX MATCHALL "\"[^\"\n]+[.]cpp\", ([{][}]|[A-Za-z]+), [{]\"" rows "${rows}")
     # Every file that decides what a site does: what a module is compiled from, and this one, which cuts it out.
     set(read ${CMAKE_CURRENT_FUNCTION_LIST_FILE} ${operations} ${reck2}include/reck2/blocks/module.hpp
-        ${reck2}include/reck2/blocks/site_view.hpp)
+        ${reck2}include/reck2/blocks/site_view.hpp ${reck2}include/reck2/blocks/counted.hpp)
     set(libraries ParameterOperationsStatic)
     foreach(row IN LISTS rows)
         string(REGEX REPLACE "^\"([^\"]+)\".*" "\\1" source ${row})
@@ -348,7 +349,8 @@ function(reck2_module_kit root operations)
 "constexpr const char* EngineName = \"${hash}-${machine}-${object_format}\";
 constexpr const char* ModuleOptions = R\"reck2(${fixed} $<JOIN:${definitions}, > $<JOIN:$<FILTER:${options},EXCLUDE,[/\\\\].*[/\\\\]>, >)reck2\";
 ")
-    add_library(reck2_engine_table STATIC ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/engine_table.cpp)
+    add_library(reck2_engine_table STATIC ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/engine_table.cpp
+        ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/shelf.cpp)
     target_link_libraries(reck2_engine_table PUBLIC reck2_block_link)
     # Public: whether the table has the x87 rows is a definition's to say.
     target_include_directories(reck2_engine_table PUBLIC "${folders}")

@@ -140,6 +140,19 @@ void Executor<Host>::store_rest(const Instance<Host>& in, Linked& linked) {
     linked.rest.start = look(in, linked, linked.rest) ? Rest::Start::Body : Rest::Start::Generic;
 }
 
+template <typename Host>
+bool Executor<Host>::all_at_rest(Instance<Host>& in) {
+    ++generic_.looks;
+    bool all = true;
+    for (Linked& b : in.bodies) {
+        if (b.code.empty())
+            return false;
+        store_rest(in, b);
+        all = all && b.rest.start == Rest::Start::Body;
+    }
+    return all;
+}
+
 // The generic code of an outermost Execute has run this graph to its end. Its
 // child graphs too: it may have switched an input on after the child's own end.
 template <typename Host>
@@ -177,6 +190,8 @@ void Executor<Host>::write_out(Instance<Host>& in) {
         Frame<Host>& f = frames_[i];
         if (f.instance == &in) {
             in.since = Since::Ran;  // and goes on running
+            if (f.native)
+                in.native->disturbed();
             if (f.body)
                 write_out(f, late_end);
         }
@@ -219,6 +234,7 @@ void Executor<Host>::forget(Instance<Host>& in) {
     write_out(in);
     if (in.since == Since::Written)
         in.since = Since::Forgotten;
+    in.at_rest = false;
     for (Linked& b : in.bodies) {
         if (b.rest.start == Rest::Start::Body)
             b.rest.start = Rest::Start::Look;

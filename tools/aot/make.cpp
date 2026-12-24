@@ -4,6 +4,7 @@
 #include <format>
 #include <fstream>
 #include <stdexcept>
+#include <string_view>
 
 #include "reck2/blocks/engine_table.hpp"
 #include "reck2/lean/print_cpp.hpp"
@@ -14,9 +15,10 @@ namespace {
 
 namespace fs = std::filesystem;
 
-bool compile(const std::string& compiler, const lean::ModuleFiles& files) {
+// `more`: options beside those of the kit.
+bool compile(const std::string& compiler, std::string_view more, const lean::ModuleFiles& files) {
     const auto quoted = [](const fs::path& p) { return '"' + p.string() + '"'; };
-    std::string command = std::format("\"{}\" @\"{}\" {} ", compiler, RECK2_MODULE_KIT, quoted(files.source));
+    std::string command = std::format("\"{}\" @\"{}\" {} {} ", compiler, RECK2_MODULE_KIT, more, quoted(files.source));
 #if defined(_WIN32)
     const fs::path object = fs::path(files.binary).replace_extension(".obj");
     command += std::format("/Fe{} /Fo{} /link /NOIMPLIB /NOEXP", quoted(files.binary), quoted(object));
@@ -33,10 +35,6 @@ bool compile(const std::string& compiler, const lean::ModuleFiles& files) {
 
 }  // namespace
 
-lean::ModuleNeed need_of(const Instance& script, const blocks::Sites& sites, const std::string& host, const std::string& name) {
-    return {blocks::engine_name(), blocks::module_options(), host, lean::module_name(name), key_of(*script.compiled, sites.placement)};
-}
-
 lean::ModuleFiles make_module(const fs::path& out, const lean::ModuleNeed& need, const Instance& script, const blocks::Sites& sites,
                               const std::string& compiler) {
     const std::string text = print_cpp(need.script, *script.compiled, sites.placement);
@@ -48,7 +46,8 @@ lean::ModuleFiles make_module(const fs::path& out, const lean::ModuleNeed& need,
     fs::create_directories(files.source.parent_path());
     fs::remove(files.manifest);
     std::ofstream(files.source, std::ios::binary) << text;
-    if (!compile(compiler, files))
+    const std::string_view kit = blocks::module_options();
+    if (!compile(compiler, std::string_view(need.options).substr(kit.size()), files))
         throw std::runtime_error("the compiler refused " + files.source.string());
     std::ofstream(files.manifest, std::ios::binary) << manifest(need);
 

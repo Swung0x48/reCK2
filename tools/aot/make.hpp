@@ -6,17 +6,17 @@
 #include <filesystem>
 #include <string>
 
+#include "reck2/blocks/shelf.hpp"
 #include "reck2/blocks/sites.hpp"
 #include "reck2/lean/module.hpp"
 
 namespace reck2::aot {
 
-using Instance = lean::Instance<own::OwnHost>;
+using Instance = blocks::GraphRunner::Instance;
+using blocks::need_of;
 
-// What a module of `script` has to be for the engine that is running. `name`: the script's.
-lean::ModuleNeed need_of(const Instance& script, const blocks::Sites& sites, const std::string& host, const std::string& name);
-
-// Prints the script, compiles it with `compiler` and the arguments of this build's kit (reck2_module_kit), writes source,
+// Prints the script, compiles it with `compiler`, the arguments of this build's kit (reck2_module_kit) and what else
+// need.options has, which the printed text does not depend on, writes source,
 // binary and manifest into the folder of modules `out` and loads the module once, as an engine does. The compiler's own
 // words go where this program's do. Throws std::runtime_error with what went wrong.
 lean::ModuleFiles make_module(const std::filesystem::path& out, const lean::ModuleNeed& need, const Instance& script,

@@ -29,6 +29,13 @@
 // Without bodies (Options::generic_only) nothing is kept: the host need not say
 // either, and no instance is shared.
 //
+// Native code (NativeCode, executor.hpp) runs an instance the host has given
+// some, in prepare(), once the state lies in the script's block: only an
+// outermost Execute of an instance that is not shared and whose graphs are all
+// at rest. Any other Execute runs as without it. A message takes `at_rest` back
+// and nothing else asks. What the code goes by besides the graph is the host's
+// to watch: drop_native() when it no longer holds.
+//
 // The check mode, for tests: at the start of an Execute from outside and
 // before and after a call the instance is compared with a new reading of its
 // graph; at every start of a body its Rest, and after every call a body makes
@@ -82,6 +89,18 @@ struct Counts {
     std::int64_t link_ns = 0;     // making instances of it
 };
 
+// By what an Execute from outside ran: by native code, or why not.
+enum class Way : std::uint8_t {
+    Native,
+    Nested,     // inside another one
+    Shared,     // Instance::shared
+    NotPacked,  // made since the last prepare()
+    TakenOut,   // drop_native() since then
+    NoCode,     // the host has none
+    NotAtRest,  // something is left over that no body starts from
+};
+inline constexpr std::size_t Ways = 7;
+
 template <typename Host>
 class Driver {
 public:
@@ -97,7 +116,19 @@ public:
     Driver& operator=(const Driver&) = delete;
 
     std::int32_t execute(Behavior& graph);
-    void prepare();
+    // `packed(Instance&)` is called for each instance of a host that owns the state once that lies in its block, one
+    // without native code: the time to give it some.
+    template <typename F>
+    void prepare(const F& packed);
+    void prepare() {
+        prepare([](Instance<Host>&) {});
+    }
+    // The instance's native code no longer holds; prepare() asks for some again. Not while it runs: then it is told
+    // (NativeCode::disturbed).
+    void drop_native(Instance<Host>& instance);
+    // The native code of an instance, from inside its run.
+    void native_call(std::uint32_t behavior) { executor_.native_call(behavior); }
+    bool native_kernel(std::uint32_t behavior, KernelResult& result) { return executor_.native_kernel(behavior, result); }
 
     // What the host tells it; a record is one of its behaviours, ports and
     // links, by address.
@@ -129,6 +160,8 @@ public:
     const Calls& calls() const { return executor_.calls(); }
     std::uint64_t executes() const { return executor_.executes(); }  // graph Executes, those of sub-graphs too
     bool executing() const { return !executor_.frames().empty(); }
+    std::uint64_t natives() const { return executor_.natives(); }
+    Way way() const { return way_; }  // of the Execute from outside that ended last
     // The instance the graph has now, for reports; none: nullptr.
     const Instance<Host>* instance(Behavior& graph) const { return installed(graph); }
 
@@ -143,8 +176,11 @@ private:
         std::vector<std::size_t> roots;  // of its behaviours, by slot
         bool in_users = false;
         bool watching = false;
+        bool packed = false;
+        bool native_gone = false;  // since the last prepare()
     };
 
+    Way way_of(Made& made, bool nested);
     void check(const Instance<Host>& instance);
     Made* installed(Behavior& graph) const;
     bool is_installed(const Made& made) const;
@@ -182,6 +218,7 @@ private:
     std::vector<Id> to_make_;                            // for the next prepare()
     Counts counts_;
     std::uint64_t check_every_ = 0;
+    Way way_ = Way::NoCode;
 };
 
 template <typename Host>
@@ -200,15 +237,21 @@ std::int32_t Driver<Host>::execute(Behavior& graph) {
             disagree();
         check(*made);
     }
-    const bool generic = base != 0 || made->shared;
-    if (generic) {
-        executor_.forget(*made);
-        if (made->shared)
-            each_record(*made, [&](const void* record) { forget_users(record, made); });
+    const Way way = way_of(*made, base != 0);
+    if (way == Way::Native) {
+        executor_.run_native(*made, graph);
+    } else {
+        const bool generic = base != 0 || made->shared;
+        if (generic) {
+            executor_.forget(*made);
+            if (made->shared)
+                each_record(*made, [&](const void* record) { forget_users(record, made); });
+        }
+        executor_.start(*made, graph, generic);
+        while (!executor_.run(base))
+            go_on();
     }
-    executor_.start(*made, graph, generic);
-    while (!executor_.run(base))
-        go_on();
+    way_ = way;
     counts_.disagreements += executor_.take_wrong_rests();
     if (base == 0 && !out_.empty()) {
         for (const std::unique_ptr<Made>& out : out_)
@@ -216,6 +259,17 @@ std::int32_t Driver<Host>::execute(Behavior& graph) {
         out_.clear();
     }
     return executor_.result();
+}
+
+template <typename Host>
+Way Driver<Host>::way_of(Made& made, bool nested) {
+    if (nested)
+        return Way::Nested;
+    if (made.shared)
+        return Way::Shared;
+    if (!made.native)
+        return !made.packed ? Way::NotPacked : made.native_gone ? Way::TakenOut : Way::NoCode;
+    return executor_.native_ready(made) ? Way::Native : Way::NotAtRest;
 }
 
 // The top frame stopped: an edit during the call in progress made it the
@@ -393,7 +447,8 @@ bool Driver<Host>::called(const void* record) const {
 }
 
 template <typename Host>
-void Driver<Host>::prepare() {
+template <typename F>
+void Driver<Host>::prepare(const F& packed) {
     for (const Id id : std::exchange(to_make_, {})) {
         Behavior* const graph = host_.find(id);
         if (!graph || !host_.is_graph(*graph))
@@ -403,12 +458,27 @@ void Driver<Host>::prepare() {
             install(*graph, {});
         }
         if constexpr (OwnsState<Host>) {
-            if (executing())
+            if (executing()) {
                 to_make_.push_back(id);
-            else
-                host_.pack(*installed(*graph));
+                continue;
+            }
+            Made& made = *installed(*graph);
+            host_.pack(made);
+            made.packed = true;
+            made.native_gone = false;
+            if (!made.native)
+                packed(static_cast<Instance<Host>&>(made));
         }
     }
+}
+
+template <typename Host>
+void Driver<Host>::drop_native(Instance<Host>& instance) {
+    Made& made = static_cast<Made&>(instance);
+    executor_.forget(made);  // the bodies look where it left the graphs
+    made.native.reset();
+    made.native_gone = true;
+    to_make_.push_back(made.graph);
 }
 
 template <typename Host>

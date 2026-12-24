@@ -1,11 +1,12 @@
 // Makes a module of one script of the game (docs/spec/native-code.md section 4).
 //
-//   reck2_aot ROOT OUT HOST COMPILER SCRIPT FILE...
+//   reck2_aot [--counted] ROOT OUT HOST COMPILER SCRIPT FILE...
 //
 // ROOT: the game's folder. OUT: the folder of modules (lean/module.hpp), HOST: its second level, for whom the module is.
 // COMPILER: as the system finds it; its arguments come from this build's kit (reck2_module_kit), so it is one that takes
 // those: MSVC's on Windows, GCC or Clang elsewhere. SCRIPT: the script's name. FILE...: the composition (base.cmo), then
-// what the game loads into its level before the script is there, named from ROOT.
+// what the game loads into its level before the script is there, named from ROOT. --counted: a module of the same text that
+// says of every site and child graph that it runs, for a player that counts runs.
 //
 // The same script with another key (another level) is a module beside the first.
 
@@ -16,6 +17,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "../../src/classes/access.hpp"
@@ -116,8 +118,13 @@ CKBehavior& script_called(CKContext& context, const std::string& name) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    const bool counted = argc > 1 && std::string_view(argv[1]) == "--counted";
+    if (counted) {
+        --argc;
+        ++argv;
+    }
     if (argc < 7)
-        fail("usage: reck2_aot ROOT OUT HOST COMPILER SCRIPT FILE...");
+        fail("usage: reck2_aot [--counted] ROOT OUT HOST COMPILER SCRIPT FILE...");
     const fs::path root = fs::canonical(argv[1]);
     const std::string host = argv[3], compiler = argv[4], name = argv[5];
 
@@ -137,7 +144,7 @@ int main(int argc, char** argv) {
     const reck2::blocks::Sites sites = reck2::blocks::sites_of(*instance, engine);
     try {
         const reck2::lean::ModuleFiles files =
-            reck2::aot::make_module(argv[2], reck2::aot::need_of(*instance, sites, host, name), *instance, sites, compiler);
+            reck2::aot::make_module(argv[2], reck2::aot::need_of(*instance, sites, host, name, counted), *instance, sites, compiler);
         std::cout << std::format("{}: {} behaviours, {} of them sites, {} bytes\n", files.binary.string(),
                                  instance->compiled->source.behaviors.size(), sites.placement.sites.size(), fs::file_size(files.binary));
     } catch (const std::runtime_error& e) {

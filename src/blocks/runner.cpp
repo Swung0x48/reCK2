@@ -6,6 +6,7 @@
 
 #include "../classes/access.hpp"
 #include "VxTimeProfiler.h"
+#include "printed.hpp"
 
 // The stand-in world is built from headers without reCK2's patches, which have no profile.
 #if __has_include("CKScriptProfile.h")
@@ -67,7 +68,29 @@ void GraphRunner::prepare() {
     for (const program::BehaviorId root : m.take_edited())
         if (const program::Behavior* const b = m.behavior(root); b && b->flags & bf::Script)
             driver_.added(root);
-    driver_.prepare();
+    if (!printed_)
+        return driver_.prepare();
+    driver_.prepare([this](Instance& script) {
+        const auto start = std::chrono::steady_clock::now();
+        printed_->give(script);
+        made(std::chrono::steady_clock::now() - start);
+    });
+}
+
+void GraphRunner::use_printed(FindPrinted find) {
+    printed_ = std::make_unique<Printed>(*this, ck_, engine_, std::move(find));
+}
+
+GraphRunner::Ran* GraphRunner::ran_of(program::BehaviorId script) {
+    if (script.index >= ran_of_.size())
+        ran_of_.resize(script.index + 1);
+    RanOf& of = ran_of_[script.index];
+    if (of.generation != script.generation) {
+        const program::Behavior* const b = engine_.scripts.module.behavior(script);
+        CKBehavior* const o = object(script);
+        of = {script.generation, b && b->flags & bf::Script && o && o->GetName() ? &ran_[o->GetName()] : nullptr};
+    }
+    return of.ran;
 }
 
 std::int32_t GraphRunner::run(program::BehaviorId behavior, float) {
@@ -78,7 +101,10 @@ std::int32_t GraphRunner::run(program::BehaviorId behavior, float) {
         ++ck_.m_Stats.BuildingBlockExecuted;
         return execute(target(*node));
     }
+    Ran* const ran = printed_ ? ran_of(behavior) : nullptr;
     const std::int32_t result = driver_.execute(*node);
+    if (ran)
+        ++(*ran)[static_cast<std::size_t>(driver_.way())];
     if (!(node->record->flags & bf::Active))
         if (const program::Behavior* const b = engine_.scripts.module.behavior(behavior); b && b->flags & bf::Script)
             sleep_in_scene(ck_, object(behavior));
@@ -218,8 +244,10 @@ public:
         ran(object(graph.id));
         return true;
     }
+    void visited(CKBehavior* behavior) override { ran(behavior); }
 
 private:
+    bool counted() const override { return true; }
     void ran(CKBehavior* b) {
         if (b)
             profile_.Ran(b);
