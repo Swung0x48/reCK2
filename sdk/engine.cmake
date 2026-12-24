@@ -48,7 +48,8 @@ function(reck2_join_engine)
         include(${RECK2_ROOT}/src/blocks/CMakeLists.txt)
         reck2_add_block_kernels(${CMAKE_SOURCE_DIR}/submodule/Ballanced/Source/BuildingBlocks
             ${RECK2_ROOT}/src/blocks/sources.txt IN_TABLE)
-        target_link_libraries(BallanceMMOSimTool PRIVATE reck2_block_kernels)
+        # The table without what it is compiled with: those are the building blocks' folders and definitions.
+        target_link_libraries(BallanceMMOSimTool PRIVATE reck2_block_kernels $<LINK_ONLY:reck2_engine_table>)
         include(${RECK2_ROOT}/tools/ck-graphs/own.cmake)
         include(${RECK2_ROOT}/tools/aot/CMakeLists.txt)
     endif()
