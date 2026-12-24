@@ -1,0 +1,35 @@
+#pragma once
+
+// Who runs scripts for the classes (sdk/ck, src/classes/frame.cpp). The classes keep the rules of a frame: which scripts
+// run, when and in what order. What a script does is the runner's: a world with compiled code installs the driver
+// (lean/driver.hpp), the trace replay its records.
+//
+// It is installed in the engine (engine.hpp) before the first frame, belongs to whoever installs it, and outlives every
+// frame and call.
+
+#include "reck2/program/ids.hpp"
+
+namespace reck2::own {
+
+class ScriptRunner {
+public:
+    // Once in a script phase, after its activation pass and before its first script. No script runs, and the program is
+    // as the phase will find it: the time to compile what is new or changed and to pack its state.
+    virtual void prepare() = 0;
+
+    // Runs `behavior`, a script or whatever a block executes by itself, for one time step of `delta` milliseconds. What
+    // it gives back is CKBehavior::Execute's; whether the behaviour stays active is Active in its record. The limit of
+    // iterations is CKBehaviorManager::GetBehaviorMaxIteration. What CK sets for every block it calls,
+    // CKBehaviorContext::Behavior and CKBehaviorManager::m_CurrentBehavior, is the runner's to set.
+    virtual int run(program::BehaviorId behavior, float delta) = 0;
+
+    // A member of the classes is about to write the scheduler's state of `behavior`: whether it is active or waits for a
+    // message, its ports, the countdowns of its links. A runner that keeps some of it elsewhere writes it back now and
+    // reads it again later. Not told: a port's own Activate and a link's SetActivationDelay, which only store a word.
+    virtual void touched(program::BehaviorId behavior) = 0;
+
+protected:
+    ~ScriptRunner() = default;
+};
+
+}  // namespace reck2::own

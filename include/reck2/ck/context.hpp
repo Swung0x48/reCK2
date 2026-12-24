@@ -127,6 +127,13 @@ public:
     // a CK_ID the object table gives an entry and for one known absent; its
     // handle when known; fatal when unknown, unless the world area is empty.
     CKBeObject* world_object(CK_ID id);
+    // The scripts of a world object, in order: CKBeObject's list, which GetScript and GetScriptCount answer from. And the
+    // object of one; nullptr when it is gone.
+    void set_scripts(CK_ID object, std::vector<CK_ID> scripts);
+    const std::vector<CK_ID>& scripts(CK_ID object) const;
+    CKObject* script_object(CK_ID id) const;
+    // CKBehavior::Activate from outside a script phase, with the VM level again after it.
+    void activate(program::BehaviorId script, bool active, bool reset);
     // CKMessageManager's delivery to `owner`'s world object: the messages it
     // received last frame are now new ones of `types`, in that order.
     void set_last_frame_messages(CK_ID owner, std::span<const CKMessageType> types);
@@ -200,6 +207,9 @@ private:
     std::unique_ptr<CKBehaviorManager> behaviors_;
     std::unique_ptr<CKParameterManager> parameters_;
     vm::Vm vm_;
+    class Runner;  // own::ScriptRunner: CKBehavior::Execute on the VM
+    std::unique_ptr<Runner> runner_;
+    std::map<CK_ID, std::vector<CK_ID>> scripts_;  // by object
     CK_ID given_id_ = 0;                    // for the object under construction; 0: a new one
     std::uint32_t registered_ = 0;          // numbers of the engine that have their kernel
     struct OperationType {

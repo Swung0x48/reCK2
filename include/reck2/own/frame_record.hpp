@@ -1,0 +1,26 @@
+#pragma once
+
+// What the behaviour manager keeps from one frame to the next: which objects are active, in which order, and what was
+// asked for the next frame. A snapshot carries it beside the scripts' state. The lists themselves are the manager's
+// public fields, in the types of the CK API, because hosts read and write them.
+//
+// The scripts of the active objects run in the order of `objects`. The table is applied in the order of its buckets,
+// which depends on all that was ever put in: the same entries put into another table can come out in another order. So a
+// record has the table as it lies, by a copy, never its entries alone.
+
+#include <vector>
+
+#include "CKBehaviorManager.h"
+
+namespace reck2::own {
+
+struct FrameRecord {
+    std::vector<CK_ID> objects;
+    BeObjectTable next_frame;
+};
+
+FrameRecord frame_record(const CKBehaviorManager& manager);
+// False, and nothing changes, when an active object of the record is gone.
+bool put_back(CKBehaviorManager& manager, const FrameRecord& record);
+
+}  // namespace reck2::own

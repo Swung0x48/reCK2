@@ -131,17 +131,11 @@ void CKParameterOperation::Register() NO_BODY_YET("CKParameterOperation::Registe
 CKParameterOperation* CKParameterOperation::CreateInstance(CKContext*)
 NO_BODY_YET("CKParameterOperation::CreateInstance")
 
-// The frame loop and the debugger.
-int CKBehavior::Execute(float) NO_BODY_YET("CKBehavior::Execute")
-
-CKERROR CKBehaviorManager::Execute(float) NO_BODY_YET("CKBehaviorManager::Execute")
-CKERROR CKBehaviorManager::ExecuteDebugStart(float) NO_BODY_YET("CKBehaviorManager::ExecuteDebugStart")
-void CKBehaviorManager::ManageObjectsActivity() NO_BODY_YET("CKBehaviorManager::ManageObjectsActivity")
+// The object services of the manager, and the debugger.
 CKStateChunk* CKBehaviorManager::SaveData(CKFile*) NO_BODY_YET("CKBehaviorManager::SaveData")
 CKERROR CKBehaviorManager::LoadData(CKStateChunk*, CKFile*) NO_BODY_YET("CKBehaviorManager::LoadData")
 CKERROR CKBehaviorManager::OnCKPlay() NO_BODY_YET("CKBehaviorManager::OnCKPlay")
 CKERROR CKBehaviorManager::OnCKPause() NO_BODY_YET("CKBehaviorManager::OnCKPause")
-CKERROR CKBehaviorManager::PreProcess() NO_BODY_YET("CKBehaviorManager::PreProcess")
 CKERROR CKBehaviorManager::PreClearAll() NO_BODY_YET("CKBehaviorManager::PreClearAll")
 CKERROR CKBehaviorManager::SequenceDeleted(CK_ID*, int) NO_BODY_YET("CKBehaviorManager::SequenceDeleted")
 CKERROR CKBehaviorManager::SequenceToBeDeleted(CK_ID*, int) NO_BODY_YET("CKBehaviorManager::SequenceToBeDeleted")

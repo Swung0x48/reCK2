@@ -86,6 +86,7 @@ Replayer::Replayer(std::istream& in, Summary& s, std::size_t max_listed, RealKer
       max_listed_(max_listed),
       real_(real),
       vm_(real.vm()),
+      frames_(real.frames()),
       options_(options),
       kernel_([this](interp::BlockContext& ctx) { return timed_ ? timed_call(ctx) : on_call(ctx); }),
       hosts_{++vm_.last_host, ++vm_.last_host} {
@@ -93,6 +94,8 @@ Replayer::Replayer(std::istream& in, Summary& s, std::size_t max_listed, RealKer
 }
 
 bool Replayer::next() {
+    if (std::exchange(again_, false))
+        return true;
     if (!std::getline(in_, line_))
         return false;
     ++lineno_;
@@ -1284,8 +1287,8 @@ void Replayer::process(Record& r) {
     settle_within(r.seq);
     if (const auto it = roots_.find(r.root); it != roots_.end())
         chain_restart(it->second);
-    if (stage_ == Stage::Loop && r.in == "-" && !pass_diverged_)
-        advance();  // the loop goes on once the script has run (frames.cpp)
+    if (r.in == "-")
+        ran_ = true;  // the manager's loop goes on (frames.cpp)
 }
 
 void Replayer::process_record(Record& r) {
@@ -1383,16 +1386,30 @@ void Replayer::run() {
         problem("not an oracle trace of format 1");
         return;
     }
-    int tail_root = -1;
-    while (next()) {
+    read_lines([] { return false; });
+    if (given_up_)
+        return;
+    if (!ended_)
+        problem("no endtrace line: the file is not complete");
+    s_.frames.pending_never += pending_.size();
+    settle_within(std::nullopt);
+    s_.vm_entries = vm_.module.entry_count();
+    s_.vm_objects = vm_.objects.size();
+}
+
+void Replayer::read_lines(const std::function<bool()>& done) {
+    while (!given_up_ && !done() && next()) {
         if (line_.empty())
             continue;
         const std::vector<std::string_view> parts = split(line_, '\t');
         const std::string_view tag = parts[0];
         if (tag != "x")
-            tail_root = -1;
-        if (stage_ == Stage::Opening && !opening_line(parts))
+            tail_root_ = -1;
+        if (stage_ == Stage::Opening && !opening_line(parts)) {
+            again_ = true;  // it comes after what the manager does first, or in the course of the pass
             open_pass();
+            continue;
+        }
         if (tag == "switch" || tag == "env") {
             // Recorded for the reader; the exporter only runs with both switches 0.
         } else if (tag == "sort") {
@@ -1435,8 +1452,10 @@ void Replayer::run() {
             ++s_.roots;
         } else if (tag == "exec") {
             Record r;
-            if (!read_record(parts, r))
-                return;
+            if (!read_record(parts, r)) {
+                given_up_ = true;
+                break;
+            }
             process(r);
         } else if (tag == "drop") {
             std::int32_t n = 0;
@@ -1454,14 +1473,14 @@ void Replayer::run() {
             if (parts.size() != 2 || !dec(parts[1], n) || !roots_.count(n))
                 problem("bad tail line");
             else
-                tail_root = n;
+                tail_root_ = n;
         } else if (tag == "x") {
             Change ch;
-            if (tail_root < 0 || parts.size() != 3 || !dec(parts[1], ch.item) || !bytes(parts[2], ch.value)) {
+            if (tail_root_ < 0 || parts.size() != 3 || !dec(parts[1], ch.item) || !bytes(parts[2], ch.value)) {
                 problem("an x line outside a record or tail");
                 continue;
             }
-            RootState& rs = roots_[tail_root];
+            RootState& rs = roots_[tail_root_];
             if (rs.known && !apply(rs.expected, {ch}))
                 rs.known = false;
             rs.synced = false;
@@ -1488,8 +1507,10 @@ void Replayer::run() {
             }
             const bool alive = parts[2] == "alive";  // parts goes stale when the mirror is read
             std::vector<MirrorItem> closing;
-            if (!next() || !read_mirror(closing))
-                return;
+            if (!next() || !read_mirror(closing)) {
+                given_up_ = true;
+                break;
+            }
             ++s_.finals;
             if (!rs.known) {
                 problem("pass 1, root " + std::to_string(n) + ": no known state to compare with its closing mirror");
@@ -1536,12 +1557,6 @@ void Replayer::run() {
             problem("unknown line: " + std::string(tag));
         }
     }
-    if (!ended_)
-        problem("no endtrace line: the file is not complete");
-    s_.frames.pending_never += pending_.size();
-    settle_within(std::nullopt);
-    s_.vm_entries = vm_.module.entry_count();
-    s_.vm_objects = vm_.objects.size();
 }
 
 Summary replay(std::istream& in, const Options& options, std::size_t max_listed) {

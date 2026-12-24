@@ -1,4 +1,4 @@
-// CKBehaviorManager: the lists of objects. The frame loop is not here yet.
+// CKBehaviorManager: the lists of objects. The frame loop is in frame.cpp.
 
 #include "access.hpp"
 

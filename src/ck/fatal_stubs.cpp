@@ -273,14 +273,10 @@ CKObject* CKContext::GetObjectByNameAndParentClass(CKSTRING, CK_CLASSID, CKObjec
     fatal_stub("CKContext::GetObjectByNameAndParentClass");
 }
 CKLevel* CKContext::GetCurrentLevel() { fatal_stub("CKContext::GetCurrentLevel"); }
-CKScene* CKContext::GetCurrentScene() { fatal_stub("CKContext::GetCurrentScene"); }
 CKRenderContext* CKContext::GetPlayerRenderContext() { fatal_stub("CKContext::GetPlayerRenderContext"); }
 CKRenderManager* CKContext::GetRenderManager() { fatal_stub("CKContext::GetRenderManager"); }
 CKTimeManager* CKContext::GetTimeManager() { fatal_stub("CKContext::GetTimeManager"); }
-CKERROR CKContext::OutputToConsoleEx(CKSTRING, ...) { fatal_stub("CKContext::OutputToConsoleEx"); }
 CKBOOL CKSceneObject::IsActiveInCurrentScene() { fatal_stub("CKSceneObject::IsActiveInCurrentScene"); }
-CKBehavior* CKBeObject::GetScript(int) { fatal_stub("CKBeObject::GetScript"); }
-int CKBeObject::GetScriptCount() { fatal_stub("CKBeObject::GetScriptCount"); }
 CKBOOL CKBeObject::IsInGroup(CKGroup*) { fatal_stub("CKBeObject::IsInGroup"); }
 CKScene* CKLevel::GetLevelScene() { fatal_stub("CKLevel::GetLevelScene"); }
 CK_CLASSID CKGroup::GetCommonClassID() { fatal_stub("CKGroup::GetCommonClassID"); }
@@ -319,4 +315,3 @@ CKStateChunk::~CKStateChunk() = default;  // nothing here makes one
 CK_SCENEOBJECT_FLAGS CKScene::GetObjectFlags(CKSceneObject*) { fatal_stub("CKScene::GetObjectFlags"); }
 CKBOOL CKSceneObject::IsInScene(CKScene*) { fatal_stub("CKSceneObject::IsInScene"); }
 void CKBeObject::SortScripts() { fatal_stub("CKBeObject::SortScripts"); }
-int CKBeObject::BeObjectPrioritySort(const void*, const void*) { fatal_stub("CKBeObject::BeObjectPrioritySort"); }

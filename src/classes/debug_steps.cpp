@@ -1,0 +1,29 @@
+// CKDebugContext: the members that run a frame in single steps. They are not built: each says so through its context and
+// does nothing. Only CKContext::ProcessDebugStart and ProcessDebugStep lead here, for an editor; a game never calls them.
+
+#include "CKAll.h"
+
+namespace {
+
+void not_built(CKContext* context, const char* member) {
+    context->OutputToConsoleEx(const_cast<CKSTRING>("%s : single stepping is not built"), member);
+}
+
+}  // namespace
+
+void CKDebugContext::Init(XObjectPointerArray&, float) {
+    not_built(m_Context, "CKDebugContext::Init");
+}
+
+void CKDebugContext::StepInto(CKBehavior*) {
+    not_built(m_Context, "CKDebugContext::StepInto");
+}
+
+void CKDebugContext::StepBehavior() {
+    not_built(m_Context, "CKDebugContext::StepBehavior");
+}
+
+CKBOOL CKDebugContext::DebugStep() {
+    not_built(m_Context, "CKDebugContext::DebugStep");
+    return FALSE;
+}

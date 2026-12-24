@@ -1,5 +1,5 @@
-// CKBehavior: what a behavior is and holds, and its callbacks. Execute and the scheduler are not here. The edits of its
-// structure are in behavior_edit.cpp.
+// CKBehavior: what a behavior is and holds, and its callbacks. Execute is in frame.cpp, the edits of its structure are
+// in behavior_edit.cpp.
 
 #include <algorithm>
 #include <cstring>
@@ -43,7 +43,10 @@ CK_CLASSID CKBehavior::GetClassID() {
 // ---- type and flags
 
 void Access::set_flags(CKBehavior& b, CKDWORD flags) {
-    b.state_->flags = flags & reck2::own::RecordFlags;
+    if ((flags ^ b.state_->flags) & (bf::Active | bf::WaitsForMessage))
+        b.engine_->touched(b.id_);
+    // The reference interpreter keeps bits of its own in the word.
+    b.state_->flags = (b.state_->flags & ~reck2::own::RecordFlags) | (flags & reck2::own::RecordFlags);
     pg::set_flags(b.engine_->scripts.module, b.id_, flags & bf::ProgramMask);
 }
 
@@ -403,6 +406,7 @@ void CKBehavior::SetInputParameterDefaultValue(CKParameterIn* pin, CKParameter* 
 // Before the first frame: no port active, no link waiting, every countdown full. Which behaviors are active below stays
 // to be asked for again.
 void CKBehavior::Reset() {
+    engine_->touched(id_);
     for (int i = 0; i < GetSubBehaviorLinkCount(); ++i)
         if (CKBehaviorLink* const link = GetSubBehaviorLink(i)) {
             link->ResetActivationDelay();
@@ -424,6 +428,8 @@ void CKBehavior::Reset() {
 void CKBehavior::Activate(CKBOOL Active, CKBOOL breset) {
     if (breset || Access::flags(*this) == 0)
         Reset();
+    else
+        engine_->touched(id_);
     if (Active)
         state_->flags |= bf::Active;
     else

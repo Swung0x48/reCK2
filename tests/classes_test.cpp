@@ -1,11 +1,17 @@
-// The edit members of the script classes (src/classes), through CK's API alone: each is an edit of the program module
-// and marks its root, and what a member answers afterwards is what CK's would. What runs is the trace replay's.
+// The script classes (src/classes) through CK's API alone. Edits: each is an edit of the program module and marks its
+// root, and what a member answers afterwards is what CK's would. The frame loop: the rules the recorded frames cannot
+// show; what they can is the trace replay's.
 
 #include <cstring>
+#include <functional>
 #include <memory>
+#include <string>
+#include <vector>
 
+#include "../src/classes/access.hpp"
 #include "CKAll.h"
 #include "reck2/ck/context.hpp"
+#include "reck2/own/frame_record.hpp"
 #include "test.hpp"
 
 namespace {
@@ -35,6 +41,56 @@ std::size_t edited(CKContext* c) {
 int nothing(const CKBehaviorContext&) {
     return CKBR_OK;
 }
+
+// A context whose scripts are written down when they run, and whose world objects are numbers.
+struct Frames : reck2::own::ScriptRunner {
+    Frames() { engine().runner = this; }
+
+    CKContext& ck() const { return *context; }
+    CKBehaviorManager& manager() const { return *context->GetBehaviorManager(); }
+    reck2::own::Engine& engine() const { return reck2::own::Access::engine(context.get()); }
+    CKBeObject* object(CK_ID id) const { return reck2::ck::context_of(*context).world_object(id); }
+
+    CKBehavior* script(const char* name) const {
+        CKBehavior* const s = graph(context.get(), name);
+        s->SetType(CKBEHAVIORTYPE_SCRIPT);
+        s->Activate(TRUE, FALSE);
+        return s;
+    }
+    void give(CK_ID owner, const std::vector<CKBehavior*>& scripts) const {
+        std::vector<CK_ID> ids;
+        for (CKBehavior* const s : scripts)
+            ids.push_back(s->GetID());
+        reck2::ck::context_of(*context).set_scripts(owner, ids);
+    }
+
+    void prepare() override { log.emplace_back("|"); }
+    int run(reck2::program::BehaviorId b, float) override {
+        CKBehavior* const s = reck2::ck::context_of(*context).behavior(b);
+        log.emplace_back(s->GetName());
+        if (manager().m_CurrentBehavior != s)
+            log.emplace_back("somebody else is current");
+        if (during)
+            during(s);
+        return CKBR_OK;
+    }
+    void touched(reck2::program::BehaviorId b) override {
+        if (on_touch)
+            on_touch(reck2::ck::context_of(*context).behavior(b));
+    }
+
+    // The scripts of one more frame, the preparing among them as "|".
+    std::vector<std::string> frame() {
+        log.clear();
+        manager().Execute(20.0f);
+        return log;
+    }
+
+    ContextPtr context = open();
+    std::vector<std::string> log;
+    std::function<void(CKBehavior*)> during, on_touch;
+};
+using Log = std::vector<std::string>;
 
 }  // namespace
 
@@ -165,6 +221,96 @@ int main() {
                   child->ActivateInput(0);
                   child->Activate(FALSE, FALSE);
                   RECK2_CHECK(t, child->IsInputActive(0));
+              });
+
+    suite.run("A frame: requests come with the next one, a skipped script keeps its object, one without scripts leaves",
+              [](reck2::test::Suite& t) {
+                  Frames f;
+                  CKBehavior* a = f.script("a");
+                  CKBehavior* b = f.script("b");
+                  f.give(900, {a});
+                  f.give(901, {b});
+                  f.object(901)->SetPriority(1);
+                  f.manager().AddObjectNextFrame(f.object(900));
+                  f.manager().AddObjectNextFrame(f.object(901));
+                  RECK2_CHECK(t, f.manager().m_BeObjects.Size() == 0 && f.frame() == Log({"|", "b", "a"}));
+                  RECK2_CHECK(t, f.manager().m_CurrentBehavior == nullptr && f.manager().m_Behaviors.Size() == 0);
+
+                  // The flags of a request wait for the pass; Activate is there at once.
+                  f.during = [&](CKBehavior* s) {
+                      if (s == b)
+                          a->Activate(FALSE, FALSE);
+                  };
+                  b->ModifyFlags(reck2::program::behavior_flags::Skipped, 0);
+                  a->ModifyFlags(CKBEHAVIOR_DEACTIVATENEXTFRAME, 0);
+                  RECK2_CHECK(t, a->IsActive() && f.frame() == Log({"|"}) && !a->IsActive());
+                  RECK2_CHECK(t, f.manager().GetObjectsCount() == 2);  // a's object leaves with the next frame
+                  a->ModifyFlags(CKBEHAVIOR_ACTIVATENEXTFRAME, 0);
+                  b->ModifyFlags(0, reck2::program::behavior_flags::Skipped);
+                  RECK2_CHECK(t, f.frame() == Log({"|", "b"}) && f.manager().GetObjectsCount() == 1);
+                  RECK2_CHECK(t, (a->GetFlags() & CKBEHAVIOR_ACTIVATENEXTFRAME) != 0);  // nobody looked at it
+
+                  f.engine().runner = nullptr;  // told, and no script runs
+                  RECK2_CHECK(t, f.frame().empty() && b->Execute(20.0f) == CKBR_OK);
+              });
+
+    suite.run("A script that comes in the activation pass counts, one that comes while the scripts run waits",
+              [](reck2::test::Suite& t) {
+                  Frames f;
+                  CKBehavior* a = f.script("a");
+                  CKBehavior* b = f.script("b");
+                  CKBehavior* c = f.script("c");
+                  a->ModifyFlags(CKBEHAVIOR_ACTIVATENEXTFRAME | CKBEHAVIOR_RESETNEXTFRAME, 0);
+                  c->ModifyFlags(CKBEHAVIOR_DEACTIVATENEXTFRAME, 0);
+                  f.give(900, {a});
+                  f.manager().AddObject(f.object(900));
+                  f.on_touch = [&](CKBehavior* s) {
+                      if (s == a)
+                          f.give(900, {a, c});
+                  };
+                  f.during = [&](CKBehavior*) { f.give(900, {a, c, b}); };
+                  RECK2_CHECK(t, f.frame() == Log({"|", "a"}) && !c->IsActive());
+                  RECK2_CHECK(t, f.frame() == Log({"|", "a", "b"}));
+              });
+
+    suite.run("Nobody asks for a time when nobody wants it", [](reck2::test::Suite& t) {
+        // Here a clock answers 1 ms whenever it is read (src/ck/vx_time.cpp).
+        Frames f;
+        CKBehavior* a = f.script("a");
+        f.give(900, {a});
+        f.manager().AddObject(f.object(900));
+        f.frame();
+        RECK2_CHECK(t, a->GetLastExecutionTime() == 0.0f && f.ck().m_Stats.TotalBehaviorExecution == 0.0f);
+        f.ck().m_ProfilingEnabled = TRUE;
+        f.frame();
+        RECK2_CHECK(t, a->GetLastExecutionTime() == 1.0f && f.ck().m_Stats.TotalBehaviorExecution == 1.0f);
+    });
+
+    suite.run("A frame record goes back with the order of its table, whatever the table held since",
+              [](reck2::test::Suite& t) {
+                  Frames f;
+                  const auto order = [&f] {
+                      std::vector<CK_ID> ids;
+                      BeObjectTable& table = f.manager().m_BeObjectNextFrame;
+                      for (BeObjectTableIt it = table.Begin(); it != table.End(); ++it)
+                          ids.push_back(it.GetKey());
+                      return ids;
+                  };
+                  // Three that want the same bucket: the order is the order they came in.
+                  const std::vector<CK_ID> close{900, 900 + 512, 900 + 1024};
+                  for (const CK_ID id : close)
+                      f.manager().AddObjectNextFrame(f.object(id));
+                  f.manager().AddObject(f.object(901));
+                  const std::vector<CK_ID> before = order();
+                  const reck2::own::FrameRecord record = reck2::own::frame_record(f.manager());
+
+                  f.manager().m_BeObjectNextFrame.Clear();
+                  f.manager().m_BeObjects.Clear();
+                  for (auto id = close.rbegin(); id != close.rend(); ++id)
+                      f.manager().AddObjectNextFrame(f.object(*id));
+                  RECK2_CHECK(t, order() != before);
+                  RECK2_CHECK(t, reck2::own::put_back(f.manager(), record) && order() == before);
+                  RECK2_CHECK(t, f.manager().GetObjectsCount() == 1 && f.manager().GetObject(0) == f.object(901));
               });
 
     return suite.finish();
