@@ -38,7 +38,7 @@ int main() {
                   RECK2_CHECK(t, s.frame() == "a" && !a->IsActive() && !s.script->IsActive());
               });
 
-    // By its port; by CKBehavior::ActivateOutput it is missed (own/runner.hpp).
+    // By its port; by CKBehavior::ActivateOutput in snapshot_test. Both go by one rule (own/runner.hpp).
     suite.run("An output somebody else opens is fired at the next scan, of a block with a kernel too",
               [](reck2::test::Suite& t) {
                   for (const bool in_a_call : {false, true}) {
