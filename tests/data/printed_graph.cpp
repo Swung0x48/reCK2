@@ -1,5 +1,7 @@
 // Printed by src/lean/print_cpp.cpp; not to be edited. A behaviour is <kind>_<number>, a name in quotes its own in
 // the script. In, Out: its ports. pIn, pOut, pLocal: its parameters; Value: one of no block here.
+#include "reck2/lean/native_steps.hpp"
+namespace {
 namespace script_graph {
 using namespace reck2::lean::native;
 namespace Graph_0 {
@@ -216,7 +218,7 @@ tail:
 inline void prepare() {
 }
 constexpr std::uint32_t Key[] = {
-397765407,5,1,0,0,0,0,0,0,0,2,0,1,2,1,2,2,1,2,0,0,0,0,0,
+1538084617,5,1,0,0,0,0,0,0,0,2,0,1,2,1,2,2,1,2,0,0,0,0,0,
 0,0,1,1,2,0,0,0,0,1,0,0,0,0,0,0,1,4,3,2,3,4,2,3,
 4,2,3,4,0,0,0,0,0,0,0,2,2,6,7,0,0,0,0,0,1,0,0,0,
 0,3,1,9,0,0,0,0,10,0,1,0,96,1,1,0,124,1,0,1,1,128,2,1,
@@ -225,4 +227,8 @@ constexpr std::uint32_t Key[] = {
 164,16,224,48,320,1,
 };
 constexpr Module module = {Key, Graph_0::run, prepare};
+}
+}
+RECK2_MODULE_ENTRY([[maybe_unused]] const void* engine) {
+    return &script_graph::module;
 }

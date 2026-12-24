@@ -228,3 +228,6 @@ foreach(line IN LISTS reck2_kernel_sources)
 endforeach()
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/kernel_sources.txt CONTENT "@reck2_here@" @ONLY)
 reck2_add_block_kernels(${RECK2_BUILDINGBLOCKS_DIR} ${CMAKE_CURRENT_BINARY_DIR}/kernel_sources.txt IN_TABLE)
+
+# ... and what a printed script needs to be a module of its own.
+reck2_module_kit(${RECK2_BUILDINGBLOCKS_DIR} ${RECK2_PARAMOPS_DIR}/ParameterOperationFunctions.cpp ${RECK2_CK_SDK} ${RECK2_VXMATH_DIR}/include)

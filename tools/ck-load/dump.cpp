@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 
 namespace ck_load {
 
@@ -33,6 +34,24 @@ std::string name(CKBehaviorPrototype* prototype) {
     return prototype ? guid(prototype->GetGuid()) + ' ' + text(prototype->GetName()) : "none";
 }
 
+std::vector<CKBehaviorPrototype*> all_prototypes() {
+    std::vector<CKBehaviorPrototype*> all;
+    for (int i = 0; i < CKGetPrototypeDeclarationCount(); ++i)
+        if (CKBehaviorPrototype* p = CKGetPrototypeFromGuid(CKGetPrototypeDeclaration(i)->GetGuid())) all.push_back(p);
+    std::sort(all.begin(), all.end(), [](CKBehaviorPrototype* a, CKBehaviorPrototype* b) {
+        const CKGUID x = a->GetGuid(), y = b->GetGuid();
+        return x.d1 != y.d1 ? x.d1 < y.d1 : x.d2 < y.d2;
+    });
+    return all;
+}
+
+Functions functions_of(const std::vector<CKBehaviorPrototype*>& prototypes) {
+    Functions functions;
+    for (CKBehaviorPrototype* p : prototypes)
+        if (p->GetFunction()) functions.emplace(p->GetFunction(), p);
+    return functions;
+}
+
 namespace {
 
 std::string hex(CKDWORD word) {
@@ -47,10 +66,21 @@ std::string address(const unsigned char* data) { return *reinterpret_cast<void* 
 
 std::string number(const unsigned char* data) { return std::to_string(*reinterpret_cast<const int*>(data)); }
 
-// Buffers in which a block keeps an address, or bytes it never wrote, beside its values: by the prototype's name, the
-// parameter's, and the size it has once the block has filled it. A block missing here shows as a value that changes
+std::string bytes(const unsigned char* data, int size) {
+    static const char digits[] = "0123456789abcdef";
+    std::string out;
+    for (int i = 0; i < size; ++i) {
+        if (i && i % 4 == 0) out += ' ';
+        out += digits[data[i] >> 4];
+        out += digits[data[i] & 15];
+    }
+    return out;
+}
+
+// Values in which a block keeps an address, bytes it never wrote or what it asked the machine: by the prototype's name,
+// the parameter's, and the size it has once the block has filled it. A block missing here shows as a value that changes
 // from run to run.
-struct BlockBuffer {
+struct BlockValue {
     const char* prototype;
     const char* parameter;
     int size;
@@ -63,17 +93,29 @@ std::string op(const unsigned char* data) { return "function " + address(data) +
 // Calculator (Calculator.h): how many nodes its expression has, and where they are.
 std::string calculator(const unsigned char* data) { return "nodes " + number(data) + ", at " + address(data + 8); }
 
-constexpr BlockBuffer kBlockBuffers[] = {
+// TT Sky (Sky.cpp): the distortion and the matrix, the sky and what it follows, whether it is on.
+std::string sky(const unsigned char* data) {
+    return bytes(data, 68) + ", sky " + address(data + 72) + ", follows " + address(data + 80) + ", on " + number(data + 88);
+}
+
+// TT GetMemoryStatus: how much memory is in use on the machine.
+std::string memory(const unsigned char*) { return "of the machine"; }
+
+constexpr BlockValue kBlockValues[] = {
     {"Calculator", "", 16, calculator},
     {"Op", "", 16, op},
     {"Particle Systems", "Emitter", 8, address},
+    {"TT GetMemoryStatus", "MemoryLoad", 4, memory},
+    {"TT GetMemoryStatus", "Available Physical Memory", 4, memory},
+    {"TT GetMemoryStatus", "Available Virtual Address Space", 4, memory},
+    {"TT Sky", "Skyaround", 96, sky},
 };
 
-const BlockBuffer* block_buffer(CKParameter& p) {
+const BlockValue* block_value(CKParameter& p) {
     CKObject* owner = p.GetOwner();
-    if (p.GetGUID() != CKPGUID_VOIDBUF || !owner || owner->GetClassID() != CKCID_BEHAVIOR) return nullptr;
+    if (!owner || owner->GetClassID() != CKCID_BEHAVIOR) return nullptr;
     const auto same = [](const char* a, const char* b) { return !std::strcmp(a, b ? b : ""); };
-    for (const BlockBuffer& row : kBlockBuffers)
+    for (const BlockValue& row : kBlockValues)
         if (same(row.prototype, static_cast<CKBehavior*>(owner)->GetPrototypeName()) &&
             same(row.parameter, p.GetName()) && row.size == p.GetDataSize())
             return &row;
@@ -128,22 +170,19 @@ std::string value(CKParameter& p) {
     }
     const CKParameterTypeDesc* desc = types->GetParameterTypeDescription(type);
     if (type == CKPGUID_POINTER || (desc && desc->DeleteFunction)) return address(data);
-    if (const BlockBuffer* buffer = block_buffer(p)) return buffer->show(data);
+    if (const BlockValue* row = block_value(p)) return row->show(data);
 
     const int size = p.GetDataSize();
     if (types->IsDerivedFrom(type, CKPGUID_STRING)) {  // some files hold texts without their last byte, the zero
         const std::string s(reinterpret_cast<const char*>(data), static_cast<std::size_t>(size));
         return text(s.c_str()) + (s.find('\0') == s.npos ? " and no end" : "");
     }
-    std::string out;
-    for (int i = 0; i < size; ++i) {
-        static const char digits[] = "0123456789abcdef";
-        if (i && i % 4 == 0) out += ' ';
-        out += digits[data[i] >> 4];
-        out += digits[data[i] & 15];
-    }
-    return out;
+    return bytes(data, size);
 }
+
+// Bits of GetFlags that reCK2's classes do not keep: the other implementation's scheduler marks what ran in a frame, for
+// itself alone (docs/spec/load-dump.md, 8).
+constexpr CKDWORD kNotKept = CKBEHAVIOR_EXECUTEDLASTFRAME;
 
 class Objects {
 public:
@@ -181,7 +220,7 @@ private:
     void behavior(CKBehavior& b) {
         field("flags", hex(b.GetObjectFlags()));
         field("type", static_cast<int>(b.GetType()));
-        field("behavior flags", hex(b.GetFlags()));
+        field("behavior flags", hex(b.GetFlags() & ~kNotKept));
         field("prototype", guid(b.GetPrototypeGuid()) + ' ' + text(b.GetPrototypeName()));
         field("version", hex(b.GetVersion()));
         field("function", function(b));
@@ -191,17 +230,63 @@ private:
         field("parent", id(b.GetParent()));
         field("script", id(b.GetOwnerScript()));
         field("target", id(b.GetTargetParameter()));
+        field("target object", target(b));
         for (int i = 0; i < b.GetInputCount(); ++i) field("input", i, id(b.GetInput(i)));
         for (int i = 0; i < b.GetOutputCount(); ++i) field("output", i, id(b.GetOutput(i)));
-        for (int i = 0; i < b.GetInputParameterCount(); ++i) field("input value", i, id(b.GetInputParameter(i)));
-        for (int i = 0; i < b.GetOutputParameterCount(); ++i) field("output value", i, id(b.GetOutputParameter(i)));
-        for (int i = 0; i < b.GetLocalParameterCount(); ++i)
-            field("local value", i, id(b.GetLocalParameter(i)) + (b.IsLocalParameterSetting(i) ? " setting" : ""));
+        for (int i = 0; i < b.GetInputParameterCount(); ++i) field("input value", i, input_value(b, i));
+        for (int i = 0; i < b.GetOutputParameterCount(); ++i) field("output value", i, output_value(b, i));
+        for (int i = 0; i < b.GetLocalParameterCount(); ++i) field("local value", i, local_value(b, i));
         for (int i = 0; i < b.GetSubBehaviorCount(); ++i) field("child", i, id(b.GetSubBehavior(i)));
         for (int i = 0; i < b.GetSubBehaviorLinkCount(); ++i) field("link", i, id(b.GetSubBehaviorLink(i)));
         for (int i = 0; i < b.GetParameterOperationCount(); ++i) field("operation", i, id(b.GetParameterOperation(i)));
         CKStateChunk* picture = b.GetInterfaceChunk();
         if (picture) field("editor's chunk", picture->GetDataSize());
+    }
+
+    // What a behavior answers by position about its parameters' values: told when it names another place than the
+    // parameter does, and the object of a value that holds one. An operation's result is not asked for: that would run
+    // the operation.
+    static bool computed(CKParameter& p) { return (p.GetObjectFlags() & CK_PARAMETEROUT_PARAMOP) != 0; }
+    // The API copies the whole value into a CK_ID: of another size it must not be asked.
+    bool holds_object(CKParameter& p) {
+        return p.GetDataSize() == sizeof(CK_ID) && context_.GetParameterManager()->TypeToClassID(p.GetType());
+    }
+
+    std::string target(CKBehavior& b) {
+        CKParameterIn* p = b.GetTargetParameter();
+        CKParameter* source = p ? p->GetRealSource() : nullptr;
+        if (source && computed(*source)) return "computed";
+        return !source || holds_object(*source) ? id(b.GetTarget()) : "of no object type";
+    }
+
+    std::string input_value(CKBehavior& b, int i) {
+        CKParameterIn* p = b.GetInputParameter(i);
+        std::string out = id(p);
+        CKParameter* source = p ? p->GetRealSource() : nullptr;
+        if (!source || computed(*source)) return out;
+        if (b.GetInputParameterReadDataPtr(i) != source->GetReadDataPtr(FALSE)) out += " read elsewhere";
+        if (holds_object(*source)) out += " holds " + id(b.GetInputParameterObject(i));
+        return out;
+    }
+
+    std::string output_value(CKBehavior& b, int i) {
+        CKParameterOut* p = b.GetOutputParameter(i);
+        std::string out = id(p);
+        if (!p) return out;
+        if (b.GetOutputParameterWriteDataPtr(i) != p->GetWriteDataPtr()) out += " written elsewhere";
+        if (holds_object(*p)) out += " holds " + id(b.GetOutputParameterObject(i));
+        return out;
+    }
+
+    std::string local_value(CKBehavior& b, int i) {
+        CKParameterLocal* p = b.GetLocalParameter(i);
+        std::string out = id(p);
+        if (!p) return out;
+        if (b.IsLocalParameterSetting(i)) out += " setting";
+        if (b.GetLocalParameterReadDataPtr(i) != p->GetReadDataPtr(FALSE)) out += " read elsewhere";
+        if (b.GetLocalParameterWriteDataPtr(i) != p->GetWriteDataPtr()) out += " written elsewhere";
+        if (holds_object(*p)) out += " holds " + id(b.GetLocalParameterObject(i));
+        return out;
     }
 
     std::string function(CKBehavior& b) {
@@ -350,7 +435,7 @@ void dump_chunks(CKContext& context, CKFile& file, std::ostream& out) {
             std::vector<CKDWORD> words(static_cast<std::size_t>(c->ConvertToBuffer(nullptr)) / sizeof(CKDWORD));
             c->ConvertToBuffer(words.data());
             auto word = words.begin();
-            if (saved && block_buffer(*saved)) {  // its bytes are other ones in every run
+            if (saved && saved->GetGUID() == CKPGUID_VOIDBUF && block_value(*saved)) {  // other bytes in every run
                 const auto* data = static_cast<const CKDWORD*>(saved->GetReadDataPtr(FALSE));
                 const auto* end = data + saved->GetDataSize() / sizeof(CKDWORD);
                 const auto at = std::search(words.begin(), words.end(), data, end);
@@ -400,6 +485,16 @@ void dump_next_numbers(CKContext& context, std::ostream& out) {
         next = object->GetID();
         out << "  next " << i << ": #" << next << '\n';
     }
+}
+
+bool dump_file(CKContext& context, const std::filesystem::path& path, bool last) {
+    std::ofstream out(path, std::ios::binary);
+    dump_objects(context, functions_of(all_prototypes()), out);
+    dump_world(context, out);
+    if (last) dump_next_numbers(context, out);
+    out << "@end\n";
+    out.close();
+    return !out.fail();
 }
 
 }  // namespace ck_load

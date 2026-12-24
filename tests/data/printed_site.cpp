@@ -1,5 +1,9 @@
 // Printed by src/lean/print_cpp.cpp; not to be edited. A behaviour is <kind>_<number>, a name in quotes its own in
 // the script. In, Out: its ports. pIn, pOut, pLocal: its parameters; Value: one of no block here.
+#include "reck2/blocks/module.hpp"
+#include "headers/Logics/Behaviors/BinarySwitch.cpp"
+#include "reck2/blocks/site_view.hpp"
+namespace {
 namespace script_site {
 using namespace reck2::lean::native;
 inline constexpr InBlock Value_0 = 4000;  // Binary_Switch_3 pIn_0
@@ -314,7 +318,7 @@ tail:
 inline void prepare() {
 }
 constexpr std::uint32_t Key[] = {
-613871948,5,1,0,0,0,0,0,0,0,2,0,1,2,1,2,2,1,2,0,0,0,0,0,
+1538084617,5,1,0,0,0,0,0,0,0,2,0,1,2,1,2,2,1,2,0,0,0,0,0,
 0,0,1,1,2,0,0,0,0,1,0,0,0,0,0,0,1,4,3,2,3,4,2,3,
 4,2,3,4,0,0,0,3947915521,2555051212,65536,0,0,2,6,7,0,0,0,1,2,1,4000,4,0,
 0,0,0,0,3,0,0,0,0,0,0,0,1,2,0,4,0,0,0,0,1,1,4004,4,
@@ -325,4 +329,9 @@ constexpr std::uint32_t Key[] = {
 0,1000,32,1096,1,
 };
 constexpr Module module = {Key, Graph_0::run, prepare};
+}
+}
+RECK2_MODULE_ENTRY([[maybe_unused]] const void* engine) {
+    reck2::blocks::engine = *static_cast<const reck2::blocks::EngineTable*>(engine);
+    return &script_site::module;
 }

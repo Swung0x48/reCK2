@@ -9,7 +9,6 @@
 //
 // Only the public CK API is used, so this source runs with whichever script classes the engine is built with.
 
-#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -35,24 +34,6 @@ namespace fs = std::filesystem;
 
 void check(CKERROR result, const std::string& what) {
     if (result != CK_OK) fail(what + ": error " + std::to_string(result));
-}
-
-std::vector<CKBehaviorPrototype*> all_prototypes() {
-    std::vector<CKBehaviorPrototype*> all;
-    for (int i = 0; i < CKGetPrototypeDeclarationCount(); ++i)
-        if (CKBehaviorPrototype* p = CKGetPrototypeFromGuid(CKGetPrototypeDeclaration(i)->GetGuid())) all.push_back(p);
-    std::sort(all.begin(), all.end(), [](CKBehaviorPrototype* a, CKBehaviorPrototype* b) {
-        const CKGUID x = a->GetGuid(), y = b->GetGuid();
-        return x.d1 != y.d1 ? x.d1 < y.d1 : x.d2 < y.d2;
-    });
-    return all;
-}
-
-ck_load::Functions functions_of(const std::vector<CKBehaviorPrototype*>& prototypes) {
-    ck_load::Functions functions;
-    for (CKBehaviorPrototype* p : prototypes)
-        if (p->GetFunction()) functions.emplace(p->GetFunction(), p);
-    return functions;
 }
 
 // --- The callbacks -------------------------------------------------------------------------------------------------
@@ -312,8 +293,8 @@ int main(int argc, char** argv) {
     if (fs::is_directory(root / "Bin")) fs::current_path(root / "Bin");  // where the game stands
 
     CKContext& context = start(root);
-    const std::vector<CKBehaviorPrototype*> prototypes = all_prototypes();
-    const ck_load::Functions functions = functions_of(prototypes);
+    const std::vector<CKBehaviorPrototype*> prototypes = ck_load::all_prototypes();
+    const ck_load::Functions functions = ck_load::functions_of(prototypes);
     g_callbacks.out = &out;
     watch_callbacks(context, prototypes);
 

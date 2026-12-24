@@ -1,6 +1,18 @@
 How often every behavior runs, in the reference player's CK2: for a build that is made to count and gates nothing
-(docs/impl/own-player-gate.md). Every run passes here but those by a block's kernel, so it is played with --no-kernels.
+(docs/impl/own-player-gate.md). Every run passes here but those by a block's kernel, so it is played with --no-kernels. Its
+dump is that of tools/ck-load, whose three files lie beside the host's.
 
+diff --git a/BallanceMMOServer/CMakeLists.txt b/BallanceMMOServer/CMakeLists.txt
+--- a/BallanceMMOServer/CMakeLists.txt
++++ b/BallanceMMOServer/CMakeLists.txt
+@@ -134,6 +134,7 @@ if (BMMO_BUILD_SIM)
+             sim/unwatched_blocks.cpp sim/unwatched_blocks.h
+             sim/script_notify_stats.cpp sim/script_notify_stats.h
+             sim/script_image.cpp sim/script_image.hpp sim/ck_script_image.cpp sim/ck_script_image.h
++            sim/dump.cpp sim/dump.hpp sim/links_ck2.cpp
+             sim/studio_snapshot.cpp sim/studio_snapshot.h sim/studio_ck_state.cpp sim/studio_ck_state.h
+             sim/studio_rand.cpp sim/studio_rand.h
+             sim/null_managers.cpp sim/null_managers.hpp
 diff --git a/submodule/Ballanced/Source/CK2/include/CKGraphSteps.h b/submodule/Ballanced/Source/CK2/include/CKGraphSteps.h
 index 5a2947c..fa3d9b4 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKGraphSteps.h
