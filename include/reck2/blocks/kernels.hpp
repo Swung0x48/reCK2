@@ -48,9 +48,11 @@ public:
 
     // The block's table, at one address for as long as the block is there.
     Linked& link(::CKBehavior* block);
-    // An Execute of the block by its kernel; false: it has none as it is wired now, and nothing was done.
+    // Whether the block has a kernel as it is wired now; its table is filled then.
+    bool ready(Linked& linked) { return linked.kernel || (linked.to_fill && fill(linked)); }
+    // An Execute of the block by its kernel; false: it has none, and nothing was done.
     bool run(Linked& linked, lean::KernelResult& result) {
-        if (!linked.kernel && !(linked.to_fill && fill(linked)))
+        if (!ready(linked))
             return false;
         static_cast<view::CKBehavior*>(linked.block)->Run(linked.kernel, result);
         return true;

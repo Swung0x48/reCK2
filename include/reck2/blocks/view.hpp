@@ -126,6 +126,9 @@ class CKBehavior final : public ::CKBehavior {
         return link_;
     }
     void end(CKBlockLink* link, lean::KernelResult& to, int result) {
+        to.again = false;
+        if (!link->opened)
+            return;  // it deleted itself, and is not there any more
         link->opened = nullptr;
         if (link_ != link)
             take_open(to);

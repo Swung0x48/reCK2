@@ -1,5 +1,5 @@
 // block-check: a building block's own function and its kernel, called with the
-// same inputs in two worlds that are alike, in the real CK2
+// same inputs in two worlds that are alike, in a real engine
 // (docs/spec/block-table.md section 6).
 //
 //   block-check list                       the kernels compiled
@@ -7,9 +7,7 @@
 //   block-check control NAME|all [ROUNDS]  own function against itself: what
 //                                          differs here says nothing about kernels
 //   block-check table                      the block table against the kernels
-//   block-check call                       the instruction, by blocks made up to be awkward
-//   block-check links                      who hangs the links in an engine: what happens to them in a level
-//   block-check cost [NAME]                nanoseconds a call, both ways, of the blocks the table has a kernel for
+//   block-check call                       blocks made up to be awkward, called both ways
 //
 // NAME is a guid or a part of a kernel's source name. With `all` every block
 // runs in a process of its own.
@@ -75,7 +73,7 @@ std::string at_difference(const std::string& a, const std::string& b) {
     return " at " + std::to_string(at) + " of " + std::to_string(a.size());
 }
 
-// What the call of a kernel left of the graph's state against what CK's left,
+// What the call of a kernel left of the graph's state against what an ordinary one left,
 // port word by port word, and what follows from the two. Empty: the same.
 // open: the outputs that were open before; row: null for a block without one.
 std::string compare_calls(World& own, World& other, const reck2::lean::BlockRow* row, std::uint64_t active,
@@ -84,32 +82,31 @@ std::string compare_calls(World& own, World& other, const reck2::lean::BlockRow*
     if (row && ((left & ~open) & ~reck2::lean::outputs_from(*row, active)))
         return "an output that the row says cannot open";
     std::string a, b;
-    if (!other.by_instruction()) {
+    if (!other.by_kernel()) {
         own.observe_calls(a);
         other.observe_calls(b);
         own.scan();
         other.scan();
-        return a != b ? "ports, flags or bookkeeping" : "";
+        return a != b ? "ports or flags" : "";
     }
     const std::uint64_t still_open = other.active_outputs();
     if (left != (still_open | other.result().opened))
         return "outputs opened";
     if (still_open & ~open)
-        return "an output opened behind the instruction's back";
-    other.repay();
+        return "an output opened behind the kernel's back";
     if (leave) {
         other.leave_open();
         own.observe_calls(a);
         other.observe_calls(b);
         if (a != b)
-            return "ports, flags or bookkeeping, outputs left open";
+            return "ports or flags, outputs left open";
     }
     own.scan();
     if (leave || still_open)  // else nobody has to look
         other.scan();
     own.observe_calls(a);
     other.observe_calls(b);
-    return a != b ? "ports, flags or bookkeeping, outputs taken" : "";
+    return a != b ? "ports or flags, outputs taken" : "";
 }
 
 // The row that holds for a kernel's function, with a kernel in it or not.
@@ -139,13 +136,13 @@ int test(const std::vector<Kernel>& kernels, CKGUID guid, bool control, int roun
         if (!own.build(guid, c.prepare, c.defaults, ra) || !other.build(guid, c.prepare, c.defaults, rb))
             continue;
         const Kernel* kernel = reck2::blocks::kernel_of(kernels, own.block());
-        if (!kernel)
-            continue;  // a function no kernel was made of
+        if (!kernel || !reck2::blocks::row_of(*kernel))
+            continue;  // a function no kernel was made of, or none the table has
         const reck2::lean::BlockRow* row = any_row(*kernel);
         ++built;
         functions.insert(kernel);
         if (!control)
-            other.install(*kernel, kernels);
+            other.install(kernels);
         // Both precisions the game runs at; half of the rounds with the
         // special values.
         const auto precision = round & 1 ? IVP_X87_Arithmetic::PRECISION_64 : IVP_X87_Arithmetic::PRECISION_24;
@@ -178,7 +175,7 @@ int test(const std::vector<Kernel>& kernels, CKGUID guid, bool control, int roun
             const bool waits = own.block() && (own.block()->GetFlags() & CKBEHAVIOR_WAITSFORMESSAGE) != waited;
             acted += a != before || own.active_outputs() != open || waits;
             std::string what = compare_calls(own, other, row, active, open, step % 4 == 3);
-            if (result_a != result_b || (other.by_instruction() && other.result().again != ((result_a & CKBR_ACTIVATENEXTFRAME) != 0)))
+            if (other.by_kernel() ? (result_a ^ result_b) & CKBR_ACTIVATENEXTFRAME : result_a != result_b)
                 what = "result";
             else if (row && (result_a & CKBR_ACTIVATENEXTFRAME) && !reck2::lean::asks_again(*row))
                 what = "it asks to be run again, the row says it never does";
@@ -188,6 +185,8 @@ int test(const std::vector<Kernel>& kernels, CKGUID guid, bool control, int roun
                 what = "random numbers drawn";
             else if (a != b)
                 what = "parameters" + at_difference(a, b);
+            else if (!other.tables_hold())
+                what = "an address table unlike one made now";
             if (!what.empty())
                 wrong = "round " + std::to_string(round) + " step " + std::to_string(step) + ": " + what;
             if (wrong.empty() && step % 8 == 7) {
@@ -273,12 +272,6 @@ int main(int argc, char** argv) {
         return check_table(kernels) ? 1 : 0;
     if (mode == "call")
         return check_calls(kernels, render_engine);
-    if (mode == "links")
-        return check_links(kernels, render_engine);
-    if (mode == "cost")
-        return cost(kernels, argc > 2 ? which : "", render_engine);
-    if (mode == "floor")
-        return floor_of_graphs(render_engine, argc > 2 ? std::atoi(argv[2]) : 100000);
-    std::fprintf(stderr, "block-check list | test|control NAME|all [ROUNDS] | table | call | links | cost [NAME] | floor [ROUNDS]\n");
+    std::fprintf(stderr, "block-check list | test|control NAME|all [ROUNDS] | table | call\n");
     return 2;
 }

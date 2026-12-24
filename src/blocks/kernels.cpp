@@ -77,8 +77,10 @@ void Kernels::take_users(program::Ref entry) {
 
 // The block may be the one that goes: nothing of its object is touched then.
 void Kernels::freed(program::Ref entry) {
-    if (const auto at = links_.find(entry.index); at != links_.end())
+    if (const auto at = links_.find(entry.index); at != links_.end()) {
         at->second.block = nullptr;
+        at->second.opened = nullptr;
+    }
     take_users(entry);
 }
 
