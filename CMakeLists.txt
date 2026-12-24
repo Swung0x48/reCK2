@@ -80,6 +80,7 @@ target_link_libraries(reck2_reference PUBLIC reck2 PRIVATE reck2_warnings)
 option(RECK2_CK "Build the CK handle layer and the building blocks it runs (needs outside inputs)" OFF)
 if(RECK2_CK)
     add_subdirectory(src/ck)
+    add_subdirectory(sdk)
 endif()
 
 add_subdirectory(third_party/bochs-fpu)
