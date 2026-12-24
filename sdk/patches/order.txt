@@ -18,3 +18,4 @@ sdk/patches/0115-replay-tier.diff
 hosts/ck2/0116-no-lookup-every-frame.diff
 hosts/ck2/0117-float80-copy.diff
 sdk/patches/0119-public-calls.diff own
+sdk/patches/0120-order-and-value-members.diff own
