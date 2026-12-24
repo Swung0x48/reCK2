@@ -1,0 +1,347 @@
+#include "dump.hpp"
+
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+
+namespace ck_load {
+
+std::string text(const char* s) {
+    if (!s) return "null";
+    std::string out = "\"";
+    for (; *s; ++s) {
+        const auto c = static_cast<unsigned char>(*s);
+        if (c >= 0x20 && c < 0x7f && c != '"' && c != '\\') {
+            out += *s;
+            continue;
+        }
+        char escaped[5];
+        std::snprintf(escaped, sizeof escaped, "\\x%02x", c);
+        out += escaped;
+    }
+    return out + '"';
+}
+
+std::string guid(CKGUID g) {
+    char s[24];
+    std::snprintf(s, sizeof s, "%08x-%08x", static_cast<unsigned>(g.d1), static_cast<unsigned>(g.d2));
+    return s;
+}
+
+std::string name(CKBehaviorPrototype* prototype) {
+    return prototype ? guid(prototype->GetGuid()) + ' ' + text(prototype->GetName()) : "none";
+}
+
+namespace {
+
+std::string hex(CKDWORD word) {
+    char s[12];
+    std::snprintf(s, sizeof s, "%x", static_cast<unsigned>(word));
+    return s;
+}
+
+std::string id(CKObject* object) { return object ? '#' + std::to_string(object->GetID()) : "none"; }
+
+std::string address(const unsigned char* data) { return *reinterpret_cast<void* const*>(data) ? "address" : "null"; }
+
+std::string number(const unsigned char* data) { return std::to_string(*reinterpret_cast<const int*>(data)); }
+
+// Buffers in which a block keeps an address, or bytes it never wrote, beside its values: by the prototype's name, the
+// parameter's, and the size it has once the block has filled it. A block missing here shows as a value that changes
+// from run to run.
+struct BlockBuffer {
+    const char* prototype;
+    const char* parameter;
+    int size;
+    std::string (*show)(const unsigned char* data);
+};
+
+// Op (DoOp.cpp): the operation's function, and whether its two inputs are exchanged.
+std::string op(const unsigned char* data) { return "function " + address(data) + ", exchanged " + number(data + 8); }
+
+// Calculator (Calculator.h): how many nodes its expression has, and where they are.
+std::string calculator(const unsigned char* data) { return "nodes " + number(data) + ", at " + address(data + 8); }
+
+constexpr BlockBuffer kBlockBuffers[] = {
+    {"Calculator", "", 16, calculator},
+    {"Op", "", 16, op},
+    {"Particle Systems", "Emitter", 8, address},
+};
+
+const BlockBuffer* block_buffer(CKParameter& p) {
+    CKObject* owner = p.GetOwner();
+    if (p.GetGUID() != CKPGUID_VOIDBUF || !owner || owner->GetClassID() != CKCID_BEHAVIOR) return nullptr;
+    const auto same = [](const char* a, const char* b) { return !std::strcmp(a, b ? b : ""); };
+    for (const BlockBuffer& row : kBlockBuffers)
+        if (same(row.prototype, static_cast<CKBehavior*>(owner)->GetPrototypeName()) &&
+            same(row.parameter, p.GetName()) && row.size == p.GetDataSize())
+            return &row;
+    return nullptr;
+}
+
+// The value of a parameter as it lies there: nothing is computed for it (an operation's output is not asked to).
+std::string value(CKParameter& p) {
+    const auto* data = static_cast<const unsigned char*>(p.GetReadDataPtr(FALSE));
+    if (!data) return "none";
+    CKContext* context = p.GetCKContext();
+    const CKGUID type = p.GetGUID();
+    CKParameterManager* types = context->GetParameterManager();
+
+    // Values that are an address: what is behind it.
+    if (type == CKPGUID_OBJECTARRAY) {
+        const auto* objects = *reinterpret_cast<XObjectArray* const*>(data);
+        if (!objects) return "null";
+        std::string out = "objects";
+        for (int i = 0; i < objects->Size(); ++i) out += " #" + std::to_string((*objects)[i]);
+        return out;
+    }
+    if (type == CKPGUID_2DCURVE) {
+        auto* curve = *reinterpret_cast<CK2dCurve* const*>(data);
+        if (!curve) return "null";
+        std::string out = "curve";
+        for (int i = 0; i < curve->GetControlPointCount(); ++i) {
+            const Vx2DVector& at = curve->GetControlPoint(i)->GetPosition();
+            char point[64];
+            std::snprintf(point, sizeof point, " %a,%a", at.x, at.y);
+            out += point;
+        }
+        return out;
+    }
+    if (type == CKPGUID_STATECHUNK) {
+        auto* chunk = *reinterpret_cast<CKStateChunk* const*>(data);
+        return chunk ? "chunk of " + std::to_string(chunk->GetDataSize()) : "null";
+    }
+    const CKParameterTypeDesc* desc = types->GetParameterTypeDescription(type);
+    if (type == CKPGUID_POINTER || (desc && desc->DeleteFunction))
+        return address(data);
+    if (const BlockBuffer* buffer = block_buffer(p)) return buffer->show(data);
+
+    const int size = p.GetDataSize();
+    if (types->IsDerivedFrom(type, CKPGUID_STRING)) {  // some files hold texts without their last byte, the zero
+        const std::string s(reinterpret_cast<const char*>(data), static_cast<std::size_t>(size));
+        return text(s.c_str()) + (s.find('\0') == s.npos ? " and no end" : "");
+    }
+    std::string out;
+    for (int i = 0; i < size; ++i) {
+        static const char digits[] = "0123456789abcdef";
+        if (i && i % 4 == 0) out += ' ';
+        out += digits[data[i] >> 4];
+        out += digits[data[i] & 15];
+    }
+    return out;
+}
+
+class Objects {
+public:
+    Objects(CKContext& context, const Functions& functions, std::ostream& out)
+        : context_(context), functions_(functions), out_(out) {}
+
+    void dump(CKObject& object) {
+        out_ << id(&object) << ' ' << CKClassIDToString(object.GetClassID()) << ' ' << text(object.GetName()) << '\n';
+        // The derived classes' own GetObjectFlags where they have one: it is no virtual function.
+        switch (object.GetClassID()) {
+        case CKCID_BEHAVIOR: return behavior(static_cast<CKBehavior&>(object));
+        case CKCID_BEHAVIORIO: return port(static_cast<CKBehaviorIO&>(object));
+        case CKCID_BEHAVIORLINK: return link(static_cast<CKBehaviorLink&>(object));
+        case CKCID_PARAMETERIN: return input(static_cast<CKParameterIn&>(object));
+        case CKCID_PARAMETEROPERATION: return operation(static_cast<CKParameterOperation&>(object));
+        default: break;
+        }
+        if (CKIsChildClassOf(&object, CKCID_PARAMETER)) return parameter(static_cast<CKParameter&>(object));
+        field("flags", hex(object.GetObjectFlags()));
+        if (CKIsChildClassOf(&object, CKCID_BEOBJECT)) be_object(static_cast<CKBeObject&>(object));
+        if (CKIsChildClassOf(&object, CKCID_LEVEL)) level(static_cast<CKLevel&>(object));
+        if (CKIsChildClassOf(&object, CKCID_SCENE)) scene(static_cast<CKScene&>(object));
+    }
+
+private:
+    template <class T> void field(const char* key, const T& what) { out_ << "  " << key << ": " << what << '\n'; }
+    template <class T> void field(const char* key, int index, const T& what) {
+        out_ << "  " << key << ' ' << index << ": " << what << '\n';
+    }
+    std::string type(CKParameterType index) {
+        CKParameterManager* types = context_.GetParameterManager();
+        return guid(types->ParameterTypeToGuid(index)) + ' ' + text(types->ParameterTypeToName(index));
+    }
+
+    void behavior(CKBehavior& b) {
+        field("flags", hex(b.GetObjectFlags()));
+        field("type", static_cast<int>(b.GetType()));
+        field("behavior flags", hex(b.GetFlags()));
+        field("prototype", guid(b.GetPrototypeGuid()) + ' ' + text(b.GetPrototypeName()));
+        field("version", hex(b.GetVersion()));
+        field("function", function(b));
+        field("priority", b.GetPriority());
+        field("for class", b.GetCompatibleClassID());
+        field("owner", id(b.GetOwner()));
+        field("parent", id(b.GetParent()));
+        field("script", id(b.GetOwnerScript()));
+        field("target", id(b.GetTargetParameter()));
+        for (int i = 0; i < b.GetInputCount(); ++i) field("input", i, id(b.GetInput(i)));
+        for (int i = 0; i < b.GetOutputCount(); ++i) field("output", i, id(b.GetOutput(i)));
+        for (int i = 0; i < b.GetInputParameterCount(); ++i) field("input value", i, id(b.GetInputParameter(i)));
+        for (int i = 0; i < b.GetOutputParameterCount(); ++i) field("output value", i, id(b.GetOutputParameter(i)));
+        for (int i = 0; i < b.GetLocalParameterCount(); ++i)
+            field("local value", i, id(b.GetLocalParameter(i)) + (b.IsLocalParameterSetting(i) ? " setting" : ""));
+        for (int i = 0; i < b.GetSubBehaviorCount(); ++i) field("child", i, id(b.GetSubBehavior(i)));
+        for (int i = 0; i < b.GetSubBehaviorLinkCount(); ++i) field("link", i, id(b.GetSubBehaviorLink(i)));
+        for (int i = 0; i < b.GetParameterOperationCount(); ++i) field("operation", i, id(b.GetParameterOperation(i)));
+        CKStateChunk* picture = b.GetInterfaceChunk();
+        if (picture) field("editor's chunk", picture->GetDataSize());
+    }
+
+    std::string function(CKBehavior& b) {
+        const CKBEHAVIORFCT f = b.GetFunction();
+        if (!f) return "none";
+        CKBehaviorPrototype* prototype = b.GetPrototype();
+        if (prototype && prototype->GetFunction() == f) return "its prototype's";
+        const auto it = functions_.find(f);
+        return it == functions_.end() ? "of no prototype" : "of " + name(it->second);
+    }
+
+    void port(CKBehaviorIO& io) {
+        field("flags", hex(io.GetObjectFlags()));
+        field("old flags", hex(io.GetOldFlags()));
+        field("side", io.GetType() == CK_BEHAVIORIO_IN ? "input" : "output");
+        field("active", io.IsActive() ? 1 : 0);
+        field("owner", id(io.GetOwner()));
+        int i = 0;
+        for (CKBehaviorLink* link : links_of(io)) field("link", i++, id(link));
+    }
+
+    void link(CKBehaviorLink& l) {
+        field("flags", hex(l.GetObjectFlags()));
+        field("from", id(l.GetInBehaviorIO()));
+        field("to", id(l.GetOutBehaviorIO()));
+        field("delay", l.GetActivationDelay());
+        field("delay at start", l.GetInitialActivationDelay());
+    }
+
+    void input(CKParameterIn& p) {
+        field("flags", hex(p.GetObjectFlags()));
+        field("type", type(p.GetType()));
+        field("owner", id(p.GetOwner()));
+        field("enabled", p.IsEnabled() ? 1 : 0);
+        field("shares", id(p.GetSharedSource()));
+        field("source", id(p.GetDirectSource()));
+        field("reads", id(p.GetRealSource()));
+    }
+
+    void parameter(CKParameter& p) {
+        field("flags", hex(p.GetObjectFlags()));
+        field("type", type(p.GetType()));
+        field("owner", id(p.GetOwner()));
+        field("enabled", p.IsEnabled() ? 1 : 0);
+        field("size", p.GetDataSize());
+        field("value", value(p));
+        if (CKIsChildClassOf(&p, CKCID_PARAMETEROUT)) {
+            auto& out = static_cast<CKParameterOut&>(p);
+            for (int i = 0; i < out.GetDestinationCount(); ++i) field("to", i, id(out.GetDestination(i)));
+        } else if (CKIsChildClassOf(&p, CKCID_PARAMETERLOCAL)) {
+            field("myself", static_cast<CKParameterLocal&>(p).IsMyselfParameter() ? 1 : 0);
+        }
+    }
+
+    void operation(CKParameterOperation& o) {
+        CKParameterManager* types = context_.GetParameterManager();
+        CKParameterIn* left = o.GetInParameter1();
+        CKParameterIn* right = o.GetInParameter2();
+        CKParameterOut* result = o.GetOutParameter();
+        field("flags", hex(o.GetObjectFlags()));
+        field("operation", guid(o.GetOperationGuid()) + ' ' + text(types->OperationGuidToName(o.GetOperationGuid())));
+        field("owner", id(o.GetOwner()));
+        field("left", id(left));
+        field("right", id(right));
+        field("result", id(result));
+        const auto guid_of = [](auto* p) { return p ? p->GetGUID() : CKGUID(); };
+        const CK_PARAMETEROPERATION f = o.GetOperationFunction();
+        const CK_PARAMETEROPERATION asked =
+            types->GetOperationFunction(o.GetOperationGuid(), guid_of(result), guid_of(left), guid_of(right));
+        field("function", !f ? "none" : f == asked ? "of its types" : "another");
+    }
+
+    void be_object(CKBeObject& o) {
+        field("priority", o.GetPriority());
+        field("waits for messages", o.IsWaitingForMessages() ? 1 : 0);
+        for (int i = 0; i < o.GetScriptCount(); ++i) field("script", i, id(o.GetScript(i)));
+        for (int i = 0; i < o.GetAttributeCount(); ++i) {
+            const CKAttributeType attribute = o.GetAttributeType(i);
+            field("attribute", i, text(context_.GetAttributeManager()->GetAttributeNameByType(attribute)) + ' ' +
+                                      id(o.GetAttributeParameterByIndex(i)));
+        }
+    }
+
+    void level(CKLevel& l) {
+        field("level scene", id(l.GetLevelScene()));
+        field("current scene", id(l.GetCurrentScene()));
+        for (int i = 0; i < l.GetSceneCount(); ++i) field("scene", i, id(l.GetScene(i)));
+    }
+
+    // Everything in the scene in the scene's order, with whether it starts active and how much of it a reset puts back.
+    void scene(CKScene& s) {
+        int i = 0;
+        for (CKSceneObjectIterator it = s.GetObjectIterator(); !it.End(); it++) {
+            const CKSceneObjectDesc* entry = it.GetObjectDesc();
+            std::string line = '#' + std::to_string(it.GetObjectID()) + ' ' + hex(entry->m_Flags);
+            if (entry->m_InitialValue) line += " start value of " + std::to_string(entry->m_InitialValue->GetDataSize());
+            CK_ID scene_id = 0;
+            CKObject* object = context_.GetObject(it.GetObjectID());
+            if (object && context_.m_ObjectManager->GetSingleObjectActivity(static_cast<CKSceneObject*>(object), scene_id))
+                line += " activity " + std::to_string(scene_id);
+            field("object", i++, line);
+        }
+    }
+
+    CKContext& context_;
+    const Functions& functions_;
+    std::ostream& out_;
+};
+
+}  // namespace
+
+void dump_objects(CKContext& context, const Functions& functions, std::ostream& out) {
+    Objects objects(context, functions, out);
+    const int last = context.m_ObjectManager->GetObjectsCount();
+    for (int i = 1; i <= last; ++i)
+        if (CKObject* object = context.GetObject(static_cast<CK_ID>(i))) objects.dump(*object);
+}
+
+void dump_world(CKContext& context, std::ostream& out) {
+    out << "@context\n";
+    out << "  runs without the editor: " << (context.IsRunTime() ? 1 : 0) << '\n';
+    out << "  level: " << id(context.GetCurrentLevel()) << '\n';
+
+    CKBehaviorManager* scripts = context.GetBehaviorManager();
+    out << "@behavior-manager\n";
+    out << "  most calls a frame: " << scripts->GetBehaviorMaxIteration() << '\n';
+    for (int i = 0; i < scripts->GetObjectsCount(); ++i) out << "  object " << i << ": " << id(scripts->GetObject(i)) << '\n';
+
+    CKMessageManager* messages = context.GetMessageManager();
+    out << "@message-types\n";
+    for (int i = 0; i < messages->GetMessageTypeCount(); ++i)
+        out << "  type " << i << ": " << text(messages->GetMessageTypeName(i)) << '\n';
+
+    CKAttributeManager* attributes = context.GetAttributeManager();
+    out << "@attribute-types\n";
+    for (int i = 0; i < attributes->GetAttributeCount(); ++i)
+        if (attributes->IsAttributeIndexValid(i))
+            out << "  type " << i << ": " << text(attributes->GetAttributeNameByType(i)) << ' '
+                << guid(attributes->GetAttributeParameterGUID(i)) << '\n';
+}
+
+void dump_next_numbers(CKContext& context, std::ostream& out) {
+    const int last = context.m_ObjectManager->GetObjectsCount();
+    int used = 0;
+    for (int i = 1; i <= last; ++i) used += context.GetObject(static_cast<CK_ID>(i)) != nullptr;
+    out << "@numbers\n  highest: " << last << "\n  objects: " << used << '\n';
+    // Free numbers are given out first: up to the first number above the highest one.
+    CK_ID next = 0;
+    for (int i = 0; next <= static_cast<CK_ID>(last); ++i) {
+        CKObject* object = context.CreateObject(CKCID_GROUP);
+        if (!object) break;
+        next = object->GetID();
+        out << "  next " << i << ": #" << next << '\n';
+    }
+}
+
+}  // namespace ck_load

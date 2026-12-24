@@ -1,0 +1,30 @@
+// What the CK API shows of a context's scripts, as text (docs/spec/load-dump.md).
+#pragma once
+
+#include <map>
+#include <ostream>
+#include <string>
+#include <vector>
+
+#include "CKAll.h"
+
+namespace ck_load {
+
+// Block functions under the prototype that brings them; of several with the same function the first.
+using Functions = std::map<CKBEHAVIORFCT, CKBehaviorPrototype*>;
+
+// The objects by number, then the lists the managers keep.
+void dump_objects(CKContext& context, const Functions& functions, std::ostream& out);
+void dump_world(CKContext& context, std::ostream& out);
+// The numbers the next new objects get. Makes objects: the last thing done with a context.
+void dump_next_numbers(CKContext& context, std::ostream& out);
+
+// The links that leave a port, in the order the script phase takes them. The API has no such question, so there is one
+// answer per set of script classes: links_ck2.cpp for the other implementation's.
+std::vector<CKBehaviorLink*> links_of(CKBehaviorIO& port);
+
+std::string text(const char* s);          // in quotes, one line
+std::string guid(CKGUID g);
+std::string name(CKBehaviorPrototype* prototype);  // guid and name; "none"
+
+}  // namespace ck_load
