@@ -144,7 +144,7 @@ python hosts/tools/compare_scripts.py RUNS x --rows 30      # 实际和统一口
 
 - **开关：** `--unwatched none`。去掉了什么、每样多少时间、怎么验的，在 [`docs/measurements/script-replay-tier.md`](../docs/measurements/script-replay-tier.md)。
 - **不执行的脚本：** `kSkipped` 里标了 `replay` 的十几个（音乐、球影、天空、闪电球、打雷、加分球和加命球的粒子、火焰、风扇的转子和粒子）。记号和 0112 是同一个，脚本仍然留在 CK 的活动列表里，别的脚本的先后次序不变。它们停用、重开时照旧。
-- **三个积木块，** 在 `kTable` 里各一行，标着 `replay`：粒子块（原来就有）；目标是一个相机的 TT Set Dynamic Position，接到 On 只回答 On，不再每帧跟着球；名叫 PlaySound 的图里的 TT Scaleable Proximity（问哪几个风扇离球近、该响），永远不响。同一个 Set Dynamic Position 也把球拉向变球台、把 Cam_Target 拉向球，那两处照原样跑。
+- **三个积木块，** 在 `kTable` 里各一行，标着 `replay`：粒子块（原来就有）；目标是一个相机的 TT Set Dynamic Position，接到 On 只回答 On，不再每帧跟着球；名叫 PlaySound 的图里的 TT Scaleable Proximity（问哪几个风扇离球近、该响），永远不响。同一种块也把球拉向变球台、把 Cam_Target 拉向球；那几个不换，还是自己的函数，所以 `--kernels` 下照样由核函数答（换过函数的块没有核函数）。目标是不是相机，每载入完一个文件问一次（表里那一行的 `moves_camera`）：启动时镜头的目标还是空的，后面载入别的文件时才认得出，那时换，在镜头第一次开始跟之前。
 - **图片和声音的内容（补丁本身）：** `CKContext::SetNoMedia(TRUE)` 以后载入的图片和声音，对象和文件名都在，内容不读：图片没有大小，声音是一段空白。默认关。
 - **快照：** 同 0103，别的档存的状态会被拒绝。
 
