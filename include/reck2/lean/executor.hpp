@@ -56,6 +56,8 @@
 //       countdown says so, and it is to be queued
 //   each_delayed(graph, f): f(Link*) for the delayed list in its order; null:
 //       one that is gone
+//   any_input(graph), of a host that owns the state: whether an own input is
+//       on; one that starts no link may count, the scan passes it over
 
 #include <algorithm>
 #include <cstddef>
@@ -340,7 +342,7 @@ private:
 
     // rest.hpp
     bool input_on(const Instance<Host>& instance, const Body& body) const;
-    bool ready(const Instance<Host>& instance, Linked& linked);
+    bool ready(const Instance<Host>& instance, Linked& linked, const Behavior& behavior);
     // The number among Body::delays of a link; None: not one of them.
     static std::uint32_t delay_number(const Instance<Host>& instance, const Body& body, const Link* link);
     bool look(const Instance<Host>& instance, const Linked& linked, Rest& rest, std::uint32_t but = None);
@@ -383,7 +385,7 @@ void Executor<Host>::push(Instance<Host>& instance, Linked& linked, Behavior& gr
         ++generic_.refused;
     else if (generic)
         ++generic_.called;
-    else if (ready(instance, linked)) {
+    else if (ready(instance, linked, graph)) {
         host_.scanned(graph);
         f.body = true;
         f.next = rest.input ? linked.scan : linked.begin;
