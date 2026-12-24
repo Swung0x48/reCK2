@@ -146,7 +146,7 @@ public:
     std::uint64_t opened = 0;
 
     RECK2_INLINE CKBehavior(const reck2::lean::native::Frame& f, std::uint32_t behavior)
-        : s(f.s), ref(f.ref), block(f.block[behavior]), context(f.context), open(at<reck2::lean::native::Header>(f.s, 0).opened) {}
+        : s(f.s), ref(f.ref), block(f.block[behavior]), context(f.context), open(at<reck2::lean::native::Header>(f.s, reck2::lean::native::HeaderAt).opened) {}
 
     // Ports. An output is a bit of `opened`.
     RECK2_INLINE int GetInputCount() const { return Ports; }

@@ -62,6 +62,10 @@ public:
     virtual std::uint32_t countdown(std::uint32_t link) const = 0;     // 16 bits
     // The shape of a block; null: it gets no site.
     virtual const SiteShape* site(std::uint32_t behavior) const = 0;
+    // What the script itself calls them, for comments; empty: nobody knows. No part of the key: two scripts that share
+    // their code may have other names.
+    virtual std::string behavior_name(std::uint32_t /*behavior*/) const { return {}; }
+    virtual std::string port_name(std::uint32_t /*io*/) const { return {}; }
 
 protected:
     ~Placement() = default;

@@ -20,6 +20,7 @@ struct Header {
     std::uint32_t changed = 0;  // not 0: the script's structure changed inside this execution
     std::uint64_t opened = 0;   // what that site has opened so far
 };
+inline constexpr std::uint32_t HeaderAt = 0;  // a script's block begins with it
 // Where a graph stands between two Executes. Bit n: its body's child n.
 struct Graph {
     std::uint64_t active = 0;

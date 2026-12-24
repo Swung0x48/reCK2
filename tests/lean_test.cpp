@@ -1691,7 +1691,7 @@ int main() {
                           ++n;
                       return n;
                   };
-                  RECK2_CHECK(t, times("inline bool graph_") == 2);
+                  RECK2_CHECK(t, times("inline bool run(") == 2);
                   RECK2_CHECK(t, times("f.host->call(") == 1);
                   RECK2_CHECK(t, times("::site(f, ") == 1);
                   RECK2_CHECK(t, text == print_cpp("toy", script, places));

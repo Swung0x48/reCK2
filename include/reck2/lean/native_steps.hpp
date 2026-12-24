@@ -25,6 +25,11 @@ template <typename T>
 RECK2_INLINE T& at(std::byte* s, std::uint32_t offset) {
     return *reinterpret_cast<T*>(s + offset);
 }
+// Where a value is (Place, print_cpp.hpp), as printed constants say it.
+using State = std::byte*;     // Frame::s
+using Refs = void* const*;    // Frame::ref
+using InBlock = std::uint32_t;    // an offset of the script's block
+using ByAddress = std::uint32_t;  // a number in Frame::ref
 RECK2_INLINE bool take(std::uint32_t& port) {
     if (port == 0)
         return false;
