@@ -136,7 +136,9 @@ int GraphRunner::execute(const Target& block) {
     // One that no body calls by its kernel can have it all the same: the same source over the views.
     if (block.kernel && !Access::link(*b))
         kernels_->ready(*static_cast<Kernels::Linked*>(block.kernel));
-    if (const CKBlockLink* const link = Access::link(*b); link && link->kernel)
+    // Not while its kernel runs already: that call collects the outputs as bits, and whoever executes the block
+    // from inside it looks for them in the ports.
+    if (const CKBlockLink* const link = Access::link(*b); link && link->kernel && !link->opened)
         function = link->kernel;
     manager_.m_CurrentBehavior = b;
     ck_.m_BehaviorContext.Behavior = b;

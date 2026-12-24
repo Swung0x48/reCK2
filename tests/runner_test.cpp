@@ -196,5 +196,42 @@ int main() {
         RECK2_CHECK(t, s.frame().empty() && !s.script->IsActive());
     });
 
+    suite.run("a block executed again while its kernel runs opens its output in the port, for who executed it",
+              [](reck2::test::Suite& t) {
+                  static CKBehavior* target;
+                  static int seen;
+                  const CKGUID Again(0x11112222, 0x33334444);
+                  for (const bool kernels : {false, true}) {
+                      Scene s(kernels);
+                      CKBehavior* const own = s.make("Switch");
+                      own->InitFromGuid(BinarySwitch);
+                      s.script->AddSubBehavior(own);
+                      s.link(s.script->GetInput(0), own->GetInput(0), 0);
+                      // its condition is computed by an operation that executes the block once more
+                      CKParameterManager* const pm = s.context->GetParameterManager();
+                      pm->RegisterOperationType(Again, const_cast<char*>("Again"));
+                      pm->RegisterOperationFunction(Again, CKPGUID_BOOL, CKPGUID_NONE, CKPGUID_NONE,
+                          [](CKContext*, CKParameterOut* res, CKParameterIn*, CKParameterIn*) {
+                              if (seen < 0) {
+                                  seen = 0;
+                                  target->Execute(0.0f);
+                                  seen = target->IsOutputActive(0) ? 1 : 0;
+                              }
+                              const CKBOOL yes = TRUE;
+                              if (res)
+                                  res->SetValue(&yes);
+                          });
+                      auto* const op = static_cast<CKParameterOperation*>(s.context->CreateObject(CKCID_PARAMETEROPERATION));
+                      op->Reconstruct(nullptr, Again, CKPGUID_BOOL, CKPGUID_NONE, CKPGUID_NONE);
+                      s.script->AddParameterOperation(op);
+                      RECK2_CHECK(t, own->GetInputParameter(0)->SetDirectSource(op->GetOutParameter()) == CK_OK);
+                      target = own;
+                      seen = -1;
+                      s.start();
+                      s.frame();
+                      RECK2_CHECK(t, seen == 1);
+                  }
+              });
+
     return suite.finish();
 }

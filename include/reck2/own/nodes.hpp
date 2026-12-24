@@ -177,7 +177,7 @@ private:
     program::Pool<Countdown> countdowns_;
     program::Pool<ParamValue> values_;
     std::shared_ptr<ValueArena> arena_ = std::make_shared<ValueArena>();  // outside a file: what code makes
-    // The state of what is gone, for who has not heard yet: written and never read.
+    // The state of what is gone, for who has not heard yet: nothing in it is ever set.
     NodeRecord gone_;
     std::uint32_t gone_port_ = 0;
     Countdown gone_countdown_;

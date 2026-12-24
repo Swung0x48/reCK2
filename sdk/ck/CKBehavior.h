@@ -271,7 +271,7 @@ protected:                            // for the views the blocks' kernels are c
     const reck2::program::Behavior *node_ = nullptr;
     // Its record, alone or in its script's block; there from the constructor on.
     reck2::own::NodeRecord *state_ = nullptr;
-    // Of a block that runs by its kernel: where its values are. Its class does not know of it.
+    // Of a block: where its values are, while that holds (reck2/own/block_link.hpp). The value members ask it first.
     CKBlockLink *link_ = nullptr;
 
     // Of a block: what it runs and whom it tells, as CK's program calls them. The module has their names.
