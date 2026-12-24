@@ -60,7 +60,7 @@ index ce7d0dc..18099bd 100644
          installed = env_path(f"BTS_VCPKG_INSTALLED_{arch.upper()}")
          cfg += [f"-DCMAKE_TOOLCHAIN_FILE={vcpkg}/scripts/buildsystems/vcpkg.cmake",
 diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
-index 33eafb1..469541b 100644
+index 33eafb1..9e1f85f 100644
 --- a/engine/host/studio_host.cpp
 +++ b/engine/host/studio_host.cpp
 @@ -27,6 +27,9 @@
@@ -78,9 +78,9 @@ index 33eafb1..469541b 100644
  }
  
 +// Whether blocks run their kernels when neither option says so: in the builds whose records were compared with the
-+// unpatched engine's, x64 without pictures. Not in the one that draws (it alone has studio_render.h), the 32-bit one with
-+// the 2002 physics, or on ARM64.
-+#if (defined(_M_X64) || defined(__x86_64__)) && !defined(BTS_PHYS2002_HOST) && !__has_include("studio_render.h")
++// unpatched engine's, x64 Windows and Linux without pictures. Not in the one that draws (it alone has studio_render.h),
++// the 32-bit one with the 2002 physics, or on macOS and ARM64.
++#if (defined(_M_X64) || defined(__x86_64__)) && !defined(__APPLE__) && !defined(BTS_PHYS2002_HOST) && !__has_include("studio_render.h")
 +constexpr bool kKernelsByDefault = true;
 +#else
 +constexpr bool kKernelsByDefault = false;
