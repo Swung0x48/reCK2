@@ -277,6 +277,8 @@ void sort(Run& run) {
 // What the level's file would hold, and the chunk of every script object for it and without a file. The file itself is
 // not written: in the reference too, the world's CKFile::EndSave ends the program with a corrupted heap.
 void save(Run& run) {
+    // No frame ran, so one script is marked as launched here: that mark is not saved.
+    owners_of_scripts(run.context).front()->GetScript(0)->ModifyFlags(CKBEHAVIOR_LAUNCHEDONCE, 0);
     CKFile* file = run.context.CreateCKFile();
     const std::string path = run.out + ".saving";
     check(file->StartSave(const_cast<CKSTRING>(path.c_str())), "save " + path);

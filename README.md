@@ -80,7 +80,7 @@ experiments/      在 Ballanced / BallanceMMO 上做的原型和测量脚本，�
 reCK2 建立在 [doyaGu](https://github.com/doyaGu) 对 Virtools 和 Ballance 的重建工作上，没有这些项目就没有它。用到的有：
 
 - [Ballanced](https://github.com/doyaGu/Ballanced)（MIT）：能跑起来的 Ballance，轨迹都从它的引擎里录。
-- [CK2](https://github.com/doyaGu/CK2)（Apache-2.0）：行为引擎的源码级重建。CK 的规则以它为准；世界的类用它的头文件，脚本一侧十一个类的声明（`sdk/ck`）照它的公开部分写成。
+- [CK2](https://github.com/doyaGu/CK2)（Apache-2.0）：行为引擎的源码级重建。CK 的规则以它为准；世界的类用它的头文件，脚本一侧十一个类的声明（`sdk/ck`）照它的公开部分写成，这些类的存取、拷贝和删除（`src/classes`）照它的源码改写。
 - [CKBuildingBlocks](https://github.com/doyaGu/CKBuildingBlocks)（Apache-2.0）：积木块。源码直接编进来跑。
 - [VxMath](https://github.com/doyaGu/VxMath)（Apache-2.0）：数学库，直接编进来用。
 - [libx87](https://github.com/doyaGu/libx87)（MIT）：x87 的加减乘除、开方、取整和存取，源码放在 `third_party/libx87`，直接编进来。

@@ -258,7 +258,7 @@ CKStateChunk* CKBehavior::Save(CKFile* file, CKDWORD flags) {
         chunk->WriteIdentifier(CK_STATESAVE_BEHAVIORINTERFACE);
         chunk->WriteSubChunk(interface_chunk_);
     }
-    CKDWORD word = Access::flags(*this);
+    CKDWORD word = Access::flags(*this) & ~bf::LaunchedOnce;  // what ran is not saved
     if (!(word & bf::BuildingBlock))
         word &= ~bf::Locked;
     if (node_->priority != 0)
@@ -322,6 +322,7 @@ CKERROR CKBehavior::Load(CKStateChunk* chunk, CKFile* file) {
         CKBehaviorPrototype* const proto = GetPrototype();
         if (proto && proto->IsRunTime())
             m_Context->m_RunTime = TRUE;
+        state_->flags &= ~bf::LaunchedOnce;
         m.touch(id_);
         engine_->level(id_);
     }
