@@ -26,6 +26,7 @@ CASES = {
     "steps-reset": ["base.cmo", MENU, "reset"],
     "steps-copy": ["base.cmo", BALLS, "copy"],
     "steps-unload": ["base.cmo", BALLS, "copy", "unload", FIRST_LEVEL],
+    "steps-save": ["base.cmo", FIRST_LEVEL, "make", "save"],
 }
 
 

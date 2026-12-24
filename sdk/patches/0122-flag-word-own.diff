@@ -1,0 +1,15 @@
+reCK2's own script classes keep in the flag word what is not theirs to answer, so they reach it; everybody else still
+asks through GetObjectFlags and ModifyObjectFlags (0105).
+
+diff --git a/submodule/Ballanced/Source/CK2/include/CKObject.h b/submodule/Ballanced/Source/CK2/include/CKObject.h
+--- a/submodule/Ballanced/Source/CK2/include/CKObject.h
++++ b/submodule/Ballanced/Source/CK2/include/CKObject.h
+@@ -242,7 +242,7 @@
+     CK_ID m_ID;
+     char *m_Name;
+ 
+-private:
++protected:
+     CKDWORD m_ObjectFlags; // read with GetObjectFlags, written with ModifyObjectFlags
+ 
+ public:
