@@ -2,7 +2,7 @@
 
 // The world arithmetic seam (docs/spec/graph-bytecode.md 8.6, "floating
 // point"; docs/impl/n2-world.md W4, W7): every matrix and box operation the
-// handle layer does on the world area goes through these functions, so that
+// CK layer does on the world area goes through these functions, so that
 // an arithmetic variant (the original-arithmetic VxMath) replaces one unit
 // (src/ck/world_math.cpp) on this side. They call the pinned VxMath by name:
 // its header inlines and, for boxes_intersect, VxIntersect_BoxBox.cpp. Both

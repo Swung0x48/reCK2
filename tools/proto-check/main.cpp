@@ -1,6 +1,6 @@
 // reck2-proto-check <trace>: every instance of a compiled building block in an
 // oracle trace (docs/spec/oracle-trace.md section 4.3) against a new instance
-// the handle layer builds from the block's prototype (docs/impl/n1-handles.md
+// the CK layer builds from the block's prototype (docs/impl/n1-handles.md
 // H3, H6): Context::create_behavior, then CKBehavior::InitFromPrototype, read
 // back from the module.
 //
@@ -131,7 +131,7 @@ struct Instance {
 };
 
 std::optional<Instance> build(reck2::ck::Context& context, const reck2::ck::Declared& d) {
-    CKBehavior* beh = context.create_behavior(nullptr);
+    CKBehavior* beh = static_cast<CKBehavior*>(context.CreateObject(CKCID_BEHAVIOR));
     if (!beh || beh->InitFromPrototype(d.prototype.get()) != CK_OK) return std::nullopt;
     const reck2::vm::Vm& vm = context.vm();
     const pg::Module& m = vm.module;
@@ -145,7 +145,7 @@ std::optional<Instance> build(reck2::ck::Context& context, const reck2::ck::Decl
     r.version = m.prototype(b.prototype) ? m.prototype(b.prototype)->version : 0;
     r.fn = kernel_text(b.function);
     r.cb = kernel_text(b.callback);
-    r.callback_mask = context.callback_mask(b.binding);
+    r.callback_mask = context.callback_mask(m.prototype(b.binding));
     for (const pg::IoId io : b.inputs) r.lists[0].push_back({m.io(io)->name, m.io(io)->object_flags, {}});
     for (const pg::IoId io : b.outputs) r.lists[1].push_back({m.io(io)->name, m.io(io)->object_flags, {}});
     for (const pg::ParamInId p : b.input_params) {

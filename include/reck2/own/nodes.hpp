@@ -47,12 +47,12 @@ public:
 
     // The initial state of a new entry: nothing runs, a countdown of 1, an empty value.
     void add(const program::Module& m, program::Ref entry);
-    // Ends the state of an entry that goes.
-    void remove(program::Ref entry) {
+    // Ends the state of an entry that goes. `moved`, here and in level, gets the entries whose state lies elsewhere now.
+    void remove(program::Ref entry, std::vector<program::Ref>& moved) {
         if (has(entry))
-            drop(slots_[entry.index]);
+            drop(slots_[entry.index], &moved);
     }
-    // After an edit of the lists of `b`. `moved` gets the entries whose state lies elsewhere now.
+    // After an edit of the lists of `b`.
     void level(const program::Module& m, program::BehaviorId b, std::vector<program::Ref>& moved);
     // After any edits: every entry, the freed ones included. The new entries.
     std::vector<program::Ref> level(const program::Module& m);
@@ -96,7 +96,7 @@ private:
     static Node make(const program::Behavior& b);
     void put(Slot& s, void* place);  // moves a port's or a link's state; nullptr: a place of its own
     void leave(const Node& node, std::vector<program::Ref>* moved);
-    void drop(Slot& s);
+    void drop(Slot& s, std::vector<program::Ref>* moved = nullptr);
 
     std::vector<Slot> slots_;  // by entry number
     program::Pool<Node> nodes_;

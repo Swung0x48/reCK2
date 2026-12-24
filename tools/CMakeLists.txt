@@ -24,7 +24,7 @@ target_include_directories(reck2_trace_lines PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/
 target_link_libraries(reck2_trace_lines PUBLIC reck2 PRIVATE reck2_warnings)
 
 # The VM of a replay and the real kernels of this build (real_kernels.hpp): a
-# build with the handle layer runs the RealBlocks rows' unchanged functions
+# build with the CK layer runs the RealBlocks rows' unchanged functions
 # (docs/impl/n1-handles.md H4); without it there are none. Its CK unit takes
 # reck2_ck_warnings, the replay's own units never include the CK headers.
 if(RECK2_CK)

@@ -46,6 +46,7 @@ struct Access {
 
     // The object knows where the state of its entry lies.
     static void place(const Nodes& nodes, program::Ref entry, program::Kind kind, CKObject& o);
+    static bool placed(const Nodes& nodes, program::Ref entry, CKObject& o);
     // The object knows its type again, by the entry's GUID.
     static void retype(CKParameter& p);
     static void retype(CKParameterIn& p);
@@ -57,9 +58,11 @@ struct Access {
     static CKDWORD flags(const CKBehavior& b) { return b.node_->flags | b.state_->flags; }
     static void set_flags(CKBehavior& b, CKDWORD flags);
 
-    static void bind(CKBehavior& b, CKBEHAVIORFCT function, CKBEHAVIORCALLBACKFCT callback) {
+    static void bind(CKBehavior& b, CKBEHAVIORFCT function, CKBEHAVIORCALLBACKFCT callback, CKDWORD mask, void* arg) {
         b.function_ = function;
         b.callback_ = callback;
+        b.callback_mask_ = mask;
+        b.callback_arg_ = arg;
     }
     static CKDWORD callback_mask(const CKBehavior& b) { return b.callback_mask_; }
     static void bind(CKParameterOperation& o, CK_PARAMETEROPERATION function, bool swapped) {

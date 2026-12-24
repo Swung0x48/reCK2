@@ -1,15 +1,12 @@
-// Construction of the handle objects: CKObject, CKSceneObject, CKBehavior
-// (n1-handles.md H3), CKParameterOperation (H8), CKBeObject and CKMessage
-// (H9: a behaviour's owner, which brings its last frame messages). What is
-// true from construction: m_Context and m_Name; the context then writes the
-// fields the program decides (the field rule at the head of
-// include/reck2/ck/context.hpp). The virtual functions no step needs yet are
-// in fatal_stubs.cpp.
+// CKObject and the world classes above and beside the script classes: CKSceneObject, CKBeObject, CKMessage. The virtual
+// functions no step needs yet are in fatal_stubs.cpp.
 
 #include <cstdint>
 #include <cstring>
+#include <utility>
 
 #include "CKAll.h"
+#include "../classes/access.hpp"
 #include "handles.hpp"
 #include "reck2/ck/context.hpp"
 
@@ -18,9 +15,7 @@
 // class registration, which reCK2 does not do).
 CK_CLASSID CKObject::m_ClassID = CKCID_OBJECT;
 CK_CLASSID CKSceneObject::m_ClassID = CKCID_SCENEOBJECT;
-CK_CLASSID CKBehavior::m_ClassID = CKCID_BEHAVIOR;
 CK_CLASSID CKBeObject::m_ClassID = CKCID_BEOBJECT;
-CK_ID CKParameterOperation::m_ClassID = CKCID_PARAMETEROPERATION;  // the header declares it a CK_ID
 
 // CKGlobals.cpp CKStrdup / CKDeletePointer: a NULL string stays NULL, and
 // what CKStrdup allocates is freed as a byte array.
@@ -62,12 +57,17 @@ CKBOOL CKIsChildClassOf(CKObject* obj, CK_CLASSID parent) {
     return classes.is_child_of(static_cast<std::uint32_t>(obj->GetClassID()), cid) ? TRUE : FALSE;
 }
 
-// CKObject.cpp: visible, named by a copy unless the name is shared. CK takes
-// m_ID from the object manager here; reCK2's context gives it the entry's
-// CK_ID instead (an entry the context creates takes the next one from the
-// VM's counter first: Context::create_behavior, InitFromPrototype).
+CKBOOL CKIsChildClassOf(CK_CLASSID child, CK_CLASSID parent) {
+    static const reck2::program::ClassHierarchy classes;
+    return classes.is_child_of(static_cast<std::uint32_t>(child), static_cast<std::uint32_t>(parent));
+}
+
+// CKObject.cpp: visible, named by a copy, with a CK_ID of the context.
 CKObject::CKObject(CKContext* Context, CKSTRING name)
-    : m_ID(0), m_Name(CKStrdup(name)), m_ObjectFlags(CK_OBJECT_VISIBLE), m_Context(Context) {}
+    : m_ID(Context ? reck2::ck::context_of(*Context).take_id() : 0),
+      m_Name(CKStrdup(name)),
+      m_ObjectFlags(CK_OBJECT_VISIBLE),
+      m_Context(Context) {}
 
 CKObject::~CKObject() {
     if (!(m_ObjectFlags & CK_OBJECT_NAMESHARED)) CKDeletePointer(m_Name);
@@ -77,18 +77,17 @@ CK_CLASSID CKObject::GetClassID() {
     return m_ClassID;
 }
 
-// CKObject.cpp SetName, on a handle: its entry's name (Context::set_name;
-// the field rule writes m_Name back). CK returns at once when the new
-// pointer is the old one. A world object is not renamed this round
-// (graph-bytecode.md 8.6): fatal.
+// CKObject.cpp SetName. Here an object always owns a copy, and the module has the name too, with the shared bit, for
+// whoever compares it with a trace. A world object is not renamed (graph-bytecode.md 8.6): fatal.
 void CKObject::SetName(CKSTRING Name, CKBOOL shared) {
     if (Name == m_Name)
         return;
-    reck2::ck::Context& context = reck2::ck::context_of(*m_Context);
-    const auto entry = context.entry_of(*this);
+    const reck2::program::Ref entry = reck2::own::Access::entry(this);
     if (!entry)
         reck2::ck::fatal("CKObject::SetName on a world object");
-    context.set_name(*entry, Name, shared != FALSE);
+    CKDeletePointer(std::exchange(m_Name, CKStrdup(Name)));
+    reck2::program::set_name(reck2::ck::context_of(*m_Context).vm().module, entry, reck2::own::view(m_Name),
+                             shared != FALSE);
 }
 
 CKSceneObject::CKSceneObject(CKContext* Context, CKSTRING name) : CKObject(Context, name) {}
@@ -189,43 +188,4 @@ int CKMessage::Release() {
         return 0;
     }
     return m_RefCount;
-}
-
-CKBehavior::CKBehavior(CKContext* Context, CKSTRING name)
-    : CKSceneObject(Context, name),
-      m_Owner(0),
-      m_BehParent(0),
-      m_CompatibleClassID(0),
-      m_Priority(0),
-      m_Flags(0),
-      m_InterfaceChunk(nullptr),
-      m_GraphData(nullptr),
-      m_BlockData(nullptr),
-      m_LastExecutionTime(0.0f),
-      m_InputTargetParam(0) {}
-
-// Nothing is allocated yet; the arrays free themselves.
-CKBehavior::~CKBehavior() = default;
-
-CK_CLASSID CKBehavior::GetClassID() {
-    return m_ClassID;
-}
-
-// CKParameterOperation.cpp, the constructor without Reconstruct: no
-// parameters, no owner, no function. The context writes the fields the
-// program decides (the field rule).
-CKParameterOperation::CKParameterOperation(CKContext* Context, CKSTRING name)
-    : CKObject(Context, name),
-      m_In1(nullptr),
-      m_In2(nullptr),
-      m_Out(nullptr),
-      m_Owner(nullptr),
-      m_OperationGuid(),
-      m_OperationFunction(nullptr),
-      m_HasOperationFunction(FALSE) {}
-
-CKParameterOperation::~CKParameterOperation() = default;
-
-CK_CLASSID CKParameterOperation::GetClassID() {
-    return static_cast<CK_CLASSID>(m_ClassID);
 }

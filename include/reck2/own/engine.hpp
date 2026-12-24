@@ -59,16 +59,19 @@ struct Engine {
         const std::uint32_t i = number - FirstFunction;
         return i < functions_.size() ? functions_[i] : nullptr;
     }
+    std::uint32_t function_count() const { return static_cast<std::uint32_t>(functions_.size()); }
 
 private:
     struct Slot {
         std::uint32_t generation = 0;
         CKObject* object = nullptr;
     };
+    void place_moved();  // the objects of moved_ find their state again
+
     std::vector<Slot> objects_;  // by entry number
     program::Ref waiting_;
     std::vector<Function> functions_;
-    std::vector<program::Ref> moved_;  // level's, kept for its memory
+    std::vector<program::Ref> moved_;  // kept for its memory
 };
 
 }  // namespace reck2::own

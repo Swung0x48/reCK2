@@ -20,13 +20,13 @@
 //   block's kernel replaced by one that checks it is the block the record
 //   names next, writes that call's c lines and returns its return value; then
 //   the whole mirror must equal the start state plus x, every c and p.
-//   In a build with the handle layer (RECK2_CK) a call of a prototype with a
+//   In a build with the CK layer (RECK2_CK) a call of a prototype with a
 //   real kernel runs that kernel instead (the block's unchanged function,
 //   through its handle) when real_gate lets it: the items the call changed
 //   and its return value must equal the call line and its c lines; a call
 //   that differs is counted, and the state the record gives is put back
 //   (n1-handles.md H4). The VM, its module, store and object table, is then
-//   the handle layer's (reck2::ck::Context), so handles and replay see one.
+//   the CK layer's (reck2::ck::Context), so handles and replay see one.
 //   Such a build also loads a compiled prototype's blocks as CK's file
 //   loading does when their entry first appears (n1-handles.md H7): bound
 //   with InitFctPtrFromGuid and sent CKM_BEHAVIORLOAD, between two loads of

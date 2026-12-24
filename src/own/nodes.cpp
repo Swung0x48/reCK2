@@ -97,13 +97,13 @@ void Nodes::add(const Module& m, Ref entry) {
 }
 
 // Ends the state in a slot; what lies in the record of a behaviour that goes gets a place of its own.
-void Nodes::drop(Slot& s) {
+void Nodes::drop(Slot& s, std::vector<Ref>* moved) {
     if (s.generation == 0)
         return;
     switch (s.kind) {
     case Kind::Behavior: {
         auto* const node = static_cast<Node*>(s.at);
-        leave(*node, nullptr);
+        leave(*node, moved);
         nodes_.remove(node);
         break;
     }

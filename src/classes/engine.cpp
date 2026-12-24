@@ -30,13 +30,19 @@ void Engine::release(Ref entry, const CKObject& object) {
     if (this->object(entry) != &object)
         return;
     objects_[entry.index] = {};
-    scripts.nodes.remove(entry);
+    moved_.clear();
+    scripts.nodes.remove(entry, moved_);
+    place_moved();
     scripts.module.free_entry(entry);
 }
 
 void Engine::level(program::BehaviorId b) {
     moved_.clear();
     scripts.nodes.level(scripts.module, b, moved_);
+    place_moved();
+}
+
+void Engine::place_moved() {
     for (const Ref entry : moved_)
         if (CKObject* o = object(entry))
             Access::place(scripts.nodes, entry, *scripts.module.kind(entry), *o);
@@ -90,6 +96,20 @@ void Access::place(const Nodes& nodes, Ref entry, Kind kind, CKObject& o) {
     case Kind::ParamIn: static_cast<CKParameterIn&>(o).bits_ = nodes.bits({entry.index, entry.generation}); break;
     case Kind::Operation:
     case Kind::Prototype: break;
+    }
+}
+
+bool Access::placed(const Nodes& nodes, Ref entry, CKObject& o) {
+    switch (o.GetClassID()) {
+    case CKCID_BEHAVIOR: return static_cast<CKBehavior&>(o).state_ == nodes.node({entry.index, entry.generation});
+    case CKCID_BEHAVIORIO: return static_cast<CKBehaviorIO&>(o).state_ == nodes.port({entry.index, entry.generation});
+    case CKCID_BEHAVIORLINK:
+        return static_cast<CKBehaviorLink&>(o).state_ == nodes.countdown({entry.index, entry.generation});
+    case CKCID_PARAMETEROUT:
+    case CKCID_PARAMETERLOCAL:
+        return static_cast<CKParameter&>(o).value_ == nodes.value({entry.index, entry.generation});
+    case CKCID_PARAMETERIN: return static_cast<CKParameterIn&>(o).bits_ == nodes.bits({entry.index, entry.generation});
+    default: return true;
     }
 }
 

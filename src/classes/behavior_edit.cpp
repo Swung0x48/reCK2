@@ -18,9 +18,7 @@ using reck2::own::object;
 
 void CKBehavior::UseGraph() {
     pg::use_graph(engine_->scripts.module, id_);
-    Access::bind(*this, nullptr, nullptr);
-    callback_mask_ = 0;
-    callback_arg_ = nullptr;
+    Access::bind(*this, nullptr, nullptr, 0, nullptr);
 }
 
 void CKBehavior::UseFunction() {
@@ -28,13 +26,22 @@ void CKBehavior::UseFunction() {
     engine_->level(id_);
 }
 
-// ---- function, callback and prototype. The module has a number for each that is no prototype's.
+// ---- function, callback and prototype
 
 namespace {
 
+// How the module names a function given to `block`: the one its prototype declares by the import, any other by a
+// number of the engine.
 template <typename F>
-pg::Kernel kernel(Engine& engine, F function) {
-    return function ? pg::Kernel{{}, engine.number(reinterpret_cast<Engine::Function>(function))} : pg::Kernel{};
+pg::Kernel kernel(Engine& engine, CKBehavior& block, F function, F declared) {
+    if (!function)
+        return {};
+    if (function != declared)
+        return {{}, engine.number(reinterpret_cast<Engine::Function>(function))};
+    const pg::Module& m = engine.scripts.module;
+    const pg::Behavior& b = *m.behavior(Access::id(&block));
+    const pg::Prototype* const bound = m.prototype(b.binding);
+    return {bound && bound->guid == m.prototype(b.prototype)->guid ? b.binding : b.prototype};
 }
 
 // A block's prototype as an import: its GUID with the version its declaration gives it.
@@ -47,12 +54,16 @@ pg::PrototypeId import(Engine& engine, CKBehaviorPrototype& proto) {
 }  // namespace
 
 void CKBehavior::SetFunction(CKBEHAVIORFCT fct) {
-    if (pg::set_function(engine_->scripts.module, id_, kernel(*engine_, fct)))
+    CKBehaviorPrototype* const proto = GetPrototype();
+    if (pg::set_function(engine_->scripts.module, id_,
+                         kernel(*engine_, *this, fct, proto ? proto->GetFunction() : nullptr)))
         function_ = fct;
 }
 
 void CKBehavior::SetCallbackFunction(CKBEHAVIORCALLBACKFCT fct) {
-    if (pg::set_callback_function(engine_->scripts.module, id_, kernel(*engine_, fct)))
+    CKBehaviorPrototype* const proto = GetPrototype();
+    if (pg::set_callback_function(engine_->scripts.module, id_,
+                                  kernel(*engine_, *this, fct, proto ? proto->GetBehaviorCallbackFct() : nullptr)))
         callback_ = fct;
 }
 
