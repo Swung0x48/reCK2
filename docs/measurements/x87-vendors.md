@@ -2,7 +2,7 @@
 
 **结论：** 基本运算在两家处理器上和模型完全相同，超越函数在 AMD 上不同。所以：
 
-- **JIT 和手写的汇编只用允许表里的指令。** 产品里现在没有手写的 x87 汇编，只有 [`experiments/arm64-x87`](../../experiments/arm64-x87) 留着一个，当时拿来对照速度；检查也读它。表只有一份，在 [`tests/x87_kernel_check.cmake`](../../tests/x87_kernel_check.cmake)，由 CTest 的 `x87_kernel_check` 检查；要加一条，先在这里量，再加进去。检查只看指令名，不看操作数：汇编源里不认识的 `f` 开头的指令报错，写成字节或字的裸数据也报错（有名字的 MASM `DD`、`DQ` 常数除外）；补丁里的 C++ 只找几个已知不能用的名字和 `.byte` 一类。它防的是疏忽，不防故意绕过。
+- **JIT 和手写的汇编只用允许表里的指令。** 产品里现在没有手写的 x87 汇编，只有 [`experiments/arm64-x87`](../../experiments/arm64-x87) 留着一个，当时拿来对照速度。表就在这里（以前由一个 CTest 检查逐个源文件去对，产品里没有汇编以后它什么都守不到，2026-12-23 去掉了）：`fld fild fst fstp fist fistp fxch`，`fld1 fldz fldpi fldl2e fldl2t fldlg2 fldln2`，`fadd faddp fiadd fsub fsubp fsubr fsubrp fisub fisubr fmul fmulp fimul fdiv fdivp fdivr fdivrp fidiv fidivr`，`fsqrt fabs fchs frndint fscale fxtract fprem fprem1`，`fcom fcomp fcompp ficom fucom fucomp fucompp fcomi fcomip fucomi fucomip ftst fxam`，以及只搬控制字和状态字的 `fldcw fnstcw fnstsw`。要加一条，先在这里量。
 - **八条超越函数指令一律走软件模型**（Bochs 的代码）：`fsin`、`fcos`、`fsincos`、`fptan`、`fpatan`、`fyl2x`、`fyl2xp1`、`f2xm1`。模型和现代 Intel 相同，项目以 Intel 为准（用户 2026-12-21）。AMD 机器上直接用这些指令，结果就和原版在 Intel 上不同。
 
 两台机器：Intel i7-14700KF，AMD Ryzen 7 8845HS（Zen 4）。

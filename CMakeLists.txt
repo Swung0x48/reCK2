@@ -19,8 +19,9 @@ add_library(reck2_warnings INTERFACE)
 if(MSVC)
     target_compile_options(reck2_warnings INTERFACE /W4 /permissive- /utf-8 /Zc:__cplusplus)
 else()
+    # GCC calls an enumerator of a scoped enum a shadow of a name in its namespace; only locals are asked of it.
     target_compile_options(reck2_warnings INTERFACE
-        -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow)
+        -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion $<IF:$<CXX_COMPILER_ID:GNU>,-Wshadow=local,-Wshadow>)
 endif()
 
 # SYSTEM: reCK2's warnings do not reach its headers.
