@@ -6,12 +6,12 @@
 #include <string>
 
 #include "reck2/lean/code.hpp"
-#include "reck2/lean/store_host.hpp"
+#include "reck2/own/own_host.hpp"
 #include "reck2/program/program.hpp"
 
 namespace reck2::lean {
 
 // The records give the behaviours' entry numbers and names.
-std::string dump(const program::Module& m, const StoreReading& graph, const Code& code);
+std::string dump(const program::Module& m, const own::OwnReading& graph, const Code& code);
 
 }  // namespace reck2::lean

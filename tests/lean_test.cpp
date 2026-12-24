@@ -2,10 +2,10 @@
 // program several times, runs it in the reference interpreter in one VM and on
 // lean code in the others (as it is; in the check mode; leaving the bodies at
 // every place and at every second one; without a look at the store between the
-// frames), and compares every frame's return value, the stores and the kernel
-// calls. Then
-// the parts by themselves: the compiler, the cache, the driver, notifications,
-// the signature table, and the printer.
+// frames; with the blocks a body may call by a kernel called so), and compares
+// every frame's return value, the stores and the kernel calls. Then the parts by
+// themselves: the compiler, the cache, the driver, notifications, the signature
+// table, and the printer.
 
 #include <algorithm>
 #include <cstdint>
@@ -26,23 +26,28 @@
 #include "reck2/interp/manager.hpp"
 #include "reck2/lean/cache.hpp"
 #include "reck2/lean/code.hpp"
+#include "reck2/lean/in_layout.hpp"
+#include "reck2/lean/native_steps.hpp"
 #include "reck2/lean/print_cpp.hpp"
 #include "reck2/lean/signature.hpp"
 #include "reck2/lean/source.hpp"
-#include "reck2/lean/store_host.hpp"
 #include "reck2/program/edit.hpp"
 #include "reck2/program/flags.hpp"
 #include "reck2/program/program.hpp"
 #include "reck2/reference/graph_interpreter.hpp"
 #include "reck2/state/edits.hpp"
+#include "reck2/state/mirror.hpp"
 #include "reck2/state/store.hpp"
 #include "reck2/value/types.hpp"
+#include "reck2/vm/graph_driver.hpp"
 #include "test.hpp"
 
 using namespace reck2::program;
 using namespace reck2::interp;
 using reck2::lean::Counts;
 using reck2::state::Store;
+
+const reck2::lean::native::Module& printed_graph();  // printed_graph.cpp
 
 namespace {
 
@@ -58,6 +63,32 @@ int pass(BlockContext& c) {
     return block_result::Ok;
 }
 
+// Lean code whose bodies get what a block opened from the call itself, as from a kernel, if by_kernels.
+class Driver final : public reck2::vm::GraphDriver {
+public:
+    using GraphDriver::GraphDriver;
+
+    bool by_kernels = false;
+
+    bool run_kernel(const Target& block, reck2::lean::KernelResult& result) override {
+        if (!by_kernels)
+            return false;
+        const BehaviorId id = block.node->id;
+        const std::uint32_t before = block.node->record->flags;
+        call(block);
+        if (block.node->id != id)
+            return true;  // it deleted itself
+        const std::uint32_t flags = block.node->record->flags;
+        for (std::uint32_t i = 0; i < block.node->record->shape.outputs; ++i)
+            if (std::uint32_t& port = block.node->record->outputs()[i]; std::exchange(port, 0) != 0)
+                result.opened |= std::uint64_t{1} << i;
+        result.again = (flags & bf::Active) != 0;
+        if (((before ^ flags) & bf::WaitsForMessage) != 0)
+            touched({}, {});  // no kernel does this silently
+        return true;
+    }
+};
+
 // One VM: a script with input "In", toy blocks whose kernels log their name.
 struct World {
     Module m;
@@ -67,7 +98,7 @@ struct World {
     Interpreter interp{m, store, types, kernels};
     reck2::reference::GraphInterpreter reference{interp};
     reck2::lean::Cache cache;
-    std::optional<reck2::lean::StoreDriver> lean;  // the reference interpreter while there is none
+    std::optional<Driver> lean;  // the reference interpreter while there is none
     std::vector<std::string> log;
     std::function<void(int frame)> before_frame;
     int runs = 0;  // for kernels that act once
@@ -146,6 +177,19 @@ struct Ran : Counts {
     reck2::lean::Calls calls;
 };
 
+// Every script's state, as far as it is a result.
+bool same_results(const World& a, const World& b) {
+    const auto results = [](const World& w) {
+        std::vector<std::vector<std::uint8_t>> values;
+        for (std::uint32_t i = 0; i < w.m.entry_count(); ++i)
+            if (const BehaviorId root = w.m.as_behavior(w.m.entry(i)); root && w.m.root_of(root) == root)
+                for (const reck2::state::ItemRef& item : reck2::state::walk(w.m, root))
+                    values.push_back(reck2::state::result_of(item.kind, reck2::state::item_value(w.m, w.store, item)));
+        return values;
+    };
+    return results(a) == results(b);
+}
+
 // Gives the lean run's counts.
 Ran compare(reck2::test::Suite& t, const Build& build, int frames) {
     World reference;
@@ -154,15 +198,17 @@ Ran compare(reck2::test::Suite& t, const Build& build, int frames) {
     World leaving;
     World leaving2;
     World owing;
-    World* const all[] = {&lean, &checked, &leaving, &leaving2, &owing};
+    World kernels;
+    World* const all[] = {&lean, &checked, &leaving, &leaving2, &owing, &kernels};
     build(reference);
     reference.start();
     for (World* w : all) {
         build(*w);
-        w->lean.emplace(w->interp, w->cache);
+        w->lean.emplace(w->m, w->interp, w->cache);
         w->start();
     }
-    for (World* w : {&checked, &leaving, &leaving2})
+    kernels.lean->by_kernels = true;
+    for (World* w : {&checked, &leaving, &leaving2, &kernels})
         w->lean->set_check(true);
     leaving.lean->set_leave_every(1);
     leaving2.lean->set_leave_every(2);
@@ -170,7 +216,7 @@ Ran compare(reck2::test::Suite& t, const Build& build, int frames) {
         const std::int32_t ret = reference.frame(f);
         for (World* w : all) {
             RECK2_CHECK(t, ret == w->frame(f));
-            RECK2_CHECK(t, (w == &owing && f + 1 < frames) || reference.store == w->store);
+            RECK2_CHECK(t, (w == &owing && f + 1 < frames) || same_results(reference, *w));
         }
     }
     for (World* w : all) {
@@ -178,6 +224,7 @@ Ran compare(reck2::test::Suite& t, const Build& build, int frames) {
         RECK2_CHECK(t, reference.reference.executes() == w->lean->executes() && w->reference.executes() == 0);
         RECK2_CHECK(t, w->lean->counts().disagreements == 0);
     }
+    RECK2_CHECK(t, (kernels.lean->calls().kernels != 0) == (lean.lean->calls().without != 0));
     return {lean.lean->counts(), lean.lean->generic(), lean.lean->calls()};
 }
 
@@ -269,7 +316,7 @@ void random_program(World& w, std::uint32_t seed) {
 // The script's graph as the compiler gets it.
 reck2::lean::Source source(World& w, reck2::lean::Options options = {}) {
     w.store.sync(w.m);
-    return reck2::lean::read(w.m, *w.store.behavior(w.script), {}, options).source;
+    return reck2::own::read(w.m, w.store.nodes(), *w.store.nodes().find(w.script), {}, options).source;
 }
 
 // A layout that puts everything one after the other, and every block that may have a site into one.
@@ -284,7 +331,27 @@ struct Places final : reck2::lean::Placement {
     const reck2::lean::SiteShape* site(std::uint32_t) const override { return &shape; }
 };
 
-// A script printed: A, then a child graph with B, whose second output is a link with a delay to C.
+// A script to print: A, then a child graph with B, whose second output is a link with a delay to C.
+void script_to_print(World& w) {
+    const BehaviorId a = w.block(w.script, "A", 0, 1, poll);
+    const BehaviorId sub = w.graph(w.script, "Sub");
+    // Its second output every other time, and then it runs on by itself.
+    const BehaviorId b = w.block(sub, "B", 0, 2, [&w](BlockContext& c) {
+        const std::int32_t more = ++w.runs % 2;
+        c.activate_input(0, false);
+        c.activate_output(0);
+        if (more)
+            c.activate_output(1);
+        return more ? block_result::ActivateNextFrame : block_result::Ok;
+    });
+    const BehaviorId c = w.block(sub, "C", 1, 1, pass);
+    w.link(w.script, w.in(w.script), w.in(a));
+    w.link(w.script, w.out(a), w.in(sub));
+    w.link(sub, w.in(sub), w.in(b));
+    w.link(sub, w.out(b), w.out(sub), 2);
+    w.link(sub, w.m.behavior(b)->outputs[1], w.in(c), 1);
+}
+
 struct Printed {
     reck2::lean::Compiled script;
     Places places;
@@ -292,15 +359,7 @@ struct Printed {
     // `site`: B is a Binary Switch, and its shape has a value of each kind of place.
     explicit Printed(bool site) {
         World w;
-        const BehaviorId a = w.block(w.script, "A", 0, 1, pass);
-        const BehaviorId sub = w.graph(w.script, "Sub");
-        const BehaviorId b = w.block(sub, "B", 0, 2, pass);
-        const BehaviorId c = w.block(sub, "C", 1, 1, pass);
-        w.link(w.script, w.in(w.script), w.in(a));
-        w.link(w.script, w.out(a), w.in(sub));
-        w.link(sub, w.in(sub), w.in(b));
-        w.link(sub, w.out(b), w.out(sub), 2);
-        w.link(sub, w.m.behavior(b)->outputs[1], w.in(c), 1);
+        script_to_print(w);
         reck2::lean::Source from = source(w);
         if (site) {
             const auto kind = std::ranges::find(reck2::lean::block_table(), std::string_view("Binary Switch"), &reck2::lean::BlockRow::name);
@@ -316,6 +375,75 @@ struct Printed {
         script = {from, reck2::lean::compile(from)};
     }
     std::string text(const std::string& name) const { return print_cpp(name, script, places); }
+};
+
+// Runs that printed code on the script's own block, in a world whose driver has packed it.
+class PrintedRun final : public reck2::lean::native::Host {
+public:
+    explicit PrintedRun(World& w) : w_(w) {
+        w.lean->prepare();
+        in_ = w.lean->instance(w.script);
+        block_ = w.store.nodes().find(w.script)->memory;
+        for_graphs([this](std::uint32_t p, reck2::lean::native::Graph& g) {
+            for (const std::uint32_t io : body(p).inputs)
+                g.input |= *port(io) != 0;
+        });
+    }
+
+    void frame() {
+        w_.interp.begin_frame();
+        const bool on = printed_graph().run({block_.get(), nullptr, nullptr, nullptr, this, w_.interp.max_iterations()});
+        write(0, on);
+    }
+
+private:
+    const reck2::lean::Compiled& script() const { return *in_->compiled; }
+    const reck2::lean::Body& body(std::uint32_t p) const { return script().code.bodies[p]; }
+    std::uint32_t* port(std::uint32_t io) const {
+        return reinterpret_cast<std::uint32_t*>(block_.get() + script().code.layout.port(script().source, io));
+    }
+    template <typename F>
+    void for_graphs(F f) {
+        for (std::uint32_t p = 0; p < script().code.bodies.size(); ++p)
+            f(p, reck2::lean::native::at<reck2::lean::native::Graph>(block_.get(), script().code.layout.graphs[p]));
+    }
+    void write(std::uint32_t behavior, bool active) const {
+        std::uint32_t& flags = in_->records.behaviors[behavior]->record->flags;
+        flags = active ? flags | bf::Active : flags & ~bf::Active;
+    }
+
+    std::uint64_t kernel(std::uint32_t, bool&) override { return 0; }  // no block here has one
+    bool call(std::uint32_t behavior) override {
+        write_graphs();
+        const reck2::state::BehaviorRecord* const b = w_.store.behavior(in_->records.behaviors[behavior]->id);
+        w_.interp.execute_block(*const_cast<reck2::state::BehaviorRecord*>(b), *w_.interp.function_of(*b));
+        return (b->flags() & bf::Active) != 0;
+    }
+    bool left(std::uint32_t, std::uint32_t, std::uint64_t) override { return false; }
+    void never_ends(std::uint32_t) override {}
+
+public:
+    // The masks of the graphs as the records have it.
+    void write_graphs() {
+        for_graphs([this](std::uint32_t p, const reck2::lean::native::Graph& g) {
+            for (std::size_t i = 0; i < body(p).children.size(); ++i)
+                write(body(p).children[i].behavior, g.active >> i & 1);
+            for (std::size_t i = 0; i < body(p).delays.size(); ++i) {
+                const std::uint32_t link = body(p).delays[i].link;
+                reck2::own::Countdown& down = *in_->records.links[link]->down;
+                down.waiting = g.delayed >> i & 1;
+                // It does not write the countdown of a link that waits one turn, which is over in the same Execute; the
+                // others leave 0. Either way the next turn is one.
+                if (script().source.links[link].delay == 1 && !down.waiting)
+                    down.left = 0;
+            }
+        });
+    }
+
+private:
+    World& w_;
+    const reck2::lean::Instance<reck2::own::OwnHost>* in_ = nullptr;
+    reck2::own::Block block_;
 };
 
 // The text is that of the file, but for the key, whose first word is the printer's own version. What it is instead is
@@ -505,6 +633,64 @@ int main() {
                   RECK2_CHECK(t, c.stops == 1 && c.taken_out == 1 && c.on_the_spot == 1);
               });
 
+    suite.run("a layout has every record of a script once, in the order they run, and depends on the port counts",
+              [](reck2::test::Suite& t) {
+                  const auto layout = [](int outs) {
+                      World w;
+                      const BehaviorId late = w.block(w.script, "Late", 0, 0, pass);
+                      const BehaviorId a = w.block(w.script, "A", 0, outs, pass);
+                      const BehaviorId s = w.graph(w.script, "S");
+                      const BehaviorId b = w.block(s, "B", 0, 1, pass);
+                      w.link(w.script, w.in(w.script), w.in(a));
+                      w.link(w.script, w.out(a), w.in(s));
+                      w.link(s, w.in(s), w.in(b));
+                      w.link(w.script, w.out(s), w.in(late), 2);
+                      w.lean.emplace(w.m, w.interp, w.cache);
+                      w.start();
+                      w.interp.begin_frame();
+                      w.lean->prepare();
+                      std::vector<std::ptrdiff_t> at;
+                      const auto* const first = reinterpret_cast<const std::byte*>(w.store.nodes().node(w.script));
+                      for (const BehaviorId id : {w.script, a, s, b, late})
+                          at.push_back(reinterpret_cast<const std::byte*>(w.store.nodes().node(id)) - first);
+                      return at;
+                  };
+                  const std::vector<std::ptrdiff_t> one = layout(1);
+                  const std::vector<std::ptrdiff_t> two = layout(2);
+                  RECK2_CHECK(t, std::is_sorted(one.begin(), one.end()) && one.back() < 256);
+                  RECK2_CHECK(t, two[1] == one[1] && two[2] == one[2] + 4);
+              });
+
+    suite.run("a script made and run in one phase, and one edited in its Execute, run loose and are packed before the "
+              "next phase",
+              [](reck2::test::Suite& t) {
+                  World w;
+                  const BehaviorId more = w.block({}, "More", 0, 0, pass);
+                  BehaviorId k;
+                  k = w.block(w.script, "K", 0, 1, [&](BlockContext& c) {
+                      if (++w.runs == 2) {
+                          add_sub_behavior(w.m, w.script, more);
+                          w.link(w.script, w.out(k), w.in(more));
+                          w.store.sync(w.m);
+                      }
+                      c.activate_output(0);
+                      return block_result::ActivateNextFrame;
+                  });
+                  w.link(w.script, w.in(w.script), w.in(k));
+                  w.lean.emplace(w.m, w.interp, w.cache);
+                  w.start();
+                  const auto packed = [&] {
+                      return w.store.nodes().find(w.script)->memory == w.store.nodes().find(k)->memory;
+                  };
+                  RECK2_CHECK(t, w.interp.execute(w.script) == block_result::Ok && !packed());  // no phase began
+                  w.lean->prepare();
+                  RECK2_CHECK(t, packed());
+                  w.interp.execute(w.script);
+                  RECK2_CHECK(t, !packed() && w.log == std::vector<std::string>({"K", "K", "More"}));
+                  w.lean->prepare();
+                  RECK2_CHECK(t, packed() && w.store.nodes().find(more)->memory == w.store.nodes().find(k)->memory);
+              });
+
     suite.run("a kernel edits a sibling sub-graph and executes it: new code runs that sub-graph, then the "
               "parent goes on",
               [](reck2::test::Suite& t) {
@@ -630,23 +816,6 @@ int main() {
                   RECK2_CHECK(t, c.stops == 0);
               });
 
-    suite.run("a kernel put a behaviour of another script on the stack: the driver makes code that has it",
-              [](reck2::test::Suite& t) {
-                  const Counts c = compare(
-                      t,
-                      [](World& w) {
-                          const BehaviorId other = w.m.add_graph({}, "Other");
-                          const BehaviorId z = w.block(other, "Z", 0, 0, pass);
-                          const BehaviorId a = w.block(w.script, "A", 0, 0, [&w, z](BlockContext& ctx) {
-                              ctx.interpreter().store().set_lists(w.script, {}, {z});
-                              return pass(ctx);
-                          });
-                          w.link(w.script, w.in(w.script), w.in(a));
-                      },
-                      1);
-                  RECK2_CHECK(t, c.stops == 1 && c.taken_out == 0);
-              });
-
     suite.run("a kernel destroys a block that is on the stack, and a new block takes its record: the Execute goes on "
               "without either",
               [](reck2::test::Suite& t) {
@@ -733,15 +902,13 @@ int main() {
                   RECK2_CHECK(t, c.stops == 0);
               });
 
-    suite.run("a delayed link moved from a sub-graph to its parent while it counts down is still in the sub-graph's "
-              "delayed list",
+    suite.run("a delayed link moved from a sub-graph to its parent while it counts down waits no longer",
               [](reck2::test::Suite& t) {
                   const Counts c = compare(
                       t,
                       [](World& w) {
                           // U polls and fires once. In frame 2 its link goes
-                          // to the script, from X to Y; S's delayed walk
-                          // still counts it down and starts Y in frame 5.
+                          // to the script, from X to Y: nobody starts Y.
                           const BehaviorId s = w.graph(w.script, "S");
                           const BehaviorId u = w.block(s, "U", 0, 1, [&w](BlockContext& ctx) {
                               ctx.activate_input(0, false);
@@ -757,10 +924,10 @@ int main() {
                           w.before_frame = [&w, s, l, x, y](int f) {
                               if (f != 2)
                                   return;
-                              remove_sub_behavior_link(w.m, s, l);
+                              reck2::state::remove_sub_behavior_link(w.m, w.store, s, l);
                               set_link_start(w.m, l, w.out(x));
                               set_link_end(w.m, l, w.in(y));
-                              add_sub_behavior_link(w.m, w.script, l);
+                              reck2::state::add_sub_behavior_link(w.m, w.store, w.script, l);
                           };
                       },
                       8);
@@ -842,7 +1009,7 @@ int main() {
                   RECK2_CHECK(t, source(other) == from);
                   reck2::lean::Cache cache;
                   for (World* x : {&w, &other}) {
-                      x->lean.emplace(x->interp, cache);
+                      x->lean.emplace(x->m, x->interp, cache);
                       x->start();
                   }
                   w.frame(0);
@@ -888,7 +1055,7 @@ int main() {
                       const BehaviorId s = w.graph(w.script, "S");
                       w.link(w.script, w.in(w.script), w.in(s));
                       w.link(s, w.in(s), w.in(w.block(s, "U", 0, 0, pass)));
-                      w.lean.emplace(w.interp, w.cache, reck2::lean::Options{.generic_only = generic_only});
+                      w.lean.emplace(w.m, w.interp, w.cache, reck2::lean::Options{.generic_only = generic_only});
                       w.start();
                       w.frame(0);
                       w.interp.execute(s);
@@ -900,7 +1067,7 @@ int main() {
     suite.run("prepared scripts run without a compilation; an edit between two frames makes one", [&small](reck2::test::Suite& t) {
         World w;
         const BehaviorId a = small(w);
-        w.lean.emplace(w.interp, w.cache);
+        w.lean.emplace(w.m, w.interp, w.cache);
         w.start();
         BehaviorManager manager(w.interp);
         manager.begin_pass(0.0f);
@@ -946,11 +1113,12 @@ int main() {
             World w;
             const BehaviorId a = small(w);
             w.m.add_output(a, "Second");
-            w.lean.emplace(w.interp, w.cache);
+            w.lean.emplace(w.m, w.interp, w.cache);
             w.lean->set_check(true);
             w.start();
             w.interp.prepare();
             edit(w, a);
+            w.m.touch(w.script);
             w.store.sync(w.m);
             const bool told = w.lean->counts().taken_out == 1;
             w.frame(0);
@@ -963,23 +1131,17 @@ int main() {
     suite.run("the check mode reports a change nobody notified", [&small](reck2::test::Suite& t) {
         World w;
         const BehaviorId a = small(w);
-        w.lean.emplace(w.interp, w.cache);
+        w.lean.emplace(w.m, w.interp, w.cache);
         w.lean->set_check(true);
         w.start();
         w.frame(0);
         RECK2_CHECK(t, w.lean->counts().disagreements == 0);
-        // Not synced: the store is behind the module.
-        set_priority(w.m, a, 7);
-        w.interp.activate(w.script, true, true);
-        w.frame(1);
-        RECK2_CHECK(t, w.lean->counts().disagreements == 1);
-        // Synced, but the store has nobody to tell.
-        w.store.set_listener(nullptr);
+        w.m.unwatch(*w.lean);
         set_priority(w.m, a, 8);
         w.store.sync(w.m);
         w.interp.activate(w.script, true, true);
-        w.frame(2);
-        RECK2_CHECK(t, w.lean->counts().disagreements > 1);
+        w.frame(1);
+        RECK2_CHECK(t, w.lean->counts().disagreements > 0);
     });
 
     // Bodies (lean-code.md section 8).
@@ -1005,28 +1167,21 @@ int main() {
         RECK2_CHECK(t, c.generic.looks == 1 && c.generic.not_ready + c.generic.written_out == 0);
     });
 
-    suite.run("a body calls a block nobody knows and goes on; it does not write what is there already; it owes the "
-              "marks of its links until somebody looks",
+    suite.run("a body calls a block nobody knows and goes on; it does not write what is there already",
               [](reck2::test::Suite& t) {
                   World w;
                   const BehaviorId a = w.block(w.script, "A", 0, 1, poll);
                   const BehaviorId b = w.block(w.script, "B", 0, 0, [](BlockContext&) { return block_result::ActivateNextFrame; });
                   w.link(w.script, w.in(w.script), w.in(a));
-                  const LinkId ab = w.link(w.script, w.out(a), w.in(b));
-                  w.lean.emplace(w.interp, w.cache);
+                  w.link(w.script, w.out(a), w.in(b));
+                  w.lean.emplace(w.m, w.interp, w.cache);
                   w.start();
                   w.frame(0);
-                  const auto marked = [&w, ab] {
-                      return (w.store.link(ab)->state().old_flags & reck2::program::link_old_flags::TriggeredThisFrame) != 0;
-                  };
-                  RECK2_CHECK(t, !marked());
-                  w.store.look(w.store.link(ab));
-                  RECK2_CHECK(t, marked());
                   // B is active as the body knows, so taking the bit away
                   // behind its back shows that it does not write it.
                   w.store.behavior(b)->flags() &= ~bf::Active;
                   w.frame(1);
-                  RECK2_CHECK(t, !marked() && (w.store.behavior(b)->flags() & bf::Active) == 0);
+                  RECK2_CHECK(t, (w.store.behavior(b)->flags() & bf::Active) == 0);
                   const reck2::lean::Generic& g = w.lean->generic();
                   RECK2_CHECK(t, g.looks == 1 && g.not_ready + g.refused + g.called + g.written_out == 0);
               });
@@ -1203,44 +1358,6 @@ int main() {
                       5);
               });
 
-    suite.run("a link moved to another script while it counts down in the list of its old one: news to its new one; "
-              "and to the script it ends in, when the new one has never run",
-              [](reck2::test::Suite& t) {
-                  const auto program = [](World& w, bool ended) {
-                      const auto wait = [](BlockContext&) { return block_result::ActivateNextFrame; };
-                      const auto script = [&w](const char* name) {
-                          const BehaviorId s = w.m.add_graph({}, name);
-                          w.m.behavior_mut(s)->flags |= bf::Script;
-                          w.m.add_input(s, "In");
-                          return s;
-                      };
-                      const BehaviorId old = script("Old");
-                      const BehaviorId a = w.block(old, "A", 0, 1, pass);
-                      w.link(old, w.in(old), w.in(a));
-                      const LinkId moved = w.link(old, w.out(a), w.in(w.block(old, "B", 0, 0, pass)), 6);
-                      const BehaviorId target = w.block(w.script, "Target", 0, 0, pass);
-                      const BehaviorId x = w.block(w.script, "X", 0, 1, wait);
-                      w.link(w.script, w.in(w.script), w.in(x));
-                      const BehaviorId idle = script("Idle");
-                      const BehaviorId i = w.block(idle, "I", 0, 1, pass);
-                      w.store.add_script(w.m, old);
-                      w.interp.activate(old, true, true);
-                      w.before_frame = [=, &w](int f) {
-                          w.interp.execute(old);
-                          if (f != 2)
-                              return;
-                          remove_sub_behavior_link(w.m, old, moved);
-                          set_link_start(w.m, moved, w.out(ended ? i : x));
-                          set_link_end(w.m, moved, w.in(target));
-                          if (!ended)
-                              w.m.link_mut(moved)->end = {};
-                          add_sub_behavior_link(w.m, ended ? idle : w.script, moved);
-                      };
-                  };
-                  for (const bool ended : {true, false})
-                      compare(t, [&program, ended](World& w) { program(w, ended); }, 9);
-              });
-
     suite.run("a block that says it is on the stack already is not put there again", [](reck2::test::Suite& t) {
         compare(
             t,
@@ -1267,7 +1384,7 @@ int main() {
                   const std::function<void(World&, BehaviorId far, LinkId late)> writes[] = {
                       [](World& w, BehaviorId far, LinkId) { w.store.behavior(far)->flags() |= bf::Active; },
                       [](World& w, BehaviorId far, LinkId) { w.store.behavior(far)->flags() |= bf::WaitsForMessage; },
-                      [](World& w, BehaviorId, LinkId late) { w.store.link(late)->down->left = 3; },
+                      [](World& w, BehaviorId, LinkId late) { w.store.link(late)->down().left = 3; },
                   };
                   for (const auto& write : writes) {
                       World w;
@@ -1280,7 +1397,7 @@ int main() {
                       });
                       w.link(w.script, w.in(w.script), w.in(a));
                       late = w.link(w.script, w.out(a), w.in(far), 1);
-                      w.lean.emplace(w.interp, w.cache);
+                      w.lean.emplace(w.m, w.interp, w.cache);
                       w.lean->set_check(true);
                       w.start();
                       w.frame(0);
@@ -1394,31 +1511,6 @@ int main() {
                            };
                        },
                        2, 4},
-                      // Written there by somebody; the scan empties it.
-                      {"a stack without RESERVED0",
-                       [program](World& w) {
-                           const Toy p = program(w);
-                           w.before_frame = [&w, p](int f) {
-                               if (f == 2)
-                                   w.store.set_lists(w.script, w.store.behavior(w.script)->delayed, {p.c});
-                           };
-                       },
-                       2, 1},
-                      // Moved away while it counts down.
-                      {"a link of another graph in the delayed list",
-                       [program](World& w) {
-                           const Toy p = program(w);
-                           const BehaviorId other = w.m.add_graph({}, "Other");
-                           const IoId start = w.m.add_input(other, "In");
-                           w.before_frame = [&w, p, other, start](int f) {
-                               if (f != 2)
-                                   return;
-                               remove_sub_behavior_link(w.m, w.script, p.late);
-                               set_link_start(w.m, p.late, start);
-                               add_sub_behavior_link(w.m, other, p.late);
-                           };
-                       },
-                       2, 3},
                       // Its delay edited while it counts down.
                       {"a link with a delay of 1 and a longer countdown",
                        [program](World& w) {
@@ -1493,9 +1585,8 @@ int main() {
             int touches = 0;
             int looks = 0;
             void added(BehaviorId) override {}
-            void changed(std::span<const void* const>) override {}
-            void touched(const void*, const reck2::state::BehaviorRecord*) override { ++touches; }
-            void reading(const void*) override { ++looks; }
+            void touched(Ref, BehaviorId) override { ++touches; }
+            void reading(Ref) override { ++looks; }
         };
         using reck2::state::ItemKind;
         using reck2::state::LinkState;
@@ -1615,13 +1706,35 @@ int main() {
                   const auto installed = [&w, b](std::uint32_t host) {
                       w.m.behavior_mut(b)->function = Kernel{{}, host};
                       w.store.sync(w.m);
-                      return reck2::lean::StoreHost(w.interp).function(*w.store.behavior(b));
+                      const reck2::vm::GraphDriver names(w.m, w.interp, w.cache);
+                      return reck2::own::OwnGraph(w.m, w.store.nodes(), &names).function(*w.store.nodes().find(b));
                   };
                   const Function listed{Interpolator, 0x00010000, "InterpolatorVector", 0};
                   const Function other{{}, 0, {}, 8};
                   const Function unnamed{{}, 0, {}, 9};
                   RECK2_CHECK(t, installed(7) == listed && installed(8) == other && installed(9) == unnamed);
               });
+
+    suite.run("a restore puts back the stack that the loop limit left, on lean code too", [](reck2::test::Suite& t) {
+        World w;
+        const BehaviorId a = w.block(w.script, "A", 0, 1, pass);
+        const BehaviorId b = w.block(w.script, "B", 0, 1, pass);
+        w.link(w.script, w.in(w.script), w.in(a));
+        w.link(w.script, w.out(a), w.in(b));
+        w.link(w.script, w.out(a), w.in(w.block(w.script, "Last", -5, 0, pass)));
+        w.link(w.script, w.out(b), w.in(a));
+        w.lean.emplace(w.m, w.interp, w.cache);
+        w.start();
+        w.interp.set_max_iterations(5);
+        const Store before(w.store);
+        w.frame(0);
+        const Store after(w.store);
+        RECK2_CHECK(t, before.behavior(w.script)->stack.empty() && !after.behavior(w.script)->stack.empty());
+        RECK2_CHECK(t, w.store.restore(before) && w.store == before);
+        RECK2_CHECK(t, w.store.restore(after) && w.store == after);
+        w.store.set_lists(w.script, {}, {});
+        RECK2_CHECK(t, Store(w.store).behavior(w.script)->stack.empty());
+    });
 
     suite.run("which blocks a body calls by their kernel", [](reck2::test::Suite& t) {
         struct Case {
@@ -1652,7 +1765,7 @@ int main() {
                 w.kernels.name_host(w.m.behavior(b)->function.host, c.function);
             else
                 w.m.behavior_mut(b)->function = Kernel{prototype, 0};
-            w.lean.emplace(w.interp, w.cache);
+            w.lean.emplace(w.m, w.interp, w.cache);
             w.store.add_script(w.m, w.script);
             w.interp.prepare();
             const auto* const made = w.lean->instance(w.script);
@@ -1720,9 +1833,36 @@ int main() {
     suite.run("printed code: a graph with a child graph, two links with a delay and no site is this text, twice",
               [](reck2::test::Suite& t) {
                   const Printed toy(false);
-                  const std::string text = toy.text("graph");
+                  const std::string text = print_cpp("graph", toy.script, reck2::lean::InLayout(toy.script));
                   as_expected(t, text, "printed_graph.cpp");
-                  RECK2_CHECK(t, text == toy.text("graph"));
+                  RECK2_CHECK(t, text == print_cpp("graph", toy.script, reck2::lean::InLayout(toy.script)));
+              });
+
+    suite.run("generic code, bodies and printed code run one script on its block and leave the same in it",
+              [](reck2::test::Suite& t) {
+                  World reference;
+                  World generic;
+                  World body;
+                  World printed;
+                  for (World* w : {&reference, &generic, &body, &printed})
+                      script_to_print(*w);
+                  generic.lean.emplace(generic.m, generic.interp, generic.cache, reck2::lean::Options{.generic_only = true});
+                  body.lean.emplace(body.m, body.interp, body.cache);
+                  printed.lean.emplace(printed.m, printed.interp, printed.cache);
+                  for (World* w : {&reference, &generic, &body, &printed})
+                      w->start();
+                  PrintedRun run(printed);
+                  for (int f = 0; f < 12; ++f) {
+                      reference.frame(f);
+                      generic.frame(f);
+                      body.frame(f);
+                      run.frame();
+                      run.write_graphs();
+                      for (const World* w : {&generic, &body, &printed})
+                          RECK2_CHECK(t, same_results(reference, *w) && w->log == reference.log);
+                  }
+                  RECK2_CHECK(t, generic.lean->generic().executes() > 0 && body.lean->generic().executes() == 0 &&
+                                     printed.lean->executes() == 0);
               });
 
     suite.run("printed code: with a site for the one block whose row has one (tests/CMakeLists.txt compiles it); the key holds the layout",

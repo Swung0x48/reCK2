@@ -15,7 +15,6 @@
 
 #include "reck2/interp/interpreter.hpp"
 #include "reck2/interp/kernel.hpp"
-#include "reck2/lean/store_host.hpp"
 #include "reck2/lean/signature.hpp"
 #include "reck2/program/flags.hpp"
 #include "reck2/program/program.hpp"
@@ -285,6 +284,10 @@ Bytes Replayer::as_file_value(const RootState& rs, std::size_t item, const Bytes
     return v;
 }
 
+Bytes Replayer::compared_value(const RootState& rs, std::size_t item, const Bytes& value) const {
+    return options_.reference ? value : state::result_of(rs.items[item].kind, value);
+}
+
 // The limit a record ran with: the last max_iteration line written before it
 // started. Such a line is written when the record that sees the new value
 // starts, so it applies to every record with a higher seq than any record
@@ -468,7 +471,8 @@ void Replayer::log_point(const char* what, pg::BehaviorId block) {
     };
     for (std::size_t i = 0; i < root_->items.size(); ++i) {
         const state::ItemRef& item = root_->items[i];
-        const Bytes value = as_file_value(*root_, i, state::item_value(vm_.module, vm_.store, item));
+        const Bytes value =
+            state::result_of(item.kind, as_file_value(*root_, i, state::item_value(vm_.module, vm_.store, item)));
         add(all, value);
         if (is_value_kind(static_cast<int>(item.kind)) || item.behavior == block)
             add(own, value);
@@ -611,12 +615,16 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
     std::string error;
     StructureWriter writer(vm_, stale_, s_, kernel_, hosts_, holding_, {rs.walk_ids, rs.ref_ids});
     if (!writer.write(r.struct_lines, got, error)) {
+        vm_.module.touch(rs.root);
         vm_.store.sync(vm_.module);  // a half-written module still gets its state
         sync_handles();
         problem(head + error);
         return false;
     }
     keep_loaded(got);
+    for (const pg::Ref e : got.entries)
+        vm_.module.tell_changed(e);  // written past the edits, which would say it
+    vm_.module.touch(got.root);
     // The new block holds its objects before the old one lets go, so the
     // objects in both keep their entries.
     hold(got.walk_ids, got.ref_ids, +1);
@@ -773,8 +781,8 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
 
 // Times::empty_cache_ns, filled_cache_ns and link_ns, for this root as it is now.
 void Replayer::time_compiling(const RootState& rs) {
-    state::BehaviorRecord* const graph = vm_.store.behavior(rs.root);
-    if (!graph || graph->runs != state::Runs::Graph)
+    own::Node* const graph = vm_.store.nodes().find(rs.root);
+    if (!graph || !own::OwnGraph(vm_.module, vm_.store.nodes()).is_graph(*graph))
         return;
     Times& t = *s_.times;
     Clock::time_point last = Clock::now();
@@ -784,12 +792,12 @@ void Replayer::time_compiling(const RootState& rs) {
         last = now;
     };
     const std::uint64_t compiled = timed_cache_.compiles();
-    timed_cache_.get(lean::read(vm_.module, *graph, {}, {}).source);
+    timed_cache_.get(own::read(vm_.module, vm_.store.nodes(), *graph, {}, {}).source);
     lap(t.empty_cache_ns);
-    lean::StoreReading again = lean::read(vm_.module, *graph, {}, {});
+    own::OwnReading again = own::read(vm_.module, vm_.store.nodes(), *graph, {}, {});
     const std::shared_ptr<const lean::Compiled> code = timed_cache_.get(std::move(again.source));
     lap(t.filled_cache_ns);
-    lean::StoreHost host(vm_.interp);
+    own::OwnHost host(vm_.module, vm_.store.nodes(), vm_.lean);
     lean::link(host, code, std::move(again.records));
     lap(t.link_ns);
     ++t.instances;
@@ -1062,7 +1070,8 @@ bool Replayer::load_blocks(const Record& r, RootState& rs, const Installed& got,
 // and at this start in CK (`now`): cleared by CK and clear in the store is a
 // predicted clear; wherever the store and CK differ it is a mismatch. The x
 // lines would repair a missed clear and a bit set outside, so the bit is
-// compared before they are written.
+// compared before they are written. Compiled code does not keep it: a run on
+// that does not look.
 void Replayer::check_start(const Record& r, RootState& rs, const std::map<std::uint32_t, Bytes>& before_x) {
     constexpr std::uint32_t Elf = pg::behavior_flags::ExecutedLastFrame;
     std::optional<std::vector<state::Item>> mir = state::mirror(vm_.module, vm_.store, rs.root);
@@ -1084,7 +1093,7 @@ void Replayer::check_start(const Record& r, RootState& rs, const std::map<std::u
         listed[i] = true;
     };
     for (std::size_t i = 0; i < rs.kinds.size() && i < have.size(); ++i) {
-        if (rs.kinds[i] != 0)
+        if (rs.kinds[i] != 0 || !options_.reference)
             continue;
         const auto x = before_x.find(static_cast<std::uint32_t>(i));
         const Bytes& old = x != before_x.end() ? x->second : rs.expected[i];
@@ -1123,7 +1132,7 @@ void Replayer::check_start(const Record& r, RootState& rs, const std::map<std::u
 
     // What the store still holds otherwise: written back from the record.
     for (std::size_t i = 0; i < have.size() && i < rs.expected.size(); ++i) {
-        if (have[i] == rs.expected[i])
+        if (compared_value(rs, i, have[i]) == compared_value(rs, i, rs.expected[i]))
             continue;
         if (!listed[i])
             differ(i, "is " + hex_text(have[i]) + " in the store, the record " + hex_text(rs.expected[i]));
@@ -1242,7 +1251,7 @@ void Replayer::replay(Record& r, RootState& rs, const std::map<std::uint32_t, By
             stack_left = stack_left || u32_at(want, 4 + 4 * static_cast<std::size_t>(delayed)) > 0;
         }
         const Bytes have = as_file_value(rs, i, (*got)[i].value);
-        if (have == want)
+        if (compared_value(rs, i, have) == compared_value(rs, i, want))
             continue;
         if (items == 0)
             difference(where(r) + ": item " + std::to_string(i) + " (kind " + std::to_string(rs.kinds[i]) +
@@ -1572,12 +1581,16 @@ Summary replay(std::istream& in, const Options& options, std::size_t max_listed)
         return s;
     }
     RealKernels real;
+    if (options.kernels)
+        real.use_block_kernels();
     for (const RealKernel& k : real.kernels())
         s.real.push_back({k.name, k.guid.d1, k.guid.d2, k.version});
     s.signed_calls.resize(lean::block_table().size());
     reference::GraphInterpreter reference(real.vm().interp);
-    if (options.reference)
+    if (options.reference) {
         real.vm().interp.set_graph_executor(&reference);
+        real.vm().store.set_listener(nullptr);  // a graph's lists are the store's own then
+    }
     real.vm().lean.set_check(options.check);
     real.vm().lean.set_leave_every(options.leave_every);
     if (options.time) {
@@ -1598,6 +1611,11 @@ Summary replay(std::istream& in, const Options& options, std::size_t max_listed)
             s.problems.push_back("check mode: " + std::to_string(s.lean->disagreements) +
                                  " disagreements between an instance and its graph that nobody notified");
         }
+    }
+    s.block_kernels = real.block_kernels();
+    if (s.block_kernels.stale > 0) {
+        ++s.problem_count;
+        s.problems.push_back("kernels: " + std::to_string(s.block_kernels.stale) + " tables unlike ones made anew");
     }
     if (options.time)
         *options.time << format_times(s);
@@ -1782,6 +1800,10 @@ std::string format(const Summary& s) {
              "not %llu",
              ull(f.placeholders), ull(f.first_mirror_same), ull(f.first_mirror_differ));
     }
+    if (const BlockKernels& k = s.block_kernels; k.filled > 0)
+        line("kernels: %llu real calls run by a kernel, %llu by their own function; %llu address tables made, %llu taken "
+             "away, %llu found stale",
+             ull(k.runs), ull(k.ordinary), ull(k.filled), ull(k.taken), ull(k.stale));
     if (s.lean) {
         const lean::Counts& c = *s.lean;
         line("lean: graph Executes: %llu on lean code (%llu of them from outside a graph), %llu in the reference "

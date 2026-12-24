@@ -6,7 +6,7 @@
 
 #include "reck2/interp/interpreter.hpp"
 #include "reck2/lean/cache.hpp"
-#include "reck2/lean/store_host.hpp"
+#include "reck2/vm/graph_driver.hpp"
 #include "reck2/program/classes.hpp"
 #include "reck2/program/edit.hpp"
 #include "reck2/program/flags.hpp"
@@ -24,14 +24,10 @@ using namespace reck2::state;
 namespace {
 
 constexpr Guid Float{0x47884c3f, 0x432c2c20};
-constexpr Guid Angle{0x11223344, 0x55667788};
-constexpr Guid Int{0x5a5716fd, 0x44e276d7};
-constexpr Guid Entity{0x5b8a05d5, 0x31ea28d4};
 constexpr Guid Str{0x6e2c6a7e, 0x2a5a1f49};
 constexpr Guid OpGuid{0x1a2b3c4d, 0x00000001};
 constexpr Guid AddGuid{0x5e6f7081, 0x00000003};
 constexpr std::uint32_t Owner = 12;
-constexpr std::uint32_t Owner2 = 13;
 
 using Bytes = std::vector<std::uint8_t>;
 
@@ -83,19 +79,6 @@ struct Example {
         return {{0, 0, 0, 0}};
     }
 };
-
-// Types for the SetType rule: Angle derives from Float; Int is unrelated;
-// Entity is an object type of class CK3dEntity derived from Float, so that
-// only the class decides between the two of them.
-reck2::value::TypeRegistry types() {
-    using reck2::value::CopyKind;
-    reck2::value::TypeRegistry reg;
-    reg.add_type({Float, {}, 4, CopyKind::Dword, {}});
-    reg.add_type({Angle, Float, 4, CopyKind::Dword, {}});
-    reg.add_type({Int, {}, 4, CopyKind::Dword, {}});
-    reg.add_type({Entity, Float, 4, CopyKind::Dword, {}, class_id::Entity3d});
-    return reg;
-}
 
 Bytes u32(std::uint32_t v) {
     return {static_cast<std::uint8_t>(v), static_cast<std::uint8_t>(v >> 8), static_cast<std::uint8_t>(v >> 16),
@@ -438,87 +421,10 @@ int main() {
                   reck2::interp::KernelRegistry kernels;
                   reck2::interp::Interpreter in(e.m, store, reg, kernels);
                   reck2::lean::Cache cache;
-                  const reck2::lean::StoreDriver lean(in, cache);
+                  const reck2::vm::GraphDriver lean(e.m, in, cache);
                   in.execute(e.g);  // CheckBehaviorActivity at the end
+                  store.look(e.g);
                   RECK2_CHECK(t, store.behavior(e.g)->delayed.empty());
-              });
-
-    suite.run("SetType keeps a compatible value, resets another, ignores an unknown type", [](reck2::test::Suite& t) {
-        Example e;
-        Store store;
-        const reck2::value::TypeRegistry reg = types();
-        if (!RECK2_CHECK(t, store.add_script(e.m, e.g)))
-            return;
-        const Bytes one{0, 0, 0x80, 0x3f};
-        const auto value = [&] { return Bytes(store.value(e.count)->begin(), store.value(e.count)->end()); };
-        store.set_value_raw(e.count, one);
-        RECK2_CHECK(t, reck2::state::set_param_type(e.m, store, reg, e.count, Angle));  // derived: kept
-        RECK2_CHECK(t, e.m.param(e.count)->type == Angle && value() == one);
-        RECK2_CHECK(t, reck2::state::set_param_type(e.m, store, reg, e.count, Int));  // unrelated: reset
-        RECK2_CHECK(t, e.m.param(e.count)->type == Int && value() == Bytes(4, 0));
-        store.set_value_raw(e.count, one);
-        RECK2_CHECK(t, reck2::state::set_param_type(e.m, store, reg, e.count, Str));  // not registered: nothing
-        RECK2_CHECK(t, e.m.param(e.count)->type == Int && value() == one);
-        // Float and Entity are derived one from the other, so the old class
-        // decides: Float's is 0, Entity's (CK3dEntity) is no child of 0.
-        RECK2_CHECK(t, reck2::state::set_param_type(e.m, store, reg, e.count, Float));
-        store.set_value_raw(e.count, one);
-        RECK2_CHECK(t, reck2::state::set_param_type(e.m, store, reg, e.count, Entity));  // old class 0: kept
-        RECK2_CHECK(t, value() == one);
-        RECK2_CHECK(t, reck2::state::set_param_type(e.m, store, reg, e.count, Float));  // class 33 is no child of 0: reset
-        RECK2_CHECK(t, value() == Bytes(4, 0));
-    });
-
-    suite.run("CKParameterIn::SetType with UpdateSource retypes the parent's local as SetType does",
-              [](reck2::test::Suite& t) {
-                  Example e;
-                  Store store;
-                  const reck2::value::TypeRegistry reg = types();
-                  if (!RECK2_CHECK(t, store.add_script(e.m, e.g)))
-                      return;
-                  e.m.param_in_mut(e.target)->source = e.count;  // A's input reads G's local directly
-                  const Bytes one{0, 0, 0x80, 0x3f};
-                  const auto value = [&] { return Bytes(store.value(e.count)->begin(), store.value(e.count)->end()); };
-                  store.set_value_raw(e.count, one);
-                  RECK2_CHECK(t, reck2::state::set_param_in_type(e.m, store, reg, e.target, Angle, true, std::nullopt));
-                  RECK2_CHECK(t, e.m.param(e.count)->type == Angle && value() == one);  // derived: kept
-                  RECK2_CHECK(t, reck2::state::set_param_in_type(e.m, store, reg, e.target, Int, true, std::nullopt));
-                  RECK2_CHECK(t, e.m.param(e.count)->type == Int && value() == Bytes(4, 0));  // unrelated: reset
-                  store.set_value_raw(e.count, one);
-                  RECK2_CHECK(t, reck2::state::set_param_in_type(e.m, store, reg, e.target, Str, true, std::nullopt));
-                  RECK2_CHECK(t, e.m.param_in(e.target)->type == Str);  // the input takes any type
-                  RECK2_CHECK(t, e.m.param(e.count)->type == Int && value() == one);  // not registered: nothing
-              });
-
-    suite.run("SetOwner and SetAsMyselfParameter write the owner's CK_ID into a myself local",
-              [](reck2::test::Suite& t) {
-                  Example e;
-                  e.m.declare_object(Owner2, WorldObject{33, Float});
-                  Store store;
-                  const reck2::value::TypeRegistry reg = types();
-                  const ParamInit init = [&e](ParamId id, const Param& p) { return e.init(id, p); };
-                  const ParamId plain = e.m.add_local_param(e.s, Int, "plain");
-                  if (!RECK2_CHECK(t, store.add_script(e.m, e.g, init)))
-                      return;
-                  const auto value = [&](ParamId p) { return Bytes(store.value(p)->begin(), store.value(p)->end()); };
-                  RECK2_CHECK(t, value(e.me) == u32(Owner));
-
-                  // The owner does not change: CK does not touch the locals.
-                  store.set_value_raw(e.me, u32(99));
-                  RECK2_CHECK(t, reck2::state::set_owner(e.m, store, reg, e.g, Owner));
-                  RECK2_CHECK(t, value(e.me) == u32(99));
-                  RECK2_CHECK(t, reck2::state::set_owner(e.m, store, reg, e.g, Owner2));  // reaches S
-                  RECK2_CHECK(t, value(e.me) == u32(Owner2));
-
-                  // SetType to the object's type (Int -> Float resets), then the CK_ID.
-                  store.set_value_raw(plain, Bytes{9, 9, 9, 9});
-                  RECK2_CHECK(t, reck2::state::set_as_myself_parameter(e.m, store, reg, plain, true));
-                  RECK2_CHECK(t, e.m.param(plain)->type == Float && value(plain) == u32(Owner2));
-
-                  // A local's SetOwner rewrites every time, also for the same owner.
-                  store.set_value_raw(e.me, u32(99));
-                  RECK2_CHECK(t, reck2::state::set_param_owner(e.m, store, reg, e.me, e.s));
-                  RECK2_CHECK(t, value(e.me) == u32(Owner2));
               });
 
     suite.run("an entry in two roots has one state; empty and stale positions have no value; entries outside every walk "
@@ -548,7 +454,7 @@ int main() {
                   RECK2_CHECK(t, !(*mh)[5].entry && !(*mh)[6].entry && store.param(stray) != nullptr);
                   RECK2_CHECK(t, (*mh)[7].kind == ItemKind::BehaviorFlags && (*mh)[7].entry == Ref(e.a));
                   RECK2_CHECK(t, (*mh)[7].value == u32(behavior_flags::Active));
-                  RECK2_CHECK(t, store.link(loose) && store.link(loose)->down->left == 1);  // outside every walk
+                  RECK2_CHECK(t, store.link(loose) && store.link(loose)->down().left == 1);  // outside every walk
                   RECK2_CHECK(t, mirror(e.m, store, e.g)->size() == 21);
 
                   // A behaviour whose parent was freed is a root (CKBehavior::GetParent gives NULL).

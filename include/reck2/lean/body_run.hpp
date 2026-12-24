@@ -39,7 +39,10 @@ bool Executor<Host>::run_body(std::size_t base) {
         Linked& linked = *f->linked;
         const typename Linked::Instr* const code = linked.code.data();
         const typename Linked::Child* const children = linked.children.data();
-        std::uint64_t* const fired = linked.fired.data();
+        const auto fire = [&]([[maybe_unused]] std::uint16_t arc) {
+            if constexpr (KeepsMarks<Host>)
+                linked.fired[arc / 64] |= child_bit(arc % 64);
+        };
         // The frame's, in registers from call to call.
         std::uint64_t first = f->first;
         std::uint64_t queued = f->queued;
@@ -95,14 +98,14 @@ bool Executor<Host>::run_body(std::size_t base) {
                     break;
                 }
                 host_.set_active(io, false);
-                fired[i.arc / 64] |= child_bit(i.arc % 64);
+                fire(i.arc);
                 break;
             }
             case BodyOp::Opened:
                 if ((opened & child_bit(i.bit)) == 0)
                     pc = code + i.skip;
                 else
-                    fired[i.arc / 64] |= child_bit(i.arc % 64);
+                    fire(i.arc);
                 break;
             case BodyOp::Want:
                 switch_on(linked, active, i.bit, *static_cast<Io*>(i.at));
@@ -267,7 +270,9 @@ void Executor<Host>::tail(Frame<Host>& f) {
         open(d);
     }
     late_.resize(f.late);
-    if (host_.any_delayed(*f.graph)) {
+    // A body starts only where no other link waits (look()).
+    const auto any_delayed = [&] { return !delays.empty() && host_.any_delayed(*f.graph); };
+    if (any_delayed()) {
         host_.each_delayed(*f.graph, [&](const Link* l) {
             linked.walked.push_back(delay_number(*f.instance, *linked.body, l));
         });
@@ -278,7 +283,7 @@ void Executor<Host>::tail(Frame<Host>& f) {
     }
     rest.active = f.active;
     rest.waiting = f.waiting;
-    const bool active = (f.active | f.waiting) != 0 || host_.any_delayed(*f.graph);
+    const bool active = (f.active | f.waiting) != 0 || any_delayed();
     if (active != ((host_.flags(*f.graph) & bf::Active) != 0)) {
         if (active)
             host_.add_flags(*f.graph, bf::Active);

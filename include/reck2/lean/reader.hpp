@@ -6,14 +6,20 @@
 //
 // The Host says what a program is made of. The parts of the library that touch
 // one, this file, executor.hpp and driver.hpp, are templates over it; there are
-// two, the state store's (store_host.hpp) and the one over CK's own objects
-// (hosts/lean/ck_host.hpp). The front end asks it, for its types Behavior, Io
+// two, the one that owns the scripts' state (own/own_host.hpp) and the one over
+// CK's own objects (hosts/lean/ck_host.hpp). The front end asks it, for its types Behavior, Io
 // and Link:
 //
 //   is_graph(b)  priority(b)  function(b): what Source::Behavior holds
 //   children(b)  links(b)  outputs(b)  links(io): lists of pointers, in order,
 //       without what is gone
 //   owner(io)  is_input(io)  start(link)  end(link)  delay(link)
+//
+// and one that owns the scripts' state (Options::owned):
+//
+//   shape(b): of its record
+//   place(io, owner)  place(link, graph): number of its word there; None: it
+//       lies elsewhere
 
 #include <algorithm>
 #include <cstddef>
@@ -45,6 +51,10 @@ struct Reading {
     Source source;
     Records<Host> records;
 };
+
+// Whether the host owns the scripts' state (Options::owned).
+template <typename Host>
+concept OwnsState = requires(Host& host, typename Host::Behavior& b) { host.shape(b); };
 
 template <typename Host>
 class Reader {
@@ -92,6 +102,8 @@ private:
         s.graph = host_.is_graph(*b);
         s.priority = host_.priority(*b);
         s.function = host_.function(*b);
+        if constexpr (OwnsState<Host>)
+            s.shape = host_.shape(*b);
         return n;
     }
     std::uint32_t io(Io* io) {
@@ -102,6 +114,8 @@ private:
         const std::uint32_t owner = by ? behavior(by) : None;
         out_.source.ios[n].owner = owner;
         out_.source.ios[n].input = host_.is_input(*io);
+        if constexpr (OwnsState<Host>)
+            out_.source.ios[n].place = by ? host_.place(*io, *by) : None;
         return n;
     }
     std::uint32_t link(Link* l) {
@@ -112,7 +126,9 @@ private:
         Io* const to = host_.end(*l);
         const std::uint32_t start = from ? io(from) : None;
         const std::uint32_t end = to ? io(to) : None;
-        out_.source.links[n] = {start, end, host_.delay(*l)};
+        out_.source.links[n].start = start;
+        out_.source.links[n].end = end;
+        out_.source.links[n].delay = host_.delay(*l);
         return n;
     }
 
@@ -125,8 +141,14 @@ private:
         const std::uint32_t n = behavior(g);
         std::vector<std::uint32_t> links;
         std::vector<std::uint32_t> children;
-        for (Link* l : host_.links(*g))
+        for (Link* l : host_.links(*g)) {
             links.push_back(link(l));
+            if constexpr (OwnsState<Host>)
+                if (const std::uint32_t place = host_.place(*l, *g); place != None) {
+                    out_.source.links[links.back()].graph = n;
+                    out_.source.links[links.back()].place = place;
+                }
+        }
         std::vector<Behavior*> subs;
         const auto sub = [&subs, g](Behavior* b) {
             if (b != g && std::find(subs.begin(), subs.end(), b) == subs.end())

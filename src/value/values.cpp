@@ -267,8 +267,7 @@ Guid reported_in(const program::Module& m, const TypeRegistry& types, ParamInId 
 // CKParameterOperation::Update (CKParameterOperation.cpp), the lookup:
 // GetOperationFunction for (out, in1, in2), else for (out, in2, in1), which
 // DoOperation then calls with the inputs swapped. The names, owners and the
-// operation-output flag Update also writes are program fields
-// (program::update_operation).
+// operation-output flag Update also writes are program fields.
 bool Values::bind(program::OperationId op) {
     const program::Operation* o = m_.operation(op);
     state::OperationState* s = store_.operation(op);

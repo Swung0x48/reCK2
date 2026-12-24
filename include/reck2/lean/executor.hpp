@@ -74,7 +74,13 @@ namespace reck2::lean {
 inline constexpr std::int32_t ResultOk = 0;
 inline constexpr std::int32_t ResultInfiniteLoop = 8;
 
-// Where a graph stands between two Executes.
+// Whether the host has marks for the links that fired. One that owns the state
+// has none, and nothing here keeps account of them.
+template <typename Host>
+inline constexpr bool KeepsMarks = !OwnsState<Host>;
+
+// Where a graph stands between two Executes. Of a host that owns the state, `input` is read from the ports at every start
+// of a body: whoever opens an input of a graph writes its word and tells nobody.
 struct Rest {
     enum class Start : std::uint8_t { Look, Body, Generic };
     // TRIGGEREDTHISFRAME of the graph's links: those of `fired`, which the
@@ -156,7 +162,8 @@ void link_body(Instance<Host>& in, std::uint32_t procedure) {
     linked.scan = body.scan;
     linked.begin = body.begin;
     linked.flat = body.flat;
-    linked.fired.resize((body.arcs.size() + 63) / 64);
+    if constexpr (KeepsMarks<Host>)
+        linked.fired.resize((body.arcs.size() + 63) / 64);
     for (const Body::Child& c : body.children)
         linked.children.push_back({in.records.behaviors[c.behavior], in.blocks[c.behavior],
                                    c.procedure == None ? nullptr : &in.bodies[c.procedure], c.priority, c.segment, c.kernel});
@@ -331,6 +338,7 @@ private:
     bool leave_here() { return leave_every_ != 0 && ++places_ % leave_every_ == 0; }
 
     // rest.hpp
+    bool input_on(const Instance<Host>& instance, const Body& body) const;
     bool ready(const Instance<Host>& instance, Linked& linked);
     // The number among Body::delays of a link; None: not one of them.
     static std::uint32_t delay_number(const Instance<Host>& instance, const Body& body, const Link* link);

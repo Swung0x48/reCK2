@@ -257,9 +257,8 @@ public:
         return vm_.interp.execute(behavior);
     }
     void touched(pg::BehaviorId behavior) override {
-        const state::BehaviorRecord* const record = vm_.store.behavior(behavior);
-        vm_.store.look(record);
-        vm_.store.touch(record, record);
+        vm_.store.look(behavior);
+        vm_.store.touch(behavior, behavior);
         touched_.push_back(behavior);
     }
 
@@ -268,7 +267,7 @@ public:
             if (state::BehaviorRecord* const record = vm_.store.behavior(b))
                 std::erase_if(record->delayed, [this](pg::LinkId id) {
                     const state::LinkRecord* const link = vm_.store.link(id);
-                    return !link || !link->down->waiting;
+                    return !link || !link->down().waiting;
                 });
     }
 
@@ -656,8 +655,8 @@ std::optional<pg::Ref> Context::entry_of(CKObject& object) const {
 // profiler are not kept, and an exception or fault in the block is not
 // caught (CK on MSVC turns it into CKBR_OK; n1-handles.md, what the round
 // does not verify).
-interp::KernelFn Context::kernel(CKBEHAVIORFCT function) {
-    return [this, function](interp::BlockContext& block) -> std::int32_t {
+interp::KernelFn Context::kernel(std::function<int(const CKBehaviorContext&)> function) {
+    return [this, function = std::move(function)](interp::BlockContext& block) -> std::int32_t {
         CKBehavior* self = behavior(block.block());
         if (!self || !function)
             return CKBR_GENERICERROR;

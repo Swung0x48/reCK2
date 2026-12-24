@@ -217,6 +217,20 @@ struct WorldObject {
     bool operator==(const WorldObject&) const = default;
 };
 
+// Whoever keeps something derived from the program hears here, at once, what no longer holds.
+class Watcher {
+public:
+    // The program under a root was edited, or is just being edited: what it is now is only there once the edit is over.
+    virtual void edited(BehaviorId root) = 0;
+    // An entry was freed: its handle finds nothing any more.
+    virtual void freed(Ref entry) = 0;
+    // This behaviour or parameter itself, its lists or its wires, was or is just being edited, in a script or not.
+    virtual void changed(Ref /*entry*/) {}
+
+protected:
+    ~Watcher() = default;
+};
+
 class Module {
 public:
     // Moved, never copied: the slots hold the addresses of the entries, which
@@ -309,6 +323,10 @@ public:
     // roots so far, and the behaviours that had one as a root since the last call, each once, in the order of the
     // first (those freed since are left out; one may be no root any more).
     std::uint64_t edits() const { return edits_; }
+    void watch(Watcher& watcher) { watchers_.push_back(&watcher); }
+    void unwatch(Watcher& watcher) { std::erase(watchers_, &watcher); }
+    // Tells them. touch() does it for a behaviour, touch_entry (edit.hpp) for a parameter.
+    void tell_changed(Ref entry);
     std::vector<BehaviorId> take_edited();
 
     // Constructors of floating entries, as CKContext::CreateObject makes them:
@@ -452,6 +470,7 @@ private:
     int batch_depth_ = 0;
     std::vector<BehaviorId> batch_roots_;  // roots touched in the open batch, in first-touch order
     std::uint64_t edits_ = 0;
+    std::vector<Watcher*> watchers_;
     std::vector<std::uint32_t> edited_;  // entry numbers
     std::vector<bool> is_edited_;        // by entry number
 };

@@ -68,6 +68,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -178,7 +179,7 @@ public:
     // left there after the call as CK leaves it, and the function runs with
     // it. Without a function, or for a block without an object, the kernel
     // gives CKBR_GENERICERROR, as CK does for a block without a function.
-    interp::KernelFn kernel(CKBEHAVIORFCT function);
+    interp::KernelFn kernel(std::function<int(const CKBehaviorContext&)> function);
 
     // The manager table (see the head comment): CKContext::RegisterNewManager
     // after its NULL check (false, and the table keeps the first, for a GUID

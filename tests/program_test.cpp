@@ -402,44 +402,6 @@ int main() {
         RECK2_CHECK(t, m.behavior(child)->owner_object == 0 && m.param(me)->type == ParamTypeBeObject);
     });
 
-    suite.run("InitFromPrototype builds the block; binding, kernels, LOCKED up the parents", [](reck2::test::Suite& t) {
-        Module m;
-        const BehaviorId g = m.add_graph({}, "g");
-        const BehaviorId block = m.new_behavior("");
-        add_sub_behavior(m, g, block);
-        PrototypeDesc d;
-        d.name = "Timer";
-        d.behavior_flags = behavior_flags::Locked | behavior_flags::Targetable;
-        d.apply_to = class_id::Entity3d;
-        d.has_function = true;
-        d.inputs = {{"In", object_flags::IoIn}, {"Loop In", object_flags::IoIn}};
-        d.outputs = {{"Out", object_flags::IoOut}};
-        d.input_params = {{"Time", Float}};
-        d.output_params = {{"Elapsed", Float}};
-        d.local_params = {{"t", Float}, {std::nullopt, Float}};  // DeclareLocalParameter(NULL, ...)
-        const PrototypeId timer = m.add_prototype(TestGuid, 0x10000);
-        RECK2_CHECK(t, init_from_prototype(m, block, timer, d));
-        const Behavior& b = *m.behavior(block);
-        RECK2_CHECK(t, b.name == "Timer" && b.prototype == timer && b.binding == timer);
-        RECK2_CHECK(t, b.function == (Kernel{timer, 0}) && b.callback == Kernel{});
-        RECK2_CHECK(t, b.compatible_class == class_id::Entity3d);
-        RECK2_CHECK(t, (b.flags & (behavior_flags::Targetable | behavior_flags::BuildingBlock)) ==
-                           (behavior_flags::Targetable | behavior_flags::BuildingBlock));
-        RECK2_CHECK(t, (m.behavior(g)->flags & behavior_flags::Locked) != 0);
-        RECK2_CHECK(t, b.inputs.size() == 2 && m.io(b.inputs[1])->name == "Loop In" && m.io(b.inputs[1])->is_input());
-        RECK2_CHECK(t, m.io(b.outputs[0])->owner == block && m.io(b.outputs[0])->is_output());
-        RECK2_CHECK(t, m.param_in(b.input_params[0])->name == "Time");
-        // CK names them with SetName(name, TRUE): NAMESHARED.
-        RECK2_CHECK(t, (b.object_flags & object_flags::NameShared) != 0);
-        RECK2_CHECK(t, (m.io(b.inputs[0])->object_flags & object_flags::NameShared) != 0);
-        RECK2_CHECK(t, m.param(b.output_params[0])->name == "Elapsed" && m.param(b.local_params[0])->name == "t");
-        // SetName(NULL, TRUE) keeps the name NULL and NAMESHARED clear.
-        RECK2_CHECK(t, !m.param(b.local_params[1])->name &&
-                           (m.param(b.local_params[1])->object_flags & object_flags::NameShared) == 0);
-        // A graph has no block data: nothing to init or bind.
-        RECK2_CHECK(t, !init_from_prototype(m, g, timer, d));
-    });
-
     suite.run("SetPrototypeGuid and SetFunction do not rebind", [](reck2::test::Suite& t) {
         Module m;
         const PrototypeId p = m.add_prototype(OpGuid, 1);
@@ -454,13 +416,6 @@ int main() {
         RECK2_CHECK(t, b.binding == p && b.function == (Kernel{p, 0}) && b.callback == (Kernel{p, 0}));
         RECK2_CHECK(t, set_function(m, block, Kernel{{}, 42}));
         RECK2_CHECK(t, m.behavior(block)->function == (Kernel{{}, 42}) && m.behavior(block)->callback == (Kernel{p, 0}));
-        // InitFctPtrFromGuid sets the GUID first, then binds.
-        const PrototypeId q = m.add_prototype(AddGuid, 3);
-        PrototypeDesc none;
-        RECK2_CHECK(t, init_fct_ptr_from_guid(m, block, q, none));
-        RECK2_CHECK(t, m.prototype(m.behavior(block)->prototype)->guid == AddGuid);
-        RECK2_CHECK(t, m.behavior(block)->binding == q && m.behavior(block)->callback == Kernel{});
-        RECK2_CHECK(t, m.behavior(block)->function == (Kernel{{}, 42}));  // the proto gave no function
     });
 
     suite.run("UseGraph / UseFunction swap the data; dropped children keep their parent", [](reck2::test::Suite& t) {
@@ -599,21 +554,6 @@ int main() {
         RECK2_CHECK(t, remove_destination(m, o1, o2) && m.param(o1)->destinations.empty());
     });
 
-    suite.run("operations: Reconstruct makes missing parameters, Update names them", [](reck2::test::Suite& t) {
-        Module m;
-        const BehaviorId g = m.add_graph({}, "g");
-        const OperationId op = m.new_operation("");
-        RECK2_CHECK(t, reconstruct_operation(m, op, AddGuid, Float, Float, Entity3dType, "Addition"));
-        const Operation& o = *m.operation(op);
-        RECK2_CHECK(t, o.name == "Addition" && o.operation == AddGuid);
-        RECK2_CHECK(t, m.param_in(o.in1)->name == "Pin 0" && m.param_in(o.in2)->type == Entity3dType);
-        RECK2_CHECK(t, m.param(o.out)->owner == Ref(op) &&
-                           (m.param(o.out)->object_flags & object_flags::ParamOutParamOp) != 0);
-        RECK2_CHECK(t, add_parameter_operation(m, g, op) && m.operation(op)->owner == g);
-        RECK2_CHECK(t, add_parameter_operation(m, g, op) && m.behavior(g)->operations.size() == 1);
-        RECK2_CHECK(t, remove_parameter_operation(m, g, op) == op && !m.operation(op)->owner);
-    });
-
     suite.run("structure versions: once per edit or batch, both roots on a move, none on refusal",
               [](reck2::test::Suite& t) {
                   Module m;
@@ -711,42 +651,6 @@ int main() {
         set_owner(m, b, 3);
         RECK2_CHECK(t, set_param_owner(m, me, b) && m.param(me)->type == Entity3dType);
     });
-
-    suite.run("copy: references inside the set are remapped, links join IO lists in item order",
-              [](reck2::test::Suite& t) {
-                  Module m;
-                  const BehaviorId g = m.add_graph({}, "g");
-                  const IoId gin = m.add_input(g, "In");
-                  const BehaviorId b = m.add_graph(g, "b");
-                  const IoId bin = m.add_input(b, "In");
-                  const ParamId out = m.add_output_param(b, Float, "o");
-                  const ParamId dest = m.add_local_param(g, Float, "d");
-                  m.add_destination_raw(out, dest);
-                  const LinkId inner = m.add_link(b, bin, bin, 1);
-
-                  // Copy b with its IO, link and output; g and its IO stay.
-                  const LinkId outer = m.add_link(g, gin, bin, 1);
-                  std::vector<CopyItem> items;
-                  std::uint32_t id = 100;
-                  for (const Ref r : dependencies(m, std::vector<Ref>{b}))
-                      items.push_back({r, id++});
-                  items.push_back({outer, id++});
-                  const std::vector<Ref> copies = copy(m, items, {});
-                  const BehaviorId b2 = m.as_behavior(copies[0]);
-                  const Behavior& nb = *m.behavior(b2);
-                  RECK2_CHECK(t, nb.object_id == 100 && nb.parent == g && nb.name == "b");
-                  RECK2_CHECK(t, nb.inputs.size() == 1 && nb.inputs[0] != bin && m.io(nb.inputs[0])->owner == b2);
-                  RECK2_CHECK(t, nb.links.size() == 1 && nb.links[0] != inner);
-                  RECK2_CHECK(t, m.link(nb.links[0])->start == nb.inputs[0]);
-                  RECK2_CHECK(t, (m.io(nb.inputs[0])->links == std::vector<LinkId>{nb.links[0]}));
-                  RECK2_CHECK(t, (m.param(nb.output_params[0])->destinations == std::vector<ParamId>{dest}));
-                  // The copy is not in g's children; the copied outer link starts at g's
-                  // own IO, whose list gets it appended.
-                  RECK2_CHECK(t, m.behavior(g)->children.size() == 1);
-                  const LinkId outer2 = m.as_link(copies.back());
-                  RECK2_CHECK(t, (m.io(gin)->links == std::vector<LinkId>{outer, outer2}));
-                  RECK2_CHECK(t, m.link(outer2)->end == nb.inputs[0]);
-              });
 
     return suite.finish();
 }

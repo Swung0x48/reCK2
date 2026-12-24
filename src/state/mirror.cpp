@@ -1,5 +1,6 @@
 #include "reck2/state/mirror.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <span>
 #include <utility>
@@ -92,7 +93,7 @@ std::vector<std::uint8_t> item_value(const Module& m, const Store& store, const 
     switch (item.kind) {
     case ItemKind::BehaviorFlags:
         if (const BehaviorRecord* s = store.behavior(m.as_behavior(item.entry))) {
-            store.look(s);
+            store.look(item.entry);
             put_u32(v, s->flags());
         }
         break;
@@ -120,7 +121,7 @@ std::vector<std::uint8_t> item_value(const Module& m, const Store& store, const 
         break;
     case ItemKind::Link:
         if (const LinkRecord* s = store.link(m.as_link(item.entry))) {
-            store.look(s);
+            store.look(item.entry);
             const LinkState state = s->state();
             put_i16(v, state.countdown);
             put_u32(v, state.old_flags);
@@ -132,7 +133,7 @@ std::vector<std::uint8_t> item_value(const Module& m, const Store& store, const 
         const program::Behavior* b = m.behavior(item.behavior);
         if (!s || !b)
             break;
-        store.look(s);
+        store.look(item.behavior);
         put_u32(v, static_cast<std::uint32_t>(s->delayed.size()));
         for (program::LinkId l : s->delayed)
             put_u32(v, position(b->links, l));
@@ -141,6 +142,30 @@ std::vector<std::uint8_t> item_value(const Module& m, const Store& store, const 
             put_u32(v, position(b->children, c));
         break;
     }
+    }
+    return v;
+}
+
+std::vector<std::uint8_t> result_of(ItemKind kind, std::span<const std::uint8_t> value) {
+    std::vector<std::uint8_t> v(value.begin(), value.end());
+    const auto u32 = [&v](std::size_t at) {
+        return v[at] | std::uint32_t{v[at + 1]} << 8 | std::uint32_t{v[at + 2]} << 16 | std::uint32_t{v[at + 3]} << 24;
+    };
+    const auto put = [&v](std::size_t at, std::uint32_t bits) {
+        for (std::size_t i = 0; i < 4; ++i)
+            v[at + i] = static_cast<std::uint8_t>(bits >> (8 * i));
+    };
+    if (kind == ItemKind::BehaviorFlags && v.size() == 4)
+        put(0, u32(0) & ~program::behavior_flags::ExecutedLastFrame);
+    if (kind == ItemKind::Link && v.size() == 10)  // the countdown comes first
+        put(2, u32(2) & ~program::link_old_flags::TriggeredThisFrame);
+    if (kind == ItemKind::GraphBookkeeping && v.size() >= 8) {
+        std::vector<std::uint32_t> delayed(std::min<std::size_t>(u32(0), v.size() / 4 - 2));
+        for (std::size_t i = 0; i < delayed.size(); ++i)
+            delayed[i] = u32(4 + 4 * i);
+        std::sort(delayed.begin(), delayed.end());
+        for (std::size_t i = 0; i < delayed.size(); ++i)
+            put(4 + 4 * i, delayed[i]);
     }
     return v;
 }

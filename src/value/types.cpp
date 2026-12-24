@@ -89,17 +89,6 @@ state::InitialValue TypeRegistry::initial_value(Guid type) const {
     return {std::vector<std::uint8_t>(t->default_size, 0)};
 }
 
-Retype TypeRegistry::retype(Guid from, Guid to, const program::ClassHierarchy& classes) const {
-    const TypeDesc* next = type(to);
-    const TypeDesc* old = type(from);
-    if (!next || old == next)
-        return Retype::None;
-    if (old && (is_derived_from(from, to) || is_derived_from(to, from)) &&
-        (old->class_id == 0 || classes.is_child_of(old->class_id, next->class_id)))
-        return Retype::Keep;
-    return Retype::Reset;
-}
-
 std::uint32_t TypeRegistry::add_operation(Guid operation, Guid res, Guid p1, Guid p2, OperationFn fn) {
     const std::uint32_t number = add_function(std::move(fn));
     operations_[{key(operation), key(p1), key(p2), key(res)}] = number;

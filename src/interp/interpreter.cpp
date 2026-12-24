@@ -18,11 +18,6 @@ namespace lf = program::link_old_flags;
 
 namespace {
 
-// Nested Execute calls deeper than this do nothing. CK has no limit and
-// overflows the stack on a cycle of children that never ends; real graphs
-// nest a few dozen levels at most.
-constexpr std::size_t MaxExecuteDepth = 1024;
-
 // CKBehavior::ModifyFlags, on the state bits.
 void modify(state::BehaviorRecord& s, std::uint32_t add, std::uint32_t remove) {
     s.flags() = ((s.flags() | add) & ~remove) & bf::StateMask;
@@ -30,7 +25,7 @@ void modify(state::BehaviorRecord& s, std::uint32_t add, std::uint32_t remove) {
 
 // CKBehaviorIO::Activate.
 void switch_on(state::IoRecord& io) {
-    *io.port |= of::IoActive;
+    io.flags() |= of::IoActive;
 }
 
 }  // namespace
@@ -76,9 +71,8 @@ std::int32_t Interpreter::execute(BehaviorId b) {
 }
 
 bool Interpreter::enter(state::BehaviorRecord& b) {
-    if (!b.id || depth_ >= MaxExecuteDepth)
+    if (!b.id || !nest())
         return false;
-    ++depth_;
     if ((b.flags() & bf::ExecutedLastFrame) == 0) {
         modify(b, bf::ExecutedLastFrame, 0);
         executed_.push_back(b.id);
@@ -94,7 +88,7 @@ std::int32_t Interpreter::execute(state::BehaviorRecord& b) {
     std::int32_t ret = block_result::Ok;
     if (b.runs == state::Runs::Block) {
         ret = run_function(b, *function_of(b));
-        store_.touch(&b, &b);  // its ACTIVE: no graph executor knows of this call
+        store_.touch(b.id, b.id);  // its ACTIVE: no graph executor knows of this call
     } else if (b.runs == state::Runs::Graph)
         ret = graphs_ ? graphs_->execute_graph(b) : block_result::GenericError;
     leave();
@@ -141,10 +135,10 @@ std::int32_t Interpreter::run_function(state::BehaviorRecord& b, const KernelFn&
 // FindNextBehaviorsToExecute (2.6): a link in flight keeps its countdown and
 // is not listed twice.
 void Interpreter::queue_link(state::BehaviorState& graph, state::LinkRecord& link) {
-    if (link.down->left == 0)
-        link.down->left = link.initial_delay;
-    if (!link.down->waiting) {
-        link.down->waiting = 1;
+    if (link.down().left == 0)
+        link.down().left = link.initial_delay;
+    if (!link.down().waiting) {
+        link.down().waiting = 1;
         graph.delayed.push_back(link.id);
     }
 }
@@ -174,12 +168,12 @@ void Interpreter::walk_delayed(state::BehaviorState& graph) {
         if (!link)
             continue;
         link->triggered |= lf::TriggeredThisFrame;
-        link->down->left = static_cast<std::int16_t>(link->down->left - 1);  // SetActivationDelay stores a short
-        if (link->down->left > 0) {
+        link->down().left = static_cast<std::int16_t>(link->down().left - 1);  // SetActivationDelay stores a short
+        if (link->down().left > 0) {
             delayed[remaining++] = l;
             continue;
         }
-        *link->down = {0, 0};
+        link->down() = {0, 0};
         if (!link->end)
             continue;
         // No IN / OUT test here, and the owner goes active before the IO.
@@ -198,7 +192,7 @@ void Interpreter::activate(BehaviorId b, bool active, bool reset) {
     const program::Behavior* beh = m_.behavior(b);
     if (!beh)
         return;
-    store_.look(store_.behavior(b));
+    store_.look(b);
     const std::uint32_t word = (beh->flags & bf::ProgramMask) | state_flags(b);
     if (reset || word == 0)
         this->reset(b);
@@ -226,13 +220,13 @@ void Interpreter::reset_once(BehaviorId b, std::vector<bool>& reached) {
     if (beh->kind == BehaviorKind::Graph) {
         for (LinkId l : beh->links)
             if (const state::LinkRecord* s = store_.link(l)) {
-                store_.look(s);
+                store_.look(l);
                 state::LinkState loaded = s->state();
                 loaded.countdown = m_.link(l)->initial_delay;
                 store_.set_link(l, loaded);
             }
         if (const state::BehaviorRecord* s = store_.behavior(b)) {
-            store_.look(s);
+            store_.look(b);
             for (LinkId l : s->delayed)
                 store_.clear_in_delayed_list(l);
             store_.set_lists(b, {}, s->stack);

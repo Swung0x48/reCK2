@@ -20,6 +20,10 @@
 
 #include "reck2/blocks/link.hpp"
 #include "reck2/lean/kernel_call.hpp"
+#include "reck2/own/record.hpp"
+#include "reck2/own/value.hpp"
+#include "reck2/program/flags.hpp"
+#include "reck2/program/program.hpp"
 
 namespace reck2::blocks::view {
 
@@ -27,15 +31,16 @@ class CKParameterValue final : public ::CKParameter {
 public:
     // Null when CK must compute the value first.
     static const CKParameterValue* stored(::CKParameter* p) {
-        return p && !(p->GetObjectFlags() & CK_PARAMETEROUT_PARAMOP) ? static_cast<const CKParameterValue*>(p) : nullptr;
+        const auto* const v = static_cast<const CKParameterValue*>(p);
+        return v && !(v->node_->object_flags & program::object_flags::ParamOutParamOp) ? v : nullptr;
     }
-    const void* data() const { return m_Buffer; }
+    const void* data() const { return value_->data.get(); }
     // CKParameter::GetValue into a T.
     template <class T>
     bool copy_to(T* buf) const {
-        if (!m_Buffer || m_Size != static_cast<int>(sizeof(T)))
+        if (value_->size != static_cast<int>(sizeof(T)))
             return false;
-        std::memcpy(static_cast<void*>(buf), m_Buffer, sizeof(T));
+        std::memcpy(static_cast<void*>(buf), value_->data.get(), sizeof(T));
         return true;
     }
 };
@@ -57,17 +62,17 @@ public:
 class CKParameterOut final : public ::CKParameterOut {
 public:
     void DataChanged() {
-        if (m_Destinations.Size() != 0)
+        if (!node_->destinations.empty())
             ::CKParameterOut::DataChanged();
     }
-    int GetDataSize() { return m_Size; }
-    void* GetWriteDataPtr() { return m_Buffer; }
+    int GetDataSize() { return value_->size; }
+    void* GetWriteDataPtr() { return value_->data.get(); }
 };
 
 class CKParameterLocal final : public ::CKParameterLocal {
 public:
-    int GetDataSize() { return m_Size; }
-    void* GetReadDataPtr(CKBOOL = TRUE) { return m_Buffer; }
+    int GetDataSize() { return value_->size; }
+    void* GetReadDataPtr(CKBOOL = TRUE) { return value_->data.get(); }
 };
 
 class CKParameterManager final : public ::CKParameterManager {
@@ -80,37 +85,35 @@ public:
 
 struct CKBehaviorContext;
 using BlockFunction = int (*)(const CKBehaviorContext&);
+// A function over the views as the engine names it: the same words behind other names. By way of the type that compilers
+// take for any function.
+template <class Function, class Viewed>
+Function engine_function(Viewed function) {
+    return reinterpret_cast<Function>(reinterpret_cast<void (*)()>(function));
+}
 
 class CKBehavior final : public ::CKBehavior {
     using Operand = CKBlockLink::Operand;
 
     const Operand* input(int pos) const {
-        const CKBlockLink* l = m_BlockLink;
+        const CKBlockLink* l = link_;
         return l && static_cast<std::uint32_t>(pos) < l->inputs && l->input[pos].data ? &l->input[pos] : nullptr;
     }
     const Operand* output(int pos) const {
-        const CKBlockLink* l = m_BlockLink;
+        const CKBlockLink* l = link_;
         return l && static_cast<std::uint32_t>(pos) < l->outputs && l->output[pos].data ? &l->output[pos] : nullptr;
     }
     const Operand* local(int pos) const {
-        const CKBlockLink* l = m_BlockLink;
+        const CKBlockLink* l = link_;
         return l && static_cast<std::uint32_t>(pos) < l->locals && l->local[pos].data ? &l->local[pos] : nullptr;
     }
-    CKDWORD* in_port(int pos) const {
-        const CKBlockLink* l = m_BlockLink;
-        return l && static_cast<std::uint32_t>(pos) < l->in_ports ? l->in_port[pos] : nullptr;
-    }
-    CKDWORD* out_port(int pos) const {
-        const CKBlockLink* l = m_BlockLink;
-        return l && static_cast<std::uint32_t>(pos) < l->out_ports ? l->out_port[pos] : nullptr;
-    }
-    static void activate(CKDWORD* port, CKBOOL active) {
-        *port = active ? *port | CK_BEHAVIORIO_ACTIVE : *port & ~static_cast<CKDWORD>(CK_BEHAVIORIO_ACTIVE);
+    static void activate(std::uint32_t* port, CKBOOL active) {
+        *port = active ? *port | own::PortActive : *port & ~own::PortActive;
     }
     // The outputs this block has opened in the call that runs it now; null for
     // every other block. Only a running block switches its ports silently: who
     // called it reads them, and nobody expects another block's to move.
-    std::uint64_t* opened() const { return m_BlockLink ? m_BlockLink->opened : nullptr; }
+    std::uint64_t* opened() const { return link_ ? link_->opened : nullptr; }
 
     // The link went during the call (a string output that grew): from then on
     // the block opened its outputs in CK.
@@ -124,17 +127,20 @@ class CKBehavior final : public ::CKBehavior {
 
     CKBlockLink* begin(lean::KernelResult& to) {
         to.opened = 0;
-        m_BlockLink->opened = &to.opened;
+        link_->opened = &to.opened;
         m_Context->m_BehaviorContext.Behavior = this;
-        return m_BlockLink;
+        return link_;
     }
     void end(CKBlockLink* link, lean::KernelResult& to, int result) {
+        to.again = false;
+        if (!link->opened)
+            return;  // it deleted itself, and is not there any more
         link->opened = nullptr;
-        if (m_BlockLink != link)
+        if (link_ != link)
             take_open(to);
         to.again = (result & CKBR_ACTIVATENEXTFRAME) != 0;
         if (!to.again)
-            m_Flags &= ~static_cast<CKDWORD>(CKBEHAVIOR_ACTIVE);
+            state_->flags &= ~program::behavior_flags::Active;
     }
 
     // A value of a T's size, in and out of a parameter's own memory.
@@ -154,7 +160,7 @@ class CKBehavior final : public ::CKBehavior {
     }
     // CKParameterOut::DataChanged.
     void send(const Operand* o) const {
-        for (const CKBlockLink::Copy *c = m_BlockLink->copies + o->first, *end = c + o->count; c != end; ++c)
+        for (const CKBlockLink::Copy *c = link_->copies + o->first, *end = c + o->count; c != end; ++c)
             if (c->bytes == sizeof(CKDWORD))
                 std::memcpy(c->to, o->data, sizeof(CKDWORD));
             else
@@ -163,26 +169,26 @@ class CKBehavior final : public ::CKBehavior {
 
 public:
     // Ports.
-    int GetInputCount() { return m_BlockLink ? static_cast<int>(m_BlockLink->in_ports) : ::CKBehavior::GetInputCount(); }
-    int GetOutputCount() { return m_BlockLink ? static_cast<int>(m_BlockLink->out_ports) : ::CKBehavior::GetOutputCount(); }
+    int GetInputCount() { return static_cast<int>(state_->shape.inputs); }
+    int GetOutputCount() { return static_cast<int>(state_->shape.outputs); }
     CKBOOL IsInputActive(int pos) {
-        const CKDWORD* port = in_port(pos);
-        return port ? static_cast<CKBOOL>(*port & CK_BEHAVIORIO_ACTIVE) : ::CKBehavior::IsInputActive(pos);
+        const std::uint32_t* const port = Input(pos);
+        return port ? static_cast<CKBOOL>(*port & own::PortActive) : FALSE;
     }
     CKBOOL IsOutputActive(int pos) {
-        if (opened() && out_port(pos) && (*opened() >> pos & 1))
+        if (opened() && Output(pos) && (*opened() >> pos & 1))
             return static_cast<CKBOOL>(CK_BEHAVIORIO_ACTIVE);
         return ::CKBehavior::IsOutputActive(pos);
     }
     void ActivateInput(int pos, CKBOOL active = TRUE) {
-        if (CKDWORD* port = opened() ? in_port(pos) : nullptr)
+        if (std::uint32_t* const port = opened() ? Input(pos) : nullptr)
             activate(port, active);
         else
             ::CKBehavior::ActivateInput(pos, active);
     }
     void ActivateOutput(int pos, CKBOOL active = TRUE) {
         std::uint64_t* const bits = opened();
-        CKDWORD* const port = bits ? out_port(pos) : nullptr;
+        std::uint32_t* const port = bits ? Output(pos) : nullptr;
         if (!port) {
             ::CKBehavior::ActivateOutput(pos, active);
         } else if (active) {
@@ -195,7 +201,7 @@ public:
 
     // Input parameters.
     int GetInputParameterCount() {
-        return m_BlockLink ? static_cast<int>(m_BlockLink->inputs) : ::CKBehavior::GetInputParameterCount();
+        return link_ ? static_cast<int>(link_->inputs) : ::CKBehavior::GetInputParameterCount();
     }
     CKERROR GetInputParameterValue(int pos, void* buf) { return ::CKBehavior::GetInputParameterValue(pos, buf); }
     template <class T>
@@ -268,10 +274,10 @@ public:
 
     CKBeObject* GetTarget() {
         CK_ID id = 0;
-        if (!m_BlockLink || !read(m_BlockLink->target.data ? &m_BlockLink->target : nullptr, &id))
+        if (!link_ || !read(link_->target.data ? &link_->target : nullptr, &id))
             return ::CKBehavior::GetTarget();
         CKObject* object = m_Context->GetObject(id);
-        return CKIsChildClassOf(object, m_BlockLink->target_class) ? static_cast<CKBeObject*>(object) : nullptr;
+        return CKIsChildClassOf(object, link_->target_class) ? static_cast<CKBeObject*>(object) : nullptr;
     }
 
     // What the instruction does of CKBehavior::Execute (Execute and ExecuteFunction, CKBehavior.cpp), `function` in
@@ -280,7 +286,7 @@ public:
     // where the compiler can catch both.
     int Run(BlockFunction function, lean::KernelResult& to) {
         CKBlockLink* const link = begin(to);
-        const auto block = reinterpret_cast<CKBEHAVIORFCT>(function);
+        const auto block = engine_function<CKBEHAVIORFCT>(function);
         int result = CKBR_OK;
 #if defined(_MSC_VER)
         __try {
@@ -311,16 +317,6 @@ public:
         end(link, to, result);
         return result;
     }
-    // The rest of CKBehavior::Execute, which Run owes, for `calls` calls.
-    void Repay(int calls) {
-        m_Context->m_Stats.BehaviorsExecuted += calls;
-        m_Context->m_Stats.BuildingBlockExecuted += calls;
-        if (!(m_Flags & CKBEHAVIOR_EXECUTEDLASTFRAME)) {
-            m_Flags |= CKBEHAVIOR_EXECUTEDLASTFRAME;
-            m_Context->GetBehaviorManager()->m_Behaviors.PushBack(this);
-        }
-    }
-
     // CK's own, as the views a source declares.
     CKBehavior* GetParent() { return static_cast<CKBehavior*>(::CKBehavior::GetParent()); }
     CKBehavior* GetOwnerScript() { return static_cast<CKBehavior*>(::CKBehavior::GetOwnerScript()); }
@@ -347,7 +343,7 @@ public:
     CKParameterLocal* RemoveLocalParameter(int pos) { return static_cast<CKParameterLocal*>(::CKBehavior::RemoveLocalParameter(pos)); }
     // A source may choose its block's function itself.
     void SetFunction(BlockFunction function) {
-        ::CKBehavior::SetFunction(reinterpret_cast<CKBEHAVIORFCT>(function));
+        ::CKBehavior::SetFunction(engine_function<CKBEHAVIORFCT>(function));
     }
 };
 
@@ -389,11 +385,11 @@ static_assert(offsetof(CKBehaviorContext, CallbackArg) == offsetof(::CKBehaviorC
 class CKBehaviorPrototype final : public ::CKBehaviorPrototype {
 public:
     void SetFunction(BlockFunction function) {
-        ::CKBehaviorPrototype::SetFunction(reinterpret_cast<CKBEHAVIORFCT>(function));
+        ::CKBehaviorPrototype::SetFunction(engine_function<CKBEHAVIORFCT>(function));
     }
     using CallbackFunction = CKERROR (*)(const CKBehaviorContext&);
     void SetBehaviorCallbackFct(CallbackFunction function, CKDWORD mask = CKCB_BEHAVIORALL, void* param = nullptr) {
-        ::CKBehaviorPrototype::SetBehaviorCallbackFct(reinterpret_cast<CKBEHAVIORCALLBACKFCT>(function), mask, param);
+        ::CKBehaviorPrototype::SetBehaviorCallbackFct(engine_function<CKBEHAVIORCALLBACKFCT>(function), mask, param);
     }
 };
 inline CKBehaviorPrototype* new_prototype(CKSTRING name) {
@@ -403,7 +399,7 @@ inline CKBehaviorPrototype* new_prototype(CKSTRING name) {
 class CKObjectDeclaration final : public ::CKObjectDeclaration {
 public:
     void SetCreationFunction(CKERROR (*function)(CKBehaviorPrototype**)) {
-        ::CKObjectDeclaration::SetCreationFunction(reinterpret_cast<CKDLL_CREATEPROTOFUNCTION>(function));
+        ::CKObjectDeclaration::SetCreationFunction(engine_function<CKDLL_CREATEPROTOFUNCTION>(function));
     }
 };
 inline CKObjectDeclaration* new_declaration(CKSTRING name) {

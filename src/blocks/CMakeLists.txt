@@ -1,14 +1,12 @@
 # The block kernels (docs/spec/block-table.md section 2): the building blocks'
 # own sources, compiled a second time against the views (view.hpp).
 #
-# Included by a build that has the engine's targets: CK2Static and one
-# <module>Static per building-block module (tools/block-check, and the player
-# with patches ck2/0114 and tas-studio/0011).
+# Included by a build that has reck2 and the engine's targets: CK2Static, with the script classes of sdk/ck, and one
+# <module>Static per building-block module.
 
 add_library(reck2_block_link STATIC ${CMAKE_CURRENT_LIST_DIR}/link.cpp ${CMAKE_CURRENT_LIST_DIR}/kernel.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/call.cpp ${CMAKE_CURRENT_LIST_DIR}/links.cpp ${CMAKE_CURRENT_LIST_DIR}/../lean/block_table.cpp)
-target_include_directories(reck2_block_link PUBLIC ${CMAKE_CURRENT_LIST_DIR}/../../include)
-target_link_libraries(reck2_block_link PUBLIC CK2Static VxMathStatic)
+    ${CMAKE_CURRENT_LIST_DIR}/kernels.cpp)
+target_link_libraries(reck2_block_link PUBLIC reck2 CK2Static VxMathStatic)
 
 # The engine's library of a building-block module, from the name of the module's directory.
 function(reck2_module_library var module)

@@ -8,10 +8,11 @@
 #include <limits>
 
 #include "CKAll.h"
-#include "CKScriptListener.h"
 #include "ParameterOperationTypes.h"
 #include "bmmo_headless_plugin_registry.h"
 #include "sim/null_managers.hpp"
+
+#include "../../src/classes/access.hpp"
 
 // Zeroed memory for the whole program: some of the engine's classes save
 // members that nobody has set, and two worlds must be alike.
@@ -81,27 +82,7 @@ int start_engine() {
     return -1;
 }
 
-// Patch 0105's words for "this link is no longer true".
-class World::Listener final : public CKScriptListener {
-public:
-    explicit Listener(World& world) : world_(world) {}
-    void Edited(CKObject*) override { drop(); }
-    void Relocated(CKParameter*) override { drop(); }
-    void Deleted(CKObject*) override { drop(); }
-    void Read() override {}
-    void Restored() override {}
-
-private:
-    // The block may be running on the link: it goes on without, and the link
-    // itself is freed with the next one.
-    void drop() {
-        if (world_.block_)
-            reck2::blocks::unlink(world_.block_);
-    }
-    World& world_;
-};
-
-World::World(int render_engine, bool picture) : listener_(std::make_unique<Listener>(*this)) {
+World::World(int render_engine, bool picture) {
     CKCreateContext(&context_, nullptr, render_engine, 0);
     context_->SetVirtoolsVersion(CK_VIRTOOLS_DEV, 0x2000043);
     context_->SetInterfaceMode(FALSE, nullptr, nullptr);
@@ -112,13 +93,11 @@ World::World(int render_engine, bool picture) : listener_(std::make_unique<Liste
         CKRECT size{0, 0, 320, 240};
         picture_ = context_->GetRenderManager()->CreateRenderContext(nullptr, 0, &size, FALSE, 32);
     }
-    context_->SetScriptListener(listener_.get());
 }
 
 World::~World() {
-    block_ = nullptr;
+    kernels_.reset();
     context_->ClearAll();
-    context_->SetScriptListener(nullptr);
     CKCloseContext(context_);
 }
 
@@ -393,10 +372,8 @@ bool World::build(CKGUID guid, const std::function<void(World&, Random&)>& prepa
     defaults_ = defaults;
     connected_ = false;
     block_ = nullptr;
-    linked_ = false;
+    linked_ = nullptr;
     mouse(context_) = {};
-    site_ = {};
-    link_.reset();
     sources_.clear();
     watched_.clear();
     context_->Reset();
@@ -463,14 +440,12 @@ bool World::build(CKGUID guid, const std::function<void(World&, Random&)>& prepa
     return true;
 }
 
-void World::install(const reck2::blocks::Kernel& kernel, const std::vector<reck2::blocks::Kernel>& kernels) {
-    linked_ = true;
-    if (const reck2::lean::BlockRow* row = reck2::blocks::row_of(kernel)) {
-        call_.b = static_cast<std::uint32_t>(row - reck2::lean::block_table().data());
-        site_ = reck2::blocks::make_site(block_, call_.b, kernels);
-    } else {
-        block_->SetFunction(reinterpret_cast<CKBEHAVIORFCT>(kernel.function));
+void World::install(const std::vector<reck2::blocks::Kernel>& kernels) {
+    if (!kernels_) {
+        reck2::own::Scripts& scripts = scripts_of(context_);
+        kernels_ = std::make_unique<reck2::blocks::Kernels>(scripts.module, scripts.nodes, kernels);
     }
+    linked_ = &kernels_->link(block_);
 }
 
 void World::set_value(CKParameter* p, Random& random, bool wild) {
@@ -612,39 +587,64 @@ void clear_stack() {
 }  // namespace
 
 int World::execute(float delta) {
-    if (linked_ && !block_->GetBlockLink()) {
-        link_ = reck2::blocks::link_block(block_);
-        block_->SetBlockLink(link_.get());
-        ++links_made_;
-    }
+    by_kernel_ = linked_ && kernels_->ready(*linked_);  // before the stack is cleared
     clear_stack();
     context_->m_BehaviorContext.DeltaTime = delta;
-    const int result = site_.kernel ? reck2::blocks::run(call_, {&site_, 1}, {&result_, 1}) : block_->Execute(delta);
+    int result;
+    if (by_kernel_) {
+        kernels_->run(*linked_, result_);
+        result = result_.again ? CKBR_ACTIVATENEXTFRAME : CKBR_OK;
+    } else {
+        result = call(block_);
+    }
     if (!context_->GetObject(block_id_))
         block_ = nullptr;  // it deleted itself (Object Delete)
     return result;
 }
 
-void scan_outputs(CKBehavior* graph, CKBehavior* block) {
-    struct Graph : CKBehavior {
-        void scan(CKBehavior* sub) { FindNextBehaviorsToExecute(sub); }
-    };
-    static_cast<Graph*>(graph)->scan(block);
+namespace {
+
+int guarded(CKBEHAVIORFCT function, CKContext* context) {
+#if defined(_MSC_VER)
+    __try {
+        return function(context->m_BehaviorContext);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return CKBR_OK;
+    }
+#else
+    return function(context->m_BehaviorContext);
+#endif
+}
+
+}  // namespace
+
+int call(CKBehavior* block) {
+    CKContext* const context = block->GetCKContext();
+    const CK_ID id = block->GetID();
+    context->m_BehaviorContext.Behavior = block;
+    const int result = guarded(block->GetFunction(), context);
+    if (!(result & CKBR_ACTIVATENEXTFRAME) && context->GetObject(id))
+        block->ModifyFlags(0, CKBEHAVIOR_ACTIVE);
+    return result;
+}
+
+void close_outputs(CKBehavior* block) {
+    for (int i = 0; i < block->GetOutputCount(); ++i)
+        block->ActivateOutput(i, FALSE);
+}
+
+reck2::own::Scripts& scripts_of(CKContext* context) {
+    return reck2::own::Access::engine(context).scripts;
 }
 
 void World::scan() {
     if (block_)
-        scan_outputs(script_, block_);
-}
-
-void World::repay() {
-    if (block_)
-        reck2::blocks::repay(site_, 1);
+        close_outputs(block_);
 }
 
 void World::leave_open() {
     if (block_)
-        reck2::blocks::leave_open(site_, result_.opened);
+        reck2::blocks::Kernels::leave_open(block_, result_.opened);
 }
 
 std::uint64_t World::active_inputs() const {
@@ -716,14 +716,6 @@ void World::observe(std::string& out) const {
 
 void World::observe_calls(std::string& out) const {
     out.clear();
-    const CKStats& stats = context_->m_Stats;
-    add(out, &stats.BehaviorsExecuted, sizeof stats.BehaviorsExecuted);
-    add(out, &stats.BuildingBlockExecuted, sizeof stats.BuildingBlockExecuted);
-    const XObjectPointerArray& ran = context_->GetBehaviorManager()->m_Behaviors;
-    for (CKObject** b = ran.Begin(); b != ran.End(); ++b) {
-        const CK_ID id = (*b)->GetID();
-        add(out, &id, sizeof id);
-    }
     if (!block_)
         return;
     const CKDWORD flags = block_->GetFlags();

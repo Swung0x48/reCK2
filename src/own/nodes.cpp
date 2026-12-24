@@ -11,39 +11,57 @@ using program::Kind;
 using program::Module;
 using program::Ref;
 
-bool Nodes::Node::holds(const void* at) const {
-    const void* const begin = memory.get();
-    const void* const end = memory.get() + NodeRecord::bytes(record()->shape) / sizeof(std::uint32_t);
-    return !std::less<>()(at, begin) && std::less<>()(at, end);
+namespace {
+
+NodeShape shape_of(const program::Behavior& b) {
+    return {static_cast<std::uint32_t>(b.inputs.size()), static_cast<std::uint32_t>(b.outputs.size()),
+            static_cast<std::uint32_t>(b.links.size())};
 }
 
-bool Nodes::Node::lists(const program::Behavior& b) const {
-    const auto outputs = ports.begin() + record()->shape.inputs;
-    return std::equal(ports.begin(), outputs, b.inputs.begin(), b.inputs.end()) &&
-           std::equal(outputs, ports.end(), b.outputs.begin(), b.outputs.end()) && links == b.links;
+// Number `n` of the words from `first` on is `at`; NoIndex: it is none of them.
+template <typename Word>
+std::uint32_t number(const Word* at, const Word* first, std::uint32_t count) {
+    const std::less<> before;
+    return !before(at, first) && before(at, first + count) ? static_cast<std::uint32_t>(at - first) : program::NoIndex;
 }
 
-Nodes::Node Nodes::make(const program::Behavior& b) {
-    const NodeShape shape{static_cast<std::uint32_t>(b.inputs.size()), static_cast<std::uint32_t>(b.outputs.size()),
-                          static_cast<std::uint32_t>(b.links.size())};
-    Node node;
-    node.memory = std::make_unique<std::uint32_t[]>(NodeRecord::bytes(shape) / sizeof(std::uint32_t));
-    init_record(node.memory.get(), shape);
-    node.ports = b.inputs;
-    node.ports.insert(node.ports.end(), b.outputs.begin(), b.outputs.end());
-    node.links = b.links;
-    return node;
+}  // namespace
+
+std::uint32_t Node::place(const std::uint32_t* port) const {
+    return number(port, static_cast<const std::uint32_t*>(record->inputs()), record->shape.inputs + record->shape.outputs);
+}
+
+std::uint32_t Node::place(const Countdown* countdown) const {
+    return number(countdown, static_cast<const Countdown*>(record->countdowns()), record->shape.links);
 }
 
 Nodes::Nodes(const Nodes& o) : slots_(o.slots_) {
-    for (std::size_t i = 0; i < slots_.size(); ++i) {
-        Slot& s = slots_[i];
+    for (Slot& s : slots_) {
         if (s.generation == 0)
             continue;
         switch (s.kind) {
-        case Kind::Io: s.at = s.alone ? words_.add(*static_cast<const std::uint32_t*>(s.at)) : nullptr; break;
+        case Kind::Behavior: {
+            const auto& from = *static_cast<const Node*>(s.at);
+            Node* const to = nodes_.add(from);
+            to->memory = new_block(NodeRecord::bytes(from.record->shape));
+            to->record = reinterpret_cast<NodeRecord*>(to->memory.get());
+            std::memcpy(static_cast<void*>(to->record), from.record, NodeRecord::bytes(from.record->shape));
+            s.at = to;
+            break;
+        }
+        case Kind::Io: {
+            Port port = *static_cast<const Port*>(s.at);
+            port.word = port.alone ? words_.add(*port.word) : nullptr;
+            s.at = ports_.add(port);
+            break;
+        }
+        case Kind::Link: {
+            Arc arc = *static_cast<const Arc*>(s.at);
+            arc.down = arc.alone ? countdowns_.add(*arc.down) : nullptr;
+            s.at = arcs_.add(arc);
+            break;
+        }
         case Kind::ParamIn: s.at = words_.add(*static_cast<const std::uint32_t*>(s.at)); break;
-        case Kind::Link: s.at = s.alone ? countdowns_.add(*static_cast<const Countdown*>(s.at)) : nullptr; break;
         case Kind::Param: {
             const auto& from = *static_cast<const ParamValue*>(s.at);
             ParamValue* const to = values_.add({});
@@ -52,30 +70,24 @@ Nodes::Nodes(const Nodes& o) : slots_(o.slots_) {
             s.at = to;
             break;
         }
-        case Kind::Behavior: {
-            const auto& from = *static_cast<const Node*>(s.at);
-            const std::size_t words = NodeRecord::bytes(from.record()->shape) / sizeof(std::uint32_t);
-            Node to{std::make_unique<std::uint32_t[]>(words), from.ports, from.links};
-            std::memcpy(to.memory.get(), from.memory.get(), words * sizeof(std::uint32_t));
-            s.at = nodes_.add(std::move(to));
-            break;
-        }
         case Kind::Operation:
         case Kind::Prototype: break;
         }
     }
     // The ports and links that lie in a record.
-    for (std::size_t i = 0; i < slots_.size(); ++i) {
-        if (slots_[i].generation == 0 || slots_[i].kind != Kind::Behavior)
+    for (const Slot& s : slots_) {
+        if (s.generation == 0 || s.kind != Kind::Behavior)
             continue;
-        const auto& from = *static_cast<const Node*>(o.slots_[i].at);
-        const auto& to = *static_cast<const Node*>(slots_[i].at);
-        for (std::size_t k = 0; k < from.ports.size(); ++k)
-            if (Slot* s = find(from.ports[k], Kind::Io); s && o.port(from.ports[k]) == from.port(k))
-                s->at = to.port(k);
-        for (std::size_t k = 0; k < from.links.size(); ++k)
-            if (Slot* s = find(from.links[k], Kind::Link); s && o.countdown(from.links[k]) == from.countdown(k))
-                s->at = to.countdown(k);
+        const auto& to = *static_cast<const Node*>(s.at);
+        const Node& from = *o.find(to.id);
+        for (std::size_t i = 0; i < to.ports.size(); ++i)
+            if (o.port(to.ports[i]) == from.port(i))
+                if (Port* const p = find(to.ports[i]))
+                    p->word = to.port(i);
+        for (std::size_t i = 0; i < to.links.size(); ++i)
+            if (o.countdown(to.links[i]) == from.countdown(i))
+                if (Arc* const a = find(to.links[i]))
+                    a->down = to.countdown(i);
     }
 }
 
@@ -84,11 +96,18 @@ void Nodes::add(const Module& m, Ref entry) {
         slots_.resize(m.entry_count());
     Slot& s = slots_[entry.index];
     drop(s);
-    s = {*m.kind(entry), entry.generation, nullptr, false};
+    s = {*m.kind(entry), entry.generation, nullptr};
     switch (s.kind) {
-    case Kind::Behavior: s.at = nodes_.add(make({})); break;
-    case Kind::Io: s.at = words_.add(0); s.alone = true; break;
-    case Kind::Link: s.at = countdowns_.add({}); s.alone = true; break;
+    case Kind::Behavior: {
+        Node node;
+        node.id = m.as_behavior(entry);
+        node.memory = new_block(sizeof(NodeRecord));
+        node.record = init_record(node.memory.get(), {});
+        s.at = nodes_.add(std::move(node));
+        break;
+    }
+    case Kind::Io: s.at = ports_.add({words_.add(0), m.as_io(entry), true}); break;
+    case Kind::Link: s.at = arcs_.add({countdowns_.add({}), m.as_link(entry), true}); break;
     case Kind::ParamIn: s.at = words_.add(0); break;
     case Kind::Param: s.at = values_.add({}); break;
     case Kind::Operation: break;
@@ -97,24 +116,33 @@ void Nodes::add(const Module& m, Ref entry) {
 }
 
 // Ends the state in a slot; what lies in the record of a behaviour that goes gets a place of its own.
-void Nodes::drop(Slot& s, std::vector<Ref>* moved) {
+void Nodes::drop(Slot& s) {
     if (s.generation == 0)
         return;
     switch (s.kind) {
     case Kind::Behavior: {
         auto* const node = static_cast<Node*>(s.at);
-        leave(*node, moved);
+        leave(*node);
         nodes_.remove(node);
+        node->record = &gone_;
         break;
     }
-    case Kind::Io:
-        if (s.alone)
-            words_.remove(static_cast<std::uint32_t*>(s.at));
+    case Kind::Io: {
+        auto* const port = static_cast<Port*>(s.at);
+        if (port->alone)
+            words_.remove(port->word);
+        ports_.remove(port);
+        port->word = &gone_port_;
         break;
-    case Kind::Link:
-        if (s.alone)
-            countdowns_.remove(static_cast<Countdown*>(s.at));
+    }
+    case Kind::Link: {
+        auto* const arc = static_cast<Arc*>(s.at);
+        if (arc->alone)
+            countdowns_.remove(arc->down);
+        arcs_.remove(arc);
+        arc->down = &gone_countdown_;
         break;
+    }
     case Kind::ParamIn: words_.remove(static_cast<std::uint32_t*>(s.at)); break;
     case Kind::Param: values_.remove(static_cast<ParamValue*>(s.at)); break;
     case Kind::Operation:
@@ -123,56 +151,62 @@ void Nodes::drop(Slot& s, std::vector<Ref>* moved) {
     s = {};
 }
 
-void Nodes::put(Slot& s, void* place) {
-    const auto move = [&]<typename T>(program::Pool<T>& own, T* from) {
-        T* const to = place ? static_cast<T*>(place) : own.add({});
-        *to = *from;
-        if (s.alone)
-            own.remove(from);
-        s.alone = !place;
-        s.at = to;
-    };
-    if (s.kind == Kind::Io)
-        move(words_, static_cast<std::uint32_t*>(s.at));
-    else
-        move(countdowns_, static_cast<Countdown*>(s.at));
+void Nodes::remove(Ref entry) {
+    if (has(entry))
+        drop(slots_[entry.index]);
+    tell();
 }
 
-void Nodes::leave(const Node& node, std::vector<Ref>* moved) {
-    const auto all = [&](const auto& ids, Kind kind) {
-        for (const Ref id : ids)
-            if (Slot* s = find(id, kind); s && node.holds(s->at)) {
-                put(*s, nullptr);
-                if (moved)
-                    moved->push_back(id);
-            }
-    };
-    all(node.ports, Kind::Io);
-    all(node.links, Kind::Link);
+// Moves the state of a port or a link to `place`; nullptr: one of its own.
+template <typename T, typename Word>
+void Nodes::put(T& entry, Word* T::*where, program::Pool<Word>& own, Word* place) {
+    Word* const to = place ? place : own.add({});
+    *to = *(entry.*where);
+    if (entry.alone)
+        own.remove(entry.*where);
+    entry.*where = to;
+    entry.alone = !place;
+    moved_.push_back(entry.id);
 }
 
-void Nodes::level(const Module& m, program::BehaviorId id, std::vector<Ref>& moved) {
-    const program::Behavior* b = m.behavior(id);
-    Slot* const slot = find(id, Kind::Behavior);
-    if (!b || !slot)
+// What lies in the record of `node` and no list of it has any more.
+void Nodes::leave(const Node& node) {
+    for (const program::IoId id : node.ports)
+        if (Port* const p = find(id); p && node.place(p->word) != program::NoIndex)
+            put(*p, &Port::word, words_, static_cast<std::uint32_t*>(nullptr));
+    for (const program::LinkId id : node.links)
+        if (Arc* const a = find(id); a && node.place(a->down) != program::NoIndex)
+            put(*a, &Arc::down, countdowns_, static_cast<Countdown*>(nullptr));
+}
+
+bool Nodes::lists(const Node& node, const program::Behavior& b) const {
+    const auto outputs = node.ports.begin() + node.record->shape.inputs;
+    return std::equal(node.ports.begin(), outputs, b.inputs.begin(), b.inputs.end()) &&
+           std::equal(outputs, node.ports.end(), b.outputs.begin(), b.outputs.end()) && node.links == b.links;
+}
+
+void Nodes::level(const Module& m, program::BehaviorId id) {
+    const program::Behavior* const b = m.behavior(id);
+    Node* const node = find(id);
+    if (!b || !node || lists(*node, *b))
         return;
-    auto& node = *static_cast<Node*>(slot->at);
-    if (node.lists(*b))
-        return;
-    Node next = make(*b);
-    next.record()->flags = node.record()->flags;
-    const auto take = [&](const auto& ids, Kind kind, const auto& place) {
-        for (std::size_t i = 0; i < ids.size(); ++i)
-            if (Slot* s = find(ids[i], kind); s && !next.holds(s->at)) {
-                put(*s, place(i));
-                moved.push_back(ids[i]);
-            }
-    };
-    take(next.ports, Kind::Io, [&](std::size_t i) { return next.port(i); });
-    take(next.links, Kind::Link, [&](std::size_t i) { return next.countdown(i); });
-    leave(node, &moved);
-    node = std::move(next);
-    moved.push_back(id);
+    const Node before = *node;  // keeps its record alive
+    const NodeShape shape = shape_of(*b);
+    node->memory = new_block(NodeRecord::bytes(shape));
+    node->record = init_record(node->memory.get(), shape);
+    node->record->flags = before.record->flags;
+    node->ports = b->inputs;
+    node->ports.insert(node->ports.end(), b->outputs.begin(), b->outputs.end());
+    node->links = b->links;
+    for (std::size_t i = 0; i < node->ports.size(); ++i)
+        if (Port* const p = find(node->ports[i]); p && node->place(p->word) == program::NoIndex)
+            put(*p, &Port::word, words_, node->port(i));
+    for (std::size_t i = 0; i < node->links.size(); ++i)
+        if (Arc* const a = find(node->links[i]); a && node->place(a->down) == program::NoIndex)
+            put(*a, &Arc::down, countdowns_, node->countdown(i));
+    leave(before);
+    moved_.push_back(id);
+    tell();
 }
 
 std::vector<Ref> Nodes::level(const Module& m) {
@@ -189,10 +223,76 @@ std::vector<Ref> Nodes::level(const Module& m) {
     }
     for (const Ref e : fresh)
         add(m, e);
-    std::vector<Ref> moved;
     for (std::uint32_t i = 0; i < m.entry_count(); ++i)
-        level(m, m.as_behavior(m.entry(i)), moved);
+        level(m, m.as_behavior(m.entry(i)));
+    tell();
     return fresh;
+}
+
+void Nodes::settle(program::ParamId id, bool fixed_size) {
+    ParamValue& v = *value(id);
+    const std::shared_ptr<ValueArena> to = fixed_size ? arena_ : nullptr;
+    if (static_cast<bool>(v.arena) == fixed_size && v.size != 0)
+        return;
+    v.arena = to;
+    if (v.size == 0)
+        return;
+    const auto from = std::exchange(v.data, {});  // it had bytes before anybody knew its type
+    v.size = 0;
+    v.assign({from.get(), from.get_deleter().bytes});
+    moved_.push_back(id);
+    tell();
+}
+
+void Nodes::resize(program::ParamId id, std::int32_t bytes) {
+    ParamValue& v = *value(id);
+    if (bytes == v.size)
+        return;
+    v.resize(bytes);
+    moved_.push_back(id);
+    tell();
+}
+
+void Nodes::assign(program::ParamId id, std::span<const std::uint8_t> bytes) {
+    resize(id, static_cast<std::int32_t>(bytes.size()));
+    std::ranges::copy(bytes, value(id)->data.get());
+}
+
+Nodes::FileValues::FileValues(Nodes& nodes)
+    : nodes_(nodes), outer_(std::exchange(nodes.arena_, std::make_shared<ValueArena>())) {}
+
+Nodes::FileValues::~FileValues() {
+    nodes_.arena_ = std::move(outer_);
+}
+
+Block Nodes::pack(std::span<const Placed> records, std::size_t bytes) {
+    Block block = new_block(bytes);
+    for (const auto& [node, at] : records) {
+        const Block old = std::exchange(node->memory, block);
+        NodeRecord* const from = node->record;
+        node->record = reinterpret_cast<NodeRecord*>(block.get() + at);
+        std::memcpy(static_cast<void*>(node->record), from, NodeRecord::bytes(from->shape));
+        for (std::size_t i = 0; i < node->ports.size(); ++i)
+            if (Port* const p = find(node->ports[i]); p && p->word == from->inputs() + i) {
+                p->word = node->port(i);
+                moved_.push_back(p->id);
+            }
+        for (std::size_t i = 0; i < node->links.size(); ++i)
+            if (Arc* const a = find(node->links[i]); a && a->down == from->countdowns() + i) {
+                a->down = node->countdown(i);
+                moved_.push_back(a->id);
+            }
+        moved_.push_back(node->id);
+    }
+    tell();
+    return block;
+}
+
+void Nodes::tell() {
+    if (!moved_.empty())
+        for (Follower* const f : followers_)
+            f->moved(moved_);
+    moved_.clear();
 }
 
 }  // namespace reck2::own

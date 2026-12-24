@@ -1,4 +1,4 @@
-// reck2-oracle-replay [--reference | --check] [--leave-every <n>]
+// reck2-oracle-replay [--reference | --check] [--kernels] [--leave-every <n>]
 //     [--compare-every <n>] [--log <file>] [--time <file>] <trace file>:
 // replays an oracle trace of Ballanced on reCK2 in three passes and prints
 // what it compared and the first differences (replay.hpp). The graphs run on
@@ -23,7 +23,7 @@ namespace {
 
 int usage() {
     std::fprintf(stderr,
-                 "usage: reck2-oracle-replay [--reference | --check] [--leave-every <n>] [--compare-every <n>] "
+                 "usage: reck2-oracle-replay [--reference | --check] [--kernels] [--leave-every <n>] [--compare-every <n>] "
                  "[--log <file>] [--time <file>] <trace file>\n");
     return 1;
 }
@@ -43,8 +43,8 @@ int main(int argc, char** argv) {
     int arg = 1;
     for (; arg + 1 < argc; ++arg) {
         const std::string_view opt = argv[arg];
-        if (opt == "--reference" || opt == "--check") {
-            (opt == "--check" ? options.check : options.reference) = true;
+        if (opt == "--reference" || opt == "--check" || opt == "--kernels") {
+            (opt == "--check" ? options.check : opt == "--kernels" ? options.kernels : options.reference) = true;
             continue;
         }
         if (arg + 2 >= argc)

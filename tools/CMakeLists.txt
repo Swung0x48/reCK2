@@ -29,7 +29,7 @@ target_link_libraries(reck2_trace_lines PUBLIC reck2 PRIVATE reck2_warnings)
 # reck2_ck_warnings, the replay's own units never include the CK headers.
 if(RECK2_CK)
     add_library(reck2_real_kernels STATIC oracle-replay/real_kernels_ck.cpp)
-    target_link_libraries(reck2_real_kernels PUBLIC reck2 PRIVATE reck2_ck reck2_ck_warnings)
+    target_link_libraries(reck2_real_kernels PUBLIC reck2 PRIVATE reck2_block_kernels reck2_ck reck2_ck_warnings)
 else()
     add_library(reck2_real_kernels STATIC oracle-replay/real_kernels_none.cpp)
     target_link_libraries(reck2_real_kernels PUBLIC reck2 PRIVATE reck2_warnings)
@@ -135,6 +135,12 @@ if(RECK2_CK)
         COMMAND reck2-oracle-replay ${PROJECT_SOURCE_DIR}/tests/data/operation.trace)
     set_tests_properties(reck2_oracle_replay_operation PROPERTIES PASS_REGULAR_EXPRESSION
         "real: \"Op\" [^\n]*: 1 replayed calls, 1 run real, 1 same, 0 different.*real: \"Identity\" [^\n]*: 2 replayed calls, 2 run real, 2 same, 0 different.*ops: 1 operations bound to the playback function, 0 to none[^\n]*1 playback evaluations, 2 operation outputs changed as the record \\(explained by a fetch. 1 by a real operation function\\), 0 not.*bound to a real operation function: CKFloatAddFloatFloat 1..*RESULT: ZERO-DIFFERENCES")
+
+    # The same by the blocks' kernels (blocks/kernels.hpp): an input an operation computes goes through the classes.
+    add_test(NAME reck2_oracle_replay_kernels
+        COMMAND reck2-oracle-replay --kernels ${PROJECT_SOURCE_DIR}/tests/data/operation.trace)
+    set_tests_properties(reck2_oracle_replay_kernels PROPERTIES PASS_REGULAR_EXPRESSION
+        "real: \"Op\" [^\n]*: 1 replayed calls, 1 run real, 1 same, 0 different.*kernels: 3 real calls run by a kernel, 0 by their own function[^\n]* 0 found stale.*RESULT: ZERO-DIFFERENCES")
 
     # The records of H9 (hand-written, values made up): the frame time of the
     # record and, different from it, that of the first Delayer's call (a dt

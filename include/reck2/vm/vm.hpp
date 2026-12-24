@@ -16,11 +16,11 @@
 #include "reck2/interp/kernel.hpp"
 #include "reck2/interp/manager.hpp"
 #include "reck2/lean/cache.hpp"
-#include "reck2/lean/store_host.hpp"
 #include "reck2/own/nodes.hpp"
 #include "reck2/program/program.hpp"
 #include "reck2/state/store.hpp"
 #include "reck2/value/types.hpp"
+#include "reck2/vm/graph_driver.hpp"
 
 namespace reck2::vm {
 
@@ -52,7 +52,7 @@ public:
     interp::KernelRegistry kernels;
     interp::Interpreter interp{module, store, types, kernels};
     lean::Cache cache;
-    lean::StoreDriver lean{interp, cache};  // runs every graph
+    GraphDriver lean{module, interp, cache};  // runs every graph
     interp::BehaviorManager manager{interp};
     ObjectTable objects;
     // The last CK_ID the VM handed out (CKObjectManager::m_ObjectCount): the

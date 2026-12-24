@@ -38,11 +38,14 @@ add_library(reck2
     src/lean/body.cpp
     src/lean/cache.cpp
     src/lean/compile.cpp
+    src/lean/layout.cpp
     src/lean/print_cpp.cpp
     src/lean/signatures.cpp
-    src/lean/store_host.cpp
     src/lean/text.cpp
+    src/own/blocks.cpp
     src/own/nodes.cpp
+    src/own/own_host.cpp
+    src/own/value.cpp
     src/program/classes.cpp
     src/program/edit.cpp
     src/program/program.cpp
@@ -53,6 +56,7 @@ add_library(reck2
     src/state/world.cpp
     src/value/types.cpp
     src/value/values.cpp
+    src/vm/graph_driver.cpp
     src/vxmath/vxmath.cpp
     src/x87/ops.cpp
 )

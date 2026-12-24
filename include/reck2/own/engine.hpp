@@ -14,6 +14,7 @@
 // All objects of a context are gone before its behaviour manager is.
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 #include "reck2/own/nodes.hpp"
@@ -24,7 +25,11 @@ class CKObject;
 
 namespace reck2::own {
 
-struct Engine {
+struct Engine final : Follower {
+    Engine() { scripts.nodes.follow(*this); }
+    Engine(const Engine&) = delete;
+    Engine& operator=(const Engine&) = delete;
+
     Scripts scripts;
 
     // Who runs the scripts (runner.hpp); its owner installs it here, before the first frame. nullptr: nobody.
@@ -54,7 +59,8 @@ struct Engine {
     void release(program::Ref entry, const CKObject& object);
 
     // After an edit of the ports or links of `b`: the record fits them again, and its objects know where it lies.
-    void level(program::BehaviorId b);
+    void level(program::BehaviorId b) { scripts.nodes.level(scripts.module, b); }
+    void moved(std::span<const program::Ref> entries) override;
     // After edits that did not come through the classes: every object knows where its entry and state lie, and its
     // type.
     void refresh();
@@ -75,12 +81,10 @@ private:
         std::uint32_t generation = 0;
         CKObject* object = nullptr;
     };
-    void place_moved();  // the objects of moved_ find their state again
 
     std::vector<Slot> objects_;  // by entry number
     program::Ref waiting_;
     std::vector<Function> functions_;
-    std::vector<program::Ref> moved_;  // kept for its memory
 };
 
 }  // namespace reck2::own

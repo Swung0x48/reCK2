@@ -297,10 +297,7 @@ int main() {
                   const CKGUID interpolator_guid(0x35503950, 0x2dde7a65);
                   CKBehavior* interpolator = build(interpolator_guid);
                   if (!RECK2_CHECK(t, interpolator != nullptr)) return;
-                  const pg::Behavior& b = *vm.module.behavior(vm.module.as_behavior(*context.entry_of(*interpolator)));
-                  reck2::state::set_param_type(vm.module, vm.store, vm.types, b.output_params[0],
-                                               {CKPGUID_VECTOR.d1, CKPGUID_VECTOR.d2});
-                  context.sync();
+                  interpolator->GetOutputParameter(0)->SetGUID(CKPGUID_VECTOR);
                   RECK2_CHECK(t, name_of(interpolator, interpolator_guid) == "InterpolatorFloat");
                   interpolator->CallCallbackFunction(CKM_BEHAVIORLOAD);
                   RECK2_CHECK(t, name_of(interpolator, interpolator_guid) == "InterpolatorVector");

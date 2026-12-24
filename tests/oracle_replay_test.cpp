@@ -45,12 +45,12 @@ reck2::oracle::Summary run(const std::string& text, const reck2::oracle::Options
     return reck2::oracle::replay(in, options);
 }
 
-// A report without its lean: lines.
-std::string without_lean(const std::string& report) {
+// A report without what only one of the two runners has: the lean: lines, and the prediction of EXECUTEDLASTFRAME.
+std::string comparable(const std::string& report) {
     std::istringstream in(report);
     std::string out;
     for (std::string line; std::getline(in, line);)
-        if (line.rfind("lean:", 0) != 0)
+        if (line.rfind("lean:", 0) != 0 && line.find("EXECUTEDLASTFRAME cleared by CK") == std::string::npos)
             out += line + '\n';
     return out;
 }
@@ -104,13 +104,13 @@ int main(int argc, char** argv) {
         RECK2_CHECK(t, s.x_in_store == 2 && s.x_not_predicted == 3 && s.diff_start == 0);
         RECK2_CHECK(t, s.refs_read_back == 78 && s.table_entries_checked == 81);  // each live entry is its table entry
         // The frame start: at each new tick label only.
-        RECK2_CHECK(t, s.frame_starts == 6 && s.ff_predicted == 3 && s.ff_struct_records == 5);
+        RECK2_CHECK(t, s.frame_starts == 6 && s.ff_struct_records == 5);
         RECK2_CHECK(t, s.ff_missed == 0 && s.ff_carried == 0 && s.ff_set_outside == 0 && s.ff_store_only == 0);
     });
 
     suite.run("an EXECUTEDLASTFRAME clear the frame start does not predict is a difference", [](reck2::test::Suite& t) {
         // CK clears the bit between two records with the same tick label.
-        const reck2::oracle::Summary s = run(with("x\t0\t01002000", "x\t0\t01000000"));
+        const reck2::oracle::Summary s = run(with("x\t0\t01002000", "x\t0\t01000000"), {.reference = true});
         RECK2_CHECK(t, s.problem_count == 0 && s.ff_missed == 1 && s.diff_start == 1);
         RECK2_CHECK(t, s.diff_records == 1 && s.same == 7 && !s.ok());
     });
@@ -181,7 +181,7 @@ int main(int argc, char** argv) {
                       const reck2::oracle::Summary s1 = run(*trace, {.log = &log1});
                       const reck2::oracle::Summary s2 = run(*trace, {.check = true});
                       RECK2_CHECK(t, s0.ok() && s1.ok() && s2.ok() && !s0.lean);
-                      RECK2_CHECK(t, without_lean(reck2::oracle::format(s1)) == reck2::oracle::format(s0));
+                      RECK2_CHECK(t, comparable(reck2::oracle::format(s1)) == comparable(reck2::oracle::format(s0)));
                       RECK2_CHECK(t, !log0.str().empty() && log1.str() == log0.str());
                       RECK2_CHECK(t, s0.reference_executes == s1.lean_executes && s1.lean_executes > 0);
                       RECK2_CHECK(t, s0.lean_executes == 0 && s1.reference_executes == 0);

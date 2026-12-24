@@ -11,9 +11,12 @@
 #include <type_traits>
 #include <utility>
 
+#include "reck2/blocks/kernels.hpp"
 #include "reck2/ck/blocks.hpp"
 #include "../../src/classes/access.hpp"
 #include "reck2/ck/context.hpp"
+
+void reck2_all_kernels(std::vector<reck2::blocks::Kernel>& out);
 
 namespace reck2::oracle {
 
@@ -141,12 +144,39 @@ struct RealKernels::Impl {
     std::vector<RealKernel> kernels;
     std::vector<const ck::Declared*> rows;  // per kernel
     std::unique_ptr<CkFrames> frames;
+    std::unique_ptr<blocks::Kernels> by_kernel;
+    BlockKernels counts;
+
+    int run(CKBEHAVIORFCT function, const CKBehaviorContext& c);
 
     ~Impl() {
         kernels.clear();  // they refer to the context
+        by_kernel.reset();
         CKCloseContext(context);
     }
 };
+
+// A test looks for stale tables now and then: that reads the wiring of all blocks.
+constexpr std::uint64_t LookEvery = 4096;
+
+int RealKernels::Impl::run(CKBEHAVIORFCT function, const CKBehaviorContext& c) {
+    CKBehavior* const block = c.Behavior;
+    ck::Context& ours = ck::context_of(*context);
+    const program::BehaviorId id = ours.vm().module.as_behavior(*ours.entry_of(*block));
+    const std::uint32_t active = ours.vm().store.nodes().node(id)->flags & program::behavior_flags::Active;
+    lean::KernelResult result;
+    if (!by_kernel->run(by_kernel->link(block), result)) {
+        ++counts.ordinary;
+        return function(c);
+    }
+    // As the function leaves them: the outputs in their words, and ACTIVE, which ends with the Execute around it.
+    blocks::Kernels::leave_open(block, result.opened);
+    if (own::NodeRecord* const record = ours.vm().store.nodes().node(id))
+        record->flags |= active;
+    if (++counts.runs % LookEvery == 0)
+        counts.stale += by_kernel->stale().size();
+    return result.again ? CKBR_ACTIVATENEXTFRAME : CKBR_OK;
+}
 
 static_assert(NeedsFrameTime == ck::needs::FrameTime && NeedsLastFrameMessages == ck::needs::LastFrameMessages);
 
@@ -187,7 +217,26 @@ RealFunction RealKernels::function(std::size_t row, program::Kernel k) {
     if (!ck::runs(*d.block, *d.prototype, f))
         return {};
     const ck::NamedFunction* named = ck::named_function(*d.block, f);
-    return {context.kernel(f), named ? named->name : "", named ? named->ready : nullptr};
+    interp::KernelFn run = context.kernel(f);
+    if (impl_->by_kernel)
+        run = context.kernel([impl = impl_.get(), f](const CKBehaviorContext& c) { return impl->run(f, c); });
+    return {std::move(run), named ? named->name : "", named ? named->ready : nullptr};
+}
+
+void RealKernels::use_block_kernels() {
+    std::vector<blocks::Kernel> all;
+    reck2_all_kernels(all);
+    vm::Vm& v = vm();
+    impl_->by_kernel = std::make_unique<blocks::Kernels>(v.module, v.store.nodes(), all);
+}
+
+BlockKernels RealKernels::block_kernels() {
+    if (impl_->by_kernel) {
+        impl_->counts.filled = impl_->by_kernel->counts().filled;
+        impl_->counts.taken = impl_->by_kernel->counts().taken;
+        impl_->counts.stale += impl_->by_kernel->stale().size();
+    }
+    return impl_->counts;
 }
 
 bool RealKernels::load(program::BehaviorId block, program::Guid guid) {

@@ -93,7 +93,7 @@ public:
     CKDWORD GetObjectFlags();
     void ModifyObjectFlags(CKDWORD add, CKDWORD remove);
 
-private:
+protected:                            // as in CKBehavior.h
     friend struct reck2::own::Access; // reCK2's own code
     friend class CKParameterOut;
     friend class CKParameterLocal;

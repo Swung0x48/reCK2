@@ -30,20 +30,12 @@ void Engine::release(Ref entry, const CKObject& object) {
     if (this->object(entry) != &object)
         return;
     objects_[entry.index] = {};
-    moved_.clear();
-    scripts.nodes.remove(entry, moved_);
-    place_moved();
     scripts.module.free_entry(entry);
+    scripts.nodes.remove(entry);
 }
 
-void Engine::level(program::BehaviorId b) {
-    moved_.clear();
-    scripts.nodes.level(scripts.module, b, moved_);
-    place_moved();
-}
-
-void Engine::place_moved() {
-    for (const Ref entry : moved_)
+void Engine::moved(std::span<const Ref> entries) {
+    for (const Ref entry : entries)
         if (CKObject* o = object(entry))
             Access::place(scripts.nodes, entry, *scripts.module.kind(entry), *o);
 }

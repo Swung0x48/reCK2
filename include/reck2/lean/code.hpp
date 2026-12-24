@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "reck2/lean/body.hpp"
+#include "reck2/lean/layout.hpp"
 #include "reck2/lean/source.hpp"
 
 namespace reck2::lean {
@@ -87,6 +88,7 @@ struct Code {
     // What an instance has to link: an address per number the Source gives,
     // and the function of each of these blocks.
     std::vector<std::uint32_t> blocks;
+    Layout layout;  // of the script's block; with Options::owned
 
     bool operator==(const Code&) const = default;
 };

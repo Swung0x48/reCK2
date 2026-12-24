@@ -20,7 +20,7 @@ void modify(state::BehaviorRecord& s, std::uint32_t add, std::uint32_t remove) {
 
 // CKBehaviorIO::Activate.
 void switch_on(state::IoRecord& io) {
-    *io.port |= of::IoActive;
+    io.flags() |= of::IoActive;
 }
 
 }  // namespace
@@ -60,7 +60,7 @@ void GraphInterpreter::check_ios_activation(state::BehaviorRecord& graph) {
     targets_.clear();
     for (state::LinkRecord* link : graph.links) {
         link->triggered &= ~lf::TriggeredThisFrame;
-        if (!link->start || (*link->start->port & of::IoActive) == 0)
+        if (!link->start || (link->start->flags() & of::IoActive) == 0)
             continue;
         sources_.push_back(link->start);
         link->triggered |= lf::TriggeredThisFrame;
@@ -71,7 +71,7 @@ void GraphInterpreter::check_ios_activation(state::BehaviorRecord& graph) {
     }
     // All sources first, then all targets.
     for (state::IoRecord* io : sources_)
-        *io->port &= ~of::IoActive;
+        io->flags() &= ~of::IoActive;
     for (state::IoRecord* io : targets_) {
         switch_on(*io);
         if (io->input && io->owner)
@@ -92,9 +92,9 @@ void GraphInterpreter::check_ios_activation(state::BehaviorRecord& graph) {
 // CKBehavior::FindNextBehaviorsToExecute (2.3).
 void GraphInterpreter::find_next_behaviors(state::BehaviorRecord& graph, const state::BehaviorRecord& beh) {
     for (state::IoRecord* out : beh.outputs) {
-        if ((*out->port & of::IoActive) == 0)
+        if ((out->flags() & of::IoActive) == 0)
             continue;
-        *out->port &= ~of::IoActive;
+        out->flags() &= ~of::IoActive;
         for (state::LinkRecord* link : out->links) {
             link->triggered |= lf::TriggeredThisFrame;
             if (link->initial_delay != 0) {
