@@ -11,13 +11,6 @@ namespace reck2::blocks {
 
 namespace {
 
-bool every_input_has_a_source(CKBehavior* block) {
-    for (int i = 0; i < block->GetInputParameterCount(); ++i)
-        if (!block->GetInputParameter(i)->GetRealSource())
-            return false;
-    return true;
-}
-
 bool same(const Link& a, const Link& b) {
     return a.inputs == b.inputs && a.outputs == b.outputs && a.locals == b.locals && a.in_ports == b.in_ports &&
            a.out_ports == b.out_ports && a.operands == b.operands && a.ports == b.ports && a.all_copies == b.all_copies &&
@@ -65,7 +58,7 @@ void Links::Deleted(CKObject* what) {
 // The kernel of the function the block has now, if it may run.
 view::BlockFunction Links::kernel_for(CKBehavior* block) const {
     const Kernel* const kernel = kernel_of(kernels_, block);
-    if (!kernel || (row_of(*kernel)->is(lean::block::NeedsSources) && !every_input_has_a_source(block)))
+    if (!kernel || !has_its_sources(*row_of(*kernel), block))
         return nullptr;
     return kernel->function;
 }
