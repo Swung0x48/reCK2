@@ -17,7 +17,6 @@ struct Behavior;
 namespace reck2::own {
 struct Access;
 }
-struct CKBlockLink; // reck2/blocks/link.hpp
 
 class CKBehavior : public CKSceneObject
 {
@@ -264,8 +263,6 @@ private:
     const reck2::program::Behavior *node_ = nullptr;
     // Its record, alone or in its script's block; there from the constructor on.
     reck2::own::NodeRecord *state_ = nullptr;
-    // What a kernel of this block is linked to; null: it has none.
-    CKBlockLink *link_ = nullptr;
 
     std::uint32_t *Input(int pos) const
     {
