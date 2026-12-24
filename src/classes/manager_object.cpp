@@ -43,6 +43,11 @@ CKERROR CKBehaviorManager::OnCKPause() {
     return CK_OK;
 }
 
+// CK forgets here which behaviors ran in the last frame; reCK2 keeps no such marks.
+CKERROR CKBehaviorManager::PreProcess() {
+    return CK_OK;
+}
+
 CKERROR CKBehaviorManager::PreClearAll() {
     RemoveAllObjects();
     return CK_OK;

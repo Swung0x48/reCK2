@@ -30,11 +30,6 @@ void CKBehaviorManager::ManageObjectsActivity() {
     not_built(m_Context, "CKBehaviorManager::ManageObjectsActivity");
 }
 
-CKERROR CKBehaviorManager::PreProcess() {
-    not_built(m_Context, "CKBehaviorManager::PreProcess");
-    return CK_OK;
-}
-
 void CKDebugContext::Init(XObjectPointerArray&, float) {
     not_built(m_Context, "CKDebugContext::Init");
 }

@@ -248,7 +248,7 @@ CKStateChunk* CKBehavior::Save(CKFile* file, CKDWORD flags) {
                 locals.push_back(engine_->object(id));
             const bool only_these = flags == (CK_STATESAVE_BEHAVIORSUBBEHAV | CK_STATESAVE_BEHAVIORLOCALPARAMS);
             save_states(*chunk, CK_STATESAVE_BEHAVIORLOCALPARAMS, locals,
-                        only_these ? CK_STATESAVE_BEHAVIORFLAGS : ~CKDWORD{0});
+                        only_these ? CKDWORD{CK_STATESAVE_BEHAVIORFLAGS} : ~CKDWORD{0});
         }
         chunk->CloseChunk();
         return chunk;

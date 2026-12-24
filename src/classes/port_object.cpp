@@ -39,7 +39,7 @@ void CKBehaviorIO::PreDelete() {
         return;
     pg::Module& m = engine_->scripts.module;
     pg::Behavior& owner = *m.behavior_mut(node_->owner);
-    reck2::own::erase(GetType() & CK_BEHAVIORIO_IN ? owner.inputs : owner.outputs, id_);
+    reck2::own::erase(GetType() == CK_BEHAVIORIO_IN ? owner.inputs : owner.outputs, id_);
     for (const pg::Behavior* graph : {m.behavior(node_->owner), m.behavior(owner.parent)}) {
         if (!graph)
             continue;
