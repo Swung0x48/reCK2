@@ -1,0 +1,81 @@
+Two files of BallanceMMO that took a protected field of a behaviour or an output through a derived class use the public
+members reCK2's classes have for it: CKBehavior::SetSubBehaviorOrder and CKParameterOut::SetValueOnly (sdk/ck).
+
+diff --git a/BallanceMMOCommon/include/game/script_replay.hpp b/BallanceMMOCommon/include/game/script_replay.hpp
+--- a/BallanceMMOCommon/include/game/script_replay.hpp
++++ b/BallanceMMOCommon/include/game/script_replay.hpp
+@@ -2992,28 +2992,13 @@
+         // pass activates) written back at the record's size, still without
+         // propagation.  Only SetValue resizes, and CKParameterOut's ends in
+         // DataChanged (every destination gets a copy - see above), so an
+-        // output's destination list is swapped out around the call (an
+-        // XSArray swap: no allocation, and the buffer is resized by CK's own
+-        // SetValue in CK's own heap) and swapped back.  The base
+-        // CKParameter::SetValue is not exported by the retail CK2.dll (only
+-        // reachable through the vtable), so a qualified call would not link
+-        // there.  A local or a plain parameter's SetValue does not propagate.
++        // output takes SetValueOnly, which tells no destination.  A local or a
++        // plain parameter's SetValue does not propagate.
+         // Any other class is left alone, as before.
+-        struct parameter_out_access : CKParameterOut {
+-            static XSObjectPointerArray& destinations(CKParameterOut* out) {
+-                return out->*(&parameter_out_access::m_Destinations);
+-            }
+-        };
+         static bool resize_parameter(CKParameter* parameter, const void* data, int size) {
+             const CK_CLASSID cid = parameter->GetClassID();
+-            if (cid == CKCID_PARAMETEROUT) {
+-                auto* out = static_cast<CKParameterOut*>(parameter);
+-                XSObjectPointerArray held;
+-                parameter_out_access::destinations(out).Swap(held);
+-                const CKERROR e = out->SetValue(data, size);
+-                parameter_out_access::destinations(out).Swap(held);
+-                return e == CK_OK;
+-            }
++            if (cid == CKCID_PARAMETEROUT)
++                return static_cast<CKParameterOut*>(parameter)->SetValueOnly(data, size) == CK_OK;
+             if (cid == CKCID_PARAMETERLOCAL || cid == CKCID_PARAMETER) return parameter->SetValue(data, size) == CK_OK;
+             return false;
+         }
+diff --git a/BallanceMMOCommon/include/game/proximity_union.hpp b/BallanceMMOCommon/include/game/proximity_union.hpp
+--- a/BallanceMMOCommon/include/game/proximity_union.hpp
++++ b/BallanceMMOCommon/include/game/proximity_union.hpp
+@@ -1450,32 +1450,19 @@
+             return false;
+         }
+ 
+-        // A graph's children in their execution order (BehaviorGraphData::
+-        // m_SubBehaviors: the graph runs its active children in this order,
+-        // CKBehavior::CheckIOsActivation), read and written through a
+-        // pointer to the protected member - the public API has no way to
+-        // keep it (AddSubBehavior sorts).  Both SDKs declare the same member.
+-        struct graph_access : CKBehavior {
+-            static BehaviorGraphData* CKBehavior::*member() { return &graph_access::m_GraphData; }
+-        };
++        // A graph's children in their execution order (the graph runs its
++        // active children in this order, CKBehavior::CheckIOsActivation).
+         static std::vector<CKObject*> children_of(CKBehavior* graph) {
+             std::vector<CKObject*> out;
+-            BehaviorGraphData* data = graph ? graph->*graph_access::member() : nullptr;
+-            if (!data) return out;
+-            for (int i = 0; i < data->m_SubBehaviors.Size(); ++i) out.push_back(data->m_SubBehaviors[i]);
++            for (int i = 0; graph && i < graph->GetSubBehaviorCount(); ++i) out.push_back(graph->GetSubBehavior(i));
+             return out;
+         }
+         // The same objects in `order` (a permutation of the children: false,
+         // and nothing changed, otherwise).
+         static bool set_children(CKBehavior* graph, const std::vector<CKObject*>& order) {
+-            BehaviorGraphData* data = graph ? graph->*graph_access::member() : nullptr;
+-            if (!data || data->m_SubBehaviors.Size() != static_cast<int>(order.size())) return false;
+-            std::vector<CKObject*> now = children_of(graph), sorted = order;
+-            std::sort(now.begin(), now.end());
+-            std::sort(sorted.begin(), sorted.end());
+-            if (now != sorted) return false;
+-            for (int i = 0; i < data->m_SubBehaviors.Size(); ++i) data->m_SubBehaviors[i] = order[static_cast<size_t>(i)];
+-            return true;
++            std::vector<CKBehavior*> children;
++            for (CKObject* child : order) children.push_back(static_cast<CKBehavior*>(child));
++            return graph && graph->SetSubBehaviorOrder(children.data(), static_cast<int>(children.size()));
+         }
+ 
+         // A behaviour and what it owns: its IOs, parameters (inputs, outputs,

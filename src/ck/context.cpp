@@ -455,9 +455,9 @@ CKERROR Context::add_operation_function(CKGUID operation, CKGUID res, CKGUID p1,
         guid(operation), guid(res), guid(p1), guid(p2),
         [this, fn](value::Values&, pg::ParamId out, pg::ParamInId in1, pg::ParamInId in2) {
             const pg::Param* o = vm_.module.param(out);
-            CKParameterOut* res =
+            CKParameterOut* result =
                 o && o->cls == pg::ParamClass::Out ? static_cast<CKParameterOut*>(param(out)) : nullptr;
-            fn(this, res, param_in(in1), param_in(in2));
+            fn(this, result, param_in(in1), param_in(in2));
         });
     operations_[number] = fn;
     return CK_OK;

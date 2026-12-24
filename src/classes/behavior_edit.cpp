@@ -106,7 +106,6 @@ CKERROR CKBehavior::InitFromGuid(CKGUID Guid) {
     CKBehaviorPrototype* const proto = Guid.IsValid() ? CKGetPrototypeFromGuid(Guid) : nullptr;
     if (!proto)
         return CKERR_INVALIDGUID;
-    ModifyFlags(CKBEHAVIOR_BUILDINGBLOCK, 0);
     return InitFromPrototype(proto);
 }
 
@@ -177,7 +176,7 @@ CKERROR CKBehavior::UseTarget(CKBOOL Use) {
         return CK_OK;
     CKParameterManager* const types = m_Context->GetParameterManager();
     CKParameterIn* const target = m_Context->CreateCKParameterIn(
-        const_cast<CKSTRING>("Target"), types->ClassIDToGuid(GetCompatibleClassID()), IsDynamic());
+        const_cast<CKSTRING>("Target"), types->ClassIDToGuid(GetCompatibleClassID()));
     pg::set_target_parameter(m, id_, Access::id(target));
     return CK_OK;
 }
@@ -290,7 +289,7 @@ CKERROR CKBehavior::AddSubBehavior(CKBehavior* cbk) {
         cbk->SetOwner(last_owner, TRUE);
         return err;
     }
-    pg::add_sub_behavior(m, id_, cbk->id_);
+    pg::list_sub_behavior(m, id_, cbk->id_);
     return CK_OK;
 }
 
@@ -425,7 +424,8 @@ CKBehaviorIO* CKBehavior::ReplaceOutput(int pos, CKBehaviorIO* io) {
     return replace_port(*this, pg::IoDirection::Out, pos, io);
 }
 
-// ---- parameters. Export lists one that keeps its owner; the others make the behavior its owner.
+// ---- parameters. Export lists one that keeps its owner; the others make the behavior its owner. Those of a dynamic
+// behavior are not dynamic, unlike its ports, as in CK.
 
 CKERROR CKBehavior::ExportInputParameter(CKParameterIn* p) {
     return pg::export_input_param(engine_->scripts.module, id_, Access::id(p)) ? CK_OK : CKERR_INVALIDPARAMETER;
@@ -451,19 +451,19 @@ void CKBehavior::AddLocalParameter(CKParameterLocal* loc) {
 }
 
 CKParameterIn* CKBehavior::CreateInputParameter(CKSTRING name, CKParameterType type) {
-    CKParameterIn* const in = m_Context->CreateCKParameterIn(name, type, IsDynamic());
+    CKParameterIn* const in = m_Context->CreateCKParameterIn(name, type);
     AddInputParameter(in);
     return in;
 }
 
 CKParameterOut* CKBehavior::CreateOutputParameter(CKSTRING name, CKParameterType type) {
-    CKParameterOut* const out = m_Context->CreateCKParameterOut(name, type, IsDynamic());
+    CKParameterOut* const out = m_Context->CreateCKParameterOut(name, type);
     AddOutputParameter(out);
     return out;
 }
 
 CKParameterLocal* CKBehavior::CreateLocalParameter(CKSTRING name, CKParameterType type) {
-    CKParameterLocal* const local = m_Context->CreateCKParameterLocal(name, type, IsDynamic());
+    CKParameterLocal* const local = m_Context->CreateCKParameterLocal(name, type);
     AddLocalParameter(local);
     return local;
 }
@@ -482,14 +482,14 @@ CKParameterLocal* CKBehavior::CreateLocalParameter(CKSTRING name, CKGUID guid) {
 
 // At a place outside the list the parameter is made and owned, and not listed, as in CK.
 CKParameterIn* CKBehavior::InsertInputParameter(int pos, CKSTRING name, CKParameterType type) {
-    CKParameterIn* const in = m_Context->CreateCKParameterIn(name, type, IsDynamic());
+    CKParameterIn* const in = m_Context->CreateCKParameterIn(name, type);
     if (pg::export_input_param_at(engine_->scripts.module, id_, pos, Access::id(in)))
         in->SetOwner(this);
     return in;
 }
 
 CKParameterOut* CKBehavior::InsertOutputParameter(int pos, CKSTRING name, CKParameterType type) {
-    CKParameterOut* const out = m_Context->CreateCKParameterOut(name, type, IsDynamic());
+    CKParameterOut* const out = m_Context->CreateCKParameterOut(name, type);
     if (pg::export_output_param_at(engine_->scripts.module, id_, pos, Access::id(out)))
         out->SetOwner(this);
     return out;

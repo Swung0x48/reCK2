@@ -75,14 +75,20 @@ struct Access {
 
 // The object of an entry whose class the program knows.
 template <typename T>
-T* object(const Engine& e, program::Ref entry) {
+inline T* object(const Engine& e, program::Ref entry) {
     return static_cast<T*>(e.object(entry));
 }
 
 // The entry at a position of a list; empty outside it.
 template <typename T>
-T at(const std::vector<T>& list, int pos) {
+inline T at(const std::vector<T>& list, int pos) {
     return static_cast<std::size_t>(pos) < list.size() ? list[static_cast<std::size_t>(pos)] : T{};
+}
+
+// Its object. `inline` is said here because a build with /Ob1 inlines nothing else, and blocks ask this all the time.
+template <typename T, typename Id>
+inline T* listed(const Engine& e, const std::vector<Id>& list, int pos) {
+    return object<T>(e, at(list, pos));
 }
 
 template <typename T>

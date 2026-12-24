@@ -14,6 +14,7 @@ namespace bf = reck2::program::behavior_flags;
 using reck2::own::Access;
 using reck2::own::at;
 using reck2::own::guid;
+using reck2::own::listed;
 using reck2::own::object;
 using reck2::own::position;
 
@@ -120,8 +121,13 @@ namespace {
 // `CK_ID id = 0; p->GetValue(&id);`, of a value of any size its first bytes.
 CK_ID id_in(CKParameter* p) {
     CK_ID id = 0;
-    if (const void* const data = p ? p->GetReadDataPtr(TRUE) : nullptr)
-        std::memcpy(&id, data, std::min(sizeof id, static_cast<std::size_t>(p->GetDataSize())));
+    if (const void* const data = p ? p->GetReadDataPtr(TRUE) : nullptr) {
+        const auto size = static_cast<std::size_t>(p->GetDataSize());
+        if (size >= sizeof id)
+            std::memcpy(&id, data, sizeof id);  // almost always, and no call
+        else
+            std::memcpy(&id, data, size);
+    }
     return id;
 }
 
@@ -130,7 +136,11 @@ CKERROR put_id(CKParameter* p, CKObject* obj) {
     if (!p)
         return CKERR_INVALIDPARAMETER;
     const CK_ID id = obj ? obj->GetID() : 0;
-    std::vector<CKBYTE> bytes(std::max(sizeof id, static_cast<std::size_t>(p->GetDataSize())));
+    if (static_cast<std::size_t>(p->GetDataSize()) <= sizeof id) {
+        p->SetValue(&id);
+        return CK_OK;
+    }
+    std::vector<CKBYTE> bytes(static_cast<std::size_t>(p->GetDataSize()));
     std::memcpy(bytes.data(), &id, sizeof id);
     p->SetValue(bytes.data());
     return CK_OK;
@@ -243,13 +253,13 @@ CKSTRING CKBehavior::GetPrototypeName() {
 CKBehaviorIO* CKBehavior::GetInput(int pos) { return object<CKBehaviorIO>(*engine_, at(node_->inputs, pos)); }
 CKBehaviorIO* CKBehavior::GetOutput(int pos) { return object<CKBehaviorIO>(*engine_, at(node_->outputs, pos)); }
 CKParameterIn* CKBehavior::GetInputParameter(int pos) {
-    return object<CKParameterIn>(*engine_, at(node_->input_params, pos));
+    return listed<CKParameterIn>(*engine_, node_->input_params, pos);
 }
 CKParameterOut* CKBehavior::GetOutputParameter(int pos) {
-    return object<CKParameterOut>(*engine_, at(node_->output_params, pos));
+    return listed<CKParameterOut>(*engine_, node_->output_params, pos);
 }
 CKParameterLocal* CKBehavior::GetLocalParameter(int pos) {
-    return object<CKParameterLocal>(*engine_, at(node_->local_params, pos));
+    return listed<CKParameterLocal>(*engine_, node_->local_params, pos);
 }
 CKBehavior* CKBehavior::GetSubBehavior(int pos) { return object<CKBehavior>(*engine_, at(node_->children, pos)); }
 CKBehaviorLink* CKBehavior::GetSubBehaviorLink(int pos) {
@@ -275,22 +285,22 @@ int CKBehavior::GetParameterOperationCount() { return static_cast<int>(node_->op
 // ---- the values of the parameters
 
 CKERROR CKBehavior::GetInputParameterValue(int pos, void* buf) {
-    CKParameterIn* const in = GetInputParameter(pos);
+    CKParameterIn* const in = listed<CKParameterIn>(*engine_, node_->input_params, pos);
     return in ? in->GetValue(buf) : CKERR_INVALIDPARAMETER;
 }
 
 void* CKBehavior::GetInputParameterReadDataPtr(int pos) {
-    CKParameterIn* const in = GetInputParameter(pos);
+    CKParameterIn* const in = listed<CKParameterIn>(*engine_, node_->input_params, pos);
     return in ? in->GetReadDataPtr() : nullptr;
 }
 
 CKObject* CKBehavior::GetInputParameterObject(int pos) {
-    CKParameterIn* const in = GetInputParameter(pos);
+    CKParameterIn* const in = listed<CKParameterIn>(*engine_, node_->input_params, pos);
     return in ? m_Context->GetObject(id_in(in->GetRealSource())) : nullptr;
 }
 
 CKBOOL CKBehavior::IsInputParameterEnabled(int pos) {
-    CKParameterIn* const in = GetInputParameter(pos);
+    CKParameterIn* const in = listed<CKParameterIn>(*engine_, node_->input_params, pos);
     return in ? in->IsEnabled() : FALSE;
 }
 
@@ -300,17 +310,17 @@ void CKBehavior::EnableInputParameter(int pos, CKBOOL enable) {
 }
 
 CKERROR CKBehavior::GetOutputParameterValue(int pos, void* buf) {
-    CKParameterOut* const p = GetOutputParameter(pos);
+    CKParameterOut* const p = listed<CKParameterOut>(*engine_, node_->output_params, pos);
     return p ? p->GetValue(buf) : CKERR_INVALIDPARAMETER;
 }
 
 CKERROR CKBehavior::SetOutputParameterValue(int pos, const void* buf, int size) {
-    CKParameterOut* const p = GetOutputParameter(pos);
+    CKParameterOut* const p = listed<CKParameterOut>(*engine_, node_->output_params, pos);
     return p ? p->SetValue(buf, size) : CKERR_INVALIDPARAMETER;
 }
 
 void* CKBehavior::GetOutputParameterWriteDataPtr(int pos) {
-    CKParameterOut* const p = GetOutputParameter(pos);
+    CKParameterOut* const p = listed<CKParameterOut>(*engine_, node_->output_params, pos);
     return p ? p->GetWriteDataPtr() : nullptr;
 }
 
@@ -319,12 +329,12 @@ CKERROR CKBehavior::SetOutputParameterObject(int pos, CKObject* obj) {
 }
 
 CKObject* CKBehavior::GetOutputParameterObject(int pos) {
-    CKParameterOut* const p = GetOutputParameter(pos);
+    CKParameterOut* const p = listed<CKParameterOut>(*engine_, node_->output_params, pos);
     return p ? m_Context->GetObject(id_in(p)) : nullptr;
 }
 
 CKBOOL CKBehavior::IsOutputParameterEnabled(int pos) {
-    CKParameterOut* const p = GetOutputParameter(pos);
+    CKParameterOut* const p = listed<CKParameterOut>(*engine_, node_->output_params, pos);
     return p ? p->IsEnabled() : FALSE;
 }
 
@@ -334,27 +344,27 @@ void CKBehavior::EnableOutputParameter(int pos, CKBOOL enable) {
 }
 
 CKERROR CKBehavior::GetLocalParameterValue(int pos, void* buf) {
-    CKParameterLocal* const p = GetLocalParameter(pos);
+    CKParameterLocal* const p = listed<CKParameterLocal>(*engine_, node_->local_params, pos);
     return p ? p->GetValue(buf) : CKERR_INVALIDPARAMETER;
 }
 
 CKERROR CKBehavior::SetLocalParameterValue(int pos, const void* buf, int size) {
-    CKParameterLocal* const p = GetLocalParameter(pos);
+    CKParameterLocal* const p = listed<CKParameterLocal>(*engine_, node_->local_params, pos);
     return p ? p->SetValue(buf, size) : CKERR_INVALIDPARAMETER;
 }
 
 void* CKBehavior::GetLocalParameterWriteDataPtr(int pos) {
-    CKParameterLocal* const p = GetLocalParameter(pos);
+    CKParameterLocal* const p = listed<CKParameterLocal>(*engine_, node_->local_params, pos);
     return p ? p->GetWriteDataPtr() : nullptr;
 }
 
 void* CKBehavior::GetLocalParameterReadDataPtr(int pos) {
-    CKParameterLocal* const p = GetLocalParameter(pos);
+    CKParameterLocal* const p = listed<CKParameterLocal>(*engine_, node_->local_params, pos);
     return p ? p->GetReadDataPtr() : nullptr;
 }
 
 CKObject* CKBehavior::GetLocalParameterObject(int pos) {
-    CKParameterLocal* const p = GetLocalParameter(pos);
+    CKParameterLocal* const p = listed<CKParameterLocal>(*engine_, node_->local_params, pos);
     return p ? m_Context->GetObject(id_in(p)) : nullptr;
 }
 
@@ -368,7 +378,7 @@ CKBOOL CKBehavior::IsLocalParameterSetting(int pos) {
         return FALSE;
     if (pos < proto->GetLocalParameterCount())
         return proto->GetLocalParameterList()[pos]->Type == 3;
-    CKParameterLocal* const p = GetLocalParameter(pos);
+    CKParameterLocal* const p = listed<CKParameterLocal>(*engine_, node_->local_params, pos);
     return p && (p->GetObjectFlags() & CK_PARAMETEROUT_SETTINGS);
 }
 
@@ -405,10 +415,12 @@ void CKBehavior::Reset() {
         }
     std::fill_n(state_->inputs(), state_->shape.inputs + state_->shape.outputs, 0u);
     state_->flags &= ~(bf::WaitsForMessage | bf::ResetNextFrame | bf::DeactivateNextFrame | bf::ActivateNextFrame);
+    state_->flags |= bf::LaunchedOnce;
     if (node_->flags & bf::Script)
         ActivateInput(0, TRUE);
 }
 
+// A flag word of 0 says that nothing has reset the behavior yet: Reset leaves LAUNCHEDONCE in it.
 void CKBehavior::Activate(CKBOOL Active, CKBOOL breset) {
     if (breset || Access::flags(*this) == 0)
         Reset();

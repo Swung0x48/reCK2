@@ -57,7 +57,8 @@ inline constexpr std::uint32_t InternallyCreatedLocalParams = 0x40000000;
 inline constexpr std::uint32_t LaunchedOnce = 0x80000000;
 
 // Bits written at run time. LAUNCHEDONCE: set by CKBehavior::Reset, cleared by
-// Load and dropped by Save, never read. LOCKED is not here: only
+// Load and dropped by Save, read only by Activate, which resets a behaviour
+// whose whole word is 0. LOCKED is not here: only
 // InitFctPtrFromPrototype (prototype binding) sets it, and Save leaves it out of
 // the saved word for non-building-blocks (CKBehavior::Save).
 inline constexpr std::uint32_t StateMask = Active | WaitsForMessage | Reserved0 | ExecutedLastFrame |
