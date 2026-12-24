@@ -56,17 +56,21 @@ bool Executor<Host>::look(const Instance<Host>& in, const Linked& linked, Rest& 
     Behavior& graph = *at.behaviors[linked.procedure->graph];
     bool known = true;
     host_.each_delayed(graph, [&](const Link* l) { known &= delay_number(in, body, l) != None; });
-    const auto usual = [&](const Body::Delay& d) {
-        if (OwnsState<Host> || source.links[d.link].delay != 1)
-            return true;  // the tail goes by what the countdown says
-        Link& l = *at.links[d.link];
-        const std::int32_t countdown = host_.countdown(l);
-        bool listed = false;
-        host_.each_delayed(graph, [&](const Link* x) { listed |= x == &l; });
-        return countdown >= 0 && countdown <= 1 &&
-               listed == ((host_.marks(l) & program::link_old_flags::InDelayedList) != 0);
-    };
-    return known && host_.empty(graph) && std::all_of(body.delays.begin(), body.delays.end(), usual);
+    if (!known || !host_.empty(graph))
+        return false;
+    if constexpr (!OwnsState<Host>)  // else the tail goes by what the countdown says
+        for (const Body::Delay& d : body.delays) {
+            if (source.links[d.link].delay != 1)
+                continue;
+            Link& l = *at.links[d.link];
+            const std::int32_t countdown = host_.countdown(l);
+            bool listed = false;
+            host_.each_delayed(graph, [&](const Link* x) { listed |= x == &l; });
+            if (countdown < 0 || countdown > 1 ||
+                listed != ((host_.marks(l) & program::link_old_flags::InDelayedList) != 0))
+                return false;
+        }
+    return true;
 }
 
 // Of the check mode.
