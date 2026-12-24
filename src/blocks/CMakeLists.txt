@@ -107,7 +107,6 @@ function(reck2_add_block_kernels root sources_file)
 "#include \"reck2/blocks/view.hpp\"\n@DECLARE@void reck2_all_kernels(std::vector<reck2::blocks::Kernel>& out) {\n@CALL@}\n")
     add_library(reck2_block_kernels STATIC ${CMAKE_CURRENT_BINARY_DIR}/block_kernels/all.cpp)
     target_link_libraries(reck2_block_kernels PUBLIC reck2_block_link)
-
     # Each module's units with its own library's options, so that a kernel
     # computes as the block does.
     list(REMOVE_DUPLICATES modules)
@@ -126,4 +125,148 @@ function(reck2_add_block_kernels root sources_file)
         target_link_libraries(reck2_kernels_${id} PRIVATE $<TARGET_PROPERTY:${library},LINK_LIBRARIES>)
         target_sources(reck2_block_kernels PRIVATE $<TARGET_OBJECTS:reck2_kernels_${id}>)
     endforeach()
+endfunction()
+
+# The text of the operation functions the operation table names (OperationRow, lean/block_table.hpp), one file each:
+# <out>/<function>.inc, the function as it stands in the engine's one file of all operations, after the helpers and the
+# file-scope variables of that file which it uses. Both are the site's own copies.
+function(reck2_operation_sources source out)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${source})
+    file(READ ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../lean/block_table.cpp table)
+    string(REGEX MATCHALL "\"CK[A-Za-z0-9]+\"" names "${table}")
+    # A list element ends at a semicolon and holds brackets together: none of them while the text is taken apart.
+    file(READ ${source} text)
+    string(ASCII 1 semicolon)
+    string(ASCII 2 open)
+    string(ASCII 3 close)
+    string(REPLACE "\r" "" text "${text}")
+    string(REPLACE ";" "${semicolon}" text "${text}")
+    string(REPLACE "[" "${open}" text "${text}")
+    string(REPLACE "]" "${close}" text "${text}")
+    string(FIND "${text}" "\nvoid CK" at)
+    string(SUBSTRING "${text}" 0 ${at} head)
+    string(REGEX MATCHALL "\n[A-Za-z0-9_]+ [*]?[a-z0-9_]+${semicolon}" variables "${head}")
+    set(helpers)  # the last one first: a helper uses only those before it
+    string(FIND "${head}" "\nstatic " at)
+    while(at GREATER -1)
+        string(SUBSTRING "${head}" ${at} -1 head)
+        string(FIND "${head}" "\n}\n" end)
+        math(EXPR end "${end} + 2")
+        string(SUBSTRING "${head}" 0 ${end} helper)
+        list(PREPEND helpers "${helper}")
+        string(SUBSTRING "${head}" ${end} -1 head)
+        string(FIND "${head}" "\nstatic " at)
+    endwhile()
+    foreach(quoted IN LISTS names)
+        string(REPLACE "\"" "" name ${quoted})
+        string(FIND "${text}" "\nvoid ${name}(" at)
+        if(at EQUAL -1)
+            message(FATAL_ERROR "the block table names the operation ${name}, which ${source} does not have")
+        endif()
+        string(SUBSTRING "${text}" ${at} -1 function)
+        string(FIND "${function}" "\n}\n" end)
+        math(EXPR end "${end} + 2")
+        string(SUBSTRING "${function}" 1 ${end} function)
+        set(code "\nstatic ${function}")
+        foreach(helper IN LISTS helpers)
+            string(REGEX MATCH "([A-Za-z0-9_]+)[(]" called "${helper}")
+            string(FIND "${code}" "${CMAKE_MATCH_1}(" at)
+            if(at GREATER -1)
+                string(PREPEND code "${helper}")
+            endif()
+        endforeach()
+        set(used)
+        foreach(variable IN LISTS variables)
+            string(REGEX MATCH "([a-z0-9_]+)${semicolon}" last "${variable}")
+            if(code MATCHES "[^A-Za-z0-9_]${CMAKE_MATCH_1}[^A-Za-z0-9_]")
+                string(STRIP "${variable}" variable)
+                string(APPEND used "static ${variable}\n")
+            endif()
+        endforeach()
+        set(code "// Generated: ${name} of the engine's operations.\n${used}#define static static RECK2_INLINE\n${code}\n#undef static\n")
+        string(REPLACE "${semicolon}" ";" code "${code}")
+        string(REPLACE "${open}" "[" code "${code}")
+        string(REPLACE "${close}" "]" code "${code}")
+        file(CONFIGURE OUTPUT ${out}/${name}.inc CONTENT "${code}" @ONLY)
+    endforeach()
+endfunction()
+
+# reck2_add_native_code(TARGET LOOKUP PROLOGUE ROOT [FILE...]): compiles what the printer wrote (docs/spec/native-code.md),
+# <script>.cpp each, into the object library TARGET with the function
+#   const reck2::lean::native::Module* reck2::lean::native::LOOKUP(std::span<const std::uint32_t> key);
+# PROLOGUE: text that goes before a file's own; empty as a rule. ROOT: the building blocks'.
+function(reck2_add_native_code target lookup prologue root)
+    set(folder ${CMAKE_CURRENT_BINARY_DIR}/${target})
+    reck2_operation_sources(${root}/../Managers/ParameterOperations/ParameterOperationFunctions.cpp ${folder}/operations)
+    set(units)
+    set(declared)
+    set(listed)
+    foreach(file IN LISTS ARGN)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${file})
+        get_filename_component(name ${file} NAME_WE)
+        # The headers of the blocks' sources first: inside a site their names would mean the site's classes.
+        file(STRINGS ${file} sources REGEX "^#include \".*[.]cpp\"")
+        list(REMOVE_DUPLICATES sources)
+        set(includes)
+        set(folders)
+        foreach(source IN LISTS sources)
+            string(REGEX REPLACE "^#include \"(.*)\"" "\\1" source ${source})
+            string(REGEX REPLACE "/.*" "" module ${source})
+            list(APPEND folders ${root}/${module})
+            get_filename_component(beside ${root}/${source} DIRECTORY)
+            file(STRINGS ${root}/${source} lines REGEX "^[ \t]*#[ \t]*include")
+            foreach(line IN LISTS lines)
+                string(REGEX MATCH "\"(.*)\"" quoted "${line}")
+                if(quoted AND EXISTS ${beside}/${CMAKE_MATCH_1})
+                    set(line "#include \"${beside}/${CMAKE_MATCH_1}\"")
+                endif()
+                list(APPEND includes ${line})
+            endforeach()
+        endforeach()
+        list(REMOVE_DUPLICATES includes)
+        list(JOIN includes "\n" includes)
+        file(CONFIGURE OUTPUT ${folder}/${name}.cpp @ONLY CONTENT
+"// Generated (src/blocks/CMakeLists.txt): one printed script.
+#include \"CKAll.h\"
+@includes@
+@prologue@
+#include \"reck2/blocks/site_view.hpp\"
+namespace @target@ {
+#include \"@file@\"
+}
+namespace reck2::lean::native {
+extern const Module @target@_@name@;
+const Module @target@_@name@ = ::@target@::script_@name@::module;
+}
+")
+        list(REMOVE_DUPLICATES folders)
+        set_source_files_properties(${folder}/${name}.cpp PROPERTIES INCLUDE_DIRECTORIES "${folders}")
+        list(APPEND units ${folder}/${name}.cpp)
+        string(APPEND declared "extern const Module ${target}_${name};\n")
+        string(APPEND listed "&${target}_${name}, ")
+    endforeach()
+    file(CONFIGURE OUTPUT ${folder}/lookup.cpp @ONLY CONTENT
+"// Generated (src/blocks/CMakeLists.txt): the printed scripts of this build.
+#include <algorithm>
+#include \"reck2/lean/native.hpp\"
+namespace reck2::lean::native {
+@declared@const Module* @lookup@(std::span<const std::uint32_t> key) {
+    for (const Module* const module : {@listed@static_cast<const Module*>(nullptr)})
+        if (module && std::ranges::equal(module->key, key)) {
+            module->prepare();
+            return module;
+        }
+    return nullptr;
+}
+}
+")
+    # The modules whose blocks have a site differ in their options only by the x87 definitions, which this one has.
+    set(module TT_Gravity_RTStatic)
+    add_library(${target} OBJECT ${folder}/lookup.cpp ${units})
+    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../include ${folder} ${root}
+        $<TARGET_PROPERTY:${module},INCLUDE_DIRECTORIES>)
+    target_compile_definitions(${target} PRIVATE $<TARGET_PROPERTY:${module},COMPILE_DEFINITIONS>)
+    target_compile_options(${target} PRIVATE $<TARGET_PROPERTY:${module},COMPILE_OPTIONS> $<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
+    target_compile_features(${target} PRIVATE cxx_std_20)
+    target_link_libraries(${target} PRIVATE reck2_block_link)
 endfunction()

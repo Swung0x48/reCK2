@@ -24,6 +24,7 @@
 #include "reck2/interp/manager.hpp"
 #include "reck2/lean/cache.hpp"
 #include "reck2/lean/code.hpp"
+#include "reck2/lean/print_cpp.hpp"
 #include "reck2/lean/signature.hpp"
 #include "reck2/lean/source.hpp"
 #include "reck2/lean/store_host.hpp"
@@ -268,6 +269,18 @@ reck2::lean::Source source(World& w, reck2::lean::Options options = {}) {
     w.store.sync(w.m);
     return reck2::lean::read(w.m, *w.store.behavior(w.script), {}, options).source;
 }
+
+// A layout that puts everything one after the other, and every block that may have a site into one.
+struct Places final : reck2::lean::Placement {
+    std::uint32_t base = 0;
+    reck2::lean::SiteShape shape;
+
+    std::uint32_t graph(std::uint32_t p) const override { return base + 32 * p; }
+    std::uint32_t queue(std::uint32_t p) const override { return base + 1000 + 96 * p; }
+    std::uint32_t port(std::uint32_t io) const override { return base + 2000 + 4 * io; }
+    std::uint32_t countdown(std::uint32_t link) const override { return base + 3000 + 2 * link; }
+    const reck2::lean::SiteShape* site(std::uint32_t) const override { return &shape; }
+};
 
 }  // namespace
 
@@ -1651,6 +1664,41 @@ int main() {
                   RECK2_CHECK(t, local(op));
                   guid(IsActive);
                   RECK2_CHECK(t, !local(op));
+              });
+
+    suite.run("printed code: every block once, a site only where the table has one, the same twice; the key holds the layout",
+              [](reck2::test::Suite& t) {
+                  World w;
+                  const BehaviorId a = w.block(w.script, "A", 0, 1, pass);
+                  const BehaviorId sub = w.graph(w.script, "Sub");
+                  const BehaviorId b = w.block(sub, "B", 0, 2, pass);
+                  w.link(w.script, w.in(w.script), w.in(a));
+                  w.link(w.script, w.out(a), w.in(sub));
+                  w.link(sub, w.in(sub), w.in(b));
+                  w.link(sub, w.out(b), w.out(sub), 2);
+                  const auto kind = std::ranges::find(reck2::lean::block_table(), std::string_view("Binary Switch"), &reck2::lean::BlockRow::name);
+                  reck2::lean::Source from = source(w);
+                  for (reck2::lean::Source::Behavior& s : from.behaviors)
+                      if (s.outputs.size() == 2)
+                          s.function = {kind->guid, kind->version, "", 0};
+                  const reck2::lean::Compiled script{from, reck2::lean::compile(from)};
+                  Places places;
+                  places.shape.ports = {places.port(0)};
+                  const std::string text = print_cpp("toy", script, places);
+                  const auto times = [&text](std::string_view what) {
+                      std::size_t n = 0;
+                      for (std::size_t at = text.find(what); at != std::string::npos; at = text.find(what, at + 1))
+                          ++n;
+                      return n;
+                  };
+                  RECK2_CHECK(t, times("inline bool graph_") == 2);
+                  RECK2_CHECK(t, times("f.host->call(") == 1);
+                  RECK2_CHECK(t, times("::site(f, ") == 1);
+                  RECK2_CHECK(t, text == print_cpp("toy", script, places));
+                  const std::vector<std::uint32_t> key = key_of(script, places);
+                  RECK2_CHECK(t, key == key_of(script, places));
+                  places.base = 8;
+                  RECK2_CHECK(t, key != key_of(script, places));
               });
 
     return suite.finish();

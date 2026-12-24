@@ -38,6 +38,7 @@ add_library(reck2
     src/lean/body.cpp
     src/lean/cache.cpp
     src/lean/compile.cpp
+    src/lean/print_cpp.cpp
     src/lean/signatures.cpp
     src/lean/store_host.cpp
     src/lean/text.cpp
