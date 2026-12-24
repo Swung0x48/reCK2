@@ -1,0 +1,72 @@
+The reference player writes OUT/runs.tsv with --script-profile runs, as the new player does (../0001-player.diff); goes with
+engine.diff.
+
+diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
+index 3b0bed5..a73c846 100644
+--- a/engine/host/studio_host.cpp
++++ b/engine/host/studio_host.cpp
+@@ -334,6 +334,7 @@ public:
+     CKScriptProfile take_script_profile() {
+         CKScriptProfile next;
+         next.PerScript = script_profile_.PerScript;
++        next.PerBehavior = script_profile_.PerBehavior;
+         return std::exchange(script_profile_, next);
+     }
+ #ifndef BTS_PHYS2002_HOST
+@@ -660,6 +661,10 @@ bool Host::load(const frame_scheme &s, std::string &error) {
+         listeners_.add(lean_.get());
+     }
+     if (!listeners_.empty()) ctx_->SetScriptListener(&listeners_);
++    if (args_.script_profile == "runs") {   // the menu's scripts too
++        script_profile_.PerBehavior = true;
++        ctx_->SetScriptProfile(&script_profile_);
++    }
+     if (!engine_->load_composition(error)) return false;
+     // run_tas from here on. With the 2002 DLL no BMMO script patch runs: its blocks would reach the source manager
+     // (Ballrain's hl-win recipe).
+@@ -699,7 +704,7 @@ bool Host::load(const frame_scheme &s, std::string &error) {
+     }
+ #endif
+     engine_->set_reset_precision_on_load(s.reset_precision);
+-    if (!args_.script_profile.empty()) {
++    if (args_.script_profile == "total" || args_.script_profile == "scripts") {
+         script_profile_.PerScript = args_.script_profile == "scripts";
+         ctx_->SetScriptProfile(&script_profile_);
+     }
+@@ -2543,6 +2548,14 @@ void log_lean(Host &host, unsigned long long check) {
+     if (check) log("--lean-check: %llu differences at %llu occasions, every %llu-th compared", c.disagreements, c.checks, check);
+ }
+ 
++// OUT/runs.tsv: the id of every behaviour that ran, how often, and its name (hosts/own/runs_diff.py reads it).
++void write_runs(const std::filesystem::path &path, const CKScriptProfile &load, const CKScriptProfile &frames) {
++    std::map<std::pair<CK_ID, std::string>, uint64_t> runs = load.Runs;
++    for (const auto &[behavior, n] : frames.Runs) runs[behavior] += n;
++    std::ofstream file(path, std::ios::binary);
++    for (const auto &[behavior, n] : runs) file << behavior.first << '\t' << n << '\t' << behavior.second << '\n';
++}
++
+ int run_batch(const studio_host_args &a) {
+     std::vector<bts_input_frame> frames;
+     if (FILE *f = std::fopen(a.tas.c_str(), "rb")) {
+@@ -2635,7 +2648,8 @@ int run_batch(const studio_host_args &a) {
+         write_file(out / "script_image.txt", text.data(), text.size());
+     }
+ #endif
+-    if (!a.script_profile.empty()) {
++    if (a.script_profile == "runs") write_runs(out / "runs.tsv", level_load, host.take_script_profile());
++    else if (!a.script_profile.empty()) {
+         std::string json = "{\n";
+         append_script_times(json, "hidden_ticks", level_load);
+         json += ",\n";
+@@ -3334,8 +3348,9 @@ int studio_host_main(const studio_host_args &args) {
+     else if (host.lean > 0 && !host.script_image.empty())
+         log("--lean: not with --script-image, which hears of a script's state only from CK2's own interpreter");
+     else if (host.lean_check && !use_lean(host)) log("--lean-check needs --lean");
+-    else if (!host.script_profile.empty() && host.script_profile != "total" && host.script_profile != "scripts")
+-        log("--script-profile is total or scripts");
++    else if (!host.script_profile.empty() && host.script_profile != "total" && host.script_profile != "scripts" &&
++             host.script_profile != "runs")
++        log("--script-profile is total, scripts or runs");
+     else if (!host.script_profile.empty() && !host.batch) log("--script-profile is a batch option");
+     else if (!host.unwatched.empty() && host.unwatched != "age" && host.unwatched != "draws" && host.unwatched != "none" &&
+              host.unwatched != "skip")

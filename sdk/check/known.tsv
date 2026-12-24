@@ -10,7 +10,6 @@ CK2/src/CKParameterIn.cpp	leaves	its class is reCK2's own
 CK2/src/CKParameterLocal.cpp	leaves	its class is reCK2's own
 CK2/src/CKParameterOperation.cpp	leaves	its class is reCK2's own
 CK2/src/CKParameterOut.cpp	leaves	its class is reCK2's own
-BallanceMMOServer/sim/studio_ck_state.cpp	later	saves the state field by field; reCK2's snapshot takes its place
 BallanceMMOCommon/include/game/sector_placement.hpp	theirs	Clang refuses std::optional::emplace of a nested class with default member initializers
 CK2/src/CKMessage.cpp	bits	CK_PARAMETEROUT_DELETEAFTERUSE is no script state: CKParameter leaves that bit in CKObject's word
 Logics/Behaviors/CreateString.cpp	bits	asks a CKParameterLocal, whose own functions answer

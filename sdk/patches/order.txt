@@ -19,3 +19,4 @@ hosts/ck2/0116-no-lookup-every-frame.diff
 hosts/ck2/0117-float80-copy.diff
 sdk/patches/0119-public-calls.diff own
 sdk/patches/0120-order-and-value-members.diff own
+sdk/patches/0122-no-snapshots.diff own

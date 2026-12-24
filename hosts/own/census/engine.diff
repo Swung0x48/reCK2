@@ -1,0 +1,55 @@
+How often every behavior runs, in the reference player's CK2: for a build that is made to count and gates nothing
+(docs/impl/own-player-gate.md). Every run passes here but those by a block's kernel, so it is played with --no-kernels.
+
+diff --git a/submodule/Ballanced/Source/CK2/include/CKGraphSteps.h b/submodule/Ballanced/Source/CK2/include/CKGraphSteps.h
+index 5a2947c..fa3d9b4 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKGraphSteps.h
++++ b/submodule/Ballanced/Source/CK2/include/CKGraphSteps.h
+@@ -10,11 +10,14 @@
+ #include "CKBehaviorManager.h"
+ #include "CKContext.h"
+ #include "CKScene.h"
++#include "CKScriptProfile.h"
+ 
+ inline void CKBehavior::BeginExecute() {
+     CKBehaviorManager *behaviorManager = m_Context->GetBehaviorManager();
+     behaviorManager->m_CurrentBehavior = this;
+     ++m_Context->m_Stats.BehaviorsExecuted;
++    if (CKScriptProfile *profile = m_Context->GetScriptProfile(); profile && profile->PerBehavior)
++        profile->Ran(this);
+ 
+     if ((m_Flags & CKBEHAVIOR_EXECUTEDLASTFRAME) == 0) {
+         m_Flags |= CKBEHAVIOR_EXECUTEDLASTFRAME;
+diff --git a/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h b/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h
+index 9792739..be438ea 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h
++++ b/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h
+@@ -2,8 +2,11 @@
+ #define CKSCRIPTPROFILE_H
+ 
+ #include <chrono>
++#include <cstdint>
++#include <map>
+ #include <string>
+ #include <unordered_map>
++#include <utility>
+ 
+ #include "CKContext.h"
+ #include "CKBeObject.h"
+@@ -35,6 +38,16 @@ struct CKScriptProfile {
+     CKScriptTime *Current = nullptr; // the root script running, while PerScript
+     int Compilations = 0;   // instances of graphs a CKGraphExecutor made
+     double CompileMs = 0.0; // ... reading, compiling and linking them; neither PhaseMs nor a script's Ms has it
++    bool PerBehavior = false; // also count every behavior's runs
++    // How often each behavior ran, by id and name: an id is given again when its object is gone.
++    std::map<std::pair<CK_ID, std::string>, std::uint64_t> Runs;
++
++    // A run: a block's function called once, or one pass through a graph from its inputs to its outputs, whoever asked
++    // for it. Said before it begins.
++    void Ran(CKBehavior *behavior) {
++        const char *name = behavior->GetName();
++        ++Runs[{behavior->GetID(), name ? name : ""}];
++    }
+ 
+     // Told within the phase, and within a script if one is running: their clocks have run on through it.
+     void Compiled(double ms) {
