@@ -25,7 +25,7 @@ class CKObject;
 namespace reck2::own {
 
 struct Engine final : Follower {
-    Engine() { scripts.nodes.set_follower(this); }
+    Engine() { scripts.nodes.follow(*this); }
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
 

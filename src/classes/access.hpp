@@ -26,7 +26,22 @@ struct CKBehaviorPrototype::Declared {
     XArray<CKPARAMETER_DESC*> local_params;
 };
 
+// CK2's copy functions (CKCallbackFunctions.h, which it does not install). They tell the kinds of types apart.
+void CK_ParameterCopier_Memcpy(CKParameter* dest, CKParameter* src);
+void CK_ParameterCopier_Dword(CKParameter* dest, CKParameter* src);
+void CK_ParameterCopier_SetValue(CKParameter* dest, CKParameter* src);
+void CK_ParameterCopier_Nope(CKParameter* dest, CKParameter* src);
+
 namespace reck2::own {
+
+// Whether a type fixes the size of its values, and they are neither an address nor own memory (own/value.hpp).
+// CK_ParameterCopier_SetValue is what a type gets that is registered without a copy function, a key for one.
+inline bool fixed_size(const CKParameterTypeDesc& t) {
+    const CK_PARAMETERCOPYFUNCTION copy = t.CopyFunction;
+    return t.DefaultSize > 0 && !(t.dwFlags & CKPARAMETERTYPE_VARIABLESIZE) && !t.CreateDefaultFunction &&
+           !t.DeleteFunction &&
+           (copy == CK_ParameterCopier_Dword || copy == CK_ParameterCopier_Memcpy || copy == CK_ParameterCopier_SetValue);
+}
 
 inline program::Guid guid(CKGUID g) { return {g.d1, g.d2}; }
 inline CKGUID guid(program::Guid g) { return CKGUID(g.d1, g.d2); }
@@ -50,6 +65,8 @@ struct Access {
     // The object knows its type again, by the entry's GUID.
     static void retype(CKParameter& p);
     static void retype(CKParameterIn& p);
+    // Its value has the place its type asks for (own/value.hpp).
+    static void settle(CKParameter& p);
     // The value of the parameter's type at the start.
     static void start_value(CKParameter& p);
     static bool forget_type(CKObject& o, const CKParameterTypeDesc* type);

@@ -229,6 +229,37 @@ std::vector<Ref> Nodes::level(const Module& m) {
     return fresh;
 }
 
+void Nodes::settle(program::ParamId id, bool fixed_size) {
+    ParamValue& v = *value(id);
+    const std::shared_ptr<ValueArena> to = fixed_size ? arena_ : nullptr;
+    if (static_cast<bool>(v.arena) == fixed_size && v.size != 0)
+        return;
+    v.arena = to;
+    if (v.size == 0)
+        return;
+    const auto from = std::exchange(v.data, {});  // it had bytes before anybody knew its type
+    v.size = 0;
+    v.assign({from.get(), from.get_deleter().bytes});
+    moved_.push_back(id);
+    tell();
+}
+
+void Nodes::resize(program::ParamId id, std::int32_t bytes) {
+    ParamValue& v = *value(id);
+    if (bytes == v.size)
+        return;
+    v.resize(bytes);
+    moved_.push_back(id);
+    tell();
+}
+
+Nodes::FileValues::FileValues(Nodes& nodes)
+    : nodes_(nodes), outer_(std::exchange(nodes.arena_, std::make_shared<ValueArena>())) {}
+
+Nodes::FileValues::~FileValues() {
+    nodes_.arena_ = std::move(outer_);
+}
+
 Block Nodes::pack(std::span<const Placed> records, std::size_t bytes) {
     Block block = new_block(bytes);
     for (const auto& [node, at] : records) {
@@ -253,8 +284,9 @@ Block Nodes::pack(std::span<const Placed> records, std::size_t bytes) {
 }
 
 void Nodes::tell() {
-    if (follower_ && !moved_.empty())
-        follower_->moved(moved_);
+    if (!moved_.empty())
+        for (Follower* const f : followers_)
+            f->moved(moved_);
     moved_.clear();
 }
 

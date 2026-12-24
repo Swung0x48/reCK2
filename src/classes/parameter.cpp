@@ -35,8 +35,11 @@ CKParameter::CKParameter(CKContext* Context, CKSTRING name, int type)
         id_ = m.new_param(pg::ParamClass::Local, type_ ? guid(type_->Guid) : pg::Guid{}, reck2::own::view(name));
     }
     node_ = m.param(id_);
-    if (engine_->hold(id_, *this) && type_)
+    const bool fresh = engine_->hold(id_, *this);
+    if (fresh && type_)
         Access::start_value(*this);
+    else if (type_)
+        Access::settle(*this);
 }
 
 CKParameter::~CKParameter() {
@@ -49,10 +52,16 @@ CK_CLASSID CKParameter::GetClassID() {
     return m_ClassID;
 }
 
+void Access::settle(CKParameter& p) {
+    p.engine_->scripts.nodes.settle(p.id_, reck2::own::fixed_size(*p.type_));
+}
+
 // The value a type starts with.
 void Access::start_value(CKParameter& p) {
-    p.value_->resize(0);
-    p.value_->resize(p.type_->DefaultSize);
+    Nodes& nodes = p.engine_->scripts.nodes;
+    nodes.resize(p.id_, 0);
+    Access::settle(p);
+    nodes.resize(p.id_, p.type_->DefaultSize);
     if (p.type_->CreateDefaultFunction)
         p.type_->CreateDefaultFunction(&p);
 }
@@ -77,7 +86,7 @@ CKERROR CKParameter::GetValue(void* buf, CKBOOL) {
 
 CKERROR CKParameter::SetValue(const void* buf, int size) {
     if (size > 0)
-        value_->resize(size);
+        engine_->scripts.nodes.resize(id_, size);
     if (value_->size == 0)
         return CKERR_NOTINITIALIZED;
     if (buf)

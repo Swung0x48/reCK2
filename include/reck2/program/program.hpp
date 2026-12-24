@@ -224,6 +224,8 @@ public:
     virtual void edited(BehaviorId root) = 0;
     // An entry was freed: its handle finds nothing any more.
     virtual void freed(Ref entry) = 0;
+    // The type, the source, the destinations or the owner of a parameter were or are just being changed.
+    virtual void rewired(Ref /*parameter*/) {}
 
 protected:
     ~Watcher() = default;
@@ -321,8 +323,10 @@ public:
     // roots so far, and the behaviours that had one as a root since the last call, each once, in the order of the
     // first (those freed since are left out; one may be no root any more).
     std::uint64_t edits() const { return edits_; }
-    // One at a time; none by default.
-    void set_watcher(Watcher* watcher) { watcher_ = watcher; }
+    void watch(Watcher& watcher) { watchers_.push_back(&watcher); }
+    void unwatch(Watcher& watcher) { std::erase(watchers_, &watcher); }
+    // Says that a parameter is rewired, for who writes its entry with the functions below.
+    void rewire(Ref parameter);
     std::vector<BehaviorId> take_edited();
 
     // Constructors of floating entries, as CKContext::CreateObject makes them:
@@ -466,7 +470,7 @@ private:
     int batch_depth_ = 0;
     std::vector<BehaviorId> batch_roots_;  // roots touched in the open batch, in first-touch order
     std::uint64_t edits_ = 0;
-    Watcher* watcher_ = nullptr;
+    std::vector<Watcher*> watchers_;
     std::vector<std::uint32_t> edited_;  // entry numbers
     std::vector<bool> is_edited_;        // by entry number
 };

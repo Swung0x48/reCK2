@@ -1022,7 +1022,7 @@ int main() {
         w.start();
         w.frame(0);
         RECK2_CHECK(t, w.lean->counts().disagreements == 0);
-        w.m.set_watcher(nullptr);
+        w.m.unwatch(*w.lean);
         set_priority(w.m, a, 8);
         w.store.sync(w.m);
         w.interp.activate(w.script, true, true);

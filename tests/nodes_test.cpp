@@ -55,7 +55,7 @@ int main() {
                       std::vector<Ref> all;
                       void moved(std::span<const Ref> entries) override { all.assign(entries.begin(), entries.end()); }
                   } follower;
-                  n.set_follower(&follower);
+                  n.follow(follower);
                   n.level(p.m, p.a);
                   const std::vector<Ref>& moved = follower.all;
                   const auto has = [&moved](Ref r) { return std::ranges::find(moved, r) != moved.end(); };
@@ -108,7 +108,7 @@ int main() {
                       std::size_t told = 0;
                       void moved(std::span<const Ref> entries) override { told += entries.size(); }
                   } follower;
-                  n.set_follower(&follower);
+                  n.follow(follower);
                   const Nodes::Placed placed[] = {{&g, 16}, {&a, second}};
                   const Block block = n.pack(placed, second + NodeRecord::bytes(a.record->shape));
                   RECK2_CHECK(t, follower.told == 5);  // two records, two ports, a link
@@ -120,6 +120,46 @@ int main() {
                   n.level(p.m);
                   RECK2_CHECK(t, g.memory == block && a.memory != block && *n.port(p.out) == PortActive);
                   RECK2_CHECK(t, n.value(p.local)->data.get() == bytes);
+              });
+
+    suite.run("a value of a fixed size lies in the arena and stays there; other values have allocations of their own",
+              [](reck2::test::Suite& t) {
+                  Module m;
+                  Nodes n;
+                  const auto made = [&](std::int32_t bytes, bool fixed) {
+                      const ParamId p = m.new_param(ParamClass::Local, {1, 2}, std::nullopt);
+                      n.add(m, p);
+                      n.settle(p, fixed);
+                      n.resize(p, bytes);
+                      return p;
+                  };
+                  const auto at = [&n](ParamId p) { return n.value(p)->data.get(); };
+                  const ParamId a = made(4, true);
+                  const ParamId b = made(4, true);
+                  const ParamId vector = made(12, true);
+                  const ParamId text = made(4, false);
+                  RECK2_CHECK(t, at(b) == at(a) + 4 && at(vector) == at(a) + 16 && !n.value(text)->arena);
+                  RECK2_CHECK(t, n.value(a)->arena->values() == 3);
+                  std::uint8_t* const place = at(b);
+                  *place = 7;
+                  for (int i = 0; i < 5000; ++i)
+                      made(16, true);  // more than a chunk
+                  RECK2_CHECK(t, at(b) == place && *place == 7);
+
+                  m.free_entry(a);
+                  std::uint8_t* const freed = at(a);
+                  n.remove(a);
+                  RECK2_CHECK(t, *freed == FreedByte);
+                  const ParamId next = made(4, true);
+                  RECK2_CHECK(t, at(next) == freed && *freed == 0);
+
+                  ParamId of_file;
+                  {
+                      const Nodes::FileValues scope(n);
+                      of_file = made(4, true);
+                  }
+                  RECK2_CHECK(t, n.value(of_file)->arena != n.value(b)->arena && n.value(of_file)->arena->values() == 1);
+                  RECK2_CHECK(t, n.value(made(4, true))->arena == n.value(b)->arena);
               });
 
     suite.run("a copy has the same state in other places", [](reck2::test::Suite& t) {

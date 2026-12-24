@@ -6,14 +6,14 @@ GraphDriver::GraphDriver(program::Module& m, interp::Interpreter& interp, lean::
     : m_(m), interp_(interp), nodes_(interp.store().nodes()), host_(m, nodes_, *this), driver_(host_, cache, options) {
     interp_.set_graph_executor(this);
     interp_.store().set_listener(this);
-    m_.set_watcher(this);
+    m_.watch(*this);
 }
 
 GraphDriver::~GraphDriver() {
     reading({});
     interp_.set_graph_executor(nullptr);
     interp_.store().set_listener(nullptr);
-    m_.set_watcher(nullptr);
+    m_.unwatch(*this);
 }
 
 const lean::Instance<own::OwnHost>* GraphDriver::instance(program::BehaviorId graph) const {

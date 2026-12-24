@@ -401,33 +401,36 @@ const reck2::value::TypeRegistry& registry_of(CKContext* context) {
     return reck2::ck::context_of(*context).vm().types;
 }
 
-// The copiers of CKCallbackFunctions.cpp, by CopyKind; a custom one copies nothing, as no compiled block copies such a
-// value.
-void copy_by_set_value(CKParameter* dest, CKParameter* src) {
+}  // namespace
+
+// The copiers of CKCallbackFunctions.cpp. Others know a type by them (own::fixed_size, src/classes/access.hpp).
+void CK_ParameterCopier_SetValue(CKParameter* dest, CKParameter* src) {
     dest->SetValue(src->GetReadDataPtr(FALSE), src->GetDataSize());
 }
-void copy_bytes(CKParameter* dest, CKParameter* src, int size) {
-    if (size > 0)
+void CK_ParameterCopier_Memcpy(CKParameter* dest, CKParameter* src) {
+    if (const int size = (std::min)(dest->GetDataSize(), src->GetDataSize()); size > 0)
         std::memmove(dest->GetWriteDataPtr(), src->GetReadDataPtr(FALSE), static_cast<std::size_t>(size));
 }
-void copy_dword(CKParameter* dest, CKParameter* src) {
+void CK_ParameterCopier_Dword(CKParameter* dest, CKParameter* src) {
     if (dest->GetDataSize() >= 4 && src->GetDataSize() >= 4)
-        copy_bytes(dest, src, 4);
+        std::memmove(dest->GetWriteDataPtr(), src->GetReadDataPtr(FALSE), 4);
 }
-void copy_memory(CKParameter* dest, CKParameter* src) {
-    copy_bytes(dest, src, dest->GetDataSize() < src->GetDataSize() ? dest->GetDataSize() : src->GetDataSize());
-}
-void copy_nothing(CKParameter*, CKParameter*) {}
+void CK_ParameterCopier_Nope(CKParameter*, CKParameter*) {}
+
+namespace {
+
+// One that is not built: no compiled block copies such a value.
+void not_copied(CKParameter*, CKParameter*) {}
 
 CK_PARAMETERCOPYFUNCTION copier(reck2::value::CopyKind kind) {
     switch (kind) {
-    case reck2::value::CopyKind::SetValue: return copy_by_set_value;
-    case reck2::value::CopyKind::Dword: return copy_dword;
-    case reck2::value::CopyKind::Memcpy: return copy_memory;
-    case reck2::value::CopyKind::Nope:
+    case reck2::value::CopyKind::SetValue: return CK_ParameterCopier_SetValue;
+    case reck2::value::CopyKind::Dword: return CK_ParameterCopier_Dword;
+    case reck2::value::CopyKind::Memcpy: return CK_ParameterCopier_Memcpy;
+    case reck2::value::CopyKind::Nope: return CK_ParameterCopier_Nope;
     case reck2::value::CopyKind::Custom: break;
     }
-    return copy_nothing;
+    return not_copied;
 }
 
 }  // namespace

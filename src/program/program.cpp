@@ -160,8 +160,8 @@ bool Module::free_entry(Ref ref) {
     slot.entry = nullptr;
     ++slot.generation;
     free_slots_.push_back(ref.index);
-    if (watcher_)
-        watcher_->freed(ref);
+    for (Watcher* const w : watchers_)
+        w->freed(ref);
     return true;
 }
 
@@ -292,8 +292,13 @@ void Module::bump(BehaviorId root) {
         is_edited_[root.index] = true;
         edited_.push_back(root.index);
     }
-    if (watcher_)
-        watcher_->edited(root);
+    for (Watcher* const w : watchers_)
+        w->edited(root);
+}
+
+void Module::rewire(Ref parameter) {
+    for (Watcher* const w : watchers_)
+        w->rewired(parameter);
 }
 
 std::vector<BehaviorId> Module::take_edited() {

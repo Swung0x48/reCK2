@@ -10,7 +10,7 @@
 // A port or a link lies in one list; found in two, the list levelled last has it.
 //
 // A record is loose at first, in memory of its own (blocks.hpp). pack() puts those of one script side by side into its
-// block. A value stays where it is until its size changes, whatever happens to its script.
+// block. A value is somewhere else and stays there, whatever happens to its script (value.hpp).
 //
 // Where a record, a port's word or a countdown lies now is in one small object per entry (Node, Port, Arc), which stays
 // where it is as long as the entry lives. Whoever follows those need not hear of moves; whoever keeps the address itself
@@ -18,6 +18,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -59,7 +60,7 @@ struct Arc {
     bool alone = false;
 };
 
-// Keeps addresses of records, port words or countdowns.
+// Keeps addresses of records, port words, countdowns or values.
 class Follower {
 public:
     // The state of these entries lies elsewhere now.
@@ -75,7 +76,8 @@ public:
     Nodes(const Nodes& o);  // the state, in places of its own, every record loose
     Nodes& operator=(const Nodes&) = delete;
 
-    void set_follower(Follower* follower) { follower_ = follower; }
+    void follow(Follower& follower) { followers_.push_back(&follower); }
+    void unfollow(Follower& follower) { std::erase(followers_, &follower); }
 
     // The state of an entry; nullptr without one (an empty or stale handle).
     Node* find(program::BehaviorId id) const { return at<Node>(id, program::Kind::Behavior); }
@@ -114,6 +116,24 @@ public:
     void level(const program::Module& m, program::BehaviorId b);
     // After any edits: every entry, the freed ones included. The new entries.
     std::vector<program::Ref> level(const program::Module& m);
+
+    // Whether the type of a value fixes its size, and so where its bytes lie (value.hpp). For whoever knows the types,
+    // before the value has any.
+    void settle(program::ParamId id, bool fixed_size);
+    // ParamValue::resize, and says so.
+    void resize(program::ParamId id, std::int32_t bytes);
+    // Values settled from now on lie in an arena of their own, until the scope ends: those of one file.
+    class FileValues {
+    public:
+        explicit FileValues(Nodes& nodes);
+        ~FileValues();
+        FileValues(const FileValues&) = delete;
+        FileValues& operator=(const FileValues&) = delete;
+
+    private:
+        Nodes& nodes_;
+        std::shared_ptr<ValueArena> outer_;
+    };
 
     // Where pack() puts a record.
     struct Placed {
@@ -155,12 +175,13 @@ private:
     program::Pool<std::uint32_t> words_;  // of ports alone, and the bits of input parameters
     program::Pool<Countdown> countdowns_;
     program::Pool<ParamValue> values_;
+    std::shared_ptr<ValueArena> arena_ = std::make_shared<ValueArena>();  // outside a file: what code makes
     // The state of what is gone, for who has not heard yet: written and never read.
     NodeRecord gone_;
     std::uint32_t gone_port_ = 0;
     Countdown gone_countdown_;
     std::vector<program::Ref> moved_;  // not told yet
-    Follower* follower_ = nullptr;
+    std::vector<Follower*> followers_;
 };
 
 // The program and its scripts' state.
