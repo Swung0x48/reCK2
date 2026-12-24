@@ -41,9 +41,8 @@ public:
     Kernels& operator=(const Kernels&) = delete;
 
     struct Linked : Link {
-        ::CKBehavior* block = nullptr;           // null: gone
-        view::BlockFunction kernel = nullptr;  // null: to be filled, or the block runs by its function
-        bool to_fill = true;
+        ::CKBehavior* block = nullptr;  // null: gone
+        bool to_fill = true;            // it has no kernel then either
     };
 
     // The block's table, at one address for as long as the block is there.
@@ -51,7 +50,7 @@ public:
     // Fills the block's table, which its class goes by from then on (CKBehavior). Whether it has a kernel as it is wired
     // now.
     bool ready(Linked& linked) {
-        if (linked.to_fill)
+        if (!linked.kernel && linked.to_fill)
             fill(linked);
         return linked.kernel != nullptr;
     }
@@ -59,7 +58,7 @@ public:
     bool run(Linked& linked, lean::KernelResult& result) {
         if (!ready(linked))
             return false;
-        static_cast<view::CKBehavior*>(linked.block)->Run(linked.kernel, result);
+        static_cast<view::CKBehavior*>(linked.block)->Run(result);
         return true;
     }
     // Opens the outputs in their words, for a caller that stops between a call and what follows from it.

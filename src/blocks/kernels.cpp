@@ -56,7 +56,7 @@ void Kernels::fill(Linked& linked) {
         users_[entry.index].push_back(&linked);
     }
     if (const Kernel* const kernel = kernel_for(linked.block))
-        linked.kernel = kernel->function;
+        linked.kernel = view::engine_function<CKBEHAVIORFCT>(kernel->function);
     own::Access::link(*linked.block) = &linked;
 }
 
@@ -113,7 +113,7 @@ std::vector<::CKBehavior*> Kernels::stale() const {
         Link now;
         link_block(linked.block, now);
         const Kernel* const kernel = kernel_for(linked.block);
-        if (linked.kernel != (kernel ? kernel->function : nullptr) || !linked.same(now))
+        if (linked.kernel != (kernel ? view::engine_function<CKBEHAVIORFCT>(kernel->function) : nullptr) || !linked.same(now))
             found.push_back(linked.block);
     }
     return found;

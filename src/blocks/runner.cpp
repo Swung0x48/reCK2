@@ -152,7 +152,9 @@ int GraphRunner::execute(const Target& block) {
 bool GraphRunner::run_kernel(const Target& block, lean::KernelResult& result) {
     manager_.m_CurrentBehavior = static_cast<CKBehavior*>(block.object);
     const bool outer = std::exchange(in_kernel_, true);
-    const bool done = block.kernel && kernels_->run(*static_cast<Kernels::Linked*>(block.kernel), result);
+    const bool done = block.kernel && kernels_->ready(*static_cast<Kernels::Linked*>(block.kernel));
+    if (done)
+        static_cast<view::CKBehavior*>(static_cast<CKBehavior*>(block.object))->Run(result);
     in_kernel_ = outer;
     return done;
 }

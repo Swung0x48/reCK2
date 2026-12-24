@@ -263,13 +263,13 @@ public:
         return CKIsChildClassOf(object, link_->target_class) ? static_cast<CKBeObject*>(object) : nullptr;
     }
 
-    // What the instruction does of CKBehavior::Execute (Execute and ExecuteFunction, CKBehavior.cpp), `function` in
-    // the place of the block's own; what it does not, and why that may wait, is in block-table.md section 5. The
+    // What the instruction does of CKBehavior::Execute (Execute and ExecuteFunction, CKBehavior.cpp), its kernel in
+    // the place of the block's own function; what it does not, and why that may wait, is in block-table.md section 5. The
     // block is linked. As in CK2, a block that throws or crashes has done what it did until then and returned CKBR_OK,
     // where the compiler can catch both.
-    int Run(BlockFunction function, lean::KernelResult& to) {
+    int Run(lean::KernelResult& to) {
         CKBlockLink* const link = begin(to);
-        const auto block = engine_function<CKBEHAVIORFCT>(function);
+        const CKBEHAVIORFCT block = link->kernel;
         int result = CKBR_OK;
 #if defined(_MSC_VER)
         __try {

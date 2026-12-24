@@ -13,7 +13,8 @@
 
 #include "CKAll.h"
 
-struct CKBlockLink {
+// What a run by a kernel reads of it lies in one cache line.
+struct alignas(64) CKBlockLink {
     // What CK does after an output is written: the bytes also go here, in CKParameterOut::DataChanged's order, the
     // destinations of destinations included.
     struct Copy {
@@ -31,16 +32,17 @@ struct CKBlockLink {
         bool operator==(const Operand&) const = default;
     };
 
+    CKBEHAVIORFCT kernel = nullptr;  // what the block runs by; null: its own function
+    // Set only while its kernel runs (view.hpp, CKBehavior::Run): the outputs the block opens are bits here, output 0
+    // the lowest, not in their words.
+    std::uint64_t* opened = nullptr;
     std::uint32_t inputs = 0, outputs = 0, locals = 0;
+    CK_CLASSID target_class = 0;  // what the target must be (CKBehavior::GetTarget)
     const Operand* input = nullptr;
     const Operand* output = nullptr;
     const Operand* local = nullptr;
     const Copy* copies = nullptr;
-    Operand target;               // the target parameter's value; null as above, or no target parameter
-    CK_CLASSID target_class = 0;  // what the object must be (CKBehavior::GetTarget)
-    // Set only while its kernel runs (view.hpp, CKBehavior::Run): the outputs the block opens are bits here, output 0
-    // the lowest, not in their words.
-    std::uint64_t* opened = nullptr;
+    Operand target;  // the target parameter's value; null as above, or no target parameter
 
     // The parameter at a place; nullptr: ask the class.
     const Operand* input_at(int pos) const { return at(input, inputs, pos); }
