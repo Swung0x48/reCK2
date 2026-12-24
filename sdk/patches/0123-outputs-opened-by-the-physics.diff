@@ -1,0 +1,92 @@
+The blocks of the physics open an output when a contact begins or ends or something is hit, which is while the world is
+simulated and not in their own call. They do it through the port, so that the runner hears of it (own/runner.hpp): the
+links that start there are followed at the start of the next frame, as in CK2.
+
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsCallback.h b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsCallback.h
+--- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsCallback.h
++++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsCallback.h
+@@ -7,6 +7,10 @@
+ #include "ivu_vector.hxx"
+ 
+ class CKIpionManager;
++
++// Opens an output of a block from outside the block's own call, as listeners do while the world is simulated: through
++// the port, which tells whoever runs the scripts. CKBehavior::ActivateOutput does not.
++void OpenOutput(CKBehavior *beh, int index);
+ 
+ class PhysicsCallback
+ {
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsCallback.cpp b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsCallback.cpp
+--- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsCallback.cpp
++++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsCallback.cpp
+@@ -1,6 +1,13 @@
+ #include "PhysicsCallback.h"
+ 
++#include "CKBehaviorIO.h"
+ #include "CKIpionManager.h"
++
++void OpenOutput(CKBehavior *beh, int index)
++{
++    if (CKBehaviorIO *output = beh->GetOutput(index))
++        output->Activate(TRUE);
++}
+ 
+ class PhysicsCallbackProcessingScope
+ {
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsContact.cpp b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsContact.cpp
+--- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsContact.cpp
++++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsContact.cpp
+@@ -36,7 +36,7 @@
+             else if (delta > data->m_TimeDelayEnd)
+             {
+                 output[index].active = FALSE;
+-                beh->ActivateOutput(2 * index + 1, TRUE);
++                OpenOutput(beh, 2 * index + 1);
+                 m_Records.remove_at(i);
+                 delete record;
+             }
+@@ -52,7 +52,7 @@
+         else if (delta > data->m_TimeDelayStart)
+         {
+             output[index].active = TRUE;
+-            beh->ActivateOutput(2 * index, TRUE);
++            OpenOutput(beh, 2 * index);
+             m_Records.remove_at(i);
+             delete record;
+         }
+@@ -209,8 +209,7 @@
+         {
+             output->active = FALSE;
+             const int outputIndex = 2 * i + 1;
+-            if (outputIndex < beh->GetOutputCount())
+-                beh->ActivateOutput(outputIndex, TRUE);
++            OpenOutput(beh, outputIndex);
+         }
+     }
+ 
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/Behaviors/PhysicsCollisionDetection.cpp b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/Behaviors/PhysicsCollisionDetection.cpp
+--- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/Behaviors/PhysicsCollisionDetection.cpp
++++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/Behaviors/PhysicsCollisionDetection.cpp
+@@ -185,7 +185,7 @@
+ 
+         m_Time = m_IpionManager->GetSimulationTime();
+ 
+-        beh->ActivateOutput(0, TRUE);
++        OpenOutput(beh, 0);
+     }
+ 
+     void event_collision_object_deleted(IVP_Real_Object *obj)
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/Behaviors/PhysicsContinuousContact.cpp b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/Behaviors/PhysicsContinuousContact.cpp
+--- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/Behaviors/PhysicsContinuousContact.cpp
++++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/Behaviors/PhysicsContinuousContact.cpp
+@@ -144,8 +144,8 @@
+                     data->m_GroupOutputs[index].active = TRUE;
+                     const int outputIndex = 2 * index;
+                     CKBehavior *beh = data->GetBehavior();
+-                    if (beh && outputIndex < beh->GetOutputCount())
+-                        beh->ActivateOutput(outputIndex, TRUE);
++                    if (beh)
++                        OpenOutput(beh, outputIndex);
+                     activated = true;
+                 }
+             }

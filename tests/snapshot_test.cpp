@@ -2,6 +2,7 @@
 // first time, and a snapshot goes back to what it was taken from or not at all.
 
 #include <algorithm>
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -219,37 +220,88 @@ int main() {
                   RECK2_CHECK(t, manager.GetObjectsCount() == 3);
               });
 
-    suite.run("An address is left alone; what it leads to is kept by its row, and named without one",
+    suite.run("An address is left alone, and named", [](reck2::test::Suite& t) {
+        Scene s;
+        EngineSnapshots snapshots(*s.context);
+        auto* const p = static_cast<CKParameterLocal*>(s.context->CreateObject(CKCID_PARAMETERLOCAL));
+        p->SetGUID(CKPGUID_POINTER);
+        s.script->AddLocalParameter(p);
+        EngineSnapshot from;
+        snapshots.take(from);
+        RECK2_CHECK(t, snapshots.addresses(from).empty());  // still null
+        int first = 5, second = 6;
+        int* at = &first;
+        p->SetValue(&at, sizeof at);
+        RECK2_CHECK(t, snapshots.addresses(from) == std::vector<CKParameter*>{p});
+        snapshots.take(from);
+        at = &second;  // its block let go of the old one meanwhile
+        p->SetValue(&at, sizeof at);
+        RECK2_CHECK(t, !snapshots.put_back(from) && *static_cast<int**>(p->GetReadDataPtr()) == &second);
+    });
+
+    suite.run("What the host's code does to scripts after the first put_back is gone after the second",
               [](reck2::test::Suite& t) {
-                  using reck2::own::AddressRow;
-                  static const AddressRow rows[] = {
-                      {CKPGUID_POINTER, CKGUID(),
-                       [](CKParameter& p, std::vector<std::byte>& to) {
-                           to.push_back(static_cast<std::byte>(**static_cast<int**>(p.GetWriteDataPtr())));
-                       },
-                       [](CKParameter& p, std::span<const std::byte> from) {
-                           **static_cast<int**>(p.GetWriteDataPtr()) = static_cast<int>(from[0]);
-                           return true;
-                       }}};
-                  Scene s;
-                  EngineSnapshots plain(*s.context);
-                  EngineSnapshots kept(*s.context, rows);
-                  auto* const p = static_cast<CKParameterLocal*>(s.context->CreateObject(CKCID_PARAMETERLOCAL));
-                  p->SetGUID(CKPGUID_POINTER);
-                  s.script->AddLocalParameter(p);
-                  EngineSnapshot from;
-                  plain.take(from);
-                  RECK2_CHECK(t, plain.without_row(from).empty());  // still null
-                  int first = 5, second = 6;
-                  int* at = &first;
-                  p->SetValue(&at, sizeof at);
-                  RECK2_CHECK(t, plain.without_row(from) == std::vector<CKParameter*>{p} && kept.without_row(from).empty());
-                  kept.take(from);
-                  at = &second;  // its block let go of the old one meanwhile
-                  p->SetValue(&at, sizeof at);
-                  RECK2_CHECK(t, !kept.put_back(from) && *static_cast<int**>(p->GetReadDataPtr()) == &second);
-                  RECK2_CHECK(t, !kept.put_back_addresses(from) && second == 5);
+                  Counting s(true);
+                  s.start();
+                  s.run(4);
+                  EngineSnapshot from, now;
+                  s.snapshots.take(from);
+                  const std::string straight = s.run(6);
+                  CKBehavior* const counter = s.scripts[0].counter;
+                  const auto open = [&] { counter->GetOutput(0)->Activate(TRUE); };
+                  const auto write = [&] { s.scripts[0].text->SetValue("other", 6); };
+                  const auto ask = [&] {
+                      s.context->GetBehaviorManager()->AddObjectNextFrame(
+                          reck2::ck::context_of(*s.context).world_object(901));
+                  };
+                  for (const std::function<void()>& meddle : {std::function<void()>(open), {write}, {ask}}) {
+                      RECK2_CHECK(t, !s.snapshots.put_back(from));
+                      meddle();
+                      s.snapshots.take(now);
+                      RECK2_CHECK(t, s.snapshots.compare(from, now));
+                      RECK2_CHECK(t, !s.snapshots.put_back(from));
+                      s.snapshots.take(now);
+                      RECK2_CHECK(t, !s.snapshots.compare(from, now) && s.run(6) == straight);
+                  }
               });
+
+    // As a listener of the physics does (sdk/patches/0123): the links fire at the graph's next start, before the
+    // block itself is called again if it is on, with or without a restore in between.
+    suite.run("An output opened between two frames fires in the next one, restored or not", [](reck2::test::Suite& t) {
+        for (const bool kernels : {false, true})
+            for (const bool on : {false, true})
+                for (const bool restored : {false, true}) {
+                    Scene s(kernels);
+                    EngineSnapshots snapshots(*s.context);
+                    const auto quiet = [](const CKBehaviorContext& c) -> int {
+                        reck2::test::scenes.at(c.Context)->log += c.Behavior->GetName();
+                        c.Behavior->ActivateInput(0, FALSE);
+                        return CKBR_ACTIVATENEXTFRAME;
+                    };
+                    CKBehavior* const opened = s.block("k");
+                    CKBehavior* const other = s.block("m");
+                    CKBehavior* const next = s.block("b");
+                    CKBehavior* const never = s.block("c");
+                    other->SetFunction(quiet);
+                    opened->SetFunction(quiet);
+                    if (on)
+                        s.link(s.script->GetInput(0), opened->GetInput(0), 0);
+                    s.link(s.script->GetInput(0), other->GetInput(0), 0);
+                    s.link(opened->GetOutput(0), next->GetInput(0), 0);
+                    s.link(other->GetOutput(0), never->GetInput(0), 0);
+                    s.start();
+                    s.frame();
+                    const std::string before = s.frame();
+                    opened->GetOutput(0)->Activate(TRUE);
+                    if (restored) {
+                        EngineSnapshot now;
+                        snapshots.take(now);
+                        RECK2_CHECK(t, !snapshots.put_back(now));
+                    }
+                    const std::string first = s.frame();
+                    RECK2_CHECK(t, first == "b" + before && s.frame() == before);
+                }
+    });
 
     return suite.finish();
 }

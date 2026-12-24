@@ -33,10 +33,11 @@ public:
     // reads it again later. Not told: ActivateInput, a block's own outputs in its call, a link's SetActivationDelay.
     // Those words have one home, the record, and a runner looks there: at a graph's inputs when it starts, at a block's
     // outputs after its call, at a countdown when its link fires or waits. Told by CKBehavior::Execute: a block that
-    // somebody else than its graph runs. Not told: CKBehavior::ActivateOutput on a block that is not running. It is
-    // missed until that block's next call, or until the runner reads the whole graph again for any other reason, so
-    // when it fires depends on what else happens. Nearly every block calls that member, so nothing is asked in it;
-    // CKBehaviorIO::Activate says it. An empty handle: the state of all behaviours is about to be written, by a snapshot
+    // somebody else than its graph runs. Not told: CKBehavior::ActivateOutput from outside the block's own call, be the
+    // block on or off. Its links then fire at that block's next call, or when the runner reads the whole graph again for
+    // any other reason (a snapshot put back is one), not at the graph's next start as they should. Nearly every block
+    // calls that member, so nothing is asked in it; CKBehaviorIO::Activate says it, and who opens an output from outside
+    // uses that (the physics: sdk/patches/0123). An empty handle: the state of all behaviours is about to be written, by a snapshot
     // put back (engine_snapshot.hpp), between two frames; everything lies where it lay.
     virtual void touched(program::BehaviorId behavior) = 0;
 

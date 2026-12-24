@@ -65,7 +65,7 @@ bool check_snapshots(CKContext& context, std::ostream& out) {
     good = !say(snapshots.compare(first, now)) && good;
     out << "  addresses that are set, by type and block:\n";
     std::map<std::string, int> kinds;
-    for (CKParameter* const p : snapshots.without_row(first)) {
+    for (CKParameter* const p : snapshots.addresses(first)) {
         CKObject* const owner = p->GetOwner();
         const bool block = owner && owner->GetClassID() == CKCID_BEHAVIOR;
         const char* const name = block ? static_cast<CKBehavior*>(owner)->GetPrototypeName() : nullptr;
