@@ -8,6 +8,7 @@
 // what the game loads into its level before the script is there, named from ROOT.
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
