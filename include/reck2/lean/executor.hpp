@@ -161,7 +161,7 @@ struct Instance {
     };
     Since since = Since::Ran;
 
-    std::unique_ptr<NativeCode> native;  // none: the bodies run it
+    std::unique_ptr<NativeCode> native{};  // none: the bodies run it
     // Every graph stands where a body, and so native code, can start, and nobody has written since; a message takes it
     // back (Executor::forget).
     bool at_rest = false;

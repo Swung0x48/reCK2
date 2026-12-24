@@ -54,7 +54,6 @@ private:
     void read_masks();
     void write_masks() const;
 
-    CKBehavior& current() const;
     [[noreturn]] void trap(const char* what) const;
 
     Printed& all_;
