@@ -10,6 +10,14 @@ add_library(reck2_block_link STATIC ${CMAKE_CURRENT_LIST_DIR}/link.cpp ${CMAKE_C
 target_include_directories(reck2_block_link PUBLIC ${CMAKE_CURRENT_LIST_DIR}/../../include)
 target_link_libraries(reck2_block_link PUBLIC CK2Static VxMathStatic)
 
+# The engine's library of a building-block module, from the name of the module's directory.
+function(reck2_module_library var module)
+    if(module STREQUAL "Materials-Textures")
+        set(module Materials)
+    endif()
+    set(${var} ${module}Static PARENT_SCOPE)
+endfunction()
+
 # reck2_add_block_kernels(ROOT SOURCES_FILE [IN_TABLE]): the sources, one
 # "<module directory>/<path>" a line, below the building blocks' root ("A + B": see below); IN_TABLE: only those the
 # block table names as a kernel. Makes the target reck2_block_kernels, whose one function is
@@ -111,10 +119,7 @@ function(reck2_add_block_kernels root sources_file)
     # computes as the block does.
     list(REMOVE_DUPLICATES modules)
     foreach(module IN LISTS modules)
-        set(library ${module}Static)
-        if(module STREQUAL "Materials-Textures")
-            set(library MaterialsStatic)
-        endif()
+        reck2_module_library(library ${module})
         string(MAKE_C_IDENTIFIER ${module} id)
         add_library(reck2_kernels_${id} OBJECT ${units_${module}})
         target_include_directories(reck2_kernels_${id} PRIVATE
@@ -198,6 +203,7 @@ endfunction()
 function(reck2_add_native_code target lookup prologue root)
     set(folder ${CMAKE_CURRENT_BINARY_DIR}/${target})
     reck2_operation_sources(${root}/../Managers/ParameterOperations/ParameterOperationFunctions.cpp ${folder}/operations)
+    set(libraries ParameterOperationsStatic)
     set(units)
     set(declared)
     set(listed)
@@ -212,6 +218,8 @@ function(reck2_add_native_code target lookup prologue root)
         foreach(source IN LISTS sources)
             string(REGEX REPLACE "^#include \"(.*)\"" "\\1" source ${source})
             string(REGEX REPLACE "/.*" "" module ${source})
+            reck2_module_library(library ${module})
+            list(APPEND libraries ${library})
             list(APPEND folders ${root}/${module})
             get_filename_component(beside ${root}/${source} DIRECTORY)
             file(STRINGS ${root}/${source} lines REGEX "^[ \t]*#[ \t]*include")
@@ -245,8 +253,12 @@ const Module @target@_@name@ = ::@target@::script_@name@::module;
         string(APPEND declared "extern const Module ${target}_${name};\n")
         string(APPEND listed "&${target}_${name}, ")
     endforeach()
+    list(REMOVE_DUPLICATES libraries)
     file(CONFIGURE OUTPUT ${folder}/lookup.cpp @ONLY CONTENT
 "// Generated (src/blocks/CMakeLists.txt): the printed scripts of this build.
+#ifdef RECK2_MODULES_DIFFER
+#error \"the engine compiles these modules with different options, so one unit cannot hold sites of them all: @libraries@\"
+#endif
 #include <algorithm>
 #include \"reck2/lean/native.hpp\"
 namespace reck2::lean::native {
@@ -260,13 +272,24 @@ namespace reck2::lean::native {
 }
 }
 ")
-    # The modules whose blocks have a site differ in their options only by the x87 definitions, which this one has.
-    set(module TT_Gravity_RTStatic)
     add_library(${target} OBJECT ${folder}/lookup.cpp ${units})
-    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../include ${folder} ${root}
-        $<TARGET_PROPERTY:${module},INCLUDE_DIRECTORIES>)
-    target_compile_definitions(${target} PRIVATE $<TARGET_PROPERTY:${module},COMPILE_DEFINITIONS>)
-    target_compile_options(${target} PRIVATE $<TARGET_PROPERTY:${module},COMPILE_OPTIONS> $<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
+    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../include ${folder} ${root})
+    # A script is one unit and holds sites of several modules, so the sites are compiled as their blocks are only if the
+    # modules are all compiled alike; else lookup.cpp stops the build. Two differences do not count: the x87 definitions,
+    # which only sources that use them read, and the encoding of the sources (the operations are plain ASCII).
+    set(first)
+    foreach(library IN LISTS libraries)
+        set(definitions $<TARGET_PROPERTY:${library},COMPILE_DEFINITIONS>)
+        set(options $<FILTER:$<TARGET_PROPERTY:${library},COMPILE_OPTIONS>,EXCLUDE,^/utf-8$>)
+        set(compared "$<FILTER:${definitions},EXCLUDE,X87> ${options}")
+        if(NOT first)
+            set(first "${compared}")
+        endif()
+        target_include_directories(${target} PRIVATE $<TARGET_PROPERTY:${library},INCLUDE_DIRECTORIES>)
+        target_compile_definitions(${target} PRIVATE ${definitions} "$<$<NOT:$<STREQUAL:${first},${compared}>>:RECK2_MODULES_DIFFER>")
+        target_compile_options(${target} PRIVATE ${options})
+    endforeach()
+    target_compile_options(${target} PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
     target_compile_features(${target} PRIVATE cxx_std_20)
     target_link_libraries(${target} PRIVATE reck2_block_link)
 endfunction()
