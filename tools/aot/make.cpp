@@ -1,7 +1,5 @@
 #include "make.hpp"
 
-#include <algorithm>
-#include <cctype>
 #include <cstdlib>
 #include <format>
 #include <fstream>
@@ -35,9 +33,8 @@ bool compile(const std::string& compiler, const lean::ModuleFiles& files) {
 
 }  // namespace
 
-lean::ModuleNeed need_of(const Instance& script, const blocks::Sites& sites, const std::string& host, std::string name) {
-    std::ranges::replace_if(name, [](unsigned char c) { return !std::isalnum(c); }, '_');
-    return {blocks::engine_name(), blocks::module_options(), host, name, key_of(*script.compiled, sites.placement)};
+lean::ModuleNeed need_of(const Instance& script, const blocks::Sites& sites, const std::string& host, const std::string& name) {
+    return {blocks::engine_name(), blocks::module_options(), host, lean::module_name(name), key_of(*script.compiled, sites.placement)};
 }
 
 lean::ModuleFiles make_module(const fs::path& out, const lean::ModuleNeed& need, const Instance& script, const blocks::Sites& sites,

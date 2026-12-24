@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <format>
 #include <fstream>
-#include <iterator>
+#include <functional>
+#include <sstream>
 #include <string_view>
+#include <system_error>
 
 #include "reck2/codec/binary.hpp"
 
@@ -49,6 +51,16 @@ native::Entry* entry(void* binary) {
 #endif
 }
 
+// Not string(), which throws for a character that the system's code page does not have.
+std::string utf8(const fs::path& path) {
+    try {
+        const std::u8string text = path.u8string();
+        return {text.begin(), text.end()};
+    } catch (const std::system_error&) {
+        return "a file whose name is no Unicode";
+    }
+}
+
 // The line of `wanted` in which `found` is another text, with what each has from there on.
 std::string difference(std::string_view found, std::string_view wanted) {
     const std::size_t at = static_cast<std::size_t>(std::ranges::mismatch(found, wanted).in1 - found.begin());
@@ -80,6 +92,12 @@ LoadedModule take(const fs::path& file, const ModuleNeed& need, const void* engi
 
 }  // namespace
 
+std::string module_name(std::string script) {
+    const auto stays = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'); };
+    std::ranges::replace_if(script, std::not_fn(stays), '_');
+    return script;
+}
+
 std::string manifest(const ModuleNeed& need) {
     std::string text = std::format("{}\nengine {}\noptions {}\nhost {}\nscript {}\nkey", Format, need.engine, need.options, need.host, need.script);
     for (const std::uint32_t word : need.key)
@@ -89,7 +107,10 @@ std::string manifest(const ModuleNeed& need) {
 
 ModuleFiles module_files(const fs::path& root, const ModuleNeed& need) {
     const std::string text = manifest(need);
-    const std::uint64_t hash = codec::hash(std::vector<std::uint32_t>(text.begin(), text.end()));
+    std::vector<std::uint32_t> bytes;
+    for (const char c : text)
+        bytes.push_back(static_cast<unsigned char>(c));
+    const std::uint64_t hash = codec::hash(bytes);
     const std::string name = std::format("{}-{:08x}", need.script, static_cast<std::uint32_t>(hash));
     const fs::path folder = root / need.engine / need.host;
     return {folder / (name + ".cpp"), folder / (name + Extension), folder / (name + ".manifest")};
@@ -99,18 +120,21 @@ LoadedModule load_module(const fs::path& root, const ModuleNeed& need, const voi
     const std::string wanted = manifest(need);
     const fs::path name = need.script + "-";
     std::string refused;
-    std::error_code no_folder;
-    for (const fs::directory_entry& file : fs::directory_iterator(fs::absolute(root) / need.engine / need.host, no_folder)) {
-        const fs::path& path = file.path();
+    // Nothing here throws for what lies in the folder: a manifest that cannot be read is an empty text, which is refused.
+    std::error_code error;
+    const fs::path folder = fs::absolute(root, error) / need.engine / need.host;
+    for (fs::directory_iterator file(folder, error); file != fs::directory_iterator(); file.increment(error)) {
+        const fs::path& path = file->path();
         if (path.extension() != ".manifest" || !path.filename().native().starts_with(name.native()))
             continue;
-        std::ifstream in(path, std::ios::binary);
-        const std::string found{std::istreambuf_iterator<char>(in), {}};
+        std::ostringstream text;
+        text << std::ifstream(path, std::ios::binary).rdbuf();
+        const std::string found = text.str();
         const fs::path binary = fs::path(path).replace_extension(Extension);
         LoadedModule loaded = found == wanted ? take(binary, need, engine) : LoadedModule{nullptr, difference(found, wanted)};
         if (loaded.module)
             return loaded;
-        refused += std::format("{} is not used: {}\n", binary.string(), loaded.refused);
+        refused += std::format("{} is not used: {}\n", utf8(binary), loaded.refused);
     }
     return {nullptr, refused};
 }

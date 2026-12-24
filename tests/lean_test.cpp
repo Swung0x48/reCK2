@@ -1953,6 +1953,17 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, shelf.load().module && shelf.load().refused.empty());
                   RECK2_CHECK(t, !other.load().module && other.load().refused.find("another key") != std::string::npos);
 
+                  // What is no module of ours, under names that look like one, is refused and stops nothing.
+                  const fs::path folder = shelf.files.manifest.parent_path();
+                  fs::create_directory(folder / "graph-folder.manifest");
+                  std::ofstream(folder / fs::path(u"graph-\u0e01\u05d0.manifest")) << "stale";
+                  RECK2_CHECK(t, shelf.load().module);
+                  fs::remove(shelf.files.manifest);
+                  const std::string refused = shelf.load().refused;
+                  RECK2_CHECK(t, refused.find("graph-folder") != std::string::npos);
+                  RECK2_CHECK(t, refused.find("graph-\xe0\xb8\x81\xd7\x90") != std::string::npos);
+                  shelf.write(right);
+
                   other.need.host = "nobody";
                   RECK2_CHECK(t, !other.load().module && other.load().refused.empty());
               });

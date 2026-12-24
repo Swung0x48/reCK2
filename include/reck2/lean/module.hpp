@@ -23,9 +23,12 @@ struct ModuleNeed {
     std::string engine;   // what its block sources, headers and table are (blocks::engine_name); a folder's name
     std::string options;  // what they are compiled with, floating point above all (blocks::module_options); one line
     std::string host;     // whose layout, and which tier; a folder's name
-    std::string script;   // an identifier (print_cpp)
+    std::string script;   // module_name of the script's name
     std::vector<std::uint32_t> key;  // key_of
 };
+
+// The script's name as its files and its printed code have it: every byte but ASCII letters and digits is a '_'.
+std::string module_name(std::string script);
 
 std::string manifest(const ModuleNeed& need);
 
@@ -37,11 +40,11 @@ ModuleFiles module_files(const std::filesystem::path& root, const ModuleNeed& ne
 
 struct LoadedModule {
     std::shared_ptr<const native::Module> module;  // null: none; holds the binary
-    std::string refused;                           // else a line for each module of that name: why it was not taken
+    std::string refused;                           // else a line for each module of that name: its path in UTF-8, why it was not taken
 };
 // The module among those of the script's name in its folder whose manifest is the wanted one. To be asked once for a
-// structure, when it is loaded, and what it refuses said then. `engine`: what the module's entry is given
-// (blocks::EngineTable).
+// structure, when it is loaded, and what it refuses said then. What else lies in the folder under such a name is refused
+// too, and never a reason to throw. `engine`: what the module's entry is given (blocks::EngineTable).
 LoadedModule load_module(const std::filesystem::path& root, const ModuleNeed& need, const void* engine);
 
 }  // namespace reck2::lean

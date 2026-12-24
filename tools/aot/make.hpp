@@ -13,8 +13,8 @@ namespace reck2::aot {
 
 using Instance = lean::Instance<own::OwnHost>;
 
-// What a module of `script` has to be for the engine that is running. `name`: any; the module's is made of it.
-lean::ModuleNeed need_of(const Instance& script, const blocks::Sites& sites, const std::string& host, std::string name);
+// What a module of `script` has to be for the engine that is running. `name`: the script's.
+lean::ModuleNeed need_of(const Instance& script, const blocks::Sites& sites, const std::string& host, const std::string& name);
 
 // Prints the script, compiles it with `compiler` and the arguments of this build's kit (reck2_module_kit), writes source,
 // binary and manifest into the folder of modules `out` and loads the module once, as an engine does. The compiler's own
