@@ -25,9 +25,11 @@ struct ByHand {
     static inline std::uint32_t graph = 0, output = 0;  // where its state and the block's output lie
     static inline std::uint32_t behavior = 0;            // the block's number
     static inline std::uint64_t bit = 0;                 // as a child
+    static inline void* const* ref = nullptr;            // Frame::ref of the last run
     static bool run(const reck2::lean::native::Frame& f) {
         namespace native = reck2::lean::native;
         native::at<native::Header>(f.s, native::HeaderAt).at = behavior;
+        ref = f.ref;
         const bool again = f.host->call(behavior);
         native::at<std::uint32_t>(f.s, output) = 0;
         native::at<native::Graph>(f.s, graph).active = again ? bit : 0;
@@ -224,6 +226,14 @@ int main() {
                   a->Activate(TRUE, FALSE);
                   RECK2_CHECK(t, s.frame() == "a" && ran(Way::Native) == 3);
 
+                  // A value lies elsewhere and is as large as before.
+                  const void* const before = ByHand::ref[0];
+                  RECK2_CHECK(t, before == condition->GetReadDataPtr());
+                  reck2::own::Engine& engine = reck2::own::Access::engine(a->GetCKContext());
+                  engine.scripts.nodes.settle(reck2::own::Access::id(condition), reck2::own::ValueKind::Sized);
+                  RECK2_CHECK(t, s.frame() == "a" && ran(Way::Native) == 4 && asked == 1);
+                  RECK2_CHECK(t, ByHand::ref[0] != before && ByHand::ref[0] == condition->GetReadDataPtr());
+
                   // Out of another script's block.
                   const auto by_outer = [](const CKBehaviorContext& c) -> int {
                       reck2::test::scenes.at(c.Context)->script->Execute(20.0f);
@@ -237,22 +247,22 @@ int main() {
                   outer->Activate(TRUE, FALSE);
                   calls->Activate(TRUE, FALSE);
                   outer->Execute(20.0f);
-                  RECK2_CHECK(t, s.log == "a" && ran(Way::Nested) == 1 && ran(Way::Native) == 3);
+                  RECK2_CHECK(t, s.log == "a" && ran(Way::Nested) == 1 && ran(Way::Native) == 4);
                   outer->Activate(FALSE, FALSE);
-                  RECK2_CHECK(t, s.frame() == "a" && ran(Way::Native) == 4);
+                  RECK2_CHECK(t, s.frame() == "a" && ran(Way::Native) == 5);
 
                   // A value of another size: the code named the old one.
                   const CKWORD half = TRUE;
                   condition->SetValue(&half, sizeof half);
                   s.script->Execute(20.0f);
                   RECK2_CHECK(t, ran(Way::TakenOut) == 1);
-                  RECK2_CHECK(t, s.frame() == "a" && asked == 2 && size == sizeof half && ran(Way::Native) == 5);
+                  RECK2_CHECK(t, s.frame() == "a" && asked == 2 && size == sizeof half && ran(Way::Native) == 6);
 
                   // An edit makes another instance.
                   s.context->DestroyObject(choice);
                   s.script->Execute(20.0f);
                   RECK2_CHECK(t, ran(Way::NotPacked) == 1);
-                  RECK2_CHECK(t, s.frame() == "a" && asked == 3 && size == 0 && ran(Way::Native) == 6);
+                  RECK2_CHECK(t, s.frame() == "a" && asked == 3 && size == 0 && ran(Way::Native) == 7);
 
                   // What no body starts from: an output that is on, and is taken in that frame.
                   a->GetOutput(0)->Activate(TRUE);
