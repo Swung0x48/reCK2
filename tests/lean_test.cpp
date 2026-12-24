@@ -26,6 +26,8 @@
 #include "reck2/interp/manager.hpp"
 #include "reck2/lean/cache.hpp"
 #include "reck2/lean/code.hpp"
+#include "reck2/lean/in_layout.hpp"
+#include "reck2/lean/native_steps.hpp"
 #include "reck2/lean/print_cpp.hpp"
 #include "reck2/lean/signature.hpp"
 #include "reck2/lean/source.hpp"
@@ -44,6 +46,8 @@ using namespace reck2::program;
 using namespace reck2::interp;
 using reck2::lean::Counts;
 using reck2::state::Store;
+
+const reck2::lean::native::Module& printed_graph();  // printed_graph.cpp
 
 namespace {
 
@@ -298,7 +302,27 @@ struct Places final : reck2::lean::Placement {
     const reck2::lean::SiteShape* site(std::uint32_t) const override { return &shape; }
 };
 
-// A script printed: A, then a child graph with B, whose second output is a link with a delay to C.
+// A script to print: A, then a child graph with B, whose second output is a link with a delay to C.
+void script_to_print(World& w) {
+    const BehaviorId a = w.block(w.script, "A", 0, 1, poll);
+    const BehaviorId sub = w.graph(w.script, "Sub");
+    // Its second output every other time, and then it runs on by itself.
+    const BehaviorId b = w.block(sub, "B", 0, 2, [&w](BlockContext& c) {
+        const std::int32_t more = ++w.runs % 2;
+        c.activate_input(0, false);
+        c.activate_output(0);
+        if (more)
+            c.activate_output(1);
+        return more ? block_result::ActivateNextFrame : block_result::Ok;
+    });
+    const BehaviorId c = w.block(sub, "C", 1, 1, pass);
+    w.link(w.script, w.in(w.script), w.in(a));
+    w.link(w.script, w.out(a), w.in(sub));
+    w.link(sub, w.in(sub), w.in(b));
+    w.link(sub, w.out(b), w.out(sub), 2);
+    w.link(sub, w.m.behavior(b)->outputs[1], w.in(c), 1);
+}
+
 struct Printed {
     reck2::lean::Compiled script;
     Places places;
@@ -306,15 +330,7 @@ struct Printed {
     // `site`: B is a Binary Switch, and its shape has a value of each kind of place.
     explicit Printed(bool site) {
         World w;
-        const BehaviorId a = w.block(w.script, "A", 0, 1, pass);
-        const BehaviorId sub = w.graph(w.script, "Sub");
-        const BehaviorId b = w.block(sub, "B", 0, 2, pass);
-        const BehaviorId c = w.block(sub, "C", 1, 1, pass);
-        w.link(w.script, w.in(w.script), w.in(a));
-        w.link(w.script, w.out(a), w.in(sub));
-        w.link(sub, w.in(sub), w.in(b));
-        w.link(sub, w.out(b), w.out(sub), 2);
-        w.link(sub, w.m.behavior(b)->outputs[1], w.in(c), 1);
+        script_to_print(w);
         reck2::lean::Source from = source(w);
         if (site) {
             const auto kind = std::ranges::find(reck2::lean::block_table(), std::string_view("Binary Switch"), &reck2::lean::BlockRow::name);
@@ -330,6 +346,75 @@ struct Printed {
         script = {from, reck2::lean::compile(from)};
     }
     std::string text(const std::string& name) const { return print_cpp(name, script, places); }
+};
+
+// Runs that printed code on the script's own block, in a world whose driver has packed it.
+class PrintedRun final : public reck2::lean::native::Host {
+public:
+    explicit PrintedRun(World& w) : w_(w) {
+        w.lean->prepare();
+        in_ = w.lean->instance(w.script);
+        block_ = w.store.nodes().find(w.script)->memory;
+        for_graphs([this](std::uint32_t p, reck2::lean::native::Graph& g) {
+            for (const std::uint32_t io : body(p).inputs)
+                g.input |= *port(io) != 0;
+        });
+    }
+
+    void frame() {
+        w_.interp.begin_frame();
+        const bool on = printed_graph().run({block_.get(), nullptr, nullptr, nullptr, this, w_.interp.max_iterations()});
+        write(0, on);
+    }
+
+private:
+    const reck2::lean::Compiled& script() const { return *in_->compiled; }
+    const reck2::lean::Body& body(std::uint32_t p) const { return script().code.bodies[p]; }
+    std::uint32_t* port(std::uint32_t io) const {
+        return reinterpret_cast<std::uint32_t*>(block_.get() + script().code.layout.port(script().source, io));
+    }
+    template <typename F>
+    void for_graphs(F f) {
+        for (std::uint32_t p = 0; p < script().code.bodies.size(); ++p)
+            f(p, reck2::lean::native::at<reck2::lean::native::Graph>(block_.get(), script().code.layout.graphs[p]));
+    }
+    void write(std::uint32_t behavior, bool active) const {
+        std::uint32_t& flags = in_->records.behaviors[behavior]->record->flags;
+        flags = active ? flags | bf::Active : flags & ~bf::Active;
+    }
+
+    std::uint64_t kernel(std::uint32_t, bool&) override { return 0; }  // no block here has one
+    bool call(std::uint32_t behavior) override {
+        write_graphs();
+        const reck2::state::BehaviorRecord* const b = w_.store.behavior(in_->records.behaviors[behavior]->id);
+        w_.interp.execute_block(*const_cast<reck2::state::BehaviorRecord*>(b), *w_.interp.function_of(*b));
+        return (b->flags() & bf::Active) != 0;
+    }
+    bool left(std::uint32_t, std::uint32_t, std::uint64_t) override { return false; }
+    void never_ends(std::uint32_t) override {}
+
+public:
+    // The masks of the graphs as the records have it.
+    void write_graphs() {
+        for_graphs([this](std::uint32_t p, const reck2::lean::native::Graph& g) {
+            for (std::size_t i = 0; i < body(p).children.size(); ++i)
+                write(body(p).children[i].behavior, g.active >> i & 1);
+            for (std::size_t i = 0; i < body(p).delays.size(); ++i) {
+                const std::uint32_t link = body(p).delays[i].link;
+                reck2::own::Countdown& down = *in_->records.links[link]->down;
+                down.waiting = g.delayed >> i & 1;
+                // It does not write the countdown of a link that waits one turn, which is over in the same Execute; the
+                // others leave 0. Either way the next turn is one.
+                if (script().source.links[link].delay == 1 && !down.waiting)
+                    down.left = 0;
+            }
+        });
+    }
+
+private:
+    World& w_;
+    const reck2::lean::Instance<reck2::own::OwnHost>* in_ = nullptr;
+    reck2::own::Block block_;
 };
 
 // The text is that of the file, but for the key, whose first word is the printer's own version. What it is instead is
@@ -1698,9 +1783,36 @@ int main() {
     suite.run("printed code: a graph with a child graph, two links with a delay and no site is this text, twice",
               [](reck2::test::Suite& t) {
                   const Printed toy(false);
-                  const std::string text = toy.text("graph");
+                  const std::string text = print_cpp("graph", toy.script, reck2::lean::InLayout(toy.script));
                   as_expected(t, text, "printed_graph.cpp");
-                  RECK2_CHECK(t, text == toy.text("graph"));
+                  RECK2_CHECK(t, text == print_cpp("graph", toy.script, reck2::lean::InLayout(toy.script)));
+              });
+
+    suite.run("generic code, bodies and printed code run one script on its block and leave the same in it",
+              [](reck2::test::Suite& t) {
+                  World reference;
+                  World generic;
+                  World body;
+                  World printed;
+                  for (World* w : {&reference, &generic, &body, &printed})
+                      script_to_print(*w);
+                  generic.lean.emplace(generic.m, generic.interp, generic.cache, reck2::lean::Options{.generic_only = true});
+                  body.lean.emplace(body.m, body.interp, body.cache);
+                  printed.lean.emplace(printed.m, printed.interp, printed.cache);
+                  for (World* w : {&reference, &generic, &body, &printed})
+                      w->start();
+                  PrintedRun run(printed);
+                  for (int f = 0; f < 12; ++f) {
+                      reference.frame(f);
+                      generic.frame(f);
+                      body.frame(f);
+                      run.frame();
+                      run.write_graphs();
+                      for (const World* w : {&generic, &body, &printed})
+                          RECK2_CHECK(t, same_results(reference, *w) && w->log == reference.log);
+                  }
+                  RECK2_CHECK(t, generic.lean->generic().executes() > 0 && body.lean->generic().executes() == 0 &&
+                                     printed.lean->executes() == 0);
               });
 
     suite.run("printed code: with a site for the one block whose row has one (tests/CMakeLists.txt compiles it); the key holds the layout",
