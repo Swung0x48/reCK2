@@ -30,6 +30,8 @@ using State = std::byte*;     // Frame::s
 using Refs = void* const*;    // Frame::ref
 using InBlock = std::uint32_t;    // an offset of the script's block
 using ByAddress = std::uint32_t;  // a number in Frame::ref
+// The size a site gives for an input that has no source, and so no value; 0 is that of one only CK can answer for.
+inline constexpr int NoSource = -1;
 RECK2_INLINE bool take(std::uint32_t& port) {
     if (port == 0)
         return false;

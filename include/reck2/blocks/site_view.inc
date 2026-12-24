@@ -36,6 +36,8 @@ public:
         : block(b), i(number), data(at) {}
     RECK2_INLINE CKGUID GetGUID() const { return in_type(i); }
     RECK2_INLINE CKParameter* GetRealSource() {
+        if (in_size(i) == NoSource)
+            return nullptr;
         ::CKParameter* const own = in_size(i) != 0 ? nullptr : real()->GetRealSource();
         source = CKParameter(own, data);
         return in_size(i) != 0 || own ? &source : nullptr;
@@ -43,6 +45,8 @@ public:
     RECK2_INLINE void* GetReadDataPtr() { return in_size(i) != 0 ? data : real()->GetReadDataPtr(); }
     template <typename T>
     RECK2_INLINE CKERROR GetValue(T* to) {
+        if (in_size(i) == NoSource)
+            return CKERR_NOTINITIALIZED;
         if (in_size(i) != sizeof(T))
             return real()->GetValue(to);
         std::memcpy(static_cast<void*>(to), data, sizeof(T));
@@ -161,12 +165,16 @@ public:
     RECK2_INLINE int GetInputParameterCount() const { return Inputs; }
     template <typename T>
     RECK2_INLINE CKERROR GetInputParameterValue(int i, T* to) {
+        if (in_size(i) == NoSource)
+            return CKERR_NOTINITIALIZED;
         if (in_size(i) != sizeof(T))
             return block->GetInputParameterValue(i, to);
         std::memcpy(static_cast<void*>(to), in_at(s, ref, i), sizeof(T));
         return CK_OK;
     }
     RECK2_INLINE CKObject* GetInputParameterObject(int i) {
+        if (in_size(i) == NoSource)
+            return nullptr;
         if (in_size(i) != sizeof(CK_ID))
             return block->GetInputParameterObject(i);
         CK_ID id;

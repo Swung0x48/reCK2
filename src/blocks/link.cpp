@@ -6,6 +6,7 @@
 void CK_ParameterCopier_Memcpy(CKParameter* dest, CKParameter* src);
 void CK_ParameterCopier_Dword(CKParameter* dest, CKParameter* src);
 void CK_ParameterCopier_SetValue(CKParameter* dest, CKParameter* src);
+void CK_ParameterCopier_Nope(CKParameter* dest, CKParameter* src);
 
 namespace reck2::blocks {
 
@@ -21,19 +22,19 @@ CK_PARAMETERCOPYFUNCTION copier_of(CKParameter* p) {
     const CKParameterTypeDesc* const type = type_of(p);
     return type ? type->CopyFunction : nullptr;
 }
-// What a type gets that is registered without a copy function (a key): SetValue, which gives the destination the
-// source's size. Between values of the type's own size it is a plain copy.
-bool set_value_of_one_size(CKParameter* p) {
+bool has_size_of_type(CKParameter* p) {
     const CKParameterTypeDesc* const type = type_of(p);
-    return type && type->CopyFunction == CK_ParameterCopier_SetValue && !(type->dwFlags & CKPARAMETERTYPE_VARIABLESIZE) &&
-           type->DefaultSize > 0 && p->GetDataSize() == type->DefaultSize;
+    return type && !(type->dwFlags & CKPARAMETERTYPE_VARIABLESIZE) && type->DefaultSize > 0 && p->GetDataSize() == type->DefaultSize;
 }
 
 }  // namespace
 
+// SetValue is what a type gets that is registered without a copy function (a key): it gives the destination the source's
+// size, so between values of the type's own size it is a plain copy. Nope is a pointer's: nothing is copied into one.
 bool fixed_size(CKParameter* p) {
     const CK_PARAMETERCOPYFUNCTION copy = copier_of(p);
-    return copy == CK_ParameterCopier_Dword || copy == CK_ParameterCopier_Memcpy || set_value_of_one_size(p);
+    return copy == CK_ParameterCopier_Dword || copy == CK_ParameterCopier_Memcpy ||
+           ((copy == CK_ParameterCopier_SetValue || copy == CK_ParameterCopier_Nope) && has_size_of_type(p));
 }
 
 namespace {
@@ -82,11 +83,15 @@ bool add_copies(CKParameterOut* out, std::vector<Copy>& copies, Objects& objects
         if ((CKIsChildClassOf(to, CKCID_PARAMETERLOCAL) && static_cast<CKParameterLocal*>(to)->IsMyselfParameter()) ||
             !to->IsCompatibleWith(out))
             continue;
-        const Operand value = value_of(to);
-        const std::uint32_t bytes = copier_of(to) == CK_ParameterCopier_Dword ? sizeof(CKDWORD) : value.size;
-        const std::uint32_t given = static_cast<std::uint32_t>(out->GetDataSize());
-        all = all && fixed_size(to) && value.data && bytes <= value.size && bytes <= given && (bytes == given || !set_value_of_one_size(to));
-        copies.push_back({value.data, bytes});
+        const CK_PARAMETERCOPYFUNCTION copy = copier_of(to);
+        if (copy != CK_ParameterCopier_Nope) {
+            const Operand value = value_of(to);
+            const std::uint32_t bytes = copy == CK_ParameterCopier_Dword ? sizeof(CKDWORD) : value.size;
+            const std::uint32_t given = static_cast<std::uint32_t>(out->GetDataSize());
+            all = all && fixed_size(to) && value.data && bytes <= value.size && bytes <= given &&
+                  (bytes == given || copy != CK_ParameterCopier_SetValue);
+            copies.push_back({value.data, bytes});
+        }
         if (CKIsChildClassOf(to, CKCID_PARAMETEROUT) && !add_copies(static_cast<CKParameterOut*>(to), copies, objects))
             all = false;
     }

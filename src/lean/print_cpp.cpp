@@ -20,7 +20,7 @@ namespace {
 using Where = Place::Where;
 
 bool has_place(const Place& p) {
-    return p.where != Where::None;
+    return p.where == Where::State || p.where == Where::Ref;
 }
 
 const BlockRow* row_of(const Source::Function& f) {
@@ -305,7 +305,7 @@ private:
                        return has_place(o.place) ? std::format("return {};", address(called(i), o.place)) : "return nullptr;";
                    });
             choice(std::format("constexpr int {}_size(int i)", what).c_str(), list, "return 0;", [&](const Operand& o, std::size_t i) {
-                return has_place(o.place) ? std::format("return {}_size;", called(i)) : "return 0;";
+                return has_place(o.place) ? std::format("return {}_size;", called(i)) : o.place.where == Where::NoSource ? "return NoSource;" : "return 0;";
             });
         };
         const auto types = [&](const char* what, const std::vector<Operand>& list) {

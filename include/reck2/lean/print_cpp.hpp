@@ -20,9 +20,10 @@ namespace reck2::lean {
 // Where a value is.
 struct Place {
     enum class Where : std::uint32_t {
-        None,   // only the block's own interface has it
-        State,  // at an offset of the script's block
-        Ref,    // at the address with this number in Frame::ref
+        None,      // only the block's own interface has it
+        State,     // at an offset of the script's block
+        Ref,       // at the address with this number in Frame::ref
+        NoSource,  // nowhere: an input that has no source, and stays without until the wiring changes
     };
     Where where = Where::None;
     std::uint32_t at = 0;
