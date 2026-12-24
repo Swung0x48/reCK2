@@ -157,11 +157,12 @@ void Executor<Host>::generic_ends(Instance<Host>& in, Linked& linked) {
 }
 
 template <typename Host>
-void Executor<Host>::settle(const Instance<Host>& in, Linked& linked) {
-    if (!KeepsMarks<Host> || linked.rest.marks != Rest::Marks::Owed)
-        return;
-    mark(in, linked, true);
-    linked.rest.marks = Rest::Marks::Written;
+void Executor<Host>::settle([[maybe_unused]] const Instance<Host>& in, [[maybe_unused]] Linked& linked) {
+    if constexpr (KeepsMarks<Host>)
+        if (linked.rest.marks == Rest::Marks::Owed) {
+            mark(in, linked, true);
+            linked.rest.marks = Rest::Marks::Written;
+        }
 }
 
 template <typename Host>
