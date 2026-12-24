@@ -7,7 +7,9 @@ set(CK_LOAD ${CMAKE_CURRENT_LIST_DIR})
 # The managers without a device, the rasterizer that is not there and the random numbers are the headless host's own.
 add_executable(ck_load ${CK_LOAD}/main.cpp ${CK_LOAD}/dump.cpp ${CK_LOAD}/old_shapes.cpp
     ${HOST}/null_managers.cpp ${HOST}/rasterizer_stub.cpp ${HOST}/studio_rand.cpp)
-if(NOT RECK2_OWN_CLASSES)
+if(RECK2_OWN_CLASSES)
+    target_sources(ck_load PRIVATE ${CK_LOAD}/links_own.cpp)
+else()
     target_sources(ck_load PRIVATE ${CK_LOAD}/links_ck2.cpp)
 endif()
 target_include_directories(ck_load PRIVATE ${HOST})

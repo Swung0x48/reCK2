@@ -1,5 +1,6 @@
 #include "dump.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -340,6 +341,50 @@ void dump_world(CKContext& context, std::ostream& out) {
         if (attributes->IsAttributeIndexValid(i))
             out << "  type " << i << ": " << text(attributes->GetAttributeNameByType(i)) << ' '
                 << guid(attributes->GetAttributeParameterGUID(i)) << '\n';
+}
+
+void dump_chunks(CKContext& context, CKFile& file, std::ostream& out) {
+    const auto chunk = [&](const char* key, CKStateChunk* c, CKParameter* saved = nullptr) {
+        out << "  " << key << ':';
+        if (c) {
+            std::vector<CKDWORD> words(static_cast<std::size_t>(c->ConvertToBuffer(nullptr)) / sizeof(CKDWORD));
+            c->ConvertToBuffer(words.data());
+            auto word = words.begin();
+            if (saved && block_buffer(*saved)) {  // its bytes are other ones in every run
+                const auto* data = static_cast<const CKDWORD*>(saved->GetReadDataPtr(FALSE));
+                const auto* end = data + saved->GetDataSize() / sizeof(CKDWORD);
+                const auto at = std::search(words.begin(), words.end(), data, end);
+                for (; word != at; ++word) out << ' ' << hex(*word);
+                if (at != words.end()) {
+                    out << " (" << value(*saved) << ')';
+                    word += end - data;
+                }
+            }
+            for (; word != words.end(); ++word) out << ' ' << hex(*word);
+            DeleteCKStateChunk(c);
+        }
+        out << '\n';
+    };
+    const int last = context.m_ObjectManager->GetObjectsCount();
+    for (int i = 1; i <= last; ++i) {
+        CKObject* object = context.GetObject(static_cast<CK_ID>(i));
+        if (!object) continue;
+        const CK_CLASSID c = object->GetClassID();
+        if (c != CKCID_BEHAVIOR && c != CKCID_BEHAVIORIO && c != CKCID_BEHAVIORLINK && c != CKCID_PARAMETERIN &&
+            c != CKCID_PARAMETEROPERATION && !CKIsChildClassOf(c, CKCID_PARAMETER))
+            continue;
+        out << "@chunks-of-" << id(object) << ' ' << CKClassIDToString(c) << ' ' << text(object->GetName()) << '\n';
+        auto* parameter = CKIsChildClassOf(c, CKCID_PARAMETER) ? static_cast<CKParameter*>(object) : nullptr;
+        chunk("for a file", object->Save(&file, CK_STATESAVE_ALL), parameter);
+        chunk("without a file", object->Save(nullptr, CK_STATESAVE_ALL), parameter);
+        if (parameter) {
+            object->ModifyObjectFlags(CK_OBJECT_ONLYFORFILEREFERENCE, 0);
+            chunk("as a reference", object->Save(&file, CK_STATESAVE_ALL));
+            object->ModifyObjectFlags(0, CK_OBJECT_ONLYFORFILEREFERENCE);
+        }
+    }
+    out << "@chunk-of-the-manager\n";
+    chunk("for a file", context.GetBehaviorManager()->SaveData(&file));
 }
 
 void dump_next_numbers(CKContext& context, std::ostream& out) {

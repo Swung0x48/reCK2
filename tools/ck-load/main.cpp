@@ -10,11 +10,13 @@
 // Only the public CK API is used, so this source runs with whichever script classes the engine is built with.
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -220,7 +222,9 @@ Ids load_into_level(CKContext& context, const std::string& file) {
 struct Run {
     CKContext& context;
     const std::vector<CKBehaviorPrototype*>& prototypes;
-    Ids last;  // the objects of the last file
+    Ids last;                // the objects of the last file
+    std::string out;         // the dump's path
+    std::ostringstream records;  // what a step adds to the dump
 };
 
 std::vector<CKBeObject*> owners_of_scripts(CKContext& context) {
@@ -258,21 +262,10 @@ void unload(Run& run) {
     run.last.clear();
 }
 
-// The world's CK2 cannot make a value of the type State Chunk: its creator copies a chunk that is not there.
-bool can_be_made(CKBehaviorPrototype& p) {
-    const auto chunk = [](CKPARAMETER_DESC** list, int count) {
-        return std::any_of(list, list + count, [](CKPARAMETER_DESC* d) { return d->Guid == CKPGUID_STATECHUNK; });
-    };
-    return !chunk(p.GetOutParameterList(), p.GetOutParameterCount()) &&
-           !chunk(p.GetLocalParameterList(), p.GetLocalParameterCount());
-}
-
 // One behavior from every prototype.
 void make(Run& run) {
-    for (CKBehaviorPrototype* p : run.prototypes) {
-        if (can_be_made(*p)) static_cast<CKBehavior*>(run.context.CreateObject(CKCID_BEHAVIOR))->InitFromPrototype(p);
-        else std::cerr << "not made: " << ck_load::name(p) << '\n';
-    }
+    for (CKBehaviorPrototype* p : run.prototypes)
+        static_cast<CKBehavior*>(run.context.CreateObject(CKCID_BEHAVIOR))->InitFromPrototype(p);
 }
 
 // Every object with scripts given to the behavior manager and sorted by it: the order of equal priorities.
@@ -281,17 +274,35 @@ void sort(Run& run) {
     run.context.GetBehaviorManager()->SortObjects();
 }
 
+// What the level's file would hold, and the chunk of every script object for it and without a file. The file itself is
+// not written: in the reference too, the world's CKFile::EndSave ends the program with a corrupted heap.
+void save(Run& run) {
+    // No frame ran, so one script is marked as launched here: that mark is not saved.
+    owners_of_scripts(run.context).front()->GetScript(0)->ModifyFlags(CKBEHAVIOR_LAUNCHEDONCE, 0);
+    CKFile* file = run.context.CreateCKFile();
+    const std::string path = run.out + ".saving";
+    check(file->StartSave(const_cast<CKSTRING>(path.c_str())), "save " + path);
+    fs::remove(path);
+    file->SaveObject(run.context.GetCurrentLevel());
+    run.records << "@saved\n";
+    for (int i = 0; i < file->m_FileObjects.Size(); ++i)
+        run.records << "  object " << i << ": #" << file->m_FileObjects[i].Object << '\n';
+    ck_load::dump_chunks(run.context, *file, run.records);
+    run.context.DeleteCKFile(file);
+}
+
 void old(Run& run) { ck_load::load_old_shapes(run.context, *g_callbacks.out); }
 
 const std::map<std::string, void (*)(Run&)> kSteps = {
-    {"reset", reset}, {"copy", copy}, {"unload", unload}, {"make", make}, {"sort", sort}, {"old", old}};
+    {"reset", reset}, {"copy", copy}, {"unload", unload}, {"make", make}, {"sort", sort}, {"old", old}, {"save", save}};
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 4) fail("usage: ck_load ROOT OUT FILE... [reset|copy|unload|make|sort|old]...");
+    if (argc < 4) fail("usage: ck_load ROOT OUT FILE... [reset|copy|unload|make|sort|old|save]...");
     const fs::path root = fs::canonical(argv[1]);
-    std::ofstream out(fs::absolute(argv[2]), std::ios::binary);
+    const fs::path out_path = fs::absolute(argv[2]);
+    std::ofstream out(out_path, std::ios::binary);
     std::vector<std::string> words(argv + 3, argv + argc);
     for (std::string& word : words)
         if (!kSteps.count(word)) word = fs::canonical(root / word).string();
@@ -303,18 +314,22 @@ int main(int argc, char** argv) {
     g_callbacks.out = &out;
     watch_callbacks(context, prototypes);
 
-    Run run{context, prototypes, {}};
+    Run run{context, prototypes, {}, out_path.string(), {}};
     bool composition = true;
     for (std::size_t i = 0; i < words.size(); ++i) {
         const auto step = kSteps.find(words[i]);
         out << "@callbacks of " << i << ' '
             << (step != kSteps.end() ? words[i] : fs::path(words[i]).filename().string()) << '\n';
+        const auto began = std::chrono::steady_clock::now();
         if (step != kSteps.end()) step->second(run);
         else run.last = composition ? load_composition(context, words[i]) : load_into_level(context, words[i]);
         composition = false;
+        std::cerr << words[i] << ": " << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count()
+                  << " ms\n";
     }
     out << "@loaded\n  objects: " << run.last.size() << '\n';
     for (std::size_t i = 0; i < run.last.size(); ++i) out << "  object " << i << ": #" << run.last[i] << '\n';
+    out << run.records.str();
     ck_load::dump_objects(context, functions, out);
     ck_load::dump_world(context, out);
     ck_load::dump_next_numbers(context, out);

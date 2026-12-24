@@ -6,7 +6,7 @@
 python sdk/engine.py --studio STUDIO --out OUT --target BallanceMMOSimTool
 ```
 
-现在：引擎、积木块和播放器全部编得过，链接还缺函数体，名字和谁要用它写在 `OUT/missing.tsv`。
+现在：能编、能链接，还不能跑一帧，因为帧循环没有建（[`no_frame.cpp`](../../src/classes/no_frame.cpp)）。链接缺名字时，名字和谁要用它写在 `OUT/missing.tsv`。
 
 ## 播放器的补丁逐条去了哪里
 

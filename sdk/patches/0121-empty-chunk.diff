@@ -1,0 +1,34 @@
+An empty chunk is made for a parameter of the type State Chunk, and for what the savers of dependencies and of structures
+write: a null pointer alone picks the copying overload, which reads a chunk that is not there. For an upstream pull
+request.
+
+diff --git a/submodule/Ballanced/Source/CK2/src/CKCallbackFunctions.cpp b/submodule/Ballanced/Source/CK2/src/CKCallbackFunctions.cpp
+--- a/submodule/Ballanced/Source/CK2/src/CKCallbackFunctions.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKCallbackFunctions.cpp
+@@ -462,7 +462,7 @@
+ 
+     if (!load) {
+         // Save mode
+-        CKStateChunk *saveChunk = CreateCKStateChunk(nullptr);
++        CKStateChunk *saveChunk = CreateCKStateChunk(0, nullptr);
+         saveChunk->StartWrite();
+ 
+         // Write appropriate identifier based on dependencies flags
+@@ -534,7 +534,7 @@
+ }
+ 
+ CKERROR CKStateChunkCreator(CKParameter *param) {
+-    CKStateChunk *chunk = CreateCKStateChunk(nullptr);
++    CKStateChunk *chunk = CreateCKStateChunk(0, nullptr);
+     if (!chunk) {
+         return CKERR_OUTOFMEMORY;
+     }
+@@ -741,7 +741,7 @@
+         }
+     } else {
+         // Saving to chunk
+-        CKStateChunk *saveChunk = CreateCKStateChunk(nullptr);
++        CKStateChunk *saveChunk = CreateCKStateChunk(0, nullptr);
+         saveChunk->StartWrite();
+ 
+         // Write structure header
