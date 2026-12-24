@@ -74,15 +74,14 @@ std::int32_t GraphRunner::run(program::BehaviorId behavior, float) {
     own::Node* const node = engine_.scripts.nodes.find(behavior);
     if (!node)
         return CKBR_OK;
-    ran(object(*node));
-    if (!host_.is_graph(*node)) {
+    if (!driver_.instance(*node) && !host_.is_graph(*node)) {  // one that has an instance is a graph
         ++ck_.m_Stats.BuildingBlockExecuted;
         return execute(target(*node));
     }
     const std::int32_t result = driver_.execute(*node);
-    if (const program::Behavior* const b = engine_.scripts.module.behavior(behavior);
-        b && b->flags & bf::Script && !(node->record->flags & bf::Active))
-        sleep_in_scene(ck_, object(*node));
+    if (!(node->record->flags & bf::Active))
+        if (const program::Behavior* const b = engine_.scripts.module.behavior(behavior); b && b->flags & bf::Script)
+            sleep_in_scene(ck_, object(behavior));
     count();
     return result;
 }
@@ -90,11 +89,13 @@ std::int32_t GraphRunner::run(program::BehaviorId behavior, float) {
 // The driver counts what runs, the statistics have it after every Execute from outside.
 void GraphRunner::count() {
     const lean::Calls& calls = driver_.calls();
-    const std::uint64_t now[] = {driver_.executes(), calls.kernels + calls.ordinary};
+    const std::uint64_t graphs = driver_.executes() - told_graphs_;
+    const std::uint64_t blocks = calls.kernels + calls.ordinary - told_blocks_;
     const std::uint64_t outside = 1;  // CKBehavior::Execute has counted itself
-    ck_.m_Stats.BehaviorsExecuted += static_cast<int>(now[0] - told_[0] + now[1] - told_[1] - outside);
-    ck_.m_Stats.BuildingBlockExecuted += static_cast<int>(now[1] - told_[1]);
-    std::copy(std::begin(now), std::end(now), told_);
+    ck_.m_Stats.BehaviorsExecuted += static_cast<int>(graphs + blocks - outside);
+    ck_.m_Stats.BuildingBlockExecuted += static_cast<int>(blocks);
+    told_graphs_ += graphs;
+    told_blocks_ += blocks;
 }
 
 void GraphRunner::touched(program::BehaviorId behavior) {
@@ -115,12 +116,12 @@ void GraphRunner::freed(program::Ref entry) {
 
 // ---- the blocks
 
-CKBehavior* GraphRunner::object(const own::Node& node) const {
-    return own::object<CKBehavior>(engine_, node.id);
+CKBehavior* GraphRunner::object(program::BehaviorId behavior) const {
+    return own::object<CKBehavior>(engine_, behavior);
 }
 
 own::BlockCalls::Target GraphRunner::target(own::Node& block) {
-    CKBehavior* const b = object(block);
+    CKBehavior* const b = object(block.id);
     if (!b)
         return {&block};
     return {&block, b, reinterpret_cast<const void*>(b->GetFunction()), kernels_ ? &kernels_->link(b) : nullptr};
@@ -128,9 +129,15 @@ own::BlockCalls::Target GraphRunner::target(own::Node& block) {
 
 int GraphRunner::execute(const Target& block) {
     auto* const b = static_cast<CKBehavior*>(block.object);
-    const auto function = reinterpret_cast<CKBEHAVIORFCT>(const_cast<void*>(block.function));
+    auto function = reinterpret_cast<CKBEHAVIORFCT>(const_cast<void*>(block.function));
     if (!b || !function)
         return CKBR_GENERICERROR;
+    // Its table, for the members it calls. The block is asked whether it has one, because its words are needed anyway.
+    // One that no body calls by its kernel can have it all the same: the same source over the views.
+    if (block.kernel && !Access::link(*b))
+        kernels_->ready(*static_cast<Kernels::Linked*>(block.kernel));
+    if (const CKBlockLink* const link = Access::link(*b); link && link->kernel)
+        function = link->kernel;
     manager_.m_CurrentBehavior = b;
     ck_.m_BehaviorContext.Behavior = b;
     int result = CKBR_OK;
@@ -149,13 +156,15 @@ int GraphRunner::execute(const Target& block) {
 bool GraphRunner::run_kernel(const Target& block, lean::KernelResult& result) {
     manager_.m_CurrentBehavior = static_cast<CKBehavior*>(block.object);
     const bool outer = std::exchange(in_kernel_, true);
-    const bool done = block.kernel && kernels_->run(*static_cast<Kernels::Linked*>(block.kernel), result);
+    const bool done = block.kernel && kernels_->ready(*static_cast<Kernels::Linked*>(block.kernel));
+    if (done)
+        static_cast<view::CKBehavior*>(static_cast<CKBehavior*>(block.object))->Run(result);
     in_kernel_ = outer;
     return done;
 }
 
 void GraphRunner::looped(const own::Node& graph) {
-    CKBehavior* const b = object(graph);
+    CKBehavior* const b = object(graph.id);
     if (!b)
         return;
     const auto name = [](CKObject* o) { return o && o->GetName() ? o->GetName() : "?"; };
@@ -189,6 +198,10 @@ public:
     CountingRunner(CKContext& context, const std::vector<Kernel>& all, bool use, CKScriptProfile& profile)
         : GraphRunner(context, all, use), profile_(profile) {}
 
+    std::int32_t run(program::BehaviorId behavior, float delta) override {
+        ran(object(behavior));
+        return GraphRunner::run(behavior, delta);
+    }
     void call(const Target& block) override {
         ran(static_cast<CKBehavior*>(block.object));
         GraphRunner::call(block);
@@ -200,12 +213,12 @@ public:
         return GraphRunner::run_kernel(block, result);
     }
     bool enter(const own::Node& graph) override {
-        ran(object(graph));
+        ran(object(graph.id));
         return true;
     }
 
 private:
-    void ran(CKBehavior* b) override {
+    void ran(CKBehavior* b) {
         if (b)
             profile_.Ran(b);
     }

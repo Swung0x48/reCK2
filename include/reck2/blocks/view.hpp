@@ -95,18 +95,9 @@ Function engine_function(Viewed function) {
 class CKBehavior final : public ::CKBehavior {
     using Operand = CKBlockLink::Operand;
 
-    const Operand* input(int pos) const {
-        const CKBlockLink* l = link_;
-        return l && static_cast<std::uint32_t>(pos) < l->inputs && l->input[pos].data ? &l->input[pos] : nullptr;
-    }
-    const Operand* output(int pos) const {
-        const CKBlockLink* l = link_;
-        return l && static_cast<std::uint32_t>(pos) < l->outputs && l->output[pos].data ? &l->output[pos] : nullptr;
-    }
-    const Operand* local(int pos) const {
-        const CKBlockLink* l = link_;
-        return l && static_cast<std::uint32_t>(pos) < l->locals && l->local[pos].data ? &l->local[pos] : nullptr;
-    }
+    const Operand* input(int pos) const { return link_ ? link_->input_at(pos) : nullptr; }
+    const Operand* output(int pos) const { return link_ ? link_->output_at(pos) : nullptr; }
+    const Operand* local(int pos) const { return link_ ? link_->local_at(pos) : nullptr; }
     static void activate(std::uint32_t* port, CKBOOL active) {
         *port = active ? *port | own::PortActive : *port & ~own::PortActive;
     }
@@ -157,14 +148,6 @@ class CKBehavior final : public ::CKBehavior {
             return false;
         std::memcpy(o->data, static_cast<const void*>(buf), sizeof(T));
         return true;
-    }
-    // CKParameterOut::DataChanged.
-    void send(const Operand* o) const {
-        for (const CKBlockLink::Copy *c = link_->copies + o->first, *end = c + o->count; c != end; ++c)
-            if (c->bytes == sizeof(CKDWORD))
-                std::memcpy(c->to, o->data, sizeof(CKDWORD));
-            else
-                std::memcpy(c->to, o->data, c->bytes);
     }
 
 public:
@@ -232,7 +215,7 @@ public:
         const Operand* o = output(pos);
         if (!write(o, buf, size))
             return ::CKBehavior::SetOutputParameterValue(pos, buf, size);
-        send(o);
+        link_->send(*o);
         return CK_OK;
     }
     CKERROR SetOutputParameterObject(int pos, CKObject* object) {
@@ -240,7 +223,7 @@ public:
         const CK_ID id = object ? object->GetID() : 0;
         if (!write(o, &id, 0))
             return ::CKBehavior::SetOutputParameterObject(pos, object);
-        send(o);
+        link_->send(*o);
         return CK_OK;
     }
     void* GetOutputParameterWriteDataPtr(int pos) {
@@ -280,13 +263,13 @@ public:
         return CKIsChildClassOf(object, link_->target_class) ? static_cast<CKBeObject*>(object) : nullptr;
     }
 
-    // What the instruction does of CKBehavior::Execute (Execute and ExecuteFunction, CKBehavior.cpp), `function` in
-    // the place of the block's own; what it does not, and why that may wait, is in block-table.md section 5. The
+    // What the instruction does of CKBehavior::Execute (Execute and ExecuteFunction, CKBehavior.cpp), its kernel in
+    // the place of the block's own function; what it does not, and why that may wait, is in block-table.md section 5. The
     // block is linked. As in CK2, a block that throws or crashes has done what it did until then and returned CKBR_OK,
     // where the compiler can catch both.
-    int Run(BlockFunction function, lean::KernelResult& to) {
+    int Run(lean::KernelResult& to) {
         CKBlockLink* const link = begin(to);
-        const auto block = engine_function<CKBEHAVIORFCT>(function);
+        const CKBEHAVIORFCT block = link->kernel;
         int result = CKBR_OK;
 #if defined(_MSC_VER)
         __try {

@@ -29,10 +29,6 @@ bool Io::is_output() const {
     return (object_flags & object_flags::IoOut) != 0;
 }
 
-bool ParamIn::is_shared() const {
-    return (object_flags & object_flags::ParamInShared) != 0;
-}
-
 // A number for a new entry: the last freed one (its generation was raised when
 // it was freed), else a new one.
 Ref Module::new_slot(Kind kind, void* entry) {

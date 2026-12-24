@@ -57,13 +57,10 @@ public:
     void freed(program::Ref entry) override;
 
 protected:
-    // The behaviour of run() is about to run. Those inside it come by call, run_kernel and enter.
-    virtual void ran(CKBehavior*) {}
-
     bool has_kernel(const Target& block) {
         return block.kernel && kernels_->ready(*static_cast<Kernels::Linked*>(block.kernel));
     }
-    CKBehavior* object(const own::Node& node) const;
+    CKBehavior* object(program::BehaviorId behavior) const;
 
 private:
     // An Execute of a block; what its function gives back.
@@ -79,7 +76,9 @@ private:
     own::OwnHost host_;
     lean::Driver<own::OwnHost> driver_;
     bool in_kernel_ = false;     // the call in progress is by a kernel, which says nothing of what it does to its block
-    std::uint64_t told_[2] = {};  // of the driver's counts, what the context's statistics have: graphs, blocks
+    // Of the driver's counts, what the context's statistics have.
+    std::uint64_t told_graphs_ = 0;
+    std::uint64_t told_blocks_ = 0;
 };
 
 // One that also says every run to the context's CKScriptProfile, if that wants runs counted (PerBehavior) by now.

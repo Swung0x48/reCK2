@@ -86,7 +86,7 @@ void Executor<Host>::check_rest(const Instance<Host>& in, const Linked& linked, 
 // Whether a graph can start its body; its marks of the last Execute are then
 // off, as CheckIOsActivation leaves them.
 template <typename Host>
-bool Executor<Host>::ready(const Instance<Host>& in, Linked& linked) {
+bool Executor<Host>::ready(const Instance<Host>& in, Linked& linked, [[maybe_unused]] const Behavior& behavior) {
     const std::uint32_t triggered = program::link_old_flags::TriggeredThisFrame;
     Rest& rest = linked.rest;
     if (rest.start == Rest::Start::Look) {
@@ -100,7 +100,7 @@ bool Executor<Host>::ready(const Instance<Host>& in, Linked& linked) {
         return false;
     }
     if constexpr (OwnsState<Host>) {
-        rest.input = input_on(in, *linked.body);
+        rest.input = host_.any_input(behavior);
         linked.walked.clear();
         return true;
     }

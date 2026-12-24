@@ -159,7 +159,7 @@ set_target_properties(reck2_ck_outside PROPERTIES COMPILE_WARNING_AS_ERROR OFF)
 # every unit. /permissive- comes with /std:c++20 anyway.
 add_library(reck2_ck_warnings INTERFACE)
 if(MSVC)
-    target_compile_options(reck2_ck_warnings INTERFACE /W4)
+    target_compile_options(reck2_ck_warnings INTERFACE /W4 /wd4324)  # 4324: padding that alignas asked for
 else()
     target_link_libraries(reck2_ck_warnings INTERFACE reck2_warnings)
 endif()

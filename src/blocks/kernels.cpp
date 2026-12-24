@@ -36,10 +36,16 @@ Kernels::Linked& Kernels::link(::CKBehavior* block) {
     return linked;
 }
 
-bool Kernels::fill(Linked& linked) {
+const Kernel* Kernels::kernel_for(::CKBehavior* block) const {
+    const Kernel* const kernel = kernel_of(kernels_, block);
+    return kernel && block->GetOutputCount() <= lean::KernelOutputs && has_its_sources(*row_of(*kernel), block) ? kernel
+                                                                                                               : nullptr;
+}
+
+void Kernels::fill(Linked& linked) {
     // Not one that its block still runs with, nor one of a block that is gone.
     if (linked.opened || !linked.block)
-        return false;
+        return;
     forget(linked);
     linked.to_fill = false;
     ++counts_.filled;
@@ -49,16 +55,13 @@ bool Kernels::fill(Linked& linked) {
             users_.resize(entry.index + 1);
         users_[entry.index].push_back(&linked);
     }
-    const Kernel* const kernel = kernel_of(kernels_, linked.block);
-    if (!kernel || linked.block->GetOutputCount() > lean::KernelOutputs || !has_its_sources(*row_of(*kernel), linked.block))
-        return false;
-    linked.kernel = kernel->function;
+    if (const Kernel* const kernel = kernel_for(linked.block))
+        linked.kernel = view::engine_function<CKBEHAVIORFCT>(kernel->function);
     own::Access::link(*linked.block) = &linked;
-    return true;
 }
 
 void Kernels::take(Linked& linked) {
-    if (std::exchange(linked.to_fill, true) || !linked.kernel)
+    if (std::exchange(linked.to_fill, true))
         return;
     linked.kernel = nullptr;
     ++counts_.taken;
@@ -86,8 +89,10 @@ void Kernels::freed(program::Ref entry) {
 
 void Kernels::moved(std::span<const program::Ref> entries) {
     for (const program::Ref entry : entries)
-        if (module_.kind(entry) == program::Kind::Param)  // a table names no record
-            take_users(entry);
+        if (entry.index < users_.size() && module_.kind(entry) == program::Kind::Param)  // a table names no record
+            for (Linked* const linked : users_[entry.index])
+                if (std::find(linked->values.begin(), linked->values.end(), entry) != linked->values.end())
+                    take(*linked);
 }
 
 void Kernels::forget(Linked& linked) {
@@ -105,12 +110,14 @@ void Kernels::leave_open(::CKBehavior* block, std::uint64_t opened) {
 std::vector<::CKBehavior*> Kernels::stale() const {
     std::vector<::CKBehavior*> found;
     for (const auto& [number, linked] : links_) {
-        if (!linked.kernel)
+        if (linked.to_fill || !linked.block)
             continue;
         Link now;
+        CKBlockLink* const used = std::exchange(own::Access::link(*linked.block), nullptr);  // its members ask it
         link_block(linked.block, now);
-        const Kernel* const kernel = kernel_of(kernels_, linked.block);
-        if (!kernel || kernel->function != linked.kernel || !linked.same(now))
+        own::Access::link(*linked.block) = used;
+        const Kernel* const kernel = kernel_for(linked.block);
+        if (linked.kernel != (kernel ? view::engine_function<CKBEHAVIORFCT>(kernel->function) : nullptr) || !linked.same(now))
             found.push_back(linked.block);
     }
     return found;

@@ -106,6 +106,13 @@ public:
     static bool active(const Io& io) { return *io.word != 0; }
     static void set_active(Io& io, bool on) { *io.word = on ? PortActive : 0; }
 
+    static bool any_input(const Behavior& graph) {
+        std::uint32_t any = 0;
+        for (std::uint32_t i = 0; i < graph.record->shape.inputs; ++i)
+            any |= *graph.port(i);
+        return any != 0;
+    }
+
     static void mark(const Link&, std::uint32_t) {}
     static void unmark(const Link&, std::uint32_t) {}
     static std::uint32_t marks(const Link& l) {
