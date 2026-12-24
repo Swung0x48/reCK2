@@ -1,6 +1,7 @@
 #include "reck2/own/own_host.hpp"
 
 #include <algorithm>
+#include <bit>
 
 #include "reck2/lean/signature.hpp"
 
@@ -127,8 +128,8 @@ bool OwnHost::any_delayed(const Behavior& graph) {
     std::uint32_t any = 0;
     const Countdown* const first = graph.record->countdowns();
     for (std::uint32_t i = 0; i < graph.record->shape.links; ++i)
-        any |= first[i].waiting;
-    return any != 0;
+        any |= std::bit_cast<std::uint32_t>(first[i]);  // whole words: the compiler takes several at a time
+    return std::bit_cast<Countdown>(any).waiting != 0;
 }
 
 // FindNextBehaviorsToExecute (2.3): above the first entry, from the top, whose priority is not higher.

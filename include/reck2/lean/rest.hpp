@@ -48,19 +48,26 @@ bool Executor<Host>::look(const Instance<Host>& in, const Linked& linked, Rest& 
     rest.input = std::any_of(body.inputs.begin(), body.inputs.end(), on);
 
     Behavior& graph = *at.behaviors[linked.procedure->graph];
-    bool known = true;
-    host_.each_delayed(graph, [&](const Link* l) { known &= delay_number(in, body, l) != None; });
-    const auto usual = [&](const Body::Delay& d) {
-        if (source.links[d.link].delay != 1)
-            return true;
-        Link& l = *at.links[d.link];
-        const std::int32_t countdown = host_.countdown(l);
-        bool listed = false;
-        host_.each_delayed(graph, [&](const Link* x) { listed |= x == &l; });
-        return countdown >= 0 && countdown <= 1 &&
-               listed == ((host_.marks(l) & program::link_old_flags::InDelayedList) != 0);
-    };
-    return known && host_.empty(graph) && std::all_of(body.delays.begin(), body.delays.end(), usual);
+    const auto soon = [&](const Body::Delay& d) { return source.links[d.link].delay == 1; };
+    const auto marked = [&](const Link& l) { return (host_.marks(l) & program::link_old_flags::InDelayedList) != 0; };
+    bool usual = host_.empty(graph);
+    std::size_t listed = 0;  // of the links with a delay of 1, those the graph counts down
+    host_.each_delayed(graph, [&](const Link* l) {
+        const std::uint32_t n = delay_number(in, body, l);
+        usual &= n != None;
+        if (n != None && soon(body.delays[n])) {
+            usual &= marked(*l);
+            ++listed;
+        }
+    });
+    for (const Body::Delay& d : body.delays)
+        if (soon(d)) {
+            const Link& l = *at.links[d.link];
+            const std::int32_t countdown = host_.countdown(l);
+            usual &= countdown >= 0 && countdown <= 1;
+            listed -= marked(l);
+        }
+    return usual && listed == 0;
 }
 
 // Of the check mode.
