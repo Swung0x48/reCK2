@@ -66,10 +66,21 @@ std::string address(const unsigned char* data) { return *reinterpret_cast<void* 
 
 std::string number(const unsigned char* data) { return std::to_string(*reinterpret_cast<const int*>(data)); }
 
-// Buffers in which a block keeps an address, or bytes it never wrote, beside its values: by the prototype's name, the
-// parameter's, and the size it has once the block has filled it. A block missing here shows as a value that changes
+std::string bytes(const unsigned char* data, int size) {
+    static const char digits[] = "0123456789abcdef";
+    std::string out;
+    for (int i = 0; i < size; ++i) {
+        if (i && i % 4 == 0) out += ' ';
+        out += digits[data[i] >> 4];
+        out += digits[data[i] & 15];
+    }
+    return out;
+}
+
+// Values in which a block keeps an address, bytes it never wrote or what it asked the machine: by the prototype's name,
+// the parameter's, and the size it has once the block has filled it. A block missing here shows as a value that changes
 // from run to run.
-struct BlockBuffer {
+struct BlockValue {
     const char* prototype;
     const char* parameter;
     int size;
@@ -82,17 +93,29 @@ std::string op(const unsigned char* data) { return "function " + address(data) +
 // Calculator (Calculator.h): how many nodes its expression has, and where they are.
 std::string calculator(const unsigned char* data) { return "nodes " + number(data) + ", at " + address(data + 8); }
 
-constexpr BlockBuffer kBlockBuffers[] = {
+// TT Sky (Sky.cpp): the distortion and the matrix, the sky and what it follows, whether it is on.
+std::string sky(const unsigned char* data) {
+    return bytes(data, 68) + ", sky " + address(data + 72) + ", follows " + address(data + 80) + ", on " + number(data + 88);
+}
+
+// TT GetMemoryStatus: how much memory is in use on the machine.
+std::string memory(const unsigned char*) { return "of the machine"; }
+
+constexpr BlockValue kBlockValues[] = {
     {"Calculator", "", 16, calculator},
     {"Op", "", 16, op},
     {"Particle Systems", "Emitter", 8, address},
+    {"TT GetMemoryStatus", "MemoryLoad", 4, memory},
+    {"TT GetMemoryStatus", "Available Physical Memory", 4, memory},
+    {"TT GetMemoryStatus", "Available Virtual Address Space", 4, memory},
+    {"TT Sky", "Skyaround", 96, sky},
 };
 
-const BlockBuffer* block_buffer(CKParameter& p) {
+const BlockValue* block_value(CKParameter& p) {
     CKObject* owner = p.GetOwner();
-    if (p.GetGUID() != CKPGUID_VOIDBUF || !owner || owner->GetClassID() != CKCID_BEHAVIOR) return nullptr;
+    if (!owner || owner->GetClassID() != CKCID_BEHAVIOR) return nullptr;
     const auto same = [](const char* a, const char* b) { return !std::strcmp(a, b ? b : ""); };
-    for (const BlockBuffer& row : kBlockBuffers)
+    for (const BlockValue& row : kBlockValues)
         if (same(row.prototype, static_cast<CKBehavior*>(owner)->GetPrototypeName()) &&
             same(row.parameter, p.GetName()) && row.size == p.GetDataSize())
             return &row;
@@ -147,21 +170,14 @@ std::string value(CKParameter& p) {
     }
     const CKParameterTypeDesc* desc = types->GetParameterTypeDescription(type);
     if (type == CKPGUID_POINTER || (desc && desc->DeleteFunction)) return address(data);
-    if (const BlockBuffer* buffer = block_buffer(p)) return buffer->show(data);
+    if (const BlockValue* row = block_value(p)) return row->show(data);
 
     const int size = p.GetDataSize();
     if (types->IsDerivedFrom(type, CKPGUID_STRING)) {  // some files hold texts without their last byte, the zero
         const std::string s(reinterpret_cast<const char*>(data), static_cast<std::size_t>(size));
         return text(s.c_str()) + (s.find('\0') == s.npos ? " and no end" : "");
     }
-    std::string out;
-    for (int i = 0; i < size; ++i) {
-        static const char digits[] = "0123456789abcdef";
-        if (i && i % 4 == 0) out += ' ';
-        out += digits[data[i] >> 4];
-        out += digits[data[i] & 15];
-    }
-    return out;
+    return bytes(data, size);
 }
 
 class Objects {
@@ -369,7 +385,7 @@ void dump_chunks(CKContext& context, CKFile& file, std::ostream& out) {
             std::vector<CKDWORD> words(static_cast<std::size_t>(c->ConvertToBuffer(nullptr)) / sizeof(CKDWORD));
             c->ConvertToBuffer(words.data());
             auto word = words.begin();
-            if (saved && block_buffer(*saved)) {  // its bytes are other ones in every run
+            if (saved && saved->GetGUID() == CKPGUID_VOIDBUF && block_value(*saved)) {  // other bytes in every run
                 const auto* data = static_cast<const CKDWORD*>(saved->GetReadDataPtr(FALSE));
                 const auto* end = data + saved->GetDataSize() / sizeof(CKDWORD);
                 const auto at = std::search(words.begin(), words.end(), data, end);

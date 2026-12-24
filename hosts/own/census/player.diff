@@ -2,7 +2,7 @@ The reference player writes OUT/runs.tsv with --script-profile runs, and what th
 objects with --dump-objects, as the new player does (../0001-player.diff); goes with engine.diff.
 
 diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
-index 3b0bed5..01d135a 100644
+index 3b0bed5..44aab66 100644
 --- a/engine/host/studio_host.cpp
 +++ b/engine/host/studio_host.cpp
 @@ -20,6 +20,7 @@
@@ -60,11 +60,20 @@ index 3b0bed5..01d135a 100644
      if (a.script_notify_stats) notify_stats.emplace(host.context());
      const reck2::blocks::Links::Counts links_at_load = host.links() ? host.links()->counts() : reck2::blocks::Links::Counts{};
      const CKScriptProfile level_load = host.take_script_profile();   // the hidden ticks before frame 0
-+    const bool dumped = !a.dump_objects || ck_load::dump_file(*host.context(), out / "objects-load.txt", false);
++    bool dumped = !a.dump_objects;   // objects-load.txt is there
      const auto t0 = std::chrono::steady_clock::now();
      const run_result r = run(
          host, flags, -1, kDefaultSrTail,
-@@ -2635,7 +2650,8 @@ int run_batch(const studio_host_args &a) {
+@@ -2607,6 +2622,8 @@ int run_batch(const studio_host_args &a) {
+         [&](const bts_trace_record &rec) {
+             records.push_back(rec);
+             if (activity) activity->note(host.context(), rec.frame);
++            if (a.dump_objects && host.take_new_level())
++                dumped = ck_load::dump_file(*host.context(), out / "objects-load.txt", false);
+ #ifndef BTS_PHYS2002_HOST
+             // one entry per kept capture (a budget may since have dropped the state)
+             if (host.states() && host.states()->last_capture().frame == rec.frame && counted_frame != rec.frame) {
+@@ -2635,7 +2652,8 @@ int run_batch(const studio_host_args &a) {
          write_file(out / "script_image.txt", text.data(), text.size());
      }
  #endif
@@ -74,7 +83,7 @@ index 3b0bed5..01d135a 100644
          std::string json = "{\n";
          append_script_times(json, "hidden_ticks", level_load);
          json += ",\n";
-@@ -2791,6 +2807,7 @@ int run_batch(const studio_host_args &a) {
+@@ -2791,6 +2809,7 @@ int run_batch(const studio_host_args &a) {
          std::_Exit(ok && end.end_reason != BTS_END_ERROR ? 0 : 1);
      }
  #endif
@@ -82,7 +91,7 @@ index 3b0bed5..01d135a 100644
      return ok && end.end_reason != BTS_END_ERROR ? 0 : 1;
  }
  
-@@ -3268,6 +3285,7 @@ std::vector<char *> studio_host_take_options(int argc, char **argv, studio_host_
+@@ -3268,6 +3287,7 @@ std::vector<char *> studio_host_take_options(int argc, char **argv, studio_host_
          else if (arg == "--unwatched" && has_value) host.unwatched = argv[++i];
          else if (arg == "--script-image" && has_value) host.script_image = argv[++i];
          else if (arg == "--activity-log") host.activity_log = true;
@@ -90,7 +99,7 @@ index 3b0bed5..01d135a 100644
          else if (arg == "--script-notify-stats") host.script_notify_stats = true;
          else if (arg == "--hull-store" && has_value)   // absolute before the load: the engine changes into <root>/Bin
              host.hull_store = std::filesystem::absolute(studio_ipc::utf8_path(studio_ipc::native_to_utf8(argv[++i])));
-@@ -3334,8 +3352,9 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3334,8 +3354,9 @@ int studio_host_main(const studio_host_args &args) {
      else if (host.lean > 0 && !host.script_image.empty())
          log("--lean: not with --script-image, which hears of a script's state only from CK2's own interpreter");
      else if (host.lean_check && !use_lean(host)) log("--lean-check needs --lean");
@@ -102,7 +111,7 @@ index 3b0bed5..01d135a 100644
      else if (!host.script_profile.empty() && !host.batch) log("--script-profile is a batch option");
      else if (!host.unwatched.empty() && host.unwatched != "age" && host.unwatched != "draws" && host.unwatched != "none" &&
               host.unwatched != "skip")
-@@ -3346,6 +3365,7 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3346,6 +3367,7 @@ int studio_host_main(const studio_host_args &args) {
      else if (!host.script_image.empty() && (!host.batch || use_2002(host))) log("--script-image is a batch option of the source physics");
      else if (host.unwatched == "none" && host.orig_random) log("--unwatched none: not with --tas-orig-random");
      else if (host.activity_log && !host.batch) log("--activity-log is a batch option");
@@ -111,19 +120,20 @@ index 3b0bed5..01d135a 100644
      else if (host.script_notify_stats && !host.script_image.empty()) log("--script-notify-stats: not with --script-image");
      else if (host.kernels > 0 && !may_use_kernels(host)) log("--kernels: not with the 2002 physics or --script-notify-stats");
 diff --git a/engine/host/studio_host.h b/engine/host/studio_host.h
-index df358b1..36791b6 100644
+index df358b1..9ffd6a6 100644
 --- a/engine/host/studio_host.h
 +++ b/engine/host/studio_host.h
-@@ -80,6 +80,8 @@
+@@ -80,6 +80,9 @@
  //                         same, all that only draws or sounds is left out and the camera does not follow; not with
  //                         --tas-orig-random, whose scripts share the particles' random numbers
  //   --activity-log        batch only: write OUT/activity.txt, which objects' scripts run, in what order, tick by tick
-+//   --dump-objects        batch only: write OUT/objects-load.txt, before the first frame, and OUT/objects-end.txt, after the
-+//                         last: every object under its number, and what the CK API answers of it (reCK2/tools/ck-load)
++//   --dump-objects        batch only: write OUT/objects-load.txt, after the frame that completed the level, and
++//                         OUT/objects-end.txt, after the last: every object under its number, and what the CK API
++//                         answers of it (reCK2/tools/ck-load)
  //   --script-notify-stats batch only: write OUT/script_notify.json, what CK2 told about every root script while the
  //                         frames were played (script_notify_stats.h). It changes no result
  //   --kernels             blocks that have a kernel (reck2/blocks/links.hpp: the block's own source, reaching its
-@@ -155,6 +157,7 @@ struct studio_host_args {
+@@ -155,6 +158,7 @@ struct studio_host_args {
      std::string script_image;   // --script-image on|check|time
      std::filesystem::path hull_store;   // --hull-store DIR, absolute
      bool activity_log = false;  // --activity-log
