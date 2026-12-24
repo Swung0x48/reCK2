@@ -1,6 +1,6 @@
 The newer CK2: build_engine.py takes CK2 at CK2_COMMIT out of a clone in third_party/CK2, in place of the commit BallanceMMO's
 Ballanced names, and the snapshots reach the table of the objects through CKObjectManager, where it is private now
-(hosts/ck2/0009).
+(hosts/ck2/0009). Its context draws random numbers from a stream of its own, which the player seeds as it does the others.
 
 diff --git a/engine/build/build_engine.py b/engine/build/build_engine.py
 index a60634c..6c03a41 100644
@@ -239,3 +239,15 @@ index 337a0a6..908c665 100644
          o->m_ID = id;
          // the lists that name it by id (the steps before the allocator's final write walk them)
          for (int c = 0; c < om->m_ClassLists.Size(); ++c)
+diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
+index 3b0bed5..0082160 100644
+--- a/engine/host/studio_host.cpp
++++ b/engine/host/studio_host.cpp
+@@ -630,6 +630,7 @@ bool Host::load(const frame_scheme &s, std::string &error) {
+     bts_rand_bind(&rand_state_);
+     bts_srand(1);
+     std::srand(1);
++    engine_->context()->SetRandomSeed(1);   // CK2 draws from a stream of its own, seeded with the time as well
+     ctx_ = engine_->context();
+     if (!args_.unwatched.empty())
+         unwatched::install(ctx_, args_.unwatched == "none"    ? unwatched::REPLAY

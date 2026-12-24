@@ -1,7 +1,7 @@
 """The check of sdk/ck over the headless engine: every source of it that is rebuilt compiles unchanged.
 
     python sdk/check/check.py --studio <checkout of BallanceTASStudio with its submodules> --out DIR
-                              [--compiler clang++]
+                              [--ck2 <clone of CK2, else STUDIO/third_party/CK2>] [--compiler clang++]
 
 It needs the engine's sources and what its configure step needs (engine/build/build_engine.py of the Studio names it),
 so it is run by hand; what can be checked without them is in sdk/CMakeLists.txt and runs with every RECK2_CK build.
@@ -65,6 +65,7 @@ def script_bits(src):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--studio", type=Path, required=True)
+    p.add_argument("--ck2", type=Path)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--compiler", default="", help="in place of the database's (GCC and Clang take the same options)")
     a = p.parse_args()
@@ -73,7 +74,8 @@ def main():
         out.mkdir(parents=True, exist_ok=True)
         engine.export(a.studio.resolve(), out)
         # Of the build only the headers that a step of it puts in place.
-        if engine.recipe(a.studio.resolve(), out, "ivp_public_headers", ["-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]):
+        ck2 = a.ck2.resolve() if a.ck2 else a.studio.resolve() / "third_party/CK2"
+        if engine.recipe(a.studio.resolve(), ck2, out, "ivp_public_headers", ["-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]):
             return 1
     if os.name == "nt":
         compiler_environment(out / "engine/build_steps.bat")
