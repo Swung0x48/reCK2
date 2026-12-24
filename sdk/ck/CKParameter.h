@@ -98,7 +98,7 @@ private:
     reck2::program::ParamId id_;
     const reck2::program::Param *node_ = nullptr;
     CKParameterTypeDesc *type_ = nullptr;
-    // Its value, wherever that lies. The address changes only when the size does.
+    // Its value, wherever that lies. What may move it is decided with its home.
     void *value_ = nullptr;
     int size_ = 0;
     bool disabled_ = false;

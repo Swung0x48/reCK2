@@ -11,8 +11,8 @@
 //   puts it back. Whoever moves one points the node's objects at the new place (sdk/ck).
 // - What nobody can see afterwards has no place here: the order in which links wait (all that are due open their ports
 //   and nothing else, whichever comes first), the stack of blocks still to run, marks for a profile.
-// - A parameter's value is not here, and neither is its "disabled" bit: blocks set that from their settings, in their
-//   callbacks, and running a script never changes it.
+// - A parameter's value is not here, and neither is its "disabled" bit: blocks set that from their settings or an
+//   attribute's type, only in their callbacks, and running one never changes it.
 
 #include <cstddef>
 #include <cstdint>
@@ -26,6 +26,17 @@ namespace reck2::own {
 // A port's word holds the spec's own bit of an active port (CK_BEHAVIORIO_ACTIVE) and nothing else. Block kernels reach
 // it by address (blocks/link.hpp).
 inline constexpr std::uint32_t PortActive = program::object_flags::IoActive;
+
+// The bit of a script that stays active and is not run, because nobody watches (CKBEHAVIOR_SKIPPED, a name only the
+// engine's patches know: sdk/patches/0112).
+inline constexpr std::uint32_t Skipped = 0x00000800;
+
+// The flags a record holds: those that decide what runs. The other bits of behavior_flags::StateMask are bookkeeping
+// nothing asks for (Reserved0, ExecutedLastFrame, LaunchedOnce) and read as zero; every other bit is the program's.
+inline constexpr std::uint32_t RecordFlags =
+    program::behavior_flags::Active | program::behavior_flags::WaitsForMessage |
+    program::behavior_flags::ActivateNextFrame | program::behavior_flags::DeactivateNextFrame |
+    program::behavior_flags::ResetNextFrame | Skipped;
 
 struct Countdown {
     std::int16_t left = 1;      // CKBehaviorLink::GetActivationDelay
@@ -41,7 +52,7 @@ struct NodeShape {
 };
 
 struct NodeRecord {
-    std::uint32_t flags = 0;  // program::behavior_flags::StateMask
+    std::uint32_t flags = 0;  // of RecordFlags
     NodeShape shape;
 
     std::uint32_t* inputs() { return reinterpret_cast<std::uint32_t*>(this + 1); }

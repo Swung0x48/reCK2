@@ -1,4 +1,4 @@
-"""The check of sdk/ck over everything an engine is made of: every source that is rebuilt compiles unchanged.
+"""The check of sdk/ck over the headless engine: every source of it that is rebuilt compiles unchanged.
 
     python sdk/check/check.py --studio <checkout of BallanceTASStudio with its submodules> --out DIR
                               [--compiler clang++]
@@ -11,6 +11,10 @@ In DIR it
   3. looks for script bits asked of a CKObject's flag word, which has none of them any more;
   4. checks the members (members.py) and compiles every unit that sees CK2 against the SDK folder (compile_check.py).
 known.tsv says what is not expected to compile, and why. A second run uses the tree that is there.
+
+Not looked at: reCK2's own code on the CK API (src/ck, src/blocks, hosts/lean, hosts/image), which does not compile
+against sdk/ck yet, and what only the client with a window has (its managers for input, sound and MIDI, the MIDI blocks,
+the picture and video readers, the player itself).
 """
 import argparse
 import io
@@ -26,7 +30,8 @@ HERE = Path(__file__).resolve().parent
 RECK2 = HERE.parents[1]
 STUDIO = "6cca9be137e920a722c161673ba04a3c8ce025c8"  # the Studio commit the patches of hosts/ are for
 CK2 = "submodule/Ballanced/Source/CK2"
-SCRIPT_BITS = re.compile(r"ObjectFlags\s*\(.*(CK_OBJECT_(IO|PARAM)\w*MASK|CK_BEHAVIORIO_|CK_PARAMETER(IN|OUT)_)")
+SCRIPT_BITS = re.compile(r"ObjectFlags\s*\(.*(CK_OBJECT_(IO|PARAM|BEHAVIORLINK)\w*MASK|CK_BEHAVIORIO_|"
+                         r"CKBEHAVIORLINK_|CK_PARAMETER(IN|OUT)_)")
 
 
 def export(studio, out):
@@ -85,7 +90,7 @@ def script_bits(src):
     """The lines that ask a flag word for a script bit, but for the files that leave and those known to ask rightly."""
     known = known_rows("leaves") | known_rows("bits")
     hits = []
-    for folder in ("submodule/Ballanced/Source", "BallanceMMOServer"):
+    for folder in ("submodule/Ballanced/Source", "BallanceMMOCommon", "BallanceMMOServer"):
         for file in sorted((src / folder).rglob("*.cpp")) + sorted((src / folder).rglob("*.h*")):
             path = file.relative_to(src).as_posix()
             if any(path.endswith("/" + end) for end in known) or (RECK2 / "sdk/ck" / file.name).exists():
