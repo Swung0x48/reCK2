@@ -75,7 +75,7 @@ python sdk/engine.py --studio STUDIO --out OUT --target BallanceMMOSimTool
 
 **不再要的：** `--lean` 的几行和 `--lean-check`、`ck_graphs` 的精简码几种走法、`--script-image check`。它们检查的是旧的做法（`ck_graphs` 的 `--pair`、`--check`、`--leave` 在新播放器这一边留着）。完整状态的比较（`state_diff.py`）要快照，落地 2 才回来，在那以前由每档的次数代替。
 
-**过了没有（2026-12-24，测得）。** Windows：五档带和不带核函数、`check+k` 各 37 份全部相同，`runs` 18 次全部相同，`graphs` 640 次全部相同；Linux（AMD）同样，没有 `graphs`。每个行为的次数在 SR01、HS01、HS12 上是 250 万、318 万、1016 万次（`age`），0 个行为不同。种了两个错：管理器丢掉一次激活请求，输出和次数都相同，`activity.txt` 六次全报出（SR01 从第 13 帧起停用的次序不同）；`Gameplay_Ingame` 图体里一条弧接到前一个孩子，输出一个字节不变，次数六次全报出（27–30 个行为，例如 `SetPhysicsForce` 多跑一次）。同一天加上 `objects`，6 份全部相同；种的错是 `TT Sky` 的局部参数少报一个：输出、次数都相同，`objects` 六份全报出，点名 `TT Sky` 的 `local value 3` 和那个参数的 `owner`。
+**过了没有（2026-12-24，测得）。** Windows：五档带和不带核函数、`check+k` 各 37 份全部相同，`runs` 18 次全部相同，`graphs` 640 次全部相同；Linux（AMD）同样，没有 `graphs`。每个行为的次数在 SR01、HS01、HS12 上是 250 万、318 万、1016 万次（`age`），0 个行为不同。种了两个错：管理器丢掉一次激活请求，输出和次数都相同，`activity.txt` 六次全报出（SR01 从第 13 帧起停用的次序不同）；`Gameplay_Ingame` 图体里一条弧接到前一个孩子，输出一个字节不变，次数六次全报出（27–30 个行为，例如 `SetPhysicsForce` 多跑一次）。同一天加上 `objects`，两台机器各 6 份全部相同。给它种的错在开发机上用同一个比较看的，不是一次门槛：`TT Sky` 的局部参数少报一个，三份记录的输出和次数都相同，六份转储都不同，点名 `TT Sky` 的 `local value 3` 和那个参数的 `owner`。
 
 **对照什么时候重跑：** 只有它的文件变了才重跑（`hosts/ck2`、`tas-studio`、`lean`、`unwatched`、`image` 和 `image` 带的两个源文件；文档不算）。新播放器的门槛先看这一点。
 
