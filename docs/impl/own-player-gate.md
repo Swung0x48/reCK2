@@ -71,10 +71,7 @@ python sdk/engine.py --studio STUDIO --out OUT --target BallanceMMOSimTool
 | `check+k` | 接上的链接和重新做的相同 | 37 份；接上的个数和调用的次数要重新记 |
 | `runs` | 输出、每个行为的次数、谁在跑（`activity_diff.py`） | SR01、HS01、HS12，五档；再加三份菜单输入（重开、退出、掉落） |
 | `graphs` | 小图和原版的行为相同，八种走法：单独、`--pair`、`--check`、`--check --leave`，各带和不带核函数（[`ck-graphs.md`](../spec/ck-graphs.md) §3） | 全部 80 张，Windows |
-| 对象编号 | `runs` 里的编号已经比了活着并跑过的行为；其余的在一份完整的清单里比 | 三份，**没有做** |
-| API 的回答 | 图、端口、参数读出来的和对照相同 | 三份，**没有做** |
-
-最后两项可以是同一件东西：`ck_load` 的 `dump_objects` 和 `dump_world`（[`load-dump.md`](../spec/load-dump.md)）已经按编号写出每个对象和它的公开成员答什么，两套类都能编。要做的：两个播放器在载入之后和跑完时各写一份；对照那一边把 `dump.cpp`、`links_ck2.cpp` 和调用加进 `hosts/own/census`，次数的对照因此要重做一次。
+| `objects` | 每个对象的编号，和它的公开成员答什么：两个播放器的 `--dump-objects` 逐字节相同（[`load-dump.md`](../spec/load-dump.md) §8） | SR01、HS01、HS12，`age`；关卡读完时和跑完时各一份，由 `runs` 的那几次顺带写 |
 
 **不再要的：** `--lean` 的几行和 `--lean-check`、`ck_graphs` 的精简码几种走法、`--script-image check`。它们检查的是旧的做法（`ck_graphs` 的 `--pair`、`--check`、`--leave` 在新播放器这一边留着）。完整状态的比较（`state_diff.py`）要快照，落地 2 才回来，在那以前由每档的次数代替。
 

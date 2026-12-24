@@ -181,7 +181,7 @@ std::string value(CKParameter& p) {
 }
 
 // Bits of GetFlags that reCK2's classes do not keep: the other implementation's scheduler marks what ran in a frame, for
-// itself alone (docs/spec/load-dump.md, 9).
+// itself alone (docs/spec/load-dump.md, 8).
 constexpr CKDWORD kNotKept = CKBEHAVIOR_EXECUTEDLASTFRAME;
 
 class Objects {
