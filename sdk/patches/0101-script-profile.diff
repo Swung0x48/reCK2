@@ -1,5 +1,6 @@
-Where a script phase's time goes: a host hands a CKScriptProfile to the context. The script classes, which fill it, are
-reCK2's own (sdk/ck); here are the profile, its place in CKContext, and the two parts timed outside the scripts.
+Where a script phase's time goes, and how often every behavior runs: a host hands a CKScriptProfile to the context. The
+script classes, which fill it, are reCK2's own (sdk/ck); here are the profile, its place in CKContext, and the two parts
+timed outside the scripts.
 From hosts/ck2/0101 and 0108.
 
 diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
@@ -60,13 +61,16 @@ new file mode 100644
 index 0000000..4f46ea8
 --- /dev/null
 +++ b/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,104 @@
 +#ifndef CKSCRIPTPROFILE_H
 +#define CKSCRIPTPROFILE_H
 +
 +#include <chrono>
++#include <cstdint>
++#include <map>
 +#include <string>
 +#include <unordered_map>
++#include <utility>
 +
 +#include "CKContext.h"
 +#include "CKBeObject.h"
@@ -98,6 +102,16 @@ index 0000000..4f46ea8
 +    CKScriptTime *Current = nullptr; // the root script running, while PerScript
 +    int Compilations = 0;   // graphs compiled
 +    double CompileMs = 0.0; // ... reading, compiling and linking them; neither PhaseMs nor a script's Ms has it
++    bool PerBehavior = false; // also count every behavior's runs
++    // How often each behavior ran, by id and name: an id is given again when its object is gone.
++    std::map<std::pair<CK_ID, std::string>, std::uint64_t> Runs;
++
++    // A run: a block's function called once, or one pass through a graph from its inputs to its outputs, whoever asked
++    // for it. Said before it begins.
++    void Ran(CKBehavior *behavior) {
++        const char *name = behavior->GetName();
++        ++Runs[{behavior->GetID(), name ? name : ""}];
++    }
 +
 +    // Told within the phase, and within a script if one is running: their clocks have run on through it.
 +    void Compiled(double ms) {

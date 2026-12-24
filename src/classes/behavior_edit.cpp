@@ -199,10 +199,7 @@ CKParameterIn* CKBehavior::RemoveTargetParameter() {
 
 // ---- owner
 
-namespace {
-
-// The behaviour's owner in the module, which has to know the object's class.
-void set_owner_object(Engine& engine, pg::BehaviorId b, CK_ID owner, CKBeObject* object) {
+void reck2::own::set_owner_object(Engine& engine, pg::BehaviorId b, CK_ID owner, CKObject* object) {
     pg::Module& m = engine.scripts.module;
     if (object) {
         CKParameterManager* const types = object->GetCKContext()->GetParameterManager();
@@ -210,11 +207,12 @@ void set_owner_object(Engine& engine, pg::BehaviorId b, CK_ID owner, CKBeObject*
         m.declare_object(owner, {static_cast<std::uint32_t>(cid),
                                  guid(types->ParameterTypeToGuid(types->ClassIDToType(cid)))});
     }
-    m.behavior_mut(b)->owner_object = owner;
+    pg::Behavior& node = *m.behavior_mut(b);
+    if (node.owner_object == owner)
+        return;
+    node.owner_object = owner;
     m.touch(b);
 }
-
-}  // namespace
 
 // The block hears of it and may refuse, and so may every block below; then everything is as it was.
 CKERROR CKBehavior::SetOwner(CKBeObject* owner, CKBOOL callback) {

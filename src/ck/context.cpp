@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../classes/access.hpp"
@@ -108,6 +109,11 @@ CKBehaviorManager* CKContext::GetBehaviorManager() {
     return m_BehaviorManager;
 }
 
+// There is no level here, and so no scene.
+CKScene* CKContext::GetCurrentScene() {
+    return nullptr;
+}
+
 // CKContext.cpp OutputToConsole: nothing without an interface callback, which
 // no reCK2 context has.
 CKERROR CKContext::OutputToConsole(CKSTRING str, CKBOOL bBeep) {
@@ -123,6 +129,10 @@ CKERROR CKContext::OutputToConsole(CKSTRING str, CKBOOL bBeep) {
 // The same with a format; nothing to format for, without that callback.
 CKERROR CKContext::OutputToConsoleExBeep(CKSTRING format, ...) {
     return OutputToConsole(format, TRUE);
+}
+
+CKERROR CKContext::OutputToConsoleEx(CKSTRING format, ...) {
+    return OutputToConsole(format, FALSE);
 }
 
 // CKGlobals.cpp CKCreateContext / CKCloseContext, without the plugin manager
@@ -230,11 +240,50 @@ void run_registered(CKContext* context, CKParameterOut* out, CKParameterIn* in1,
 
 }  // namespace
 
+// Scripts run on the VM. The store has beside every countdown the list of the links that wait (CK's m_Links), which a
+// member of the classes does not know: what the members touched is looked over before the next script.
+class Context::Runner final : public own::ScriptRunner {
+public:
+    Runner(vm::Vm& vm, CKBehaviorManager& manager) : vm_(vm), manager_(manager) {}
+
+    void prepare() override {
+        settle();
+        vm_.interp.prepare();
+    }
+    int run(pg::BehaviorId behavior, float delta) override {
+        settle();
+        vm_.interp.set_delta_time(delta);
+        vm_.interp.set_max_iterations(manager_.GetBehaviorMaxIteration());
+        return vm_.interp.execute(behavior);
+    }
+    void touched(pg::BehaviorId behavior) override {
+        vm_.store.look(behavior);
+        vm_.store.touch(behavior, behavior);
+        touched_.push_back(behavior);
+    }
+
+    void settle() {
+        for (const pg::BehaviorId b : std::exchange(touched_, {}))
+            if (state::BehaviorRecord* const record = vm_.store.behavior(b))
+                std::erase_if(record->delayed, [this](pg::LinkId id) {
+                    const state::LinkRecord* const link = vm_.store.link(id);
+                    return !link || !link->down().waiting;
+                });
+    }
+
+private:
+    vm::Vm& vm_;
+    CKBehaviorManager& manager_;
+    std::vector<pg::BehaviorId> touched_;
+};
+
 Context::Context(WIN_HANDLE window, int render_engine, CKDWORD flags)
     : CKContext(window, render_engine, flags),
       behaviors_(std::make_unique<CKBehaviorManager>(this)),
       vm_(own::Access::engine(*behaviors_).scripts) {
     m_BehaviorManager = behaviors_.get();
+    runner_ = std::make_unique<Runner>(vm_, *behaviors_);
+    own::Access::engine(*behaviors_).runner = runner_.get();
     add_builtin_types(vm_.types);
     parameters_ = std::make_unique<CKParameterManager>(this);
     m_ParameterManager = parameters_.get();
@@ -397,6 +446,27 @@ CKBeObject* Context::world_object(CK_ID id) {
             write_world_fields(*slot.object, *row);
     }
     return slot.object.get();
+}
+
+void Context::set_scripts(CK_ID object, std::vector<CK_ID> scripts) {
+    scripts_[object] = std::move(scripts);
+}
+
+const std::vector<CK_ID>& Context::scripts(CK_ID object) const {
+    static const std::vector<CK_ID> none;
+    const auto it = scripts_.find(object);
+    return it == scripts_.end() ? none : it->second;
+}
+
+CKObject* Context::script_object(CK_ID id) const {
+    const auto row = vm_.objects.find(id);
+    return row == vm_.objects.end() ? nullptr : static_cast<CKObject*>(row->second.handle.get());
+}
+
+void Context::activate(pg::BehaviorId script, bool active, bool reset) {
+    if (CKBehavior* const b = behavior(script))
+        b->Activate(active, reset);
+    runner_->settle();
 }
 
 void Context::set_last_frame_messages(CK_ID owner, std::span<const CKMessageType> types) {
@@ -591,6 +661,7 @@ interp::KernelFn Context::kernel(std::function<int(const CKBehaviorContext&)> fu
         if (!self || !function)
             return CKBR_GENERICERROR;
         m_BehaviorContext.Behavior = self;
+        CKBehavior* const around = std::exchange(behaviors_->m_CurrentBehavior, self);
         // The frame time is the VM's (Interpreter::set_delta_time), never a
         // clock's: CKBehaviorManager::Execute writes the time manager's
         // delta before its pass, and blocks read it here.
@@ -602,6 +673,7 @@ interp::KernelFn Context::kernel(std::function<int(const CKBehaviorContext&)> fu
         tt_time_->time() = tt.time;
         const std::uint64_t edits = vm_.module.edits();
         const std::int32_t result = function(m_BehaviorContext);
+        behaviors_->m_CurrentBehavior = around;
         tt = {tt_time_->timing(), tt_time_->time()};
         // What the block changed of the program goes to the interpreter's
         // records, and a function it gave itself gets a kernel.

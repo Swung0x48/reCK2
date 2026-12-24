@@ -118,6 +118,9 @@ int position(const std::vector<T>& list, T x) {
     return -1;
 }
 
+// The owner of a behavior in the module, which has to know the object's class. The object may be gone, its number stays.
+void set_owner_object(Engine& engine, program::BehaviorId b, CK_ID owner, CKObject* object);
+
 inline program::NameView view(const char* name) {
     return name ? program::NameView(name) : program::NameView();
 }

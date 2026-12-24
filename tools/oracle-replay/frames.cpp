@@ -1,10 +1,11 @@
 // The frame records of an oracle trace (docs/spec/oracle-trace.md 4.4 and 8,
 // docs/impl/n1-handles.md H10a, H10b): read and checked against themselves
-// and the records, and the frames driven by the VM's behaviour manager
-// (interp::BehaviorManager): what the world did (the lists, the next-frame
-// requests, the flag writes of the host, the scene and the message manager)
-// goes in, what the manager does (the next-frame table, the object list, the
-// activation pass, the order of the scripts) is compared. A file without
+// and the records, and the frames driven by a behaviour manager (FrameLoop:
+// CKBehaviorManager of the script classes, or the VM's): what the world did
+// (the lists, the next-frame requests, the flag writes of the host, the scene
+// and the message manager) goes in, what the manager does (the next-frame
+// table, the object list, the activation pass, the order of the scripts) is
+// compared. A file without
 // frame records leaves every count at zero and drives nothing.
 
 #include <algorithm>
@@ -91,7 +92,7 @@ bool Replayer::frame_line(const std::vector<std::string_view>& parts) {
         in_frame_ = true;
         in_pass_ = false;
         ++f.frames;
-        vm_.manager.begin_frame();  // CKBehaviorManager::PreProcess
+        frames_.begin_frame();  // CKBehaviorManager::PreProcess
         ++s_.frame_starts;
         return true;
     }
@@ -124,7 +125,7 @@ bool Replayer::frame_line(const std::vector<std::string_view>& parts) {
 
         // The manager's table, in its order, is what ManageObjectsActivity
         // reads; the line is CK's (entries of objects gone left out).
-        if (vm_.manager.next_frame() == next) {
+        if (frames_.next_frame() == next) {
             ++f.table_predicted;
         } else {
             ++f.table_not_predicted;
@@ -179,7 +180,7 @@ bool Replayer::frame_line(const std::vector<std::string_view>& parts) {
         std::vector<pg::BehaviorId> entries;
         for (const std::uint32_t script : list)
             entries.push_back(script_entry(script));
-        vm_.manager.set_scripts(id, std::move(entries));
+        frames_.set_scripts(id, std::move(entries));
         scripts_[id] = std::move(list);
         ++f.scripts_lines;
         return true;
@@ -213,14 +214,14 @@ bool Replayer::frame_line(const std::vector<std::string_view>& parts) {
         ++f.objnext;
         hold_within(parts[3], Summary::FrameObjnext);
         // In the loop and outside every record only CKBeObject::ExecuteBehaviors
-        // writes one: the manager's own (next_script). Every other is the
+        // writes one: the manager's own. Every other is the
         // world's (CKScene::ActivateScript, ActivateBeObject, ...).
-        if (stage_ == Stage::Loop && !pass_diverged_ && n == -1 && parts[3] == "in=-")
+        if (stage_ == Stage::Loop && n == -1 && parts[3] == "in=-")
             ++f.own_removals;
         else if (n > 0)
-            vm_.manager.add_object_next_frame(id);
+            frames_.add_object_next_frame(id);
         else
-            vm_.manager.remove_object_next_frame(id);
+            frames_.remove_object_next_frame(id);
         return true;
     }
     if (tag == "send") {
@@ -552,13 +553,13 @@ void Replayer::first_mirror_check(std::uint32_t predicted, const RootState& rs) 
 void Replayer::drive_objects_line() {
     std::vector<std::uint32_t> ids;
     for (const auto& [id, priority] : objects_) {
-        vm_.manager.set_priority(id, priority);
+        frames_.set_priority(id, priority);
         ids.push_back(id);
     }
-    if (stage_ == Stage::Opening || ids == vm_.manager.objects())
+    if (stage_ == Stage::Opening || ids == frames_.objects())
         return;
     ++s_.frames.list_adopted;
-    vm_.manager.set_objects(std::move(ids));
+    frames_.set_objects(std::move(ids));
 }
 
 // What ManageObjectsActivity is about to do, for the counts and for
@@ -567,14 +568,14 @@ void Replayer::drive_objects_line() {
 // ResetExecutionTime clears them); returns the list it leaves, unsorted.
 std::vector<std::uint32_t> Replayer::manage_preview(bool& appended) {
     Summary::Frames& f = s_.frames;
-    std::vector<std::uint32_t> unsorted = vm_.manager.objects();
-    for (const auto& [id, count] : vm_.manager.next_frame()) {
-        if (!vm_.manager.known(id))
+    std::vector<std::uint32_t> unsorted = frames_.objects();
+    for (const auto& [id, count] : frames_.next_frame()) {
+        if (!frames_.known(id))
             continue;
         const auto at = std::find(unsorted.begin(), unsorted.end(), id);
         if (count < 0) {
             ++f.removed;
-            std::vector<pg::BehaviorId> todo = vm_.manager.scripts(id);
+            std::vector<pg::BehaviorId> todo = frames_.scripts(id);
             std::set<std::uint32_t> seen;
             while (!todo.empty()) {
                 const pg::BehaviorId b = todo.back();
@@ -609,22 +610,18 @@ std::vector<std::uint32_t> Replayer::manage_preview(bool& appended) {
 // - The scripts the pass acted on, in order, against the scripts of the
 //   flag lines in their first order; each with an activate-reset line where
 //   its RESETNEXTFRAME was set, and the bits of its last line.
-// Then the loop's first script.
+// Then the manager's loop, which runs its scripts through run().
 void Replayer::open_pass() {
     Summary::Frames& f = s_.frames;
     stage_ = Stage::Loop;
     std::map<std::uint32_t, const FlagLine*> first;
-    std::map<std::uint32_t, const FlagLine*> last;
     std::set<std::uint32_t> reset_lined;
-    std::vector<std::uint32_t> lined;
     for (const FlagLine& l : activation_) {
-        if (first.emplace(l.id, &l).second)
-            lined.push_back(l.id);
-        last[l.id] = &l;
+        first.emplace(l.id, &l);
         if (l.reset)
             reset_lined.insert(l.id);
     }
-    bool resets_as_lined = true;
+    resets_as_lined_ = true;
     for (const auto& [id, l] : first) {
         const auto obj = vm_.objects.find(id);
         const pg::BehaviorId b =
@@ -634,7 +631,7 @@ void Replayer::open_pass() {
             ++f.activation_gaps;
             vm_.store.modify_flags(b, l->before, ~l->before);
         }
-        resets_as_lined = resets_as_lined && ((l->before & bf::ResetNextFrame) != 0) == (reset_lined.count(id) > 0);
+        resets_as_lined_ = resets_as_lined_ && ((l->before & bf::ResetNextFrame) != 0) == (reset_lined.count(id) > 0);
     }
 
     bool appended = false;
@@ -647,7 +644,7 @@ void Replayer::open_pass() {
     // after a DeActivate, a state chunk's Load): cleared, counted.
     constexpr std::uint32_t Next = bf::ActivateNextFrame | bf::DeactivateNextFrame | bf::ResetNextFrame;
     for (const std::uint32_t id : unsorted) {
-        for (const pg::BehaviorId b : vm_.manager.scripts(id)) {
+        for (const pg::BehaviorId b : frames_.scripts(id)) {
             const state::BehaviorRecord* st = vm_.store.behavior(b);
             const pg::Behavior* beh = vm_.module.behavior(b);
             if (st && beh && (st->flags() & (bf::ActivateNextFrame | bf::DeactivateNextFrame)) &&
@@ -658,29 +655,48 @@ void Replayer::open_pass() {
         }
     }
 
-    const std::vector<pg::BehaviorId> acted = vm_.manager.begin_pass(std::bit_cast<float>(pass_dt_));
+    unsorted_ = std::move(unsorted);
+    appended_ = appended;
+    predicted_order_.clear();
+    pass_diverged_ = false;
+    frames_.execute(std::bit_cast<float>(pass_dt_), *this);
+    predicted_ = std::nullopt;
+}
 
-    if (appended) {
+// The second half: what the manager did up to its loop, compared.
+void Replayer::activated(const FrameLoop::Scripts& acted) {
+    Summary::Frames& f = s_.frames;
+    std::map<std::uint32_t, const FlagLine*> first;
+    std::map<std::uint32_t, const FlagLine*> last;
+    std::vector<std::uint32_t> lined;
+    for (const FlagLine& l : activation_) {
+        if (first.emplace(l.id, &l).second)
+            lined.push_back(l.id);
+        last[l.id] = &l;
+    }
+
+    if (appended_) {
+        std::vector<std::uint32_t>& unsorted = unsorted_;
         ++f.sorts;
         std::stable_sort(unsorted.begin(), unsorted.end(), [this](std::uint32_t a, std::uint32_t b) {
-            return vm_.manager.priority(a) > vm_.manager.priority(b);
+            return frames_.priority(a) > frames_.priority(b);
         });
-        if (unsorted != vm_.manager.objects())
+        if (unsorted != frames_.objects())
             ++f.sorts_ties_moved;
     }
     if (f.objects_lines > 0) {
         std::vector<std::uint32_t> ids;
         for (const auto& [id, priority] : objects_)
             ids.push_back(id);
-        if (ids == vm_.manager.objects()) {
+        if (ids == frames_.objects()) {
             ++f.list_predicted;
         } else if (next_empty_) {
             ++f.list_adopted;
-            vm_.manager.set_objects(std::move(ids));
+            frames_.set_objects(std::move(ids));
         } else {
             ++f.list_not_predicted;
             frame_difference("frame " + std::to_string(frame_tick_) + ": the object list is not the manager's");
-            vm_.manager.set_objects(std::move(ids));
+            frames_.set_objects(std::move(ids));
         }
     }
 
@@ -701,7 +717,7 @@ void Replayer::open_pass() {
         const state::BehaviorRecord* st = vm_.store.behavior(b);
         bits_as_lined = bits_as_lined && st && st->flags() == last[id]->after;
     }
-    if (acted_ids == lined && resets_as_lined && bits_as_lined) {
+    if (acted_ids == lined && resets_as_lined_ && bits_as_lined) {
         f.activation_predicted += acted.size();
     } else {
         ++f.activation_not_predicted;
@@ -712,28 +728,26 @@ void Replayer::open_pass() {
             if (const auto obj = vm_.objects.find(id); obj != vm_.objects.end())
                 vm_.store.modify_flags(vm_.module.as_behavior(obj->second.entry), l->after, ~l->after);
     }
-
-    predicted_order_.clear();
-    pass_diverged_ = false;
-    advance();
 }
 
-// The loop's next script (BehaviorManager::next_script): decided when the
-// previous one has run, before any line of the next record (those are
-// written while it runs), as CKBeObject::ExecuteBehaviors decides it.
-void Replayer::advance() {
-    predicted_ = vm_.manager.next_script();
-    if (!predicted_)
+// The loop has come to a script: the lines up to the end of its record are what it did.
+void Replayer::run(pg::BehaviorId script) {
+    if (stage_ != Stage::Loop || pass_diverged_)
         return;
+    predicted_ = script;
     ++s_.frames.scripts_run;
-    const pg::Behavior* beh = vm_.module.behavior(*predicted_);
+    const pg::Behavior* beh = vm_.module.behavior(script);
     predicted_order_.push_back(beh ? beh->object_id : 0);
+    ran_ = false;
+    read_lines([this] { return ran_ || stage_ != Stage::Loop; });
+    if (!ran_)
+        stage_ = Stage::None;  // the order line, or the end of the file, came instead
 }
 
 // A record of the pass must be the script the loop runs next. After the
 // first one that is not, the pass is not followed any further (its other
-// records are not checked, the loop's RemoveObjectNextFrame lines go in as
-// the world's), and the next pass starts again.
+// records are not checked and the manager's other scripts do not run), and
+// the next pass starts again.
 void Replayer::drive_record(const Record& r) {
     if (stage_ != Stage::Loop || pass_diverged_)
         return;
@@ -750,7 +764,7 @@ void Replayer::drive_record(const Record& r) {
 // A flag line outside the activation pass: what the world did to a
 // behaviour or an IO, applied to its entry. A behaviour gets CKBehavior::
 // Activate (reset for activate-reset) or CKScene::ActivateScript's flags
-// (scene; Interpreter::request_activation), every other write (the message
+// (scene; FrameLoop::request), every other write (the message
 // manager's wake) its raw bits; an IO its raw bits (io). Before must be what
 // the entry holds (else a gap: adopted first), after what applying left
 // (else a difference, and adopted). Objects with no entry keep their bits for
@@ -787,11 +801,11 @@ void Replayer::flag_input(std::uint32_t id, std::uint32_t before, std::uint32_t 
         in_step = false;
     }
     if (vm_.module.kind(e) == pg::Kind::Behavior && (write == "activate" || write == "activate-reset")) {
-        vm_.interp.activate(vm_.module.as_behavior(e), (after & bf::Active) != 0, write == "activate-reset");
+        frames_.activate(vm_.module.as_behavior(e), (after & bf::Active) != 0, write == "activate-reset");
     } else if (vm_.module.kind(e) == pg::Kind::Behavior && write == "scene" && (after & bf::ActivateNextFrame)) {
-        vm_.interp.request_activation(vm_.module.as_behavior(e), true, (after & bf::ResetNextFrame) != 0);
+        frames_.request(vm_.module.as_behavior(e), true, (after & bf::ResetNextFrame) != 0);
     } else if (vm_.module.kind(e) == pg::Kind::Behavior && write == "scene" && (after & bf::DeactivateNextFrame)) {
-        vm_.interp.request_activation(vm_.module.as_behavior(e), false, false);
+        frames_.request(vm_.module.as_behavior(e), false, false);
     } else {
         write_bits(after);
     }

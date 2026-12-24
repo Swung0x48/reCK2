@@ -1,4 +1,4 @@
-// Loads files of the game as the game does, runs no frame, and writes what the CK API shows after it
+// Loads files of the game as the game does, runs none of their frames, and writes what the CK API shows after it
 // (docs/spec/load-dump.md).
 //
 //   ck_load ROOT OUT FILE... [STEP...]
@@ -293,13 +293,16 @@ void save(Run& run) {
 
 void old(Run& run) { ck_load::load_old_shapes(run.context, *g_callbacks.out); }
 
+void frames(Run& run) { ck_load::run_frames(run.context, run.records); }
+
 const std::map<std::string, void (*)(Run&)> kSteps = {
-    {"reset", reset}, {"copy", copy}, {"unload", unload}, {"make", make}, {"sort", sort}, {"old", old}, {"save", save}};
+    {"reset", reset}, {"copy", copy}, {"unload", unload}, {"make", make}, {"sort", sort}, {"old", old}, {"save", save},
+    {"frames", frames}};
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 4) fail("usage: ck_load ROOT OUT FILE... [reset|copy|unload|make|sort|old|save]...");
+    if (argc < 4) fail("usage: ck_load ROOT OUT FILE... [reset|copy|unload|make|sort|old|save|frames]...");
     const fs::path root = fs::canonical(argv[1]);
     const fs::path out_path = fs::absolute(argv[2]);
     std::ofstream out(out_path, std::ios::binary);

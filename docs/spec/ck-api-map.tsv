@@ -23,7 +23,7 @@ CKBehavior	SetCallbackFunction	CKBEHAVIORCALLBACKFCT fct	edit	block.set_kernel
 CKBehavior	CallCallbackFunction	CKDWORD Message	exec	calls the block's callback when the mask of its binding has the message's bit
 CKBehavior	CallSubBehaviorsCallbackFunction	CKDWORD Message, CKGUID *behguid = NULL	exec	calls callbacks
 CKBehavior	IsActive		read	activation
-CKBehavior	Execute	float delta	exec	runs the behaviour
+CKBehavior	Execute	float delta	exec	runs the behaviour, through the runner installed in the engine (own/runner.hpp)
 CKBehavior	IsParentScriptActiveInScene	CKScene *scn	read	scene activity (world)
 CKBehavior	GetShortestDelay	CKBehavior *beh	sread	
 CKBehavior	GetOwner		sread	GetObject(block.owner_object) (CKBehavior.cpp GetOwner); world.obj (W3): the object of the owner's object row, one per CK_ID; also called outside any gate by Switch On Message's LOAD / ATTACH callback, so the owner's row comes before the load message (graph-bytecode.md 8.6, W12)
@@ -441,7 +441,7 @@ CKBehaviorLink	Register		other	class registry: default copy options
 CKBehaviorLink	CreateInstance	CKContext *Context	other	class registry: a new object of the class, with its entry in the program module
 CKBehaviorLink	m_ClassID	(field)	other	class registry: the class number
 CKBehaviorManager	Execute	float delta	exec	the frame: next-frame objects, the activation pass, then every active object's scripts
-CKBehaviorManager	ExecuteDebugStart	float delta	exec	the frame up to the activation pass, for the step debugger
+CKBehaviorManager	ExecuteDebugStart	float delta	exec	a frame in single steps, for an editor; not built: refused
 CKBehaviorManager	ManageObjectsActivity		write	applies the next-frame table to the active objects
 CKBehaviorManager	GetObjectsCount		read	active objects
 CKBehaviorManager	GetObject	int pos	read	an active object, by its place
@@ -458,7 +458,7 @@ CKBehaviorManager	SaveData	CKFile *SavedFile	other	manager service: the iteratio
 CKBehaviorManager	LoadData	CKStateChunk *chunk, CKFile *LoadedFile	other	manager service: the iteration limit; 8000 without a chunk
 CKBehaviorManager	OnCKPlay		exec	manager service: calls every behavior back (CKM_BEHAVIORRESUME)
 CKBehaviorManager	OnCKPause		exec	manager service: calls every behavior back (CKM_BEHAVIORPAUSE)
-CKBehaviorManager	PreProcess		write	manager service: forgets which behaviors ran in the last frame; reCK2 keeps no such marks
+CKBehaviorManager	PreProcess		write	manager service: empties the public list of behaviors that ran (m_Behaviors); reCK2 fills it with nothing and keeps no marks
 CKBehaviorManager	PreClearAll		write	manager service: as RemoveAllObjects
 CKBehaviorManager	SequenceDeleted	CK_ID *objids, int count	write	manager service: dead objects leave the next-frame table
 CKBehaviorManager	SequenceToBeDeleted	CK_ID *objids, int count	write	manager service: objects being deleted leave the active objects

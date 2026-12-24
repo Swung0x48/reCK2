@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include "frame_loop.hpp"
 #include "reck2/interp/kernel.hpp"
 #include "reck2/program/ids.hpp"
 #include "reck2/vm/vm.hpp"
@@ -84,6 +85,8 @@ public:
     RealKernels& operator=(const RealKernels&) = delete;
 
     vm::Vm& vm();
+    // The behaviour manager that drives the frames of a trace.
+    FrameLoop& frames();
     const std::vector<RealKernel>& kernels() const;
 
     // The function `k` names, for a block of row `row` (reck2::ck::Context::

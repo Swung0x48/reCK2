@@ -170,7 +170,10 @@ endif()
 add_library(reck2_classes OBJECT
     ../classes/behavior.cpp
     ../classes/behavior_edit.cpp
+    ../classes/debug_steps.cpp
     ../classes/engine.cpp
+    ../classes/frame.cpp
+    ../classes/frame_record.cpp
     ../classes/manager.cpp
     ../classes/operation.cpp
     ../classes/parameter.cpp
@@ -179,7 +182,7 @@ add_library(reck2_classes OBJECT
     ../classes/prototype.cpp
 )
 target_link_libraries(reck2_classes PUBLIC reck2 reck2_ck_headers PRIVATE reck2_ck_warnings)
-target_compile_definitions(reck2_classes PRIVATE NOMINMAX)
+target_compile_definitions(reck2_classes PRIVATE NOMINMAX RECK2_NO_SCRIPT_PROFILE)
 
 # The stand-in for the rest of CK2.
 add_library(reck2_ck STATIC

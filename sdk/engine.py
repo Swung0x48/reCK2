@@ -1,11 +1,11 @@
 """The headless engine from its own build recipe, with the patches of this folder: sources, configure step, one target.
 
     python sdk/engine.py --studio <checkout of BallanceTASStudio with its submodules> --out DIR
-                         [--reference] [--target ck_load] [--jobs 6]
+                         [--reference] [--target ck_load|BallanceMMOSimTool] [--jobs 6]
 
-builds the program TARGET in DIR/engine/build: the other CK2 implementation less its script classes, compiled against
-the CK SDK, with reCK2's library in their place (engine.cmake). --reference builds the same world with that
-implementation's own script classes, for comparison. The two need a DIR each.
+builds the program TARGET, ck_load or the player, in DIR/engine/build: the other CK2 implementation less its script
+classes, compiled against the CK SDK, with reCK2's library in their place (engine.cmake). --reference builds the same
+world with that implementation's own script classes, for comparison; ck_load only. The two need a DIR each.
 When only the link fails, DIR/missing.tsv lists the names it misses and who asks for them. Virtual members nobody calls
 by name (Load, Save, Copy, PostLoad and the like) are not among them.
 A second run keeps the sources of the first and builds what changed; a patch that changed needs a new DIR.
@@ -15,6 +15,7 @@ engine is copied into this repository. sdk/check/check.py uses the same sources.
 """
 import argparse
 import io
+import os
 import re
 import shutil
 import subprocess
@@ -34,7 +35,7 @@ def patches(reference=False):
 
 
 def export(studio, out, reference=False):
-    """The Studio's own engine recipe, with our patches beside its own."""
+    """The Studio's own engine recipe, with our patches beside its own and those of the player (hosts/own) in it."""
     tar = subprocess.run(["git", "-c", "core.autocrlf=false", "-C", str(studio), "archive", STUDIO, "engine", "proto"],
                          check=True, capture_output=True).stdout
     with tarfile.open(fileobj=io.BytesIO(tar)) as t:
@@ -43,6 +44,10 @@ def export(studio, out, reference=False):
         shutil.copy2(patch, out / "studio/engine/patches/common")
     for file in (RECK2 / "hosts/unwatched").glob("*.*"):  # 0103 and 0109 compile them
         shutil.copy2(file, out / "studio/engine/host")
+    for patch in [] if reference else sorted((RECK2 / "hosts/own").glob("*.diff")):
+        # The folder lies in no repository of its own: without the ceiling git would look for one above it.
+        subprocess.run(["git", "apply", "-p1", str(patch)], cwd=out / "studio", check=True,
+                       env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(out)))
 
 
 def recipe(studio, out, target, options=(), jobs=4):
@@ -96,6 +101,8 @@ def main():
         export(studio, out, a.reference)
     options = [f"-DCMAKE_PROJECT_BallanceMMO_INCLUDE={(RECK2 / 'sdk/engine.cmake').as_posix()}",
                f"-DRECK2_OWN_CLASSES={'OFF' if a.reference else 'ON'}", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
+    if os.name == "nt":  # CMake's own is /INCREMENTAL, whose jump table slows the scripts by a tenth
+        options.append("-DCMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO=/debug /INCREMENTAL:NO")
     log, table = out / "engine/build.log", out / "missing.tsv"
     for old in (log, table):  # of an earlier run
         old.unlink(missing_ok=True)
