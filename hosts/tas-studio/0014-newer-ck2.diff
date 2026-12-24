@@ -28,7 +28,7 @@ index a60634c..6c03a41 100644
  SDL = REPO / "third_party" / "SDL"
  RECK2 = REPO / "third_party" / "reCK2"
 +CK2 = REPO / "third_party" / "CK2"
-+CK2_COMMIT = "50fb908a9a0639d2e070c3c019152e87b8e46746"   # in place of the commit BallanceMMO's Ballanced names
++CK2_COMMIT = "3a58ad490cd05fd563e7940590264aaf3b9313f7"   # in place of the commit BallanceMMO's Ballanced names
 +CK2_PLACE = "submodule/Ballanced/Source/CK2"
  RECK2_COMMIT = "0c183291bfadec7c0d1301e046632a4dbd7f26f6"   # its src/blocks, src/lean and hosts/lean are compiled
  MACOS = sys.platform == "darwin"
