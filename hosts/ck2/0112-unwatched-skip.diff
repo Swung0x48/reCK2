@@ -73,10 +73,10 @@ index f7eab1c..74a0ef3 100644
                  if (profile && profile->PerScript)
                      profile->Execute(beh, delta);
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
-index 2663722..d1f5399 100644
+index f187ddc..3750201 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
-@@ -1690,7 +1690,7 @@ CKStateChunk *CKBehavior::Save(CKFile *file, CKDWORD flags) {
+@@ -1691,7 +1691,7 @@ CKStateChunk *CKBehavior::Save(CKFile *file, CKDWORD flags) {
          if (m_CompatibleClassID != CKCID_BEOBJECT)
              behaviorFlags |= CKBEHAVIOR_COMPATIBLECLASSID;
  
@@ -85,7 +85,7 @@ index 2663722..d1f5399 100644
          behaviorChunk->WriteDword(behaviorFlags);
  
          if (behaviorFlags & CKBEHAVIOR_BUILDINGBLOCK) {
-@@ -1898,7 +1898,8 @@ CKERROR CKBehavior::Load(CKStateChunk *chunk, CKFile *file) {
+@@ -1899,7 +1899,8 @@ CKERROR CKBehavior::Load(CKStateChunk *chunk, CKFile *file) {
                      CKBEHAVIOR_EXECUTEDLASTFRAME |
                      CKBEHAVIOR_DEACTIVATENEXTFRAME |
                      CKBEHAVIOR_RESETNEXTFRAME |
@@ -95,7 +95,7 @@ index 2663722..d1f5399 100644
  
                  if (!(flags & CKBEHAVIOR_BUILDINGBLOCK)) {
                      UseGraph();
-@@ -1958,7 +1959,7 @@ CKERROR CKBehavior::Load(CKStateChunk *chunk, CKFile *file) {
+@@ -1959,7 +1960,7 @@ CKERROR CKBehavior::Load(CKStateChunk *chunk, CKFile *file) {
                      InitFctPtrFromGuid(guid);
                  }
  

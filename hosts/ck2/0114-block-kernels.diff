@@ -55,10 +55,10 @@ index c0c41a2..045a53e 100644
                                                      // a CKDataArray: its cells move, the graph does not; link again
      virtual void Relocated(CKParameter *what) = 0;  // only the buffer of the value moves
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
-index d1f5399..d3ea787 100644
+index 3750201..683040a 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
-@@ -2702,6 +2702,7 @@ int CKBehavior::ExecuteFunction() {
+@@ -2703,6 +2703,7 @@ int CKBehavior::ExecuteFunction() {
  
      m_Context->m_Stats.BuildingBlockExecuted++;
      m_Context->m_BehaviorContext.Behavior = this;
@@ -66,7 +66,7 @@ index d1f5399..d3ea787 100644
  
      int result = 0;
  
-@@ -2711,7 +2712,7 @@ int CKBehavior::ExecuteFunction() {
+@@ -2712,7 +2713,7 @@ int CKBehavior::ExecuteFunction() {
          bool callSucceeded = false;
  
          __try {
@@ -75,7 +75,7 @@ index d1f5399..d3ea787 100644
              callSucceeded = true;
          } __except (EXCEPTION_EXECUTE_HANDLER) {
              ErrorMessage("Error", "Execution", 1, 1);
-@@ -2723,7 +2724,7 @@ int CKBehavior::ExecuteFunction() {
+@@ -2724,7 +2725,7 @@ int CKBehavior::ExecuteFunction() {
          }
      } else {
          __try {
@@ -84,7 +84,7 @@ index d1f5399..d3ea787 100644
          } __except (EXCEPTION_EXECUTE_HANDLER) {
              ErrorMessage("Error", "Execution", 1, 1);
              result = CKBR_OK;
-@@ -2732,10 +2733,10 @@ int CKBehavior::ExecuteFunction() {
+@@ -2733,10 +2734,10 @@ int CKBehavior::ExecuteFunction() {
  #else
      if (m_Context->m_ProfilingEnabled) {
          VxTimeProfiler profiler;

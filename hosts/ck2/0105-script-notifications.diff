@@ -342,7 +342,7 @@ index 0000000..adfeb40
 +
 +#endif // CKSCRIPTLISTENER_H
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
-index e211f23..5af0948 100644
+index e211f23..9b8829c 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
 @@ -82,6 +82,7 @@ CK_BEHAVIOR_TYPE CKBehavior::GetType() {
@@ -707,7 +707,15 @@ index e211f23..5af0948 100644
      if (!m_GraphData)
          return nullptr;
  
-@@ -1333,6 +1384,7 @@ CKERROR CKBehavior::MoveSubBehavior(int src, int dst) {
+@@ -1311,6 +1362,7 @@ int CKBehavior::GetSubBehaviorCount() {
+ }
+ 
+ CKERROR CKBehavior::MoveSubBehavior(int src, int dst) {
++    m_Context->ScriptEdited(this);
+     if (!m_GraphData)
+         return CKERR_INVALIDPARAMETER;
+     XObjectPointerArray &children = m_GraphData->m_SubBehaviors;
+@@ -1333,6 +1385,7 @@ CKERROR CKBehavior::MoveSubBehavior(int src, int dst) {
  }
  
  CKERROR CKBehavior::AddSubBehaviorLink(CKBehaviorLink *cbkl) {
@@ -715,7 +723,7 @@ index e211f23..5af0948 100644
      if (!m_GraphData || !cbkl)
          return CKERR_INVALIDPARAMETER;
      cbkl->SetOldFlags(cbkl->GetOldFlags() & ~CKBL_OLD_IN_DELAYED_LIST);
-@@ -1341,6 +1393,7 @@ CKERROR CKBehavior::AddSubBehaviorLink(CKBehaviorLink *cbkl) {
+@@ -1341,6 +1394,7 @@ CKERROR CKBehavior::AddSubBehaviorLink(CKBehaviorLink *cbkl) {
  }
  
  CKBehaviorLink *CKBehavior::RemoveSubBehaviorLink(CKBehaviorLink *cbkl) {
@@ -723,7 +731,7 @@ index e211f23..5af0948 100644
      if (!m_GraphData)
          return nullptr;
      if (!m_GraphData->m_SubBehaviorLinks.Remove(cbkl))
-@@ -1351,6 +1404,7 @@ CKBehaviorLink *CKBehavior::RemoveSubBehaviorLink(CKBehaviorLink *cbkl) {
+@@ -1351,6 +1405,7 @@ CKBehaviorLink *CKBehavior::RemoveSubBehaviorLink(CKBehaviorLink *cbkl) {
  }
  
  CKBehaviorLink *CKBehavior::RemoveSubBehaviorLink(int pos) {
@@ -731,7 +739,7 @@ index e211f23..5af0948 100644
      if (!m_GraphData)
          return nullptr;
  
-@@ -1378,6 +1432,7 @@ int CKBehavior::GetSubBehaviorLinkCount() {
+@@ -1378,6 +1433,7 @@ int CKBehavior::GetSubBehaviorLinkCount() {
  }
  
  CKERROR CKBehavior::AddParameterOperation(CKParameterOperation *op) {
@@ -739,7 +747,7 @@ index e211f23..5af0948 100644
      if (!m_GraphData || !op)
          return CKERR_INVALIDPARAMETER;
      m_GraphData->m_Operations.AddIfNotHere(op);
-@@ -1392,6 +1447,7 @@ CKParameterOperation *CKBehavior::GetParameterOperation(int pos) {
+@@ -1392,6 +1448,7 @@ CKParameterOperation *CKBehavior::GetParameterOperation(int pos) {
  }
  
  CKParameterOperation *CKBehavior::RemoveParameterOperation(int pos) {
@@ -747,7 +755,7 @@ index e211f23..5af0948 100644
      if (!m_GraphData)
          return nullptr;
  
-@@ -1406,6 +1462,7 @@ CKParameterOperation *CKBehavior::RemoveParameterOperation(int pos) {
+@@ -1406,6 +1463,7 @@ CKParameterOperation *CKBehavior::RemoveParameterOperation(int pos) {
  }
  
  CKParameterOperation *CKBehavior::RemoveParameterOperation(CKParameterOperation *op) {
@@ -755,7 +763,7 @@ index e211f23..5af0948 100644
      if (!m_GraphData || !op)
          return nullptr;
  
-@@ -1427,6 +1484,7 @@ int CKBehavior::GetPriority() {
+@@ -1427,6 +1485,7 @@ int CKBehavior::GetPriority() {
  }
  
  void CKBehavior::SetPriority(int priority) {
@@ -763,7 +771,7 @@ index e211f23..5af0948 100644
      m_Priority = priority;
  
      // Update parent behavior if exists
-@@ -1445,6 +1503,7 @@ float CKBehavior::GetLastExecutionTime() {
+@@ -1445,6 +1504,7 @@ float CKBehavior::GetLastExecutionTime() {
  }
  
  CKERROR CKBehavior::SetOwner(CKBeObject *owner, CKBOOL callback) {
@@ -771,7 +779,7 @@ index e211f23..5af0948 100644
      CKBeObject *currentOwner = GetOwner();
      if (currentOwner == owner) {
          return SetSubBehaviorOwner(currentOwner, callback);
-@@ -1608,6 +1667,7 @@ void CKBehavior::PreSave(CKFile *file, CKDWORD flags) {
+@@ -1608,6 +1668,7 @@ void CKBehavior::PreSave(CKFile *file, CKDWORD flags) {
  }
  
  CKStateChunk *CKBehavior::Save(CKFile *file, CKDWORD flags) {
@@ -779,7 +787,7 @@ index e211f23..5af0948 100644
      CKStateChunk *baseChunk = CKObject::Save(file, flags);
      if (!file && !(flags & CK_STATESAVE_BEHAVIORONLY))
          return baseChunk;
-@@ -1782,6 +1842,7 @@ CKStateChunk *CKBehavior::Save(CKFile *file, CKDWORD flags) {
+@@ -1782,6 +1843,7 @@ CKStateChunk *CKBehavior::Save(CKFile *file, CKDWORD flags) {
  }
  
  CKERROR CKBehavior::Load(CKStateChunk *chunk, CKFile *file) {
@@ -787,7 +795,7 @@ index e211f23..5af0948 100644
      if (!chunk)
          return CKERR_INVALIDPARAMETER;
  
-@@ -1993,6 +2054,7 @@ void CKBehavior::PostLoad() {
+@@ -1993,6 +2055,7 @@ void CKBehavior::PostLoad() {
  }
  
  void CKBehavior::PreDelete() {
@@ -795,7 +803,7 @@ index e211f23..5af0948 100644
      if (m_Flags & CKBEHAVIOR_SCRIPT) {
          CKBeObject *owner = GetOwner();
          if (owner && !owner->IsToBeDeleted() && owner->m_ScriptArray) {
-@@ -2117,6 +2179,7 @@ CKERROR CKBehavior::PrepareDependencies(CKDependenciesContext &context) {
+@@ -2117,6 +2180,7 @@ CKERROR CKBehavior::PrepareDependencies(CKDependenciesContext &context) {
  }
  
  CKERROR CKBehavior::RemapDependencies(CKDependenciesContext &context) {
@@ -803,7 +811,7 @@ index e211f23..5af0948 100644
      CKERROR err = CKObject::RemapDependencies(context);
      if (err != CK_OK)
          return err;
-@@ -2173,6 +2236,7 @@ CKERROR CKBehavior::RemapDependencies(CKDependenciesContext &context) {
+@@ -2173,6 +2237,7 @@ CKERROR CKBehavior::RemapDependencies(CKDependenciesContext &context) {
  }
  
  CKERROR CKBehavior::Copy(CKObject &o, CKDependenciesContext &context) {
@@ -811,7 +819,7 @@ index e211f23..5af0948 100644
      CKERROR err = CKObject::Copy(o, context);
      if (err != CK_OK)
          return err;
-@@ -2180,6 +2244,7 @@ CKERROR CKBehavior::Copy(CKObject &o, CKDependenciesContext &context) {
+@@ -2180,6 +2245,7 @@ CKERROR CKBehavior::Copy(CKObject &o, CKDependenciesContext &context) {
      CKBehavior *src = (CKBehavior *) &o;
      if (!src)
          return CKERR_INVALIDPARAMETER;
@@ -819,7 +827,7 @@ index e211f23..5af0948 100644
  
      // Copy simple members
      m_InputTargetParam = src->m_InputTargetParam;
-@@ -2245,6 +2310,7 @@ CKBehavior *CKBehavior::CreateInstance(CKContext *Context) {
+@@ -2245,6 +2311,7 @@ CKBehavior *CKBehavior::CreateInstance(CKContext *Context) {
  }
  
  void CKBehavior::Reset() {
@@ -827,7 +835,7 @@ index e211f23..5af0948 100644
      if (m_GraphData) {
          // Reset activation delays for sub-behavior links
          for (XObjectPointerArray::Iterator it = m_GraphData->m_SubBehaviorLinks.Begin();
-@@ -2279,7 +2345,7 @@ void CKBehavior::Reset() {
+@@ -2279,7 +2346,7 @@ void CKBehavior::Reset() {
      for (XObjectPointerArray::Iterator it = m_InputArray.Begin(); it != m_InputArray.End(); ++it) {
          CKBehaviorIO *io = (CKBehaviorIO *) *it;
          if (io) {
@@ -836,7 +844,7 @@ index e211f23..5af0948 100644
          }
      }
  
-@@ -2287,7 +2353,7 @@ void CKBehavior::Reset() {
+@@ -2287,7 +2354,7 @@ void CKBehavior::Reset() {
      for (XObjectPointerArray::Iterator it = m_OutputArray.Begin(); it != m_OutputArray.End(); ++it) {
          CKBehaviorIO *io = (CKBehaviorIO *) *it;
          if (io) {
@@ -845,7 +853,7 @@ index e211f23..5af0948 100644
          }
      }
  
-@@ -2402,11 +2468,13 @@ void CKBehavior::ErrorMessage(CKSTRING Error, CKDWORD Context, CKBOOL ShowOwner,
+@@ -2402,11 +2469,13 @@ void CKBehavior::ErrorMessage(CKSTRING Error, CKDWORD Context, CKBOOL ShowOwner,
  }
  
  void CKBehavior::SetPrototypeGuid(CKGUID ckguid) {
@@ -859,7 +867,7 @@ index e211f23..5af0948 100644
      if (parent) {
          m_BehParent = parent->GetID();
      } else {
-@@ -2415,6 +2483,7 @@ void CKBehavior::SetParent(CKBehavior *parent) {
+@@ -2415,6 +2484,7 @@ void CKBehavior::SetParent(CKBehavior *parent) {
  }
  
  void CKBehavior::SortSubs() {
@@ -867,7 +875,7 @@ index e211f23..5af0948 100644
      if (!m_GraphData)
          return;
  
-@@ -2423,6 +2492,7 @@ void CKBehavior::SortSubs() {
+@@ -2423,6 +2493,7 @@ void CKBehavior::SortSubs() {
  }
  
  void CKBehavior::ResetExecutionTime() {
@@ -875,7 +883,7 @@ index e211f23..5af0948 100644
      m_Flags &= ~CKBEHAVIOR_EXECUTEDLASTFRAME;
      m_LastExecutionTime = 0.0f;
  
-@@ -2438,6 +2508,7 @@ void CKBehavior::ResetExecutionTime() {
+@@ -2438,6 +2509,7 @@ void CKBehavior::ResetExecutionTime() {
  }
  
  void CKBehavior::ExecuteStepStart() {
@@ -883,7 +891,7 @@ index e211f23..5af0948 100644
      if (!(m_Flags & CKBEHAVIOR_EXECUTEDLASTFRAME)) {
          CKBehaviorManager *behManager = m_Context->GetBehaviorManager();
          m_Flags |= CKBEHAVIOR_EXECUTEDLASTFRAME;
-@@ -2458,6 +2529,7 @@ void CKBehavior::ExecuteStepStart() {
+@@ -2458,6 +2530,7 @@ void CKBehavior::ExecuteStepStart() {
  }
  
  int CKBehavior::ExecuteStep(float delta, CKDebugContext *Context) {
@@ -891,7 +899,7 @@ index e211f23..5af0948 100644
      if (m_Flags & CKBEHAVIOR_USEFUNCTION) {
          int result = ExecuteFunction();
          Context->CurrentBehaviorAction = CKDEBUG_BEHEXECUTEDONE;
-@@ -2519,7 +2591,7 @@ int CKBehavior::InternalGetShortestDelay(CKBehavior *beh, XObjectPointerArray &b
+@@ -2519,7 +2592,7 @@ int CKBehavior::InternalGetShortestDelay(CKBehavior *beh, XObjectPointerArray &b
                  continue;
  
              CKBehaviorIO *nextIO = link->m_OutIO;
@@ -900,7 +908,7 @@ index e211f23..5af0948 100644
                  continue;
  
              CKBehavior *nextBehavior = nextIO->m_OwnerBehavior;
-@@ -2563,8 +2635,8 @@ void CKBehavior::CheckIOsActivation() {
+@@ -2563,8 +2636,8 @@ void CKBehavior::CheckIOsActivation() {
                  link->SetOldFlags(link->GetOldFlags() | CKBL_OLD_TRIGGERED_THIS_FRAME);
  
                  if (initialDelay) {
@@ -911,7 +919,7 @@ index e211f23..5af0948 100644
  
                      if ((link->GetOldFlags() & CKBL_OLD_IN_DELAYED_LIST) == 0) {
                          link->SetOldFlags(link->GetOldFlags() | CKBL_OLD_IN_DELAYED_LIST);
-@@ -2581,7 +2653,7 @@ void CKBehavior::CheckIOsActivation() {
+@@ -2581,7 +2654,7 @@ void CKBehavior::CheckIOsActivation() {
      for (int i = 0; i < deactivateCount; ++i) {
          CKBehaviorIO *io = g_IosToDeactivate[i];
          if (io)
@@ -920,7 +928,7 @@ index e211f23..5af0948 100644
      }
  
      for (int i = 0; i < activateCount; ++i) {
-@@ -2589,7 +2661,7 @@ void CKBehavior::CheckIOsActivation() {
+@@ -2589,7 +2662,7 @@ void CKBehavior::CheckIOsActivation() {
          if (!io)
              continue;
  
@@ -929,7 +937,7 @@ index e211f23..5af0948 100644
          if (io->GetType() == CK_BEHAVIORIO_IN) {
              CKBehavior *owner = io->GetOwner();
              if (owner)
-@@ -2625,12 +2697,12 @@ void CKBehavior::CheckBehaviorActivity() {
+@@ -2625,12 +2698,12 @@ void CKBehavior::CheckBehaviorActivity() {
              continue;
  
          link->SetOldFlags(link->GetOldFlags() | CKBL_OLD_TRIGGERED_THIS_FRAME);
@@ -945,7 +953,7 @@ index e211f23..5af0948 100644
              link->SetOldFlags(link->GetOldFlags() & ~CKBL_OLD_IN_DELAYED_LIST);
  
              CKBehaviorIO *outIO = link->GetOutBehaviorIO();
-@@ -2638,7 +2710,7 @@ void CKBehavior::CheckBehaviorActivity() {
+@@ -2638,7 +2711,7 @@ void CKBehavior::CheckBehaviorActivity() {
                  CKBehavior *owner = outIO->GetOwner();
                  if (owner)
                      owner->ModifyFlags(CKBEHAVIOR_ACTIVE, 0);
@@ -954,7 +962,7 @@ index e211f23..5af0948 100644
              }
          }
      }
-@@ -2658,7 +2730,7 @@ void CKBehavior::CheckBehaviorActivity() {
+@@ -2658,7 +2731,7 @@ void CKBehavior::CheckBehaviorActivity() {
  
      for (XObjectPointerArray::Iterator it = m_GraphData->m_SubBehaviors.Begin(); it != m_GraphData->m_SubBehaviors.End(); ++it) {
          CKBehavior *sub = (CKBehavior *)*it;
@@ -963,7 +971,7 @@ index e211f23..5af0948 100644
              ModifyFlags(CKBEHAVIOR_ACTIVE, 0);
              return;
          }
-@@ -2736,7 +2808,7 @@ void CKBehavior::FindNextBehaviorsToExecute(CKBehavior *beh) {
+@@ -2736,7 +2809,7 @@ void CKBehavior::FindNextBehaviorsToExecute(CKBehavior *beh) {
          if (!outIO->IsActive())
              continue;
  
@@ -972,7 +980,7 @@ index e211f23..5af0948 100644
  
          for (XObjectPointerArray::Iterator linkIt = outIO->m_Links.Begin(); linkIt != outIO->m_Links.End(); ++linkIt) {
              CKBehaviorLink *link = (CKBehaviorLink *)*linkIt;
-@@ -2749,8 +2821,8 @@ void CKBehavior::FindNextBehaviorsToExecute(CKBehavior *beh) {
+@@ -2749,8 +2822,8 @@ void CKBehavior::FindNextBehaviorsToExecute(CKBehavior *beh) {
              const CKDWORD oldFlags = link->GetOldFlags();
  
              if (initialDelay) {
@@ -983,7 +991,7 @@ index e211f23..5af0948 100644
  
                  if ((oldFlags & 1u) == 0) {
                      link->SetOldFlags(oldFlags | CKBL_OLD_IN_DELAYED_LIST);
-@@ -2762,13 +2834,13 @@ void CKBehavior::FindNextBehaviorsToExecute(CKBehavior *beh) {
+@@ -2762,13 +2835,13 @@ void CKBehavior::FindNextBehaviorsToExecute(CKBehavior *beh) {
                  if (!dstIO)
                      continue;
  
@@ -1000,10 +1008,18 @@ index e211f23..5af0948 100644
                          dstBeh->ModifyFlags(CKBEHAVIOR_RESERVED0, 0);
  
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehaviorIO.cpp b/submodule/Ballanced/Source/CK2/src/CKBehaviorIO.cpp
-index a81c968..910590c 100644
+index a81c968..4a7ead9 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBehaviorIO.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKBehaviorIO.cpp
-@@ -34,6 +34,11 @@ CKERROR CKBehaviorIO::MoveLink(int src, int dst) {
+@@ -23,6 +23,7 @@ CKBehaviorLink *CKBehaviorIO::GetLink(int pos) {
+ }
+ 
+ CKERROR CKBehaviorIO::MoveLink(int src, int dst) {
++    m_Context->ScriptEdited(this);
+     if (src < 0 || dst < 0 || src >= m_Links.Size() || dst >= m_Links.Size())
+         return CKERR_INVALIDPARAMETER;
+     CKObject *link = m_Links[src];
+@@ -34,6 +35,11 @@ CKERROR CKBehaviorIO::MoveLink(int src, int dst) {
      return CK_OK;
  }
  
@@ -1015,7 +1031,7 @@ index a81c968..910590c 100644
  CK_CLASSID CKBehaviorIO::GetClassID() {
      return m_ClassID;
  }
-@@ -70,6 +75,7 @@ CKERROR CKBehaviorIO::Load(CKStateChunk *chunk, CKFile *file) {
+@@ -70,6 +76,7 @@ CKERROR CKBehaviorIO::Load(CKStateChunk *chunk, CKFile *file) {
  }
  
  void CKBehaviorIO::PreDelete() {
@@ -1023,7 +1039,7 @@ index a81c968..910590c 100644
      CKObject::PreDelete();
  
      CKBehavior *owner = m_OwnerBehavior;
-@@ -123,6 +129,7 @@ int CKBehaviorIO::GetMemoryOccupation() {
+@@ -123,6 +130,7 @@ int CKBehaviorIO::GetMemoryOccupation() {
  }
  
  CKERROR CKBehaviorIO::RemapDependencies(CKDependenciesContext &context) {
@@ -1031,7 +1047,7 @@ index a81c968..910590c 100644
      CKERROR err = CKObject::RemapDependencies(context);
      if (err != CK_OK)
          return err;
-@@ -132,12 +139,13 @@ CKERROR CKBehaviorIO::RemapDependencies(CKDependenciesContext &context) {
+@@ -132,12 +140,13 @@ CKERROR CKBehaviorIO::RemapDependencies(CKDependenciesContext &context) {
  }
  
  CKERROR CKBehaviorIO::Copy(CKObject &o, CKDependenciesContext &context) {
@@ -1047,7 +1063,7 @@ index a81c968..910590c 100644
  
      CKBehaviorIO *io = (CKBehaviorIO *)&o;
      m_OwnerBehavior = io->m_OwnerBehavior;
-@@ -166,10 +174,11 @@ CKBehaviorIO *CKBehaviorIO::CreateInstance(CKContext *Context) {
+@@ -166,10 +175,11 @@ CKBehaviorIO *CKBehaviorIO::CreateInstance(CKContext *Context) {
  }
  
  void CKBehaviorIO::SetOldFlags(CKDWORD flags) {

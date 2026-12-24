@@ -107,7 +107,7 @@ index 045a53e..cf5eef2 100644
      ~CKScriptWatcher() {}
  };
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
-index d3ea787..b795bb3 100644
+index 683040a..efb28dd 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
 @@ -99,8 +99,10 @@ void CKBehavior::SetType(CK_BEHAVIOR_TYPE type) {
@@ -151,7 +151,7 @@ index d3ea787..b795bb3 100644
      if (pos < 0)
          return;
  
-@@ -2741,6 +2745,7 @@ int CKBehavior::ExecuteFunction() {
+@@ -2742,6 +2746,7 @@ int CKBehavior::ExecuteFunction() {
  #endif
  
      if (!(result & CKBR_ACTIVATENEXTFRAME)) {
@@ -160,10 +160,10 @@ index d3ea787..b795bb3 100644
      }
  
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehaviorIO.cpp b/submodule/Ballanced/Source/CK2/src/CKBehaviorIO.cpp
-index 910590c..a7693ef 100644
+index 4a7ead9..6d02dc2 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBehaviorIO.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKBehaviorIO.cpp
-@@ -39,6 +39,11 @@ void CKBehaviorIO::ScriptMoved() {
+@@ -40,6 +40,11 @@ void CKBehaviorIO::ScriptMoved() {
          m_OwnerBehavior->ScriptMoved();
  }
  

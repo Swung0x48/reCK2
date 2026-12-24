@@ -63,6 +63,11 @@ Why each hunk:
 
 reCK2: this is the Studio's own patch, made anew over the newer CK2 (build_engine.py, CK2_COMMIT); it takes the place of
 the Studio's file of the same name.
+- CKObjectManager: MoveSlot and ReserveSlots. The table of the objects is private in the newer CK2 and its slots hold a
+  lifetime beside the object; a restore puts an object that was made again back at its old number.
+
+reCK2: this is the Studio's own patch, made anew over the newer CK2 (build_engine.py, CK2_COMMIT); it takes the place of
+the Studio's file of the same name.
 
 diff --git a/BallanceMMOServer/CMakeLists.txt b/BallanceMMOServer/CMakeLists.txt
 index 984db95..0fb5c63 100644

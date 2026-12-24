@@ -6,7 +6,7 @@
 
 | 目录 | 是什么 | 打在哪 |
 |---|---|---|
-| `ck2/` | 对 CK2（和少数积木块）的补丁，路径从 BallanceMMO 的根目录算起 | BallanceMMO `275831ae`（Ballanced `899db89`、CK2 `a821135`、CKBuildingBlocks `15ffead`），连同 BallanceTASStudio 自己的补丁 |
+| `ck2/` | 对 CK2（和少数积木块）的补丁，路径从 BallanceMMO 的根目录算起 | BallanceMMO `275831ae`（Ballanced `899db89`、CKBuildingBlocks `15ffead`），CK2 换成 `50fb908`（`tas-studio/0014`），连同 BallanceTASStudio 自己的补丁；其中 `0009` 由这里的同名文件替掉 |
 | `tas-studio/` | 对无头 TAS 播放器的补丁（`engine/host`） | BallanceTASStudio `6cca9be`（v1.12.2） |
 | `image/` | 脚本状态的连续块里认识 CK 的那一半（源文件，和引擎一起编译） | 连同 `src/image/`、`include/reck2/image/` 的两个文件拷进 `engine/host/` |
 | `lean/` | 精简码在 CK 对象上的那一半：读活的图、CK 对象的后端、听通知的驱动 | 不拷也不打：引擎按固定的提交编译整个仓库里的这一份（0108） |
@@ -14,7 +14,7 @@
 | `own/` | 新播放器的补丁；比较每个行为跑了几次的 `runs_diff.py`；`census/` 让今天的播放器也数次数、写对象的转储，只为当对照构建 | `0001` 由 `sdk/engine.py` 打；`census/` 由门槛的工具打 |
 | `tools/` | 读量出来的结果，比较完整状态 | — |
 
-`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0109` 和 `tas-studio/0007`、`ck2/0110` 和 `tas-studio/0008`、`ck2/0111` 和 `tas-studio/0009`、`ck2/0112` 和 `tas-studio/0010`、`ck2/0114` 和 `tas-studio/0011`、`ck2/0115` 和 `tas-studio/0013` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。`ck2/0108`、`0118` 和 `tas-studio/0012` 是一组，它们还要 `ck2/0114` 和 `tas-studio/0011`。`ck2/0113` 是 `0114` 的地基，`ck2/0104`、`0106`、`0116`、`0117` 各自独立。两边都按编号打，没有 `tas-studio/0006`。固定的库提交（`RECK2_COMMIT`）以最后打的 `tas-studio/0012` 为准。
+`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0109` 和 `tas-studio/0007`、`ck2/0110` 和 `tas-studio/0008`、`ck2/0111` 和 `tas-studio/0009`、`ck2/0112` 和 `tas-studio/0010`、`ck2/0114` 和 `tas-studio/0011`、`ck2/0115` 和 `tas-studio/0013` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。`ck2/0108`、`0118` 和 `tas-studio/0012` 是一组，它们还要 `ck2/0114` 和 `tas-studio/0011`。`ck2/0113` 是 `0114` 的地基，`ck2/0104`、`0106`、`0116`、`0117` 各自独立。两边都按编号打，没有 `tas-studio/0006`。`ck2/0009`、`ck2/0100` 和 `tas-studio/0014` 是一组：换到新的 CK2 要的改动，少一个就编不过；`ck2/0119` 把其中一处改回原版的样子。固定的库提交（`RECK2_COMMIT`）以最后打的 `tas-studio/0012` 为准。
 
 目录里的全部补丁一起打在一份干净的检出上验过（2026-12-23）：都能打上，编得出来，37 份参考在关、`age`、`draws`、`skip`、`none` 五种开法下，各带和不带 `--kernels`，都和没打补丁的引擎逐字节相同；`--kernels-check` 比对核函数的链接，0 处不同。`ck2/0115` 和 `tas-studio/0013` 起 `none` 只答应结果相同，这一对和 `ck2/0116` 加上以后又都这样验过一遍，`none` 的 37 份结果相同。`ck2/0118` 加上以后，全部补丁又这样验过一遍；它后来又改过（倒数的写者），图体又接上了核函数，那以后重验的见 [`script-step5.md`](../docs/measurements/script-step5.md)。Linux x64（GCC）上五种开法各 37 份，带和不带 `--kernels`，也都相同。下面几样只在 SR01、HS01、HS12 三份上验，也都逐字节相同：`--lean` 不带核函数在 `age` 下（Windows），加 `--kernels` 在五种开法下（Windows 和 Linux x64，`none` 按结果比），CK2 的图解释器执行 0 次；`--script-image check` 加 `--kernels`，每个 tick 都和 CK 的对象一致（单独开、再加 `age` 是在 `0118` 以前跑的）；快照的退回再放（`--script-image on` 加 `--kernels`）只在 SR01 上跑过。凸包目录、逐脚本计时、`--script-notify-stats` 只和较早的几组补丁一起验过，没有带着现在的全部补丁重跑。
 
@@ -23,15 +23,16 @@
 在 BallanceTASStudio `6cca9be` 的一份自己的检出里（带 `third_party/BallanceMMO` 和它的子模块、`third_party/SDL`，还有 `third_party/reCK2`：本仓库的一份克隆，构建按 `build_engine.py` 里的 `RECK2_COMMIT` 从里面取核函数的源码）：
 
 ```sh
-cp RECK2/hosts/ck2/*.diff engine/patches/common/          # 编号从 0101 起，排在它自己的补丁后面
+cp RECK2/hosts/ck2/*.diff engine/patches/common/          # 0009 替掉它自己的同名补丁，其余从 0100 起，排在它们后面
 git apply RECK2/hosts/tas-studio/*.diff
 cp RECK2/hosts/unwatched/*.h RECK2/hosts/unwatched/*.cpp engine/host/
 cp RECK2/hosts/image/* RECK2/src/image/script_image.cpp RECK2/include/reck2/image/script_image.hpp engine/host/
 git clone RECK2 third_party/reCK2                         # 引擎编译它里面的核函数和精简码库
+git clone --recursive -b reck2/sdl https://github.com/Swung0x48/CK2 third_party/CK2   # 按 CK2_COMMIT 取，连同它的 deps/miniz
 python engine/build/build_engine.py --flavour x64soft --out OUT
 ```
 
-**Linux 上** 命令一模一样，不用另设别的环境变量；系统默认的编译器比 GCC 13 旧，或者要换编译器，就设 `CC` 和 `CXX`（Studio 的容器里已经设成 GCC 13）。要 GCC 13 或更新、CMake 3.24 或更新、Ninja、Python 3、git（Studio 自己的说明）；这个无画面的引擎配置时关掉了 SDL 的画面和声音，编出来只依赖 glibc。编过的环境只有两个，Studio 的 Linux 构建容器和一台装齐了开发包的 Arch，没有在光有这几样的系统上试过。哪里验过什么（全文在 [`docs/measurements/script-ports.md`](../docs/measurements/script-ports.md)；Linux 的 WSL 三行里，AMD 的一行是主线上的全部补丁，另外两行是补丁 `ck2/0101`–`0107`、`tas-studio/0001`–`0005`；macOS 的一行是 2026-12-23 早些时候的全部补丁，没有 `0109`、`0112` 那两对）：
+**Linux 上** 命令一模一样，不用另设别的环境变量；系统默认的编译器比 GCC 13 旧，或者要换编译器，就设 `CC` 和 `CXX`（Studio 的容器里已经设成 GCC 13）。要 GCC 13 或更新、CMake 3.25 或更新、Ninja、Python 3、git（Studio 自己的说明）；这个无画面的引擎配置时关掉了 SDL 的画面和声音，编出来只依赖 glibc。编过的环境只有两个，Studio 的 Linux 构建容器和一台装齐了开发包的 Arch，没有在光有这几样的系统上试过。哪里验过什么（全文在 [`docs/measurements/script-ports.md`](../docs/measurements/script-ports.md)；Linux 的 WSL 三行里，AMD 的一行是主线上的全部补丁，另外两行是补丁 `ck2/0101`–`0107`、`tas-studio/0001`–`0005`；macOS 的一行是 2026-12-23 早些时候的全部补丁，没有 `0109`、`0112` 那两对）：
 
 | 平台 | 编译器 | 编 | 跑 |
 |---|---|---|---|
@@ -43,7 +44,7 @@ python engine/build/build_engine.py --flavour x64soft --out OUT
 | Linux ARM64 | Clang 23.1，在 x64 上交叉编译 | 同样改那一行，编得出、链得上 | **没有跑过** |
 | Linux ARM64 | GCC | 没有试 | 没有跑过 |
 
-**macOS 上** 只有最后一行的 `python` 要写成 `python3`（系统只带这个名字），别的一样，不用设环境变量；要 Xcode 的命令行工具、CMake 3.24 或更新、Ninja、Python 3.9 或更新、git。
+**macOS 上** 只有最后一行的 `python` 要写成 `python3`（系统只带这个名字），别的一样，不用设环境变量；要 Xcode 的命令行工具、CMake 3.25 或更新、Ninja、Python 3.9 或更新、git。
 
 - **Linux 上 Clang 编不过的那一处**（macOS 的 Apple clang 不报，不用改）在 BallanceMMO 的 `BallanceMMOCommon/include/game/sector_placement.hpp`，不在补丁里：`std::optional<job_state>::emplace()` 报“no matching member function”，大概是因为 `job_state` 带成员初始值、又定义在类里面，类没有结束以前 Clang 不认它的隐式构造函数 **[推]**。给它写一个 `job_state() {}` 就过，应当改在 BallanceMMO。在那以前：第一次编失败以后，改导出来的那一份 `OUT/src/BallanceMMOCommon/include/game/sector_placement.hpp`，再用同一条命令加 `--reuse-src` 接着编；不加的话源码会重新导出，改的就没了。
 - 参考的比较在 Linux 和 macOS 上只有一处要放宽：`trace.txt` 是文本，Windows 写的行尾是 CRLF，比之前去掉。三个二进制文件逐字节相同。
@@ -80,6 +81,17 @@ C++ 接口是一个函数 `unwatched::install(context, tier)`，每个 CKContext
 
 ## 补丁
 
+### 0009、0100、`tas-studio/0014`：换到新的 CK2
+
+CK2 用本仓库自己选的提交：上游 `sdl` 分支的 `5b2283a`，加我们的两个提交（64 位的局部参数、只在量的时候读时钟），在 `Swung0x48/CK2` 的 `reck2/sdl` 分支。BallanceMMO 和 BallanceTASStudio 固定的版本没有动，所以要的改动都在这里：
+
+- **`tas-studio/0014`**：`build_engine.py` 导出 CK2 时，用 `third_party/CK2` 里的 `CK2_COMMIT` 代替 Ballanced 记着的那个提交，并把它写进构建编号和源码的戳。`--plain` 不变。快照读写对象表，改成走 `CKObjectManager` 的函数。
+- **`ck2/0009`**：Studio 自己的 `0009` 在新的 CK2 上重做的一份，文件名相同，拷过去就替掉它。另外多两个函数，`MoveSlot` 和 `ReserveSlots`：对象表在新的 CK2 里是私有的，一格除了对象还有它的寿命号。
+- **`ck2/0100`**：新的 `CKRenderContext` 多五个纯虚函数，固定着的 RenderEngine 没有。三个查询照它现有的状态回答；渲染选项的回调它没有，设的时候返回 FALSE。游戏里没有谁调用这五个。
+- **`ck2/0119`**：新的 CK2 在链接从图里拿掉时顺手清掉“在排队”的记号，原版留着，直到它再加回来。这里照原版改回来；它也是我们提给那边的一个改动（分支 `fix/removed-link-pending-mark`），`CK2_COMMIT` 哪天带上了它，这个补丁就去掉。小图 `cut-delayed-link`、`edit-delay-of-other-root`、`delay-between-frames` 看得见。
+
+CK2 要 CMake 3.25 或更新，GCC 下它给用到它的每个目标加 `-fno-devirtualize`。
+
 ### 0101 script-profile：脚本阶段的计时
 
 - **开关：** 播放器的 `--script-profile total` 或 `--script-profile scripts`，结果写到 `OUT/script_profile.json`。不给就是关。
@@ -101,7 +113,7 @@ python hosts/tools/compare_scripts.py RUNS x --rows 30      # 实际和统一口
 
 ### 0102 clock-only-when-profiling：只在量的时候读时钟
 
-原来每个行为、每个参数运算每执行一次都读两次时钟，没人看也读。改成只有打开 CK2 自己的 profiling（`CKContext::EnableProfiling`）时才读。没有另外的开关，**打上就一直生效**，和 `--unwatched` 无关。
+CK2 里的那一半现在是所用的 CK2 提交自带的，补丁里只剩物理的两个计时。原来每个行为、每个参数运算每执行一次都读两次时钟，没人看也读。改成只有打开 CK2 自己的 profiling（`CKContext::EnableProfiling`）时才读。没有另外的开关，**打上就一直生效**，和 `--unwatched` 无关。
 
 改的只有这些时间值本身：不开 profiling 时，各行为的 `m_ProcessingTime` 和物理的两个计时停在 0。游戏里读得到它们的只有 Exit Level 里的 Get Profiler Values（输出 HasPhysicsTime、DePhysicalizeTime）；两个输出各写进一个局部参数，没有任何输入读它们。它们是墙上时间，原版每次运行也不同。37 份参考的输出逐字节不变。
 

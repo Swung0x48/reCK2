@@ -102,10 +102,10 @@ index ce9c3f8..c0c41a2 100644
      ~CKScriptListener() {}
  };
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
-index 0c723be..2663722 100644
+index 368e879..f187ddc 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
-@@ -2332,6 +2332,7 @@ void CKBehavior::Reset() {
+@@ -2333,6 +2333,7 @@ void CKBehavior::Reset() {
               it != m_GraphData->m_SubBehaviors.End(); ++it) {
              CKBehavior *subBeh = (CKBehavior *) *it;
              if (subBeh) {
@@ -113,7 +113,7 @@ index 0c723be..2663722 100644
                  subBeh->m_Flags &= ~CKBEHAVIOR_ACTIVE; // Deactivate
                  subBeh->Reset();                       // Recursive call
              }
-@@ -2643,8 +2644,10 @@ void CKBehavior::CheckIOsActivation() {
+@@ -2644,8 +2645,10 @@ void CKBehavior::CheckIOsActivation() {
  
      for (int i = 0; i < deactivateCount; ++i) {
          CKBehaviorIO *io = g_IosToDeactivate[i];

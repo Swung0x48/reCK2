@@ -265,7 +265,7 @@ index a7e5210..9792739 100644
      // Runs one root script and times it.
      void Execute(CKBehavior *script, float delta) {
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
-index 5af0948..0c723be 100644
+index 9b8829c..368e879 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
 @@ -3,6 +3,7 @@
@@ -296,7 +296,7 @@ index 5af0948..0c723be 100644
      } else {
          CheckIOsActivation();
  
-@@ -2613,6 +2610,7 @@ void CKBehavior::CheckIOsActivation() {
+@@ -2614,6 +2611,7 @@ void CKBehavior::CheckIOsActivation() {
      if (!m_GraphData)
          return;
  
@@ -304,7 +304,7 @@ index 5af0948..0c723be 100644
      int deactivateCount = 0;
      int activateCount = 0;
  
-@@ -2635,14 +2633,7 @@ void CKBehavior::CheckIOsActivation() {
+@@ -2636,14 +2634,7 @@ void CKBehavior::CheckIOsActivation() {
                  link->SetOldFlags(link->GetOldFlags() | CKBL_OLD_TRIGGERED_THIS_FRAME);
  
                  if (initialDelay) {
@@ -320,7 +320,7 @@ index 5af0948..0c723be 100644
                  } else {
                      g_IosToActivate[activateCount++] = link->GetOutBehaviorIO();
                  }
-@@ -2669,15 +2660,8 @@ void CKBehavior::CheckIOsActivation() {
+@@ -2670,15 +2661,8 @@ void CKBehavior::CheckIOsActivation() {
          }
      }
  
@@ -338,7 +338,7 @@ index 5af0948..0c723be 100644
          CKBehavior *subBeh = (CKBehavior *)m_GraphData->m_SubBehaviors[k];
          if (subBeh != this) {
              if (subBeh && subBeh->IsActive()) {
-@@ -2689,38 +2673,7 @@ void CKBehavior::CheckIOsActivation() {
+@@ -2690,38 +2674,7 @@ void CKBehavior::CheckIOsActivation() {
  }
  
  void CKBehavior::CheckBehaviorActivity() {
@@ -378,7 +378,7 @@ index 5af0948..0c723be 100644
      ModifyFlags(0, CKBEHAVIOR_ACTIVE);
  
      if (!m_GraphData->m_Links.IsEmpty()) {
-@@ -2736,14 +2689,7 @@ void CKBehavior::CheckBehaviorActivity() {
+@@ -2737,14 +2690,7 @@ void CKBehavior::CheckBehaviorActivity() {
          }
      }
  
@@ -394,7 +394,7 @@ index 5af0948..0c723be 100644
  }
  
  int CKBehavior::ExecuteFunction() {
-@@ -2817,18 +2763,8 @@ void CKBehavior::FindNextBehaviorsToExecute(CKBehavior *beh) {
+@@ -2818,18 +2764,8 @@ void CKBehavior::FindNextBehaviorsToExecute(CKBehavior *beh) {
  
              link->SetOldFlags(link->GetOldFlags() | CKBL_OLD_TRIGGERED_THIS_FRAME);
  
@@ -415,7 +415,7 @@ index 5af0948..0c723be 100644
              } else {
                  CKBehaviorIO *dstIO = link->GetOutBehaviorIO();
                  if (!dstIO)
-@@ -2843,23 +2779,7 @@ void CKBehavior::FindNextBehaviorsToExecute(CKBehavior *beh) {
+@@ -2844,23 +2780,7 @@ void CKBehavior::FindNextBehaviorsToExecute(CKBehavior *beh) {
                      const CKDWORD dstFlags = dstBeh->m_Flags;
                      if ((dstFlags & CKBEHAVIOR_RESERVED0) == 0) {
                          dstBeh->ModifyFlags(CKBEHAVIOR_RESERVED0, 0);
