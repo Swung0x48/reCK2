@@ -33,9 +33,10 @@ void put_myself_id(const Module& m, const program::Param& p, std::span<std::uint
         value[i] = static_cast<std::uint8_t>(object >> (8 * i));
 }
 
-// The state of one record into another; its program part stays.
+// The state of one record into another; its program part stays. Compiled code has the stack in the node.
 void put_state(BehaviorRecord& to, const BehaviorRecord& from) {
     static_cast<BehaviorState&>(to) = from;
+    to.node->stack = from.stack;
     to.flags() = from.flags();
 }
 void put_state(IoRecord& to, const IoRecord& from) { to.flags() = from.flags(); }
@@ -315,6 +316,7 @@ void Store::set_lists(program::BehaviorId graph, std::vector<program::LinkId> de
     touch(graph, graph);
     s->delayed = std::move(delayed);
     s->stack = std::move(stack);
+    s->node->stack = s->stack;
 }
 
 void Store::clear_in_delayed_list(program::LinkId link) {
