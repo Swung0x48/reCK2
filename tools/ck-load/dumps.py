@@ -93,9 +93,10 @@ def differences(a, b):
 
 def report(a, b, show):
     """What differs between two dumps, as lines; none: nothing."""
+    x = records(a)  # raises if A is not whole
     if a.read_bytes() == b.read_bytes():
         return []
-    x, y = records(a), records(b)
+    y = records(b)
     rows = differences(x, y)
     lines = [f"{len(rows)} of {len(x.keys() | y.keys())} records differ"]
     for record, field, says, other in rows[:show]:

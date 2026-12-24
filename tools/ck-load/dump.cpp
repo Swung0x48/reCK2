@@ -230,17 +230,63 @@ private:
         field("parent", id(b.GetParent()));
         field("script", id(b.GetOwnerScript()));
         field("target", id(b.GetTargetParameter()));
+        field("target object", target(b));
         for (int i = 0; i < b.GetInputCount(); ++i) field("input", i, id(b.GetInput(i)));
         for (int i = 0; i < b.GetOutputCount(); ++i) field("output", i, id(b.GetOutput(i)));
-        for (int i = 0; i < b.GetInputParameterCount(); ++i) field("input value", i, id(b.GetInputParameter(i)));
-        for (int i = 0; i < b.GetOutputParameterCount(); ++i) field("output value", i, id(b.GetOutputParameter(i)));
-        for (int i = 0; i < b.GetLocalParameterCount(); ++i)
-            field("local value", i, id(b.GetLocalParameter(i)) + (b.IsLocalParameterSetting(i) ? " setting" : ""));
+        for (int i = 0; i < b.GetInputParameterCount(); ++i) field("input value", i, input_value(b, i));
+        for (int i = 0; i < b.GetOutputParameterCount(); ++i) field("output value", i, output_value(b, i));
+        for (int i = 0; i < b.GetLocalParameterCount(); ++i) field("local value", i, local_value(b, i));
         for (int i = 0; i < b.GetSubBehaviorCount(); ++i) field("child", i, id(b.GetSubBehavior(i)));
         for (int i = 0; i < b.GetSubBehaviorLinkCount(); ++i) field("link", i, id(b.GetSubBehaviorLink(i)));
         for (int i = 0; i < b.GetParameterOperationCount(); ++i) field("operation", i, id(b.GetParameterOperation(i)));
         CKStateChunk* picture = b.GetInterfaceChunk();
         if (picture) field("editor's chunk", picture->GetDataSize());
+    }
+
+    // What a behavior answers by position about its parameters' values: told when it names another place than the
+    // parameter does, and the object of a value that holds one. An operation's result is not asked for: that would run
+    // the operation.
+    static bool computed(CKParameter& p) { return (p.GetObjectFlags() & CK_PARAMETEROUT_PARAMOP) != 0; }
+    // The API copies the whole value into a CK_ID: of another size it must not be asked.
+    bool holds_object(CKParameter& p) {
+        return p.GetDataSize() == sizeof(CK_ID) && context_.GetParameterManager()->TypeToClassID(p.GetType());
+    }
+
+    std::string target(CKBehavior& b) {
+        CKParameterIn* p = b.GetTargetParameter();
+        CKParameter* source = p ? p->GetRealSource() : nullptr;
+        if (source && computed(*source)) return "computed";
+        return !source || holds_object(*source) ? id(b.GetTarget()) : "of no object type";
+    }
+
+    std::string input_value(CKBehavior& b, int i) {
+        CKParameterIn* p = b.GetInputParameter(i);
+        std::string out = id(p);
+        CKParameter* source = p ? p->GetRealSource() : nullptr;
+        if (!source || computed(*source)) return out;
+        if (b.GetInputParameterReadDataPtr(i) != source->GetReadDataPtr(FALSE)) out += " read elsewhere";
+        if (holds_object(*source)) out += " holds " + id(b.GetInputParameterObject(i));
+        return out;
+    }
+
+    std::string output_value(CKBehavior& b, int i) {
+        CKParameterOut* p = b.GetOutputParameter(i);
+        std::string out = id(p);
+        if (!p) return out;
+        if (b.GetOutputParameterWriteDataPtr(i) != p->GetWriteDataPtr()) out += " written elsewhere";
+        if (holds_object(*p)) out += " holds " + id(b.GetOutputParameterObject(i));
+        return out;
+    }
+
+    std::string local_value(CKBehavior& b, int i) {
+        CKParameterLocal* p = b.GetLocalParameter(i);
+        std::string out = id(p);
+        if (!p) return out;
+        if (b.IsLocalParameterSetting(i)) out += " setting";
+        if (b.GetLocalParameterReadDataPtr(i) != p->GetReadDataPtr(FALSE)) out += " read elsewhere";
+        if (b.GetLocalParameterWriteDataPtr(i) != p->GetWriteDataPtr()) out += " written elsewhere";
+        if (holds_object(*p)) out += " holds " + id(b.GetLocalParameterObject(i));
+        return out;
     }
 
     std::string function(CKBehavior& b) {
