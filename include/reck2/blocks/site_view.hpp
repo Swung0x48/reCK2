@@ -28,8 +28,7 @@
         CKContext context{f.context, manager(f.ref)};                                                              \
         CKParameterManager types;                                                                                  \
         const CKBehaviorContext call{&block, f.context->m_BehaviorContext.DeltaTime, &context, &types, 0, nullptr}; \
-        int result;                                                                                                \
-        RECK2_INLINE_CALLS result = Function(call);                                                                \
+        const int result = Function(call);                                                                         \
         opened = block.opened;                                                                                     \
         return (result & CKBR_ACTIVATENEXTFRAME) != 0;                                                             \
     }
@@ -43,7 +42,7 @@
 // The operation the block runs: the engine's own function, included before this (operations/, src/blocks/CMakeLists.txt).
 #define RECK2_SITE_OPERATION(Function)                                                                                  \
     RECK2_INLINE void CK_PARAMETEROPERATION::operator()(CKContext* c, CKParameterOut* to, CKParameterIn* a, CKParameterIn* b) const { \
-        RECK2_INLINE_CALLS Function(c, to, a, b);                                                                       \
+        Function(c, to, a, b);                                                                                          \
     }
 // Runs the function that makes a prototype for the tables it fills.
 #define RECK2_FILL(site, Function)                        \

@@ -126,7 +126,8 @@ private:
             out_ += std::format("RECK2_SITE_MANAGER({})\n", row.site.manager_class);
         if (shape.operation)
             out_ += std::format("#include \"operations/{0}.inc\"\nRECK2_SITE_OPERATION({0})\n", shape.operation->function);
-        out_ += std::format("#include \"{}\"\nRECK2_SITE({})\n}}\n", row.kernel, row.site.function);
+        // Declared inline before its source defines it: MSVC follows no request at the call (forceinline_calls) here.
+        out_ += std::format("RECK2_INLINE int {0}(const CKBehaviorContext&);\n#include \"{1}\"\nRECK2_SITE({0})\n}}\n", row.site.function, row.kernel);
     }
 
     // --- Graphs.

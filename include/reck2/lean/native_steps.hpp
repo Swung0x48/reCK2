@@ -9,11 +9,9 @@
 
 #if defined(_MSC_VER)
 #define RECK2_INLINE __forceinline
-#define RECK2_INLINE_CALLS [[msvc::forceinline_calls]]
 #define RECK2_NOWHERE __assume(0)
 #else
 #define RECK2_INLINE inline __attribute__((always_inline))
-#define RECK2_INLINE_CALLS
 #define RECK2_NOWHERE __builtin_unreachable()
 #endif
 // A build that counts defines it as frame.host->visited(behavior).
