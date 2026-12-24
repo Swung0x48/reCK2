@@ -27,6 +27,23 @@ endfunction()
 reck2_ck_folder(reck2_ck_sdk ${sdk})
 reck2_ck_folder(reck2_ck2_as_is ${RECK2_CK2_DIR}/include)
 
+# The bodies of the classes. They use the world only through CK's API, so any program that has the rest of CK2 (or a
+# stand-in for it) and the members that have no body yet can link them.
+set(classes ${PROJECT_SOURCE_DIR}/src/classes)
+add_library(reck2_classes STATIC
+    ${classes}/behavior.cpp
+    ${classes}/behavior_edit.cpp
+    ${classes}/engine.cpp
+    ${classes}/manager.cpp
+    ${classes}/operation.cpp
+    ${classes}/parameter.cpp
+    ${classes}/parameter_in.cpp
+    ${classes}/port.cpp
+    ${classes}/prototype.cpp
+)
+target_link_libraries(reck2_classes PUBLIC reck2 PRIVATE reck2_ck_sdk)
+target_compile_definitions(reck2_classes PRIVATE NOMINMAX)
+
 # The files of the other implementation that stay in a program with these classes, the blocks and the operations.
 # Not here: two files that need the patches of sdk/patches, and three that need a library of its deps folder.
 file(GLOB world ${RECK2_CK2_DIR}/src/*.cpp)

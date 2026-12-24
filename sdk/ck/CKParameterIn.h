@@ -14,6 +14,7 @@ struct ParamIn;
 }
 namespace reck2::own {
 struct Access;
+struct Engine;
 }
 
 class CKParameterIn : public CKObject
@@ -75,11 +76,14 @@ public:
 private:
     friend struct reck2::own::Access; // reCK2's own code
 
+    // What reCK2 keeps for its context: the table its entry and every other object is found in.
+    reck2::own::Engine *engine_ = nullptr;
     // Its entry in the program module.
     reck2::program::ParamInId id_;
     const reck2::program::ParamIn *node_ = nullptr;
     CKParameterTypeDesc *type_ = nullptr;
-    bool disabled_ = false;
+    std::uint32_t *bits_ = nullptr; // "disabled"
+    CKObject *owner_ = nullptr;     // an owner that is no script object; the module has the others
 };
 
 #endif // CKPARAMETERIN_H

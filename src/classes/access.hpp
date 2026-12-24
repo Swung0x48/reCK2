@@ -1,0 +1,97 @@
+#pragma once
+
+// The private parts of the classes of sdk/ck, for the files of this folder and whoever runs scripts.
+
+#include "CKAll.h"
+#include "reck2/own/engine.hpp"
+#include "reck2/program/edit.hpp"
+#include "reck2/program/flags.hpp"
+
+// What a prototype declares.
+struct CKBehaviorPrototype::Declared {
+    XString name;
+    CKGUID guid;
+    CK_BEHAVIORPROTOTYPE_FLAGS flags = CK_BEHAVIORPROTOTYPE_NORMAL;
+    CK_BEHAVIOR_FLAGS behavior_flags = CKBEHAVIOR_NONE;
+    CK_CLASSID apply_to = 0;
+    CKBEHAVIORFCT function = nullptr;
+    CKBEHAVIORCALLBACKFCT callback = nullptr;
+    CKDWORD callback_mask = static_cast<CKDWORD>(CKCB_BEHAVIORALL);
+    void* callback_arg = nullptr;
+    CKObjectDeclaration* declaration = nullptr;
+    XArray<CKBEHAVIORIO_DESC*> inputs;
+    XArray<CKBEHAVIORIO_DESC*> outputs;
+    XArray<CKPARAMETER_DESC*> input_params;
+    XArray<CKPARAMETER_DESC*> output_params;
+    XArray<CKPARAMETER_DESC*> local_params;
+};
+
+namespace reck2::own {
+
+inline program::Guid guid(CKGUID g) { return {g.d1, g.d2}; }
+inline CKGUID guid(program::Guid g) { return CKGUID(g.d1, g.d2); }
+
+struct Access {
+    static Engine& engine(CKBehaviorManager& manager) { return *manager.engine_; }
+    static Engine& engine(CKContext* context) { return engine(*context->GetBehaviorManager()); }
+
+    static program::BehaviorId id(const CKBehavior* o) { return o ? o->id_ : program::BehaviorId{}; }
+    static program::IoId id(const CKBehaviorIO* o) { return o ? o->id_ : program::IoId{}; }
+    static program::LinkId id(const CKBehaviorLink* o) { return o ? o->id_ : program::LinkId{}; }
+    static program::ParamInId id(const CKParameterIn* o) { return o ? o->id_ : program::ParamInId{}; }
+    static program::ParamId id(const CKParameter* o) { return o ? o->id_ : program::ParamId{}; }
+    static program::OperationId id(const CKParameterOperation* o) { return o ? o->id_ : program::OperationId{}; }
+    // The entry of any object; empty for one that is no script object.
+    static program::Ref entry(CKObject* o);
+
+    // The object knows where the state of its entry lies.
+    static void place(const Nodes& nodes, program::Ref entry, program::Kind kind, CKObject& o);
+    // The object knows its type again, by the entry's GUID.
+    static void retype(CKParameter& p);
+    static void retype(CKParameterIn& p);
+    // The value of the parameter's type at the start.
+    static void start_value(CKParameter& p);
+    static bool forget_type(CKObject& o, const CKParameterTypeDesc* type);
+
+    // GetFlags is the program's bits with the record's.
+    static CKDWORD flags(const CKBehavior& b) { return b.node_->flags | b.state_->flags; }
+    static void set_flags(CKBehavior& b, CKDWORD flags);
+
+    static void bind(CKBehavior& b, CKBEHAVIORFCT function, CKBEHAVIORCALLBACKFCT callback) {
+        b.function_ = function;
+        b.callback_ = callback;
+    }
+    static CKDWORD callback_mask(const CKBehavior& b) { return b.callback_mask_; }
+    static void bind(CKParameterOperation& o, CK_PARAMETEROPERATION function, bool swapped) {
+        o.function_ = function;
+        o.swapped_ = swapped;
+    }
+    static const CKBehaviorPrototype::Declared& declared(const CKBehaviorPrototype& p) { return *p.declared_; }
+    static Countdown& countdown(CKBehaviorLink& l) { return *l.state_; }
+};
+
+// The object of an entry whose class the program knows.
+template <typename T>
+T* object(const Engine& e, program::Ref entry) {
+    return static_cast<T*>(e.object(entry));
+}
+
+// The entry at a position of a list; empty outside it.
+template <typename T>
+T at(const std::vector<T>& list, int pos) {
+    return static_cast<std::size_t>(pos) < list.size() ? list[static_cast<std::size_t>(pos)] : T{};
+}
+
+template <typename T>
+int position(const std::vector<T>& list, T x) {
+    for (std::size_t i = 0; x && i < list.size(); ++i)
+        if (list[i] == x)
+            return static_cast<int>(i);
+    return -1;
+}
+
+inline program::NameView view(const char* name) {
+    return name ? program::NameView(name) : program::NameView();
+}
+
+}  // namespace reck2::own

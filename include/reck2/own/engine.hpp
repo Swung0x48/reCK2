@@ -1,0 +1,74 @@
+#pragma once
+
+// What reCK2 keeps for one context, behind its behaviour manager (sdk/ck/CKBehaviorManager.h): the program, the
+// scripts' state, and the table that finds the object of an entry.
+//
+// The classes (sdk/ck, src/classes) and the module are two sides of one program. An object is made with its entry and
+// the entry goes with its object; a member that edits does it with the module's edits (program/edit.hpp), which say
+// whose structure changed. An object that is gone leaves stale handles behind, which find nothing: a member gives NULL
+// where CK2 would follow a dangling pointer.
+//
+// The objects themselves are the world's: it makes and frees them, gives their CK_IDs and holds their names and flag
+// words (CKObject). So the name in the module is only the one its entry was made with.
+//
+// All objects of a context are gone before its behaviour manager is.
+
+#include <cstdint>
+#include <vector>
+
+#include "reck2/own/nodes.hpp"
+#include "reck2/program/program.hpp"
+
+class CKObject;
+
+namespace reck2::own {
+
+struct Engine {
+    Scripts scripts;
+
+    // The object of an entry; nullptr for an empty or stale handle, and for an entry that has none yet.
+    CKObject* object(program::Ref entry) const {
+        if (entry.index >= objects_.size())
+            return nullptr;
+        const Slot& s = objects_[entry.index];
+        return s.generation == entry.generation ? s.object : nullptr;
+    }
+
+    // An entry made before its object, by an edit or a decoder: the next object of its kind stands for it.
+    void adopt(program::Ref entry) { waiting_ = entry; }
+
+    // For the constructors and destructors. The entry adopt() named, if it is of this kind.
+    program::Ref take(program::Kind kind);
+    // The object of an entry from now on. True: the entry had no state, and has its initial one now.
+    bool hold(program::Ref entry, CKObject& object);
+    // The entry and its state go, if `object` is still the entry's.
+    void release(program::Ref entry, const CKObject& object);
+
+    // After an edit of the ports or links of `b`: the record fits them again, and its objects know where it lies.
+    void level(program::BehaviorId b);
+    // After edits that did not come through the classes: every object knows where its entry and state lie, and its
+    // type.
+    void refresh();
+
+    // Functions that are no prototype's have a number in the module (program::Kernel::host). They start here; smaller
+    // ones are the host's.
+    static constexpr std::uint32_t FirstFunction = 0x80000000;
+    using Function = void (*)();
+    std::uint32_t number(Function function);
+    Function function(std::uint32_t number) const {
+        const std::uint32_t i = number - FirstFunction;
+        return i < functions_.size() ? functions_[i] : nullptr;
+    }
+
+private:
+    struct Slot {
+        std::uint32_t generation = 0;
+        CKObject* object = nullptr;
+    };
+    std::vector<Slot> objects_;  // by entry number
+    program::Ref waiting_;
+    std::vector<Function> functions_;
+    std::vector<program::Ref> moved_;  // level's, kept for its memory
+};
+
+}  // namespace reck2::own

@@ -13,6 +13,8 @@ struct Param;
 }
 namespace reck2::own {
 struct Access;
+struct ParamValue;
+struct Engine;
 }
 
 class CKParameter : public CKObject
@@ -93,15 +95,18 @@ public:
 
 private:
     friend struct reck2::own::Access; // reCK2's own code
+    friend class CKParameterOut;
+    friend class CKParameterLocal;
 
+    // What reCK2 keeps for its context: the table its entry and every other object is found in.
+    reck2::own::Engine *engine_ = nullptr;
     // Its entry in the program module.
     reck2::program::ParamId id_;
     const reck2::program::Param *node_ = nullptr;
     CKParameterTypeDesc *type_ = nullptr;
-    // Its value, wherever that lies. What may move it is decided with its home.
-    void *value_ = nullptr;
-    int size_ = 0;
-    bool disabled_ = false;
+    // Its value and "disabled", wherever they lie. What may move them is decided with their home.
+    reck2::own::ParamValue *value_ = nullptr;
+    CKObject *owner_ = nullptr; // an owner that is no script object; the module has the others
 };
 
 #endif // CKPARAMETER_H

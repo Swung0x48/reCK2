@@ -16,6 +16,7 @@ struct Behavior;
 }
 namespace reck2::own {
 struct Access;
+struct Engine;
 }
 
 class CKBehavior : public CKSceneObject
@@ -183,6 +184,9 @@ public:
     DLL_EXPORT CKBehavior *RemoveSubBehavior(int pos);
     DLL_EXPORT CKBehavior *GetSubBehavior(int pos);
     DLL_EXPORT int GetSubBehaviorCount();
+    // Not in CK: puts the sub-behaviors in this order, whatever their priorities. FALSE, and nothing changes, unless
+    // `order` is what the graph has now, each once.
+    DLL_EXPORT CKBOOL SetSubBehaviorOrder(CKBehavior *const *order, int count);
 
     // Run Time Graph : Links between sub behaviors
     DLL_EXPORT CKERROR AddSubBehaviorLink(CKBehaviorLink *cbkl);
@@ -258,11 +262,22 @@ public:
 private:
     friend struct reck2::own::Access; // reCK2's own code
 
+    // What reCK2 keeps for its context: the table its entry and every other object is found in.
+    reck2::own::Engine *engine_ = nullptr;
     // Its entry in the program module.
     reck2::program::BehaviorId id_;
     const reck2::program::Behavior *node_ = nullptr;
     // Its record, alone or in its script's block; there from the constructor on.
     reck2::own::NodeRecord *state_ = nullptr;
+
+    // Of a block: what it runs and whom it tells, as CK's program calls them. The module has their names.
+    CKBEHAVIORFCT function_ = nullptr;
+    CKBEHAVIORCALLBACKFCT callback_ = nullptr;
+    CKDWORD callback_mask_ = 0;
+    void *callback_arg_ = nullptr;
+
+    float execution_time_ = 0.0f;
+    CKStateChunk *interface_chunk_ = nullptr;
 
     std::uint32_t *Input(int pos) const
     {

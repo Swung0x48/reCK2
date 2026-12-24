@@ -43,8 +43,15 @@ public:
         return s && s->alone;
     }
 
+    bool has(program::Ref id) const { return id.index < slots_.size() && slots_[id.index].generation == id.generation; }
+
     // The initial state of a new entry: nothing runs, a countdown of 1, an empty value.
     void add(const program::Module& m, program::Ref entry);
+    // Ends the state of an entry that goes.
+    void remove(program::Ref entry) {
+        if (has(entry))
+            drop(slots_[entry.index]);
+    }
     // After an edit of the lists of `b`. `moved` gets the entries whose state lies elsewhere now.
     void level(const program::Module& m, program::BehaviorId b, std::vector<program::Ref>& moved);
     // After any edits: every entry, the freed ones included. The new entries.
