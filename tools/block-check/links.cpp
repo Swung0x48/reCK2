@@ -136,7 +136,9 @@ int check_links(const std::vector<reck2::blocks::Kernel>& kernels, int render_en
     report("with: the kernel", progression->GetBlockLink() != nullptr);
 
     s.links.Restored();
-    report("a restored state: its own function", s.runs(2, false));
+    report("a restored state: the kernel still", s.runs(2, true));
+    s.links.Edited(nullptr);
+    report("anything may have changed: its own function", s.runs(2, false));
     s.links.Prepare();
     report("the next frame: the kernel", s.runs(2, true));
 
@@ -152,7 +154,7 @@ int check_links(const std::vector<reck2::blocks::Kernel>& kernels, int render_en
     s.links.Prepare();
     report("Relocated lost: the check finds it", s.post.lost == 1 && s.links.counts().differences == 1);
 
-    s.links.Restored();
+    s.links.Edited(nullptr);
     s.post.lost = 0;
     s.links.Prepare();
     s.post.lose = true;
@@ -160,7 +162,7 @@ int check_links(const std::vector<reck2::blocks::Kernel>& kernels, int render_en
     s.post.lose = false;
     s.links.Prepare();
     report("Edited lost: the check finds it", s.post.lost == 1 && s.links.counts().differences == 2);
-    s.links.Restored();
+    s.links.Edited(nullptr);
     return failed ? 1 : 0;
 }
 

@@ -81,8 +81,8 @@ public:
 
     // The writers say so first, as CK2's own do; that also marks the item for the next Refresh.
     static void Write(CKBehavior *b, std::span<const uint8_t> in) {
-        b->ScriptMoved();
-        b->m_Flags = Take<CKDWORD>(in), b->m_LastExecutionTime = Take<float>(in);
+        b->SetFlags(static_cast<CK_BEHAVIOR_FLAGS>(Take<CKDWORD>(in)));
+        b->m_LastExecutionTime = Take<float>(in);
         const auto put = [&](CKObject *io) {
             const CKDWORD flags = Take<CKDWORD>(in);
             io->ModifyObjectFlags(flags, ~flags);
@@ -91,7 +91,8 @@ public:
         for (int k = 0; k < b->m_OutputArray.Size(); ++k) put(b->m_OutputArray[k]);
         for (size_t k = 0; k < Links(b); ++k) {
             auto *l = static_cast<CKBehaviorLink *>(b->m_GraphData->m_SubBehaviorLinks[static_cast<int>(k)]);
-            l->m_ActivationDelay = Take<short>(in), l->m_InitialActivationDelay = Take<short>(in);
+            l->m_ActivationDelay = Take<short>(in);
+            if (const auto initial = Take<short>(in); l->m_InitialActivationDelay != initial) l->SetInitialActivationDelay(initial);
             l->m_OldFlags = Take<CKDWORD>(in);
         }
     }

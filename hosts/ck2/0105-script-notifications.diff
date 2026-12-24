@@ -322,7 +322,7 @@ index 0000000..9eeec2b
 +    virtual void Relocated(CKParameter *what) = 0;  // only the buffer of the value moves
 +    virtual void Deleted(CKObject *what) = 0;       // from CKObject's destructor: only the address is still good
 +    virtual void Read() = 0;                        // CKScriptWatcher::Read for every script
-+    virtual void Restored() = 0;                    // from the host: it overwrites the state as a whole
++    virtual void Restored() = 0;                    // from the host: it overwrites the state as a whole, but not the graph
 +
 +protected:
 +    ~CKScriptListener() {}

@@ -1625,3 +1625,89 @@ case delay-of-a-destroyed-blocks-link
   links L1=0/0t L2=5/2
   manager O
   scene S
+case restore-with-another-delay
+ frame 1
+  run A[0]
+  flags S=atel A=ael B=al
+  on B.in0
+  links L1=0/0t L2=0/1t
+  manager O
+  scene S
+ frame 2
+  run B[0] A[]
+  flags S=atel A=ael B=ael
+  on B.in0
+  links L1=0/0 L2=0/1t
+  manager O
+  scene S
+ frame 3
+  run B[0] A[]
+  flags S=atel A=ael B=ael
+  on B.in0
+  links L1=0/0 L2=0/1t
+  manager O
+  scene S
+ frame 4
+  run B[0]
+  flags S=atel A=l B=ael
+  links L1=0/0 L2=0/3
+  manager O
+  scene S
+ frame 5
+  run B[]
+  flags S=atel A=l B=ael
+  links L1=0/0 L2=0/3
+  manager O
+  scene S
+ frame 6
+  run B[] A[]
+  flags S=atel A=ael B=ael
+  links L1=0/0 L2=2/3dt
+  manager O
+  scene S
+ frame 7
+  run B[] A[]
+  flags S=atel A=ael B=ael
+  links L1=0/0 L2=1/3dt
+  manager O
+  scene S
+ frame 8
+  run B[] A[]
+  flags S=atel A=ael B=ael
+  on B.in0
+  links L1=0/0 L2=0/3t
+  manager O
+  scene S
+ frame 9
+  run B[0] A[]
+  flags S=atel A=ael B=ael
+  links L1=0/0 L2=2/3dt
+  manager O
+  scene S
+ frame 10
+  run B[] A[]
+  flags S=atel A=ael B=ael
+  links L1=0/0 L2=1/1dt
+  manager O
+  scene S
+ frame 11
+  run B[] A[]
+  flags S=atel A=ael B=ael
+  on B.in0
+  links L1=0/0 L2=0/1t
+  manager O
+  scene S
+ frame 12
+  run B[0] A[]
+  flags S=atel A=ael B=ael
+  on B.in0
+  links L1=0/0 L2=0/1t
+  manager O
+  scene S
+ frame 13
+  run B[0] A[]
+  flags S=atel A=ael B=ael
+  on B.in0
+  links L1=0/0 L2=0/1t
+  manager O
+  scene S

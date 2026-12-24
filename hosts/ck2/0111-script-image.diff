@@ -91,7 +91,7 @@ index bfc1a0c..64e9a2c 100644
 +++ b/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
 @@ -36,6 +36,11 @@ public:
      virtual void Read() = 0;                        // CKScriptWatcher::Read for every script
-     virtual void Restored() = 0;                    // from the host: it overwrites the state as a whole
+     virtual void Restored() = 0;                    // from the host: it overwrites the state as a whole, but not the graph
  
 +    // For who keeps a copy of the values: the value is written, or its address given to somebody who may write there.
 +    // Said for every parameter, before it happens.

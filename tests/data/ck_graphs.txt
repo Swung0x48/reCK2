@@ -945,3 +945,18 @@ link L1 S>A 0
 link L2 A>B 2
 before 2 | deactivate S; destroy A; reuse; delay L2 5
 frames 2
+
+# ---- A state is put back by the host, which says Restored once and writes
+
+# Only Restored tells that A stands elsewhere; the first value of the delay is
+# part of the graph and named as any change of it.
+case restore-with-another-delay
+script S
+block A S | out 0; again
+block B S | again
+link L1 S>A 0
+link L2 A>B 1
+before 4 | restore A off; initial L2 3
+before 6 | restore A on
+before 10 | restore A on; initial L2 1
+frames 13
