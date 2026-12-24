@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "reck2/program/classes.hpp"
+#include "reck2/program/flags.hpp"
 #include "reck2/program/ids.hpp"
 #include "reck2/program/stable.hpp"
 
@@ -159,7 +160,7 @@ struct ParamIn {
     // is set; none when empty.
     Ref source;
 
-    bool is_shared() const;
+    bool is_shared() const { return (object_flags & object_flags::ParamInShared) != 0; }
 
     bool operator==(const ParamIn&) const = default;
 };
