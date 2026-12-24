@@ -316,3 +316,7 @@ CK_SCENEOBJECT_FLAGS CKScene::GetObjectFlags(CKSceneObject*) { fatal_stub("CKSce
 CKSceneObjectDesc* CKScene::GetSceneObjectDesc(CKSceneObject*) { fatal_stub("CKScene::GetSceneObjectDesc"); }
 CKBOOL CKSceneObject::IsInScene(CKScene*) { fatal_stub("CKSceneObject::IsInScene"); }
 void CKBeObject::SortScripts() { fatal_stub("CKBeObject::SortScripts"); }
+
+// The table of printed code names them (reck2/blocks/engine_table.inc).
+void CKScene::Activate(CKSceneObject*, CKBOOL) { fatal_stub("CKScene::Activate"); }
+void CKScene::DeActivate(CKSceneObject*) { fatal_stub("CKScene::DeActivate"); }

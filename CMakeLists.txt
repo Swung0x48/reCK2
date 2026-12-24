@@ -39,6 +39,7 @@ add_library(reck2
     src/lean/cache.cpp
     src/lean/compile.cpp
     src/lean/layout.cpp
+    src/lean/module.cpp
     src/lean/print_cpp.cpp
     src/lean/signatures.cpp
     src/lean/text.cpp
@@ -62,7 +63,7 @@ add_library(reck2
 )
 include(src/lean/printer_revision.cmake)
 target_include_directories(reck2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(reck2 PUBLIC libx87::x87)
+target_link_libraries(reck2 PUBLIC libx87::x87 PRIVATE ${CMAKE_DL_LIBS})
 
 # Which sort stands where CK sorts with its unstable quicksort (sort.hpp, the
 # table SortOptions; keep this list equal to it). "original" is the order of

@@ -75,10 +75,18 @@ using Function = bool (*)(const Frame&);
 struct Module {
     std::span<const std::uint32_t> key;  // everything the code holds as a constant (key_of, print_cpp.hpp)
     Function run;
-    void (*prepare)();  // fills the tables some sources keep in file scope; native_for has done it
+    void (*prepare)();  // fills the tables some sources keep in file scope; before the first run
 };
-// The native code with this key, compared in full; null: none. Made by the build that compiles the printed files
-// (reck2_add_native_code, src/blocks/CMakeLists.txt).
-const Module* native_for(std::span<const std::uint32_t> key);
+
+// A script printed and compiled is a binary of its own, a module (docs/spec/native-code.md section 4; module.hpp loads
+// it), with this one function. `engine` is the table of what the sites call, blocks::EngineTable; a script without a
+// site asks for nothing.
+using Entry = const Module*(const void* engine);
+inline constexpr char EntryName[] = "reck2_module";
+#if defined(_WIN32)
+#define RECK2_MODULE_ENTRY extern "C" __declspec(dllexport) const reck2::lean::native::Module* reck2_module
+#else
+#define RECK2_MODULE_ENTRY extern "C" __attribute__((visibility("default"))) const reck2::lean::native::Module* reck2_module
+#endif
 
 }  // namespace reck2::lean::native

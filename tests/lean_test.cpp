@@ -10,8 +10,10 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iostream>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -27,6 +29,7 @@
 #include "reck2/lean/cache.hpp"
 #include "reck2/lean/code.hpp"
 #include "reck2/lean/in_layout.hpp"
+#include "reck2/lean/module.hpp"
 #include "reck2/lean/native_steps.hpp"
 #include "reck2/lean/print_cpp.hpp"
 #include "reck2/lean/signature.hpp"
@@ -42,12 +45,11 @@
 #include "reck2/vm/graph_driver.hpp"
 #include "test.hpp"
 
+namespace fs = std::filesystem;
 using namespace reck2::program;
 using namespace reck2::interp;
 using reck2::lean::Counts;
 using reck2::state::Store;
-
-const reck2::lean::native::Module& printed_graph();  // printed_graph.cpp
 
 namespace {
 
@@ -380,7 +382,7 @@ struct Printed {
 // Runs that printed code on the script's own block, in a world whose driver has packed it.
 class PrintedRun final : public reck2::lean::native::Host {
 public:
-    explicit PrintedRun(World& w) : w_(w) {
+    PrintedRun(World& w, const reck2::lean::native::Module& module) : w_(w), module_(module) {
         w.lean->prepare();
         in_ = w.lean->instance(w.script);
         block_ = w.store.nodes().find(w.script)->memory;
@@ -392,7 +394,7 @@ public:
 
     void frame() {
         w_.interp.begin_frame();
-        const bool on = printed_graph().run({block_.get(), nullptr, nullptr, nullptr, this, w_.interp.max_iterations()});
+        const bool on = module_.run({block_.get(), nullptr, nullptr, nullptr, this, w_.interp.max_iterations()});
         write(0, on);
     }
 
@@ -442,8 +444,27 @@ public:
 
 private:
     World& w_;
+    const reck2::lean::native::Module& module_;
     const reck2::lean::Instance<reck2::own::OwnHost>* in_ = nullptr;
     reck2::own::Block block_;
+};
+
+// The printed script this program was given as a binary, in a folder of modules.
+struct Shelf {
+    fs::path root = "lean_test_modules";
+    reck2::lean::ModuleNeed need;
+    reck2::lean::ModuleFiles files;
+
+    explicit Shelf(const char* binary) {
+        const Printed toy(false);
+        need = {"engine", "options", "host-tier", "graph", key_of(toy.script, reck2::lean::InLayout(toy.script))};
+        files = module_files(root, need);
+        fs::create_directories(files.binary.parent_path());
+        fs::copy_file(binary, files.binary, fs::copy_options::overwrite_existing);
+        write(manifest(need));
+    }
+    void write(const std::string& text) const { std::ofstream(files.manifest, std::ios::binary) << text; }
+    reck2::lean::LoadedModule load() const { return load_module(root, need, nullptr); }
 };
 
 // The text is that of the file, but for the key, whose first word is the printer's own version. What it is instead is
@@ -463,7 +484,18 @@ void as_expected(reck2::test::Suite& t, const std::string& text, const std::stri
 
 }  // namespace
 
-int main() {
+// lean_test print FILE: the script it prints. lean_test BINARY: the tests, with that script compiled.
+int main(int argc, char** argv) {
+    if (argc == 3) {
+        const Printed toy(false);
+        std::ofstream(argv[2], std::ios::binary) << print_cpp("graph", toy.script, reck2::lean::InLayout(toy.script));
+        return 0;
+    }
+    if (argc != 2) {
+        std::cerr << "usage: lean_test BINARY | lean_test print FILE\n";
+        return 2;
+    }
+    const Shelf shelf(argv[1]);
     reck2::test::Suite suite;
 
     suite.run("2.3 an output fires its links in its own list's order, not the graph's; LIFO among equals, "
@@ -1864,7 +1896,11 @@ int main() {
               });
 
     suite.run("generic code, bodies and printed code run one script on its block and leave the same in it",
-              [](reck2::test::Suite& t) {
+              [&shelf](reck2::test::Suite& t) {
+                  const reck2::lean::LoadedModule loaded = shelf.load();
+                  RECK2_CHECK(t, loaded.module && loaded.refused.empty());
+                  if (!loaded.module)
+                      return;
                   World reference;
                   World generic;
                   World body;
@@ -1876,7 +1912,7 @@ int main() {
                   printed.lean.emplace(printed.m, printed.interp, printed.cache);
                   for (World* w : {&reference, &generic, &body, &printed})
                       w->start();
-                  PrintedRun run(printed);
+                  PrintedRun run(printed, *loaded.module);
                   for (int f = 0; f < 12; ++f) {
                       reference.frame(f);
                       generic.frame(f);
@@ -1890,7 +1926,34 @@ int main() {
                                      printed.lean->executes() == 0);
               });
 
-    suite.run("printed code: with a site for the one block whose row has one (tests/CMakeLists.txt compiles it); the key holds the layout",
+    suite.run("a module is loaded only if its manifest has every byte as wanted, and says what differs",
+              [&shelf](reck2::test::Suite& t) {
+                  const std::string right = manifest(shelf.need);
+                  for (const std::string line : {"engine", "options", "host", "script", "key"}) {
+                      std::string wrong = right;
+                      ++wrong[wrong.find('\n', wrong.find("\n" + line + " ") + 1) - 1];
+                      shelf.write(wrong);
+                      const reck2::lean::LoadedModule loaded = shelf.load();
+                      RECK2_CHECK(t, !loaded.module && loaded.refused.find("its \"" + line + "\" differs") != std::string::npos);
+                  }
+                  shelf.write(right + "more");
+                  RECK2_CHECK(t, shelf.load().refused.find("its \"key\" differs") != std::string::npos);
+                  shelf.write(right.substr(0, right.size() - 1));
+                  RECK2_CHECK(t, !shelf.load().module && !shelf.load().refused.empty());
+
+                  // A manifest beside the wrong binary.
+                  Shelf other = shelf;
+                  ++other.need.key.back();
+                  other.write(manifest(other.need));
+                  RECK2_CHECK(t, !other.load().module && other.load().refused.find("another key") != std::string::npos);
+                  shelf.write(right);
+                  RECK2_CHECK(t, shelf.load().module);
+
+                  other.need.host = "nobody";
+                  RECK2_CHECK(t, !other.load().module && other.load().refused.empty());
+              });
+
+    suite.run("printed code: with a site for the one block whose row has one (site_test compiles one); the key holds the layout",
               [](reck2::test::Suite& t) {
                   Printed toy(true);
                   as_expected(t, toy.text("site"), "printed_site.cpp");

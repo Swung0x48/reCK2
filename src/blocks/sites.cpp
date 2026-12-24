@@ -1,0 +1,114 @@
+#include "reck2/blocks/sites.hpp"
+
+#include <algorithm>
+#include <cstring>
+#include <optional>
+
+#include "../classes/access.hpp"
+#include "reck2/blocks/link.hpp"
+#include "reck2/lean/block_table.hpp"
+
+namespace reck2::blocks {
+
+namespace {
+
+using lean::Place;
+using lean::SiteShape;
+
+class Shapes {
+public:
+    Shapes(CKContext& context, std::vector<void*>& refs) : context_(context), types_(*context.GetParameterManager()), refs_(refs) {}
+
+    // Nothing: the block gets no site.
+    std::optional<SiteShape> of(const lean::BlockRow& row, CKBehavior* block) {
+        if (!has_its_sources(row, block))
+            return std::nullopt;
+        Link link;
+        link_block(block, link);
+        SiteShape shape;
+        for (std::uint32_t i = 0; i < link.inputs; ++i) {
+            CKParameterIn* const in = block->GetInputParameter(static_cast<int>(i));
+            shape.in.push_back({in->GetRealSource() ? place(link.input[i]) : Place{Place::Where::NoSource}, own::guid(in->GetGUID()), 0,
+                                types_.IsDerivedFrom(in->GetGUID(), CKPGUID_FLOAT) != 0, {}});
+        }
+        for (std::uint32_t i = 0; i < link.outputs; ++i) {
+            const CKBlockLink::Operand& o = link.output[i];
+            CKParameterOut* const out = block->GetOutputParameter(static_cast<int>(i));
+            shape.out.push_back({place(o), own::guid(out->GetGUID()), static_cast<std::uint32_t>(out->GetParameterClassID()), false, {}});
+            for (const CKBlockLink::Copy* c = link.copies + o.first; c != link.copies + o.first + o.count; ++c)
+                shape.out.back().copies.push_back(place({c->to, c->bytes}));
+        }
+        for (std::uint32_t i = 0; i < link.locals; ++i)
+            shape.local.push_back({place(link.local[i]), {}, 0, false, {}});
+        shape.target = place(link.target);
+        shape.target_class = link.target.data ? static_cast<std::uint32_t>(link.target_class) : 0;
+        if (row.site.manager != program::Guid{}) {
+            CKBaseManager* const manager = context_.GetManagerByGuid(own::guid(row.site.manager));
+            if (!manager)
+                return std::nullopt;
+            shape.manager = ref(manager);
+        }
+        if (row.is(lean::block::RunsOp) && !operation(block->GetLocalParameter(0), shape))
+            return std::nullopt;
+        return shape;
+    }
+
+private:
+    std::uint32_t ref(void* address) {
+        const std::ptrdiff_t at = std::ranges::find(refs_, address) - refs_.begin();
+        if (at == std::ssize(refs_))
+            refs_.push_back(address);
+        return static_cast<std::uint32_t>(at);
+    }
+    Place place(const CKBlockLink::Operand& o) {
+        return o.data ? Place{Place::Where::Ref, ref(o.data), o.size} : Place{};
+    }
+    // Which one the block Op runs: DoOp.cpp's load callback left it in local parameter 0, as its A_LocalOpStruct.
+    bool operation(CKParameterLocal* local, SiteShape& shape) const {
+        struct {
+            CK_PARAMETEROPERATION function;
+            CKBOOL swap;
+        } bound = {};
+        if (!local || local->GetDataSize() != static_cast<int>(sizeof bound))
+            return false;
+        std::memcpy(&bound, local->GetReadDataPtr(FALSE), sizeof bound);
+        const auto rows = lean::operation_table();
+        const auto row = std::ranges::find_if(rows, [&](const lean::OperationRow& o) {
+            return bound.function && bound.function == types_.GetOperationFunction(own::guid(o.operation), own::guid(o.result),
+                                                                                   own::guid(o.first), own::guid(o.second));
+        });
+        shape.operation = row == rows.end() ? nullptr : &*row;
+        shape.swapped = bound.swap != 0;
+        return shape.operation != nullptr;
+    }
+
+    CKContext& context_;
+    CKParameterManager& types_;
+    std::vector<void*>& refs_;
+};
+
+}  // namespace
+
+Sites sites_of(const lean::Instance<own::OwnHost>& script, const own::Engine& engine) {
+    const lean::Source& source = script.compiled->source;
+    Sites out{lean::InLayout(*script.compiled), {}};
+    for (std::uint32_t b = 0; b < source.behaviors.size(); ++b) {
+        const lean::Source::Function& function = source.behaviors[b].function;
+        if (source.behaviors[b].graph || !lean::may_have_site(function))
+            continue;
+        const own::Node& node = *script.records.behaviors[b];
+        CKBehavior* const block = own::object<CKBehavior>(engine, node.id);
+        std::optional<SiteShape> shape =
+            Shapes(*block->GetCKContext(), out.refs).of(*lean::block_row(function.prototype, function.version), block);
+        if (!shape)
+            continue;
+        for (std::uint32_t i = 0; i < node.record->shape.inputs; ++i) {
+            const auto at = reinterpret_cast<const std::byte*>(node.port(i)) - node.memory.get();
+            shape->ports.push_back(static_cast<std::uint32_t>(at));
+        }
+        out.placement.sites.emplace(b, *std::move(shape));
+    }
+    return out;
+}
+
+}  // namespace reck2::blocks
