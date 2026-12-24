@@ -8,7 +8,7 @@
 | `tools/ck-load/dump.cpp` | 写转储；只用公开的 API。两个播放器也编它（§8） |
 | `tools/ck-load/old_shapes.cpp` | 手写的旧格式数据块（§4） |
 | `tools/ck-load/frames.cpp` | 在自己造的对象上跑几帧行为管理器（§7） |
-| `tools/ck-load/links_ck2.cpp`、`links_own.cpp` | 两套类各一份的两件事：端口上链接的次序，API 问不到（§3）；谁来跑一个函数写的脚本（§7） |
+| `tools/ck-load/links_ck2.cpp`、`links_own.cpp` | 两套类各一份的两件事：端口上链接的次序，写它的时候 API 问不到（§3；2026-12-24 换到新的 CK2 起有 `CKBehaviorIO::GetLink`，这里还没改用）；谁来跑一个函数写的脚本（§7） |
 | `tools/ck-load/dumps.py` | `make` 做出全部转储，`compare` 比两份或两个文件夹 |
 | `sdk/engine.py`、`sdk/engine.cmake` | 编引擎和这个程序：`--reference` 是参照，不加是 reCK2 的类 |
 

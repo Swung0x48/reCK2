@@ -1,9 +1,9 @@
 # 新播放器：补丁和门槛
 
-新播放器是 BallanceTASStudio 的无头播放器（`BallanceMMOSimTool`），脚本一侧的类换成 reCK2 自己的。它由 [`sdk/engine.py`](../../sdk/engine.py) 构建：同一个固定的 BallanceTASStudio 提交，打上 [`order.txt`](../../sdk/patches/order.txt) 里的补丁，再打 [`hosts/own`](../../hosts/own) 的播放器补丁。库是同一个工作树里的，没有另外固定的提交。今天的播放器（`hosts/ck2`、`hosts/tas-studio`）冻结，只作对照。
+新播放器是 BallanceTASStudio 的无头播放器（`BallanceMMOSimTool`），脚本一侧的类换成 reCK2 自己的。它由 [`sdk/engine.py`](../../sdk/engine.py) 构建：同一个固定的 BallanceTASStudio 提交，其中的 CK2 换成 [`src/ck/CMakeLists.txt`](../../src/ck/CMakeLists.txt) 里固定的那个提交（和今天的播放器同一个），打上 [`order.txt`](../../sdk/patches/order.txt) 里的补丁，再打 [`hosts/own`](../../hosts/own) 的播放器补丁。库是同一个工作树里的，没有另外固定的提交。今天的播放器（`hosts/ck2`、`hosts/tas-studio`）冻结，只作对照。
 
 ```sh
-python sdk/engine.py --studio STUDIO --out OUT --target BallanceMMOSimTool
+python sdk/engine.py --studio STUDIO --ck2 CK2 --out OUT --target BallanceMMOSimTool
 ```
 
 现在：能玩。每个根脚本从第一帧起就跑在 reCK2 自己的类上，由 `blocks::GraphRunner`（[`blocks/runner.hpp`](../../include/reck2/blocks/runner.hpp)）执行，图走图体，积木块走自己的函数或核函数；播放器在载入 `base.cmo` 之前装上它，和 context 一样长寿。37 份参考在 Windows 和 Linux 上五档都和今天的播放器相同（下面“门槛”）。没有的：快照、单步、印出来的代码。链接缺名字时，名字和谁要用它写在 `OUT/missing.tsv`。
@@ -75,9 +75,9 @@ python sdk/engine.py --studio STUDIO --out OUT --target BallanceMMOSimTool
 
 **不再要的：** `--lean` 的几行和 `--lean-check`、`ck_graphs` 的精简码几种走法、`--script-image check`。它们检查的是旧的做法（`ck_graphs` 的 `--pair`、`--check`、`--leave` 在新播放器这一边留着）。完整状态的比较（`state_diff.py`）要快照，落地 2 才回来，在那以前由每档的次数代替。
 
-**过了没有（2026-12-24，测得）。** Windows：五档带和不带核函数、`check+k` 各 37 份全部相同，`runs` 18 次全部相同，`graphs` 640 次全部相同；Linux（AMD）同样，没有 `graphs`。每个行为的次数在 SR01、HS01、HS12 上是 250 万、318 万、1016 万次（`age`），0 个行为不同。种了两个错：管理器丢掉一次激活请求，输出和次数都相同，`activity.txt` 六次全报出（SR01 从第 13 帧起停用的次序不同）；`Gameplay_Ingame` 图体里一条弧接到前一个孩子，输出一个字节不变，次数六次全报出（27–30 个行为，例如 `SetPhysicsForce` 多跑一次）。同一天加上 `objects`，两台机器各 6 份全部相同。给它种的错在开发机上用同一个比较看的，不是一次门槛：`TT Sky` 的局部参数少报一个，三份记录的输出和次数都相同，六份转储都不同，点名 `TT Sky` 的 `local value 3` 和那个参数的 `owner`。
+**过了没有（2026-12-24，测得）。** 换到新的 CK2 以后，按新的一组参考（[`new-ck2-references.md`](../measurements/new-ck2-references.md)），两台机器每一行又都全部相同；接上的积木块现在是 432（`skip` 427，`none` 423）。下面是换以前那一次。Windows：五档带和不带核函数、`check+k` 各 37 份全部相同，`runs` 18 次全部相同，`graphs` 640 次全部相同；Linux（AMD）同样，没有 `graphs`。每个行为的次数在 SR01、HS01、HS12 上是 250 万、318 万、1016 万次（`age`），0 个行为不同。种了两个错：管理器丢掉一次激活请求，输出和次数都相同，`activity.txt` 六次全报出（SR01 从第 13 帧起停用的次序不同）；`Gameplay_Ingame` 图体里一条弧接到前一个孩子，输出一个字节不变，次数六次全报出（27–30 个行为，例如 `SetPhysicsForce` 多跑一次）。同一天加上 `objects`，两台机器各 6 份全部相同。给它种的错在开发机上用同一个比较看的，不是一次门槛：`TT Sky` 的局部参数少报一个，三份记录的输出和次数都相同，六份转储都不同，点名 `TT Sky` 的 `local value 3` 和那个参数的 `owner`。
 
-**对照什么时候重跑：** 只有它的文件变了才重跑（`hosts/ck2`、`tas-studio`、`lean`、`unwatched`、`image` 和 `image` 带的两个源文件；文档不算）。新播放器的门槛先看这一点。
+**对照什么时候重跑：** 只有它的文件变了才重跑（`hosts/ck2`、`tas-studio`、`lean`、`unwatched`、`image` 和 `image` 带的两个源文件，还有 [`hosts/tools/reference-set.txt`](../../hosts/tools/reference-set.txt) 说的参考；文档不算）。新播放器的门槛先看这一点。
 
 ## 多快
 
