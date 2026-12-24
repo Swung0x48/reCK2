@@ -24,13 +24,13 @@ namespace {
 constexpr std::size_t MaxExecuteDepth = 1024;
 
 // CKBehavior::ModifyFlags, on the state bits.
-void modify(state::BehaviorState& s, std::uint32_t add, std::uint32_t remove) {
-    s.flags = ((s.flags | add) & ~remove) & bf::StateMask;
+void modify(state::BehaviorRecord& s, std::uint32_t add, std::uint32_t remove) {
+    s.flags() = ((s.flags() | add) & ~remove) & bf::StateMask;
 }
 
 // CKBehaviorIO::Activate.
 void switch_on(state::IoRecord& io) {
-    io.bits |= of::IoActive;
+    *io.port |= of::IoActive;
 }
 
 }  // namespace
@@ -41,8 +41,8 @@ void switch_on(state::IoRecord& io) {
 // state bits read as clear and writes to them are dropped.
 
 std::uint32_t Interpreter::state_flags(BehaviorId b) const {
-    const state::BehaviorState* s = store_.behavior(b);
-    return s ? s->flags : 0;
+    const state::BehaviorRecord* s = store_.behavior(b);
+    return s ? s->flags() : 0;
 }
 
 bool Interpreter::io_active(IoId io) const {
@@ -79,7 +79,7 @@ bool Interpreter::enter(state::BehaviorRecord& b) {
     if (!b.id || depth_ >= MaxExecuteDepth)
         return false;
     ++depth_;
-    if ((b.flags & bf::ExecutedLastFrame) == 0) {
+    if ((b.flags() & bf::ExecutedLastFrame) == 0) {
         modify(b, bf::ExecutedLastFrame, 0);
         executed_.push_back(b.id);
     }
@@ -141,10 +141,10 @@ std::int32_t Interpreter::run_function(state::BehaviorRecord& b, const KernelFn&
 // FindNextBehaviorsToExecute (2.6): a link in flight keeps its countdown and
 // is not listed twice.
 void Interpreter::queue_link(state::BehaviorState& graph, state::LinkRecord& link) {
-    if (link.countdown == 0)
-        link.countdown = link.initial_delay;
-    if ((link.old_flags & lf::InDelayedList) == 0) {
-        link.old_flags |= lf::InDelayedList;
+    if (link.down->left == 0)
+        link.down->left = link.initial_delay;
+    if (!link.down->waiting) {
+        link.down->waiting = 1;
         graph.delayed.push_back(link.id);
     }
 }
@@ -173,14 +173,13 @@ void Interpreter::walk_delayed(state::BehaviorState& graph) {
         state::LinkRecord* link = store_.link(l);
         if (!link)
             continue;
-        link->old_flags |= lf::TriggeredThisFrame;
-        link->countdown = static_cast<std::int16_t>(link->countdown - 1);  // SetActivationDelay stores a short
-        if (link->countdown > 0) {
+        link->triggered |= lf::TriggeredThisFrame;
+        link->down->left = static_cast<std::int16_t>(link->down->left - 1);  // SetActivationDelay stores a short
+        if (link->down->left > 0) {
             delayed[remaining++] = l;
             continue;
         }
-        link->countdown = 0;
-        link->old_flags &= ~lf::InDelayedList;
+        *link->down = {0, 0};
         if (!link->end)
             continue;
         // No IN / OUT test here, and the owner goes active before the IO.
@@ -228,7 +227,7 @@ void Interpreter::reset_once(BehaviorId b, std::vector<bool>& reached) {
         for (LinkId l : beh->links)
             if (const state::LinkRecord* s = store_.link(l)) {
                 store_.look(s);
-                state::LinkState loaded = *s;
+                state::LinkState loaded = s->state();
                 loaded.countdown = m_.link(l)->initial_delay;
                 store_.set_link(l, loaded);
             }
@@ -401,8 +400,8 @@ bool BlockContext::is_output_param_enabled(std::int32_t pos) const {
     const ParamId p = output_param(pos);
     if (!interp_.m_.param(p))
         return false;
-    const state::ParamState* s = interp_.store_.param(p);
-    return !s || (s->object_flags & of::ParamDisabled) == 0;
+    const own::ParamValue* s = interp_.store_.param(p);
+    return !s || (s->bits & of::ParamDisabled) == 0;
 }
 
 // CKParameter::Enable.

@@ -14,13 +14,13 @@ namespace lf = program::link_old_flags;
 namespace {
 
 // CKBehavior::ModifyFlags, on the state bits.
-void modify(state::BehaviorState& s, std::uint32_t add, std::uint32_t remove) {
-    s.flags = ((s.flags | add) & ~remove) & bf::StateMask;
+void modify(state::BehaviorRecord& s, std::uint32_t add, std::uint32_t remove) {
+    s.flags() = ((s.flags() | add) & ~remove) & bf::StateMask;
 }
 
 // CKBehaviorIO::Activate.
 void switch_on(state::IoRecord& io) {
-    io.bits |= of::IoActive;
+    *io.port |= of::IoActive;
 }
 
 }  // namespace
@@ -59,11 +59,11 @@ void GraphInterpreter::check_ios_activation(state::BehaviorRecord& graph) {
     sources_.clear();
     targets_.clear();
     for (state::LinkRecord* link : graph.links) {
-        link->old_flags &= ~lf::TriggeredThisFrame;
-        if (!link->start || (link->start->bits & of::IoActive) == 0)
+        link->triggered &= ~lf::TriggeredThisFrame;
+        if (!link->start || (*link->start->port & of::IoActive) == 0)
             continue;
         sources_.push_back(link->start);
-        link->old_flags |= lf::TriggeredThisFrame;
+        link->triggered |= lf::TriggeredThisFrame;
         if (link->initial_delay != 0)
             interp_.queue_link(graph, *link);
         else if (link->end)
@@ -71,7 +71,7 @@ void GraphInterpreter::check_ios_activation(state::BehaviorRecord& graph) {
     }
     // All sources first, then all targets.
     for (state::IoRecord* io : sources_)
-        io->bits &= ~of::IoActive;
+        *io->port &= ~of::IoActive;
     for (state::IoRecord* io : targets_) {
         switch_on(*io);
         if (io->input && io->owner)
@@ -82,7 +82,7 @@ void GraphInterpreter::check_ios_activation(state::BehaviorRecord& graph) {
     graph.stack.clear();
     for (std::size_t k = graph.children.size(); k-- > 0;) {
         state::BehaviorRecord* sub = graph.children[k];
-        if ((sub->flags & bf::Active) == 0 || sub == &graph)
+        if ((sub->flags() & bf::Active) == 0 || sub == &graph)
             continue;
         modify(*sub, bf::Reserved0, 0);
         graph.stack.push_back(sub->id);
@@ -92,11 +92,11 @@ void GraphInterpreter::check_ios_activation(state::BehaviorRecord& graph) {
 // CKBehavior::FindNextBehaviorsToExecute (2.3).
 void GraphInterpreter::find_next_behaviors(state::BehaviorRecord& graph, const state::BehaviorRecord& beh) {
     for (state::IoRecord* out : beh.outputs) {
-        if ((out->bits & of::IoActive) == 0)
+        if ((*out->port & of::IoActive) == 0)
             continue;
-        out->bits &= ~of::IoActive;
+        *out->port &= ~of::IoActive;
         for (state::LinkRecord* link : out->links) {
-            link->old_flags |= lf::TriggeredThisFrame;
+            link->triggered |= lf::TriggeredThisFrame;
             if (link->initial_delay != 0) {
                 interp_.queue_link(graph, *link);
                 continue;
@@ -107,7 +107,7 @@ void GraphInterpreter::find_next_behaviors(state::BehaviorRecord& graph, const s
             state::BehaviorRecord* next = link->end->owner;
             if (!link->end->input || !next || next == &graph)
                 continue;
-            const bool queued = (next->flags & bf::Reserved0) != 0;
+            const bool queued = (next->flags() & bf::Reserved0) != 0;
             modify(*next, bf::Active | bf::Reserved0, 0);
             if (!queued)  // else it keeps its place
                 interp_.insert_queued(graph, next->id, next->priority);
@@ -124,7 +124,7 @@ void GraphInterpreter::check_behavior_activity(state::BehaviorRecord& graph) {
     }
     modify(graph, 0, bf::Active);  // before the children: a graph can be its own
     for (const state::BehaviorRecord* sub : graph.children) {
-        if ((sub->flags & (bf::Active | bf::WaitsForMessage)) != 0) {
+        if ((sub->flags() & (bf::Active | bf::WaitsForMessage)) != 0) {
             modify(graph, bf::Active, 0);
             return;
         }

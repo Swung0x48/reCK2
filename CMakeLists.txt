@@ -41,6 +41,7 @@ add_library(reck2
     src/lean/signatures.cpp
     src/lean/store_host.cpp
     src/lean/text.cpp
+    src/own/nodes.cpp
     src/program/classes.cpp
     src/program/edit.cpp
     src/program/program.cpp

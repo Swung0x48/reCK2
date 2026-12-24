@@ -26,7 +26,7 @@ std::uint32_t myself_id(const Module& m, const program::Param& p) {
     return owner->owner_object;
 }
 
-void put_myself_id(const Module& m, const program::Param& p, std::vector<std::uint8_t>& value) {
+void put_myself_id(const Module& m, const program::Param& p, std::span<std::uint8_t> value) {
     if (value.size() < 4)
         return;
     const std::uint32_t object = myself_id(m, p);
@@ -34,28 +34,30 @@ void put_myself_id(const Module& m, const program::Param& p, std::vector<std::ui
         value[i] = static_cast<std::uint8_t>(object >> (8 * i));
 }
 
-// Bytes of the same size go in place (the address rule); others replace the value.
-void assign_value(std::vector<std::uint8_t>& value, std::span<const std::uint8_t> bytes) {
-    if (value.size() == bytes.size())
-        std::copy(bytes.begin(), bytes.end(), value.begin());
-    else
-        value.assign(bytes.begin(), bytes.end());
-}
-
 // The state of one record into another; its program part stays.
-template <typename S>
-void put_state(S& to, const S& from) {
-    if constexpr (std::is_same_v<S, BehaviorRecord>) {
-        static_cast<BehaviorState&>(to) = from;
-    } else if constexpr (std::is_same_v<S, IoRecord>) {
-        static_cast<IoState&>(to) = from;
-    } else if constexpr (std::is_same_v<S, LinkRecord>) {
-        static_cast<LinkState&>(to) = from;
-    } else if constexpr (std::is_same_v<S, ParamState>) {
-        to.object_flags = from.object_flags;
-        assign_value(to.value, from.value);
-    } else {
-        to = from;
+void put_state(BehaviorRecord& to, const BehaviorRecord& from) {
+    static_cast<BehaviorState&>(to) = from;
+    to.flags() = from.flags();
+}
+void put_state(IoRecord& to, const IoRecord& from) { *to.port = *from.port; }
+void put_state(LinkRecord& to, const LinkRecord& from) { to = from.state(); }
+void put_state(OperationState& to, const OperationState& from) { to = from; }
+
+bool same_state(const BehaviorRecord& a, const BehaviorRecord& b) {
+    return static_cast<const BehaviorState&>(a) == b && a.flags() == b.flags();
+}
+bool same_state(const IoRecord& a, const IoRecord& b) { return *a.port == *b.port; }
+bool same_state(const LinkRecord& a, const LinkRecord& b) { return a.state() == b.state(); }
+bool same_state(const OperationState& a, const OperationState& b) { return a == b; }
+
+// Calls `value` with every output, local or operation output parameter, `bits` with every input parameter.
+template <typename Slots, typename Value, typename Bits>
+void each_param(const Slots& slots, const Value& value, const Bits& bits) {
+    for (std::uint32_t i = 0; i < slots.size(); ++i) {
+        if (slots[i].kind == Kind::Param)
+            value(program::ParamId{i, slots[i].generation});
+        else if (slots[i].kind == Kind::ParamIn)
+            bits(program::ParamInId{i, slots[i].generation});
     }
 }
 
@@ -83,21 +85,35 @@ void Store::visit(Self& self, const Slot& s, F&& f) {
     case Kind::Behavior: f(self.behaviors_, static_cast<BehaviorRecord*>(s.state)); break;
     case Kind::Io: f(self.ios_, static_cast<IoRecord*>(s.state)); break;
     case Kind::Link: f(self.links_, static_cast<LinkRecord*>(s.state)); break;
-    case Kind::ParamIn: f(self.param_ins_, static_cast<ParamInState*>(s.state)); break;
-    case Kind::Param: f(self.params_, static_cast<ParamState*>(s.state)); break;
     case Kind::Operation: f(self.operations_, static_cast<OperationState*>(s.state)); break;
-    case Kind::Prototype: break;  // no state
+    case Kind::ParamIn:
+    case Kind::Param:
+    case Kind::Prototype: break;  // no record
     }
 }
 
-Store::Store(const Store& o) : slots_(o.slots_), roots_(o.roots_), world_(o.world_) {
+Store::Store(const Store& o)
+    : own_(std::make_unique<own::Nodes>(*o.nodes_)), nodes_(own_.get()), slots_(o.slots_), roots_(o.roots_),
+      world_(o.world_) {
     o.look(nullptr);
-    for (Slot& s : slots_)
-        visit(*this, s, [&s](auto& pool, const auto* from) {
+    for (std::uint32_t i = 0; i < slots_.size(); ++i) {
+        Slot& s = slots_[i];
+        visit(*this, s, [&](auto& pool, const auto* from) {
             auto* to = pool.add({});
-            put_state(*to, *from);
             s.state = to;
+            find_state(s, {i, s.generation});
+            put_state(*to, *from);
         });
+    }
+}
+
+void Store::find_state(const Slot& s, program::Ref entry) {
+    if (s.kind == Kind::Behavior)
+        static_cast<BehaviorRecord*>(s.state)->node = nodes_->node({entry.index, entry.generation});
+    else if (s.kind == Kind::Io)
+        static_cast<IoRecord*>(s.state)->port = nodes_->port({entry.index, entry.generation});
+    else if (s.kind == Kind::Link)
+        static_cast<LinkRecord*>(s.state)->down = nodes_->countdown({entry.index, entry.generation});
 }
 
 bool Store::operator==(const Store& o) const {
@@ -105,16 +121,24 @@ bool Store::operator==(const Store& o) const {
         return false;
     look(nullptr);
     o.look(nullptr);
-    for (std::size_t i = 0; i < slots_.size(); ++i) {
-        bool same = slots_[i].same_entry(o.slots_[i]);
+    bool same = true;
+    for (std::size_t i = 0; same && i < slots_.size(); ++i) {
+        same = slots_[i].same_entry(o.slots_[i]);
         if (same)
             visit(*this, slots_[i], [&](const auto&, const auto* a) {
-                same = *a == *static_cast<decltype(a)>(o.slots_[i].state);
+                same = same_state(*a, *static_cast<decltype(a)>(o.slots_[i].state));
             });
-        if (!same)
-            return false;
     }
-    return true;
+    if (!same)
+        return false;
+    each_param(
+        slots_,
+        [&](program::ParamId p) {
+            const own::ParamValue &a = *nodes_->value(p), &b = *o.nodes_->value(p);
+            same = same && a.bits == b.bits && std::ranges::equal(a.bytes(), b.bytes());
+        },
+        [&](program::ParamInId in) { same = same && *nodes_->bits(in) == *o.nodes_->bits(in); });
+    return same;
 }
 
 // The state a new entry starts with (graph-bytecode.md 8.1): every state bit
@@ -129,6 +153,16 @@ bool Store::operator==(const Store& o) const {
 void Store::sync(const Module& m, const ParamInit& init) {
     look(nullptr);  // while every record is still where it was
     std::vector<const void*> changed;
+    for (const program::Ref e : nodes_->level(m)) {
+        const program::Param* p = m.param(m.as_param(e));
+        if (!p)
+            continue;
+        own::ParamValue& value = *nodes_->value(m.as_param(e));
+        if (init)
+            value.assign(init(m.as_param(e), *p).bytes);
+        if (p->cls == program::ParamClass::Local && (p->object_flags & program::object_flags::ParamThis))
+            put_myself_id(m, *p, value.bytes());
+    }
     slots_.resize(m.entry_count());
     for (std::uint32_t i = 0; i < m.entry_count(); ++i) {
         const program::Ref e = m.entry(i);
@@ -137,20 +171,14 @@ void Store::sync(const Module& m, const ParamInit& init) {
         const std::uint32_t generation = kind == Kind::Prototype ? 0 : e.generation;
         if (s.generation == generation)
             continue;
-        visit(*this, s, [&changed](auto& pool, auto* state) {  // freed: its state goes with it
+        visit(*this, s, [&](auto& pool, auto* state) {  // freed: its state goes with it
             pool.remove(state);
+            if constexpr (std::is_same_v<decltype(state), BehaviorRecord*>)
+                state->node = &gone_;
             changed.push_back(state);
         });
         s = {generation == 0 ? Kind::Prototype : kind, generation, nullptr};
         visit(*this, s, [&s](auto& pool, auto* none) { s.state = pool.add(std::remove_pointer_t<decltype(none)>{}); });
-        if (kind != Kind::Param)
-            continue;
-        const program::ParamId id = m.as_param(e);
-        const program::Param& p = *m.param(id);
-        std::vector<std::uint8_t>& value = find<ParamState>(id)->value;
-        value = init ? init(id, p).bytes : std::vector<std::uint8_t>{};
-        if (p.cls == program::ParamClass::Local && (p.object_flags & program::object_flags::ParamThis))
-            put_myself_id(m, p, value);
     }
 
     fill_records(m, changed);
@@ -185,6 +213,7 @@ bool Store::fill(std::vector<R*>& records, const std::vector<Id>& ids) {
 void Store::fill_records(const Module& m, std::vector<const void*>& changed) {
     for (std::uint32_t i = 0; i < slots_.size(); ++i) {
         const program::Ref e = m.entry(i);
+        find_state(slots_[i], e);
         bool other = false;
         if (BehaviorRecord* b = find<BehaviorRecord>(e)) {
             const program::Behavior& entry = *m.behavior(m.as_behavior(e));
@@ -247,28 +276,32 @@ bool Store::restore(const Store& saved) {
         visit(*this, slots_[i], [&](auto&, auto* to) {
             put_state(*to, *static_cast<decltype(to)>(saved.slots_[i].state));
         });
+    each_param(
+        slots_,
+        [&](program::ParamId p) {
+            const own::ParamValue& from = *saved.nodes_->value(p);
+            nodes_->value(p)->assign(from.bytes());
+            nodes_->value(p)->bits = from.bits;
+        },
+        [&](program::ParamInId in) { *nodes_->bits(in) = *saved.nodes_->bits(in); });
     return true;
 }
 
 std::optional<std::span<const std::uint8_t>> Store::value(program::ParamId id) const {
-    const ParamState* s = param(id);
-    if (!s)
-        return std::nullopt;
-    return std::span<const std::uint8_t>(s->value);
+    const own::ParamValue* s = param(id);
+    return s ? std::optional<std::span<const std::uint8_t>>(s->bytes()) : std::nullopt;
 }
 
 std::span<std::uint8_t> Store::value_mut(program::ParamId id) {
-    ParamState* s = find<ParamState>(id);
-    if (!s)
-        return {};
-    return std::span<std::uint8_t>(s->value);
+    const own::ParamValue* s = param(id);
+    return s ? s->bytes() : std::span<std::uint8_t>{};
 }
 
 bool Store::set_value_raw(program::ParamId id, std::span<const std::uint8_t> bytes) {
-    ParamState* s = find<ParamState>(id);
+    own::ParamValue* s = nodes_->value(id);
     if (!s)
         return false;
-    assign_value(s->value, bytes);
+    s->assign(bytes);
     return true;
 }
 
@@ -276,23 +309,23 @@ void Store::modify_flags(program::BehaviorId b, std::uint32_t add, std::uint32_t
     BehaviorRecord* s = behavior(b);
     if (!s)
         return;
-    const auto modified = [&] { return ((s->flags | add) & ~remove) & program::behavior_flags::StateMask; };
+    const auto modified = [&] { return ((s->flags() | add) & ~remove) & program::behavior_flags::StateMask; };
     if (((add | remove) & SchedulerFlags) != 0) {
         look(s);
-        const std::uint32_t changed = (s->flags ^ modified()) & SchedulerFlags;
+        const std::uint32_t changed = (s->flags() ^ modified()) & SchedulerFlags;
         if (changed != 0)
             touch(s, (changed & program::behavior_flags::Reserved0) == 0 ? s : nullptr);
     }
-    s->flags = modified();
+    s->flags() = modified();
 }
 
 void Store::set_io(program::IoId io, std::uint32_t bits) {
     IoRecord* s = find<IoRecord>(io);
     if (!s)
         return;
-    if (((s->bits ^ bits) & program::object_flags::IoActive) != 0)
+    if (((*s->port ^ bits) & program::object_flags::IoActive) != 0)
         touch(s, s->owner);
-    s->bits = bits;
+    *s->port = bits;
 }
 
 void Store::set_link(program::LinkId link, const LinkState& state) {
@@ -300,7 +333,7 @@ void Store::set_link(program::LinkId link, const LinkState& state) {
     if (!s)
         return;
     look(s);
-    if (static_cast<const LinkState&>(*s) == state)
+    if (s->state() == state)
         return;
     touch(s, nullptr);
     *s = state;
@@ -324,7 +357,7 @@ void Store::clear_in_delayed_list(program::LinkId link) {
     if (!s)
         return;
     look(s);
-    LinkState cleared = *s;
+    LinkState cleared = s->state();
     cleared.old_flags &= ~program::link_old_flags::InDelayedList;
     set_link(link, cleared);
 }
@@ -342,15 +375,12 @@ void Store::remove_delayed(program::BehaviorId graph, program::LinkId link) {
 }
 
 void Store::reset_value(program::ParamId p, std::span<const std::uint8_t> bytes) {
-    if (ParamState* s = find<ParamState>(p))
-        assign_value(s->value, bytes);
+    set_value_raw(p, bytes);
 }
 
 void Store::write_myself(const Module& m, program::ParamId local) {
-    ParamState* s = find<ParamState>(local);
-    const program::Param* p = m.param(local);
-    if (s && p)
-        put_myself_id(m, *p, s->value);
+    if (const program::Param* p = m.param(local))
+        put_myself_id(m, *p, value_mut(local));
 }
 
 }  // namespace reck2::state
