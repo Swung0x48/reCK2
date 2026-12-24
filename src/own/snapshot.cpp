@@ -1,0 +1,246 @@
+#include "reck2/own/snapshot.hpp"
+
+#include <algorithm>
+#include <cstring>
+#include <functional>
+#include <span>
+
+namespace reck2::own {
+
+using program::Kind;
+using program::ParamId;
+using program::Ref;
+
+namespace {
+
+std::byte* bytes_of(void* p) {
+    return static_cast<std::byte*>(p);
+}
+
+// What lies where the state of an entry is now, a value of its own size left out; empty: it has none.
+std::span<std::byte> state_of(const Nodes& nodes, Ref entry, Kind kind) {
+    switch (kind) {
+    case Kind::Behavior:
+        if (NodeRecord* const r = nodes.node({entry.index, entry.generation}))
+            return {bytes_of(r), NodeRecord::bytes(r->shape)};
+        break;
+    case Kind::Io:
+        if (const Port* const p = nodes.find(program::IoId{entry.index, entry.generation}); p && p->alone)
+            return {bytes_of(p->word), sizeof(*p->word)};
+        break;
+    case Kind::Link:
+        if (const Arc* const a = nodes.find(program::LinkId{entry.index, entry.generation}); a && a->alone)
+            return {bytes_of(a->down), sizeof(*a->down)};
+        break;
+    case Kind::Param:
+        if (const ParamValue* const v = nodes.value({entry.index, entry.generation}); v && v->kind == ValueKind::Fixed)
+            return {bytes_of(v->data.get()), static_cast<std::size_t>(v->size)};
+        break;
+    case Kind::ParamIn:
+    case Kind::Operation:
+    case Kind::Prototype: break;
+    }
+    return {};
+}
+
+std::uint32_t object_of(const program::Module& m, Ref e, Kind kind) {
+    switch (kind) {
+    case Kind::Behavior: return m.behavior(m.as_behavior(e))->object_id;
+    case Kind::Io: return m.io(m.as_io(e))->object_id;
+    case Kind::Link: return m.link(m.as_link(e))->object_id;
+    default: return m.param(m.as_param(e))->object_id;
+    }
+}
+
+}  // namespace
+
+std::string text(const program::Module& m, const Difference& d) {
+    static constexpr const char* What[] = {"the script", "the state of the", ""};
+    static constexpr const char* Kinds[] = {"behaviour", "port", "link", "input parameter", "parameter", "operation",
+                                            "prototype"};
+    const program::Behavior* const b = m.behavior(m.as_behavior(d.entry));
+    const program::Param* const p = m.param(m.as_param(d.entry));
+    const program::Name* const name = b ? &b->name : p ? &p->name : nullptr;
+    std::string s = What[static_cast<int>(d.what)];
+    if (d.what != Difference::What::Script)
+        s += (s.empty() ? "" : " ") + std::string(Kinds[static_cast<int>(d.kind)]);
+    s += " " + std::to_string(d.object);
+    if (name && *name)
+        s += " (" + std::string(**name) + ")";
+    switch (d.what) {
+    case Difference::What::Script: return s + " is another one or was edited";
+    case Difference::What::Gone: return s + " is not on both sides, or of another size";
+    case Difference::What::State: break;
+    }
+    return s + " differs from byte " + std::to_string(d.byte);
+}
+
+const std::shared_ptr<const ScriptSnapshot::Map>& ScriptSnapshots::map() {
+    if (!map_ || map_->edits != m_.edits() || map_->places != nodes_.places())
+        map_ = make_map();
+    return map_;
+}
+
+std::shared_ptr<const ScriptSnapshot::Map> ScriptSnapshots::make_map() const {
+    auto made = std::make_shared<Map>();
+    Map& map = *made;
+    map.edits = m_.edits();
+    map.places = nodes_.places();
+    // The block of every record and the chunks of every arena, once each: sorted by address, in which order they are
+    // found again.
+    std::vector<std::span<std::byte>> memory;
+    const Block* block = nullptr;
+    const ValueArena* arena = nullptr;
+    for (std::uint32_t i = 0; i < m_.entry_count(); ++i) {
+        const Ref e = m_.entry(i);
+        const Kind kind = m_.kind(e).value_or(Kind::Prototype);
+        if (kind == Kind::Behavior && !m_.behavior(m_.as_behavior(e))->parent)
+            map.roots.push_back({m_.as_behavior(e), m_.behavior(m_.as_behavior(e))->structure_version});
+        const ParamValue* const v = nodes_.value(m_.as_param(e));
+        const program::Guid type = v ? m_.param(m_.as_param(e))->type : program::Guid{};
+        if (v && v->kind != ValueKind::Fixed) {
+            if (v->kind == ValueKind::Address) {
+                map.addresses.push_back(m_.as_param(e));
+                continue;
+            }
+            map.items.push_back({e, kind, object_of(m_, e, kind), type, nullptr, static_cast<std::uint32_t>(map.sized.size()), 0});
+            map.sized.push_back(v);
+            continue;
+        }
+        const std::span<std::byte> state = state_of(nodes_, e, kind);
+        if (state.empty())
+            continue;
+        map.items.push_back({e, kind, object_of(m_, e, kind), type, state.data(), 0, static_cast<std::uint32_t>(state.size())});
+        if (kind == Kind::Behavior) {
+            const Block& of = nodes_.find(m_.as_behavior(e))->memory;
+            if (!block || *block != of)
+                memory.emplace_back(of.get(), block_bytes(of));
+            block = &of;
+        } else if (kind == Kind::Param) {
+            if (arena != v->arena.get())
+                v->arena->each_chunk([&](std::span<std::byte> chunk) { memory.push_back(chunk); });
+            arena = v->arena.get();
+        } else {
+            memory.push_back(state);
+        }
+    }
+    const std::less<> before;
+    std::ranges::sort(memory, before, [](std::span<std::byte> s) { return s.data(); });
+    const auto twice = std::ranges::unique(memory, {}, [](std::span<std::byte> s) { return s.data(); });
+    memory.erase(twice.begin(), twice.end());
+    for (const std::span<std::byte> s : memory) {
+        map.pieces.push_back({s.data(), static_cast<std::uint32_t>(s.size()), map.bytes});
+        map.bytes += static_cast<std::uint32_t>(s.size());
+    }
+    const auto lies_in = [&](const std::byte* at, const ScriptSnapshot::Piece& p) {
+        return !before(at, p.at) && before(at, p.at + p.bytes);
+    };
+    auto piece = map.pieces.begin();
+    for (Item& item : map.items) {
+        if (!item.at)
+            continue;
+        if (!lies_in(item.at, *piece))
+            piece = std::ranges::upper_bound(map.pieces, item.at, before, &ScriptSnapshot::Piece::at) - 1;
+        item.offset = piece->offset + static_cast<std::uint32_t>(item.at - piece->at);
+    }
+    return made;
+}
+
+void ScriptSnapshots::take(ScriptSnapshot& into) {
+    into.map_ = map();
+    into.state_.resize(into.map_->bytes);
+    for (const ScriptSnapshot::Piece& p : into.map_->pieces)
+        std::memcpy(into.state_.data() + p.offset, p.at, p.bytes);
+    into.sized_.clear();
+    into.ends_.clear();
+    for (const ParamValue* const v : into.map_->sized) {
+        const auto* const at = reinterpret_cast<const std::byte*>(v->data.get());
+        into.sized_.insert(into.sized_.end(), at, at + v->size);
+        into.ends_.push_back(static_cast<std::uint32_t>(into.sized_.size()));
+    }
+}
+
+std::optional<Difference> ScriptSnapshots::check(const ScriptSnapshot& from) {
+    const Map& now = *map();
+    if (from.map_.get() == &now)
+        return {};
+    const auto [then, today] = std::ranges::mismatch(from.map_->roots, now.roots);
+    if (then == from.map_->roots.end() && today == now.roots.end())
+        return {};
+    const ScriptSnapshot::Root& root = then != from.map_->roots.end() ? *then : *today;
+    const program::Behavior* const b = m_.behavior(root.id);
+    return Difference{Difference::What::Script, root.id, Kind::Behavior, b ? b->object_id : 0};
+}
+
+std::optional<Difference> ScriptSnapshots::put_back(const ScriptSnapshot& from, const FindValue& find) {
+    if (const std::optional<Difference> d = check(from))
+        return d;
+    const Map& map = *from.map_;
+    const auto sized = [&from](std::uint32_t number) {
+        const std::uint32_t begin = number == 0 ? 0 : from.ends_[number - 1];
+        return std::span(reinterpret_cast<const std::uint8_t*>(from.sized_.data()) + begin, from.ends_[number] - begin);
+    };
+    if (from.map_ == map_) {
+        for (const ScriptSnapshot::Piece& p : map.pieces)
+            std::memcpy(p.at, from.state_.data() + p.offset, p.bytes);
+        for (const Item& item : map.items)
+            if (!item.at)
+                nodes_.assign({item.entry.index, item.entry.generation}, sized(item.offset));
+        return {};
+    }
+    // First all places, then the first write.
+    std::vector<Ref> entries;
+    entries.reserve(map.items.size());
+    for (const Item& item : map.items) {
+        Ref e = item.entry;
+        if (!nodes_.has(e) && item.kind == Kind::Param && find)
+            e = find(item.object);
+        const program::Param* const p = m_.param(m_.as_param(e));
+        const ParamValue* const v = nodes_.value(m_.as_param(e));
+        const bool there = item.at ? state_of(nodes_, e, item.kind).size() == item.bytes
+                                   : v && v->kind == ValueKind::Sized;
+        if (!there || (p && p->type != item.type))
+            return Difference{Difference::What::Gone, item.entry, item.kind, item.object};
+        entries.push_back(e);
+    }
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        const Item& item = map.items[i];
+        if (item.at)
+            std::memcpy(state_of(nodes_, entries[i], item.kind).data(), from.state_.data() + item.offset, item.bytes);
+        else
+            nodes_.assign(m_.as_param(entries[i]), sized(item.offset));
+    }
+    return {};
+}
+
+std::optional<Difference> ScriptSnapshots::compare(const ScriptSnapshot& a, const ScriptSnapshot& b) {
+    if (a.map_ == b.map_ && a.state_ == b.state_ && a.ends_ == b.ends_ && a.sized_ == b.sized_)
+        return {};
+    const auto [ra, rb] = std::ranges::mismatch(a.map_->roots, b.map_->roots);
+    if (ra != a.map_->roots.end() || rb != b.map_->roots.end())
+        return Difference{Difference::What::Script, ra != a.map_->roots.end() ? ra->id : rb->id, Kind::Behavior, 0};
+    const auto content = [](const ScriptSnapshot& s, const Item& item) {
+        if (item.at)
+            return std::span(s.state_).subspan(item.offset, item.bytes);
+        const std::uint32_t begin = item.offset == 0 ? 0 : s.ends_[item.offset - 1];
+        return std::span(s.sized_).subspan(begin, s.ends_[item.offset] - begin);
+    };
+    auto ia = a.map_->items.begin();
+    auto ib = b.map_->items.begin();
+    for (; ia != a.map_->items.end() && ib != b.map_->items.end(); ++ia, ++ib) {
+        if (ia->entry != ib->entry)
+            break;
+        const auto ca = content(a, *ia);
+        const auto cb = content(b, *ib);
+        const auto [da, db] = std::ranges::mismatch(ca, cb);
+        if (da != ca.end() || db != cb.end())
+            return Difference{ca.size() == cb.size() || !ia->at ? Difference::What::State : Difference::What::Gone, ia->entry,
+                              ia->kind, ia->object, static_cast<std::uint32_t>(da - ca.begin())};
+    }
+    if (ia == a.map_->items.end() && ib == b.map_->items.end())
+        return {};
+    const Item& alone = ib == b.map_->items.end() || (ia != a.map_->items.end() && ia->entry.index < ib->entry.index) ? *ia : *ib;
+    return Difference{Difference::What::Gone, alone.entry, alone.kind, alone.object};
+}
+
+}  // namespace reck2::own

@@ -16,5 +16,7 @@ void fill_freed(void* memory, std::size_t bytes);
 using Block = std::shared_ptr<std::byte[]>;
 // All zero, aligned for 64-bit words.
 Block new_block(std::size_t bytes);
+// Its size, in whole 64-bit words.
+std::size_t block_bytes(const Block& block);
 
 }  // namespace reck2::own

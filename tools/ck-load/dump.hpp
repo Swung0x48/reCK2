@@ -42,6 +42,10 @@ std::shared_ptr<void> run_functions(CKContext& context);
 // Frames over objects made for them (frames.cpp).
 void run_frames(CKContext& context, std::ostream& out);
 
+// Takes the scripts' state, changes all of it and puts it back (own/engine_snapshot.hpp); writes sizes and times. False:
+// it did not come back. Only with reCK2's classes (snapshots.cpp).
+bool check_snapshots(CKContext& context, std::ostream& out);
+
 // Chunks of shapes that no file has, loaded into new objects (old_shapes.cpp). Writes what each Load answers.
 void load_old_shapes(CKContext& context, std::ostream& out);
 

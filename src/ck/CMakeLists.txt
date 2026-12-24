@@ -173,6 +173,7 @@ add_library(reck2_classes OBJECT
     ../classes/behavior_edit.cpp
     ../classes/debug_steps.cpp
     ../classes/engine.cpp
+    ../classes/engine_snapshot.cpp
     ../classes/frame.cpp
     ../classes/frame_record.cpp
     ../classes/manager.cpp

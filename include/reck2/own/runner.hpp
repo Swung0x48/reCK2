@@ -36,7 +36,8 @@ public:
     // somebody else than its graph runs. Not told: CKBehavior::ActivateOutput on a block that is not running. It is
     // missed until that block's next call, or until the runner reads the whole graph again for any other reason, so
     // when it fires depends on what else happens. Nearly every block calls that member, so nothing is asked in it;
-    // CKBehaviorIO::Activate says it.
+    // CKBehaviorIO::Activate says it. An empty handle: the state of all behaviours is about to be written, by a snapshot
+    // put back (engine_snapshot.hpp), between two frames; everything lies where it lay.
     virtual void touched(program::BehaviorId behavior) = 0;
 
 protected:

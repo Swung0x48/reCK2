@@ -51,6 +51,16 @@ inline bool fixed_size(const CKParameterTypeDesc& t) {
            (copy == CK_ParameterCopier_Dword || copy == CK_ParameterCopier_Memcpy || copy == CK_ParameterCopier_SetValue);
 }
 
+inline ValueKind value_kind(const CKParameterTypeDesc& t) {
+    if (fixed_size(t))
+        return ValueKind::Fixed;
+    // The delete function of a structure is for its members; its bytes are their CK_IDs.
+    const bool owns = t.DeleteFunction && !(t.dwFlags & CKPARAMETERTYPE_STRUCT);
+    // Blocks keep addresses in buffers too.
+    return owns || t.CopyFunction == CK_ParameterCopier_Nope || t.Guid == CKPGUID_VOIDBUF ? ValueKind::Address
+                                                                                         : ValueKind::Sized;
+}
+
 inline program::Guid guid(CKGUID g) { return {g.d1, g.d2}; }
 inline CKGUID guid(program::Guid g) { return CKGUID(g.d1, g.d2); }
 
