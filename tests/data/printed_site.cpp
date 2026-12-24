@@ -170,6 +170,7 @@ inline bool run(const Frame& f) {
     Queue& q = at<Queue>(s, QueueAt);
     std::uint64_t active = g.active, first = 0, queued = 0, late = 0;
     [[maybe_unused]] std::uint64_t opened = 0;
+    [[maybe_unused]] bool again = false;
     std::uint32_t depth = 0;
     std::int32_t calls = 0;
     static constexpr std::int32_t priority[] = {Binary_Switch_3::Priority, Block_4::Priority, };
@@ -196,13 +197,14 @@ next:
     default: RECK2_NOWHERE;
     }
 Binary_Switch_3:
-    if (calls++ > f.limit)
-        f.host->never_ends(Procedure);
-    save(g, q, active, first, queued, depth, late);
+    save(g, q, active, first, queued, depth, late, calls);
+    if (calls++ > f.limit) [[unlikely]]
+        return never_ends(f, q, Procedure, Binary_Switch_3::Child);
     h.at = Binary_Switch_3::Number;
     RECK2_VISITED(f, Binary_Switch_3::Number);
     h.opened = 0;
-    active = Binary_Switch_3::site(f, Binary_Switch_3::Number, opened) ? active | Binary_Switch_3::Bit : active & ~Binary_Switch_3::Bit;
+    again = Binary_Switch_3::site(f, Binary_Switch_3::Number, opened);
+    active = again ? active | Binary_Switch_3::Bit : active & ~Binary_Switch_3::Bit;
     if ((opened & Binary_Switch_3::Opened_0) != 0) {
         wait(at<Countdown>(s, Graph_2::Delay_0::CountdownAt), Graph_2::Delay_0::Turns);
     }
@@ -211,15 +213,14 @@ Binary_Switch_3:
     }
     goto next;
 Block_4:
-    if (calls++ > f.limit)
-        f.host->never_ends(Procedure);
-    save(g, q, active, first, queued, depth, late);
+    save(g, q, active, first, queued, depth, late, calls);
+    if (calls++ > f.limit) [[unlikely]]
+        return never_ends(f, q, Procedure, Block_4::Child);
     h.at = Block_4::Number;
-    active = f.host->call(Block_4::Number) ? active | Block_4::Bit : active & ~Block_4::Bit;
-    if (h.changed != 0) [[unlikely]] {
-        save(g, q, active, first, queued, depth, late);
-        return f.host->left(Procedure, Block_4::Child, 0);
-    }
+    again = f.host->call(Block_4::Number);
+    if (h.changed != 0) [[unlikely]]
+        return f.host->left(Procedure, Block_4::Child, 0, again);
+    active = again ? active | Block_4::Bit : active & ~Block_4::Bit;
     at<std::uint32_t>(s, Block_4::Out_0) = 0;
     goto next;
 tail:
@@ -252,6 +253,7 @@ inline bool run(const Frame& f) {
     Queue& q = at<Queue>(s, QueueAt);
     std::uint64_t active = g.active, first = 0, queued = 0, late = 0;
     [[maybe_unused]] std::uint64_t opened = 0;
+    [[maybe_unused]] bool again = false;
     std::uint32_t depth = 0;
     std::int32_t calls = 0;
     if (take(at<std::uint32_t>(s, Graph_0::In_io0))) {
@@ -276,15 +278,14 @@ next:
     default: RECK2_NOWHERE;
     }
 Block_1:
-    if (calls++ > f.limit)
-        f.host->never_ends(Procedure);
-    save(g, q, active, first, queued, depth, late);
+    save(g, q, active, first, queued, depth, late, calls);
+    if (calls++ > f.limit) [[unlikely]]
+        return never_ends(f, q, Procedure, Block_1::Child);
     h.at = Block_1::Number;
-    active = f.host->call(Block_1::Number) ? active | Block_1::Bit : active & ~Block_1::Bit;
-    if (h.changed != 0) [[unlikely]] {
-        save(g, q, active, first, queued, depth, late);
-        return f.host->left(Procedure, Block_1::Child, 0);
-    }
+    again = f.host->call(Block_1::Number);
+    if (h.changed != 0) [[unlikely]]
+        return f.host->left(Procedure, Block_1::Child, 0, again);
+    active = again ? active | Block_1::Bit : active & ~Block_1::Bit;
     if (take(at<std::uint32_t>(s, Block_1::Out_0))) {
         at<std::uint32_t>(s, Graph_2::In_io3) = PortOn;
         active |= Graph_2::Bit;
@@ -294,15 +295,14 @@ Block_1:
     }
     goto next;
 Graph_2:
-    if (calls++ > f.limit)
-        f.host->never_ends(Procedure);
-    save(g, q, active, first, queued, depth, late);
+    save(g, q, active, first, queued, depth, late, calls);
+    if (calls++ > f.limit) [[unlikely]]
+        return never_ends(f, q, Procedure, Graph_2::Child);
     RECK2_VISITED(f, Graph_2::Number);
-    active = Graph_2::run(f) ? active | Graph_2::Bit : active & ~Graph_2::Bit;
-    if (h.changed != 0) [[unlikely]] {
-        save(g, q, active, first, queued, depth, late);
-        return f.host->left(Procedure, Graph_2::Child, 0);
-    }
+    again = Graph_2::run(f);
+    if (h.changed != 0) [[unlikely]]
+        return f.host->left(Procedure, Graph_2::Child, 0, again);
+    active = again ? active | Graph_2::Bit : active & ~Graph_2::Bit;
     at<std::uint32_t>(s, Graph_2::Out_0) = 0;
     goto next;
 tail:
@@ -313,7 +313,7 @@ tail:
 inline void prepare() {
 }
 constexpr std::uint32_t Key[] = {
-1667770418,5,1,0,0,0,0,0,0,0,2,0,1,2,1,2,2,1,2,0,0,0,0,0,
+1766555429,5,1,0,0,0,0,0,0,0,2,0,1,2,1,2,2,1,2,0,0,0,0,0,
 0,0,1,1,2,0,0,0,0,1,0,0,0,0,0,0,1,4,3,2,3,4,2,3,
 4,2,3,4,0,0,0,3947915521,2555051212,65536,0,0,2,6,7,0,0,0,1,2,1,4000,4,0,
 0,0,0,0,3,0,0,0,0,0,0,0,1,2,0,4,0,0,0,0,1,1,4004,4,

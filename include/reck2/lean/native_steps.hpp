@@ -40,12 +40,19 @@ RECK2_INLINE bool take(std::uint32_t& port) {
 }
 // What the code holds in registers goes into the block before a child runs.
 RECK2_INLINE void save(Graph& g, Queue& q, std::uint64_t active, std::uint64_t first, std::uint64_t queued, std::uint32_t depth,
-                       std::uint64_t late) {
+                       std::uint64_t late, std::int32_t calls) {
     g.active = active;
     q.first = first;
     q.queued = queued;
     q.depth = depth;
     q.late = late;
+    q.calls = calls;
+}
+// Too many children ran, `child` does not: back on the stack with it.
+inline bool never_ends(const Frame& f, Queue& q, std::uint32_t graph, std::uint8_t child) {
+    q.child[q.depth++] = child;
+    q.queued |= std::uint64_t{1} << child;
+    return f.host->never_ends(graph);
 }
 // A link with a delay fires: one that counts down already goes on.
 RECK2_INLINE void wait(Countdown& link, int turns) {

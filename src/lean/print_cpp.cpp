@@ -401,6 +401,7 @@ private:
         text(1, "Queue& q = at<Queue>(s, QueueAt);");
         text(1, "std::uint64_t active = g.active, first = 0, queued = 0, late = 0;");
         text(1, "[[maybe_unused]] std::uint64_t opened = 0;");
+        text(1, "[[maybe_unused]] bool again = false;");
         text(1, "std::uint32_t depth = 0;");
         text(1, "std::int32_t calls = 0;");
         if (!body_->flat) {
@@ -449,30 +450,28 @@ private:
         const Body::Child& c = body_->children[n];
         const std::string name = child_name(n), number = name + "::Number";
         const SiteShape* const shape = c.procedure == None ? site_of(script_, placement_, c.behavior) : nullptr;
-        const auto again = [&](const std::string& condition) {
-            text(1, std::format("active = {} ? active | {} : active & ~{};", condition, bit(n), bit(n)));
-        };
         const auto run_site = [&] {
             text(1, std::format("RECK2_VISITED(f, {});", number));
             text(1, "h.opened = 0;");
-            again(std::format("{}::site(f, {}, opened)", name, number));
+            text(1, std::format("again = {}::site(f, {}, opened);", name, number));
         };
+        const auto run_call = [&] { text(1, std::format("again = f.host->call({});", number)); };
         text(0, name + ":" + names_.comment(c.behavior));
-        text(1, "if (calls++ > f.limit)");
-        text(2, "f.host->never_ends(Procedure);");
-        text(1, "save(g, q, active, first, queued, depth, late);");
+        text(1, "save(g, q, active, first, queued, depth, late, calls);");
+        text(1, "if (calls++ > f.limit) [[unlikely]]");
+        text(2, std::format("return never_ends(f, q, Procedure, {}::Child);", name));
         child_ = n;
         bits_ = shape && !c.kernel;
         if (c.procedure != None) {
             text(1, std::format("RECK2_VISITED(f, {});", number));
-            again(name + "::run(f)");
+            text(1, std::format("again = {}::run(f);", name));
         } else {
             text(1, std::format("h.at = {};", number));
             if (shape && row_of(source_.behaviors[c.behavior].function)->site.at_rest) {
                 text(1, std::format("if ({}) {{", at_rest(name, shape->ports.size())));
                 run_site();
                 text(1, "} else {");
-                again(std::format("f.host->call({})", number));
+                run_call();
                 text(1, std::format("opened = {};", taken(c.behavior)));
                 text(1, "}");
             } else if (shape) {
@@ -481,19 +480,18 @@ private:
                 text(1, "{");
                 text(2, "bool more;");
                 text(2, std::format("opened = f.host->kernel({}, more);", number));
-                again("more");
+                text(2, "again = more;");
                 text(1, "}");
             } else {
-                again(std::format("f.host->call({})", number));
+                run_call();
             }
         }
         // A site of a block that touches its own part of the script only changes nobody's structure.
         if (!shape || !c.kernel) {
-            text(1, "if (h.changed != 0) [[unlikely]] {");
-            text(2, "save(g, q, active, first, queued, depth, late);");
-            text(2, std::format("return f.host->left(Procedure, {}::Child, {});", name, shape || c.kernel ? "opened" : "0"));
-            text(1, "}");
+            text(1, "if (h.changed != 0) [[unlikely]]");
+            text(2, std::format("return f.host->left(Procedure, {}::Child, {}, again);", name, shape || c.kernel ? "opened" : "0"));
         }
+        text(1, std::format("active = again ? active | {0} : active & ~{0};", bit(n)));
         pc_ = c.segment;
         segment(1, None);
         text(1, "goto next;");

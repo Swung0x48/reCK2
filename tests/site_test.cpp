@@ -160,8 +160,8 @@ private:
         blocks_[behavior]->Execute(FrameTime);
         return blocks_[behavior]->IsActive() != FALSE;
     }
-    bool left(std::uint32_t, std::uint32_t, std::uint64_t) override { return false; }
-    void never_ends(std::uint32_t) override {}
+    bool left(std::uint32_t, std::uint32_t, std::uint64_t, bool) override { return false; }
+    bool never_ends(std::uint32_t) override { return false; }
 
     const Scene& scene_;
     const reck2::blocks::Sites& sites_;
