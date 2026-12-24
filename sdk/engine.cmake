@@ -1,0 +1,45 @@
+# Joins reCK2 to the headless engine's own build: engine.py gives it to the configure step as
+# CMAKE_PROJECT_BallanceMMO_INCLUDE. It puts reCK2's script classes in the place of the engine's own (RECK2_OWN_CLASSES)
+# and adds the tools that run in an engine. The engine's sources are not touched for it.
+
+include(${CMAKE_CURRENT_LIST_DIR}/make_sdk.cmake)
+set(RECK2_ROOT ${CMAKE_CURRENT_LIST_DIR}/..)
+option(RECK2_OWN_CLASSES "The script classes of the CK API are reCK2's own" ON)
+if(RECK2_OWN_CLASSES)
+    add_subdirectory(${RECK2_ROOT} ${CMAKE_BINARY_DIR}/reck2 EXCLUDE_FROM_ALL)
+endif()
+
+# CK2Static stays the name the render engine and the blocks link, so all of them follow: its include folder is the CK
+# SDK, and the sources of the classes in sdk/ck are not in it any more.
+function(reck2_own_script_classes)
+    get_target_property(ck2 CK2Static SOURCE_DIR)
+    cmake_path(SET ck2 NORMALIZE ${ck2}/../include)
+    set(sdk ${CMAKE_BINARY_DIR}/reck2-sdk)
+    reck2_make_sdk(${ck2} ${sdk})
+    foreach(property IN ITEMS INCLUDE_DIRECTORIES INTERFACE_INCLUDE_DIRECTORIES SOURCES)
+        get_target_property(value CK2Static ${property})
+        string(REPLACE "${ck2}" "${sdk}" value "${value}")
+        set_target_properties(CK2Static PROPERTIES ${property} "${value}")
+    endforeach()
+
+    file(GLOB classes ${RECK2_ROOT}/sdk/ck/*.h)
+    list(TRANSFORM classes REPLACE ".*/(.*)\\.h$" "\\1")
+    list(JOIN classes "|" classes)
+    get_target_property(sources CK2Static SOURCES)
+    list(FILTER sources EXCLUDE REGEX "(^|/)(${classes})\\.cpp$")
+    set_target_properties(CK2Static PROPERTIES SOURCES "${sources}")
+
+    # Their members include the CK headers too, so their sources belong into this library. There are none yet: the
+    # link stops at the members it misses.
+    target_link_libraries(CK2Static PUBLIC reck2)
+endfunction()
+
+function(reck2_join_engine)
+    if(RECK2_OWN_CLASSES)
+        reck2_own_script_classes()
+    endif()
+    include(${RECK2_ROOT}/tools/ck-load/CMakeLists.txt)
+endfunction()
+
+# When all targets of the engine exist. A subdirectory cannot be added then any more, hence the include.
+cmake_language(DEFER DIRECTORY ${CMAKE_SOURCE_DIR} CALL reck2_join_engine)
