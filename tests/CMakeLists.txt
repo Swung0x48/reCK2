@@ -10,6 +10,7 @@ reck2_add_test(image_test)
 reck2_add_test(interp_test)
 reck2_add_test(lean_test)
 target_link_libraries(lean_test PRIVATE reck2_reference)
+target_compile_definitions(lean_test PRIVATE RECK2_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
 reck2_add_test(program_test)
 reck2_add_test(record_test)
 reck2_add_test(sse_test)
@@ -43,6 +44,12 @@ if(RECK2_CK)
     add_test(NAME world_test COMMAND world_test)
     add_test(NAME world_test_unknown COMMAND world_test unknown)
     set_tests_properties(world_test_unknown PROPERTIES PASS_REGULAR_EXPRESSION "has no world record")
+
+    # Printed code with a site compiles: the text lean_test compares, over the block's own source.
+    get_directory_property(reck2_blocks DIRECTORY ${PROJECT_SOURCE_DIR}/src/ck DEFINITION RECK2_BUILDINGBLOCKS_DIR)
+    add_library(printed_site_check OBJECT printed_site.cpp)
+    target_include_directories(printed_site_check PRIVATE ${PROJECT_SOURCE_DIR}/include ${reck2_blocks})
+    target_link_libraries(printed_site_check PRIVATE reck2_ck_headers)
 
     # The blocks of this round use no inline member that writes or reads a
     # state bit of m_ObjectFlags (src/ck/inline_check.cmake).
