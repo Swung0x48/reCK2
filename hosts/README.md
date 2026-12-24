@@ -13,7 +13,7 @@
 
 `ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0109` 和 `tas-studio/0007`、`ck2/0110` 和 `tas-studio/0008`、`ck2/0111` 和 `tas-studio/0009`、`ck2/0112` 和 `tas-studio/0010`、`ck2/0114` 和 `tas-studio/0011`、`ck2/0115` 和 `tas-studio/0013` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。`ck2/0108`、`0118` 和 `tas-studio/0012` 是一组，它们还要 `ck2/0114` 和 `tas-studio/0011`。`ck2/0113` 是 `0114` 的地基，`ck2/0104`、`0106`、`0116`、`0117` 各自独立。两边都按编号打，没有 `tas-studio/0006`。固定的库提交（`RECK2_COMMIT`）以最后打的 `tas-studio/0012` 为准。
 
-目录里的全部补丁一起打在一份干净的检出上验过（2026-12-23）：都能打上，编得出来，37 份参考在关、`age`、`draws`、`skip`、`none` 五种开法下，各带和不带 `--kernels`，都和没打补丁的引擎逐字节相同；`--kernels-check` 比对核函数的链接，0 处不同。`ck2/0115` 和 `tas-studio/0013` 起 `none` 只答应结果相同，这一对和 `ck2/0116` 加上以后又都这样验过一遍，`none` 的 37 份结果相同。`ck2/0118` 加上以后，全部补丁又这样验过一遍；它后来又改过（倒数的写者），图体又接上了核函数，那以后重验的见 [`script-step5.md`](../docs/measurements/script-step5.md)。Linux x64（GCC）上五种开法各 37 份，带和不带 `--kernels`，也都相同。下面几样只在 SR01、HS01、HS12 三份上验，也都逐字节相同：`--lean` 单独开在 `age` 下（Windows），加 `--kernels` 在五种开法下（Windows 和 Linux x64，`none` 按结果比），CK2 的图解释器执行 0 次；`--script-image check` 加 `--kernels`，每个 tick 都和 CK 的对象一致（单独开、再加 `age` 是在 `0118` 以前跑的）；快照的退回再放（`--script-image on` 加 `--kernels`）只在 SR01 上跑过。凸包目录、逐脚本计时、`--script-notify-stats` 只和较早的几组补丁一起验过，没有带着现在的全部补丁重跑。
+目录里的全部补丁一起打在一份干净的检出上验过（2026-12-23）：都能打上，编得出来，37 份参考在关、`age`、`draws`、`skip`、`none` 五种开法下，各带和不带 `--kernels`，都和没打补丁的引擎逐字节相同；`--kernels-check` 比对核函数的链接，0 处不同。`ck2/0115` 和 `tas-studio/0013` 起 `none` 只答应结果相同，这一对和 `ck2/0116` 加上以后又都这样验过一遍，`none` 的 37 份结果相同。`ck2/0118` 加上以后，全部补丁又这样验过一遍；它后来又改过（倒数的写者），图体又接上了核函数，那以后重验的见 [`script-step5.md`](../docs/measurements/script-step5.md)。Linux x64（GCC）上五种开法各 37 份，带和不带 `--kernels`，也都相同。下面几样只在 SR01、HS01、HS12 三份上验，也都逐字节相同：`--lean` 不带核函数在 `age` 下（Windows），加 `--kernels` 在五种开法下（Windows 和 Linux x64，`none` 按结果比），CK2 的图解释器执行 0 次；`--script-image check` 加 `--kernels`，每个 tick 都和 CK 的对象一致（单独开、再加 `age` 是在 `0118` 以前跑的）；快照的退回再放（`--script-image on` 加 `--kernels`）只在 SR01 上跑过。凸包目录、逐脚本计时、`--script-notify-stats` 只和较早的几组补丁一起验过，没有带着现在的全部补丁重跑。
 
 ## 构建
 
@@ -237,7 +237,7 @@ TT Set Dynamic Position 和 TT Extra 照原版的 x87 逐位算，原来全靠�
 - **开关：** 播放器的 `--lean`，批处理和交互模式（编辑器经管道驱动）都收。不给就是关，和以前一样由 CK2 的图解释器走图；给了，这个 `CKContext` 里每个根脚本、每次嵌套的执行都跑 reCK2 编出来的精简码，平常是优化过的图体，CK2 的图解释器一次也不走。结果逐字节相同。不能按脚本混用。
 - **`--no-lean`** 明说不开。两个都不给，照构建的默认（现在是关）。
 - **`--lean-check N`** 是测试用的：每 N 个机会（从外面来的每次执行开始时、每次块调用前后）把活的图重读一遍，和编译、链接时的比，不同就计数。规则见 [`lean-code.md`](../docs/spec/lean-code.md) §6。
-- **和 `--kernels` 一起开**，图体直接调核函数，不经 `CKBehavior::Execute`（[`lean-code.md`](../docs/spec/lean-code.md) §8.7）；单独开 `--lean`，块全部照常 `Execute`，图体编的时候就定了，执行时不问有没有核函数。
+- **用核函数时**（`--kernels`，或构建的默认），图体直接调核函数，不经 `CKBehavior::Execute`（[`lean-code.md`](../docs/spec/lean-code.md) §8.7）；`--lean --no-kernels`，块全部照常 `Execute`，图体编的时候就定了，执行时不问有没有核函数。
 - **在标准错误里报**，批处理在放完一遍时（`--ss-gate` 这类之后再恢复、再放的不在内），交互模式在会话结束时（各次运行和恢复都在内；中途被杀掉就没有）：精简码和 CK2 的解释器各执行了几张图；块调用里几次按核函数、几次照常、其中几次是因为当时没有挂着链接；其中几次从头到尾在图体里，看了几次停在哪里，没有跑图体的各是什么原因；编了几份、在缓存里找到几份、花了多少；做了几个实例、什么时候做的、链接花了多少；编译连链接在内，关卡开始以前和开始以后（第一次“关卡开始”的消息为界）各做了几个、各花多少；收到几条通知。
 - **编译不算在脚本的时间里。** 做一个实例（读图、编译、链接）花的时间由 `CKScriptProfile::Compiled` 从 `phase_ms` 和当时正在跑的脚本里减掉，另记在 `script_profile.json` 每一段的 `compilations`（几个）和 `compile_ms` 里。没开 `--lean` 时都是 0。
 - **库怎么进引擎。** 编译器、缓存、执行器、驱动就是仓库里 `include/reck2/lean`、`src/lean` 的那一份，不改也不拷。`tas-studio/0011` 导出 `RECK2_COMMIT` 那个提交（见 0114），`tas-studio/0012` 把这个提交换成带着精简码宿主的；`ck2/0108` 在引擎的 CMake 里 `add_subdirectory` 它的 `hosts/lean`。改了库，先提交，再改 `RECK2_COMMIT`。
@@ -299,11 +299,11 @@ python hosts/tools/notify_census.py RUNS --script Gameplay_Ingame
 
 有核函数的积木块（34 种，积木块自己的源码另编一遍），CK2 执行图时调核函数，不调块自己的函数。结果一样，只是读写参数不经 CK 的接口。规则在 [`docs/spec/block-table.md`](../docs/spec/block-table.md) 第 3 节，数和证明在 [`docs/measurements/script-kernels-ck.md`](../docs/measurements/script-kernels-ck.md)。
 
-- **开关：** 播放器的 `--kernels`，**默认关**：设为默认的条件（没有一个脚本慢 1% 以上）还不成立，差在哪见量数那一页。`--no-kernels` 是明说不用。对照和计时的脚本要写明用哪一种，不要靠默认。不能和 2002 年的物理、`--script-notify-stats` 一起用。
+- **开关：** 播放器在 x64、不带画面的那种构建里**默认开**（2026-12-23 起；合计都更快，数在量数那一页），批处理和编辑器经管道驱动都是；`--no-kernels` 是每个块都跑自己的函数。带画面的、2002 年物理的（32 位）和 ARM64 默认关，因为它们没有带着核函数和参考比过；哪种构建默认开，写在 `studio_host.cpp` 的 `kKernelsByDefault` 一处。明说 `--kernels` 时不能和 2002 年的物理、`--script-notify-stats` 一起用；没明说时遇到这两样就不用核函数，不报错。对照和计时的脚本要写明用哪一种，不要靠默认。
 - **检查：** `--kernels-check N`（只用于 `--batch`）每 N 帧把每个块的地址表重算一遍来比，并数核函数答了几次；结束时把不一致的个数写到标准错误。用核函数的每一次都另写一行：挂了几个块，几次因为输入没有来源而不挂。
 - **CK2 里改了什么：** `SetBlockLink` 多收一个核函数，放在块自己的函数旁边，`ExecuteFunction` 有它就调它；`GetFunction` 仍然说块自己的函数。0105 的听者多一个 `Prepare`，每帧选好要跑的脚本以后、执行之前叫一次。没人用时，每次块调用多读一个空指针。每个块多 8 字节，自己分配 `BehaviorBlockData` 的代码要重新编译。
 - **谁来挂：** reCK2 的 `Links`，从 `RECK2_COMMIT` 编进引擎。它是 0105 的听者，由宿主把消息转给它。核函数按地址写参数，不发 0111 的 `Written`；脚本的连续块开着时（`--script-image`），`Links` 在每次调核函数之前替它对这张表里的每个参数说一声 `Written`，两样可以一起开。平时不说，也不多花时间。
-- 要先打 0105、0110、0113。`tas-studio/0011` 改了构建，不给开关也要有 `third_party/reCK2`。
+- 要先打 0105、0110、0113。`tas-studio/0011` 改了构建，用不用核函数都要有 `third_party/reCK2`。
 - **编过、对过的：** 无画面的 64 位引擎，Windows（MSVC）和 Linux x64（GCC）。带画面的、32 位 2002 年物理的两种和 macOS、ARM64 都还没有编过这两个补丁。
 
 ### 0111 script-image：参数的值谁写过，也说一声
@@ -327,7 +327,7 @@ python hosts/tools/notify_census.py RUNS --script Gameplay_Ingame
 
 | 次序 | 谁 | 开关 | 为什么在这里 |
 |---|---|---|---|
-| 1 | 核函数的 `Links` | `--kernels` | 块上的地址表先摘掉，别人才听到为什么 |
+| 1 | 核函数的 `Links` | x64 不带画面时默认有，`--no-kernels` 没有 | 块上的地址表先摘掉，别人才听到为什么 |
 | 2 | 精简码的 `CkDriver` | `--lean` | 收到消息时摘实例，或把欠着的写清 |
 | 2 | 脚本的连续块 `CKScriptImage` | `--script-image` | 只记下哪一项变了，两个 tick 之间才去读，所以排在最后 |
 
