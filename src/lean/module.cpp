@@ -88,7 +88,9 @@ std::string manifest(const ModuleNeed& need) {
 }
 
 ModuleFiles module_files(const fs::path& root, const ModuleNeed& need) {
-    const std::string name = std::format("{}-{:08x}", need.script, static_cast<std::uint32_t>(codec::hash(need.key)));
+    const std::string text = manifest(need);
+    const std::uint64_t hash = codec::hash(std::vector<std::uint32_t>(text.begin(), text.end()));
+    const std::string name = std::format("{}-{:08x}", need.script, static_cast<std::uint32_t>(hash));
     const fs::path folder = root / need.engine / need.host;
     return {folder / (name + ".cpp"), folder / (name + Extension), folder / (name + ".manifest")};
 }

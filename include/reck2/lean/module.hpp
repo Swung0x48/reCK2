@@ -5,9 +5,9 @@
 //
 //   <root>/<engine>/<host>/<script>-<8 digits>.dll|.so, .cpp, .manifest
 //
-// The digits are a hash of the key, so that two structures of one name lie side by side. The name only finds candidates:
-// the manifest is the text of everything the module was made for. An engine writes the same text of itself and of its
-// script and loads the module only if the two are equal in every byte, before any code of the module has run.
+// The manifest is the text of everything the module was made for. An engine writes the same text of itself and of its
+// script and loads the module only if the two are equal in every byte, before any code of the module has run. The digits
+// are a hash of the manifest, so that two structures of one name lie side by side; to the loader they say nothing.
 
 #include <cstdint>
 #include <filesystem>

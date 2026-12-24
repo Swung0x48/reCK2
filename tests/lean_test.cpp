@@ -459,6 +459,7 @@ struct Shelf {
         const Printed toy(false);
         need = {"engine", "options", "host-tier", "graph", key_of(toy.script, reck2::lean::InLayout(toy.script))};
         files = module_files(root, need);
+        fs::remove_all(root);  // of an earlier run, whose manifests could be right
         fs::create_directories(files.binary.parent_path());
         fs::copy_file(binary, files.binary, fs::copy_options::overwrite_existing);
         write(manifest(need));
