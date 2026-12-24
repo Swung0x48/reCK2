@@ -22,6 +22,12 @@ std::uint32_t Executor<Host>::delay_number(const Instance<Host>& in, const Body&
     return None;
 }
 
+template <typename Host>
+bool Executor<Host>::input_on(const Instance<Host>& in, const Body& body) const {
+    return std::any_of(body.inputs.begin(), body.inputs.end(),
+                       [&](std::uint32_t io) { return host_.active(*in.records.ios[io]); });
+}
+
 // Reads where a graph stands, passing over child `but`. False when no body
 // starts from there: something is left on the stack or on a child's output, the
 // delayed list holds a link no arc of the body fires, or a link with a delay of
@@ -45,7 +51,7 @@ bool Executor<Host>::look(const Instance<Host>& in, const Linked& linked, Rest& 
         rest.active |= std::uint64_t{(flags & bf::Active) != 0} << k;
         rest.waiting |= std::uint64_t{(flags & bf::WaitsForMessage) != 0} << k;
     }
-    rest.input = std::any_of(body.inputs.begin(), body.inputs.end(), on);
+    rest.input = input_on(in, body);
 
     Behavior& graph = *at.behaviors[linked.procedure->graph];
     bool known = true;
@@ -69,7 +75,7 @@ void Executor<Host>::check_rest(const Instance<Host>& in, const Linked& linked, 
     const std::uint64_t compared = but == None ? ~std::uint64_t{0} : ~(std::uint64_t{1} << but);
     Rest now;
     if (!look(in, linked, now, but) || ((now.active ^ rest.active) & compared) != 0 ||
-        ((now.waiting ^ rest.waiting) & compared) != 0 || now.input != rest.input)
+        ((now.waiting ^ rest.waiting) & compared) != 0 || (!OwnsState<Host> && now.input != rest.input))
         ++wrong_rests_;
 }
 
@@ -89,7 +95,8 @@ bool Executor<Host>::ready(const Instance<Host>& in, Linked& linked) {
         ++generic_.not_ready;
         return false;
     }
-    if constexpr (!KeepsMarks<Host>) {
+    if constexpr (OwnsState<Host>) {
+        rest.input = input_on(in, *linked.body);
         linked.walked.clear();
         return true;
     }

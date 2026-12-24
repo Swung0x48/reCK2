@@ -60,7 +60,8 @@ struct Link : CKBlockLink {
     bool same(const Link& o) const;
 };
 
-// Values of the parameter's type keep their size.
+// The parameter's bytes stay where they are while their size does, and writing is copying them. Pointers are among them,
+// which own::fixed_size, the arena's question, leaves out.
 bool fixed_size(CKParameter* p);
 
 // Whether a block of this kind may run as something else than CK's own: one whose row says NeedsSources only when every

@@ -16,16 +16,16 @@
 
 namespace reck2::vm {
 
-class GraphDriver final : public interp::GraphExecutor,
-                          public state::ChangeListener,
-                          public program::Watcher,
-                          public own::BlockCalls {
+class GraphDriver : public interp::GraphExecutor,
+                    public state::ChangeListener,
+                    public program::Watcher,
+                    public own::BlockCalls {
 public:
     // Becomes the interpreter's graph executor, its store's listener and the module's watcher.
     GraphDriver(program::Module& m, interp::Interpreter& interp, lean::Cache& cache, lean::Options options = {});
     GraphDriver(const GraphDriver&) = delete;
     GraphDriver& operator=(const GraphDriver&) = delete;
-    ~GraphDriver();
+    virtual ~GraphDriver();
 
     const lean::Counts& counts() const { return driver_.counts(); }
     const lean::Generic& generic() const { return driver_.generic(); }

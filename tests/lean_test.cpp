@@ -2,10 +2,10 @@
 // program several times, runs it in the reference interpreter in one VM and on
 // lean code in the others (as it is; in the check mode; leaving the bodies at
 // every place and at every second one; without a look at the store between the
-// frames), and compares every frame's return value, the stores and the kernel
-// calls. Then
-// the parts by themselves: the compiler, the cache, the driver, notifications,
-// the signature table, and the printer.
+// frames; with the blocks a body may call by a kernel called so), and compares
+// every frame's return value, the stores and the kernel calls. Then the parts by
+// themselves: the compiler, the cache, the driver, notifications, the signature
+// table, and the printer.
 
 #include <algorithm>
 #include <cstdint>
@@ -63,6 +63,32 @@ int pass(BlockContext& c) {
     return block_result::Ok;
 }
 
+// Lean code whose bodies get what a block opened from the call itself, as from a kernel, if by_kernels.
+class Driver final : public reck2::vm::GraphDriver {
+public:
+    using GraphDriver::GraphDriver;
+
+    bool by_kernels = false;
+
+    bool run_kernel(const Target& block, reck2::lean::KernelResult& result) override {
+        if (!by_kernels)
+            return false;
+        const BehaviorId id = block.node->id;
+        const std::uint32_t before = block.node->record->flags;
+        call(block);
+        if (block.node->id != id)
+            return true;  // it deleted itself
+        const std::uint32_t flags = block.node->record->flags;
+        for (std::uint32_t i = 0; i < block.node->record->shape.outputs; ++i)
+            if (std::uint32_t& port = block.node->record->outputs()[i]; std::exchange(port, 0) != 0)
+                result.opened |= std::uint64_t{1} << i;
+        result.again = (flags & bf::Active) != 0;
+        if (((before ^ flags) & bf::WaitsForMessage) != 0)
+            touched({}, {});  // no kernel does this silently
+        return true;
+    }
+};
+
 // One VM: a script with input "In", toy blocks whose kernels log their name.
 struct World {
     Module m;
@@ -72,7 +98,7 @@ struct World {
     Interpreter interp{m, store, types, kernels};
     reck2::reference::GraphInterpreter reference{interp};
     reck2::lean::Cache cache;
-    std::optional<reck2::vm::GraphDriver> lean;  // the reference interpreter while there is none
+    std::optional<Driver> lean;  // the reference interpreter while there is none
     std::vector<std::string> log;
     std::function<void(int frame)> before_frame;
     int runs = 0;  // for kernels that act once
@@ -172,7 +198,8 @@ Ran compare(reck2::test::Suite& t, const Build& build, int frames) {
     World leaving;
     World leaving2;
     World owing;
-    World* const all[] = {&lean, &checked, &leaving, &leaving2, &owing};
+    World kernels;
+    World* const all[] = {&lean, &checked, &leaving, &leaving2, &owing, &kernels};
     build(reference);
     reference.start();
     for (World* w : all) {
@@ -180,7 +207,8 @@ Ran compare(reck2::test::Suite& t, const Build& build, int frames) {
         w->lean.emplace(w->m, w->interp, w->cache);
         w->start();
     }
-    for (World* w : {&checked, &leaving, &leaving2})
+    kernels.lean->by_kernels = true;
+    for (World* w : {&checked, &leaving, &leaving2, &kernels})
         w->lean->set_check(true);
     leaving.lean->set_leave_every(1);
     leaving2.lean->set_leave_every(2);
@@ -196,6 +224,7 @@ Ran compare(reck2::test::Suite& t, const Build& build, int frames) {
         RECK2_CHECK(t, reference.reference.executes() == w->lean->executes() && w->reference.executes() == 0);
         RECK2_CHECK(t, w->lean->counts().disagreements == 0);
     }
+    RECK2_CHECK(t, (kernels.lean->calls().kernels != 0) == (lean.lean->calls().without != 0));
     return {lean.lean->counts(), lean.lean->generic(), lean.lean->calls()};
 }
 
@@ -1685,6 +1714,27 @@ int main() {
                   const Function unnamed{{}, 0, {}, 9};
                   RECK2_CHECK(t, installed(7) == listed && installed(8) == other && installed(9) == unnamed);
               });
+
+    suite.run("a restore puts back the stack that the loop limit left, on lean code too", [](reck2::test::Suite& t) {
+        World w;
+        const BehaviorId a = w.block(w.script, "A", 0, 1, pass);
+        const BehaviorId b = w.block(w.script, "B", 0, 1, pass);
+        w.link(w.script, w.in(w.script), w.in(a));
+        w.link(w.script, w.out(a), w.in(b));
+        w.link(w.script, w.out(a), w.in(w.block(w.script, "Last", -5, 0, pass)));
+        w.link(w.script, w.out(b), w.in(a));
+        w.lean.emplace(w.m, w.interp, w.cache);
+        w.start();
+        w.interp.set_max_iterations(5);
+        const Store before(w.store);
+        w.frame(0);
+        const Store after(w.store);
+        RECK2_CHECK(t, before.behavior(w.script)->stack.empty() && !after.behavior(w.script)->stack.empty());
+        RECK2_CHECK(t, w.store.restore(before) && w.store == before);
+        RECK2_CHECK(t, w.store.restore(after) && w.store == after);
+        w.store.set_lists(w.script, {}, {});
+        RECK2_CHECK(t, Store(w.store).behavior(w.script)->stack.empty());
+    });
 
     suite.run("which blocks a body calls by their kernel", [](reck2::test::Suite& t) {
         struct Case {

@@ -79,7 +79,8 @@ inline constexpr std::int32_t ResultInfiniteLoop = 8;
 template <typename Host>
 inline constexpr bool KeepsMarks = !OwnsState<Host>;
 
-// Where a graph stands between two Executes.
+// Where a graph stands between two Executes. Of a host that owns the state, `input` is read from the ports at every start
+// of a body: whoever opens an input of a graph writes its word and tells nobody.
 struct Rest {
     enum class Start : std::uint8_t { Look, Body, Generic };
     // TRIGGEREDTHISFRAME of the graph's links: those of `fired`, which the
@@ -337,6 +338,7 @@ private:
     bool leave_here() { return leave_every_ != 0 && ++places_ % leave_every_ == 0; }
 
     // rest.hpp
+    bool input_on(const Instance<Host>& instance, const Body& body) const;
     bool ready(const Instance<Host>& instance, Linked& linked);
     // The number among Body::delays of a link; None: not one of them.
     static std::uint32_t delay_number(const Instance<Host>& instance, const Body& body, const Link* link);

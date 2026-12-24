@@ -348,5 +348,47 @@ int main() {
                   RECK2_CHECK(t, f.manager().GetObjectsCount() == 1 && f.manager().GetObject(0) == f.object(901));
               });
 
+    suite.run("An own input that a script gets between two runs starts it, and nobody is told", [](reck2::test::Suite& t) {
+        static int ran;
+        const ContextPtr c = open();
+        CKBehavior* const script = graph(c.get(), "Script");
+        script->SetType(CKBEHAVIORTYPE_SCRIPT);
+        CKBehaviorIO* const start = script->CreateInput("In");
+        auto* const block = static_cast<CKBehavior*>(c->CreateObject(CKCID_BEHAVIOR, "Block"));
+        block->UseFunction();
+        block->SetFunction([](const CKBehaviorContext& context) -> int {
+            ++ran;
+            context.Behavior->ActivateInput(0, FALSE);
+            return CKBR_OK;
+        });
+        auto* const link = static_cast<CKBehaviorLink*>(c->CreateObject(CKCID_BEHAVIORLINK));
+        link->SetInBehaviorIO(start);
+        link->SetOutBehaviorIO(block->CreateInput("In"));
+        link->SetInitialActivationDelay(0);
+        link->ResetActivationDelay();
+        script->AddSubBehavior(block);
+        script->AddSubBehaviorLink(link);
+        script->Activate(TRUE, TRUE);
+        reck2::vm::Vm& vm = reck2::ck::context_of(*c).vm();
+        vm.store.sync(vm.module);
+        reck2::ck::context_of(*c).sync();
+        vm.store.add_script(vm.module, reck2::own::Access::id(script));
+
+        ran = 0;
+        script->Execute(20.0f);
+        script->Execute(20.0f);
+        RECK2_CHECK(t, ran == 1);
+        script->ActivateInput(0);
+        script->Execute(20.0f);
+        RECK2_CHECK(t, ran == 2 && !start->IsActive());
+        start->Activate();
+        script->Execute(20.0f);
+        RECK2_CHECK(t, ran == 3 && !start->IsActive());
+        start->Activate();
+        start->Activate(FALSE);
+        script->Execute(20.0f);
+        RECK2_CHECK(t, ran == 3);
+    });
+
     return suite.finish();
 }
