@@ -1,0 +1,109 @@
+The render engine under the newer CK2: that CK2's CKRenderContext asks for five functions this RenderEngine does not have.
+Three queries answer from the state it keeps. The callback on the render options is not there: setting one is refused,
+which its description allows a caller to see. Nothing in the game calls any of the five.
+
+diff --git a/submodule/Ballanced/Source/RenderEngine/include/RCKRenderContext.h b/submodule/Ballanced/Source/RenderEngine/include/RCKRenderContext.h
+index ccebb97..fa2d102 100644
+--- a/submodule/Ballanced/Source/RenderEngine/include/RCKRenderContext.h
++++ b/submodule/Ballanced/Source/RenderEngine/include/RCKRenderContext.h
+@@ -106,7 +106,9 @@ public:
+     void SetState(VXRENDERSTATETYPE State, CKDWORD Value) override;
+     CKDWORD GetState(VXRENDERSTATETYPE State) override;
+     CKBOOL SetTexture(CKTexture *tex, CKBOOL Clamped = 0, int Stage = 0) override;
++    CKTexture *GetTexture(int Stage = 0) override;
+     CKBOOL SetTextureStageState(CKRST_TEXTURESTAGESTATETYPE State, CKDWORD Value, int Stage = 0) override;
++    CKDWORD GetTextureStageState(CKRST_TEXTURESTAGESTATETYPE State, int Stage = 0) override;
+     CKRasterizerContext *GetRasterizerContext() override;
+     void ApplyRenderOptions();
+     void SetClearBackground(CKBOOL ClearBack = TRUE) override;
+@@ -172,6 +174,7 @@ public:
+     VxDrawPrimitiveData *LockCurrentVB(CKDWORD VertexCount) override;
+     CKBOOL ReleaseCurrentVB() override;
+     void SetTextureMatrix(const VxMatrix &M, int Stage = 0) override;
++    const VxMatrix &GetTextureMatrix(int Stage = 0) override;
+     void SetVertexBlendMatrix(CKDWORD Index, const VxMatrix &M);
+     void ResetVertexBlendMatrices();
+     void SetTexcoordComponentCount(CKDWORD Stage, CKDWORD Count);
+@@ -181,6 +184,9 @@ public:
+     CKRenderView ResolveDrawView(CKDWORD DrawFlags) const;
+     void SetStereoParameters(float EyeSeparation, float FocalLength) override;
+     void GetStereoParameters(float &EyeSeparation, float &FocalLength) override;
++    // This render engine has no such callback: Set refuses, Remove finds the slot empty.
++    CKBOOL SetRenderOptionsCallBack(CK_RENDEROPTIONSCALLBACK Function, void *Argument) override;
++    CKBOOL RemoveRenderOptionsCallBack(CK_RENDEROPTIONSCALLBACK Function, void *Argument) override;
+ 
+     // Internal methods
+     CKBOOL DestroyDevice();
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKFixedFunctionPipeline.h b/submodule/Ballanced/Source/RenderEngine/src/CKFixedFunctionPipeline.h
+index 46154b5..a331285 100644
+--- a/submodule/Ballanced/Source/RenderEngine/src/CKFixedFunctionPipeline.h
++++ b/submodule/Ballanced/Source/RenderEngine/src/CKFixedFunctionPipeline.h
+@@ -90,6 +90,9 @@ public:
+     void SetTextureStageState(int stage, CKRST_TEXTURESTAGESTATETYPE type, CKDWORD value);
+     CKDWORD GetTextureStageState(int stage, CKRST_TEXTURESTAGESTATETYPE type) const;
+     void SetTransform(VXMATRIX_TYPE type, const VxMatrix &matrix);
++    const VxMatrix &GetTextureMatrix(int stage) const {
++        return m_State.TexMatrix[stage > 0 && stage < CKFF_MAX_TEXTURE_STAGES ? stage : 0];
++    }
+     void ResetMaterial();
+     void SetMaterial(const CKMaterialData *mat);
+     void SetLight(int index, const CKLightData *light);
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKRenderContext.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKRenderContext.cpp
+index 6b840bd..5823a61 100644
+--- a/submodule/Ballanced/Source/RenderEngine/src/CKRenderContext.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CKRenderContext.cpp
+@@ -1663,11 +1663,28 @@ CKBOOL RCKRenderContext::SetTexture(CKTexture *tex, CKBOOL Clamped, int Stage) {
+     }
+ }
+ 
++CKTexture *RCKRenderContext::GetTexture(int Stage) {
++    const CKDWORD bound = m_FFPipeline.GetTexture(Stage);
++    if (!bound)
++        return nullptr;
++    const XObjectPointerArray &textures = m_Context->GetObjectListByType(CKCID_TEXTURE, TRUE);
++    for (CKObject **it = textures.Begin(); it != textures.End(); ++it) {
++        RCKTexture *texture = (RCKTexture *) *it;
++        if (texture->m_InVideoMemory && texture->m_RasterizerContext == m_RasterizerContext && texture->m_ObjectIndex == bound)
++            return texture;
++    }
++    return nullptr;
++}
++
+ CKBOOL RCKRenderContext::SetTextureStageState(CKRST_TEXTURESTAGESTATETYPE State, CKDWORD Value, int Stage) {
+     m_FFPipeline.SetTextureStageState(Stage, State, Value);
+     return TRUE;
+ }
+ 
++CKDWORD RCKRenderContext::GetTextureStageState(CKRST_TEXTURESTAGESTATETYPE State, int Stage) {
++    return m_FFPipeline.GetTextureStageState(Stage, State);
++}
++
+ CKRasterizerContext *RCKRenderContext::GetRasterizerContext() {
+     return m_RasterizerContext;
+ }
+@@ -3396,6 +3413,10 @@ void RCKRenderContext::SetTextureMatrix(const VxMatrix &M, int Stage) {
+     m_FFPipeline.SetTransform((VXMATRIX_TYPE)(VXMATRIX_TEXTURE0 + Stage), M);
+ }
+ 
++const VxMatrix &RCKRenderContext::GetTextureMatrix(int Stage) {
++    return m_FFPipeline.GetTextureMatrix(Stage);
++}
++
+ void RCKRenderContext::SetVertexBlendMatrix(CKDWORD Index, const VxMatrix &M) {
+     m_FFPipeline.SetVertexBlendMatrix(Index, M);
+ }
+@@ -3412,6 +3433,14 @@ void RCKRenderContext::ResetTexcoordComponentCounts() {
+     m_FFPipeline.ResetTexcoordComponentCounts();
+ }
+ 
++CKBOOL RCKRenderContext::SetRenderOptionsCallBack(CK_RENDEROPTIONSCALLBACK Function, void *Argument) {
++    return FALSE;
++}
++
++CKBOOL RCKRenderContext::RemoveRenderOptionsCallBack(CK_RENDEROPTIONSCALLBACK Function, void *Argument) {
++    return Function != nullptr;
++}
++
+ void RCKRenderContext::SetStereoParameters(float EyeSeparation, float FocalLength) {
+     // IDA: 0x10068093
+     m_EyeSeparation = EyeSeparation;

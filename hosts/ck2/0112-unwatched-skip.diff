@@ -1,8 +1,8 @@
 diff --git a/BallanceMMOServer/CMakeLists.txt b/BallanceMMOServer/CMakeLists.txt
-index 76bf32c..3c0f448 100644
+index b867486..293f85f 100644
 --- a/BallanceMMOServer/CMakeLists.txt
 +++ b/BallanceMMOServer/CMakeLists.txt
-@@ -180,7 +180,8 @@ if (BMMO_BUILD_SIM)
+@@ -184,7 +184,8 @@ if (BMMO_BUILD_SIM)
              "${CMAKE_CURRENT_LIST_DIR}/sim"
              "${CMAKE_CURRENT_LIST_DIR}/../submodule/Ballanced/Source/RenderEngine/include"
              "${CMAKE_CURRENT_LIST_DIR}/../submodule/Ballanced/Source/BuildingBlocks/TT_Toolbox_RT"
@@ -47,7 +47,7 @@ index 8643a9a..803ea1d 100644
      ///
      // FONT DATA
 diff --git a/submodule/Ballanced/Source/CK2/include/CKEnums.h b/submodule/Ballanced/Source/CK2/include/CKEnums.h
-index f9b61a6..8f473cf 100644
+index 5807a24..bd22581 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKEnums.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKEnums.h
 @@ -317,6 +317,7 @@ typedef enum CK_BEHAVIOR_FLAGS
@@ -59,7 +59,7 @@ index f9b61a6..8f473cf 100644
      CKBEHAVIOR_BUILDINGBLOCK                 = 0x00008000,  // This behavior is a building block. Automatically set by the engine when coming from a DLL.
      CKBEHAVIOR_MESSAGESENDER                 = 0x00010000,  // Behavior may send messages during its execution.
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp b/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp
-index cb1ae79..4d3d540 100644
+index f7eab1c..74a0ef3 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp
 @@ -27,7 +27,8 @@ void CKBeObject::ExecuteBehaviors(float delta) {
@@ -73,10 +73,10 @@ index cb1ae79..4d3d540 100644
                  if (profile && profile->PerScript)
                      profile->Execute(beh, delta);
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
-index 7a6259f..46f212f 100644
+index 2663722..d1f5399 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
-@@ -1668,7 +1668,7 @@ CKStateChunk *CKBehavior::Save(CKFile *file, CKDWORD flags) {
+@@ -1690,7 +1690,7 @@ CKStateChunk *CKBehavior::Save(CKFile *file, CKDWORD flags) {
          if (m_CompatibleClassID != CKCID_BEOBJECT)
              behaviorFlags |= CKBEHAVIOR_COMPATIBLECLASSID;
  
@@ -85,7 +85,7 @@ index 7a6259f..46f212f 100644
          behaviorChunk->WriteDword(behaviorFlags);
  
          if (behaviorFlags & CKBEHAVIOR_BUILDINGBLOCK) {
-@@ -1876,7 +1876,8 @@ CKERROR CKBehavior::Load(CKStateChunk *chunk, CKFile *file) {
+@@ -1898,7 +1898,8 @@ CKERROR CKBehavior::Load(CKStateChunk *chunk, CKFile *file) {
                      CKBEHAVIOR_EXECUTEDLASTFRAME |
                      CKBEHAVIOR_DEACTIVATENEXTFRAME |
                      CKBEHAVIOR_RESETNEXTFRAME |
@@ -95,7 +95,7 @@ index 7a6259f..46f212f 100644
  
                  if (!(flags & CKBEHAVIOR_BUILDINGBLOCK)) {
                      UseGraph();
-@@ -1936,7 +1937,7 @@ CKERROR CKBehavior::Load(CKStateChunk *chunk, CKFile *file) {
+@@ -1958,7 +1959,7 @@ CKERROR CKBehavior::Load(CKStateChunk *chunk, CKFile *file) {
                      InitFctPtrFromGuid(guid);
                  }
  
