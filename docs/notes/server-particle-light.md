@@ -18,8 +18,8 @@ the x87-soft TAS Studio build, not the server.
 
 ## The change
 
-Worktree `D:/repos/BallanceMMO-strip`, branch `strip-presentation` off collision-overhaul 8e0bb572. Nothing
-is committed. The diffs are in `D:/repos/ck-engine-perf/patch/`:
+Worktree `BallanceMMO-strip`, branch `strip-presentation` off collision-overhaul 8e0bb572. Nothing
+is committed. The diffs are in `ck-engine-perf/patch/`:
 
 - `buildingblocks_particle_light.diff`, against submodule Ballanced/Source/BuildingBlocks a9eb5d1:
   - `ParticleManager::SetBmmoLightUpdate` / `IsBmmoLightUpdate`, a per-context member, off by default.

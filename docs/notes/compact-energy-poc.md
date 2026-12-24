@@ -96,12 +96,12 @@ ballance-tas 同一脚本：60.6 ns（HS12）、54 ns（HS01）、51 ns（SR01�
 
 ## 位置
 
-- 工作树 `D:/repos/BallanceMMO-strip`（未提交）。完整差异：`D:/repos/ck-engine-perf/patch/ck2_compact_poc_diag.diff`（CK2，含新文件）、`bmmo_compact_poc_diag.diff`（headless 开关和打印）、`bb_compact_poc_state.diff`（积木块子模块现状，粒子轻量更新）。
-- 源：`D:/repos/ck-engine-perf/poc/part_head.cpp` + `part_energy.cpp`，由 `apply_native_p3.py` 拼成 `CKBehaviorNative.cpp` 并打其余补丁（可重复运行）。成品副本 `poc/CKBehaviorNative.final.cpp`。
+- 工作树 `BallanceMMO-strip`（未提交）。完整差异：`ck-engine-perf/patch/ck2_compact_poc_diag.diff`（CK2，含新文件）、`bmmo_compact_poc_diag.diff`（headless 开关和打印）、`bb_compact_poc_state.diff`（积木块子模块现状，粒子轻量更新）。
+- 源：`ck-engine-perf/poc/part_head.cpp` + `part_energy.cpp`，由 `apply_native_p3.py` 拼成 `CKBehaviorNative.cpp` 并打其余补丁（可重复运行）。成品副本 `poc/CKBehaviorNative.final.cpp`。
 - 运行：`run_poc.ps1`（配置写成 `级:加回:每N帧退出`）、`poc_final_check.ps1`、`poc_final_compare.sh`、`poc_summary.py`。
 - 数据：`poc/dump/`（80 帧状态转储和 `diffs.txt`）、`poc/final/`、`poc/final8/`、`poc/timing6*/`、`poc/timing8/`、`poc/final_compare.txt`。
 - 二进制：`native_p6`（主计时和核对）、`native_p7`（+ 冷热对照）、`native_p8`（当前树）。
 
 ## 遗留
 
-`D:/repos/ck-engine-perf` 里这次留下约 1.7 GB 的运行输出和旧二进制（`poc/runs` 445 MB、`poc/final` 565 MB、`poc/final8` 484 MB，`native_p0/p3/p3b/p5` 各 42 MB）。`clean.sh` 不管这个目录，我没有删。
+`ck-engine-perf` 里这次留下约 1.7 GB 的运行输出和旧二进制（`poc/runs` 445 MB、`poc/final` 565 MB、`poc/final8` 484 MB，`native_p0/p3/p3b/p5` 各 42 MB）。`clean.sh` 不管这个目录，我没有删。

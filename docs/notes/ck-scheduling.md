@@ -5,12 +5,12 @@ Retail CK2.dll (the 2002 DLL the retail client loads) is "not determined" unless
 
 ## Pinned sources
 
-- `CK2/` = `D:/repos/BallanceMMO/submodule/Ballanced/Source/CK2`, commit `18ad7610` (Swung0x48/CK2 fork, clean).
+- `CK2/` = Ballanced `Source/CK2`, commit `18ad7610` (Swung0x48/CK2 fork, clean).
   Ballanced itself is at `c7e22e0d` (clean).
-- `BB/` = `D:/repos/BallanceMMO/submodule/Ballanced/Source/BuildingBlocks`.
-- `PO/` = `D:/repos/BallanceMMO/submodule/Ballanced/Source/Managers/ParameterOperations`.
-- `VX/` = `D:/repos/BallanceMMO/submodule/Ballanced/Source/VxMath/include`.
-- `SR` = `D:/repos/BallanceMMO/BallanceMMOCommon/include/game/script_replay.hpp` in the main checkout
+- `BB/` = Ballanced `Source/BuildingBlocks`.
+- `PO/` = Ballanced `Source/Managers/ParameterOperations`.
+- `VX/` = Ballanced `Source/VxMath/include`.
+- `SR` = `BallanceMMO/BallanceMMOCommon/include/game/script_replay.hpp` in the main checkout
   (branch collision-overhaul, HEAD `617afd17`; `script_replay.hpp` is not in the dirty set; this worktree's branch
   does not contain the file).
 - SDK headers the retail mod builds against: `build/physics-e2e-20260909/windows-baseline/x86-client/out/_deps/virtools_sdk-src/Include`,

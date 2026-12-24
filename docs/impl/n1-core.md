@@ -32,7 +32,7 @@ flowchart LR
 
 - 代码约定见 [`conventions.md`](conventions.md)。
 - 规格是 [`../spec/graph-bytecode.md`](../spec/graph-bytecode.md) 和 [`../design.md`](../design.md)（§3、§4、附录 A）；CK 的规则全文在 [`../notes/ck-scheduling.md`](../notes/ck-scheduling.md)，带 Ballanced 源码的文件和行号。
-- 行为以 Ballanced 的 CK2 为准，本机的干净副本在 `D:/repos/reck2-ref/CK2`（提交 `18ad761`，`ck-scheduling.md` 的行号对的就是它）。读它是为了弄清行为；代码自己写，不整段照搬。确实要逐步照做的算法（比如排序），在注释里写明出处。
+- 行为以 Ballanced 的 CK2 为准，本机有一份干净副本（提交 `18ad761`，`ck-scheduling.md` 的行号对的就是它）。读它是为了弄清行为；代码自己写，不整段照搬。确实要逐步照做的算法（比如排序），在注释里写明出处。
 - 不读、不用 ballance-tas 的代码（它没有许可证）。
 - 实现和规格对不上时，以 Ballanced 的行为为准，并在同一步里改规格文档，说明改了什么、依据是哪个文件哪一行。
 - 测试要少而准：每条规则一个能说明问题的例子，不铺量。
@@ -115,7 +115,7 @@ flowchart LR
 
 ### S8 对照导出器（在 Ballanced 里）
 
-- 给实验树 `D:/repos/BallanceMMO-strip` 的 CK2 加一个诊断开关（做成可重复执行的补丁脚本，放在本仓库 `tools/oracle/`；补丁本身只是诊断代码，默认关闭）。
+- 给实验树的 CK2 加一个诊断开关（做成可重复执行的补丁脚本，放在本仓库 `tools/oracle/`；补丁本身只是诊断代码，默认关闭）。
 - 输出一个文本文件，三部分：
   - **结构**：根脚本第一次出现时，把它的全部条目按顺序写出来（种类、程序字段、原型 GUID 和版本、参数类型和大小、来源和去向、运算 GUID）。
   - **初始状态**：那一刻的图状态镜像（S5 规定的顺序）。
@@ -128,8 +128,8 @@ flowchart LR
 - **文件开头**除了当时的开关，还写明排序是 Ballanced 自己的（`original`）。
 - 补丁脚本里不写死任何本机路径：实验树的位置、游戏目录都是必填的命令行参数，没有默认值。
 - 参考现成的普查代码（`experiments/scripts/apply_n0_census.py`、`apply_n0_regions.py`），它已经有同样顺序的状态遍历，但它只输出哈希。
-- 构建和运行沿用 `D:/repos/ck-engine-perf` 里的脚本（`launch_build_strip.ps1`、`run_n0.ps1` 的写法）；构建约十分钟，要放后台。
-- 产出放在 `D:/repos/reck2-data/`，**不进仓库**：安静的第 1 关 3000 tick，L6 公测回放的前 3000 tick。对象名里的长数字是玩家编号，任何要进仓库的东西里都不能有。
+- 构建和运行沿用本机已有的脚本；构建约十分钟，要放后台。
+- 产出放在仓库以外的本机目录，**不进仓库**：安静的第 1 关 3000 tick，L6 公测回放的前 3000 tick。对象名里的长数字是玩家编号，任何要进仓库的东西里都不能有。
 - 完成：两个文件生成；格式写进 `docs/spec/oracle-trace.md`。
 
 ### S9 重放对照

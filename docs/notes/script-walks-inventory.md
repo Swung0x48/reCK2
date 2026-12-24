@@ -1,10 +1,10 @@
 # Inventory: hand-written Virtools script-graph walks, host writes and script-state caches
 
 Input for the "script compiler" design (an IR of every script graph read at the session anchor).
-Read-only survey of `D:/repos/BallanceMMO`, branch `collision-overhaul`, HEAD `617afd17`.
+Read-only survey of `BallanceMMO`, branch `collision-overhaul`, HEAD `617afd17`.
 The tree has uncommitted edits by others (`core_host.cpp`, `physics_world.cpp`, `session_client.cpp`,
 `trafo_catchup.hpp`, `client_platform.hpp`, ...). All line numbers refer to the working tree as read on
-2026-12-17. Paths below are relative to `D:/repos/BallanceMMO/` and use these short forms:
+2026-12-17. Paths below are relative to `BallanceMMO/` and use these short forms:
 
 - `G/` = `BallanceMMOCommon/include/game/`
 - `S/` = `BallanceMMOCommon/include/session/`

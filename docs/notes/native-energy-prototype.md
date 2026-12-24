@@ -4,7 +4,7 @@
 
 ## 做了什么
 
-工作树 `D:/repos/BallanceMMO-strip`（S1 + 粒子轻量更新之上，未提交），CK2 新增：
+工作树 `BallanceMMO-strip`（S1 + 粒子轻量更新之上，未提交），CK2 新增：
 - `src/CKBehaviorPlan.h`：S1 的 BehaviorLinkPlan 挪到这里；`BehaviorNative`（图的编译帧：`Run` 整个代替 Execute 的图分支，守卫不满足就返回 FALSE 让解释器跑）。
 - `src/CKBehaviorNative.cpp`：Gameplay_Energy 的编译帧（根图 + Timer 子图），按 GUID 和连线结构绑定。
 - `CKBehavior`：`NativeRun`（图分支挂钩）、`NativeDrop`（PlanInvalidate 时一起丢）、守卫 `NativeQuiet` / `NativeSubsAre`、`NativePreamble`（无源可发的 PlanFire）、`NativeQueueDelayed`、`NativeFireToIdle`、`NativeDeopt`（中途交还解释器：重建栈和 RESERVED0，跑真 FindNext + `RunIteratorStack` + CheckBehaviorActivity）、第二层的 `NativeEnterSub/LeaveSub/CallFunction/EndOne`。`Execute` 的循环提成 `RunIteratorStack`。
@@ -14,7 +14,7 @@
 
 稳态帧（普查得到）：根图每帧只跑 Get Cell（每帧读积分，Found -> 自己，延迟 1）、2D Text、TT_Timer、Switch On Message、Timer 子图；Timer 子图跑 Op（dt = 计时 - 上次）-> Test -> False 回 Op（延迟 1）。Test 为真（该扣分）约 3% 的帧走回退。
 
-仅诊断（落地前必须删）：`BMMO_DIAG_TIME_ROOT`（根脚本计时）、`BMMO_DIAG_STATE_HASH`（每次执行后整张图状态 + Energy/LifeBalls 数组的哈希）、`BMMO_DIAG_STATE_DUMP_AT/FILE`、`BMMO_DIAG_NATIVE_STEPS`（分步周期）。脚本：`D:/repos/ck-engine-perf/apply_native_n1.py`、`apply_native_timer_diag.py`、`apply_native_hash_diag.py`、`apply_native_hash_dump.py`，原生文件 `native/CKBehaviorNative.cpp`（带分步计时）/ `native/CKBehaviorNative.n2.cpp`（不带）。二进制 `native_n2`（第二层 + 哈希诊断）、`native_n2s`（+ 分步计时）。
+仅诊断（落地前必须删）：`BMMO_DIAG_TIME_ROOT`（根脚本计时）、`BMMO_DIAG_STATE_HASH`（每次执行后整张图状态 + Energy/LifeBalls 数组的哈希）、`BMMO_DIAG_STATE_DUMP_AT/FILE`、`BMMO_DIAG_NATIVE_STEPS`（分步周期）。脚本：`ck-engine-perf/apply_native_n1.py`、`apply_native_timer_diag.py`、`apply_native_hash_diag.py`、`apply_native_hash_dump.py`，原生文件 `native/CKBehaviorNative.cpp`（带分步计时）/ `native/CKBehaviorNative.n2.cpp`（不带）。二进制 `native_n2`（第二层 + 哈希诊断）、`native_n2s`（+ 分步计时）。
 
 ## 正确性
 
@@ -44,7 +44,7 @@
 
 ## 树的状态
 
-工作树现在 = S1 + 字段布局修正 + 粒子轻量更新 + 本原型 + 仅诊断代码（全部 env 开关，默认关）；不再等于 `patch/ck2_plan_s1.diff`。完整差异存于 `D:/repos/ck-engine-perf/patch/ck2_native_energy_proto_diag.diff`（含新文件）和 `patch/bmmo_native_energy_proto_diag.diff`（含粒子、S1 headless 开关、原生开关、诊断打印）。
+工作树现在 = S1 + 字段布局修正 + 粒子轻量更新 + 本原型 + 仅诊断代码（全部 env 开关，默认关）；不再等于 `patch/ck2_plan_s1.diff`。完整差异存于 `ck-engine-perf/patch/ck2_native_energy_proto_diag.diff`（含新文件）和 `patch/bmmo_native_energy_proto_diag.diff`（含粒子、S1 headless 开关、原生开关、诊断打印）。
 
 ## 未做 / 已知
 

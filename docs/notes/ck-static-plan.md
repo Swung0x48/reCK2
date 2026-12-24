@@ -14,7 +14,7 @@
   - 1 = 计划；
   - 2 = 计划 + 自检（同时跑全量扫描并逐条比对，不一致就报告）。
 - 无头引擎从 `BMMO_CK_PLAN` 读取（默认 1）。对比时用 0 和 1 跑同一个二进制。
-- 工作树：`D:/repos/BallanceMMO-strip`（分支 strip-presentation）。粒子轻量更新的改动也在这个工作树里，两者互不相干。
+- 工作树：`BallanceMMO-strip`（分支 strip-presentation）。粒子轻量更新的改动也在这个工作树里，两者互不相干。
 - 开发期间不提交；过关后由用户决定怎么落地。落地涉及三个仓库：CK2，Ballanced 指针，BallanceMMO。
 
 ## 步骤（每步单独构建、验证、测量）
@@ -93,9 +93,9 @@
 ### S1 完成（2026-12-18，未提交）
 
 - 改动：
-  - CK2 共 8 个文件，+343 行，`D:/repos/ck-engine-perf/patch/ck2_plan_s1.diff`（CK2 基于 18ad761）；
+  - CK2 共 8 个文件，+343 行，`ck-engine-perf/patch/ck2_plan_s1.diff`（CK2 基于 18ad761）；
   - BallanceMMO 的 `headless_engine.cpp`（读取 `BMMO_CK_PLAN`，默认 1），`bmmo_plan_s1_headless.diff`。
-  - 源码在 `D:/repos/BallanceMMO-strip` 工作树里，与粒子轻量更新的改动放在一起。
+  - 源码在 `BallanceMMO-strip` 工作树里，与粒子轻量更新的改动放在一起。
 - 实现与计划一致，另有两点：
   - 只在 `FindNext` / `CheckBehaviorActivity` 里被置位的"本帧已触发"位也会被记录，下一次扫描时清掉。这样每条连线的标志位与全量扫描完全一致，不再是"一直保持已置位"。
   - 平时只比较连线数量，数量变了才重建；具体的结构变化由各个钩子直接让计划失效。
@@ -109,7 +109,7 @@
 - 未做：
   - x86 和 Linux 编译；
   - 主会话的 fast gate 和 LBM；
-- s24 严格回放：用本工作树编出的 server、session client 和 SimTool（`S18_BIN=D:/repos/ck-engine-perf/strip_bin`，标签 ckplan1；默认 mode 1，粒子改动也在其中）跑了 12 个场景、57 份 capture、58 份 journal，rc 0，全部通过。回放输出已用 clean.sh 删除。
+- s24 严格回放：用本工作树编出的 server、session client 和 SimTool（`S18_BIN=ck-engine-perf/strip_bin`，标签 ckplan1；默认 mode 1，粒子改动也在其中）跑了 12 个场景、57 份 capture、58 份 journal，rc 0，全部通过。回放输出已用 clean.sh 删除。
 
 ### S2：按数据决定不做（2026-12-18）
 
@@ -122,7 +122,7 @@
 
 ### S3：做了 S3a，验证正确但没有收益，已撤回；"执行循环改用数组下标"按数据不做
 
-**S3a 是什么。** 子块变为 ACTIVE 时把自己登记到父图的候选表，建栈时只看候选表。代码记录在 `D:/repos/ck-engine-perf/apply_plan_s3.py`，现在没有应用。
+**S3a 是什么。** 子块变为 ACTIVE 时把自己登记到父图的候选表，建栈时只看候选表。代码记录在 `ck-engine-perf/apply_plan_s3.py`，现在没有应用。
 
 **正确性。** mode 2 自检 0 处不一致；逐 tick 哈希 3 轮 × 4 份全等；积木块调用顺序哈希逐帧全等。
 
@@ -165,12 +165,12 @@
 
 ### 最终状态（布局修正之后重新验证）
 
-工作树 `D:/repos/BallanceMMO-strip` 的源码等于 S1 加上布局修正：
+工作树 `BallanceMMO-strip` 的源码等于 S1 加上布局修正：
 - `patch/ck2_plan_s1.diff`，627 行；
 - `patch/bmmo_plan_s1_headless.diff`；
 - 另有粒子轻量更新的改动。
 
-二进制在 `D:/repos/ck-engine-perf/strip_final`，以及给 s24 用的同一份拷贝 `strip_bin_final`。重新验证的结果：
+二进制在 `ck-engine-perf/strip_final`，以及给 s24 用的同一份拷贝 `strip_bin_final`。重新验证的结果：
 - mode 2 自检（4 份 journal）：0 处不一致，0 次退回全量扫描。
 - mode 0 与 mode 1 的逐 tick 哈希：4 份全部 0 处不同。
 - s24 严格回放（12 个场景）：rc 0。回放输出已用 clean.sh 删除。
