@@ -1,0 +1,110 @@
+// The kernels of real blocks on the script classes (blocks/kernels.hpp): what happens to a block's address table when
+// something it names is edited, deleted or gets another size. That kernels compute what blocks do is the trace
+// replay's and tools/block-check's.
+
+#include <memory>
+#include <vector>
+
+#include "CKAll.h"
+#include "reck2/blocks/kernels.hpp"
+#include "reck2/ck/context.hpp"
+#include "test.hpp"
+
+void reck2_all_kernels(std::vector<reck2::blocks::Kernel>& out);
+
+namespace {
+
+using reck2::blocks::Kernels;
+
+// A script with a Binary Switch, whose condition comes from a parameter of another script.
+struct Scene {
+    struct Close {
+        void operator()(CKContext* c) const { CKCloseContext(c); }
+    };
+    std::unique_ptr<CKContext, Close> context;
+    std::unique_ptr<Kernels> kernels;
+    CKBehavior* other = nullptr;
+    CKBehavior* block = nullptr;
+    CKParameterLocal* condition = nullptr;
+    Kernels::Linked* linked = nullptr;
+
+    Scene() {
+        CKContext* c = nullptr;
+        CKCreateContext(&c, nullptr, 0, 0);
+        context.reset(c);
+        std::vector<reck2::blocks::Kernel> all;
+        reck2_all_kernels(all);
+        reck2::vm::Vm& vm = reck2::ck::context_of(*c).vm();
+        kernels = std::make_unique<Kernels>(vm.module, vm.store.nodes(), all);
+        CKBehavior* const script = graph("Script");
+        other = graph("Other");
+        block = static_cast<CKBehavior*>(c->CreateObject(CKCID_BEHAVIOR));
+        block->InitFromGuid(CKGUID(0xeb506901, 0x984afccc));
+        script->AddSubBehavior(block);
+        condition = local(FALSE);
+        block->GetInputParameter(0)->SetDirectSource(condition);
+        linked = &kernels->link(block);
+    }
+    ~Scene() { kernels.reset(); }
+
+    CKBehavior* graph(const char* name) {
+        auto* const b = static_cast<CKBehavior*>(context->CreateObject(CKCID_BEHAVIOR, const_cast<char*>(name)));
+        b->UseGraph();
+        return b;
+    }
+    CKParameterLocal* local(CKBOOL value) {
+        CKParameterLocal* const p = other->CreateLocalParameter(const_cast<char*>("Value"), CKPGUID_BOOL);
+        p->SetValue(&value);
+        return p;
+    }
+    // The output a run by the kernel opens; -1: it did not run by it.
+    int run() {
+        reck2::lean::KernelResult result;
+        if (!kernels->run(*linked, result))
+            return -1;
+        return result.opened == 1 ? 0 : result.opened == 2 ? 1 : -2;
+    }
+};
+
+}  // namespace
+
+int main() {
+    reck2::test::Suite suite;
+
+    suite.run("A deleted source, and a later parameter in its place: the table is made again and says there is none",
+              [](reck2::test::Suite& t) {
+                  Scene s;
+                  RECK2_CHECK(t, s.run() == 1 && s.run() == 1 && s.kernels->counts().filled == 1);
+                  s.context->DestroyObject(s.condition);
+                  s.local(FALSE);  // takes the place of the freed value
+                  RECK2_CHECK(t, s.kernels->stale().empty());
+                  RECK2_CHECK(t, s.run() == 0 && s.kernels->counts().filled == 2);  // TRUE when nothing is given
+                  RECK2_CHECK(t, s.kernels->stale().empty());
+              });
+
+    suite.run("Another source, another size, another wire: the next run sees it; a value written in place needs nothing",
+              [](reck2::test::Suite& t) {
+                  Scene s;
+                  RECK2_CHECK(t, s.run() == 1);
+                  const CKBOOL yes = TRUE;
+                  s.condition->SetValue(&yes);
+                  RECK2_CHECK(t, s.run() == 0 && s.kernels->counts().filled == 1);
+                  CKParameterLocal* const no = s.local(FALSE);
+                  s.block->GetInputParameter(0)->SetDirectSource(no);
+                  RECK2_CHECK(t, s.run() == 1 && s.kernels->counts().filled == 2);
+                  const CKBOOL wide[2] = {TRUE, TRUE};
+                  no->SetValue(wide, sizeof wide);
+                  RECK2_CHECK(t, s.kernels->stale().empty() && s.kernels->counts().taken == 2);
+                  no->SetValue(&yes, sizeof yes);
+                  RECK2_CHECK(t, s.run() == 0 && s.kernels->stale().empty());
+              });
+
+    suite.run("A deleted block: its table finds nothing", [](reck2::test::Suite& t) {
+        Scene s;
+        RECK2_CHECK(t, s.run() == 1);
+        s.context->DestroyObject(s.block);
+        RECK2_CHECK(t, s.run() == -1 && s.kernels->stale().empty());
+    });
+
+    return suite.finish();
+}
