@@ -7,8 +7,10 @@
 // out_class, send, local_at, local_size, target_at, target_size, TargetClass,
 // port, manager, Operation.
 //
-// The members at the end of a class are those the registration and the
-// callbacks of the sources use. No site runs them.
+// The members at the end of a class, after its last empty line, are those the
+// registration and the callbacks of the sources use. They answer nothing a
+// site could go by, and none of today's sites runs them: to be looked for in a
+// block's function before its kind gets a site (native-code.md section 3).
 
 class CKBehavior;
 class CKContext;
@@ -154,6 +156,7 @@ public:
 
     // Ports. An output is a bit of `opened`.
     RECK2_INLINE int GetInputCount() const { return Ports; }
+    int GetOutputCount() { return block->GetOutputCount(); }
     RECK2_INLINE CKBOOL IsInputActive(int i) const { return port(s, i) != 0; }
     RECK2_INLINE void ActivateInput(int i, CKBOOL on = TRUE) { port(s, i) = on ? reck2::lean::native::PortOn : 0; }
     RECK2_INLINE void ActivateOutput(int i, CKBOOL on = TRUE) {
@@ -264,7 +267,6 @@ public:
     CKParameterIn* CreateInputParameter(CKSTRING, CKGUID) { return nullptr; }
     CKParameterIn* RemoveInputParameter(int) { return nullptr; }
     ::CKBehaviorIO* GetOutput(int) { return nullptr; }
-    int GetOutputCount() { return 0; }
     void DeleteOutput(int) {}
     ::CKBehaviorIO* AddOutput(CKSTRING) { return nullptr; }
 };

@@ -5,6 +5,8 @@
 set(reck2_printer_text)
 foreach(file IN ITEMS
         src/lean/print_cpp.cpp src/lean/body.cpp src/lean/compile.cpp src/lean/block_table.cpp
+        include/reck2/lean/print_cpp.hpp include/reck2/lean/body.hpp include/reck2/lean/code.hpp
+        include/reck2/lean/block_table.hpp include/reck2/lean/kernel_call.hpp
         include/reck2/lean/native.hpp include/reck2/lean/native_steps.hpp
         include/reck2/blocks/site_view.hpp include/reck2/blocks/site_view.inc)
     set(file ${CMAKE_CURRENT_LIST_DIR}/../../${file})
