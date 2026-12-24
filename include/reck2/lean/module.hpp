@@ -3,9 +3,10 @@
 // A printed script as a binary of its own (docs/spec/native-code.md section 4): where it lies, what it has to agree with,
 // and loading it. The folder of modules has two levels, the engine and then the host with its tier:
 //
-//   <root>/<engine>/<host>/<script>.dll|.so, .cpp, .manifest
+//   <root>/<engine>/<host>/<script>-<8 digits>.dll|.so, .cpp, .manifest
 //
-// The manifest is the text of everything the module was made for. An engine writes the same text of itself and of its
+// The digits are a hash of the key, so that two structures of one name lie side by side. The name only finds candidates:
+// the manifest is the text of everything the module was made for. An engine writes the same text of itself and of its
 // script and loads the module only if the two are equal in every byte, before any code of the module has run.
 
 #include <cstdint>
@@ -31,13 +32,16 @@ std::string manifest(const ModuleNeed& need);
 struct ModuleFiles {
     std::filesystem::path source, binary, manifest;
 };
+// Where the one who makes a module puts it.
 ModuleFiles module_files(const std::filesystem::path& root, const ModuleNeed& need);
 
 struct LoadedModule {
     std::shared_ptr<const native::Module> module;  // null: none; holds the binary
-    std::string refused;                           // why, if there is one that was not taken
+    std::string refused;                           // else a line for each module of that name: why it was not taken
 };
-// `engine`: what the module's entry is given (blocks::EngineTable).
+// The module among those of the script's name in its folder whose manifest is the wanted one. To be asked once for a
+// structure, when it is loaded, and what it refuses said then. `engine`: what the module's entry is given
+// (blocks::EngineTable).
 LoadedModule load_module(const std::filesystem::path& root, const ModuleNeed& need, const void* engine);
 
 }  // namespace reck2::lean

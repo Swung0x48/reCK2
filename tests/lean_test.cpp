@@ -1926,7 +1926,7 @@ int main(int argc, char** argv) {
                                      printed.lean->executes() == 0);
               });
 
-    suite.run("a module is loaded only if its manifest has every byte as wanted, and says what differs",
+    suite.run("of the modules of a name the one is loaded whose manifest has every byte as wanted; of the others is said what differs",
               [&shelf](reck2::test::Suite& t) {
                   const std::string right = manifest(shelf.need);
                   for (const std::string line : {"engine", "options", "host", "script", "key"}) {
@@ -1940,14 +1940,17 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, shelf.load().refused.find("its \"key\" differs") != std::string::npos);
                   shelf.write(right.substr(0, right.size() - 1));
                   RECK2_CHECK(t, !shelf.load().module && !shelf.load().refused.empty());
+                  shelf.write(right);
 
-                  // A manifest beside the wrong binary.
+                  // Another structure of the same name beside it, whose binary is not the one its manifest says.
                   Shelf other = shelf;
                   ++other.need.key.back();
+                  other.files = module_files(other.root, other.need);
+                  fs::copy_file(shelf.files.binary, other.files.binary, fs::copy_options::overwrite_existing);
                   other.write(manifest(other.need));
+                  RECK2_CHECK(t, other.files.manifest != shelf.files.manifest);
+                  RECK2_CHECK(t, shelf.load().module && shelf.load().refused.empty());
                   RECK2_CHECK(t, !other.load().module && other.load().refused.find("another key") != std::string::npos);
-                  shelf.write(right);
-                  RECK2_CHECK(t, shelf.load().module);
 
                   other.need.host = "nobody";
                   RECK2_CHECK(t, !other.load().module && other.load().refused.empty());

@@ -6,6 +6,8 @@
 #include <iterator>
 #include <string_view>
 
+#include "reck2/codec/binary.hpp"
+
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -61,6 +63,21 @@ std::string difference(std::string_view found, std::string_view wanted) {
     return std::format("its \"{}\" differs at byte {} of the manifest: \"{}\", here \"{}\"", name, at, part(found), part(wanted));
 }
 
+// The binary beside a manifest that is the wanted one.
+LoadedModule take(const fs::path& file, const ModuleNeed& need, const void* engine) {
+    std::shared_ptr<void> binary = open(file);
+    if (!binary)
+        return {nullptr, "the system does not load it"};
+    native::Entry* const enter = entry(binary.get());
+    if (!enter)
+        return {nullptr, "it has no entry"};
+    const native::Module* const module = enter(engine);
+    if (!std::ranges::equal(module->key, need.key))
+        return {nullptr, "the binary is of another key than its manifest"};
+    module->prepare();
+    return {{std::move(binary), module}, {}};
+}
+
 }  // namespace
 
 std::string manifest(const ModuleNeed& need) {
@@ -71,30 +88,29 @@ std::string manifest(const ModuleNeed& need) {
 }
 
 ModuleFiles module_files(const fs::path& root, const ModuleNeed& need) {
+    const std::string name = std::format("{}-{:08x}", need.script, static_cast<std::uint32_t>(codec::hash(need.key)));
     const fs::path folder = root / need.engine / need.host;
-    return {folder / (need.script + ".cpp"), folder / (need.script + Extension), folder / (need.script + ".manifest")};
+    return {folder / (name + ".cpp"), folder / (name + Extension), folder / (name + ".manifest")};
 }
 
 LoadedModule load_module(const fs::path& root, const ModuleNeed& need, const void* engine) {
-    const ModuleFiles files = module_files(fs::absolute(root), need);
-    std::ifstream in(files.manifest, std::ios::binary);
-    if (!in)
-        return {};
-    const auto refused = [&](const std::string& why) { return LoadedModule{nullptr, files.binary.string() + " is not used: " + why}; };
-    const std::string found{std::istreambuf_iterator<char>(in), {}};
-    if (const std::string wanted = manifest(need); found != wanted)
-        return refused(difference(found, wanted));
-    std::shared_ptr<void> binary = open(files.binary);
-    if (!binary)
-        return refused("the system does not load it");
-    native::Entry* const enter = entry(binary.get());
-    if (!enter)
-        return refused("it has no entry");
-    const native::Module* const module = enter(engine);
-    if (!std::ranges::equal(module->key, need.key))
-        return refused("the binary is of another key than its manifest");
-    module->prepare();
-    return {{std::move(binary), module}, {}};
+    const std::string wanted = manifest(need);
+    const fs::path name = need.script + "-";
+    std::string refused;
+    std::error_code no_folder;
+    for (const fs::directory_entry& file : fs::directory_iterator(fs::absolute(root) / need.engine / need.host, no_folder)) {
+        const fs::path& path = file.path();
+        if (path.extension() != ".manifest" || !path.filename().native().starts_with(name.native()))
+            continue;
+        std::ifstream in(path, std::ios::binary);
+        const std::string found{std::istreambuf_iterator<char>(in), {}};
+        const fs::path binary = fs::path(path).replace_extension(Extension);
+        LoadedModule loaded = found == wanted ? take(binary, need, engine) : LoadedModule{nullptr, difference(found, wanted)};
+        if (loaded.module)
+            return loaded;
+        refused += std::format("{} is not used: {}\n", binary.string(), loaded.refused);
+    }
+    return {nullptr, refused};
 }
 
 }  // namespace reck2::lean
