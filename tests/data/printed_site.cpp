@@ -34,12 +34,12 @@ inline constexpr std::uint32_t GraphAt = 32;
 inline constexpr std::uint32_t QueueAt = 1096;
 namespace Delay_0 {  // Binary_Switch_3::Out_0 to Graph_2::Out_0
 inline constexpr std::uint64_t Bit = std::uint64_t{1} << 0;
-inline constexpr std::uint32_t Countdown = 3006;
+inline constexpr std::uint32_t CountdownAt = 3012;
 inline constexpr int Turns = 2;
 }
 namespace Delay_1 {  // Binary_Switch_3::Out_1 to Block_4::In_io8
 inline constexpr std::uint64_t Bit = std::uint64_t{1} << 1;
-inline constexpr std::uint32_t Countdown = 3008;
+inline constexpr std::uint32_t CountdownAt = 3016;
 inline constexpr int Turns = 1;
 }
 inline constexpr std::uint32_t In_io3 = 2012;
@@ -173,12 +173,9 @@ inline bool run(const Frame& f) {
     std::uint32_t depth = 0;
     std::int32_t calls = 0;
     static constexpr std::int32_t priority[] = {Binary_Switch_3::Priority, Block_4::Priority, };
-    if (g.input) {
-        g.input = 0;
-        if (take(at<std::uint32_t>(s, Graph_2::In_io3))) {
-            at<std::uint32_t>(s, Binary_Switch_3::In_0) = PortOn;
-            active |= Binary_Switch_3::Bit;
-        }
+    if (take(at<std::uint32_t>(s, Graph_2::In_io3))) {
+        at<std::uint32_t>(s, Binary_Switch_3::In_0) = PortOn;
+        active |= Binary_Switch_3::Bit;
     }
     first = active;
     queue_all(q, first, queued, depth);
@@ -207,7 +204,7 @@ Binary_Switch_3:
     h.opened = 0;
     active = Binary_Switch_3::site(f, Binary_Switch_3::Number, opened) ? active | Binary_Switch_3::Bit : active & ~Binary_Switch_3::Bit;
     if ((opened & Binary_Switch_3::Opened_0) != 0) {
-        wait(g, at<std::int16_t>(s, Graph_2::Delay_0::Countdown), Graph_2::Delay_0::Bit, Graph_2::Delay_0::Turns);
+        wait(at<Countdown>(s, Graph_2::Delay_0::CountdownAt), Graph_2::Delay_0::Turns);
     }
     if ((opened & Binary_Switch_3::Opened_1) != 0) {
         late |= Graph_2::Delay_1::Bit;
@@ -227,22 +224,24 @@ Block_4:
     goto next;
 tail:
     if (late != 0) {
-        if ((late & Graph_2::Delay_1::Bit) != 0) {
+        if ((late & Graph_2::Delay_1::Bit) != 0 && due(at<Countdown>(s, Graph_2::Delay_1::CountdownAt), Graph_2::Delay_1::Turns)) {
             at<std::uint32_t>(s, Block_4::In_io8) = PortOn;
             active |= Block_4::Bit;
         }
     }
-    if (g.delayed != 0) {
-        if (turn(g, at<std::int16_t>(s, Graph_2::Delay_0::Countdown), Graph_2::Delay_0::Bit)) {
+    std::uint32_t waits = at<Countdown>(s, Graph_2::Delay_0::CountdownAt).waiting | at<Countdown>(s, Graph_2::Delay_1::CountdownAt).waiting;
+    if (waits != 0) {
+        waits = 0;
+        if (turn(at<Countdown>(s, Graph_2::Delay_0::CountdownAt), waits)) {
             at<std::uint32_t>(s, Graph_2::Out_0) = PortOn;
         }
-        if (turn(g, at<std::int16_t>(s, Graph_2::Delay_1::Countdown), Graph_2::Delay_1::Bit)) {
+        if (turn(at<Countdown>(s, Graph_2::Delay_1::CountdownAt), waits)) {
             at<std::uint32_t>(s, Block_4::In_io8) = PortOn;
             active |= Block_4::Bit;
         }
     }
     g.active = active;
-    return (active | g.waiting | g.delayed) != 0;
+    return (active | g.waiting | waits) != 0;
 }
 }
 namespace Graph_0 {
@@ -255,12 +254,9 @@ inline bool run(const Frame& f) {
     [[maybe_unused]] std::uint64_t opened = 0;
     std::uint32_t depth = 0;
     std::int32_t calls = 0;
-    if (g.input) {
-        g.input = 0;
-        if (take(at<std::uint32_t>(s, Graph_0::In_io0))) {
-            at<std::uint32_t>(s, Block_1::In_io1) = PortOn;
-            active |= Block_1::Bit;
-        }
+    if (take(at<std::uint32_t>(s, Graph_0::In_io0))) {
+        at<std::uint32_t>(s, Block_1::In_io1) = PortOn;
+        active |= Block_1::Bit;
     }
     first = active;
 next:
@@ -295,7 +291,6 @@ Block_1:
         if (((first | queued) & Graph_2::Bit) == 0) {
             q.child[depth++] = Graph_2::Child, queued |= Graph_2::Bit;
         }
-        at<Graph>(s, Graph_2::GraphAt).input = 1;
     }
     goto next;
 Graph_2:
@@ -312,20 +307,20 @@ Graph_2:
     goto next;
 tail:
     g.active = active;
-    return (active | g.waiting | g.delayed) != 0;
+    return (active | g.waiting) != 0;
 }
 }
 inline void prepare() {
 }
 constexpr std::uint32_t Key[] = {
-1538084617,5,1,0,0,0,0,0,0,0,2,0,1,2,1,2,2,1,2,0,0,0,0,0,
+1667770418,5,1,0,0,0,0,0,0,0,2,0,1,2,1,2,2,1,2,0,0,0,0,0,
 0,0,1,1,2,0,0,0,0,1,0,0,0,0,0,0,1,4,3,2,3,4,2,3,
 4,2,3,4,0,0,0,3947915521,2555051212,65536,0,0,2,6,7,0,0,0,1,2,1,4000,4,0,
 0,0,0,0,3,0,0,0,0,0,0,0,1,2,0,4,0,0,0,0,1,1,4004,4,
 1,0,0,0,0,0,0,0,0,1,2020,0,0,0,0,0,0,0,0,1,0,0,0,0,
-3,1,9,0,0,0,0,10,0,1,0,2000,1,1,0,2004,1,0,1,1,2008,2,1,0,
+1,1,9,0,0,0,0,10,0,1,0,2000,1,1,0,2004,1,0,1,1,2008,2,1,0,
 2012,2,0,0,2016,3,1,0,2020,3,0,1,3,2024,3,0,1,4,2028,4,1,0,2032,4,
-0,0,2036,5,0,1,0,3000,2,3,0,3002,3,5,0,3004,6,4,2,3006,7,8,1,3008,
+0,0,2036,5,0,1,0,3000,2,3,0,3004,3,5,0,3008,6,4,2,3012,7,8,1,3016,
 0,1000,32,1096,1,
 };
 constexpr Module module = {Key, Graph_0::run, prepare};

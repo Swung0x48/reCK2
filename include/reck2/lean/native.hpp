@@ -25,9 +25,11 @@ inline constexpr std::uint32_t HeaderAt = 0;  // a script's block begins with it
 struct Graph {
     std::uint64_t active = 0;
     std::uint64_t waiting = 0;  // for a message
-    std::uint64_t delayed = 0;  // links whose countdown runs, by number of Body::delays
-    std::uint32_t input = 0;    // an own input that starts a link is on
-    std::uint32_t on = 0;       // ACTIVE of the graph itself, for the interpreted bodies
+};
+// Of a link with a delay, in its graph's record: own::Countdown (own/record.hpp).
+struct Countdown {
+    std::int16_t left = 1;
+    std::uint16_t waiting = 0;  // 1: the graph counts it down
 };
 // What is left to do in an Execute that is under way; complete at every call.
 struct Queue {

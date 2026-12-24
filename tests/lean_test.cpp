@@ -329,12 +329,12 @@ struct Places final : reck2::lean::Placement {
     std::uint32_t graph(std::uint32_t p) const override { return base + 32 * p; }
     std::uint32_t queue(std::uint32_t p) const override { return base + 1000 + 96 * p; }
     std::uint32_t port(std::uint32_t io) const override { return base + 2000 + 4 * io; }
-    std::uint32_t countdown(std::uint32_t link) const override { return base + 3000 + 2 * link; }
+    std::uint32_t countdown(std::uint32_t link) const override { return base + 3000 + 4 * link; }
     const reck2::lean::SiteShape* site(std::uint32_t) const override { return &shape; }
 };
 
-// A script to print: A, then a child graph with B, whose second output is a link with a delay to C.
-void script_to_print(World& w) {
+// A script to print: A, then a child graph with B, whose second output is a link with a delay of 1 to C. Gives that link.
+LinkId script_to_print(World& w) {
     const BehaviorId a = w.block(w.script, "A", 0, 1, poll);
     const BehaviorId sub = w.graph(w.script, "Sub");
     // Its second output every other time, and then it runs on by itself.
@@ -351,7 +351,7 @@ void script_to_print(World& w) {
     w.link(w.script, w.out(a), w.in(sub));
     w.link(sub, w.in(sub), w.in(b));
     w.link(sub, w.out(b), w.out(sub), 2);
-    w.link(sub, w.m.behavior(b)->outputs[1], w.in(c), 1);
+    return w.link(sub, w.m.behavior(b)->outputs[1], w.in(c), 1);
 }
 
 struct Printed {
@@ -386,10 +386,6 @@ public:
         w.lean->prepare();
         in_ = w.lean->instance(w.script);
         block_ = w.store.nodes().find(w.script)->memory;
-        for_graphs([this](std::uint32_t p, reck2::lean::native::Graph& g) {
-            for (const std::uint32_t io : body(p).inputs)
-                g.input |= *port(io) != 0;
-        });
     }
 
     void frame() {
@@ -401,9 +397,6 @@ public:
 private:
     const reck2::lean::Compiled& script() const { return *in_->compiled; }
     const reck2::lean::Body& body(std::uint32_t p) const { return script().code.bodies[p]; }
-    std::uint32_t* port(std::uint32_t io) const {
-        return reinterpret_cast<std::uint32_t*>(block_.get() + script().code.layout.port(script().source, io));
-    }
     template <typename F>
     void for_graphs(F f) {
         for (std::uint32_t p = 0; p < script().code.bodies.size(); ++p)
@@ -430,15 +423,6 @@ public:
         for_graphs([this](std::uint32_t p, const reck2::lean::native::Graph& g) {
             for (std::size_t i = 0; i < body(p).children.size(); ++i)
                 write(body(p).children[i].behavior, g.active >> i & 1);
-            for (std::size_t i = 0; i < body(p).delays.size(); ++i) {
-                const std::uint32_t link = body(p).delays[i].link;
-                reck2::own::Countdown& down = *in_->records.links[link]->down;
-                down.waiting = g.delayed >> i & 1;
-                // It does not write the countdown of a link that waits one turn, which is over in the same Execute; the
-                // others leave 0. Either way the next turn is one.
-                if (script().source.links[link].delay == 1 && !down.waiting)
-                    down.left = 0;
-            }
         });
     }
 
@@ -1906,15 +1890,20 @@ int main(int argc, char** argv) {
                   World generic;
                   World body;
                   World printed;
+                  LinkId link;
                   for (World* w : {&reference, &generic, &body, &printed})
-                      script_to_print(*w);
+                      link = script_to_print(*w);
                   generic.lean.emplace(generic.m, generic.interp, generic.cache, reck2::lean::Options{.generic_only = true});
                   body.lean.emplace(body.m, body.interp, body.cache);
                   printed.lean.emplace(printed.m, printed.interp, printed.cache);
                   for (World* w : {&reference, &generic, &body, &printed})
                       w->start();
                   PrintedRun run(printed, *loaded.module);
+                  bool waited = false;
                   for (int f = 0; f < 12; ++f) {
+                      if (f == 5)  // somebody gives the link with a delay of 1 another turn
+                          for (World* w : {&reference, &generic, &body, &printed})
+                              w->store.nodes().find(link)->down->left = 2;
                       reference.frame(f);
                       generic.frame(f);
                       body.frame(f);
@@ -1922,7 +1911,9 @@ int main(int argc, char** argv) {
                       run.write_graphs();
                       for (const World* w : {&generic, &body, &printed})
                           RECK2_CHECK(t, same_results(reference, *w) && w->log == reference.log);
+                      waited |= printed.store.nodes().find(link)->down->waiting != 0;
                   }
+                  RECK2_CHECK(t, waited);
                   RECK2_CHECK(t, generic.lean->generic().executes() > 0 && body.lean->generic().executes() == 0 &&
                                      printed.lean->executes() == 0);
               });
@@ -1974,6 +1965,15 @@ int main(int argc, char** argv) {
                   as_expected(t, toy.text("site"), "printed_site.cpp");
                   const std::vector<std::uint32_t> key = key_of(toy.script, toy.places);
                   RECK2_CHECK(t, key == key_of(toy.script, toy.places));
+                  // A function no prototype gives has a number that is each process's own.
+                  std::uint32_t& number = std::ranges::find_if(toy.script.source.behaviors, [](const auto& b) {
+                                              return b.function.host != 0;
+                                          })->function.host;
+                  number += 1;
+                  RECK2_CHECK(t, key == key_of(toy.script, toy.places));
+                  number = 0;
+                  RECK2_CHECK(t, key != key_of(toy.script, toy.places));
+                  number = 1;
                   toy.places.base = 8;
                   RECK2_CHECK(t, key != key_of(toy.script, toy.places));
               });

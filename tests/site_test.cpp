@@ -144,8 +144,6 @@ public:
         : scene_(scene), sites_(sites), module_(module), state_(scene.node().memory.get()) {
         for (const reck2::own::Node* const n : scene.instance().records.behaviors)
             blocks_.push_back(reck2::own::object<CKBehavior>(scene.engine(), n->id));
-        constexpr std::uint32_t Root = 0;
-        native::at<native::Graph>(state_, sites.placement.graph(Root)).input = 1;
     }
     void frame() {
         scene_.context->m_BehaviorContext.DeltaTime = FrameTime;

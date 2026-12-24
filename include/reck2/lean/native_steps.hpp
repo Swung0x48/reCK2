@@ -47,18 +47,31 @@ RECK2_INLINE void save(Graph& g, Queue& q, std::uint64_t active, std::uint64_t f
     q.depth = depth;
     q.late = late;
 }
-// A link with a longer delay fires.
-RECK2_INLINE void wait(Graph& g, std::int16_t& count, std::uint64_t bit, int turns) {
-    if (count == 0)
-        count = static_cast<std::int16_t>(turns);
-    g.delayed |= bit;
+// A link with a delay fires: one that counts down already goes on.
+RECK2_INLINE void wait(Countdown& link, int turns) {
+    if (link.left == 0)
+        link.left = static_cast<std::int16_t>(turns);
+    link.waiting = 1;
 }
-// One turn of a waiting link; whether it is over.
-RECK2_INLINE bool turn(Graph& g, std::int16_t& count, std::uint64_t bit) {
-    if ((g.delayed & bit) == 0 || --count > 0)
+// Whether a link with a delay of 1 that fired is over in the same Execute. Not one that counts down already, by whatever
+// somebody wrote into it: that waits like one with a longer delay.
+RECK2_INLINE bool due(Countdown& link, int turns) {
+    if (link.left > 1 || link.waiting != 0) {
+        wait(link, turns);
         return false;
-    count = 0;
-    g.delayed &= ~bit;
+    }
+    link.left = 0;
+    return true;
+}
+// One turn of a link; whether its wait is over. waits: set if it goes on.
+RECK2_INLINE bool turn(Countdown& link, std::uint32_t& waits) {
+    if (link.waiting == 0)
+        return false;
+    if (--link.left > 0) {
+        waits = 1;
+        return false;
+    }
+    link = {0, 0};
     return true;
 }
 // The stack of a graph whose children have different priorities: sorted, the next one last.

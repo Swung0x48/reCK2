@@ -3,17 +3,23 @@
 // What the printer asks a host for (Placement, print_cpp.hpp), from the layout of the script itself: printed code runs
 // on the block the interpreted code runs on. A value has no offset there; the shape of a site names those by address.
 
+#include <cstddef>
 #include <map>
 
 #include "reck2/lean/layout.hpp"
 #include "reck2/lean/native.hpp"
 #include "reck2/lean/print_cpp.hpp"
+#include "reck2/own/record.hpp"
 
 namespace reck2::lean {
 
 static_assert(Layout::HeaderBytes == sizeof(native::Header) && native::HeaderAt == 0);
 static_assert(Layout::GraphBytes == sizeof(native::Graph));
 static_assert(Layout::QueueBytes == sizeof(native::Queue));
+static_assert(native::PortOn == own::PortActive);
+static_assert(sizeof(native::Countdown) == sizeof(own::Countdown) &&
+              offsetof(native::Countdown, left) == offsetof(own::Countdown, left) &&
+              offsetof(native::Countdown, waiting) == offsetof(own::Countdown, waiting));
 
 class InLayout final : public Placement {
 public:
