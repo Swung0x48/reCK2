@@ -2,7 +2,7 @@
 
 把 reCK2 装进现成的 CK2、以及用它的宿主，所需要的改动。计划见 [`docs/impl/script-goal.md`](../docs/impl/script-goal.md)。这里只有补丁和小工具；引擎的源码、游戏文件和参考 TAS 都不在仓库里。
 
-> **这个目录是今天的播放器，也是以后的对照。** 新的做法里脚本一侧的类是 reCK2 自己的，不再是给 CK2 的类打补丁（[`HANDOFF.md`](../HANDOFF.md) 开头）。那样的播放器用的补丁和次序在 [`sdk/patches/order.txt`](../sdk/patches/order.txt)：一半就是这里的，另一半是这里的补丁去掉脚本类以后剩下的。[`sdk/engine.py`](../sdk/engine.py) 按它构建无画面引擎：现在整个编得过，链接还缺类成员的函数体；没查到的部分写在 [`check.py`](../sdk/check/check.py) 开头。
+> **这个目录是今天的播放器，也是以后的对照。** 新的做法里脚本一侧的类是 reCK2 自己的，不再是给 CK2 的类打补丁（[`HANDOFF.md`](../HANDOFF.md) 开头）。那样的播放器用的补丁和次序在 [`sdk/patches/order.txt`](../sdk/patches/order.txt)：一半就是这里的，另一半是这里的补丁去掉脚本类以后剩下的。[`sdk/engine.py`](../sdk/engine.py) 按它构建无画面引擎和播放器：现在整个编得过，链接还缺类成员的函数体；新播放器的补丁在 [`own/`](own)，逐条的去处和它的门槛见 [`own-player-gate.md`](../docs/impl/own-player-gate.md)；没查到的部分写在 [`check.py`](../sdk/check/check.py) 开头。
 
 | 目录 | 是什么 | 打在哪 |
 |---|---|---|
@@ -11,6 +11,7 @@
 | `image/` | 脚本状态的连续块里认识 CK 的那一半（源文件，和引擎一起编译） | 连同 `src/image/`、`include/reck2/image/` 的两个文件拷进 `engine/host/` |
 | `lean/` | 精简码在 CK 对象上的那一半：读活的图、CK 对象的后端、听通知的驱动 | 不拷也不打：引擎按固定的提交编译整个仓库里的这一份（0108） |
 | `unwatched/` | 没人看、没人听时换进去的空块、不执行的脚本（源文件，和引擎一起编译），以及它们允许改动的状态清单 | 拷进 `engine/host/` |
+| `own/` | 新播放器的补丁；比较每个行为跑了几次的 `runs_diff.py`；`census/` 让今天的播放器也数次数，只为数数构建 | `0001` 由 `sdk/engine.py` 打；`census/` 由门槛的工具打 |
 | `tools/` | 读量出来的结果，比较完整状态 | — |
 
 `ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0109` 和 `tas-studio/0007`、`ck2/0110` 和 `tas-studio/0008`、`ck2/0111` 和 `tas-studio/0009`、`ck2/0112` 和 `tas-studio/0010`、`ck2/0114` 和 `tas-studio/0011`、`ck2/0115` 和 `tas-studio/0013` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。`ck2/0108`、`0118` 和 `tas-studio/0012` 是一组，它们还要 `ck2/0114` 和 `tas-studio/0011`。`ck2/0113` 是 `0114` 的地基，`ck2/0104`、`0106`、`0116`、`0117` 各自独立。两边都按编号打，没有 `tas-studio/0006`。固定的库提交（`RECK2_COMMIT`）以最后打的 `tas-studio/0012` 为准。
