@@ -275,7 +275,7 @@ void sort(Run& run) {
 }
 
 // What the level's file would hold, and the chunk of every script object for it and without a file. The file itself is
-// not written: the world's CKFile::EndSave writes past its buffer.
+// not written: in the reference too, the world's CKFile::EndSave ends the program with a corrupted heap.
 void save(Run& run) {
     CKFile* file = run.context.CreateCKFile();
     const std::string path = run.out + ".saving";

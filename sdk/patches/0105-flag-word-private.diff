@@ -1,5 +1,6 @@
-CKObject's flag word is private: it does not hold the script bits of a port or a parameter, which reCK2's classes answer
-themselves, so everybody asks through GetObjectFlags and ModifyObjectFlags. From hosts/ck2/0105, without the listener.
+CKObject's flag word is out of reach: it does not hold the script bits of a port or a parameter, which reCK2's classes
+answer themselves, so everybody else asks through GetObjectFlags and ModifyObjectFlags. From hosts/ck2/0105, without the
+listener.
 
 diff --git a/submodule/Ballanced/Source/CK2/include/CKObject.h b/submodule/Ballanced/Source/CK2/include/CKObject.h
 index 0bb7e00..ef83101 100644
@@ -11,7 +12,7 @@ index 0bb7e00..ef83101 100644
      char *m_Name;
 -    CKDWORD m_ObjectFlags;
 +
-+private:
++protected:
 +    CKDWORD m_ObjectFlags; // read with GetObjectFlags, written with ModifyObjectFlags
 +
 +public:

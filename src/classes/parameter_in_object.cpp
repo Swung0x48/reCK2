@@ -66,7 +66,8 @@ CKERROR CKParameterIn::Load(CKStateChunk* chunk, CKFile* file) {
         } else if (chunk->SeekIdentifier(CK_STATESAVE_PARAMETERIN_DEFAULTDATA)) {
             read_type();
             owner = chunk->ReadObject(m_Context);
-            // The original marks a source of this shape as a shared input, so GetDirectSource has none.
+            // A source is dropped, as the other implementation does (docs/spec/load-dump.md, section 4: the original
+            // keeps it but marks it as a shared input).
             read(source);
             read(shared);
             shares = !source;
