@@ -118,6 +118,11 @@ struct LinkFlags : CKBehaviorLink {
     static CKDWORD of(CKBehaviorLink& link) { return link.*(&LinkFlags::m_OldFlags); }
 };
 
+// The flags of a behavior, written as a host does that puts a state back.
+struct BehaviorFlags : CKBehavior {
+    static CKDWORD& of(CKBehavior& behavior) { return behavior.*(&BehaviorFlags::m_Flags); }
+};
+
 class Run;
 
 struct Node {
@@ -461,6 +466,13 @@ void Run::act(Node* self, const Words& w, bool& again) {
     else if (verb == "unswap") beh(1)->SetFunction(run_block);
     else if (verb == "nofunction") beh(1)->SetFunction(nullptr);
     else if (verb == "limit") ck_.GetBehaviorManager()->SetBehaviorMaxIteration(number(1));
+    else if (verb == "restore") {  // a state in which the block is active, or not: only Restored tells of it
+#ifdef RECK2_LEAN
+        if (CKScriptListener* listener = ck_.GetScriptListener()) listener->Restored();
+#endif
+        CKDWORD& flags = BehaviorFlags::of(*beh(1));
+        flags = arg(2) == "on" ? flags | CKBEHAVIOR_ACTIVE : flags & ~CKDWORD(CKBEHAVIOR_ACTIVE);
+    }
     else if (verb == "reuse") {  // what was just destroyed is somebody else's memory by now
         for (const std::size_t size : {sizeof(CKBehavior), sizeof(CKBehaviorIO)})
             for (int i = 0; i < 256; ++i) reused_.emplace_back(size, char(0xEE));
