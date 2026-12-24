@@ -314,6 +314,9 @@ int main() {
         RECK2_CHECK(t, add_sub_behavior(m, h, a));
         RECK2_CHECK(t, m.behavior(a)->parent == h);
         RECK2_CHECK(t, std::count(m.behavior(g)->children.begin(), m.behavior(g)->children.end(), a) == 1);
+        // Listing alone does not ask for the class: whoever set parent and owner has.
+        list_sub_behavior(m, g, sprite);
+        RECK2_CHECK(t, std::count(m.behavior(g)->children.begin(), m.behavior(g)->children.end(), sprite) == 1);
     });
 
     suite.run("RECK2_SORT=stable: equal priorities keep their order on every sort", [](reck2::test::Suite& t) {

@@ -27,13 +27,15 @@ namespace reck2::own {
 // it by address (blocks/link.hpp).
 inline constexpr std::uint32_t PortActive = program::object_flags::IoActive;
 
-// The flags a record holds: those that decide what runs. The other bits of behavior_flags::StateMask (Reserved0,
-// ExecutedLastFrame, LaunchedOnce) are bookkeeping nobody outside the scheduler reads: only the reference interpreter
-// keeps them, in the same word; the engine leaves them zero. All other bits are the program's.
+// The flags a record holds: those that decide what runs, and LaunchedOnce, by which CKBehavior::Activate tells what was
+// never reset. The other bits of behavior_flags::StateMask (Reserved0, ExecutedLastFrame) are bookkeeping nobody outside
+// the scheduler reads: only the reference interpreter keeps them, in the same word; the engine leaves them zero. All
+// other bits are the program's.
 inline constexpr std::uint32_t RecordFlags =
     program::behavior_flags::Active | program::behavior_flags::WaitsForMessage |
     program::behavior_flags::ActivateNextFrame | program::behavior_flags::DeactivateNextFrame |
-    program::behavior_flags::ResetNextFrame | program::behavior_flags::Skipped;
+    program::behavior_flags::ResetNextFrame | program::behavior_flags::Skipped |
+    program::behavior_flags::LaunchedOnce;
 
 struct Countdown {
     std::int16_t left = 1;      // CKBehaviorLink::GetActivationDelay

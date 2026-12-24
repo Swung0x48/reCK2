@@ -312,6 +312,13 @@ bool add_sub_behavior(Module& m, BehaviorId graph, BehaviorId child) {
     // The child is not taken out of an old parent's list (CK does not either).
     m.behavior_mut(child)->parent = graph;
     set_owner_impl(m, child, owner, 0);
+    list_sub_behavior(m, graph, child);
+    return true;
+}
+
+void list_sub_behavior(Module& m, BehaviorId graph, BehaviorId child) {
+    Batch batch(m);
+    m.touch(child);
     m.behavior_mut(child)->flags &= ~behavior_flags::Topmost;
     add_if_not_here(m.behavior_mut(graph)->children, child);
     sort_subs(m, graph);
@@ -320,7 +327,6 @@ bool add_sub_behavior(Module& m, BehaviorId graph, BehaviorId child) {
     if (!sub.target && m.classes().is_child_of(sub.compatible_class, parent.compatible_class))
         parent.compatible_class = sub.compatible_class;
     m.touch(graph);
-    return true;
 }
 
 BehaviorId remove_sub_behavior(Module& m, BehaviorId graph, std::size_t pos) {

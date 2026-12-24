@@ -415,10 +415,12 @@ void CKBehavior::Reset() {
         }
     std::fill_n(state_->inputs(), state_->shape.inputs + state_->shape.outputs, 0u);
     state_->flags &= ~(bf::WaitsForMessage | bf::ResetNextFrame | bf::DeactivateNextFrame | bf::ActivateNextFrame);
+    state_->flags |= bf::LaunchedOnce;
     if (node_->flags & bf::Script)
         ActivateInput(0, TRUE);
 }
 
+// A flag word of 0 says that nothing has reset the behavior yet: Reset leaves LAUNCHEDONCE in it.
 void CKBehavior::Activate(CKBOOL Active, CKBOOL breset) {
     if (breset || Access::flags(*this) == 0)
         Reset();

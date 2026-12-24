@@ -135,5 +135,37 @@ int main() {
                   RECK2_CHECK(t, reck2::ck::context_of(*c).check_fields().differing == 0);
               });
 
+    suite.run("What a dynamic behavior makes, a refused prototype, and Activate on what was never reset",
+              [](reck2::test::Suite& t) {
+                  const ContextPtr c = open();
+                  auto* made = static_cast<CKBehavior*>(
+                      c->CreateObject(CKCID_BEHAVIOR, const_cast<char*>("Made"), CK_OBJECTCREATION_DYNAMIC));
+                  made->SetAsTargetable();
+                  RECK2_CHECK(t, made->UseTarget() == CK_OK && !made->GetTargetParameter()->IsDynamic());
+                  RECK2_CHECK(t, made->IsDynamic() && made->CreateInput(nullptr)->IsDynamic());
+                  RECK2_CHECK(t, !made->CreateInputParameter(nullptr, CKPGUID_INT)->IsDynamic() &&
+                                     !made->CreateOutputParameter(nullptr, CKPGUID_INT)->IsDynamic() &&
+                                     !made->CreateLocalParameter(nullptr, CKPGUID_INT)->IsDynamic());
+                  const CKParameterType type = c->GetParameterManager()->ParameterGuidToType(CKPGUID_INT);
+                  RECK2_CHECK(t, !made->InsertInputParameter(0, nullptr, type)->IsDynamic() &&
+                                     !made->InsertOutputParameter(0, nullptr, type)->IsDynamic());
+
+                  CKBehavior* script = graph(c.get(), "Script");
+                  CKBehavior* child = graph(c.get(), "Child");
+                  script->AddSubBehavior(child);
+                  const CKGUID known = reck2::ck::Context::prototypes().front().prototype->GetGuid();
+                  RECK2_CHECK(t, child->InitFromGuid(known) == CKERR_INVALIDOBJECT);
+                  RECK2_CHECK(t, child->GetType() == CKBEHAVIORTYPE_BEHAVIOR && child->GetFlags() == CKBEHAVIOR_NONE);
+
+                  // Reset ends it once: from then on the flag word is not 0.
+                  child->CreateInput(nullptr);
+                  child->ActivateInput(0);
+                  child->Activate(FALSE, FALSE);
+                  RECK2_CHECK(t, !child->IsInputActive(0) && child->GetFlags() == CKBEHAVIOR_LAUNCHEDONCE);
+                  child->ActivateInput(0);
+                  child->Activate(FALSE, FALSE);
+                  RECK2_CHECK(t, child->IsInputActive(0));
+              });
+
     return suite.finish();
 }

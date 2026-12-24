@@ -111,6 +111,9 @@ bool set_object_flags(Module& m, Ref entry, std::uint32_t mask, std::uint32_t bi
 
 // block.add / block.remove: CKBehavior::AddSubBehavior, RemoveSubBehavior.
 bool add_sub_behavior(Module& m, BehaviorId graph, BehaviorId child);
+// Its last part: lists a child that has its parent and owner already, whatever its class; whoever gave it those has
+// asked for the class.
+void list_sub_behavior(Module& m, BehaviorId graph, BehaviorId child);
 BehaviorId remove_sub_behavior(Module& m, BehaviorId graph, std::size_t pos);
 BehaviorId remove_sub_behavior(Module& m, BehaviorId graph, BehaviorId child);
 

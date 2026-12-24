@@ -46,7 +46,7 @@ CKBehavior	GetOutput	int pos	sread
 CKBehavior	GetOutputCount		sread	
 CKBehavior	GetOutputPosition	CKBehaviorIO *io	sread	
 CKBehavior	AddOutput	CKSTRING name	edit	io.add
-CKBehavior	ReplaceOutput	int pos, CKBehaviorIO *io	edit	io.replace; NULL for a port that lies in a list already (CK would list it twice)
+CKBehavior	ReplaceOutput	int pos, CKBehaviorIO *io	edit	io.replace; NULL for a port that lies in a list already (CK would list it twice); a place emptied with NULL still keeps what Activate and IsActive by number write and read there, until the next edit of the ports or Reset; CK finds no port and answers FALSE
 CKBehavior	CreateOutput	CKSTRING name	edit	io.add
 CKBehavior	ActivateInput	int pos, CKBOOL active = TRUE	write	io bit
 CKBehavior	IsInputActive	int pos	read	io bit
@@ -56,7 +56,7 @@ CKBehavior	GetInput	int pos	sread
 CKBehavior	GetInputCount		sread	
 CKBehavior	GetInputPosition	CKBehaviorIO *io	sread	
 CKBehavior	AddInput	CKSTRING name	edit	io.add
-CKBehavior	ReplaceInput	int pos, CKBehaviorIO *io	edit	io.replace; NULL for a port that lies in a list already (CK would list it twice)
+CKBehavior	ReplaceInput	int pos, CKBehaviorIO *io	edit	io.replace; NULL for a port that lies in a list already (CK would list it twice); a place emptied with NULL still keeps what Activate and IsActive by number write and read there, until the next edit of the ports or Reset; CK finds no port and answers FALSE
 CKBehavior	CreateInput	CKSTRING name	edit	io.add
 CKBehavior	ExportInputParameter	CKParameterIn *p	edit	param.export
 CKBehavior	CreateInputParameter	CKSTRING name, CKParameterType type	edit	param.add
@@ -105,7 +105,7 @@ CKBehavior	GetLocalParameterReadDataPtr	int pos	ptr	value
 CKBehavior	GetLocalParameterObject	int pos	read	value as a CK_ID (first 4 bytes of a wider value, BallanceMMO engine change #21), then CKContext::GetObject; world.obj (W3)
 CKBehavior	SetLocalParameterObject	int pos, CKObject *obj	write	value: the object's CK_ID, 0 for NULL, zero-extended to a wider value (engine change #21); world.obj (W3)
 CKBehavior	IsLocalParameterSetting	int pos	sread	
-CKBehavior	Activate	CKBOOL Active = TRUE, CKBOOL breset = FALSE	write	activation; on another script from a block (TT Extra) world.scene (W14): Reset first when breset or the whole flag word is 0 (CKBehavior.cpp Activate)
+CKBehavior	Activate	CKBOOL Active = TRUE, CKBOOL breset = FALSE	write	activation; on another script from a block (TT Extra) world.scene (W14): Reset first when breset or the whole flag word is 0 (CKBehavior.cpp Activate); ours keeps LAUNCHEDONCE but not EXECUTEDLASTFRAME, so a graph that ran this frame, was never reset and has no other flag is reset here and not in CK (every known caller activates scripts, whose word has SCRIPT)
 CKBehavior	AddSubBehavior	CKBehavior *cbk	edit	block.add
 CKBehavior	RemoveSubBehavior	CKBehavior *cbk	edit	block.remove
 CKBehavior	RemoveSubBehavior	int pos	edit	block.remove
@@ -297,7 +297,7 @@ CKParameterManager	GetOperationFunction	CKGUID operation, CKGUID type_paramres, 
 CKObject	GetID		read	header inline m_ID; for a world handle the CK_ID of its object row (world.obj, W3)
 CKObject	GetName		ptr	header inline m_Name: the object's own copy; a world handle's m_Name points at its object row's own string (world.obj, W3), valid while the row lives
 CKObject	GetCKContext		other	header inline m_Context
-CKObject	IsVisible		read	virtual; the header inline m_ObjectFlags & CK_OBJECT_VISIBLE answers for a non-entity world handle (the field rule keeps the display bits, W3); the render engine overrides it for entities as CKObject::IsVisible() && !IsHiddenByParent() (RCK3dEntity::IsVisible walks the parents' hide flags), so an entity handle makes it fatal (W4); no built caller (the only listed one is 2D Text's render callback); not on the inline_check list
+CKObject	IsVisible		read	virtual; the header inline m_ObjectFlags & CK_OBJECT_VISIBLE answers for a non-entity world handle (the field rule keeps the display bits, W3); the render engine overrides it for entities as CKObject::IsVisible() && !IsHiddenByParent() (RCK3dEntity::IsVisible walks the parents' hide flags), so an entity handle makes it fatal (W4); no built caller (the only listed one is 2D Text's render callback)
 CKObject	Show	CK_OBJECT_SHOWOPTION show = CKSHOW	write	fatal (W3): no listed block shows a non-entity object; entities: CK3dEntity Show (W4)
 CKBeObject	GetScript	int pos	read	world.obj (W3 stores it, W14 is the first caller): the object row's script array, NULL out of range (CKBeObject.cpp GetScript reads m_ScriptArray, not the behaviour manager)
 CKBeObject	GetScriptCount		read	world.obj (W3 stores it, W14 is the first caller): length of the object row's script array
