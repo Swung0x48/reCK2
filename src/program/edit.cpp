@@ -60,8 +60,8 @@ int priority_sort(const Module& m, BehaviorId a, BehaviorId b) {
     return static_cast<int>(static_cast<std::uint32_t>(y->priority) - static_cast<std::uint32_t>(x->priority));
 }
 
-// CKBehavior::SortSubs (XArray::Sort, so the sort RECK2_SORT picks).
-void sort_subs(Module& m, BehaviorId graph) {
+// The children of `graph`, by priority. XArray::Sort, so the sort RECK2_SORT picks.
+void sort_subs_of(Module& m, BehaviorId graph) {
     Behavior* g = m.behavior_mut(graph);
     if (!is_graph(g))
         return;
@@ -208,17 +208,15 @@ bool set_owner_impl(Module& m, BehaviorId id, std::uint32_t object, std::size_t 
     return set_sub_owner_impl(m, id, target, depth);
 }
 
-// CKObject::SetName(Name, shared), followed step by step (CKObject.cpp). CK
-// returns at once when the new pointer equals the old one; of that case only
-// NULL == NULL can be told apart here. A NULL name clears NAMESHARED.
-void set_name(Name& field, std::uint32_t& flags, NameView value, bool shared) {
-    if (!value && !field)
-        return;
-    field = to_name(value);
-    if (value && shared)
-        flags |= object_flags::NameShared;
-    else
-        flags &= ~object_flags::NameShared;
+// CKObject::SetName(Name, shared) (CKObject.cpp): a NULL name clears NAMESHARED. Whether anything is another now.
+bool set_name(Name& field, std::uint32_t& flags, NameView value, bool shared) {
+    Name name = to_name(value);
+    const std::uint32_t mark = value && shared ? object_flags::NameShared : 0;
+    if (name == field && (flags & object_flags::NameShared) == mark)
+        return false;
+    field = std::move(name);
+    flags = (flags & ~object_flags::NameShared) | mark;
+    return true;
 }
 
 }  // namespace
@@ -229,41 +227,43 @@ bool set_name(Module& m, Ref entry, NameView name, bool shared) {
     const std::optional<Kind> kind = m.kind(entry);
     if (!kind)
         return false;
+    bool changed = false;
     switch (*kind) {
     case Kind::Behavior: {
         Behavior& b = *m.behavior_mut(m.as_behavior(entry));
-        set_name(b.name, b.object_flags, name, shared);
+        changed = set_name(b.name, b.object_flags, name, shared);
         break;
     }
     case Kind::Io: {
         Io& io = *m.io_mut(m.as_io(entry));
-        set_name(io.name, io.object_flags, name, shared);
+        changed = set_name(io.name, io.object_flags, name, shared);
         break;
     }
     case Kind::Link: {
         Link& l = *m.link_mut(m.as_link(entry));
-        set_name(l.name, l.object_flags, name, shared);
+        changed = set_name(l.name, l.object_flags, name, shared);
         break;
     }
     case Kind::ParamIn: {
         ParamIn& p = *m.param_in_mut(m.as_param_in(entry));
-        set_name(p.name, p.object_flags, name, shared);
+        changed = set_name(p.name, p.object_flags, name, shared);
         break;
     }
     case Kind::Param: {
         Param& p = *m.param_mut(m.as_param(entry));
-        set_name(p.name, p.object_flags, name, shared);
+        changed = set_name(p.name, p.object_flags, name, shared);
         break;
     }
     case Kind::Operation: {
         Operation& o = *m.operation_mut(m.as_operation(entry));
-        set_name(o.name, o.object_flags, name, shared);
+        changed = set_name(o.name, o.object_flags, name, shared);
         break;
     }
     case Kind::Prototype:
         return false;
     }
-    touch_entry(m, entry);
+    if (changed)
+        touch_entry(m, entry);
     return true;
 }
 
@@ -321,7 +321,7 @@ void list_sub_behavior(Module& m, BehaviorId graph, BehaviorId child) {
     m.touch(child);
     m.behavior_mut(child)->flags &= ~behavior_flags::Topmost;
     add_if_not_here(m.behavior_mut(graph)->children, child);
-    sort_subs(m, graph);
+    sort_subs_of(m, graph);
     const Behavior& sub = *m.behavior(child);
     Behavior& parent = *m.behavior_mut(graph);
     if (!sub.target && m.classes().is_child_of(sub.compatible_class, parent.compatible_class))
@@ -621,6 +621,11 @@ ParamInId remove_target_parameter(Module& m, BehaviorId id) {
     return m.param_in(old) != nullptr ? old : ParamInId{};
 }
 
+void sort_subs(Module& m, BehaviorId graph) {
+    sort_subs_of(m, graph);
+    m.touch(graph);
+}
+
 bool set_priority(Module& m, BehaviorId id, std::int32_t priority) {
     Behavior* b = m.behavior_mut(id);
     if (b == nullptr)
@@ -629,7 +634,7 @@ bool set_priority(Module& m, BehaviorId id, std::int32_t priority) {
     m.touch(id);
     b->priority = priority;
     if (m.behavior(b->parent) != nullptr) {
-        sort_subs(m, b->parent);
+        sort_subs_of(m, b->parent);
     } else if (const std::uint32_t owner = owner_of(m, *b);
                owner != 0 && (b->flags & behavior_flags::Script) != 0) {
         sort_scripts(m, owner);
@@ -1241,8 +1246,11 @@ bool set_param_owner(Module& m, ParamId id, Ref owner) {
 }
 
 bool set_param_in_owner(Module& m, ParamInId id, Ref owner) {
-    if (m.param_in(id) == nullptr || !valid_owner(m, owner))
+    const ParamIn* const p = m.param_in(id);
+    if (p == nullptr || !valid_owner(m, owner))
         return false;
+    if (p->owner == owner)
+        return true;
     Batch batch(m);
     touch_entry(m, id);
     m.param_in_mut(id)->owner = owner;

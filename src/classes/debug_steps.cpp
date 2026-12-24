@@ -1,5 +1,6 @@
 // CKDebugContext: the members that run a frame in single steps. They are not built: each says so through its context and
-// does nothing. Only CKContext::ProcessDebugStart and ProcessDebugStep lead here, for an editor; a game never calls them.
+// does nothing. Only CKContext::ProcessDebugStart and ProcessDebugStep lead here, for an editor or a host that prints a
+// frame step by step; a game never calls them. They can be built when somebody wants them.
 
 #include "CKAll.h"
 

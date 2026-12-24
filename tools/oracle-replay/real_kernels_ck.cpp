@@ -82,7 +82,7 @@ public:
         if (!b || b->GetType() != CKBEHAVIORTYPE_SCRIPT)
             return;
         if (active)
-            b->ModifyFlags(CKBEHAVIOR_ACTIVATENEXTFRAME | (reset ? CKBEHAVIOR_RESETNEXTFRAME : 0),
+            b->ModifyFlags(CKBEHAVIOR_ACTIVATENEXTFRAME | (reset ? CKDWORD{CKBEHAVIOR_RESETNEXTFRAME} : 0),
                            CKBEHAVIOR_DEACTIVATENEXTFRAME);
         else
             b->ModifyFlags(CKBEHAVIOR_DEACTIVATENEXTFRAME, CKBEHAVIOR_ACTIVATENEXTFRAME | CKBEHAVIOR_RESETNEXTFRAME);

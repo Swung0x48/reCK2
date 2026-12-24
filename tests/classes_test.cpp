@@ -223,6 +223,20 @@ int main() {
                   RECK2_CHECK(t, child->IsInputActive(0));
               });
 
+    suite.run("Update says it edited something only when it did", [](reck2::test::Suite& t) {
+        const ContextPtr c = open();
+        CKBehavior* script = graph(c.get(), "Script");
+        const CKGUID some(0x33cc6b49, 0x3589282b);
+        auto* sum = static_cast<CKParameterOperation*>(c->CreateObject(CKCID_PARAMETEROPERATION));
+        sum->Reconstruct(nullptr, some, CKPGUID_INT, CKPGUID_INT, CKPGUID_INT);
+        RECK2_CHECK(t, script->AddParameterOperation(sum) == CK_OK && edited(c.get()) == 1);
+        sum->Update();
+        RECK2_CHECK(t, edited(c.get()) == 0);
+        sum->GetInParameter1()->SetOwner(script);
+        sum->Update();
+        RECK2_CHECK(t, edited(c.get()) == 1 && sum->GetInParameter1()->GetOwner() == sum);
+    });
+
     suite.run("A frame: requests come with the next one, a skipped script keeps its object, one without scripts leaves",
               [](reck2::test::Suite& t) {
                   Frames f;

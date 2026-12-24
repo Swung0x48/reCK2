@@ -11,4 +11,6 @@ std::vector<CKBehaviorLink*> links_of(CKBehaviorIO& port) {
     return links;
 }
 
+void run_functions(CKContext&) {}
+
 }  // namespace ck_load

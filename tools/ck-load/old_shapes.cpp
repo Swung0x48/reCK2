@@ -263,7 +263,32 @@ const Shape kShapes[] = {
             sub_chunk(at, s, CKCID_PARAMETERLOCAL, [](CKContext&, CKStateChunk& v) { number(v, 43); });
         });
     }},
+
+    // Nobody lists it at its start again: no PostLoad comes after such a load.
+    {"link without a file", CKCID_BEHAVIORLINK, kNow, false, [](CKContext&, CKStateChunk& c) {
+        c.WriteIdentifier(CK_STATESAVE_BEHAV_LINK_CURDELAY);
+        c.WriteInt(2);
+    }},
+    // The other implementation gives up at the type and loses the destination; CK2.dll reads it.
+    {"output of an unknown type", CKCID_PARAMETEROUT, kNow, true, [](CKContext& k, CKStateChunk& c) {
+        const int n = 7;
+        value(c, CKGUID(1, 2), sizeof n, &n);
+        c.WriteIdentifier(CK_STATESAVE_PARAMETEROUT_DESTINATIONS);
+        c.WriteInt(1);
+        c.WriteObject(local(k, "destination"));
+    }},
 };
+
+// What an object is before it is loaded, for the one shape that needs to be something.
+void before(CKContext& k, const Shape& shape, CKObject& object) {
+    if (shape.cid != CKCID_BEHAVIORLINK || shape.file) return;
+    auto* graph = static_cast<CKBehavior*>(k.CreateObject(CKCID_BEHAVIOR, writable("around")));
+    graph->UseGraph();
+    auto& link = static_cast<CKBehaviorLink&>(object);
+    link.SetInBehaviorIO(graph->CreateInput(writable("from")));
+    link.SetOutBehaviorIO(graph->CreateOutput(writable("to")));
+    graph->AddSubBehaviorLink(&link);
+}
 
 // CKFile's own call, and protected in the other implementation.
 struct Open : CKBehavior {
@@ -273,22 +298,25 @@ struct Open : CKBehavior {
 }  // namespace
 
 void load_old_shapes(CKContext& context, std::ostream& out) {
-    const int before = context.m_ObjectManager->GetObjectsCount();
+    const int there = context.m_ObjectManager->GetObjectsCount();
     CKFile* file = context.CreateCKFile();
+    const CKObject* reset = nullptr;
     for (const Shape& shape : kShapes) {
         CKStateChunk* c = chunk(context, shape.cid, shape.version, shape.write);
         CKObject* object = context.CreateObject(shape.cid, writable(shape.name));
+        before(context, shape, *object);
         const CKERROR error = object->Load(c, shape.file ? file : nullptr);
+        if (shape.cid == CKCID_BEHAVIORLINK && !shape.file) reset = object;
         out << "  " << shape.name << ": #" << object->GetID() << ", error " << error << '\n';
         DeleteCKStateChunk(c);
     }
     context.DeleteCKFile(file);
 
-    // As CKFile ends a load.
+    // As CKFile ends a load; the link is what a reset leaves, which has no such end.
     const int last = context.m_ObjectManager->GetObjectsCount();
-    for (int i = before + 1; i <= last; ++i)
-        if (CKObject* object = context.GetObject(static_cast<CK_ID>(i))) object->PostLoad();
-    for (int i = before + 1; i <= last; ++i) {
+    for (int i = there + 1; i <= last; ++i)
+        if (CKObject* object = context.GetObject(static_cast<CK_ID>(i)); object && object != reset) object->PostLoad();
+    for (int i = there + 1; i <= last; ++i) {
         CKObject* object = context.GetObject(static_cast<CK_ID>(i));
         if (object && object->GetClassID() == CKCID_BEHAVIOR) (static_cast<CKBehavior*>(object)->*Open::patch())();
     }
