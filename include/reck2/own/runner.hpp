@@ -33,8 +33,9 @@ public:
     // reads it again later. Not told: ActivateInput, a block's own outputs in its call, a link's SetActivationDelay.
     // Those words have one home, the record, and a runner looks there: at a graph's inputs when it starts, at a block's
     // outputs after its call, at a countdown when its link fires or waits. Told by CKBehavior::Execute: a block that
-    // somebody else than its graph runs. Not told, and missed until that block's next call: CKBehavior::ActivateOutput
-    // on a block that is not running. Nearly every block calls that member, so nothing is asked in it;
+    // somebody else than its graph runs. Not told: CKBehavior::ActivateOutput on a block that is not running. It is
+    // missed until that block's next call, or until the runner reads the whole graph again for any other reason, so
+    // when it fires depends on what else happens. Nearly every block calls that member, so nothing is asked in it;
     // CKBehaviorIO::Activate says it.
     virtual void touched(program::BehaviorId behavior) = 0;
 
