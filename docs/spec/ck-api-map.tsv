@@ -391,3 +391,212 @@ CKTextureFont	DrawCKText	CKRenderContext *dev, CKBeObject *obj, CKSTRING string,
 (VxMath)	VxRect::Clip	const VxRect &cliprect	other	not built: 2D Text's render callback
 (VxMath)	VxRect::Translate	const Vx2DVector &t	other	not built: 2D Text's render callback
 (VxMath)	VxRect::GetTopLeft		other	not built: 2D Text's render callback
+CKBehavior	~CKBehavior		other	destruction, by the object manager
+CKBehavior	PreSave	CKFile *file, CKDWORD flags	other	object service: adds its children, links, operations, ports, parameters and target to the file
+CKBehavior	Save	CKFile *file, CKDWORD flags	other	object service: its chunk: the structure from the program module, the state from the record or the value
+CKBehavior	Load	CKStateChunk *chunk, CKFile *file	other	object service: reads its chunk, every old form of it included, into the program module, the record or the value
+CKBehavior	PostLoad		other	object service: of a script or topmost graph: sorts the children, binds the blocks and calls their load callbacks, down the hierarchy
+CKBehavior	PreDelete		other	object service: leaves its owner's script list or its parent's children
+CKBehavior	GetMemoryOccupation		other	object service: bytes, for an editor; part of no result
+CKBehavior	IsObjectUsed	CKObject *obj, CK_CLASSID cid	other	object service: whether it names the object
+CKBehavior	PrepareDependencies	CKDependenciesContext &context	other	object service: names what is copied or deleted along with it
+CKBehavior	RemapDependencies	CKDependenciesContext &context	other	object service: after a copy: what it names, replaced by the copies
+CKBehavior	Copy	CKObject &o, CKDependenciesContext &context	other	object service: takes structure, state and value of the original (value: by the copy function of the type)
+CKBehavior	GetClassName		other	object service: class name, a constant
+CKBehavior	GetDependenciesCount	int mode	other	object service: dependency options of the class, a constant
+CKBehavior	GetDependencies	int i, int mode	other	object service: dependency options of the class, constants
+CKBehavior	Register		other	class registry: default copy options, the parameter type of a behavior
+CKBehavior	CreateInstance	CKContext *Context	other	class registry: a new object of the class, with its entry in the program module
+CKBehavior	m_ClassID	(field)	other	class registry: the class number
+CKBehaviorIO	CKBehaviorIO	CKContext *Context, CKSTRING name = NULL	other	a new object with its entry in the program module
+CKBehaviorIO	~CKBehaviorIO		other	destruction, by the object manager
+CKBehaviorIO	GetClassID		other	class number, a constant
+CKBehaviorIO	Save	CKFile *file, CKDWORD flags	other	object service: its chunk: the structure from the program module, the state from the record or the value
+CKBehaviorIO	Load	CKStateChunk *chunk, CKFile *file	other	object service: reads its chunk, every old form of it included, into the program module, the record or the value
+CKBehaviorIO	PreDelete		other	object service: leaves its behavior; links of the graph and its parent that name it lose that end
+CKBehaviorIO	GetMemoryOccupation		other	object service: bytes, for an editor; part of no result
+CKBehaviorIO	RemapDependencies	CKDependenciesContext &context	other	object service: after a copy: what it names, replaced by the copies
+CKBehaviorIO	Copy	CKObject &o, CKDependenciesContext &context	other	object service: takes structure, state and value of the original (value: by the copy function of the type)
+CKBehaviorIO	GetClassName		other	object service: class name, a constant
+CKBehaviorIO	GetDependenciesCount	int mode	other	object service: dependency options of the class, a constant
+CKBehaviorIO	GetDependencies	int i, int mode	other	object service: dependency options of the class, constants
+CKBehaviorIO	Register		other	class registry: default copy options
+CKBehaviorIO	CreateInstance	CKContext *Context	other	class registry: a new object of the class, with its entry in the program module
+CKBehaviorIO	m_ClassID	(field)	other	class registry: the class number
+CKBehaviorLink	CKBehaviorLink	CKContext *Context, CKSTRING name = NULL	other	a new object with its entry in the program module
+CKBehaviorLink	~CKBehaviorLink		other	destruction, by the object manager
+CKBehaviorLink	GetClassID		other	class number, a constant
+CKBehaviorLink	Save	CKFile *file, CKDWORD flags	other	object service: its chunk: the structure from the program module, the state from the record or the value
+CKBehaviorLink	Load	CKStateChunk *chunk, CKFile *file	other	object service: reads its chunk, every old form of it included, into the program module, the record or the value
+CKBehaviorLink	PostLoad		other	object service: enters itself in its start port's list
+CKBehaviorLink	PreDelete		other	object service: leaves its start port's list and its graph
+CKBehaviorLink	GetMemoryOccupation		other	object service: bytes, for an editor; part of no result
+CKBehaviorLink	IsObjectUsed	CKObject *obj, CK_CLASSID cid	other	object service: whether it names the object
+CKBehaviorLink	RemapDependencies	CKDependenciesContext &context	other	object service: after a copy: what it names, replaced by the copies
+CKBehaviorLink	Copy	CKObject &o, CKDependenciesContext &context	other	object service: takes structure, state and value of the original (value: by the copy function of the type)
+CKBehaviorLink	GetClassName		other	object service: class name, a constant
+CKBehaviorLink	GetDependenciesCount	int mode	other	object service: dependency options of the class, a constant
+CKBehaviorLink	GetDependencies	int i, int mode	other	object service: dependency options of the class, constants
+CKBehaviorLink	Register		other	class registry: default copy options
+CKBehaviorLink	CreateInstance	CKContext *Context	other	class registry: a new object of the class, with its entry in the program module
+CKBehaviorLink	m_ClassID	(field)	other	class registry: the class number
+CKBehaviorManager	Execute	float delta	exec	the frame: next-frame objects, the activation pass, then every active object's scripts
+CKBehaviorManager	ExecuteDebugStart	float delta	exec	the frame up to the activation pass, for the step debugger
+CKBehaviorManager	ManageObjectsActivity		write	applies the next-frame table to the active objects
+CKBehaviorManager	GetObjectsCount		read	active objects
+CKBehaviorManager	GetObject	int pos	read	an active object, by its place
+CKBehaviorManager	AddObject	CKBeObject *beo	write	active objects, sorted again
+CKBehaviorManager	SortObjects		write	active objects by priority, with the unstable sort (RECK2_SORT)
+CKBehaviorManager	RemoveAllObjects		write	active objects and the next-frame table, emptied
+CKBehaviorManager	GetBehaviorMaxIteration		read	iteration limit of a graph
+CKBehaviorManager	SetBehaviorMaxIteration	int n	write	iteration limit of a graph
+CKBehaviorManager	AddObjectNextFrame	CKBeObject *beo	write	next-frame table, +1
+CKBehaviorManager	RemoveObjectNextFrame	CKBeObject *beo	write	next-frame table, -1
+CKBehaviorManager	CKBehaviorManager	CKContext *Context	other	one per context, with the program module and the state of its scripts
+CKBehaviorManager	~CKBehaviorManager		other	destruction, with the context
+CKBehaviorManager	SaveData	CKFile *SavedFile	other	manager service: the iteration limit, when it is not 8000
+CKBehaviorManager	LoadData	CKStateChunk *chunk, CKFile *LoadedFile	other	manager service: the iteration limit; 8000 without a chunk
+CKBehaviorManager	OnCKPlay		exec	manager service: calls every behavior back (CKM_BEHAVIORRESUME)
+CKBehaviorManager	OnCKPause		exec	manager service: calls every behavior back (CKM_BEHAVIORPAUSE)
+CKBehaviorManager	PreProcess		write	manager service: forgets which behaviors ran in the last frame; reCK2 keeps no such marks
+CKBehaviorManager	PreClearAll		write	manager service: as RemoveAllObjects
+CKBehaviorManager	SequenceDeleted	CK_ID *objids, int count	write	manager service: dead objects leave the next-frame table
+CKBehaviorManager	SequenceToBeDeleted	CK_ID *objids, int count	write	manager service: objects being deleted leave the active objects
+CKBehaviorManager	GetValidFunctionsMask		other	manager service: which of these the context calls, a constant
+CKBehaviorManager	m_Behaviors	(field)	read	behaviors that ran this frame, for a profile; stays empty
+CKBehaviorManager	m_BeObjects	(field)	read+write	active objects in their order, which is a result; hosts read and restore it
+CKBehaviorManager	m_BeObjectNextFrame	(field)	read+write	next-frame table; hosts read and restore it
+CKBehaviorManager	m_CurrentBehavior	(field)	read	the behavior that runs
+CKBehaviorManager	m_BehaviorMaxIteration	(field)	read+write	iteration limit of a graph
+CKBehaviorPrototype	DeclareLocalParameter	CKSTRING name, CKGUID guid_type, void *defaultval, int valsize	decl	prototype local parameter
+CKBehaviorPrototype	DeclareSetting	CKSTRING name, CKGUID guid_type, void *defaultval, int valsize	decl	prototype setting (a local parameter)
+CKBehaviorPrototype	GetFlags		decl	prototype flags
+CKBehaviorPrototype	GetName		decl	prototype name
+CKBehaviorPrototype	GetInputCount		decl	number of prototype inputs
+CKBehaviorPrototype	GetOutputCount		decl	number of prototype outputs
+CKBehaviorPrototype	GetInParameterCount		decl	number of prototype input parameters
+CKBehaviorPrototype	GetOutParameterCount		decl	number of prototype output parameters
+CKBehaviorPrototype	GetLocalParameterCount		decl	number of prototype local parameters
+CKBehaviorPrototype	GetInIOList		decl	the prototype inputs
+CKBehaviorPrototype	GetOutIOList		decl	the prototype outputs
+CKBehaviorPrototype	GetInParameterList		decl	the prototype input parameters
+CKBehaviorPrototype	GetOutParameterList		decl	the prototype output parameters
+CKBehaviorPrototype	GetLocalParameterList		decl	the prototype local parameters
+CKBehaviorPrototype	GetSoureObjectDeclaration		decl	the declaration it came from
+CKBehaviorPrototype	GetInIOIndex	CKSTRING name	decl	place by name among the prototype inputs
+CKBehaviorPrototype	GetOutIOIndex	CKSTRING name	decl	place by name among the prototype outputs
+CKBehaviorPrototype	GetInParamIndex	CKSTRING name	decl	place by name among the prototype input parameters
+CKBehaviorPrototype	GetOutParamIndex	CKSTRING name	decl	place by name among the prototype output parameters
+CKBehaviorPrototype	GetLocalParamIndex	CKSTRING name	decl	place by name among the prototype local parameters
+CKBehaviorPrototype	GetInIOName	int	decl	name by place among the prototype inputs
+CKBehaviorPrototype	GetOutIOName	int	decl	name by place among the prototype outputs
+CKBehaviorPrototype	GetInParamName	int	decl	name by place among the prototype input parameters
+CKBehaviorPrototype	GetOutParamName	int	decl	name by place among the prototype output parameters
+CKBehaviorPrototype	GetLocalParamName	int	decl	name by place among the prototype local parameters
+CKBehaviorPrototype	SetSourceObjectDeclaration	CKObjectDeclaration *decl	decl	the declaration it came from
+CKBehaviorPrototype	~CKBehaviorPrototype		decl	frees the declaration
+CKBehaviorPrototype	CKBehaviorPrototype	CKSTRING Name	decl	an empty prototype with this name
+CKBehaviorPrototype	IsRunTime		decl	FALSE, a constant
+CKDebugContext	delta	(field)	other	step debugger, for an editor; a context that nobody debugs is not stepping
+CKDebugContext	CurrentObject	(field)	other	step debugger, for an editor; a context that nobody debugs is not stepping
+CKDebugContext	CurrentScript	(field)	other	step debugger, for an editor; a context that nobody debugs is not stepping
+CKDebugContext	CurrentBehavior	(field)	other	step debugger, for an editor; a context that nobody debugs is not stepping
+CKDebugContext	SubBehavior	(field)	other	step debugger, for an editor; a context that nobody debugs is not stepping
+CKDebugContext	ObjectsToExecute	(field)	other	step debugger, for an editor; a context that nobody debugs is not stepping
+CKDebugContext	ScriptsToExecute	(field)	other	step debugger, for an editor; a context that nobody debugs is not stepping
+CKDebugContext	BehaviorStack	(field)	other	step debugger, for an editor; a context that nobody debugs is not stepping
+CKDebugContext	m_Context	(field)	other	step debugger, for an editor; a context that nobody debugs is not stepping
+CKDebugContext	CurrentBehaviorAction	(field)	other	step debugger, for an editor; a context that nobody debugs is not stepping
+CKDebugContext	InDebug	(field)	other	step debugger, for an editor; a context that nobody debugs is not stepping
+CKDebugContext	Init	XObjectPointerArray &array, float delta	other	step debugger, for an editor; a context that nobody debugs is not stepping
+CKDebugContext	StepInto	CKBehavior *beh	other	step debugger, for an editor; a context that nobody debugs is not stepping
+CKDebugContext	StepBehavior		other	step debugger, for an editor; a context that nobody debugs is not stepping
+CKDebugContext	DebugStep		other	step debugger, for an editor; a context that nobody debugs is not stepping
+CKDebugContext	Clear		other	step debugger, for an editor; a context that nobody debugs is not stepping
+CKDebugContext	CKDebugContext	CKContext *context	other	step debugger, for an editor; a context that nobody debugs is not stepping
+CKParameter	~CKParameter		other	destruction, by the object manager
+CKParameter	GetClassID		other	class number, a constant
+CKParameter	PreSave	CKFile *file, CKDWORD flags	other	object service: adds the object the value names, for the types STATE, CRITICALSECTION and SYNCHRO
+CKParameter	Save	CKFile *file, CKDWORD flags	other	object service: its chunk: the structure from the program module, the state from the record or the value
+CKParameter	Load	CKStateChunk *chunk, CKFile *file	other	object service: reads its chunk, every old form of it included, into the program module, the record or the value
+CKParameter	CheckPostDeletion		other	object service: calls the type's check function, which clears a value that names a dead object
+CKParameter	GetMemoryOccupation		other	object service: bytes, for an editor; part of no result
+CKParameter	IsObjectUsed	CKObject *o, CK_CLASSID cid	other	object service: whether it names the object
+CKParameter	PrepareDependencies	CKDependenciesContext &context	other	object service: names what is copied or deleted along with it
+CKParameter	RemapDependencies	CKDependenciesContext &context	other	object service: after a copy: what it names, replaced by the copies
+CKParameter	Copy	CKObject &o, CKDependenciesContext &context	other	object service: takes structure, state and value of the original (value: by the copy function of the type)
+CKParameter	GetClassName		other	object service: class name, a constant
+CKParameter	GetDependenciesCount	int mode	other	object service: dependency options of the class, a constant
+CKParameter	GetDependencies	int i, int mode	other	object service: dependency options of the class, constants
+CKParameter	Register		other	class registry: default copy options, told of deleted objects
+CKParameter	CreateInstance	CKContext *Context	other	class registry: a new object of the class, with its entry in the program module
+CKParameter	m_ClassID	(field)	other	class registry: the class number
+CKParameterIn	~CKParameterIn		other	destruction, by the object manager
+CKParameterIn	GetClassID		other	class number, a constant
+CKParameterIn	PreSave	CKFile *file, CKDWORD flags	other	object service: adds its real source as a reference
+CKParameterIn	Save	CKFile *file, CKDWORD flags	other	object service: its chunk: the structure from the program module, the state from the record or the value
+CKParameterIn	Load	CKStateChunk *chunk, CKFile *file	other	object service: reads its chunk, every old form of it included, into the program module, the record or the value
+CKParameterIn	PreDelete		other	object service: leaves its operation, or the inputs and targets of its behavior and those above
+CKParameterIn	CheckPreDeletion		other	object service: a source being deleted is let go
+CKParameterIn	GetMemoryOccupation		other	object service: bytes, for an editor; part of no result
+CKParameterIn	IsObjectUsed	CKObject *o, CK_CLASSID cid	other	object service: whether it names the object
+CKParameterIn	PrepareDependencies	CKDependenciesContext &context	other	object service: names what is copied or deleted along with it
+CKParameterIn	RemapDependencies	CKDependenciesContext &context	other	object service: after a copy: what it names, replaced by the copies
+CKParameterIn	Copy	CKObject &o, CKDependenciesContext &context	other	object service: takes structure, state and value of the original (value: by the copy function of the type)
+CKParameterIn	GetClassName		other	object service: class name, a constant
+CKParameterIn	GetDependenciesCount	int mode	other	object service: dependency options of the class, a constant
+CKParameterIn	GetDependencies	int i, int mode	other	object service: dependency options of the class, constants
+CKParameterIn	Register		other	class registry: default copy options, told of deleted inputs and parameters
+CKParameterIn	CreateInstance	CKContext *Context	other	class registry: a new object of the class, with its entry in the program module
+CKParameterIn	m_ClassID	(field)	other	class registry: the class number
+CKParameterLocal	~CKParameterLocal		other	destruction, by the object manager
+CKParameterLocal	GetClassID		other	class number, a constant
+CKParameterLocal	PreDelete		other	object service: leaves the locals of its behavior
+CKParameterLocal	Save	CKFile *file, CKDWORD flags	other	object service: its chunk: the structure from the program module, the state from the record or the value
+CKParameterLocal	Load	CKStateChunk *chunk, CKFile *file	other	object service: reads its chunk, every old form of it included, into the program module, the record or the value
+CKParameterLocal	GetMemoryOccupation		other	object service: bytes, for an editor; part of no result
+CKParameterLocal	PrepareDependencies	CKDependenciesContext &context	other	object service: names what is copied or deleted along with it
+CKParameterLocal	RemapDependencies	CKDependenciesContext &context	other	object service: after a copy: what it names, replaced by the copies
+CKParameterLocal	Copy	CKObject &o, CKDependenciesContext &context	other	object service: takes structure, state and value of the original (value: by the copy function of the type)
+CKParameterLocal	GetClassName		other	object service: class name, a constant
+CKParameterLocal	GetDependenciesCount	int mode	other	object service: dependency options of the class, a constant
+CKParameterLocal	GetDependencies	int i, int mode	other	object service: dependency options of the class, constants
+CKParameterLocal	Register		other	class registry: default copy options
+CKParameterLocal	CreateInstance	CKContext *Context	other	class registry: a new object of the class, with its entry in the program module
+CKParameterLocal	m_ClassID	(field)	other	class registry: the class number
+CKParameterOperation	CKParameterOperation	CKContext *Context, CKSTRING name, CKGUID OpGuid, CKGUID ResGuid, CKGUID P1Guid, CKGUID P2Guid	other	a new object with its entry in the program module, bound as Reconstruct binds it
+CKParameterOperation	~CKParameterOperation		other	destruction, by the object manager
+CKParameterOperation	PreSave	CKFile *file, CKDWORD flags	other	object service: adds its three parameters
+CKParameterOperation	Save	CKFile *file, CKDWORD flags	other	object service: its chunk: the structure from the program module, the state from the record or the value
+CKParameterOperation	Load	CKStateChunk *chunk, CKFile *file	other	object service: reads its chunk, every old form of it included, into the program module, the record or the value
+CKParameterOperation	PostLoad		other	object service: nothing of its own
+CKParameterOperation	PreDelete		other	object service: leaves its graph
+CKParameterOperation	GetMemoryOccupation		other	object service: bytes, for an editor; part of no result
+CKParameterOperation	IsObjectUsed	CKObject *o, CK_CLASSID cid	other	object service: whether it names the object
+CKParameterOperation	PrepareDependencies	CKDependenciesContext &context	other	object service: names what is copied or deleted along with it
+CKParameterOperation	RemapDependencies	CKDependenciesContext &context	other	object service: after a copy: what it names, replaced by the copies
+CKParameterOperation	Copy	CKObject &o, CKDependenciesContext &context	other	object service: takes structure, state and value of the original (value: by the copy function of the type)
+CKParameterOperation	GetClassName		other	object service: class name, a constant
+CKParameterOperation	GetDependenciesCount	int mode	other	object service: dependency options of the class, a constant
+CKParameterOperation	GetDependencies	int i, int mode	other	object service: dependency options of the class, constants
+CKParameterOperation	Register		other	class registry: default copy options
+CKParameterOperation	CreateInstance	CKContext *Context	other	class registry: a new object of the class, with its entry in the program module
+CKParameterOperation	m_ClassID	(field)	other	class registry: the class number
+CKParameterOut	~CKParameterOut		other	destruction, by the object manager
+CKParameterOut	GetClassID		other	class number, a constant
+CKParameterOut	PreSave	CKFile *file, CKDWORD flags	other	object service: as CKParameter, and its destinations as references
+CKParameterOut	Save	CKFile *file, CKDWORD flags	other	object service: its chunk: the structure from the program module, the state from the record or the value
+CKParameterOut	Load	CKStateChunk *chunk, CKFile *file	other	object service: reads its chunk, every old form of it included, into the program module, the record or the value
+CKParameterOut	PreDelete		other	object service: leaves its operation, or the outputs of its behavior and those above
+CKParameterOut	CheckPreDeletion		other	object service: destinations being deleted are let go
+CKParameterOut	GetMemoryOccupation		other	object service: bytes, for an editor; part of no result
+CKParameterOut	IsObjectUsed	CKObject *o, CK_CLASSID cid	other	object service: whether it names the object
+CKParameterOut	PrepareDependencies	CKDependenciesContext &context	other	object service: names what is copied or deleted along with it
+CKParameterOut	RemapDependencies	CKDependenciesContext &context	other	object service: after a copy: what it names, replaced by the copies
+CKParameterOut	Copy	CKObject &o, CKDependenciesContext &context	other	object service: takes structure, state and value of the original (value: by the copy function of the type)
+CKParameterOut	GetClassName		other	object service: class name, a constant
+CKParameterOut	GetDependenciesCount	int mode	other	object service: dependency options of the class, a constant
+CKParameterOut	GetDependencies	int i, int mode	other	object service: dependency options of the class, constants
+CKParameterOut	Register		other	class registry: default copy options
+CKParameterOut	CreateInstance	CKContext *Context	other	class registry: a new object of the class, with its entry in the program module
+CKParameterOut	m_ClassID	(field)	other	class registry: the class number

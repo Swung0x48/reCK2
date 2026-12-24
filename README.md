@@ -80,7 +80,7 @@ experiments/      在 Ballanced / BallanceMMO 上做的原型和测量脚本，�
 reCK2 建立在 [doyaGu](https://github.com/doyaGu) 对 Virtools 和 Ballance 的重建工作上，没有这些项目就没有它。用到的有：
 
 - [Ballanced](https://github.com/doyaGu/Ballanced)（MIT）：能跑起来的 Ballance，轨迹都从它的引擎里录。
-- [CK2](https://github.com/doyaGu/CK2)（Apache-2.0）：行为引擎的源码级重建。CK 的规则以它为准，CK API 层直接用它的头文件。
+- [CK2](https://github.com/doyaGu/CK2)（Apache-2.0）：行为引擎的源码级重建。CK 的规则以它为准；世界的类用它的头文件，脚本一侧十一个类的声明（`sdk/ck`）照它的公开部分写成。
 - [CKBuildingBlocks](https://github.com/doyaGu/CKBuildingBlocks)（Apache-2.0）：积木块。源码直接编进来跑。
 - [VxMath](https://github.com/doyaGu/VxMath)（Apache-2.0）：数学库，直接编进来用。
 - [libx87](https://github.com/doyaGu/libx87)（MIT）：x87 的加减乘除、开方、取整和存取，源码放在 `third_party/libx87`，直接编进来。
@@ -89,7 +89,7 @@ reCK2 建立在 [doyaGu](https://github.com/doyaGu) 对 Virtools 和 Ballance �
 - [SdlInputManager](https://github.com/doyaGu/SdlInputManager)（没有许可证文件，代码不编进来）：输入管理器，按键参数类型的登记以它为准。
 - [Virtools-SDK-2.1](https://github.com/doyaGu/Virtools-SDK-2.1)（没有许可证文件，不进仓库）：头文件和导入库，在本机编译对照原版 `CK2.dll` 的程序。
 
-除 libx87 外，以上按固定提交在构建时拉取或只用来对照，不拷进仓库；其中几个取自 [Swung0x48](https://github.com/Swung0x48) 的 fork。
+除 libx87、`sdk/ck` 里的声明和各处的补丁外，以上按固定提交在构建时拉取或只用来对照，不拷进仓库；其中几个取自 [Swung0x48](https://github.com/Swung0x48) 的 fork。
 
 也感谢 [Bochs](https://github.com/bochs-emu/Bochs) 和 John R. Hauser 的 Berkeley SoftFloat：x87 超越函数来自它们。
 
@@ -103,5 +103,7 @@ reCK2 建立在 [doyaGu](https://github.com/doyaGu) 对 Virtools 和 Ballance �
 本仓库自己的内容按 BSD 3-Clause 许可，见 [`LICENSE`](LICENSE)。例外：
 
 - `experiments/patches` 里的补丁含有 Ballanced 及其 CK2、BuildingBlocks 等项目的源码片段，仍按它们各自的许可。
+- `sdk/ck` 里的头文件照 [CK2](https://github.com/doyaGu/CK2) 的公开声明写成、私有部分换成了 reCK2 自己的，按 Apache-2.0 许可；每个文件开头写明出处和改动，许可全文见那里的 [`LICENSE`](sdk/ck/LICENSE)。
+- `sdk/patches` 和 `hosts/ck2` 里的补丁含有 CK2、CKBuildingBlocks 和 CKRenderEngine 的源码片段（Apache-2.0），其中一些和 `hosts/tas-studio` 里的还含有 BallanceMMO 和 BallanceTASStudio 的，仍按它们各自的许可。
 - `third_party/libx87/` 是 doyaGu 的 [libx87](https://github.com/doyaGu/libx87)，逐字节不改，按 MIT 许可，见那里的 [`LICENSE`](third_party/libx87/LICENSE) 和 `UPSTREAM`。
 - `third_party/bochs-fpu/bochs/` 是 [Bochs](https://github.com/bochs-emu/Bochs) 的 x87 超越函数文件，逐字节不改，每个文件按它自己的条款：SoftFloat Release 2b 条款、Berkeley SoftFloat 3e 的 BSD-3、LGPL 2 或更新版本；编出的共享库 `reck2_bochs_fpu` 整体按 LGPL 2.1 或更新版本。见那里的 [`README.md`](third_party/bochs-fpu/README.md) 和 `UPSTREAM`。

@@ -1,0 +1,182 @@
+Where a script phase's time goes: a host hands a CKScriptProfile to the context. The script classes, which fill it, are
+reCK2's own (sdk/ck); here are the profile, its place in CKContext, and the two parts timed outside the scripts.
+From hosts/ck2/0101 and 0108.
+
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
+index c542c54..27f1fae 100644
+--- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
++++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
+@@ -4,6 +4,7 @@
+ #include "CKMesh.h"
+ #include "CK3dEntity.h"
+ #include "CK3dObject.h"
++#include "CKScriptProfile.h"
+ #include "CKParameterOut.h"
+ #include "VxMatrix.h"
+ 
+@@ -758,6 +759,7 @@ int CKIpionManager::CreatePhysicsObjectOnParameters(CK3dEntity *target, int conv
+ IVP_Compact_Surface *CKIpionManager::BuildCollisionSurface(CK3dEntity *target, int convexCount, CKMesh **convexes,
+                                                            int concaveCount, CKMesh **concaves, VxVector &scale)
+ {
++    CKScriptPartTimer timer(m_Context, CKSCRIPTPROFILE_HULLS);
+     IVP_SurfaceBuilder_Ledge_Soup builder;
+     int ledgeCount = 0;
+ 
+diff --git a/submodule/Ballanced/Source/CK2/include/CKContext.h b/submodule/Ballanced/Source/CK2/include/CKContext.h
+index 94641cc..c3a1a84 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKContext.h
++++ b/submodule/Ballanced/Source/CK2/include/CKContext.h
+@@ -10,6 +10,8 @@
+ #include "VxTimeProfiler.h"
+ #include "VxMemoryPool.h"
+ 
++struct CKScriptProfile;
++
+ //-------------------------------------------------------------------------
+ 
+ typedef XClassArray<CKClassDesc> XClassInfoArray;
+@@ -156,6 +158,9 @@ public:
+     void EnableProfiling(CKBOOL enable);
+     CKBOOL IsProfilingEnable();
+     void GetProfileStats(CKStats *stats);
++    // The script phase's times (CKScriptProfile.h) go to `profile`, which stays the caller's; null (the start) = off.
++    void SetScriptProfile(CKScriptProfile *profile) { m_ScriptProfile = profile; }
++    CKScriptProfile *GetScriptProfile() const { return m_ScriptProfile; }
+     void UserProfileStart(CKDWORD UserSlot);
+     float UserProfileEnd(CKDWORD UserSlot);
+     float GetLastUserProfileTime(CKDWORD UserSlot);
+@@ -339,6 +344,9 @@ public:
+     CKBOOL m_InDynamicCreationMode;
+     XObjectArray m_CopyObjects;
+     XObjectPointerArray m_ObjectsUnused;
++
++    // Behind the original fields: the 2002 DLLs have the offsets above compiled in.
++    CKScriptProfile *m_ScriptProfile;
+ };
+ 
+ #endif // CKCONTEXT_H
+diff --git a/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h b/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h
+new file mode 100644
+index 0000000..4f46ea8
+--- /dev/null
++++ b/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h
+@@ -0,0 +1,91 @@
++#ifndef CKSCRIPTPROFILE_H
++#define CKSCRIPTPROFILE_H
++
++#include <chrono>
++#include <string>
++#include <unordered_map>
++
++#include "CKContext.h"
++#include "CKBeObject.h"
++#include "CKBehavior.h"
++
++// Work inside a script that is timed apart.
++enum CK_SCRIPTPROFILE_PART {
++    CKSCRIPTPROFILE_HULLS = 0, // physics_RT builds a collision surface from meshes
++    CKSCRIPTPROFILE_FILES = 1, // CKContext::Load: a composition file read, its objects made and loaded
++    CKSCRIPTPROFILE_PARTS
++};
++
++// One root script; the names are kept because the script can be deleted before the host reads them.
++struct CKScriptTime {
++    std::string Owner, Script;
++    int Executions = 0;
++    double Ms = 0.0;
++    double PartMs[CKSCRIPTPROFILE_PARTS] = {};
++};
++
++// Where the time of the script phase (CKBehaviorManager::Execute, reCK2's own) goes. A host that wants to know hands one to
++// CKContext::SetScriptProfile and reads it when it likes; without one no clock is read for it. It only measures:
++// nothing a script or a block can read changes.
++struct CKScriptProfile {
++    bool PerScript = false; // also time every root script and its parts, for two clock reads per execution
++    int Frames = 0;
++    double PhaseMs = 0.0;   // the engine's own TotalBehaviorExecution, summed
++    std::unordered_map<CK_ID, CKScriptTime> Scripts;
++    CKScriptTime *Current = nullptr; // the root script running, while PerScript
++    int Compilations = 0;   // graphs compiled
++    double CompileMs = 0.0; // ... reading, compiling and linking them; neither PhaseMs nor a script's Ms has it
++
++    // Told within the phase, and within a script if one is running: their clocks have run on through it.
++    void Compiled(double ms) {
++        ++Compilations;
++        CompileMs += ms;
++        PhaseMs -= ms;
++        if (Current)
++            Current->Ms -= ms;
++    }
++
++    // Runs one root script and times it.
++    void Execute(CKBehavior *script, float delta) {
++        CKScriptTime &time = Scripts[script->GetID()];
++        if (time.Executions++ == 0) {
++            CKBeObject *owner = script->GetOwner();
++            time.Owner = owner && owner->GetName() ? owner->GetName() : "";
++            time.Script = script->GetName() ? script->GetName() : "";
++        }
++        Current = &time;
++        const double start = Now();
++        script->Execute(delta);
++        time.Ms += Now() - start;
++        Current = nullptr;
++    }
++
++    static double Now() { // milliseconds
++        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
++    }
++};
++
++// Adds the time of its scope to a part of the root script running, if one is being timed.
++class CKScriptPartTimer {
++public:
++    CKScriptPartTimer(CKContext *context, CK_SCRIPTPROFILE_PART part) : m_Script(nullptr), m_Part(part), m_Start(0.0) {
++        CKScriptProfile *profile = context->GetScriptProfile();
++        if (profile && profile->Current) {
++            m_Script = profile->Current;
++            m_Start = CKScriptProfile::Now();
++        }
++    }
++    ~CKScriptPartTimer() {
++        if (m_Script)
++            m_Script->PartMs[m_Part] += CKScriptProfile::Now() - m_Start;
++    }
++    CKScriptPartTimer(const CKScriptPartTimer &) = delete;
++    CKScriptPartTimer &operator=(const CKScriptPartTimer &) = delete;
++
++private:
++    CKScriptTime *m_Script;
++    CK_SCRIPTPROFILE_PART m_Part;
++    double m_Start;
++};
++
++#endif // CKSCRIPTPROFILE_H
+diff --git a/submodule/Ballanced/Source/CK2/src/CKContext.cpp b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
+index fbad328..624bda7 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKContext.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
+@@ -15,6 +15,7 @@
+ #include "CKFile.h"
+ #include "CKBitmapReader.h"
+ #include "CKDebugContext.h"
++#include "CKScriptProfile.h"
+ #include "CKLevel.h"
+ #include "CKScene.h"
+ #include "CKRenderContext.h"
+@@ -881,6 +882,7 @@ CKERROR CKContext::Load(CKSTRING FileName, CKObjectArray *liste, CK_LOAD_FLAGS L
+     if (!FileName)
+         return CKERR_INVALIDPARAMETER;
+     m_LastFileLoaded = FileName;
++    CKScriptPartTimer timer(this, CKSCRIPTPROFILE_FILES);
+     return g_ThePluginManager.Load(this, FileName, liste, LoadFlags, nullptr, ReaderGuid);
+ }
+ 
+@@ -1785,6 +1787,7 @@ CKContext::CKContext(WIN_HANDLE iWin, int iRenderEngine, CKDWORD Flags) : m_Depe
+     m_BehaviorContext.Context = this;
+ 
+     m_ProfilingEnabled = FALSE;
++    m_ScriptProfile = nullptr;
+     m_SelectedRenderEngine = iRenderEngine;
+     m_RenderManager = nullptr;
+ 

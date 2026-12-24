@@ -1,0 +1,172 @@
+CKObject's flag word is private: it does not hold the script bits of a port or a parameter, which reCK2's classes answer
+themselves, so everybody asks through GetObjectFlags and ModifyObjectFlags. From hosts/ck2/0105, without the listener.
+
+diff --git a/submodule/Ballanced/Source/CK2/include/CKObject.h b/submodule/Ballanced/Source/CK2/include/CKObject.h
+index 0bb7e00..ef83101 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKObject.h
++++ b/submodule/Ballanced/Source/CK2/include/CKObject.h
+@@ -241,7 +241,11 @@ public:
+ public:
+     CK_ID m_ID;
+     char *m_Name;
+-    CKDWORD m_ObjectFlags;
++
++private:
++    CKDWORD m_ObjectFlags; // read with GetObjectFlags, written with ModifyObjectFlags
++
++public:
+     CKContext *m_Context;
+ 
+     // Flags access
+diff --git a/submodule/Ballanced/Source/CK2/src/CKFile.cpp b/submodule/Ballanced/Source/CK2/src/CKFile.cpp
+index 8ab6a52..9aa7ede 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKFile.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKFile.cpp
+@@ -998,7 +998,7 @@ void CKFile::SaveObjectAsReference(CKObject *obj) {
+ CKERROR CKFile::EndSave() {
+     for (XObjectPointerArray::Iterator it = m_ReferencedObjects.Begin(); it != m_ReferencedObjects.End(); ++it) {
+         if (*it) {
+-            (*it)->m_ObjectFlags |= CK_OBJECT_ONLYFORFILEREFERENCE;
++            (*it)->ModifyObjectFlags(CK_OBJECT_ONLYFORFILEREFERENCE, 0);
+         }
+     }
+ 
+@@ -1154,10 +1154,10 @@ CKERROR CKFile::EndSave() {
+ 
+             CK_ID objId = fileObject.Object;
+             if (fileObject.ObjPtr &&
+-                (fileObject.ObjPtr->m_ObjectFlags & CK_OBJECT_ONLYFORFILEREFERENCE) != 0) {
++                (fileObject.ObjPtr->GetObjectFlags() & CK_OBJECT_ONLYFORFILEREFERENCE) != 0) {
+                 // Mark reference entries with the sign bit so loading can detect id < 0.
+                 objId |= 0x80000000u;
+-                fileObject.ObjPtr->m_ObjectFlags &= ~CK_OBJECT_ONLYFORFILEREFERENCE;
++                fileObject.ObjPtr->ModifyObjectFlags(0, CK_OBJECT_ONLYFORFILEREFERENCE);
+             }
+ 
+             parser->Write(&objId, sizeof(CK_ID));
+diff --git a/submodule/Ballanced/Source/CK2/src/CKGroup.cpp b/submodule/Ballanced/Source/CK2/src/CKGroup.cpp
+index 78ad6da..1af7002 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKGroup.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKGroup.cpp
+@@ -127,7 +127,7 @@ void CKGroup::Show(CK_OBJECT_SHOWOPTION Show) {
+ 
+ CKGroup::CKGroup(CKContext *Context, CKSTRING Name) : CKBeObject(Context, Name) {
+     m_ClassIdUpdated = FALSE;
+-    m_ObjectFlags = CK_OBJECT_VISIBLE;
++    ModifyObjectFlags(CK_OBJECT_VISIBLE, 0);
+     m_CommonClassId = CKCID_BEOBJECT;
+     m_GroupIndex = m_Context->m_ObjectManager->GetGroupGlobalIndex();
+ }
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp b/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp
+index 32ffbdf..30ed308 100644
+--- a/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp
+@@ -367,7 +367,7 @@ CK2dEntity *RCK2dEntity::Pick(const Vx2DVector &pt, CKBOOL ignoreUnpickable) {
+     // IDA line 27-28: Check visibility and interface object flag
+     if (!IsVisible())
+         return nullptr;
+-    if ((m_ObjectFlags & CK_OBJECT_INTERFACEOBJ) != 0)
++    if ((GetObjectFlags() & CK_OBJECT_INTERFACEOBJ) != 0)
+         return nullptr;
+ 
+     // IDA line 29-30: Check if point is inside m_VtxPos (sub_100600B0 = point-in-rect test)
+@@ -789,7 +789,7 @@ CKERROR RCK2dEntity::Render(CKRenderContext *context) {
+     CK_FRAME_COST_ADD_2D_ENTITY_RENDER();
+ 
+     // Check if hidden by parent hierarchy
+-    if (m_ObjectFlags & CK_OBJECT_HIERACHICALHIDE)
++    if (GetObjectFlags() & CK_OBJECT_HIERACHICALHIDE)
+         return CK_OK;
+ 
+     // Determine visibility
+@@ -797,7 +797,7 @@ CKERROR RCK2dEntity::Render(CKRenderContext *context) {
+     if (IsVisible()) {
+         CKScene *scene = m_Context->GetCurrentScene();
+         // IDA: CKSceneObject::IsInScene(this, CurrentScene) || sub_100604B0(this)
+-        if (IsInScene(scene) || (m_ObjectFlags & CK_OBJECT_INTERFACEOBJ))
++        if (IsInScene(scene) || (GetObjectFlags() & CK_OBJECT_INTERFACEOBJ))
+             visible = TRUE;
+     }
+ 
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CK3dEntity.cpp b/submodule/Ballanced/Source/RenderEngine/src/CK3dEntity.cpp
+index 56641f0..0ae0e36 100644
+--- a/submodule/Ballanced/Source/RenderEngine/src/CK3dEntity.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CK3dEntity.cpp
+@@ -228,7 +228,7 @@ CKERROR RCK3dEntity::Load(CKStateChunk *chunk, CKFile *file) {
+ 
+         // IDA line 151-154: Sync VX_MOVEABLE_HIERARCHICALHIDE from CK_OBJECT_HIERACHICALHIDE
+         // if ( sub_1000CE70(this) ) v53 |= 0x10000000u; else v53 &= ~0x10000000u;
+-        if (m_ObjectFlags & CK_OBJECT_HIERACHICALHIDE) {
++        if (GetObjectFlags() & CK_OBJECT_HIERACHICALHIDE) {
+             moveableFlags |= VX_MOVEABLE_HIERARCHICALHIDE;
+         } else {
+             moveableFlags &= ~VX_MOVEABLE_HIERARCHICALHIDE;
+@@ -432,7 +432,7 @@ CKERROR RCK3dEntity::Load(CKStateChunk *chunk, CKFile *file) {
+ 
+     // Set default bounding box if needed
+     // Based on IDA: triggered when CK_3DENTITY_BBOXVALID (0x80000) and CK_OBJECT_INTERFACEOBJ are set
+-    if ((m_3dEntityFlags & CK_3DENTITY_PORTAL) && (m_ObjectFlags & CK_OBJECT_INTERFACEOBJ)) {
++    if ((m_3dEntityFlags & CK_3DENTITY_PORTAL) && (GetObjectFlags() & CK_OBJECT_INTERFACEOBJ)) {
+         VxBbox defaultBbox;
+         defaultBbox.Min = VxVector(-1.0f, -1.0f, -1.0f);
+         defaultBbox.Max = VxVector(1.0f, 1.0f, 1.0f);
+@@ -1165,21 +1165,21 @@ CKDWORD RCK3dEntity::ModifyMoveableFlags(CKDWORD Add, CKDWORD Remove) {
+         // Sync VX_MOVEABLE_VISIBLE with CK_OBJECT_VISIBLE
+         if ((Remove & VX_MOVEABLE_VISIBLE) != 0) {
+             // Clear CK_OBJECT_VISIBLE (0x1000) - IDA mask: 0xFFFFEFFF
+-            m_ObjectFlags &= ~CK_OBJECT_VISIBLE;
++            ModifyObjectFlags(0, CK_OBJECT_VISIBLE);
+         }
+         if ((Add & VX_MOVEABLE_VISIBLE) != 0) {
+             // Set CK_OBJECT_VISIBLE
+-            m_ObjectFlags |= CK_OBJECT_VISIBLE;
++            ModifyObjectFlags(CK_OBJECT_VISIBLE, 0);
+         }
+ 
+         // Sync VX_MOVEABLE_HIERARCHICALHIDE with CK_OBJECT_HIERACHICALHIDE
+         if ((Remove & VX_MOVEABLE_HIERARCHICALHIDE) != 0) {
+             // Clear CK_OBJECT_HIERACHICALHIDE (0x200)
+-            m_ObjectFlags &= ~CK_OBJECT_HIERACHICALHIDE;
++            ModifyObjectFlags(0, CK_OBJECT_HIERACHICALHIDE);
+         }
+         if ((Add & VX_MOVEABLE_HIERARCHICALHIDE) != 0) {
+             // Set CK_OBJECT_HIERACHICALHIDE
+-            m_ObjectFlags |= CK_OBJECT_HIERACHICALHIDE;
++            ModifyObjectFlags(CK_OBJECT_HIERACHICALHIDE, 0);
+         }
+ 
+         // Notify scene graph node
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKMesh.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKMesh.cpp
+index acc7146..e0d2be0 100644
+--- a/submodule/Ballanced/Source/RenderEngine/src/CKMesh.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CKMesh.cpp
+@@ -357,7 +357,7 @@ void ProgressiveMeshPreRenderCallback(CKRenderContext *ctx, CK3dEntity *entity,
+ RCKMesh::RCKMesh(CKContext *Context, CKSTRING name) : CKMesh(Context, name) {
+     // Match IDA at 0x1001bab0
+ 
+-    m_ObjectFlags = CK_OBJECT_VISIBLE;
++    ModifyObjectFlags(CK_OBJECT_VISIBLE, 0);
+ 
+     m_VertexWeights = nullptr;
+     m_Flags = VXMESH_VISIBLE | VXMESH_RENDERCHANNELS;
+@@ -539,9 +539,9 @@ void RCKMesh::SetFlags(CKDWORD Flags) {
+     m_Flags = Flags;
+     // Update object transparency flag based on mesh transparency flag
+     if ((m_Flags & VXMESH_VISIBLE) != 0) {
+-        m_ObjectFlags |= CK_OBJECT_VISIBLE;
++        ModifyObjectFlags(CK_OBJECT_VISIBLE, 0);
+     } else {
+-        m_ObjectFlags &= ~CK_OBJECT_VISIBLE;
++        ModifyObjectFlags(0, CK_OBJECT_VISIBLE);
+     }
+ }
+ 
+@@ -2845,7 +2845,7 @@ void CKRETestInterpolatePMGeoMorphVertex(VxVertex *result, float t, const VxVert
+ void RCKMesh::BuildRenderMesh() {
+     // Match IDA at 0x100257b1
+     // Check if object is up-to-date; if so, nothing to do
+-    if (m_ObjectFlags & CK_OBJECT_UPTODATE)
++    if (GetObjectFlags() & CK_OBJECT_UPTODATE)
+         return;
+ 
+     // Must have progressive mesh data

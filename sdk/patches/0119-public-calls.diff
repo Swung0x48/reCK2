@@ -1,0 +1,95 @@
+Two files of CK2 that took fields of a parameter use public functions, so that they compile against reCK2's classes.
+CKParameter::ForgetType is reCK2's own addition (sdk/ck/CKParameter.h).
+
+diff --git a/submodule/Ballanced/Source/CK2/src/CKCallbackFunctions.cpp b/submodule/Ballanced/Source/CK2/src/CKCallbackFunctions.cpp
+index a2d842f..a7ab343 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKCallbackFunctions.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKCallbackFunctions.cpp
+@@ -368,25 +368,26 @@ void CKInitializeParameterTypes(CKParameterManager *man) {
+ 
+ void CK_ParameterCopier_SaveLoad(CKParameter *dest, CKParameter *src) {
+     CKStateChunk *stateChunk = nullptr;
+-    src->m_ParamType->SaveLoadFunction(src, &stateChunk, FALSE);
+-    dest->m_ParamType->SaveLoadFunction(dest, &stateChunk, TRUE);
++    src->GetParameterType()->SaveLoadFunction(src, &stateChunk, FALSE);
++    dest->GetParameterType()->SaveLoadFunction(dest, &stateChunk, TRUE);
+     if (stateChunk) {
+         delete stateChunk;
+     }
+ }
+ 
++// CKParameter's own functions, by name: the value as it lies there, without what a derived class does first.
+ void CK_ParameterCopier_SetValue(CKParameter *dest, CKParameter *src) {
+-    dest->SetValue(src->m_Buffer, src->m_Size);
++    dest->SetValue(src->CKParameter::GetReadDataPtr(FALSE), src->GetDataSize());
+ }
+ 
+ void CK_ParameterCopier_Dword(CKParameter *dest, CKParameter *src) {
+-    CKDWORD *srcValue = (CKDWORD *) src->m_Buffer;
+-    CKDWORD *destValue = (CKDWORD *) dest->m_Buffer;
++    CKDWORD *srcValue = (CKDWORD *) src->CKParameter::GetReadDataPtr(FALSE);
++    CKDWORD *destValue = (CKDWORD *) dest->CKParameter::GetWriteDataPtr();
+     *destValue = *srcValue;
+ }
+ 
+ void CK_ParameterCopier_Memcpy(CKParameter *dest, CKParameter *src) {
+-    memcpy(dest->m_Buffer, src->m_Buffer, dest->m_Size);
++    memcpy(dest->CKParameter::GetWriteDataPtr(), src->CKParameter::GetReadDataPtr(FALSE), dest->GetDataSize());
+ }
+ 
+ void CK_ParameterCopier_BufferCompatibleWithDWORD(CKParameter *dest, CKParameter *src) {
+diff --git a/submodule/Ballanced/Source/CK2/src/CKParameterManager.cpp b/submodule/Ballanced/Source/CK2/src/CKParameterManager.cpp
+index f5e62f2..8a9815b 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKParameterManager.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKParameterManager.cpp
+@@ -88,49 +88,7 @@ CKERROR CKParameterManager::UnRegisterParameterType(CKGUID guid) {
+     if (!foundDesc)
+         return CKERR_INVALIDPARAMETER;
+ 
+-    CKBOOL parametersAffected = FALSE;
+-
+-    int paramInCount = m_Context->GetObjectsCountByClassID(CKCID_PARAMETERIN);
+-    CK_ID *paramInList = m_Context->GetObjectsListByClassID(CKCID_PARAMETERIN);
+-    for (int i = 0; i < paramInCount; ++i) {
+-        CKParameterIn *param = (CKParameterIn *) m_Context->GetObject(paramInList[i]);
+-        if (param && param->m_ParamType == foundDesc) {
+-            param->m_ParamType = nullptr;
+-            parametersAffected = TRUE;
+-        }
+-    }
+-
+-    int paramCount = m_Context->GetObjectsCountByClassID(CKCID_PARAMETER);
+-    CK_ID *paramList = m_Context->GetObjectsListByClassID(CKCID_PARAMETER);
+-    for (int i = 0; i < paramCount; ++i) {
+-        CKParameter *param = (CKParameter *) m_Context->GetObject(paramList[i]);
+-        if (param && param->m_ParamType == foundDesc) {
+-            param->m_ParamType = nullptr;
+-            parametersAffected = TRUE;
+-        }
+-    }
+-
+-    int paramOutCount = m_Context->GetObjectsCountByClassID(CKCID_PARAMETEROUT);
+-    CK_ID *paramOutList = m_Context->GetObjectsListByClassID(CKCID_PARAMETEROUT);
+-    for (int i = 0; i < paramOutCount; ++i) {
+-        CKParameterOut *param = (CKParameterOut *) m_Context->GetObject(paramOutList[i]);
+-        if (param && param->m_ParamType == foundDesc) {
+-            param->m_ParamType = nullptr;
+-            parametersAffected = TRUE;
+-        }
+-    }
+-
+-    int localParamCount = m_Context->GetObjectsCountByClassID(CKCID_PARAMETERLOCAL);
+-    CK_ID *localParamList = m_Context->GetObjectsListByClassID(CKCID_PARAMETERLOCAL);
+-    for (int i = 0; i < localParamCount; ++i) {
+-        CKParameterLocal *param = (CKParameterLocal *) m_Context->GetObject(localParamList[i]);
+-        if (param && param->m_ParamType == foundDesc) {
+-            param->m_ParamType = nullptr;
+-            parametersAffected = TRUE;
+-        }
+-    }
+-
+-    if (parametersAffected) {
++    if (CKParameter::ForgetType(m_Context, foundDesc)) {
+         m_Context->OutputToConsole("Warning : Some parameters are not valid any more.");
+     }
+ 
