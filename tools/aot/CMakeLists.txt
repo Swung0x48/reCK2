@@ -9,8 +9,8 @@ reck2_module_kit(${BALLANCED}/BuildingBlocks ${BALLANCED}/Managers/ParameterOper
     ${BALLANCED}/BuildingBlocks/physics_RT/ivp/ivp_utility)
 
 # The managers without a device, the rasterizer that is not there and the random numbers are the headless host's own.
-add_executable(reck2_aot ${CMAKE_CURRENT_LIST_DIR}/main.cpp ${HOST}/null_managers.cpp ${HOST}/rasterizer_stub.cpp
-    ${HOST}/studio_rand.cpp)
+add_executable(reck2_aot ${CMAKE_CURRENT_LIST_DIR}/main.cpp ${CMAKE_CURRENT_LIST_DIR}/make.cpp
+    ${HOST}/null_managers.cpp ${HOST}/rasterizer_stub.cpp ${HOST}/studio_rand.cpp)
 target_include_directories(reck2_aot PRIVATE ${HOST})
 target_compile_definitions(reck2_aot PRIVATE RECK2_MODULE_KIT="${RECK2_MODULE_KIT}/module_$<CONFIG>.rsp")
 target_compile_features(reck2_aot PRIVATE cxx_std_20)

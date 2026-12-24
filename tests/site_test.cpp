@@ -1,20 +1,18 @@
-// Real blocks as sites of a printed script: the script is printed as it stands on the classes (blocks/sites.hpp),
-// compiled apart by the compiler of the build, loaded, and run beside the same script on interpreted bodies. The values
-// it leaves are the same bits with every compiler.
+// The tool's work from end to end (tools/aot/make.hpp), with real blocks as sites: a script is printed as it stands on
+// the classes, compiled apart by the compiler of the build, loaded, and run beside the same script on interpreted
+// bodies. The values it leaves are the same bits with every compiler.
 
 #include <cstdint>
-#include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "../src/classes/access.hpp"
+#include "../tools/aot/make.hpp"
 #include "reck2/blocks/engine_table.hpp"
 #include "reck2/blocks/runner.hpp"
-#include "reck2/blocks/sites.hpp"
-#include "reck2/lean/module.hpp"
 #include "reck2/lean/native_steps.hpp"
 #include "test.hpp"
 
@@ -181,17 +179,22 @@ std::uint32_t bits(CKParameter* p) {
 
 }  // namespace
 
-// site_test print FILE: the script. site_test BINARY: the tests, with that script compiled.
+// site_test make FOLDER COMPILER: the script as a module in that folder. site_test FOLDER: the tests, with that module.
 int main(int argc, char** argv) {
     Scene printed;
-    const reck2::lean::Compiled& script = *printed.instance().compiled;
     const reck2::blocks::Sites sites = reck2::blocks::sites_of(printed.instance(), printed.engine());
-    if (argc == 3) {
-        std::ofstream(argv[2], std::ios::binary) << print_cpp("sites", script, sites.placement);
-        return 0;
+    const reck2::lean::ModuleNeed need = reck2::aot::need_of(printed.instance(), sites, "test-none", "sites");
+    if (argc == 4) {
+        try {
+            reck2::aot::make_module(argv[2], need, printed.instance(), sites, argv[3]);
+            return 0;
+        } catch (const std::runtime_error& e) {
+            std::cerr << e.what() << '\n';
+            return 1;
+        }
     }
     if (argc != 2) {
-        std::cerr << "usage: site_test BINARY | site_test print FILE\n";
+        std::cerr << "usage: site_test FOLDER | site_test make FOLDER COMPILER\n";
         return 2;
     }
     reck2::test::Suite suite;
@@ -199,15 +202,8 @@ int main(int argc, char** argv) {
     suite.run("three blocks as sites of a module leave the bits their functions leave, the known ones with every compiler",
               [&](reck2::test::Suite& t) {
                   RECK2_CHECK(t, sites.placement.sites.size() == 3);
-                  const std::filesystem::path root = "site_test_modules";
-                  const reck2::lean::ModuleNeed need{reck2::blocks::engine_name(), reck2::blocks::module_options(), "test-none", "sites",
-                                                     key_of(script, sites.placement)};
-                  const reck2::lean::ModuleFiles files = module_files(root, need);
-                  std::filesystem::create_directories(files.binary.parent_path());
-                  std::filesystem::copy_file(argv[1], files.binary, std::filesystem::copy_options::overwrite_existing);
-                  std::ofstream(files.manifest, std::ios::binary) << manifest(need);
                   const reck2::blocks::EngineTable engine = reck2::blocks::engine_table();
-                  const reck2::lean::LoadedModule loaded = load_module(root, need, &engine);
+                  const reck2::lean::LoadedModule loaded = load_module(argv[1], need, &engine);
                   RECK2_CHECK(t, loaded.module);
                   if (!loaded.module) {
                       std::cerr << loaded.refused << '\n';

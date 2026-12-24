@@ -50,6 +50,8 @@ jobs:
 
   # The CK layer (docs/impl/n1-handles.md H3). No path variable is
   # given, so the build fetches the outside inputs at their pinned commits.
+  # Its site_test runs the work of tools/aot from end to end on a small script:
+  # printed, compiled by the job's compiler, loaded and run as a module.
   windows-msvc-ck:
     runs-on: windows-latest
     steps:
