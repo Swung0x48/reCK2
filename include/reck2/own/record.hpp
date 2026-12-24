@@ -28,9 +28,10 @@ namespace reck2::own {
 inline constexpr std::uint32_t PortActive = program::object_flags::IoActive;
 
 // The flags a record holds: those that decide what runs, and LaunchedOnce, by which CKBehavior::Activate tells what was
-// never reset. The other bits of behavior_flags::StateMask (Reserved0, ExecutedLastFrame) are bookkeeping nobody outside
-// the scheduler reads: only the reference interpreter keeps them, in the same word; the engine leaves them zero. All
-// other bits are the program's.
+// never reset. The other bits of behavior_flags::StateMask are bookkeeping nobody outside the scheduler reads.
+// ExecutedLastFrame only the reference interpreter keeps, in the same word; the engine leaves it zero. Reserved0 is there
+// while a block waits in its graph's stack, and stays where the limit on loops ends the graph's frame, as in the
+// original. All other bits are the program's.
 inline constexpr std::uint32_t RecordFlags =
     program::behavior_flags::Active | program::behavior_flags::WaitsForMessage |
     program::behavior_flags::ActivateNextFrame | program::behavior_flags::DeactivateNextFrame |
