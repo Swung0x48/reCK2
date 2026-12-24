@@ -110,7 +110,7 @@ flowchart TB
 | `0x80000000` | 启动过一次 `LAUNCHEDONCE` | `Reset` 设上（`CKBehavior.cpp:2269`）；`Load` 清掉（`:1954`），`Save` 不写出（`:1611`）；没有人单独读它，但 `Activate`（`:1205`）在整个字为 0 时先 `Reset`，靠它知道已经重置过 |
 
 其余都是程序位。几个要说明的：
-- **一个节点的记录（`own/record.hpp` 的 `RecordFlags`）只有决定谁执行的那几位**：活着、等消息、下一帧的三位、不执行，加上 `LAUNCHEDONCE`（`Activate` 要用，见上表）。`RESERVED0`、`EXECUTEDLASTFRAME` 是调度自己的记账：调度之外没有人读（积木块、运算、播放器和两个宿主都搜过），所以 `GetFlags` 不保证给出它们；对照用的解释器把它们记在同一个字里，新引擎不产生。
+- **一个节点的记录（`own/record.hpp` 的 `RecordFlags`）只有决定谁执行的那几位**：活着、等消息、下一帧的三位、不执行，加上 `LAUNCHEDONCE`（`Activate` 要用，见上表）。`RESERVED0`、`EXECUTEDLASTFRAME` 是调度自己的记账：调度之外没有人读（积木块、运算、播放器和两个宿主都搜过），所以 `GetFlags` 不保证给出它们；对照用的解释器把它们记在同一个字里；新引擎不产生 `EXECUTEDLASTFRAME`，`RESERVED0` 在块等在图的栈里时有，循环上限打断一帧之后也会留着。
 - **锁定 `LOCKED`（`0x20000000`）是程序位**：只有绑定原型时写（`InitFctPtrFromPrototype`，`CKBehavior.cpp:563-571`，沿父图向上传）；存盘时不是积木块的行为在写出的那个字里不带它（`Save`，`:1601-1604`，`m_Flags` 本身不改）；只在编辑和复制时读（`CKBeObject.cpp:706,778`），不影响执行。
 - `PRIORITY`（`0x4`）和 `COMPATIBLECLASSID`（`0x10`）只是文件格式的标记：`Load` 把它们去掉（`:1812-1818`），`Save` 按字段临时加上。它们仍算程序位，因为 `SetFlags` 能设上。
 
