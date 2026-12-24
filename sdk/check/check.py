@@ -6,7 +6,7 @@
 It needs the engine's sources and what its configure step needs (engine/build/build_engine.py of the Studio names it),
 so it is run by hand; what can be checked without them is in sdk/CMakeLists.txt and runs with every RECK2_CK build.
 In DIR it
-  1. exports the engine at the Studio's commit STUDIO with the patches of sdk/patches/order.txt and configures it;
+  1. takes the engine with the patches of sdk/patches/order.txt and configures it (../engine.py);
   2. makes the SDK folder from the CK2 headers of that tree (make_sdk.cmake);
   3. looks for script bits asked of a CKObject's flag word, which has none of them any more;
   4. checks the members (members.py) and compiles every unit that sees CK2 against the SDK folder (compile_check.py).
@@ -17,60 +17,20 @@ against sdk/ck yet, and what only the client with a window has (its managers for
 the picture and video readers, the player itself).
 """
 import argparse
-import io
 import os
 import re
-import shutil
 import subprocess
 import sys
-import tarfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RECK2 = HERE.parents[1]
-STUDIO = "6cca9be137e920a722c161673ba04a3c8ce025c8"  # the Studio commit the patches of hosts/ are for
+sys.path.insert(0, str(HERE.parent))
+import engine  # noqa: E402  (../engine.py)
+
 CK2 = "submodule/Ballanced/Source/CK2"
 SCRIPT_BITS = re.compile(r"ObjectFlags\s*\(.*(CK_OBJECT_(IO|PARAM|BEHAVIORLINK)\w*MASK|CK_BEHAVIORIO_|"
                          r"CKBEHAVIORLINK_|CK_PARAMETER(IN|OUT)_)")
-
-
-def export(studio, out):
-    """The Studio's own engine recipe, with our patches beside its own."""
-    tar = subprocess.run(["git", "-c", "core.autocrlf=false", "-C", str(studio), "archive", STUDIO, "engine", "proto"],
-                         check=True, capture_output=True).stdout
-    with tarfile.open(fileobj=io.BytesIO(tar)) as t:
-        t.extractall(out / "studio", filter="data")
-    for line in (RECK2 / "sdk/patches/order.txt").read_text(encoding="utf-8").splitlines():
-        if line and not line.startswith("#"):
-            shutil.copy2(RECK2 / line, out / "studio/engine/patches/common")
-    for file in (RECK2 / "hosts/unwatched").glob("*.*"):  # 0103 and 0109 compile them
-        shutil.copy2(file, out / "studio/engine/host")
-
-
-def configure(studio, out):
-    """Runs the recipe up to the compile database; of the build only the headers that a build step puts in place."""
-    sys.path.insert(0, str(out / "studio/engine/build"))
-    import build_engine
-    build_engine.BMMO, build_engine.SDL = studio / "third_party/BallanceMMO", studio / "third_party/SDL"
-    run = subprocess.run
-
-    def short(command, *args, **options):
-        if command[0] == "cmd":  # Windows: the steps are in a batch file
-            steps = Path(command[2])
-            steps.write_text(steps.read_text().replace(" -G Ninja", " -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON")
-                             .replace("--target BallanceMMOSimTool", "--target ivp_public_headers"))
-        elif "BallanceMMOSimTool" in command:
-            command = ["ivp_public_headers" if a == "BallanceMMOSimTool" else a for a in command]
-        elif "-S" in command:
-            command = [*command, "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
-        return run(command, *args, **options)
-
-    build_engine.subprocess.run = short
-    sys.argv = ["build_engine.py", "--flavour", "x64soft", "--out", str(out / "engine"), "--jobs", "4"]
-    try:
-        return build_engine.main()
-    finally:
-        build_engine.subprocess.run = run
 
 
 def compiler_environment(steps):
@@ -111,8 +71,9 @@ def main():
     out, src, build = a.out.resolve(), a.out.resolve() / "engine/src", a.out.resolve() / "engine/build"
     if not (build / "compile_commands.json").exists():
         out.mkdir(parents=True, exist_ok=True)
-        export(a.studio.resolve(), out)
-        if configure(a.studio.resolve(), out):
+        engine.export(a.studio.resolve(), out)
+        # Of the build only the headers that a step of it puts in place.
+        if engine.recipe(a.studio.resolve(), out, "ivp_public_headers", ["-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]):
             return 1
     if os.name == "nt":
         compiler_environment(out / "engine/build_steps.bat")
