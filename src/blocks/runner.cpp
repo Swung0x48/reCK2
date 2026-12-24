@@ -131,6 +131,9 @@ int GraphRunner::execute(const Target& block) {
     const auto function = reinterpret_cast<CKBEHAVIORFCT>(const_cast<void*>(block.function));
     if (!b || !function)
         return CKBR_GENERICERROR;
+    // Its table, for the members it calls. The block is asked whether it has one, because its words are needed anyway.
+    if (block.kernel && !Access::link(*b))
+        kernels_->ready(*static_cast<Kernels::Linked*>(block.kernel));
     manager_.m_CurrentBehavior = b;
     ck_.m_BehaviorContext.Behavior = b;
     int result = CKBR_OK;

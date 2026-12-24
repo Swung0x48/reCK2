@@ -28,12 +28,13 @@ struct Scene {
     CKParameterLocal* condition = nullptr;
     Kernels::Linked* linked = nullptr;
 
-    Scene() {
+    explicit Scene(bool has_kernels = true) {
         CKContext* c = nullptr;
         CKCreateContext(&c, nullptr, 0, 0);
         context.reset(c);
         std::vector<reck2::blocks::Kernel> all;
-        reck2_all_kernels(all);
+        if (has_kernels)
+            reck2_all_kernels(all);
         reck2::vm::Vm& vm = reck2::ck::context_of(*c).vm();
         kernels = std::make_unique<Kernels>(vm.module, vm.store.nodes(), all);
         CKBehavior* const script = graph("Script");
@@ -105,6 +106,25 @@ int main() {
         s.context->DestroyObject(s.block);
         RECK2_CHECK(t, s.run() == -1 && s.kernels->stale().empty());
     });
+
+    suite.run("A block without a kernel has a table too: the members of its class go by it, and by the wiring without it",
+              [](reck2::test::Suite& t) {
+                  Scene s(false);
+                  const auto reads = [&s] {
+                      CKBOOL value = -1;
+                      s.block->GetInputParameterValue(0, &value);
+                      return value;
+                  };
+                  RECK2_CHECK(t, !s.kernels->ready(*s.linked) && s.kernels->counts().filled == 1 && reads() == FALSE);
+                  const CKBOOL yes = TRUE;
+                  s.condition->SetValue(&yes);
+                  RECK2_CHECK(t, reads() == TRUE && s.kernels->counts().taken == 0);
+                  s.block->GetInputParameter(0)->SetDirectSource(s.local(FALSE));
+                  RECK2_CHECK(t, s.kernels->counts().taken == 1 && reads() == FALSE);
+                  RECK2_CHECK(t, !s.kernels->ready(*s.linked) && s.kernels->stale().empty() && reads() == FALSE);
+                  s.context->DestroyObject(s.block->GetInputParameter(0)->GetDirectSource());
+                  RECK2_CHECK(t, s.kernels->counts().taken == 2 && reads() == -1);
+              });
 
     return suite.finish();
 }

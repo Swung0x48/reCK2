@@ -42,14 +42,19 @@ public:
 
     struct Linked : Link {
         ::CKBehavior* block = nullptr;           // null: gone
-        view::BlockFunction kernel = nullptr;  // null: to be filled, or the block has none
+        view::BlockFunction kernel = nullptr;  // null: to be filled, or the block runs by its function
         bool to_fill = true;
     };
 
     // The block's table, at one address for as long as the block is there.
     Linked& link(::CKBehavior* block);
-    // Whether the block has a kernel as it is wired now; its table is filled then.
-    bool ready(Linked& linked) { return linked.kernel || (linked.to_fill && fill(linked)); }
+    // Fills the block's table, which its class goes by from then on (CKBehavior). Whether it has a kernel as it is wired
+    // now.
+    bool ready(Linked& linked) {
+        if (linked.to_fill)
+            fill(linked);
+        return linked.kernel != nullptr;
+    }
     // An Execute of the block by its kernel; false: it has none, and nothing was done.
     bool run(Linked& linked, lean::KernelResult& result) {
         if (!ready(linked))
@@ -61,7 +66,7 @@ public:
     static void leave_open(::CKBehavior* block, std::uint64_t opened);
 
     struct Counts {
-        std::uint64_t filled = 0;  // tables, with a kernel or found to have none
+        std::uint64_t filled = 0;  // tables, of blocks with a kernel or without
         std::uint64_t taken = 0;   // tables taken away again
     };
     const Counts& counts() const { return counts_; }
@@ -74,7 +79,9 @@ public:
     void moved(std::span<const program::Ref> entries) override;
 
 private:
-    bool fill(Linked& linked);
+    // The kernel the block can run by as it is wired now; null: none.
+    const Kernel* kernel_for(::CKBehavior* block) const;
+    void fill(Linked& linked);
     void take(Linked& linked);
     void take_users(program::Ref entry);
     void forget(Linked& linked);

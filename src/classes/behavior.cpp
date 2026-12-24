@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "access.hpp"
+#include "reck2/own/block_link.hpp"
 #include "reck2/own/record.hpp"
 
 namespace pg = reck2::program;
@@ -152,6 +153,12 @@ CKERROR put_id(CKParameter* p, CKObject* obj) {
 }  // namespace
 
 CKBeObject* CKBehavior::GetTarget() {
+    if (link_ && link_->target.data && link_->target.size == sizeof(CK_ID)) {
+        CK_ID id;
+        std::memcpy(&id, link_->target.data, sizeof id);
+        CKObject* const found = m_Context->GetObject(id);
+        return CKIsChildClassOf(found, link_->target_class) ? static_cast<CKBeObject*>(found) : nullptr;
+    }
     if (!node_->target)
         return GetOwner();
     CKParameterIn* const target = GetTargetParameter();
@@ -286,18 +293,50 @@ int CKBehavior::GetSubBehaviorLinkCount() { return static_cast<int>(node_->links
 int CKBehavior::GetParameterOperationCount() { return static_cast<int>(node_->operations.size()); }
 
 // ---- the values of the parameters
+//
+// A block that runs on compiled code has a table of where they are (own/block_link.hpp), which is asked first. What it
+// leaves out goes by the program, as everything of a behavior without one does.
+
+namespace {
+
+using Operand = CKBlockLink::Operand;
+
+// CKParameter::GetValue and SetValue on a value that keeps its size.
+bool read(const Operand* o, void* buf) {
+    if (!o || !buf)
+        return false;
+    CKBlockLink::copy(buf, o->data, o->size);
+    return true;
+}
+bool write(const Operand* o, const void* buf, int size) {
+    if (!o || !buf || (size > 0 && static_cast<std::uint32_t>(size) != o->size))
+        return false;
+    CKBlockLink::copy(o->data, buf, o->size);
+    return true;
+}
+bool read_id(const Operand* o, CK_ID& id) {
+    return o && o->size == sizeof id && read(o, &id);
+}
+
+}  // namespace
 
 CKERROR CKBehavior::GetInputParameterValue(int pos, void* buf) {
+    if (read(link_ ? link_->input_at(pos) : nullptr, buf))
+        return CK_OK;
     CKParameterIn* const in = listed<CKParameterIn>(*engine_, node_->input_params, pos);
     return in ? in->GetValue(buf) : CKERR_INVALIDPARAMETER;
 }
 
 void* CKBehavior::GetInputParameterReadDataPtr(int pos) {
+    if (const Operand* const o = link_ ? link_->input_at(pos) : nullptr)
+        return o->data;
     CKParameterIn* const in = listed<CKParameterIn>(*engine_, node_->input_params, pos);
     return in ? in->GetReadDataPtr() : nullptr;
 }
 
 CKObject* CKBehavior::GetInputParameterObject(int pos) {
+    if (CK_ID id; read_id(link_ ? link_->input_at(pos) : nullptr, id))
+        return m_Context->GetObject(id);
     CKParameterIn* const in = listed<CKParameterIn>(*engine_, node_->input_params, pos);
     return in ? m_Context->GetObject(id_in(in->GetRealSource())) : nullptr;
 }
@@ -313,16 +352,24 @@ void CKBehavior::EnableInputParameter(int pos, CKBOOL enable) {
 }
 
 CKERROR CKBehavior::GetOutputParameterValue(int pos, void* buf) {
+    if (read(link_ ? link_->output_at(pos) : nullptr, buf))
+        return CK_OK;
     CKParameterOut* const p = listed<CKParameterOut>(*engine_, node_->output_params, pos);
     return p ? p->GetValue(buf) : CKERR_INVALIDPARAMETER;
 }
 
 CKERROR CKBehavior::SetOutputParameterValue(int pos, const void* buf, int size) {
+    if (const Operand* const o = link_ ? link_->output_at(pos) : nullptr; write(o, buf, size)) {
+        link_->send(*o);
+        return CK_OK;
+    }
     CKParameterOut* const p = listed<CKParameterOut>(*engine_, node_->output_params, pos);
     return p ? p->SetValue(buf, size) : CKERR_INVALIDPARAMETER;
 }
 
 void* CKBehavior::GetOutputParameterWriteDataPtr(int pos) {
+    if (const Operand* const o = link_ ? link_->output_at(pos) : nullptr)
+        return o->data;
     CKParameterOut* const p = listed<CKParameterOut>(*engine_, node_->output_params, pos);
     return p ? p->GetWriteDataPtr() : nullptr;
 }
@@ -347,26 +394,36 @@ void CKBehavior::EnableOutputParameter(int pos, CKBOOL enable) {
 }
 
 CKERROR CKBehavior::GetLocalParameterValue(int pos, void* buf) {
+    if (read(link_ ? link_->local_at(pos) : nullptr, buf))
+        return CK_OK;
     CKParameterLocal* const p = listed<CKParameterLocal>(*engine_, node_->local_params, pos);
     return p ? p->GetValue(buf) : CKERR_INVALIDPARAMETER;
 }
 
 CKERROR CKBehavior::SetLocalParameterValue(int pos, const void* buf, int size) {
+    if (write(link_ ? link_->local_at(pos) : nullptr, buf, size))
+        return CK_OK;
     CKParameterLocal* const p = listed<CKParameterLocal>(*engine_, node_->local_params, pos);
     return p ? p->SetValue(buf, size) : CKERR_INVALIDPARAMETER;
 }
 
 void* CKBehavior::GetLocalParameterWriteDataPtr(int pos) {
+    if (const Operand* const o = link_ ? link_->local_at(pos) : nullptr)
+        return o->data;
     CKParameterLocal* const p = listed<CKParameterLocal>(*engine_, node_->local_params, pos);
     return p ? p->GetWriteDataPtr() : nullptr;
 }
 
 void* CKBehavior::GetLocalParameterReadDataPtr(int pos) {
+    if (const Operand* const o = link_ ? link_->local_at(pos) : nullptr)
+        return o->data;
     CKParameterLocal* const p = listed<CKParameterLocal>(*engine_, node_->local_params, pos);
     return p ? p->GetReadDataPtr() : nullptr;
 }
 
 CKObject* CKBehavior::GetLocalParameterObject(int pos) {
+    if (CK_ID id; read_id(link_ ? link_->local_at(pos) : nullptr, id))
+        return m_Context->GetObject(id);
     CKParameterLocal* const p = listed<CKParameterLocal>(*engine_, node_->local_params, pos);
     return p ? m_Context->GetObject(id_in(p)) : nullptr;
 }
