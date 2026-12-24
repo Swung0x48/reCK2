@@ -1,5 +1,5 @@
 // The public part follows include/CKBehaviorIO.h of doyaGu's CK2 (https://github.com/doyaGu/CK2, Apache License
-// 2.0), at Swung0x48/CK2 18ad761; this file stays under that licence. Changed by reCK2: comments shortened, private
+// 2.0), at Swung0x48/CK2 50fb908; this file stays under that licence. Changed by reCK2: comments shortened, private
 // part and inline bodies its own; whether the port is active is in the record of its behavior, the rest in the
 // program module.
 #ifndef CKBEHAVIORIO_H
@@ -27,6 +27,10 @@ public:
     CKBOOL IsActive() { return static_cast<CKBOOL>(*state_); }
     CKBehavior *GetOwner();
     void SetOwner(CKBehavior *b);
+    // The links that start here, in the order they are followed.
+    DLL_EXPORT int GetLinkCount();
+    DLL_EXPORT CKBehaviorLink *GetLink(int pos);
+    DLL_EXPORT CKERROR MoveLink(int src, int dst);
 
     CKBehaviorIO(CKContext *Context, CKSTRING name = NULL);
     virtual ~CKBehaviorIO();
@@ -36,6 +40,7 @@ public:
     virtual CKERROR Load(CKStateChunk *chunk, CKFile *file);
 
     virtual void PreDelete();
+    virtual void CheckPreDeletion();
 
     virtual int GetMemoryOccupation();
 

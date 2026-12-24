@@ -1,6 +1,6 @@
 // CKBehaviorManager and CKDebugContext: what they do when objects come and go and a context is played, paused, saved and
 // loaded. They follow src/CKBehaviorManager.cpp and src/CKDebugContext.cpp of doyaGu's CK2
-// (https://github.com/doyaGu/CK2, Apache License 2.0), at Swung0x48/CK2 18ad761; this file stays under that licence.
+// (https://github.com/doyaGu/CK2, Apache License 2.0), at Swung0x48/CK2 50fb908; this file stays under that licence.
 
 #include "CKAll.h"
 

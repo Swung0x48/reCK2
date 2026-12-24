@@ -1,5 +1,5 @@
 // The object services of CKBehavior. They follow src/CKBehavior.cpp of doyaGu's CK2 (https://github.com/doyaGu/CK2,
-// Apache License 2.0), at Swung0x48/CK2 18ad761; this file stays under that licence. Changed by reCK2: what they read and
+// Apache License 2.0), at Swung0x48/CK2 50fb908; this file stays under that licence. Changed by reCK2: what they read and
 // write is the program module and the records of the scripts' state.
 
 #include <cstring>
@@ -145,12 +145,6 @@ void load_old_program(CKBehavior& b, Engine& engine, CKStateChunk& chunk) {
 
 // ---- what follows a load
 
-// The name the prototype gives, shared with it.
-void take_name(CKObject& o, const char* name) {
-    if (name && (!o.GetName() || std::strcmp(o.GetName(), name) != 0))
-        o.SetName(const_cast<CKSTRING>(name), TRUE);
-}
-
 // From a root down: what the objects of a behavior are named, whose they are, and the order of its children.
 void settle(Engine& engine, CKBehavior& b) {
     pg::Module& m = engine.scripts.module;
@@ -164,7 +158,7 @@ void settle(Engine& engine, CKBehavior& b) {
         if (!o)
             return;
         o->SetOwner(&b);
-        take_name(*o, name);
+        reck2::own::share_name(*o, name);
     };
     if (CKParameterIn* const target = b.GetTargetParameter())
         target->SetOwner(&b);

@@ -1,6 +1,6 @@
 // CKBehaviorIO and CKBehaviorLink.
 
-#include "access.hpp"
+#include "services.hpp"
 
 namespace pg = reck2::program;
 namespace of = reck2::program::object_flags;
@@ -42,6 +42,28 @@ CKBehavior* CKBehaviorIO::GetOwner() {
 
 void CKBehaviorIO::SetOwner(CKBehavior* b) {
     pg::set_io_owner(engine_->scripts.module, id_, Access::id(b));
+}
+
+int CKBehaviorIO::GetLinkCount() {
+    return static_cast<int>(node_->links.size());
+}
+
+CKBehaviorLink* CKBehaviorIO::GetLink(int pos) {
+    const auto i = static_cast<std::size_t>(pos);
+    return i < node_->links.size() ? object<CKBehaviorLink>(*engine_, node_->links[i]) : nullptr;
+}
+
+CKERROR CKBehaviorIO::MoveLink(int src, int dst) {
+    return pg::move_io_link(engine_->scripts.module, id_, static_cast<std::size_t>(src), static_cast<std::size_t>(dst))
+               ? CK_OK
+               : CKERR_INVALIDPARAMETER;
+}
+
+void CKBehaviorIO::CheckPreDeletion() {
+    if (!node_->owner || reck2::own::stays(*engine_, node_->owner))
+        return;
+    engine_->scripts.module.touch(node_->owner);
+    engine_->scripts.module.io_mut(id_)->owner = {};
 }
 
 // A block's own outputs are looked at after its call; one that somebody else switches, compiled code has to hear of.
@@ -118,12 +140,26 @@ void CKBehaviorLink::ResetActivationDelay() {
     state_->left = node_->initial_delay;
 }
 
+// One taken out of its graph while it is counted down keeps its countdown, and nobody counts it.
+CKBOOL CKBehaviorLink::IsActivationPending() {
+    return state_->waiting && !engine_->scripts.nodes.alone(id_) ? TRUE : FALSE;
+}
+
 void CKBehaviorLink::SetInitialActivationDelay(int delay) {
     pg::set_link_delay(engine_->scripts.module, id_, delay);
 }
 
 int CKBehaviorLink::GetInitialActivationDelay() {
     return node_->initial_delay;
+}
+
+void CKBehaviorLink::CheckPreDeletion() {
+    pg::Module& m = engine_->scripts.module;
+    for (pg::IoId pg::Link::* const end : {&pg::Link::start, &pg::Link::end})
+        if (node_->*end && !reck2::own::stays(*engine_, node_->*end)) {
+            pg::touch_entry(m, id_);
+            m.link_mut(id_)->*end = {};
+        }
 }
 
 CKDWORD CKBehaviorLink::GetFlags() {

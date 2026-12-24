@@ -1,6 +1,6 @@
 // The object services of CKParameter, CKParameterOut and CKParameterLocal. They follow src/CKParameter.cpp,
 // src/CKParameterOut.cpp and src/CKParameterLocal.cpp of doyaGu's CK2 (https://github.com/doyaGu/CK2, Apache License
-// 2.0), at Swung0x48/CK2 18ad761; this file stays under that licence. Changed by reCK2: what they read and write is the
+// 2.0), at Swung0x48/CK2 50fb908; this file stays under that licence. Changed by reCK2: what they read and write is the
 // program module and the values of the scripts' state.
 
 #include <cstring>

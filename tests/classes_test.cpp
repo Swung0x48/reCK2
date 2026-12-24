@@ -237,6 +237,65 @@ int main() {
         RECK2_CHECK(t, edited(c.get()) == 1 && sum->GetInParameter1()->GetOwner() == sum);
     });
 
+    suite.run("A parameter of an operation keeps the name its author gave it", [](reck2::test::Suite& t) {
+        const ContextPtr c = open();
+        const CKGUID some(0x33cc6b49, 0x3589282b);
+        auto* sum = static_cast<CKParameterOperation*>(c->CreateObject(CKCID_PARAMETEROPERATION));
+        sum->Reconstruct(nullptr, some, CKPGUID_INT, CKPGUID_INT, CKPGUID_INT);
+        RECK2_CHECK(t, std::strcmp(sum->GetInParameter1()->GetName(), "Pin 0") == 0);
+        sum->GetInParameter1()->SetName("Speed");
+        sum->Update();
+        RECK2_CHECK(t, std::strcmp(sum->GetInParameter1()->GetName(), "Speed") == 0);
+    });
+
+    suite.run("The order of children and of a port's links, a pending link, and what a deletion takes from the others",
+              [](reck2::test::Suite& t) {
+                  const ContextPtr c = open();
+                  CKBehavior* script = graph(c.get(), "Script");
+                  CKBehavior* child[4];
+                  for (CKBehavior*& b : child) {
+                      b = graph(c.get(), "Child");
+                      script->AddSubBehavior(b);
+                  }
+                  child[3]->SetPriority(-1);
+                  for (int i = 0; i < 4; ++i)  // a sort puts equal ones in an order of its own
+                      child[i] = script->GetSubBehavior(i);
+                  CKBehaviorIO* const out = child[0]->CreateOutput("Out");
+                  CKBehaviorLink* link[3];
+                  for (CKBehaviorLink*& l : link) {
+                      l = static_cast<CKBehaviorLink*>(c->CreateObject(CKCID_BEHAVIORLINK));
+                      l->SetInBehaviorIO(out);
+                      l->SetOutBehaviorIO(child[1]->CreateInput("In"));
+                      script->AddSubBehaviorLink(l);
+                  }
+                  edited(c.get());
+                  RECK2_CHECK(t, script->MoveSubBehavior(0, 3) != CK_OK && script->MoveSubBehavior(-1, 0) != CK_OK);
+                  RECK2_CHECK(t, out->MoveLink(0, 3) != CK_OK && !out->GetLink(3) && edited(c.get()) == 0);
+                  RECK2_CHECK(t, script->MoveSubBehavior(0, 2) == CK_OK && script->GetSubBehavior(0) == child[1] &&
+                                     script->GetSubBehavior(1) == child[2] && script->GetSubBehavior(2) == child[0]);
+                  RECK2_CHECK(t, edited(c.get()) == 1);
+                  RECK2_CHECK(t, out->MoveLink(2, 0) == CK_OK && out->GetLinkCount() == 3 && edited(c.get()) == 1);
+                  RECK2_CHECK(t, out->GetLink(0) == link[2] && out->GetLink(1) == link[0] && out->GetLink(2) == link[1]);
+
+                  RECK2_CHECK(t, !link[0]->IsActivationPending());
+                  reck2::own::Access::countdown(*link[0]).waiting = 1;
+                  RECK2_CHECK(t, link[0]->IsActivationPending());
+                  script->RemoveSubBehaviorLink(link[0]);
+                  RECK2_CHECK(t, !link[0]->IsActivationPending());
+
+                  // The link is in no graph now, the port in no list: the deletion itself tells them.
+                  child[0]->RemoveOutput(0);
+                  child[0]->ModifyObjectFlags(CK_OBJECT_TOBEDELETED, 0);
+                  out->CheckPreDeletion();
+                  RECK2_CHECK(t, !out->GetOwner());
+                  out->ModifyObjectFlags(CK_OBJECT_TOBEDELETED, 0);
+                  link[0]->CheckPreDeletion();
+                  RECK2_CHECK(t, !link[0]->GetInBehaviorIO() && link[0]->GetOutBehaviorIO());
+
+                  child[1]->SetParent(child[2]);
+                  RECK2_CHECK(t, child[1]->GetParent() == child[2] && child[2]->GetSubBehaviorCount() == 0);
+              });
+
     suite.run("A frame: requests come with the next one, a skipped script keeps its object, one without scripts leaves",
               [](reck2::test::Suite& t) {
                   Frames f;
@@ -267,6 +326,14 @@ int main() {
                   f.engine().runner = nullptr;  // told, and no script runs
                   RECK2_CHECK(t, f.frame().empty() && b->Execute(20.0f) == CKBR_OK);
               });
+
+    suite.run("As many requests to come as to go: an object that was not there comes", [](reck2::test::Suite& t) {
+        Frames f;
+        f.give(900, {f.script("a")});
+        f.manager().AddObjectNextFrame(f.object(900));
+        f.manager().RemoveObjectNextFrame(f.object(900));
+        RECK2_CHECK(t, f.frame() == Log({"|", "a"}) && f.manager().GetObjectsCount() == 1);
+    });
 
     suite.run("The stand-in world runs scripts: a function that does not ask for more ends, and its object leaves",
               [](reck2::test::Suite& t) {

@@ -100,9 +100,10 @@ public:
     // An input parameter has no value; its state is the bits of its flag word.
     std::uint32_t* bits(program::ParamInId id) const { return at<std::uint32_t>(id, program::Kind::ParamIn); }
 
-    // Whether no list has the port.
-    bool alone(program::IoId id) const {
-        const Port* const p = find(id);
+    // Whether no list has the port or the link.
+    template <typename T>
+    bool alone(T id) const {
+        const auto* const p = find(id);
         return p && p->alone;
     }
 

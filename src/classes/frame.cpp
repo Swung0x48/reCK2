@@ -2,7 +2,7 @@
 // a script to the engine's runner (own/runner.hpp).
 //
 // The rules follow src/CKBehaviorManager.cpp and CKBeObject::ExecuteBehaviors of doyaGu's CK2
-// (https://github.com/doyaGu/CK2, Apache License 2.0), at Swung0x48/CK2 18ad761; this file stays under that licence.
+// (https://github.com/doyaGu/CK2, Apache License 2.0), at Swung0x48/CK2 50fb908; this file stays under that licence.
 // Changed by reCK2: the manager runs an object's scripts itself, compiling has its own place before the first script,
 // and a clock is read only for a host that wants the times.
 
@@ -154,7 +154,7 @@ void CKBehaviorManager::ManageObjectsActivity() {
         if (*it < 0) {
             object->ResetExecutionTime();
             m_BeObjects.Remove(object);
-        } else if (*it > 0 && m_BeObjects.AddIfNotHere(object)) {
+        } else if (m_BeObjects.AddIfNotHere(object)) {  // as many requests to come as to go: it comes
             came = true;
         }
     }

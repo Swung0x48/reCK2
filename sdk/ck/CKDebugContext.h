@@ -1,5 +1,5 @@
 // The public part follows include/CKDebugContext.h of doyaGu's CK2 (https://github.com/doyaGu/CK2, Apache License
-// 2.0), at Swung0x48/CK2 18ad761; this file stays under that licence. Changed by reCK2: this comment; the functions
+// 2.0), at Swung0x48/CK2 50fb908; this file stays under that licence. Changed by reCK2: this comment; the functions
 // have bodies of reCK2's.
 #ifndef CKDEBUGCONTEXT_H
 #define CKDEBUGCONTEXT_H

@@ -2,6 +2,8 @@
 
 // The private parts of the classes of sdk/ck, for the files of this folder and whoever runs scripts.
 
+#include <cstring>
+
 #include "CKAll.h"
 #include "reck2/own/engine.hpp"
 #include "reck2/program/edit.hpp"
@@ -33,6 +35,12 @@ void CK_ParameterCopier_SetValue(CKParameter* dest, CKParameter* src);
 void CK_ParameterCopier_Nope(CKParameter* dest, CKParameter* src);
 
 namespace reck2::own {
+
+// After a load a port or a parameter with the name `given` shares that text; the name an author gave it stays.
+inline void share_name(CKObject& o, const char* given) {
+    if (given && o.GetName() && std::strcmp(o.GetName(), given) == 0)
+        o.SetName(const_cast<CKSTRING>(given), TRUE);
+}
 
 // Whether a type fixes the size of its values, and they are neither an address nor own memory (own/value.hpp).
 // CK_ParameterCopier_SetValue is what a type gets that is registered without a copy function, a key for one.

@@ -49,6 +49,16 @@ T take_at(std::vector<T>& v, std::size_t pos) {
     return x;
 }
 
+// The item at `from` goes to `to`; those between shift.
+template <typename T>
+void move_item(std::vector<T>& v, std::size_t from, std::size_t to) {
+    const auto at = [&](std::size_t i) { return v.begin() + static_cast<std::ptrdiff_t>(i); };
+    if (from < to)
+        std::rotate(at(from), at(from + 1), at(to + 1));
+    else
+        std::rotate(at(to), at(from), at(from + 1));
+}
+
 // CKBehavior::BehaviorPrioritySort: higher priority first, computed as CK
 // computes it (beh2 - beh1 in 32-bit int, which wraps in CK's build); a missing
 // behaviour compares equal.
@@ -310,11 +320,21 @@ bool add_sub_behavior(Module& m, BehaviorId graph, BehaviorId child) {
         return false;
 
     Batch batch(m);
-    m.touch(child);
     // The child is not taken out of an old parent's list (CK does not either).
-    m.behavior_mut(child)->parent = graph;
+    set_parent(m, child, graph);
     set_owner_impl(m, child, owner, 0);
     list_sub_behavior(m, graph, child);
+    return true;
+}
+
+bool set_parent(Module& m, BehaviorId id, BehaviorId parent) {
+    Behavior* b = m.behavior_mut(id);
+    if (b == nullptr)
+        return false;
+    Batch batch(m);
+    m.touch(id);
+    b->parent = parent;
+    m.touch(id);
     return true;
 }
 
@@ -615,6 +635,18 @@ bool set_owner(Module& m, BehaviorId id, std::uint32_t object) {
     return set_owner_impl(m, id, object, 0);
 }
 
+bool move_sub_behavior(Module& m, BehaviorId graph, std::size_t from, std::size_t to) {
+    Behavior* g = m.behavior_mut(graph);
+    if (!is_graph(g) || std::max(from, to) >= g->children.size())
+        return false;
+    // The children are sorted, so the priorities between two equal ones are equal too.
+    if (priority_sort(m, g->children[from], g->children[to]) != 0)
+        return false;
+    move_item(g->children, from, to);
+    m.touch(graph);
+    return true;
+}
+
 bool set_child_order(Module& m, BehaviorId graph, std::span<const BehaviorId> order) {
     Behavior* g = m.behavior_mut(graph);
     if (!is_graph(g) || !std::is_permutation(order.begin(), order.end(), g->children.begin(), g->children.end()))
@@ -729,6 +761,15 @@ bool set_io_owner(Module& m, IoId id, BehaviorId owner) {
     m.touch(io->owner);
     io->owner = owner;
     m.touch(owner);
+    return true;
+}
+
+bool move_io_link(Module& m, IoId id, std::size_t from, std::size_t to) {
+    Io* io = m.io_mut(id);
+    if (io == nullptr || std::max(from, to) >= io->links.size())
+        return false;
+    move_item(io->links, from, to);
+    m.touch(io->owner);
     return true;
 }
 
