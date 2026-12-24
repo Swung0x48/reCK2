@@ -78,15 +78,15 @@
 - 不定参数过不了表。`OutputToConsoleEx` 在模块里排好字（CK 的缓冲就是 256 个字符），再调用 `OutputToConsole`。
 - x87 的几个私有成员（`add_general` 等）在引擎一边由同名的公开函数代替，结果相同。
 - C 运行库是共用的，所以一边分配、另一边释放没有问题（TT Extra 的 `Smallballlist` 就是这样）。条件是引擎自己也用动态的那一种：MSVC 的 `/MD`，Debug 配置是 `/MDd`，模块跟着构建的配置走。引擎用静态的（`/MT`）时，`engine_table.cpp` 编译不过，并说出原因。
-- 数学函数是系统的 C 库的，不经过表，同一个系统上模块和引擎用的是同一份，结果相同；Windows 的和 glibc 的对有些输入给出不同的位（实测，下面三个函数都有）。用执行器时也是这样，和模块无关。要在所有输入上跨系统逐位相同，引擎和模块得一起换成同一份数学库（推断）。
+- 数学函数是系统的 C 库的，不经过表，同一个系统上模块和引擎用的是同一份，结果相同；Windows 的和 glibc 的对有些输入给出不同的位（实测，`powf`、`sinf`、`cosf` 都有）。用执行器时也是这样，和模块无关。要在所有输入上跨系统逐位相同，引擎和模块得一起换成同一份数学库（推断）。
 
-**就地代码调用的数学函数。** 查法：14 种块的源码在 Linux 引擎构建里的目标文件，它们没有定义的符号和 libm 导出的名字求交集（`nm`，GCC 16.2，`-O2`）；模块自己的（MSVC 的目标文件，GCC 和 Clang 的 `.so`）没有多出别的。
+**就地代码调用的数学函数。** 查法：14 种块的源码在引擎构建里的目标文件，看它们没有定义的符号里哪些是数学库的（GCC 16.2 用 `nm` 对 libm 导出的名字，MSVC 19.51 用 `dumpbin`）；三个编译器做出的真脚本的模块，外部名字里也只有这些。
 
 | 块 | 调用 | 说明 |
 |---|---|---|
 | TT Scaleable Proximity | `powf` | 开方写成 `powf(x, 0.5f)`；两个系统可以差 |
-| TT Extra | `sinf`、`cosf` | GCC 并成一次 `sincosf`；两个系统可以差 |
-| Get Nearest In Group | `sqrtf` | 只为负数（要设 `errno`）留着这次调用，平方根本身是一条指令；IEEE 规定了每一位，处处相同 |
+| TT Extra | `sinf`、`cosf`，MSVC 还有 `sqrtf` | GCC 把前两个并成一次 `sincosf`；前两个两个系统可以差 |
+| Get Nearest In Group | `sqrtf` | 平方根的每一位由 IEEE 规定，处处相同 |
 | 其余 11 种 | 没有 | |
 
 运算表里的两个函数（`CKFloatSubtractFloatFloat`、`CKFloatGetY3dentity`）也没有。引擎的运算文件里别的函数还用到 `acosf`、`asinf`、`atan2f`、`tanf`、`sinf`、`cosf`、`sqrtf`：给运算表加行时要看它用不用这些。x87 的超越函数不在这里，它们经过表，用的是引擎自己的软件实现。
@@ -111,7 +111,7 @@
 
 **工具** `reck2_aot`（`tools/aot`）：启动无头的引擎，装载游戏的文件，把一个脚本印出来、用给定的编译器编译、写进上面的目录，清单最后写，再像引擎那样装一次。形状由 `blocks::sites_of` 从 reCK2 自己的类读出。从印到装这几步是 `tools/aot/make.cpp`，不管脚本从哪里来：`main.cpp` 给它游戏的脚本，`site_test` 给它自己搭的一个小脚本。CI 没有游戏的文件，也不构建整个引擎，三个带 `RECK2_CK` 的任务跑的就是后一个。
 
-在 Linux 上，GCC 和 Clang 各构建了一次引擎和 `reck2_aot`，两边再各用两种编译器编模块：Gameplay_Energy、Gameplay_Ingame、Gameplay_Events 和 P_Extra_Point_MF 都印得出、编得过、装得上（实测；真脚本的模块还没有执行过）。
+在 Linux 上，GCC 和 Clang 各构建了一次引擎和 `reck2_aot`，两边再各用两种编译器编模块：Gameplay_Energy、Gameplay_Ingame、Gameplay_Events 和 P_Extra_Point_MF 都印得出、编得过、装得上；Windows 上用 MSVC，除 Gameplay_Events 没有试，也是（实测；真脚本的模块还没有执行过）。
 
 **块源码在模块里不可以做的事。** 现有 14 种有就地代码的块，没有一种需要改源码。真正碰到其中一条的在最后一栏，都已经由表、`module.hpp` 或 `prepare` 接住；其余的不碰。
 
