@@ -12,20 +12,32 @@ python sdk/engine.py --studio STUDIO --out OUT --target BallanceMMOSimTool
 
 播放器自己的代码里，除了快照那两个文件，没有一处伸进脚本的类。事件的读取和当前球的读取本来就走公开的成员。
 
-| 旧的（`hosts/tas-studio`） | 做什么 | 现在 |
-|---|---|---|
-| `0001` | 脚本计时 | 留下，`CKScriptProfile` 在 `sdk/patches/0101`；多一种 `runs`，见下 |
-| `0002`、`0007`、`0010`、`0013` | 没人看时换进去的空块 | 留下，合成最后的样子；快照记下构建名的那一处去掉 |
-| `0003` | `--activity-log` | 留下，只用 `CKBehaviorManager` 的公开成员；快照的对象名去掉 |
-| `0004` | 快照写脚本时告诉监听者 | 去掉：没有快照文件，也没有监听者 |
-| `0005` | 凸包目录 | 留下，不碰脚本 |
-| `0008` | 数通知 | 去掉：没有通知 |
-| `0009` | `--script-image` | 去掉：落地 2 的快照直接拷脚本自己的内存 |
-| `0011` 构建 | 按固定提交取 reCK2 | 换成 `engine.py` 和 `sdk/engine.cmake`；`/INCREMENTAL:NO` 留下 |
-| `0011` 播放器 | 核函数的链接、`--kernels`、`--kernels-check` | 换成对 reCK2 的调用；要等布局给出链接，现在没有这几个选项 |
-| `0012` | `--lean`、驱动、监听者、`--lean-check` | 去掉：只有一种执行方式 |
+伸进脚本类的（`文件#n` 是那份补丁里这个文件的第几处改动）：
 
-**快照。** `sdk/patches/0122` 不编译 `studio_snapshot.*` 和 `studio_ck_state.*`，并定义 `BTS_NO_SNAPSHOTS`。批处理里凡是要快照的选项（`--ss-` 开头的），播放器说一句 `--snapshots: this build keeps no snapshots`，以状态 2 结束。和界面连着时，开头的消息说明没有快照，快照设置不理会并说一声，恢复的请求被拒绝。落地 2 把那个文件拆开：世界的一半照旧，脚本的一半换成块的拷贝；那时去掉 `0122`。
+| 旧的（`hosts/tas-studio`） | 伸进去读写什么 | 现在 |
+|---|---|---|
+| `0003` `studio_host.cpp#4`、`#6` | 每个 tick 谁的脚本在跑：`GetObjectsCount`、`GetObject`、`GetScript`、`IsActive` | 照旧，全是公开的成员 |
+| `0003` `studio_snapshot.cpp#1`、`#2` | 对象的路径：`GetParent`、`GetOwner`、`GetInBehaviorIO` | 随快照去掉 |
+| `0004` `studio_ck_state.cpp#1`–`#7` | 直接读写 `m_ObjectFlags`、`m_Flags`、端口数组、`m_InitialActivationDelay` | 随快照去掉；落地 2 拷脚本自己的块 |
+| `0004` `studio_snapshot.cpp#1`–`#3` | 告诉监听者读过、恢复过（`ScriptRead`、`Restored`） | 去掉：没有监听者 |
+| `0008` 全部 | 监听者，数通知 | 去掉：没有通知 |
+| `0009` `studio_ck_state.*`、`studio_snapshot.*` 全部，`studio_host.cpp#2`–`#5` | `CKScriptImage`：脚本的标志和值从一个连续块存取 | 随快照去掉；落地 2 的块就是它要的 |
+| `0011` `studio_host.cpp#2`–`#10` | `reck2::blocks::Links`：把积木块接上核函数，数和对照 | 换成对 reCK2 的调用，等布局给出链接；`--kernels`、`--kernels-check` 那时才有 |
+| `0012` `studio_host.cpp#1`–`#8`、`#10`–`#14` | `CkDriver`、监听者的列表、`--lean`、`--lean-check` | 去掉：只有一种执行方式 |
+
+不伸进脚本类的：
+
+| 旧的 | 做什么 | 现在 |
+|---|---|---|
+| `0001` 全部，`0012` `studio_host.cpp#9` | 脚本计时、编译的次数和时间 | 留下，`CKScriptProfile` 在 `sdk/patches/0101`；多一种 `runs`，见下 |
+| `0002`、`0007`、`0010`、`0013` | 没人看时换进去的空块 | 留下，合成最后的样子；快照记构建名的 `0002` `studio_host.cpp#3`、`0009` `#4` 去掉 |
+| `0005` 全部 | 凸包目录 | 留下 |
+| `0011` `build_engine.py#1`–`#5`，`0012` `build_engine.py` | 按固定提交取 reCK2 | 换成 `engine.py` 和 `sdk/engine.cmake`，用同一个工作树 |
+| `0011` `build_engine.py#6` | `/INCREMENTAL:NO` | 在 `engine.py` 里 |
+
+其余的改动是选项的读法、帮助和日志，跟着它们的那一项走。
+
+**快照。** `sdk/patches/0122` 不编译 `studio_snapshot.*` 和 `studio_ck_state.*`，并定义 `BTS_NO_SNAPSHOTS`。批处理里要快照的选项（`--snapshots MS` 和 `--ss-` 开头的），播放器说一句 `--snapshots: this build keeps no snapshots`，以状态 2 结束；单独一个 `--ss-cold-frame` 没有意义，和从前一样不理会。和界面连着时，开头的消息说明没有快照，快照设置不理会并说一声，恢复的请求被拒绝。落地 2 把那个文件拆开：世界的一半照旧，脚本的一半换成块的拷贝；那时去掉 `0122`。
 
 ## 每个行为跑了几次
 
