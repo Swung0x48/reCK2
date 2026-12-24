@@ -31,7 +31,7 @@ function(reck2_ck_input var name repository commit)
 endfunction()
 
 reck2_ck_input(RECK2_CK2_DIR reck2_ck2
-    https://github.com/Swung0x48/CK2.git 50fb908a9a0639d2e070c3c019152e87b8e46746)
+    https://github.com/Swung0x48/CK2.git 3a58ad490cd05fd563e7940590264aaf3b9313f7)
 reck2_ck_input(RECK2_VXMATH_DIR reck2_vxmath
     https://github.com/Swung0x48/VxMath.git 3c0fff40b38fe45f726d88d114940476efc3a101)
 reck2_ck_input(RECK2_BUILDINGBLOCKS_DIR reck2_buildingblocks

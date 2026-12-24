@@ -6,7 +6,7 @@
 
 | 目录 | 是什么 | 打在哪 |
 |---|---|---|
-| `ck2/` | 对 CK2（和少数积木块）的补丁，路径从 BallanceMMO 的根目录算起 | BallanceMMO `275831ae`（Ballanced `899db89`、CKBuildingBlocks `15ffead`），CK2 换成 `50fb908`（`tas-studio/0014`），连同 BallanceTASStudio 自己的补丁；其中 `0009` 由这里的同名文件替掉 |
+| `ck2/` | 对 CK2（和少数积木块）的补丁，路径从 BallanceMMO 的根目录算起 | BallanceMMO `275831ae`（Ballanced `899db89`、CKBuildingBlocks `15ffead`），CK2 换成 `3a58ad4`（`tas-studio/0014`），连同 BallanceTASStudio 自己的补丁；其中 `0009` 由这里的同名文件替掉 |
 | `tas-studio/` | 对无头 TAS 播放器的补丁（`engine/host`） | BallanceTASStudio `6cca9be`（v1.12.2） |
 | `image/` | 脚本状态的连续块里认识 CK 的那一半（源文件，和引擎一起编译） | 连同 `src/image/`、`include/reck2/image/` 的两个文件拷进 `engine/host/` |
 | `lean/` | 精简码在 CK 对象上的那一半：读活的图、CK 对象的后端、听通知的驱动 | 不拷也不打：引擎按固定的提交编译整个仓库里的这一份（0108） |
@@ -83,7 +83,7 @@ C++ 接口是一个函数 `unwatched::install(context, tier)`，每个 CKContext
 
 ### 0009、0100、`tas-studio/0014`：换到新的 CK2
 
-CK2 用本仓库自己选的提交：上游 `sdl` 分支的 `5b2283a`，加我们的两个提交（64 位的局部参数、只在量的时候读时钟），在 `Swung0x48/CK2` 的 `reck2/sdl` 分支。BallanceMMO 和 BallanceTASStudio 固定的版本没有动，所以要的改动都在这里：
+CK2 用本仓库自己选的提交：上游 `sdl` 分支的 `5b2283a`，加我们的三个提交（64 位的局部参数、只在量的时候读时钟、对象表满了就翻倍），在 `Swung0x48/CK2` 的 `reck2/sdl` 分支。BallanceMMO 和 BallanceTASStudio 固定的版本没有动，所以要的改动都在这里：
 
 - **`tas-studio/0014`**：`build_engine.py` 导出 CK2 时，用 `third_party/CK2` 里的 `CK2_COMMIT` 代替 Ballanced 记着的那个提交，并把它写进构建编号和源码的戳。`--plain` 不变。快照读写对象表，改成走 `CKObjectManager` 的函数。新的 context 有自己的一串随机数，用时间作种子；播放器像对 C 库的那一串一样给它固定的种子（新播放器在 `own/0001`）。这一串的状态快照里没有存；在新的 CK2 上退回一份快照也没有跑过。
 - **`ck2/0009`**：Studio 自己的 `0009` 在新的 CK2 上重做的一份，文件名相同，拷过去就替掉它。另外多两个函数，`MoveSlot` 和 `ReserveSlots`：对象表在新的 CK2 里是私有的，一格除了对象还有它的寿命号。
