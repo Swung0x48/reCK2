@@ -132,7 +132,8 @@ int main() {
                           RECK2_CHECK(t, s.run(static_cast<int>(std::ranges::count(then, ' '))) == then);
                       }
                       RECK2_CHECK(t, s.runner->driver().counts().batch == compiled);
-                      RECK2_CHECK(t, !kernels || (s.runner->kernels()->counts().filled == filled &&
+                      RECK2_CHECK(t, (s.runner->driver().calls().kernels > 0) == kernels);
+                      RECK2_CHECK(t, !kernels || (filled > 0 && s.runner->kernels()->counts().filled == filled &&
                                                   s.runner->kernels()->stale().empty()));
                   }
               });

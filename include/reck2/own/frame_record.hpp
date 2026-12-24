@@ -15,12 +15,12 @@
 namespace reck2::own {
 
 struct FrameRecord {
-    std::vector<CK_ID> objects;
+    std::vector<CKObjectHandle> objects;  // with their lifetimes: a CK_ID goes to another object after a deletion
     BeObjectTable next_frame;
 };
 
 FrameRecord frame_record(const CKBehaviorManager& manager);
-// Whether the active objects of the record are all there.
+// Whether the active objects of the record are all there, the very same.
 bool fits(const CKBehaviorManager& manager, const FrameRecord& record);
 // False, and nothing changes, when it does not fit.
 bool put_back(CKBehaviorManager& manager, const FrameRecord& record);

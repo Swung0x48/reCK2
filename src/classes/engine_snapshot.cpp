@@ -14,7 +14,8 @@ std::optional<std::string> say(const program::Module& m, const std::optional<Dif
 }
 
 bool same(const FrameRecord& a, const FrameRecord& b) {
-    if (a.objects != b.objects || a.next_frame.Size() != b.next_frame.Size())
+    const auto one = [](const CKObjectHandle& x, const CKObjectHandle& y) { return x.Id == y.Id && x.Lifetime == y.Lifetime; };
+    if (!std::ranges::equal(a.objects, b.objects, one) || a.next_frame.Size() != b.next_frame.Size())
         return false;
     auto j = b.next_frame.Begin();
     for (auto i = a.next_frame.Begin(); i != a.next_frame.End(); ++i, ++j)
@@ -26,11 +27,15 @@ bool same(const FrameRecord& a, const FrameRecord& b) {
 }  // namespace
 
 std::size_t EngineSnapshot::bytes() const {
-    return scripts.bytes() + kept.size() + rows.size() * sizeof(Kept) + frame.objects.size() * sizeof(CK_ID);
+    return scripts.bytes() + kept.size() + rows.size() * sizeof(Kept) + frame.objects.size() * sizeof(frame.objects[0]);
 }
 
 EngineSnapshots::EngineSnapshots(CKContext& context, std::span<const AddressRow> rows)
     : ck_(context), engine_(Access::engine(&context)), scripts_(engine_.scripts), rows_(rows) {}
+
+program::ParamId EngineSnapshots::find(CK_ID object) const {
+    return entry_as<program::Kind::Param>(engine_, ck_.GetObject(object));
+}
 
 const AddressRow* EngineSnapshots::row_of(CKParameter& value) const {
     CKObject* const owner = value.GetOwner();
@@ -54,7 +59,7 @@ void EngineSnapshots::take(EngineSnapshot& into) {
         if (CKParameter* const p = value(id))
             if (const AddressRow* const row = row_of(*p)) {
                 row->save(*p, into.kept);
-                into.rows.push_back({p->GetID(), row, static_cast<std::uint32_t>(into.kept.size())});
+                into.rows.push_back({id, p->GetID(), row, static_cast<std::uint32_t>(into.kept.size())});
             }
 }
 
@@ -67,10 +72,8 @@ std::optional<std::string> EngineSnapshots::put_back(const EngineSnapshot& from)
     if (!fits(manager, from.frame))
         return "an active object of the frame record is gone";
     engine_.touched({});
-    const auto find = [this](std::uint32_t object) {
-        return entry_as<program::Kind::Param>(engine_, ck_.GetObject(object));
-    };
-    if (const std::optional<Difference> d = scripts_.put_back(from.scripts, find))
+    if (const std::optional<Difference> d =
+            scripts_.put_back(from.scripts, [this](std::uint32_t object) { return find(object); }))
         return say(engine_.scripts.module, d);
     own::put_back(manager, from.frame);
     return {};
@@ -79,10 +82,11 @@ std::optional<std::string> EngineSnapshots::put_back(const EngineSnapshot& from)
 std::optional<std::string> EngineSnapshots::put_back_addresses(const EngineSnapshot& from) {
     std::uint32_t begin = 0;
     for (const EngineSnapshot::Kept& k : from.rows) {
-        CKObject* const p = ck_.GetObject(k.value);
-        if (!entry_as<program::Kind::Param>(engine_, p) ||
-            !k.row->load(*static_cast<CKParameter*>(p), std::span(from.kept).subspan(begin, k.end - begin)))
-            return "what the parameter " + std::to_string(k.value) + " leads to was not put back";
+        CKParameter* p = value(k.value);
+        if (!p)
+            p = value(find(k.object));
+        if (!p || p->GetGUID() != k.row->type || !k.row->load(*p, std::span(from.kept).subspan(begin, k.end - begin)))
+            return "what the parameter " + std::to_string(k.object) + " leads to was not put back";
         begin = k.end;
     }
     return {};

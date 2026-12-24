@@ -5,7 +5,8 @@
 // world is the host's. Taken and put back between two frames. The order of a restore:
 //
 //   check        nothing is written if the scripts are others or were edited
-//   (the host puts back which objects there are: what died since is there again under its CK_ID, what came is gone)
+//   (the host puts back which objects there are: a value outside the scripts that died since is there again under its
+//   CK_ID, what came is gone; until then a CK_ID can name another object. An active object that died is not replaced)
 //   put_back     for the world's handlers and `load`, which read values
 //   (the parts of the world whose code calls the engine)
 //   put_back_addresses
@@ -38,7 +39,8 @@ struct EngineSnapshot {
     ScriptSnapshot scripts;
     FrameRecord frame;
     struct Kept {
-        CK_ID value;
+        program::ParamId value;
+        CK_ID object;
         const AddressRow* row;
         std::uint32_t end;  // of its bytes in `kept`
     };
@@ -55,7 +57,8 @@ public:
 
     // `into` keeps its memory for the next one.
     void take(EngineSnapshot& into);
-    // These say what is wrong, before they write anything but for a `load` that fails.
+    // These say what is wrong, before they write anything but for a `load` that fails. The second put_back can refuse
+    // too, if the host's code in between edited a script or deleted a value.
     std::optional<std::string> check(const EngineSnapshot& from);
     std::optional<std::string> put_back(const EngineSnapshot& from);
     std::optional<std::string> put_back_addresses(const EngineSnapshot& from);
@@ -67,6 +70,7 @@ public:
 
 private:
     CKParameter* value(program::ParamId id) const { return static_cast<CKParameter*>(engine_.object(id)); }
+    program::ParamId find(CK_ID object) const;  // the value it names now
     const AddressRow* row_of(CKParameter& value) const;
 
     CKContext& ck_;
