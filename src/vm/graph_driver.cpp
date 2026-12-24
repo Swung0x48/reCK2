@@ -22,8 +22,7 @@ const lean::Instance<own::OwnHost>* GraphDriver::instance(program::BehaviorId gr
 }
 
 std::int32_t GraphDriver::execute_graph(state::BehaviorRecord& graph) {
-    own::Node* const node = nodes_.find(graph.id);
-    return node ? driver_.execute(*node) : lean::ResultOk;
+    return driver_.execute(*graph.node);
 }
 
 const void* GraphDriver::state_of(program::Ref entry) const {

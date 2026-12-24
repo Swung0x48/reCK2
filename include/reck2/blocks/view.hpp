@@ -85,6 +85,12 @@ public:
 
 struct CKBehaviorContext;
 using BlockFunction = int (*)(const CKBehaviorContext&);
+// A function over the views as the engine names it: the same words behind other names. By way of the type that compilers
+// take for any function.
+template <class Function, class Viewed>
+Function engine_function(Viewed function) {
+    return reinterpret_cast<Function>(reinterpret_cast<void (*)()>(function));
+}
 
 class CKBehavior final : public ::CKBehavior {
     using Operand = CKBlockLink::Operand;
@@ -280,7 +286,7 @@ public:
     // where the compiler can catch both.
     int Run(BlockFunction function, lean::KernelResult& to) {
         CKBlockLink* const link = begin(to);
-        const auto block = reinterpret_cast<CKBEHAVIORFCT>(function);
+        const auto block = engine_function<CKBEHAVIORFCT>(function);
         int result = CKBR_OK;
 #if defined(_MSC_VER)
         __try {
@@ -337,7 +343,7 @@ public:
     CKParameterLocal* RemoveLocalParameter(int pos) { return static_cast<CKParameterLocal*>(::CKBehavior::RemoveLocalParameter(pos)); }
     // A source may choose its block's function itself.
     void SetFunction(BlockFunction function) {
-        ::CKBehavior::SetFunction(reinterpret_cast<CKBEHAVIORFCT>(function));
+        ::CKBehavior::SetFunction(engine_function<CKBEHAVIORFCT>(function));
     }
 };
 
@@ -379,11 +385,11 @@ static_assert(offsetof(CKBehaviorContext, CallbackArg) == offsetof(::CKBehaviorC
 class CKBehaviorPrototype final : public ::CKBehaviorPrototype {
 public:
     void SetFunction(BlockFunction function) {
-        ::CKBehaviorPrototype::SetFunction(reinterpret_cast<CKBEHAVIORFCT>(function));
+        ::CKBehaviorPrototype::SetFunction(engine_function<CKBEHAVIORFCT>(function));
     }
     using CallbackFunction = CKERROR (*)(const CKBehaviorContext&);
     void SetBehaviorCallbackFct(CallbackFunction function, CKDWORD mask = CKCB_BEHAVIORALL, void* param = nullptr) {
-        ::CKBehaviorPrototype::SetBehaviorCallbackFct(reinterpret_cast<CKBEHAVIORCALLBACKFCT>(function), mask, param);
+        ::CKBehaviorPrototype::SetBehaviorCallbackFct(engine_function<CKBEHAVIORCALLBACKFCT>(function), mask, param);
     }
 };
 inline CKBehaviorPrototype* new_prototype(CKSTRING name) {
@@ -393,7 +399,7 @@ inline CKBehaviorPrototype* new_prototype(CKSTRING name) {
 class CKObjectDeclaration final : public ::CKObjectDeclaration {
 public:
     void SetCreationFunction(CKERROR (*function)(CKBehaviorPrototype**)) {
-        ::CKObjectDeclaration::SetCreationFunction(reinterpret_cast<CKDLL_CREATEPROTOFUNCTION>(function));
+        ::CKObjectDeclaration::SetCreationFunction(engine_function<CKDLL_CREATEPROTOFUNCTION>(function));
     }
 };
 inline CKObjectDeclaration* new_declaration(CKSTRING name) {

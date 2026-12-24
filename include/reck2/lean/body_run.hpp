@@ -39,7 +39,7 @@ bool Executor<Host>::run_body(std::size_t base) {
         Linked& linked = *f->linked;
         const typename Linked::Instr* const code = linked.code.data();
         const typename Linked::Child* const children = linked.children.data();
-        const auto fire = [&linked]([[maybe_unused]] std::uint16_t arc) {
+        const auto fire = [&]([[maybe_unused]] std::uint16_t arc) {
             if constexpr (KeepsMarks<Host>)
                 linked.fired[arc / 64] |= child_bit(arc % 64);
         };

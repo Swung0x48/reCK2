@@ -44,7 +44,7 @@ void ValueArena::remove(std::uint8_t* at, std::size_t bytes) {
     free_.push_back({bytes, {at}});
 }
 
-void ParamValue::Release::operator()(std::uint8_t* at) const {
+void ReleaseValue::operator()(std::uint8_t* at) const {
     if (arena)
         return arena->remove(at, bytes);
     fill_freed(at, bytes);
@@ -59,7 +59,7 @@ void ParamValue::resize(std::int32_t bytes) {
     if (bytes <= 0)
         return;
     const auto n = static_cast<std::size_t>(bytes);
-    data = {arena ? arena->add(n) : new std::uint8_t[n](), Release{arena, n}};
+    data = {arena ? arena->add(n) : new std::uint8_t[n](), ReleaseValue{arena, n}};
 }
 
 }  // namespace reck2::own

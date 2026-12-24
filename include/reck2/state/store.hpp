@@ -107,7 +107,7 @@ enum class Runs : std::uint8_t {
 
 struct BehaviorRecord : BehaviorState {
     program::BehaviorId id;
-    const own::Node* node = nullptr;
+    own::Node* node = nullptr;
     Runs runs = Runs::Nothing;
     std::int32_t priority = 0;
     program::Kernel function;  // of a block; none for a graph flagged USEFUNCTION, which has no block data
@@ -334,8 +334,9 @@ private:
     std::unique_ptr<own::Nodes> own_;  // none: the caller's
     own::Nodes* nodes_;
     std::vector<Slot> slots_;  // by entry number
+    // Of a freed behaviour: an Execute of it in progress still writes its flags.
     own::NodeRecord gone_record_;
-    own::Node gone_{&gone_record_};  // the flags of a freed behaviour: an Execute of it in progress still writes them
+    own::Node gone_{.record = &gone_record_, .id = {}, .stack = {}, .memory = {}, .ports = {}, .links = {}};
     // One pool per kind: the scheduler reads the state of every link of a
     // graph and of its start at every Execute, so they lie side by side.
     program::Pool<BehaviorRecord> behaviors_;

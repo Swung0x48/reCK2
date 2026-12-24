@@ -24,14 +24,10 @@ using namespace reck2::state;
 namespace {
 
 constexpr Guid Float{0x47884c3f, 0x432c2c20};
-constexpr Guid Angle{0x11223344, 0x55667788};
-constexpr Guid Int{0x5a5716fd, 0x44e276d7};
-constexpr Guid Entity{0x5b8a05d5, 0x31ea28d4};
 constexpr Guid Str{0x6e2c6a7e, 0x2a5a1f49};
 constexpr Guid OpGuid{0x1a2b3c4d, 0x00000001};
 constexpr Guid AddGuid{0x5e6f7081, 0x00000003};
 constexpr std::uint32_t Owner = 12;
-constexpr std::uint32_t Owner2 = 13;
 
 using Bytes = std::vector<std::uint8_t>;
 
@@ -83,19 +79,6 @@ struct Example {
         return {{0, 0, 0, 0}};
     }
 };
-
-// Types for the SetType rule: Angle derives from Float; Int is unrelated;
-// Entity is an object type of class CK3dEntity derived from Float, so that
-// only the class decides between the two of them.
-reck2::value::TypeRegistry types() {
-    using reck2::value::CopyKind;
-    reck2::value::TypeRegistry reg;
-    reg.add_type({Float, {}, 4, CopyKind::Dword, {}});
-    reg.add_type({Angle, Float, 4, CopyKind::Dword, {}});
-    reg.add_type({Int, {}, 4, CopyKind::Dword, {}});
-    reg.add_type({Entity, Float, 4, CopyKind::Dword, {}, class_id::Entity3d});
-    return reg;
-}
 
 Bytes u32(std::uint32_t v) {
     return {static_cast<std::uint8_t>(v), static_cast<std::uint8_t>(v >> 8), static_cast<std::uint8_t>(v >> 16),

@@ -43,13 +43,14 @@ private:
     std::vector<Free> free_;  // few sizes
 };
 
+struct ReleaseValue {
+    std::shared_ptr<ValueArena> arena;  // null: an allocation of its own
+    std::size_t bytes = 0;
+    void operator()(std::uint8_t* at) const;
+};
+
 struct ParamValue {
-    struct Release {
-        std::shared_ptr<ValueArena> arena;  // null: an allocation of its own
-        std::size_t bytes = 0;
-        void operator()(std::uint8_t* at) const;
-    };
-    std::unique_ptr<std::uint8_t[], Release> data;  // CKParameter's buffer; none for size 0
+    std::unique_ptr<std::uint8_t[], ReleaseValue> data;  // CKParameter's buffer; none for size 0
     std::int32_t size = 0;
     std::uint32_t bits = 0;             // the state bits of its flag word (program::object_flags::state_mask)
     std::shared_ptr<ValueArena> arena;  // where its bytes go; null: each time an allocation of its own
