@@ -87,7 +87,6 @@ void Executor<Host>::check_rest(const Instance<Host>& in, const Linked& linked, 
 // off, as CheckIOsActivation leaves them.
 template <typename Host>
 bool Executor<Host>::ready(const Instance<Host>& in, Linked& linked, [[maybe_unused]] const Behavior& behavior) {
-    const std::uint32_t triggered = program::link_old_flags::TriggeredThisFrame;
     Rest& rest = linked.rest;
     if (rest.start == Rest::Start::Look) {
         ++generic_.looks;
@@ -101,21 +100,21 @@ bool Executor<Host>::ready(const Instance<Host>& in, Linked& linked, [[maybe_unu
     }
     if constexpr (OwnsState<Host>) {
         rest.input = host_.any_input(behavior);
-        linked.walked.clear();
-        return true;
+    } else {
+        const std::uint32_t triggered = program::link_old_flags::TriggeredThisFrame;
+        if (rest.marks == Rest::Marks::Any) {
+            const std::uint32_t graph = linked.procedure->graph;
+            for (const std::uint32_t l : in.compiled->source.behaviors[graph].links)
+                host_.unmark(*in.records.links[l], triggered);
+        } else if (rest.marks == Rest::Marks::Written) {
+            mark(in, linked, false);
+        }
+        for (const std::uint32_t n : linked.walked)
+            host_.unmark(*in.records.links[linked.body->delays[n].link], triggered);
+        std::fill(linked.fired.begin(), linked.fired.end(), 0);
+        rest.marks = Rest::Marks::Owed;
     }
-    if (rest.marks == Rest::Marks::Any) {
-        const std::uint32_t graph = linked.procedure->graph;
-        for (const std::uint32_t l : in.compiled->source.behaviors[graph].links)
-            host_.unmark(*in.records.links[l], triggered);
-    } else if (rest.marks == Rest::Marks::Written) {
-        mark(in, linked, false);
-    }
-    for (const std::uint32_t n : linked.walked)
-        host_.unmark(*in.records.links[linked.body->delays[n].link], triggered);
     linked.walked.clear();
-    std::fill(linked.fired.begin(), linked.fired.end(), 0);
-    rest.marks = Rest::Marks::Owed;
     return true;
 }
 
