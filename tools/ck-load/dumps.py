@@ -71,7 +71,7 @@ def records(dump):
             now = found.setdefault(line if key == "@callbacks" else key, [])
         now.append(line)
     if "@end" not in found:
-        raise SystemExit(f"{dump} is not whole")
+        raise ValueError(f"{dump} is not whole")
     return found
 
 
@@ -91,6 +91,18 @@ def differences(a, b):
     return rows
 
 
+def report(a, b, show):
+    """What differs between two dumps, as lines; none: nothing."""
+    if a.read_bytes() == b.read_bytes():
+        return []
+    x, y = records(a), records(b)
+    rows = differences(x, y)
+    lines = [f"{len(rows)} of {len(x.keys() | y.keys())} records differ"]
+    for record, field, says, other in rows[:show]:
+        lines += [f"  {record}", f"    first at: {field or 'the record'}", f"      A  {says}", f"      B  {other}"]
+    return lines
+
+
 def compare(a, b, show):
     if a.is_dir():
         names = sorted({p.name for d in (a, b) for p in d.glob("*.txt")})
@@ -102,14 +114,10 @@ def compare(a, b, show):
         if not (one.exists() and two.exists()):
             print(f"{one.name}: only in {(one if one.exists() else two).parent}")
             continue
-        if one.read_bytes() == two.read_bytes():
-            equal += 1
-            continue
-        x, y = records(one), records(two)
-        rows = differences(x, y)
-        print(f"{one.name}: {len(rows)} of {len(x.keys() | y.keys())} records differ")
-        for record, field, says, other in rows[:show]:
-            print(f"  {record}\n    first at: {field or 'the record'}\n      A  {says}\n      B  {other}")
+        lines = report(one, two, show)
+        equal += not lines
+        if lines:
+            print(f"{one.name}: " + "\n".join(lines))
     print(f"{equal} of {len(pairs)} dumps equal")
     return equal != len(pairs)
 
@@ -130,7 +138,10 @@ def main():
     a = p.parse_args()
     if a.command == "make":
         return make(a.tool.resolve(), a.game.resolve(), a.out.resolve(), a.map, a.jobs)
-    return compare(a.a, a.b, a.show)
+    try:
+        return compare(a.a, a.b, a.show)
+    except ValueError as e:
+        return e
 
 
 if __name__ == "__main__":
