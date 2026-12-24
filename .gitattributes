@@ -6,3 +6,4 @@
 # Third-party files stay byte for byte as upstream (their SHA-256 is recorded).
 third_party/bochs-fpu/bochs/** -text
 third_party/libx87/** -text
+tests/data/printed_*.cpp text eol=lf
