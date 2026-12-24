@@ -62,13 +62,17 @@ if(RECK2_CK)
     add_test(NAME world_test_unknown COMMAND world_test unknown)
     set_tests_properties(world_test_unknown PROPERTIES PASS_REGULAR_EXPRESSION "has no world record")
 
-    # The script site_test prints, made into a module with the kit of the engine at hand.
-    add_executable(site_test site_test.cpp)
+    # The script of site_test, made into a module as the tool does it with the kit of the engine at hand.
+    add_executable(site_test site_test.cpp ${PROJECT_SOURCE_DIR}/tools/aot/make.cpp)
     target_link_libraries(site_test PRIVATE reck2_engine_table reck2_ck reck2_ck_warnings)
     get_directory_property(reck2_kit DIRECTORY ${PROJECT_SOURCE_DIR}/src/ck DEFINITION RECK2_MODULE_KIT)
-    set(printed_sites ${CMAKE_CURRENT_BINARY_DIR}/printed_sites)
-    add_custom_command(OUTPUT ${printed_sites}.cpp COMMAND site_test print ${printed_sites}.cpp DEPENDS site_test)
-    reck2_build_module(${printed_sites}.module ${printed_sites}.cpp ${reck2_kit})
-    add_custom_target(printed_sites ALL DEPENDS ${printed_sites}.module)
-    add_test(NAME site_test COMMAND site_test ${printed_sites}.module)
+    target_compile_definitions(site_test PRIVATE RECK2_MODULE_KIT="${reck2_kit}/module_$<CONFIG>.rsp")
+    # In the build and not in the test, because MSVC's compiler wants the environment a build has.
+    set(site_modules ${CMAKE_CURRENT_BINARY_DIR}/site_modules)
+    add_custom_command(OUTPUT ${site_modules}.made
+        COMMAND site_test make ${site_modules} ${CMAKE_CXX_COMPILER}
+        COMMAND ${CMAKE_COMMAND} -E touch ${site_modules}.made
+        DEPENDS site_test ${reck2_kit}/module_$<CONFIG>.rsp VERBATIM)
+    add_custom_target(site_modules ALL DEPENDS ${site_modules}.made)
+    add_test(NAME site_test COMMAND site_test ${site_modules})
 endif()

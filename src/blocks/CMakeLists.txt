@@ -228,7 +228,7 @@ endfunction()
 # OPERATIONS: the engine's file of all operations, HEADERS: the folders of the engine's headers. Makes
 #   headers/<source>      the headers of each source the block table gives a site, below ROOT
 #   operations/<name>.inc
-#   module_<config>.rsp   the compiler's arguments but for the files (reck2_build_module, tools/aot)
+#   module_<config>.rsp   the compiler's arguments but for the files (tools/aot/make.cpp)
 # in the folder RECK2_MODULE_KIT, and the target reck2_engine_table.
 function(reck2_module_kit root operations)
     set(kit ${CMAKE_CURRENT_BINARY_DIR}/module_kit)
@@ -366,17 +366,4 @@ constexpr const char* ModuleOptions = R\"reck2(${fixed} $<JOIN:${definitions}, >
     list(JOIN as_module "\n" as_module)
     file(GENERATE OUTPUT ${kit}/module_$<CONFIG>.rsp CONTENT
 "${as_module}\n-D$<JOIN:${definitions},\n-D>\n$<JOIN:${options},\n>\n-I\"$<JOIN:${folders},\"\n-I\">\"\n")
-endfunction()
-
-# reck2_build_module(BINARY SCRIPT KIT): BINARY is made from the printed file SCRIPT, by the compiler of this build.
-function(reck2_build_module binary script kit)
-    get_filename_component(folder ${binary} DIRECTORY)
-    if(MSVC)
-        set(out /Fe${binary})
-    else()
-        set(out -o ${binary})
-    endif()
-    add_custom_command(OUTPUT ${binary}
-        COMMAND ${CMAKE_CXX_COMPILER} @${kit}/module_$<CONFIG>.rsp ${script} ${out}
-        DEPENDS ${script} ${kit}/module_$<CONFIG>.rsp WORKING_DIRECTORY ${folder} COMMAND_EXPAND_LISTS VERBATIM)
 endfunction()

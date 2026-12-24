@@ -7,27 +7,22 @@
 // those: MSVC's on Windows, GCC or Clang elsewhere. SCRIPT: the script's name. FILE...: the composition (base.cmo), then
 // what the game loads into its level before the script is there, named from ROOT.
 //
-// A folder holds one module of a name: the same script with another key (another level) takes the place of the first.
+// The same script with another key (another level) is a module beside the first.
 
-#include <algorithm>
-#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
-#include <fstream>
 #include <iostream>
 #include <memory>
+#include <stdexcept>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "../../src/classes/access.hpp"
 #include "bmmo_headless_plugin_registry.h"
+#include "make.hpp"
 #include "null_managers.hpp"
-#include "reck2/blocks/engine_table.hpp"
 #include "reck2/blocks/runner.hpp"
-#include "reck2/blocks/sites.hpp"
-#include "reck2/lean/module.hpp"
 
 void reck2_all_kernels(std::vector<reck2::blocks::Kernel>& out);
 
@@ -118,36 +113,12 @@ CKBehavior& script_called(CKContext& context, const std::string& name) {
     fail("no script is called " + name);
 }
 
-std::string identifier(std::string name) {
-    std::ranges::replace_if(name, [](unsigned char c) { return !std::isalnum(c); }, '_');
-    return name;
-}
-
-// The compiler's own words go where this program's do.
-bool compile(const std::string& compiler, const reck2::lean::ModuleFiles& files) {
-    const auto quoted = [](const fs::path& p) { return '"' + p.string() + '"'; };
-    std::string command = std::format("\"{}\" @\"{}\" {} ", compiler, RECK2_MODULE_KIT, quoted(files.source));
-#if defined(_WIN32)
-    const fs::path object = fs::path(files.binary).replace_extension(".obj");
-    command += std::format("/Fe{} /Fo{} /link /NOIMPLIB /NOEXP", quoted(files.binary), quoted(object));
-    command = '"' + command + '"';  // cmd takes the outer quotes off
-#else
-    command += "-o " + quoted(files.binary);
-#endif
-    const bool done = std::system(command.c_str()) == 0;
-#if defined(_WIN32)
-    fs::remove(object);
-#endif
-    return done;
-}
-
 }  // namespace
 
 int main(int argc, char** argv) {
     if (argc < 7)
         fail("usage: reck2_aot ROOT OUT HOST COMPILER SCRIPT FILE...");
     const fs::path root = fs::canonical(argv[1]);
-    const fs::path out = fs::absolute(argv[2]);
     const std::string host = argv[3], compiler = argv[4], name = argv[5];
 
     CKContext& context = start(root);
@@ -164,26 +135,13 @@ int main(int argc, char** argv) {
     if (!instance)
         fail(name + " has no code");
     const reck2::blocks::Sites sites = reck2::blocks::sites_of(*instance, engine);
-    const reck2::lean::ModuleNeed need{reck2::blocks::engine_name(), reck2::blocks::module_options(), host, identifier(name),
-                                       key_of(*instance->compiled, sites.placement)};
-    const std::string text = print_cpp(need.script, *instance->compiled, sites.placement);
-    if (text.empty())
-        fail(name + " has a graph that cannot be printed");
-
-    // The manifest last: a module without one is not looked at.
-    const reck2::lean::ModuleFiles files = module_files(out, need);
-    fs::create_directories(files.source.parent_path());
-    fs::remove(files.manifest);
-    std::ofstream(files.source, std::ios::binary) << text;
-    if (!compile(compiler, files))
-        fail("the compiler refused " + files.source.string());
-    std::ofstream(files.manifest, std::ios::binary) << manifest(need);
-
-    const reck2::blocks::EngineTable table = reck2::blocks::engine_table();
-    const reck2::lean::LoadedModule loaded = load_module(out, need, &table);
-    if (!loaded.module)
-        fail(loaded.refused.empty() ? "no module was written" : loaded.refused);
-    std::cout << std::format("{}: {} behaviours, {} of them sites, {} bytes\n", files.binary.string(), instance->compiled->source.behaviors.size(),
-                             sites.placement.sites.size(), fs::file_size(files.binary));
+    try {
+        const reck2::lean::ModuleFiles files =
+            reck2::aot::make_module(argv[2], reck2::aot::need_of(*instance, sites, host, name), *instance, sites, compiler);
+        std::cout << std::format("{}: {} behaviours, {} of them sites, {} bytes\n", files.binary.string(),
+                                 instance->compiled->source.behaviors.size(), sites.placement.sites.size(), fs::file_size(files.binary));
+    } catch (const std::runtime_error& e) {
+        fail(e.what());
+    }
     end(0);
 }
