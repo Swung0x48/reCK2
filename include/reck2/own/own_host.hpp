@@ -26,16 +26,21 @@ public:
         Node* node = nullptr;
         void* object = nullptr;
         const void* function = nullptr;
+        void* kernel = nullptr;  // for run_kernel
     };
     virtual Target target(Node& block) = 0;
     // An Execute of the block, after which its ACTIVE says whether it runs on.
     virtual void call(const Target& block) = 0;
     // What Host::run_kernel gives (executor.hpp).
     virtual bool run_kernel(const Target& block, lean::KernelResult& result) = 0;
-    // An Execute of a graph begins and ends; false: too many are nested, it does nothing.
-    virtual bool enter() = 0;
+    // An Execute of a graph out of the one around it begins and ends; false: too many are nested, it does nothing.
+    virtual bool enter(const Node& graph) = 0;
     virtual void leave() = 0;
     virtual std::int32_t limit() const = 0;
+    // `graph` breaks off, it went round more often than limit().
+    virtual void looped(const Node& /*graph*/) {}
+    // Code for a graph was made, which took that long; whoever times scripts does not count it as theirs.
+    virtual void made(std::chrono::nanoseconds) {}
     // The name of a function no prototype gives (program::Kernel::host); null: it has none.
     virtual const char* function_name(std::uint32_t number) const = 0;
 
@@ -107,7 +112,13 @@ public:
         return l.down->waiting ? program::link_old_flags::InDelayedList : 0;
     }
     static std::int16_t countdown(const Link& l) { return l.down->left; }
-    static void pass_delayed(Link& l) { l.down->left = 0; }
+    // Not one that counts down already, by whatever somebody wrote into it: that goes the way of a longer delay.
+    static bool pass_delayed(Link& l) {
+        if (l.down->left > 1 || l.down->waiting)
+            return false;
+        l.down->left = 0;
+        return true;
+    }
     void queue_link(const Behavior& graph, Link& l) const;
     void walk_delayed(Behavior& graph) const;
     static bool any_delayed(const Behavior& graph);
@@ -131,12 +142,12 @@ public:
     void call(const Block& b, const Behavior&) { calls_.call(b); }
     bool run_kernel(const Block& b, lean::KernelResult& result) { return calls_.run_kernel(b, result); }
     void dropped(const Behavior&) { calls_.leave(); }
-    bool enter(const Behavior& graph) { return graph.id && calls_.enter(); }
+    bool enter(const Behavior& graph) { return graph.id && calls_.enter(graph); }
     struct Timing {};
     static Timing timing() { return {}; }
     void leave(const Behavior&, const Behavior&, Timing) { calls_.leave(); }
     std::int32_t limit() const { return calls_.limit(); }
-    static void loop_limit_hit(const Behavior&) {}
+    void loop_limit_hit(const Behavior& graph) { calls_.looped(graph); }
 
     static Id id(const Behavior& b) { return b.id; }
     Behavior* find(Id id) const { return nodes_.find(id); }
@@ -144,7 +155,7 @@ public:
     static bool lives(const Behavior& b) { return static_cast<bool>(b.id); }
     std::size_t root(const Behavior& b) const { return m_.root_of(b.id).index; }
     static void look_anew() {}
-    static void made(std::chrono::nanoseconds) {}
+    void made(std::chrono::nanoseconds time) { calls_.made(time); }
     struct Watch {  // the driver hears of every record
         Watch(lean::Driver<OwnHost>&, lean::Instance<OwnHost>&) {}
     };

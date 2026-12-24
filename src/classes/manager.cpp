@@ -72,3 +72,14 @@ int CKBehaviorManager::AddObjectNextFrame(CKBeObject* beo) {
 int CKBehaviorManager::RemoveObjectNextFrame(CKBeObject* beo) {
     return count(m_BeObjectNextFrame, beo, -1);
 }
+
+// Around everything a file brings (CKFile::LoadFileData), also when it cannot be read.
+CKERROR CKBehaviorManager::PreLoad() {
+    engine_->file.emplace(engine_->scripts.nodes);
+    return CK_OK;
+}
+
+CKERROR CKBehaviorManager::PostLoad() {
+    engine_->file.reset();
+    return CK_OK;
+}

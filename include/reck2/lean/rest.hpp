@@ -30,8 +30,8 @@ bool Executor<Host>::input_on(const Instance<Host>& in, const Body& body) const 
 
 // Reads where a graph stands, passing over child `but`. False when no body
 // starts from there: something is left on the stack or on a child's output, the
-// delayed list holds a link no arc of the body fires, or a link with a delay of
-// 1 has another countdown than 0 or 1.
+// delayed list holds a link no arc of the body fires, or, of a host that is told
+// of every writer, a link with a delay of 1 has another countdown than 0 or 1.
 template <typename Host>
 bool Executor<Host>::look(const Instance<Host>& in, const Linked& linked, Rest& rest, std::uint32_t but) {
     namespace bf = program::behavior_flags;
@@ -56,17 +56,21 @@ bool Executor<Host>::look(const Instance<Host>& in, const Linked& linked, Rest& 
     Behavior& graph = *at.behaviors[linked.procedure->graph];
     bool known = true;
     host_.each_delayed(graph, [&](const Link* l) { known &= delay_number(in, body, l) != None; });
-    const auto usual = [&](const Body::Delay& d) {
-        if (source.links[d.link].delay != 1)
-            return true;
-        Link& l = *at.links[d.link];
-        const std::int32_t countdown = host_.countdown(l);
-        bool listed = false;
-        host_.each_delayed(graph, [&](const Link* x) { listed |= x == &l; });
-        return countdown >= 0 && countdown <= 1 &&
-               listed == ((host_.marks(l) & program::link_old_flags::InDelayedList) != 0);
-    };
-    return known && host_.empty(graph) && std::all_of(body.delays.begin(), body.delays.end(), usual);
+    if (!known || !host_.empty(graph))
+        return false;
+    if constexpr (!OwnsState<Host>)  // else the tail goes by what the countdown says
+        for (const Body::Delay& d : body.delays) {
+            if (source.links[d.link].delay != 1)
+                continue;
+            Link& l = *at.links[d.link];
+            const std::int32_t countdown = host_.countdown(l);
+            bool listed = false;
+            host_.each_delayed(graph, [&](const Link* x) { listed |= x == &l; });
+            if (countdown < 0 || countdown > 1 ||
+                listed != ((host_.marks(l) & program::link_old_flags::InDelayedList) != 0))
+                return false;
+        }
+    return true;
 }
 
 // Of the check mode.
@@ -153,11 +157,12 @@ void Executor<Host>::generic_ends(Instance<Host>& in, Linked& linked) {
 }
 
 template <typename Host>
-void Executor<Host>::settle(const Instance<Host>& in, Linked& linked) {
-    if (!KeepsMarks<Host> || linked.rest.marks != Rest::Marks::Owed)
-        return;
-    mark(in, linked, true);
-    linked.rest.marks = Rest::Marks::Written;
+void Executor<Host>::settle([[maybe_unused]] const Instance<Host>& in, [[maybe_unused]] Linked& linked) {
+    if constexpr (KeepsMarks<Host>)
+        if (linked.rest.marks == Rest::Marks::Owed) {
+            mark(in, linked, true);
+            linked.rest.marks = Rest::Marks::Written;
+        }
 }
 
 template <typename Host>

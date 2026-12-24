@@ -53,7 +53,7 @@ public:
     Target target(own::Node& block) override;
     void call(const Target& block) override;
     bool run_kernel(const Target&, lean::KernelResult&) override { return false; }  // a recorded call opens the ports
-    bool enter() override { return interp_.nest(); }
+    bool enter(const own::Node&) override { return interp_.nest(); }
     void leave() override { interp_.leave(); }
     std::int32_t limit() const override { return interp_.max_iterations(); }
     const char* function_name(std::uint32_t number) const override { return interp_.kernels().host_name(number); }

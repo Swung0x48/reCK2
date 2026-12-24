@@ -14,6 +14,7 @@
 // All objects of a context are gone before its behaviour manager is.
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -31,6 +32,9 @@ struct Engine final : Follower {
     Engine& operator=(const Engine&) = delete;
 
     Scripts scripts;
+
+    // While a file is loaded: the values of its parameters lie together.
+    std::optional<Nodes::FileValues> file;
 
     // Who runs the scripts (runner.hpp); its owner installs it here, before the first frame. nullptr: nobody.
     ScriptRunner* runner = nullptr;

@@ -266,11 +266,13 @@ void Executor<Host>::tail(Frame<Host>& f) {
     };
     for (std::size_t n = f.late; n < late_.size(); ++n) {
         const Body::Delay& d = delays[late_[n]];
-        host_.pass_delayed(*at.links[d.link]);
-        open(d);
+        if (host_.pass_delayed(*at.links[d.link]))
+            open(d);
+        else
+            host_.queue_link(*f.graph, *at.links[d.link]);
     }
     late_.resize(f.late);
-    // A body starts only where no other link waits (look()).
+    // A body starts only where no other link waits (look()). The countdowns have one home, the links' own words.
     const auto any_delayed = [&] { return !delays.empty() && host_.any_delayed(*f.graph); };
     if (any_delayed()) {
         host_.each_delayed(*f.graph, [&](const Link* l) {

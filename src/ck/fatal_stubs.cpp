@@ -313,5 +313,6 @@ CKObject* XObjectArray::GetObject(CKContext*, unsigned int) const { fatal_stub("
 // What the script classes ask of the world beyond that
 CKStateChunk::~CKStateChunk() = default;  // nothing here makes one
 CK_SCENEOBJECT_FLAGS CKScene::GetObjectFlags(CKSceneObject*) { fatal_stub("CKScene::GetObjectFlags"); }
+CKSceneObjectDesc* CKScene::GetSceneObjectDesc(CKSceneObject*) { fatal_stub("CKScene::GetSceneObjectDesc"); }
 CKBOOL CKSceneObject::IsInScene(CKScene*) { fatal_stub("CKSceneObject::IsInScene"); }
 void CKBeObject::SortScripts() { fatal_stub("CKBeObject::SortScripts"); }

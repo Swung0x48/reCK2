@@ -70,7 +70,7 @@ void GraphDriver::freed(program::Ref entry) {
 
 own::BlockCalls::Target GraphDriver::target(own::Node& block) {
     state::BehaviorRecord* const record = interp_.store().behavior(block.id);
-    return {&block, record, record ? interp_.function_of(*record) : nullptr};
+    return {&block, record, record ? interp_.function_of(*record) : nullptr, nullptr};
 }
 
 void GraphDriver::call(const Target& block) {

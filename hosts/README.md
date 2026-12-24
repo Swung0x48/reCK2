@@ -2,7 +2,7 @@
 
 把 reCK2 装进现成的 CK2、以及用它的宿主，所需要的改动。计划见 [`docs/impl/script-goal.md`](../docs/impl/script-goal.md)。这里只有补丁和小工具；引擎的源码、游戏文件和参考 TAS 都不在仓库里。
 
-> **这个目录是今天的播放器，也是以后的对照。** 新的做法里脚本一侧的类是 reCK2 自己的，不再是给 CK2 的类打补丁（[`HANDOFF.md`](../HANDOFF.md) 开头）。那样的播放器用的补丁和次序在 [`sdk/patches/order.txt`](../sdk/patches/order.txt)：一半就是这里的，另一半是这里的补丁去掉脚本类以后剩下的。[`sdk/engine.py`](../sdk/engine.py) 按它构建无画面引擎和播放器：现在能编、能链接；帧循环有了，跑脚本的驱动还没有装上，不能跑；新播放器的补丁在 [`own/`](own)，逐条的去处和它的门槛见 [`own-player-gate.md`](../docs/impl/own-player-gate.md)；没查到的部分写在 [`check.py`](../sdk/check/check.py) 开头。
+> **这个目录是今天的播放器，也是以后的对照。** 新的做法里脚本一侧的类是 reCK2 自己的，不再是给 CK2 的类打补丁（[`HANDOFF.md`](../HANDOFF.md) 开头）。那样的播放器用的补丁和次序在 [`sdk/patches/order.txt`](../sdk/patches/order.txt)：一半就是这里的，另一半是这里的补丁去掉脚本类以后剩下的。[`sdk/engine.py`](../sdk/engine.py) 按它构建无画面引擎和播放器：它现在能玩，和这里的播放器结果相同；它的补丁在 [`own/`](own)，逐条的去处和它的门槛见 [`own-player-gate.md`](../docs/impl/own-player-gate.md)；没查到的部分写在 [`check.py`](../sdk/check/check.py) 开头。
 
 | 目录 | 是什么 | 打在哪 |
 |---|---|---|

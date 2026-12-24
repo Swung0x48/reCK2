@@ -45,7 +45,7 @@
 | `delay L N`、`initial L N`、`prio B N` | 剩余延迟、初始延迟、优先级 |
 | `swap B`、`unswap B`、`nofunction B` | 换执行函数 |
 | `limit N` | 改上限 |
-| `restore B on`、`restore B off` | 宿主恢复到一个 B 活跃（不活跃）的状态：先说 `Restored`，再直接写 B 的 ACTIVE 位。没有人听的 CK2（原版也是）里只有写 |
+| `restore B on`、`restore B off` | 宿主恢复到一个 B 活跃（不活跃）的状态：先说 `Restored`，再直接写 B 的 ACTIVE 位。没有人听的 CK2（原版也是）里只有写；reCK2 的类用 `ModifyFlags`，它们只有这一个入口 |
 | `reuse` | 把刚释放的行为和端口那样大的内存占满，读已经销毁的对象就会露馅 |
 
 ## 2. 结果怎么读
@@ -82,7 +82,9 @@ ctest --test-dir <目录>
 
 这一项测试只跑两边相同的例子。
 
-给的 CK2 打了 [`hosts/ck2/0108`、`0114` 和 `0118`](../../hosts/README.md) 时加 `-DRECK2_LEAN=ON`，多两项 `ck_graphs_lean`、`ck_graphs_kernels`：同样的例子全部跑精简码，带检查模式，期望结果是同一份；后一项另给块挂上核函数。`ck_graphs 表 [例子] [--pair] [--lean] [--kernels] [--check] [--leave]` 可以单独跑；`--pair` 让两个 context 同时活着，每个例子和下一个一帧一帧轮流跑，结果和单独跑的一样；`--leave` 只能和 `--check` 一起用，图体里每碰到三个可以离开的地方就离开一次，改走通用精简码；`--kernels` 让每个块借用 Streaming Event 的那一行，它的核函数就是这个程序自己的块按视图再编一遍，由真的 `blocks::Links` 挂上、摘下，和 `--lean` 一起开时图体按核函数调用它们（会执行别人或复位自己的块除外，视图里没有这两件事）。整张表这样跑，如果没有一次核函数调用，或者没有一次碰到链接不在，就算失败。标准错误里报精简码和 CK2 的解释器各执行了几张图。
+给的 CK2 打了 [`hosts/ck2/0108`、`0114` 和 `0118`](../../hosts/README.md) 时加 `-DRECK2_LEAN=ON`，多两项 `ck_graphs_lean`、`ck_graphs_kernels`：同样的例子全部跑精简码，带检查模式，期望结果是同一份（只在今天的播放器固定的那个提交上编得过：它要的 `blocks/links.hpp` 后来去掉了）；后一项另给块挂上核函数。`ck_graphs 表 [例子] [--pair] [--lean] [--kernels] [--check] [--leave]` 可以单独跑；`--pair` 让两个 context 同时活着，每个例子和下一个一帧一帧轮流跑，结果和单独跑的一样；`--leave` 只能和 `--check` 一起用，图体里每碰到三个可以离开的地方就离开一次，改走通用精简码；`--kernels` 让每个块借用 Streaming Event 的那一行，它的核函数就是这个程序自己的块按视图再编一遍，由真的 `blocks::Links` 挂上、摘下，和 `--lean` 一起开时图体按核函数调用它们（会执行别人或复位自己的块除外，视图里没有这两件事）。整张表这样跑，如果没有一次核函数调用，或者没有一次碰到链接不在，就算失败。标准错误里报精简码和 CK2 的解释器各执行了几张图。
+
+**在 reCK2 自己的类上跑**：`python sdk/engine.py --studio STUDIO --out OUT --target ck_graphs`（`tools/ck-graphs/own.cmake`）。同一份源码，图由 `blocks::GraphRunner` 执行，不用 `--lean`。80 个例子八种走法都和原版相同，比的时候去掉两个记号：`flags` 里的 `e` 和 `links` 里的 `t`，那是调度器自己的簿记，reCK2 的类不留。§4 的 4 个例子里有 3 个和原版不同，那是重建的 CK2 也不同的地方；没有逐行和重建的 CK2 比。
 
 ## 4. 原版和重建的 CK2 不同的地方
 

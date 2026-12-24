@@ -1,6 +1,7 @@
 # Joins reCK2 to the headless engine's own build: engine.py gives it to the configure step as
-# CMAKE_PROJECT_BallanceMMO_INCLUDE. It puts reCK2's script classes in the place of the engine's own (RECK2_OWN_CLASSES)
-# and adds the tools that run in an engine. The engine's sources are not touched for it.
+# CMAKE_PROJECT_BallanceMMO_INCLUDE. It puts reCK2's script classes in the place of the engine's own (RECK2_OWN_CLASSES),
+# with who runs scripts and the block kernels for the player, and adds the tools that run in an engine. The engine's
+# sources are not touched for it.
 
 include(${CMAKE_CURRENT_LIST_DIR}/make_sdk.cmake)
 set(RECK2_ROOT ${CMAKE_CURRENT_LIST_DIR}/..)
@@ -40,8 +41,15 @@ function(reck2_own_script_classes)
 endfunction()
 
 function(reck2_join_engine)
+    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD_REQUIRED ON)
     if(RECK2_OWN_CLASSES)
         reck2_own_script_classes()
+        include(${RECK2_ROOT}/src/blocks/CMakeLists.txt)
+        reck2_add_block_kernels(${CMAKE_SOURCE_DIR}/submodule/Ballanced/Source/BuildingBlocks
+            ${RECK2_ROOT}/src/blocks/sources.txt IN_TABLE)
+        target_link_libraries(BallanceMMOSimTool PRIVATE reck2_block_kernels)
+        include(${RECK2_ROOT}/tools/ck-graphs/own.cmake)
     endif()
     include(${RECK2_ROOT}/tools/ck-load/CMakeLists.txt)
 endfunction()
