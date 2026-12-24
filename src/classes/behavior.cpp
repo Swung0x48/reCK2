@@ -414,8 +414,8 @@ void CKBehavior::Reset() {
         }
     for (int i = 0; i < GetSubBehaviorCount(); ++i)
         if (CKBehavior* const child = GetSubBehavior(i)) {
-            child->state_->flags &= ~bf::Active;
             child->Reset();
+            child->state_->flags &= ~bf::Active;
         }
     std::fill_n(state_->inputs(), state_->shape.inputs + state_->shape.outputs, 0u);
     state_->flags &= ~(bf::WaitsForMessage | bf::ResetNextFrame | bf::DeactivateNextFrame | bf::ActivateNextFrame);

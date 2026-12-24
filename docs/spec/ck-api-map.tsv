@@ -441,7 +441,7 @@ CKBehaviorLink	Register		other	class registry: default copy options
 CKBehaviorLink	CreateInstance	CKContext *Context	other	class registry: a new object of the class, with its entry in the program module
 CKBehaviorLink	m_ClassID	(field)	other	class registry: the class number
 CKBehaviorManager	Execute	float delta	exec	the frame: next-frame objects, the activation pass, then every active object's scripts
-CKBehaviorManager	ExecuteDebugStart	float delta	exec	the frame up to the activation pass, for the step debugger
+CKBehaviorManager	ExecuteDebugStart	float delta	exec	a frame in single steps, for an editor; not built: refused
 CKBehaviorManager	ManageObjectsActivity		write	applies the next-frame table to the active objects
 CKBehaviorManager	GetObjectsCount		read	active objects
 CKBehaviorManager	GetObject	int pos	read	an active object, by its place

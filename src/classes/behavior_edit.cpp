@@ -207,7 +207,10 @@ void reck2::own::set_owner_object(Engine& engine, pg::BehaviorId b, CK_ID owner,
         m.declare_object(owner, {static_cast<std::uint32_t>(cid),
                                  guid(types->ParameterTypeToGuid(types->ClassIDToType(cid)))});
     }
-    m.behavior_mut(b)->owner_object = owner;
+    pg::Behavior& node = *m.behavior_mut(b);
+    if (node.owner_object == owner)
+        return;
+    node.owner_object = owner;
     m.touch(b);
 }
 

@@ -141,8 +141,4 @@ CKERROR CKBehaviorManager::SequenceDeleted(CK_ID*, int) NO_BODY_YET("CKBehaviorM
 CKERROR CKBehaviorManager::SequenceToBeDeleted(CK_ID*, int) NO_BODY_YET("CKBehaviorManager::SequenceToBeDeleted")
 void CKBehaviorManager::ArrayReshaped(CKDataArray*) NO_BODY_YET("CKBehaviorManager::ArrayReshaped")
 
-void CKDebugContext::Init(XObjectPointerArray&, float) NO_BODY_YET("CKDebugContext::Init")
-void CKDebugContext::StepInto(CKBehavior*) NO_BODY_YET("CKDebugContext::StepInto")
-void CKDebugContext::StepBehavior() NO_BODY_YET("CKDebugContext::StepBehavior")
-CKBOOL CKDebugContext::DebugStep() NO_BODY_YET("CKDebugContext::DebugStep")
 void CKDebugContext::Clear() NO_BODY_YET("CKDebugContext::Clear")

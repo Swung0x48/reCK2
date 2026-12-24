@@ -2,6 +2,7 @@
 #pragma once
 
 #include <map>
+#include <memory>
 #include <ostream>
 #include <string>
 #include <vector>
@@ -25,8 +26,9 @@ void dump_next_numbers(CKContext& context, std::ostream& out);
 // answer per set of script classes: links_ck2.cpp for the other implementation's.
 std::vector<CKBehaviorLink*> links_of(CKBehaviorIO& port);
 
-// What runs a script that is a function: the other implementation does it itself (links_ck2.cpp).
-void run_functions(CKContext& context);
+// What runs a script that is a function, while the caller holds it: the other implementation does it itself
+// (links_ck2.cpp).
+std::shared_ptr<void> run_functions(CKContext& context);
 
 // Frames over objects made for them (frames.cpp).
 void run_frames(CKContext& context, std::ostream& out);

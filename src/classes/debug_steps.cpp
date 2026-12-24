@@ -1,6 +1,6 @@
-// CKDebugContext: the members that run a frame in single steps. They are not built: each says so through its context and
-// does nothing. Only CKContext::ProcessDebugStart and ProcessDebugStep lead here, for an editor or a host that prints a
-// frame step by step; a game never calls them. They can be built when somebody wants them.
+// The members that run a frame in single steps. They are not built: each says so through its context and does nothing,
+// and the first one refuses the frame. Only CKContext::ProcessDebugStart and ProcessDebugStep lead here, for an editor
+// or a host that prints a frame step by step; a game never calls them. They can be built when somebody wants them.
 
 #include "CKAll.h"
 
@@ -11,6 +11,11 @@ void not_built(CKContext* context, const char* member) {
 }
 
 }  // namespace
+
+CKERROR CKBehaviorManager::ExecuteDebugStart(float) {
+    not_built(m_Context, "CKBehaviorManager::ExecuteDebugStart");
+    return CKERR_INVALIDOPERATION;
+}
 
 void CKDebugContext::Init(XObjectPointerArray&, float) {
     not_built(m_Context, "CKDebugContext::Init");

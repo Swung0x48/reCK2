@@ -11,21 +11,22 @@ namespace {
 
 using What = std::function<void()>;
 
-// A block's function has no room for a pointer of ours.
+// What the scripts share; each has it as its application data.
 struct Frames {
-    std::ostream* out = nullptr;
+    std::ostream& out;
     int frame = 0;
     std::map<std::pair<int, std::string>, What> during;  // what a script does in a frame
     CKAnimation* animation = nullptr;
-} g_frames;
+};
 
 int script(const CKBehaviorContext& c) {
+    const Frames& frames = *static_cast<Frames*>(c.Behavior->GetAppData());
     const std::string name = c.Behavior->GetName();
-    *g_frames.out << "  " << name << ": delta " << c.DeltaTime << ", in the current scene "
+    frames.out << "  " << name << ": delta " << c.DeltaTime << ", in the current scene "
                   << (c.CurrentScene && c.CurrentScene == c.Context->GetCurrentScene()) << ", current "
                   << (c.Context->GetBehaviorManager()->m_CurrentBehavior == c.Behavior) << ", deletion waits "
-                  << c.Context->m_DeferDestroyObjects << ", animation at " << g_frames.animation->GetFrame() << '\n';
-    if (const auto what = g_frames.during.find({g_frames.frame, name}); what != g_frames.during.end()) what->second();
+                  << c.Context->m_DeferDestroyObjects << ", animation at " << frames.animation->GetFrame() << '\n';
+    if (const auto what = frames.during.find({frames.frame, name}); what != frames.during.end()) what->second();
     return name == "once" ? CKBR_OK : CKBR_ACTIVATENEXTFRAME;
 }
 
@@ -34,7 +35,8 @@ char* writable(const char* s) { return const_cast<char*>(s); }
 }  // namespace
 
 void run_frames(CKContext& k, std::ostream& out) {
-    run_functions(k);
+    const std::shared_ptr<void> runner = run_functions(k);
+    Frames frames{out};
     CKBehaviorManager& manager = *k.GetBehaviorManager();
     auto* level = static_cast<CKLevel*>(k.CreateObject(CKCID_LEVEL, writable("level")));
     CKScene& scene = *static_cast<CKScene*>(k.CreateObject(CKCID_SCENE, writable("scene")));
@@ -53,6 +55,7 @@ void run_frames(CKContext& k, std::ostream& out) {
         b->SetType(CKBEHAVIORTYPE_SCRIPT);
         b->UseFunction();
         b->SetFunction(script);
+        b->SetAppData(&frames);
         scripts.push_back(b);
         return b;
     };
@@ -76,7 +79,7 @@ void run_frames(CKContext& k, std::ostream& out) {
     character->AddAnimation(walk);
     character->SetActiveAnimation(walk);
     character->SetAutomaticProcess(TRUE);
-    g_frames = {&out, 0, {}, walk};
+    frames.animation = walk;
 
     // Before a frame, by the host.
     const std::map<int, What> before = {
@@ -92,7 +95,7 @@ void run_frames(CKContext& k, std::ostream& out) {
         }},
         {8, [&] { scene.DeActivate(actor); scene.Activate(low1, FALSE); scene.DeActivate(low1); }},
     };
-    g_frames.during = {
+    frames.during = {
         {{2, "high 1"}, [&] { scene.Activate(late, FALSE); scene.Activate(late1, FALSE); scene.DeActivate(low2); }},
         {{2, "low 1"}, [&] { low->AddScript(comes); comes->Activate(TRUE, FALSE); }},
         {{3, "high 1"}, [&] { low1->Activate(FALSE, FALSE); comes->Activate(FALSE, TRUE); }},
@@ -101,9 +104,9 @@ void run_frames(CKContext& k, std::ostream& out) {
         {{7, "high 1"}, [&] { k.DestroyObject(late); }},
     };
 
-    for (g_frames.frame = 1; g_frames.frame <= 10; ++g_frames.frame) {
-        if (const auto asked = before.find(g_frames.frame); asked != before.end()) asked->second();
-        out << "@frame " << g_frames.frame << "\n  next:";
+    for (frames.frame = 1; frames.frame <= 10; ++frames.frame) {
+        if (const auto asked = before.find(frames.frame); asked != before.end()) asked->second();
+        out << "@frame " << frames.frame << "\n  next:";
         for (BeObjectTableIt it = manager.m_BeObjectNextFrame.Begin(); it != manager.m_BeObjectNextFrame.End(); ++it)
             out << ' ' << text(k.GetObject(it.GetKey())->GetName()) << ' ' << *it;
         out << '\n';
@@ -119,6 +122,8 @@ void run_frames(CKContext& k, std::ostream& out) {
         out << "\n  after: current " << (manager.m_CurrentBehavior != nullptr) << ", deletion waits "
             << k.m_DeferDestroyObjects << '\n';
     }
+    manager.PreProcess();  // the other implementation marks what ran until here
+    for (CKBehavior* b : scripts) b->SetAppData(nullptr);
 }
 
 }  // namespace ck_load

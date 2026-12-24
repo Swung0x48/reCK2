@@ -163,16 +163,6 @@ void CKBehaviorManager::ManageObjectsActivity() {
         SortObjects();
 }
 
-// A frame in single steps: the debugger's (CKDebugContext) runs the scripts.
-CKERROR CKBehaviorManager::ExecuteDebugStart(float delta) {
-    m_Context->m_Stats.TotalBehaviorExecution = 0.0f;
-    m_Context->m_BehaviorContext.CurrentScene = m_Context->GetCurrentScene();
-    m_Context->m_BehaviorContext.DeltaTime = delta;
-    ManageObjectsActivity();
-    m_Context->m_DebugContext->Init(m_BeObjects, delta);
-    return CK_OK;
-}
-
 // CK lists here the behaviors that ran in the last frame and marks them. reCK2 does neither; what somebody else puts
 // into the public list goes as it does in CK.
 CKERROR CKBehaviorManager::PreProcess() {

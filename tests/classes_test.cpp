@@ -268,6 +268,27 @@ int main() {
                   RECK2_CHECK(t, f.frame().empty() && b->Execute(20.0f) == CKBR_OK);
               });
 
+    suite.run("The stand-in world runs scripts: a function that does not ask for more ends, and its object leaves",
+              [](reck2::test::Suite& t) {
+                  const ContextPtr c = open();
+                  CKBehavior* script = graph(c.get(), "Script");
+                  script->SetType(CKBEHAVIORTYPE_SCRIPT);
+                  script->UseFunction();
+                  script->SetFunction(nothing);
+                  script->Activate(TRUE, FALSE);
+                  reck2::ck::Context& world = reck2::ck::context_of(*c);
+                  world.set_scripts(900, {script->GetID()});
+                  CKBehaviorManager& manager = *c->GetBehaviorManager();
+                  manager.AddObject(world.world_object(900));
+                  world.vm().store.sync(world.vm().module);  // the VM learns of the script and its function
+                  world.sync();
+                  manager.Execute(20.0f);
+                  RECK2_CHECK(t, !script->IsActive() && manager.GetObjectsCount() == 1);
+                  manager.Execute(20.0f);  // it had an active script in the last one
+                  manager.Execute(20.0f);
+                  RECK2_CHECK(t, manager.GetObjectsCount() == 0);
+              });
+
     suite.run("A script that comes in the activation pass counts, one that comes while the scripts run waits",
               [](reck2::test::Suite& t) {
                   Frames f;
