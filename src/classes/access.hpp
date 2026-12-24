@@ -108,6 +108,7 @@ struct Access {
     static CKBlockLink*& link(CKBehavior& b) { return b.link_; }
     static const CKBehaviorPrototype::Declared& declared(const CKBehaviorPrototype& p) { return *p.declared_; }
     static Countdown& countdown(CKBehaviorLink& l) { return *l.state_; }
+    static void before_output(CKBehavior& b) { b.BeforeOutput(); }
 };
 
 // The object of an entry whose class the program knows.

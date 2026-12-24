@@ -21,4 +21,3 @@ hosts/ck2/0117-float80-copy.diff
 sdk/patches/0119-public-calls.diff own
 sdk/patches/0120-order-and-value-members.diff own
 sdk/patches/0122-restored-objects.diff own
-sdk/patches/0123-outputs-opened-by-the-physics.diff

@@ -265,42 +265,48 @@ int main() {
                   }
               });
 
-    // As a listener of the physics does (sdk/patches/0123): the links fire at the graph's next start, before the
-    // block itself is called again if it is on, with or without a restore in between.
+    // As a listener of the physics does while the world is simulated: the links fire at the graph's next start, before
+    // the block itself is called again if it is on, with or without a restore in between.
     suite.run("An output opened between two frames fires in the next one, restored or not", [](reck2::test::Suite& t) {
+        const auto check = [&t](bool kernels, bool on, bool restored, bool by_port) {
+            Scene s(kernels);
+            EngineSnapshots snapshots(*s.context);
+            const auto quiet = [](const CKBehaviorContext& c) -> int {
+                reck2::test::scenes.at(c.Context)->log += c.Behavior->GetName();
+                c.Behavior->ActivateInput(0, FALSE);
+                return CKBR_ACTIVATENEXTFRAME;
+            };
+            CKBehavior* const opened = s.block("k");
+            CKBehavior* const other = s.block("m");
+            CKBehavior* const next = s.block("b");
+            CKBehavior* const never = s.block("c");
+            other->SetFunction(quiet);
+            opened->SetFunction(quiet);
+            if (on)
+                s.link(s.script->GetInput(0), opened->GetInput(0), 0);
+            s.link(s.script->GetInput(0), other->GetInput(0), 0);
+            s.link(opened->GetOutput(0), next->GetInput(0), 0);
+            s.link(other->GetOutput(0), never->GetInput(0), 0);
+            s.start();
+            s.frame();
+            const std::string before = s.frame();
+            if (by_port)
+                opened->GetOutput(0)->Activate(TRUE);
+            else
+                opened->ActivateOutput(0);
+            if (restored) {
+                EngineSnapshot now;
+                snapshots.take(now);
+                RECK2_CHECK(t, !snapshots.put_back(now));
+            }
+            const std::string first = s.frame();
+            RECK2_CHECK(t, first == "b" + before && s.frame() == before);
+        };
         for (const bool kernels : {false, true})
             for (const bool on : {false, true})
-                for (const bool restored : {false, true}) {
-                    Scene s(kernels);
-                    EngineSnapshots snapshots(*s.context);
-                    const auto quiet = [](const CKBehaviorContext& c) -> int {
-                        reck2::test::scenes.at(c.Context)->log += c.Behavior->GetName();
-                        c.Behavior->ActivateInput(0, FALSE);
-                        return CKBR_ACTIVATENEXTFRAME;
-                    };
-                    CKBehavior* const opened = s.block("k");
-                    CKBehavior* const other = s.block("m");
-                    CKBehavior* const next = s.block("b");
-                    CKBehavior* const never = s.block("c");
-                    other->SetFunction(quiet);
-                    opened->SetFunction(quiet);
-                    if (on)
-                        s.link(s.script->GetInput(0), opened->GetInput(0), 0);
-                    s.link(s.script->GetInput(0), other->GetInput(0), 0);
-                    s.link(opened->GetOutput(0), next->GetInput(0), 0);
-                    s.link(other->GetOutput(0), never->GetInput(0), 0);
-                    s.start();
-                    s.frame();
-                    const std::string before = s.frame();
-                    opened->GetOutput(0)->Activate(TRUE);
-                    if (restored) {
-                        EngineSnapshot now;
-                        snapshots.take(now);
-                        RECK2_CHECK(t, !snapshots.put_back(now));
-                    }
-                    const std::string first = s.frame();
-                    RECK2_CHECK(t, first == "b" + before && s.frame() == before);
-                }
+                for (const bool restored : {false, true})
+                    check(kernels, on, restored, false);
+        check(true, true, false, true);
     });
 
     return suite.finish();
