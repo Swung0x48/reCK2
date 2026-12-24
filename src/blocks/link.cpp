@@ -5,6 +5,7 @@
 // CK2's copy functions (CKCallbackFunctions.h, which it does not install).
 void CK_ParameterCopier_Memcpy(CKParameter* dest, CKParameter* src);
 void CK_ParameterCopier_Dword(CKParameter* dest, CKParameter* src);
+void CK_ParameterCopier_SetValue(CKParameter* dest, CKParameter* src);
 
 namespace reck2::blocks {
 
@@ -13,16 +14,29 @@ namespace {
 using Operand = CKBlockLink::Operand;
 using Copy = CKBlockLink::Copy;
 
+const CKParameterTypeDesc* type_of(CKParameter* p) {
+    return p->GetCKContext()->GetParameterManager()->GetParameterTypeDescription(p->GetType());
+}
 CK_PARAMETERCOPYFUNCTION copier_of(CKParameter* p) {
-    const CKParameterTypeDesc* type = p->GetCKContext()->GetParameterManager()->GetParameterTypeDescription(p->GetType());
+    const CKParameterTypeDesc* const type = type_of(p);
     return type ? type->CopyFunction : nullptr;
 }
+// What a type gets that is registered without a copy function (a key): SetValue, which gives the destination the
+// source's size. Between values of the type's own size it is a plain copy.
+bool set_value_of_one_size(CKParameter* p) {
+    const CKParameterTypeDesc* const type = type_of(p);
+    return type && type->CopyFunction == CK_ParameterCopier_SetValue && !(type->dwFlags & CKPARAMETERTYPE_VARIABLESIZE) &&
+           type->DefaultSize > 0 && p->GetDataSize() == type->DefaultSize;
+}
 
-// Values of a type with one of these copy functions keep their size.
+}  // namespace
+
 bool fixed_size(CKParameter* p) {
     const CK_PARAMETERCOPYFUNCTION copy = copier_of(p);
-    return copy == CK_ParameterCopier_Dword || copy == CK_ParameterCopier_Memcpy;
+    return copy == CK_ParameterCopier_Dword || copy == CK_ParameterCopier_Memcpy || set_value_of_one_size(p);
 }
+
+namespace {
 
 bool computed(CKParameter* p) {
     return (p->GetObjectFlags() & CK_PARAMETEROUT_PARAMOP) != 0;
@@ -70,7 +84,8 @@ bool add_copies(CKParameterOut* out, std::vector<Copy>& copies, Objects& objects
             continue;
         const Operand value = value_of(to);
         const std::uint32_t bytes = copier_of(to) == CK_ParameterCopier_Dword ? sizeof(CKDWORD) : value.size;
-        all = all && fixed_size(to) && value.data && bytes <= value.size && bytes <= static_cast<std::uint32_t>(out->GetDataSize());
+        const std::uint32_t given = static_cast<std::uint32_t>(out->GetDataSize());
+        all = all && fixed_size(to) && value.data && bytes <= value.size && bytes <= given && (bytes == given || !set_value_of_one_size(to));
         copies.push_back({value.data, bytes});
         if (CKIsChildClassOf(to, CKCID_PARAMETEROUT) && !add_copies(static_cast<CKParameterOut*>(to), copies, objects))
             all = false;
@@ -108,6 +123,13 @@ struct Port : CKBehaviorIO {
 };
 
 }  // namespace
+
+bool has_its_sources(const lean::BlockRow& row, CKBehavior* block) {
+    for (int i = 0; row.is(lean::block::NeedsSources) && i < block->GetInputParameterCount(); ++i)
+        if (!block->GetInputParameter(i)->GetRealSource())
+            return false;
+    return true;
+}
 
 std::unique_ptr<Link> link_block(CKBehavior* block) {
     auto link = std::make_unique<Link>();
