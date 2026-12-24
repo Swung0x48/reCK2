@@ -166,8 +166,8 @@ endif()
 
 # The script classes (sdk/ck). They use the rest of CK2 only through its API,
 # so any program that has it, the other implementation or the stand-in below,
-# can link them.
-add_library(reck2_classes STATIC
+# can take them. Objects, because the two need each other.
+add_library(reck2_classes OBJECT
     ../classes/behavior.cpp
     ../classes/behavior_edit.cpp
     ../classes/engine.cpp
@@ -195,11 +195,12 @@ add_library(reck2_ck STATIC
     objects.cpp
     types.cpp
     unwritten.cpp
+    $<TARGET_OBJECTS:reck2_classes>
     vx_time.cpp
     world_math.cpp
     $<TARGET_OBJECTS:reck2_ck_outside>
 )
-target_link_libraries(reck2_ck PUBLIC reck2_classes PRIVATE reck2_ck_warnings reck2_tt_time_header)
+target_link_libraries(reck2_ck PUBLIC reck2 reck2_ck_headers PRIVATE reck2_ck_warnings reck2_tt_time_header)
 # Its own floating point unfused too: the string functions in types.cpp and
 # the world arithmetic seam, world_math.cpp, whose VxMatrix.inl inlines then
 # compute as in the trace build (there the render engine's units, MSVC x64

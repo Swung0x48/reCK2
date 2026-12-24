@@ -69,6 +69,8 @@ CKParameter* CKParameterIn::GetDirectSource() {
 }
 
 CKParameter* CKParameterIn::GetRealSource() {
+    if (!node_->is_shared())
+        return object<CKParameter>(*engine_, node_->source);
     const CKParameterIn* in = this;
     // Longer than the program: a circle.
     for (std::uint32_t steps = 0; in && steps <= engine_->scripts.module.entry_count(); ++steps) {

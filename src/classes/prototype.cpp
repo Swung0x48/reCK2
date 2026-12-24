@@ -32,8 +32,9 @@ CKPARAMETER_DESC& CKPARAMETER_DESC::operator=(const CKPARAMETER_DESC& d) {
     DefaultValueSize = d.DefaultValueSize;
     Owner = d.Owner;
     if (d.DefaultValue && d.DefaultValueSize > 0) {
-        DefaultValue = new CKBYTE[static_cast<std::size_t>(d.DefaultValueSize)];
-        std::memcpy(DefaultValue, d.DefaultValue, static_cast<std::size_t>(d.DefaultValueSize));
+        const auto size = static_cast<std::size_t>(d.DefaultValueSize);
+        DefaultValue = new CKBYTE[size];
+        std::memcpy(DefaultValue, d.DefaultValue, size);
     }
     return *this;
 }
