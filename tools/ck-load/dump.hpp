@@ -16,6 +16,8 @@ using Functions = std::map<CKBEHAVIORFCT, CKBehaviorPrototype*>;
 // The objects by number, then the lists the managers keep.
 void dump_objects(CKContext& context, const Functions& functions, std::ostream& out);
 void dump_world(CKContext& context, std::ostream& out);
+// What Save writes of every script object, for `file`, which is being saved, and without a file: the words of the chunks.
+void dump_chunks(CKContext& context, CKFile& file, std::ostream& out);
 // The numbers the next new objects get. Makes objects: the last thing done with a context.
 void dump_next_numbers(CKContext& context, std::ostream& out);
 

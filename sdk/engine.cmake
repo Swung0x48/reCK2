@@ -29,9 +29,14 @@ function(reck2_own_script_classes)
     list(FILTER sources EXCLUDE REGEX "(^|/)(${classes})\\.cpp$")
     set_target_properties(CK2Static PROPERTIES SOURCES "${sources}")
 
-    # Their members include the CK headers too, so their sources belong into this library. There are none yet: the
-    # link stops at the members it misses.
-    target_link_libraries(CK2Static PUBLIC reck2)
+    # Their members see what CK2's own sources see, in reCK2's C++.
+    file(GLOB sources ${RECK2_ROOT}/src/classes/*.cpp)
+    add_library(reck2_script_classes OBJECT ${sources})
+    target_include_directories(reck2_script_classes PRIVATE $<TARGET_PROPERTY:CK2Static,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(reck2_script_classes
+        PRIVATE $<TARGET_PROPERTY:CK2Static,COMPILE_DEFINITIONS> $<$<BOOL:${WIN32}>:NOMINMAX>)
+    target_link_libraries(reck2_script_classes PRIVATE reck2)
+    target_link_libraries(CK2Static PRIVATE reck2_script_classes PUBLIC reck2)
 endfunction()
 
 function(reck2_join_engine)

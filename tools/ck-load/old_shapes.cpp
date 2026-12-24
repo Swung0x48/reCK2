@@ -241,6 +241,12 @@ const Shape kShapes[] = {
         list(c, CK_STATESAVE_BEHAVIORSUBLINKS, {k.CreateObject(CKCID_BEHAVIORLINK), k.CreateObject(CKCID_BEHAVIORLINK)});
         list(c, CK_STATESAVE_BEHAVIOROPERATIONS, {sum, k.CreateObject(CKCID_PARAMETEROPERATION)});
     }},
+    // Of this version, but a file never says what ran.
+    {"launched graph", CKCID_BEHAVIOR, kNow, true, [](CKContext&, CKStateChunk& c) {
+        c.WriteIdentifier(CK_STATESAVE_BEHAVIORNEWDATA);
+        c.WriteDword(CKBEHAVIOR_TOPMOST | CKBEHAVIOR_LAUNCHEDONCE);
+        c.WriteDword(0);  // no lists
+    }},
     // What a reset puts back: the state of a block inside and of two of its values.
     {"behavior without a file", CKCID_BEHAVIOR, kNow, false, [](CKContext& k, CKStateChunk& c) {
         auto* block = static_cast<CKBehavior*>(k.CreateObject(CKCID_BEHAVIOR, writable("block")));

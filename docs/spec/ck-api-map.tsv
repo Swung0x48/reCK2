@@ -395,7 +395,7 @@ CKBehavior	~CKBehavior		other	destruction, by the object manager
 CKBehavior	PreSave	CKFile *file, CKDWORD flags	other	object service: adds its children, links, operations, ports, parameters and target to the file
 CKBehavior	Save	CKFile *file, CKDWORD flags	other	object service: its chunk: the structure from the program module, the state from the record or the value
 CKBehavior	Load	CKStateChunk *chunk, CKFile *file	other	object service: reads its chunk, every old form of it included, into the program module, the record or the value
-CKBehavior	PostLoad		other	object service: of a script or topmost graph: sorts the children, binds the blocks and calls their load callbacks, down the hierarchy
+CKBehavior	PostLoad		other	object service: of a script or topmost graph: down the hierarchy: names from the prototypes, what belongs to whom, the children sorted, the operations' functions
 CKBehavior	PreDelete		other	object service: leaves its owner's script list or its parent's children
 CKBehavior	GetMemoryOccupation		other	object service: bytes, for an editor; part of no result
 CKBehavior	IsObjectUsed	CKObject *obj, CK_CLASSID cid	other	object service: whether it names the object
