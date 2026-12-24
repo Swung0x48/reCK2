@@ -110,6 +110,8 @@ public:
     // Somebody else is about to write scheduling state of `record`, to do with
     // the behaviour `owner` (none: with more than one); null: of anything.
     void touched(const void* record, const Behavior* owner);
+    // Whether `b` is in its call: what touches it now is no news.
+    bool called(Id b) const { return b && executing() && executor_.frames().back().child == b; }
     // ... to read it.
     void reading(const void* record);
     // The same of a behaviour the instance watches.
@@ -152,7 +154,7 @@ private:
     void find_shared(Made& made);
     void let_go(Made& made);
     void forget_users(const void* record, const Made* but);
-    bool called(const void* record) const;
+    bool called(const void* record) const;  // the same of a record
     void go_on();
     static std::size_t bit_of(const void* record) {
         return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(record)) * 0x9e3779b97f4a7c15u >> 48;

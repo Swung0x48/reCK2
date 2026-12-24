@@ -34,7 +34,8 @@ const void* GraphDriver::state_of(program::Ref entry) const {
 }
 
 void GraphDriver::touched(program::Ref entry, program::BehaviorId owner) {
-    driver_.touched(state_of(entry), nodes_.find(owner));
+    if (!driver_.called(owner))  // a block at its own ports, which is nearly always
+        driver_.touched(state_of(entry), nullptr);
 }
 
 void GraphDriver::reading(program::Ref entry) {
