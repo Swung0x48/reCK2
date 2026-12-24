@@ -29,6 +29,7 @@ struct alignas(64) CKBlockLink {
         std::uint32_t size = 0;
         std::uint32_t first = 0;  // outputs: copies[first, first + count)
         std::uint32_t count = 0;
+        CKObject* object = nullptr;  // the parameter itself; null: the block has none there
         bool operator==(const Operand&) const = default;
     };
 
@@ -49,6 +50,11 @@ struct alignas(64) CKBlockLink {
     const Operand* output_at(int pos) const { return at(output, outputs, pos); }
     const Operand* local_at(int pos) const { return at(local, locals, pos); }
 
+    // The parameter object at a place; null outside the list too, as the class gives.
+    CKObject* input_object(int pos) const { return object(input, inputs, pos); }
+    CKObject* output_object(int pos) const { return object(output, outputs, pos); }
+    CKObject* local_object(int pos) const { return object(local, locals, pos); }
+
     // Most values are a word.
     static void copy(void* to, const void* from, std::uint32_t bytes) {
         if (bytes == sizeof(CKDWORD))
@@ -63,6 +69,9 @@ struct alignas(64) CKBlockLink {
     }
 
 private:
+    static CKObject* object(const Operand* list, std::uint32_t count, int pos) {
+        return static_cast<std::uint32_t>(pos) < count ? list[pos].object : nullptr;
+    }
     static const Operand* at(const Operand* list, std::uint32_t count, int pos) {
         return static_cast<std::uint32_t>(pos) < count && list[pos].data ? &list[pos] : nullptr;
     }

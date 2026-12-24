@@ -143,12 +143,16 @@ void link_block(CKBehavior* block, Link& link) {
     link.outputs = static_cast<std::uint32_t>(block->GetOutputParameterCount());
     link.locals = static_cast<std::uint32_t>(block->GetLocalParameterCount());
 
+    const auto add = [&link](auto* parameter, auto operand) {
+        link.operands.push_back(operand(parameter, link));
+        link.operands.back().object = parameter;
+    };
     for (std::uint32_t i = 0; i < link.inputs; ++i)
-        link.operands.push_back(input_operand(block->GetInputParameter(static_cast<int>(i)), link));
+        add(block->GetInputParameter(static_cast<int>(i)), input_operand);
     for (std::uint32_t i = 0; i < link.outputs; ++i)
-        link.operands.push_back(output_operand(block->GetOutputParameter(static_cast<int>(i)), link));
+        add(block->GetOutputParameter(static_cast<int>(i)), output_operand);
     for (std::uint32_t i = 0; i < link.locals; ++i)
-        link.operands.push_back(local_operand(block->GetLocalParameter(static_cast<int>(i)), link));
+        add(block->GetLocalParameter(static_cast<int>(i)), local_operand);
 
     link.input = link.operands.data();
     link.output = link.input + link.inputs;

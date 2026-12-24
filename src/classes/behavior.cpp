@@ -263,12 +263,18 @@ CKSTRING CKBehavior::GetPrototypeName() {
 CKBehaviorIO* CKBehavior::GetInput(int pos) { return object<CKBehaviorIO>(*engine_, at(node_->inputs, pos)); }
 CKBehaviorIO* CKBehavior::GetOutput(int pos) { return object<CKBehaviorIO>(*engine_, at(node_->outputs, pos)); }
 CKParameterIn* CKBehavior::GetInputParameter(int pos) {
+    if (link_)
+        return static_cast<CKParameterIn*>(link_->input_object(pos));
     return listed<CKParameterIn>(*engine_, node_->input_params, pos);
 }
 CKParameterOut* CKBehavior::GetOutputParameter(int pos) {
+    if (link_)
+        return static_cast<CKParameterOut*>(link_->output_object(pos));
     return listed<CKParameterOut>(*engine_, node_->output_params, pos);
 }
 CKParameterLocal* CKBehavior::GetLocalParameter(int pos) {
+    if (link_)
+        return static_cast<CKParameterLocal*>(link_->local_object(pos));
     return listed<CKParameterLocal>(*engine_, node_->local_params, pos);
 }
 CKBehavior* CKBehavior::GetSubBehavior(int pos) { return object<CKBehavior>(*engine_, at(node_->children, pos)); }

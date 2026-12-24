@@ -113,7 +113,9 @@ std::vector<::CKBehavior*> Kernels::stale() const {
         if (linked.to_fill || !linked.block)
             continue;
         Link now;
+        CKBlockLink* const used = std::exchange(own::Access::link(*linked.block), nullptr);  // its members ask it
         link_block(linked.block, now);
+        own::Access::link(*linked.block) = used;
         const Kernel* const kernel = kernel_for(linked.block);
         if (linked.kernel != (kernel ? view::engine_function<CKBEHAVIORFCT>(kernel->function) : nullptr) || !linked.same(now))
             found.push_back(linked.block);
