@@ -19,6 +19,9 @@ struct Link : CKBlockLink {
     // The block, its parameters, and everything on the way to a value (shared inputs, sources, destinations of
     // destinations): the link is as it is because of these, whether it reaches their memory or leaves them to CK.
     std::vector<program::Ref> entries;
+    // Of them the parameters whose bytes it can name. Where the others keep theirs is nothing to it, and strings move
+    // all the time.
+    std::vector<program::Ref> values;
 
     // Whether both say the same, wherever their tables lie.
     bool same(const Link& o) const;

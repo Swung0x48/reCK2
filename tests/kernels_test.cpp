@@ -3,6 +3,7 @@
 // replay's and tools/block-check's.
 
 #include <memory>
+#include <string_view>
 #include <vector>
 
 #include "CKAll.h"
@@ -125,6 +126,18 @@ int main() {
                   s.context->DestroyObject(s.block->GetInputParameter(0)->GetDirectSource());
                   RECK2_CHECK(t, s.kernels->counts().taken == 2 && reads() == -1);
               });
+
+    suite.run("A string that grows elsewhere takes no table away: none names its bytes", [](reck2::test::Suite& t) {
+        Scene s;
+        CKParameterLocal* const text = s.block->CreateLocalParameter(const_cast<char*>("Text"), CKPGUID_STRING);
+        RECK2_CHECK(t, s.run() == 1);
+        const auto taken = s.kernels->counts().taken;
+        const char longer[] = "a good deal longer than what was there, and in another place";
+        text->SetValue(longer, sizeof longer);
+        RECK2_CHECK(t, s.kernels->counts().taken == taken && s.kernels->stale().empty());
+        const auto* const read = static_cast<const char*>(s.block->GetLocalParameterReadDataPtr(0));
+        RECK2_CHECK(t, read && std::string_view(read) == longer && s.run() == 1);
+    });
 
     return suite.finish();
 }

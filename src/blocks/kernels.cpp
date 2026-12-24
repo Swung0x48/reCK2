@@ -89,8 +89,10 @@ void Kernels::freed(program::Ref entry) {
 
 void Kernels::moved(std::span<const program::Ref> entries) {
     for (const program::Ref entry : entries)
-        if (module_.kind(entry) == program::Kind::Param)  // a table names no record
-            take_users(entry);
+        if (entry.index < users_.size() && module_.kind(entry) == program::Kind::Param)  // a table names no record
+            for (Linked* const linked : users_[entry.index])
+                if (std::find(linked->values.begin(), linked->values.end(), entry) != linked->values.end())
+                    take(*linked);
 }
 
 void Kernels::forget(Linked& linked) {
