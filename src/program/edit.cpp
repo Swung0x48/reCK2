@@ -837,13 +837,6 @@ bool add_input_param(Module& m, BehaviorId b, ParamInId in) {
     return true;
 }
 
-ParamId create_output_param(Module& m, BehaviorId b, Guid type, NameView name) {
-    const ParamId id = m.add_output_param(b, type, name);
-    if (id)
-        m.touch(b);
-    return id;
-}
-
 bool add_output_param(Module& m, BehaviorId b, ParamId out) {
     const Param* p = m.param(out);
     if (m.behavior(b) == nullptr || p == nullptr || p->cls != ParamClass::Out)
@@ -854,13 +847,6 @@ bool add_output_param(Module& m, BehaviorId b, ParamId out) {
     m.param_mut(out)->owner = b;
     m.touch(b);
     return true;
-}
-
-ParamId create_local_param(Module& m, BehaviorId b, Guid type, NameView name) {
-    const ParamId id = m.add_local_param(b, type, name);
-    if (id)
-        m.touch(b);
-    return id;
 }
 
 bool add_local_param(Module& m, BehaviorId b, ParamId local) {

@@ -173,14 +173,12 @@ bool set_link_flags(Module& m, LinkId link, std::uint32_t flags);
 
 // --------------------------------------------------------------- parameters
 
-// param.add: CreateInputParameter, InsertInputParameter, AddInputParameter and
-// the same for output and local parameters.
+// param.add: CreateInputParameter, InsertInputParameter, AddInputParameter,
+// AddOutputParameter, AddLocalParameter.
 ParamInId create_input_param(Module& m, BehaviorId b, Guid type, NameView name);
 ParamInId insert_input_param(Module& m, BehaviorId b, std::ptrdiff_t pos, Guid type, NameView name);
 bool add_input_param(Module& m, BehaviorId b, ParamInId in);
-ParamId create_output_param(Module& m, BehaviorId b, Guid type, NameView name);
 bool add_output_param(Module& m, BehaviorId b, ParamId out);
-ParamId create_local_param(Module& m, BehaviorId b, Guid type, NameView name);
 bool add_local_param(Module& m, BehaviorId b, ParamId local);
 
 // param.remove: RemoveInputParameter, RemoveOutputParameter, RemoveLocalParameter.
