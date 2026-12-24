@@ -49,14 +49,14 @@ void run_frames(CKContext& k, std::ostream& out) {
         scene.AddObject(o);
         return o;
     };
-    std::vector<CKBehavior*> scripts;
+    std::vector<CK_ID> scripts;  // a deleted one answers null
     const auto made = [&](const char* name) {
         auto* b = static_cast<CKBehavior*>(k.CreateObject(CKCID_BEHAVIOR, writable(name)));
         b->SetType(CKBEHAVIORTYPE_SCRIPT);
         b->UseFunction();
         b->SetFunction(script);
         b->SetAppData(&frames);
-        scripts.push_back(b);
+        scripts.push_back(b->GetID());
         return b;
     };
     const auto of = [&](CKBeObject* o, const char* name) {
@@ -101,7 +101,8 @@ void run_frames(CKContext& k, std::ostream& out) {
         {{3, "high 1"}, [&] { low1->Activate(FALSE, FALSE); comes->Activate(FALSE, TRUE); }},
         {{4, "high 1"}, [&] { late->SetPriority(9); }},  // sorts the list that the frame walks
         {{5, "late 1"}, [&] { low1->Activate(TRUE, FALSE); manager.AddObjectNextFrame(low); }},
-        {{7, "high 1"}, [&] { k.DestroyObject(late); }},
+        {{7, "late 1"}, [&] { k.DestroyObject(high); }},  // still ahead: its script runs once more
+        {{7, "actor"}, [&] { k.DestroyObject(late); }},   // has run
     };
 
     for (frames.frame = 1; frames.frame <= 10; ++frames.frame) {
@@ -112,18 +113,21 @@ void run_frames(CKContext& k, std::ostream& out) {
         out << '\n';
         manager.PreProcess();
         manager.Execute(20.0f);
+        k.m_ObjectManager->PostProcess();  // carries out the deletions put off, as after every frame
         out << "  objects:";
         for (int i = 0; i < manager.GetObjectsCount(); ++i) out << ' ' << text(manager.GetObject(i)->GetName());
         out << "\n  scripts:";
-        for (CKBehavior* b : scripts)
-            out << ' ' << text(b->GetName()) << ' ' << std::hex
-                << (b->GetFlags() & (CKBEHAVIOR_ACTIVE | CKBEHAVIOR_ACTIVATENEXTFRAME | CKBEHAVIOR_DEACTIVATENEXTFRAME |
-                                     CKBEHAVIOR_RESETNEXTFRAME)) << std::dec;
+        for (const CK_ID id : scripts)
+            if (auto* const b = static_cast<CKBehavior*>(k.GetObject(id)))
+                out << ' ' << text(b->GetName()) << ' ' << std::hex
+                    << (b->GetFlags() & (CKBEHAVIOR_ACTIVE | CKBEHAVIOR_ACTIVATENEXTFRAME |
+                                         CKBEHAVIOR_DEACTIVATENEXTFRAME | CKBEHAVIOR_RESETNEXTFRAME)) << std::dec;
         out << "\n  after: current " << (manager.m_CurrentBehavior != nullptr) << ", deletion waits "
             << k.m_DeferDestroyObjects << '\n';
     }
     manager.PreProcess();  // the other implementation marks what ran until here
-    for (CKBehavior* b : scripts) b->SetAppData(nullptr);
+    for (const CK_ID id : scripts)
+        if (auto* const b = static_cast<CKBehavior*>(k.GetObject(id))) b->SetAppData(nullptr);
 }
 
 }  // namespace ck_load

@@ -182,7 +182,7 @@ add_library(reck2_classes OBJECT
     ../classes/prototype.cpp
 )
 target_link_libraries(reck2_classes PUBLIC reck2 reck2_ck_headers PRIVATE reck2_ck_warnings)
-target_compile_definitions(reck2_classes PRIVATE NOMINMAX)
+target_compile_definitions(reck2_classes PRIVATE NOMINMAX RECK2_NO_SCRIPT_PROFILE)
 
 # The stand-in for the rest of CK2.
 add_library(reck2_ck STATIC

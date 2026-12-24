@@ -11,10 +11,10 @@
 #include "VxTimeProfiler.h"
 #include "access.hpp"
 
-#if __has_include("CKScriptProfile.h")
+#ifndef RECK2_NO_SCRIPT_PROFILE
 #include "CKScriptProfile.h"
 #else
-// The headers without reCK2's patches (the stand-in world's) have no profile.
+// The stand-in world is built from headers without reCK2's patches, which have no profile.
 struct CKScriptProfile {
     bool PerScript = false;
     int Frames = 0;
@@ -29,7 +29,7 @@ using reck2::own::Access;
 namespace {
 
 CKScriptProfile* profile_of([[maybe_unused]] CKContext& context) {
-#ifdef CKSCRIPTPROFILE_H
+#ifndef RECK2_NO_SCRIPT_PROFILE
     return context.GetScriptProfile();
 #else
     return nullptr;

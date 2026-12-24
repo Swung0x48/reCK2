@@ -288,9 +288,10 @@ private:
     // replayed (the lines come before their record; check_signature).
     std::map<std::pair<std::int64_t, std::int32_t>, std::array<std::uint64_t, Summary::FrameKindCount>> within_;
 
-    // Frame driving (frames.cpp, H10b): a behaviour manager runs the frames. From a pass line to the first line that is not an objects,
-    // scripts or pass-part flag line (the opening) the lists are taken in and
-    // the activation pass's flag lines kept; then the manager runs its pass
+    // Frame driving (frames.cpp, H10b): a behaviour manager runs the frames.
+    // From a pass line to the first line that is not an objects, scripts or
+    // pass-part flag line (the opening) the lists are taken in and the
+    // activation pass's flag lines kept; then the manager runs its pass
     // (open_pass), and for every script of its loop the replay reads on to the
     // end of that script's record (run).
     enum class Stage : std::uint8_t { None, Opening, Loop };

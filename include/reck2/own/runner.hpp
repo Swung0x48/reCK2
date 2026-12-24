@@ -19,13 +19,20 @@ public:
 
     // Runs `behavior`, a script or whatever a block executes by itself, for one time step of `delta` milliseconds. What
     // it gives back is CKBehavior::Execute's; whether the behaviour stays active is Active in its record. The limit of
-    // iterations is CKBehaviorManager::GetBehaviorMaxIteration. What CK sets for every block it calls,
-    // CKBehaviorContext::Behavior and CKBehaviorManager::m_CurrentBehavior, is the runner's to set.
+    // iterations is CKBehaviorManager::GetBehaviorMaxIteration.
+    //
+    // What CK does around every call of a block's function is the runner's to do: it sets CKBehaviorContext::Behavior
+    // and CKBehaviorManager::m_CurrentBehavior before, and clears the block's Active after a result without
+    // CKBR_ACTIVATENEXTFRAME. In CKStats it counts BuildingBlockExecuted and, with the engine's profiling on, adds the
+    // function's time to BehaviorCodeExecution. For a host's CKScriptProfile with PerBehavior it calls Ran before every
+    // run, of a block or a graph, one that a kernel answers included.
     virtual int run(program::BehaviorId behavior, float delta) = 0;
 
     // A member of the classes is about to write the scheduler's state of `behavior`: whether it is active or waits for a
     // message, its ports, the countdowns of its links. A runner that keeps some of it elsewhere writes it back now and
     // reads it again later. Not told: a port's own Activate and a link's SetActivationDelay, which only store a word.
+    // The message manager wakes a block by a port's Activate and then clears WaitsForMessage, which is told: a runner
+    // that keeps ports elsewhere must not write over that port.
     virtual void touched(program::BehaviorId behavior) = 0;
 
 protected:
