@@ -224,8 +224,8 @@ public:
     virtual void edited(BehaviorId root) = 0;
     // An entry was freed: its handle finds nothing any more.
     virtual void freed(Ref entry) = 0;
-    // The type, the source, the destinations or the owner of a parameter were or are just being changed.
-    virtual void rewired(Ref /*parameter*/) {}
+    // This behaviour or parameter itself, its lists or its wires, was or is just being edited, in a script or not.
+    virtual void changed(Ref /*entry*/) {}
 
 protected:
     ~Watcher() = default;
@@ -325,8 +325,8 @@ public:
     std::uint64_t edits() const { return edits_; }
     void watch(Watcher& watcher) { watchers_.push_back(&watcher); }
     void unwatch(Watcher& watcher) { std::erase(watchers_, &watcher); }
-    // Says that a parameter is rewired, for who writes its entry with the functions below.
-    void rewire(Ref parameter);
+    // Tells them. touch() does it for a behaviour, touch_entry (edit.hpp) for a parameter.
+    void tell_changed(Ref entry);
     std::vector<BehaviorId> take_edited();
 
     // Constructors of floating entries, as CKContext::CreateObject makes them:

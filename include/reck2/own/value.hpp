@@ -56,8 +56,7 @@ struct ParamValue {
 
     std::span<std::uint8_t> bytes() const { return {data.get(), static_cast<std::size_t>(size)}; }
 
-    // Another size gives new bytes, all zero, in another place; the same size keeps them. Of a value that somebody may
-    // have the address of: Nodes::resize.
+    // For Nodes, which says so to whoever has the address: its resize and assign.
     void resize(std::int32_t bytes);
     void assign(std::span<const std::uint8_t> from) {
         resize(static_cast<std::int32_t>(from.size()));

@@ -67,6 +67,15 @@ struct FieldCheck {
     std::string first;
 };
 
+// What the kernels did (reck2::blocks::Kernels), if they were used.
+struct BlockKernels {
+    std::uint64_t runs = 0;      // calls run by a kernel
+    std::uint64_t ordinary = 0;  // calls of a block that has a kernel, but not as it was wired
+    std::uint64_t filled = 0;    // address tables made
+    std::uint64_t taken = 0;     // of these, taken away
+    std::uint64_t stale = 0;     // found in use and unlike one made anew
+};
+
 class RealKernels {
 public:
     RealKernels();
@@ -80,6 +89,10 @@ public:
     // The function `k` names, for a block of row `row` (reck2::ck::Context::
     // function_of, through Context::kernel).
     RealFunction function(std::size_t row, program::Kernel k);
+    // From now on that function runs as its kernel, if the block has one; the outputs it opens are opened at once.
+    // Nothing without the CK layer.
+    void use_block_kernels();
+    BlockKernels block_kernels();
     // The load path of CK's file loading on one function block of a
     // compiled prototype: CKBehavior::Load binds it (InitFctPtrFromGuid),
     // then CKFile::FinishLoading sends it CKM_BEHAVIORLOAD

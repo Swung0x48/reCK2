@@ -13,20 +13,11 @@
 //
 // A body (body.hpp) does the same in its `next`, for the children it marks as
 // called by their kernel, and tests r in its `opened`; its host runs the kernel
-// that hangs on the block at that moment. KernelCall is the instruction by
-// itself, as tools/block-check runs it.
+// that hangs on the block at that moment.
 
 #include <cstdint>
 
 namespace reck2::lean {
-
-struct KernelCall {
-    std::uint32_t r = 0;
-    std::uint32_t a = 0;
-    std::uint32_t b = 0;
-
-    bool operator==(const KernelCall&) const = default;
-};
 
 // A register of the caller's.
 struct KernelResult {

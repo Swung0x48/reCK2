@@ -120,8 +120,9 @@ public:
     // Whether the type of a value fixes its size, and so where its bytes lie (value.hpp). For whoever knows the types,
     // before the value has any.
     void settle(program::ParamId id, bool fixed_size);
-    // ParamValue::resize, and says so.
+    // Another size gives the value new bytes, all zero, in another place, and says so; the same size keeps them.
     void resize(program::ParamId id, std::int32_t bytes);
+    void assign(program::ParamId id, std::span<const std::uint8_t> bytes);
     // Values settled from now on lie in an arena of their own, until the scope ends: those of one file.
     class FileValues {
     public:

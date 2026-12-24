@@ -67,6 +67,7 @@
 #include <utility>
 #include <vector>
 
+#include "real_kernels.hpp"
 #include "reck2/own/own_host.hpp"
 
 namespace reck2::oracle {
@@ -76,6 +77,8 @@ struct Options {
     // of the VM's lean driver: what the lean run is compared with, and timed
     // against.
     bool reference = false;
+    // The real functions run as their kernels (blocks/kernels.hpp), those that have one.
+    bool kernels = false;
     // The lean driver's check mode (lean::Driver::set_check): a change nobody
     // notified makes the run fail.
     bool check = false;
@@ -453,6 +456,7 @@ struct Summary {
         std::uint64_t calls = 0, changes = 0, outside = 0;
     };
     std::vector<Signed> signed_calls;
+    BlockKernels block_kernels;
     // The calls whose outcome was held against their row (the outputs it may
     // open, whether it may ask to run again), and the outputs they opened.
     std::uint64_t outcomes = 0, opened = 0;

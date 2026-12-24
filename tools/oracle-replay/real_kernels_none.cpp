@@ -26,6 +26,12 @@ RealFunction RealKernels::function(std::size_t, program::Kernel) {
     return {};
 }
 
+void RealKernels::use_block_kernels() {}
+
+BlockKernels RealKernels::block_kernels() {
+    return {};
+}
+
 bool RealKernels::load(program::BehaviorId, program::Guid) {
     return false;
 }

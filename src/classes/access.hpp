@@ -86,6 +86,8 @@ struct Access {
         o.function_ = function;
         o.swapped_ = swapped;
     }
+    // Set by whoever runs blocks by their kernels (blocks/kernels.hpp).
+    static CKBlockLink*& link(CKBehavior& b) { return b.link_; }
     static const CKBehaviorPrototype::Declared& declared(const CKBehaviorPrototype& p) { return *p.declared_; }
     static Countdown& countdown(CKBehaviorLink& l) { return *l.state_; }
 };

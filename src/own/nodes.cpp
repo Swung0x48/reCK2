@@ -253,6 +253,11 @@ void Nodes::resize(program::ParamId id, std::int32_t bytes) {
     tell();
 }
 
+void Nodes::assign(program::ParamId id, std::span<const std::uint8_t> bytes) {
+    resize(id, static_cast<std::int32_t>(bytes.size()));
+    std::ranges::copy(bytes, value(id)->data.get());
+}
+
 Nodes::FileValues::FileValues(Nodes& nodes)
     : nodes_(nodes), outer_(std::exchange(nodes.arena_, std::make_shared<ValueArena>())) {}
 

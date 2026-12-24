@@ -619,6 +619,8 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
         return false;
     }
     keep_loaded(got);
+    for (const pg::Ref e : got.entries)
+        vm_.module.tell_changed(e);  // written past the edits, which would say it
     vm_.module.touch(got.root);
     // The new block holds its objects before the old one lets go, so the
     // objects in both keep their entries.
@@ -1564,6 +1566,8 @@ Summary replay(std::istream& in, const Options& options, std::size_t max_listed)
         return s;
     }
     RealKernels real;
+    if (options.kernels)
+        real.use_block_kernels();
     for (const RealKernel& k : real.kernels())
         s.real.push_back({k.name, k.guid.d1, k.guid.d2, k.version});
     s.signed_calls.resize(lean::block_table().size());
@@ -1592,6 +1596,11 @@ Summary replay(std::istream& in, const Options& options, std::size_t max_listed)
             s.problems.push_back("check mode: " + std::to_string(s.lean->disagreements) +
                                  " disagreements between an instance and its graph that nobody notified");
         }
+    }
+    s.block_kernels = real.block_kernels();
+    if (s.block_kernels.stale > 0) {
+        ++s.problem_count;
+        s.problems.push_back("kernels: " + std::to_string(s.block_kernels.stale) + " tables unlike ones made anew");
     }
     if (options.time)
         *options.time << format_times(s);
@@ -1776,6 +1785,10 @@ std::string format(const Summary& s) {
              "not %llu",
              ull(f.placeholders), ull(f.first_mirror_same), ull(f.first_mirror_differ));
     }
+    if (const BlockKernels& k = s.block_kernels; k.filled > 0)
+        line("kernels: %llu real calls run by a kernel, %llu by their own function; %llu address tables made, %llu taken "
+             "away, %llu found stale",
+             ull(k.runs), ull(k.ordinary), ull(k.filled), ull(k.taken), ull(k.stale));
     if (s.lean) {
         const lean::Counts& c = *s.lean;
         line("lean: graph Executes: %llu on lean code (%llu of them from outside a graph), %llu in the reference "

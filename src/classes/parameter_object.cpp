@@ -146,7 +146,7 @@ CKERROR CKParameter::Load(CKStateChunk* chunk, CKFile* file) {
         if (type_)
             Access::start_value(*this);
         else
-            value_->resize(0);
+            engine_->scripts.nodes.resize(id_, 0);
     }
     const CKDWORD form = chunk->ReadDword();
     if (!type_) {

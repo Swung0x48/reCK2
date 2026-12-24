@@ -19,6 +19,8 @@ struct Access;
 struct Engine;
 }
 
+struct CKBlockLink;
+
 class CKBehavior : public CKSceneObject
 {
 public:
@@ -259,7 +261,7 @@ public:
     void ResetExecutionTime();
     void ApplyPatchLoad();
 
-private:
+protected:                            // for the views the blocks' kernels are compiled against (reck2/blocks/view.hpp)
     friend struct reck2::own::Access; // reCK2's own code
 
     // What reCK2 keeps for its context: the table its entry and every other object is found in.
@@ -269,6 +271,8 @@ private:
     const reck2::program::Behavior *node_ = nullptr;
     // Its record, alone or in its script's block; there from the constructor on.
     reck2::own::NodeRecord *state_ = nullptr;
+    // Of a block that runs by its kernel: where its values are. Its class does not know of it.
+    CKBlockLink *link_ = nullptr;
 
     // Of a block: what it runs and whom it tells, as CK's program calls them. The module has their names.
     CKBEHAVIORFCT function_ = nullptr;

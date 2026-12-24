@@ -146,11 +146,10 @@ void Store::sync(const Module& m, const ParamInit& init) {
         const program::Param* p = m.param(m.as_param(e));
         if (!p)
             continue;
-        own::ParamValue& value = *nodes_->value(m.as_param(e));
         if (init)
-            value.assign(init(m.as_param(e), *p).bytes);
+            nodes_->assign(m.as_param(e), init(m.as_param(e), *p).bytes);
         if (p->cls == program::ParamClass::Local && (p->object_flags & program::object_flags::ParamThis))
-            put_myself_id(m, *p, value.bytes());
+            put_myself_id(m, *p, value_mut(m.as_param(e)));
     }
     slots_.resize(m.entry_count());
     for (std::uint32_t i = 0; i < m.entry_count(); ++i) {
@@ -247,7 +246,7 @@ bool Store::restore(const Store& saved) {
         slots_,
         [&](program::ParamId p) {
             const own::ParamValue& from = *saved.nodes_->value(p);
-            nodes_->value(p)->assign(from.bytes());
+            nodes_->assign(p, from.bytes());
             nodes_->value(p)->bits = from.bits;
         },
         [&](program::ParamInId in) { *nodes_->bits(in) = *saved.nodes_->bits(in); });
@@ -265,10 +264,9 @@ std::span<std::uint8_t> Store::value_mut(program::ParamId id) {
 }
 
 bool Store::set_value_raw(program::ParamId id, std::span<const std::uint8_t> bytes) {
-    own::ParamValue* s = nodes_->value(id);
-    if (!s)
+    if (!nodes_->value(id))
         return false;
-    s->assign(bytes);
+    nodes_->assign(id, bytes);
     return true;
 }
 

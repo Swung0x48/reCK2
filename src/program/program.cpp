@@ -296,9 +296,9 @@ void Module::bump(BehaviorId root) {
         w->edited(root);
 }
 
-void Module::rewire(Ref parameter) {
+void Module::tell_changed(Ref entry) {
     for (Watcher* const w : watchers_)
-        w->rewired(parameter);
+        w->changed(entry);
 }
 
 std::vector<BehaviorId> Module::take_edited() {
@@ -313,6 +313,8 @@ std::vector<BehaviorId> Module::take_edited() {
 }
 
 void Module::touch(BehaviorId id) {
+    if (id)
+        tell_changed(id);
     const BehaviorId root = root_of(id);
     if (!root)
         return;

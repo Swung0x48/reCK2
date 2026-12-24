@@ -132,7 +132,7 @@ BehaviorId owner_behavior(const Module& m, Ref ref) {
 void touch_entry(Module& m, Ref ref) {
     m.touch(owner_behavior(m, ref));
     if (const std::optional<Kind> kind = m.kind(ref); kind == Kind::Param || kind == Kind::ParamIn)
-        m.rewire(ref);
+        m.tell_changed(ref);
 }
 
 namespace {
