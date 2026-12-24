@@ -4,13 +4,15 @@
 // every place and at every second one; without a look at the store between the
 // frames), and compares every frame's return value, the stores and the kernel
 // calls. Then
-// the parts by themselves: the compiler, the cache, the driver, notifications;
-// and the signature table.
+// the parts by themselves: the compiler, the cache, the driver, notifications,
+// the signature table, and the printer.
 
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -24,6 +26,7 @@
 #include "reck2/interp/manager.hpp"
 #include "reck2/lean/cache.hpp"
 #include "reck2/lean/code.hpp"
+#include "reck2/lean/print_cpp.hpp"
 #include "reck2/lean/signature.hpp"
 #include "reck2/lean/source.hpp"
 #include "reck2/program/edit.hpp"
@@ -281,6 +284,67 @@ void random_program(World& w, std::uint32_t seed) {
 reck2::lean::Source source(World& w, reck2::lean::Options options = {}) {
     w.store.sync(w.m);
     return reck2::own::read(w.m, w.store.nodes(), *w.store.nodes().find(w.script), {}, options).source;
+}
+
+// A layout that puts everything one after the other, and every block that may have a site into one.
+struct Places final : reck2::lean::Placement {
+    std::uint32_t base = 0;
+    reck2::lean::SiteShape shape;
+
+    std::uint32_t graph(std::uint32_t p) const override { return base + 32 * p; }
+    std::uint32_t queue(std::uint32_t p) const override { return base + 1000 + 96 * p; }
+    std::uint32_t port(std::uint32_t io) const override { return base + 2000 + 4 * io; }
+    std::uint32_t countdown(std::uint32_t link) const override { return base + 3000 + 2 * link; }
+    const reck2::lean::SiteShape* site(std::uint32_t) const override { return &shape; }
+};
+
+// A script printed: A, then a child graph with B, whose second output is a link with a delay to C.
+struct Printed {
+    reck2::lean::Compiled script;
+    Places places;
+
+    // `site`: B is a Binary Switch, and its shape has a value of each kind of place.
+    explicit Printed(bool site) {
+        World w;
+        const BehaviorId a = w.block(w.script, "A", 0, 1, pass);
+        const BehaviorId sub = w.graph(w.script, "Sub");
+        const BehaviorId b = w.block(sub, "B", 0, 2, pass);
+        const BehaviorId c = w.block(sub, "C", 1, 1, pass);
+        w.link(w.script, w.in(w.script), w.in(a));
+        w.link(w.script, w.out(a), w.in(sub));
+        w.link(sub, w.in(sub), w.in(b));
+        w.link(sub, w.out(b), w.out(sub), 2);
+        w.link(sub, w.m.behavior(b)->outputs[1], w.in(c), 1);
+        reck2::lean::Source from = source(w);
+        if (site) {
+            const auto kind = std::ranges::find(reck2::lean::block_table(), std::string_view("Binary Switch"), &reck2::lean::BlockRow::name);
+            for (reck2::lean::Source::Behavior& s : from.behaviors)
+                if (s.outputs.size() == 2)
+                    s.function = {kind->guid, kind->version, "", 0};
+            using Where = reck2::lean::Place::Where;
+            places.shape.in = {{{Where::State, 4000, 4}, {}, 0, false, {}}, {{Where::NoSource, 0, 0}, {}, 0, false, {}}};
+            places.shape.out = {{{Where::Ref, 0, 4}, {}, 0, false, {{Where::State, 4004, 4}}}};
+            places.shape.local = {{{}, {}, 0, false, {}}};
+            places.shape.ports = {places.port(5)};
+        }
+        script = {from, reck2::lean::compile(from)};
+    }
+    std::string text(const std::string& name) const { return print_cpp(name, script, places); }
+};
+
+// The text is that of the file, but for the key, whose first word is the printer's own version. What it is instead is
+// written beside the test, to be looked at and copied.
+void as_expected(reck2::test::Suite& t, const std::string& text, const std::string& file) {
+    const auto without_key = [](std::string s) {
+        const std::size_t at = s.find("Key[] = {");
+        return at == std::string::npos ? s : s.erase(at, s.find("};", at) - at);
+    };
+    std::ifstream in(std::string(RECK2_TEST_DATA "/") + file);
+    const std::string expected{std::istreambuf_iterator<char>(in), {}};
+    const bool same = !text.empty() && without_key(text) == without_key(expected);
+    if (!same)
+        std::ofstream(file) << text;
+    RECK2_CHECK(t, same);
 }
 
 }  // namespace
@@ -1629,6 +1693,24 @@ int main() {
                   RECK2_CHECK(t, local(op));
                   guid(IsActive);
                   RECK2_CHECK(t, !local(op));
+              });
+
+    suite.run("printed code: a graph with a child graph, two links with a delay and no site is this text, twice",
+              [](reck2::test::Suite& t) {
+                  const Printed toy(false);
+                  const std::string text = toy.text("graph");
+                  as_expected(t, text, "printed_graph.cpp");
+                  RECK2_CHECK(t, text == toy.text("graph"));
+              });
+
+    suite.run("printed code: with a site for the one block whose row has one (tests/CMakeLists.txt compiles it); the key holds the layout",
+              [](reck2::test::Suite& t) {
+                  Printed toy(true);
+                  as_expected(t, toy.text("site"), "printed_site.cpp");
+                  const std::vector<std::uint32_t> key = key_of(toy.script, toy.places);
+                  RECK2_CHECK(t, key == key_of(toy.script, toy.places));
+                  toy.places.base = 8;
+                  RECK2_CHECK(t, key != key_of(toy.script, toy.places));
               });
 
     return suite.finish();

@@ -1,0 +1,309 @@
+// The classes of one site (site_view.hpp). Every answer is a constant of the
+// block's shape, a value at its place, or a word of the script's block; what
+// none of them gives goes to CK, and folds away where the shape has it.
+//
+// Included in the namespace the printer opens, after: Inputs, Outputs, Ports,
+// in_at, in_size, in_type, in_from_float, out_at, out_size, out_type,
+// out_class, send, local_at, local_size, target_at, target_size, TargetClass,
+// port, manager, Operation.
+//
+// The members at the end of a class, after its last empty line, are those the
+// registration and the callbacks of the sources use. They answer nothing a
+// site could go by, and none of today's sites runs them: to be looked for in a
+// block's function before its kind gets a site (native-code.md section 3).
+
+class CKBehavior;
+class CKContext;
+struct CKBehaviorContext;
+
+class CKParameter {
+    ::CKParameter* real = nullptr;  // null where the shape has the value
+    std::byte* data = nullptr;
+
+public:
+    CKParameter() = default;
+    RECK2_INLINE CKParameter(::CKParameter* p, std::byte* at) : real(p), data(at) {}
+    RECK2_INLINE void* GetReadDataPtr(CKBOOL update = TRUE) { return real ? real->GetReadDataPtr(update) : data; }
+};
+class CKParameterIn {
+    ::CKBehavior* const block;
+    const int i;
+    std::byte* const data;
+    CKParameter source;
+
+    ::CKParameterIn* real() const { return block->GetInputParameter(i); }
+
+public:
+    RECK2_INLINE CKParameterIn(::CKBehavior* b, std::byte* at, int number)
+        : block(b), i(number), data(at) {}
+    RECK2_INLINE CKGUID GetGUID() const { return in_type(i); }
+    RECK2_INLINE CKParameter* GetRealSource() {
+        if (in_size(i) == NoSource)
+            return nullptr;
+        ::CKParameter* const own = in_size(i) != 0 ? nullptr : real()->GetRealSource();
+        source = CKParameter(own, data);
+        return in_size(i) != 0 || own ? &source : nullptr;
+    }
+    RECK2_INLINE void* GetReadDataPtr() { return in_size(i) != 0 ? data : real()->GetReadDataPtr(); }
+    template <typename T>
+    RECK2_INLINE CKERROR GetValue(T* to) {
+        if (in_size(i) == NoSource)
+            return CKERR_NOTINITIALIZED;
+        if (in_size(i) != sizeof(T))
+            return real()->GetValue(to);
+        std::memcpy(static_cast<void*>(to), data, sizeof(T));
+        return CK_OK;
+    }
+
+    void SetGUID(CKGUID, CKBOOL = TRUE) {}
+    void SetName(CKSTRING) {}
+};
+class CKParameterOut {
+    ::CKBehavior* const block;
+    std::byte* const s;
+    void* const* const ref;
+    const int i;
+
+    ::CKParameterOut* real() const { return block->GetOutputParameter(i); }
+
+public:
+    RECK2_INLINE CKParameterOut(::CKBehavior* b, std::byte* state, void* const* refs, int number) : block(b), s(state), ref(refs), i(number) {}
+    RECK2_INLINE CKGUID GetGUID() const { return out_type(i); }
+    RECK2_INLINE CK_CLASSID GetParameterClassID() const { return out_class(i); }
+    RECK2_INLINE void* GetWriteDataPtr() { return out_size(i) != 0 ? out_at(s, ref, i) : real()->GetWriteDataPtr(); }
+    RECK2_INLINE void DataChanged() { out_size(i) != 0 ? send(s, ref, i) : real()->DataChanged(); }
+    RECK2_INLINE CKERROR SetValue(const void* from, int size = 0) {
+        if (out_size(i) == 0 || (size > 0 && size != out_size(i)))
+            return real()->SetValue(from, size);
+        std::memcpy(out_at(s, ref, i), from, static_cast<std::size_t>(out_size(i)));
+        send(s, ref, i);
+        return CK_OK;
+    }
+    // From a parameter that is no site's: one an array holds, under this class's name.
+    CKERROR CopyValue(CKParameterOut* from) { return real()->CopyValue(reinterpret_cast<::CKParameterOut*>(from)); }
+
+    void SetGUID(CKGUID) {}
+};
+// The operation of a block that runs one: a call of it is a call of the named function (RECK2_SITE_OPERATION).
+struct CK_PARAMETEROPERATION {
+    CK_PARAMETEROPERATION() = default;
+    CK_PARAMETEROPERATION(::CK_PARAMETEROPERATION) {}
+    explicit operator bool() const { return true; }
+    void operator()(CKContext* c, CKParameterOut* to, CKParameterIn* a, CKParameterIn* b) const;
+};
+
+// A script of another object under the name CKBehavior: only to be handed on.
+struct Other {};
+inline constexpr Other other;
+inline CKBehavior* operator->*(::CKBehavior* p, Other) {
+    return reinterpret_cast<CKBehavior*>(p);
+}
+struct CKScene : ::CKScene {
+    void Activate(CKBehavior* script, CKBOOL reset) { ::CKScene::Activate(reinterpret_cast<::CKBehavior*>(script), reset); }
+    void DeActivate(CKBehavior* script) { ::CKScene::DeActivate(reinterpret_cast<::CKBehavior*>(script)); }
+    using ::CKScene::Activate;
+    using ::CKScene::DeActivate;
+};
+
+class CKParameterManager {
+public:
+    // Asked of an input's type and a float's; the shape has the answer.
+    RECK2_INLINE static CKBOOL IsDerivedFrom(CKGUID type, CKGUID from) {
+        if (type == from)
+            return TRUE;
+        for (int i = 0; i < Inputs; ++i)
+            if (type == in_type(i) && from == CKGUID(CKPGUID_FLOAT))
+                return in_from_float(i);
+        std::abort();
+    }
+
+    ::CK_PARAMETEROPERATION GetOperationFunction(CKGUID, CKGUID, CKGUID, CKGUID) { return nullptr; }
+};
+class CKContext {
+public:
+    ::CKContext* const real;
+    void* const its_manager;
+
+    RECK2_INLINE CKObject* GetObject(CK_ID id) { return real->GetObject(id); }
+    RECK2_INLINE CKBaseManager* GetManagerByGuid(CKGUID) { return static_cast<CKBaseManager*>(its_manager); }
+    CKScene* GetCurrentScene() { return static_cast<CKScene*>(real->GetCurrentScene()); }
+    template <typename... A>
+    void OutputToConsole(A... a) { real->OutputToConsole(a...); }
+    template <typename... A>
+    void OutputToConsoleEx(A... a) { real->OutputToConsoleEx(a...); }
+
+    CKParameterManager* GetParameterManager() { return nullptr; }
+    CKObject* CreateObject(CK_CLASSID, CKSTRING, CK_OBJECTCREATION_OPTIONS) { return nullptr; }
+    CKERROR SendInterfaceMessage(CKDWORD, CKDWORD, CKDWORD) { return CKERR_INVALIDOPERATION; }
+    void DestroyObject(CK_ID) {}
+};
+
+class CKBehavior {
+    std::byte* const s;
+    void* const* const ref;
+    ::CKBehavior* const block;
+    ::CKContext* const context;
+    std::uint64_t& open;  // Header::opened: what a fault in the site leaves
+    // Whoever asks for a parameter gets one of these; a site asks for few.
+    alignas(CKParameterIn) std::byte inputs[(Inputs ? Inputs : 1) * sizeof(CKParameterIn)];
+    alignas(CKParameterOut) std::byte outputs[(Outputs ? Outputs : 1) * sizeof(CKParameterOut)];
+
+public:
+    std::uint64_t opened = 0;
+
+    RECK2_INLINE CKBehavior(const reck2::lean::native::Frame& f, std::uint32_t behavior)
+        : s(f.s), ref(f.ref), block(f.block[behavior]), context(f.context), open(at<reck2::lean::native::Header>(f.s, reck2::lean::native::HeaderAt).opened) {}
+
+    // Ports. An output is a bit of `opened`.
+    RECK2_INLINE int GetInputCount() const { return Ports; }
+    int GetOutputCount() { return block->GetOutputCount(); }
+    RECK2_INLINE CKBOOL IsInputActive(int i) const { return port(s, i) != 0; }
+    RECK2_INLINE void ActivateInput(int i, CKBOOL on = TRUE) { port(s, i) = on ? reck2::lean::native::PortOn : 0; }
+    RECK2_INLINE void ActivateOutput(int i, CKBOOL on = TRUE) {
+        opened = on ? opened | std::uint64_t{1} << i : opened & ~(std::uint64_t{1} << i);
+        open = opened;
+    }
+
+    // Input parameters.
+    RECK2_INLINE int GetInputParameterCount() const { return Inputs; }
+    template <typename T>
+    RECK2_INLINE CKERROR GetInputParameterValue(int i, T* to) {
+        if (in_size(i) == NoSource)
+            return CKERR_NOTINITIALIZED;
+        if (in_size(i) != sizeof(T))
+            return block->GetInputParameterValue(i, to);
+        std::memcpy(static_cast<void*>(to), in_at(s, ref, i), sizeof(T));
+        return CK_OK;
+    }
+    RECK2_INLINE CKObject* GetInputParameterObject(int i) {
+        if (in_size(i) == NoSource)
+            return nullptr;
+        if (in_size(i) != sizeof(CK_ID))
+            return block->GetInputParameterObject(i);
+        CK_ID id;
+        std::memcpy(&id, in_at(s, ref, i), sizeof id);
+        return context->GetObject(id);
+    }
+    RECK2_INLINE CKParameterIn* GetInputParameter(int i) {
+        return new (inputs + static_cast<std::size_t>(i) * sizeof(CKParameterIn)) CKParameterIn(block, in_at(s, ref, i), i);
+    }
+
+    // Output parameters.
+    template <typename T>
+    RECK2_INLINE CKERROR GetOutputParameterValue(int i, T* to) {
+        if (out_size(i) != sizeof(T))
+            return block->GetOutputParameterValue(i, to);
+        std::memcpy(static_cast<void*>(to), out_at(s, ref, i), sizeof(T));
+        return CK_OK;
+    }
+    template <typename T>
+    RECK2_INLINE CKERROR SetOutputParameterValue(int i, const T* from, int size = 0) {
+        if (out_size(i) != sizeof(T) || (size > 0 && size != static_cast<int>(sizeof(T))))
+            return block->SetOutputParameterValue(i, from, size);
+        std::memcpy(out_at(s, ref, i), static_cast<const void*>(from), sizeof(T));
+        send(s, ref, i);
+        return CK_OK;
+    }
+    RECK2_INLINE CKERROR SetOutputParameterObject(int i, CKObject* o) {
+        const CK_ID id = o ? o->GetID() : 0;
+        return SetOutputParameterValue(i, &id);
+    }
+    RECK2_INLINE void* GetOutputParameterWriteDataPtr(int i) {
+        return out_size(i) != 0 ? out_at(s, ref, i) : block->GetOutputParameterWriteDataPtr(i);
+    }
+    RECK2_INLINE CKParameterOut* GetOutputParameter(int i) {
+        return new (outputs + static_cast<std::size_t>(i) * sizeof(CKParameterOut)) CKParameterOut(block, s, ref, i);
+    }
+
+    // Local parameters.
+    RECK2_INLINE int GetLocalParameterCount() const { return Locals; }
+    template <typename T>
+    RECK2_INLINE CKERROR GetLocalParameterValue(int i, T* to) {
+        if (local_size(i) != sizeof(T))
+            return block->GetLocalParameterValue(i, to);
+        std::memcpy(static_cast<void*>(to), local_at(s, ref, i), sizeof(T));
+        return CK_OK;
+    }
+    template <typename T>
+    RECK2_INLINE CKERROR SetLocalParameterValue(int i, const T* from, int size = 0) {
+        if (local_size(i) != sizeof(T) || (size > 0 && size != static_cast<int>(sizeof(T))))
+            return block->SetLocalParameterValue(i, from, size);
+        std::memcpy(local_at(s, ref, i), static_cast<const void*>(from), sizeof(T));
+        return CK_OK;
+    }
+    RECK2_INLINE CKObject* GetLocalParameterObject(int i) {
+        CK_ID id = 0;
+        GetLocalParameterValue(i, &id);
+        return context->GetObject(id);
+    }
+    RECK2_INLINE CKERROR SetLocalParameterObject(int i, CKObject* o) {
+        const CK_ID id = o ? o->GetID() : 0;
+        return SetLocalParameterValue(i, &id);
+    }
+    // Of the operation a block runs: its number 0 names the function and whether the arguments change places.
+    RECK2_INLINE void* GetLocalParameterReadDataPtr(int) { return const_cast<int*>(Operation); }
+
+    CKBeObject* GetOwner() { return block->GetOwner(); }
+    RECK2_INLINE CKBeObject* GetTarget() {
+        if (target_size(0) != sizeof(CK_ID))
+            return block->GetTarget();
+        CK_ID id;
+        std::memcpy(&id, target_at(s, ref, 0), sizeof id);
+        CKObject* const o = context->GetObject(id);
+        return CKIsChildClassOf(o, TargetClass) ? static_cast<CKBeObject*>(o) : nullptr;
+    }
+
+    // Of another object's script (Other), never of the block itself: no source with a site does that.
+    void Activate(CKBOOL on, CKBOOL reset) { reinterpret_cast<::CKBehavior*>(this)->Activate(on, reset); }
+
+    CKContext* GetCKContext() { return nullptr; }
+    CKDWORD GetVersion() { return block->GetVersion(); }
+    void SetFunction(int (*)(const CKBehaviorContext&)) {}
+    CKParameterOut* RemoveOutputParameter(int) { return nullptr; }
+    int GetOutputParameterCount() const { return Outputs; }
+    template <typename... A>
+    CKERROR SetInputParameterValue(A...) { return CKERR_INVALIDOPERATION; }
+    CKParameterLocal* CreateLocalParameter(CKSTRING, CKGUID) { return nullptr; }
+    CKParameterIn* CreateInputParameter(CKSTRING, CKGUID) { return nullptr; }
+    CKParameterIn* RemoveInputParameter(int) { return nullptr; }
+    ::CKBehaviorIO* GetOutput(int) { return nullptr; }
+    void DeleteOutput(int) {}
+    ::CKBehaviorIO* AddOutput(CKSTRING) { return nullptr; }
+};
+
+struct CKBehaviorContext {
+    CKBehavior* Behavior;
+    float DeltaTime;
+    CKContext* Context;
+    CKParameterManager* ParameterManager;
+    CKDWORD CallbackMessage;
+    void* CallbackArg;
+};
+
+inline void CKDestroyObject(CKParameterIn*) {}
+inline void CKDestroyObject(CKParameterOut*) {}
+
+struct CKObjectDeclaration {
+    template <typename... A> void SetDescription(A...) {}
+    template <typename... A> void SetCategory(A...) {}
+    template <typename... A> void SetType(A...) {}
+    template <typename... A> void SetGuid(A...) {}
+    template <typename... A> void SetAuthorGuid(A...) {}
+    template <typename... A> void SetAuthorName(A...) {}
+    template <typename... A> void SetVersion(A...) {}
+    template <typename... A> void SetCreationFunction(A...) {}
+    template <typename... A> void SetCompatibleClassId(A...) {}
+    template <typename... A> void NeedManager(A...) {}
+};
+struct CKBehaviorPrototype {
+    template <typename... A> void DeclareInput(A...) {}
+    template <typename... A> void DeclareOutput(A...) {}
+    template <typename... A> void DeclareInParameter(A...) {}
+    template <typename... A> void DeclareOutParameter(A...) {}
+    template <typename... A> void DeclareLocalParameter(A...) {}
+    template <typename... A> void DeclareSetting(A...) {}
+    template <typename... A> void SetBehaviorFlags(A...) {}
+    template <typename... A> void SetFlags(A...) {}
+    template <typename... A> void SetFunction(A...) {}
+    template <typename... A> void SetBehaviorCallbackFct(A...) {}
+};
