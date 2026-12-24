@@ -6,6 +6,8 @@
 // COMPILER: as the system finds it; its arguments come from this build's kit (reck2_module_kit), so it is one that takes
 // those: MSVC's on Windows, GCC or Clang elsewhere. SCRIPT: the script's name. FILE...: the composition (base.cmo), then
 // what the game loads into its level before the script is there, named from ROOT.
+//
+// A folder holds one module of a name: the same script with another key (another level) takes the place of the first.
 
 #include <algorithm>
 #include <cctype>

@@ -51,7 +51,6 @@ using namespace reck2::interp;
 using reck2::lean::Counts;
 using reck2::state::Store;
 
-
 namespace {
 
 namespace bf = behavior_flags;
@@ -1937,6 +1936,8 @@ int main(int argc, char** argv) {
                       const reck2::lean::LoadedModule loaded = shelf.load();
                       RECK2_CHECK(t, !loaded.module && loaded.refused.find("its \"" + line + "\" differs") != std::string::npos);
                   }
+                  shelf.write(right + "more");
+                  RECK2_CHECK(t, shelf.load().refused.find("its \"key\" differs") != std::string::npos);
                   shelf.write(right.substr(0, right.size() - 1));
                   RECK2_CHECK(t, !shelf.load().module && !shelf.load().refused.empty());
 

@@ -50,7 +50,8 @@ native::Entry* entry(void* binary) {
 // The line of `wanted` in which `found` is another text, with what each has from there on.
 std::string difference(std::string_view found, std::string_view wanted) {
     const std::size_t at = static_cast<std::size_t>(std::ranges::mismatch(found, wanted).in1 - found.begin());
-    const std::size_t line = wanted.rfind('\n', at == 0 ? 0 : at - 1) + 1;  // npos + 1: the first
+    const std::size_t in_line = std::min(at, wanted.size() - 1);  // `found` may only be longer
+    const std::size_t line = wanted.rfind('\n', in_line == 0 ? 0 : in_line - 1) + 1;  // npos + 1: the first
     const auto part = [at](std::string_view s) {
         constexpr std::size_t Shown = 40;
         s = s.substr(std::min(at, s.size()), Shown);
