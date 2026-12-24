@@ -111,9 +111,22 @@ std::string value(CKParameter& p) {
         auto* chunk = *reinterpret_cast<CKStateChunk* const*>(data);
         return chunk ? "chunk of " + std::to_string(chunk->GetDataSize()) : "null";
     }
+    if (type == CKPGUID_COPYDEPENDENCIES || type == CKPGUID_DELETEDEPENDENCIES || type == CKPGUID_REPLACEDEPENDENCIES ||
+        type == CKPGUID_SAVEDEPENDENCIES) {
+        const auto* dependencies = *reinterpret_cast<CKDependencies* const*>(data);
+        if (!dependencies) return "null";
+        std::string out = "dependencies " + std::to_string(static_cast<int>(dependencies->m_Flags)) + ", by class";
+        for (int i = 0; i < dependencies->Size(); ++i) out += ' ' + hex((*dependencies)[i]);
+        return out;
+    }
+    // A structure holds the numbers of its members, which are parameters of their own.
+    if (CKStructStruct* structure = types->GetStructDescByType(p.GetType())) {
+        std::string out = "members";
+        for (int i = 0; i < structure->NbData; ++i) out += " #" + std::to_string(reinterpret_cast<const CK_ID*>(data)[i]);
+        return out;
+    }
     const CKParameterTypeDesc* desc = types->GetParameterTypeDescription(type);
-    if (type == CKPGUID_POINTER || (desc && desc->DeleteFunction))
-        return address(data);
+    if (type == CKPGUID_POINTER || (desc && desc->DeleteFunction)) return address(data);
     if (const BlockBuffer* buffer = block_buffer(p)) return buffer->show(data);
 
     const int size = p.GetDataSize();

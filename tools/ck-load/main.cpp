@@ -281,13 +281,15 @@ void sort(Run& run) {
     run.context.GetBehaviorManager()->SortObjects();
 }
 
+void old(Run& run) { ck_load::load_old_shapes(run.context, *g_callbacks.out); }
+
 const std::map<std::string, void (*)(Run&)> kSteps = {
-    {"reset", reset}, {"copy", copy}, {"unload", unload}, {"make", make}, {"sort", sort}};
+    {"reset", reset}, {"copy", copy}, {"unload", unload}, {"make", make}, {"sort", sort}, {"old", old}};
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 4) fail("usage: ck_load ROOT OUT FILE... [reset|copy|unload|make|sort]...");
+    if (argc < 4) fail("usage: ck_load ROOT OUT FILE... [reset|copy|unload|make|sort|old]...");
     const fs::path root = fs::canonical(argv[1]);
     std::ofstream out(fs::absolute(argv[2]), std::ios::binary);
     std::vector<std::string> words(argv + 3, argv + argc);

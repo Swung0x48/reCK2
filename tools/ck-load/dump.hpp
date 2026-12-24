@@ -23,6 +23,9 @@ void dump_next_numbers(CKContext& context, std::ostream& out);
 // answer per set of script classes: links_ck2.cpp for the other implementation's.
 std::vector<CKBehaviorLink*> links_of(CKBehaviorIO& port);
 
+// Chunks of shapes that no file has, loaded into new objects (old_shapes.cpp). Writes what each Load answers.
+void load_old_shapes(CKContext& context, std::ostream& out);
+
 std::string text(const char* s);          // in quotes, one line
 std::string guid(CKGUID g);
 std::string name(CKBehaviorPrototype* prototype);  // guid and name; "none"

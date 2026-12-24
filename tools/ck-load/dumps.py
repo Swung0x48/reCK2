@@ -21,6 +21,7 @@ ENTITIES = "3D Entities/"
 BALLS, MENU, FIRST_LEVEL = ENTITIES + "Balls.nmo", ENTITIES + "Menu.nmo", ENTITIES + "Level/Level_01.NMO"
 # What else can happen to script objects without a frame: the steps of main.cpp.
 CASES = {
+    "steps-old": ["base.cmo", "old"],
     "steps-make": ["base.cmo", "make"],
     "steps-reset": ["base.cmo", MENU, "reset"],
     "steps-copy": ["base.cmo", BALLS, "copy"],

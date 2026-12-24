@@ -6,6 +6,8 @@
 builds the program TARGET in DIR/engine/build: the other CK2 implementation less its script classes, compiled against
 the CK SDK, with reCK2's library in their place (engine.cmake). --reference builds the same world with that
 implementation's own script classes, for comparison. The two need a DIR each.
+When only the link fails, DIR/missing.tsv lists the names it misses and who asks for them. Virtual members nobody calls
+by name (Load, Save, Copy, PostLoad and the like) are not among them.
 A second run keeps the sources of the first and builds what changed; a patch that changed needs a new DIR.
 
 The recipe is engine/build/build_engine.py of the Studio, which says what its configure step needs. Nothing of the
@@ -94,13 +96,15 @@ def main():
         export(studio, out, a.reference)
     options = [f"-DCMAKE_PROJECT_BallanceMMO_INCLUDE={(RECK2 / 'sdk/engine.cmake').as_posix()}",
                f"-DRECK2_OWN_CLASSES={'OFF' if a.reference else 'ON'}", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
+    log, table = out / "engine/build.log", out / "missing.tsv"
+    for old in (log, table):  # of an earlier run
+        old.unlink(missing_ok=True)
     status = recipe(studio, out, a.target, options, a.jobs)
-    log = out / "engine/build.log"
     missing = missing_names(log) if status and log.exists() else {}
     if missing:
         rows = "".join(f"{name}\t{' '.join(sorted(who))}\n" for name, who in sorted(missing.items()))
-        (out / "missing.tsv").write_text(rows, encoding="utf-8")
-        print(f"the link misses {len(missing)} names: {out / 'missing.tsv'}")
+        table.write_text(rows, encoding="utf-8")
+        print(f"the link misses {len(missing)} names: {table}")
     return status
 
 
