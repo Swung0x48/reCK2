@@ -1,37 +1,30 @@
 # The CK layer (docs/impl/n1-handles.md H3) and the outside code it runs.
 #
 # Five outside inputs, each the root of a checkout. A variable left empty means:
-# fetch that input at the commit below (VxMath's is in the top CMakeLists.txt,
-# where the core library takes its sort). CK2's is the one the engines are built
-# from too (sdk/engine.py reads it here, hosts/tas-studio names it again), and
-# VxMath's and the blocks' are those of BMMO_COMMIT in sdk/engine.py, which
-# checks that; the others are those the oracle traces were built from. Nothing
-# of theirs is copied into this repository, and their own CMake files are never
-# run (CK2's would fetch another VxMath, VxMath's and the input manager's need
-# SDL3).
+# fetch that input at its commit in sdk/inputs.txt, the one the engines are
+# built from too (VxMath's variable is in the top CMakeLists.txt, where the core
+# library takes its sort). Nothing of theirs is copied into this repository, and
+# their own CMake files are never run (CK2's would fetch another VxMath,
+# VxMath's and the input manager's need SDL3).
 #
 # The engines compute with the x87's rounding (VX_X87_GAME), the traces were
 # recorded without it, and so is this build: VxMath's x87 routines, all that
 # needs libx87 there, are left out.
 
-set(RECK2_CK2_DIR "" CACHE PATH "Checkout of Swung0x48/CK2 (headers); empty = fetch the pinned commit")
-set(RECK2_BUILDINGBLOCKS_DIR "" CACHE PATH "Checkout of Swung0x48/CKBuildingBlocks; empty = fetch the pinned commit")
-set(RECK2_PARAMOPS_DIR "" CACHE PATH "Checkout of doyaGu/CKParameterOperations; empty = fetch the pinned commit")
-set(RECK2_INPUTMANAGER_DIR "" CACHE PATH "Checkout of doyaGu/SdlInputManager; empty = fetch the pinned commit")
+set(RECK2_CK2_DIR "" CACHE PATH "Checkout of CK2 (headers); empty = fetch the pinned commit")
+set(RECK2_BUILDINGBLOCKS_DIR "" CACHE PATH "Checkout of CKBuildingBlocks; empty = fetch the pinned commit")
+set(RECK2_PARAMOPS_DIR "" CACHE PATH "Checkout of CKParameterOperations; empty = fetch the pinned commit")
+set(RECK2_INPUTMANAGER_DIR "" CACHE PATH "Checkout of SdlInputManager; empty = fetch the pinned commit")
 
-reck2_ck_input(RECK2_CK2_DIR reck2_ck2
-    https://github.com/Swung0x48/CK2.git 3a58ad490cd05fd563e7940590264aaf3b9313f7)
-reck2_ck_input(RECK2_BUILDINGBLOCKS_DIR reck2_buildingblocks
-    https://github.com/Swung0x48/CKBuildingBlocks.git 9592598a3e53e559ed290f3bc3d7f52f6b4ba4be)
-reck2_ck_input(RECK2_PARAMOPS_DIR reck2_paramops
-    https://github.com/doyaGu/CKParameterOperations.git 85767adbdf70c327fcb9da9d179285a390bd6756)
+reck2_input(RECK2_CK2_DIR CK2)
+reck2_input(RECK2_BUILDINGBLOCKS_DIR BuildingBlocks)
+reck2_input(RECK2_PARAMOPS_DIR ParameterOperations)
 # Ballanced's input manager (n2-world.md, decision 8), at the commit the trace
 # build's tree pins; the trace build itself is headless and leaves it out.
 # Nothing of it is compiled: reCK2's input manager is its own (managers.cpp).
 # Parameters.cpp registers the Keyboard Key parameter type Key Event reads,
 # whose row in types.cpp comes with that block.
-reck2_ck_input(RECK2_INPUTMANAGER_DIR reck2_inputmanager
-    https://github.com/doyaGu/SdlInputManager.git 62c386ccc060da97687abcb839bf6344b4842446)
+reck2_input(RECK2_INPUTMANAGER_DIR SdlInputManager)
 
 foreach(file IN ITEMS ${RECK2_CK2_DIR}/include/CKAll.h ${RECK2_VXMATH_DIR}/src/XString.cpp
         ${RECK2_BUILDINGBLOCKS_DIR}/Logics/Behaviors/BinarySwitch.cpp

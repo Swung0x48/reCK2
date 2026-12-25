@@ -28,7 +28,8 @@ inline constexpr bool sse_branch = false;
 
 // Vx3DMultiplyMatrix: result = a * b, affine.
 void multiply(VxMatrix& result, const VxMatrix& a, const VxMatrix& b);
-// Vx3DInverseMatrix: the identity for |det| < EPSILON.
+// Vx3DInverseMatrix: for |det| < EPSILON the result is left as it was, as in
+// the original.
 void inverse(VxMatrix& result, const VxMatrix& m);
 // Vx3DMultiplyMatrixVector: result = m * v (result may be v).
 void multiply_vector(VxVector* result, const VxMatrix& m, const VxVector* v);

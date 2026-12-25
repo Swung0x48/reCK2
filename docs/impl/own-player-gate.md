@@ -1,9 +1,9 @@
 # 新播放器：补丁和门槛
 
-新播放器是 BallanceTASStudio 的无头播放器（`BallanceMMOSimTool`），脚本一侧的类换成 reCK2 自己的。它由 [`sdk/engine.py`](../../sdk/engine.py) 构建：同一个固定的 BallanceTASStudio 提交，其中的 BallanceMMO 换成 `engine.py` 里的 `BMMO_COMMIT`，CK2 换成 [`src/ck/CMakeLists.txt`](../../src/ck/CMakeLists.txt) 里固定的那个提交（两个都和今天的播放器相同），打上 [`order.txt`](../../sdk/patches/order.txt) 里的补丁，再打 [`hosts/own`](../../hosts/own) 的播放器补丁。库是同一个工作树里的，没有另外固定的提交。今天的播放器（`hosts/ck2`、`hosts/tas-studio`）冻结，只作对照。
+新播放器是 BallanceTASStudio 的无头播放器（`BallanceMMOSimTool`），脚本一侧的类换成 reCK2 自己的。它由 [`sdk/engine.py`](../../sdk/engine.py) 构建：外部输入各取 [`sdk/inputs.txt`](../../sdk/inputs.txt) 写着的提交（和今天的播放器相同），打上 [`order.txt`](../../sdk/patches/order.txt) 里的补丁，再打 [`hosts/own`](../../hosts/own) 的播放器补丁。库是同一个工作树里的，没有另外固定的提交。今天的播放器（`hosts/ck2`、`hosts/tas-studio`）冻结，只作对照。
 
 ```sh
-python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --out OUT --target BallanceMMOSimTool
+python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --out OUT --target BallanceMMOSimTool
 ```
 
 现在：能玩。每个根脚本从第一帧起就跑在 reCK2 自己的类上，由 `blocks::GraphRunner`（[`blocks/runner.hpp`](../../include/reck2/blocks/runner.hpp)）执行，图走图体，积木块走自己的函数或核函数；播放器在载入 `base.cmo` 之前装上它，和 context 一样长寿。37 份参考在 Windows 和 Linux 上五档都和今天的播放器相同（下面“门槛”）。快照在批处理里能存、能退（下面“快照”）。印出来的代码从程序旁边的 `reck2-modules` 装载，`--modules DIR` 再加一个目录，`--print-modules DIR` 印出源码；关卡的凸包从程序旁边的 `reck2-hulls` 读（下面“现成的凸包”）；门槛里除三个以外的全部脚本由它执行（[`native-code.md`](../spec/native-code.md) 第 4–6 节，下面“由印出的代码执行的几行”）。没有的：和界面连着时的快照、单步。链接缺名字时，名字和谁要用它写在 `OUT/missing.tsv`。

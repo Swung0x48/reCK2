@@ -1,7 +1,8 @@
 """The check of sdk/ck over the headless engine: every source of it that is rebuilt compiles unchanged.
 
     python sdk/check/check.py --studio <checkout of BallanceTASStudio with its submodules> --out DIR
-                              [--bmmo <clone of BallanceMMO>] [--ck2 <clone of CK2>] [--compiler clang++]
+                              [--bmmo <clone of BallanceMMO>] [--ck2 <clone of CK2>] [--vxmath <clone of VxMath>]
+                              [--compiler clang++]
 
 It needs the engine's sources and what its configure step needs (engine/build/build_engine.py of the Studio names it),
 so it is run by hand (the clones: ../engine.py); what can be checked without them is in sdk/CMakeLists.txt and runs
@@ -68,17 +69,18 @@ def main():
     p.add_argument("--studio", type=Path, required=True)
     p.add_argument("--bmmo", type=Path)
     p.add_argument("--ck2", type=Path)
+    p.add_argument("--vxmath", type=Path)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--compiler", default="", help="in place of the database's (GCC and Clang take the same options)")
     a = p.parse_args()
     out, src, build = a.out.resolve(), a.out.resolve() / "engine/src", a.out.resolve() / "engine/build"
     if not (build / "compile_commands.json").exists():
         studio = a.studio.resolve()
-        sources = engine.clones(studio, a.bmmo, a.ck2)
+        given = engine.clones(studio, a.bmmo, a.ck2, a.vxmath)
         out.mkdir(parents=True, exist_ok=True)
         engine.export(studio, out)
         # Of the build only the headers that a step of it puts in place.
-        if engine.recipe(studio, *sources, out, "ivp_public_headers", ["-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]):
+        if engine.recipe(studio, given, out, "ivp_public_headers", ["-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]):
             return 1
     if os.name == "nt":
         compiler_environment(out / "engine/build_steps.bat")

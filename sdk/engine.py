@@ -1,8 +1,7 @@
 """The headless engine from its own build recipe, with the patches of this folder: sources, configure step, one target.
 
     python sdk/engine.py --studio <checkout of BallanceTASStudio with its submodules> --out DIR
-                         [--bmmo <clone of BallanceMMO that holds BMMO_COMMIT, else STUDIO/third_party/BallanceMMO-x87>]
-                         [--ck2 <clone of CK2 with its submodule, else STUDIO/third_party/CK2>]
+                         [--bmmo CLONE] [--ck2 CLONE] [--vxmath CLONE]
                          [--reference] [--target ck_load|BallanceMMOSimTool] [--jobs 6]
 
 builds the program TARGET, ck_load or the player, in DIR/engine/build: the other CK2 implementation less its script
@@ -12,10 +11,10 @@ When only the link fails, DIR/missing.tsv lists the names it misses and who asks
 by name (Load, Save, Copy, PostLoad and the like) are not among them.
 A second run keeps the sources of the first and builds what changed; a patch that changed needs a new DIR.
 
-The recipe is engine/build/build_engine.py of the Studio, which says what its configure step needs. Two sources are not
-the Studio's: CK2, the commit src/ck/CMakeLists.txt fetches, and BallanceMMO, BMMO_COMMIT; both come from the clones, and
-submodules that BallanceMMO's clone does not hold from the Studio's. Nothing of the engine is copied into this repository.
-sdk/check/check.py uses the same sources.
+The recipe is engine/build/build_engine.py of the Studio, which says what its configure step needs. The commit of every
+source is that of inputs.txt. It is taken out of the first clone that holds it: the one given here for BallanceMMO, CK2 or
+VxMath, else STUDIO/third_party/BallanceMMO-x87, CK2 and VxMath; then the submodules of BallanceMMO's clone; then those of
+the Studio's BallanceMMO. Nothing of the engine is copied into this repository. sdk/check/check.py uses the same sources.
 """
 import argparse
 import io
@@ -27,12 +26,10 @@ import sys
 import tarfile
 from pathlib import Path
 
+import inputs
+
 RECK2 = Path(__file__).resolve().parents[1]
-STUDIO = "6cca9be137e920a722c161673ba04a3c8ce025c8"  # the Studio commit the patches are for
-BMMO_COMMIT = "34a692125b55d2647950a0cd5fe8c6f9454a859d"  # check_pins: what moves with it
-BMMO_HAS = "0002-tt-extra-x87.diff"  # the Studio's patch whose change that commit holds
-CK2_COMMIT = re.search(r"/CK2\.git ([0-9a-f]{40})\)", (RECK2 / "src/ck/CMakeLists.txt").read_text(encoding="utf-8"))[1]
-CK2_PLACE = "submodule/Ballanced/Source/CK2"  # in the sources of the engine
+BMMO_HAS = "0002-tt-extra-x87.diff"  # the Studio's patch whose change our BallanceMMO holds
 
 
 def patches(reference=False):
@@ -44,7 +41,8 @@ def patches(reference=False):
 
 def export(studio, out, reference=False):
     """The Studio's own engine recipe, with our patches beside its own and those of the player (hosts/own) in it."""
-    tar = subprocess.run(["git", "-c", "core.autocrlf=false", "-C", str(studio), "archive", STUDIO, "engine", "proto"],
+    tar = subprocess.run(["git", "-c", "core.autocrlf=false", "-C", str(studio), "archive",
+                          inputs.COMMIT["BallanceTASStudio"], "engine", "proto"],
                          check=True, capture_output=True).stdout
     with tarfile.open(fileobj=io.BytesIO(tar)) as t:
         t.extractall(out / "studio", filter="data")
@@ -59,48 +57,71 @@ def export(studio, out, reference=False):
                        env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(out)))
 
 
-def check_pins(bmmo):
-    """Ends the program unless every place that names a part of BMMO_COMMIT's tree names the commit which that tree pins."""
-    def pinned(repo, commit, place):
-        found = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"{commit}:{place}"],
-                               capture_output=True, text=True).stdout.strip()
-        return found or sys.exit(f"{repo} does not hold {commit} with {place}")
-
-    ballanced = bmmo / "submodule/Ballanced"
-    commit = pinned(bmmo, BMMO_COMMIT, "submodule/Ballanced")
-    blocks, vxmath = (pinned(ballanced, commit, f"Source/{name}") for name in ("BuildingBlocks", "VxMath"))
-    libx87 = ballanced / "Source/VxMath/deps/libx87"
-    # Its tree and not its commit: UPSTREAM names the commit in doyaGu's repository, the submodule one of the fork.
-    tree = pinned(libx87, pinned(ballanced / "Source/VxMath", vxmath, "deps/libx87") + "^{tree}", "")
-    for file, before, wanted in (("hosts/tas-studio/0015-newer-physics.diff", r'\+BMMO_COMMIT = "', BMMO_COMMIT),
-                                 ("src/ck/CMakeLists.txt", r"/CKBuildingBlocks\.git ", blocks),
-                                 ("CMakeLists.txt", r"/VxMath\.git ", vxmath),
-                                 ("third_party/libx87/UPSTREAM", r"Tree: +", tree)):
-        named = re.search(before + "([0-9a-f]{40})", (RECK2 / file).read_text(encoding="utf-8"))
-        if not named or named[1] != wanted:
-            sys.exit(f"{file} names {named and named[1]}, but BallanceMMO {BMMO_COMMIT[:8]} goes with {wanted}")
+def holds(clone, commit):
+    return (clone / ".git").exists() and not subprocess.run(["git", "-C", str(clone), "cat-file", "-e", commit + "^{commit}"],
+                                                            stderr=subprocess.DEVNULL).returncode
 
 
-def clones(studio, bmmo=None, ck2=None):
-    """Where BallanceMMO and CK2 are taken from: the folders named, else the Studio's."""
-    bmmo = (bmmo or studio / "third_party/BallanceMMO-x87").resolve()
-    check_pins(bmmo)
-    return bmmo, (ck2 or studio / "third_party/CK2").resolve()
+def check_physics(bmmo):
+    """Ends the program unless the table's Ballanced and BuildingBlocks are what BallanceMMO's commit asks for: the physics
+    lies in the blocks, and a table with an older commit of theirs would build the older physics."""
+    for of, name, place in (("BallanceMMO", "Ballanced", "submodule/Ballanced"),
+                            ("Ballanced", "BuildingBlocks", "Source/BuildingBlocks")):
+        clone = bmmo if of == "BallanceMMO" else bmmo / "submodule/Ballanced"
+        asked = subprocess.run(["git", "-C", str(clone), "rev-parse", f"{inputs.COMMIT[of]}:{place}"],
+                               check=True, capture_output=True, text=True).stdout.strip()
+        if asked != inputs.COMMIT[name]:
+            sys.exit(f"{inputs.TABLE}: {name} is {inputs.COMMIT[name]}, but the {of} of the table asks for {asked}")
 
 
-def recipe(studio, bmmo, ck2, out, target, options=(), jobs=4):
-    """Runs the recipe with our BallanceMMO and CK2, more CMake options and for another target than the player. Its exit
-    status."""
+def clones(studio, bmmo=None, ck2=None, vxmath=None):
+    """{name: clone} of the inputs that are not the Studio's: the folders given, else those in its third_party. Ends the
+    program when a copy of what the table says is not like it, or its rows of the physics do not fit together."""
+    found = {"BallanceMMO": bmmo or studio / "third_party/BallanceMMO-x87", "CK2": ck2 or studio / "third_party/CK2",
+             "VxMath": vxmath or studio / "third_party/VxMath"}
+    text, wanted = inputs.patch()
+    if text != wanted:
+        sys.exit(f"{inputs.PATCH} is not made from {inputs.TABLE}: python sdk/inputs.py")
+    check_physics(found["BallanceMMO"])
+    return {name: clone.resolve() for name, clone in found.items()}
+
+
+def check_libx87(vxmath):
+    """Ends the program unless third_party/libx87, the one an engine is built with, is what VxMath's commit asks for: its
+    tree, because the same files may be another commit in a fork."""
+    def git(repo, *args):
+        return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+    commit = git(vxmath, "rev-parse", inputs.COMMIT["VxMath"] + ":deps/libx87")
+    wanted = git(vxmath / "deps/libx87", "rev-parse", commit + "^{tree}")
+    named = re.search(r"Tree: +([0-9a-f]{40})", (RECK2 / "third_party/libx87/UPSTREAM").read_text(encoding="utf-8"))[1]
+    if named != wanted:
+        sys.exit(f"third_party/libx87/UPSTREAM names the tree {named}, but VxMath's libx87 is {wanted}")
+
+
+def recipe(studio, given, out, target, options=(), jobs=4):
+    """Runs the recipe with the inputs of the table (given: what clones() returns), more CMake options and for another
+    target than the player. Its exit status."""
     sys.path.insert(0, str(out / "studio/engine/build"))
     import build_engine
+    bmmo = given["BallanceMMO"]
     build_engine.BMMO, build_engine.SDL = bmmo, studio / "third_party/SDL"
     run, git = subprocess.run, build_engine.git
     export_tree, tree_hash = build_engine.export_tree, build_engine.tree_hash
     submodules = studio / "third_party/BallanceMMO"
+    table = {i.place: i for i in inputs.INPUTS}
 
     def export_ours(repo, commit, dest, prefix, log):
-        source = (ck2, CK2_COMMIT) if prefix == CK2_PLACE else (repo, commit)
-        export_tree(*source, dest, prefix, log)
+        name = prefix
+        if prefix in table:
+            name, _, commit, _ = table[prefix]
+        among = [given.get(name, repo), repo, bmmo / prefix, submodules / prefix]
+        clone = next((c for c in among if holds(c, commit)), None)
+        if not clone:
+            sys.exit(f"{name}: none of these clones holds {commit}: {', '.join(map(str, among))}")
+        if name == "VxMath":
+            check_libx87(clone)
+        export_tree(clone, commit, dest, prefix, log)
         while missing := next((line for line in log if line.endswith("(left out)")
                                and (submodules / line.split()[0] / ".git").exists()), None):
             log.remove(missing)
@@ -109,9 +130,9 @@ def recipe(studio, bmmo, ck2, out, target, options=(), jobs=4):
 
     # The recipe takes the commit that is checked out; a clone may hold several.
     build_engine.git = lambda repo, *args: (
-        BMMO_COMMIT.encode() if (repo, *args) == (bmmo, "rev-parse", "HEAD") else git(repo, *args))
+        inputs.COMMIT["BallanceMMO"].encode() if (repo, *args) == (bmmo, "rev-parse", "HEAD") else git(repo, *args))
     # Both the build id and the stamp that says whether the sources can be used again are made of these hashes.
-    ours = f"bmmo {BMMO_COMMIT}\nck2 {CK2_COMMIT}\n".encode()
+    ours = "".join(f"{i.name} {i.commit}\n" for i in inputs.INPUTS).encode()
     build_engine.tree_hash = lambda files, prefix=b"": tree_hash(files, prefix + ours)
     build_engine.export_tree = export_ours
 
@@ -151,13 +172,14 @@ def main():
     p.add_argument("--studio", type=Path, required=True)
     p.add_argument("--bmmo", type=Path)
     p.add_argument("--ck2", type=Path)
+    p.add_argument("--vxmath", type=Path)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--reference", action="store_true")
     p.add_argument("--target", default="ck_load")
     p.add_argument("--jobs", type=int, default=6)
     a = p.parse_args()
     studio, out = a.studio.resolve(), a.out.resolve()
-    bmmo, ck2 = clones(studio, a.bmmo, a.ck2)
+    given = clones(studio, a.bmmo, a.ck2, a.vxmath)
     if not (out / "studio").exists():
         export(studio, out, a.reference)
     options = [f"-DCMAKE_PROJECT_BallanceMMO_INCLUDE={(RECK2 / 'sdk/engine.cmake').as_posix()}",
@@ -168,7 +190,7 @@ def main():
     log, table = out / "engine/build.log", out / "missing.tsv"
     for old in (log, table):  # of an earlier run
         old.unlink(missing_ok=True)
-    status = recipe(studio, bmmo, ck2, out, a.target, options, a.jobs)
+    status = recipe(studio, given, out, a.target, options, a.jobs)
     missing = missing_names(log) if status and log.exists() else {}
     if missing:
         rows = "".join(f"{name}\t{' '.join(sorted(who))}\n" for name, who in sorted(missing.items()))

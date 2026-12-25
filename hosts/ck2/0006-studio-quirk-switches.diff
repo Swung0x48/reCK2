@@ -1,5 +1,5 @@
 reCK2: the Studio's own patch as its commit 56ebf5d has it. It fits the TT Extra of the newer BallanceMMO (build_engine.py,
-BMMO_COMMIT) and takes the place of the pinned Studio's, which has the same file name.
+sdk/inputs.txt) and takes the place of the pinned Studio's, which has the same file name.
 
 diff --git a/BallanceMMOServer/sim/headless_engine.cpp b/BallanceMMOServer/sim/headless_engine.cpp
 index a9b95ea..7e8474d 100644
