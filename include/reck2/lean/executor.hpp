@@ -273,10 +273,17 @@ Instance<Host> link(Host& host, std::shared_ptr<const Compiled> compiled, Record
 }
 
 // Which child of which graph, by its number and the graph's procedure.
+#ifdef RECK2_PROBE_OLD
 struct ChildAt {
     std::uint32_t graph = None;
     std::uint32_t child = None;
 };
+#else
+struct ChildAt {
+    alignas(8) std::uint32_t graph = None;
+    alignas(8) std::uint32_t child = None;
+};
+#endif
 // The child of an instance of which `what` is `is`.
 inline ChildAt child_with(const std::vector<Body>& bodies, std::uint32_t Body::Child::* what, std::uint32_t is) {
     for (std::uint32_t g = 0; g < bodies.size(); ++g)
