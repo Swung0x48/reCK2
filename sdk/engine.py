@@ -62,14 +62,27 @@ def holds(clone, commit):
                                                             stderr=subprocess.DEVNULL).returncode
 
 
+def check_physics(bmmo):
+    """Ends the program unless the table's Ballanced and BuildingBlocks are what BallanceMMO's commit asks for: the physics
+    lies in the blocks, and a table with an older commit of theirs would build the older physics."""
+    for of, name, place in (("BallanceMMO", "Ballanced", "submodule/Ballanced"),
+                            ("Ballanced", "BuildingBlocks", "Source/BuildingBlocks")):
+        clone = bmmo if of == "BallanceMMO" else bmmo / "submodule/Ballanced"
+        asked = subprocess.run(["git", "-C", str(clone), "rev-parse", f"{inputs.COMMIT[of]}:{place}"],
+                               check=True, capture_output=True, text=True).stdout.strip()
+        if asked != inputs.COMMIT[name]:
+            sys.exit(f"{inputs.TABLE}: {name} is {inputs.COMMIT[name]}, but the {of} of the table asks for {asked}")
+
+
 def clones(studio, bmmo=None, ck2=None, vxmath=None):
     """{name: clone} of the inputs that are not the Studio's: the folders given, else those in its third_party. Ends the
-    program when a copy of what the table says is not like it."""
+    program when a copy of what the table says is not like it, or its rows of the physics do not fit together."""
     found = {"BallanceMMO": bmmo or studio / "third_party/BallanceMMO-x87", "CK2": ck2 or studio / "third_party/CK2",
              "VxMath": vxmath or studio / "third_party/VxMath"}
     text, wanted = inputs.patch()
     if text != wanted:
         sys.exit(f"{inputs.PATCH} is not made from {inputs.TABLE}: python sdk/inputs.py")
+    check_physics(found["BallanceMMO"])
     return {name: clone.resolve() for name, clone in found.items()}
 
 
