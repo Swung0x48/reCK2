@@ -48,7 +48,7 @@ bool can_run(CKContext* context, const char* member) {
 void activate_scripts(CKBeObject& object) {
     for (int i = 0; i < object.GetScriptCount(); ++i) {
         CKBehavior* const script = object.GetScript(i);
-        const CKDWORD flags = script ? Access::flags(*script) : 0;
+        const CKDWORD flags = script ? Access::asked(*script) : 0;
         if (!(flags & (bf::ActivateNextFrame | bf::DeactivateNextFrame)))
             continue;
         script->Activate((flags & bf::ActivateNextFrame) != 0, (flags & bf::ResetNextFrame) != 0);
@@ -66,7 +66,7 @@ bool run_scripts(CKBeObject& object, float delta, CKScriptProfile* profile) {
         if (!script || !script->IsActive())
             continue;
         active = true;
-        if (Access::flags(*script) & bf::Skipped)
+        if (Access::asked(*script) & bf::Skipped)
             continue;
         if (profile && profile->PerScript)
             profile->Execute(script, delta);

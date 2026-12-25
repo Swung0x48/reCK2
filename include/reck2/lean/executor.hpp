@@ -61,6 +61,7 @@
 //   masks(graph), of such a host: which children are on and which wait for a
 //       message (own/record.hpp), bit n the body's child n. It is their one
 //       home: a body works on it, and in a register from call to call
+//   set_on(graph, on), of such a host: ACTIVE of the graph
 
 #include <algorithm>
 #include <array>
@@ -393,6 +394,13 @@ private:
     bool run_body(std::size_t base);
     void switch_on(const Linked& linked, std::uint64_t& active, std::uint32_t child, Io& io);
     void tail(Frame<Host>& f);
+    // A graph's Execute is over.
+    void leave_on(Behavior& graph, bool on) {
+        if constexpr (OwnsState<Host>)
+            host_.set_on(graph, on);
+        else if (on != ((host_.flags(graph) & program::behavior_flags::Active) != 0))
+            on ? host_.add_flags(graph, program::behavior_flags::Active) : host_.drop_flags(graph, program::behavior_flags::Active);
+    }
     // Of the children of a body's graph.
     static own::ChildMasks& masks(Linked& linked, const Behavior& graph) {
         if constexpr (OwnsState<Host>)
@@ -499,10 +507,7 @@ void Executor<Host>::run_native(Instance<Host>& instance, Behavior& graph) {
     f.late = static_cast<std::uint32_t>(late_.size());
     const bool active = instance.native->run();
     frames_.pop_back();
-    if (active)
-        host_.add_flags(graph, program::behavior_flags::Active);
-    else
-        host_.drop_flags(graph, program::behavior_flags::Active);
+    leave_on(graph, active);
     result_ = ResultOk;
 }
 

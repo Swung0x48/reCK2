@@ -103,7 +103,9 @@ public:
     Driver(const Driver&) = delete;
     Driver& operator=(const Driver&) = delete;
 
-    std::int32_t execute(Behavior& graph);
+    std::int32_t execute(Behavior& graph) { return execute(graph, instance(graph)); }
+    // ... by whoever has asked for its instance already.
+    std::int32_t execute(Behavior& graph, Instance<Host>* has);
     // `packed(Instance&)` is called for each instance of a host that owns the state once that lies in its block, one
     // without native code: the time to give it some.
     template <typename F>
@@ -151,6 +153,12 @@ public:
     std::uint64_t natives() const { return executor_.natives(); }
     // The instance the graph has now; none: nullptr.
     Instance<Host>* instance(Behavior& graph) const { return installed(graph); }
+    // The same by the graph's name alone.
+    Instance<Host>* instance(Id graph) const {
+        const std::size_t n = Host::slot(graph);
+        Made* const made = n < instances_.size() ? instances_[n].get() : nullptr;
+        return made && made->graph == graph ? made : nullptr;
+    }
 
 private:
     // One installed instance: its graph's place in instances_ and its name.
@@ -208,10 +216,10 @@ private:
 };
 
 template <typename Host>
-std::int32_t Driver<Host>::execute(Behavior& graph) {
+std::int32_t Driver<Host>::execute(Behavior& graph, Instance<Host>* has) {
     ++counts_.executes;
     const std::size_t base = executor_.frames().size();
-    Made* made = installed(graph);
+    Made* made = static_cast<Made*>(has);
     if (!made) {
         ++counts_.on_the_spot;
         made = &install(graph, {});

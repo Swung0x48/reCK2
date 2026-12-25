@@ -38,12 +38,13 @@ const char* name_of(CKObject* object) {
 // ---- one script
 
 PrintedScript::PrintedScript(Printed& all, Instance& script, Sites sites, std::shared_ptr<const native::Module> module)
-    : all_(all), script_(script), sites_(std::move(sites)), module_(std::move(module)),
+    : all_(all), run_(module->run), script_(script), sites_(std::move(sites)), module_(std::move(module)),
       state_(script.records.behaviors[0]->memory.get()) {
     for (const own::Node* const n : script_.records.behaviors)
         blocks_.push_back(own::object<CKBehavior>(all_.engine_, n->id));
     for (const Sites::Value& v : sites_.values)
         sizes_.push_back(all_.engine_.scripts.nodes.value(v.parameter)->size);
+    frame_ = {state_, sites_.refs.data(), blocks_.data(), &all_.ck_, this, 0};
 
     // Each only once: a source is read by many blocks.
     std::vector<std::uint32_t> numbers;
@@ -62,7 +63,8 @@ PrintedScript::~PrintedScript() {
 
 bool PrintedScript::run() {
     bool active = false;
-    if (!guarded(module_->run, {state_, sites_.refs.data(), blocks_.data(), &all_.ck_, this, all_.runner_.limit()}, active))
+    frame_.limit = all_.runner_.limit();
+    if (!guarded(run_, frame_, active))
         trap("a site faulted", native::at<native::Header>(state_, native::HeaderAt).at);
     return active;
 }

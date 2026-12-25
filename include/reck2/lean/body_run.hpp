@@ -252,7 +252,6 @@ void Executor<Host>::leave_open(const Linked& linked, const typename Linked::Chi
 // CheckBehaviorActivity (2.5), and where the graph stands now.
 template <typename Host>
 void Executor<Host>::tail(Frame<Host>& f) {
-    namespace bf = program::behavior_flags;
     Linked& linked = *f.linked;
     Rest& rest = linked.rest;
     own::ChildMasks& home = masks(linked, *f.graph);
@@ -289,13 +288,7 @@ void Executor<Host>::tail(Frame<Host>& f) {
                 open(delays[n]);  // the walk has, but the body is to know
     }
     home.active = on;
-    const bool active = (on | home.waiting) != 0 || any_delayed();
-    if (active != ((host_.flags(*f.graph) & bf::Active) != 0)) {
-        if (active)
-            host_.add_flags(*f.graph, bf::Active);
-        else
-            host_.drop_flags(*f.graph, bf::Active);
-    }
+    leave_on(*f.graph, (on | home.waiting) != 0 || any_delayed());
 }
 
 }  // namespace reck2::lean

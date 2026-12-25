@@ -54,6 +54,9 @@ private:
     [[noreturn]] void trap(const char* what, std::uint32_t at) const;
 
     Printed& all_;
+    // What a run reads, side by side.
+    lean::native::Function run_;
+    lean::native::Frame frame_;  // the same in every run but for the limit
     Instance& script_;
     Sites sites_;
     std::vector<std::int32_t> sizes_;  // of sites_.values
