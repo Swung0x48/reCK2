@@ -44,9 +44,9 @@ bool asked_after(const PrintedScript::Instance& script, std::uint32_t behavior, 
 
 // ---- one script
 
-PrintedScript::PrintedScript(Printed& all, Instance& script, Sites sites, std::shared_ptr<const native::Module> module)
+PrintedScript::PrintedScript(Printed& all, Instance& script, Sites sites, const native::Code& code)
     : NativeCode(script.records.behaviors[0]->memory), all_(all), root_(script.records.behaviors[0]->id),
-      run_(module->run), script_(script), sites_(std::move(sites)), module_(std::move(module)) {
+      run_(code.run), script_(script), sites_(std::move(sites)) {
     for (const own::Node* const n : script_.records.behaviors)
         blocks_.push_back(own::object<CKBehavior>(all_.engine_, n->id));
     for (const Sites::Value& v : sites_.values)
@@ -162,9 +162,9 @@ namespace {
 // For tests: a script whose code is left at every n-th place where it asks for that (GraphRunner::force_leave_every).
 class LeavingScript final : public PrintedScript {
 public:
-    LeavingScript(Printed& all, Instance& script, Sites sites, std::shared_ptr<const native::Module> module, std::uint64_t every,
+    LeavingScript(Printed& all, Instance& script, Sites sites, const native::Code& code, std::uint64_t every,
                   std::uint64_t& places)
-        : PrintedScript(all, script, std::move(sites), std::move(module)), every_(every), places_(places) {}
+        : PrintedScript(all, script, std::move(sites), code), every_(every), places_(places) {}
 
 private:
     std::uint64_t kernel(std::uint32_t behavior, bool& again) override {
@@ -213,11 +213,11 @@ void Printed::give(Instance& instance) {
     if (!script || engine_.scripts.module.root_of(root.id) != root.id)  // only a script's own state is packed
         return;
     Sites sites = sites_of(instance, engine_);
-    if (std::shared_ptr<const native::Module> module = find_(instance, sites, name_of(script), runner_.counted())) {
+    if (const native::Code* const code = find_(instance, sites, name_of(script))) {
         if (runner_.leave_every_ == 0)
-            instance.native = std::make_unique<PrintedScript>(*this, instance, std::move(sites), std::move(module));
+            instance.native = std::make_unique<PrintedScript>(*this, instance, std::move(sites), *code);
         else
-            instance.native = std::make_unique<LeavingScript>(*this, instance, std::move(sites), std::move(module),
+            instance.native = std::make_unique<LeavingScript>(*this, instance, std::move(sites), *code,
                                                               runner_.leave_every_, runner_.places_);
         runner_.ran_.try_emplace(name_of(script));
     }

@@ -1,8 +1,9 @@
 #pragma once
 
-// What a printed script includes first when it is a binary of its own (docs/spec/native-code.md section 4): the engine's
-// functions, each defined here as a call through the table the engine handed over. Block sources and headers stay as
-// they are; what they call is this binary's own definition of the function they were written against.
+// What a printed script includes first (docs/spec/native-code.md section 4): the engine's functions, each defined here as
+// a call through the table the engine handed over. Block sources and headers stay as they are; what they call is this
+// library's own definition of the function they were written against. In a library that is compiled to be linked into the
+// program (RECK2_LINKED_IN) it is the engine's: the linker finds it.
 
 #if defined(RECK2_MODULES_DIFFER)
 #error "The libraries of the blocks a site can be made of are not compiled alike (reck2_module_kit)."
@@ -15,9 +16,8 @@
 #include "reck2/lean/native.hpp"
 
 namespace reck2::blocks {
-namespace {
 
-EngineTable engine;  // written once, by the module's entry (RECK2_MODULE_ENTRY)
+inline EngineTable engine;  // one for the whole library, written when an engine takes it (take_engine, library.hpp)
 
 template <typename Class, typename Result, typename... Args>
 struct Bound {
@@ -28,9 +28,9 @@ struct Bound {
 template <typename Class, typename Result, typename... Args>
 Bound(Result (*)(Class*, Args...), Class*) -> Bound<Class, Result, Args...>;
 
-}  // namespace
 }  // namespace reck2::blocks
 
+#if !defined(RECK2_LINKED_IN)
 #define RECK2_METHOD(result, class, name, parameters, arguments) \
     inline result class ::name parameters { return reck2::blocks::Bound{reck2::blocks::engine.class##_##name, this} arguments; }
 #define RECK2_CONSTRUCTOR(class, parameters, arguments) \
@@ -54,3 +54,4 @@ inline CKERROR CKContext::OutputToConsoleEx(CKSTRING format, ...) {
     va_end(args);
     return OutputToConsole(text, FALSE);
 }
+#endif

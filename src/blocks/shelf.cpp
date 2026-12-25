@@ -1,13 +1,12 @@
 #include "reck2/blocks/shelf.hpp"
 
-#include <cstdio>
+#include <algorithm>
+#include <exception>
+#include <format>
 #include <fstream>
-#include <memory>
-#include <set>
-#include <string>
+#include <sstream>
 #include <system_error>
 #include <utility>
-#include <vector>
 
 #include "reck2/blocks/engine_table.hpp"
 #include "reck2/lean/print_cpp.hpp"
@@ -16,71 +15,125 @@ namespace reck2::blocks {
 
 namespace {
 
-// Behind the options of every module.
+namespace fs = std::filesystem;
+
+// Behind the options of every library.
 #if defined(_MSC_VER)
 constexpr const char* Counted = " /FIreck2/blocks/counted.hpp";
 #else
 constexpr const char* Counted = " -include reck2/blocks/counted.hpp";
 #endif
 
-}  // namespace
+// Beside the printed scripts: what they were printed for.
+constexpr const char* HeadFile = "head.txt";
 
-lean::ModuleNeed need_of(const GraphRunner::Instance& script, const Sites& sites, const std::string& host, const std::string& name,
-                         bool counted) {
-    return {engine_name(), std::string(module_options()) + (counted ? Counted : ""), host, lean::module_name(name),
-            key_of(*script.compiled, sites.placement)};
-}
-
-GraphRunner::FindPrinted shelf(const std::vector<std::filesystem::path>& roots, const std::string& host) {
-    const EngineTable table = engine_table();  // a module copies it
-    const auto modules = std::make_shared<lean::Modules>(engine_name(), module_options(), host);
-    for (const std::filesystem::path& root : roots)
-        modules->add(root, &table);
-    if (modules->empty()) {
-        std::fprintf(stderr, "reCK2: no printed code for %s/%s: every script runs interpreted\n", engine_name(), host.c_str());
+// As CK takes a path; empty if the system's code page does not have its name.
+std::string ck_path(const fs::path& path) {
+    try {
+        return path.string();
+    } catch (const std::system_error&) {
         return {};
     }
-    return [modules, host, said = std::set<std::pair<std::string, std::vector<std::uint32_t>>>()](
-               const GraphRunner::Instance& script, const Sites& sites, const std::string& name, bool counted) mutable {
-        const lean::ModuleNeed need = need_of(script, sites, host, name, counted);
-        std::shared_ptr<const lean::native::Module> module = modules->find(need);
-        if (module || !said.emplace(name, need.key).second)
-            return module;
-        // Once for each structure of a name that is refused; where there is nothing of the name, once for the name.
-        const std::string refused = modules->why_not(need);
-        if (!refused.empty() || said.emplace(name, std::vector<std::uint32_t>()).second)
-            std::fprintf(stderr, "reCK2: the script \"%s\" has no printed code and runs interpreted%s%s", name.c_str(),
-                         refused.empty() ? "\n" : ":\n", refused.c_str());
-        return module;
-    };
 }
 
-std::string print_module(const std::filesystem::path& root, const lean::ModuleNeed& need, const GraphRunner::Instance& script,
+}  // namespace
+
+lean::Head head_of(std::string needs, bool counted) {
+    return {engine_name(), std::string(module_options()) + (counted ? Counted : ""), std::move(needs)};
+}
+
+std::string print_script(const fs::path& folder, const lean::Head& head, const std::string& name, const GraphRunner::Instance& script,
                          const Sites& sites) {
-    std::error_code error;
-    const lean::ModuleFiles files = module_files(std::filesystem::absolute(root, error), need);
-    if (std::filesystem::exists(files.manifest, error))
-        return {};  // one that is only printed is printed again: it may have been cut short
-    const std::string text = print_cpp(need.script, *script.compiled, sites.placement);
+    const std::string printed = lean::printed_name(name);
+    const std::string text = print_cpp(printed, *script.compiled, sites.placement);
     if (text.empty())
         return "it has a graph that cannot be printed";
-    std::filesystem::create_directories(files.source.parent_path(), error);
-    // The manifest last: a source without one is not looked at.
-    for (const auto& [file, content] : {std::pair(files.source, text), std::pair(files.pending, manifest(need))})
-        if (!(std::ofstream(file, std::ios::binary) << content).flush())
-            return "its folder cannot be written";
-    return {};
+    std::error_code error;
+    fs::create_directories(folder, error);
+    const std::string wanted = head_text(head);
+    std::stringstream there;
+    there << std::ifstream(folder / HeadFile, std::ios::binary).rdbuf();
+    if (there.str().empty() && !(std::ofstream(folder / HeadFile, std::ios::binary) << wanted).flush())
+        return "its folder cannot be written";
+    if (!there.str().empty() && there.str() != wanted)
+        return "its folder holds scripts printed for another engine, other options or other needs";
+    const std::string file = printed + '-' + lean::key_digits(key_of(*script.compiled, sites.placement)) + ".cpp";
+    return (std::ofstream(folder / file, std::ios::binary) << text).flush() ? "" : "its file cannot be written";
 }
 
-GraphRunner::FindPrinted printing(std::filesystem::path root, std::string host, GraphRunner::FindPrinted find) {
-    return [root = std::move(root), host = std::move(host), find = std::move(find), seen = std::set<std::vector<std::uint32_t>>()](
-               const GraphRunner::Instance& script, const Sites& sites, const std::string& name, bool counted) mutable {
-        const lean::ModuleNeed need = need_of(script, sites, host, name, counted);
-        if (seen.insert(need.key).second)
-            if (const std::string wrong = print_module(root, need, script, sites); !wrong.empty())
-                std::fprintf(stderr, "reCK2: the script \"%s\" is not printed: %s\n", name.c_str(), wrong.c_str());
-        return find ? find(script, sites, name, counted) : nullptr;
-    };
+const lean::native::Library* load_library(const std::string& file, std::string& wrong) {
+    CKPluginManager& plugins = *CKGetPluginManager();
+    const CKSTRING path = const_cast<CKSTRING>(file.c_str());
+    if (const CKERROR result = plugins.RegisterPlugin(path); result != CK_OK && result != CKERR_ALREADYPRESENT) {
+        wrong = "the system does not load it, or it is no plugin";
+        return nullptr;
+    }
+    const auto library = reinterpret_cast<lean::native::GetLibrary>(
+        plugins.GetPluginDllInfo(path)->GetFunctionPtr(const_cast<CKSTRING>(lean::native::LibraryFunction)));
+    return library ? library() : nullptr;
+}
+
+Shelf::Shelf(GraphRunner& runner, std::string needs, Refuse refuse)
+    : head_(head_of(std::move(needs), runner.counted())), refuse_(std::move(refuse)) {
+    runner.use_printed([this](const GraphRunner::Instance& script, const Sites& sites, const std::string& name) { return find(script, sites, name); },
+                       [this] { asked(); });
+}
+
+void Shelf::add(const fs::path& folder) {
+    std::error_code error;
+    std::vector<std::string> files;
+    for (fs::directory_iterator file(folder, error); file != fs::directory_iterator(); file.increment(error))
+        if (const std::string path = ck_path(file->path()); path.empty())
+            libraries_.push_back({ck_path(folder), 0, "it has a file whose name the system's code page does not have"});
+        else if (CKPluginManager::IsPluginLibraryFileName(path.c_str()))
+            files.push_back(path);
+    if (error)
+        libraries_.push_back({ck_path(folder), 0, "the folder cannot be read"});
+    std::ranges::sort(files);  // of two that are alike the first stays, on every system the same one
+    for (const std::string& file : files) {
+        std::string wrong;
+        if (const lean::native::Library* const library = load_library(file, wrong))
+            add(*library, file);
+        else if (!wrong.empty())
+            libraries_.push_back({file, 0, wrong});
+    }
+}
+
+void Shelf::add(const lean::native::Library& library, std::string name) {
+    const std::string refused = why_refused(library, head_);
+    if (refused.empty()) {
+        const EngineTable table = engine_table();
+        library.take_engine(library, &table);
+        scripts_.add(library);
+    }
+    libraries_.push_back({std::move(name), library.format == lean::native::LibraryFormat ? library.rows.size() : 0, refused});
+}
+
+const lean::native::Code* Shelf::find(const GraphRunner::Instance& script, const Sites& sites, const std::string& name) {
+    std::vector<std::uint32_t> key = key_of(*script.compiled, sites.placement);
+    const lean::native::Code* const code = scripts_.find(key);
+    const bool first = (!code || !prints_.empty()) && noted_.emplace(name, std::move(key)).second;
+    if (!prints_.empty() && first)
+        if (const std::string wrong = print_script(prints_, head_, name, script, sites); !wrong.empty())
+            not_printed_.push_back({name, can_print(*script.compiled), wrong});
+    if (code)
+        return code;
+    const bool printable = can_print(*script.compiled);
+    wanting_ |= printable;
+    if (first) {
+        const std::size_t others = scripts_.called(lean::printed_name(name));
+        missing_.push_back({name, printable, !printable ? "a graph of it cannot be printed"
+                                             : others == 0 ? "no library has a script of its name or structure"
+                                                           : std::format("no library has its structure; of its name there are {} others", others)});
+    }
+    return nullptr;
+}
+
+void Shelf::asked() {
+    if (!std::exchange(wanting_, false) || !refuse_)
+        return;
+    refuse_(*this);
+    std::terminate();  // it promised not to return
 }
 
 }  // namespace reck2::blocks

@@ -1,18 +1,24 @@
-// The two steps to a module of a script (docs/spec/native-code.md section 4), each a run of its own.
+// The steps from a script to a library of compiled scripts (docs/spec/native-code.md section 4), each a run of its own.
 //
-//   reck2_aot [--counted] ROOT OUT HOST SCRIPT FILE...
+//   reck2_aot [--counted] ROOT PRINTED NEEDS SCRIPT FILE...
 //
-// prints one script of the game. The player does it for all it plays (--print-modules), and only that has the scripts as
-// it changes them. ROOT: the game's folder. OUT: the folder of modules (lean/module.hpp), HOST: its second level, for whom
-// the module is. SCRIPT: the script's name. FILE...: the composition (base.cmo), then what the game loads into its level
-// before the script is there, named from ROOT. --counted: the module says of every site and child graph that it runs, for a
-// player that counts runs; the text is the same.
+// prints one script of the game into the folder PRINTED. The player does it for all it plays (--print-modules), and only
+// that has the scripts as it changes them. ROOT: the game's folder. NEEDS: the word of the host the code is for. SCRIPT:
+// the script's name. FILE...: the composition (base.cmo), then what the game loads into its level before the script is
+// there, named from ROOT. --counted: the code says of every site and child graph that it runs, for a player that counts
+// runs; the text is the same.
 //
-//   reck2_aot --compile OUT [--jobs N] [--compiler COMPILER]
+//   reck2_aot --compile PRINTED FOLDER [PRINTED FOLDER]... [--of FILE | --each] [--jobs N] [--compiler COMPILER]
 //
-// compiles what is printed there and has no module yet, whoever printed it, N at a time (1). COMPILER: as the system finds
-// it, else the one this program was built with; its arguments come from this build's kit (reck2_module_kit), so it is one
-// that takes those: MSVC's on Windows, which wants its environment set, GCC or Clang elsewhere.
+// makes the scripts of each folder PRINTED one library in the FOLDER beside it, with its manifest. A script that several
+// have alike is compiled once. FILE: whose scripts they are (base.cmo); its library is Assembly-FILE.dll. --each: a
+// library for each script. N compilers at a time (1). COMPILER: as the system finds it, else the one this program was
+// built with; its arguments come from this build's kit (reck2_module_kit), so it is one that takes those: MSVC's on
+// Windows, which wants its environment set, GCC or Clang elsewhere.
+//
+//   reck2_aot --manifest LIBRARY
+//
+// writes the library's manifest anew, by what it says itself.
 
 #include <cstdlib>
 #include <filesystem>
@@ -120,7 +126,7 @@ CKBehavior& script_called(CKContext& context, const std::string& name) {
 
 void print(bool counted, int argc, char** argv) {
     const fs::path root = fs::canonical(argv[0]);
-    const std::string host = argv[2], name = argv[3];
+    const std::string needs = argv[2], name = argv[3];
 
     CKContext& context = start(root);
     std::vector<reck2::blocks::Kernel> kernels;
@@ -137,35 +143,56 @@ void print(bool counted, int argc, char** argv) {
     if (!instance)
         fail(name + " has no code");
     const reck2::blocks::Sites sites = reck2::blocks::sites_of(*instance, engine);
-    const reck2::lean::ModuleNeed need = reck2::blocks::need_of(*instance, sites, host, name, counted);
-    if (const std::string wrong = print_module(argv[1], need, *instance, sites); !wrong.empty())
+    if (const std::string wrong = print_script(argv[1], reck2::blocks::head_of(needs, counted), name, *instance, sites); !wrong.empty())
         fail(name + " is not printed: " + wrong);
-    std::cout << module_files(argv[1], need).source.string() << ": " << instance->compiled->source.behaviors.size() << " behaviours, "
-              << sites.placement.sites.size() << " of them sites\n";
+    std::cout << name << ": " << instance->compiled->source.behaviors.size() << " behaviours, " << sites.placement.sites.size()
+              << " of them sites\n";
     end(0);
 }
 
-int compile(int argc, char** argv) {
-    std::string compiler = RECK2_MODULE_COMPILER;
-    unsigned jobs = 1;
-    for (int i = 1; i + 1 < argc; i += 2)
-        if (const std::string_view option = argv[i]; option == "--jobs")
-            jobs = static_cast<unsigned>(std::strtoul(argv[i + 1], nullptr, 10));
-        else if (option == "--compiler")
-            compiler = argv[i + 1];
+void compile(int argc, char** argv) {
+    reck2::aot::Making making;
+    making.compiler = RECK2_MODULE_COMPILER;
+    std::vector<fs::path> folders;
+    for (int i = 0; i < argc; ++i) {
+        const std::string_view option = argv[i];
+        const bool more = i + 1 < argc;
+        if (option == "--each")
+            making.each = true;
+        else if (option == "--of" && more)
+            making.of = argv[++i];
+        else if (option == "--jobs" && more)
+            making.jobs = static_cast<unsigned>(std::strtoul(argv[++i], nullptr, 10));
+        else if (option == "--compiler" && more)
+            making.compiler = argv[++i];
+        else if (option.starts_with("--"))
+            fail("not an option, or it wants a value: " + std::string(option));
         else
-            fail("not an option: " + std::string(option));
-    return reck2::aot::compile_modules(argv[0], compiler, jobs) == 0 ? 0 : 1;
+            folders.emplace_back(option);
+    }
+    if (folders.empty() || folders.size() % 2 != 0)
+        fail("--compile wants pairs of folders: the printed scripts, and where their library goes");
+    for (std::size_t i = 0; i < folders.size(); i += 2)
+        making.sets.push_back({folders[i], folders[i + 1]});
+    check(CKStartUp(), "CKStartUp");  // the plugin manager; no context, no file
+    end(make_libraries(making) == 0 ? 0 : 1);
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
     const std::string_view way = argc > 1 ? argv[1] : "";
-    if (way == "--compile" && argc % 2 == 1)
-        return compile(argc - 2, argv + 2);
+    if (way == "--compile")
+        compile(argc - 2, argv + 2);
+    if (way == "--manifest" && argc == 3) {
+        check(CKStartUp(), "CKStartUp");
+        if (const std::string wrong = reck2::aot::write_manifest(argv[2]); !wrong.empty())
+            fail(std::string(argv[2]) + ": " + wrong);
+        end(0);
+    }
     const int options = way == "--counted" ? 2 : 1;
     if (argc - options < 5)
-        fail("usage: reck2_aot [--counted] ROOT OUT HOST SCRIPT FILE... | reck2_aot --compile OUT [--jobs N] [--compiler COMPILER]");
+        fail("usage: reck2_aot [--counted] ROOT PRINTED NEEDS SCRIPT FILE... | reck2_aot --compile PRINTED FOLDER... [--of FILE | "
+             "--each] [--jobs N] [--compiler COMPILER] | reck2_aot --manifest LIBRARY");
     print(options == 2, argc - options, argv + options);
 }

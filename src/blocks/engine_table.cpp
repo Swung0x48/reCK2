@@ -5,7 +5,7 @@
 #include <new>
 
 #if defined(_MSC_VER) && !defined(_DLL)
-#error "What a module allocates the engine may free: both take the C runtime from its DLL (/MD, reck2_module_kit)."
+#error "What a compiled script allocates the engine may free: both take the C runtime from its DLL (/MD, reck2_module_kit)."
 #endif
 
 namespace reck2::blocks {

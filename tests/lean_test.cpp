@@ -29,7 +29,7 @@
 #include "reck2/lean/cache.hpp"
 #include "reck2/lean/code.hpp"
 #include "reck2/lean/in_layout.hpp"
-#include "reck2/lean/module.hpp"
+#include "reck2/lean/library.hpp"
 #include "reck2/lean/native_steps.hpp"
 #include "reck2/lean/print_cpp.hpp"
 #include "reck2/lean/signature.hpp"
@@ -108,15 +108,15 @@ public:
 
     // `leave_every`: it is left at every so many-th return of a call; `by_fault`: by a fault, if the block is done anyway,
     // so that the fault changes nothing.
-    PrintedScript(Driver& driver, const Instance& script, const native::Module& module, std::uint64_t leave_every, bool by_fault,
+    PrintedScript(Driver& driver, const Instance& script, const native::Code& code, std::uint64_t leave_every, bool by_fault,
                   std::uint64_t& places)
-        : NativeCode(script.records.behaviors[0]->memory), driver_(driver), script_(script), module_(module),
+        : NativeCode(script.records.behaviors[0]->memory), driver_(driver), script_(script), code_(code),
           leave_every_(leave_every), by_fault_(by_fault), places_(places) {}
 
     bool run(std::int32_t limit) override {
         const native::Frame frame{memory.get(), nullptr, nullptr, nullptr, this, limit};
         bool active = false;
-        return guarded(module_.run, frame, active) ? active : driver_.native_faulted(0);
+        return guarded(code_.run, frame, active) ? active : driver_.native_faulted(0);
     }
 
 private:
@@ -138,20 +138,20 @@ private:
 
     Driver& driver_;
     const Instance& script_;
-    const native::Module& module_;
+    const native::Code& code_;
     const std::uint64_t leave_every_;
     const bool by_fault_;
     std::uint64_t& places_;
 };
 
 // Lean code whose bodies get what a block opened from the call itself, as from a kernel, if by_kernels; the script the
-// module was printed from runs by that, if there is one.
+// printed code is of runs by that, if there is some.
 class Driver final : public reck2::vm::GraphDriver {
 public:
     using GraphDriver::GraphDriver;
 
     bool by_kernels = false;
-    std::shared_ptr<const native::Module> module;
+    const native::Code* code = nullptr;
     std::uint64_t leave_every = 0;
     bool by_fault = false;
     std::uint64_t places = 0;
@@ -159,9 +159,11 @@ public:
 
     void prepare() override {
         driver().prepare([this](PrintedScript::Instance& script) {
-            if (!module || !std::ranges::equal(module->key, key_of(*script.compiled, reck2::lean::InLayout(*script.compiled))))
+            const std::vector<std::uint32_t> key = key_of(*script.compiled, reck2::lean::InLayout(*script.compiled));
+            // The first word is the printer's version, and the text in tests/data may be as old as it is still the same.
+            if (!code || !std::ranges::equal(code->key.subspan(1), std::span(key).subspan(1)))
                 return;
-            script.native = std::make_unique<PrintedScript>(driver(), script, *module, leave_every, by_fault, places);
+            script.native = std::make_unique<PrintedScript>(driver(), script, *code, leave_every, by_fault, places);
             script.ran = &ran;
         });
     }
@@ -262,7 +264,7 @@ struct World {
             before_frame(f);  // may edit the program
             store.sync(m);
         }
-        if (lean && lean->module)
+        if (lean && lean->code)
             lean->prepare();
         interp.begin_frame();
         return interp.execute(script);
@@ -510,34 +512,12 @@ struct Printed {
     std::string text(const std::string& name) const { return print_cpp(name, script, places); }
 };
 
-// The printed script this program was given as a binary, in a folder of modules.
-struct Shelf {
-    fs::path root = "lean_test_modules";
-    reck2::lean::ModuleNeed need;
-    reck2::lean::ModuleFiles files;
-
-    explicit Shelf(const char* binary) {
-        const Printed toy(false);
-        need = {"engine", "options", "host-tier", "graph", key_of(toy.script, reck2::lean::InLayout(toy.script))};
-        files = module_files(root, need);
-        fs::remove_all(root);  // of an earlier run, whose manifests could be right
-        fs::create_directories(files.binary.parent_path());
-        fs::copy_file(binary, files.binary, fs::copy_options::overwrite_existing);
-        write(manifest(need));
-    }
-    void write(const std::string& text) const { std::ofstream(files.manifest, std::ios::binary) << text; }
-    // As an engine that starts now and then asks for `wanted`.
-    reck2::lean::LoadedModule load(const reck2::lean::ModuleNeed& wanted) const {
-        reck2::lean::Modules modules(need.engine, need.options, need.host);
-        modules.add(root, nullptr);
-        return {modules.find(wanted), modules.why_not(wanted)};
-    }
-    reck2::lean::LoadedModule load() const { return load(need); }
-};
-
-// The text is that of the file, but for the key, whose first word is the printer's own version. What it is instead is
-// written beside the test, to be looked at and copied.
-void as_expected(reck2::test::Suite& t, const std::string& text, const std::string& file) {
+// The text is that of the file, but for the key, whose first word is the printer's own version, and the digits made of it.
+// What it is instead is written beside the test, to be looked at and copied.
+void as_expected(reck2::test::Suite& t, std::string text, const std::string& file) {
+    constexpr std::string_view Symbol = "reck2_code_";
+    for (std::size_t at = text.find(Symbol); at != std::string::npos; at = text.find(Symbol, at + 1))
+        text.replace(at + Symbol.size(), 16, "tested");
     const auto without_key = [](std::string s) {
         const std::size_t at = s.find("Key[] = {");
         return at == std::string::npos ? s : s.erase(at, s.find("};", at) - at);
@@ -552,18 +532,10 @@ void as_expected(reck2::test::Suite& t, const std::string& text, const std::stri
 
 }  // namespace
 
-// lean_test print FILE: the script it prints. lean_test BINARY: the tests, with that script compiled.
-int main(int argc, char** argv) {
-    if (argc == 3) {
-        const Printed toy(false);
-        std::ofstream(argv[2], std::ios::binary) << print_cpp("graph", toy.script, reck2::lean::InLayout(toy.script));
-        return 0;
-    }
-    if (argc != 2) {
-        std::cerr << "usage: lean_test BINARY | lean_test print FILE\n";
-        return 2;
-    }
-    const Shelf shelf(argv[1]);
+// Of tests/data/printed_graph.cpp, which is compiled into this program.
+extern const native::Code reck2_code_tested;
+
+int main() {
     reck2::test::Suite suite;
 
     suite.run("2.3 an output fires its links in its own list's order, not the graph's; LIFO among equals, "
@@ -1956,11 +1928,7 @@ int main(int argc, char** argv) {
               });
 
     suite.run("generic code, bodies and printed code run one script on its block and leave the same in it",
-              [&shelf](reck2::test::Suite& t) {
-                  const reck2::lean::LoadedModule loaded = shelf.load();
-                  RECK2_CHECK(t, loaded.module);
-                  if (!loaded.module)
-                      return;
+              [](reck2::test::Suite& t) {
                   World reference;
                   World generic;
                   World body;
@@ -1971,7 +1939,7 @@ int main(int argc, char** argv) {
                   generic.lean.emplace(generic.m, generic.interp, generic.cache, reck2::lean::Options{.generic_only = true});
                   body.lean.emplace(body.m, body.interp, body.cache);
                   printed.lean.emplace(printed.m, printed.interp, printed.cache);
-                  printed.lean->module = loaded.module;
+                  printed.lean->code = &reck2_code_tested;
                   for (World* w : {&reference, &generic, &body, &printed})
                       w->start();
                   bool waited = false;
@@ -1992,19 +1960,15 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, printed.lean->printed() == Frames && printed.lean->ran.left == 0);
               });
 
-    const auto left_on_the_way = [&shelf](bool by_fault) {
-        return [&shelf, by_fault](reck2::test::Suite& t) {
-            const reck2::lean::LoadedModule loaded = shelf.load();
-            RECK2_CHECK(t, loaded.module);
-            if (!loaded.module)
-                return;
+    const auto left_on_the_way = [](bool by_fault) {
+        return [by_fault](reck2::test::Suite& t) {
             for (const std::uint64_t every : {1u, 2u, 3u, 5u}) {
                 World reference;
                 World printed;
                 for (World* w : {&reference, &printed})
                     script_to_print(*w);
                 printed.lean.emplace(printed.m, printed.interp, printed.cache);
-                printed.lean->module = loaded.module;
+                printed.lean->code = &reck2_code_tested;
                 printed.lean->leave_every = every;
                 printed.lean->by_fault = by_fault;
                 for (World* w : {&reference, &printed})
@@ -2026,11 +1990,7 @@ int main(int argc, char** argv) {
 
     suite.run("printed code at the loop limit: the child that was next does not run and is left on the stack, and interpreted "
               "code goes on from there",
-              [&shelf](reck2::test::Suite& t) {
-                  const reck2::lean::LoadedModule loaded = shelf.load();
-                  RECK2_CHECK(t, loaded.module);
-                  if (!loaded.module)
-                      return;
+              [](reck2::test::Suite& t) {
                   World reference;
                   World printed;
                   for (World* w : {&reference, &printed}) {
@@ -2038,7 +1998,7 @@ int main(int argc, char** argv) {
                       w->interp.set_max_iterations(0);  // one child in an Execute
                   }
                   printed.lean.emplace(printed.m, printed.interp, printed.cache);
-                  printed.lean->module = loaded.module;
+                  printed.lean->code = &reck2_code_tested;
                   for (World* w : {&reference, &printed})
                       w->start();
                   RECK2_CHECK(t, reference.frame(0) == block_result::InfiniteLoop && printed.frame(0) == block_result::InfiniteLoop);
@@ -2052,11 +2012,7 @@ int main(int argc, char** argv) {
               });
 
     suite.run("printed code whose blocks write, execute and edit what is not theirs, with loop limits that are hit in every graph",
-              [&shelf](reck2::test::Suite& t) {
-                  const reck2::lean::LoadedModule loaded = shelf.load();
-                  RECK2_CHECK(t, loaded.module);
-                  if (!loaded.module)
-                      return;
+              [](reck2::test::Suite& t) {
                   std::uint64_t left = 0, after_an_edit = 0, ended = 0;
                   for (std::uint32_t seed = 0; seed < 400; ++seed) {
                       World reference;
@@ -2070,7 +2026,7 @@ int main(int argc, char** argv) {
                           };
                       }
                       printed.lean.emplace(printed.m, printed.interp, printed.cache);
-                      printed.lean->module = loaded.module;
+                      printed.lean->code = &reck2_code_tested;
                       for (World* w : {&reference, &printed})
                           w->start();
                       std::uint64_t edits = printed.m.edits();
@@ -2095,65 +2051,29 @@ int main(int argc, char** argv) {
                               static_cast<unsigned long long>(ended));
               });
 
-    suite.run("a script gets the module whose manifest has every byte as wanted but its name; of others is said what differs",
-              [&shelf](reck2::test::Suite& t) {
-                  const std::string right = manifest(shelf.need);
-                  for (const std::string line : {"engine", "options", "host"}) {
-                      std::string wrong = right;
-                      ++wrong[wrong.find('\n', wrong.find("\n" + line + " ") + 1) - 1];
-                      shelf.write(wrong);
-                      const reck2::lean::LoadedModule loaded = shelf.load();
-                      RECK2_CHECK(t, !loaded.module && loaded.refused.find("its \"" + line + "\" differs") != std::string::npos);
-                  }
-                  shelf.write(right + "more");
-                  RECK2_CHECK(t, shelf.load().refused.find("its \"key\" differs") != std::string::npos);
-                  shelf.write(right.substr(0, right.size() - 1));
-                  RECK2_CHECK(t, !shelf.load().module && !shelf.load().refused.empty());
-                  shelf.write(right);
-                  reck2::lean::ModuleNeed edited = shelf.need;
-                  ++edited.key.back();
-                  RECK2_CHECK(t, !shelf.load(edited).module && shelf.load(edited).refused.find("its \"key\" differs") != std::string::npos);
-                  RECK2_CHECK(t, reck2::lean::read_manifest(right) == shelf.need && !reck2::lean::read_manifest(right + "more"));
-                  for (const char* const other : {" 0", "  ", " -", " +"})  // the last number written in another way
-                      RECK2_CHECK(t, !reck2::lean::read_manifest(std::string(right).replace(right.rfind(' '), 1, other)));
+    suite.run("a library of printed scripts: taken only with the engine's own head, of two rows with one key the first; its texts",
+              [](reck2::test::Suite& t) {
+                  static constexpr std::uint32_t KeyA[] = {1, 2}, KeyB[] = {1, 2, 0};
+                  static constexpr native::Code a{KeyA, nullptr, nullptr}, again{KeyA, nullptr, nullptr}, b{KeyB, nullptr, nullptr};
+                  static constexpr native::Row rows[] = {{"one", &a}, {"namesake", &again}, {"one", &b}};
+                  const native::Library library{native::LibraryFormat, "engine", "options", "needs", rows, nullptr};
+                  const reck2::lean::Head head{"engine", "options", "needs"};
+                  RECK2_CHECK(t, reck2::lean::why_refused(library, head).empty());
+                  RECK2_CHECK(t, reck2::lean::why_refused(library, {"engine2", "options", "needs"}).starts_with("its line engine is another from byte 6"));
+                  RECK2_CHECK(t, reck2::lean::why_refused(library, {"engine", "options more", "needs"}).starts_with("its line options "));
+                  RECK2_CHECK(t, reck2::lean::why_refused(library, {"engine", "options", "Needs"}).starts_with("its line needs "));
+                  native::Library newer = library;
+                  ++newer.format;
+                  RECK2_CHECK(t, reck2::lean::why_refused(newer, head).starts_with("its table has the format"));
 
-                  // Other names with the same key; with options behind the engine's it is another module.
-                  reck2::lean::ModuleNeed wanted = shelf.need;
-                  wanted.script = "namesake";
-                  RECK2_CHECK(t, shelf.load(wanted).module);
-                  wanted.options += " more";
-                  RECK2_CHECK(t, shelf.load(wanted).refused.find("its \"options\" differs") != std::string::npos);
+                  reck2::lean::Scripts scripts;
+                  scripts.add(library);
+                  RECK2_CHECK(t, scripts.find(KeyA) == &a && scripts.find(KeyB) == &b && !scripts.find(std::span(KeyA).first(1)));
+                  RECK2_CHECK(t, scripts.called("one") == 2 && scripts.called("namesake") == 0);
 
-                  // Another structure of the same name beside it, whose binary is not the one its manifest says.
-                  Shelf other = shelf;
-                  ++other.need.key.back();
-                  other.files = module_files(other.root, other.need);
-                  fs::copy_file(shelf.files.binary, other.files.binary, fs::copy_options::overwrite_existing);
-                  other.write(manifest(other.need));
-                  RECK2_CHECK(t, other.files.manifest != shelf.files.manifest);
-                  RECK2_CHECK(t, shelf.load().module);
-                  RECK2_CHECK(t, !other.load().module && other.load().refused.find("another key") != std::string::npos);
-
-                  // The folder is read once.
-                  reck2::lean::Modules modules(shelf.need.engine, shelf.need.options, shelf.need.host);
-                  modules.add(shelf.root, nullptr);
-                  fs::remove(shelf.files.manifest);
-                  RECK2_CHECK(t, modules.find(shelf.need) && !shelf.load().module);
-                  shelf.write(right);
-
-                  // What is no module of ours, under names that look like one, is refused and stops nothing.
-                  const fs::path folder = shelf.files.manifest.parent_path();
-                  fs::create_directory(folder / "graph-folder.manifest");
-                  std::ofstream(folder / fs::path(u"graph-\u0e01\u05d0.manifest")) << "stale";
-                  RECK2_CHECK(t, shelf.load().module);
-                  fs::remove(shelf.files.manifest);
-                  const std::string refused = shelf.load().refused;
-                  RECK2_CHECK(t, refused.find("graph-folder") != std::string::npos);
-                  RECK2_CHECK(t, refused.find("graph-\xe0\xb8\x81\xd7\x90") != std::string::npos);
-                  shelf.write(right);
-
-                  other.need.host = "nobody";
-                  RECK2_CHECK(t, !other.load().module && other.load().refused.empty());
+                  RECK2_CHECK(t, reck2::lean::read_head(head_text(head)) == head && !reck2::lean::read_head(head_text(head) + "more"));
+                  RECK2_CHECK(t, reck2::lean::manifest(library, "00ff") == "reck2-library 1\nengine engine\noptions options\nneeds needs\nsha256 00ff\n"
+                                                              "script one 1 2\nscript namesake 1 2\nscript one 1 2 0\n");
               });
 
     suite.run("printed code: with a site for the one block whose row has one (site_test compiles one); the key holds the layout",

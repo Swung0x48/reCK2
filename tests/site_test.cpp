@@ -1,5 +1,5 @@
 // The way of printed code from end to end, with real blocks as sites: a script is printed as it stands on the classes
-// (blocks/shelf.hpp), compiled apart by the compiler of the build (tools/aot/make.hpp), loaded, and run beside the same
+// (blocks/shelf.hpp), compiled into a library by the compiler of the build (tools/aot/make.hpp), loaded, and run beside the same
 // script on interpreted bodies. The values it leaves are the same bits with every compiler.
 
 #include <cstdint>
@@ -39,7 +39,7 @@ struct Scene {
     CKParameterOut* x = nullptr;
     CKParameterLocal *ran_a = nullptr, *ran_b = nullptr;  // how often
 
-    Scene() {
+    explicit Scene(bool starts = true) {
         CKContext* c = nullptr;
         CKCreateContext(&c, nullptr, 0, 0);
         context.reset(c);
@@ -88,6 +88,10 @@ struct Scene {
         narrow->SetValue(&no, sizeof no);  // a size its type does not have
         choice->GetInputParameter(0)->SetDirectSource(narrow);
 
+        if (starts)
+            begin();
+    }
+    void begin() const {
         runner->prepare();
         script->Activate(TRUE, FALSE);
         script->ActivateInput(0);
@@ -144,18 +148,18 @@ private:
     }
 };
 
-// Runs a module on the script's own block.
-class ModuleRun final : native::Host {
+// Runs printed code on the script's own block.
+class CodeRun final : native::Host {
 public:
-    ModuleRun(const Scene& scene, const reck2::blocks::Sites& sites, const native::Module& module)
-        : scene_(scene), sites_(sites), module_(module), state_(scene.node().memory.get()) {
+    CodeRun(const Scene& scene, const reck2::blocks::Sites& sites, const native::Code& code)
+        : scene_(scene), sites_(sites), code_(code), state_(scene.node().memory.get()) {
         for (const reck2::own::Node* const n : scene.instance().records.behaviors)
             blocks_.push_back(reck2::own::object<CKBehavior>(scene.engine(), n->id));
     }
     void frame() {
         scene_.context->m_BehaviorContext.DeltaTime = FrameTime;
         constexpr std::int32_t Limit = 100;
-        module_.run({state_, sites_.refs.data(), blocks_.data(), scene_.context.get(), this, Limit});
+        code_.run({state_, sites_.refs.data(), blocks_.data(), scene_.context.get(), this, Limit});
     }
     int calls = 0;
 
@@ -171,7 +175,7 @@ private:
 
     const Scene& scene_;
     const reck2::blocks::Sites& sites_;
-    const native::Module& module_;
+    const native::Code& code_;
     std::byte* state_;
     std::vector<CKBehavior*> blocks_;
 };
@@ -181,20 +185,31 @@ std::uint32_t bits(CKParameter* p) {
     return *static_cast<const std::uint32_t*>(p->GetReadDataPtr());
 }
 
+constexpr const char* Needs = "test-none";
+
+// Two tables that are not for this engine, this one and other_engine. Of another format nothing but its number may be read.
+constexpr native::Library OtherFormat{native::LibraryFormat + 1, nullptr, nullptr, nullptr, {}, nullptr};
+
 }  // namespace
 
-constexpr const char* Host = "test-none";
+RECK2_SCRIPT_LIBRARY(other_engine);
+const native::Library reck2_script_library_other_engine{native::LibraryFormat, "another engine", "", Needs, {}, nullptr};
 
-// site_test make FOLDER COMPILER: the script as a module in that folder. site_test FOLDER: the tests, with that module.
+// site_test make FOLDER COMPILER: the script as a library in that folder. site_test FOLDER: the tests, with that library.
 int main(int argc, char** argv) {
+    namespace fs = std::filesystem;
     Scene printed;
     const reck2::blocks::Sites sites = reck2::blocks::sites_of(printed.instance(), printed.engine());
-    const reck2::lean::ModuleNeed need = reck2::blocks::need_of(printed.instance(), sites, Host, "sites");
     if (argc == 4) {
-        std::filesystem::remove_all(argv[2]);  // of an earlier build
-        const std::string wrong = print_module(argv[2], need, printed.instance(), sites);
+        const fs::path source = "site_printed";
+        fs::remove_all(source);  // of an earlier build
+        fs::remove_all(argv[2]);
+        const std::string wrong = print_script(source, reck2::blocks::head_of(Needs, false), "a site", printed.instance(), sites);
         std::cerr << wrong << '\n';
-        return wrong.empty() ? reck2::aot::compile_modules(argv[2], argv[3], 1) : 1;
+        reck2::aot::Making making;
+        making.sets = {{source, argv[2]}};
+        making.compiler = argv[3];
+        return wrong.empty() ? make_libraries(making) : 1;
     }
     if (argc != 2) {
         std::cerr << "usage: site_test FOLDER | site_test make FOLDER COMPILER\n";
@@ -202,24 +217,24 @@ int main(int argc, char** argv) {
     }
     reck2::test::Suite suite;
 
-    suite.run("three blocks as sites of a module leave the bits their functions leave, the known ones with every compiler",
+    suite.run("three blocks as sites of a library's script leave the bits their functions leave, the known ones with every compiler",
               [&](reck2::test::Suite& t) {
                   RECK2_CHECK(t, sites.placement.sites.size() == 3);
                   // What the printer keeps of a graph's last child, a site, does not fit the graph it prints next.
                   const std::vector<reck2::lean::Body>& bodies = printed.instance().compiled->code.bodies;
                   RECK2_CHECK(t, bodies.size() == 2 && sites.placement.site(bodies[1].children.back().behavior));
                   RECK2_CHECK(t, bodies[0].children.size() < bodies[1].children.size());
-                  const reck2::blocks::GraphRunner::FindPrinted find = reck2::blocks::shelf({argv[1]}, Host);
-                  RECK2_CHECK(t, find);
-                  const auto module = find ? find(printed.instance(), sites, "sites", false) : nullptr;
-                  RECK2_CHECK(t, module);
-                  if (!module)
+                  reck2::blocks::Shelf shelf(*printed.runner, Needs, nullptr);
+                  shelf.add(argv[1]);
+                  RECK2_CHECK(t, shelf.libraries().size() == 1 && shelf.libraries()[0].refused.empty() && shelf.libraries()[0].scripts == 1);
+                  const native::Code* const code = shelf.find(printed.instance(), sites, "a site");
+                  RECK2_CHECK(t, code);
+                  if (!code)
                       return;
-                  RECK2_CHECK(t, find(printed.instance(), sites, "another name", false) == module);
-                  RECK2_CHECK(t, !find(printed.instance(), sites, "sites", true));  // no counted one was made
+                  RECK2_CHECK(t, shelf.find(printed.instance(), sites, "another name") == code && shelf.missing().empty());
 
                   const Scene interpreted;
-                  ModuleRun run(printed, sites, *module);
+                  CodeRun run(printed, sites, *code);
                   constexpr int Frames = 40;
                   for (int f = 0; f < Frames; ++f) {
                       interpreted.frame();
@@ -228,25 +243,59 @@ int main(int argc, char** argv) {
                       RECK2_CHECK(t, bits(printed.ran_a) == bits(interpreted.ran_a) && bits(printed.ran_b) == bits(interpreted.ran_b));
                   }
                   RECK2_CHECK(t, bits(printed.ran_a) > 0 && bits(printed.ran_b) > 0 && bits(printed.ran_a) + bits(printed.ran_b) == Frames);
-                  RECK2_CHECK(t, run.calls == 2 * Frames);  // the clock, and a or b: the sites are in the module
+                  RECK2_CHECK(t, run.calls == 2 * Frames);  // the clock, and a or b: the sites are in the code
                   constexpr std::uint32_t After = 0xbf7ffff7;  // 3 - 40 * 0.1 in single precision, step by step
                   RECK2_CHECK(t, bits(printed.x) == After);
               });
 
-    suite.run("what an engine is asked for it prints, once and as the tool does; an engine without a module says so and asks nobody",
+    suite.run("a table that is linked into the program is taken by the same call, and its script found by its structure",
               [&](reck2::test::Suite& t) {
-                  const std::filesystem::path root = "site_test_printed";
-                  std::filesystem::remove_all(root);
-                  const auto print = reck2::blocks::printing(root, Host, {});
-                  RECK2_CHECK(t, !print(printed.instance(), sites, "sites", false));
-                  RECK2_CHECK(t, !print(printed.instance(), sites, "another name", false));
-                  const reck2::lean::ModuleFiles made = module_files(argv[1], need), files = module_files(root, need);
-                  using reck2::lean::read_text;
-                  RECK2_CHECK(t, read_text(files.source) == read_text(made.source) && !read_text(files.source).empty());
-                  RECK2_CHECK(t, read_text(files.pending) == read_text(made.manifest));
-                  const std::filesystem::directory_iterator all(files.source.parent_path());
-                  RECK2_CHECK(t, std::distance(begin(all), end(all)) == 2);
-                  RECK2_CHECK(t, !reck2::blocks::shelf({root}, Host));
+                  const std::vector<std::uint32_t> key = reck2::lean::key_of(*printed.instance().compiled, sites.placement);
+                  const native::Code code{key, [](const native::Frame&) { return false; }, [] {}};
+                  const native::Row rows[] = {{"linked", &code}};
+                  const reck2::lean::Head head = reck2::blocks::head_of(Needs, false);
+                  const native::Library linked{native::LibraryFormat, head.engine.c_str(), head.options.c_str(), Needs, rows,
+                                               [](const native::Library&, const void*) {}};
+                  reck2::blocks::Shelf shelf(*printed.runner, Needs, nullptr);
+                  shelf.add(linked, "linked");
+                  RECK2_CHECK(t, shelf.libraries().size() == 1 && shelf.libraries()[0].refused.empty() && shelf.libraries()[0].scripts == 1);
+                  RECK2_CHECK(t, shelf.find(printed.instance(), sites, "Script") == &code);
+              });
+
+    suite.run("without a fitting library a host learns why, of the libraries and of the scripts, before one runs; what is "
+              "asked for is printed, once",
+              [&](reck2::test::Suite& t) {
+                  const fs::path prints = "site_test_printed";
+                  fs::remove_all(prints);
+                  const Scene scene(false);
+                  int refused = 0;
+                  reck2::blocks::Shelf shelf(*scene.runner, "other needs", [&](const reck2::blocks::Shelf& s) {
+                      ++refused;
+                      RECK2_CHECK(t, s.missing().size() == 1 && s.missing()[0].script == "Script" && s.missing()[0].printable);
+                      throw refused;
+                  });
+                  shelf.add(argv[1]);
+                  shelf.add(reck2_script_library_other_engine, "other engine");
+                  shelf.add(OtherFormat, "other format");
+                  shelf.add("no such folder");
+                  shelf.print_to(prints);
+                  try {
+                      scene.begin();
+                  } catch (int) {
+                  }
+                  RECK2_CHECK(t, refused == 1);
+                  const auto& libraries = shelf.libraries();
+                  RECK2_CHECK(t, libraries.size() == 4);
+                  if (libraries.size() == 4) {
+                      RECK2_CHECK(t, libraries[3].file == "no such folder" && !libraries[3].refused.empty());
+                      RECK2_CHECK(t, libraries[0].refused.starts_with("its line needs is another"));
+                      RECK2_CHECK(t, libraries[1].file == "other engine" && libraries[1].refused.starts_with("its line engine is another"));
+                      RECK2_CHECK(t, libraries[2].scripts == 0 && libraries[2].refused.starts_with("its table has the format 2, here it is 1"));
+                  }
+                  shelf.find(scene.instance(), sites, "Script");
+                  RECK2_CHECK(t, shelf.missing().size() == 1 && shelf.not_printed().empty());
+                  const fs::directory_iterator all(prints);
+                  RECK2_CHECK(t, std::distance(begin(all), end(all)) == 2);  // the script and the head
               });
 
     return suite.finish();

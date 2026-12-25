@@ -78,21 +78,40 @@ struct Frame {
 // Gives whether the script stays active.
 using Function = bool (*)(const Frame&);
 
-struct Module {
+// A printed script: what its file defines, under the name code_symbol gives (print_cpp.hpp).
+struct Code {
     std::span<const std::uint32_t> key;  // everything the code holds as a constant (key_of, print_cpp.hpp)
     Function run;
     void (*prepare)();  // fills the tables some sources keep in file scope; before the first run
 };
 
-// A script printed and compiled is a binary of its own, a module (docs/spec/native-code.md section 4; module.hpp loads
-// it), with this one function. `engine` is the table of what the sites call, blocks::EngineTable; a script without a
-// site asks for nothing.
-using Entry = const Module*(const void* engine);
-inline constexpr char EntryName[] = "reck2_module";
-#if defined(_WIN32)
-#define RECK2_MODULE_ENTRY extern "C" __declspec(dllexport) const reck2::lean::native::Module* reck2_module
-#else
-#define RECK2_MODULE_ENTRY extern "C" __attribute__((visibility("default"))) const reck2::lean::native::Module* reck2_module
-#endif
+// Compiled scripts are a CK plugin, one, some or all of them (docs/spec/native-code.md section 4). It calls
+// nothing of the engine. When it is loaded the engine asks for this table, a constant of the plugin's, by the one function
+// it exports beside those of a plugin, and takes the scripts if the head is its own (blocks/shelf.hpp).
+struct Row {
+    const char* name;  // to show; nothing goes by it
+    const Code* code;
+};
+inline constexpr std::uint32_t LibraryFormat = 1;
+struct Library {
+    std::uint32_t format;  // of all that follows: LibraryFormat, or nothing else is read. First in every format
+    // The head: lean::Head (library.hpp).
+    const char* engine;
+    const char* options;
+    const char* needs;
+    std::span<const Row> rows;
+    // Makes its code ready to run: gives it the table of what the sites call, blocks::EngineTable, and prepares every
+    // script. The engines of a process are one program and have one table, so only the first call does something; from any
+    // thread.
+    void (*take_engine)(const Library& library, const void* table);
+};
+
+// The exported function, by this name and of this type in every format.
+inline constexpr char LibraryFunction[] = "CKGetScriptLibrary";
+using GetLibrary = const Library* (*)();
 
 }  // namespace reck2::lean::native
+
+// Declares the table of the library called `name`, so that several can be linked into one program, which hands each to
+// blocks::Shelf::add. In the source of a library that is not linked in, it also defines the exported function (library.hpp).
+#define RECK2_SCRIPT_LIBRARY(name) extern const reck2::lean::native::Library reck2_script_library_##name

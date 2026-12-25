@@ -37,8 +37,8 @@ struct EngineTable {
 
 EngineTable engine_table();
 
-// Of a module's manifest (lean/module.hpp): a hash of the sources and headers sites are made of, with the machine and the
-// object format; the definitions and options they are compiled with.
+// Of the head of a library (lean::Head): a hash of the sources and headers sites are made of, with the machine and the
+// object format; the definitions and options they are compiled with that decide results.
 const char* engine_name();
 const char* module_options();
 

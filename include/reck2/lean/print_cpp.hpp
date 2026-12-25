@@ -8,7 +8,9 @@
 // What it does not know is where things lie: that is the host's Placement.
 
 #include <cstdint>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "reck2/lean/block_table.hpp"
@@ -80,8 +82,13 @@ bool may_be_left_after(const Source& script, const Body::Child& child, const Sit
 
 // Everything the printed code holds as a constant, and first which printer it is of (printer_revision.cmake).
 std::vector<std::uint32_t> key_of(const Compiled& script, const Placement& placement);
+// 16 hexadecimal digits, a hash of the key: the end of a printed script's file name, and of the name its native::Code has.
+std::string key_digits(std::span<const std::uint32_t> key);
+std::string code_symbol(std::string_view digits);
 
-// The C++; `name` is an identifier. Empty: a graph of it has no body, or more than 64 links with a delay.
+// Not if a graph of it has no body, or more than 64 links with a delay.
+bool can_print(const Compiled& script);
+// The C++; `name` is an identifier. Empty if it cannot be printed.
 std::string print_cpp(const std::string& name, const Compiled& script, const Placement& placement);
 
 }  // namespace reck2::lean

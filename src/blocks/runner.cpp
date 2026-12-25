@@ -70,14 +70,19 @@ void GraphRunner::prepare() {
             driver_.added(root);
     if (!printed_)
         return driver_.prepare();
-    driver_.prepare([this](Instance& script) {
+    bool any = false;
+    driver_.prepare([this, &any](Instance& script) {
+        any = true;
         const auto start = std::chrono::steady_clock::now();
         printed_->give(script);
         made(std::chrono::steady_clock::now() - start);
     });
+    if (any)
+        asked_();
 }
 
-void GraphRunner::use_printed(FindPrinted find) {
+void GraphRunner::use_printed(FindPrinted find, std::function<void()> asked) {
+    asked_ = std::move(asked);
     printed_ = std::make_unique<Printed>(*this, ck_, engine_, std::move(find));
 }
 
@@ -251,8 +256,9 @@ public:
     }
     void visited(CKBehavior* behavior) override { ran(behavior); }
 
-private:
     bool counted() const override { return true; }
+
+private:
     void ran(CKBehavior* b) {
         if (b)
             profile_.Ran(b);

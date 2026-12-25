@@ -224,7 +224,7 @@ function(reck2_add_included var)
     set(${var} ${files} PARENT_SCOPE)
 endfunction()
 
-# reck2_module_kit(ROOT OPERATIONS HEADERS...): what a printed script needs to be compiled into a module
+# reck2_module_kit(ROOT OPERATIONS HEADERS...): what printed scripts need to be compiled into a library
 # (docs/spec/native-code.md section 4), and who the engine is that gives its functions. ROOT: the building blocks',
 # OPERATIONS: the engine's file of all operations, HEADERS: the folders of the engine's headers. Makes
 #   headers/<source>      the headers of each source the block table gives a site, below ROOT
@@ -240,9 +240,10 @@ function(reck2_module_kit root operations)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${table})
     file(READ ${table} rows)
     string(REGEX MATCHALL "\"[^\"\n]+[.]cpp\", ([{][}]|[A-Za-z]+), [{]\"" rows "${rows}")
-    # Every file that decides what a site does: what a module is compiled from, and this one, which cuts it out.
-    set(read ${CMAKE_CURRENT_FUNCTION_LIST_FILE} ${operations} ${reck2}include/reck2/blocks/module.hpp
-        ${reck2}include/reck2/blocks/site_view.hpp ${reck2}include/reck2/blocks/counted.hpp)
+    # Every file that decides what a site does: what a library is compiled from, and this one, which cuts it out.
+    set(read ${CMAKE_CURRENT_FUNCTION_LIST_FILE} ${operations} ${reck2}include/reck2/blocks/library.hpp
+        ${reck2}include/reck2/blocks/module.hpp ${reck2}include/reck2/blocks/site_view.hpp
+        ${reck2}include/reck2/blocks/counted.hpp)
     set(libraries ParameterOperationsStatic)
     foreach(row IN LISTS rows)
         string(REGEX REPLACE "^\"([^\"]+)\".*" "\\1" source ${row})
@@ -344,10 +345,16 @@ function(reck2_module_kit root operations)
     string(SHA256 hash "${hashes}")
     string(SUBSTRING ${hash} 0 12 hash)
     string(TOLOWER ${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR} machine)
-    list(JOIN as_module " " fixed)
+    # What it is compiled with, as far as it decides results or whether both fit together: not warnings, not paths, not
+    # how fast the code is.
+    set(told_definitions $<FILTER:${definitions},EXCLUDE,_NO_WARNINGS$>)
+    set(told_options $<FILTER:$<FILTER:${options},EXCLUDE,[/\\\\].*[/\\\\]>,EXCLUDE,^[-/][wW]>)
+    if(MSVC)
+        list(PREPEND told_options /MD$<$<CONFIG:Debug>:d>)
+    endif()
     file(GENERATE OUTPUT ${kit}/engine_$<CONFIG>.inc CONTENT
 "constexpr const char* EngineName = \"${hash}-${machine}-${object_format}\";
-constexpr const char* ModuleOptions = R\"reck2(${fixed} $<JOIN:${definitions}, > $<JOIN:$<FILTER:${options},EXCLUDE,[/\\\\].*[/\\\\]>, >)reck2\";
+constexpr const char* ModuleOptions = R\"reck2($<JOIN:${told_options}, > $<JOIN:${told_definitions}, >)reck2\";
 ")
     add_library(reck2_engine_table STATIC ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/engine_table.cpp
         ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/shelf.cpp)

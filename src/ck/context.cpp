@@ -135,7 +135,7 @@ CKERROR CKContext::OutputToConsoleEx(CKSTRING format, ...) {
     return OutputToConsole(format, FALSE);
 }
 
-// CKGlobals.cpp CKCreateContext / CKCloseContext, without the plugin manager
+// CKGlobals.cpp CKCreateContext / CKCloseContext, with little of the plugin manager (plugins.cpp)
 // (CK clamps the render engine to the plugins it has) and the managers' start
 // (OnCKInit), which reCK2 does not do (managers.cpp).
 CKERROR CKCreateContext(CKContext** iContext, WIN_HANDLE iWin, int iRenderEngine, CKDWORD Flags) {

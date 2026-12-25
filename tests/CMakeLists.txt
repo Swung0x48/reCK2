@@ -1,6 +1,6 @@
 # Each test is a plain executable built from tests/<name>.cpp and run by CTest.
 function(reck2_add_test name)
-    add_executable(${name} ${name}.cpp)
+    add_executable(${name} ${name}.cpp ${ARGN})
     target_link_libraries(${name} PRIVATE reck2 reck2_warnings)
     add_test(NAME ${name} COMMAND ${name})
 endfunction()
@@ -9,13 +9,10 @@ reck2_add_test(codec_test)
 reck2_add_test(image_test)
 reck2_add_test(interp_test)
 
-# The script lean_test prints, as a binary of its own, which it loads (lean/module.hpp).
-add_executable(lean_test lean_test.cpp)
-add_custom_command(OUTPUT printed_graph.cpp COMMAND lean_test print printed_graph.cpp DEPENDS lean_test)
-add_library(printed_graph MODULE ${CMAKE_CURRENT_BINARY_DIR}/printed_graph.cpp)
-target_include_directories(printed_graph PRIVATE ${PROJECT_SOURCE_DIR}/include)
-add_test(NAME lean_test COMMAND lean_test $<TARGET_FILE:printed_graph>)
-target_link_libraries(lean_test PRIVATE reck2 reck2_warnings reck2_reference)
+# With the script it prints, as that is expected to be. Printed code is compiled without warnings (reck2_module_kit).
+reck2_add_test(lean_test data/printed_graph.cpp)
+set_source_files_properties(data/printed_graph.cpp PROPERTIES COMPILE_OPTIONS $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>)
+target_link_libraries(lean_test PRIVATE reck2_reference)
 target_compile_definitions(lean_test PRIVATE RECK2_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
 
 reck2_add_test(nodes_test)
@@ -65,18 +62,18 @@ if(RECK2_CK)
     add_test(NAME world_test_unknown COMMAND world_test unknown)
     set_tests_properties(world_test_unknown PROPERTIES PASS_REGULAR_EXPRESSION "has no world record")
 
-    # The script of site_test, made into a module as the tool does it with the kit of the engine at hand.
+    # The script of site_test, made into a library as the tool does it with the kit of the engine at hand.
     add_executable(site_test site_test.cpp ${PROJECT_SOURCE_DIR}/tools/aot/make.cpp)
     find_package(Threads REQUIRED)
     target_link_libraries(site_test PRIVATE reck2_engine_table reck2_ck reck2_ck_warnings Threads::Threads)
     get_directory_property(reck2_kit DIRECTORY ${PROJECT_SOURCE_DIR}/src/ck DEFINITION RECK2_MODULE_KIT)
     target_compile_definitions(site_test PRIVATE RECK2_MODULE_KIT="${reck2_kit}/module_$<CONFIG>.rsp")
     # In the build and not in the test, because MSVC's compiler wants the environment a build has.
-    set(site_modules ${CMAKE_CURRENT_BINARY_DIR}/site_modules)
-    add_custom_command(OUTPUT ${site_modules}.made
-        COMMAND site_test make ${site_modules} ${CMAKE_CXX_COMPILER}
-        COMMAND ${CMAKE_COMMAND} -E touch ${site_modules}.made
+    set(site_library ${CMAKE_CURRENT_BINARY_DIR}/site_library)
+    add_custom_command(OUTPUT ${site_library}.made
+        COMMAND site_test make ${site_library} ${CMAKE_CXX_COMPILER}
+        COMMAND ${CMAKE_COMMAND} -E touch ${site_library}.made
         DEPENDS site_test ${reck2_kit}/module_$<CONFIG>.rsp VERBATIM)
-    add_custom_target(site_modules ALL DEPENDS ${site_modules}.made)
-    add_test(NAME site_test COMMAND site_test ${site_modules})
+    add_custom_target(site_library ALL DEPENDS ${site_library}.made)
+    add_test(NAME site_test COMMAND site_test ${site_library})
 endif()

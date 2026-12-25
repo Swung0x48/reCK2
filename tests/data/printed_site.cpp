@@ -318,10 +318,7 @@ constexpr std::uint32_t Key[] = {
 0,0,2036,5,0,1,0,3000,2,3,0,3004,3,5,0,3008,6,4,2,3012,7,8,1,3016,
 0,1000,32,1096,1,
 };
-constexpr Module module = {Key, Graph_0::run, prepare};
 }
 }
-RECK2_MODULE_ENTRY([[maybe_unused]] const void* engine) {
-    reck2::blocks::engine = *static_cast<const reck2::blocks::EngineTable*>(engine);
-    return &script_site::module;
-}
+extern const reck2::lean::native::Code reck2_code_tested;
+const reck2::lean::native::Code reck2_code_tested = {script_site::Key, script_site::Graph_0::run, script_site::prepare};
