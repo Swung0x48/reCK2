@@ -103,12 +103,12 @@ struct Rest {
     bool input = false;         // an own input is on that starts a link
 };
 
-// A body with the addresses of its records in place of their numbers. What every
-// Execute of it asks is here itself, and does not lead to the compiled code.
 constexpr std::uint64_t child_bit(std::size_t n) {
     return std::uint64_t{1} << n;
 }
 
+// A body with the addresses of its records in place of their numbers. What every
+// Execute of it asks is here itself, and does not lead to the compiled code.
 template <typename Host>
 struct LinkedBody {
     struct Instr {
