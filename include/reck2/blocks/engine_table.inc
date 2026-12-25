@@ -40,6 +40,7 @@ RECK2_METHOD(void, CKScene, Activate, (CKSceneObject* o, CKBOOL reset), (o, rese
 RECK2_METHOD(void, CKScene, DeActivate, (CKSceneObject* o), (o))
 RECK2_FUNCTION(CKBOOL, CKIsChildClassOf_object, CKIsChildClassOf, (CKObject* o, CK_CLASSID c), (o, c))
 RECK2_FUNCTION(const VxVector&, VxVector_axis0, VxVector::axis0, (), ())
+RECK2_FUNCTION(void, Vx3DRotateVector, Vx3DRotateVector, (VxVector* to, const VxMatrix& m, const VxVector* v), (to, m, v))
 
 RECK2_DESTRUCTOR(XString)
 
