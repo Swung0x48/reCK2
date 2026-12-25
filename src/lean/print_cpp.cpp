@@ -437,6 +437,8 @@ private:
     void graph(std::uint32_t p) {
         p_ = p;
         body_ = &bodies_[p];
+        child_ = 0;
+        bits_ = false;  // the scan of its inputs comes before any child's segment
         const std::string& name = names_.graph(p);
         text(0, std::format("namespace {} {{", name));
         text(0, "inline bool run(const Frame& f) {");
