@@ -11,6 +11,7 @@
 #include "CKAll.h"
 #include "reck2/blocks/sites.hpp"
 #include "reck2/lean/native_steps.hpp"
+#include "reck2/own/engine_snapshot.hpp"
 #include "script_scene.hpp"
 #include "test.hpp"
 
@@ -25,11 +26,13 @@ struct ByHand {
     static inline std::uint32_t graph = 0, output = 0;  // where its state and the block's output lie
     static inline std::uint32_t behavior = 0;            // the block's number
     static inline std::uint64_t bit = 0;                 // as a child
+    static inline std::uint64_t wakes = 0;               // other children, switched on before it runs
     static inline void* const* ref = nullptr;            // Frame::ref of the last run
     static bool run(const reck2::lean::native::Frame& f) {
         namespace native = reck2::lean::native;
         native::at<native::Header>(f.s, native::HeaderAt).at = behavior;
         ref = f.ref;
+        native::at<native::Graph>(f.s, graph).active |= wakes;
         const bool again = f.host->call(behavior);
         native::at<std::uint32_t>(f.s, output) = 0;
         native::at<native::Graph>(f.s, graph).active = again ? bit : 0;
@@ -269,6 +272,52 @@ int main() {
                   RECK2_CHECK(t, s.frame() == "a" && ran(Way::NotAtRest) == 1);
                   RECK2_CHECK(t, s.runner->ran().size() == 1);  // of no script that never had any
                   RECK2_CHECK(t, s.frame() == "a");
+              });
+
+    suite.run("Which children are on is one word: a call out of printed code sees what that code switched on, and a "
+              "snapshot of loose records, put back into packed ones, is what it goes on from",
+              [](reck2::test::Suite& t) {
+                  Scene s;
+                  CKBehavior* const a = s.block("a");
+                  CKBehavior* const b = s.block("b");
+                  s.link(s.script->GetInput(0), a->GetInput(0), 0);
+                  s.runner->use_printed([&](const auto& script, const reck2::blocks::Sites& sites, const std::string&, bool) {
+                      ByHand::graph = sites.placement.graph(0);
+                      for (const auto& child : script.compiled->code.bodies[0].children) {
+                          const std::uint64_t bit = std::uint64_t{1} << (&child - script.compiled->code.bodies[0].children.data());
+                          if (script.records.behaviors[child.behavior]->id == reck2::own::Access::id(a)) {
+                              ByHand::behavior = child.behavior;
+                              ByHand::bit = bit;
+                              ByHand::output = sites.placement.port(script.compiled->source.behaviors[child.behavior].outputs[0]);
+                          } else {
+                              ByHand::wakes = bit;
+                          }
+                      }
+                      return std::shared_ptr<const reck2::lean::native::Module>(std::shared_ptr<void>(), &ByHand::module);
+                  });
+                  bool seen = false;
+                  s.during = [&](CKBehavior*) {
+                      seen = a->IsActive() && b->IsActive() && (b->GetFlags() & CKBEHAVIOR_ACTIVE);
+                      return CKBR_OK;
+                  };
+                  const auto natives = [&] {
+                      return s.runner->ran().at("Script").by[static_cast<std::size_t>(reck2::lean::Way::Native)];
+                  };
+                  reck2::own::EngineSnapshots snapshots(*s.context);
+                  reck2::own::EngineSnapshot loose, now;
+                  s.start();
+                  a->Activate(TRUE, FALSE);
+                  s.script->ActivateInput(0, FALSE);
+                  snapshots.take(loose);  // before the first pack
+                  RECK2_CHECK(t, s.frame() == "a" && seen && natives() == 1);
+                  RECK2_CHECK(t, !a->IsActive() && !b->IsActive() && !s.script->IsActive() && s.frame().empty());
+                  RECK2_CHECK(t, !snapshots.put_back(loose));
+                  snapshots.take(now);
+                  RECK2_CHECK(t, !snapshots.compare(now, loose));
+                  RECK2_CHECK(t, a->IsActive() && !b->IsActive() && s.script->IsActive());
+                  seen = false;
+                  RECK2_CHECK(t, s.frame() == "a" && seen && natives() == 2 && !s.script->IsActive());
+                  ByHand::wakes = 0;
               });
 
     return suite.finish();

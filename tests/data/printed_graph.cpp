@@ -7,16 +7,16 @@ using namespace reck2::lean::native;
 namespace Graph_0 {
 inline constexpr std::uint32_t Number = 0;
 inline constexpr std::uint32_t Procedure = 0;
-inline constexpr std::uint32_t GraphAt = 16;
-inline constexpr std::uint32_t QueueAt = 192;
-inline constexpr std::uint32_t In_io0 = 64;
+inline constexpr std::uint32_t GraphAt = 56;
+inline constexpr std::uint32_t QueueAt = 240;
+inline constexpr std::uint32_t In_io0 = 40;
 }
 namespace Block_1 {
 inline constexpr std::uint32_t Number = 1;
 inline constexpr std::uint8_t Child = 0;  // of Graph_0
 inline constexpr std::uint64_t Bit = std::uint64_t{1} << 0;
-inline constexpr std::uint32_t In_io1 = 92;
-inline constexpr std::uint32_t Out_0 = 96;
+inline constexpr std::uint32_t In_io1 = 96;
+inline constexpr std::uint32_t Out_0 = 100;
 inline constexpr std::uint64_t Opened_0 = std::uint64_t{1} << 0;
 }
 namespace Graph_2 {
@@ -24,20 +24,20 @@ inline constexpr std::uint32_t Number = 2;
 inline constexpr std::uint8_t Child = 1;  // of Graph_0
 inline constexpr std::uint64_t Bit = std::uint64_t{1} << 1;
 inline constexpr std::uint32_t Procedure = 1;
-inline constexpr std::uint32_t GraphAt = 32;
-inline constexpr std::uint32_t QueueAt = 288;
+inline constexpr std::uint32_t GraphAt = 152;
+inline constexpr std::uint32_t QueueAt = 336;
 namespace Delay_0 {  // Block_3::Out_0 to Graph_2::Out_0
 inline constexpr std::uint64_t Bit = std::uint64_t{1} << 0;
-inline constexpr std::uint32_t CountdownAt = 128;
+inline constexpr std::uint32_t CountdownAt = 140;
 inline constexpr int Turns = 2;
 }
 namespace Delay_1 {  // Block_3::Out_1 to Block_4::In_io8
 inline constexpr std::uint64_t Bit = std::uint64_t{1} << 1;
-inline constexpr std::uint32_t CountdownAt = 132;
+inline constexpr std::uint32_t CountdownAt = 144;
 inline constexpr int Turns = 1;
 }
-inline constexpr std::uint32_t In_io3 = 116;
-inline constexpr std::uint32_t Out_0 = 120;
+inline constexpr std::uint32_t In_io3 = 128;
+inline constexpr std::uint32_t Out_0 = 132;
 inline constexpr std::uint64_t Opened_0 = std::uint64_t{1} << 0;
 }
 namespace Block_3 {
@@ -45,9 +45,9 @@ inline constexpr std::uint32_t Number = 3;
 inline constexpr std::uint8_t Child = 0;  // of Graph_2
 inline constexpr std::uint64_t Bit = std::uint64_t{1} << 0;
 inline constexpr std::int32_t Priority = 0;
-inline constexpr std::uint32_t In_io5 = 152;
-inline constexpr std::uint32_t Out_0 = 156;
-inline constexpr std::uint32_t Out_1 = 160;
+inline constexpr std::uint32_t In_io5 = 192;
+inline constexpr std::uint32_t Out_0 = 196;
+inline constexpr std::uint32_t Out_1 = 200;
 inline constexpr std::uint64_t Opened_0 = std::uint64_t{1} << 0;
 inline constexpr std::uint64_t Opened_1 = std::uint64_t{1} << 1;
 }
@@ -56,8 +56,8 @@ inline constexpr std::uint32_t Number = 4;
 inline constexpr std::uint8_t Child = 1;  // of Graph_2
 inline constexpr std::uint64_t Bit = std::uint64_t{1} << 1;
 inline constexpr std::int32_t Priority = 1;
-inline constexpr std::uint32_t In_io8 = 180;
-inline constexpr std::uint32_t Out_0 = 184;
+inline constexpr std::uint32_t In_io8 = 232;
+inline constexpr std::uint32_t Out_0 = 236;
 inline constexpr std::uint64_t Opened_0 = std::uint64_t{1} << 0;
 }
 namespace Graph_2 {
@@ -211,13 +211,13 @@ tail:
 inline void prepare() {
 }
 constexpr std::uint32_t Key[] = {
-1766555429,5,1,0,0,0,0,0,0,0,2,0,1,2,1,2,2,1,2,0,0,0,0,0,
+3795397241,5,1,0,0,0,0,0,0,0,2,0,1,2,1,2,2,1,2,0,0,0,0,0,
 0,0,1,1,2,0,0,0,0,1,0,0,0,0,0,0,1,4,3,2,3,4,2,3,
 4,2,3,4,0,0,0,0,0,0,0,1,2,6,7,0,0,0,0,0,1,0,0,0,
-0,1,1,9,0,0,0,0,10,0,1,0,64,1,1,0,92,1,0,1,1,96,2,1,
-0,116,2,0,0,120,3,1,0,152,3,0,1,3,156,3,0,1,4,160,4,1,0,180,
-4,0,0,184,5,0,1,0,68,2,3,0,72,3,5,0,124,6,4,2,128,7,8,1,
-132,16,192,32,288,1,
+0,1,1,9,0,0,0,0,10,0,1,0,40,1,1,0,96,1,0,1,1,100,2,1,
+0,128,2,0,0,132,3,1,0,192,3,0,1,3,196,3,0,1,4,200,4,1,0,232,
+4,0,0,236,5,0,1,0,44,2,3,0,48,3,5,0,136,6,4,2,140,7,8,1,
+144,56,240,152,336,1,
 };
 constexpr Module module = {Key, Graph_0::run, prepare};
 }

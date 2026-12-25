@@ -1,7 +1,7 @@
 // CKBehavior: the members that change what it is made of.
 //
 // A member that makes an object has the context make it, which gives it its entry, and then lists that entry. A member
-// that lists or unlists ports or links calls Engine::level, so that the record has a place for each again.
+// that changes a list of ports, links or children calls Engine::level, so that the record has a place for each again.
 
 #include <vector>
 
@@ -18,6 +18,7 @@ using reck2::own::object;
 
 void CKBehavior::UseGraph() {
     pg::use_graph(engine_->scripts.module, id_);
+    engine_->level(id_);
     Access::bind(*this, nullptr, nullptr, 0, nullptr);
 }
 
@@ -286,16 +287,21 @@ CKERROR CKBehavior::AddSubBehavior(CKBehavior* cbk) {
         return err;
     }
     pg::list_sub_behavior(m, id_, cbk->id_);
+    engine_->level(id_);
     return CK_OK;
 }
 
 CKBehavior* CKBehavior::RemoveSubBehavior(CKBehavior* cbk) {
-    return object<CKBehavior>(*engine_, pg::remove_sub_behavior(engine_->scripts.module, id_, Access::id(cbk)));
+    const pg::BehaviorId child = pg::remove_sub_behavior(engine_->scripts.module, id_, Access::id(cbk));
+    engine_->level(id_);
+    return object<CKBehavior>(*engine_, child);
 }
 
 CKBehavior* CKBehavior::RemoveSubBehavior(int pos) {
-    return object<CKBehavior>(*engine_,
-                              pg::remove_sub_behavior(engine_->scripts.module, id_, static_cast<std::size_t>(pos)));
+    const pg::BehaviorId child =
+        pg::remove_sub_behavior(engine_->scripts.module, id_, static_cast<std::size_t>(pos));
+    engine_->level(id_);
+    return object<CKBehavior>(*engine_, child);
 }
 
 void CKBehavior::SetParent(CKBehavior* parent) {
@@ -303,21 +309,24 @@ void CKBehavior::SetParent(CKBehavior* parent) {
 }
 
 CKERROR CKBehavior::MoveSubBehavior(int src, int dst) {
-    return pg::move_sub_behavior(engine_->scripts.module, id_, static_cast<std::size_t>(src),
-                                 static_cast<std::size_t>(dst))
-               ? CK_OK
-               : CKERR_INVALIDPARAMETER;
+    const bool moved = pg::move_sub_behavior(engine_->scripts.module, id_, static_cast<std::size_t>(src),
+                                             static_cast<std::size_t>(dst));
+    engine_->level(id_);
+    return moved ? CK_OK : CKERR_INVALIDPARAMETER;
 }
 
 CKBOOL CKBehavior::SetSubBehaviorOrder(CKBehavior* const* order, int count) {
     std::vector<pg::BehaviorId> ids;
     for (int i = 0; i < count; ++i)
         ids.push_back(Access::id(order[i]));
-    return pg::set_child_order(engine_->scripts.module, id_, ids);
+    const bool ordered = pg::set_child_order(engine_->scripts.module, id_, ids);
+    engine_->level(id_);
+    return ordered;
 }
 
 void CKBehavior::SetPriority(int priority) {
     pg::set_priority(engine_->scripts.module, id_, priority);
+    engine_->level(node_->parent);
     if (CKBeObject* const owner = !GetParent() && (node_->flags & bf::Script) ? GetOwner() : nullptr)
         owner->SortScripts();
 }

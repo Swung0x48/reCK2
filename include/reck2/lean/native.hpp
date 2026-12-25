@@ -21,7 +21,7 @@ struct Header {
     std::uint64_t opened = 0;   // what that site has opened so far
 };
 inline constexpr std::uint32_t HeaderAt = 0;  // a script's block begins with it
-// Where a graph stands between two Executes. Bit n: its body's child n.
+// Which children of a graph are on, bit n: its body's child n; own::ChildMasks (own/record.hpp), in the graph's record.
 struct Graph {
     std::uint64_t active = 0;
     std::uint64_t waiting = 0;  // for a message

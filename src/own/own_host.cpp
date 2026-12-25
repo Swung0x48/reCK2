@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <stdexcept>
 
 #include "reck2/lean/signature.hpp"
 
@@ -166,6 +167,15 @@ void OwnHost::pack(const lean::Instance<OwnHost>& script) {
     };
     if (!std::all_of(placed.begin(), placed.end(), is_there))
         own_.pack(placed, layout.bytes);
+
+    // A body names a child by its number in the graph's list, and so does everybody else by its bits.
+    for (std::size_t p = 0; p < script.bodies.size(); ++p) {
+        const lean::LinkedBody<OwnHost>& body = script.bodies[p];
+        const Node& graph = *script.records.behaviors[body.procedure->graph];
+        for (std::size_t n = 0; n < body.children.size(); ++n)
+            if (const Node& child = *body.children[n].record; child.graph != &graph || child.bits.active.mask != lean::child_bit(n))
+                throw std::logic_error("the list of a graph was edited and not levelled");
+    }
 }
 
 }  // namespace reck2::own

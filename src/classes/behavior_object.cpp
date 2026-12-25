@@ -182,6 +182,7 @@ void settle(Engine& engine, CKBehavior& b) {
             settle(engine, *child);
         }
     pg::sort_subs(m, Access::id(&b));
+    engine.level(Access::id(&b));
     for (int i = 0; i < b.GetParameterOperationCount(); ++i)
         if (CKParameterOperation* const operation = b.GetParameterOperation(i)) {
             operation->SetOwner(&b);
@@ -346,8 +347,10 @@ void CKBehavior::PreDelete() {
             owner->m_ScriptArray->Remove(this);
     } else if (reck2::own::stays(*engine_, node_->parent)) {
         pg::Module& m = engine_->scripts.module;
-        if (reck2::own::erase(m.behavior_mut(node_->parent)->children, id_))
+        if (reck2::own::erase(m.behavior_mut(node_->parent)->children, id_)) {
             m.touch(node_->parent);
+            engine_->level(node_->parent);
+        }
     }
 }
 

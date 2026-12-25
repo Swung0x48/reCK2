@@ -58,6 +58,9 @@
 //       one that is gone
 //   any_input(graph), of a host that owns the state: whether an own input is
 //       on; one that starts no link may count, the scan passes it over
+//   masks(graph), of such a host: which children are on and which wait for a
+//       message (own/record.hpp), bit n the body's child n. It is their one
+//       home: a body works on it, and in a register from call to call
 
 #include <algorithm>
 #include <array>
@@ -71,6 +74,7 @@
 #include "reck2/lean/cache.hpp"
 #include "reck2/lean/kernel_call.hpp"
 #include "reck2/lean/reader.hpp"
+#include "reck2/own/record.hpp"
 #include "reck2/program/flags.hpp"
 
 namespace reck2::lean {
@@ -84,8 +88,8 @@ inline constexpr std::int32_t ResultInfiniteLoop = 8;
 template <typename Host>
 inline constexpr bool KeepsMarks = !OwnsState<Host>;
 
-// Where a graph stands between two Executes. Of a host that owns the state, `input` is read from the ports at every start
-// of a body: whoever opens an input of a graph writes its word and tells nobody.
+// Where a graph stands between two Executes, beside the masks of its children. Of a host that owns the state, `input` is
+// read from the ports at every start of a body: whoever opens an input of a graph writes its word and tells nobody.
 struct Rest {
     enum class Start : std::uint8_t { Look, Body, Generic };
     // TRIGGEREDTHISFRAME of the graph's links: those of `fired`, which the
@@ -95,13 +99,15 @@ struct Rest {
 
     Start start = Start::Look;
     Marks marks = Marks::Any;
-    std::uint64_t active = 0;   // the children that are ACTIVE
-    std::uint64_t waiting = 0;  // ... that wait for a message
     bool input = false;         // an own input is on that starts a link
 };
 
 // A body with the addresses of its records in place of their numbers. What every
 // Execute of it asks is here itself, and does not lead to the compiled code.
+constexpr std::uint64_t child_bit(std::size_t n) {
+    return std::uint64_t{1} << n;
+}
+
 template <typename Host>
 struct LinkedBody {
     struct Instr {
@@ -121,6 +127,7 @@ struct LinkedBody {
     };
 
     Rest rest;
+    own::ChildMasks masks;  // for a host that does not own the state, whose behaviours have the same in their flags
     std::vector<Instr> code;
     std::vector<Child> children;
     std::vector<std::uint64_t> fired;  // a bit per arc
@@ -274,8 +281,6 @@ struct Frame {
     std::uint32_t late = 0;         // where its fired links with a delay of 1 begin in Executor::late_
     std::uint64_t first = 0;
     std::uint64_t queued = 0;
-    std::uint64_t active = 0;  // as in Rest, now
-    std::uint64_t waiting = 0;
     std::uint8_t queue[64];
 };
 
@@ -388,6 +393,13 @@ private:
     bool run_body(std::size_t base);
     void switch_on(const Linked& linked, std::uint64_t& active, std::uint32_t child, Io& io);
     void tail(Frame<Host>& f);
+    // Of the children of a body's graph.
+    static own::ChildMasks& masks(Linked& linked, const Behavior& graph) {
+        if constexpr (OwnsState<Host>)
+            return Host::masks(graph);
+        else
+            return linked.masks;
+    }
     // The outputs of a child that is called by its kernel, between their ports
     // and a KernelResult.
     std::uint64_t collect(const Linked& linked, const typename Linked::Child& child);
@@ -399,8 +411,9 @@ private:
     bool ready(const Instance<Host>& instance, Linked& linked, const Behavior& behavior);
     // The number among Body::delays of a link; None: not one of them.
     static std::uint32_t delay_number(const Instance<Host>& instance, const Body& body, const Link* link);
-    bool look(const Instance<Host>& instance, const Linked& linked, Rest& rest, std::uint32_t but = None);
-    void check_rest(const Instance<Host>& instance, const Linked& linked, const Rest& rest, std::uint32_t but);
+    bool look(const Instance<Host>& instance, const Linked& linked, Rest& rest, own::ChildMasks& masks, std::uint32_t but = None);
+    void check_rest(const Instance<Host>& instance, const Linked& linked, const Rest& rest, const own::ChildMasks& masks,
+                    std::uint32_t but);
     void store_rest(const Instance<Host>& instance, Linked& linked);
     bool all_at_rest(Instance<Host>& instance);
     void generic_ends(Instance<Host>& instance, Linked& linked);
@@ -445,8 +458,6 @@ void Executor<Host>::push(Instance<Host>& instance, Linked& linked, Behavior& gr
         host_.scanned(graph);
         f.body = true;
         f.next = rest.input ? linked.scan : linked.begin;
-        f.active = rest.active;
-        f.waiting = rest.waiting;
         return;
     }
     f.next = linked.procedure->scan;

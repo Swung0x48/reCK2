@@ -1,12 +1,15 @@
 #pragma once
 
-// The scheduler state of one node, a graph or a block: its flags, its ports and, of a graph, the countdowns of its links.
+// The scheduler state of one node, a graph or a block: its flags, its ports and, of a graph, the countdowns of its links
+// and which of its children are on and which wait for a message.
 // One format, wherever the record lies: alone, or among the others in the block of its root script.
 //
-//   header | a word per input port | a word per output port | a countdown per link
+//   header | a word per input port | a word per output port | a countdown per link | of a graph, masks of its children
 //
 // - The program (program.hpp) says what the node is; here is only what running it changes. A record starts as
 //   init_record leaves it and has the size its shape gives; an edit that changes the shape makes another record.
+// - ACTIVE and WAITSFORMESSAGE of a child are bits of its graph's masks, by the child's place in the graph's list, and
+//   nowhere else. Only a node in no list, a script for one, has them in its own flags. Nodes says where (nodes.hpp).
 // - Nothing in it is an address, and every field has the same width everywhere: copying the bytes moves it, saves it and
 //   puts it back. Whoever moves one points the node's objects at the new place (sdk/ck).
 // - What nobody can see afterwards has no place here: the order in which links wait (all that are due open their ports
@@ -16,6 +19,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <new>
 #include <type_traits>
 
@@ -43,10 +47,10 @@ struct Countdown {
     std::uint16_t waiting = 0;  // 1: the graph counts it down
 };
 
-// Whether a node is on and whether it waits for a message are bits of a word; who reads or writes them goes by these.
+// Whether a node is on and whether it waits for a message, wherever that is said; who reads or writes it goes by these.
 struct Bit {
-    std::uint32_t* word = nullptr;
-    std::uint32_t mask = 0;
+    std::uint64_t* word = nullptr;
+    std::uint64_t mask = 0;
 
     bool on() const { return (*word & mask) != 0; }
     void set(bool on) const { *word = on ? *word | mask : *word & ~mask; }
@@ -70,38 +74,59 @@ struct RunBits {
     }
 };
 
+// Of up to 64 children of a graph: bit n is number n of them.
+struct ChildMasks {
+    static constexpr std::uint32_t Children = 64;
+
+    std::uint64_t active = 0;
+    std::uint64_t waiting = 0;  // for a message
+};
+
 struct NodeShape {
     std::uint32_t inputs = 0;
     std::uint32_t outputs = 0;
     std::uint32_t links = 0;
+    std::uint32_t masks = 0;  // of a graph at least one
 
     bool operator==(const NodeShape&) const = default;
 };
 
 struct NodeRecord {
-    std::uint32_t flags = 0;  // of RecordFlags
+    std::uint64_t flags = 0;  // of RecordFlags; a whole word, as a node in no list has its RunBits here
     NodeShape shape;
 
     std::uint32_t* inputs() { return reinterpret_cast<std::uint32_t*>(this + 1); }
     std::uint32_t* outputs() { return inputs() + shape.inputs; }
     Countdown* countdowns() { return reinterpret_cast<Countdown*>(outputs() + shape.outputs); }
+    ChildMasks* masks() { return reinterpret_cast<ChildMasks*>(reinterpret_cast<std::byte*>(this) + masks_at(shape)); }
 
+    // Offsets in a record of that shape.
+    static constexpr std::size_t port_at(std::size_t n) { return sizeof(NodeRecord) + n * sizeof(std::uint32_t); }
+    static constexpr std::size_t countdown_at(const NodeShape& shape, std::size_t n) {
+        return port_at(std::size_t{shape.inputs} + shape.outputs) + n * sizeof(Countdown);
+    }
+    static constexpr std::size_t masks_at(const NodeShape& shape) {
+        constexpr std::size_t Align = alignof(ChildMasks);
+        return (countdown_at(shape, shape.links) + Align - 1) / Align * Align;
+    }
     static constexpr std::size_t bytes(const NodeShape& shape) {
-        return sizeof(NodeRecord) + (std::size_t{shape.inputs} + shape.outputs) * sizeof(std::uint32_t) +
-               shape.links * sizeof(Countdown);
+        return masks_at(shape) + shape.masks * sizeof(ChildMasks);
     }
 };
 
-static_assert(sizeof(NodeRecord) == 16 && alignof(NodeRecord) == 4 && std::is_trivially_copyable_v<NodeRecord>);
+static_assert(sizeof(NodeRecord) == 24 && alignof(NodeRecord) == 8 && std::is_trivially_copyable_v<NodeRecord>);
 static_assert(sizeof(Countdown) == 4 && alignof(Countdown) <= 4 && std::is_trivially_copyable_v<Countdown>);
 
 // The record of a node nobody has run, in the NodeRecord::bytes(shape) bytes at `memory`.
 inline NodeRecord* init_record(void* memory, const NodeShape& shape) {
+    std::memset(memory, 0, NodeRecord::bytes(shape));  // what aligns the masks too: records are compared as bytes
     auto* const record = new (memory) NodeRecord{0, shape};
     for (std::uint32_t i = 0; i < shape.inputs + shape.outputs; ++i)
         new (record->inputs() + i) std::uint32_t{0};
     for (std::uint32_t i = 0; i < shape.links; ++i)
         new (record->countdowns() + i) Countdown{};
+    for (std::uint32_t i = 0; i < shape.masks; ++i)
+        new (record->masks() + i) ChildMasks{};
     return record;
 }
 

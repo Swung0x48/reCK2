@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <functional>
+#include <iterator>
 #include <utility>
 
 namespace reck2::own {
@@ -13,9 +14,31 @@ using program::Ref;
 
 namespace {
 
+// Printed code and bodies need no question whether a graph has masks: one without children has them too.
 NodeShape shape_of(const program::Behavior& b) {
+    const std::size_t masks = (b.children.size() + ChildMasks::Children - 1) / ChildMasks::Children;
     return {static_cast<std::uint32_t>(b.inputs.size()), static_cast<std::uint32_t>(b.outputs.size()),
-            static_cast<std::uint32_t>(b.links.size())};
+            static_cast<std::uint32_t>(b.links.size()),
+            static_cast<std::uint32_t>(std::max<std::size_t>(masks, b.kind == program::BehaviorKind::Graph ? 1 : 0))};
+}
+
+// The bits of a child are at its number in the masks of `graph` from now on, whatever they are there.
+void point(Node& child, Node& graph, std::size_t number) {
+    ChildMasks& m = graph.masks[number / ChildMasks::Children];
+    const std::uint64_t mask = std::uint64_t{1} << number % ChildMasks::Children;
+    child.graph = &graph;
+    child.bits = {{&m.active, mask}, {&m.waiting, mask}};
+}
+
+// ... and are what they were at the last place, which has none of it any more. No graph: in its own flags.
+void move(Node& child, Node* graph, std::size_t number) {
+    const std::uint32_t was = child.bits.flags();
+    child.bits.set(RunBits::Flags, false);
+    child.graph = nullptr;
+    child.lies_at(child.record);
+    if (graph)
+        point(child, *graph, number);
+    child.bits.set(was, true);
 }
 
 // Number `n` of the words from `first` on is `at`; NoIndex: it is none of them.
@@ -44,8 +67,9 @@ Nodes::Nodes(const Nodes& o) : slots_(o.slots_) {
             const auto& from = *static_cast<const Node*>(s.at);
             Node* const to = nodes_.add(from);
             to->memory = new_block(NodeRecord::bytes(from.record->shape));
+            std::memcpy(to->memory.get(), from.record, NodeRecord::bytes(from.record->shape));
+            to->graph = nullptr;
             to->lies_at(reinterpret_cast<NodeRecord*>(to->memory.get()));
-            std::memcpy(static_cast<void*>(to->record), from.record, NodeRecord::bytes(from.record->shape));
             s.at = to;
             break;
         }
@@ -74,12 +98,15 @@ Nodes::Nodes(const Nodes& o) : slots_(o.slots_) {
         case Kind::Prototype: break;
         }
     }
-    // The ports and links that lie in a record.
+    // The ports, links and children that have their state in another's record.
     for (const Slot& s : slots_) {
         if (s.generation == 0 || s.kind != Kind::Behavior)
             continue;
-        const auto& to = *static_cast<const Node*>(s.at);
+        auto& to = *static_cast<Node*>(s.at);
         const Node& from = *o.find(to.id);
+        for (std::size_t i = 0; i < to.children.size(); ++i)
+            if (const Node* const child = o.find(to.children[i]); child && child->graph == &from)
+                point(*find(to.children[i]), to, i);
         for (std::size_t i = 0; i < to.ports.size(); ++i)
             if (o.port(to.ports[i]) == from.port(i))
                 if (Port* const p = find(to.ports[i]))
@@ -102,8 +129,10 @@ void Nodes::add(const Module& m, Ref entry) {
     case Kind::Behavior: {
         Node node;
         node.id = m.as_behavior(entry);
-        node.memory = new_block(sizeof(NodeRecord));
-        node.lies_at(init_record(node.memory.get(), {}));
+        NodeShape shape;
+        shape.masks = shape_of(*m.behavior(node.id)).masks;
+        node.memory = new_block(NodeRecord::bytes(shape));
+        node.lies_at(init_record(node.memory.get(), shape));
         s.at = nodes_.add(std::move(node));
         break;
     }
@@ -125,6 +154,12 @@ void Nodes::drop(Slot& s) {
     case Kind::Behavior: {
         auto* const node = static_cast<Node*>(s.at);
         leave(*node);
+        let_go(*node);
+        if (Node* const graph = node->graph) {
+            move(*node, nullptr, 0);
+            std::erase(graph->children, node->id);
+            number(*graph);
+        }
         nodes_.remove(node);
         node->lies_at(&gone_);
         break;
@@ -181,9 +216,30 @@ void Nodes::leave(const Node& node) {
             put(*a, &Arc::down, countdowns_, static_cast<Countdown*>(nullptr));
 }
 
+// The children of `graph` have their bits where its list says.
+void Nodes::number(Node& graph) {
+    let_go(graph);
+    for (std::size_t i = 0; i < graph.children.size(); ++i)
+        if (Node* const child = find(graph.children[i]))
+            move(*child, &graph, i);
+}
+
+void Nodes::let_go(Node& graph) {
+    for (const program::BehaviorId id : graph.children)
+        if (Node* const child = find(id); child && child->graph == &graph)
+            move(*child, nullptr, 0);
+}
+
+std::vector<program::BehaviorId> Nodes::live(const std::vector<program::BehaviorId>& children) const {
+    std::vector<program::BehaviorId> list;
+    std::ranges::copy_if(children, std::back_inserter(list), [this](program::BehaviorId id) { return find(id) != nullptr; });
+    return list;
+}
+
 bool Nodes::lists(const Node& node, const program::Behavior& b) const {
     const auto outputs = node.ports.begin() + node.record->shape.inputs;
-    return std::equal(node.ports.begin(), outputs, b.inputs.begin(), b.inputs.end()) &&
+    return node.record->shape == shape_of(b) && node.children == live(b.children) &&
+           std::equal(node.ports.begin(), outputs, b.inputs.begin(), b.inputs.end()) &&
            std::equal(outputs, node.ports.end(), b.outputs.begin(), b.outputs.end()) && node.links == b.links;
 }
 
@@ -193,6 +249,7 @@ void Nodes::level(const Module& m, program::BehaviorId id) {
     if (!b || !node || lists(*node, *b))
         return;
     ++places_;
+    let_go(*node);
     const Node before = *node;  // keeps its record alive
     const NodeShape shape = shape_of(*b);
     node->memory = new_block(NodeRecord::bytes(shape));
@@ -201,6 +258,8 @@ void Nodes::level(const Module& m, program::BehaviorId id) {
     node->ports = b->inputs;
     node->ports.insert(node->ports.end(), b->outputs.begin(), b->outputs.end());
     node->links = b->links;
+    node->children = live(b->children);
+    number(*node);
     for (std::size_t i = 0; i < node->ports.size(); ++i)
         if (Port* const p = find(node->ports[i]); p && node->place(p->word) == program::NoIndex)
             put(*p, &Port::word, words_, node->port(i));
@@ -279,8 +338,11 @@ Block Nodes::pack(std::span<const Placed> records, std::size_t bytes) {
     for (const auto& [node, at] : records) {
         const Block old = std::exchange(node->memory, block);
         NodeRecord* const from = node->record;
+        std::memcpy(block.get() + at, from, NodeRecord::bytes(from->shape));
         node->lies_at(reinterpret_cast<NodeRecord*>(block.get() + at));
-        std::memcpy(static_cast<void*>(node->record), from, NodeRecord::bytes(from->shape));
+        for (std::size_t i = 0; i < node->children.size(); ++i)
+            if (Node* const child = find(node->children[i]); child && child->graph == node)
+                point(*child, *node, i);
         for (std::size_t i = 0; i < node->ports.size(); ++i)
             if (Port* const p = find(node->ports[i]); p && p->word == from->inputs() + i) {
                 p->word = node->port(i);

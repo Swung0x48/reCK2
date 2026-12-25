@@ -156,7 +156,6 @@ private:
     std::uint64_t kernel(std::uint32_t, bool&) override { return 0; }  // the script was compiled without
     bool call(std::uint32_t behavior) override {
         ++calls;
-        blocks_[behavior]->ModifyFlags(CKBEHAVIOR_ACTIVE, 0);  // the module has that as a bit of its graph
         blocks_[behavior]->Execute(FrameTime);
         return blocks_[behavior]->IsActive() != FALSE;
     }

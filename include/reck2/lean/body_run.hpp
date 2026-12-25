@@ -13,17 +13,13 @@
 
 namespace reck2::lean {
 
-constexpr std::uint64_t child_bit(std::uint32_t n) {
-    return std::uint64_t{1} << n;
-}
-
 template <typename Host>
-void Executor<Host>::switch_on(const Linked& linked, std::uint64_t& active, std::uint32_t child, Io& io) {
+void Executor<Host>::switch_on([[maybe_unused]] const Linked& linked, std::uint64_t& active, std::uint32_t child, Io& io) {
     host_.set_active(io, true);
-    if ((active & child_bit(child)) == 0) {
-        active |= child_bit(child);
-        host_.add_flags(*linked.children[child].record, program::behavior_flags::Active);
-    }
+    if constexpr (!OwnsState<Host>)  // else its flag is the bit, which has a word before anybody looks
+        if ((active & child_bit(child)) == 0)
+            host_.add_flags(*linked.children[child].record, program::behavior_flags::Active);
+    active |= child_bit(child);
 }
 
 // Runs the top frame's body, and the bodies above and below it, as long as the
@@ -43,16 +39,17 @@ bool Executor<Host>::run_body(std::size_t base) {
             if constexpr (KeepsMarks<Host>)
                 linked.fired[arc / 64] |= child_bit(arc % 64);
         };
-        // The frame's, in registers from call to call.
+        own::ChildMasks& home = masks(linked, *f->graph);
+        // The frame's and the word of the children that are on, in registers from call to call.
         std::uint64_t first = f->first;
         std::uint64_t queued = f->queued;
-        std::uint64_t active = f->active;
+        std::uint64_t active = home.active;
         std::uint32_t depth = f->depth;
         std::uint64_t opened = 0;  // by the last call, if it was by a kernel
         const auto save = [&] {
             f->first = first;
             f->queued = queued;
-            f->active = active;
+            home.active = active;
             f->depth = static_cast<std::uint8_t>(depth);
         };
         // On the stack: on top among equal priorities, else as
@@ -70,9 +67,13 @@ bool Executor<Host>::run_body(std::size_t base) {
             word = (word & ~child_bit(f->child_number)) | std::uint64_t{on} << f->child_number;
         };
         const auto read_flags = [&] {
-            const std::uint32_t flags = host_.flags(*children[f->child_number].record);
-            put(active, (flags & bf::Active) != 0);
-            put(f->waiting, (flags & bf::WaitsForMessage) != 0);
+            if constexpr (OwnsState<Host>) {
+                active = home.active;
+            } else {
+                const std::uint32_t flags = host_.flags(*children[f->child_number].record);
+                put(active, (flags & bf::Active) != 0);
+                put(home.waiting, (flags & bf::WaitsForMessage) != 0);
+            }
         };
         const auto after = [&] {
             f->child = {};
@@ -149,7 +150,7 @@ bool Executor<Host>::run_body(std::size_t base) {
                     return false;
                 }
                 if (done) {
-                    f->active = active;
+                    home.active = active;
                     tail(*f);
                     result_ = f->result;
                     if (frames_.size() > base + 1)
@@ -193,6 +194,7 @@ bool Executor<Host>::run_body(std::size_t base) {
                 if constexpr (Checked)
                     check_top();
                 if (f->body) {
+                    [[maybe_unused]] const std::uint64_t known = active;
                     if (ran) {
                         put(active, result.again);
                     } else {
@@ -203,7 +205,8 @@ bool Executor<Host>::run_body(std::size_t base) {
                     if constexpr (Checked) {
                         // After a kernel call no output of the child is on either.
                         check_rest(*f->instance, *f->linked,
-                                   {Rest::Start::Body, Rest::Marks::Any, active, f->waiting, false},
+                                   {Rest::Start::Body, Rest::Marks::Any, false},
+                                   {(known & ~child_bit(number)) | (active & child_bit(number)), home.waiting},
                                    child.kernel ? None : number);
                         if (leave_here())
                             write_out(*f, late_.size());
@@ -252,13 +255,15 @@ void Executor<Host>::tail(Frame<Host>& f) {
     namespace bf = program::behavior_flags;
     Linked& linked = *f.linked;
     Rest& rest = linked.rest;
+    own::ChildMasks& home = masks(linked, *f.graph);
+    std::uint64_t on = home.active;
     const std::vector<Body::Delay>& delays = linked.body->delays;
     const Records<Host>& at = f.instance->records;
     rest.start = Rest::Start::Body;
     rest.input = false;
     const auto open = [&](const Body::Delay& d) {
         if (d.child != None)
-            switch_on(linked, f.active, d.child, *at.ios[d.io]);
+            switch_on(linked, on, d.child, *at.ios[d.io]);
         else if (d.io != None)
             host_.set_active(*at.ios[d.io], true);
         if (d.input)
@@ -283,9 +288,8 @@ void Executor<Host>::tail(Frame<Host>& f) {
             if (host_.countdown(*at.links[delays[n].link]) == 0)
                 open(delays[n]);  // the walk has, but the body is to know
     }
-    rest.active = f.active;
-    rest.waiting = f.waiting;
-    const bool active = (f.active | f.waiting) != 0 || any_delayed();
+    home.active = on;
+    const bool active = (on | home.waiting) != 0 || any_delayed();
     if (active != ((host_.flags(*f.graph) & bf::Active) != 0)) {
         if (active)
             host_.add_flags(*f.graph, bf::Active);

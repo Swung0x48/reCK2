@@ -103,6 +103,7 @@ public:
     static std::uint32_t flags(const Behavior& b) { return b.flags(); }
     static void add_flags(Behavior& b, std::uint32_t bits) { b.add_flags(bits); }
     static void drop_flags(Behavior& b, std::uint32_t bits) { b.drop_flags(bits); }
+    static ChildMasks& masks(const Behavior& graph) { return *graph.masks; }
     static bool active(const Io& io) { return *io.word != 0; }
     static void set_active(Io& io, bool on) { *io.word = on ? PortActive : 0; }
 

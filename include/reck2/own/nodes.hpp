@@ -7,7 +7,8 @@
 // An entry has its state from add() until it is freed. A port's word lies in the record of the behaviour that lists the
 // port, a link's countdown in that of its graph; one that no list names has a place of its own. A record has the size
 // its lists give, so an edit of a list makes another record: level() moves the words and says whose place changed.
-// A port or a link lies in one list; found in two, the list levelled last has it.
+// A port or a link lies in one list; found in two, the list levelled last has it. The same goes for a child of a graph
+// and its RunBits, whose place is a number in the graph's list: a list is levelled after every edit, before a script runs.
 //
 // A record is loose at first, in memory of its own (blocks.hpp). pack() puts those of one script side by side into its
 // block. A value is somewhere else and stays there, whatever happens to its script (value.hpp).
@@ -33,7 +34,8 @@ namespace reck2::own {
 // The state of a behaviour.
 struct Node {
     NodeRecord* record = nullptr;  // never null; of one that is gone: nobody's
-    RunBits bits;
+    RunBits bits;                  // in the masks of `graph`; without one in the node's own flags
+    ChildMasks* masks = nullptr;   // of a graph: those of the record
     program::BehaviorId id;        // empty: gone
     // Of a graph that generic code runs: what is still to do, the top last.
     std::vector<program::BehaviorId> stack;
@@ -41,19 +43,23 @@ struct Node {
     Block memory;                      // where the record lies
     std::vector<program::IoId> ports;  // inputs, then outputs, as they lie in the record
     std::vector<program::LinkId> links;
+    std::vector<program::BehaviorId> children;  // by their numbers in the masks
+    Node* graph = nullptr;
 
     void lies_at(NodeRecord* at) {
         record = at;
-        bits = {{&at->flags, program::behavior_flags::Active}, {&at->flags, program::behavior_flags::WaitsForMessage}};
+        masks = at->masks();
+        if (!graph)
+            bits = {{&at->flags, program::behavior_flags::Active}, {&at->flags, program::behavior_flags::WaitsForMessage}};
     }
     // All that behavior_flags::StateMask names.
-    std::uint32_t flags() const { return record->flags | bits.flags(); }
+    std::uint32_t flags() const { return static_cast<std::uint32_t>(record->flags) | bits.flags(); }
     void add_flags(std::uint32_t flags) const {
         record->flags |= flags & ~RunBits::Flags;
         bits.set(flags, true);
     }
     void drop_flags(std::uint32_t flags) const {
-        record->flags &= ~(flags & ~RunBits::Flags);
+        record->flags &= ~std::uint64_t{flags & ~RunBits::Flags};
         bits.set(flags, false);
     }
 
@@ -190,11 +196,14 @@ private:
     }
 
     bool lists(const Node& node, const program::Behavior& b) const;  // what `b` lists
+    std::vector<program::BehaviorId> live(const std::vector<program::BehaviorId>& children) const;
     void take(Node& node, const NodeRecord& from);
     void leave(const Node& node);
     template <typename T, typename Word>
     void put(T& entry, Word* T::*where, program::Pool<Word>& own, Word* place);
     void drop(Slot& s);
+    void number(Node& graph);
+    void let_go(Node& graph);
     void tell();
 
     std::vector<Slot> slots_;  // by entry number

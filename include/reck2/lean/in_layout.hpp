@@ -14,7 +14,9 @@
 namespace reck2::lean {
 
 static_assert(Layout::HeaderBytes == sizeof(native::Header) && native::HeaderAt == 0);
-static_assert(Layout::GraphBytes == sizeof(native::Graph));
+static_assert(sizeof(native::Graph) == sizeof(own::ChildMasks) &&
+              offsetof(native::Graph, active) == offsetof(own::ChildMasks, active) &&
+              offsetof(native::Graph, waiting) == offsetof(own::ChildMasks, waiting));
 static_assert(Layout::QueueBytes == sizeof(native::Queue));
 static_assert(native::PortOn == own::PortActive);
 static_assert(sizeof(native::Countdown) == sizeof(own::Countdown) &&

@@ -407,7 +407,7 @@ public:
     void frame() {
         w_.interp.begin_frame();
         const bool on = module_.run({block_.get(), nullptr, nullptr, nullptr, this, w_.interp.max_iterations()});
-        write(0, on);
+        in_->records.behaviors[0]->bits.active.set(on);
     }
 
 private:
@@ -418,13 +418,9 @@ private:
         for (std::uint32_t p = 0; p < script().code.bodies.size(); ++p)
             f(p, native::at<native::Graph>(block_.get(), script().code.layout.graphs[p]));
     }
-    void write(std::uint32_t behavior, bool active) const {
-        in_->records.behaviors[behavior]->bits.active.set(active);
-    }
 
     std::uint64_t kernel(std::uint32_t, bool&) override { return 0; }  // no block here has one
     bool call(std::uint32_t behavior) override {
-        write_graphs();
         const reck2::state::BehaviorRecord* const b = w_.store.behavior(in_->records.behaviors[behavior]->id);
         w_.interp.execute_block(*const_cast<reck2::state::BehaviorRecord*>(b), *w_.interp.function_of(*b));
         if (behavior == written_in) {
@@ -442,7 +438,6 @@ private:
     // What a body leaves there: the stack with its marks, and the tail (Executor::write_out, Op::Pop).
     bool never_ends(std::uint32_t p) override {
         ++ended;
-        write_graphs();
         const auto& q = native::at<native::Queue>(block_.get(), script().code.layout.queues[p]);
         reck2::own::Node& graph = *in_->records.behaviors[script().code.procedures[p].graph];
         const auto push = [&](std::size_t child) {
@@ -465,16 +460,6 @@ private:
                });
     }
 
-public:
-    // The masks of the graphs as the records have it.
-    void write_graphs() {
-        for_graphs([this](std::uint32_t p, const native::Graph& g) {
-            for (std::size_t i = 0; i < body(p).children.size(); ++i)
-                write(body(p).children[i].behavior, g.active >> i & 1);
-        });
-    }
-
-private:
     World& w_;
     const native::Module& module_;
     const reck2::lean::Instance<reck2::own::OwnHost>* in_ = nullptr;
@@ -723,7 +708,7 @@ int main(int argc, char** argv) {
                   const std::vector<std::ptrdiff_t> one = layout(1);
                   const std::vector<std::ptrdiff_t> two = layout(2);
                   RECK2_CHECK(t, std::is_sorted(one.begin(), one.end()) && one.back() < 256);
-                  RECK2_CHECK(t, two[1] == one[1] && two[2] == one[2] + 4);
+                  RECK2_CHECK(t, two[1] == one[1] && two[2] == one[2] + 8);  // whole 64-bit words
               });
 
     suite.run("a script made and run in one phase, and one edited in its Execute, run loose and are packed before the "
@@ -1232,7 +1217,7 @@ int main(int argc, char** argv) {
         RECK2_CHECK(t, c.generic.looks == 1 && c.generic.not_ready + c.generic.written_out == 0);
     });
 
-    suite.run("a body calls a block nobody knows and goes on; it does not write what is there already",
+    suite.run("a body calls a block nobody knows and goes on; one that is switched off behind its back is on when it is woken",
               [](reck2::test::Suite& t) {
                   World w;
                   const BehaviorId a = w.block(w.script, "A", 0, 1, poll);
@@ -1242,11 +1227,9 @@ int main(int argc, char** argv) {
                   w.lean.emplace(w.m, w.interp, w.cache);
                   w.start();
                   w.frame(0);
-                  // B is active as the body knows, so taking the bit away
-                  // behind its back shows that it does not write it.
                   w.store.behavior(b)->node->bits.active.set(false);
                   w.frame(1);
-                  RECK2_CHECK(t, (w.store.behavior(b)->flags() & bf::Active) == 0);
+                  RECK2_CHECK(t, (w.store.behavior(b)->flags() & bf::Active) != 0 && (w.log == std::vector<std::string>{"A", "B", "A", "B"}));
                   const reck2::lean::Generic& g = w.lean->generic();
                   RECK2_CHECK(t, g.looks == 1 && g.not_ready + g.refused + g.called + g.written_out == 0);
               });
@@ -1444,30 +1427,24 @@ int main(int argc, char** argv) {
             3);
     });
 
-    suite.run("the check mode reports a state written during a call that nobody notified, in that very Execute",
+    suite.run("the check mode reports a sibling switched on during a call that nobody notified, in that very Execute",
               [](reck2::test::Suite& t) {
-                  const std::function<void(World&, BehaviorId far)> writes[] = {
-                      [](World& w, BehaviorId far) { w.store.behavior(far)->node->bits.active.set(true); },
-                      [](World& w, BehaviorId far) { w.store.behavior(far)->node->bits.waiting.set(true); },
-                  };
-                  for (const auto& write : writes) {
-                      World w;
-                      const BehaviorId far = w.block(w.script, "Far", 0, 0, pass);
-                      const BehaviorId a = w.block(w.script, "A", 0, 1, [&](BlockContext&) {
-                          if (++w.runs == 2)
-                              write(w, far);
-                          return block_result::ActivateNextFrame;
-                      });
-                      w.link(w.script, w.in(w.script), w.in(a));
-                      w.link(w.script, w.out(a), w.in(far), 1);
-                      w.lean.emplace(w.m, w.interp, w.cache);
-                      w.lean->set_check(true);
-                      w.start();
-                      w.frame(0);
-                      RECK2_CHECK(t, w.lean->counts().disagreements == 0);
-                      w.frame(1);
-                      RECK2_CHECK(t, w.lean->counts().disagreements != 0);
-                  }
+                  World w;
+                  const BehaviorId far = w.block(w.script, "Far", 0, 0, pass);
+                  const BehaviorId a = w.block(w.script, "A", 0, 1, [&](BlockContext&) {
+                      if (++w.runs == 2)
+                          w.store.behavior(far)->node->bits.active.set(true);
+                      return block_result::ActivateNextFrame;
+                  });
+                  w.link(w.script, w.in(w.script), w.in(a));
+                  w.link(w.script, w.out(a), w.in(far), 1);
+                  w.lean.emplace(w.m, w.interp, w.cache);
+                  w.lean->set_check(true);
+                  w.start();
+                  w.frame(0);
+                  RECK2_CHECK(t, w.lean->counts().disagreements == 0);
+                  w.frame(1);
+                  RECK2_CHECK(t, w.lean->counts().disagreements != 0);
               });
 
     suite.run("a countdown somebody writes, in a call or between frames, and tells nobody", [](reck2::test::Suite& t) {
@@ -1956,7 +1933,6 @@ int main(int argc, char** argv) {
                       generic.frame(f);
                       body.frame(f);
                       run.frame();
-                      run.write_graphs();
                       for (const World* w : {&generic, &body, &printed})
                           RECK2_CHECK(t, same_results(reference, *w) && w->log == reference.log);
                       waited |= printed.store.nodes().find(link)->down->waiting != 0;

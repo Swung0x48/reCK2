@@ -61,11 +61,9 @@ PrintedScript::~PrintedScript() {
 }
 
 bool PrintedScript::run() {
-    read_masks();
     bool active = false;
     if (!guarded(module_->run, {state_, sites_.refs.data(), blocks_.data(), &all_.ck_, this, all_.runner_.limit()}, active))
         trap("a site faulted", native::at<native::Header>(state_, native::HeaderAt).at);
-    write_masks();
     return active;
 }
 
@@ -86,41 +84,15 @@ std::uint64_t PrintedScript::kernel(std::uint32_t behavior, bool& again) {
 }
 
 bool PrintedScript::call(std::uint32_t behavior) {
-    write_masks();
     all_.runner_.driver().native_call(behavior);
     // An output opened from outside is told of unless its block is the current one (CKBehavior::BeforeOutput), so
     // between the calls it is none of them.
     all_.manager_.m_CurrentBehavior = blocks_[0];
-    read_masks();
     return script_.records.behaviors[behavior]->bits.active.on();
 }
 
 void PrintedScript::visited(std::uint32_t behavior) {
     all_.runner_.visited(blocks_[behavior]);
-}
-
-void PrintedScript::read_masks() {
-    const lean::Compiled& code = *script_.compiled;
-    const auto bits = [this](std::uint32_t b) { return script_.records.behaviors[b]->bits; };
-    for (std::uint32_t p = 0; p < code.code.bodies.size(); ++p) {
-        const lean::Body& body = code.code.bodies[p];
-        auto& graph = native::at<native::Graph>(state_, sites_.placement.graph(p));
-        graph = {};
-        for (std::size_t i = 0; i < body.children.size(); ++i) {
-            graph.active |= std::uint64_t{bits(body.children[i].behavior).active.on()} << i;
-            graph.waiting |= std::uint64_t{bits(body.children[i].behavior).waiting.on()} << i;
-        }
-    }
-}
-
-void PrintedScript::write_masks() const {
-    const lean::Compiled& code = *script_.compiled;
-    for (std::uint32_t p = 0; p < code.code.bodies.size(); ++p) {
-        const lean::Body& body = code.code.bodies[p];
-        const auto& graph = native::at<native::Graph>(state_, sites_.placement.graph(p));
-        for (std::size_t i = 0; i < body.children.size(); ++i)
-            script_.records.behaviors[body.children[i].behavior]->bits.active.set((graph.active >> i & 1) != 0);
-    }
 }
 
 bool PrintedScript::moved(program::ParamId value) {
