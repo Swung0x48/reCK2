@@ -486,8 +486,7 @@ private:
                 run_call();
             }
         }
-        // A site of a block that touches its own part of the script only changes nobody's structure.
-        if (!shape || !c.kernel) {
+        if (may_be_left_after(source_, c, shape)) {
             text(1, "if (h.changed != 0) [[unlikely]]");
             text(2, std::format("return f.host->left(Procedure, {}::Child, {}, again);", name, shape || c.kernel ? "opened" : "0"));
         }
@@ -690,6 +689,15 @@ public:
 
 bool may_have_site(const Source::Function& function) {
     return row_of(function) != nullptr;
+}
+
+// A value without a place is asked of CK, and an operation behind it can do anything.
+bool may_be_left_after(const Source& script, const Body::Child& child, const SiteShape* site) {
+    const auto asks = [](const std::vector<SiteShape::Operand>& list) {
+        return std::ranges::any_of(list, [](const SiteShape::Operand& o) { return o.place.where == Where::None; });
+    };
+    return !site || !child.kernel || row_of(script.behaviors[child.behavior].function)->site.at_rest || asks(site->in) ||
+           asks(site->out) || asks(site->local);
 }
 
 std::vector<std::uint32_t> key_of(const Compiled& script, const Placement& placement) {

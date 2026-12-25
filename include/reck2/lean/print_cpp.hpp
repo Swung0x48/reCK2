@@ -74,6 +74,9 @@ protected:
 
 // Whether a block of this kind can have a site at all.
 bool may_have_site(const Source::Function& function);
+// Whether printed code asks after this child whether it is to be left. Not after a site that only touches its own part
+// of the script, and all of that by address; `site`: its shape, null without one.
+bool may_be_left_after(const Source& script, const Body::Child& child, const SiteShape* site);
 
 // Everything the printed code holds as a constant, and first which printer it is of (printer_revision.cmake).
 std::vector<std::uint32_t> key_of(const Compiled& script, const Placement& placement);

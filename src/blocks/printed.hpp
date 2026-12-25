@@ -7,14 +7,15 @@
 // and values of its blocks (Sites): a value that only moved gets its new address at once, anything else takes the code
 // from the script until the next prepare() asks for some again.
 //
-// Not yet: leaving printed code in the middle. Four things end the program with a line that names the script and the
-// block: an edit or a write from outside during its run, the limit on loops, a fault in a site, and
-// native::Header::changed, which nobody sets.
+// Four things end a run in the middle: an edit or a write from outside, the limit on loops, a fault in a site. What the
+// code had begun then ends in the driver's generic code (docs/spec/native-code.md section 6).
 
 #include <memory>
+#include <set>
 #include <span>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "reck2/blocks/runner.hpp"
@@ -26,34 +27,36 @@ namespace reck2::blocks {
 class Printed;
 
 // One script's.
-class PrintedScript final : public lean::NativeCode, lean::native::Host {
+class PrintedScript : public lean::NativeCode, protected lean::native::Host {
 public:
     using Instance = GraphRunner::Instance;
 
     PrintedScript(Printed& all, Instance& script, Sites sites, std::shared_ptr<const lean::native::Module> module);
     ~PrintedScript() override;
 
-    bool run() override;
-    void disturbed() override;
+    bool run(std::int32_t limit) override;
 
     Instance& script() const { return script_; }
     const Sites& sites() const { return sites_; }
     // A value it names lies elsewhere now. False: it has another size too, and the code was printed for the old one.
     bool moved(program::ParamId value);
 
-private:
+protected:
     // native::Host
     std::uint64_t kernel(std::uint32_t behavior, bool& again) override;
     bool call(std::uint32_t behavior) override;
-    bool left(std::uint32_t graph, std::uint32_t child, std::uint64_t opened, bool again) override;
-    bool never_ends(std::uint32_t graph) override;
     void visited(std::uint32_t behavior) override;
 
-    std::uint32_t behavior_of(std::uint32_t graph, std::uint32_t child) const;
-    // `at`: the number of the behaviour the line names.
-    [[noreturn]] void trap(const char* what, std::uint32_t at) const;
+    GraphRunner& runner() const;
+
+private:
+    bool left(std::uint32_t graph, std::uint32_t child, std::uint64_t opened, bool again) override;
+    bool never_ends(std::uint32_t graph) override;
+    bool faulted();
+    const lean::native::Header& header() const;
 
     Printed& all_;
+    const program::BehaviorId root_;
     // What a run reads, side by side.
     lean::native::Function run_;
     lean::native::Frame frame_;  // the same in every run but for the limit
@@ -61,7 +64,6 @@ private:
     Sites sites_;
     std::vector<std::int32_t> sizes_;  // of sites_.values
     std::shared_ptr<const lean::native::Module> module_;
-    std::byte* state_;
     std::vector<CKBehavior*> blocks_;  // by behaviour number
 };
 
@@ -78,6 +80,8 @@ public:
 
     // Gives a script that was just packed its code, if there is some.
     void give(Instance& instance);
+    // Whether this script had code and lost it, by an edit or a notice.
+    bool edited_since(program::BehaviorId script) const { return edited_.contains({script.index, script.generation}); }
 
     // program::Watcher, own::Follower
     void edited(program::BehaviorId) override {}  // the driver takes the whole instance out
@@ -89,6 +93,8 @@ private:
     friend class PrintedScript;
 
     void drop_users(program::Ref entry);
+    void drop(PrintedScript& script);
+    void unlist(const PrintedScript& script);
 
     GraphRunner& runner_;
     CKContext& ck_;
@@ -96,6 +102,7 @@ private:
     own::Engine& engine_;
     GraphRunner::FindPrinted find_;
     std::unordered_multimap<std::uint32_t, PrintedScript*> users_;  // by the number of an entry its sites were read from
+    std::set<std::pair<std::uint32_t, std::uint32_t>> edited_;      // the scripts that had code and lost it, by root
 };
 
 }  // namespace reck2::blocks

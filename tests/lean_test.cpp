@@ -66,12 +66,61 @@ int pass(BlockContext& c) {
     return block_result::Ok;
 }
 
-// Lean code whose bodies get what a block opened from the call itself, as from a kernel, if by_kernels.
+// Runs printed code that has no sites, as the runner of the game does (src/blocks/printed.cpp).
+class PrintedScript final : public reck2::lean::NativeCode, native::Host {
+public:
+    using Driver = reck2::lean::Driver<reck2::own::OwnHost>;
+    using Instance = reck2::lean::Instance<reck2::own::OwnHost>;
+
+    // `leave_every`: it is left at every so many-th return of a call.
+    PrintedScript(Driver& driver, const Instance& script, const native::Module& module, std::uint64_t leave_every, std::uint64_t& places)
+        : NativeCode(script.records.behaviors[0]->memory), driver_(driver), script_(script), module_(module),
+          leave_every_(leave_every), places_(places) {}
+
+    bool run(std::int32_t limit) override { return module_.run({memory.get(), nullptr, nullptr, nullptr, this, limit}); }
+
+private:
+    std::uint64_t kernel(std::uint32_t, bool&) override { return 0; }  // no block here has one
+    bool call(std::uint32_t behavior) override {
+        driver_.native_call(behavior);
+        const bool again = script_.records.behaviors[behavior]->bits.active.on();
+        if (leave_every_ != 0 && ++places_ % leave_every_ == 0)
+            driver_.leave_native();
+        return again;
+    }
+    bool left(std::uint32_t graph, std::uint32_t child, std::uint64_t opened, bool again) override {
+        return driver_.native_left(graph, child, opened, again);
+    }
+    bool never_ends(std::uint32_t graph) override { return driver_.native_never_ends(graph); }
+
+    Driver& driver_;
+    const Instance& script_;
+    const native::Module& module_;
+    const std::uint64_t leave_every_;
+    std::uint64_t& places_;
+};
+
+// Lean code whose bodies get what a block opened from the call itself, as from a kernel, if by_kernels; the script the
+// module was printed from runs by that, if there is one.
 class Driver final : public reck2::vm::GraphDriver {
 public:
     using GraphDriver::GraphDriver;
 
     bool by_kernels = false;
+    std::shared_ptr<const native::Module> module;
+    std::uint64_t leave_every = 0;
+    std::uint64_t places = 0;
+    reck2::lean::Ran ran;
+
+    void prepare() override {
+        driver().prepare([this](PrintedScript::Instance& script) {
+            if (!module || !std::ranges::equal(module->key, key_of(*script.compiled, reck2::lean::InLayout(*script.compiled))))
+                return;
+            script.native = std::make_unique<PrintedScript>(driver(), script, *module, leave_every, places);
+            script.ran = &ran;
+        });
+    }
+    std::uint64_t printed() const { return ran.by[static_cast<std::size_t>(reck2::lean::Way::Native)]; }
 
     bool run_kernel(const Target& block, reck2::lean::KernelResult& result) override {
         if (!by_kernels)
@@ -168,6 +217,8 @@ struct World {
             before_frame(f);  // may edit the program
             store.sync(m);
         }
+        if (lean && lean->module)
+            lean->prepare();
         interp.begin_frame();
         return interp.execute(script);
     }
@@ -238,51 +289,79 @@ std::int32_t poll(BlockContext& c) {
     return block_result::ActivateNextFrame;
 }
 
-// A program drawn from `seed`, the same in every World: graphs in graphs,
-// delays, priorities, and kernels that now and then write, execute or edit
-// what is not theirs.
-void random_program(World& w, std::uint32_t seed) {
-    struct Toy {
-        std::mt19937 draw;
-        std::vector<BehaviorId> graphs, blocks;
-        std::vector<LinkId> links;
-        bool executing = false;
-    };
-    const auto toy = std::make_shared<Toy>();
-    toy->draw.seed(seed);
-    const auto below = [toy](std::size_t n) { return toy->draw() % n; };
-    const auto pick = [below](const auto& list) { return list[below(list.size())]; };
-    const auto meddle = [&w, toy, below, pick] {
-        const BehaviorId any = below(3) == 0 ? pick(toy->graphs) : pick(toy->blocks);
+// Kernels that now and then write, execute or edit what is not theirs, by numbers drawn from a seed: the same in every
+// World with the same program.
+struct Toy {
+    World& w;
+    std::mt19937 draw;
+    bool put_back = false;  // most edits
+    std::vector<BehaviorId> graphs{}, blocks{};
+    std::vector<LinkId> links{};
+    bool executing = false;
+
+    std::size_t below(std::size_t n) { return draw() % n; }
+    template <typename T>
+    T pick(const std::vector<T>& list) {
+        return list[below(list.size())];
+    }
+    void meddle() {
+        const BehaviorId any = below(3) == 0 ? pick(graphs) : pick(blocks);
         const bool on = below(2) == 0;
         switch (below(9)) {
         case 0: w.store.set_io(w.in(any), on ? object_flags::IoActive : 0); break;
-        case 1: w.store.set_io(w.out(any), on ? object_flags::IoActive : 0); break;
+        case 1:
+            if (!w.m.behavior(any)->outputs.empty())  // the script to print has none
+                w.store.set_io(w.out(any), on ? object_flags::IoActive : 0);
+            break;
         case 2: w.store.modify_flags(any, on ? bf::Active : 0, on ? 0 : bf::Active); break;
         case 3: w.store.modify_flags(any, on ? bf::WaitsForMessage : 0, on ? 0 : bf::WaitsForMessage); break;
         case 4: w.interp.activate(any, on, below(2) == 0); break;
         case 5: w.store.restore(Store(w.store)); break;
         case 6:
-            if (!std::exchange(toy->executing, true)) {
+            if (!std::exchange(executing, true)) {
                 w.interp.execute(any);
-                toy->executing = false;
+                executing = false;
             }
             break;
-        case 7: set_priority(w.m, any, static_cast<std::int32_t>(below(4))); break;
-        case 8: set_link_delay(w.m, pick(toy->links), static_cast<std::int16_t>(below(4))); break;
+        case 7: {
+            const std::int32_t was = w.m.behavior(any)->priority;
+            set_priority(w.m, any, static_cast<std::int32_t>(below(4)));
+            if (put_back && below(30) != 0)
+                set_priority(w.m, any, was);
+            break;
+        }
+        case 8: {
+            const LinkId link = pick(links);
+            const std::int16_t was = w.m.link(link)->initial_delay;
+            set_link_delay(w.m, link, static_cast<std::int16_t>(below(4)));
+            if (put_back && below(30) != 0)
+                set_link_delay(w.m, link, was);
+            break;
+        }
         }
         w.store.sync(w.m);
-    };
-    const auto kernel = [&w, below, meddle](BlockContext& c) {
+    }
+    std::int32_t kernel(BlockContext& c) {
         if (below(20) == 0)
             meddle();
         c.activate_input(0, below(20) == 0);
         c.activate_output(0, below(2) == 0);
-        c.activate_output(1, below(3) == 0);
+        if (w.m.behavior(c.block())->outputs.size() > 1)
+            c.activate_output(1, below(3) == 0);
         const bool waits = below(10) == 0;
         w.store.modify_flags(c.block(), waits ? bf::WaitsForMessage : 0, waits ? 0 : bf::WaitsForMessage);
         return below(3) == 0 ? block_result::ActivateNextFrame : block_result::Ok;
-    };
+    }
+};
+
+// A program drawn from `seed`, the same in every World: graphs in graphs,
+// delays, priorities, and those kernels.
+void random_program(World& w, std::uint32_t seed) {
+    const auto toy = std::make_shared<Toy>(Toy{w, std::mt19937(seed)});
+    const auto below = [toy](std::size_t n) { return toy->below(n); };
+    const auto pick = [toy](const auto& list) { return toy->pick(list); };
+    const auto meddle = [toy] { toy->meddle(); };
+    const auto kernel = [toy](BlockContext& c) { return toy->kernel(c); };
     w.interp.set_max_iterations(20);
     const std::function<void(BehaviorId, int)> fill = [&](BehaviorId g, int depth) {
         toy->graphs.push_back(g);
@@ -335,24 +414,30 @@ struct Places final : reck2::lean::Placement {
 };
 
 // A script to print: A, then a child graph with B, whose second output is a link with a delay of 1 to C. Gives that link.
-LinkId script_to_print(World& w) {
-    const BehaviorId a = w.block(w.script, "A", 0, 1, poll);
+// `toy`: its blocks do that instead.
+LinkId script_to_print(World& w, const std::shared_ptr<Toy>& toy = nullptr) {
+    const auto kernel = [&toy](Body own) { return toy ? [toy](BlockContext& c) { return toy->kernel(c); } : std::move(own); };
+    const BehaviorId a = w.block(w.script, "A", 0, 1, kernel(poll));
     const BehaviorId sub = w.graph(w.script, "Sub");
     // Its second output every other time, and then it runs on by itself.
-    const BehaviorId b = w.block(sub, "B", 0, 2, [&w](BlockContext& c) {
+    const BehaviorId b = w.block(sub, "B", 0, 2, kernel([&w](BlockContext& c) {
         const std::int32_t more = ++w.runs % 2;
         c.activate_input(0, false);
         c.activate_output(0);
         if (more)
             c.activate_output(1);
         return more ? block_result::ActivateNextFrame : block_result::Ok;
-    });
-    const BehaviorId c = w.block(sub, "C", 1, 1, pass);
-    w.link(w.script, w.in(w.script), w.in(a));
-    w.link(w.script, w.out(a), w.in(sub));
-    w.link(sub, w.in(sub), w.in(b));
-    w.link(sub, w.out(b), w.out(sub), 2);
-    return w.link(sub, w.m.behavior(b)->outputs[1], w.in(c), 1);
+    }));
+    const BehaviorId c = w.block(sub, "C", 1, 1, kernel(pass));
+    const std::vector<LinkId> links = {w.link(w.script, w.in(w.script), w.in(a)), w.link(w.script, w.out(a), w.in(sub)),
+                                       w.link(sub, w.in(sub), w.in(b)), w.link(sub, w.out(b), w.out(sub), 2),
+                                       w.link(sub, w.m.behavior(b)->outputs[1], w.in(c), 1)};
+    if (toy) {
+        toy->graphs = {w.script, sub};
+        toy->blocks = {a, b, c};
+        toy->links = links;
+    }
+    return links.back();
 }
 
 struct Printed {
@@ -378,92 +463,6 @@ struct Printed {
         script = {from, reck2::lean::compile(from)};
     }
     std::string text(const std::string& name) const { return print_cpp(name, script, places); }
-};
-
-// Runs that printed code on the script's own block, in a world whose driver has packed it.
-class PrintedRun final : public native::Host {
-public:
-    PrintedRun(World& w, const native::Module& module) : w_(w), module_(module) {
-        w.lean->prepare();
-        in_ = w.lean->instance(w.script);
-        block_ = w.store.nodes().find(w.script)->memory;
-    }
-
-    int ended = 0;  // how often the loop limit was hit
-    // Somebody writes the state of its graph while this behaviour runs.
-    static constexpr std::uint64_t Written = 0b11;
-    std::uint32_t written_in = reck2::lean::None;
-    struct Left {
-        std::uint32_t graph, child;
-        std::uint64_t opened;
-        bool again;
-        std::int32_t calls;
-        std::uint64_t active;
-
-        bool operator==(const Left&) const = default;
-    };
-    std::vector<Left> left_at;
-
-    void frame() {
-        w_.interp.begin_frame();
-        const bool on = module_.run({block_.get(), nullptr, nullptr, nullptr, this, w_.interp.max_iterations()});
-        in_->records.behaviors[0]->bits.active.set(on);
-    }
-
-private:
-    const reck2::lean::Compiled& script() const { return *in_->compiled; }
-    const reck2::lean::Body& body(std::uint32_t p) const { return script().code.bodies[p]; }
-    template <typename F>
-    void for_graphs(F f) {
-        for (std::uint32_t p = 0; p < script().code.bodies.size(); ++p)
-            f(p, native::at<native::Graph>(block_.get(), script().code.layout.graphs[p]));
-    }
-
-    std::uint64_t kernel(std::uint32_t, bool&) override { return 0; }  // no block here has one
-    bool call(std::uint32_t behavior) override {
-        const reck2::state::BehaviorRecord* const b = w_.store.behavior(in_->records.behaviors[behavior]->id);
-        w_.interp.execute_block(*const_cast<reck2::state::BehaviorRecord*>(b), *w_.interp.function_of(*b));
-        if (behavior == written_in) {
-            native::at<native::Header>(block_.get(), native::HeaderAt).changed = 1;
-            for_graphs([](std::uint32_t, native::Graph& g) { g.active = Written; });
-        }
-        return (b->flags() & bf::Active) != 0;
-    }
-    bool left(std::uint32_t graph, std::uint32_t child, std::uint64_t opened, bool again) override {
-        const reck2::lean::Layout& layout = script().code.layout;
-        left_at.push_back({graph, child, opened, again, native::at<native::Queue>(block_.get(), layout.queues[graph]).calls,
-                           native::at<native::Graph>(block_.get(), layout.graphs[graph]).active});
-        return false;
-    }
-    // What a body leaves there: the stack with its marks, and the tail (Executor::write_out, Op::Pop).
-    bool never_ends(std::uint32_t p) override {
-        ++ended;
-        const auto& q = native::at<native::Queue>(block_.get(), script().code.layout.queues[p]);
-        reck2::own::Node& graph = *in_->records.behaviors[script().code.procedures[p].graph];
-        const auto push = [&](std::size_t child) {
-            reck2::own::Node& b = *in_->records.behaviors[body(p).children[child].behavior];
-            b.record->flags |= bf::Reserved0;
-            graph.stack.push_back(b.id);
-        };
-        graph.stack.clear();
-        for (std::size_t child = 64; child-- > 0;)
-            if (q.first >> child & 1)
-                push(child);
-        std::for_each(q.child, q.child + q.depth, push);
-        reck2::own::OwnHost host(w_.m, w_.store.nodes(), *w_.lean);
-        for (std::size_t n = 0; n < body(p).delays.size(); ++n)
-            if (q.late >> n & 1)
-                host.queue_link(graph, *in_->records.links[body(p).delays[n].link]);
-        host.walk_delayed(graph);
-        return host.any_delayed(graph) || std::ranges::any_of(body(p).children, [this](const reck2::lean::Body::Child& c) {
-                   return in_->records.behaviors[c.behavior]->bits.flags() != 0;
-               });
-    }
-
-    World& w_;
-    const native::Module& module_;
-    const reck2::lean::Instance<reck2::own::OwnHost>* in_ = nullptr;
-    reck2::own::Block block_;
 };
 
 // The printed script this program was given as a binary, in a folder of modules.
@@ -1927,25 +1926,51 @@ int main(int argc, char** argv) {
                   generic.lean.emplace(generic.m, generic.interp, generic.cache, reck2::lean::Options{.generic_only = true});
                   body.lean.emplace(body.m, body.interp, body.cache);
                   printed.lean.emplace(printed.m, printed.interp, printed.cache);
+                  printed.lean->module = loaded.module;
                   for (World* w : {&reference, &generic, &body, &printed})
                       w->start();
-                  PrintedRun run(printed, *loaded.module);
                   bool waited = false;
-                  for (int f = 0; f < 12; ++f) {
+                  constexpr int Frames = 12;
+                  for (int f = 0; f < Frames; ++f) {
                       if (f == 5)  // somebody gives the link with a delay of 1 another turn
                           for (World* w : {&reference, &generic, &body, &printed})
                               w->store.nodes().find(link)->down->left = 2;
-                      reference.frame(f);
-                      generic.frame(f);
-                      body.frame(f);
-                      run.frame();
-                      for (const World* w : {&generic, &body, &printed})
+                      const std::int32_t ret = reference.frame(f);
+                      for (World* w : {&generic, &body, &printed}) {
+                          RECK2_CHECK(t, w->frame(f) == ret);
                           RECK2_CHECK(t, same_results(reference, *w) && w->log == reference.log);
+                      }
                       waited |= printed.store.nodes().find(link)->down->waiting != 0;
                   }
                   RECK2_CHECK(t, waited);
-                  RECK2_CHECK(t, generic.lean->generic().executes() > 0 && body.lean->generic().executes() == 0 &&
-                                     printed.lean->executes() == 0);
+                  RECK2_CHECK(t, generic.lean->generic().executes() > 0 && body.lean->generic().executes() == 0);
+                  RECK2_CHECK(t, printed.lean->printed() == Frames && printed.lean->ran.left == 0);
+              });
+
+    suite.run("printed code left at every place, or at every n-th, does what the interpreter does, and the next Execute is printed again",
+              [&shelf](reck2::test::Suite& t) {
+                  const reck2::lean::LoadedModule loaded = shelf.load();
+                  RECK2_CHECK(t, loaded.module);
+                  if (!loaded.module)
+                      return;
+                  for (const std::uint64_t every : {1, 2, 3, 5}) {
+                      World reference;
+                      World printed;
+                      for (World* w : {&reference, &printed})
+                          script_to_print(*w);
+                      printed.lean.emplace(printed.m, printed.interp, printed.cache);
+                      printed.lean->module = loaded.module;
+                      printed.lean->leave_every = every;
+                      for (World* w : {&reference, &printed})
+                          w->start();
+                      constexpr int Frames = 30;
+                      for (int f = 0; f < Frames; ++f) {
+                          RECK2_CHECK(t, reference.frame(f) == printed.frame(f));
+                          RECK2_CHECK(t, same_results(reference, printed) && printed.log == reference.log);
+                      }
+                      RECK2_CHECK(t, printed.lean->printed() == Frames && printed.lean->ran.left > Frames / (every + 1));
+                      RECK2_CHECK(t, every != 1 || printed.lean->ran.left == Frames);
+                  }
               });
 
     suite.run("printed code at the loop limit: the child that was next does not run and is left on the stack, and interpreted "
@@ -1962,12 +1987,11 @@ int main(int argc, char** argv) {
                       w->interp.set_max_iterations(0);  // one child in an Execute
                   }
                   printed.lean.emplace(printed.m, printed.interp, printed.cache);
+                  printed.lean->module = loaded.module;
                   for (World* w : {&reference, &printed})
                       w->start();
-                  PrintedRun run(printed, *loaded.module);
-                  RECK2_CHECK(t, reference.frame(0) == block_result::InfiniteLoop);
-                  run.frame();
-                  RECK2_CHECK(t, run.ended == 1 && printed.log == std::vector<std::string>{"A"});
+                  RECK2_CHECK(t, reference.frame(0) == block_result::InfiniteLoop && printed.frame(0) == block_result::InfiniteLoop);
+                  RECK2_CHECK(t, printed.lean->ran.left == 1 && printed.log == std::vector<std::string>{"A"});
                   RECK2_CHECK(t, same_results(reference, printed) && printed.log == reference.log);
                   for (int f = 1; f < 6; ++f) {
                       RECK2_CHECK(t, reference.frame(f) == printed.frame(f));
@@ -1976,22 +2000,48 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, printed.log.size() > 3);
               });
 
-    suite.run("printed code that cannot go on leaves every graph around the child, and what was written meanwhile stays",
+    suite.run("printed code whose blocks write, execute and edit what is not theirs, with loop limits that are hit in every graph",
               [&shelf](reck2::test::Suite& t) {
                   const reck2::lean::LoadedModule loaded = shelf.load();
                   RECK2_CHECK(t, loaded.module);
                   if (!loaded.module)
                       return;
-                  World w;
-                  script_to_print(w);
-                  w.lean.emplace(w.m, w.interp, w.cache);
-                  w.start();
-                  PrintedRun run(w, *loaded.module);
-                  run.written_in = 3;  // B, the first child of the child graph, which is the second one of the script
-                  run.frame();
-                  const std::vector<PrintedRun::Left> expected = {{1, 0, 0, true, 0, PrintedRun::Written},
-                                                                  {0, 1, 0, false, 1, PrintedRun::Written}};
-                  RECK2_CHECK(t, run.left_at == expected);
+                  std::uint64_t left = 0, after_an_edit = 0, ended = 0;
+                  for (std::uint32_t seed = 0; seed < 400; ++seed) {
+                      World reference;
+                      World printed;
+                      for (World* w : {&reference, &printed}) {
+                          script_to_print(*w, std::make_shared<Toy>(Toy{*w, std::mt19937(seed), true}));
+                          w->interp.set_max_iterations(seed % 4 == 3 ? 20 : static_cast<std::int32_t>(seed % 4));
+                          w->before_frame = [w](int) {
+                              w->interp.activate(w->script, true, false);
+                              w->store.set_io(w->in(w->script), object_flags::IoActive);
+                          };
+                      }
+                      printed.lean.emplace(printed.m, printed.interp, printed.cache);
+                      printed.lean->module = loaded.module;
+                      for (World* w : {&reference, &printed})
+                          w->start();
+                      std::uint64_t edits = printed.m.edits();
+                      std::uint64_t before = 0;
+                      for (int f = 0; f < 40; ++f) {
+                          const std::int32_t ret = reference.frame(f);
+                          const bool same = ret == printed.frame(f) && same_results(reference, printed) && printed.log == reference.log;
+                          if (!RECK2_CHECK(t, same)) {
+                              std::printf("  seed %u, frame %d\n", seed, f);
+                              break;
+                          }
+                          ended += ret == block_result::InfiniteLoop;
+                          if (before == 0 && std::exchange(edits, printed.m.edits()) != edits)
+                              before = printed.lean->printed();
+                      }
+                      left += printed.lean->ran.left;
+                      after_an_edit += before == 0 ? 0 : printed.lean->printed() - before;
+                  }
+                  RECK2_CHECK(t, left > 1000 && after_an_edit > 1000 && ended > 100);
+                  std::printf("  %llu Executes left, %llu printed after an edit, %llu ended at the limit\n",
+                              static_cast<unsigned long long>(left), static_cast<unsigned long long>(after_an_edit),
+                              static_cast<unsigned long long>(ended));
               });
 
     suite.run("a script gets the module whose manifest has every byte as wanted but its name; of others is said what differs",

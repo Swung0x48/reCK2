@@ -204,6 +204,8 @@ Binary_Switch_3:
     RECK2_VISITED(f, Binary_Switch_3::Number);
     h.opened = 0;
     again = Binary_Switch_3::site(f, Binary_Switch_3::Number, opened);
+    if (h.changed != 0) [[unlikely]]
+        return f.host->left(Procedure, Binary_Switch_3::Child, opened, again);
     active = again ? active | Binary_Switch_3::Bit : active & ~Binary_Switch_3::Bit;
     if ((opened & Binary_Switch_3::Opened_0) != 0) {
         wait(at<Countdown>(s, Graph_2::Delay_0::CountdownAt), Graph_2::Delay_0::Turns);
@@ -313,7 +315,7 @@ tail:
 inline void prepare() {
 }
 constexpr std::uint32_t Key[] = {
-1766555429,5,1,0,0,0,0,0,0,0,2,0,1,2,1,2,2,1,2,0,0,0,0,0,
+1805087827,5,1,0,0,0,0,0,0,0,2,0,1,2,1,2,2,1,2,0,0,0,0,0,
 0,0,1,1,2,0,0,0,0,1,0,0,0,0,0,0,1,4,3,2,3,4,2,3,
 4,2,3,4,0,0,0,3947915521,2555051212,65536,0,0,2,6,7,0,0,0,1,2,1,4000,4,0,
 0,0,0,0,3,0,0,0,0,0,0,0,1,2,0,4,0,0,0,0,1,1,4004,4,

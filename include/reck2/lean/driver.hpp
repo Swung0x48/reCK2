@@ -115,12 +115,20 @@ public:
     void prepare() {
         prepare([](Instance<Host>&) {});
     }
-    // The instance's native code no longer holds; prepare() asks for some again. Not while it runs: then it is told
-    // (NativeCode::disturbed).
+    // The instance's native code no longer holds; prepare() asks for some again. If it runs, it is left, and is there
+    // until its run ends.
     void drop_native(Instance<Host>& instance);
     // The native code of an instance, from inside its run.
     void native_call(std::uint32_t behavior) { executor_.native_call(behavior); }
     bool native_kernel(std::uint32_t behavior, KernelResult& result) { return executor_.native_kernel(behavior, result); }
+    // native::Host::left and never_ends: the rest of the graph's Execute in generic code. Whether it stays active.
+    bool native_left(std::uint32_t graph, std::uint32_t child, std::uint64_t opened, bool again);
+    bool native_never_ends(std::uint32_t graph);
+    // The site or call in progress broke off, and the run with it: all it had begun ends as if that block had returned
+    // and does not run on. Whether the script stays active.
+    bool native_faulted(std::uint64_t opened);
+    // For tests: the native code is left at the call in progress, as if somebody had written its state.
+    void leave_native() { executor_.leave_native(); }
 
     // What the host tells it; a record is one of its behaviours, ports and
     // links, by address.
@@ -175,6 +183,7 @@ private:
         bool watching = false;
         bool packed = false;
         bool native_gone = false;  // since the last prepare()
+        bool for_stop = false;     // made by go_on(): its code knows what that Execute held
     };
 
     static Way why_not_native(const Made& made, bool nested);
@@ -237,7 +246,8 @@ std::int32_t Driver<Host>::execute(Behavior& graph, Instance<Host>* has) {
     if (made->ran)
         ++made->ran->by[static_cast<std::size_t>(native ? Way::Native : why_not_native(*made, base != 0))];
     if (native) {
-        executor_.run_native(*made, graph);
+        if (!executor_.run_native(*made, graph) && made->native_gone)
+            made->native.reset();
     } else {
         const bool generic = base != 0 || made->shared;
         if (generic) {
@@ -256,6 +266,41 @@ std::int32_t Driver<Host>::execute(Behavior& graph, Instance<Host>* has) {
         out_.clear();
     }
     return executor_.result();
+}
+
+// The generic code of the graph may stop as any other: it goes on in what the graph is now.
+template <typename Host>
+bool Driver<Host>::native_left(std::uint32_t graph, std::uint32_t child, std::uint64_t opened, bool again) {
+    const std::size_t base = executor_.frames().size();
+    executor_.resume_native(graph, child, opened, again);
+    const Behavior& record = *executor_.frames().back().graph;
+    while (!executor_.run(base))
+        go_on();
+    if (graph == 0)
+        executor_.frames().back().result = executor_.result();
+    return (host_.flags(record) & program::behavior_flags::Active) != 0;
+}
+
+// The graphs around it are left too: this one now has a stack no native code starts from.
+template <typename Host>
+bool Driver<Host>::native_never_ends(std::uint32_t graph) {
+    executor_.leave_native(graph);
+    return native_left(graph, None, 0, false);
+}
+
+template <typename Host>
+bool Driver<Host>::native_faulted(std::uint64_t opened) {
+    executor_.drop_native_calls();
+    executor_.leave_native();
+    const Instance<Host>& in = *executor_.frames().back().instance;
+    const std::vector<Body>& bodies = in.compiled->code.bodies;
+    ChildAt at = child_with(bodies, &Body::Child::behavior, executor_.native_header().at);
+    bool active = native_left(at.graph, at.child, opened, false);
+    while (at.graph != 0) {
+        at = child_with(bodies, &Body::Child::procedure, at.graph);
+        active = native_left(at.graph, at.child, 0, active);
+    }
+    return active;
 }
 
 template <typename Host>
@@ -290,6 +335,7 @@ void Driver<Host>::go_on() {
     ++counts_.stops;
     forget_users(f.graph, nullptr);  // this Execute goes on where they do not see it
     Made& made = install(*f.graph, queued);
+    made.for_stop = true;
     f.instance = &made;
     f.linked = &made.bodies[0];
     f.next = f.linked->procedure->loop;
@@ -453,7 +499,7 @@ void Driver<Host>::prepare(const F& packed) {
         Behavior* const graph = host_.find(id);
         if (!graph || !host_.is_graph(*graph))
             continue;
-        if (!installed(*graph)) {
+        if (const Made* const has = installed(*graph); !has || (has->for_stop && !executing())) {
             ++counts_.batch;
             install(*graph, {});
         }
@@ -476,8 +522,9 @@ template <typename Host>
 void Driver<Host>::drop_native(Instance<Host>& instance) {
     Made& made = static_cast<Made&>(instance);
     executor_.forget(made);  // the bodies look where it left the graphs
-    made.native.reset();
     made.native_gone = true;
+    if (!executing() || executor_.frames().front().instance != &made || !executor_.frames().front().native)
+        made.native.reset();
     to_make_.push_back(made.graph);
 }
 
