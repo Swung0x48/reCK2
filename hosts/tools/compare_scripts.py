@@ -3,7 +3,7 @@
 RUNS_DIR holds <build>-<tag>-<total|scripts>-r<i>/script_profile.json, bt-<tag>-total-r<i>/out.txt (ballance-tas's
 --ballance-runtime output, its profile on) and btplain-<tag>-total-r<i>/out.txt (the same without its profile).
 Times are ms, medians; all copies of a script together.
-The clocks: load, reset and host of done.json and of btplain, and their sum, all a run takes from its first line to the
+The clocks: load, reset and host of done.json and of btplain, and their sum, all from the making of the engine to the
 end of the TAS; what counts where: docs/impl/own-player-gate.md. nan: a player from before them. --clocks: only these, which
 need no runs but <build>-<tag>-total and btplain.
 Actual: the whole script phase as run, from runs without per-script clocks. Like for like: a script's time without
