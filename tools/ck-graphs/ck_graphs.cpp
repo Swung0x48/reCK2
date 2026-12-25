@@ -3,6 +3,7 @@
 // public CK API is used, so the same source runs against any CK2 that has it.
 //
 //   ck_graphs TABLE [CASE] [--pair] [--lean] [--kernels] [--check] [--leave]
+//             [--modules DIR] [--print-modules DIR]
 //
 // --pair: two contexts at once, each case and the next frame by frame in turn;
 // the output is the same. Built with a CK2 that has hosts/ck2/0108, 0114
@@ -13,7 +14,10 @@
 // with it takes every third chance to leave a body; the last lines on stderr
 // count. In an engine with reCK2's script classes (own.cmake: RECK2_OWN) every
 // graph runs by blocks::GraphRunner, without --lean, and what those classes do
-// not keep, the e and t of the output, is never printed.
+// not keep, the e and t of the output, is never printed. There --modules runs
+// the scripts by their printed code from DIR, where --print-modules prints them
+// and reck2_aot --compile makes the modules (docs/spec/native-code.md section
+// 4); --leave leaves that code as often, with or without --check.
 //
 // CK objects are created and destroyed by CK2 only: the DLL may have another
 // C run-time than this program.
@@ -37,6 +41,7 @@
 #ifdef RECK2_OWN
 #include "../../src/classes/access.hpp"
 #include "reck2/blocks/runner.hpp"
+#include "reck2/blocks/shelf.hpp"
 #endif
 
 namespace {
@@ -574,6 +579,9 @@ private:
 
 struct Options {
     bool lean = false, kernels = false, check = false, leave = false;
+#ifdef RECK2_OWN
+    reck2::blocks::GraphRunner::FindPrinted printed;
+#endif
 };
 
 // A context of its own, with a case in it.
@@ -599,6 +607,8 @@ public:
         runner_ = reck2::blocks::make_runner(*context_, {RunKernel}, options.kernels);
         runner_->driver().set_check(options.check);
         runner_->driver().set_leave_every(options.leave ? 3 : 0);
+        runner_->force_leave_every(options.leave ? 3 : 0);
+        if (options.printed) runner_->use_printed(options.printed);
 #else
         if (options.lean || options.kernels) fail("built without lean code");
 #endif
@@ -631,6 +641,11 @@ public:
         disagreements += driver.counts().disagreements;
         kernels += driver.calls().kernels;
         without += driver.calls().without;
+        for (const auto& [name, runs] : runner_->ran())
+            for (const reck2::lean::Ran& ran : {runs.first, runs.edited}) {
+                printed += ran.by[static_cast<std::size_t>(reck2::lean::Way::Native)];
+                left += ran.left;
+            }
         runner_.reset();
 #endif
         CKCloseContext(context_);
@@ -641,6 +656,7 @@ public:
 
     static inline unsigned long long executed = 0, generic = 0, interpreted = 0, stops = 0, disagreements = 0;
     static inline unsigned long long kernels = 0, without = 0, differences = 0;
+    static inline unsigned long long printed = 0, left = 0;  // executions of scripts by their printed code
 
 private:
     CKContext* context_ = nullptr;
@@ -659,14 +675,30 @@ private:
 
 int main(int argc, char** argv) {
     Words names, options;
-    for (int i = 1; i < argc; ++i) (argv[i][0] == '-' ? options : names).push_back(argv[i]);
-    if (names.empty()) fail("usage: ck_graphs TABLE [CASE] [--pair] [--lean] [--kernels] [--check] [--leave]");
+    std::string modules, prints;
+    for (int i = 1; i < argc; ++i)
+        if (const std::string word = argv[i]; i + 1 < argc && word == "--modules") modules = argv[++i];
+        else if (i + 1 < argc && word == "--print-modules") prints = argv[++i];
+        else (word[0] == '-' ? options : names).push_back(word);
+    if (names.empty())
+        fail("usage: ck_graphs TABLE [CASE] [--pair] [--lean] [--kernels] [--check] [--leave] [--modules DIR] [--print-modules DIR]");
     if (CKStartUp() != CK_OK) fail("CKStartUp failed");
 #ifdef RECK2_OWN
     options.push_back("--lean");
 #endif
-    const Options o{has(options, "--lean"), has(options, "--kernels"), has(options, "--check"), has(options, "--leave")};
-    if ((o.check && !o.lean) || (o.leave && !o.check)) fail("--check is of --lean, --leave of --check");
+    Options o{has(options, "--lean"), has(options, "--kernels"), has(options, "--check"), has(options, "--leave")};
+    if ((o.check && !o.lean) || (o.leave && !o.check && modules.empty())) fail("--check is of --lean, --leave of --check or --modules");
+    if (!modules.empty() || !prints.empty()) {
+#ifdef RECK2_OWN
+        // This file's kernel goes by the row of a kind that has a site, and that is the kind's own source.
+        if (o.kernels) fail("--kernels is not for printed code");
+        const std::string host = "ck-graphs";
+        if (!modules.empty()) o.printed = reck2::blocks::shelf({modules}, host);
+        if (!prints.empty()) o.printed = reck2::blocks::printing(prints, host, std::move(o.printed));
+#else
+        fail("built without printed code");
+#endif
+    }
     std::vector<Case> cases = read_table(names[0].c_str());
     if (names.size() > 1) std::erase_if(cases, [&](const Case& c) { return c.name != names[1]; });
     const std::size_t at_once = has(options, "--pair") ? 2 : 1;
@@ -695,6 +727,9 @@ int main(int argc, char** argv) {
         std::cerr << "kernels: " << World::kernels << " calls out of bodies, " << World::without
                   << " more were made through Execute for want of a link; " << World::differences
                   << " links unlike new ones" << std::endl;
+    if (!modules.empty())
+        std::cerr << "modules: " << World::printed << " executions of scripts by printed code, " << World::left
+                  << " of them left in the middle" << std::endl;
 #ifdef RECK2_OWN  // a kernel is there or is not: no link comes and goes
     const bool idle = o.kernels && names.size() == 1 && World::kernels == 0;
 #else
