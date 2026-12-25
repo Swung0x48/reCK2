@@ -9,7 +9,7 @@
 //
 // Not yet: leaving printed code in the middle. Four things end the program with a line that names the script and the
 // block: an edit or a write from outside during its run, the limit on loops, a fault in a site, and
-// native::Header::changed, which nobody sets.
+// native::Header::changed, which nobody sets. And one home for which children are on: read_masks() and write_masks().
 
 #include <memory>
 #include <span>
@@ -50,11 +50,14 @@ private:
     void visited(std::uint32_t behavior) override;
 
     // Which children are on is in the records; printed code has it in masks of its own (native::Graph) while it runs.
-    // For the time of an ordinary call the records have it again.
+    // For the time of an ordinary call the records have it again; during a site or a kernel their ACTIVE is an old one.
+    // A shortcut that every run pays for: both go when it has one home (native-code.md section 5).
     void read_masks();
     void write_masks() const;
 
-    [[noreturn]] void trap(const char* what) const;
+    std::uint32_t behavior_of(std::uint32_t graph, std::uint32_t child) const;
+    // `at`: the number of the behaviour the line names.
+    [[noreturn]] void trap(const char* what, std::uint32_t at) const;
 
     Printed& all_;
     Instance& script_;

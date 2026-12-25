@@ -89,18 +89,6 @@ struct Counts {
     std::int64_t link_ns = 0;     // making instances of it
 };
 
-// By what an Execute from outside ran: by native code, or why not.
-enum class Way : std::uint8_t {
-    Native,
-    Nested,     // inside another one
-    Shared,     // Instance::shared
-    NotPacked,  // made since the last prepare()
-    TakenOut,   // drop_native() since then
-    NoCode,     // the host has none
-    NotAtRest,  // something is left over that no body starts from
-};
-inline constexpr std::size_t Ways = 7;
-
 template <typename Host>
 class Driver {
 public:
@@ -161,9 +149,8 @@ public:
     std::uint64_t executes() const { return executor_.executes(); }  // graph Executes, those of sub-graphs too
     bool executing() const { return !executor_.frames().empty(); }
     std::uint64_t natives() const { return executor_.natives(); }
-    Way way() const { return way_; }  // of the Execute from outside that ended last
-    // The instance the graph has now, for reports; none: nullptr.
-    const Instance<Host>* instance(Behavior& graph) const { return installed(graph); }
+    // The instance the graph has now; none: nullptr.
+    Instance<Host>* instance(Behavior& graph) const { return installed(graph); }
 
 private:
     // One installed instance: its graph's place in instances_ and its name.
@@ -180,7 +167,7 @@ private:
         bool native_gone = false;  // since the last prepare()
     };
 
-    Way way_of(Made& made, bool nested);
+    static Way why_not_native(const Made& made, bool nested);
     void check(const Instance<Host>& instance);
     Made* installed(Behavior& graph) const;
     bool is_installed(const Made& made) const;
@@ -218,7 +205,6 @@ private:
     std::vector<Id> to_make_;                            // for the next prepare()
     Counts counts_;
     std::uint64_t check_every_ = 0;
-    Way way_ = Way::NoCode;
 };
 
 template <typename Host>
@@ -237,8 +223,10 @@ std::int32_t Driver<Host>::execute(Behavior& graph) {
             disagree();
         check(*made);
     }
-    const Way way = way_of(*made, base != 0);
-    if (way == Way::Native) {
+    const bool native = base == 0 && !made->shared && made->native && executor_.native_ready(*made);
+    if (made->ran)
+        ++made->ran->by[static_cast<std::size_t>(native ? Way::Native : why_not_native(*made, base != 0))];
+    if (native) {
         executor_.run_native(*made, graph);
     } else {
         const bool generic = base != 0 || made->shared;
@@ -251,7 +239,6 @@ std::int32_t Driver<Host>::execute(Behavior& graph) {
         while (!executor_.run(base))
             go_on();
     }
-    way_ = way;
     counts_.disagreements += executor_.take_wrong_rests();
     if (base == 0 && !out_.empty()) {
         for (const std::unique_ptr<Made>& out : out_)
@@ -262,14 +249,14 @@ std::int32_t Driver<Host>::execute(Behavior& graph) {
 }
 
 template <typename Host>
-Way Driver<Host>::way_of(Made& made, bool nested) {
+Way Driver<Host>::why_not_native(const Made& made, bool nested) {
     if (nested)
         return Way::Nested;
     if (made.shared)
         return Way::Shared;
     if (!made.native)
         return !made.packed ? Way::NotPacked : made.native_gone ? Way::TakenOut : Way::NoCode;
-    return executor_.native_ready(made) ? Way::Native : Way::NotAtRest;
+    return Way::NotAtRest;
 }
 
 // The top frame stopped: an edit during the call in progress made it the

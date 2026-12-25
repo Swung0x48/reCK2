@@ -17,8 +17,8 @@ namespace reck2::blocks {
 lean::ModuleNeed need_of(const GraphRunner::Instance& script, const Sites& sites, const std::string& host, const std::string& name,
                          bool counted = false);
 
-// For GraphRunner::use_printed: looks into `root` for the modules of `host`. What is refused is said once for each
-// script name, on stderr.
+// For GraphRunner::use_printed: looks into `root` for the modules of `host`. What is refused is said on stderr, once
+// for each script name and key.
 GraphRunner::FindPrinted shelf(std::filesystem::path root, std::string host);
 
 }  // namespace reck2::blocks

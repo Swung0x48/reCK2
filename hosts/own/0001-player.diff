@@ -228,7 +228,7 @@ index 92af022..a4a6500 100644
  // OUT/ss_states.json: the states the run took, their size by part and the capture times.
  bool write_states_report(const std::filesystem::path &out, Host &host, const std::vector<double> &capture_ms,
                           double run_seconds) {
-@@ -2289,6 +2353,130 @@ int rand_selftest() {
+@@ -2289,6 +2353,126 @@ int rand_selftest() {
  #endif
  }
  
@@ -328,22 +328,18 @@ index 92af022..a4a6500 100644
 +        "something left over, %llu without a body, %llu nested or shared, %llu left a body", n(driver.executes()),
 +        n(driver.executes() - driver.natives() - g.executes()), n(g.looks), n(driver.counts().touched), n(g.not_ready), n(g.refused),
 +        n(g.called), n(g.written_out));
-+    // --modules: the scripts that had printed code at some time, by name, and the others together.
++    // --modules: the scripts that had printed code at some time, by name.
 +    using reck2::lean::Way;
-+    reck2::blocks::GraphRunner::Ran others{};
++    uint64_t counted = 0;
 +    for (const auto &[name, ran] : host.runner().ran()) {
-+        const auto by = [&ran](Way way) { return static_cast<unsigned long long>(ran[static_cast<size_t>(way)]); };
-+        if (by(Way::Native) + by(Way::TakenOut) + by(Way::NotAtRest) == 0) {
-+            for (size_t i = 0; i < ran.size(); ++i) others[i] += ran[i];
-+            continue;
-+        }
++        const auto by = [&ran, &n](Way way) { return n(ran.by[static_cast<size_t>(way)]); };
++        counted = std::accumulate(ran.by.begin(), ran.by.end(), counted);
 +        log("scripts: %s: %llu executions printed; not printed: %llu nested, %llu shared, %llu not packed, %llu not at rest, "
-+            "%llu taken out by a notice, %llu no module", name.c_str(), by(Way::Native), by(Way::Nested), by(Way::Shared),
-+            by(Way::NotPacked), by(Way::NotAtRest), by(Way::TakenOut), by(Way::NoCode));
++            "%llu taken out by a notice, %llu no module; looked at %llu times", name.c_str(), by(Way::Native), by(Way::Nested),
++            by(Way::Shared), by(Way::NotPacked), by(Way::NotAtRest), by(Way::TakenOut), by(Way::NoCode), n(ran.looks));
 +    }
-+    if (!host.runner().ran().empty())
-+        log("scripts: %llu executions of scripts without a module",
-+            n(std::accumulate(others.begin(), others.end(), uint64_t{0})));
++    if (counted)
++        log("scripts: %llu other graph executions from outside", n(driver.counts().executes - counted));
 +    const reck2::blocks::Kernels *kernels = host.runner().kernels();
 +    if (!kernels) return;
 +    const reck2::blocks::Kernels::Counts &c = kernels->counts();
@@ -359,7 +355,7 @@ index 92af022..a4a6500 100644
  int run_batch(const studio_host_args &a) {
      std::vector<bts_input_frame> frames;
      if (FILE *f = std::fopen(a.tas.c_str(), "rb")) {
-@@ -2300,7 +2488,7 @@ int run_batch(const studio_host_args &a) {
+@@ -2300,7 +2484,7 @@ int run_batch(const studio_host_args &a) {
          log("--batch needs --tas RAW (frames), --level N and --out DIR");
          return 2;
      }
@@ -368,7 +364,7 @@ index 92af022..a4a6500 100644
      edit_plan edit;
      if (!a.ss_edit.empty()) {
          std::string why;
-@@ -2324,19 +2512,26 @@ int run_batch(const studio_host_args &a) {
+@@ -2324,19 +2508,26 @@ int run_batch(const studio_host_args &a) {
      }
      std::vector<double> capture_ms;   // per state taken by the straight run
      [[maybe_unused]] int64_t counted_frame = -1;
@@ -397,7 +393,7 @@ index 92af022..a4a6500 100644
              // the cold flow plays no further than its first state
              if (!a.ss_cold_import.empty() && host.states() && !host.states()->frames().empty()) return 0;
  #endif
-@@ -2345,7 +2540,11 @@ int run_batch(const studio_host_args &a) {
+@@ -2345,7 +2536,11 @@ int run_batch(const studio_host_args &a) {
          },
          [&](const bts_trace_record &rec) {
              records.push_back(rec);
@@ -410,7 +406,7 @@ index 92af022..a4a6500 100644
              // one entry per kept capture (a budget may since have dropped the state)
              if (host.states() && host.states()->last_capture().frame == rec.frame && counted_frame != rec.frame) {
                  capture_ms.push_back(host.states()->last_capture().ms);
-@@ -2360,6 +2559,19 @@ int run_batch(const studio_host_args &a) {
+@@ -2360,6 +2555,19 @@ int run_batch(const studio_host_args &a) {
              return true;
          });
      double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -430,7 +426,7 @@ index 92af022..a4a6500 100644
      if (text) std::fclose(text);
      // trace.bin, events.bin, level.bin and done.json of the run that ended with rr (from frame 0), into dir
      auto write_outputs = [&](const std::filesystem::path &dir, const run_result &rr, double run_secs) {
-@@ -2402,7 +2614,7 @@ int run_batch(const studio_host_args &a) {
+@@ -2402,7 +2610,7 @@ int run_batch(const studio_host_args &a) {
      };
      bool ok = true;
      run_result end = r;   // the run OUT/'s outputs describe
@@ -439,7 +435,7 @@ index 92af022..a4a6500 100644
      if (!a.ss_cold_import.empty() && r.end_reason != BTS_END_ERROR) {
          // The cold flow: this process has played to its first state only. It takes the state of frame F another
          // process wrote, restores it and plays the record from there to its end.
-@@ -2447,7 +2659,7 @@ int run_batch(const studio_host_args &a) {
+@@ -2447,7 +2655,7 @@ int run_batch(const studio_host_args &a) {
          if (outcome != "restored") ok = false;
      }
  #endif
@@ -448,7 +444,7 @@ index 92af022..a4a6500 100644
      bts_msg_done straight_done;
      fill_done(straight_done, host, 0, r);
      if (!a.ss_edit.empty() && r.end_reason != BTS_END_ERROR) {
-@@ -2465,7 +2677,7 @@ int run_batch(const studio_host_args &a) {
+@@ -2465,7 +2673,7 @@ int run_batch(const studio_host_args &a) {
  #endif
      // A failed continuation writes no edited outputs: nothing may pass for the edited run's.
      if (end.end_reason != BTS_END_ERROR || a.ss_edit.empty()) ok &= write_outputs(out, end, secs);
@@ -457,7 +453,7 @@ index 92af022..a4a6500 100644
      if (host.states() && end.end_reason != BTS_END_ERROR) {
          ok &= write_states_report(out, host, capture_ms, secs);
          if (a.ss_dump >= 0) {
-@@ -2508,6 +2720,7 @@ int run_batch(const studio_host_args &a) {
+@@ -2508,6 +2716,7 @@ int run_batch(const studio_host_args &a) {
          std::_Exit(ok && end.end_reason != BTS_END_ERROR ? 0 : 1);
      }
  #endif
@@ -465,7 +461,7 @@ index 92af022..a4a6500 100644
      return ok && end.end_reason != BTS_END_ERROR ? 0 : 1;
  }
  
-@@ -2661,7 +2874,7 @@ int run_ipc(const studio_host_args &a) {
+@@ -2661,7 +2870,7 @@ int run_ipc(const studio_host_args &a) {
      uint32_t type = 0;
      // The SAVED message of the state just taken and written to the store.
      auto send_saved = [&]() {
@@ -474,7 +470,7 @@ index 92af022..a4a6500 100644
          bts_ss::engine_states &st = *host->states();
          if (st.last_saved().frame < 0) return;   // no file was written
          bts_msg_saved m{};
-@@ -2783,7 +2996,7 @@ int run_ipc(const studio_host_args &a) {
+@@ -2783,7 +2992,7 @@ int run_ipc(const studio_host_args &a) {
                  send_restored(BTS_RESTORE_REFUSED, us(), -1, 0, "this engine keeps no snapshots");
                  continue;
              }
@@ -483,7 +479,7 @@ index 92af022..a4a6500 100644
              bts_ss::engine_states *st = host ? host->states() : nullptr;
              if (!st) {
                  ss.refused = true;
-@@ -2977,6 +3190,17 @@ std::vector<char *> studio_host_take_options(int argc, char **argv, studio_host_
+@@ -2977,6 +3186,17 @@ std::vector<char *> studio_host_take_options(int argc, char **argv, studio_host_
          else if (arg == "--ss-edit-stale" && has_value) host.ss_edit_stale = argv[++i];
          else if (arg == "--ss-keep-stale") host.ss_keep_stale = true;
          else if (arg == "--rand-selftest") host.rand_selftest = true;
@@ -501,7 +497,7 @@ index 92af022..a4a6500 100644
          else if (arg == "--map" && has_value) host.map = studio_ipc::native_to_utf8(argv[++i]);
          else rest.push_back(argv[i]);
      }
-@@ -3002,7 +3226,8 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3002,7 +3222,8 @@ int studio_host_main(const studio_host_args &args) {
                            host.ss_witness || !host.ss_omit.empty() || host.ss_corrupt || host.ss_budget_mb != 0 ||
                            host.ss_dump >= 0 || !host.ss_test.empty() || !host.ss_edit.empty() || host.ss_edit_from >= 0 ||
                            !host.ss_edit_stale.empty() || host.ss_keep_stale || host.ss_pictures ||
@@ -511,7 +507,7 @@ index 92af022..a4a6500 100644
      const bool edit_args = host.ss_edit_from >= 0 || !host.ss_edit_stale.empty() || host.ss_keep_stale;
      // IPC mode takes --ss-test alone (its states come from the core's configuration)
      const bool ss_batch_only = ss_asked && !(host.ss_test.size() && host.snapshot_ms == 0 && !host.ss_gate &&
-@@ -3011,7 +3236,7 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3011,7 +3232,7 @@ int studio_host_main(const studio_host_args &args) {
                                               host.ss_dump < 0 && host.ss_edit.empty() && !edit_args &&
                                               !host.ss_pictures && host.ss_keep_render.empty());
      std::string bad_part, bad_test, bad_render;
@@ -520,7 +516,7 @@ index 92af022..a4a6500 100644
      for (const std::string &item : split_list(host.ss_omit))
          if (!bts_ss::ck_part_omittable(bts_ss::ck_part_of(item))) bad_part = item;
      bts_ss::test_spec_ok(host.ss_test, bad_test);
-@@ -3033,6 +3258,18 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3033,6 +3254,18 @@ int studio_host_main(const studio_host_args &args) {
      else if (!host.ss_edit.empty() && (host.ss_gate || !host.trace_text.empty()))
          log("--ss-edit runs alone: not with --ss-gate or --trace-text");
      else if (ss_asked && use_2002(host)) log("--snapshots: the 2002 physics keeps no snapshots");

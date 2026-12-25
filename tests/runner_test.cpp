@@ -214,7 +214,7 @@ int main() {
                       return std::shared_ptr<const reck2::lean::native::Module>(std::shared_ptr<void>(), &ByHand::module);
                   });
                   s.during = [](CKBehavior*) { return CKBR_ACTIVATENEXTFRAME; };
-                  const auto ran = [&](Way way) { return s.runner->ran().at("Script")[static_cast<std::size_t>(way)]; };
+                  const auto ran = [&](Way way) { return s.runner->ran().at("Script").by[static_cast<std::size_t>(way)]; };
 
                   s.start();
                   a->Activate(TRUE, FALSE);
@@ -267,6 +267,7 @@ int main() {
                   // What no body starts from: an output that is on, and is taken in that frame.
                   a->GetOutput(0)->Activate(TRUE);
                   RECK2_CHECK(t, s.frame() == "a" && ran(Way::NotAtRest) == 1);
+                  RECK2_CHECK(t, s.runner->ran().size() == 1);  // of no script that never had any
                   RECK2_CHECK(t, s.frame() == "a");
               });
 

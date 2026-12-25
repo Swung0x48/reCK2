@@ -65,7 +65,7 @@ bool PrintedScript::run() {
     read_masks();
     bool active = false;
     if (!guarded(module_->run, {state_, sites_.refs.data(), blocks_.data(), &all_.ck_, this, all_.runner_.limit()}, active))
-        trap("a site faulted");
+        trap("a site faulted", native::at<native::Header>(state_, native::HeaderAt).at);
     write_masks();
     return active;
 }
@@ -140,20 +140,24 @@ bool PrintedScript::moved(program::ParamId value) {
 // ---- where it would have to go on in other code
 
 void PrintedScript::disturbed() {
-    trap("somebody else wrote its state or edited it while it ran");
+    trap("somebody else wrote its state or edited it while it ran", native::at<native::Header>(state_, native::HeaderAt).at);
 }
 
-bool PrintedScript::left(std::uint32_t, std::uint32_t, std::uint64_t, bool) {
-    trap("it was to be left in the middle");
+bool PrintedScript::left(std::uint32_t graph, std::uint32_t child, std::uint64_t, bool) {
+    trap("it was to be left in the middle", behavior_of(graph, child));
 }
 
-bool PrintedScript::never_ends(std::uint32_t) {
-    trap("the limit on loops is reached");
+bool PrintedScript::never_ends(std::uint32_t graph) {
+    const auto& queue = native::at<native::Queue>(state_, sites_.placement.queue(graph));
+    trap("the limit on loops is reached", behavior_of(graph, queue.child[queue.depth - 1]));
 }
 
-void PrintedScript::trap(const char* what) const {
+std::uint32_t PrintedScript::behavior_of(std::uint32_t graph, std::uint32_t child) const {
+    return script_.compiled->code.bodies[graph].children[child].behavior;
+}
+
+void PrintedScript::trap(const char* what, std::uint32_t at) const {
     constexpr int Trapped = 3;
-    const std::uint32_t at = native::at<native::Header>(state_, native::HeaderAt).at;
     std::fprintf(stderr, "reCK2: printed code of the script \"%s\" cannot go on: %s, at block %u \"%s\"\n",
                  name_of(blocks_[0]), what, at, name_of(blocks_[at]));
     std::fflush(stderr);
@@ -179,8 +183,11 @@ void Printed::give(Instance& instance) {
     if (!script || engine_.scripts.module.root_of(root.id) != root.id)  // only a script's own state is packed
         return;
     Sites sites = sites_of(instance, engine_);
-    if (std::shared_ptr<const native::Module> module = find_(instance, sites, name_of(script), runner_.counted()))
+    if (std::shared_ptr<const native::Module> module = find_(instance, sites, name_of(script), runner_.counted())) {
         instance.native = std::make_unique<PrintedScript>(*this, instance, std::move(sites), std::move(module));
+        runner_.ran_.try_emplace(name_of(script));
+    }
+    instance.ran = runner_.ran_of(script);
 }
 
 void Printed::drop_users(program::Ref entry) {

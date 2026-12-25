@@ -147,7 +147,8 @@ bool Executor<Host>::all_at_rest(Instance<Host>& in) {
     for (Linked& b : in.bodies) {
         if (b.code.empty())
             return false;
-        store_rest(in, b);
+        if (b.rest.start != Rest::Start::Body)  // else a body left it so, and nobody has written since
+            store_rest(in, b);
         all = all && b.rest.start == Rest::Start::Body;
     }
     return all;

@@ -8,7 +8,6 @@
 //
 // made before the first frame, and gone before the context's objects are.
 
-#include <array>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -51,9 +50,8 @@ public:
                                                                                   const std::string& name, bool counted)>;
     // From the next prepare() on. Before the first frame.
     void use_printed(FindPrinted find);
-    // What ran the Executes of a script since then, scripts of one name together, by lean::Way.
-    using Ran = std::array<std::uint64_t, lean::Ways>;
-    const std::map<std::string, Ran>& ran() const { return ran_; }
+    // What ran the Executes of the scripts that had printed code since then, those of one name together.
+    const std::map<std::string, lean::Ran>& ran() const { return ran_; }
     // Printed code of a counted build runs this block or graph, by nothing the runner sees.
     virtual void visited(CKBehavior*) {}
 
@@ -87,8 +85,10 @@ protected:
 private:
     friend class Printed;
 
-    // Where the Executes of a script are counted; null: they are not.
-    Ran* ran_of(program::BehaviorId script);
+    // Where the Executes of a script are counted; null: none of that name had printed code.
+    lean::Ran* ran_of(CKBehavior* script);
+    // An Execute found no instance of this graph, as after an edit: the one it made is counted on.
+    void ran_on_the_spot(own::Node& graph);
 
     // An Execute of a block; what its function gives back.
     int execute(const Target& block);
@@ -103,13 +103,8 @@ private:
     own::OwnHost host_;
     std::unique_ptr<Printed> printed_;  // before the driver, whose instances hold what it watches over
     lean::Driver<own::OwnHost> driver_;
-    std::map<std::string, Ran> ran_;
-    struct RanOf {
-        std::uint32_t generation = 0;
-        Ran* ran = nullptr;
-    };
-    std::vector<RanOf> ran_of_;  // by entry number
-    bool in_kernel_ = false;     // the call in progress is by a kernel, which says nothing of what it does to its block
+    std::map<std::string, lean::Ran> ran_;
+    bool in_kernel_ = false;  // the call in progress is by a kernel, which says nothing of what it does to its block
     // Of the driver's counts, what the context's statistics have.
     std::uint64_t told_graphs_ = 0;
     std::uint64_t told_blocks_ = 0;

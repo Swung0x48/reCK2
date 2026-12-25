@@ -81,30 +81,33 @@ void GraphRunner::use_printed(FindPrinted find) {
     printed_ = std::make_unique<Printed>(*this, ck_, engine_, std::move(find));
 }
 
-GraphRunner::Ran* GraphRunner::ran_of(program::BehaviorId script) {
-    if (script.index >= ran_of_.size())
-        ran_of_.resize(script.index + 1);
-    RanOf& of = ran_of_[script.index];
-    if (of.generation != script.generation) {
-        const program::Behavior* const b = engine_.scripts.module.behavior(script);
-        CKBehavior* const o = object(script);
-        of = {script.generation, b && b->flags & bf::Script && o && o->GetName() ? &ran_[o->GetName()] : nullptr};
-    }
-    return of.ran;
+lean::Ran* GraphRunner::ran_of(CKBehavior* script) {
+    const auto found = script && script->GetName() ? ran_.find(script->GetName()) : ran_.end();
+    return found == ran_.end() ? nullptr : &found->second;
+}
+
+void GraphRunner::ran_on_the_spot(own::Node& graph) {
+    const program::Behavior* const b = engine_.scripts.module.behavior(graph.id);
+    Instance* const made = driver_.instance(graph);
+    if (!b || !(b->flags & bf::Script) || !made)
+        return;
+    made->ran = ran_of(object(graph.id));
+    if (made->ran)
+        ++made->ran->by[static_cast<std::size_t>(lean::Way::NotPacked)];
 }
 
 std::int32_t GraphRunner::run(program::BehaviorId behavior, float) {
     own::Node* const node = engine_.scripts.nodes.find(behavior);
     if (!node)
         return CKBR_OK;
-    if (!driver_.instance(*node) && !host_.is_graph(*node)) {  // one that has an instance is a graph
+    const bool known = driver_.instance(*node) != nullptr;
+    if (!known && !host_.is_graph(*node)) {  // one that has an instance is a graph
         ++ck_.m_Stats.BuildingBlockExecuted;
         return execute(target(*node));
     }
-    Ran* const ran = printed_ ? ran_of(behavior) : nullptr;
     const std::int32_t result = driver_.execute(*node);
-    if (ran)
-        ++(*ran)[static_cast<std::size_t>(driver_.way())];
+    if (!known && !ran_.empty() && engine_.scripts.nodes.find(behavior) == node)  // it may have destroyed itself
+        ran_on_the_spot(*node);
     if (!(node->record->flags & bf::Active))
         if (const program::Behavior* const b = engine_.scripts.module.behavior(behavior); b && b->flags & bf::Script)
             sleep_in_scene(ck_, object(behavior));

@@ -60,6 +60,7 @@
 //       on; one that starts no link may count, the scan passes it over
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -143,6 +144,24 @@ public:
     virtual void disturbed() = 0;
 };
 
+// By what an Execute from outside ran: by native code, or why not.
+enum class Way : std::uint8_t {
+    Native,
+    Nested,     // inside another one
+    Shared,     // Instance::shared
+    NotPacked,  // made since the last prepare()
+    TakenOut,   // Driver::drop_native() since then
+    NoCode,     // the host has none
+    NotAtRest,  // something is left over that no body starts from
+};
+inline constexpr std::size_t Ways = 7;
+
+// The Executes of a script that has native code, or had some.
+struct Ran {
+    std::array<std::uint64_t, Ways> by{};  // by Way
+    std::uint64_t looks = 0;               // how often its graphs were looked at first (Executor::native_ready)
+};
+
 template <typename Host>
 struct Instance {
     std::shared_ptr<const Compiled> compiled;
@@ -165,6 +184,7 @@ struct Instance {
     // Every graph stands where a body, and so native code, can start, and nobody has written since; a message takes it
     // back (Executor::forget).
     bool at_rest = false;
+    Ran* ran = nullptr;  // where its Executes are counted; null: they are not
 };
 
 template <typename Host>
@@ -314,8 +334,11 @@ public:
 
     // Whether native code can start: known since its last run, or looked at anew after a message.
     bool native_ready(Instance<Host>& instance) {
-        if (!instance.at_rest)
+        if (!instance.at_rest) {
             instance.at_rest = all_at_rest(instance);
+            if (instance.ran)
+                ++instance.ran->looks;
+        }
         return instance.at_rest;
     }
     void run_native(Instance<Host>& instance, Behavior& graph);
