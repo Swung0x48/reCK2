@@ -167,10 +167,9 @@ def main():
     given = clones(studio, a.bmmo, a.ck2, a.vxmath)
     if not (out / "studio").exists():
         export(studio, out, a.reference)
-    vxmath = out / "engine/src/submodule/Ballanced/Source/VxMath"
     options = [f"-DCMAKE_PROJECT_BallanceMMO_INCLUDE={(RECK2 / 'sdk/engine.cmake').as_posix()}",
                f"-DRECK2_OWN_CLASSES={'OFF' if a.reference else 'ON'}", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
-               f"-DRECK2_VXMATH_DIR={vxmath.as_posix()}", f"-DRECK2_LIBX87_DIR={(vxmath / 'deps/libx87').as_posix()}"]
+               f"-DRECK2_VXMATH_DIR={(out / 'engine/src/submodule/Ballanced/Source/VxMath').as_posix()}"]
     if os.name == "nt":  # CMake's own is /INCREMENTAL, whose jump table slows the scripts by a tenth
         options.append("-DCMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO=/debug /INCREMENTAL:NO")
     log, table = out / "engine/build.log", out / "missing.tsv"
