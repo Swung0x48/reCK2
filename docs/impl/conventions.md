@@ -4,7 +4,7 @@
 
 ## 语言和依赖
 
-- C++20。标准库之外没有依赖；要加依赖先问。记录在案的例外有三个：不稳定的排序调 doyaGu 的 VxMath 的 `XSort`（Apache-2.0，按固定提交拉取，只有 `src/program/sort.cpp` 用它的头文件；用户 2026-12-25 定）；另外两个和 x87 有关：算术用 doyaGu 的 libx87（MIT，子模块 `third_party/libx87`，静态链接进 `reck2`）；超越函数指令用 Bochs 的文件，放在 `third_party/bochs-fpu/`，按各文件原来的许可证，单独编成共享库 `reck2_bochs_fpu`，reCK2 只经过 `third_party/bochs-fpu/glue/reck2_x87_trans.h` 调用（项目所有者 2026-12-21 定；许可证和来源见那里的 `README.md`、`UPSTREAM`）。
+- C++20。标准库之外没有依赖；要加依赖先问。记录在案的例外有两个：不稳定的排序调 doyaGu 的 VxMath 的 `XSort`（Apache-2.0，按固定提交拉取，只有 `src/program/sort.cpp` 用它的头文件；用户 2026-12-25 定）；x87 的算术和超越函数用 doyaGu 的 libx87（MIT，子模块 `third_party/libx87`，静态链接进 `reck2`）。
 - 库本身不抛异常，不用 RTTI。失败用返回值表达（`bool`、`std::optional`、小的结果类型），调用者必须能处理。
 - 能在 MSVC、GCC、Clang 上以严格警告、零警告编过；Windows x64、Linux x64、Linux ARM64、macOS ARM64 都是目标平台，不写只在一个平台成立的代码。
 

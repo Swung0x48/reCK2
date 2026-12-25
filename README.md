@@ -68,7 +68,7 @@ tools/            命令行工具
   oracle/           Ballanced 里的轨迹导出器
   oracle-replay/    在 reCK2 上重放轨迹并比较
   proto-check/      拿编进来的积木块的声明和轨迹里的实例比
-third_party/      doyaGu 的 libx87，Bochs 的 x87 超越函数
+third_party/      doyaGu 的 libx87（子模块）
 docs/             文档
 experiments/      在 Ballanced / BallanceMMO 上做的原型和测量脚本，不是产品代码
 ```
@@ -83,7 +83,7 @@ reCK2 建立在 [doyaGu](https://github.com/doyaGu) 对 Virtools 和 Ballance �
 - [CK2](https://github.com/doyaGu/CK2)（Apache-2.0）：行为引擎的源码级重建。CK 的规则以它为准；世界的类用它的头文件，脚本一侧十一个类的声明（`sdk/ck`）照它的公开部分写成，这些类的存取、拷贝和删除（`src/classes`）照它的源码改写。
 - [CKBuildingBlocks](https://github.com/doyaGu/CKBuildingBlocks)（Apache-2.0）：积木块。源码直接编进来跑。
 - [VxMath](https://github.com/doyaGu/VxMath)（Apache-2.0）：数学库，直接编进来用。默认构建也要它，只用头文件：排序调的是它的 `XSort`。
-- [libx87](https://github.com/doyaGu/libx87)（MIT）：x87 的加减乘除、开方、取整和存取，子模块 `third_party/libx87`，直接编进来。
+- [libx87](https://github.com/doyaGu/libx87)（MIT）：x87 的加减乘除、开方、取整、存取和超越函数，子模块 `third_party/libx87`，直接编进来。
 - [CKParameterOperations](https://github.com/doyaGu/CKParameterOperations)（Apache-2.0）：标准参数运算，直接编进来用。
 - [CKRenderEngine](https://github.com/doyaGu/CKRenderEngine)（Apache-2.0）：实体变换和包围盒的规则来自它。
 - [SdlInputManager](https://github.com/doyaGu/SdlInputManager)（没有许可证文件，代码不编进来）：输入管理器，按键参数类型的登记以它为准。
@@ -91,7 +91,7 @@ reCK2 建立在 [doyaGu](https://github.com/doyaGu) 对 Virtools 和 Ballance �
 
 除 `sdk/ck` 里的声明和各处的补丁外，以上都按固定提交，或是子模块，或在构建时拉取，或只用来对照，不拷进仓库；其中几个取自 [Swung0x48](https://github.com/Swung0x48) 的 fork。
 
-也感谢 [Bochs](https://github.com/bochs-emu/Bochs) 和 John R. Hauser 的 Berkeley SoftFloat：x87 超越函数来自它们。
+也感谢 [Bochs](https://github.com/bochs-emu/Bochs) 和 John R. Hauser 的 Berkeley SoftFloat：libx87 的超越函数照 Bochs 的计算步骤和系数写成，我们也拿它们对照过。
 
 ## 相关项目和许可
 
@@ -107,4 +107,3 @@ reCK2 建立在 [doyaGu](https://github.com/doyaGu) 对 Virtools 和 Ballance �
 - `sdk/patches` 和 `hosts/ck2` 里的补丁含有 CK2、CKBuildingBlocks 和 CKRenderEngine 的源码片段（Apache-2.0），其中一些和 `hosts/tas-studio`、`hosts/own` 里的还含有 BallanceMMO 和 BallanceTASStudio 的，仍按它们各自的许可。
 - `third_party/libx87` 是子模块，指向 doyaGu 的 [libx87](https://github.com/doyaGu/libx87)（`c` 分支），按 MIT 许可，见那里的 `LICENSE`。
 - 核心库（`src/program/sort.cpp`）编进了 [VxMath](https://github.com/doyaGu/VxMath) 的排序，来自构建时拉取的头文件 `XSort.h`，按 Apache-2.0 许可；仓库里没有它的源码。
-- `third_party/bochs-fpu/bochs/` 是 [Bochs](https://github.com/bochs-emu/Bochs) 的 x87 超越函数文件，逐字节不改，每个文件按它自己的条款：SoftFloat Release 2b 条款、Berkeley SoftFloat 3e 的 BSD-3、LGPL 2 或更新版本；编出的共享库 `reck2_bochs_fpu` 整体按 LGPL 2.1 或更新版本。见那里的 [`README.md`](third_party/bochs-fpu/README.md) 和 `UPSTREAM`。

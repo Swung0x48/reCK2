@@ -6,12 +6,9 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# The third-party code is in third_party, unchanged: libx87, the x87 arithmetic
-# (MIT), a submodule, and bochs-fpu, the x87 transcendental
-# instructions, Bochs files under their own licences built as their own shared
-# library (its README.md). Every target of reCK2's own code builds with warnings
-# as errors; those files keep their own flags. Pass --compile-no-warning-as-error
-# to cmake to turn this off locally.
+# Every target of reCK2's own code builds with warnings as errors; libx87, the
+# x87 arithmetic (MIT), a submodule in third_party, keeps its own flags. Pass
+# --compile-no-warning-as-error to cmake to turn this off locally.
 set(CMAKE_COMPILE_WARNING_AS_ERROR ON)
 
 # Strict warnings, linked into every target of the project.
@@ -128,8 +125,6 @@ if(RECK2_CK)
     add_subdirectory(src/ck)
     add_subdirectory(sdk)
 endif()
-
-add_subdirectory(third_party/bochs-fpu)
 
 enable_testing()
 add_subdirectory(tests)
