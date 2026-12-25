@@ -112,10 +112,11 @@ void BehaviorManager::manage_objects_activity() {
     if (changed) {
         // obj2->GetPriority() - obj1->GetPriority() as CK's int subtraction
         // computes it (wrapping, without the overflow being undefined here).
-        program::ck_qsort(objects_, [this](std::uint32_t a, std::uint32_t b) {
-            return static_cast<std::int32_t>(static_cast<std::uint32_t>(priority(b)) -
-                                             static_cast<std::uint32_t>(priority(a)));
-        });
+        program::ck_qsort(objects_, [this](std::uint32_t id) { return priority(id); },
+                          [](std::int32_t a, std::int32_t b) {
+                              return static_cast<std::int32_t>(static_cast<std::uint32_t>(b) -
+                                                               static_cast<std::uint32_t>(a));
+                          });
     }
 }
 

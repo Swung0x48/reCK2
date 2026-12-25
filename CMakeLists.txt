@@ -27,6 +27,30 @@ endif()
 # SYSTEM: reCK2's warnings do not reach its headers.
 add_subdirectory(third_party/libx87 SYSTEM)
 
+include(FetchContent)
+
+# Sets `var` to the input's root: the given checkout, or a fetch of `commit`.
+function(reck2_ck_input var name repository commit)
+    if(${var})
+        return()
+    endif()
+    FetchContent_Declare(${name}
+        GIT_REPOSITORY ${repository}
+        GIT_TAG ${commit}
+        GIT_SUBMODULES ""
+        # A folder without a CMakeLists.txt: populate only, add nothing.
+        SOURCE_SUBDIR reck2-populate-only)
+    FetchContent_MakeAvailable(${name})
+    set(${var} ${${name}_SOURCE_DIR} PARENT_SCOPE)
+endfunction()
+
+# VxMath, for the sort its XArray uses (src/program/sort.cpp): the one outside
+# input of the core library, one header and those it includes. The CK layer
+# compiles more of the same checkout (src/ck/CMakeLists.txt).
+set(RECK2_VXMATH_DIR "" CACHE PATH "Checkout of Swung0x48/VxMath; empty = fetch the pinned commit")
+reck2_ck_input(RECK2_VXMATH_DIR reck2_vxmath
+    https://github.com/Swung0x48/VxMath.git 300c23a52be6ad32e5703b4121947a046f56f933)
+
 add_library(reck2
     src/codec/binary.cpp
     src/codec/text.cpp
@@ -51,6 +75,7 @@ add_library(reck2
     src/program/classes.cpp
     src/program/edit.cpp
     src/program/program.cpp
+    src/program/sort.cpp
     src/sse/ops.cpp
     src/state/edits.cpp
     src/state/mirror.cpp
@@ -64,6 +89,7 @@ add_library(reck2
 )
 include(src/lean/printer_revision.cmake)
 target_include_directories(reck2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(reck2 SYSTEM PRIVATE ${RECK2_VXMATH_DIR}/include)
 target_link_libraries(reck2 PUBLIC libx87::x87 PRIVATE ${CMAKE_DL_LIBS})
 
 # Which sort stands where CK sorts with its unstable quicksort (sort.hpp, the
@@ -84,8 +110,8 @@ add_library(reck2_reference STATIC src/reference/graph_interpreter.cpp)
 target_link_libraries(reck2_reference PUBLIC reck2 PRIVATE reck2_warnings)
 
 # The CK layer (docs/impl/n1-handles.md H3): built only when asked for,
-# because it needs outside inputs (src/ck/CMakeLists.txt). With the option off
-# nothing is fetched and nothing outside the repository is used.
+# because it needs more outside inputs (src/ck/CMakeLists.txt). With the option
+# off VxMath is the only one.
 option(RECK2_CK "Build the CK layer and the building blocks it runs (needs outside inputs)" OFF)
 if(RECK2_CK)
     add_subdirectory(src/ck)

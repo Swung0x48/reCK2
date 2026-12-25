@@ -119,7 +119,7 @@ flowchart LR
 ### H3 构建形状和第一个声明（要头文件和积木块源码作构建输入）
 
 - 一个默认关闭的 CMake 选项。打开时，四份外部输入（CK2 的头文件、VxMath、积木块源码、运算库）各有一个路径变量；没给路径就按固定提交拉取。头文件按外部头文件对待（不对它们报警告）。这一轮的真实数据只在 MSVC 64 位上对（轨迹是这样的构建导出的）。
-- 四份外部输入的固定提交（都是公开仓库，Apache-2.0）：`Swung0x48/CK2` `18ad76109020b81f8c25a3b8780474fff86ed96b`（2026-12-24 起，CK2 是 `3a58ad490cd05fd563e7940590264aaf3b9313f7`，积木块是 `9592598a3e53e559ed290f3bc3d7f52f6b4ba4be`，VxMath 是 `5cfd380c36359c1f088bcb892348984523b8066c`）；`Swung0x48/CKBuildingBlocks` `a9eb5d161707eafbc3d2403d1161512ab6b16107`；`Swung0x48/VxMath` `3c0fff40b38fe45f726d88d114940476efc3a101`；`doyaGu/CKParameterOperations` `85767adbdf70c327fcb9da9d179285a390bd6756`。
+- 四份外部输入的固定提交（都是公开仓库，Apache-2.0）：`Swung0x48/CK2` `18ad76109020b81f8c25a3b8780474fff86ed96b`（2026-12-24 起，CK2 是 `3a58ad490cd05fd563e7940590264aaf3b9313f7`，积木块是 `9592598a3e53e559ed290f3bc3d7f52f6b4ba4be`，VxMath 是 `300c23a52be6ad32e5703b4121947a046f56f933`）；`Swung0x48/CKBuildingBlocks` `a9eb5d161707eafbc3d2403d1161512ab6b16107`；`Swung0x48/VxMath` `3c0fff40b38fe45f726d88d114940476efc3a101`；`doyaGu/CKParameterOperations` `85767adbdf70c327fcb9da9d179285a390bd6756`。
 - VxMath 不用它自己的构建脚本（那个脚本要 SDL3）：只把链接真正要的源文件直接编进来，名单从 `XString.cpp` 和 `VxQuaternion.cpp` 开始，后面的步骤缺哪个加哪个。VxMath 的 SIMD 分发表不初始化：轨迹那次构建也没有初始化，走的是标量的那一套。
 - `CKContext` 没有虚函数：reCK2 自己的上下文类从它派生，两边用 `static_cast` 转。布局用静态断言钉住，断言只在 MSVC 64 位下生效（数字是在那里导出的，别的平台的布局没有查过：`m_ID` 在 8、`m_Name` 在 16、`m_ObjectFlags` 在 24、`m_Context` 在 32；`CKObject` 40 字节，`CKBehaviorIO`、`CKBehaviorLink`、`CKParameterIn` 各 64，`CKParameter` 72，`CKParameterOperation` 96，`CKBehavior` 192）。
 - 新目录 `src/ck/`。先做对象的构造：`CKObject` / `CKBeObject` / `CKBehavior` 的构造、析构和全部虚函数（没用到的指向 `FatalStubs`），这样成员函数才有对象可用。`m_ID`、`m_Context`、`m_Name` 是真的。
@@ -134,7 +134,7 @@ flowchart LR
   - 核心的 CI 任务没有变化；一个新的 Windows CI 任务按固定提交拉取外部输入，编把手层和 Binary Switch，跑它的测试；再加一个 Linux 任务（GCC 和 Clang）做同样的事。调查里 14 个候选块和运算库在 GCC 13、Clang 18 上对着固定提交的头文件不改就编得过；和真实数据的对照仍然只在 MSVC 64 位上做。
 
 - 结果（H3 实现时）：
-  - 构建：选项 `RECK2_CK`（默认关；关着时配置和构建与以前相同，原来的四个 CI 任务不变）。四个路径变量 `RECK2_CK2_DIR`、`RECK2_VXMATH_DIR`、`RECK2_BUILDINGBLOCKS_DIR`、`RECK2_PARAMOPS_DIR`，没给的用 `FetchContent` 按固定提交拉取，只取文件、不跑它们自己的 CMake（`SOURCE_SUBDIR` 指向一个没有 `CMakeLists.txt` 的目录，不初始化子模块）。运算库这一步还没有源文件进构建，只是和另外三份一起给出、一起拉取。全在 `src/ck/CMakeLists.txt`。
+  - 构建：选项 `RECK2_CK`（默认关；关着时配置和构建与以前相同，原来的四个 CI 任务不变）。四个路径变量 `RECK2_CK2_DIR`、`RECK2_VXMATH_DIR`、`RECK2_BUILDINGBLOCKS_DIR`、`RECK2_PARAMOPS_DIR`，没给的用 `FetchContent` 按固定提交拉取，只取文件、不跑它们自己的 CMake（`SOURCE_SUBDIR` 指向一个没有 `CMakeLists.txt` 的目录，不初始化子模块）。运算库这一步还没有源文件进构建，只是和另外三份一起给出、一起拉取。全在 `src/ck/CMakeLists.txt`；2026-12-25 起 VxMath 的那一份移到顶层 `CMakeLists.txt`，默认构建也取它，核心库的排序要用。
   - 外面的源码（`BinarySwitch.cpp`、VxMath 的 `XString.cpp` 和 `VxQuaternion.cpp`）是一个对象库，编进 `reck2_ck` 这个静态库：在 MSVC 的 RelWithDebInfo 下用的正是 CMake 的默认选项（`/DWIN32 /D_WINDOWS /EHsc /Zi /O2 /Ob1 /DNDEBUG -MD`，C++20；新版 CMake 不再写 `/GR`，它是 MSVC 的默认），加 `CK_LIB`、`VX_LIB`、`WIN32`，关掉警告，头文件按 `SYSTEM` 包含。
   - `__cplusplus` 的检查：`src/ck/same_cplusplus.h` 在 MSVC 上强制包含进每个包含 Ballanced 头文件的编译单元（外面的源码也在内，靠的是 `reck2_ck_headers` 这个接口目标），`__cplusplus` 不是 `199711L` 就 `#error`。反证：把 `BinarySwitch.cpp` 带 `/Zc:__cplusplus` 编，在这一行失败。reCK2 自己的、包含这些头文件的单元用 `reck2_ck_warnings`（`/W4`，GCC / Clang 和核心同一组），不带 `/Zc:__cplusplus`；`/permissive-` 已由 `/std:c++20` 带上，不另写；`/utf-8` 不给（它改的是源文件字符集，外面的源码也没有给），所以同一个头文件里的内联函数在各个单元里是同一套定义、同样的编法。
   - `CKContext` 的构造函数会构造八个 `VxTimeProfiler`，它们的内联构造函数调 `Reset`；VxMath 的两份实现读墙上时钟（一份要 SDL3）。reCK2 在 `src/ck/vx_time.cpp` 里自己定义 `Reset`，把起点置零，不读时钟。

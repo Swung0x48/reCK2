@@ -1,10 +1,11 @@
-doyaGu's libx87 with four changes of ours that are not in his repository yet, imported into third_party/libx87, byte for
-byte.
+doyaGu's libx87, imported into third_party/libx87, byte for byte.
 
-Repository: https://github.com/Swung0x48/libx87, a fork of https://github.com/doyaGu/libx87
-Commit:     47cf8dc62e09d6463f9f570bfbbf67ba2f35a3b9 (branch bmmo, 2026-12-24)
-            = branch c of doyaGu's repository and four pull requests to it, open on 2026-12-24
-Used by:    reCK2's library and the players' physics and VxMath (BMMO_COMMIT in sdk/engine.py names the same commit)
+Repository: https://github.com/doyaGu/libx87
+Commit:     2092cb081a7ad916cb5834778e9a127a8d05d617 (branch c, 2026-12-25)
+Tree:       6f5b7b4992e204ff31739bdaa8be0bef6a5505be
+Same tree:  47cf8dc62e09d6463f9f570bfbbf67ba2f35a3b9 of https://github.com/Swung0x48/libx87, a fork, which the players'
+            physics and VxMath name (sdk/engine.py compares the trees)
+Used by:    reCK2's library and the players' physics and VxMath
 Licence:    MIT (LICENSE)
 Left out:   .github, .gitignore, tests
 
