@@ -6,7 +6,7 @@
 python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --out OUT --target BallanceMMOSimTool
 ```
 
-现在：能玩。每个根脚本从第一帧起就跑在 reCK2 自己的类上，由 `blocks::GraphRunner`（[`blocks/runner.hpp`](../../include/reck2/blocks/runner.hpp)）执行，图走图体，积木块走自己的函数或核函数；播放器在载入 `base.cmo` 之前装上它，和 context 一样长寿。37 份参考在 Windows 和 Linux 上五档都和今天的播放器相同（下面“门槛”）。快照在批处理里能存、能退（下面“快照”）。印出来的代码从程序旁边的 `reck2-modules` 装载，`--modules DIR` 再加一个目录，`--print-modules DIR` 印出源码；关卡的凸包从程序旁边的 `reck2-hulls` 读（下面“现成的凸包”）；门槛里六个脚本由它执行（[`native-code.md`](../spec/native-code.md) 第 4–6 节，下面“由印出的代码执行的几行”）。没有的：和界面连着时的快照、单步。链接缺名字时，名字和谁要用它写在 `OUT/missing.tsv`。
+现在：能玩。每个根脚本从第一帧起就跑在 reCK2 自己的类上，由 `blocks::GraphRunner`（[`blocks/runner.hpp`](../../include/reck2/blocks/runner.hpp)）执行，图走图体，积木块走自己的函数或核函数；播放器在载入 `base.cmo` 之前装上它，和 context 一样长寿。37 份参考在 Windows 和 Linux 上五档都和今天的播放器相同（下面“门槛”）。快照在批处理里能存、能退（下面“快照”）。印出来的代码从程序旁边的 `reck2-modules` 装载，`--modules DIR` 再加一个目录，`--print-modules DIR` 印出源码；关卡的凸包从程序旁边的 `reck2-hulls` 读（下面“现成的凸包”）；门槛里除三个以外的全部脚本由它执行（[`native-code.md`](../spec/native-code.md) 第 4–6 节，下面“由印出的代码执行的几行”）。没有的：和界面连着时的快照、单步。链接缺名字时，名字和谁要用它写在 `OUT/missing.tsv`。
 
 跑完时日志里有一行 `scripts:`，说图执行了几次，其中几次整个在图体里，剩下的为什么不是。
 
@@ -115,11 +115,11 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --out OUT --target Ba
 | 放 | TAS 的每一帧 | `run_seconds` 里的其余 |
 
 - **为什么要从中间挑出来：** 游戏的脚本在 TAS 的头几帧里才读关卡的文件、造物理体，这些时间在 `run_seconds` 里。挑出来的办法是在做这两件事的地方看钟（`CKScriptPartTimer`，`sdk/patches/0101`、`0123`），加到宿主的一个 `CKPartTimes` 里；一关几百次，不是每帧。
-- **两边不完全一样的地方：** 我们读文件时就把对象造好，拆不开，都算载入；ballance-tas 载入时只解析，造对象在后两段里 **[推，读它的源码]**。载入关卡的脚本自己走的图，两边都算在放里。
-- **三个都不含：** 程序启动、读 TAS 文件、写输出、退出，两边都是。它们不小：笔记本上（2026-12-25 的一场，十二轮，带六个模块，凸包现算），整个进程比三个时钟的和长 115–152 毫秒，ballance-tas 长 22–34；我们的花在哪没有拆开。
+- **两边不完全一样的地方：** 我们读文件时就把对象造好，拆不开，都算载入；ballance-tas 载入时只解析，造对象在后两段里 **[推，读它的源码]**。载入关卡的脚本自己走的图，两边都算在放里。我们从放里拿走脚本要的文件和凸包，ballance-tas 从它的放里什么也不拿走，所以逐段比，我们的放偏好看，载入偏难看。
+- **三个都不含：** 程序启动、读 TAS 文件、写输出、退出，两边都是。它们不小：笔记本上（2026-12-25 的一场，十二轮，带六个模块，凸包现算），整个进程比三个时钟的和长 115–152 毫秒，ballance-tas 长 22–34；我们的花在哪没有拆开。所以谁快只看整个进程；三个时钟只说时间花在哪一段。
 - **真的在第一帧以前载入完：** 没有做。读文件的是脚本，TAS 的头几帧就在它读的时候，帧数不能变。要提前，得在第一帧以前把文件读好、解析好放着，脚本来要时只造对象，这要把 `CKFile` 的读和造分开。
 
-[`compare_scripts.py`](../../hosts/tools/compare_scripts.py) 把三个时钟和它们的和印在 ballance-tas 的旁边；加 `--clocks` 就只印这几行。
+[`compare_scripts.py`](../../hosts/tools/compare_scripts.py) 把三个时钟、它们的和、整个进程印在 ballance-tas 的旁边；加 `--clocks` 就只印这几行。整个进程的时间取自计时队列写在运行目录旁边的 `log.txt`，精确到 10 毫秒；没有这个文件就是 nan。刚拷过去的模块，头几次装载要多花约两秒（开发机上测得），所以每场计时先在每一档空跑一次。
 
 ## 现成的凸包
 
@@ -156,14 +156,14 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --out OUT --target Ba
 
 ### 由印出的代码执行的几行
 
-上面几行都不带模块，也不会带：没有模块的播放器跑的就是它们。下面几行另外跑，都带核函数，**每个脚本都由印出的代码执行**。每次运行：没有一个脚本报“没有印出的代码”，也没有一个跑过却一次都不由印出的代码执行；有就是错，并点名。例外写在一处，门槛工具的 `UNPRINTED`，每个带原因。今天是三个：Ball_Explosion_Wood、_Paper、_Stone。TAS 开始以前，播放器照 TAS 工具的做法拿掉它们的 `Set Position`，图里两条线从此接到一个不属于任何图的块上，这样的图不印；不做这一步（`--tas-no-legacy`），三个都印得出（实测，HS12）。引擎报了 `reCK2: WRONG`（[`native-code.md`](../spec/native-code.md) §6）也是错。
+上面几行都不带模块，也不会带：没有模块的播放器跑的就是它们。下面几行另外跑，都带核函数，**每个脚本都由印出的代码执行**。每次运行：没有一个脚本报“没有印出的代码”，也没有一个跑过却一次都不由印出的代码执行，也没有一次执行的脚本没人给它找过模块；有就是错，并点名。例外写在一处，门槛工具的 `UNPRINTED`，每个带原因。今天是三个：Ball_Explosion_Wood、_Paper、_Stone。TAS 开始以前，播放器照 TAS 工具的做法拿掉它们的 `Set Position`，图里两条线从此接到一个不属于任何图的块上，这样的图不印；不做这一步（`--tas-no-legacy`），三个都印得出（实测，HS12）。引擎报了 `reCK2: WRONG`（[`native-code.md`](../spec/native-code.md) §6）也是错。
 
 这几行用的播放器是一份拷贝，旁边放着 `reck2-modules` 和 `reck2-hulls`，两样都不给选项自己找到，和发出去的一样；每次运行都要读到现成的凸包。不带模块的行旁边什么也没有，凸包照旧现算，`portable` 在里面。
 
 | 一项 | 比什么 | 范围 |
 |---|---|---|
 | `modules` | 播放器印，`reck2_aot --compile` 编译，全部编成；除了例外没有一个脚本印不出；顺便存下凸包 | 五档，`age` 每一关一份；普通的和计数的，一共 901 个；不带核函数的在 SR01 上只印一次（78 个），不编译 |
-| `printed` | 输出和参考逐字节相同，`none` 按结果 | `age` 37 份，其余四档 SR01、HS01、HS12 |
+| `printed` | 输出和参考逐字节相同，`none` 按结果；整行合起来，不由印出的代码执行的至多千分之一 | `age` 37 份，其余四档 SR01、HS01、HS12 |
 | `leave` | 同上，`--leave-every 97` 用普通的模块，`7` 用计数的：只有计数的模块在就地代码那里也离开；整行合起来，至少千分之一的执行离开过 | 三份，`age` |
 | `edit` | 同上，`--edit-every 7`；真的编辑过；整行合起来，至少一半的执行在那个脚本第一次编辑以后 | 三份，`age` |
 | `runs+m`、`objects+m` | 和 `runs`、`objects` 相同，用计数的模块 | 18 次，6 份转储 |
