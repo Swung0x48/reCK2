@@ -29,7 +29,7 @@
 
 有这几条例外和补充：
 
-- 脚本一侧的十一个类是 reCK2 自己的：声明在 `sdk/ck`，函数体在 `src/classes`（库 `reck2_classes`）。公开成员和另一份实现逐字相同；另外多四个成员：`CKParameterOut::SetValueOnly`（写值，不告诉去向）、`CKBehavior::SetSubBehaviorOrder`（子行为的执行顺序，必须是现有子行为的一个排列）、`CKParameter::ForgetType`（一个类型没了）、`CKBehaviorManager::ArrayReshaped`（数组的行列动了；还没有函数体）。`src/classes` 只经 CK 的公开接口用世界的类，不用 `src/ck` 的任何东西。
+- 脚本一侧的十一个类是 reCK2 自己的：声明在 `sdk/ck`，函数体在 `src/classes`（库 `reck2_classes`）。公开成员和另一份实现逐字相同；另外多五个成员：`CKParameterOut::SetValueOnly`（写值，不告诉去向）、`CKBehavior::SetSubBehaviorOrder`（子行为的执行顺序，必须是现有子行为的一个排列）、`CKParameter::ForgetType`（一个类型没了）、`CKBehaviorManager::ArrayReshaped`（数组的行列动了；还没有函数体）、`CKBehaviorManager::TakeScripts`（脚本库的插件交出它的表；虚函数，排在最后，因为插件还不认识引擎的任何函数）。`src/classes` 只经 CK 的公开接口用世界的类，不用 `src/ck` 的任何东西。
 - 类的对象自己不存程序，也不存状态：结构问程序模块（`node_`），会变的标志和值直接指着松散记录里的那个字（`state_`、`bits_`、`value_`）。改结构的成员是模块的一个编辑操作，编辑之后经 `Engine::level` 让搬了家的对象重新指好。类的内部联系集中在 `src/classes/access.hpp`。
 - 模块记下改过的根（`Module::take_edited`）；只写状态或值不算改程序。
 - 积木块每次调用都要走的成员写 `inline`：带调试信息的发布构建（`/Ob1`）只内联写明的函数，模板也不例外。

@@ -84,27 +84,27 @@ struct Library {
     const lean::Head* head;
     std::vector<std::string> scripts;  // as library_cpp takes them
     std::vector<const Unit*> units;    // each once
-    bool linked = false;
+    bool written = false, linked = false;
+
+    fs::path beside(std::string_view ending) const { return fs::path(source).replace_extension(ending); }
 };
 
-bool link(const Making& making, const Library& library) {
-    const auto beside = [&](std::string_view ending) { return fs::path(library.source).replace_extension(ending); };
-    std::string objects = quoted(library.source) + '\n';
+// Its source, and the list of files to link.
+bool write_source(const Library& library) {
+    std::string files = quoted(library.source) + '\n';
     for (const Unit* const unit : library.units)
-        objects += quoted(unit->object) + '\n';
-    if (!write(library.source, library_cpp(*library.head, library.scripts)) || !write(beside(".rsp"), objects))
-        return false;
-    std::string command = compiler(making, library.head->options) + '@' + quoted(beside(".rsp"));
+        files += quoted(unit->object) + '\n';
+    return write(library.source, library_cpp(*library.head, library.scripts)) && write(library.beside(".rsp"), files);
+}
+
+bool link(const Making& making, const Library& library) {
+    std::string command = compiler(making, library.head->options) + '@' + quoted(library.beside(".rsp"));
 #if defined(_WIN32)
-    command += std::format(" /Fe{} /Fo{} /link /NOIMPLIB /NOEXP", quoted(library.file), quoted(beside(Object)));
+    command += std::format(" /Fe{} /Fo{} /link /NOIMPLIB /NOEXP", quoted(library.file), quoted(library.beside(Object)));
 #else
     command += " -o " + quoted(library.file);
 #endif
-    const bool done = run(command);
-    std::error_code error;
-    for (const fs::path& file : {library.source, beside(".rsp"), beside(Object)})
-        fs::remove(file, error);
-    return done;
+    return run(command);
 }
 
 // `work(item)` for each, `jobs` of them at a time.
@@ -207,13 +207,19 @@ int make_libraries(CKContext& context, const Making& making) {
         const std::chrono::duration<double> time = std::chrono::steady_clock::now() - start;
         say(unit->source.stem().string(), unit->compiled ? "" : "the compiler refused it", std::format("{:.1f} s", time.count()));
     });
-    side_by_side(making.jobs, libraries, [&](Library& library) {
-        std::error_code error;
+    // On Windows a compiler inherits what is open here when it starts, and another then cannot read that file. So nothing
+    // is written, and no library loaded, while some are at work.
+    std::error_code error;
+    for (Library& library : libraries) {
         fs::remove(library.file.string() + ".manifest", error);  // of the library that was there
-        library.linked = std::ranges::all_of(library.units, &Unit::compiled) && link(making, library);
+        library.written = write_source(library);
+    }
+    side_by_side(making.jobs, libraries, [&](Library& library) {
+        library.linked = library.written && std::ranges::all_of(library.units, &Unit::compiled) && link(making, library);
     });
-    // After the last compiler: on Windows one started meanwhile would inherit what is open here.
     for (const Library& library : libraries) {
+        for (const fs::path& file : {library.source, library.beside(".rsp"), library.beside(Object)})
+            fs::remove(file, error);
         std::string wrong = "one of its scripts is not, or it does not link";
         if (library.linked) {
             const lean::native::Library* const loaded = load(context, library.file);
@@ -223,7 +229,6 @@ int make_libraries(CKContext& context, const Making& making) {
         }
         say(library.file.filename().string(), wrong, std::format("{} scripts, {} different", library.scripts.size(), library.units.size()));
     }
-    std::error_code error;
     for (const Unit* const unit : to_compile)
         fs::remove(unit->object, error);
     return failed;

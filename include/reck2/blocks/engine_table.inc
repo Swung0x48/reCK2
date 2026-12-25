@@ -1,6 +1,6 @@
 // The functions of the engine that block sources in printed code reach (engine_table.hpp), a line each. Not here: what
 // the site view answers, virtual functions, which an object brings with it, inline members, and the C library, which the
-// engine and its modules share. A module that needs another one does not link, and the linker names it.
+// engine and the libraries share. A script that needs another one does not link, and the linker names it.
 //
 //   RECK2_METHOD(result, class, name, (parameters), (arguments))
 //   RECK2_FUNCTION(result, slot, name, (parameters), (arguments))   also of a static member

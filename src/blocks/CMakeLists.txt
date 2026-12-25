@@ -345,10 +345,16 @@ function(reck2_module_kit root operations)
     string(SHA256 hash "${hashes}")
     string(SUBSTRING ${hash} 0 12 hash)
     string(TOLOWER ${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR} machine)
-    list(JOIN as_module " " fixed)
+    # What it is compiled with, as far as it decides results or whether both fit together: not warnings, not paths, not
+    # how fast the code is.
+    set(told_definitions $<FILTER:${definitions},EXCLUDE,_NO_WARNINGS$>)
+    set(told_options $<FILTER:$<FILTER:${options},EXCLUDE,[/\\\\].*[/\\\\]>,EXCLUDE,^[-/][wW]>)
+    if(MSVC)
+        list(PREPEND told_options /MD$<$<CONFIG:Debug>:d>)
+    endif()
     file(GENERATE OUTPUT ${kit}/engine_$<CONFIG>.inc CONTENT
 "constexpr const char* EngineName = \"${hash}-${machine}-${object_format}\";
-constexpr const char* ModuleOptions = R\"reck2(${fixed} $<JOIN:${definitions}, > $<JOIN:$<FILTER:${options},EXCLUDE,[/\\\\].*[/\\\\]>, >)reck2\";
+constexpr const char* ModuleOptions = R\"reck2($<JOIN:${told_options}, > $<JOIN:${told_definitions}, >)reck2\";
 ")
     add_library(reck2_engine_table STATIC ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/engine_table.cpp
         ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/shelf.cpp)

@@ -1,8 +1,8 @@
 #pragma once
 
 // What a printed script includes first (docs/spec/native-code.md section 4): the engine's functions, each defined here as
-// a call through the table the engine handed over. Block sources and headers stay as
-// they are; what they call is this binary's own definition of the function they were written against.
+// a call through the table the engine handed over. Block sources and headers stay as they are; what they call is this
+// library's own definition of the function they were written against.
 
 #if defined(RECK2_MODULES_DIFFER)
 #error "The libraries of the blocks a site can be made of are not compiled alike (reck2_module_kit)."
