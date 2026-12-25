@@ -46,7 +46,7 @@ ctest --test-dir build --output-on-failure
 
 构建选项 `RECK2_SORT`：CK 用不稳定排序的地方用哪个排序，`original`（默认，和原版一样）或 `stable`。只有 `original` 的构建能和 Ballanced 对照（`reck2-oracle-replay` 在别的取值下拒绝运行）。
 
-构建选项 `RECK2_CK`（默认关）：CK API 那一层（`src/ck/`）和用源码编进来的积木块（[`docs/impl/n1-handles.md`](docs/impl/n1-handles.md)）。它要五份外部输入：Ballanced 的 CK2（头文件）、VxMath、积木块源码、标准运算库、Ballanced 的输入管理器，各用 `RECK2_CK2_DIR`、`RECK2_VXMATH_DIR`、`RECK2_BUILDINGBLOCKS_DIR`、`RECK2_PARAMOPS_DIR`、`RECK2_INPUTMANAGER_DIR` 给一个本地检出的根目录；没给的在配置时按固定提交从 GitHub 拉取（`src/ck/CMakeLists.txt`）。和真实数据的对照只在 MSVC 64 位的 RelWithDebInfo 构建上做。
+构建选项 `RECK2_CK`（默认关）：CK API 那一层（`src/ck/`）和用源码编进来的积木块（[`docs/impl/n1-handles.md`](docs/impl/n1-handles.md)）。它要五份外部输入：Ballanced 的 CK2（头文件）、VxMath、积木块源码、标准运算库、Ballanced 的输入管理器，各用 `RECK2_CK2_DIR`、`RECK2_VXMATH_DIR`、`RECK2_BUILDINGBLOCKS_DIR`、`RECK2_PARAMOPS_DIR`、`RECK2_INPUTMANAGER_DIR` 给一个本地检出的根目录；没给的在配置时按固定提交从 GitHub 拉取（VxMath 的提交在顶层 `CMakeLists.txt`，默认构建也拉它，没有网络时要给 `RECK2_VXMATH_DIR`；其余四份在 `src/ck/CMakeLists.txt`）。和真实数据的对照只在 MSVC 64 位的 RelWithDebInfo 构建上做。
 
 ## 文档
 
@@ -82,8 +82,8 @@ reCK2 建立在 [doyaGu](https://github.com/doyaGu) 对 Virtools 和 Ballance �
 - [Ballanced](https://github.com/doyaGu/Ballanced)（MIT）：能跑起来的 Ballance，轨迹都从它的引擎里录。
 - [CK2](https://github.com/doyaGu/CK2)（Apache-2.0）：行为引擎的源码级重建。CK 的规则以它为准；世界的类用它的头文件，脚本一侧十一个类的声明（`sdk/ck`）照它的公开部分写成，这些类的存取、拷贝和删除（`src/classes`）照它的源码改写。
 - [CKBuildingBlocks](https://github.com/doyaGu/CKBuildingBlocks)（Apache-2.0）：积木块。源码直接编进来跑。
-- [VxMath](https://github.com/doyaGu/VxMath)（Apache-2.0）：数学库，直接编进来用。
-- [libx87](https://github.com/doyaGu/libx87)（MIT）：x87 的加减乘除、开方、取整和存取，源码放在 `third_party/libx87`，直接编进来。用的是 [Swung0x48 的 fork](https://github.com/Swung0x48/libx87) 的 `bmmo` 分支：他的 `c` 分支，加上四个还没合并的 PR。
+- [VxMath](https://github.com/doyaGu/VxMath)（Apache-2.0）：数学库，直接编进来用。默认构建也要它，只用头文件：排序调的是它的 `XSort`。
+- [libx87](https://github.com/doyaGu/libx87)（MIT）：x87 的加减乘除、开方、取整和存取，源码放在 `third_party/libx87`，直接编进来。
 - [CKParameterOperations](https://github.com/doyaGu/CKParameterOperations)（Apache-2.0）：标准参数运算，直接编进来用。
 - [CKRenderEngine](https://github.com/doyaGu/CKRenderEngine)（Apache-2.0）：实体变换和包围盒的规则来自它。
 - [SdlInputManager](https://github.com/doyaGu/SdlInputManager)（没有许可证文件，代码不编进来）：输入管理器，按键参数类型的登记以它为准。
@@ -105,5 +105,6 @@ reCK2 建立在 [doyaGu](https://github.com/doyaGu) 对 Virtools 和 Ballance �
 - `experiments/patches` 里的补丁含有 Ballanced 及其 CK2、BuildingBlocks 等项目的源码片段，仍按它们各自的许可。
 - `sdk/ck` 里的头文件照 [CK2](https://github.com/doyaGu/CK2) 的公开声明写成、私有部分换成了 reCK2 自己的，按 Apache-2.0 许可；每个文件开头写明出处和改动，许可全文见那里的 [`LICENSE`](sdk/ck/LICENSE)。
 - `sdk/patches` 和 `hosts/ck2` 里的补丁含有 CK2、CKBuildingBlocks 和 CKRenderEngine 的源码片段（Apache-2.0），其中一些和 `hosts/tas-studio`、`hosts/own` 里的还含有 BallanceMMO 和 BallanceTASStudio 的，仍按它们各自的许可。
-- `third_party/libx87/` 是 doyaGu 的 [libx87](https://github.com/doyaGu/libx87) 加上四个提给他、还没合并的 PR，取自 [Swung0x48 的 fork](https://github.com/Swung0x48/libx87)，和那个提交逐字节相同，按 MIT 许可，见那里的 [`LICENSE`](third_party/libx87/LICENSE) 和 `UPSTREAM`。
+- `third_party/libx87/` 是 doyaGu 的 [libx87](https://github.com/doyaGu/libx87)，和他 `c` 分支的提交逐字节相同，按 MIT 许可，见那里的 [`LICENSE`](third_party/libx87/LICENSE) 和 `UPSTREAM`。
+- 核心库（`src/program/sort.cpp`）编进了 [VxMath](https://github.com/doyaGu/VxMath) 的排序，来自构建时拉取的头文件 `XSort.h`，按 Apache-2.0 许可；仓库里没有它的源码。
 - `third_party/bochs-fpu/bochs/` 是 [Bochs](https://github.com/bochs-emu/Bochs) 的 x87 超越函数文件，逐字节不改，每个文件按它自己的条款：SoftFloat Release 2b 条款、Berkeley SoftFloat 3e 的 BSD-3、LGPL 2 或更新版本；编出的共享库 `reck2_bochs_fpu` 整体按 LGPL 2.1 或更新版本。见那里的 [`README.md`](third_party/bochs-fpu/README.md) 和 `UPSTREAM`。

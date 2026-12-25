@@ -542,7 +542,7 @@ flowchart LR
 - 激活轮每次重读脚本数，执行轮先存一份（原版实测：执行轮也每次重读，Ballanced 错）；
 - `Activate` 在标志全为 0 时也会重置（原版实测：一样）；
 - 哈希表遍历顺序（管理器先后、广播顺序、对象追加顺序）；
-- ~~2002 年 CRT 的 qsort 是否和现在的一致~~：零售 `CK2.dll` 用系统 `MSVCRT.dll` 的 `qsort`，在 Windows 11 上和 `XDeterministicQSort` 对拍零差异（`graph-bytecode.md` §9）；
+- ~~2002 年 CRT 的 qsort 是否和现在的一致~~：零售 `CK2.dll` 用系统 `MSVCRT.dll` 的 `qsort`，在 Windows 11 上和 VxMath 的排序对拍零差异（`graph-bytecode.md` §9）；
 - 各 BB DLL 是否共用一个 `rand()` 状态（libnmo 假设共用，按 MSVC 的 `×214013 + 2531011` 推进，没给证据）；
 - 结构化异常被吞成 `CKBR_OK`（原版实测：一样）；
 - 运行时会不会有 BB 新建 IO 或参数（图结构是否真的加载后不变）。

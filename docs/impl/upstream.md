@@ -12,7 +12,7 @@
 | **现在。** 引擎底座；Linux、macOS、ARM64 的构建 | NeMo2 `sdl` `be4e811`，Apache-2.0；Ballanced `sdl` 就是播放器加它 | x87 构建的底座用它：一个提交同时定住 CK2、VxMath、积木块、运算库、渲染、输入、声音、插件八个子模块 | 先原样构建、无画面跑通一关 |
 | **现在。** 积木块：Proximity、Set Dynamic Position、Get Nearest In Group、Get Cell、Set Cell、TT_Timer、Key Event、Box Box、TT Extra、粒子等（W2、W11–W15） | CKBuildingBlocks `sdl` `ad285e2`，Apache-2.0。已真跑的 19 种和上面多数块，源文件和我们固定的逐字节相同；Set Dynamic Position 按原版的舍入次序改过，TT Extra 改了一处长度，粒子改成向 CK2 的上下文取随机数，不再用全局的 `rand` | 原样编译。装进他的 CK2 之后，它们用的就是真的实体、组、数组，不需要重放里那套世界记录和门 | 同上一关的逐帧对照，随机种子由宿主设定（他默认取当前时间）；Set Dynamic Position 另和原版 DLL 逐位比（X5），他没有这样的测试 |
 | **现在。** 插件登记的参数类型（W0） | 就在上面这些块的初始化函数里；Keyboard Key 在 SdlInputManager `sdl` `cbf8fa0`（无许可证文件） | 让插件自己登记，不再手抄进类型表 | 和 libnmo 的类型表按 GUID 比（有两个类型都叫 Proximity，不能按名字） |
-| **现在。** x87 的加减乘除、开方、取整、存取（D1） | libx87 `c` `432f9c6` 加四个 PR（`Swung0x48/libx87` 的 `47cf8dc`），MIT | 已经在换，替掉 `src/x87` 的大部分 | 我们的硬件向量和现有测试 |
+| **现在。** x87 的加减乘除、开方、取整、存取（D1） | libx87 `c` `2092cb0`（我们的四个 PR 已经合进去），MIT | 已经在换，替掉 `src/x87` 的大部分 | 我们的硬件向量和现有测试 |
 | **现在。** 标量参数运算的原版算术（D2） | CKParameterOperations `sdl` `ea94b36`，Apache-2.0，算术在 VxMath `sdl` `0202883`（Apache-2.0）里 | 用在 x87 构建。他写死 24 位。只做一次运算的函数，按推算在 64 位下结果也一样（极小、极大的数除外），没有实测；做几次的（Per Second、角度换算）要看 | 他测试里的确切位先跑一遍；和原版 DLL 比要等 x87 计划的问题 2 |
 | **现在。** 逐步执行的调试接口 | CK2 `sdl` 的 `CKDebugContext.cpp` | 原样留着；我们只实现它调的 `ExecuteStepStart`、`ExecuteStep` | 一步一步走完一帧，结果和一次走完相同 |
 | **以后。** 渲染、输入、声音、图片和视频读取、播放器 | CKRenderEngine `97ff57b`、CKPlugins `3f2adca`（Apache-2.0）；BallancePlayer `87206bb`（MIT）；SdlInputManager、SdlSoundManager `3e2de40`（无许可证文件）；都是 `sdl` | 原样用，经 NeMo2 带进来。“渲染引擎改成读状态库”取消 | 换引擎前后跑 Ballanced 自带的第一关自动路线，比逐帧状态 |
@@ -63,7 +63,7 @@
 | 实体、组、数组、碰撞、世界区（W3–W7） | CK2、CKRenderEngine、CKBuildingBlocks | 接法试通后删；之前先留着，重放和测试还在用 |
 | 类型表和参数管理器 | CK2 的 `CKParameterManager.cpp` | 同上，试接时一起看 |
 | 状态库、解释器、精简码 | libnmo 的引擎和字节码 | 不换：他的没有对过原版，也不能省写入再补齐 |
-| 不稳定排序 | libnmo 的 `ck_sort.h` | 不换：我们的和 msvcrt 对拍过，他的没有 |
+| 不稳定排序 | VxMath 的 `XSort.h`；libnmo 的 `ck_sort.h` | 换成 `XSort`（2026-12-25）：直接调用，我们不再有自己的。次序和 msvcrt 对拍过；libnmo 的没有 |
 
 **照旧版抄来、他后来改掉的三处。** 第 1、2 处跟着新底座改，不单独改可移植构建（它要和旧引擎逐项相同）；第 3 处不改：
 1. 同一帧又激活又停用、相抵为 0 的对象，新版照样加进执行列表，`src/interp/manager.cpp` 跳过。他的测试注明了原版地址，和附录 A 里 ballance-tas 的记载一致。2026-12-22 用原版 `CK2.dll` 实测：新版对（[`ck-graphs.md`](../spec/ck-graphs.md)）。

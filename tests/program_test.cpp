@@ -1,5 +1,7 @@
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <numeric>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -250,26 +252,37 @@ int main() {
     // ------------------------------------------------------------ S3: edits
 
     suite.run("the two sorts keep CK's order of equal priorities", [](reck2::test::Suite& t) {
-        // XDeterministicQSort below the cutoff is a selection sort that swaps
-        // the maximum to the end: two equal keys trade places.
-        std::vector<int> two{1, 2};
-        quick_sort(two, [](int, int) { return 0; });
-        RECK2_CHECK(t, (two == std::vector<int>{2, 1}));
-        // Above the cutoff: the permutation XDeterministicQSort gives for these
-        // priorities (taken from the reference header).
-        const int prios[12] = {0, 2, 0, 1, 2, 0, 1, 0, 2, 1, 0, 0};
-        std::vector<int> tags{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
-        quick_sort(tags, [&prios](int a, int b) { return prios[b] - prios[a]; });
-        RECK2_CHECK(t, (tags == std::vector<int>{1, 8, 4, 3, 6, 9, 7, 2, 5, 0, 10, 11}));
+        // The places after a sort by descending priority; one of None compares
+        // equal to every other, as a missing behaviour does.
+        constexpr int None = 99;
+        const auto order = [](const std::vector<int>& priorities) {
+            std::vector<std::size_t> places(priorities.size());
+            std::iota(places.begin(), places.end(), std::size_t{0});
+            ck_qsort(places, [&priorities](std::size_t i) { return priorities[i]; },
+                     [](int a, int b) { return a == None || b == None ? 0 : b - a; });
+            return places;
+        };
+        using Places = std::vector<std::size_t>;
+        if constexpr (sort_option_name() == "original") {
+            // The order msvcrt's qsort leaves: up to 8 elements, 9, and more.
+            RECK2_CHECK(t, (order({0, 0}) == Places{1, 0}));
+            RECK2_CHECK(t, (order(std::vector<int>(8, 0)) == Places{1, 2, 3, 4, 5, 6, 7, 0}));
+            RECK2_CHECK(t, (order(std::vector<int>(9, 0)) == Places{0, 1, 2, 3, 4, 5, 6, 7, 8}));
+            RECK2_CHECK(t, (order({0, 2, 0, 1, 2, 0, 1, 0, 2, 1, 0, 0}) ==
+                            Places{1, 8, 4, 3, 6, 9, 7, 2, 5, 0, 10, 11}));
+            RECK2_CHECK(t, (order({0, None, 0, 0, None, 1, 0, 1, 1, 1, 2, None}) ==
+                            Places{10, 1, 9, 8, 4, 5, 7, 3, 2, 0, 6, 11}));
+            RECK2_CHECK(t, (order({-2, -2, 0, 0, 0, 2, 2, -2, -1, 1, -2, 3, 3, -2, -1, -1, 0,
+                                   -2, -2, -1, 1, -1, 2, -1, 1, -1, 0, 2, -1, 0, 2, 1, -2}) ==
+                            Places{11, 12, 22, 30, 5, 6, 27, 24, 31, 9, 20, 4, 3, 2, 29, 26, 16,
+                                   23, 8, 19, 15, 21, 14, 28, 25, 10, 18, 17, 13, 7, 1, 0, 32}));
+        } else {
+            RECK2_CHECK(t, (order({0, 2, 0, 1, 2}) == Places{1, 4, 3, 0, 2}));
+        }
         // BubbleSort is stable.
         std::vector<std::pair<int, int>> v{{0, 0}, {5, 1}, {0, 2}, {5, 3}};
         bubble_sort(v, [](auto a, auto b) { return b.first - a.first; });
         RECK2_CHECK(t, (v == std::vector<std::pair<int, int>>{{5, 1}, {5, 3}, {0, 0}, {0, 2}}));
-        // ck_qsort is the sort RECK2_SORT names.
-        std::vector<int> pair{1, 2};
-        ck_qsort(pair, [](int, int) { return 0; });
-        const bool original = sort_option_name() == "original";
-        RECK2_CHECK(t, pair == (original ? std::vector<int>{2, 1} : std::vector<int>{1, 2}));
     });
 
     suite.run("the class table follows the CK2 headers", [](reck2::test::Suite& t) {
@@ -295,8 +308,8 @@ int main() {
         set_compatible_class_id(m, b, class_id::Entity3d);
         RECK2_CHECK(t, add_sub_behavior(m, g, a));
         RECK2_CHECK(t, add_sub_behavior(m, g, b));
-        // Equal priorities: under the original sort the selection sort swaps a
-        // and b; the stable sort keeps them (next case).
+        // Equal priorities: the original sort swaps a and b; the
+        // stable sort keeps them (next case).
         if constexpr (sort_option_name() == "original")
             RECK2_CHECK(t, (m.behavior(g)->children == std::vector<BehaviorId>{b, a}));
         RECK2_CHECK(t, add_sub_behavior(m, g, c));

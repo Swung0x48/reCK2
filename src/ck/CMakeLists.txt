@@ -1,7 +1,8 @@
 # The CK layer (docs/impl/n1-handles.md H3) and the outside code it runs.
 #
 # Five outside inputs, each the root of a checkout. A variable left empty means:
-# fetch that input at the commit below. CK2's is the one the engines are built
+# fetch that input at the commit below (VxMath's is in the top CMakeLists.txt,
+# where the core library takes its sort). CK2's is the one the engines are built
 # from too (sdk/engine.py reads it here, hosts/tas-studio names it again), and
 # VxMath's and the blocks' are those of BMMO_COMMIT in sdk/engine.py, which
 # checks that; the others are those the oracle traces were built from. Nothing
@@ -13,33 +14,13 @@
 # recorded without it, and so is this build: VxMath's x87 routines, all that
 # needs libx87 there, are left out.
 
-include(FetchContent)
-
 set(RECK2_CK2_DIR "" CACHE PATH "Checkout of Swung0x48/CK2 (headers); empty = fetch the pinned commit")
-set(RECK2_VXMATH_DIR "" CACHE PATH "Checkout of Swung0x48/VxMath; empty = fetch the pinned commit")
 set(RECK2_BUILDINGBLOCKS_DIR "" CACHE PATH "Checkout of Swung0x48/CKBuildingBlocks; empty = fetch the pinned commit")
 set(RECK2_PARAMOPS_DIR "" CACHE PATH "Checkout of doyaGu/CKParameterOperations; empty = fetch the pinned commit")
 set(RECK2_INPUTMANAGER_DIR "" CACHE PATH "Checkout of doyaGu/SdlInputManager; empty = fetch the pinned commit")
 
-# Sets `var` to the input's root: the given checkout, or a fetch of `commit`.
-function(reck2_ck_input var name repository commit)
-    if(${var})
-        return()
-    endif()
-    FetchContent_Declare(${name}
-        GIT_REPOSITORY ${repository}
-        GIT_TAG ${commit}
-        GIT_SUBMODULES ""
-        # A folder without a CMakeLists.txt: populate only, add nothing.
-        SOURCE_SUBDIR reck2-populate-only)
-    FetchContent_MakeAvailable(${name})
-    set(${var} ${${name}_SOURCE_DIR} PARENT_SCOPE)
-endfunction()
-
 reck2_ck_input(RECK2_CK2_DIR reck2_ck2
     https://github.com/Swung0x48/CK2.git 3a58ad490cd05fd563e7940590264aaf3b9313f7)
-reck2_ck_input(RECK2_VXMATH_DIR reck2_vxmath
-    https://github.com/Swung0x48/VxMath.git 5cfd380c36359c1f088bcb892348984523b8066c)
 reck2_ck_input(RECK2_BUILDINGBLOCKS_DIR reck2_buildingblocks
     https://github.com/Swung0x48/CKBuildingBlocks.git 9592598a3e53e559ed290f3bc3d7f52f6b4ba4be)
 reck2_ck_input(RECK2_PARAMOPS_DIR reck2_paramops

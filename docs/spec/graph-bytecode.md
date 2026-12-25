@@ -150,9 +150,9 @@ flowchart TB
 
 **操作之后的顺序不是调用者给的，是 CK 那套算法算出来的。** 看了 Ballanced 的实现：
 
-- 加子行为：不在就追加到末尾（`AddIfNotHere`），然后把整个子行为列表按优先级重排（`AddSubBehavior`）；改优先级也会让父图重排（`SetPriority`）；加载之后还会排一次。重排用的是 `XArray::Sort`，在这棵 Ballanced 里就是 `XDeterministicQSort`（`VxMath/include/XDeterministicSort.h`），**不稳定**：两个同优先级的子行为每排一次就对调一次（9 个以下用选择排序，把最大的换到末尾）。实现逐步照搬了它（`include/reck2/program/sort.hpp` 的 `quick_sort`），并在本机和参考头文件做过随机对拍（0 到 70 个元素、带重复键、含溢出的优先级，21.3 万组，排列全同）。
+- 加子行为：不在就追加到末尾（`AddIfNotHere`），然后把整个子行为列表按优先级重排（`AddSubBehavior`）；改优先级也会让父图重排（`SetPriority`）；加载之后还会排一次。重排用的是 `XArray::Sort`，在这棵 Ballanced 里就是 VxMath 的 `XSort`（`VxMath/include/XSort.h`），**不稳定**：两个同优先级的子行为每排一次就对调一次（9 个以下用选择排序，把最大的换到末尾）。reCK2 直接调用它（`src/program/sort.cpp`）。`XSort` 是 VxMath 重写过的，次序和它以前的 `XDeterministicQSort` 相同：2026-12-25 经 `ck_qsort` 和旧的排序对拍 80 万组（0 到 300 个元素，另有 10 组几千个；带重复键、缺失的行为、会回绕的优先级），MSVC、GCC、Clang 上排列全同。
 - **这条重排规则取决于构建选项 `RECK2_SORT`**（S7b，用户 2026-12-19 的决定）。CK 用 `XArray::Sort` 的地方都调 `sort.hpp` 的 `ck_qsort`，用哪个排序由这个选项定，取值在 `sort.hpp` 的表 `SortOptions` 里各占一项：
-  - `original`（默认）：上面的 `quick_sort`，和原版的顺序一样，同优先级的每排一次对调一次。只有这个取值能和 Ballanced 对照。
+  - `original`（默认）：上面的 `XSort`，和原版的顺序一样，同优先级的每排一次对调一次。只有这个取值能和 Ballanced 对照。
   - `stable`：同优先级的保持排序前的先后。用的是 `bubble_sort`，不是标准库的稳定排序：优先级相减在极端值上会回绕（`BehaviorPrioritySort`），这时比较不是严格弱序，标准库的结果因实现而异，固定的算法在每个平台上都给同样的顺序。
   - 现在走这个选项的只有图的子行为重排（`SortSubs`）。以后世界里的对象表和数据数组排序也走它。运行时 `sort_option_name()` 返回当前取值的名字。
 - 对象的脚本列表按优先级用 `XArray::BubbleSort` 排（`CKBeObject::SortScripts`），这个是**稳定**的（`bubble_sort`）。
@@ -500,7 +500,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - **对象**是行为对象（`CKBeObject`），按 `CK_ID`；它们是世界对象，不是模块里的条目。管理器只记它读的两样：优先级（`GetPriority`）和脚本列表（`GetScript`），由拥有对象的一方给（`set_priority`、`set_scripts`）。没有记录的对象当作已经不在：CK 的 `ManageObjectsActivity` 跳过 `GetObject` 找不到的项。对象列表（`m_BeObjects`）用 `set_objects` 照 CK 当时的样子装进来，不排序（和结构块里的列表一样）。
 - **下一帧计数表**（`m_BeObjectNextFrame`，`XSHashTable<int, CK_ID>`）逐步照做（`NextFrameTable`）：开放寻址，从 `CK_ID & (桶数 - 1)` 线性探测；起始 8 个桶，`Clear` 以来占过的桶到四分之三时翻倍，旧桶按桶序重插；`Clear` 只放空、不缩小；按桶序遍历。所以遍历顺序取决于上下文建立以来的每一次插入。`AddObjectNextFrame` / `RemoveObjectNextFrame` 是“有就加减计数，没有就插入 ±1”。`Remove`（`SequenceDeleted`）没有调用者，没做，删除标记也就不会出现。
 - `begin_frame`：`PreProcess`，就是解释器的 `begin_frame`。
-- `begin_pass(帧时长)`：`Execute` 到执行循环之前。帧时长写进共享的行为上下文；`ManageObjectsActivity`：按表的顺序，计数为负的对象先 `CKBeObject::ResetExecutionTime`（它每个脚本的 `reset_execution_time`）再保持顺序移出列表，为正的不在列表里就追加；清表；追加过就按优先级降序排（比较是 `BeObjectPrioritySort` 的 `obj2->GetPriority() - obj1->GetPriority()`，排序是 `XArray::Sort`，即 `ck_qsort`：`RECK2_SORT=original` 时就是 `XDeterministicQSort`，不稳定）；然后激活轮：每个对象、它的每个脚本（个数每次重读）`apply_next_frame`。返回激活轮处理过的脚本，按处理的顺序。
+- `begin_pass(帧时长)`：`Execute` 到执行循环之前。帧时长写进共享的行为上下文；`ManageObjectsActivity`：按表的顺序，计数为负的对象先 `CKBeObject::ResetExecutionTime`（它每个脚本的 `reset_execution_time`）再保持顺序移出列表，为正的不在列表里就追加；清表；追加过就按优先级降序排（比较是 `BeObjectPrioritySort` 的 `obj2->GetPriority() - obj1->GetPriority()`，排序是 `XArray::Sort`，即 `ck_qsort`：`RECK2_SORT=original` 时就是 VxMath 的 `XSort`，不稳定）；然后激活轮：每个对象、它的每个脚本（个数每次重读）`apply_next_frame`。返回激活轮处理过的脚本，按处理的顺序。
 - `next_script`：执行循环加 `ExecuteBehaviors`，一次一个脚本：返回循环轮到时正活着的下一个脚本，调用者执行它，再来要下一个；一遍结束时什么也不返回。所以按自己的办法执行脚本的调用者（对照重放按记录重放）在同样的时刻走同样的循环。每个对象的脚本个数在循环进入它时取一次（`ExecuteBehaviors`）；一个对象的脚本一个也没返回，循环离开它时给它 `RemoveObjectNextFrame`。
 - 没做的（还没有调用者）：`CKBehaviorManager::AddObject`、`RemoveAllObjects`、`CKBeObject::SetPriority` 里的重排、`SequenceDeleted`、角色（`CKCharacter` 的 `ProcessAnimation`，以及角色不被 `RemoveObjectNextFrame`：管理器不知道对象的类）、性能统计。
 - **CK 里没定义、这里定下的**：两轮当中脚本列表被改，按位置读（激活轮每次重读个数，执行循环每个对象取一次）；对象列表也按位置读，CK 的迭代器在数组重新分配之后悬空。
@@ -643,7 +643,7 @@ S3 核表时改了 7 行：`CKBehaviorIO::SetOldFlags` / `GetOldFlags` 和 `CKBe
 - 销毁和复制处理一组条目的顺序是 CK `CK_ID` 哈希表（`XHashID`）的遍历顺序，模块不复现，由世界排好给进来；世界那一侧怎么复现它还没做。
 - CK 的延迟销毁（`m_DeferDestroyObjects`）、复制时的创建选项（动态对象）和名字规则没有进编辑层。
 - 指针类型和原始缓冲区类型的参数值：状态库（§8.1）只存它们的字节，不解释。它们指向堆上的东西（粒子发射器等），N0 里这类原型占块耗时的 58%。按字节拷贝不能当快照，要按原型定“怎么拍、怎么还原”。
-- ~~各处重排用的排序对同优先级的条目怎么排~~：已定（S7b）。这棵 Ballanced 里的确定性快排已经照搬并对拍（§4）。原版 2002 年的 `CK2.dll` 从系统的 `MSVCRT.dll` 导入 `qsort`；主会话 2026-12-19 在 Windows 11 上核对：32 位程序调用它，和 `XDeterministicQSort` 对拍 20 万组带重复键的随机数组（长度 2 到 5000），零差异；64 位 2 万组，零差异。旧版 Windows 的 `msvcrt.dll` 没有核对。要别的顺序时用构建选项 `RECK2_SORT`（§4）。
+- ~~各处重排用的排序对同优先级的条目怎么排~~：已定（S7b）。直接调用这棵 Ballanced 里的那个排序，VxMath 的 `XSort`（§4）。原版 2002 年的 `CK2.dll` 从系统的 `MSVCRT.dll` 导入 `qsort`；主会话 2026-12-19 在 Windows 11 上核对：32 位程序调用它，和 `XSort` 的前身 `XDeterministicQSort` 对拍 20 万组带重复键的随机数组（长度 2 到 5000），零差异；64 位 2 万组，零差异。旧版 Windows 的 `msvcrt.dll` 没有核对。要别的顺序时用构建选项 `RECK2_SORT`（§4）。
 - ~~编辑之后状态怎么跟着变~~（第一轮 S5 没做）：第二轮 H2 做了计划列的五条（新条目的初始状态、删掉在途的延迟链接、`SetOwner` 改写“就是所属对象”的值、`SetType` 重置值、`AddSubBehaviorLink` 清掉 `IN_DELAYED_LIST`），见 §8.1 的“编辑之后的状态”；那里也列着还没有状态规则的编辑（`AddSubBehavior` 等换所属对象的编辑、`UseFunction`、复制）。
 - ~~**走法之外、调度能碰到的条目**~~（S7 定了保守的做法，第二轮 H2b 改成照 CK）：H2a 起这些条目从创建起就有状态（§8.1），H2b 起读状态的接口也看得到它。CK 的调度会写到走法之外：`FindNextBehaviorsToExecute` 激活起点 IO 列表 `m_Links` 里每个链接的终点 IO，给它的所属行为设 ACTIVE 和 RESERVED0 并压栈，不看链接在不在图的 `m_SubBehaviorLinks` 里、终点行为在不在 `m_SubBehaviors` 里，图循环随后执行它（整棵子树）；`CheckBehaviorActivity` 设终点 IO 所属行为的 ACTIVE；`CheckIOsActivation` 读并清 `m_SubBehaviorLinks` 里每个链接的起点 IO，激活没有延迟的链接的终点 IO，终点是输入 IO 时给它的所属行为设 ACTIVE，但只把 `m_SubBehaviors` 里 ACTIVE 的子行为压栈（都在 `CKBehavior.cpp`）。`RemoveSubBehaviorLink` 只从图的链接列表和延迟表拿掉，`RemoveSubBehavior(int)` 只从子行为列表拿掉，留下指向它的链接，所以这些条目可以不在任何走法里。现在照 CK 做：这样的链接被触发，这样的行为被激活、压栈、执行（压栈的这一条路径上 CK 有一处没定义：迭代栈可以超出 CK 的缓冲区，见 §8.4 的“迭代栈没有容量”一项）；镜像照旧只列走法走到的条目。**这只有单元测试覆盖**（`interp_test` 的“outside every walk”一例，按上面几个函数写的期望）：S9 的两份轨迹（安静的第 1 关、L6 公测回放的前 3000 tick）里没有这样的条目（没有块调用落在走法之外即 `call -1`，每个 IO 的链接列表里的链接都在某个图的链接列表里，走法之外的引用只有输入参数的来源和输出参数的去向指向别的脚本的局部参数），H2b 前后两份轨迹的重放输出逐字节相同；把跳过放回去，这一例失败，重放仍然零差异。所以这条规则是按源码定的，没有用数据验证。
 - ~~**运算函数什么时候绑定**~~（S6 留下，第二轮 H8 定）：和 CK 一样在 `Update` 的地方绑定一次（`Values::bind`），记在状态库里（§8.1、§8.3），求值不再查表；之后改了参数类型或登记表，绑定不变，和 CK 相同。程序的编辑层还没有在 `reconstruct_operation` / `update_operation` 里调它（编辑层不认识类型登记表），由编辑的一方调；对照重放在一个运算的条目第一次出现在结构块里时调。

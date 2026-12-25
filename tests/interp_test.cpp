@@ -516,8 +516,8 @@ int main() {
                   manager.begin_frame();
                   RECK2_CHECK(t, manager.begin_pass(0.0f) == std::vector<BehaviorId>{vm.script});
                   // Appended 10, 20, 30 (bucket order), then the sort RECK2_SORT names:
-                  // XDeterministicQSort's selection sort moves the first of two equals
-                  // to the end; a stable sort gives 20, 10, 30.
+                  // the original one moves the first of two equals to the end; a
+                  // stable sort gives 20, 10, 30.
                   const bool original = reck2::program::sort_option_name() == "original";
                   RECK2_CHECK(t, manager.objects() == (original ? std::vector<std::uint32_t>{20, 30, 10}
                                                                 : std::vector<std::uint32_t>{20, 10, 30}));
