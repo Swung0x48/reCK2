@@ -4,6 +4,8 @@
 
 using reck2::own::Access;
 
+extern CKPluginEntry* g_TheCurrentPluginEntry;  // CKPluginManager.cpp: whose init function runs
+
 CKBehaviorManager::CKBehaviorManager(CKContext* Context)
     : CKBaseManager(Context, BEHAVIOR_MANAGER_GUID, "Behavior Manager"),
       m_CurrentBehavior(nullptr),
@@ -14,6 +16,12 @@ CKBehaviorManager::CKBehaviorManager(CKContext* Context)
 
 CKBehaviorManager::~CKBehaviorManager() {
     delete engine_;
+}
+
+void CKBehaviorManager::TakeScripts(const reck2::lean::native::Library& library) {
+    const CKPluginDll* const dll =
+        g_TheCurrentPluginEntry ? CKGetPluginManager()->GetPluginDllInfo(g_TheCurrentPluginEntry->m_PluginDllIndex) : nullptr;
+    engine_->libraries.push_back({&library, dll ? dll->m_DllFileName.CStr() : ""});
 }
 
 int CKBehaviorManager::GetObjectsCount() {

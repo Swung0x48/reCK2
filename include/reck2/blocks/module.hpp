@@ -1,7 +1,7 @@
 #pragma once
 
-// What a printed script includes first when it is a binary of its own (docs/spec/native-code.md section 4): the engine's
-// functions, each defined here as a call through the table the engine handed over. Block sources and headers stay as
+// What a printed script includes first (docs/spec/native-code.md section 4): the engine's functions, each defined here as
+// a call through the table the engine handed over. Block sources and headers stay as
 // they are; what they call is this binary's own definition of the function they were written against.
 
 #if defined(RECK2_MODULES_DIFFER)
@@ -15,9 +15,8 @@
 #include "reck2/lean/native.hpp"
 
 namespace reck2::blocks {
-namespace {
 
-EngineTable engine;  // written once, by the module's entry (RECK2_MODULE_ENTRY)
+inline EngineTable engine;  // one for the whole library, written when an engine takes it (take_engine, library.hpp)
 
 template <typename Class, typename Result, typename... Args>
 struct Bound {
@@ -28,7 +27,6 @@ struct Bound {
 template <typename Class, typename Result, typename... Args>
 Bound(Result (*)(Class*, Args...), Class*) -> Bound<Class, Result, Args...>;
 
-}  // namespace
 }  // namespace reck2::blocks
 
 #define RECK2_METHOD(result, class, name, parameters, arguments) \

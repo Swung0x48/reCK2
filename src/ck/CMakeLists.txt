@@ -178,6 +178,7 @@ add_library(reck2_ck STATIC
     group.cpp
     managers.cpp
     objects.cpp
+    plugins.cpp
     types.cpp
     unwritten.cpp
     $<TARGET_OBJECTS:reck2_classes>
@@ -185,7 +186,7 @@ add_library(reck2_ck STATIC
     world_math.cpp
     $<TARGET_OBJECTS:reck2_ck_outside>
 )
-target_link_libraries(reck2_ck PUBLIC reck2 reck2_ck_headers PRIVATE reck2_ck_warnings reck2_tt_time_header)
+target_link_libraries(reck2_ck PUBLIC reck2 reck2_ck_headers PRIVATE reck2_ck_warnings reck2_tt_time_header ${CMAKE_DL_LIBS})
 # Its own floating point unfused too: the string functions in types.cpp and
 # the world arithmetic seam, world_math.cpp, whose VxMatrix.inl inlines then
 # compute as in the trace build (there the render engine's units, MSVC x64
@@ -211,5 +212,5 @@ endforeach()
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/kernel_sources.txt CONTENT "@reck2_here@" @ONLY)
 reck2_add_block_kernels(${RECK2_BUILDINGBLOCKS_DIR} ${CMAKE_CURRENT_BINARY_DIR}/kernel_sources.txt IN_TABLE)
 
-# ... and what a printed script needs to be a module of its own.
+# ... and what printed scripts need to be compiled into a library.
 reck2_module_kit(${RECK2_BUILDINGBLOCKS_DIR} ${RECK2_PARAMOPS_DIR}/ParameterOperationFunctions.cpp ${RECK2_CK_SDK} ${RECK2_VXMATH_DIR}/include)

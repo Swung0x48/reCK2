@@ -1,5 +1,7 @@
 #include "reck2/lean/print_cpp.hpp"
 
+#include "reck2/codec/binary.hpp"
+
 #include <algorithm>
 #include <format>
 #include <set>
@@ -247,7 +249,7 @@ public:
     std::string all() {
         out_ = "// Printed by src/lean/print_cpp.cpp; not to be edited. A behaviour is <kind>_<number>, a name in quotes its own in\n"
                "// the script. In, Out: its ports. pIn, pOut, pLocal: its parameters; Value: one of no block here.\n";
-        const bool sites = includes();
+        includes();
         // Unnamed: what no site calls of its block's source, the callbacks for one, is not compiled then.
         out_ += std::format("namespace {{\nnamespace script_{} {{\nusing namespace reck2::lean::native;\n{}", name_, names_.definitions());
         std::string fill;
@@ -265,29 +267,29 @@ public:
         const std::vector<std::uint32_t> key = key_of(script_, placement_);
         for (std::size_t i = 0; i < key.size(); ++i)
             out_ += std::format("{}{},", i % 24 == 0 ? "\n" : "", key[i]);
-        out_ += std::format("\n}};\nconstexpr Module module = {{Key, {}::run, prepare}};\n}}\n}}\n", names_.graph(0));
-        out_ += std::format("RECK2_MODULE_ENTRY([[maybe_unused]] const void* engine) {{\n{}    return &script_{}::module;\n}}\n",
-                            sites ? "    reck2::blocks::engine = *static_cast<const reck2::blocks::EngineTable*>(engine);\n" : "", name_);
+        const std::string symbol = code_symbol(key_digits(key));
+        out_ += std::format("\n}};\n}}\n}}\nextern const reck2::lean::native::Code {};\n", symbol);
+        out_ += std::format("const reck2::lean::native::Code {0} = {{script_{1}::Key, script_{1}::{2}::run, script_{1}::prepare}};\n",
+                            symbol, name_, names_.graph(0));
         return std::move(out_);
     }
 
 private:
-    // Whether it has sites. The headers of their blocks' sources (reck2_module_kit, src/blocks/CMakeLists.txt) come before any
+    // The headers of the sources of its sites (reck2_module_kit, src/blocks/CMakeLists.txt) come before any
     // site: inside one, their names would mean the site's classes.
-    bool includes() {
+    void includes() {
         std::set<std::string> sources;
         for (std::uint32_t b = 0; b < source_.behaviors.size(); ++b)
             if (site_of(script_, placement_, b))
                 sources.insert(row_of(source_.behaviors[b].function)->kernel);
         if (sources.empty()) {
             out_ += "#include \"reck2/lean/native_steps.hpp\"\n";
-            return false;
+            return;
         }
         out_ += "#include \"reck2/blocks/module.hpp\"\n";
         for (const std::string& source : sources)
             out_ += std::format("#include \"headers/{}\"\n", source);
         out_ += "#include \"reck2/blocks/site_view.hpp\"\n";
-        return true;
     }
 
     void text(int depth, const std::string& line) { out_ += std::string(static_cast<std::size_t>(depth) * 4, ' ') + line + "\n"; }
@@ -795,12 +797,22 @@ std::vector<std::uint32_t> key_of(const Compiled& script, const Placement& place
     return key.words;
 }
 
-std::string print_cpp(const std::string& name, const Compiled& script, const Placement& placement) {
+std::string key_digits(std::span<const std::uint32_t> key) {
+    return std::format("{:016x}", codec::hash(key));
+}
+
+std::string code_symbol(std::string_view digits) {
+    return std::format("reck2_code_{}", digits);
+}
+
+bool can_print(const Compiled& script) {
     const std::vector<Body>& bodies = script.code.bodies;
-    if (bodies.empty() ||
-        std::any_of(bodies.begin(), bodies.end(), [](const Body& b) { return b.refusal != Refusal::No || b.delays.size() > 64; }))
-        return {};
-    return Printer(name, script, placement).all();
+    return !bodies.empty() &&
+           std::none_of(bodies.begin(), bodies.end(), [](const Body& b) { return b.refusal != Refusal::No || b.delays.size() > 64; });
+}
+
+std::string print_cpp(const std::string& name, const Compiled& script, const Placement& placement) {
+    return can_print(script) ? Printer(name, script, placement).all() : std::string();
 }
 
 }  // namespace reck2::lean

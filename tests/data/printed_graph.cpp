@@ -219,9 +219,7 @@ constexpr std::uint32_t Key[] = {
 4,0,0,236,5,0,1,0,44,2,3,0,48,3,5,0,136,6,4,2,140,7,8,1,
 144,56,240,152,336,1,
 };
-constexpr Module module = {Key, Graph_0::run, prepare};
 }
 }
-RECK2_MODULE_ENTRY([[maybe_unused]] const void* engine) {
-    return &script_graph::module;
-}
+extern const reck2::lean::native::Code reck2_code_tested;
+const reck2::lean::native::Code reck2_code_tested = {script_graph::Key, script_graph::Graph_0::run, script_graph::prepare};

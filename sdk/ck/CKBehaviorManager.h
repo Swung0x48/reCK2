@@ -17,6 +17,9 @@ namespace reck2::own {
 struct Engine;
 struct Access;
 }
+namespace reck2::lean::native {
+struct Library;
+}
 
 class CKBehaviorManager : public CKBaseManager
 {
@@ -64,6 +67,10 @@ public:
                CKMANAGER_FUNC_OnSequenceToBeDeleted |
                CKMANAGER_FUNC_OnCKPlay;
     }
+
+    // Not in CK: a plugin with compiled scripts hands over its table (reck2/lean/native.hpp), once in its init function.
+    // Virtual, and the last one, because the plugin knows no function of the engine yet.
+    virtual void TakeScripts(const reck2::lean::native::Library &library);
 
     XObjectPointerArray m_Behaviors;
     XObjectPointerArray m_BeObjects;

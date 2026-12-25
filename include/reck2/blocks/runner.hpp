@@ -44,12 +44,13 @@ public:
     lean::Driver<own::OwnHost>& driver() { return driver_; }
 
     using Instance = lean::Instance<own::OwnHost>;
-    // The printed code of a script that was just packed, null without; `counted`: one that says all it runs. shelf.hpp
-    // has one.
-    using FindPrinted = std::function<std::shared_ptr<const lean::native::Module>(const Instance& script, const Sites& sites,
-                                                                                  const std::string& name, bool counted)>;
-    // From the next prepare() on. Before the first frame.
-    void use_printed(FindPrinted find);
+    // The printed code of a script that was just packed, null without; if the runner is counted(), one that says all it
+    // runs. shelf.hpp has one.
+    using FindPrinted = std::function<const lean::native::Code*(const Instance& script, const Sites& sites, const std::string& name)>;
+    // From the next prepare() on. Before the first frame. `asked`: called after
+    // the last script of a prepare() that asked for some.
+    void use_printed(FindPrinted find, std::function<void()> asked = [] {});
+    virtual bool counted() const { return false; }  // whether visited() does something
     // For tests, before the first frame: printed code is left in the middle at every n-th return of a call or kernel, as
     // if somebody had written its state there; that of a counted build at its sites too, where it asks. 0: never.
     void force_leave_every(std::uint64_t n) { leave_every_ = n; }
@@ -87,7 +88,6 @@ protected:
         return block.kernel && kernels_->ready(*static_cast<Kernels::Linked*>(block.kernel));
     }
     CKBehavior* object(program::BehaviorId behavior) const;
-    virtual bool counted() const { return false; }  // whether visited() does something
 
 private:
     friend class Printed;
@@ -108,6 +108,7 @@ private:
     std::optional<Kernels> kernels_;
     lean::Cache cache_;
     own::OwnHost host_;
+    std::function<void()> asked_;
     std::unique_ptr<Printed> printed_;  // before the driver, whose instances hold what it watches over
     lean::Driver<own::OwnHost> driver_;
     std::map<std::string, Runs> ran_;

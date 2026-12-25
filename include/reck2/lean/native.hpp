@@ -78,21 +78,30 @@ struct Frame {
 // Gives whether the script stays active.
 using Function = bool (*)(const Frame&);
 
-struct Module {
+// A printed script: what its file defines, under the name code_symbol gives (print_cpp.hpp).
+struct Code {
     std::span<const std::uint32_t> key;  // everything the code holds as a constant (key_of, print_cpp.hpp)
     Function run;
     void (*prepare)();  // fills the tables some sources keep in file scope; before the first run
 };
 
-// A script printed and compiled is a binary of its own, a module (docs/spec/native-code.md section 4; module.hpp loads
-// it), with this one function. `engine` is the table of what the sites call, blocks::EngineTable; a script without a
-// site asks for nothing.
-using Entry = const Module*(const void* engine);
-inline constexpr char EntryName[] = "reck2_module";
-#if defined(_WIN32)
-#define RECK2_MODULE_ENTRY extern "C" __declspec(dllexport) const reck2::lean::native::Module* reck2_module
-#else
-#define RECK2_MODULE_ENTRY extern "C" __attribute__((visibility("default"))) const reck2::lean::native::Module* reck2_module
-#endif
+// Compiled scripts are a CK plugin, one, some or all of them (docs/spec/native-code.md section 4). Its init function hands
+// the context this table, a constant of the plugin's (CKBehaviorManager::TakeScripts); blocks/shelf.hpp takes it from
+// there, if the head is the engine's own.
+struct Row {
+    const char* name;  // to show; nothing goes by it
+    const Code* code;
+};
+inline constexpr std::uint32_t LibraryFormat = 1;
+struct Library {
+    std::uint32_t format;  // of all that follows: LibraryFormat, or nothing else is read
+    // The head: lean::Head (library.hpp).
+    const char* engine;
+    const char* options;
+    const char* needs;
+    std::span<const Row> rows;
+    // Gives it the table of what the sites call, blocks::EngineTable; before the first `prepare`.
+    void (*take_engine)(const void* table);
+};
 
 }  // namespace reck2::lean::native

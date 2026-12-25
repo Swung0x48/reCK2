@@ -69,7 +69,7 @@ add_library(reck2
     src/lean/cache.cpp
     src/lean/compile.cpp
     src/lean/layout.cpp
-    src/lean/module.cpp
+    src/lean/library.cpp
     src/lean/print_cpp.cpp
     src/lean/signatures.cpp
     src/lean/text.cpp

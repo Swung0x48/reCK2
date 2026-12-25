@@ -16,7 +16,7 @@
 // graph runs by blocks::GraphRunner, without --lean, and what those classes do
 // not keep, the e and t of the output, is never printed. There --modules runs
 // the scripts by their printed code from DIR, where --print-modules prints them
-// and reck2_aot --compile makes the modules (docs/spec/native-code.md section
+// and reck2_aot --compile makes the library (docs/spec/native-code.md section
 // 4); --leave leaves that code as often, with or without --check.
 //
 // CK objects are created and destroyed by CK2 only: the DLL may have another
@@ -580,7 +580,7 @@ private:
 struct Options {
     bool lean = false, kernels = false, check = false, leave = false;
 #ifdef RECK2_OWN
-    reck2::blocks::GraphRunner::FindPrinted printed;
+    std::string modules, prints;
 #endif
 };
 
@@ -608,7 +608,11 @@ public:
         runner_->driver().set_check(options.check);
         runner_->driver().set_leave_every(options.leave ? 3 : 0);
         runner_->force_leave_every(options.leave ? 3 : 0);
-        if (options.printed) runner_->use_printed(options.printed);
+        if (!options.modules.empty() || !options.prints.empty()) {
+            shelf_ = std::make_unique<reck2::blocks::Shelf>(*context_, *runner_, "ck-graphs", nullptr);
+            if (!options.modules.empty()) shelf_->add(options.modules);
+            if (!options.prints.empty()) shelf_->print_to(options.prints);
+        }
 #else
         if (options.lean || options.kernels) fail("built without lean code");
 #endif
@@ -641,6 +645,8 @@ public:
         disagreements += driver.counts().disagreements;
         kernels += driver.calls().kernels;
         without += driver.calls().without;
+        for (const auto& library : shelf_ ? shelf_->libraries() : std::vector<reck2::blocks::Shelf::Library>())
+            if (!library.refused.empty()) fail((library.file + ": " + library.refused).c_str());
         for (const auto& [name, runs] : runner_->ran())
             for (const reck2::lean::Ran& ran : {runs.first, runs.edited}) {
                 printed += ran.by[static_cast<std::size_t>(reck2::lean::Way::Native)];
@@ -667,6 +673,7 @@ private:
     std::unique_ptr<reck2::lean::CkDriver> lean_;
 #elif defined(RECK2_OWN)
     std::unique_ptr<reck2::blocks::GraphRunner> runner_;
+    std::unique_ptr<reck2::blocks::Shelf> shelf_;
 #endif
     std::unique_ptr<Run> run_;
 };
@@ -692,9 +699,8 @@ int main(int argc, char** argv) {
 #ifdef RECK2_OWN
         // This file's kernel goes by the row of a kind that has a site, and that is the kind's own source.
         if (o.kernels) fail("--kernels is not for printed code");
-        const std::string host = "ck-graphs";
-        if (!modules.empty()) o.printed = reck2::blocks::shelf({modules}, host);
-        if (!prints.empty()) o.printed = reck2::blocks::printing(prints, host, std::move(o.printed));
+        o.modules = modules;
+        o.prints = prints;
 #else
         fail("built without printed code");
 #endif

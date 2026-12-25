@@ -53,24 +53,24 @@ struct ByHand {
         g.active = again ? bit : 0;
         return again;
     }
-    static inline const reck2::lean::native::Module module{{}, run, [] {}};
+    static inline const reck2::lean::native::Code code{{}, run, [] {}};
 
     // It is that of `block` in every script called Script.
     static reck2::blocks::GraphRunner::FindPrinted find(CKBehavior* block) {
-        return [block](const auto& script, const reck2::blocks::Sites& sites, const std::string& name, bool) {
+        return [block](const auto& script, const reck2::blocks::Sites& sites, const std::string& name) -> const reck2::lean::native::Code* {
             const auto& children = script.compiled->code.bodies[0].children;
             const auto at = std::ranges::find_if(children, [&](const auto& c) {
                 return script.records.behaviors[c.behavior]->id == reck2::own::Access::id(block);
             });
             if (name != "Script" || at == children.end())
-                return std::shared_ptr<const reck2::lean::native::Module>();
+                return nullptr;
             behavior = at->behavior;
             child = static_cast<std::uint32_t>(at - children.begin());
             bit = std::uint64_t{1} << child;
             graph = sites.placement.graph(0);
             queue = script.compiled->code.layout.queues[0];
             output = sites.placement.port(script.compiled->source.behaviors[behavior].outputs[0]);
-            return std::shared_ptr<const reck2::lean::native::Module>(std::shared_ptr<void>(), &module);
+            return &code;
         };
     }
 };
@@ -235,13 +235,12 @@ int main() {
                   const reck2::blocks::GraphRunner::FindPrinted find = ByHand::find(a);
                   int asked = 0;
                   std::uint32_t size = 0;  // of the condition, as the code would have it
-                  s.runner->use_printed([&](const auto& script, const reck2::blocks::Sites& sites, const std::string& name, bool counted) {
-                      RECK2_CHECK(t, !counted);
+                  s.runner->use_printed([&](const auto& script, const reck2::blocks::Sites& sites, const std::string& name) {
                       if (name == "Script") {
                           ++asked;
                           size = sites.placement.sites.empty() ? 0 : sites.placement.sites.begin()->second.in[0].place.size;
                       }
-                      return find(script, sites, name, counted);
+                      return find(script, sites, name);
                   });
                   s.during = [](CKBehavior*) { return CKBR_ACTIVATENEXTFRAME; };
                   const auto ran = [&](Way way) {
@@ -311,10 +310,10 @@ int main() {
                   CKBehavior* const a = s.block("a");
                   CKBehavior* const b = s.block("b");
                   s.link(s.script->GetInput(0), a->GetInput(0), 0);
-                  s.runner->use_printed([find = ByHand::find(a)](const auto& script, const auto& sites, const auto& name, bool counted) {
-                      auto module = find(script, sites, name, counted);
+                  s.runner->use_printed([find = ByHand::find(a)](const auto& script, const auto& sites, const auto& name) {
+                      const auto* const code = find(script, sites, name);
                       ByHand::wakes = ByHand::bit ^ 3;  // of two children
-                      return module;
+                      return code;
                   });
                   bool seen = false;
                   s.during = [&](CKBehavior*) {

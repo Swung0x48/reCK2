@@ -31,7 +31,7 @@ class PrintedScript : public lean::NativeCode, protected lean::native::Host {
 public:
     using Instance = GraphRunner::Instance;
 
-    PrintedScript(Printed& all, Instance& script, Sites sites, std::shared_ptr<const lean::native::Module> module);
+    PrintedScript(Printed& all, Instance& script, Sites sites, const lean::native::Code& code);
     ~PrintedScript() override;
 
     bool run(std::int32_t limit) override;
@@ -67,7 +67,6 @@ private:
     Instance& script_;
     Sites sites_;
     std::vector<std::int32_t> sizes_;  // of sites_.values
-    std::shared_ptr<const lean::native::Module> module_;
     std::vector<CKBehavior*> blocks_;  // by behaviour number
     std::vector<std::uint32_t> listed_;  // its numbers in Printed::users_, each once
     bool unasked_ = false;             // an unasked-for write was said
