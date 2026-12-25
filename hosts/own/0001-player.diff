@@ -3,7 +3,7 @@ every behavior's runs, the activity log, the dump of the objects and the store o
 became of the reference player's patches (hosts/tas-studio), hunk by hunk: docs/impl/own-player-gate.md.
 
 diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
-index 92af022..45802c2 100644
+index 92af022..efa873e 100644
 --- a/engine/host/studio_host.cpp
 +++ b/engine/host/studio_host.cpp
 @@ -20,15 +20,25 @@
@@ -329,7 +329,7 @@ index 92af022..45802c2 100644
  // OUT/ss_states.json: the states the run took, their size by part and the capture times.
  bool write_states_report(const std::filesystem::path &out, Host &host, const std::vector<double> &capture_ms,
                           double run_seconds) {
-@@ -2289,6 +2423,198 @@ int rand_selftest() {
+@@ -2289,6 +2423,197 @@ int rand_selftest() {
  #endif
  }
  
@@ -517,10 +517,9 @@ index 92af022..45802c2 100644
 +}
 +
 +// Ends the process without taking the engine down, when every output is written. What the engine keeps outside the
-+// process, and would remove itself, is its folder for temporary files.
++// process is its folder for temporary files, if a run made one: the path manager's, which goes with it.
 +[[noreturn]] void leave(CKContext *ctx, int status) {
-+    std::error_code ec;   // a folder that stays is no failure of the run
-+    std::filesystem::remove_all(ctx->GetPathManager()->GetVirtoolsTemporaryFolder().CStr(), ec);
++    delete ctx->GetPathManager();
 +    std::fflush(nullptr);
 +    std::_Exit(status);
 +}
@@ -528,7 +527,7 @@ index 92af022..45802c2 100644
  int run_batch(const studio_host_args &a) {
      std::vector<bts_input_frame> frames;
      if (FILE *f = std::fopen(a.tas.c_str(), "rb")) {
-@@ -2300,7 +2626,7 @@ int run_batch(const studio_host_args &a) {
+@@ -2300,7 +2625,7 @@ int run_batch(const studio_host_args &a) {
          log("--batch needs --tas RAW (frames), --level N and --out DIR");
          return 2;
      }
@@ -537,7 +536,7 @@ index 92af022..45802c2 100644
      edit_plan edit;
      if (!a.ss_edit.empty()) {
          std::string why;
-@@ -2324,28 +2650,42 @@ int run_batch(const studio_host_args &a) {
+@@ -2324,28 +2649,42 @@ int run_batch(const studio_host_args &a) {
      }
      std::vector<double> capture_ms;   // per state taken by the straight run
      [[maybe_unused]] int64_t counted_frame = -1;
@@ -586,7 +585,7 @@ index 92af022..45802c2 100644
              // one entry per kept capture (a budget may since have dropped the state)
              if (host.states() && host.states()->last_capture().frame == rec.frame && counted_frame != rec.frame) {
                  capture_ms.push_back(host.states()->last_capture().ms);
-@@ -2359,18 +2699,42 @@ int run_batch(const studio_host_args &a) {
+@@ -2359,18 +2698,42 @@ int run_batch(const studio_host_args &a) {
              }
              return true;
          });
@@ -639,7 +638,7 @@ index 92af022..45802c2 100644
          written &= write_file(dir / "events.bin", host.events().data(), host.events().size());
          written &= write_file(dir / "level.bin", host.level_blob().data(), host.level_blob().size());
          bts_msg_done d;
-@@ -2382,27 +2746,29 @@ int run_batch(const studio_host_args &a) {
+@@ -2382,27 +2745,29 @@ int run_batch(const studio_host_args &a) {
          std::snprintf(json, sizeof(json),
                        "{\n \"run_id\": %u,\n \"end_reason\": %d,\n \"frames_played\": %lld,\n \"finish_frame\": %lld,\n"
                        " \"sr_ms\": %.17g,\n \"trace_hash\": \"%016llx\",\n \"error\": \"%s\",\n \"sr_at_finish\": %.17g,\n"
@@ -674,7 +673,7 @@ index 92af022..45802c2 100644
      if (!a.ss_cold_import.empty() && r.end_reason != BTS_END_ERROR) {
          // The cold flow: this process has played to its first state only. It takes the state of frame F another
          // process wrote, restores it and plays the record from there to its end.
-@@ -2447,27 +2813,27 @@ int run_batch(const studio_host_args &a) {
+@@ -2447,27 +2812,27 @@ int run_batch(const studio_host_args &a) {
          if (outcome != "restored") ok = false;
      }
  #endif
@@ -709,7 +708,7 @@ index 92af022..45802c2 100644
          if (a.ss_dump >= 0) {
              const std::string dump = host.states()->dump(a.ss_dump);
              if (dump.empty()) {
-@@ -2503,12 +2869,15 @@ int run_batch(const studio_host_args &a) {
+@@ -2503,12 +2868,15 @@ int run_batch(const studio_host_args &a) {
              ok &= write_file(out / "ss_census.txt", c.data(), c.size());
          }
      }
@@ -730,7 +729,7 @@ index 92af022..45802c2 100644
  }
  
  // ------------------------------------------------------------------------------------------------- IPC
-@@ -2661,7 +3030,7 @@ int run_ipc(const studio_host_args &a) {
+@@ -2661,7 +3029,7 @@ int run_ipc(const studio_host_args &a) {
      uint32_t type = 0;
      // The SAVED message of the state just taken and written to the store.
      auto send_saved = [&]() {
@@ -739,7 +738,7 @@ index 92af022..45802c2 100644
          bts_ss::engine_states &st = *host->states();
          if (st.last_saved().frame < 0) return;   // no file was written
          bts_msg_saved m{};
-@@ -2734,7 +3103,7 @@ int run_ipc(const studio_host_args &a) {
+@@ -2734,7 +3102,7 @@ int run_ipc(const studio_host_args &a) {
                      host->set_saved_sink(send_saved);
                  }
                  if (!host->load(s, error)) host.reset();
@@ -748,7 +747,7 @@ index 92af022..45802c2 100644
                  apply_config();
              }
              // The level is not complete before frame ~23 (Host::level_complete), so LOADED carries no blob: LEVEL
-@@ -2783,7 +3152,7 @@ int run_ipc(const studio_host_args &a) {
+@@ -2783,7 +3151,7 @@ int run_ipc(const studio_host_args &a) {
                  send_restored(BTS_RESTORE_REFUSED, us(), -1, 0, "this engine keeps no snapshots");
                  continue;
              }
@@ -757,7 +756,7 @@ index 92af022..45802c2 100644
              bts_ss::engine_states *st = host ? host->states() : nullptr;
              if (!st) {
                  ss.refused = true;
-@@ -2977,6 +3346,25 @@ std::vector<char *> studio_host_take_options(int argc, char **argv, studio_host_
+@@ -2977,6 +3345,25 @@ std::vector<char *> studio_host_take_options(int argc, char **argv, studio_host_
          else if (arg == "--ss-edit-stale" && has_value) host.ss_edit_stale = argv[++i];
          else if (arg == "--ss-keep-stale") host.ss_keep_stale = true;
          else if (arg == "--rand-selftest") host.rand_selftest = true;
@@ -783,7 +782,7 @@ index 92af022..45802c2 100644
          else if (arg == "--map" && has_value) host.map = studio_ipc::native_to_utf8(argv[++i]);
          else rest.push_back(argv[i]);
      }
-@@ -2990,6 +3378,10 @@ int studio_host_main(const studio_host_args &args) {
+@@ -2990,6 +3377,10 @@ int studio_host_main(const studio_host_args &args) {
      studio_host_args host = args;
      std::error_code ec;
      if (!host.root.empty()) host.root = std::filesystem::absolute(host.root, ec).string();
@@ -794,7 +793,7 @@ index 92af022..45802c2 100644
      if (!host.map.empty()) {
          const auto u8 = std::filesystem::absolute(std::filesystem::u8path(host.map), ec).u8string();
          host.map.assign(u8.begin(), u8.end());
-@@ -3002,7 +3394,8 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3002,7 +3393,8 @@ int studio_host_main(const studio_host_args &args) {
                            host.ss_witness || !host.ss_omit.empty() || host.ss_corrupt || host.ss_budget_mb != 0 ||
                            host.ss_dump >= 0 || !host.ss_test.empty() || !host.ss_edit.empty() || host.ss_edit_from >= 0 ||
                            !host.ss_edit_stale.empty() || host.ss_keep_stale || host.ss_pictures ||
@@ -804,7 +803,7 @@ index 92af022..45802c2 100644
      const bool edit_args = host.ss_edit_from >= 0 || !host.ss_edit_stale.empty() || host.ss_keep_stale;
      // IPC mode takes --ss-test alone (its states come from the core's configuration)
      const bool ss_batch_only = ss_asked && !(host.ss_test.size() && host.snapshot_ms == 0 && !host.ss_gate &&
-@@ -3011,7 +3404,7 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3011,7 +3403,7 @@ int studio_host_main(const studio_host_args &args) {
                                               host.ss_dump < 0 && host.ss_edit.empty() && !edit_args &&
                                               !host.ss_pictures && host.ss_keep_render.empty());
      std::string bad_part, bad_test, bad_render;
@@ -813,7 +812,7 @@ index 92af022..45802c2 100644
      for (const std::string &item : split_list(host.ss_omit))
          if (!bts_ss::ck_part_omittable(bts_ss::ck_part_of(item))) bad_part = item;
      bts_ss::test_spec_ok(host.ss_test, bad_test);
-@@ -3033,6 +3426,21 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3033,6 +3425,21 @@ int studio_host_main(const studio_host_args &args) {
      else if (!host.ss_edit.empty() && (host.ss_gate || !host.trace_text.empty()))
          log("--ss-edit runs alone: not with --ss-gate or --trace-text");
      else if (ss_asked && use_2002(host)) log("--snapshots: the 2002 physics keeps no snapshots");
