@@ -164,6 +164,13 @@ struct Ran {
 
 template <typename Host>
 struct Instance {
+    std::shared_ptr<const Compiled> compiled;
+    Records<Host> records;                     // by the numbers of compiled->source
+    std::vector<typename Host::Block> blocks;  // by behaviour number; of compiled->code.blocks
+    std::vector<LinkedBody<Host>> bodies;      // by procedure
+    // Another instance keeps Rests of the same records: this one always runs
+    // the generic code, and each Execute is news to that one.
+    bool shared = false;
     // What is left to do for a message about one of its records. Many come at
     // once, about every behaviour of a script: only the first one has work.
     enum class Since : std::uint8_t {
@@ -171,22 +178,13 @@ struct Instance {
         Written,    // all it owed is written out
         Forgotten,  // and it will look where its graphs stand
     };
+    Since since = Since::Ran;
 
-    // What every Execute asks lies together in front.
-    std::vector<LinkedBody<Host>> bodies;  // by procedure
-    std::unique_ptr<NativeCode> native;    // none: the bodies run it
-    Ran* ran = nullptr;                    // where its Executes are counted; null: they are not
-    // Another instance keeps Rests of the same records: this one always runs
-    // the generic code, and each Execute is news to that one.
-    bool shared = false;
+    std::unique_ptr<NativeCode> native{};  // none: the bodies run it
     // Every graph stands where a body, and so native code, can start, and nobody has written since; a message takes it
     // back (Executor::forget).
     bool at_rest = false;
-    Since since = Since::Ran;
-
-    std::vector<typename Host::Block> blocks;  // by behaviour number; of compiled->code.blocks
-    Records<Host> records;                     // by the numbers of compiled->source
-    std::shared_ptr<const Compiled> compiled;
+    Ran* ran = nullptr;  // where its Executes are counted; null: they are not
 };
 
 template <typename Host>
@@ -239,9 +237,7 @@ void link_body(Instance<Host>& in, std::uint32_t procedure) {
 
 template <typename Host>
 Instance<Host> link(Host& host, std::shared_ptr<const Compiled> compiled, Records<Host> records) {
-    Instance<Host> in;
-    in.compiled = std::move(compiled);
-    in.records = std::move(records);
+    Instance<Host> in{std::move(compiled), std::move(records), {}, {}};
     in.blocks.resize(in.records.behaviors.size());
     for (const std::uint32_t b : in.compiled->code.blocks)
         in.blocks[b] = host.block(*in.records.behaviors[b]);
