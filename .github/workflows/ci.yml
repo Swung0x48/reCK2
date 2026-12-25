@@ -93,12 +93,6 @@ jobs:
       matrix:
         include:
           - {name: as-is, lib: "", exe: "", module: ""}
-          - {name: module-od, lib: "", exe: "", module: "-Od"}
-          - {name: exe-od, lib: "", exe: "-Od", module: ""}
-          - {name: lib-od, lib: "-Od", exe: "", module: ""}
-          - {name: exe-o1, lib: "", exe: "-O1", module: ""}
-          - {name: exe-ob0, lib: "", exe: "-Ob0", module: ""}
-          - {name: exe-no-ssa, lib: "", exe: "-d2SSAOptimizer-", module: ""}
     name: probe-${{ matrix.name }}
     defaults:
       run:
@@ -115,4 +109,6 @@ jobs:
         if: always() && matrix.name == 'as-is'
         run: |
           d=$(ls -d "/c/Program Files/Microsoft Visual Studio/18/"*/VC/Tools/MSVC/14.5*/bin/Hostx64/x64/dumpbin.exe | tail -1)
-          "$d" -disasm:nobytes build/tests/RelWithDebInfo/printed_graph.dll | grep -n "" | head -700
+          "$d" -disasm:nobytes build/tests/lean_test.dir/RelWithDebInfo/lean_test.obj > all.txt
+          grep -n "^?[a-z_]*@.*:" all.txt | grep -c ""
+          sed -n '/^?write_out_native@.*:/,/^  00000000000[0-9A-F]*: ret/p;/^?write_out_native@.*:/,/^$/p' all.txt | head -400
