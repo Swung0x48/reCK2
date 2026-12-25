@@ -41,7 +41,7 @@ reck2_ck_input(RECK2_CK2_DIR reck2_ck2
 reck2_ck_input(RECK2_VXMATH_DIR reck2_vxmath
     https://github.com/Swung0x48/VxMath.git 5cfd380c36359c1f088bcb892348984523b8066c)
 reck2_ck_input(RECK2_BUILDINGBLOCKS_DIR reck2_buildingblocks
-    https://github.com/Swung0x48/CKBuildingBlocks.git 925765e3fb79fb5cdaa813282c181c63de8153e0)
+    https://github.com/Swung0x48/CKBuildingBlocks.git 2dffb7cf0f0a9bf1125d46463a9d9be3e9530e37)
 reck2_ck_input(RECK2_PARAMOPS_DIR reck2_paramops
     https://github.com/doyaGu/CKParameterOperations.git 85767adbdf70c327fcb9da9d179285a390bd6756)
 # Ballanced's input manager (n2-world.md, decision 8), at the commit the trace

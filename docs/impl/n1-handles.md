@@ -119,7 +119,7 @@ flowchart LR
 ### H3 构建形状和第一个声明（要头文件和积木块源码作构建输入）
 
 - 一个默认关闭的 CMake 选项。打开时，四份外部输入（CK2 的头文件、VxMath、积木块源码、运算库）各有一个路径变量；没给路径就按固定提交拉取。头文件按外部头文件对待（不对它们报警告）。这一轮的真实数据只在 MSVC 64 位上对（轨迹是这样的构建导出的）。
-- 四份外部输入的固定提交（都是公开仓库，Apache-2.0）：`Swung0x48/CK2` `18ad76109020b81f8c25a3b8780474fff86ed96b`（2026-12-24 起，CK2 是 `3a58ad490cd05fd563e7940590264aaf3b9313f7`，积木块是 `925765e3fb79fb5cdaa813282c181c63de8153e0`，VxMath 是 `5cfd380c36359c1f088bcb892348984523b8066c`）；`Swung0x48/CKBuildingBlocks` `a9eb5d161707eafbc3d2403d1161512ab6b16107`；`Swung0x48/VxMath` `3c0fff40b38fe45f726d88d114940476efc3a101`；`doyaGu/CKParameterOperations` `85767adbdf70c327fcb9da9d179285a390bd6756`。
+- 四份外部输入的固定提交（都是公开仓库，Apache-2.0）：`Swung0x48/CK2` `18ad76109020b81f8c25a3b8780474fff86ed96b`（2026-12-24 起，CK2 是 `3a58ad490cd05fd563e7940590264aaf3b9313f7`，积木块是 `2dffb7cf0f0a9bf1125d46463a9d9be3e9530e37`，VxMath 是 `5cfd380c36359c1f088bcb892348984523b8066c`）；`Swung0x48/CKBuildingBlocks` `a9eb5d161707eafbc3d2403d1161512ab6b16107`；`Swung0x48/VxMath` `3c0fff40b38fe45f726d88d114940476efc3a101`；`doyaGu/CKParameterOperations` `85767adbdf70c327fcb9da9d179285a390bd6756`。
 - VxMath 不用它自己的构建脚本（那个脚本要 SDL3）：只把链接真正要的源文件直接编进来，名单从 `XString.cpp` 和 `VxQuaternion.cpp` 开始，后面的步骤缺哪个加哪个。VxMath 的 SIMD 分发表不初始化：轨迹那次构建也没有初始化，走的是标量的那一套。
 - `CKContext` 没有虚函数：reCK2 自己的上下文类从它派生，两边用 `static_cast` 转。布局用静态断言钉住，断言只在 MSVC 64 位下生效（数字是在那里导出的，别的平台的布局没有查过：`m_ID` 在 8、`m_Name` 在 16、`m_ObjectFlags` 在 24、`m_Context` 在 32；`CKObject` 40 字节，`CKBehaviorIO`、`CKBehaviorLink`、`CKParameterIn` 各 64，`CKParameter` 72，`CKParameterOperation` 96，`CKBehavior` 192）。
 - 新目录 `src/ck/`。先做对象的构造：`CKObject` / `CKBeObject` / `CKBehavior` 的构造、析构和全部虚函数（没用到的指向 `FatalStubs`），这样成员函数才有对象可用。`m_ID`、`m_Context`、`m_Name` 是真的。

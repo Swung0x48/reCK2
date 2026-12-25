@@ -29,7 +29,7 @@ from pathlib import Path
 
 RECK2 = Path(__file__).resolve().parents[1]
 STUDIO = "6cca9be137e920a722c161673ba04a3c8ce025c8"  # the Studio commit the patches are for
-BMMO_COMMIT = "24281ab635ef473b37b5bce7259cb1a608257118"  # check_pins: what moves with it
+BMMO_COMMIT = "841400521b40d410c7b9720d89ec6daf121fb6ed"  # check_pins: what moves with it
 BMMO_HAS = "0002-tt-extra-x87.diff"  # the Studio's patch whose change that commit holds
 CK2_COMMIT = re.search(r"/CK2\.git ([0-9a-f]{40})\)", (RECK2 / "src/ck/CMakeLists.txt").read_text(encoding="utf-8"))[1]
 CK2_PLACE = "submodule/Ballanced/Source/CK2"  # in the sources of the engine
