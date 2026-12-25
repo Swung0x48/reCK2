@@ -7,13 +7,11 @@
 // ones if the same compiler built both programs (GCC and Clang give different ones). One line per
 // instruction, control word and input class; the digests at its end are of the hardware's answers only and compare two
 // processors directly.
-// The model: libx87 (values by its x87_ctx_t functions, the ones reCK2 calls; exception flags by its x87_state_t
-// functions) and Bochs for the transcendentals and fprem/fprem1 (called below reCK2's C interface, which has neither
-// flags nor rounding modes). fxtract, fxam and C1 after a libx87 operation are modelled here, from the SDM.
+// The model is libx87: values by its x87_ctx_t functions, the ones reCK2 calls, exception flags by its x87_state_t
+// functions. fxtract, fxam and C1 are modelled here, from the SDM. fprem, fprem1, fsincos and fyl2xp1 have no model:
+// their rows show no difference whatever the hardware does, and only their digests say something.
 
 #include <libx87/x87.h>
-
-#include "fpu/fpu_trans.h"
 
 #include <algorithm>
 #include <atomic>
@@ -75,13 +73,6 @@ struct Want {
 };
 struct Mode {
     x87_ctx_t ctx;
-    softfloat_status_t bochs() const {
-        softfloat_status_t s{};
-        s.softfloat_roundingMode = ctx.round;
-        s.softfloat_exceptionMasks = softfloat_all_exceptions_mask;
-        s.extF80_roundingPrecision = 80;   // as Bochs's handlers: these instructions ignore the precision control
-        return s;
-    }
     x87_state_t state() const {
         x87_state_t s;
         x87_state_init(&s, static_cast<x87_prec_t>(ctx.prec), static_cast<x87_round_t>(ctx.round));
@@ -243,38 +234,28 @@ template <Constant K> Want constant(const Mode& m, const Cell&) {
             : K == Lg2 ? x87_lg2(x) : x87_ln2(x), {}, 0, 0, 0};
 }
 
-floatx80 to(F80 x) { floatx80 v; v.signif = x.sig; v.signExp = x.se; return v; }
-F80 from(floatx80 v) { return {v.signif, v.signExp}; }
-enum Trans { Sin, Cos, SinCos, Tan, Atan, Yl2x, Yl2xp1, F2xm1, Prem, Prem1 };
+enum Trans { Sin, Cos, Tan, Atan, Yl2x, F2xm1 };
 template <Trans K> Want trans(const Mode& m, const Cell& c) {
-    softfloat_status_t s = m.bochs();
-    const floatx80 a = to(arg(c, 0)), b = to(arg(c, 1));
-    floatx80 r = a, t = to(Indefinite);
-    int done = 0;
-    Bit64u q = 0;
-    if (K == Sin) done = fsin(r, s);
-    if (K == Cos) done = fcos(r, s);
-    if (K == SinCos) done = fsincos(a, &t, &r, s);
-    if (K == Tan) {
-        done = fptan(r, s);
-        if (done != -1) t = r, r = nan(from(t)) ? t : to(make(0x3FFF, Top));
-    }
-    if (K <= Tan && done == -1) r = a, t = to(Indefinite);
-    if (K == Atan) r = fpatan(a, b, s);
-    if (K == Yl2x) r = fyl2x(a, b, s);
-    if (K == Yl2xp1) r = fyl2xp1(a, b, s);
-    if (K == F2xm1) r = f2xm1(a, s);
-    if (K == Prem) done = floatx80_remainder(a, b, r, q, &s);
-    if (K == Prem1) done = floatx80_ieee754_remainder(a, b, r, q, &s);
+    const F80 a = arg(c, 0), b = arg(c, 1);
+    x87_state_t st = m.state();
+    bool outside = false;
     Want w;
-    w.r = from(r);
-    w.s = K == SinCos || K == Tan ? from(t) : K >= Prem ? arg(c, 1) : F80{};
-    w.flags = static_cast<unsigned>(s.softfloat_exceptionFlags) & 0x3F;
-    if (K <= Tan && done == -1) w.cc = C2;
-    else if (K >= Prem && done > 0) w.cc = C2;
-    else if (K >= Prem && done == 0) w.cc = (q & 4 ? C0 : 0) | (q & 2 ? C3 : 0) | (q & 1 ? C1 : 0);
-    else w.cc = s.softfloat_exceptionFlags & RAISE_SW_C1 ? C1 : 0;
+    if (K == Sin) w.r = x87_sin(m.ctx, a), x87_state_sin(&st, a, &outside);
+    if (K == Cos) w.r = x87_cos(m.ctx, a), x87_state_cos(&st, a, &outside);
+    if (K == Tan) {   // ST1 the tangent, ST0 the 1 it pushes, or the NaN again
+        w.s = x87_tan(m.ctx, a), x87_state_tan(&st, a, &outside);
+        w.r = nan(w.s) ? w.s : make(0x3FFF, Top);
+        if (outside) w.r = a, w.s = Indefinite;
+    }
+    if (K == Atan) w.r = x87_atan2(m.ctx, b, a), x87_state_atan2(&st, b, a);
+    if (K == Yl2x) w.r = x87_fyl2x(m.ctx, a, b), x87_state_fyl2x(&st, a, b);
+    if (K == F2xm1) w.r = x87_f2xm1(m.ctx, a), x87_state_f2xm1(&st, a);
+    w.flags = x87_state_get_exceptions(&st);
+    w.cc = outside ? C2 : 0;
     return w;
+}
+Want no_model(const Mode&, const Cell& c) {   // what the hardware just answered
+    return {make(c.rse, c.r), make(c.sse, c.s), c.sw & 0x3Fu, c.sw & CC, 0};
 }
 
 // ---- the inputs ---------------------------------------------------------------------------------------------------
@@ -520,7 +501,8 @@ constexpr const char* ClassName[] = {"main", "pseudo-denormal", "unsupported", "
     {"f" operation "p st(3),st", HW(DEEP, BYTES(de, sti), DROP KEEP), arith<R, None, 2>, pair, Stack, C1, true}
 #define CODES(name, hw, model, input) {name, hw, model, input, Codes, CC, false}
 #define EFLAGS "setb 92(%0)\n\tsete 93(%0)\n\tsetp 94(%0)"
-#define TRANSCENDENTAL(name, K, load, keep, input, codes) {name, HW(load, name, keep), trans<K>, input, Stack, codes, false}
+#define TRANSCENDENTAL(name, K, load, keep, input, codes) {name, HW(load, name, keep), trans<K>, input, Stack, codes, true}
+#define HARDWARE_ONLY(name, load, keep, input, codes) {name, HW(load, name, keep), no_model, input, Stack, codes, false}
 
 // In "fsub st(1),st" the first operand is the destination: st(1) = st(1) - st; "fsubr" subtracts the other way.
 // The model's K is ST0 op y, so those forms take the opposite K.
@@ -606,15 +588,15 @@ const Op Ops[] = {
     {"fcomip", HW(TWO, "fcomip %%st(1),%%st\n\t" EFLAGS, ""), compare<false, None, true>, pair, Codes, C1, false},
     {"fucomi", HW(TWO, "fucomi %%st(1),%%st\n\t" EFLAGS, ""), compare<true, None, true>, pair, Codes, C1, false},
     {"fucomip", HW(TWO, "fucomip %%st(1),%%st\n\t" EFLAGS, ""), compare<true, None, true>, pair, Codes, C1, false},
-    TRANSCENDENTAL("fprem", Prem, TWO, KEEP2, divided, CC),
-    TRANSCENDENTAL("fprem1", Prem1, TWO, KEEP2, divided, CC),
+    HARDWARE_ONLY("fprem", TWO, KEEP2, divided, CC),
+    HARDWARE_ONLY("fprem1", TWO, KEEP2, divided, CC),
     TRANSCENDENTAL("fsin", Sin, ONE, KEEP, angle, C1 | C2),
     TRANSCENDENTAL("fcos", Cos, ONE, KEEP, angle, C1 | C2),
-    TRANSCENDENTAL("fsincos", SinCos, ONE, KEEP2, angle, C1 | C2),
+    HARDWARE_ONLY("fsincos", ONE, KEEP2, angle, C1 | C2),
     TRANSCENDENTAL("fptan", Tan, ONE, KEEP2, angle, C1 | C2),
     TRANSCENDENTAL("fpatan", Atan, TWO, KEEP, ratio, C1),
     TRANSCENDENTAL("fyl2x", Yl2x, TWO, KEEP, logarithm<false>, C1),
-    TRANSCENDENTAL("fyl2xp1", Yl2xp1, TWO, KEEP, logarithm<true>, C1),
+    HARDWARE_ONLY("fyl2xp1", TWO, KEEP, logarithm<true>, C1),
     TRANSCENDENTAL("f2xm1", F2xm1, ONE, KEEP, power, C1),
     // An instruction's place in the table is part of its inputs: new ones go to the end.
     REGISTERS(Add, Add, "add", c0, c3, c3),

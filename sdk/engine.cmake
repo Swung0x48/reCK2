@@ -7,6 +7,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/make_sdk.cmake)
 set(RECK2_ROOT ${CMAKE_CURRENT_LIST_DIR}/..)
 option(RECK2_OWN_CLASSES "The script classes of the CK API are reCK2's own" ON)
 if(RECK2_OWN_CLASSES)
+    # One libx87 in the engine: the one its VxMath takes in, not the submodule.
+    set(RECK2_LIBX87_DIR ${CMAKE_SOURCE_DIR}/submodule/Ballanced/Source/VxMath/deps/libx87)
     add_subdirectory(${RECK2_ROOT} ${CMAKE_BINARY_DIR}/reck2 EXCLUDE_FROM_ALL)
 endif()
 

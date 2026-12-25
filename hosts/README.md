@@ -100,7 +100,7 @@ CK2 要 CMake 3.25 或更新，GCC 下它给用到它的每个目标加 `-fno-de
 
 ### 0006、0106、`tas-studio/0015`：换到新的物理
 
-BallanceMMO 也用本仓库自己选的提交，`x87-soft` 分支的 `34a6921`（物理是 `bmmo-x87-soft` 的 `91aabea`）；BallanceTASStudio 固定的版本没有动。那里的物理用双精度算 x87 的结果，每次附一份证明，证明不了才退回 80 位的软件模型；VxMath 只有四个函数这样做：求逆、两个有向盒是否相交、`Magnitude` 和 `Normalize`，是我们加在上游的头上的；盒相交在这之前还有一遍单精度的，带余量，离接触不够远的才往下走。模型是 libx87（VxMath 记着的提交，内容和 [`third_party/libx87`](../third_party/libx87/UPSTREAM) 完全相同），整个引擎只编一份。x64 上物理在程序启动时查一次处理器：有 AVX2 和 FMA 就用它们算乘积的余数、一次算几个分量，没有就走普通的双精度代码，两条路给出同样的结果；环境变量 `IVP_X87_PORTABLE` 设成任意值，就强制走普通的那条（只在 x64 上，程序启动时读一次）；门槛的 `portable` 一行用它放 37 份（[`own-player-gate.md`](../docs/impl/own-player-gate.md)）。TT Extra 按 2002 年的 x87 代码算也进了那里，四处遇到 NaN 时照原版走：两处测距、拉回半径 2，还有飞开的计时（计时是 NaN 就结束飞开）。
+BallanceMMO 也用本仓库自己选的提交，`x87-soft` 分支的 `34a6921`（物理是 `bmmo-x87-soft` 的 `91aabea`）；BallanceTASStudio 固定的版本没有动。那里的物理用双精度算 x87 的结果，每次附一份证明，证明不了才退回 80 位的软件模型；VxMath 只有四个函数这样做：求逆、两个有向盒是否相交、`Magnitude` 和 `Normalize`，是我们加在上游的头上的；盒相交在这之前还有一遍单精度的，带余量，离接触不够远的才往下走。模型是 libx87，整个引擎只编一份：VxMath 的子模块。x64 上物理在程序启动时查一次处理器：有 AVX2 和 FMA 就用它们算乘积的余数、一次算几个分量，没有就走普通的双精度代码，两条路给出同样的结果；环境变量 `IVP_X87_PORTABLE` 设成任意值，就强制走普通的那条（只在 x64 上，程序启动时读一次）；门槛的 `portable` 一行用它放 37 份（[`own-player-gate.md`](../docs/impl/own-player-gate.md)）。TT Extra 按 2002 年的 x87 代码算也进了那里，四处遇到 NaN 时照原版走：两处测距、拉回半径 2，还有飞开的计时（计时是 NaN 就结束飞开）。
 
 - **`tas-studio/0015`**：`build_engine.py` 按 [`sdk/inputs.txt`](../sdk/inputs.txt) 取每一样外部输入，不看 BallanceMMO 和它的子模块记着的提交。补丁的最后一段就是那张表的副本，由 `python sdk/inputs.py` 写，不手改；`sdk/engine.py` 编新播放器前核对两份相同，也核对表里的 Ballanced 和 BuildingBlocks 就是上一级的提交要的那两个：物理在积木块里，只改 BallanceMMO 那一行会编出旧的物理，而参考照样全部相同。每个提交从第一份有它的克隆里拿：`third_party/<名字>`（BallanceMMO 的叫 `BallanceMMO-x87`），上一级克隆里的子模块，`BallanceMMO-x87` 里的，`BallanceMMO` 里的；都没有就报出名字停下。表里的提交写进构建编号和源码的戳。Studio 自己的 `0002` 就是搬进 BallanceMMO 的 TT Extra，不再打。`--plain` 不变。
 - **`ck2/0006`**：Studio 自己的 `0006`，取它 `56ebf5d` 的一份，文件名相同，拷过去就替掉旧的；只有 TT Extra 的一行判断和上下文不同。
@@ -109,7 +109,7 @@ BallanceMMO 也用本仓库自己选的提交，`x87-soft` 分支的 `34a6921`�
 
 **结果没有变（2026-12-24，Windows MSVC 14.44 和 Linux GCC 各一遍）[测]：** 37 份参考在五档、带和不带核函数、再加核函数的核对，都和换以前的那一组参考（`2026-12-24`）逐字节相同，`none` 照它自己的规则只比结果；带精简码的五档在 SR01、HS01、HS12 上也相同。核函数回答的次数和换以前一样（Windows 80,280,841，Linux 80,495,529）。六个引擎同时放完 37 份，Windows 上一行从 25–27 秒到 14–16 秒，Linux 上从 30–36 秒到 18–22 秒（门槛的墙上时间，含载入，不是计时）。换到现在这个提交（2026-12-25）以后又各一遍，仍然全部相同，次数也一样。
 
-新播放器用同一张表。换一样输入只改 `sdk/inputs.txt` 的一行，再跑 `python sdk/inputs.py`；库自己的构建和 `src/ck`（CI 也是）也读这张表。另外只有一份东西要对上：`third_party/libx87` 是仓库里的拷贝，编引擎时先加进来，引擎自己带的就不编了，所以 `sdk/engine.py` 核对它的目录树和 VxMath 那个提交要的 libx87 相同；比的是目录树，因为同样的内容在上游和 fork 里是两个提交。
+新播放器用同一张表。换一样输入只改 `sdk/inputs.txt` 的一行，再跑 `python sdk/inputs.py`；库自己的构建和 `src/ck`（CI 也是）也读这张表。libx87 不在表里：编引擎时 `sdk/engine.cmake` 把 VxMath 那个提交带着的 libx87 交给 reCK2 的库（`RECK2_LIBX87_DIR`），整个引擎只有这一份，不用核对；库自己的构建和测试用子模块 `third_party/libx87`。VxMath 换了 libx87 的提交，子模块也跟着换，测试才测的是同一份。
 
 ### 0120：x87 控制字只有一份
 

@@ -1,10 +1,11 @@
 #pragma once
 
 // What reCK2 adds to libx87 (third_party/libx87), the software model of the
-// x87 unit. Arithmetic, float loads and stores, comparison and rounding are
-// libx87's own functions, called directly with an x87_ctx_t (precision
-// control, round to nearest). Here are the operations it does not have. The
-// closed operation set and its rules are in docs/spec/x87-ops.md.
+// x87 unit. Arithmetic, float loads and stores, comparison, rounding and the
+// transcendental instructions are libx87's own functions, called directly with
+// an x87_ctx_t (precision control, round to nearest). Here are the operations
+// it does not have. The closed operation set and its rules are in
+// docs/spec/x87-ops.md.
 //
 // float and double cross this interface as their IEEE bit patterns, so a
 // signalling NaN stays one.
@@ -54,13 +55,7 @@ std::int64_t st_i64(F80 x);
 // low 32 bits, so a value of 2^31 or more wraps instead of saturating.
 std::int64_t ftol(F80 x);
 
-// The fpatan instruction: the arctangent of y / x in the quadrant of (x, y),
-// independent of the precision. It comes from the shared library of the
-// transcendentals (x87::fpatan in trans.hpp, spec section 7); a function here
-// that needs it takes it as a parameter, so this library does not link that one.
-using Fpatan = F80 (*)(F80 y, F80 x);
-
 // msvcrt _CIacos (VxMath's import, the x87 path) under the caller's precision.
-F80 ci_acos(x87_prec_t pc, F80 x, Fpatan fpatan);
+F80 ci_acos(x87_prec_t pc, F80 x);
 
 }  // namespace reck2::x87

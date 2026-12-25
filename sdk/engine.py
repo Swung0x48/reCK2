@@ -86,19 +86,6 @@ def clones(studio, bmmo=None, ck2=None, vxmath=None):
     return {name: clone.resolve() for name, clone in found.items()}
 
 
-def check_libx87(vxmath):
-    """Ends the program unless third_party/libx87, the one an engine is built with, is what VxMath's commit asks for: its
-    tree, because the same files may be another commit in a fork."""
-    def git(repo, *args):
-        return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout.strip()
-
-    commit = git(vxmath, "rev-parse", inputs.COMMIT["VxMath"] + ":deps/libx87")
-    wanted = git(vxmath / "deps/libx87", "rev-parse", commit + "^{tree}")
-    named = re.search(r"Tree: +([0-9a-f]{40})", (RECK2 / "third_party/libx87/UPSTREAM").read_text(encoding="utf-8"))[1]
-    if named != wanted:
-        sys.exit(f"third_party/libx87/UPSTREAM names the tree {named}, but VxMath's libx87 is {wanted}")
-
-
 def recipe(studio, given, out, target, options=(), jobs=4):
     """Runs the recipe with the inputs of the table (given: what clones() returns), more CMake options and for another
     target than the player. Its exit status."""
@@ -119,8 +106,6 @@ def recipe(studio, given, out, target, options=(), jobs=4):
         clone = next((c for c in among if holds(c, commit)), None)
         if not clone:
             sys.exit(f"{name}: none of these clones holds {commit}: {', '.join(map(str, among))}")
-        if name == "VxMath":
-            check_libx87(clone)
         export_tree(clone, commit, dest, prefix, log)
         while missing := next((line for line in log if line.endswith("(left out)")
                                and (submodules / line.split()[0] / ".git").exists()), None):

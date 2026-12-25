@@ -24,7 +24,7 @@ std::int32_t st_i32(F80 x) { return static_cast<std::int32_t>(to_integer(x, X87_
 std::int64_t st_i64(F80 x) { return to_integer(x, X87_ROUND_NEAREST, 64); }
 std::int64_t ftol(F80 x) { return to_integer(x, X87_ROUND_TO_ZERO, 64); }
 
-F80 ci_acos(x87_prec_t pc, F80 x, Fpatan fpatan) {
+F80 ci_acos(x87_prec_t pc, F80 x) {
     // msvcrt classifies the binary64 copy of its argument and computes with
     // the 80-bit one. +0 and pi are stored constants; a NaN comes back as
     // its binary64 copy, the indefinite for everything else outside [-1, 1].
@@ -35,7 +35,7 @@ F80 ci_acos(x87_prec_t pc, F80 x, Fpatan fpatan) {
     const bool fraction = (d << 12) != 0;
     F80 result;
     if (exp < 0x3FF) {
-        result = fpatan(x87_sqrt(ctx, x87_mul(ctx, x87_add(ctx, one, x), x87_sub(ctx, one, x))), x);
+        result = x87_atan2(ctx, x87_sqrt(ctx, x87_mul(ctx, x87_add(ctx, one, x), x87_sub(ctx, one, x))), x);
     } else if (exp == 0x3FF && !fraction) {
         if ((d >> 63) == 0) return x87_from_bits(0, 0);
         result = x87_pi(ctx);
