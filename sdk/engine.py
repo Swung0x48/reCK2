@@ -92,7 +92,8 @@ def recipe(studio, bmmo, ck2, out, target, options=(), jobs=4):
     sys.path.insert(0, str(out / "studio/engine/build"))
     import build_engine
     build_engine.BMMO, build_engine.SDL = bmmo, studio / "third_party/SDL"
-    run, export_tree, tree_hash = subprocess.run, build_engine.export_tree, build_engine.tree_hash
+    run, git = subprocess.run, build_engine.git
+    export_tree, tree_hash = build_engine.export_tree, build_engine.tree_hash
     submodules = studio / "third_party/BallanceMMO"
 
     def export_ours(repo, commit, dest, prefix, log):
@@ -104,6 +105,9 @@ def recipe(studio, bmmo, ck2, out, target, options=(), jobs=4):
             place, pinned = missing.split()[:2]
             export_ours(submodules / place, pinned, dest, place, log)
 
+    # The recipe takes the commit that is checked out; a clone may hold several.
+    build_engine.git = lambda repo, *args: (
+        BMMO_COMMIT.encode() if (repo, *args) == (bmmo, "rev-parse", "HEAD") else git(repo, *args))
     # Both the build id and the stamp that says whether the sources can be used again are made of these hashes.
     ours = f"bmmo {BMMO_COMMIT}\nck2 {CK2_COMMIT}\n".encode()
     build_engine.tree_hash = lambda files, prefix=b"": tree_hash(files, prefix + ours)
