@@ -49,53 +49,6 @@
 #include <excpt.h>
 #endif
 
-#if defined(_MSC_VER)
-#define NOMINMAX
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#include <dbghelp.h>
-#pragma comment(lib, "dbghelp.lib")
-#undef small
-#undef near
-#undef far
-#undef interface
-namespace {
-LONG WINAPI died(EXCEPTION_POINTERS* e) {
-    const HANDLE me = GetCurrentProcess();
-    SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME);
-    SymInitialize(me, nullptr, TRUE);
-    const auto name = [me](DWORD64 at) {
-        alignas(SYMBOL_INFO) char room[sizeof(SYMBOL_INFO) + 512]{};
-        auto* const symbol = reinterpret_cast<SYMBOL_INFO*>(room);
-        symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
-        symbol->MaxNameLen = 511;
-        DWORD64 off = 0;
-        DWORD column = 0;
-        IMAGEHLP_LINE64 line{};
-        line.SizeOfStruct = sizeof(line);
-        SymFromAddr(me, at, &off, symbol);
-        const bool lined = SymGetLineFromAddr64(me, at, &column, &line) != 0;
-        std::printf("    %p %s+%llu %s:%lu\n", reinterpret_cast<void*>(at), symbol->Name, off, lined ? line.FileName : "?", lined ? line.LineNumber : 0);
-    };
-    const EXCEPTION_RECORD& what = *e->ExceptionRecord;
-    std::printf("DIED: code %08lx at %p, %llu %p\n", what.ExceptionCode, what.ExceptionAddress,
-                what.NumberParameters > 0 ? what.ExceptionInformation[0] : 0,
-                reinterpret_cast<void*>(what.NumberParameters > 1 ? what.ExceptionInformation[1] : 0));
-    CONTEXT c = *e->ContextRecord;
-    STACKFRAME64 f{};
-    f.AddrPC = {c.Rip, 0, AddrModeFlat};
-    f.AddrStack = {c.Rsp, 0, AddrModeFlat};
-    f.AddrFrame = {c.Rbp, 0, AddrModeFlat};
-    for (int i = 0; i < 40 && StackWalk64(IMAGE_FILE_MACHINE_AMD64, me, GetCurrentThread(), &f, &c, nullptr, SymFunctionTableAccess64, SymGetModuleBase64, nullptr) && f.AddrPC.Offset != 0; ++i)
-        name(f.AddrPC.Offset);
-    std::fflush(stdout);
-    return EXCEPTION_EXECUTE_HANDLER;
-}
-}
-#endif
-
-bool tracing = false;
-
 namespace fs = std::filesystem;
 using namespace reck2::program;
 using namespace reck2::interp;
@@ -163,34 +116,14 @@ public:
     bool run(std::int32_t limit) override {
         const native::Frame frame{memory.get(), nullptr, nullptr, nullptr, this, limit};
         bool active = false;
-        show("run");
-        const bool ended = guarded(module_.run, frame, active);
-        show(ended ? "ended" : "faulted");
-        if (!ended)
-            active = driver_.native_faulted(0);
-        if (tracing)
-            std::printf("  active %d\n", active);
-        return active;
+        return guarded(module_.run, frame, active) ? active : driver_.native_faulted(0);
     }
 
 private:
-    void show(const char* what) {
-        if (!tracing)
-            return;
-        std::printf("  %-8s", what);
-        for (const reck2::own::Node* const n : script_.records.behaviors)
-            std::printf(" [%u: %x, %zu queued]", n->id.index, n->flags(), n->stack.size());
-        for (int i = 0; i < 106; ++i)
-            std::printf("%s%x", i % 40 == 0 ? "\n      " : " ", reinterpret_cast<const std::uint32_t*>(memory.get())[i]);
-        std::printf("\n");
-    }
     std::uint64_t kernel(std::uint32_t, bool&) override { return 0; }  // no block here has one
     bool call(std::uint32_t behavior) override {
         driver_.native_call(behavior);
         const bool again = script_.records.behaviors[behavior]->bits.active.on();
-        if (tracing)
-            std::printf("  called %u, again %d\n", behavior, again);
-        show("call");
         if (leave_every_ != 0 && ++places_ % leave_every_ == 0) {
             if (by_fault_ && !again)
                 fault();
@@ -199,12 +132,7 @@ private:
         return again;
     }
     bool left(std::uint32_t graph, std::uint32_t child, std::uint64_t opened, bool again) override {
-        if (tracing)
-            std::printf("  left %u %u %llu %d\n", graph, child, static_cast<unsigned long long>(opened), again);
-        show("left");
-        const bool on = driver_.native_left(graph, child, opened, again);
-        show(on ? "left, on" : "left, off");
-        return on;
+        return driver_.native_left(graph, child, opened, again);
     }
     bool never_ends(std::uint32_t graph) override { return driver_.native_never_ends(graph); }
 
@@ -626,9 +554,6 @@ void as_expected(reck2::test::Suite& t, const std::string& text, const std::stri
 
 // lean_test print FILE: the script it prints. lean_test BINARY: the tests, with that script compiled.
 int main(int argc, char** argv) {
-#if defined(_MSC_VER)
-    SetUnhandledExceptionFilter(died);
-#endif
     if (argc == 3) {
         const Printed toy(false);
         std::ofstream(argv[2], std::ios::binary) << print_cpp("graph", toy.script, reck2::lean::InLayout(toy.script));
@@ -2086,22 +2011,9 @@ int main(int argc, char** argv) {
                     w->start();
                 constexpr int Frames = 30;
                 for (int f = 0; f < Frames; ++f) {
-                    tracing = f < 9 && every == 1;
-                    if (tracing)
-                        std::printf("frame %d, every %d\n", f, static_cast<int>(every));
                     RECK2_CHECK(t, reference.frame(f) == printed.frame(f));
-                    const bool same = same_results(reference, printed), logs = printed.log == reference.log;
-                    if (!same || !logs) {
-                        std::printf("DIFFERS: fault %d every %d frame %d, results %d logs %d\n", by_fault, static_cast<int>(every), f, same, logs);
-                        for (const World* w : {&reference, &printed}) {
-                            for (const std::string& l : w->log)
-                                std::printf("%s", l.c_str());
-                            std::printf("\n");
-                        }
-                    }
                     RECK2_CHECK(t, same_results(reference, printed) && printed.log == reference.log);
                 }
-                tracing = false;
                 RECK2_CHECK(t, printed.lean->printed() == Frames && printed.lean->ran.left > Frames / (every + 1));
                 RECK2_CHECK(t, every != 1 || printed.lean->ran.left == Frames);
             }
