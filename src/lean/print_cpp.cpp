@@ -642,7 +642,7 @@ private:
     // A site hands its outputs over in `opened`, also where the body reads the ports of an ordinary call.
     void out(int depth, const BodyInstr& i) {
         if (bits_) {
-            const std::vector<std::uint32_t>& outputs = source_.behaviors[body_->children[child_].behavior].outputs;
+            const std::vector<std::uint32_t>& outputs = source_.behaviors[body_->children.at(child_).behavior].outputs;
             if (const auto at = std::find(outputs.begin(), outputs.end(), i.a); at != outputs.end())
                 return block(depth, std::format("(opened & {}) != 0", opened(static_cast<std::uint32_t>(at - outputs.begin()))), i.skip);
         }

@@ -56,9 +56,9 @@ struct Scene {
         script->AddSubBehavior(sub);
         CKBehavior* const op = block(sub, Op);
         CKBehavior* const test = block(sub, Test);
+        CKBehavior* const choice = block(sub, BinarySwitch);  // the third: CK's sort puts that one last
         CKBehavior* const a = plain(sub, "a");
         CKBehavior* const b = plain(sub, "b");
-        CKBehavior* const choice = block(sub, BinarySwitch);
         for (CKBehavior* const counts : {a, b})
             counts->CreateLocalParameter(const_cast<char*>("Runs"), CKPGUID_INT);
         ran_a = a->GetLocalParameter(0);
@@ -205,6 +205,10 @@ int main(int argc, char** argv) {
     suite.run("three blocks as sites of a module leave the bits their functions leave, the known ones with every compiler",
               [&](reck2::test::Suite& t) {
                   RECK2_CHECK(t, sites.placement.sites.size() == 3);
+                  // What the printer keeps of a graph's last child, a site, does not fit the graph it prints next.
+                  const std::vector<reck2::lean::Body>& bodies = printed.instance().compiled->code.bodies;
+                  RECK2_CHECK(t, bodies.size() == 2 && sites.placement.site(bodies[1].children.back().behavior));
+                  RECK2_CHECK(t, bodies[0].children.size() < bodies[1].children.size());
                   const reck2::blocks::GraphRunner::FindPrinted find = reck2::blocks::shelf({argv[1]}, Host);
                   RECK2_CHECK(t, find);
                   const auto module = find ? find(printed.instance(), sites, "sites", false) : nullptr;
