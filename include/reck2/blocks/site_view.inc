@@ -194,7 +194,7 @@ public:
         return new (inputs + static_cast<std::size_t>(i) * sizeof(CKParameterIn)) CKParameterIn(block, in_at(s, ref, i), i);
     }
 
-    // Output parameters.
+    // Output parameters. TT Scaleable Proximity writes to one more than it has.
     template <typename T>
     RECK2_INLINE CKERROR GetOutputParameterValue(int i, T* to) {
         if (out_size(i) != sizeof(T))
@@ -204,6 +204,8 @@ public:
     }
     template <typename T>
     RECK2_INLINE CKERROR SetOutputParameterValue(int i, const T* from, int size = 0) {
+        if (static_cast<unsigned>(i) >= static_cast<unsigned>(Outputs))
+            return CKERR_INVALIDPARAMETER;
         if (out_size(i) != sizeof(T) || (size > 0 && size != static_cast<int>(sizeof(T))))
             return block->SetOutputParameterValue(i, from, size);
         std::memcpy(out_at(s, ref, i), static_cast<const void*>(from), sizeof(T));
