@@ -307,6 +307,50 @@ private:
                 out_ += std::format("    case {}: {}\n", i, answer);
         out_ += std::format("    default: {}\n    }}\n}}\n", otherwise);
     }
+    // One asked only with a number the list has (has_input in site_view.inc): the default is the most common answer, and
+    // what all share needs no switch.
+    template <typename T, typename F>
+    void common_choice(const char* head, const std::vector<T>& list, const char* of_none, const F& one) {
+        std::vector<std::string> answers;
+        for (const T& item : list)
+            answers.push_back(one(item));
+        const auto common = std::ranges::max_element(answers, {}, [&](const std::string& a) { return std::ranges::count(answers, a); });
+        choice(head, answers, common == answers.end() ? of_none : common->c_str(), [](const std::string& a, std::size_t) { return a; });
+    }
+    // The input parameters. A block may go over them in a loop (Test), and MSVC unrolls that, or leaves a short one, only
+    // when the answers in it are small: no switch where one answer or a table will do.
+    void inputs(const std::vector<SiteShape::Operand>& in) {
+        using Operand = SiteShape::Operand;
+        constexpr const char* At = "std::byte* in_at([[maybe_unused]] State s, [[maybe_unused]] Refs ref, int i)";
+        const auto alike = [&](const Operand& o) { return has_place(o.place) && o.place.where == in[0].place.where; };
+        if (!in.empty() && std::ranges::all_of(in, alike)) {
+            std::string list;
+            for (std::size_t i = 0; i < in.size(); ++i)
+                list += std::format("{}pIn_{}", i == 0 ? "" : ", ", i);
+            out_ += std::format("RECK2_INLINE {} {{\n    static constexpr std::uint32_t at[] = {{{}}};\n    return {};\n}}\n", At, list,
+                                address("at[i]", in[0].place));
+        } else {
+            choice(At, in, "return nullptr;", [](const Operand& o, std::size_t i) {
+                return has_place(o.place) ? std::format("return {};", address(std::format("pIn_{}", i), o.place)) : "return nullptr;";
+            });
+        }
+        common_choice("constexpr int in_size(int i)", in, "return 0;", [&](const Operand& o) {
+            if (!has_place(o.place))
+                return std::string(o.place.where == Where::NoSource ? "return NoSource;" : "return 0;");
+            const auto first = std::ranges::find_if(in, [&](const Operand& p) { return has_place(p.place) && p.place.size == o.place.size; });
+            return std::format("return pIn_{}_size;", first - in.begin());
+        });
+        common_choice("CKGUID in_type(int i)", in, "return CKGUID(0, 0);",
+                      [](const Operand& o) { return std::format("return {};", guid(o.type)); });
+        std::set<std::string> floats;
+        for (const Operand& o : in)
+            if (o.from_float)
+                floats.insert("type == " + guid(o.type));
+        std::string any;
+        for (const std::string& one : floats)
+            any += (any.empty() ? "" : " || ") + one;
+        out_ += std::format("RECK2_INLINE bool from_float([[maybe_unused]] CKGUID type) {{ return {}; }}\n", any.empty() ? "false" : any);
+    }
     // One of these a behaviour that has a site: its namespace goes on here.
     void site(std::uint32_t b, const BlockRow& row, const SiteShape& shape) {
         using Operand = SiteShape::Operand;
@@ -319,10 +363,13 @@ private:
             if (const std::string value = names_.value(place); value != std::format("{}::{}", names_.behavior(b), name))
                 out_ += Names::definition(name, place, value, value + "_size");
         };
+        const auto constants = [&](const char* name, const std::vector<Operand>& list) {
+            for (std::size_t i = 0; i < list.size(); ++i)
+                constant(std::format("{}_{}", name, i), list[i].place);
+        };
         const auto places = [&](const char* what, const char* name, const std::vector<Operand>& list) {
             const auto called = [&](std::size_t i) { return std::format("{}_{}", name, i); };
-            for (std::size_t i = 0; i < list.size(); ++i)
-                constant(called(i), list[i].place);
+            constants(name, list);
             choice(std::format("std::byte* {}_at([[maybe_unused]] State s, [[maybe_unused]] Refs ref, int i)", what).c_str(), list, "return nullptr;",
                    [&](const Operand& o, std::size_t i) {
                        return has_place(o.place) ? std::format("return {};", address(called(i), o.place)) : "return nullptr;";
@@ -335,10 +382,8 @@ private:
             choice(std::format("CKGUID {}_type(int i)", what).c_str(), list, "return CKGUID(0, 0);",
                    [](const Operand& o, std::size_t) { return std::format("return {};", guid(o.type)); });
         };
-        places("in", "pIn", shape.in);
-        types("in", shape.in);
-        choice("constexpr bool in_from_float(int i)", shape.in, "return false;",
-               [](const Operand& o, std::size_t) { return std::format("return {};", o.from_float); });
+        constants("pIn", shape.in);
+        inputs(shape.in);
         places("out", "pOut", shape.out);
         types("out", shape.out);
         choice("constexpr CK_CLASSID out_class(int i)", shape.out, "return 0;",

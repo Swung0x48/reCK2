@@ -80,23 +80,16 @@ RECK2_INLINE std::byte* in_at([[maybe_unused]] State s, [[maybe_unused]] Refs re
 }
 RECK2_INLINE constexpr int in_size(int i) {
     switch (i) {
-    case 0: return pIn_0_size;
     case 1: return NoSource;
-    default: return 0;
+    default: return pIn_0_size;
     }
 }
 RECK2_INLINE CKGUID in_type(int i) {
     switch (i) {
-    case 0: return CKGUID(0x0, 0x0);
-    case 1: return CKGUID(0x0, 0x0);
-    default: return CKGUID(0, 0);
+    default: return CKGUID(0x0, 0x0);
     }
 }
-RECK2_INLINE constexpr bool in_from_float(int i) {
-    switch (i) {
-    default: return false;
-    }
-}
+RECK2_INLINE bool from_float([[maybe_unused]] CKGUID type) { return false; }
 RECK2_INLINE std::byte* out_at([[maybe_unused]] State s, [[maybe_unused]] Refs ref, int i) {
     switch (i) {
     case 0: return static_cast<std::byte*>(ref[pOut_0]);
@@ -315,7 +308,7 @@ tail:
 inline void prepare() {
 }
 constexpr std::uint32_t Key[] = {
-1805087827,5,1,0,0,0,0,0,0,0,2,0,1,2,1,2,2,1,2,0,0,0,0,0,
+1060884986,5,1,0,0,0,0,0,0,0,2,0,1,2,1,2,2,1,2,0,0,0,0,0,
 0,0,1,1,2,0,0,0,0,1,0,0,0,0,0,0,1,4,3,2,3,4,2,3,
 4,2,3,4,0,0,0,3947915521,2555051212,65536,0,0,2,6,7,0,0,0,1,2,1,4000,4,0,
 0,0,0,0,3,0,0,0,0,0,0,0,1,2,0,4,0,0,0,0,1,1,4004,4,
