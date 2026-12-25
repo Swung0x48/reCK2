@@ -6,7 +6,7 @@
 python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --out OUT --target BallanceMMOSimTool
 ```
 
-现在：能玩。每个根脚本从第一帧起就跑在 reCK2 自己的类上，由 `blocks::GraphRunner`（[`blocks/runner.hpp`](../../include/reck2/blocks/runner.hpp)）执行，图走图体，积木块走自己的函数或核函数；播放器在载入 `base.cmo` 之前装上它，和 context 一样长寿。37 份参考在 Windows 和 Linux 上五档都和今天的播放器相同（下面“门槛”）。快照在批处理里能存、能退（下面“快照”）。印出来的代码从程序旁边的 `reck2-modules` 装载，`--modules DIR` 再加一个目录，`--print-modules DIR` 印出源码；六个脚本在三份记录的 `age` 档执行过（[`native-code.md`](../spec/native-code.md) 第 4、5 节），门槛里没有它的行。没有的：和界面连着时的快照、单步。链接缺名字时，名字和谁要用它写在 `OUT/missing.tsv`。
+现在：能玩。每个根脚本从第一帧起就跑在 reCK2 自己的类上，由 `blocks::GraphRunner`（[`blocks/runner.hpp`](../../include/reck2/blocks/runner.hpp)）执行，图走图体，积木块走自己的函数或核函数；播放器在载入 `base.cmo` 之前装上它，和 context 一样长寿。37 份参考在 Windows 和 Linux 上五档都和今天的播放器相同（下面“门槛”）。快照在批处理里能存、能退（下面“快照”）。印出来的代码从程序旁边的 `reck2-modules` 装载，`--modules DIR` 再加一个目录，`--print-modules DIR` 印出源码；门槛里六个脚本由它执行（[`native-code.md`](../spec/native-code.md) 第 4–6 节，下面“由印出的代码执行的几行”）。没有的：和界面连着时的快照、单步。链接缺名字时，名字和谁要用它写在 `OUT/missing.tsv`。
 
 跑完时日志里有一行 `scripts:`，说图执行了几次，其中几次整个在图体里，剩下的为什么不是。
 
@@ -112,9 +112,35 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --out OUT --target Ba
 | 五档，带核函数 | 同上，并且有积木块接上 | 37 份，Windows 和 Linux |
 | `check+k` | 接上的链接和重新做的相同 | 37 份；接上的个数和调用的次数要重新记 |
 | `runs` | 输出、每个行为的次数、谁在跑（`activity_diff.py`） | SR01、HS01、HS12，五档；再加三份菜单输入（重开、退出、掉落） |
-| `graphs` | 小图和原版的行为相同，八种走法：单独、`--pair`、`--check`、`--check --leave`，各带和不带核函数（[`ck-graphs.md`](../spec/ck-graphs.md) §3） | 全部 80 张，Windows |
+| `graphs` | 小图和原版的行为相同，八种走法：单独、`--pair`、`--check`、`--check --leave`，各带和不带核函数；再由模块执行三种：单独、`--pair`、`--check --leave`（[`ck-graphs.md`](../spec/ck-graphs.md) §3） | Windows 全部 80 张；Linux 79 张，块会崩溃的那一张除外，那里没有接住它的保护 |
 | `snap` | 从快照接着跑和没退过一样（上面“快照”） | SR01、HS01、HS12，带和不带核函数；再加 `fall`、`pause`；一共退 64 次 |
 | `objects` | 每个对象的编号，和公开的 API 答它什么：两个播放器的 `--dump-objects` 逐字节相同（[`load-dump.md`](../spec/load-dump.md) §8） | SR01、HS01、HS12，`age`；关卡读完时和跑完时各一份，由 `runs` 的那几次顺带写 |
+
+### 由印出的代码执行的几行
+
+上面几行都不带模块，也不会带：没有模块的播放器跑的就是它们。下面几行另外跑，都带核函数。脚本是六个：Gameplay_Ingame、Gameplay_Energy、Gameplay_Events、P_Extra_Point_MF、Event_handler、PC_TwoFlames_MF。每次运行，这六个都必须由印出的代码执行过，没有一个报“没有模块”；少一个就是错，并点名。引擎报了 `reCK2: WRONG`（[`native-code.md`](../spec/native-code.md) §6）也是错。
+
+| 一项 | 比什么 | 范围 |
+|---|---|---|
+| `modules` | 播放器印，`reck2_aot --compile` 编译，全部编成 | 五档，`age` 每一关一份；普通的和计数的，一共 63 个 |
+| `printed` | 输出和参考逐字节相同，`none` 按结果 | `age` 37 份，其余四档 SR01、HS01、HS12 |
+| `leave` | 同上，`--leave-every 97` 用普通的模块，`7` 用计数的：只有计数的模块在就地代码那里也离开；每个脚本在这一行里离开过。单独一份记录不要求：全部脚本共用一个计数，PC_TwoFlames_MF 有时一次也轮不到 | 三份，`age` |
+| `edit` | 同上，`--edit-every 7`；真的编辑过，每个脚本第一次编辑以后又由印出的代码执行 | 三份，`age` |
+| `runs+m`、`objects+m` | 和 `runs`、`objects` 相同，用计数的模块 | 18 次，6 份转储 |
+| `snap+m` | 和 `snap` 带核函数的那几次相同，用计数的模块；每个脚本退回以后又由印出的代码执行 | 5 次，退 41 次 |
+
+模块每次门槛重新做，在 `snap` 以后、用到它的几行以前，是单独的一步：先印完，再编译，都不在要比较的运行里。播放器从不编译。
+
+**过了没有（2026-12-25，测得）。** 两台机器每一行都相同。多花的时间，秒：
+
+| | `reck2_aot` | `modules`（印 / 编译） | `printed` | `leave` | `edit` | `runs+m` | `objects+m` | `snap+m` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Windows | 9 | 75（22 / 53） | 19 | 5 | 8 | 10 | 1 | 22 |
+| Linux（AMD） | 13 | 55（27 / 28） | 26 | 6 | 11 | 12 | 1 | 25 |
+
+`leave` 里每个脚本离开的次数（六次合计，Windows）：Gameplay_Energy 52197，P_Extra_Point_MF 18717，Gameplay_Ingame 17694，Event_handler 1161，Gameplay_Events 35，PC_TwoFlames_MF 26。全用普通的模块时 P_Extra_Point_MF 只有 438 次：它的块几乎都就地展开。不强制时，37 份记录里没有一次离开；小图里有，250 次执行里 40 次，块在调用中改了别人。
+
+**种的错（开发机，同一套比较）。** `--edit-every` 的编辑把连线留在错的端口上：`edit` 三份全不同，从 SR01 的第 12824 帧起轨迹不同，并且说六个脚本编辑以后都没有模块。从目录里拿走一个模块（`age` 的 Event_handler）：`printed` 49 份里 37 份、`leave` 和 `edit` 的全部都报 `Event_handler: has no module for a structure of it`，输出仍然相同，所以只比输出看不见它。离开时忘掉还排着的孩子：`leave` 六次全不同。离开时丢掉块已经打开的输出：同样全不同。在不看的就地代码那里也离开：计数的三次都报 `reCK2: WRONG`，点名脚本和块，其中两次输出仍然相同，只比输出看不见它。
 
 **不再要的：** `--lean` 的几行和 `--lean-check`、`ck_graphs` 的精简码几种走法、`--script-image check`。它们检查的是旧的做法（`ck_graphs` 的 `--pair`、`--check`、`--leave` 在新播放器这一边留着）。两个播放器之间完整状态的比较（`state_diff.py`）要写到文件里的状态，还没有，由每档的次数代替。
 

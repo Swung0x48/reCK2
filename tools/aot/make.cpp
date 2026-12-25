@@ -41,16 +41,21 @@ bool compile(const std::string& compiler, std::string_view more, const lean::Mod
     return done;
 }
 
+struct Pending {
+    fs::path file;
+    std::string text;
+};
+
 // What was wrong with the pending script, else empty.
-std::string make(const fs::path& out, const fs::path& pending, const std::string& compiler) {
-    const std::optional<lean::ModuleNeed> need = lean::read_manifest(lean::read_text(pending));
+std::string make(const fs::path& out, const Pending& pending, const std::string& compiler) {
+    const std::optional<lean::ModuleNeed> need = lean::read_manifest(pending.text);
     const std::string_view kit = blocks::module_options();
     if (!need)
         return "it is no manifest";
     if (!need->options.starts_with(kit))
         return "it is for an engine built with other options";
     const lean::ModuleFiles files = module_files(out, *need);
-    if (files.pending != pending)
+    if (files.pending != pending.file)
         return "it does not lie where its text says";
     if (!compile(compiler, std::string_view(need->options).substr(kit.size()), files))
         return "the compiler refused it";
@@ -66,13 +71,15 @@ std::string make(const fs::path& out, const fs::path& pending, const std::string
 
 int compile_modules(const fs::path& out, const std::string& compiler, unsigned jobs) {
     const fs::path root = fs::absolute(out);
-    std::vector<fs::path> pending;
+    // Read before the first compiler starts: on Windows one started meanwhile would inherit the open file, and its last
+    // name could not be given to it before that compiler ends.
+    std::vector<Pending> pending;
     std::error_code error;
     for (fs::recursive_directory_iterator file(root / blocks::engine_name(), error); file != fs::recursive_directory_iterator();
          file.increment(error))
         if (file->path().extension() == ".pending")
-            pending.push_back(file->path());
-    std::ranges::sort(pending);
+            pending.push_back({file->path(), lean::read_text(file->path())});
+    std::ranges::sort(pending, {}, &Pending::file);
     std::cout << std::format("{} printed scripts to compile for the engine {}\n", pending.size(), blocks::engine_name()) << std::flush;
 
     std::atomic<std::size_t> next = 0;
@@ -84,7 +91,7 @@ int compile_modules(const fs::path& out, const std::string& compiler, unsigned j
             const std::string wrong = make(root, pending[i], compiler);
             const std::chrono::duration<double> time = std::chrono::steady_clock::now() - start;
             failed += !wrong.empty();
-            const std::string name = (pending[i].parent_path().filename() / pending[i].stem()).generic_string();
+            const std::string name = (pending[i].file.parent_path().filename() / pending[i].file.stem()).generic_string();
             const std::lock_guard one(saying);
             std::cout << std::format("{}: {}, {:.1f} s\n", name, wrong.empty() ? "made" : "NOT made: " + wrong, time.count()) << std::flush;
         }

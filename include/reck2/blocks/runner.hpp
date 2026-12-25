@@ -50,8 +50,15 @@ public:
                                                                                   const std::string& name, bool counted)>;
     // From the next prepare() on. Before the first frame.
     void use_printed(FindPrinted find);
+    // For tests, before the first frame: printed code is left in the middle at every n-th return of a call or kernel, as
+    // if somebody had written its state there; that of a counted build at its sites too, where it asks. 0: never.
+    void force_leave_every(std::uint64_t n) { leave_every_ = n; }
     // What ran the Executes of the scripts that had printed code since then, those of one name together.
-    const std::map<std::string, lean::Ran>& ran() const { return ran_; }
+    struct Runs {
+        lean::Ran first;
+        lean::Ran edited;  // of a script that lost its code since, by an edit or a notice, whether it got some again or not
+    };
+    const std::map<std::string, Runs>& ran() const { return ran_; }
     // Printed code of a counted build runs this block or graph, by nothing the runner sees.
     virtual void visited(CKBehavior*) {}
 
@@ -103,7 +110,9 @@ private:
     own::OwnHost host_;
     std::unique_ptr<Printed> printed_;  // before the driver, whose instances hold what it watches over
     lean::Driver<own::OwnHost> driver_;
-    std::map<std::string, lean::Ran> ran_;
+    std::map<std::string, Runs> ran_;
+    std::uint64_t leave_every_ = 0;
+    std::uint64_t places_ = 0;  // where it could be left, so far
     bool in_kernel_ = false;  // the call in progress is by a kernel, which says nothing of what it does to its block
     // Of the driver's counts, what the context's statistics have.
     std::uint64_t told_graphs_ = 0;

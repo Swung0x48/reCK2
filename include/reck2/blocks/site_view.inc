@@ -3,8 +3,8 @@
 // none of them gives goes to CK, and folds away where the shape has it.
 //
 // Included in the namespace the printer opens, after: Inputs, Outputs, Ports,
-// in_at, in_size, in_type, in_from_float, out_at, out_size, out_type,
-// out_class, send, local_at, local_size, target_at, target_size, TargetClass,
+// in_at, in_size, in_type, from_float, out_at, out_size, out_type, out_class,
+// send, local_at, local_size, target_at, target_size, TargetClass,
 // port, manager, Operation.
 //
 // The members at the end of a class, after its last empty line, are those the
@@ -107,13 +107,12 @@ struct CKScene : ::CKScene {
 
 class CKParameterManager {
 public:
-    // Asked of an input's type and a float's; the shape has the answer.
+    // Asked of an input's type and a float's; the shape has the answer. Of a type no input has it is no.
     RECK2_INLINE static CKBOOL IsDerivedFrom(CKGUID type, CKGUID from) {
         if (type == from)
             return TRUE;
-        for (int i = 0; i < Inputs; ++i)
-            if (type == in_type(i) && from == CKGUID(CKPGUID_FLOAT))
-                return in_from_float(i);
+        if (from == CKGUID(CKPGUID_FLOAT))
+            return from_float(type);
         std::abort();
     }
 
@@ -143,7 +142,7 @@ class CKBehavior {
     void* const* const ref;
     ::CKBehavior* const block;
     ::CKContext* const context;
-    std::uint64_t& open;  // Header::opened: what a fault in the site leaves
+    std::uint64_t& open;  // Header::opened: of `opened`, what no write from outside has put into the ports yet
     // Whoever asks for a parameter gets one of these; a site asks for few.
     alignas(CKParameterIn) std::byte inputs[(Inputs ? Inputs : 1) * sizeof(CKParameterIn)];
     alignas(CKParameterOut) std::byte outputs[(Outputs ? Outputs : 1) * sizeof(CKParameterOut)];
@@ -160,14 +159,23 @@ public:
     RECK2_INLINE CKBOOL IsInputActive(int i) const { return port(s, i) != 0; }
     RECK2_INLINE void ActivateInput(int i, CKBOOL on = TRUE) { port(s, i) = on ? reck2::lean::native::PortOn : 0; }
     RECK2_INLINE void ActivateOutput(int i, CKBOOL on = TRUE) {
-        opened = on ? opened | std::uint64_t{1} << i : opened & ~(std::uint64_t{1} << i);
-        open = opened;
+        const std::uint64_t bit = std::uint64_t{1} << i;
+        if (on) {
+            opened |= bit;
+            open |= bit;
+        } else {
+            opened &= ~bit;
+            open &= ~bit;
+        }
     }
 
-    // Input parameters.
+    // Input parameters. The printer's answers hold for a number the block has; those to another one are CK's.
+    RECK2_INLINE static bool has_input(int i) { return static_cast<unsigned>(i) < static_cast<unsigned>(Inputs); }
     RECK2_INLINE int GetInputParameterCount() const { return Inputs; }
     template <typename T>
     RECK2_INLINE CKERROR GetInputParameterValue(int i, T* to) {
+        if (!has_input(i))
+            return CKERR_INVALIDPARAMETER;
         if (in_size(i) == NoSource)
             return CKERR_NOTINITIALIZED;
         if (in_size(i) != sizeof(T))
@@ -176,6 +184,8 @@ public:
         return CK_OK;
     }
     RECK2_INLINE CKObject* GetInputParameterObject(int i) {
+        if (!has_input(i))
+            return nullptr;
         if (in_size(i) == NoSource)
             return nullptr;
         if (in_size(i) != sizeof(CK_ID))
@@ -185,10 +195,12 @@ public:
         return context->GetObject(id);
     }
     RECK2_INLINE CKParameterIn* GetInputParameter(int i) {
+        if (!has_input(i))
+            return nullptr;
         return new (inputs + static_cast<std::size_t>(i) * sizeof(CKParameterIn)) CKParameterIn(block, in_at(s, ref, i), i);
     }
 
-    // Output parameters.
+    // Output parameters. TT Scaleable Proximity writes to one more than it has.
     template <typename T>
     RECK2_INLINE CKERROR GetOutputParameterValue(int i, T* to) {
         if (out_size(i) != sizeof(T))
@@ -198,6 +210,8 @@ public:
     }
     template <typename T>
     RECK2_INLINE CKERROR SetOutputParameterValue(int i, const T* from, int size = 0) {
+        if (static_cast<unsigned>(i) >= static_cast<unsigned>(Outputs))
+            return CKERR_INVALIDPARAMETER;
         if (out_size(i) != sizeof(T) || (size > 0 && size != static_cast<int>(sizeof(T))))
             return block->SetOutputParameterValue(i, from, size);
         std::memcpy(out_at(s, ref, i), static_cast<const void*>(from), sizeof(T));

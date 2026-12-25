@@ -4,8 +4,6 @@
 //
 //   RECK2_METHOD(result, class, name, (parameters), (arguments))
 //   RECK2_FUNCTION(result, slot, name, (parameters), (arguments))   also of a static member
-//   RECK2_PRIVATE_METHOD(result, class, name, public_name, (parameters), (arguments))   one that a public function of the
-//     class falls back to; the engine runs the public one, which gives the same
 //   RECK2_CONSTRUCTOR(class, (parameters), (arguments)), RECK2_DESTRUCTOR(class)
 
 // reCK2's script classes, for a value that has no place (Place, lean/print_cpp.hpp).
@@ -55,10 +53,10 @@ RECK2_FUNCTION(bool, X87WithinSquare, X87WithinSquare, (const VxVector& a, const
 RECK2_FUNCTION(IVP_X87_Control, IVP_X87_Control_current, IVP_X87_Control::current, (), ())
 RECK2_CONSTRUCTOR(IVP_X87_Arithmetic, (const IVP_X87_Control& control), (control))
 RECK2_METHOD(IVP_U_Float80, IVP_X87_Arithmetic, load, (int32_t v), (v))
-RECK2_PRIVATE_METHOD(IVP_U_Float80, IVP_X87_Arithmetic, load_general, load, (float v), (v))
-RECK2_PRIVATE_METHOD(float, IVP_X87_Arithmetic, store_float_general, store_float, (const IVP_U_Float80& v), (v))
-RECK2_PRIVATE_METHOD(IVP_U_Float80, IVP_X87_Arithmetic, add_general, add, (const IVP_U_Float80& a, const IVP_U_Float80& b), (a, b))
-RECK2_PRIVATE_METHOD(IVP_U_Float80, IVP_X87_Arithmetic, subtract_general, subtract, (const IVP_U_Float80& a, const IVP_U_Float80& b), (a, b))
-RECK2_PRIVATE_METHOD(IVP_U_Float80, IVP_X87_Arithmetic, multiply_general, multiply, (const IVP_U_Float80& a, const IVP_U_Float80& b), (a, b))
-RECK2_PRIVATE_METHOD(IVP_U_Float80, IVP_X87_Arithmetic, divide_general, divide, (const IVP_U_Float80& a, const IVP_U_Float80& b), (a, b))
+// The operations are written out in the headers; these are what they fall back to.
+RECK2_FUNCTION(x87_float80_t, x87_state_load_f32_slow, x87_state_load_f32_slow, (x87_state_t* s, float v), (s, v))
+RECK2_FUNCTION(float, x87_state_store_f32_slow, x87_state_store_f32_slow, (x87_state_t* s, x87_float80_t a), (s, a))
+RECK2_FUNCTION(x87_float80_t, x87_state_add_slow, x87_state_add_slow, (x87_state_t* s, x87_float80_t a, x87_float80_t b, unsigned neg_b), (s, a, b, neg_b))
+RECK2_FUNCTION(x87_float80_t, x87_state_mul_slow, x87_state_mul_slow, (x87_state_t* s, x87_float80_t a, x87_float80_t b), (s, a, b))
+RECK2_FUNCTION(x87_float80_t, x87_state_div_slow, x87_state_div_slow, (x87_state_t* s, x87_float80_t a, x87_float80_t b), (s, a, b))
 #endif

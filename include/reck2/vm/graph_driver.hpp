@@ -35,6 +35,7 @@ public:
     const lean::Instance<own::OwnHost>* instance(program::BehaviorId graph) const;
     void set_check(bool on) { driver_.set_check(on ? 1 : 0); }
     void set_leave_every(std::uint64_t n) { driver_.set_leave_every(n); }  // Executor::set_leave_every
+    lean::Driver<own::OwnHost>& driver() { return driver_; }
 
     // interp::GraphExecutor
     std::int32_t execute_graph(state::BehaviorRecord& graph) override;

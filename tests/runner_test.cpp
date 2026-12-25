@@ -3,6 +3,7 @@
 // the player's gate.
 
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -23,22 +24,55 @@ const CKGUID BinarySwitch(0xeb506901, 0x984afccc);
 
 // What stands in for the printed code of a script in which one block is on for good.
 struct ByHand {
-    static inline std::uint32_t graph = 0, output = 0;  // where its state and the block's output lie
+    static inline std::uint32_t graph = 0, queue = 0, output = 0;  // where its state, its stack and the block's output lie
     static inline std::uint32_t behavior = 0;            // the block's number
+    static inline std::uint32_t child = 0;               // its place among the children
+    static inline bool faults = false;                   // instead of the call
+    static inline std::function<void()> site;            // instead of the call: what a site does that opens output 0 first
     static inline std::uint64_t bit = 0;                 // as a child
     static inline std::uint64_t wakes = 0;               // other children, switched on before it runs
     static inline void* const* ref = nullptr;            // Frame::ref of the last run
     static bool run(const reck2::lean::native::Frame& f) {
         namespace native = reck2::lean::native;
-        native::at<native::Header>(f.s, native::HeaderAt).at = behavior;
+        native::Header& h = native::at<native::Header>(f.s, native::HeaderAt);
+        native::Graph& g = native::at<native::Graph>(f.s, graph);
+        native::save(g, native::at<native::Queue>(f.s, queue), g.active | wakes, 0, 0, 0, 0, 0);
+        h.at = behavior;
         ref = f.ref;
-        native::at<native::Graph>(f.s, graph).active |= wakes;
+        if (faults)
+            *static_cast<volatile int*>(nullptr) = 0;
+        if (site) {
+            h.opened = 1;
+            site();
+            return f.host->left(0, child, h.opened, true);  // whatever happened to it, it asks to be run again
+        }
         const bool again = f.host->call(behavior);
+        if (h.changed != 0)
+            return f.host->left(0, child, 0, again);
         native::at<std::uint32_t>(f.s, output) = 0;
-        native::at<native::Graph>(f.s, graph).active = again ? bit : 0;
+        g.active = again ? bit : 0;
         return again;
     }
     static inline const reck2::lean::native::Module module{{}, run, [] {}};
+
+    // It is that of `block` in every script called Script.
+    static reck2::blocks::GraphRunner::FindPrinted find(CKBehavior* block) {
+        return [block](const auto& script, const reck2::blocks::Sites& sites, const std::string& name, bool) {
+            const auto& children = script.compiled->code.bodies[0].children;
+            const auto at = std::ranges::find_if(children, [&](const auto& c) {
+                return script.records.behaviors[c.behavior]->id == reck2::own::Access::id(block);
+            });
+            if (name != "Script" || at == children.end())
+                return std::shared_ptr<const reck2::lean::native::Module>();
+            behavior = at->behavior;
+            child = static_cast<std::uint32_t>(at - children.begin());
+            bit = std::uint64_t{1} << child;
+            graph = sites.placement.graph(0);
+            queue = script.compiled->code.layout.queues[0];
+            output = sites.placement.port(script.compiled->source.behaviors[behavior].outputs[0]);
+            return std::shared_ptr<const reck2::lean::native::Module>(std::shared_ptr<void>(), &module);
+        };
+    }
 };
 
 }  // namespace
@@ -198,26 +232,22 @@ int main() {
                   outer->UseGraph();
                   outer->SetType(CKBEHAVIORTYPE_SCRIPT);
 
-                  const reck2::program::BehaviorId id_of_a = reck2::own::Access::id(a);
+                  const reck2::blocks::GraphRunner::FindPrinted find = ByHand::find(a);
                   int asked = 0;
                   std::uint32_t size = 0;  // of the condition, as the code would have it
                   s.runner->use_printed([&](const auto& script, const reck2::blocks::Sites& sites, const std::string& name, bool counted) {
                       RECK2_CHECK(t, !counted);
-                      if (name != "Script")
-                          return std::shared_ptr<const reck2::lean::native::Module>();
-                      ++asked;
-                      size = sites.placement.sites.empty() ? 0 : sites.placement.sites.begin()->second.in[0].place.size;
-                      ByHand::graph = sites.placement.graph(0);
-                      const auto& children = script.compiled->code.bodies[0].children;
-                      const auto is_a = [&](const auto& child) { return script.records.behaviors[child.behavior]->id == id_of_a; };
-                      const auto child = std::ranges::find_if(children, is_a);
-                      ByHand::behavior = child->behavior;
-                      ByHand::bit = std::uint64_t{1} << (child - children.begin());
-                      ByHand::output = sites.placement.port(script.compiled->source.behaviors[child->behavior].outputs[0]);
-                      return std::shared_ptr<const reck2::lean::native::Module>(std::shared_ptr<void>(), &ByHand::module);
+                      if (name == "Script") {
+                          ++asked;
+                          size = sites.placement.sites.empty() ? 0 : sites.placement.sites.begin()->second.in[0].place.size;
+                      }
+                      return find(script, sites, name, counted);
                   });
                   s.during = [](CKBehavior*) { return CKBR_ACTIVATENEXTFRAME; };
-                  const auto ran = [&](Way way) { return s.runner->ran().at("Script").by[static_cast<std::size_t>(way)]; };
+                  const auto ran = [&](Way way) {
+                      const auto& [first, edited] = s.runner->ran().at("Script");
+                      return first.by[static_cast<std::size_t>(way)] + edited.by[static_cast<std::size_t>(way)];
+                  };
 
                   s.start();
                   a->Activate(TRUE, FALSE);
@@ -281,19 +311,10 @@ int main() {
                   CKBehavior* const a = s.block("a");
                   CKBehavior* const b = s.block("b");
                   s.link(s.script->GetInput(0), a->GetInput(0), 0);
-                  s.runner->use_printed([&](const auto& script, const reck2::blocks::Sites& sites, const std::string&, bool) {
-                      ByHand::graph = sites.placement.graph(0);
-                      for (const auto& child : script.compiled->code.bodies[0].children) {
-                          const std::uint64_t bit = std::uint64_t{1} << (&child - script.compiled->code.bodies[0].children.data());
-                          if (script.records.behaviors[child.behavior]->id == reck2::own::Access::id(a)) {
-                              ByHand::behavior = child.behavior;
-                              ByHand::bit = bit;
-                              ByHand::output = sites.placement.port(script.compiled->source.behaviors[child.behavior].outputs[0]);
-                          } else {
-                              ByHand::wakes = bit;
-                          }
-                      }
-                      return std::shared_ptr<const reck2::lean::native::Module>(std::shared_ptr<void>(), &ByHand::module);
+                  s.runner->use_printed([find = ByHand::find(a)](const auto& script, const auto& sites, const auto& name, bool counted) {
+                      auto module = find(script, sites, name, counted);
+                      ByHand::wakes = ByHand::bit ^ 3;  // of two children
+                      return module;
                   });
                   bool seen = false;
                   s.during = [&](CKBehavior*) {
@@ -301,7 +322,7 @@ int main() {
                       return CKBR_OK;
                   };
                   const auto natives = [&] {
-                      return s.runner->ran().at("Script").by[static_cast<std::size_t>(reck2::lean::Way::Native)];
+                      return s.runner->ran().at("Script").first.by[static_cast<std::size_t>(reck2::lean::Way::Native)];
                   };
                   reck2::own::EngineSnapshots snapshots(*s.context);
                   reck2::own::EngineSnapshot loose, now;
@@ -319,6 +340,98 @@ int main() {
                   RECK2_CHECK(t, s.frame() == "a" && seen && natives() == 2 && !s.script->IsActive());
                   ByHand::wakes = 0;
               });
+
+    suite.run("Printed code is left when its script is written or edited under it, when a test says so and at a fault: the "
+              "rest of the frame is generic code, and the next frame is printed again",
+              [](reck2::test::Suite& t) {
+                  struct Left {
+                      Scene s{false};
+                      CKBehavior* a = s.block("a");
+                      CKBehavior* b = s.block("b");  // which that code knows nothing of
+
+                      explicit Left(std::uint64_t every = 0) {
+                          s.link(s.script->GetInput(0), a->GetInput(0), 0);
+                          s.link(a->GetOutput(0), b->GetInput(0), 0);
+                          s.runner->use_printed(ByHand::find(a));
+                          s.runner->force_leave_every(every);
+                      }
+                      std::string frame() {
+                          s.start();
+                          s.script->ActivateInput(0, FALSE);
+                          a->Activate(TRUE, FALSE);
+                          return s.frame();
+                      }
+                      std::uint64_t left() const { return ran().first.left + ran().edited.left; }
+                      std::uint64_t printed(bool edited) const {
+                          const reck2::lean::Ran& of = edited ? ran().edited : ran().first;
+                          return of.by[static_cast<std::size_t>(reck2::lean::Way::Native)];
+                      }
+                      const reck2::blocks::GraphRunner::Runs& ran() const { return s.runner->ran().at("Script"); }
+                  };
+                  Left never;
+                  RECK2_CHECK(t, never.frame() == "a" && never.left() == 0 && never.printed(false) == 1);
+                  Left forced(2);
+                  RECK2_CHECK(t, forced.frame() == "a" && forced.frame() == "ab" && forced.frame() == "a" && forced.frame() == "ab");
+                  RECK2_CHECK(t, forced.left() == 2 && forced.printed(false) == 4 && !forced.s.script->IsActive());
+
+                  Left written;
+                  written.s.during = [&](CKBehavior* block) {
+                      if (block == written.a)
+                          written.s.script->Activate(TRUE, TRUE);  // with a reset: all it had switched on is off
+                      return CKBR_OK;
+                  };
+                  written.frame();
+                  RECK2_CHECK(t, written.left() == 1 && written.printed(false) == 1);
+                  written.s.during = nullptr;
+                  RECK2_CHECK(t, written.frame() == "a" && written.left() == 1 && written.printed(false) == 2);
+
+                  Left edited;
+                  CKBehavior* const c = edited.s.block("c");
+                  edited.s.during = [&](CKBehavior* block) {
+                      if (block == edited.a)
+                          edited.s.link(edited.b->GetOutput(0), c->GetInput(0), 0);
+                      return CKBR_OK;
+                  };
+                  RECK2_CHECK(t, edited.frame() == "abc" && edited.left() == 1);  // the new link counts at once
+                  edited.s.during = nullptr;
+                  RECK2_CHECK(t, edited.frame() == "a" && edited.printed(false) == 1 && edited.printed(true) == 1);
+
+#if defined(_MSC_VER)  // where a fault can be caught
+                  Left broken;
+                  ByHand::faults = true;
+                  RECK2_CHECK(t, broken.frame().empty() && broken.left() == 1 && !broken.a->IsActive() && !broken.s.script->IsActive());
+                  ByHand::faults = false;
+                  RECK2_CHECK(t, broken.frame() == "a" && broken.left() == 1 && broken.printed(false) == 2);
+#endif
+              });
+
+    suite.run("a script reset from inside a site stays off, block and outputs", [](reck2::test::Suite& t) {
+        Scene s(false);
+        CKBehavior* const own = s.make("Switch");
+        own->InitFromGuid(BinarySwitch);
+        s.script->AddSubBehavior(own);
+        CKBehavior* const b = s.block("b");
+        s.link(s.script->GetInput(0), own->GetInput(0), 0);
+        s.link(own->GetOutput(0), b->GetInput(0), 0);
+        // Of an operation's value the code asks CK, so it looks for a write afterwards.
+        auto* const op = static_cast<CKParameterOperation*>(s.context->CreateObject(CKCID_PARAMETEROPERATION));
+        op->Reconstruct(nullptr, CKGUID(0x5e1f, 2), CKPGUID_BOOL, CKPGUID_NONE, CKPGUID_NONE);
+        s.script->AddParameterOperation(op);
+        own->GetInputParameter(0)->SetDirectSource(op->GetOutParameter());
+        s.runner->use_printed(ByHand::find(own));
+        for (const bool reset : {false, true}) {
+            ByHand::site = [&] {
+                s.script->Activate(reset, TRUE);
+                s.script->ActivateInput(0, FALSE);
+            };
+            s.start();
+            s.script->ActivateInput(0, FALSE);
+            own->Activate(TRUE, FALSE);
+            RECK2_CHECK(t, s.frame().empty() && !own->IsActive() && !own->IsOutputActive(0) && !s.script->IsActive());
+        }
+        ByHand::site = nullptr;
+        RECK2_CHECK(t, s.runner->ran().at("Script").first.left == 2);
+    });
 
     suite.run("A child two graphs list: what is on has one place, and both run by it, before their instances are packed too",
               [](reck2::test::Suite& t) {

@@ -83,7 +83,9 @@ void GraphRunner::use_printed(FindPrinted find) {
 
 lean::Ran* GraphRunner::ran_of(CKBehavior* script) {
     const auto found = script && script->GetName() ? ran_.find(script->GetName()) : ran_.end();
-    return found == ran_.end() ? nullptr : &found->second;
+    if (found == ran_.end())
+        return nullptr;
+    return printed_->edited_since(Access::id(script)) ? &found->second.edited : &found->second.first;
 }
 
 void GraphRunner::ran_on_the_spot(own::Node& graph) {
