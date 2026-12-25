@@ -3,7 +3,7 @@ every behavior's runs, the activity log, the dump of the objects and the store o
 became of the reference player's patches (hosts/tas-studio), hunk by hunk: docs/impl/own-player-gate.md.
 
 diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
-index 92af022..9845b02 100644
+index 92af022..45802c2 100644
 --- a/engine/host/studio_host.cpp
 +++ b/engine/host/studio_host.cpp
 @@ -20,15 +20,25 @@
@@ -494,7 +494,7 @@ index 92af022..9845b02 100644
 +        return "[" + out + "]";
 +    };
 +    for (const auto &l : shelf.libraries())
-+        if (!l.refused.empty()) log("scripts: %s is not taken: %s", l.file.c_str(), l.refused.c_str());
++        if (!l.refused.empty()) log("%s is not taken: %s", l.file.c_str(), l.refused.c_str());
 +    for (const auto &m : shelf.missing()) log("the script \"%s\" has no printed code: %s", m.script.c_str(), m.why.c_str());
 +    for (const auto &m : shelf.not_printed()) log("the script \"%s\" is not printed: %s", m.script.c_str(), m.why.c_str());
 +    if (!a.batch) return;
@@ -739,6 +739,15 @@ index 92af022..9845b02 100644
          bts_ss::engine_states &st = *host->states();
          if (st.last_saved().frame < 0) return;   // no file was written
          bts_msg_saved m{};
+@@ -2734,7 +3103,7 @@ int run_ipc(const studio_host_args &a) {
+                     host->set_saved_sink(send_saved);
+                 }
+                 if (!host->load(s, error)) host.reset();
+-                else error.clear();
++                else error.clear(), log_missing_scripts(a, host->shelf());
+                 apply_config();
+             }
+             // The level is not complete before frame ~23 (Host::level_complete), so LOADED carries no blob: LEVEL
 @@ -2783,7 +3152,7 @@ int run_ipc(const studio_host_args &a) {
                  send_restored(BTS_RESTORE_REFUSED, us(), -1, 0, "this engine keeps no snapshots");
                  continue;
