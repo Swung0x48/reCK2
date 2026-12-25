@@ -1,19 +1,33 @@
-"""The two numbers of a timing session (docs/impl/script-goal.md), beside ballance-tas's own per-script times.
-  python compare_scripts.py RUNS_DIR BUILD[,BUILD ..] [--rows N] [--tags SR01,HS01,HS12]
+"""The three clocks and the two numbers of a timing session (docs/impl/script-goal.md), beside ballance-tas's own.
+  python compare_scripts.py RUNS_DIR BUILD[,BUILD ..] [--rows N] [--tags SR01,HS01,HS12] [--clocks]
 RUNS_DIR holds <build>-<tag>-<total|scripts>-r<i>/script_profile.json, bt-<tag>-total-r<i>/out.txt (ballance-tas's
 --ballance-runtime output, its profile on) and btplain-<tag>-total-r<i>/out.txt (the same without its profile).
 Times are ms, medians; all copies of a script together.
+The clocks: load, reset and host of done.json and of btplain, and their sum, all a run takes from its first line to the
+end of the TAS; what counts where: docs/impl/own-player-gate.md. nan: a player from before them. --clocks: only these, which
+need no runs but <build>-<tag>-total and btplain.
 Actual: the whole script phase as run, from runs without per-script clocks. Like for like: a script's time without
 building hulls and loading files (the other side reads both from tables) and without one clock read per execution, which
 is what the timing puts into it. Which scripts do the same work on both sides: script_groups.py.
 The other side's times still hold its profile's cost, so every ratio is a lower bound; the lines `its profile` and
 `actual, its profile taken off` say how much that can be."""
-import argparse, collections, json, statistics
+import argparse, collections, json, math, statistics
 from pathlib import Path
 
 from script_groups import group
 
 med = statistics.median
+CLOCKS = ('load', 'reset', 'host')
+
+
+def clocks(folder, build, tag):
+    """load, reset, host, their sum; build None: ballance-tas"""
+    runs = []
+    for d in folder.glob(f'{build or "btplain"}-{tag}-total-r*'):
+        out = json.loads((d / ('done.json' if build else 'out.txt')).read_text())
+        one = [1000 * out.get(f'{c}_seconds', math.nan) if build else out[f'{c}_ms'] for c in CLOCKS]
+        runs.append(one + [sum(one)])
+    return [med(one) for one in zip(*runs)]
 
 
 def ours(folder, build, tag):
@@ -49,13 +63,15 @@ def theirs(folder, tag):
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument('dir', type=Path); ap.add_argument('builds'); ap.add_argument('--rows', type=int, default=0)
-ap.add_argument('--tags', default='SR01,HS01,HS12')
+ap.add_argument('--tags', default='SR01,HS01,HS12'); ap.add_argument('--clocks', action='store_true')
 a = ap.parse_args()
 builds = a.builds.split(',')
 for tag in a.tags.split(','):
-    sides = [ours(a.dir, b, tag) for b in builds] + [theirs(a.dir, tag)]
     line = lambda name, values, rest='': print(f'  {name:36s}' + ''.join(f'{v:12.2f}' for v in values) + rest)
     print(f'== {tag:34s}' + ''.join(f'{b[:11]:>12s}' for b in builds + ['ballance-tas']))
+    for name, values in zip((*CLOCKS, 'all'), zip(*[clocks(a.dir, b, tag) for b in [*builds, None]])): line('clock: ' + name, values)
+    if a.clocks: continue
+    sides = [ours(a.dir, b, tag) for b in builds] + [theirs(a.dir, tag)]
     line('actual script phase', [s[0] for s in sides])
     line('actual, its profile taken off', [s[0] for s in sides[:-1]] + [sides[-1][0] - sides[-1][4]], f'   its profile {sides[-1][4]:.1f} ms')
     line('hulls and files / load outside', [s[3] for s in sides])

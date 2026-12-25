@@ -1,0 +1,212 @@
+What a level's load takes, for a host's clocks: the parts CKScriptProfile.h times inside scripts, files and hulls, go to a
+CKPartTimes of the host too, whoever asks for the work; the composition, which the headless engine loads by CKFile, counts
+as a file, and a hull read from the host's store is told apart from one computed. And a store that is only read
+(PhysicsHullStore). Behind hosts/ck2/0107, whose store and timer it changes.
+
+diff --git a/BallanceMMOServer/sim/headless_engine.cpp b/BallanceMMOServer/sim/headless_engine.cpp
+index f23db1f..5fd91a4 100644
+--- a/BallanceMMOServer/sim/headless_engine.cpp
++++ b/BallanceMMOServer/sim/headless_engine.cpp
+@@ -3,6 +3,7 @@
+ 
+ #include "CKAll.h"
+ #include "CKIpionManager.h"
++#include "CKScriptProfile.h"
+ #include "RCKRenderManager.h"
+ #include "InterfaceManager.h"
+ 
+@@ -23,6 +24,7 @@ bool EditScript(CKLevel* level, const CGameConfig& config, const char* resolvedF
+ #include <cstring>
+ #include <fstream>
+ #include <mutex>
++#include <optional>
+ #include <system_error>
+ #include <string_view>
+ 
+@@ -254,6 +256,8 @@ namespace bmmo::sim {
+         context_->Reset();
+         context_->ClearAll();
+ 
++        // As CKContext::Load, which this load does not go through.
++        std::optional<CKScriptPartTimer> loading(std::in_place, context_, CKSCRIPTPROFILE_FILES);
+         CKFile* file = context_->CreateCKFile();
+         if (!file) {
+             error = "CreateCKFile failed";
+@@ -289,6 +293,7 @@ namespace bmmo::sim {
+             error = "LoadFileData failed: " + std::to_string(result);
+             return false;
+         }
++        loading.reset();
+         return finish_load(resolved.CStr(), error);
+     }
+ 
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
+index c755abf..6b5b959 100644
+--- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
++++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
+@@ -768,7 +768,10 @@ IVP_Compact_Surface *CKIpionManager::GetOrBuildCollisionSurface(CK3dEntity *targ
+     IVP_Compact_Surface *surface = memo && m_SurfaceMemo ? m_SurfaceMemo->Find(inputs) : NULL;
+     const bool remembered = surface != NULL;
+     if (!surface && m_HullStore)
++    {
++        CKScriptPartTimer reading(m_Context, CKSCRIPTPROFILE_HULL_FILES);
+         surface = m_HullStore->Load(inputs);
++    }
+     if (surface)
+     {
+ #if IVP_ENABLE_X87_EMULATION
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsHullStore.h b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsHullStore.h
+index 05b7ce3..5f7ae38 100644
+--- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsHullStore.h
++++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsHullStore.h
+@@ -26,8 +26,9 @@
+ class PhysicsHullStore
+ {
+ public:
+-    PhysicsHullStore(const std::filesystem::path &folder, const std::string &build)
+-        : m_Folder(folder), m_Format("BMMO hull 2 " + build + "\n")
++    // keeps: surfaces built are put into the folder; else it is only read.
++    PhysicsHullStore(const std::filesystem::path &folder, const std::string &build, bool keeps = true)
++        : m_Folder(folder), m_Format("BMMO hull 2 " + build + "\n"), m_Keeps(keeps)
+     {
+         std::random_device random;
+         char tag[32];
+@@ -67,10 +68,14 @@ public:
+         return NULL;
+     }
+ 
+-    // Keeps a surface just built.  Written beside its name and moved there, so no reader sees half a file.  A failure
+-    // (a full disk, another engine reading the file) only means that a later load builds the surface again.
++    // Told of a surface just built, and keeps it if this store keeps any.  Written beside its name and moved there, so
++    // no reader sees half a file.  A failure (a full disk, another engine reading the file) only means that a later load
++    // builds the surface again.
+     void Save(const std::vector<unsigned char> &inputs, const IVP_Compact_Surface *surface)
+     {
++        ++m_Built;
++        if (!m_Keeps)
++            return;
+         const std::vector<unsigned char> head = Head(inputs);
+         const uint64_t key = Hash(head.data(), head.size());
+         const size_t size = surface->get_size();
+@@ -93,9 +98,11 @@ public:
+             ++m_Kept;
+     }
+ 
+-    // For the host's report: surfaces taken from the folder, files there that could not be used, files written.
++    // For the host's report: surfaces taken from the folder, files there that could not be used, surfaces built, files
++    // written.
+     int m_Taken = 0;
+     int m_Refused = 0;
++    int m_Built = 0;
+     int m_Kept = 0;
+ 
+ private:
+@@ -138,6 +145,7 @@ private:
+ 
+     std::filesystem::path m_Folder;
+     std::string m_Format;
++    bool m_Keeps;
+     std::string m_PartSuffix;
+ };
+ 
+diff --git a/submodule/Ballanced/Source/CK2/include/CKContext.h b/submodule/Ballanced/Source/CK2/include/CKContext.h
+index be1dac0..105233c 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKContext.h
++++ b/submodule/Ballanced/Source/CK2/include/CKContext.h
+@@ -11,6 +11,7 @@
+ #include "VxMemoryPool.h"
+ 
+ struct CKScriptProfile;
++struct CKPartTimes;
+ 
+ //-------------------------------------------------------------------------
+ 
+@@ -175,6 +176,9 @@ public:
+     // The script phase's times (CKScriptProfile.h) go to `profile`, which stays the caller's; null (the start) = off.
+     void SetScriptProfile(CKScriptProfile *profile) { m_ScriptProfile = profile; }
+     CKScriptProfile *GetScriptProfile() const { return m_ScriptProfile; }
++    // The parts' times whoever asks for the work, script or host (CKScriptProfile.h): `times` stays the caller's, null = off.
++    void SetPartTimes(CKPartTimes *times) { m_PartTimes = times; }
++    CKPartTimes *GetPartTimes() const { return m_PartTimes; }
+     // For a context nobody sees or hears: pictures and sounds loaded from now on keep their objects and file names, but
+     // not their contents: a picture has no size, a sound is silence. Off at the start.
+     void SetNoMedia(CKBOOL noMedia) { m_NoMedia = noMedia; }
+@@ -371,6 +375,7 @@ public:
+ 
+     // Behind the original fields: the 2002 DLLs have the offsets above compiled in.
+     CKScriptProfile *m_ScriptProfile;
++    CKPartTimes *m_PartTimes;
+     CKBOOL m_NoMedia;
+ };
+ 
+diff --git a/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h b/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h
+index a13bd6d..1806e65 100644
+--- a/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h
++++ b/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h
+@@ -16,9 +16,16 @@
+ enum CK_SCRIPTPROFILE_PART {
+     CKSCRIPTPROFILE_HULLS = 0, // physics_RT builds a collision surface from meshes
+     CKSCRIPTPROFILE_FILES = 1, // CKContext::Load: a composition file read, its objects made and loaded
++    CKSCRIPTPROFILE_HULL_FILES = 2, // ... of HULLS: a surface looked for in the host's store and read
+     CKSCRIPTPROFILE_PARTS
+ };
+ 
++// The parts since the host handed this to CKContext::SetPartTimes, in scripts and outside them, in milliseconds. A few
++// hundred scopes a level: it needs no option.
++struct CKPartTimes {
++    double Ms[CKSCRIPTPROFILE_PARTS] = {};
++};
++
+ // One root script; the names are kept because the script can be deleted before the host reads them.
+ struct CKScriptTime {
+     std::string Owner, Script;
+@@ -78,25 +85,32 @@ struct CKScriptProfile {
+     }
+ };
+ 
+-// Adds the time of its scope to a part of the root script running, if one is being timed.
++// Adds the time of its scope to a part: to the host's CKPartTimes, and to the root script running if one is being timed.
+ class CKScriptPartTimer {
+ public:
+-    CKScriptPartTimer(CKContext *context, CK_SCRIPTPROFILE_PART part) : m_Script(nullptr), m_Part(part), m_Start(0.0) {
++    CKScriptPartTimer(CKContext *context, CK_SCRIPTPROFILE_PART part)
++        : m_Script(nullptr), m_Times(context->GetPartTimes()), m_Part(part), m_Start(0.0) {
+         CKScriptProfile *profile = context->GetScriptProfile();
+-        if (profile && profile->Current) {
++        if (profile)
+             m_Script = profile->Current;
++        if (m_Script || m_Times)
+             m_Start = CKScriptProfile::Now();
+-        }
+     }
+     ~CKScriptPartTimer() {
++        if (!m_Script && !m_Times)
++            return;
++        const double ms = CKScriptProfile::Now() - m_Start;
+         if (m_Script)
+-            m_Script->PartMs[m_Part] += CKScriptProfile::Now() - m_Start;
++            m_Script->PartMs[m_Part] += ms;
++        if (m_Times)
++            m_Times->Ms[m_Part] += ms;
+     }
+     CKScriptPartTimer(const CKScriptPartTimer &) = delete;
+     CKScriptPartTimer &operator=(const CKScriptPartTimer &) = delete;
+ 
+ private:
+     CKScriptTime *m_Script;
++    CKPartTimes *m_Times;
+     CK_SCRIPTPROFILE_PART m_Part;
+     double m_Start;
+ };
+diff --git a/submodule/Ballanced/Source/CK2/src/CKContext.cpp b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
+index d00f09b..f9746e1 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKContext.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
+@@ -1816,6 +1816,7 @@ CKContext::CKContext(WIN_HANDLE iWin, int iRenderEngine, CKDWORD Flags) : m_Depe
+ 
+     m_ProfilingEnabled = FALSE;
+     m_ScriptProfile = nullptr;
++    m_PartTimes = nullptr;
+     m_NoMedia = FALSE;
+     m_SelectedRenderEngine = iRenderEngine;
+     m_RenderManager = nullptr;
