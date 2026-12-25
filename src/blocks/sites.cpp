@@ -43,7 +43,7 @@ public:
         for (std::uint32_t i = 0; i < link.locals; ++i)
             shape.local.push_back({place(link.local[i]), {}, 0, false, {}});
         shape.target = place(link.target);
-        shape.target_class = link.target.data ? static_cast<std::uint32_t>(link.target_class) : 0;
+        shape.target_class = static_cast<std::uint32_t>(link.target_class);
         if (row.site.manager != program::Guid{}) {
             CKBaseManager* const manager = context_.GetManagerByGuid(own::guid(row.site.manager));
             if (!manager)

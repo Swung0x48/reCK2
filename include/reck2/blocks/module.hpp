@@ -33,8 +33,6 @@ Bound(Result (*)(Class*, Args...), Class*) -> Bound<Class, Result, Args...>;
 
 #define RECK2_METHOD(result, class, name, parameters, arguments) \
     inline result class ::name parameters { return reck2::blocks::Bound{reck2::blocks::engine.class##_##name, this} arguments; }
-#define RECK2_PRIVATE_METHOD(result, class, name, public_name, parameters, arguments) \
-    RECK2_METHOD(result, class, name, parameters, arguments)
 #define RECK2_CONSTRUCTOR(class, parameters, arguments) \
     inline class ::class parameters { reck2::blocks::Bound{reck2::blocks::engine.class##_construct, this} arguments; }
 #define RECK2_DESTRUCTOR(class) \
@@ -43,7 +41,6 @@ Bound(Result (*)(Class*, Args...), Class*) -> Bound<Class, Result, Args...>;
     inline result name parameters { return reck2::blocks::engine.slot arguments; }
 #include "reck2/blocks/engine_table.inc"
 #undef RECK2_METHOD
-#undef RECK2_PRIVATE_METHOD
 #undef RECK2_CONSTRUCTOR
 #undef RECK2_DESTRUCTOR
 #undef RECK2_FUNCTION

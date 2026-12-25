@@ -198,13 +198,35 @@ void Executor<Host>::write_out(Instance<Host>& in) {
         Frame<Host>& f = frames_[i];
         if (f.instance == &in) {
             in.since = Since::Ran;  // and goes on running
-            if (f.native)
-                in.native->disturbed();
+            if (f.native && header(in).changed == 0) {
+                const ChildAt at = child_with(in.compiled->code.bodies, &Body::Child::behavior, header(in).at);
+                open_outputs(in, at, in.native->interrupted());
+                write_out_native(in, at.graph);
+            }
             if (f.body)
                 write_out(f, late_end);
         }
         late_end = f.late;
     }
+}
+
+// Reserved0 is on for what the stack holds.
+template <typename Host>
+void Executor<Host>::put_stack(const Linked& linked, Behavior& graph, std::uint64_t first, const std::uint8_t* queue,
+                               std::size_t depth) {
+    const auto push = [&](std::size_t child) {
+        Behavior& b = *linked.children[child].record;
+        host_.add_flags(b, program::behavior_flags::Reserved0);
+        host_.push(graph, b);
+    };
+    host_.clear_stack(graph);
+    while (first != 0) {
+        const int top = 63 - std::countl_zero(first);
+        push(static_cast<std::size_t>(top));
+        first &= ~(std::uint64_t{1} << top);
+    }
+    for (std::size_t i = 0; i < depth; ++i)
+        push(queue[i]);
 }
 
 // All a body in progress owes; its fired links with a delay of 1 are
@@ -213,25 +235,83 @@ template <typename Host>
 void Executor<Host>::write_out(Frame<Host>& f, std::size_t late_end) {
     const Linked& linked = *f.linked;
     settle(*f.instance, *f.linked);
-    const auto push = [&](std::size_t child) {
-        Behavior& b = *linked.children[child].record;
-        host_.add_flags(b, program::behavior_flags::Reserved0);
-        host_.push(*f.graph, b);
-    };
-    host_.clear_stack(*f.graph);
-    for (std::uint64_t first = f.first; first != 0;) {
-        const int top = 63 - std::countl_zero(first);
-        push(static_cast<std::size_t>(top));
-        first &= ~(std::uint64_t{1} << top);
-    }
-    for (std::size_t i = 0; i < f.depth; ++i)
-        push(f.queue[i]);
+    put_stack(linked, *f.graph, f.first, f.queue, f.depth);
     for (std::size_t i = f.late; i < late_end; ++i)
         host_.queue_link(*f.graph, *f.instance->records.links[linked.body->delays[late_[i]].link]);
     f.next = f.child ? linked.procedure->subs[f.child_number].after : linked.procedure->loop;
     f.body = false;
     f.linked->rest.marks = Rest::Marks::Any;
     ++generic_.written_out;
+}
+
+// The same of native code, for `graph` and every graph around it: what it has in the block. From here on it leaves
+// each of them as soon as their child is over (native::Header::changed).
+template <typename Host>
+void Executor<Host>::write_out_native(const Instance<Host>& in, std::uint32_t graph) {
+    const std::vector<Body>& bodies = in.compiled->code.bodies;
+    native_children_.assign(bodies.size(), {});
+    ChildAt running = child_with(bodies, &Body::Child::behavior, header(in).at);
+    header(in).changed = 1;
+    for (;;) {
+        const Linked& linked = in.bodies[graph];
+        const native::Queue& q = queue(in, graph);
+        Behavior& record = *in.records.behaviors[linked.procedure->graph];
+        put_stack(linked, record, q.first, q.child, q.depth);
+        for (std::uint64_t late = q.late; late != 0; late &= late - 1)
+            host_.queue_link(record, *in.records.links[linked.body->delays[static_cast<std::size_t>(std::countr_zero(late))].link]);
+        if (running.graph == graph)
+            native_children_[graph] = host_.id(*linked.children[running.child].record);
+        if (graph == 0)
+            return;
+        running = child_with(bodies, &Body::Child::procedure, graph);
+        graph = running.graph;
+    }
+}
+
+template <typename Host>
+void Executor<Host>::open_outputs(const Instance<Host>& in, ChildAt at, std::uint64_t opened) {
+    const std::uint32_t behavior = in.compiled->code.bodies[at.graph].children[at.child].behavior;
+    if (!host_.lives(*in.records.behaviors[behavior]))
+        return;
+    const std::vector<std::uint32_t>& outputs = in.compiled->source.behaviors[behavior].outputs;
+    for (; opened != 0; opened &= opened - 1)
+        host_.set_active(*in.records.ios[outputs[static_cast<std::size_t>(std::countr_zero(opened))]], true);
+}
+
+template <typename Host>
+void Executor<Host>::leave_native(std::uint32_t graph) {
+    Instance<Host>& in = *frames_.back().instance;
+    if (header(in).changed == 0)
+        write_out_native(in, graph);
+    forget(in);
+}
+
+template <typename Host>
+void Executor<Host>::resume_native(std::uint32_t graph, std::uint32_t child, std::uint64_t opened, bool again) {
+    const bool taken_out = frames_.back().next == StopPosition;
+    const std::int32_t limit = frames_.back().limit;
+    Instance<Host>& in = *frames_.back().instance;
+    Linked& linked = in.bodies[graph];
+    Frame<Host>& f = frames_.emplace_back();
+    f.instance = &in;
+    f.linked = &linked;
+    f.graph = in.records.behaviors[linked.procedure->graph];
+    f.limit = limit;
+    f.timing = host_.timing();
+    f.late = static_cast<std::uint32_t>(late_.size());
+    f.pops = queue(in, graph).calls;
+    f.next = linked.procedure->loop;
+    if (child != None) {
+        ++f.pops;
+        f.child = native_children_[graph];
+        f.next = linked.procedure->subs[child].after;
+        // It was on when it started; if somebody switched it off since, asking to be run again does not switch it on.
+        if (Behavior& b = *linked.children[child].record; !again && host_.lives(b))
+            leave_on(b, false);
+        open_outputs(in, {graph, child}, opened);
+    }
+    if (taken_out)
+        f.next = StopPosition;
 }
 
 template <typename Host>

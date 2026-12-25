@@ -2,11 +2,11 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <cstdlib>
 #include <utility>
 
 #include "../classes/access.hpp"
 #include "reck2/lean/native_steps.hpp"
+#include "reck2/lean/print_cpp.hpp"
 
 namespace reck2::blocks {
 
@@ -33,18 +33,25 @@ const char* name_of(CKObject* object) {
     return object && object->GetName() ? object->GetName() : "?";
 }
 
+// Whether the code looks for a write from outside after this block, which has a site.
+bool asked_after(const PrintedScript::Instance& script, std::uint32_t behavior, const lean::SiteShape& site) {
+    const lean::Compiled& code = *script.compiled;
+    const lean::ChildAt at = child_with(code.code.bodies, &lean::Body::Child::behavior, behavior);
+    return may_be_left_after(code.source, code.code.bodies[at.graph].children[at.child], &site);
+}
+
 }  // namespace
 
 // ---- one script
 
 PrintedScript::PrintedScript(Printed& all, Instance& script, Sites sites, std::shared_ptr<const native::Module> module)
-    : all_(all), run_(module->run), script_(script), sites_(std::move(sites)), module_(std::move(module)),
-      state_(script.records.behaviors[0]->memory.get()) {
+    : NativeCode(script.records.behaviors[0]->memory), all_(all), root_(script.records.behaviors[0]->id),
+      run_(module->run), script_(script), sites_(std::move(sites)), module_(std::move(module)) {
     for (const own::Node* const n : script_.records.behaviors)
         blocks_.push_back(own::object<CKBehavior>(all_.engine_, n->id));
     for (const Sites::Value& v : sites_.values)
         sizes_.push_back(all_.engine_.scripts.nodes.value(v.parameter)->size);
-    frame_ = {state_, sites_.refs.data(), blocks_.data(), &all_.ck_, this, 0};
+    frame_ = {memory.get(), sites_.refs.data(), blocks_.data(), &all_.ck_, this, 0};
 
     // Each only once: a source is read by many blocks.
     std::vector<std::uint32_t> numbers;
@@ -58,26 +65,35 @@ PrintedScript::PrintedScript(Printed& all, Instance& script, Sites sites, std::s
 }
 
 PrintedScript::~PrintedScript() {
-    std::erase_if(all_.users_, [this](const auto& user) { return user.second == this; });
+    all_.unlist(*this);
+    all_.edited_.emplace(root_.index, root_.generation);
 }
 
-bool PrintedScript::run() {
+GraphRunner& PrintedScript::runner() const {
+    return all_.runner_;
+}
+
+native::Header& PrintedScript::header() const {
+    return native::at<native::Header>(memory.get(), native::HeaderAt);
+}
+
+bool PrintedScript::run(std::int32_t limit) {
     bool active = false;
-    frame_.limit = all_.runner_.limit();
-    if (!guarded(run_, frame_, active))
-        trap("a site faulted", native::at<native::Header>(state_, native::HeaderAt).at);
-    return active;
+    frame_.limit = limit;
+    return guarded(run_, frame_, active) ? active : faulted();
 }
 
 std::uint64_t PrintedScript::kernel(std::uint32_t behavior, bool& again) {
     lean::KernelResult result;
-    const bool done = all_.runner_.driver().native_kernel(behavior, result);
+    const bool done = runner().driver().native_kernel(behavior, result);
     all_.manager_.m_CurrentBehavior = blocks_[0];
     if (done) {
         again = result.again;
         return result.opened;
     }
-    again = call(behavior);
+    again = PrintedScript::call(behavior);
+    if (header().changed != 0)
+        return 0;  // who goes on looks at the ports
     const own::Node& node = *script_.records.behaviors[behavior];
     std::uint64_t opened = 0;
     for (std::uint32_t i = 0; i < node.record->shape.outputs; ++i)
@@ -86,7 +102,7 @@ std::uint64_t PrintedScript::kernel(std::uint32_t behavior, bool& again) {
 }
 
 bool PrintedScript::call(std::uint32_t behavior) {
-    all_.runner_.driver().native_call(behavior);
+    runner().driver().native_call(behavior);
     // An output opened from outside is told of unless its block is the current one (CKBehavior::BeforeOutput), so
     // between the calls it is none of them.
     all_.manager_.m_CurrentBehavior = blocks_[0];
@@ -94,7 +110,7 @@ bool PrintedScript::call(std::uint32_t behavior) {
 }
 
 void PrintedScript::visited(std::uint32_t behavior) {
-    all_.runner_.visited(blocks_[behavior]);
+    runner().visited(blocks_[behavior]);
 }
 
 bool PrintedScript::moved(program::ParamId value) {
@@ -108,32 +124,76 @@ bool PrintedScript::moved(program::ParamId value) {
     return true;
 }
 
-// ---- where it would have to go on in other code
+// ---- where it goes on in other code
 
-void PrintedScript::disturbed() {
-    trap("somebody else wrote its state or edited it while it ran", native::at<native::Header>(state_, native::HeaderAt).at);
-}
-
-bool PrintedScript::left(std::uint32_t graph, std::uint32_t child, std::uint64_t, bool) {
-    trap("it was to be left in the middle", behavior_of(graph, child));
+bool PrintedScript::left(std::uint32_t graph, std::uint32_t child, std::uint64_t opened, bool again) {
+    return runner().driver().native_left(graph, child, opened, again);
 }
 
 bool PrintedScript::never_ends(std::uint32_t graph) {
-    const auto& queue = native::at<native::Queue>(state_, sites_.placement.queue(graph));
-    trap("the limit on loops is reached", behavior_of(graph, queue.child[queue.depth - 1]));
+    return runner().driver().native_never_ends(graph);
 }
 
-std::uint32_t PrintedScript::behavior_of(std::uint32_t graph, std::uint32_t child) const {
-    return script_.compiled->code.bodies[graph].children[child].behavior;
+std::uint64_t PrintedScript::take_opened() {
+    return sites_.placement.site(header().at) ? std::exchange(header().opened, 0) : 0;
 }
 
-void PrintedScript::trap(const char* what, std::uint32_t at) const {
-    constexpr int Trapped = 3;
-    std::fprintf(stderr, "reCK2: printed code of the script \"%s\" cannot go on: %s, at block %u \"%s\"\n",
-                 name_of(blocks_[0]), what, at, name_of(blocks_[at]));
-    std::fflush(stderr);
-    std::_Exit(Trapped);
+// That no write comes where the code does not look is read off the blocks' sources (may_be_left_after). If one does come,
+// the code runs on with what it holds and the run is wrong from here on.
+std::uint64_t PrintedScript::interrupted() {
+    const std::uint32_t at = header().at;
+    if (const lean::SiteShape* const site = sites_.placement.site(at); site && !asked_after(script_, at, *site) && !unasked_) {
+        unasked_ = true;
+        std::fprintf(stderr, "reCK2: WRONG: the printed code of the script \"%s\" does not look for the write that came in its block \"%s\"\n",
+                     name_of(blocks_[0]), name_of(blocks_[at]));
+    }
+    return take_opened();
 }
+
+// A fault in a site ends its block as one in an ordinary call does (runner.cpp), and those have a guard of their own.
+bool PrintedScript::faulted() {
+    const std::uint32_t at = header().at;
+    if (CKBehavior* const block = own::object<CKBehavior>(all_.engine_, script_.records.behaviors[at]->id))
+        block->ErrorMessage(const_cast<CKSTRING>("Error"), const_cast<CKSTRING>("Execution"));
+    return runner().driver().native_faulted(take_opened());
+}
+
+namespace {
+
+// For tests: a script whose code is left at every n-th place where it asks for that (GraphRunner::force_leave_every).
+class LeavingScript final : public PrintedScript {
+public:
+    LeavingScript(Printed& all, Instance& script, Sites sites, std::shared_ptr<const native::Module> module, std::uint64_t every,
+                  std::uint64_t& places)
+        : PrintedScript(all, script, std::move(sites), std::move(module)), every_(every), places_(places) {}
+
+private:
+    std::uint64_t kernel(std::uint32_t behavior, bool& again) override {
+        const std::uint64_t opened = PrintedScript::kernel(behavior, again);
+        place();
+        return opened;
+    }
+    bool call(std::uint32_t behavior) override {
+        const bool again = PrintedScript::call(behavior);
+        place();
+        return again;
+    }
+    // Before a site or a graph; only code that counts says so.
+    void visited(std::uint32_t behavior) override {
+        PrintedScript::visited(behavior);
+        if (const lean::SiteShape* const site = sites().placement.site(behavior); site && asked_after(script(), behavior, *site))
+            place();
+    }
+    void place() {
+        if (++places_ % every_ == 0)
+            runner().driver().leave_native();
+    }
+
+    const std::uint64_t every_;
+    std::uint64_t& places_;
+};
+
+}  // namespace
 
 // ---- those of a context
 
@@ -155,15 +215,29 @@ void Printed::give(Instance& instance) {
         return;
     Sites sites = sites_of(instance, engine_);
     if (std::shared_ptr<const native::Module> module = find_(instance, sites, name_of(script), runner_.counted())) {
-        instance.native = std::make_unique<PrintedScript>(*this, instance, std::move(sites), std::move(module));
+        if (runner_.leave_every_ == 0)
+            instance.native = std::make_unique<PrintedScript>(*this, instance, std::move(sites), std::move(module));
+        else
+            instance.native = std::make_unique<LeavingScript>(*this, instance, std::move(sites), std::move(module),
+                                                              runner_.leave_every_, runner_.places_);
         runner_.ran_.try_emplace(name_of(script));
     }
     instance.ran = runner_.ran_of(script);
 }
 
+void Printed::unlist(const PrintedScript& script) {
+    std::erase_if(users_, [&script](const auto& user) { return user.second == &script; });
+}
+
+// It may run just now, and is gone only after that.
+void Printed::drop(PrintedScript& script) {
+    unlist(script);
+    runner_.driver().drop_native(script.script());
+}
+
 void Printed::drop_users(program::Ref entry) {
     for (auto user = users_.find(entry.index); user != users_.end(); user = users_.find(entry.index))
-        runner_.driver().drop_native(user->second->script());  // and with it all the script's entries here
+        drop(*user->second);
 }
 
 void Printed::moved(std::span<const program::Ref> entries) {
@@ -176,7 +250,7 @@ void Printed::moved(std::span<const program::Ref> entries) {
             if (!user->second->moved({entry.index, entry.generation}))
                 stale.push_back(user->second);
         for (PrintedScript* const script : stale)
-            runner_.driver().drop_native(script->script());
+            drop(*script);
     }
 }
 

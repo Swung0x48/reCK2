@@ -89,6 +89,8 @@ struct SiteRow {
     // scripts and reads its CKBehaviorContext again, into which the callbacks
     // CK ran have put another block: CK's own context is part of the result.
     bool at_rest = false;
+    // It copies a parameter that is none of its own: an operation may be behind that, which can do anything.
+    bool copies = false;
 };
 
 struct BlockRow {

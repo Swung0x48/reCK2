@@ -46,7 +46,7 @@ struct SiteShape {
     std::vector<Operand> in, out, local;
     std::vector<std::uint32_t> ports;  // offsets of the inputs' words
     Place target;
-    std::uint32_t target_class = 0;
+    std::uint32_t target_class = 0;        // of the objects its type names; 0: the block has no target
     std::uint32_t manager = 0;             // number of its address in Frame::ref; of a kind whose row names one
     const OperationRow* operation = nullptr;  // of a kind that runs one (RunsOp)
     bool swapped = false;                  // its inputs change places
@@ -74,6 +74,9 @@ protected:
 
 // Whether a block of this kind can have a site at all.
 bool may_have_site(const Source::Function& function);
+// Whether printed code asks after this child whether it is to be left. Not after a site that only touches its own part
+// of the script, and all of that by address; `site`: its shape, null without one.
+bool may_be_left_after(const Source& script, const Body::Child& child, const SiteShape* site);
 
 // Everything the printed code holds as a constant, and first which printer it is of (printer_revision.cmake).
 std::vector<std::uint32_t> key_of(const Compiled& script, const Placement& placement);

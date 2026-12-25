@@ -27,6 +27,13 @@
 //   generic code at the same place.
 // It is written out when somebody looks or writes (driver.hpp).
 //
+// Native code (native.hpp) has the same in the script's block at every call:
+// the stack and the fired links with a delay of 1 in the Queue of each graph
+// it has begun, which children are on in the graphs' own records, and which
+// block runs in the Header. Written out, all these graphs go on in the generic
+// code: the native code comes back to its host from the inside out
+// (native::Host::left), each graph once its child is over.
+//
 // It asks the Host (reader.hpp) for the instructions of section 4:
 //
 //   flags(b)  add_flags(b, bits)  drop_flags(b, bits)
@@ -74,7 +81,9 @@
 
 #include "reck2/lean/cache.hpp"
 #include "reck2/lean/kernel_call.hpp"
+#include "reck2/lean/native.hpp"
 #include "reck2/lean/reader.hpp"
+#include "reck2/own/blocks.hpp"
 #include "reck2/own/record.hpp"
 #include "reck2/program/flags.hpp"
 
@@ -145,11 +154,17 @@ struct LinkedBody {
 // (Driver::prepare) and the driver starts it.
 class NativeCode {
 public:
+    explicit NativeCode(own::Block block) : memory(std::move(block)) {}
     virtual ~NativeCode() = default;
-    // An Execute of the script from where its records say it stands; they say it again afterwards. Whether it stays active.
-    virtual bool run() = 0;
-    // Somebody else writes the state of the script, or edits it, while run() is under way.
-    virtual void disturbed() = 0;
+    // An Execute of the script from where its records say it stands; they say it again afterwards. Whether it stays
+    // active. `limit`: native::Frame::limit.
+    virtual bool run(std::int32_t limit) = 0;
+    // The first time in a run that somebody else writes the script's state, before that write, while the block Header::at
+    // runs. Gives what its site has opened so far, which goes into its ports: the write may take it back.
+    virtual std::uint64_t interrupted() { return 0; }
+
+    // The script's block. An edit during a run may take every record out of it.
+    const own::Block memory;
 };
 
 // By what an Execute from outside ran: by native code, or why not.
@@ -168,6 +183,7 @@ inline constexpr std::size_t Ways = 7;
 struct Ran {
     std::array<std::uint64_t, Ways> by{};  // by Way
     std::uint64_t looks = 0;               // how often its graphs were looked at first (Executor::native_ready)
+    std::uint64_t left = 0;                // of the native ones, those that ended in generic code
 };
 
 template <typename Host>
@@ -256,6 +272,20 @@ Instance<Host> link(Host& host, std::shared_ptr<const Compiled> compiled, Record
     return in;
 }
 
+// Which child of which graph, by its number and the graph's procedure.
+struct ChildAt {
+    std::uint32_t graph = None;
+    std::uint32_t child = None;
+};
+// The child of an instance of which `what` is `is`.
+inline ChildAt child_with(const std::vector<Body>& bodies, std::uint32_t Body::Child::* what, std::uint32_t is) {
+    for (std::uint32_t g = 0; g < bodies.size(); ++g)
+        for (std::uint32_t c = 0; c < bodies[g].children.size(); ++c)
+            if (bodies[g].children[c].*what == is)
+                return {g, c};
+    return {};
+}
+
 // One graph Execute in progress.
 template <typename Host>
 struct Frame {
@@ -277,7 +307,9 @@ struct Frame {
     // is `queue`, its top last, above the children of `first`, the lowest on
     // top; `queued` are those in `queue`.
     bool body = false;
-    bool native = false;  // a mark for the time native code runs: nothing here is run or goes on, `child` is its ordinary call
+    // A mark for the time native code runs: `child` is its ordinary call, `next` is StopPosition once its instance is
+    // taken out, `result` what the Execute returns. Nothing here is run or goes on.
+    bool native = false;
     std::uint8_t child_number = 0;  // of `child`
     std::uint8_t depth = 0;         // of `queue`
     std::uint32_t late = 0;         // where its fired links with a delay of 1 begin in Executor::late_
@@ -348,10 +380,24 @@ public:
         }
         return instance.at_rest;
     }
-    void run_native(Instance<Host>& instance, Behavior& graph);
+    // False: it was left on the way.
+    bool run_native(Instance<Host>& instance, Behavior& graph);
     // Of the native code of the top frame: Executes of a block of its script, by its number.
     void native_call(std::uint32_t behavior);
     bool native_kernel(std::uint32_t behavior, KernelResult& result);
+    // Leaves that native code where it is: `graph` is the innermost one it has begun, by its procedure.
+    void leave_native(std::uint32_t graph);
+    // ... the one whose block runs.
+    void leave_native() { forget(*frames_.back().instance); }
+    // The frame in which run() ends the Execute of a graph that was left; its child `child` is over (native::Host::left),
+    // or None: at the loop head.
+    void resume_native(std::uint32_t graph, std::uint32_t child, std::uint64_t opened, bool again);
+    // A fault ended the native code: whatever it had begun above it is gone.
+    void drop_native_calls() {
+        drop_frames(1, frames_.front().late);
+        frames_.front().child = {};
+    }
+    native::Header& native_header() { return header(*frames_.front().instance); }
 
     // Runs the top frame, and those below it down to number `base`, to their
     // end; gives true, and result() is what frame `base` returned. False: it
@@ -389,6 +435,12 @@ private:
     bool run_kernel(const typename Host::Block& block, KernelResult& result);
     void drop_frames(std::size_t depth, std::size_t late);
     void check_top();
+    static native::Header& header(const Instance<Host>& in) {
+        return *reinterpret_cast<native::Header*>(in.native->memory.get() + native::HeaderAt);
+    }
+    static const native::Queue& queue(const Instance<Host>& in, std::uint32_t graph) {
+        return *reinterpret_cast<const native::Queue*>(in.native->memory.get() + in.compiled->code.layout.queues[graph]);
+    }
 
     // body_run.hpp
     template <bool Checked>
@@ -429,9 +481,15 @@ private:
     void settle(const Instance<Host>& instance, Linked& linked);
     void mark(const Instance<Host>& instance, const Linked& linked, bool on);
     void write_out(Frame<Host>& f, std::size_t late_end);
+    void write_out_native(const Instance<Host>& instance, std::uint32_t graph);
+    // Switches these outputs of a child on.
+    void open_outputs(const Instance<Host>& instance, ChildAt at, std::uint64_t opened);
+    // The stack of a graph in progress, as Frame says it.
+    void put_stack(const Linked& linked, Behavior& graph, std::uint64_t first, const std::uint8_t* queue, std::size_t depth);
 
     Host& host_;
     std::vector<Frame<Host>> frames_;
+    std::vector<typename Host::Id> native_children_;  // of native code that is left, by procedure: the child it had begun
     // The fired links with a delay of 1 (Body::delays) of the bodies in
     // progress, in the order they fired, a sub-graph's after its parent's.
     std::vector<std::uint32_t> late_;
@@ -496,7 +554,7 @@ bool Executor<Host>::run_kernel(const typename Host::Block& block, KernelResult&
 }
 
 template <typename Host>
-void Executor<Host>::run_native(Instance<Host>& instance, Behavior& graph) {
+bool Executor<Host>::run_native(Instance<Host>& instance, Behavior& graph) {
     ++executes_;
     ++natives_;
     instance.since = Instance<Host>::Since::Ran;
@@ -505,11 +563,21 @@ void Executor<Host>::run_native(Instance<Host>& instance, Behavior& graph) {
     f.linked = &instance.bodies[0];
     f.graph = &graph;
     f.native = true;
+    f.next = f.linked->procedure->loop;
     f.late = static_cast<std::uint32_t>(late_.size());
-    const bool active = instance.native->run();
+    f.limit = host_.limit();
+    const bool active = instance.native->run(f.limit);
+    result_ = frames_.back().result;
     frames_.pop_back();
     leave_on(graph, active);
-    result_ = ResultOk;
+    native::Header& h = header(instance);
+    if (h.changed == 0) [[likely]]
+        return true;
+    h.changed = 0;
+    instance.at_rest = false;  // whoever only read its state has not said so (write_out)
+    if (instance.ran)
+        ++instance.ran->left;
+    return false;
 }
 
 template <typename Host>
