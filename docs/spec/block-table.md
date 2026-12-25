@@ -20,7 +20,7 @@
 | `RunsOp` | 跑一个由自己的局部参数指定的运算（只有 Op）。它的别的栏按最坏的运算写：什么都可能碰，也可能取随机数 |
 | `NeedsSources` | 块把输入读进没有赋过初值的变量，没接来源的输入读到的是栈上剩下的东西。核函数的栈和原来的不一样，所以有输入没接来源时不给它核函数（第 3 节“谁不给”）。八种：Interpolator、Bezier Progression、Linear Progression、TT Scaleable Proximity、TT ProximityVolumeControl、Switch On Message、Pitch Control、Set Diffuse |
 | `kernel` | 哪个源文件是它的核函数；空的就是照样经 CK 调用 |
-| `site` | 这种块在印出来的代码里怎么就地展开（[`native-code.md`](native-code.md) 第 3 节）：块函数的名字；造原型时顺便填一张表的那个函数（Test、Op）；它向上下文要的那一个管理器和它的类；`at_rest`：有输入开着的那一次调用照常经 CK（只有 TT Extra）。空的就是不展开 |
+| `site` | 这种块在印出来的代码里怎么就地展开（[`native-code.md`](native-code.md) 第 3 节）：块函数的名字；造原型时顺便填一张表的那个函数（Test、Op）；它向上下文要的那一个管理器和它的类；`at_rest`：有输入开着的那一次调用照常经 CK（只有 TT Extra）；`copies`：它抄一个不是自己的参数，背后可能有运算（只有 Get Cell）。空的就是不展开 |
 
 **运算另算。** 一行只说块自己的函数。块读一个输入时，来源可能是运算的输出，那个运算这时才算；运算有取随机数的，有读实体和数组的，也有改东西的（往对象数组里加）。所以要挪动、合并或省掉一次调用，除了看行，还要看它碰到的每个运算（`lean::operations_reached`）。没有逐个读过的运算，按什么都可能碰、也取随机数算。今天的运算表只记了一件事：读不读脚本的状态（[`lean-code.md`](lean-code.md) §11）。
 

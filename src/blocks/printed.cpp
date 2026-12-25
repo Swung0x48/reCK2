@@ -1,6 +1,7 @@
 #include "printed.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <utility>
 
 #include "../classes/access.hpp"
@@ -30,6 +31,13 @@ bool guarded(native::Function function, const native::Frame& frame, bool& active
 
 const char* name_of(CKObject* object) {
     return object && object->GetName() ? object->GetName() : "?";
+}
+
+// Whether the code looks for a write from outside after this block, which has a site.
+bool asked_after(const PrintedScript::Instance& script, std::uint32_t behavior, const lean::SiteShape& site) {
+    const lean::Compiled& code = *script.compiled;
+    const lean::ChildAt at = child_with(code.code.bodies, &lean::Body::Child::behavior, behavior);
+    return may_be_left_after(code.source, code.code.bodies[at.graph].children[at.child], &site);
 }
 
 }  // namespace
@@ -65,7 +73,7 @@ GraphRunner& PrintedScript::runner() const {
     return all_.runner_;
 }
 
-const native::Header& PrintedScript::header() const {
+native::Header& PrintedScript::header() const {
     return native::at<native::Header>(memory.get(), native::HeaderAt);
 }
 
@@ -126,12 +134,28 @@ bool PrintedScript::never_ends(std::uint32_t graph) {
     return runner().driver().native_never_ends(graph);
 }
 
+std::uint64_t PrintedScript::take_opened() {
+    return sites_.placement.site(header().at) ? std::exchange(header().opened, 0) : 0;
+}
+
+// That no write comes where the code does not look is read off the blocks' sources (may_be_left_after). If one does come,
+// the code runs on with what it holds and the run is wrong from here on.
+std::uint64_t PrintedScript::interrupted() {
+    const std::uint32_t at = header().at;
+    if (const lean::SiteShape* const site = sites_.placement.site(at); site && !asked_after(script_, at, *site) && !unasked_) {
+        unasked_ = true;
+        std::fprintf(stderr, "reCK2: WRONG: the printed code of the script \"%s\" does not look for the write that came in its block \"%s\"\n",
+                     name_of(blocks_[0]), name_of(blocks_[at]));
+    }
+    return take_opened();
+}
+
 // A fault in a site ends its block as one in an ordinary call does (runner.cpp), and those have a guard of their own.
 bool PrintedScript::faulted() {
     const std::uint32_t at = header().at;
     if (CKBehavior* const block = own::object<CKBehavior>(all_.engine_, script_.records.behaviors[at]->id))
         block->ErrorMessage(const_cast<CKSTRING>("Error"), const_cast<CKSTRING>("Execution"));
-    return runner().driver().native_faulted(sites_.placement.site(at) ? header().opened : 0);
+    return runner().driver().native_faulted(take_opened());
 }
 
 namespace {
@@ -157,10 +181,7 @@ private:
     // Before a site or a graph; only code that counts says so.
     void visited(std::uint32_t behavior) override {
         PrintedScript::visited(behavior);
-        const lean::Compiled& code = *script().compiled;
-        const lean::SiteShape* const site = sites().placement.site(behavior);
-        const lean::ChildAt at = child_with(code.code.bodies, &lean::Body::Child::behavior, behavior);
-        if (site && may_be_left_after(code.source, code.code.bodies[at.graph].children[at.child], site))
+        if (const lean::SiteShape* const site = sites().placement.site(behavior); site && asked_after(script(), behavior, *site))
             place();
     }
     void place() {

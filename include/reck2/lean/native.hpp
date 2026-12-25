@@ -18,7 +18,7 @@ namespace reck2::lean::native {
 struct Header {
     std::uint32_t at = 0;       // the behaviour whose site or call runs, for a fault in it
     std::uint32_t changed = 0;  // not 0: printed code cannot go on in this execution, the host does (Host::left)
-    std::uint64_t opened = 0;   // what that site has opened so far
+    std::uint64_t opened = 0;   // what that site has opened so far and is not in its ports yet
 };
 inline constexpr std::uint32_t HeaderAt = 0;  // a script's block begins with it
 // Which children of a graph are on, bit n: its body's child n; own::ChildMasks (own/record.hpp), in the graph's record.
@@ -52,13 +52,13 @@ public:
     // Runs it by an ordinary call; its outputs are in their words. Gives whether it is still active.
     virtual bool call(std::uint32_t behavior) = 0;
     // Header::changed is set after `child` of `graph` ran. opened: by its kernel or site; those of any other child are in
-    // their words. again: it stays active; Graph::active and Queue are still as before the call, but for what others
-    // wrote in it. The host finishes this graph's Execute some other way and gives whether the graph stays active. It
-    // leaves `changed` until the root's ends, so every graph on the way out comes here.
+    // their words. again: it asks to be run again, or is still active; Graph::active and Queue are still as before the
+    // call, but for what others wrote in it. The host finishes this graph's Execute some other way and gives whether the
+    // graph stays active. It leaves `changed` until the root's ends, so every graph on the way out comes here.
     virtual bool left(std::uint32_t graph, std::uint32_t child, std::uint64_t opened, bool again) = 0;
     // The loop limit is hit: the child that was to run is on top of Queue::child and does not run. The host ends the
-    // Execute with what is left over and gives whether the graph stays active. If printed code cannot start in it again,
-    // it sets Header::changed, for the graphs around it.
+    // Execute with what is left over and gives whether the graph stays active. The graphs around it are left too: it
+    // sets Header::changed.
     virtual bool never_ends(std::uint32_t graph) = 0;
     // Only in a build that counts what each site runs (RECK2_VISITED).
     virtual void visited(std::uint32_t /*behavior*/) {}

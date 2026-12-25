@@ -497,7 +497,6 @@ private:
         const SiteShape* const shape = c.procedure == None ? site_of(script_, placement_, c.behavior) : nullptr;
         const auto run_site = [&] {
             text(1, std::format("RECK2_VISITED(f, {});", number));
-            text(1, "h.opened = 0;");
             text(1, std::format("again = {}::site(f, {}, opened);", name, number));
         };
         const auto run_call = [&] { text(1, std::format("again = f.host->call({});", number)); };
@@ -512,12 +511,14 @@ private:
             text(1, std::format("again = {}::run(f);", name));
         } else {
             text(1, std::format("h.at = {};", number));
+            if (shape)
+                text(1, "h.opened = 0;");
             if (shape && row_of(source_.behaviors[c.behavior].function)->site.at_rest) {
                 text(1, std::format("if ({}) {{", at_rest(name, shape->ports.size())));
                 run_site();
                 text(1, "} else {");
                 run_call();
-                text(1, std::format("opened = {};", taken(c.behavior)));
+                text(1, std::format("h.opened = opened = {};", taken(c.behavior)));
                 text(1, "}");
             } else if (shape) {
                 run_site();
@@ -533,7 +534,7 @@ private:
         }
         if (may_be_left_after(source_, c, shape)) {
             text(1, "if (h.changed != 0) [[unlikely]]");
-            text(2, std::format("return f.host->left(Procedure, {}::Child, {}, again);", name, shape || c.kernel ? "opened" : "0"));
+            text(2, std::format("return f.host->left(Procedure, {}::Child, {}, again);", name, shape ? "h.opened" : c.kernel ? "opened" : "0"));
         }
         text(1, std::format("active = again ? active | {0} : active & ~{0};", bit(n)));
         pc_ = c.segment;
@@ -741,8 +742,11 @@ bool may_be_left_after(const Source& script, const Body::Child& child, const Sit
     const auto asks = [](const std::vector<SiteShape::Operand>& list) {
         return std::ranges::any_of(list, [](const SiteShape::Operand& o) { return o.place.where == Where::None; });
     };
-    return !site || !child.kernel || row_of(script.behaviors[child.behavior].function)->site.at_rest || asks(site->in) ||
-           asks(site->out) || asks(site->local) || (site->target.where == Where::None && site->target_class != 0);
+    if (!site || !child.kernel)
+        return true;
+    const SiteRow& row = row_of(script.behaviors[child.behavior].function)->site;
+    return row.at_rest || row.copies || asks(site->in) || asks(site->out) || asks(site->local) ||
+           (site->target.where == Where::None && site->target_class != 0);
 }
 
 std::vector<std::uint32_t> key_of(const Compiled& script, const Placement& placement) {

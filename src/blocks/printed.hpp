@@ -35,6 +35,7 @@ public:
     ~PrintedScript() override;
 
     bool run(std::int32_t limit) override;
+    std::uint64_t interrupted() override;
 
     Instance& script() const { return script_; }
     const Sites& sites() const { return sites_; }
@@ -53,7 +54,8 @@ private:
     bool left(std::uint32_t graph, std::uint32_t child, std::uint64_t opened, bool again) override;
     bool never_ends(std::uint32_t graph) override;
     bool faulted();
-    const lean::native::Header& header() const;
+    lean::native::Header& header() const;
+    std::uint64_t take_opened();  // Header::opened of the site that runs; 0 if it is none
 
     Printed& all_;
     const program::BehaviorId root_;
@@ -65,6 +67,7 @@ private:
     std::vector<std::int32_t> sizes_;  // of sites_.values
     std::shared_ptr<const lean::native::Module> module_;
     std::vector<CKBehavior*> blocks_;  // by behaviour number
+    bool unasked_ = false;             // an unasked-for write was said
 };
 
 // Those of one context.

@@ -118,13 +118,13 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --out OUT --target Ba
 
 ### 由印出的代码执行的几行
 
-上面几行都不带模块，也不会带：没有模块的播放器跑的就是它们。下面几行另外跑，都带核函数。脚本是六个：Gameplay_Ingame、Gameplay_Energy、Gameplay_Events、P_Extra_Point_MF、Event_handler、PC_TwoFlames_MF。每次运行，这六个都必须由印出的代码执行过，没有一个报“没有模块”；少一个就是错，并点名。
+上面几行都不带模块，也不会带：没有模块的播放器跑的就是它们。下面几行另外跑，都带核函数。脚本是六个：Gameplay_Ingame、Gameplay_Energy、Gameplay_Events、P_Extra_Point_MF、Event_handler、PC_TwoFlames_MF。每次运行，这六个都必须由印出的代码执行过，没有一个报“没有模块”；少一个就是错，并点名。引擎报了 `reCK2: WRONG`（[`native-code.md`](../spec/native-code.md) §6）也是错。
 
 | 一项 | 比什么 | 范围 |
 |---|---|---|
 | `modules` | 播放器印，`reck2_aot --compile` 编译，全部编成 | 五档，`age` 每一关一份；普通的和计数的，一共 63 个 |
 | `printed` | 输出和参考逐字节相同，`none` 按结果 | `age` 37 份，其余四档 SR01、HS01、HS12 |
-| `leave` | 同上，`--leave-every 97` 和 `7`；每个脚本在这一行里离开过。单独一份记录不要求：全部脚本共用一个计数，PC_TwoFlames_MF 有时一次也轮不到 | 三份，`age` |
+| `leave` | 同上，`--leave-every 97` 用普通的模块，`7` 用计数的：只有计数的模块在就地代码那里也离开；每个脚本在这一行里离开过。单独一份记录不要求：全部脚本共用一个计数，PC_TwoFlames_MF 有时一次也轮不到 | 三份，`age` |
 | `edit` | 同上，`--edit-every 7`；真的编辑过，每个脚本第一次编辑以后又由印出的代码执行 | 三份，`age` |
 | `runs+m`、`objects+m` | 和 `runs`、`objects` 相同，用计数的模块 | 18 次，6 份转储 |
 | `snap+m` | 和 `snap` 带核函数的那几次相同，用计数的模块；每个脚本退回以后又由印出的代码执行 | 5 次，退 41 次 |

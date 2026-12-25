@@ -142,7 +142,7 @@ class CKBehavior {
     void* const* const ref;
     ::CKBehavior* const block;
     ::CKContext* const context;
-    std::uint64_t& open;  // Header::opened: what a fault in the site leaves
+    std::uint64_t& open;  // Header::opened: of `opened`, what no write from outside has put into the ports yet
     // Whoever asks for a parameter gets one of these; a site asks for few.
     alignas(CKParameterIn) std::byte inputs[(Inputs ? Inputs : 1) * sizeof(CKParameterIn)];
     alignas(CKParameterOut) std::byte outputs[(Outputs ? Outputs : 1) * sizeof(CKParameterOut)];
@@ -159,8 +159,14 @@ public:
     RECK2_INLINE CKBOOL IsInputActive(int i) const { return port(s, i) != 0; }
     RECK2_INLINE void ActivateInput(int i, CKBOOL on = TRUE) { port(s, i) = on ? reck2::lean::native::PortOn : 0; }
     RECK2_INLINE void ActivateOutput(int i, CKBOOL on = TRUE) {
-        opened = on ? opened | std::uint64_t{1} << i : opened & ~(std::uint64_t{1} << i);
-        open = opened;
+        const std::uint64_t bit = std::uint64_t{1} << i;
+        if (on) {
+            opened |= bit;
+            open |= bit;
+        } else {
+            opened &= ~bit;
+            open &= ~bit;
+        }
     }
 
     // Input parameters. The printer's answers hold for a number the block has; those to another one are CK's.

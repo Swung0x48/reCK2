@@ -198,8 +198,11 @@ void Executor<Host>::write_out(Instance<Host>& in) {
         Frame<Host>& f = frames_[i];
         if (f.instance == &in) {
             in.since = Since::Ran;  // and goes on running
-            if (f.native && header(in).changed == 0)
-                write_out_native(in, child_with(in.compiled->code.bodies, &Body::Child::behavior, header(in).at).graph);
+            if (f.native && header(in).changed == 0) {
+                const ChildAt at = child_with(in.compiled->code.bodies, &Body::Child::behavior, header(in).at);
+                open_outputs(in, at, in.native->interrupted());
+                write_out_native(in, at.graph);
+            }
             if (f.body)
                 write_out(f, late_end);
         }
@@ -266,6 +269,16 @@ void Executor<Host>::write_out_native(const Instance<Host>& in, std::uint32_t gr
 }
 
 template <typename Host>
+void Executor<Host>::open_outputs(const Instance<Host>& in, ChildAt at, std::uint64_t opened) {
+    const std::uint32_t behavior = in.compiled->code.bodies[at.graph].children[at.child].behavior;
+    if (!host_.lives(*in.records.behaviors[behavior]))
+        return;
+    const std::vector<std::uint32_t>& outputs = in.compiled->source.behaviors[behavior].outputs;
+    for (; opened != 0; opened &= opened - 1)
+        host_.set_active(*in.records.ios[outputs[static_cast<std::size_t>(std::countr_zero(opened))]], true);
+}
+
+template <typename Host>
 void Executor<Host>::leave_native(std::uint32_t graph) {
     Instance<Host>& in = *frames_.back().instance;
     if (header(in).changed == 0)
@@ -292,12 +305,10 @@ void Executor<Host>::resume_native(std::uint32_t graph, std::uint32_t child, std
         ++f.pops;
         f.child = native_children_[graph];
         f.next = linked.procedure->subs[child].after;
-        if (Behavior& b = *linked.children[child].record; host_.lives(b)) {
-            leave_on(b, again);
-            const std::vector<std::uint32_t>& outputs = in.compiled->source.behaviors[linked.body->children[child].behavior].outputs;
-            for (; opened != 0; opened &= opened - 1)
-                host_.set_active(*in.records.ios[outputs[static_cast<std::size_t>(std::countr_zero(opened))]], true);
-        }
+        // It was on when it started; if somebody switched it off since, asking to be run again does not switch it on.
+        if (Behavior& b = *linked.children[child].record; !again && host_.lives(b))
+            leave_on(b, false);
+        open_outputs(in, {graph, child}, opened);
     }
     if (taken_out)
         f.next = StopPosition;

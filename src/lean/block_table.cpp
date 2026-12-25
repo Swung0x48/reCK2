@@ -79,7 +79,7 @@ constexpr BlockRow Table[] = {
     // GetColumnType, GetOutputParameter(0) with GetGUID, GetParameterClassID,
     // SetValue or CopyValue from a parameter the array holds,
     // CKContext::GetObject, CKIsChildClassOf, port 0, ActivateOutput 0 or 1.
-    {"Get Cell", {0x33b99f51, 0x07d95c45}, 0x00010000, Array, 0, Wait::None, FirstTwo, Local, "Logics/Behaviors/ArrayGetElement.cpp", {}, {"ArrayGetElement"}},
+    {"Get Cell", {0x33b99f51, 0x07d95c45}, 0x00010000, Array, 0, Wait::None, FirstTwo, Local, "Logics/Behaviors/ArrayGetElement.cpp", {}, {"ArrayGetElement", nullptr, {}, nullptr, false, true}},
     // ArraySetElement: GetTarget, GetInputParameterValue 0 and 1,
     // GetInputParameter(2)->GetRealSource, the array's
     // SetElementValueFromParameter, port 0, ActivateOutput 0 or 1.

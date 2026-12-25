@@ -159,6 +159,9 @@ public:
     // An Execute of the script from where its records say it stands; they say it again afterwards. Whether it stays
     // active. `limit`: native::Frame::limit.
     virtual bool run(std::int32_t limit) = 0;
+    // The first time in a run that somebody else writes the script's state, before that write, while the block Header::at
+    // runs. Gives what its site has opened so far, which goes into its ports: the write may take it back.
+    virtual std::uint64_t interrupted() { return 0; }
 
     // The script's block. An edit during a run may take every record out of it.
     const own::Block memory;
@@ -479,6 +482,8 @@ private:
     void mark(const Instance<Host>& instance, const Linked& linked, bool on);
     void write_out(Frame<Host>& f, std::size_t late_end);
     void write_out_native(const Instance<Host>& instance, std::uint32_t graph);
+    // Switches these outputs of a child on.
+    void open_outputs(const Instance<Host>& instance, ChildAt at, std::uint64_t opened);
     // The stack of a graph in progress, as Frame says it.
     void put_stack(const Linked& linked, Behavior& graph, std::uint64_t first, const std::uint8_t* queue, std::size_t depth);
 
@@ -569,6 +574,7 @@ bool Executor<Host>::run_native(Instance<Host>& instance, Behavior& graph) {
     if (h.changed == 0) [[likely]]
         return true;
     h.changed = 0;
+    instance.at_rest = false;  // whoever only read its state has not said so (write_out)
     if (instance.ran)
         ++instance.ran->left;
     return false;

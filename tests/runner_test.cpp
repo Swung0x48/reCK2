@@ -3,6 +3,7 @@
 // the player's gate.
 
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -27,6 +28,7 @@ struct ByHand {
     static inline std::uint32_t behavior = 0;            // the block's number
     static inline std::uint32_t child = 0;               // its place among the children
     static inline bool faults = false;                   // instead of the call
+    static inline std::function<void()> site;            // instead of the call: what a site does that opens output 0 first
     static inline std::uint64_t bit = 0;                 // as a child
     static inline std::uint64_t wakes = 0;               // other children, switched on before it runs
     static inline void* const* ref = nullptr;            // Frame::ref of the last run
@@ -39,6 +41,11 @@ struct ByHand {
         ref = f.ref;
         if (faults)
             *static_cast<volatile int*>(nullptr) = 0;
+        if (site) {
+            h.opened = 1;
+            site();
+            return f.host->left(0, child, h.opened, true);  // whatever happened to it, it asks to be run again
+        }
         const bool again = f.host->call(behavior);
         if (h.changed != 0)
             return f.host->left(0, child, 0, again);
@@ -397,6 +404,34 @@ int main() {
                   RECK2_CHECK(t, broken.frame() == "a" && broken.left() == 1 && broken.printed(false) == 2);
 #endif
               });
+
+    suite.run("a script reset from inside a site stays off, block and outputs", [](reck2::test::Suite& t) {
+        Scene s(false);
+        CKBehavior* const own = s.make("Switch");
+        own->InitFromGuid(BinarySwitch);
+        s.script->AddSubBehavior(own);
+        CKBehavior* const b = s.block("b");
+        s.link(s.script->GetInput(0), own->GetInput(0), 0);
+        s.link(own->GetOutput(0), b->GetInput(0), 0);
+        // Of an operation's value the code asks CK, so it looks for a write afterwards.
+        auto* const op = static_cast<CKParameterOperation*>(s.context->CreateObject(CKCID_PARAMETEROPERATION));
+        op->Reconstruct(nullptr, CKGUID(0x5e1f, 2), CKPGUID_BOOL, CKPGUID_NONE, CKPGUID_NONE);
+        s.script->AddParameterOperation(op);
+        own->GetInputParameter(0)->SetDirectSource(op->GetOutParameter());
+        s.runner->use_printed(ByHand::find(own));
+        for (const bool reset : {false, true}) {
+            ByHand::site = [&] {
+                s.script->Activate(reset, TRUE);
+                s.script->ActivateInput(0, FALSE);
+            };
+            s.start();
+            s.script->ActivateInput(0, FALSE);
+            own->Activate(TRUE, FALSE);
+            RECK2_CHECK(t, s.frame().empty() && !own->IsActive() && !own->IsOutputActive(0) && !s.script->IsActive());
+        }
+        ByHand::site = nullptr;
+        RECK2_CHECK(t, s.runner->ran().at("Script").first.left == 2);
+    });
 
     suite.run("A child two graphs list: what is on has one place, and both run by it, before their instances are packed too",
               [](reck2::test::Suite& t) {
