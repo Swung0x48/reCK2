@@ -1,0 +1,65 @@
+VxMath reads the x87 control word of the thread and computes with 24 or 64 bits of precision by it. The engine emulates the
+x87 and keeps that state in the physics, which the snapshots store: VxMath asks there (its option
+VXMATH_HOST_FPU_CONTROL_WORD), so there is one state, the same on every platform and after a restore.
+
+diff --git a/cmake/BallancedHeadless.cmake b/cmake/BallancedHeadless.cmake
+index 3215922..0313a3d 100644
+--- a/cmake/BallancedHeadless.cmake
++++ b/cmake/BallancedHeadless.cmake
+@@ -64,6 +64,10 @@ function(bmmo_add_ballanced_headless BALLANCED_ROOT OUT_TARGET)
+     set(VXMATH_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+     set(VXMATH_BUILD_PERF OFF CACHE BOOL "" FORCE)
+     set(VXMATH_INSTALL OFF CACHE BOOL "" FORCE)
++    # An x87 build of the physics (PhysicsX87.cmake, SOFT unless set) keeps the x87 control, for VxMath too: x87/x87_context.cpp.
++    if (NOT BMMO_PHYSICS_X87 STREQUAL "OFF")
++        set(VXMATH_HOST_FPU_CONTROL_WORD ON CACHE BOOL "" FORCE)
++    endif ()
+     add_subdirectory("${_src}/VxMath" "${CMAKE_BINARY_DIR}/Ballanced/VxMath")
+ 
+     set(CK2_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+@@ -144,8 +148,9 @@ function(bmmo_add_ballanced_headless BALLANCED_ROOT OUT_TARGET)
+     # Player.exe client keeps the 2002 DLLs).  The libraries are built in other directories, hence CMP0079.
+     cmake_policy(SET CMP0079 NEW)
+     if (TARGET ivp_x87_arithmetic AND TARGET VxMathStatic)
+-        # VxMath computes with libx87; the engine tells it the thread's control (vx_x87_context).
+         add_library(vx_x87_context STATIC "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/x87/x87_context.cpp")
++        target_include_directories(vx_x87_context PRIVATE "${_src}/VxMath/include")
++        target_compile_definitions(vx_x87_context PRIVATE VX_LIB)
+         target_link_libraries(vx_x87_context PRIVATE ivp_x87_arithmetic libx87::x87)
+         target_link_libraries(VxMathStatic PRIVATE libx87::x87 vx_x87_context)
+         target_compile_definitions(VxMathStatic PUBLIC VX_X87_GAME=1)
+diff --git a/cmake/x87/x87_context.cpp b/cmake/x87/x87_context.cpp
+index eafe6fd..30c19c4 100644
+--- a/cmake/x87/x87_context.cpp
++++ b/cmake/x87/x87_context.cpp
+@@ -1,13 +1,22 @@
+-// The x87 control that VxMath's 2002 routines run with (VX_X87_GAME): the game thread's, which the physics engine keeps.
++// VxMath's x87 control word is the physics engine's control (VXMATH_HOST_FPU_CONTROL_WORD): the precision that the first
++// hull raises, a level load may reset and a snapshot stores is kept in one place, on every platform.
++#include <VxFPUControlWord.h>
+ #include <ivu_x87.hxx>
+-#include <libx87/x87.h>
+ 
+-x87_ctx_t vx_x87_context()
++XWORD VxGetFPUControlWord()
+ {
+     const IVP_X87_Control control = IVP_X87_Control::current();
+-    return x87_ctx_make(control.precision == IVP_X87_Arithmetic::PRECISION_24 ? X87_PREC_24
+-            : control.precision == IVP_X87_Arithmetic::PRECISION_53 ? X87_PREC_53 : X87_PREC_64,
+-        control.rounding == IVP_X87_Arithmetic::ROUND_DOWN ? X87_ROUND_DOWN
+-            : control.rounding == IVP_X87_Arithmetic::ROUND_UP ? X87_ROUND_UP
+-            : control.rounding == IVP_X87_Arithmetic::ROUND_TO_ZERO ? X87_ROUND_TO_ZERO : X87_ROUND_NEAREST);
++    const unsigned precision = control.precision == IVP_X87_Arithmetic::PRECISION_24 ? 0x0000
++        : control.precision == IVP_X87_Arithmetic::PRECISION_53 ? 0x0200 : 0x0300;
++    return static_cast<XWORD>(0x003F | precision | control.rounding << 10);   // 0x003F: no exception is raised
+ }
++
++void VxSetFPUControlWord(XWORD word)
++{
++    const unsigned precision = word & 0x0300;
++    IVP_X87_Control::set({precision == 0x0000 ? IVP_X87_Arithmetic::PRECISION_24
++                              : precision == 0x0200 ? IVP_X87_Arithmetic::PRECISION_53 : IVP_X87_Arithmetic::PRECISION_64,
++        static_cast<IVP_X87_Arithmetic::Rounding>(word >> 10 & 3)});
++}
++
++void VxSetBaseFPUControlWord() { VxSetFPUControlWord(0x003F); }   // 24 bits, to nearest

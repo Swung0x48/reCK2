@@ -18,6 +18,7 @@ sdk/patches/0110-array-reshaped.diff own
 sdk/patches/0112-unwatched-skip.diff
 sdk/patches/0115-replay-tier.diff
 hosts/ck2/0116-no-lookup-every-frame.diff
+hosts/ck2/0120-one-control-word.diff
 sdk/patches/0119-public-calls.diff own
 sdk/patches/0120-order-and-value-members.diff own
 sdk/patches/0122-restored-objects.diff own

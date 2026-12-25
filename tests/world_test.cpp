@@ -327,7 +327,7 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, CKCloseContext(ctx) == CK_OK);
               });
 
-    suite.run("a valid inverse gets only its translation patched: a singular matrix tells the patch from a full inverse",
+    suite.run("a valid inverse gets only its translation patched; a singular matrix has none, and it stays as it was",
               [](reck2::test::Suite& t) {
                   CKContext* ctx = nullptr;
                   if (!RECK2_CHECK(t, CKCreateContext(&ctx, nullptr, 0, 0) == CK_OK && ctx)) return;
@@ -338,14 +338,14 @@ int main(int argc, char** argv) {
                   world.set_entity(800, flat);
                   auto* e = static_cast<CK3dEntity*>(ctx->GetObject(800));
 
-                  // The full inverse of a singular matrix is the identity.
+                  // As in the original, the inverse of a singular matrix is not written: the entity's stays all zero.
                   const VxMatrix& inverse = e->GetInverseWorldMatrix();
-                  RECK2_CHECK(t, inverse[0][0] == 1 && translates(inverse, 0, 0, 0));
+                  RECK2_CHECK(t, inverse[0][0] == 0 && translates(inverse, 0, 0, 0));
                   VxVector p(2, 4, 8);
                   e->SetPosition(&p);
                   RECK2_CHECK(t, (world.entity(800)->moveable_flags & VX_MOVEABLE_INVERSEWORLDMATVALID) &&
                                      &e->GetInverseWorldMatrix() == &inverse);
-                  RECK2_CHECK(t, inverse[0][0] == 1 && translates(inverse, -2, -4, -8));
+                  RECK2_CHECK(t, inverse[0][0] == 0 && translates(inverse, 0, 0, 0));
 
                   RECK2_CHECK(t, CKCloseContext(ctx) == CK_OK);
               });
