@@ -6,8 +6,8 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# The third-party code is in third_party, byte for byte as upstream (UPSTREAM):
-# libx87, the x87 arithmetic (MIT), and bochs-fpu, the x87 transcendental
+# The third-party code is in third_party, unchanged: libx87, the x87 arithmetic
+# (MIT), a submodule, and bochs-fpu, the x87 transcendental
 # instructions, Bochs files under their own licences built as their own shared
 # library (its README.md). Every target of reCK2's own code builds with warnings
 # as errors; those files keep their own flags. Pass --compile-no-warning-as-error
@@ -25,7 +25,12 @@ else()
 endif()
 
 # SYSTEM: reCK2's warnings do not reach its headers.
-add_subdirectory(third_party/libx87 SYSTEM)
+set(RECK2_LIBX87_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/libx87 CACHE PATH
+    "Checkout of libx87: the submodule; an engine gives the one its VxMath takes in")
+if(NOT EXISTS ${RECK2_LIBX87_DIR}/CMakeLists.txt)
+    message(FATAL_ERROR "No libx87 in ${RECK2_LIBX87_DIR}: git submodule update --init")
+endif()
+add_subdirectory(${RECK2_LIBX87_DIR} libx87 SYSTEM)
 
 include(FetchContent)
 
