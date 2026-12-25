@@ -187,16 +187,9 @@ std::uint32_t bits(CKParameter* p) {
 
 constexpr const char* Needs = "test-none";
 
-// A plugin that is linked into the program: it hands its table over as any other. This one is for another engine.
-constexpr native::Library Linked{native::LibraryFormat, "another engine", "", Needs, {}, nullptr};
-CKPluginInfo* linked_info(int) {
-    static CKPluginInfo info;
-    info.m_InitInstanceFct = [](CKContext* context) -> CKERROR {
-        context->m_BehaviorManager->TakeScripts(Linked);
-        return CK_OK;
-    };
-    return &info;
-}
+// Two tables that are not for this engine. Of another format nothing but its number may be read.
+constexpr native::Library OtherEngine{native::LibraryFormat, "another engine", "", Needs, {}, nullptr};
+constexpr native::Library OtherFormat{native::LibraryFormat + 1, nullptr, nullptr, nullptr, {}, nullptr};
 
 }  // namespace
 
@@ -214,7 +207,7 @@ int main(int argc, char** argv) {
         reck2::aot::Making making;
         making.sets = {{source, argv[2]}};
         making.compiler = argv[3];
-        return wrong.empty() ? make_libraries(*printed.context, making) : 1;
+        return wrong.empty() ? make_libraries(making) : 1;
     }
     if (argc != 2) {
         std::cerr << "usage: site_test FOLDER | site_test make FOLDER COMPILER\n";
@@ -229,7 +222,7 @@ int main(int argc, char** argv) {
                   const std::vector<reck2::lean::Body>& bodies = printed.instance().compiled->code.bodies;
                   RECK2_CHECK(t, bodies.size() == 2 && sites.placement.site(bodies[1].children.back().behavior));
                   RECK2_CHECK(t, bodies[0].children.size() < bodies[1].children.size());
-                  reck2::blocks::Shelf shelf(*printed.context, *printed.runner, Needs, nullptr);
+                  reck2::blocks::Shelf shelf(*printed.runner, Needs, nullptr);
                   shelf.add(argv[1]);
                   RECK2_CHECK(t, shelf.libraries().size() == 1 && shelf.libraries()[0].refused.empty() && shelf.libraries()[0].scripts == 1);
                   const native::Code* const code = shelf.find(printed.instance(), sites, "a site");
@@ -253,20 +246,35 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, bits(printed.x) == After);
               });
 
+    suite.run("a table that is linked into the program is taken by the same call, and its script found by its structure",
+              [&](reck2::test::Suite& t) {
+                  const std::vector<std::uint32_t> key = reck2::lean::key_of(*printed.instance().compiled, sites.placement);
+                  const native::Code code{key, [](const native::Frame&) { return false; }, [] {}};
+                  const native::Row rows[] = {{"linked", &code}};
+                  const reck2::lean::Head head = reck2::blocks::head_of(Needs, false);
+                  const native::Library linked{native::LibraryFormat, head.engine.c_str(), head.options.c_str(), Needs, rows,
+                                               [](const native::Library&, const void*) {}};
+                  reck2::blocks::Shelf shelf(*printed.runner, Needs, nullptr);
+                  shelf.add(linked, "linked");
+                  RECK2_CHECK(t, shelf.libraries().size() == 1 && shelf.libraries()[0].refused.empty() && shelf.libraries()[0].scripts == 1);
+                  RECK2_CHECK(t, shelf.find(printed.instance(), sites, "Script") == &code);
+              });
+
     suite.run("without a fitting library a host learns why, of the libraries and of the scripts, before one runs; what is "
               "asked for is printed, once",
               [&](reck2::test::Suite& t) {
-                  CKGetPluginManager()->RegisterStaticPlugin(const_cast<char*>("linked"), nullptr, linked_info, nullptr, nullptr);
                   const fs::path prints = "site_test_printed";
                   fs::remove_all(prints);
-                  const Scene scene(false);  // its context is made after both plugins, and has their tables already
+                  const Scene scene(false);
                   int refused = 0;
-                  reck2::blocks::Shelf shelf(*scene.context, *scene.runner, "other needs", [&](const reck2::blocks::Shelf& s) {
+                  reck2::blocks::Shelf shelf(*scene.runner, "other needs", [&](const reck2::blocks::Shelf& s) {
                       ++refused;
                       RECK2_CHECK(t, s.missing().size() == 1 && s.missing()[0].script == "Script" && s.missing()[0].printable);
                       throw refused;
                   });
                   shelf.add(argv[1]);
+                  shelf.add(OtherEngine, "other engine");
+                  shelf.add(OtherFormat, "other format");
                   shelf.add("no such folder");
                   shelf.print_to(prints);
                   try {
@@ -275,11 +283,12 @@ int main(int argc, char** argv) {
                   }
                   RECK2_CHECK(t, refused == 1);
                   const auto& libraries = shelf.libraries();
-                  RECK2_CHECK(t, libraries.size() == 3);
-                  if (libraries.size() == 3) {
-                      RECK2_CHECK(t, libraries[2].file == "no such folder" && !libraries[2].refused.empty());
+                  RECK2_CHECK(t, libraries.size() == 4);
+                  if (libraries.size() == 4) {
+                      RECK2_CHECK(t, libraries[3].file == "no such folder" && !libraries[3].refused.empty());
                       RECK2_CHECK(t, libraries[0].refused.starts_with("its line needs is another"));
-                      RECK2_CHECK(t, libraries[1].file == "linked" && libraries[1].refused.starts_with("its line engine is another"));
+                      RECK2_CHECK(t, libraries[1].file == "other engine" && libraries[1].refused.starts_with("its line engine is another"));
+                      RECK2_CHECK(t, libraries[2].scripts == 0 && libraries[2].refused.starts_with("its table has the format 2, here it is 1"));
                   }
                   shelf.find(scene.instance(), sites, "Script");
                   RECK2_CHECK(t, shelf.missing().size() == 1 && shelf.not_printed().empty());

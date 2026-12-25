@@ -85,16 +85,16 @@ struct Code {
     void (*prepare)();  // fills the tables some sources keep in file scope; before the first run
 };
 
-// Compiled scripts are a CK plugin, one, some or all of them (docs/spec/native-code.md section 4). Its init function hands
-// the context this table, a constant of the plugin's (CKBehaviorManager::TakeScripts); blocks/shelf.hpp takes it from
-// there, if the head is the engine's own.
+// Compiled scripts are a CK plugin, one, some or all of them (docs/spec/native-code.md section 4). It calls
+// nothing of the engine. When it is loaded the engine asks for this table, a constant of the plugin's, by the one function
+// it exports beside those of a plugin, and takes the scripts if the head is its own (blocks/shelf.hpp).
 struct Row {
     const char* name;  // to show; nothing goes by it
     const Code* code;
 };
 inline constexpr std::uint32_t LibraryFormat = 1;
 struct Library {
-    std::uint32_t format;  // of all that follows: LibraryFormat, or nothing else is read
+    std::uint32_t format;  // of all that follows: LibraryFormat, or nothing else is read. First in every format
     // The head: lean::Head (library.hpp).
     const char* engine;
     const char* options;
@@ -105,5 +105,9 @@ struct Library {
     // thread.
     void (*take_engine)(const Library& library, const void* table);
 };
+
+// The exported function, by this name and of this type in every format.
+inline constexpr char LibraryFunction[] = "CKGetScriptLibrary";
+using GetLibrary = const Library* (*)();
 
 }  // namespace reck2::lean::native

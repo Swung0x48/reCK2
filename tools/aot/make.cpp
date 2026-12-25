@@ -17,8 +17,8 @@
 #include <thread>
 #include <utility>
 
-#include "../../src/classes/access.hpp"
 #include "reck2/blocks/engine_table.hpp"
+#include "reck2/blocks/shelf.hpp"
 #include "reck2/lean/library.hpp"
 #include "sha256.hpp"
 
@@ -38,6 +38,8 @@ constexpr std::string_view Ending = ".dylib";
 constexpr std::string_view Ending = ".so";
 #endif
 #endif
+
+const std::string NoTable = "it has no table of printed scripts";
 
 std::string read(const fs::path& file) {
     std::ifstream in(file, std::ios::binary);
@@ -94,7 +96,7 @@ bool write_source(const Library& library) {
     std::string files = quoted(library.source) + '\n';
     for (const Unit* const unit : library.units)
         files += quoted(unit->object) + '\n';
-    return write(library.source, library_cpp(*library.head, library.scripts)) && write(library.beside(".rsp"), files);
+    return write(library.source, library_cpp(*library.head, library.scripts, lean::table_symbol(library.file.stem().string().substr(Prefix.size())))) && write(library.beside(".rsp"), files);
 }
 
 bool link(const Making& making, const Library& library) {
@@ -129,14 +131,6 @@ bool is_script(const fs::path& file) {
     return file.extension() == ".cpp" && stem.size() > 17 && stem[stem.size() - 17] == '-';
 }
 
-// Loads it; what it handed over, null if nothing.
-const lean::native::Library* load(CKContext& context, const fs::path& library) {
-    const auto& handed = own::Access::engine(&context).libraries;
-    const std::size_t before = handed.size();
-    CKGetPluginManager()->RegisterPlugin(const_cast<CKSTRING>(library.string().c_str()));
-    return handed.size() > before ? handed.back().library : nullptr;
-}
-
 std::string write_manifest(const lean::native::Library& library, const fs::path& file) {
     if (library.format != lean::native::LibraryFormat)
         return "its table has another format";
@@ -145,12 +139,13 @@ std::string write_manifest(const lean::native::Library& library, const fs::path&
 
 }  // namespace
 
-std::string write_manifest(CKContext& context, const fs::path& library) {
-    const lean::native::Library* const loaded = load(context, fs::absolute(library));
-    return loaded ? write_manifest(*loaded, library) : "it is not loaded, or has no table of printed scripts";
+std::string write_manifest(const fs::path& library) {
+    std::string wrong;
+    const lean::native::Library* const loaded = blocks::load_library(fs::absolute(library).string(), wrong);
+    return loaded ? write_manifest(*loaded, library) : wrong.empty() ? NoTable : wrong;
 }
 
-int make_libraries(CKContext& context, const Making& making) {
+int make_libraries(const Making& making) {
     std::atomic<int> failed = 0;
     std::mutex saying;
     const auto say = [&](const std::string& what, const std::string& wrong, const std::string& how) {
@@ -222,8 +217,10 @@ int make_libraries(CKContext& context, const Making& making) {
             fs::remove(file, error);
         std::string wrong = "one of its scripts is not, or it does not link";
         if (library.linked) {
-            const lean::native::Library* const loaded = load(context, library.file);
-            wrong = loaded ? why_refused(*loaded, *library.head) : "it is not loaded, or hands over nothing";
+            wrong.clear();
+            const lean::native::Library* const loaded = blocks::load_library(library.file.string(), wrong);
+            if (wrong.empty())
+                wrong = loaded ? why_refused(*loaded, *library.head) : NoTable;
             if (wrong.empty())
                 wrong = write_manifest(*loaded, library.file);
         }

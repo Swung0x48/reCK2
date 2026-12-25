@@ -609,7 +609,7 @@ public:
         runner_->driver().set_leave_every(options.leave ? 3 : 0);
         runner_->force_leave_every(options.leave ? 3 : 0);
         if (!options.modules.empty() || !options.prints.empty()) {
-            shelf_ = std::make_unique<reck2::blocks::Shelf>(*context_, *runner_, "ck-graphs", nullptr);
+            shelf_ = std::make_unique<reck2::blocks::Shelf>(*runner_, "ck-graphs", nullptr);
             if (!options.modules.empty()) shelf_->add(options.modules);
             if (!options.prints.empty()) shelf_->print_to(options.prints);
         }

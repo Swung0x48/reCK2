@@ -28,6 +28,10 @@ lean::Head head_of(std::string needs, bool counted);
 std::string print_script(const std::filesystem::path& folder, const lean::Head& head, const std::string& name,
                          const GraphRunner::Instance& script, const Sites& sites);
 
+// Has the plugin manager load the file, if it has not already, and asks the plugin for its table; null: it is a plugin
+// without one, or `wrong` says what is wrong. The table's head is not looked at.
+const lean::native::Library* load_library(const std::string& file, std::string& wrong);
+
 class Shelf {
 public:
     struct Library {
@@ -46,12 +50,16 @@ public:
 
     // Serves the runner, and outlives its frames. `needs`: one line. `refuse`: null if a script without printed code may
     // run interpreted; the host says which, there is no default.
-    Shelf(CKContext& context, GraphRunner& runner, std::string needs, Refuse refuse);
+    Shelf(GraphRunner& runner, std::string needs, Refuse refuse);
     Shelf(const Shelf&) = delete;
     Shelf& operator=(const Shelf&) = delete;
 
     // Loads the libraries that lie directly in the folder. Before the scripts they are for are there.
     void add(const std::filesystem::path& folder);
+    // Takes one by its table, if its head is this engine's; the format is read first, and of another format nothing else.
+    // The way of every library: a program calls it itself for one that is linked into it (lean::table_symbol). `name`: to
+    // show.
+    void add(const lean::native::Library& library, std::string name);
     // Prints every script that is asked for from now on into the folder. not_printed() has what went wrong.
     void print_to(std::filesystem::path folder) { prints_ = std::move(folder); }
 
@@ -63,15 +71,12 @@ public:
     const std::vector<Missing>& not_printed() const { return not_printed_; }
 
 private:
-    void take();   // what plugins have handed the context since
     void asked();  // all scripts of a prepare() were asked for
 
-    own::Engine& engine_;
     lean::Head head_;
     Refuse refuse_;
     lean::Scripts scripts_;
     std::vector<Library> libraries_;
-    std::size_t taken_ = 0;  // of the engine's libraries
     std::vector<Missing> missing_, not_printed_;
     std::set<std::pair<std::string, std::vector<std::uint32_t>>> noted_;
     bool wanting_ = false;  // one that can be printed is missing since the last asked()

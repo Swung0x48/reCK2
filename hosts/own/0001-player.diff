@@ -251,7 +251,7 @@ index 92af022..45802c2 100644
 +            log("a script has no printed code, and without --interpret none may run interpreted");
 +            leave(ctx_, 1);
 +        };
-+    shelf_ = std::make_unique<reck2::blocks::Shelf>(*ctx_, *runner_, "studio-" + (args_.unwatched.empty() ? "off" : args_.unwatched),
++    shelf_ = std::make_unique<reck2::blocks::Shelf>(*runner_, "studio-" + (args_.unwatched.empty() ? "off" : args_.unwatched),
 +                                                    std::move(refuse));
 +    if (!args_.print_modules.empty()) shelf_->print_to(args_.print_modules);
 +    for (const std::filesystem::path &folder : args_.modules) shelf_->add(folder);

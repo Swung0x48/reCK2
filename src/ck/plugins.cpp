@@ -1,12 +1,10 @@
-// CKPluginManager.cpp and its part of CKGlobals.cpp, as far as plugins that only have an init function need them: libraries
-// of printed scripts (docs/spec/native-code.md section 4). No categories, readers or prototypes.
+// CKPluginManager.cpp, as far as libraries of printed scripts need it (docs/spec/native-code.md section 4): files are loaded
+// and found again by their path. No categories, no init functions, readers or prototypes. And VxMath's VxSharedLibrary,
+// which has no source there for a program without SDL on Windows.
 
-#include <algorithm>
-#include <cstring>
 #include <string_view>
 
 #include "CKAll.h"
-#include "managers.hpp"
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -16,64 +14,36 @@
 #include <dlfcn.h>
 #endif
 
-CKPluginEntry* g_TheCurrentPluginEntry = nullptr;
+VxSharedLibrary::VxSharedLibrary() : m_LibraryHandle(nullptr) {}
 
-namespace {
+void VxSharedLibrary::Attach(INSTANCE_HANDLE library) {
+    m_LibraryHandle = library;
+}
 
-struct Library {
-    void* handle;
+INSTANCE_HANDLE VxSharedLibrary::Load(const char* file) {
 #if defined(_WIN32)
-    explicit Library(const char* file) : handle(LoadLibraryA(file)) {}
-    void* function(const char* name) const { return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(handle), name)); }
+    m_LibraryHandle = LoadLibraryA(file);
 #else
-    explicit Library(const char* file) : handle(dlopen(file, RTLD_NOW | RTLD_LOCAL)) {}
-    void* function(const char* name) const { return dlsym(handle, name); }
+    m_LibraryHandle = dlopen(file, RTLD_NOW | RTLD_LOCAL);
 #endif
-};
-
-// The one manager and the contexts there are, as in CKGlobals.cpp.
-struct Plugins {
-    CKPluginManager manager;
-    XArray<CKPluginEntry*> entries;
-    XArray<CKContext*> contexts;
-};
-Plugins& plugins() {
-    static Plugins all;
-    return all;
+    return m_LibraryHandle;
 }
 
-void init(CKPluginEntry& entry, CKContext* context) {
-    g_TheCurrentPluginEntry = &entry;
-    if (entry.m_PluginInfo.m_InitInstanceFct)
-        entry.m_PluginInfo.m_InitInstanceFct(context);
-    g_TheCurrentPluginEntry = nullptr;
+void* VxSharedLibrary::GetFunctionPtr(const char* name) {
+#if defined(_WIN32)
+    return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(m_LibraryHandle), name));
+#else
+    return dlsym(m_LibraryHandle, name);
+#endif
 }
-
-}  // namespace
-
-namespace reck2::ck {
-
-void opened(CKContext* context) {
-    plugins().contexts.PushBack(context);
-    for (CKPluginEntry* const entry : plugins().entries)
-        init(*entry, context);
-}
-
-void closed(CKContext* context) {
-    plugins().contexts.Remove(context);
-}
-
-}  // namespace reck2::ck
 
 CKPluginManager* CKGetPluginManager() {
-    return &plugins().manager;
+    static CKPluginManager plugins;
+    return &plugins;
 }
 
 CKPluginManager::CKPluginManager() = default;
 CKPluginManager::~CKPluginManager() = default;
-CKPluginEntry::CKPluginEntry()
-    : m_PluginDllIndex(), m_PositionInDll(), m_ReadersInfo(), m_BehaviorsInfo(), m_Active(), m_IndexInCategory(), m_NeededByFile() {}
-CKPluginEntry::~CKPluginEntry() = default;
 
 CKBOOL CKPluginManager::IsPluginLibraryFileName(const char* filename) {
 #if defined(_WIN32)
@@ -85,34 +55,22 @@ CKBOOL CKPluginManager::IsPluginLibraryFileName(const char* filename) {
 #endif
 }
 
-CKPluginDll* CKPluginManager::GetPluginDllInfo(int index) {
-    return index >= 0 && index < m_PluginDlls.Size() ? &m_PluginDlls[index] : nullptr;
+CKPluginDll* CKPluginManager::GetPluginDllInfo(CKSTRING path, int*) {
+    for (CKPluginDll& dll : m_PluginDlls)
+        if (dll.m_DllFileName == path)
+            return &dll;
+    return nullptr;
 }
 
 CKERROR CKPluginManager::RegisterPlugin(CKSTRING path) {
-    if (std::any_of(m_PluginDlls.Begin(), m_PluginDlls.End(), [path](const CKPluginDll& dll) { return std::strcmp(dll.m_DllFileName.CStr(), path) == 0; }))
+    if (GetPluginDllInfo(path))
         return CKERR_ALREADYPRESENT;
-    const Library library(path);
-    if (!library.handle)
-        return CKERR_INVALIDPLUGIN;
-    const auto count = reinterpret_cast<CKPluginGetInfoCountFunction>(library.function("CKGetPluginInfoCount"));
-    const auto info = reinterpret_cast<CKPluginGetInfoFunction>(library.function("CKGetPluginInfo"));
-    return info ? RegisterStaticPlugin(path, count, info) : CKERR_INVALIDPLUGIN;
-}
-
-CKERROR CKPluginManager::RegisterStaticPlugin(CKSTRING name, CKPluginGetInfoCountFunction count, CKPluginGetInfoFunction info,
-                                              CKReaderGetReaderFunction, CKDLL_OBJECTDECLARATIONFUNCTION) {
+    VxSharedLibrary library;
     CKPluginDll dll;
-    dll.m_DllFileName = name;
-    dll.m_PluginInfoCount = count ? count() : 1;
+    dll.m_DllFileName = path;
+    dll.m_DllInstance = library.Load(path);
+    if (!dll.m_DllInstance || !library.GetFunctionPtr("CKGetPluginInfo"))
+        return CKERR_INVALIDPLUGIN;
     m_PluginDlls.PushBack(dll);
-    for (int i = 0; i < dll.m_PluginInfoCount; ++i) {
-        auto* const entry = new CKPluginEntry;  // the process's
-        entry->m_PluginDllIndex = m_PluginDlls.Size() - 1;
-        entry->m_PluginInfo = *info(i);
-        plugins().entries.PushBack(entry);
-        for (CKContext* const context : plugins().contexts)
-            init(*entry, context);
-    }
     return CK_OK;
 }

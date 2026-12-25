@@ -8,7 +8,6 @@
 #include <system_error>
 #include <utility>
 
-#include "../classes/access.hpp"
 #include "reck2/blocks/engine_table.hpp"
 #include "reck2/lean/print_cpp.hpp"
 
@@ -62,8 +61,20 @@ std::string print_script(const fs::path& folder, const lean::Head& head, const s
     return (std::ofstream(folder / file, std::ios::binary) << text).flush() ? "" : "its file cannot be written";
 }
 
-Shelf::Shelf(CKContext& context, GraphRunner& runner, std::string needs, Refuse refuse)
-    : engine_(own::Access::engine(&context)), head_(head_of(std::move(needs), runner.counted())), refuse_(std::move(refuse)) {
+const lean::native::Library* load_library(const std::string& file, std::string& wrong) {
+    CKPluginManager& plugins = *CKGetPluginManager();
+    const CKSTRING path = const_cast<CKSTRING>(file.c_str());
+    if (const CKERROR result = plugins.RegisterPlugin(path); result != CK_OK && result != CKERR_ALREADYPRESENT) {
+        wrong = "the system does not load it, or it is no plugin";
+        return nullptr;
+    }
+    const auto library = reinterpret_cast<lean::native::GetLibrary>(
+        plugins.GetPluginDllInfo(path)->GetFunctionPtr(const_cast<CKSTRING>(lean::native::LibraryFunction)));
+    return library ? library() : nullptr;
+}
+
+Shelf::Shelf(GraphRunner& runner, std::string needs, Refuse refuse)
+    : head_(head_of(std::move(needs), runner.counted())), refuse_(std::move(refuse)) {
     runner.use_printed([this](const GraphRunner::Instance& script, const Sites& sites, const std::string& name) { return find(script, sites, name); },
                        [this] { asked(); });
 }
@@ -79,36 +90,26 @@ void Shelf::add(const fs::path& folder) {
     if (error)
         libraries_.push_back({ck_path(folder), 0, "the folder cannot be read"});
     std::ranges::sort(files);  // of two that are alike the first stays, on every system the same one
-    for (const std::string& path : files) {
-        const std::size_t before = engine_.libraries.size();
-        const CKERROR result = CKGetPluginManager()->RegisterPlugin(const_cast<CKSTRING>(path.c_str()));
-        if (result == CKERR_ALREADYPRESENT)
-            continue;  // it was there when the context was made, and has handed over its table then
-        if (result != CK_OK)
-            libraries_.push_back({path, 0, "the system does not load it, or it is no plugin"});
-        else if (engine_.libraries.size() == before)
-            libraries_.push_back({path, 0, "it has no table of printed scripts"});
+    for (const std::string& file : files) {
+        std::string wrong;
+        if (const lean::native::Library* const library = load_library(file, wrong))
+            add(*library, file);
+        else if (!wrong.empty())
+            libraries_.push_back({file, 0, wrong});
     }
-    take();
 }
 
-void Shelf::take() {
-    if (taken_ == engine_.libraries.size())
-        return;
-    const EngineTable table = engine_table();
-    for (; taken_ < engine_.libraries.size(); ++taken_) {
-        const auto& [library, file] = engine_.libraries[taken_];
-        const std::string refused = why_refused(*library, head_);
-        if (refused.empty()) {
-            library->take_engine(*library, &table);
-            scripts_.add(*library);
-        }
-        libraries_.push_back({file, library->format == lean::native::LibraryFormat ? library->rows.size() : 0, refused});
+void Shelf::add(const lean::native::Library& library, std::string name) {
+    const std::string refused = why_refused(library, head_);
+    if (refused.empty()) {
+        const EngineTable table = engine_table();
+        library.take_engine(library, &table);
+        scripts_.add(library);
     }
+    libraries_.push_back({std::move(name), library.format == lean::native::LibraryFormat ? library.rows.size() : 0, refused});
 }
 
 const lean::native::Code* Shelf::find(const GraphRunner::Instance& script, const Sites& sites, const std::string& name) {
-    take();
     std::vector<std::uint32_t> key = key_of(*script.compiled, sites.placement);
     const lean::native::Code* const code = scripts_.find(key);
     const bool first = (!code || !prints_.empty()) && noted_.emplace(name, std::move(key)).second;

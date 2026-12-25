@@ -150,14 +150,6 @@ void print(bool counted, int argc, char** argv) {
     end(0);
 }
 
-// One that only takes libraries: no file is loaded and nothing runs.
-CKContext& bare_context() {
-    check(CKStartUp(), "CKStartUp");
-    CKContext* context = nullptr;
-    check(CKCreateContext(&context, nullptr, 0, 0), "CKCreateContext");
-    return *context;
-}
-
 void compile(int argc, char** argv) {
     reck2::aot::Making making;
     making.compiler = RECK2_MODULE_COMPILER;
@@ -182,7 +174,8 @@ void compile(int argc, char** argv) {
         fail("--compile wants pairs of folders: the printed scripts, and where their library goes");
     for (std::size_t i = 0; i < folders.size(); i += 2)
         making.sets.push_back({folders[i], folders[i + 1]});
-    end(make_libraries(bare_context(), making) == 0 ? 0 : 1);
+    check(CKStartUp(), "CKStartUp");  // the plugin manager; no context, no file
+    end(make_libraries(making) == 0 ? 0 : 1);
 }
 
 }  // namespace
@@ -192,7 +185,8 @@ int main(int argc, char** argv) {
     if (way == "--compile")
         compile(argc - 2, argv + 2);
     if (way == "--manifest" && argc == 3) {
-        if (const std::string wrong = reck2::aot::write_manifest(bare_context(), argv[2]); !wrong.empty())
+        check(CKStartUp(), "CKStartUp");
+        if (const std::string wrong = reck2::aot::write_manifest(argv[2]); !wrong.empty())
             fail(std::string(argv[2]) + ": " + wrong);
         end(0);
     }

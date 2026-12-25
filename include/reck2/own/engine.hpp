@@ -16,7 +16,6 @@
 #include <cstdint>
 #include <optional>
 #include <span>
-#include <string>
 #include <vector>
 
 #include "reck2/own/nodes.hpp"
@@ -24,10 +23,6 @@
 #include "reck2/program/program.hpp"
 
 class CKObject;
-
-namespace reck2::lean::native {
-struct Library;
-}
 
 namespace reck2::own {
 
@@ -48,14 +43,6 @@ struct Engine final : Follower {
         if (runner)
             runner->touched(b);
     }
-
-    // What plugins with printed scripts have handed this context (CKBehaviorManager::TakeScripts), taken or not: that is
-    // for whoever looks scripts up in them (blocks/shelf.hpp). They stay loaded as long as the context lives.
-    struct Handed {
-        const lean::native::Library* library;
-        std::string file;  // as the plugin manager has it
-    };
-    std::vector<Handed> libraries;
 
     // The object of an entry; nullptr for an empty or stale handle, and for an entry that has none yet.
     CKObject* object(program::Ref entry) const {

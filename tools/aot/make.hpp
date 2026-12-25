@@ -7,8 +7,6 @@
 #include <string>
 #include <vector>
 
-class CKContext;
-
 namespace reck2::aot {
 
 struct Making {
@@ -27,9 +25,9 @@ struct Making {
 // is compiled once for all sets of the same options, and is there once in a library, whatever names it has. Then loads
 // each library, as an engine does, and only then writes its manifest. Says on stdout how it went; the compiler's own
 // words go where this program's do. How many compilations and libraries failed.
-int make_libraries(CKContext& context, const Making& making);
+int make_libraries(const Making& making);
 
 // Writes the manifest of a library, <its file>.manifest, by what it says itself. What went wrong, else empty.
-std::string write_manifest(CKContext& context, const std::filesystem::path& library);
+std::string write_manifest(const std::filesystem::path& library);
 
 }  // namespace reck2::aot

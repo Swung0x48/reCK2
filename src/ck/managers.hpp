@@ -9,10 +9,6 @@
 
 namespace reck2::ck {
 
-// For the plugins (plugins.cpp): a context is there; it goes.
-void opened(CKContext* context);
-void closed(CKContext* context);
-
 // The TT Toolbox time manager, TT_Toolbox_RT/TimeManager.cpp compiled
 // unchanged. This final class adds no member, only reCK2's access to the two
 // protected fields the store owns (state::TtTime): Context::kernel writes
