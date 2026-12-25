@@ -99,7 +99,11 @@ void Access::place(const Nodes& nodes, Ref entry, Kind kind, CKObject& o) {
 
 bool Access::placed(const Nodes& nodes, Ref entry, CKObject& o) {
     switch (o.GetClassID()) {
-    case CKCID_BEHAVIOR: return static_cast<CKBehavior&>(o).state_ == nodes.node({entry.index, entry.generation});
+    case CKCID_BEHAVIOR: {
+        const Node* const node = nodes.find(program::BehaviorId{entry.index, entry.generation});
+        const auto& b = static_cast<CKBehavior&>(o);
+        return b.state_ == (node ? node->record : nullptr) && b.bits_ == (node ? &node->bits : nullptr);
+    }
     case CKCID_BEHAVIORIO: return static_cast<CKBehaviorIO&>(o).state_ == nodes.port({entry.index, entry.generation});
     case CKCID_BEHAVIORLINK:
         return static_cast<CKBehaviorLink&>(o).state_ == nodes.countdown({entry.index, entry.generation});

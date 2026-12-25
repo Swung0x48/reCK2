@@ -54,6 +54,8 @@
 //       took that long; whoever times scripts is not to count it as theirs
 //   pack(instance): a host that owns the state puts that of the instance's
 //       script into its block (lean/layout.hpp); no Execute is in progress
+//   has_children(instance): of such a host, whether the state of every body's
+//       children is where the body looks for it; else generic code runs it
 //   Watch(driver, instance), one per instance, watch(b, Watch), unwatch(b,
 //       Watch): whoever writes or reads scheduling state of b tells `instance`,
 //       until b is another's or let go; for a host that hears of it by behaviour
@@ -378,7 +380,8 @@ void Driver<Host>::hold(Made& made) {
 }
 
 // Of two instances that hold the same record, the one whose graph the other
-// holds is shared; both, when neither holds the other's.
+// holds is shared; both, when neither holds the other's. So is one with a child
+// whose state another graph has, whether that graph has an instance or not.
 template <typename Host>
 void Driver<Host>::find_shared(Made& made) {
     const auto holds = [](const Made& a, const Made& b) {
@@ -387,6 +390,8 @@ void Driver<Host>::find_shared(Made& made) {
     };
     const std::vector<Body>& bodies = made.compiled->code.bodies;
     made.shared = !bodies.empty() && bodies[0].refusal == Refusal::Outside;
+    if constexpr (OwnsState<Host>)
+        made.shared |= !host_.has_children(made);
     each_record(made, [&](const void* record) {
         const auto [first, last] = users_.equal_range(record);
         for (auto it = first; it != last; ++it) {

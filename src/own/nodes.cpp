@@ -216,11 +216,11 @@ void Nodes::leave(const Node& node) {
             put(*a, &Arc::down, countdowns_, static_cast<Countdown*>(nullptr));
 }
 
-// The children of `graph` have their bits where its list says.
+// The children of `graph` have their bits where its list says; one that another list has stays there.
 void Nodes::number(Node& graph) {
     let_go(graph);
     for (std::size_t i = 0; i < graph.children.size(); ++i)
-        if (Node* const child = find(graph.children[i]))
+        if (Node* const child = find(graph.children[i]); child && !child->graph)
             move(*child, &graph, i);
 }
 
@@ -259,6 +259,9 @@ void Nodes::level(const Module& m, program::BehaviorId id) {
     node->ports.insert(node->ports.end(), b->outputs.begin(), b->outputs.end());
     node->links = b->links;
     node->children = live(b->children);
+    for (const program::BehaviorId child : node->children)
+        if (const program::Behavior* const c = m.behavior(child); c && c->parent == id)
+            move(*find(child), nullptr, 0);
     number(*node);
     for (std::size_t i = 0; i < node->ports.size(); ++i)
         if (Port* const p = find(node->ports[i]); p && node->place(p->word) == program::NoIndex)

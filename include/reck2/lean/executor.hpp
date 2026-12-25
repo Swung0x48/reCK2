@@ -176,8 +176,9 @@ struct Instance {
     Records<Host> records;                     // by the numbers of compiled->source
     std::vector<typename Host::Block> blocks;  // by behaviour number; of compiled->code.blocks
     std::vector<LinkedBody<Host>> bodies;      // by procedure
-    // Another instance keeps Rests of the same records: this one always runs
-    // the generic code, and each Execute is news to that one.
+    // Another instance keeps Rests of the same records, or another graph has
+    // the state of a child: this one always runs the generic code, and each
+    // Execute is news to the other instances.
     bool shared = false;
     // What is left to do for a message about one of its records. Many come at
     // once, about every behaviour of a script: only the first one has work.

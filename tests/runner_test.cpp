@@ -320,5 +320,51 @@ int main() {
                   ByHand::wakes = 0;
               });
 
+    suite.run("A child two graphs list: what is on has one place, and both run by it, before their instances are packed too",
+              [](reck2::test::Suite& t) {
+                  Scene s;
+                  CKBehavior* const a = s.block("a");
+                  CKBehavior* const b = s.block("b");
+                  s.start();
+                  s.during = [](CKBehavior*) { return CKBR_ACTIVATENEXTFRAME; };
+                  a->Activate(TRUE, FALSE);
+                  RECK2_CHECK(t, s.frame() == "a");
+                  const auto generic = [&] { return s.runner->driver().generic().executes(); };
+                  RECK2_CHECK(t, generic() == 0);
+
+                  CKBehavior* const other = s.make("Other");
+                  other->UseGraph();
+                  other->SetType(CKBEHAVIORTYPE_SCRIPT);
+                  const auto at_once = [&] {  // without the next prepare()
+                      s.log.clear();
+                      s.script->Execute(20.0f);
+                      return s.log;
+                  };
+                  RECK2_CHECK(t, other->AddSubBehavior(a) == CK_OK && s.script->GetSubBehaviorCount() == 2 && a->IsActive());
+                  RECK2_CHECK(t, at_once() == "a" && generic() == 1);
+                  RECK2_CHECK(t, s.frame() == "a" && a->IsActive() && !b->IsActive());
+                  s.script->CreateInput(const_cast<char*>("More"));  // levels its list, and takes nothing from the parent's
+                  RECK2_CHECK(t, s.frame() == "a" && a->IsActive());
+                  s.log.clear();
+                  other->Activate(TRUE, FALSE);
+                  other->Execute(20.0f);
+                  RECK2_CHECK(t, s.log == "a" && a->IsActive() && other->IsActive());
+
+                  other->RemoveSubBehavior(a);
+                  RECK2_CHECK(t, a->IsActive() && s.frame() == "a");
+                  b->Activate(TRUE, FALSE);
+                  const std::uint64_t before = generic();
+                  s.script->CreateInput(const_cast<char*>("Again"));  // has it again from here on, and a body
+                  const std::string both = s.frame();
+                  RECK2_CHECK(t, both.size() == 2 && a->IsActive() && b->IsActive() && generic() == before);
+
+                  other->AddSubBehavior(a);  // to another graph, the way round that leaves both lists for a while
+                  s.script->RemoveSubBehavior(a);
+                  RECK2_CHECK(t, a->IsActive() && s.frame() == "b");
+                  s.log.clear();
+                  other->Execute(20.0f);
+                  RECK2_CHECK(t, s.log == "a" && a->IsActive());
+              });
+
     return suite.finish();
 }

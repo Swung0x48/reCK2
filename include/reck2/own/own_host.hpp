@@ -174,6 +174,9 @@ public:
 
     // The records of a script into its block, where its code's layout has them. Of a graph inside a script: nothing.
     void pack(const lean::Instance<OwnHost>& script);
+    // Whether every graph with a body has its children's bits by the numbers the body names them by. Not a child that
+    // another graph lists too and has (nodes.hpp).
+    static bool has_children(const lean::Instance<OwnHost>& script);
 
 private:
     Nodes& own_;

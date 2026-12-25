@@ -54,13 +54,13 @@ GraphRunner::FindPrinted shelf(const std::vector<std::filesystem::path>& roots, 
 
 std::string print_module(const std::filesystem::path& root, const lean::ModuleNeed& need, const GraphRunner::Instance& script,
                          const Sites& sites) {
-    const lean::ModuleFiles files = module_files(std::filesystem::absolute(root), need);
-    if (std::filesystem::exists(files.pending) || std::filesystem::exists(files.manifest))
-        return {};
+    std::error_code error;
+    const lean::ModuleFiles files = module_files(std::filesystem::absolute(root, error), need);
+    if (std::filesystem::exists(files.manifest, error))
+        return {};  // one that is only printed is printed again: it may have been cut short
     const std::string text = print_cpp(need.script, *script.compiled, sites.placement);
     if (text.empty())
         return "it has a graph that cannot be printed";
-    std::error_code error;
     std::filesystem::create_directories(files.source.parent_path(), error);
     // The manifest last: a source without one is not looked at.
     for (const auto& [file, content] : {std::pair(files.source, text), std::pair(files.pending, manifest(need))})

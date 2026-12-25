@@ -7,8 +7,9 @@
 // An entry has its state from add() until it is freed. A port's word lies in the record of the behaviour that lists the
 // port, a link's countdown in that of its graph; one that no list names has a place of its own. A record has the size
 // its lists give, so an edit of a list makes another record: level() moves the words and says whose place changed.
-// A port or a link lies in one list; found in two, the list levelled last has it. The same goes for a child of a graph
-// and its RunBits, whose place is a number in the graph's list: a list is levelled after every edit, before a script runs.
+// A port or a link lies in one list; found in two, the list levelled last has it. The place of a child's RunBits is its
+// number in the graph's list: a list is levelled after every edit, before a script runs. Of two lists that name a child
+// the one of its parent has it, else the one that had it first; the other graph runs without a body (OwnHost::has_children).
 //
 // A record is loose at first, in memory of its own (blocks.hpp). pack() puts those of one script side by side into its
 // block. A value is somewhere else and stays there, whatever happens to its script (value.hpp).
