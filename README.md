@@ -46,7 +46,7 @@ ctest --test-dir build --output-on-failure
 
 构建选项 `RECK2_SORT`：CK 用不稳定排序的地方用哪个排序，`original`（默认，和原版一样）或 `stable`。只有 `original` 的构建能和 Ballanced 对照（`reck2-oracle-replay` 在别的取值下拒绝运行）。
 
-构建选项 `RECK2_CK`（默认关）：CK API 那一层（`src/ck/`）和用源码编进来的积木块（[`docs/impl/n1-handles.md`](docs/impl/n1-handles.md)）。它要五份外部输入：Ballanced 的 CK2（头文件）、VxMath、积木块源码、标准运算库、Ballanced 的输入管理器，各用 `RECK2_CK2_DIR`、`RECK2_VXMATH_DIR`、`RECK2_BUILDINGBLOCKS_DIR`、`RECK2_PARAMOPS_DIR`、`RECK2_INPUTMANAGER_DIR` 给一个本地检出的根目录；没给的在配置时按固定提交从 GitHub 拉取（`src/ck/CMakeLists.txt`）。和真实数据的对照只在 MSVC 64 位的 RelWithDebInfo 构建上做。
+构建选项 `RECK2_CK`（默认关）：CK API 那一层（`src/ck/`）和用源码编进来的积木块（[`docs/impl/n1-handles.md`](docs/impl/n1-handles.md)）。它要五份外部输入：Ballanced 的 CK2（头文件）、VxMath、积木块源码、标准运算库、Ballanced 的输入管理器，各用 `RECK2_CK2_DIR`、`RECK2_VXMATH_DIR`、`RECK2_BUILDINGBLOCKS_DIR`、`RECK2_PARAMOPS_DIR`、`RECK2_INPUTMANAGER_DIR` 给一个本地检出的根目录；没给的在配置时按固定提交从 GitHub 拉取（VxMath 的提交在顶层 `CMakeLists.txt`，默认构建也拉它，没有网络时要给 `RECK2_VXMATH_DIR`；其余四份在 `src/ck/CMakeLists.txt`）。和真实数据的对照只在 MSVC 64 位的 RelWithDebInfo 构建上做。
 
 ## 文档
 
