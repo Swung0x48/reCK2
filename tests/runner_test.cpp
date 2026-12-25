@@ -364,6 +364,20 @@ int main() {
                   s.log.clear();
                   other->Execute(20.0f);
                   RECK2_CHECK(t, s.log == "a" && a->IsActive());
+
+                  // An edit of a graph that is not the parent takes nothing from under the parent's body.
+                  CKBehavior* const c = s.block("c");
+                  CKBehavior* const idle = s.make("Idle");
+                  idle->UseGraph();
+                  s.script->RemoveSubBehavior(c);
+                  RECK2_CHECK(t, idle->AddSubBehavior(c) == CK_OK && s.script->AddSubBehavior(c) == CK_OK);
+                  c->Activate(TRUE, FALSE);
+                  const std::uint64_t bodies = generic();
+                  RECK2_CHECK(t, s.frame().size() == 2 && generic() == bodies);
+                  idle->CreateInput(const_cast<char*>("In"));
+                  RECK2_CHECK(t, s.frame().size() == 2 && c->IsActive() && generic() == bodies);
+                  c->Activate(FALSE, FALSE);
+                  RECK2_CHECK(t, s.frame() == "b" && !c->IsActive());
               });
 
     return suite.finish();
