@@ -29,7 +29,7 @@ from pathlib import Path
 
 RECK2 = Path(__file__).resolve().parents[1]
 STUDIO = "6cca9be137e920a722c161673ba04a3c8ce025c8"  # the Studio commit the patches are for
-BMMO_COMMIT = "648e4733ab4fb62be0f4de84d5c729094d459671"  # check_pins: what moves with it
+BMMO_COMMIT = "34a692125b55d2647950a0cd5fe8c6f9454a859d"  # check_pins: what moves with it
 BMMO_HAS = "0002-tt-extra-x87.diff"  # the Studio's patch whose change that commit holds
 CK2_COMMIT = re.search(r"/CK2\.git ([0-9a-f]{40})\)", (RECK2 / "src/ck/CMakeLists.txt").read_text(encoding="utf-8"))[1]
 CK2_PLACE = "submodule/Ballanced/Source/CK2"  # in the sources of the engine
@@ -69,11 +69,13 @@ def check_pins(bmmo):
     ballanced = bmmo / "submodule/Ballanced"
     commit = pinned(bmmo, BMMO_COMMIT, "submodule/Ballanced")
     blocks, vxmath = (pinned(ballanced, commit, f"Source/{name}") for name in ("BuildingBlocks", "VxMath"))
-    libx87 = pinned(ballanced / "Source/VxMath", vxmath, "deps/libx87")
+    libx87 = ballanced / "Source/VxMath/deps/libx87"
+    # Its tree and not its commit: UPSTREAM names the commit in doyaGu's repository, the submodule one of the fork.
+    tree = pinned(libx87, pinned(ballanced / "Source/VxMath", vxmath, "deps/libx87") + "^{tree}", "")
     for file, before, wanted in (("hosts/tas-studio/0015-newer-physics.diff", r'\+BMMO_COMMIT = "', BMMO_COMMIT),
                                  ("src/ck/CMakeLists.txt", r"/CKBuildingBlocks\.git ", blocks),
-                                 ("src/ck/CMakeLists.txt", r"/VxMath\.git ", vxmath),
-                                 ("third_party/libx87/UPSTREAM", r"Commit: +", libx87)):
+                                 ("CMakeLists.txt", r"/VxMath\.git ", vxmath),
+                                 ("third_party/libx87/UPSTREAM", r"Tree: +", tree)):
         named = re.search(before + "([0-9a-f]{40})", (RECK2 / file).read_text(encoding="utf-8"))
         if not named or named[1] != wanted:
             sys.exit(f"{file} names {named and named[1]}, but BallanceMMO {BMMO_COMMIT[:8]} goes with {wanted}")
@@ -159,7 +161,8 @@ def main():
     if not (out / "studio").exists():
         export(studio, out, a.reference)
     options = [f"-DCMAKE_PROJECT_BallanceMMO_INCLUDE={(RECK2 / 'sdk/engine.cmake').as_posix()}",
-               f"-DRECK2_OWN_CLASSES={'OFF' if a.reference else 'ON'}", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
+               f"-DRECK2_OWN_CLASSES={'OFF' if a.reference else 'ON'}", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+               f"-DRECK2_VXMATH_DIR={(out / 'engine/src/submodule/Ballanced/Source/VxMath').as_posix()}"]
     if os.name == "nt":  # CMake's own is /INCREMENTAL, whose jump table slows the scripts by a tenth
         options.append("-DCMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO=/debug /INCREMENTAL:NO")
     log, table = out / "engine/build.log", out / "missing.tsv"

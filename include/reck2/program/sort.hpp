@@ -1,29 +1,27 @@
 #pragma once
 
-// The two sorts CK uses on behaviour lists. Each follows a VxMath function step
-// for step, because the order of equal keys is part of the program:
+// The two sorts CK uses on behaviour lists. The order of equal keys is part of
+// the program:
 //
-// - quick_sort: XArray::Sort, which in Ballanced is XDeterministicQSort
-//   (VxMath/include/XDeterministicSort.h), a reimplementation of the Microsoft C
-//   runtime's qsort. Unstable. Used, under the default RECK2_SORT, for a
-//   graph's sub-behaviours (CKBehavior::AddSubBehavior, SortSubs).
+// - ck_qsort: XArray::Sort, which is VxMath's XSort (VxMath/include/XSort.h).
+//   Unstable. Used for a graph's sub-behaviours (CKBehavior::AddSubBehavior,
+//   SortSubs) and the active objects (CKBehaviorManager::SortObjects).
 // - bubble_sort: XArray::BubbleSort (VxMath/include/XArray.h). Stable. Used for
 //   an object's scripts (CKBeObject::SortScripts).
 //
 // `compare(a, b)` returns an int like a qsort comparison: negative, zero or
 // positive.
 //
-// Where CK uses its unstable quicksort, code calls ck_qsort, which the build
-// option RECK2_SORT points at one of the sorts here (SortOptions, at the end;
-// graph-bytecode.md section 4). The default, "original", is quick_sort: the
-// retail CK2.dll calls qsort from the system MSVCRT.dll, and that qsort gave the
-// same permutations as XDeterministicQSort on random arrays with ties
-// (graph-bytecode.md section 9).
+// The build option RECK2_SORT points ck_qsort at one of the rows of SortOptions
+// (graph-bytecode.md section 4). The default, "original", is XSort: the retail
+// CK2.dll calls qsort from the system MSVCRT.dll, and that qsort gave the same
+// permutations on random arrays with ties (graph-bytecode.md section 9).
 
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -31,132 +29,10 @@ namespace reck2::program {
 
 namespace detail {
 
-// XDeterministicShortSort: selection sort of [lo, hi], moving the largest
-// element to the end of the range on every pass.
-template <typename T, typename Compare>
-void short_sort(std::vector<T>& a, std::size_t lo, std::size_t hi, Compare& compare) {
-    while (hi > lo) {
-        std::size_t max = lo;
-        for (std::size_t p = lo + 1; p <= hi; ++p) {
-            if (compare(a[p], a[max]) > 0)
-                max = p;
-        }
-        std::swap(a[max], a[hi]);
-        --hi;
-    }
-}
+// VxMath's XSort. sort.cpp alone includes its header, whose macros stay there.
+void x_sort(void* base, std::size_t count, std::size_t width, int (*compare)(const void*, const void*));
 
 }  // namespace detail
-
-// XDeterministicQSort, step for step: median of three around the middle element,
-// selection sort below 9 elements, the smaller part pushed on an explicit stack.
-// Element pointers become indices; the pointer comparisons keep their order.
-template <typename T, typename Compare>
-void quick_sort(std::vector<T>& a, Compare compare) {
-    constexpr std::size_t Cutoff = 8;
-    // The smaller part goes on the stack, so its depth stays below log2 of the
-    // size; 62 covers any vector on 32-bit and 64-bit targets alike.
-    constexpr std::size_t StackSize = 62;
-    if (a.size() < 2)
-        return;
-
-    std::size_t lostk[StackSize];
-    std::size_t histk[StackSize];
-    int stkptr = 0;
-    std::size_t lo = 0;
-    std::size_t hi = a.size() - 1;
-
-    for (;;) {
-        const std::size_t size = hi - lo + 1;
-        if (size <= Cutoff) {
-            detail::short_sort(a, lo, hi, compare);
-        } else {
-            std::size_t mid = lo + size / 2;
-            if (compare(a[lo], a[mid]) > 0)
-                std::swap(a[lo], a[mid]);
-            if (compare(a[lo], a[hi]) > 0)
-                std::swap(a[lo], a[hi]);
-            if (compare(a[mid], a[hi]) > 0)
-                std::swap(a[mid], a[hi]);
-
-            // loguy and higuy as in the original. higuy can step to lo - 1
-            // only when lo is 0 in the second scan below, which the original
-            // also allows (it stops at lo); signed indices keep that exact.
-            std::ptrdiff_t loguy = static_cast<std::ptrdiff_t>(lo);
-            std::ptrdiff_t higuy = static_cast<std::ptrdiff_t>(hi);
-            const auto at = [&a](std::ptrdiff_t i) -> T& { return a[static_cast<std::size_t>(i)]; };
-            const auto smid = [&mid]() { return static_cast<std::ptrdiff_t>(mid); };
-            const auto shi = static_cast<std::ptrdiff_t>(hi);
-            const auto slo = static_cast<std::ptrdiff_t>(lo);
-
-            for (;;) {
-                if (smid() > loguy) {
-                    do {
-                        ++loguy;
-                    } while (loguy < smid() && compare(at(loguy), at(smid())) <= 0);
-                }
-                if (smid() <= loguy) {
-                    do {
-                        ++loguy;
-                    } while (loguy <= shi && compare(at(loguy), at(smid())) <= 0);
-                }
-                do {
-                    --higuy;
-                } while (higuy > smid() && compare(at(higuy), at(smid())) > 0);
-
-                if (higuy < loguy)
-                    break;
-                std::swap(at(loguy), at(higuy));
-                // If the partition element moved, follow it.
-                if (smid() == higuy)
-                    mid = static_cast<std::size_t>(loguy);
-            }
-
-            // Skip the elements equal to the partition element.
-            ++higuy;
-            if (smid() < higuy) {
-                do {
-                    --higuy;
-                } while (higuy > smid() && compare(at(higuy), at(smid())) == 0);
-            }
-            if (smid() >= higuy) {
-                do {
-                    --higuy;
-                } while (higuy > slo && compare(at(higuy), at(smid())) == 0);
-            }
-
-            // Sort [lo, higuy] and [loguy, hi], the smaller one first.
-            if (higuy - slo >= shi - loguy) {
-                if (slo < higuy) {
-                    lostk[stkptr] = lo;
-                    histk[stkptr] = static_cast<std::size_t>(higuy);
-                    ++stkptr;
-                }
-                if (loguy < shi) {
-                    lo = static_cast<std::size_t>(loguy);
-                    continue;
-                }
-            } else {
-                if (loguy < shi) {
-                    lostk[stkptr] = static_cast<std::size_t>(loguy);
-                    histk[stkptr] = hi;
-                    ++stkptr;
-                }
-                if (slo < higuy) {
-                    hi = static_cast<std::size_t>(higuy);
-                    continue;
-                }
-            }
-        }
-
-        // Pending parts on the stack.
-        --stkptr;
-        if (stkptr < 0)
-            return;
-        lo = lostk[stkptr];
-        hi = histk[stkptr];
-    }
-}
 
 // XArray::BubbleSort, step for step: passes from the end towards it1, swapping
 // neighbours that compare below zero; stops after a pass without a swap.
@@ -180,7 +56,7 @@ void bubble_sort(std::vector<T>& a, Compare compare) {
 
 // The values of the build option RECK2_SORT. Adding a value means adding one
 // row here (and its name to RECK2_SORT_VALUES in CMakeLists.txt).
-enum class SortAlgorithm : std::uint8_t { QuickSort, BubbleSort };
+enum class SortAlgorithm : std::uint8_t { XSort, BubbleSort };
 
 struct SortOption {
     std::string_view name;
@@ -189,7 +65,7 @@ struct SortOption {
 
 inline constexpr SortOption SortOptions[] = {
     // The original game's order: equal priorities swap on every sort.
-    {"original", SortAlgorithm::QuickSort},
+    {"original", SortAlgorithm::XSort},
     // Equal keys keep the order they had before the sort. bubble_sort rather
     // than std::stable_sort: priority_sort wraps on extreme priorities, and only
     // a fixed algorithm gives every platform the same order for such a compare.
@@ -215,14 +91,33 @@ static_assert(SelectedSort < std::size(SortOptions), "RECK2_SORT names no row of
 }  // namespace detail
 
 // The sort for the places where CK sorts with XArray::Sort (its unstable
-// quicksort), as chosen by RECK2_SORT.
-template <typename T, typename Compare>
-void ck_qsort(std::vector<T>& a, Compare compare) {
+// quicksort), as chosen by RECK2_SORT. `key_of(element)` is asked once for each
+// element, before the sort; `compare` sees two keys. XSort takes a plain
+// function, so `compare` holds nothing: what it needs is in the key.
+template <typename T, typename KeyOf, typename Compare>
+void ck_qsort(std::vector<T>& a, KeyOf key_of, Compare) {
+    struct Item {
+        decltype(key_of(a[0])) key;
+        T element;
+    };
+    static_assert(std::is_trivially_copyable_v<Item>, "XSort moves bytes");
+    static_assert(std::is_empty_v<Compare>, "the comparison holds nothing");
+
+    std::vector<Item> items;
+    items.reserve(a.size());
+    for (const T& element : a)
+        items.push_back({key_of(element), element});
+
     constexpr SortAlgorithm algorithm = SortOptions[detail::SelectedSort].algorithm;
-    if constexpr (algorithm == SortAlgorithm::QuickSort)
-        quick_sort(a, compare);
+    if constexpr (algorithm == SortAlgorithm::XSort)
+        detail::x_sort(items.data(), items.size(), sizeof(Item), [](const void* x, const void* y) -> int {
+            return Compare{}(static_cast<const Item*>(x)->key, static_cast<const Item*>(y)->key);
+        });
     else
-        bubble_sort(a, compare);
+        bubble_sort(items, [](const Item& x, const Item& y) -> int { return Compare{}(x.key, y.key); });
+
+    for (std::size_t i = 0; i < a.size(); ++i)
+        a[i] = items[i].element;
 }
 
 // The name of the RECK2_SORT value this library was built with.

@@ -96,8 +96,8 @@ still executed (finding nothing active) in N+1, and is removed at the start of N
 
 - `SortObjects` = `m_BeObjects.Sort(CKBeObject::BeObjectPrioritySort)` (`CKBehaviorManager.cpp:132-134`); comparator
   `obj2->GetPriority() - obj1->GetPriority()` (`CKBeObject.cpp:964-971`) -> **descending priority**.
-- `XArray::Sort` is `XDeterministicQSort` (`VX/XArray.h:841-844`), a reimplementation of the Microsoft CRT qsort
-  (median of three, cutoff 8, `VX/XDeterministicSort.h:1-28`; BallanceMMO engine change #2) - an **unstable** sort.
+- `XArray::Sort` is VxMath's own quicksort (`VX/XArray.h:841-844`; BallanceMMO engine change #2; today `XSort`), which
+  leaves equal elements in the order msvcrt's `qsort` does - an **unstable** sort.
   The whole array is re-sorted on every add (`AddObject` `:122-130`, `ManageObjectsActivity` `:107-109`,
   `CKBeObject::SetPriority` `CKBeObject.cpp:271-276`). So the relative order of equal-priority objects depends on the
   history of adds (append order = `m_BeObjectNextFrame` hash order, or scene iteration order at scene launch,
@@ -495,9 +495,9 @@ Source comments are sparse: the only CK2 markers are `CKBehavior.cpp:1276` ("CK2
    (`CKParameterOut.cpp:58-104`).
 5. SEH wrapper in `ExecuteFunction` (`:2658-2681`), and non-MSVC builds have none; retail not determined.
 6. BallanceMMO engine changes in CK2: #21 local object accessors on 64-bit (`CKBehavior.cpp:1137-1184`, no effect on
-   x86), #26 profiler clock reads (no scheduling effect). VxMath #2: `XArray::Sort` is `XDeterministicQSort`, verified
+   x86), #26 profiler clock reads (no scheduling effect). VxMath #2: `XArray::Sort` is its own quicksort, verified
    against the modern MSVC `qsort` (`docs/engine-changes.md:70-103`); the retail CK2.dll imports `qsort`
-   from the system `MSVCRT.dll`, and on Windows 11 that `qsort` gave the same permutations as `XDeterministicQSort`
+   from the system `MSVCRT.dll`, and on Windows 11 that `qsort` gave the same permutations as it
    on random arrays with ties (checked 2026-12-19, `graph-bytecode.md` section 9; older Windows not checked).
 7. Activation pass re-reads the script count per iteration (`CKBehaviorManager.cpp:26-27`) while `ExecuteBehaviors`
    snapshots it (`CKBeObject.cpp:25`); which one retail does: not determined.

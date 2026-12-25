@@ -63,12 +63,14 @@ void move_item(std::vector<T>& v, std::size_t from, std::size_t to) {
 // CKBehavior::BehaviorPrioritySort: higher priority first, computed as CK
 // computes it (beh2 - beh1 in 32-bit int, which wraps in CK's build); a missing
 // behaviour compares equal.
-int priority_sort(const Module& m, BehaviorId a, BehaviorId b) {
-    const Behavior* x = m.behavior(a);
-    const Behavior* y = m.behavior(b);
+int priority_sort(const Behavior* x, const Behavior* y) {
     if (x == nullptr || y == nullptr)
         return 0;
     return static_cast<int>(static_cast<std::uint32_t>(y->priority) - static_cast<std::uint32_t>(x->priority));
+}
+
+int priority_sort(const Module& m, BehaviorId a, BehaviorId b) {
+    return priority_sort(m.behavior(a), m.behavior(b));
 }
 
 // The children of `graph`, by priority. XArray::Sort, so the sort RECK2_SORT picks.
@@ -77,7 +79,8 @@ void sort_subs_of(Module& m, BehaviorId graph) {
     if (!is_graph(g))
         return;
     std::vector<BehaviorId> subs = std::move(g->children);
-    ck_qsort(subs, [&m](BehaviorId a, BehaviorId b) { return priority_sort(m, a, b); });
+    ck_qsort(subs, [&m](BehaviorId b) { return m.behavior(b); },
+             [](const Behavior* x, const Behavior* y) { return priority_sort(x, y); });
     m.behavior_mut(graph)->children = std::move(subs);
 }
 
