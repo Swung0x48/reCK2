@@ -130,7 +130,7 @@ new file mode 100644
 +BallanceMMO          Swung0x48/BallanceMMO         34a692125b55d2647950a0cd5fe8c6f9454a859d  .
 +Ballanced            Swung0x48/Ballanced           67a210afd0f63471d2c7587b70097e44f9a2411d  submodule/Ballanced
 +CK2                  Swung0x48/CK2                 3a58ad490cd05fd563e7940590264aaf3b9313f7  submodule/Ballanced/Source/CK2
-+VxMath               Swung0x48/VxMath              dfb9f07959a56e00cadd882e13f19c34e39f2627  submodule/Ballanced/Source/VxMath
++VxMath               Swung0x48/VxMath              90f794899a3580628704f001ff7a2ee148d77282  submodule/Ballanced/Source/VxMath
 +BuildingBlocks       Swung0x48/CKBuildingBlocks    9592598a3e53e559ed290f3bc3d7f52f6b4ba4be  submodule/Ballanced/Source/BuildingBlocks
 +RenderEngine         Swung0x48/CKRenderEngine      cd6f55a8855a80c50dc0f89accdb4a39f3807122  submodule/Ballanced/Source/RenderEngine
 +Player               Swung0x48/BallancePlayer      2870c91c6aa89db8cd41d4c7b56c442c2a99e008  submodule/Ballanced/Source/Player

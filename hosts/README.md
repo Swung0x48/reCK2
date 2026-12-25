@@ -100,12 +100,12 @@ CK2 要 CMake 3.25 或更新，GCC 下它给用到它的每个目标加 `-fno-de
 
 ### 0006、0106、`tas-studio/0015`：换到新的物理
 
-BallanceMMO 也用本仓库自己选的提交，`x87-soft` 分支的 `34a6921`（物理是 `bmmo-x87-soft` 的 `91aabea`）；BallanceTASStudio 固定的版本没有动。那里的物理和 VxMath 用双精度算 x87 的结果，每次附一份证明，证明不了才退回 80 位的软件模型；模型是 libx87（VxMath 记着的提交，内容和 [`third_party/libx87`](../third_party/libx87/UPSTREAM) 完全相同），整个引擎只编一份。x64 上物理在程序启动时查一次处理器：有 AVX2 和 FMA 就用它们算乘积的余数、一次算几个分量，没有就走普通的双精度代码，两条路给出同样的结果；环境变量 `IVP_X87_PORTABLE` 设成任意值，就强制走普通的那条（只在 x64 上，程序启动时读一次）；门槛的 `portable` 一行用它放 37 份（[`own-player-gate.md`](../docs/impl/own-player-gate.md)）。TT Extra 按 2002 年的 x87 代码算也进了那里，四处遇到 NaN 时照原版走：两处测距、拉回半径 2，还有飞开的计时（计时是 NaN 就结束飞开）。
+BallanceMMO 也用本仓库自己选的提交，`x87-soft` 分支的 `34a6921`（物理是 `bmmo-x87-soft` 的 `91aabea`）；BallanceTASStudio 固定的版本没有动。那里的物理用双精度算 x87 的结果，每次附一份证明，证明不了才退回 80 位的软件模型；VxMath 只有四个函数这样做：求逆、两个有向盒是否相交、`Magnitude` 和 `Normalize`，是我们加在上游的头上的。模型是 libx87（VxMath 记着的提交，内容和 [`third_party/libx87`](../third_party/libx87/UPSTREAM) 完全相同），整个引擎只编一份。x64 上物理在程序启动时查一次处理器：有 AVX2 和 FMA 就用它们算乘积的余数、一次算几个分量，没有就走普通的双精度代码，两条路给出同样的结果；环境变量 `IVP_X87_PORTABLE` 设成任意值，就强制走普通的那条（只在 x64 上，程序启动时读一次）；门槛的 `portable` 一行用它放 37 份（[`own-player-gate.md`](../docs/impl/own-player-gate.md)）。TT Extra 按 2002 年的 x87 代码算也进了那里，四处遇到 NaN 时照原版走：两处测距、拉回半径 2，还有飞开的计时（计时是 NaN 就结束飞开）。
 
-- **`tas-studio/0015`**：`build_engine.py` 按 [`sdk/inputs.txt`](../sdk/inputs.txt) 取每一样外部输入，不看 BallanceMMO 和它的子模块记着的提交。补丁的最后一段就是那张表的副本，由 `python sdk/inputs.py` 写，不手改；`sdk/engine.py` 编新播放器前核对两份相同。每个提交从第一份有它的克隆里拿：`third_party/<名字>`（BallanceMMO 的叫 `BallanceMMO-x87`），上一级克隆里的子模块，`BallanceMMO-x87` 里的，`BallanceMMO` 里的；都没有就报出名字停下。表里的提交写进构建编号和源码的戳。Studio 自己的 `0002` 就是搬进 BallanceMMO 的 TT Extra，不再打。`--plain` 不变。
+- **`tas-studio/0015`**：`build_engine.py` 按 [`sdk/inputs.txt`](../sdk/inputs.txt) 取每一样外部输入，不看 BallanceMMO 和它的子模块记着的提交。补丁的最后一段就是那张表的副本，由 `python sdk/inputs.py` 写，不手改；`sdk/engine.py` 编新播放器前核对两份相同，也核对表里的 Ballanced 和 BuildingBlocks 就是上一级的提交要的那两个：物理在积木块里，只改 BallanceMMO 那一行会编出旧的物理，而参考照样全部相同。每个提交从第一份有它的克隆里拿：`third_party/<名字>`（BallanceMMO 的叫 `BallanceMMO-x87`），上一级克隆里的子模块，`BallanceMMO-x87` 里的，`BallanceMMO` 里的；都没有就报出名字停下。表里的提交写进构建编号和源码的戳。Studio 自己的 `0002` 就是搬进 BallanceMMO 的 TT Extra，不再打。`--plain` 不变。
 - **`ck2/0006`**：Studio 自己的 `0006`，取它 `56ebf5d` 的一份，文件名相同，拷过去就替掉旧的；只有 TT Extra 的一行判断和上下文不同。
 - **`ck2/0106`**：核函数没有动，跟着 `Extra.cpp` 新的样子重做。核函数遇到 NaN 时本来就这样走：NaN 的点、NaN 的界限、NaN 的长度各试一次，24、53、64 位下都和块现在的代码逐位相同。原来的 `ck2/0117`（MSVC 逐个成员复制软件 x87 的 10 字节数）那边已经有了，去掉了；量的数留在 [`script-float80.md`](../docs/measurements/script-float80.md)。
-- **自检：** CMake 变量 `IVP_X87_CERTIFICATES`，`ON`（默认）、`OFF`、`COUNT`、`CHECK`。`CHECK` 把物理里每个走快路径的结果和 80 位模型比，不同就中止；只对 64 位目标有效，不管 VxMath 的求逆。开着 `CHECK` 的新播放器（完整的游戏，带核函数）把 37 份在 Windows 和 Linux 的 x64 上各放一遍，没有中止，输出和参考相同；设上 `IVP_X87_PORTABLE` 又各放一遍，也一样（2026-12-25）。
+- **自检：** CMake 变量 `IVP_X87_CERTIFICATES`，`ON`（默认）、`OFF`、`COUNT`、`CHECK`。`CHECK` 把物理里每个走快路径的结果和 80 位模型比，不同就中止；只对 64 位目标有效，不管 VxMath 的那四个函数。开着 `CHECK` 的新播放器（完整的游戏，带核函数）把 37 份在 Windows 和 Linux 的 x64 上各放一遍，没有中止，输出和参考相同；设上 `IVP_X87_PORTABLE` 又各放一遍，也一样（2026-12-25）。
 
 **结果没有变（2026-12-24，Windows MSVC 14.44 和 Linux GCC 各一遍）[测]：** 37 份参考在五档、带和不带核函数、再加核函数的核对，都和换以前的那一组参考（`2026-12-24`）逐字节相同，`none` 照它自己的规则只比结果；带精简码的五档在 SR01、HS01、HS12 上也相同。核函数回答的次数和换以前一样（Windows 80,280,841，Linux 80,495,529）。六个引擎同时放完 37 份，Windows 上一行从 25–27 秒到 14–16 秒，Linux 上从 30–36 秒到 18–22 秒（门槛的墙上时间，含载入，不是计时）。换到现在这个提交（2026-12-25）以后又各一遍，仍然全部相同，次数也一样。
 
@@ -113,7 +113,7 @@ BallanceMMO 也用本仓库自己选的提交，`x87-soft` 分支的 `34a6921`�
 
 ### 0120：x87 控制字只有一份
 
-VxMath 换成上游的头（提交和我们加的见 [`upstream.md`](../docs/impl/upstream.md)）。它从控制字读精度，默认是线程真的那个控制字，只在 x86 上有，快照也不存它。引擎的 x87 是模拟的，精度存在物理引擎里（`IVP_X87_Control`）：第一次建凸包时升到 64 位、换关时重设、快照存和恢复，都是改那一份。所以让 VxMath 来问它，不在每个改动的地方再通知一次：我们给 VxMath 加了选项 `VXMATH_HOST_FPU_CONTROL_WORD`，打开时它不带自己的取和设，由 `cmake/x87/x87_context.cpp` 定义，直接读写物理的那一份。这样 Windows、Linux 起步相同，恢复快照以后和原来那次算得相同，也没有第二份要对齐。两个播放器都打这个补丁；物理不用 x87 时（`BMMO_PHYSICS_X87=OFF`）选项不开。
+VxMath 换成上游的头（提交和我们加的见 [`upstream.md`](../docs/impl/upstream.md)）。它从控制字读精度，默认是线程真的那个控制字，只在 x86 上有，快照也不存它。引擎的 x87 是模拟的，精度存在物理引擎里（`IVP_X87_Control`）：第一次建凸包时升到 64 位、换关时重设、快照存和恢复，都是改那一份。所以让 VxMath 来问它，不在每个改动的地方再通知一次：我们给 VxMath 加了选项 `VXMATH_HOST_FPU_CONTROL_WORD`，打开时它不带自己的取和设，由 `cmake/x87/x87_context.cpp` 定义，直接读写物理的那一份。这样 Windows、Linux 起步相同，恢复快照以后和原来那次算得相同，也没有第二份要对齐。两个播放器都打这个补丁；物理不用 x87 时（`BMMO_PHYSICS_X87=OFF`）选项不开。保证两边连着的是链接这一步：选项打开以后 VxMath 里没有这几个函数的定义，少了 `x87_context.cpp` 就链接不上 [推，读代码]。参考相同不能证明它：没有这个补丁时 37 份在 Windows 上也全部相同。
 
 ### 0101 script-profile：脚本阶段的计时
 

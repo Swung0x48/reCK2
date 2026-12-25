@@ -60,7 +60,7 @@
 | `src/x87` | libx87 | 换，正在做：代码少，也有快速路径 |
 | Bochs 的正弦、反正切等 | libx87 的同名函数 | 不换：他的和硬件可差一个末位，还缺 `fprem`。仓库里仍有 LGPL 的文件 |
 | `src/vxmath` 的求逆、矩阵乘向量 | VxMath `sdl` | 换，x87 计划里已和原版 DLL 比过，相同。矩阵相乘、包围盒留我们的，他的有差异 |
-| 引擎和 `src/ck` 编的 VxMath | VxMath `sdl` `7de3309`（2026-12-25） | 换：就用上游的头，加我们四个提交，在 `Swung0x48/VxMath` 的 `reck2/sdl` 分支。三个会提给他：欧拉角矩阵用扩展精度算、加已归一化轴的旋转矩阵；x87 控制字可以由宿主给；处理器的频率要的时候才量。第四个留着旧的头文件名，BallanceMMO 不再包含它就去掉。对照表上他退步的三个函数（`VxRay::Transform`、`Vx3DMultiplyMatrix4`、`VxBbox::TransformTo`）提一个 issue，引擎的脚本和物理没有因此变 |
+| 引擎和 `src/ck` 编的 VxMath | VxMath `sdl` `7de3309`（2026-12-25） | 换：就用上游的头，加我们七个提交，在 `Swung0x48/VxMath` 的 `reck2/sdl` 分支。六个会提给他：欧拉角矩阵用扩展精度算、加已归一化轴的旋转矩阵；x87 控制字可以由宿主给；处理器的频率要的时候才量；求逆先用双精度算，证明不了才用扩展精度；盒相交、`Magnitude`、`Normalize` 也这样；撤掉他三个函数里加宽的求和。第七个留着旧的头文件名，BallanceMMO 不再包含它就去掉。撤掉的三个（和原版 DLL 比，游戏范围内不同的输入，撤之前 → 现在）：`VxRay::Transform` 70,338 个里 59,055 → 0；`Vx3DMultiplyMatrix4` 46,875 个里 38,061 → 0；`VxBbox::TransformTo` 60,393 个里 43,644 → 11,127，和换以前那版一样，它的原版写法还没有还原 |
 | 实体、组、数组、碰撞、世界区（W3–W7） | CK2、CKRenderEngine、CKBuildingBlocks | 接法试通后删；之前先留着，重放和测试还在用 |
 | 类型表和参数管理器 | CK2 的 `CKParameterManager.cpp` | 同上，试接时一起看 |
 | 状态库、解释器、精简码 | libnmo 的引擎和字节码 | 不换：他的没有对过原版，也不能省写入再补齐 |
