@@ -20,7 +20,7 @@ index ec49174..07fb679 100644
  BMMO = REPO / "third_party" / "BallanceMMO"
  SDL = REPO / "third_party" / "SDL"
 +BMMO_X87 = REPO / "third_party" / "BallanceMMO-x87"
-+BMMO_COMMIT = "63b477854e55f136457f40eddd2b2ff2f4b8d70f"   # in place of the submodule's: the physics' faster x87
++BMMO_COMMIT = "24281ab635ef473b37b5bce7259cb1a608257118"   # in place of the submodule's: the physics' faster x87
 +BMMO_HAS = {"0002-tt-extra-x87.diff"}   # patches of common/ whose change that commit holds
  RECK2 = REPO / "third_party" / "reCK2"
  CK2 = REPO / "third_party" / "CK2"
