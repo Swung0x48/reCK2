@@ -84,3 +84,35 @@ jobs:
         run: cmake --build build
       - name: Test
         run: ctest --test-dir build --output-on-failure --no-tests=error
+
+  # For the search only.
+  probe:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: as-is, lib: "", exe: "", module: ""}
+          - {name: module-od, lib: "", exe: "", module: "-Od"}
+          - {name: exe-od, lib: "", exe: "-Od", module: ""}
+          - {name: lib-od, lib: "-Od", exe: "", module: ""}
+          - {name: exe-o1, lib: "", exe: "-O1", module: ""}
+          - {name: exe-ob0, lib: "", exe: "-Ob0", module: ""}
+          - {name: exe-no-ssa, lib: "", exe: "-d2SSAOptimizer-", module: ""}
+    name: probe-${{ matrix.name }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - run: cmake -S . -B build -A x64
+      - run: _CL_="${{ matrix.lib }}" cmake --build build --config RelWithDebInfo --target reck2 reck2_reference
+      - run: _CL_="${{ matrix.exe }}" cmake --build build --config RelWithDebInfo --target lean_test
+      - run: _CL_="${{ matrix.module }}" cmake --build build --config RelWithDebInfo --target printed_graph
+      - name: Test
+        run: cd build/tests && RelWithDebInfo/lean_test.exe RelWithDebInfo/printed_graph.dll
+      - name: Code
+        if: always() && matrix.name == 'as-is'
+        run: |
+          d=$(ls -d "/c/Program Files/Microsoft Visual Studio/18/"*/VC/Tools/MSVC/14.5*/bin/Hostx64/x64/dumpbin.exe | tail -1)
+          "$d" -disasm:nobytes build/tests/RelWithDebInfo/printed_graph.dll | grep -n "" | head -700
