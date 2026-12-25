@@ -58,11 +58,7 @@ std::string printed_name(std::string script) {
     return script;
 }
 
-std::string table_symbol(std::string library) {
-    return "reck2_library_" + printed_name(std::move(library));
-}
-
-std::string library_cpp(const Head& head, const std::vector<std::string>& scripts, const std::string& table) {
+std::string library_cpp(const Head& head, const std::vector<std::string>& scripts, const std::string& name) {
     std::string out = "// Written by reck2_aot; not to be edited.\n#include \"reck2/blocks/library.hpp\"\n";
     std::string rows;
     std::set<std::string> declared;  // two names may share one code
@@ -74,11 +70,12 @@ std::string library_cpp(const Head& head, const std::vector<std::string>& script
         rows += std::format("    {{\"{}\", &{}}},\n", script.substr(0, dash), code);
     }
     out += std::format("namespace {{\nconstexpr reck2::lean::native::Row Rows[] = {{\n{}}};\n", rows);
-    out += std::format("}}\nextern const reck2::lean::native::Library {0};\n"
-                       "constinit const reck2::lean::native::Library {0} = {{reck2::lean::native::LibraryFormat,\n", table);
+    out += std::format("}}\nRECK2_SCRIPT_LIBRARY({0});\n"
+                       "constinit const reck2::lean::native::Library reck2_script_library_{0} = {{reck2::lean::native::LibraryFormat,\n",
+                       printed_name(name));
     for (const std::string& line : {head.engine, head.options, head.needs})
         out += std::format("    R\"reck2({})reck2\",\n", line);
-    return out + std::format("    Rows, reck2::blocks::take_engine}};\n#if !defined(RECK2_LINKED_IN)\nRECK2_LIBRARY({})\n#endif\n", table);
+    return out + "    Rows, reck2::blocks::take_engine};\n";
 }
 
 std::string manifest(const native::Library& library, std::string_view sha256) {

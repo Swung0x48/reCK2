@@ -111,3 +111,7 @@ inline constexpr char LibraryFunction[] = "CKGetScriptLibrary";
 using GetLibrary = const Library* (*)();
 
 }  // namespace reck2::lean::native
+
+// Declares the table of the library called `name`, so that several can be linked into one program, which hands each to
+// blocks::Shelf::add. In the source of a library that is not linked in, it also defines the exported function (library.hpp).
+#define RECK2_SCRIPT_LIBRARY(name) extern const reck2::lean::native::Library reck2_script_library_##name

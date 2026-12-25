@@ -36,13 +36,10 @@ std::string why_refused(const native::Library& library, const Head& head);
 // The script's name as printed code and its files have it: every byte but ASCII letters and digits is a '_'.
 std::string printed_name(std::string script);
 
-// The C++ name of a library's table, so that several can be linked into one program: `library` is the library's name.
-std::string table_symbol(std::string library);
-
 // The source of the library with this head: `scripts` are the names of printed files without their ending, each
-// printed_name-key_digits (print_cpp.hpp), `table` the name of its table. Compiled with RECK2_LINKED_IN it exports nothing,
-// and the program hands over the table itself (blocks::Shelf::add).
-std::string library_cpp(const Head& head, const std::vector<std::string>& scripts, const std::string& table);
+// printed_name-key_digits (print_cpp.hpp); `name` is the library's, and with it, as a printed_name, its table is declared
+// (RECK2_SCRIPT_LIBRARY).
+std::string library_cpp(const Head& head, const std::vector<std::string>& scripts, const std::string& name);
 
 // What a library says of itself, for programs that do not load it. `sha256`: of its file.
 std::string manifest(const native::Library& library, std::string_view sha256);

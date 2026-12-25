@@ -187,11 +187,13 @@ std::uint32_t bits(CKParameter* p) {
 
 constexpr const char* Needs = "test-none";
 
-// Two tables that are not for this engine. Of another format nothing but its number may be read.
-constexpr native::Library OtherEngine{native::LibraryFormat, "another engine", "", Needs, {}, nullptr};
+// Two tables that are not for this engine, this one and other_engine. Of another format nothing but its number may be read.
 constexpr native::Library OtherFormat{native::LibraryFormat + 1, nullptr, nullptr, nullptr, {}, nullptr};
 
 }  // namespace
+
+RECK2_SCRIPT_LIBRARY(other_engine);
+const native::Library reck2_script_library_other_engine{native::LibraryFormat, "another engine", "", Needs, {}, nullptr};
 
 // site_test make FOLDER COMPILER: the script as a library in that folder. site_test FOLDER: the tests, with that library.
 int main(int argc, char** argv) {
@@ -273,7 +275,7 @@ int main(int argc, char** argv) {
                       throw refused;
                   });
                   shelf.add(argv[1]);
-                  shelf.add(OtherEngine, "other engine");
+                  shelf.add(reck2_script_library_other_engine, "other engine");
                   shelf.add(OtherFormat, "other format");
                   shelf.add("no such folder");
                   shelf.print_to(prints);

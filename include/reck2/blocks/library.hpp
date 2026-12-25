@@ -1,7 +1,7 @@
 #pragma once
 
 // What makes compiled scripts a CK plugin: the one unit of a library that is not a script (lean/library.hpp writes it)
-// includes this and ends with RECK2_LIBRARY.
+// includes this.
 
 #include "reck2/blocks/module.hpp"
 
@@ -41,15 +41,22 @@ inline CKPluginInfo* library_info() {
 
 }  // namespace reck2::blocks
 
+// What a library exports, unless it is compiled to be linked into the program (RECK2_LINKED_IN): what every CK plugin does,
+// and its table for the engine (native::LibraryFunction). It has no init function: the engine reads, and the library calls
+// nothing before it was taken.
+#if !defined(RECK2_LINKED_IN)
 #if defined(_WIN32)
 #define RECK2_EXPORT extern "C" __declspec(dllexport)
 #else
 #define RECK2_EXPORT extern "C" __attribute__((visibility("default")))
 #endif
 
-// What every CK plugin exports, and the library's native::Library, `table`, for the engine (native::LibraryFunction). It has
-// no init function: the engine reads, and the library calls nothing before it was taken.
-#define RECK2_LIBRARY(table)                                                                     \
-    RECK2_EXPORT int CKGetPluginInfoCount() { return 1; }                                        \
-    RECK2_EXPORT CKPluginInfo* CKGetPluginInfo(int) { return reck2::blocks::library_info(); }    \
-    RECK2_EXPORT const reck2::lean::native::Library* CKGetScriptLibrary() { return &table; }
+RECK2_EXPORT int CKGetPluginInfoCount() { return 1; }
+RECK2_EXPORT CKPluginInfo* CKGetPluginInfo(int) { return reck2::blocks::library_info(); }
+
+#undef RECK2_SCRIPT_LIBRARY
+#define RECK2_SCRIPT_LIBRARY(name)                                                                                          \
+    extern const reck2::lean::native::Library reck2_script_library_##name;                                                  \
+    RECK2_EXPORT const reck2::lean::native::Library* CKGetScriptLibrary() { return &reck2_script_library_##name; }          \
+    static_assert(true)
+#endif

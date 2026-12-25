@@ -96,7 +96,7 @@ bool write_source(const Library& library) {
     std::string files = quoted(library.source) + '\n';
     for (const Unit* const unit : library.units)
         files += quoted(unit->object) + '\n';
-    return write(library.source, library_cpp(*library.head, library.scripts, lean::table_symbol(library.file.stem().string().substr(Prefix.size())))) && write(library.beside(".rsp"), files);
+    return write(library.source, library_cpp(*library.head, library.scripts, library.file.stem().string().substr(Prefix.size()))) && write(library.beside(".rsp"), files);
 }
 
 bool link(const Making& making, const Library& library) {

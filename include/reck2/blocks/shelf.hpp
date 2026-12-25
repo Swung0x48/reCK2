@@ -57,7 +57,7 @@ public:
     // Loads the libraries that lie directly in the folder. Before the scripts they are for are there.
     void add(const std::filesystem::path& folder);
     // Takes one by its table, if its head is this engine's; the format is read first, and of another format nothing else.
-    // The way of every library: a program calls it itself for one that is linked into it (lean::table_symbol). `name`: to
+    // The way of every library: a program calls it itself for one that is linked into it (RECK2_SCRIPT_LIBRARY). `name`: to
     // show.
     void add(const lean::native::Library& library, std::string name);
     // Prints every script that is asked for from now on into the folder. not_printed() has what went wrong.
