@@ -482,7 +482,13 @@ struct Shelf {
         write(manifest(need));
     }
     void write(const std::string& text) const { std::ofstream(files.manifest, std::ios::binary) << text; }
-    reck2::lean::LoadedModule load() const { return load_module(root, need, nullptr); }
+    // As an engine that starts now and then asks for `wanted`.
+    reck2::lean::LoadedModule load(const reck2::lean::ModuleNeed& wanted) const {
+        reck2::lean::Modules modules(need.engine, need.options, need.host);
+        modules.add(root, nullptr);
+        return modules.find(wanted);
+    }
+    reck2::lean::LoadedModule load() const { return load(need); }
 };
 
 // The text is that of the file, but for the key, whose first word is the printer's own version. What it is instead is
@@ -1988,10 +1994,10 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, run.left_at == expected);
               });
 
-    suite.run("of the modules of a name the one is loaded whose manifest has every byte as wanted; of the others is said what differs",
+    suite.run("a script gets the module whose manifest has every byte as wanted but its name; of others is said what differs",
               [&shelf](reck2::test::Suite& t) {
                   const std::string right = manifest(shelf.need);
-                  for (const std::string line : {"engine", "options", "host", "script", "key"}) {
+                  for (const std::string line : {"engine", "options", "host"}) {
                       std::string wrong = right;
                       ++wrong[wrong.find('\n', wrong.find("\n" + line + " ") + 1) - 1];
                       shelf.write(wrong);
@@ -2003,6 +2009,17 @@ int main(int argc, char** argv) {
                   shelf.write(right.substr(0, right.size() - 1));
                   RECK2_CHECK(t, !shelf.load().module && !shelf.load().refused.empty());
                   shelf.write(right);
+                  reck2::lean::ModuleNeed edited = shelf.need;
+                  ++edited.key.back();
+                  RECK2_CHECK(t, !shelf.load(edited).module && shelf.load(edited).refused.find("its \"key\" differs") != std::string::npos);
+                  RECK2_CHECK(t, reck2::lean::read_manifest(right) == shelf.need && !reck2::lean::read_manifest(right + "more"));
+
+                  // Other names with the same key; with options behind the engine's it is another module.
+                  reck2::lean::ModuleNeed wanted = shelf.need;
+                  wanted.script = "namesake";
+                  RECK2_CHECK(t, shelf.load(wanted).module);
+                  wanted.options += " more";
+                  RECK2_CHECK(t, shelf.load(wanted).refused.find("its \"options\" differs") != std::string::npos);
 
                   // Another structure of the same name beside it, whose binary is not the one its manifest says.
                   Shelf other = shelf;
@@ -2013,6 +2030,13 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, other.files.manifest != shelf.files.manifest);
                   RECK2_CHECK(t, shelf.load().module && shelf.load().refused.empty());
                   RECK2_CHECK(t, !other.load().module && other.load().refused.find("another key") != std::string::npos);
+
+                  // The folder is read once.
+                  reck2::lean::Modules modules(shelf.need.engine, shelf.need.options, shelf.need.host);
+                  modules.add(shelf.root, nullptr);
+                  fs::remove(shelf.files.manifest);
+                  RECK2_CHECK(t, modules.find(shelf.need).module && !shelf.load().module);
+                  shelf.write(right);
 
                   // What is no module of ours, under names that look like one, is refused and stops nothing.
                   const fs::path folder = shelf.files.manifest.parent_path();
