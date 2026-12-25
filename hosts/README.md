@@ -123,6 +123,7 @@ BallanceMMO 也用本仓库自己选的提交，`x87-soft` 分支的 `648e473`�
 ```sh
 BallanceMMOSimTool --studio-host --batch --tas RAW --level N --root GAME --out RUNS/x-SR01-total-r1 --script-profile total
 python hosts/tools/script_times.py RUNS x SR01 --roots 40
+python hosts/tools/compare_scripts.py RUNS x --clocks       # 只要载入、重置、放三个时钟，和 ballance-tas 的并排
 python hosts/tools/compare_scripts.py RUNS x --rows 30      # 实际和统一口径两个数，和 ballance-tas 自己的逐脚本输出并排
 ```
 
@@ -224,6 +225,8 @@ TT Set Dynamic Position 和 TT Extra 照原版的 x87 逐位算，原来全靠�
 - **状态在哪：** 目录和三个计数在宿主的一个 `PhysicsHullStore` 里，物理管理器只拿着指针；没有全局变量。运行结束时在标准错误里报取了几个、存了几个、几个不能用。
 
 量到的数和怎么证明的在 [`docs/measurements/script-step9.md`](../docs/measurements/script-step9.md)。
+
+**新播放器**（`own`）不给选项也读程序旁边的 `reck2-hulls`，由印模块的运行装满：[`own-player-gate.md`](../docs/impl/own-player-gate.md)“现成的凸包”。
 
 ### 0109 particle-draws：粒子只留下取随机数和结束的那一帧
 

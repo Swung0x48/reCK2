@@ -18,7 +18,7 @@ FIELDS = [   # name, struct format; the record in its order
 NOT_RESULT = {   # field of the record: why it may differ
     'camera_pos': 'where the picture is taken from; keys push along camera_yaw, which is compared',
     'camera_dir': 'the same: from the camera to the point it looks at'}
-WALL_TIMES = ('boot_seconds', 'run_seconds', 'frames_per_second')   # of done.json
+WALL_TIMES = ('boot_seconds', 'run_seconds', 'load_seconds', 'reset_seconds', 'host_seconds', 'frames_per_second')   # of done.json
 
 PLACES, at = {}, 0
 for name, form in FIELDS:
