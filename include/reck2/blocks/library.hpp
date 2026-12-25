@@ -7,8 +7,8 @@
 
 namespace reck2::blocks {
 
-// native::Library::take_engine.
-inline void take_engine(const lean::native::Library& library, const void* table) {
+// native::Library::take_engine; static, so that each of several libraries in one program makes its own scripts ready.
+static void take_engine(const lean::native::Library& library, const void* table) {
     [[maybe_unused]] static const bool ready = [&] {
         engine = *static_cast<const EngineTable*>(table);
         for (const lean::native::Row& row : library.rows)
