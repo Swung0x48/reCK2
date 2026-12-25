@@ -3,6 +3,7 @@
 # world with the other implementation's script classes, leaves it out. Not in the list, of hosts/ck2: 0111, 0113, 0114
 # and 0118 whole, and what 0101, 0105, 0108, 0110 and 0112 change in the script classes: those classes are not
 # CK2's any more. Of the build lines the two for hosts/unwatched are in (0103, 0112), the rest is the reference player's.
+hosts/ck2/0006-studio-quirk-switches.diff
 hosts/ck2/0009-studio-savestate-access.diff
 hosts/ck2/0100-render-context.diff
 sdk/patches/0101-script-profile.diff
@@ -17,7 +18,6 @@ sdk/patches/0110-array-reshaped.diff own
 sdk/patches/0112-unwatched-skip.diff
 sdk/patches/0115-replay-tier.diff
 hosts/ck2/0116-no-lookup-every-frame.diff
-hosts/ck2/0117-float80-copy.diff
 sdk/patches/0119-public-calls.diff own
 sdk/patches/0120-order-and-value-members.diff own
 sdk/patches/0122-restored-objects.diff own

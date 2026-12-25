@@ -1,9 +1,9 @@
 # 新播放器：补丁和门槛
 
-新播放器是 BallanceTASStudio 的无头播放器（`BallanceMMOSimTool`），脚本一侧的类换成 reCK2 自己的。它由 [`sdk/engine.py`](../../sdk/engine.py) 构建：同一个固定的 BallanceTASStudio 提交，其中的 CK2 换成 [`src/ck/CMakeLists.txt`](../../src/ck/CMakeLists.txt) 里固定的那个提交（和今天的播放器同一个），打上 [`order.txt`](../../sdk/patches/order.txt) 里的补丁，再打 [`hosts/own`](../../hosts/own) 的播放器补丁。库是同一个工作树里的，没有另外固定的提交。今天的播放器（`hosts/ck2`、`hosts/tas-studio`）冻结，只作对照。
+新播放器是 BallanceTASStudio 的无头播放器（`BallanceMMOSimTool`），脚本一侧的类换成 reCK2 自己的。它由 [`sdk/engine.py`](../../sdk/engine.py) 构建：同一个固定的 BallanceTASStudio 提交，其中的 BallanceMMO 换成 `engine.py` 里的 `BMMO_COMMIT`，CK2 换成 [`src/ck/CMakeLists.txt`](../../src/ck/CMakeLists.txt) 里固定的那个提交（两个都和今天的播放器相同），打上 [`order.txt`](../../sdk/patches/order.txt) 里的补丁，再打 [`hosts/own`](../../hosts/own) 的播放器补丁。库是同一个工作树里的，没有另外固定的提交。今天的播放器（`hosts/ck2`、`hosts/tas-studio`）冻结，只作对照。
 
 ```sh
-python sdk/engine.py --studio STUDIO --ck2 CK2 --out OUT --target BallanceMMOSimTool
+python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --out OUT --target BallanceMMOSimTool
 ```
 
 现在：能玩。每个根脚本从第一帧起就跑在 reCK2 自己的类上，由 `blocks::GraphRunner`（[`blocks/runner.hpp`](../../include/reck2/blocks/runner.hpp)）执行，图走图体，积木块走自己的函数或核函数；播放器在载入 `base.cmo` 之前装上它，和 context 一样长寿。37 份参考在 Windows 和 Linux 上五档都和今天的播放器相同（下面“门槛”）。快照在批处理里能存、能退（下面“快照”）。印出来的代码从程序旁边的 `reck2-modules` 装载，`--modules DIR` 再加一个目录，`--print-modules DIR` 印出源码；六个脚本在三份记录的 `age` 档执行过（[`native-code.md`](../spec/native-code.md) 第 4、5 节），门槛里没有它的行。没有的：和界面连着时的快照、单步。链接缺名字时，名字和谁要用它写在 `OUT/missing.tsv`。
@@ -120,6 +120,8 @@ python sdk/engine.py --studio STUDIO --ck2 CK2 --out OUT --target BallanceMMOSim
 
 **加上 `snap` 以后（2026-12-24，测得）：** 两台机器每一行全部相同；`snap` 8 次，一共退 64 次，Windows 43 秒，Linux（AMD）56 秒。
 
+**换到新的物理以后（2026-12-24，测得）：** 参考没有换，两台机器每一行又全部相同，核函数答的次数一次不差（Windows 78,664,442，Linux 78,879,130）。37 份的一行，墙上时间 Windows 从 25–27 秒到 14–16 秒，Linux 从 31–41 秒到 18–24 秒；`snap` 从 44、53 秒到 24、33 秒。
+
 **过了没有（2026-12-24，测得）。** 换到新的 CK2 以后，按新的一组参考（[`new-ck2-references.md`](../measurements/new-ck2-references.md)），两台机器每一行又都全部相同；接上的积木块现在是 432（`skip` 427，`none` 423）。下面是换以前那一次。Windows：五档带和不带核函数、`check+k` 各 37 份全部相同，`runs` 18 次全部相同，`graphs` 640 次全部相同；Linux（AMD）同样，没有 `graphs`。每个行为的次数在 SR01、HS01、HS12 上是 250 万、318 万、1016 万次（`age`），0 个行为不同。种了两个错：管理器丢掉一次激活请求，输出和次数都相同，`activity.txt` 六次全报出（SR01 从第 13 帧起停用的次序不同）；`Gameplay_Ingame` 图体里一条弧接到前一个孩子，输出一个字节不变，次数六次全报出（27–30 个行为，例如 `SetPhysicsForce` 多跑一次）。同一天加上 `objects`，两台机器各 6 份全部相同。给它种的错在开发机上用同一个比较看的，不是一次门槛：`TT Sky` 的局部参数少报一个，三份记录的输出和次数都相同，六份转储都不同，点名 `TT Sky` 的 `local value 3` 和那个参数的 `owner`。
 
 **对照什么时候重跑：** 只有它的文件变了才重跑（`hosts/ck2`、`tas-studio`、`lean`、`unwatched`、`image` 和 `image` 带的两个源文件，还有 [`hosts/tools/reference-set.txt`](../../hosts/tools/reference-set.txt) 说的参考；文档不算）。新播放器的门槛先看这一点。
@@ -135,6 +137,20 @@ python sdk/engine.py --studio STUDIO --ck2 CK2 --out OUT --target BallanceMMOSim
 | 实际脚本时间，`age` | **297**（295–299）/ **369**（362–381）/ **998**（979–1150） | 299 / 360 / 946 | 277 / 337 / 919 | 41.0 / 46.2 / 151.6 |
 | 实际脚本时间，不换空块 | **425**（424–444）/ **572**（565–614）/ **1711**（1702–1728） | 426 / 566 / 1659 | 403 / 539 / 1594 | |
 | 实际脚本时间，`none` | **180**（180–183）/ **202**（202–210）/ **446**（442–454） | 188 / 211 / 463 | 169 / 188 / 394 | |
+
+**换到新的物理以后**（测得，2026-12-24，同一台机器的另一场，八轮交替，换以前 → 换以后，中位数；脚本是毫秒，整份是播放器自己报的 `run_seconds`，秒）：
+
+| | 新播放器 | 今天的，`--lean --kernels` | ballance-tas |
+|---|---|---|---|
+| 整份跑完，`age` | 0.921 → **0.575** / 1.132 → **0.709** / 7.204 → **3.392** | 0.925 → 0.578 / 1.130 → 0.704 / 7.240 → 3.409 | |
+| 等价的玩法脚本 | 47.2 → 46.9 / 56.0 → 57.2 / 200.5 → 199.5 | 43.1 → 43.7 / 51.1 → 53.0 / 184.4 → 186.0 | 12.7 / 14.5 / 57.7 |
+| 实际脚本时间，`age` | 283 → 275 / 342 → 334 / 894 → 875 | 279 → 270 / 336 → 328 / 877 → 860 | 41 / 46 / 154 |
+| 实际脚本时间，不换空块 | 407 → 357 / 544 → 463 / 1612 → 1333 | 402 → 352 / 535 → 460 / 1587 → 1318 | |
+| 实际脚本时间，`none` | 177 → 169 / 196 → 188 / 417 → 406 | 168 → 161 / 187 → 177 / 395 → 377 | |
+
+等价的玩法脚本合起来，SR01、HS12 的变化不到 1.5%；HS01 高 2%（新）和 4%（今天的），范围重叠。单个看，`Event_handler` 两个播放器、三份记录都慢了 5%–9%（每次多 9–15 纳秒，八轮里至少七轮）。这次没有改脚本一侧的代码，它又在每帧最先跑。
+
+**`Event_handler` 变慢是没了结的性能缺陷，查了一步 [测]：** 同一份源码、同一个编译器，只把物理的证明关掉（`IVP_X87_CERTIFICATES=OFF`，全走 80 位模型），它就回到从前：SR01 每次 163 → 152 纳秒，HS01 172 → 167（这份两边的范围重叠）；同一场里换以前是 154 / 164，换以后是 167 / 180（新播放器，`age`，八轮的中位数，2026-12-24）。所以多出来的时间跟着物理的快路径走，不是我们的类，也不是别的输入。是快路径留下的缓存、分支预测，还是两份程序里代码的摆放不同，没有分开 **[推]**：同样这两份里，`Gameplay_Ingame` 和 `Gameplay_Energy` 开着证明也慢 5%–7%，换以前和换以后之间却看不到这么多，说明摆放有几个百分点的影响。按执行抽样不现实，它一整份只占 3–12 毫秒；下一步用处理器的计数器（缓存缺失、分支猜错）比这两份。
 
 **没了结的性能缺陷：大多数小脚本每次执行比今天的默认多 20–65 纳秒**（HS12 上带粒子的机关多 155），53 组里 44 组慢了 2% 以上；积木块多半有核函数的几个快得多（`Gameplay_Ingame` 每次少 214，`Event_handler` 少 177，`Sound_Manager` 少 103）。HS12 上合起来慢 5%。变慢的那些组一共多 80 毫秒，最大的一项是加分球的粒子 `P_Extra_Point_Frame`：248.1 对 214.7，多 33；每次只多 47 纳秒，和别的小脚本一样，但它跑 71 万次。其次是带粒子的机关，多 12；加分球自己多 9（三份慢 9% / 14% / 15%）。等价那一行快 10%–14%，里面没有这几样。原因没有找到。试过一处：每次执行不再读脚本在程序模块里的那一项，没有变化，没有留下。比 `--lean --kernels` 也慢，三份等价的玩法脚本慢 15%–17%。
 

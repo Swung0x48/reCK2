@@ -69,8 +69,9 @@
 | N3 精简码（旧称第 1 层） | 现在的规则在 [`lean-code.md`](docs/spec/lean-code.md)：编译器、缓存、链接、执行器、驱动分开；同一个执行器在重放的状态库和 CK2 的对象上跑（`hosts/lean`）。两边的图平常都跑图体（优化过的，§8），离开了才跑通用精简码。C4–C7 的路径已从代码里拿掉 | [`n3-compile.md`](docs/impl/n3-compile.md)（记录） |
 | x87 | 基本运算（libx87）、SSE 单精度运算、超越函数（Bochs）做完；没有接进引擎。下一步是四个几何积木块 | [`x87-ops.md`](docs/spec/x87-ops.md)、[`sse-ops.md`](docs/spec/sse-ops.md)；计划 [`x87.md`](docs/impl/x87.md) |
 | 打了补丁的引擎在别的平台上 | Linux x64：带补丁 `ck2/0101`–`0107`、`tas-studio/0001`–`0005` 编了，37 份参考和 Windows 逐位相同；主线的全部补丁在 AMD 处理器（8845HS）上五档都相同，时间也量了。macOS ARM64：带全部补丁，同样逐位相同，时间也量了。**Linux ARM64 只交叉编译过，没有跑** | [`script-ports.md`](docs/measurements/script-ports.md)，怎么编在 [`hosts/README.md`](hosts/README.md) |
-| 物理的软件 x87：那个 10 字节数怎么复制 | 量完，只对 MSVC 生效，收进了补丁 `ck2/0117`：逐个成员复制让 MSVC 编的引擎更快（14.51 快 2%–4%，14.44 去掉 1.34 到 1.55 倍的慢），让 GCC 16.2 编的慢约 2%–4%（完整的游戏，两场；只有 HS12 超出散布）；更好的去处是物理源码自己的仓库 | [`script-float80.md`](docs/measurements/script-float80.md) |
+| 物理的软件 x87：那个 10 字节数怎么复制 | 量完，只对 MSVC 生效，现在在物理源码自己的仓库里（原来是补丁 `ck2/0117`）：逐个成员复制让 MSVC 编的引擎更快（14.51 快 2%–4%，14.44 去掉 1.34 到 1.55 倍的慢），让 GCC 16.2 编的慢约 2%–4%（完整的游戏，两场；只有 HS12 超出散布） | [`script-float80.md`](docs/measurements/script-float80.md) |
 | 换到新的 CK2（上游 `5b2283a` 加我们的三个提交） | 做完。两个播放器都在它上面，两个系统上逐字节相同。22 份参考和旧的不同，都来自数组归还对象编号这一处，原版也这样做；计分的 32 份结束的帧和分数不变，参考换了一组 | [`hosts/README.md`](hosts/README.md)“换到新的 CK2”，[`new-ck2-references.md`](docs/measurements/new-ck2-references.md) |
+| 换到新的物理（BallanceMMO `x87-soft` 的 `63b4778`） | 做完，两个播放器都换了：物理和 VxMath 用双精度加证明算 x87，37 份参考在两个系统上逐字节不变，门槛每一行的墙上时间到原来的约六成。整棵树只有一个 libx87：`third_party/libx87` 换成同一个提交，CI 取的 VxMath 和积木块也是 | [`hosts/README.md`](hosts/README.md)“换到新的物理” |
 | N4 更多积木块、N5 JIT、N6 客户端和接入 | 没开始 | 设计 §11、§12 |
 
 编译线 `compile-c7`、x87 `x87-ops`、世界状态 `n2-world` 都已并进 main。`script-goal.md` 第 1 步的补丁和量法在 [`hosts/`](hosts/README.md)，结果在 [`script-step1.md`](docs/measurements/script-step1.md)、[`script-step1b.md`](docs/measurements/script-step1b.md)，也已并进 main。
@@ -166,6 +167,8 @@ flowchart TB
 ## 7. 还开着的问题
 
 **等用户回答的：** `script-goal.md` 第 8 节的七个问题用户 2026-12-22 都已答，答案写在各题开头；另外，要不要一个链 Ballanced 的“金标准工具”（`n2-world.md`“要用户定的”第 4 条）；没人看的宿主上，镜头、音乐和打雷、球影和天空要不要也不跑（[`script-strip.md`](docs/measurements/script-strip.md) 最后）：回放档已经不跑，别的档没有动。没有回答时不做。
+
+**没了结的性能缺陷：** 换到新的物理以后，`Event_handler` 在两个播放器里每次多 9–15 纳秒（5%–9%，每份 0.2–0.7 毫秒）；关掉物理的证明就基本没有了，原因没有分清，见 [`own-player-gate.md`](docs/impl/own-player-gate.md)“多快”。
 
 **技术上没定的：**
 - 留给 BallanceMMO 的维护者：无头引擎每个 tick 按名字找一遍 Gameplay_Ingame（`headless_engine.cpp`）。`hosts/ck2/0116` 改成载入文件之后做一次，可以直接拿去。
