@@ -72,7 +72,7 @@
 | 物理的软件 x87：那个 10 字节数怎么复制 | 量完，只对 MSVC 生效，现在在物理源码自己的仓库里（原来是补丁 `ck2/0117`）：逐个成员复制让 MSVC 编的引擎更快（14.51 快 2%–4%，14.44 去掉 1.34 到 1.55 倍的慢），让 GCC 16.2 编的慢约 2%–4%（完整的游戏，两场；只有 HS12 超出散布） | [`script-float80.md`](docs/measurements/script-float80.md) |
 | 换到新的 CK2（上游 `5b2283a` 加我们的三个提交） | 做完。两个播放器都在它上面，两个系统上逐字节相同。22 份参考和旧的不同，都来自数组归还对象编号这一处，原版也这样做；计分的 32 份结束的帧和分数不变，参考换了一组 | [`hosts/README.md`](hosts/README.md)“换到新的 CK2”，[`new-ck2-references.md`](docs/measurements/new-ck2-references.md) |
 | 换到新的物理（BallanceMMO `x87-soft` 的 `34a6921`，快路径做完的稳定点） | 做完，两个播放器都换了：物理和 VxMath 用双精度加证明算 x87，37 份参考在两个系统上逐字节不变，门槛每一行的墙上时间到原来的约六成；快路径做完以后，整份跑完又少 13%–26%（285H，`age`）。整棵树只有一个 libx87：`third_party/libx87`，内容相同，CI 取的 VxMath 和积木块也是；没有 AVX2 和 FMA 的处理器走的那条路，门槛的 `portable` 一行在两个系统上放 37 份，也逐字节相同 | [`hosts/README.md`](hosts/README.md)“换到新的物理” |
-| 外部输入的提交写进一张表；VxMath 换到上游的头（`7de3309` 加我们的九个提交） | 做完，两个播放器都换了：两个系统的门槛（`--own`）在 `5c0f17f` 上全部通过，37 份参考逐字节不变；VxMath 的 x87 精度就是物理存着的那一份，快照也带着它 | [`sdk/inputs.txt`](sdk/inputs.txt)，[`hosts/README.md`](hosts/README.md)“0120” |
+| 外部输入的提交写进一张表；VxMath 换到上游的头（`7de3309` 加我们的十一个提交） | 做完，两个播放器都换了：两个系统的门槛（`--own`）在 `5c0f17f` 上全部通过，37 份参考逐字节不变；VxMath 的 x87 精度就是物理存着的那一份，快照也带着它 | [`sdk/inputs.txt`](sdk/inputs.txt)，[`hosts/README.md`](hosts/README.md)“0120” |
 | N4 更多积木块、N5 JIT、N6 客户端和接入 | 没开始 | 设计 §11、§12 |
 
 编译线 `compile-c7`、x87 `x87-ops`、世界状态 `n2-world` 都已并进 main。`script-goal.md` 第 1 步的补丁和量法在 [`hosts/`](hosts/README.md)，结果在 [`script-step1.md`](docs/measurements/script-step1.md)、[`script-step1b.md`](docs/measurements/script-step1b.md)，也已并进 main。
