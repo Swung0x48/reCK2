@@ -138,9 +138,9 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --out OUT --target Ba
 | Windows | 9 | 75（22 / 53） | 19 | 5 | 8 | 10 | 1 | 22 |
 | Linux（AMD） | 13 | 55（27 / 28） | 26 | 6 | 11 | 12 | 1 | 25 |
 
-`leave` 里每个脚本离开的次数（六次合计，两台机器相同）：Gameplay_Energy 20713，Gameplay_Ingame 5070，Event_handler 807，P_Extra_Point_MF 438，Gameplay_Events 33，PC_TwoFlames_MF 23。不强制时，37 份记录里没有一次离开；小图里有，250 次执行里 40 次，块在调用中改了别人。
+`leave` 里每个脚本离开的次数（六次合计，Windows）：Gameplay_Energy 52197，P_Extra_Point_MF 18717，Gameplay_Ingame 17694，Event_handler 1161，Gameplay_Events 35，PC_TwoFlames_MF 26。全用普通的模块时 P_Extra_Point_MF 只有 438 次：它的块几乎都就地展开。不强制时，37 份记录里没有一次离开；小图里有，250 次执行里 40 次，块在调用中改了别人。
 
-**种的错（开发机，同一套比较）。** `--edit-every` 的编辑把连线留在错的端口上：`edit` 三份全不同，从 SR01 的第 12824 帧起轨迹不同，并且说六个脚本编辑以后都没有模块。从目录里拿走一个模块（`age` 的 Event_handler）：`printed` 49 份里 37 份、`leave` 和 `edit` 的全部都报 `Event_handler: has no module for a structure of it`，输出仍然相同，所以只比输出看不见它。
+**种的错（开发机，同一套比较）。** `--edit-every` 的编辑把连线留在错的端口上：`edit` 三份全不同，从 SR01 的第 12824 帧起轨迹不同，并且说六个脚本编辑以后都没有模块。从目录里拿走一个模块（`age` 的 Event_handler）：`printed` 49 份里 37 份、`leave` 和 `edit` 的全部都报 `Event_handler: has no module for a structure of it`，输出仍然相同，所以只比输出看不见它。离开时忘掉还排着的孩子：`leave` 六次全不同。离开时丢掉块已经打开的输出：同样全不同。在不看的就地代码那里也离开：计数的三次都报 `reCK2: WRONG`，点名脚本和块，其中两次输出仍然相同，只比输出看不见它。
 
 **不再要的：** `--lean` 的几行和 `--lean-check`、`ck_graphs` 的精简码几种走法、`--script-image check`。它们检查的是旧的做法（`ck_graphs` 的 `--pair`、`--check`、`--leave` 在新播放器这一边留着）。两个播放器之间完整状态的比较（`state_diff.py`）要写到文件里的状态，还没有，由每档的次数代替。
 
