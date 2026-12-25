@@ -90,7 +90,9 @@ struct Access {
     static bool forget_type(CKObject& o, const CKParameterTypeDesc* type);
 
     // GetFlags is the program's bits with the record's.
-    static CKDWORD flags(const CKBehavior& b) { return b.node_->flags | b.state_->flags; }
+    static CKDWORD flags(const CKBehavior& b) { return b.node_->flags | static_cast<CKDWORD>(b.state_->flags) | b.bits_->flags(); }
+    // The rest of the record's: what was asked for the next frame, whether it is skipped.
+    static CKDWORD asked(const CKBehavior& b) { return static_cast<CKDWORD>(b.state_->flags); }
     static void set_flags(CKBehavior& b, CKDWORD flags);
 
     static void bind(CKBehavior& b, CKBEHAVIORFCT function, CKBEHAVIORCALLBACKFCT callback, CKDWORD mask, void* arg) {

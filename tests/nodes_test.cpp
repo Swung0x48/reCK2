@@ -31,10 +31,59 @@ int main() {
                   Graph p;
                   Nodes n;
                   RECK2_CHECK(t, n.level(p.m).size() == 6);
-                  RECK2_CHECK(t, n.node(p.a)->shape == (NodeShape{1, 1, 0}));
+                  RECK2_CHECK(t, n.node(p.a)->shape == (NodeShape{1, 1, 0, 1}) && n.node(p.g)->shape == (NodeShape{0, 0, 1, 1}));
                   RECK2_CHECK(t, n.port(p.in) == n.node(p.a)->inputs() && n.port(p.out) == n.node(p.a)->outputs());
                   RECK2_CHECK(t, n.countdown(p.link) == n.node(p.g)->countdowns() && !n.alone(p.in));
                   RECK2_CHECK(t, n.level(p.m).empty());
+              });
+
+    suite.run("whether a child is on or waits is a bit in the record of the graph that lists it, by its number, and goes "
+              "with it through edits, a pack and a copy; of a node no list has, in its own flags",
+              [](reck2::test::Suite& t) {
+                  Graph p;
+                  const BehaviorId b = p.m.add_graph(p.g, "B");
+                  Nodes n;
+                  n.level(p.m);
+                  const auto masks = [&p](const Nodes& of) { return *of.node(p.g)->masks(); };
+                  const auto on = [](const Nodes& of, BehaviorId id) { return of.find(id)->bits.active.on(); };
+                  n.find(p.g)->bits.active.set(true);
+                  n.find(b)->bits.active.set(true);
+                  n.find(p.a)->bits.waiting.set(true);
+                  RECK2_CHECK(t, n.node(p.g)->flags == behavior_flags::Active && n.node(b)->flags == 0);
+                  RECK2_CHECK(t, masks(n).active == 0b10 && masks(n).waiting == 0b01);
+                  RECK2_CHECK(t, n.find(b)->flags() == behavior_flags::Active);
+
+                  move_sub_behavior(p.m, p.g, 1, 0);
+                  n.level(p.m, p.g);
+                  RECK2_CHECK(t, masks(n).active == 0b01 && masks(n).waiting == 0b10 && on(n, b) && !on(n, p.a));
+
+                  const Nodes::Placed placed[] = {{n.find(p.g), 8}};
+                  n.pack(placed, 8 + NodeRecord::bytes(n.node(p.g)->shape));
+                  n.find(p.a)->bits.active.set(true);
+                  RECK2_CHECK(t, masks(n).active == 0b11);
+                  const Nodes copy(n);
+                  n.find(p.a)->bits.active.set(false);
+                  RECK2_CHECK(t, on(copy, p.a) && masks(copy).active == 0b11 && !on(n, p.a));
+
+                  const PrototypeId kind = p.m.add_prototype({3, 4}, 1);
+                  std::vector<BehaviorId> more;
+                  for (int i = 0; i < 68; ++i)
+                      more.push_back(p.m.add_block(p.g, kind, "More"));
+                  n.level(p.m);
+                  n.find(more.back())->bits.active.set(true);
+                  const std::uint64_t sixth = std::uint64_t{1} << 5;
+                  RECK2_CHECK(t, n.node(p.g)->shape.masks == 2 && n.node(p.g)->masks()[1].active == sixth);
+                  RECK2_CHECK(t, on(n, b) && n.find(p.a)->bits.waiting.on() && n.node(more[0])->shape.masks == 0);
+
+                  remove_sub_behavior(p.m, p.g, b);
+                  n.level(p.m, p.g);
+                  RECK2_CHECK(t, on(n, b) && n.node(b)->flags == behavior_flags::Active && masks(n).waiting == 0b01);
+                  p.m.free_entry(p.a);
+                  n.remove(p.a);
+                  RECK2_CHECK(t, masks(n).waiting == 0 && n.node(p.g)->masks()[1].active == sixth >> 2);
+                  p.m.free_entry(p.g);
+                  n.level(p.m);
+                  RECK2_CHECK(t, on(n, more.back()));
               });
 
     suite.run("an edit of a list moves the words and says whose place changed; a value stays where it is",
@@ -44,7 +93,7 @@ int main() {
                   n.level(p.m);
                   n.value(p.local)->resize(4);
                   const std::uint8_t* const bytes = n.value(p.local)->data.get();
-                  n.node(p.a)->flags = behavior_flags::Active;
+                  n.find(p.a)->bits.active.set(true);
                   *n.port(p.out) = PortActive;
 
                   const IoId more = p.m.add_input(p.a, "More");
@@ -60,7 +109,7 @@ int main() {
                   const std::vector<Ref>& moved = follower.all;
                   const auto has = [&moved](Ref r) { return std::ranges::find(moved, r) != moved.end(); };
                   RECK2_CHECK(t, moved.size() == 4 && has(p.a) && has(p.in) && has(p.out) && has(more));
-                  RECK2_CHECK(t, n.node(p.a)->flags == behavior_flags::Active && n.node(p.a)->shape.inputs == 2);
+                  RECK2_CHECK(t, n.find(p.a)->flags() == behavior_flags::Active && n.node(p.a)->shape.inputs == 2);
                   RECK2_CHECK(t, *n.port(p.in) == 0 && *n.port(more) == PortActive && *n.port(p.out) == PortActive);
                   RECK2_CHECK(t, n.port(more) == n.node(p.a)->inputs() + 1 && !n.alone(more));
                   RECK2_CHECK(t, n.value(p.local)->data.get() == bytes);

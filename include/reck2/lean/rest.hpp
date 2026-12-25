@@ -28,19 +28,21 @@ bool Executor<Host>::input_on(const Instance<Host>& in, const Body& body) const 
                        [&](std::uint32_t io) { return host_.active(*in.records.ios[io]); });
 }
 
-// Reads where a graph stands, passing over child `but`. False when no body
+// Reads where a graph stands, passing over child `but`, from the flags of its
+// children, whatever the masks say. False when no body
 // starts from there: something is left on the stack or on a child's output, the
 // delayed list holds a link no arc of the body fires, or, of a host that is told
 // of every writer, a link with a delay of 1 has another countdown than 0 or 1.
 template <typename Host>
-bool Executor<Host>::look(const Instance<Host>& in, const Linked& linked, Rest& rest, std::uint32_t but) {
+bool Executor<Host>::look(const Instance<Host>& in, const Linked& linked, Rest& rest, own::ChildMasks& masks,
+                          std::uint32_t but) {
     namespace bf = program::behavior_flags;
     const Source& source = in.compiled->source;
     const Body& body = *linked.body;
     const Records<Host>& at = in.records;
     const auto on = [&](std::uint32_t io) { return host_.active(*at.ios[io]); };
 
-    rest.active = rest.waiting = 0;
+    masks = {};
     for (std::size_t k = 0; k < body.children.size(); ++k) {
         if (k == but)
             continue;
@@ -48,8 +50,8 @@ bool Executor<Host>::look(const Instance<Host>& in, const Linked& linked, Rest& 
         const std::vector<std::uint32_t>& outputs = source.behaviors[body.children[k].behavior].outputs;
         if ((flags & bf::Reserved0) != 0 || std::any_of(outputs.begin(), outputs.end(), on))
             return false;
-        rest.active |= std::uint64_t{(flags & bf::Active) != 0} << k;
-        rest.waiting |= std::uint64_t{(flags & bf::WaitsForMessage) != 0} << k;
+        masks.active |= std::uint64_t{(flags & bf::Active) != 0} << k;
+        masks.waiting |= std::uint64_t{(flags & bf::WaitsForMessage) != 0} << k;
     }
     rest.input = input_on(in, body);
 
@@ -75,24 +77,26 @@ bool Executor<Host>::look(const Instance<Host>& in, const Linked& linked, Rest& 
 
 // Of the check mode.
 template <typename Host>
-void Executor<Host>::check_rest(const Instance<Host>& in, const Linked& linked, const Rest& rest, std::uint32_t but) {
+void Executor<Host>::check_rest(const Instance<Host>& in, const Linked& linked, const Rest& rest,
+                                const own::ChildMasks& masks, std::uint32_t but) {
     const std::uint64_t compared = but == None ? ~std::uint64_t{0} : ~(std::uint64_t{1} << but);
     Rest now;
-    if (!look(in, linked, now, but) || ((now.active ^ rest.active) & compared) != 0 ||
-        ((now.waiting ^ rest.waiting) & compared) != 0 || (!OwnsState<Host> && now.input != rest.input))
+    own::ChildMasks seen;
+    if (!look(in, linked, now, seen, but) || ((seen.active ^ masks.active) & compared) != 0 ||
+        ((seen.waiting ^ masks.waiting) & compared) != 0 || (!OwnsState<Host> && now.input != rest.input))
         ++wrong_rests_;
 }
 
 // Whether a graph can start its body; its marks of the last Execute are then
 // off, as CheckIOsActivation leaves them.
 template <typename Host>
-bool Executor<Host>::ready(const Instance<Host>& in, Linked& linked, [[maybe_unused]] const Behavior& behavior) {
+bool Executor<Host>::ready(const Instance<Host>& in, Linked& linked, const Behavior& behavior) {
     Rest& rest = linked.rest;
     if (rest.start == Rest::Start::Look) {
         ++generic_.looks;
         store_rest(in, linked);
     } else if (check_ && rest.start == Rest::Start::Body) {
-        check_rest(in, linked, rest, None);
+        check_rest(in, linked, rest, masks(linked, behavior), None);
     }
     if (rest.start == Rest::Start::Generic) {
         ++generic_.not_ready;
@@ -137,7 +141,24 @@ void Executor<Host>::mark(const Instance<Host>& in, const Linked& linked, bool o
 // may still owe those of its last body.
 template <typename Host>
 void Executor<Host>::store_rest(const Instance<Host>& in, Linked& linked) {
-    linked.rest.start = look(in, linked, linked.rest) ? Rest::Start::Body : Rest::Start::Generic;
+    own::ChildMasks seen;
+    linked.rest.start = look(in, linked, linked.rest, seen) ? Rest::Start::Body : Rest::Start::Generic;
+    if constexpr (!OwnsState<Host>)
+        linked.masks = seen;
+}
+
+template <typename Host>
+bool Executor<Host>::all_at_rest(Instance<Host>& in) {
+    ++generic_.looks;
+    bool all = true;
+    for (Linked& b : in.bodies) {
+        if (b.code.empty())
+            return false;
+        if (b.rest.start != Rest::Start::Body)  // else a body left it so, and nobody has written since
+            store_rest(in, b);
+        all = all && b.rest.start == Rest::Start::Body;
+    }
+    return all;
 }
 
 // The generic code of an outermost Execute has run this graph to its end. Its
@@ -177,6 +198,8 @@ void Executor<Host>::write_out(Instance<Host>& in) {
         Frame<Host>& f = frames_[i];
         if (f.instance == &in) {
             in.since = Since::Ran;  // and goes on running
+            if (f.native)
+                in.native->disturbed();
             if (f.body)
                 write_out(f, late_end);
         }
@@ -219,6 +242,7 @@ void Executor<Host>::forget(Instance<Host>& in) {
     write_out(in);
     if (in.since == Since::Written)
         in.since = Since::Forgotten;
+    in.at_rest = false;
     for (Linked& b : in.bodies) {
         if (b.rest.start == Rest::Start::Body)
             b.rest.start = Rest::Start::Look;

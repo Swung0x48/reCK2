@@ -185,7 +185,7 @@ int main() {
         Store to;
         if (!RECK2_CHECK(t, from.add_script(e.m, e.g) && to.add_script(e.m, e.g)))
             return;
-        from.behavior(e.a)->flags() = behavior_flags::Active | behavior_flags::Reserved0;
+        from.behavior(e.a)->set_flags(behavior_flags::Active | behavior_flags::Reserved0);
         *from.link(e.delayed) = LinkState{-2, link_old_flags::InDelayedList, object_flags::LinkActivatedLastFrame};
         from.behavior(e.g)->delayed = {e.delayed};
         from.behavior(e.g)->stack = {e.s, e.a};

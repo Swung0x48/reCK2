@@ -778,24 +778,25 @@ void Replayer::flag_input(std::uint32_t id, std::uint32_t before, std::uint32_t 
     }
     const pg::Ref e = obj->second.entry;
     const std::string key(write);
-    const std::uint32_t* bits = nullptr;
     const bool io = vm_.module.kind(e) == pg::Kind::Io;
-    if (io)
-        bits = vm_.store.io(vm_.module.as_io(e));
-    else if (const state::BehaviorRecord* st = vm_.store.behavior(vm_.module.as_behavior(e)))
-        bits = &st->flags();
+    const auto bits = [&]() -> std::optional<std::uint32_t> {
+        if (const std::uint32_t* const port = io ? vm_.store.io(vm_.module.as_io(e)) : nullptr)
+            return *port;
+        const state::BehaviorRecord* const st = vm_.store.behavior(vm_.module.as_behavior(e));
+        return st ? std::optional<std::uint32_t>(st->flags()) : std::nullopt;
+    };
     const auto write_bits = [&](std::uint32_t value) {
         if (io)
             vm_.store.set_io(vm_.module.as_io(e), value);
         else
             vm_.store.modify_flags(vm_.module.as_behavior(e), value, ~value);
     };
-    if (!bits) {
+    if (!bits()) {
         ++f.inputs_no_entry;
         return;
     }
     bool in_step = true;
-    if (*bits != before) {
+    if (bits() != before) {
         ++f.inputs_gap[key];
         write_bits(before);
         in_step = false;
@@ -809,7 +810,7 @@ void Replayer::flag_input(std::uint32_t id, std::uint32_t before, std::uint32_t 
     } else {
         write_bits(after);
     }
-    if (*bits != after) {  // only after Activate or ActivateScript's flags: reCK2's result, a difference
+    if (bits() != after) {  // only after Activate or ActivateScript's flags: reCK2's result, a difference
         ++f.inputs_after[key];
         frame_difference("a " + key + " flag line on CK_ID " + std::to_string(id) + " leaves other bits than the VM's");
         write_bits(after);

@@ -168,4 +168,14 @@ void OwnHost::pack(const lean::Instance<OwnHost>& script) {
         own_.pack(placed, layout.bytes);
 }
 
+bool OwnHost::has_children(const lean::Instance<OwnHost>& script) {
+    for (const lean::LinkedBody<OwnHost>& body : script.bodies) {
+        const Node& graph = *script.records.behaviors[body.procedure->graph];
+        for (std::size_t n = 0; n < body.children.size(); ++n)
+            if (const Node& child = *body.children[n].record; child.graph != &graph || child.bits.active.mask != lean::child_bit(n))
+                return false;
+    }
+    return true;
+}
+
 }  // namespace reck2::own

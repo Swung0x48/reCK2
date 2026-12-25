@@ -1,21 +1,25 @@
-// Makes a module of one script of the game (docs/spec/native-code.md section 4).
+// The two steps to a module of a script (docs/spec/native-code.md section 4), each a run of its own.
 //
-//   reck2_aot ROOT OUT HOST COMPILER SCRIPT FILE...
+//   reck2_aot [--counted] ROOT OUT HOST SCRIPT FILE...
 //
-// ROOT: the game's folder. OUT: the folder of modules (lean/module.hpp), HOST: its second level, for whom the module is.
-// COMPILER: as the system finds it; its arguments come from this build's kit (reck2_module_kit), so it is one that takes
-// those: MSVC's on Windows, GCC or Clang elsewhere. SCRIPT: the script's name. FILE...: the composition (base.cmo), then
-// what the game loads into its level before the script is there, named from ROOT.
+// prints one script of the game. The player does it for all it plays (--print-modules), and only that has the scripts as
+// it changes them. ROOT: the game's folder. OUT: the folder of modules (lean/module.hpp), HOST: its second level, for whom
+// the module is. SCRIPT: the script's name. FILE...: the composition (base.cmo), then what the game loads into its level
+// before the script is there, named from ROOT. --counted: the module says of every site and child graph that it runs, for a
+// player that counts runs; the text is the same.
 //
-// The same script with another key (another level) is a module beside the first.
+//   reck2_aot --compile OUT [--jobs N] [--compiler COMPILER]
+//
+// compiles what is printed there and has no module yet, whoever printed it, N at a time (1). COMPILER: as the system finds
+// it, else the one this program was built with; its arguments come from this build's kit (reck2_module_kit), so it is one
+// that takes those: MSVC's on Windows, which wants its environment set, GCC or Clang elsewhere.
 
 #include <cstdlib>
 #include <filesystem>
-#include <format>
 #include <iostream>
 #include <memory>
-#include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "../../src/classes/access.hpp"
@@ -23,6 +27,7 @@
 #include "make.hpp"
 #include "null_managers.hpp"
 #include "reck2/blocks/runner.hpp"
+#include "reck2/blocks/shelf.hpp"
 
 void reck2_all_kernels(std::vector<reck2::blocks::Kernel>& out);
 
@@ -113,20 +118,17 @@ CKBehavior& script_called(CKContext& context, const std::string& name) {
     fail("no script is called " + name);
 }
 
-}  // namespace
-
-int main(int argc, char** argv) {
-    if (argc < 7)
-        fail("usage: reck2_aot ROOT OUT HOST COMPILER SCRIPT FILE...");
-    const fs::path root = fs::canonical(argv[1]);
-    const std::string host = argv[3], compiler = argv[4], name = argv[5];
+void print(bool counted, int argc, char** argv) {
+    const fs::path root = fs::canonical(argv[0]);
+    const std::string host = argv[2], name = argv[3];
 
     CKContext& context = start(root);
     std::vector<reck2::blocks::Kernel> kernels;
     reck2_all_kernels(kernels);
     const std::unique_ptr<reck2::blocks::GraphRunner> runner = reck2::blocks::make_runner(context, kernels, true);
-    for (int i = 6; i < argc; ++i)
-        load(context, (root / argv[i]).string(), i == 6);
+    constexpr int First = 4;
+    for (int i = First; i < argc; ++i)
+        load(context, (root / argv[i]).string(), i == First);
 
     CKBehavior& script = script_called(context, name);
     const reck2::own::Engine& engine = Access::engine(&context);
@@ -135,13 +137,35 @@ int main(int argc, char** argv) {
     if (!instance)
         fail(name + " has no code");
     const reck2::blocks::Sites sites = reck2::blocks::sites_of(*instance, engine);
-    try {
-        const reck2::lean::ModuleFiles files =
-            reck2::aot::make_module(argv[2], reck2::aot::need_of(*instance, sites, host, name), *instance, sites, compiler);
-        std::cout << std::format("{}: {} behaviours, {} of them sites, {} bytes\n", files.binary.string(),
-                                 instance->compiled->source.behaviors.size(), sites.placement.sites.size(), fs::file_size(files.binary));
-    } catch (const std::runtime_error& e) {
-        fail(e.what());
-    }
+    const reck2::lean::ModuleNeed need = reck2::blocks::need_of(*instance, sites, host, name, counted);
+    if (const std::string wrong = print_module(argv[1], need, *instance, sites); !wrong.empty())
+        fail(name + " is not printed: " + wrong);
+    std::cout << module_files(argv[1], need).source.string() << ": " << instance->compiled->source.behaviors.size() << " behaviours, "
+              << sites.placement.sites.size() << " of them sites\n";
     end(0);
+}
+
+int compile(int argc, char** argv) {
+    std::string compiler = RECK2_MODULE_COMPILER;
+    unsigned jobs = 1;
+    for (int i = 1; i + 1 < argc; i += 2)
+        if (const std::string_view option = argv[i]; option == "--jobs")
+            jobs = static_cast<unsigned>(std::strtoul(argv[i + 1], nullptr, 10));
+        else if (option == "--compiler")
+            compiler = argv[i + 1];
+        else
+            fail("not an option: " + std::string(option));
+    return reck2::aot::compile_modules(argv[0], compiler, jobs) == 0 ? 0 : 1;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    const std::string_view way = argc > 1 ? argv[1] : "";
+    if (way == "--compile" && argc % 2 == 1)
+        return compile(argc - 2, argv + 2);
+    const int options = way == "--counted" ? 2 : 1;
+    if (argc - options < 5)
+        fail("usage: reck2_aot [--counted] ROOT OUT HOST SCRIPT FILE... | reck2_aot --compile OUT [--jobs N] [--compiler COMPILER]");
+    print(options == 2, argc - options, argv + options);
 }

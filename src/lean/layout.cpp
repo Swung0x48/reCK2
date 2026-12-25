@@ -82,7 +82,7 @@ std::uint32_t Layout::port(const Source& source, std::uint32_t io) const {
     const Source::Io& p = source.ios[io];
     if (p.owner == None || p.place == None || records[p.owner] == None)
         return None;
-    return records[p.owner] + static_cast<std::uint32_t>(own::NodeRecord::bytes({p.place, 0, 0}));
+    return records[p.owner] + static_cast<std::uint32_t>(own::NodeRecord::port_at(p.place));
 }
 
 std::uint32_t Layout::countdown(const Source& source, std::uint32_t link) const {
@@ -90,25 +90,26 @@ std::uint32_t Layout::countdown(const Source& source, std::uint32_t link) const 
     if (l.graph == None || records[l.graph] == None)
         return None;
     const Source::Behavior& g = source.behaviors[l.graph];
-    return records[l.graph] + static_cast<std::uint32_t>(own::NodeRecord::bytes({g.shape.inputs, g.shape.outputs, l.place}));
+    return records[l.graph] + static_cast<std::uint32_t>(own::NodeRecord::countdown_at(g.shape, l.place));
 }
 
 Layout make_layout(const Source& source, std::span<const std::uint32_t> graphs) {
     Layout layout;
     layout.records.assign(source.behaviors.size(), None);
     std::uint32_t at = Layout::HeaderBytes;
-    const auto per_graph = [&](std::vector<std::uint32_t>& list, std::uint32_t bytes) {
-        at = aligned(at);
-        for (std::size_t p = 0; p < graphs.size(); ++p, at += bytes)
-            list.push_back(at);
-    };
-    per_graph(layout.graphs, Layout::GraphBytes);
     for (const std::uint32_t b : Order(source).list) {
         const Source::Behavior& s = source.behaviors[b];
         layout.records[b] = at;
-        at += static_cast<std::uint32_t>(own::NodeRecord::bytes(s.shape));
+        at = aligned(at + static_cast<std::uint32_t>(own::NodeRecord::bytes(s.shape)));
     }
-    per_graph(layout.queues, Layout::QueueBytes);
+    for (const std::uint32_t g : graphs) {
+        const std::uint32_t record = layout.records[g];
+        layout.graphs.push_back(
+            record == None ? None
+                           : record + static_cast<std::uint32_t>(own::NodeRecord::masks_at(source.behaviors[g].shape)));
+        layout.queues.push_back(at);
+        at += Layout::QueueBytes;
+    }
     layout.bytes = at;
     return layout;
 }

@@ -6,7 +6,7 @@
 python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --out OUT --target BallanceMMOSimTool
 ```
 
-现在：能玩。每个根脚本从第一帧起就跑在 reCK2 自己的类上，由 `blocks::GraphRunner`（[`blocks/runner.hpp`](../../include/reck2/blocks/runner.hpp)）执行，图走图体，积木块走自己的函数或核函数；播放器在载入 `base.cmo` 之前装上它，和 context 一样长寿。37 份参考在 Windows 和 Linux 上五档都和今天的播放器相同（下面“门槛”）。快照在批处理里能存、能退（下面“快照”）。没有的：和界面连着时的快照、单步、印出来的代码。链接缺名字时，名字和谁要用它写在 `OUT/missing.tsv`。
+现在：能玩。每个根脚本从第一帧起就跑在 reCK2 自己的类上，由 `blocks::GraphRunner`（[`blocks/runner.hpp`](../../include/reck2/blocks/runner.hpp)）执行，图走图体，积木块走自己的函数或核函数；播放器在载入 `base.cmo` 之前装上它，和 context 一样长寿。37 份参考在 Windows 和 Linux 上五档都和今天的播放器相同（下面“门槛”）。快照在批处理里能存、能退（下面“快照”）。印出来的代码从程序旁边的 `reck2-modules` 装载，`--modules DIR` 再加一个目录，`--print-modules DIR` 印出源码；六个脚本在三份记录的 `age` 档执行过（[`native-code.md`](../spec/native-code.md) 第 4、5 节），门槛里没有它的行。没有的：和界面连着时的快照、单步。链接缺名字时，名字和谁要用它写在 `OUT/missing.tsv`。
 
 跑完时日志里有一行 `scripts:`，说图执行了几次，其中几次整个在图体里，剩下的为什么不是。
 

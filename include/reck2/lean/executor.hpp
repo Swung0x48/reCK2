@@ -58,8 +58,13 @@
 //       one that is gone
 //   any_input(graph), of a host that owns the state: whether an own input is
 //       on; one that starts no link may count, the scan passes it over
+//   masks(graph), of such a host: which children are on and which wait for a
+//       message (own/record.hpp), bit n the body's child n. It is their one
+//       home: a body works on it, and in a register from call to call
+//   set_on(graph, on), of such a host: ACTIVE of the graph
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -70,6 +75,8 @@
 #include "reck2/lean/cache.hpp"
 #include "reck2/lean/kernel_call.hpp"
 #include "reck2/lean/reader.hpp"
+#include "reck2/own/record.hpp"
+#include "reck2/program/flags.hpp"
 
 namespace reck2::lean {
 
@@ -82,8 +89,8 @@ inline constexpr std::int32_t ResultInfiniteLoop = 8;
 template <typename Host>
 inline constexpr bool KeepsMarks = !OwnsState<Host>;
 
-// Where a graph stands between two Executes. Of a host that owns the state, `input` is read from the ports at every start
-// of a body: whoever opens an input of a graph writes its word and tells nobody.
+// Where a graph stands between two Executes, beside the masks of its children. Of a host that owns the state, `input` is
+// read from the ports at every start of a body: whoever opens an input of a graph writes its word and tells nobody.
 struct Rest {
     enum class Start : std::uint8_t { Look, Body, Generic };
     // TRIGGEREDTHISFRAME of the graph's links: those of `fired`, which the
@@ -93,10 +100,12 @@ struct Rest {
 
     Start start = Start::Look;
     Marks marks = Marks::Any;
-    std::uint64_t active = 0;   // the children that are ACTIVE
-    std::uint64_t waiting = 0;  // ... that wait for a message
     bool input = false;         // an own input is on that starts a link
 };
+
+constexpr std::uint64_t child_bit(std::size_t n) {
+    return std::uint64_t{1} << n;
+}
 
 // A body with the addresses of its records in place of their numbers. What every
 // Execute of it asks is here itself, and does not lead to the compiled code.
@@ -119,6 +128,7 @@ struct LinkedBody {
     };
 
     Rest rest;
+    own::ChildMasks masks;  // for a host that does not own the state, whose behaviours have the same in their flags
     std::vector<Instr> code;
     std::vector<Child> children;
     std::vector<std::uint64_t> fired;  // a bit per arc
@@ -131,14 +141,44 @@ struct LinkedBody {
     const Procedure* procedure = nullptr;
 };
 
+// Printed code of an instance (native.hpp), with whatever it runs on. The host makes it for a packed one
+// (Driver::prepare) and the driver starts it.
+class NativeCode {
+public:
+    virtual ~NativeCode() = default;
+    // An Execute of the script from where its records say it stands; they say it again afterwards. Whether it stays active.
+    virtual bool run() = 0;
+    // Somebody else writes the state of the script, or edits it, while run() is under way.
+    virtual void disturbed() = 0;
+};
+
+// By what an Execute from outside ran: by native code, or why not.
+enum class Way : std::uint8_t {
+    Native,
+    Nested,     // inside another one
+    Shared,     // Instance::shared
+    NotPacked,  // made since the last prepare()
+    TakenOut,   // Driver::drop_native() since then
+    NoCode,     // the host has none
+    NotAtRest,  // something is left over that no body starts from
+};
+inline constexpr std::size_t Ways = 7;
+
+// The Executes of a script that has native code, or had some.
+struct Ran {
+    std::array<std::uint64_t, Ways> by{};  // by Way
+    std::uint64_t looks = 0;               // how often its graphs were looked at first (Executor::native_ready)
+};
+
 template <typename Host>
 struct Instance {
     std::shared_ptr<const Compiled> compiled;
     Records<Host> records;                     // by the numbers of compiled->source
     std::vector<typename Host::Block> blocks;  // by behaviour number; of compiled->code.blocks
     std::vector<LinkedBody<Host>> bodies;      // by procedure
-    // Another instance keeps Rests of the same records: this one always runs
-    // the generic code, and each Execute is news to that one.
+    // Another instance keeps Rests of the same records, or another graph has
+    // the state of a child: this one always runs the generic code, and each
+    // Execute is news to the other instances.
     bool shared = false;
     // What is left to do for a message about one of its records. Many come at
     // once, about every behaviour of a script: only the first one has work.
@@ -148,6 +188,12 @@ struct Instance {
         Forgotten,  // and it will look where its graphs stand
     };
     Since since = Since::Ran;
+
+    std::unique_ptr<NativeCode> native{};  // none: the bodies run it
+    // Every graph stands where a body, and so native code, can start, and nobody has written since; a message takes it
+    // back (Executor::forget).
+    bool at_rest = false;
+    Ran* ran = nullptr;  // where its Executes are counted; null: they are not
 };
 
 template <typename Host>
@@ -231,13 +277,12 @@ struct Frame {
     // is `queue`, its top last, above the children of `first`, the lowest on
     // top; `queued` are those in `queue`.
     bool body = false;
+    bool native = false;  // a mark for the time native code runs: nothing here is run or goes on, `child` is its ordinary call
     std::uint8_t child_number = 0;  // of `child`
     std::uint8_t depth = 0;         // of `queue`
     std::uint32_t late = 0;         // where its fired links with a delay of 1 begin in Executor::late_
     std::uint64_t first = 0;
     std::uint64_t queued = 0;
-    std::uint64_t active = 0;  // as in Rest, now
-    std::uint64_t waiting = 0;
     std::uint8_t queue[64];
 };
 
@@ -290,8 +335,23 @@ public:
     // no body.
     void start(Instance<Host>& instance, Behavior& graph, bool generic) {
         instance.since = Instance<Host>::Since::Ran;
+        instance.at_rest = false;
         push(instance, instance.bodies[0], graph, generic);
     }
+
+    // Whether native code can start: known since its last run, or looked at anew after a message.
+    bool native_ready(Instance<Host>& instance) {
+        if (!instance.at_rest) {
+            instance.at_rest = all_at_rest(instance);
+            if (instance.ran)
+                ++instance.ran->looks;
+        }
+        return instance.at_rest;
+    }
+    void run_native(Instance<Host>& instance, Behavior& graph);
+    // Of the native code of the top frame: Executes of a block of its script, by its number.
+    void native_call(std::uint32_t behavior);
+    bool native_kernel(std::uint32_t behavior, KernelResult& result);
 
     // Runs the top frame, and those below it down to number `base`, to their
     // end; gives true, and result() is what frame `base` returned. False: it
@@ -301,6 +361,7 @@ public:
     std::int32_t result() const { return result_; }
 
     std::uint64_t executes() const { return executes_; }  // Executes begun
+    std::uint64_t natives() const { return natives_; }    // ... of them by native code
     const Generic& generic() const { return generic_; }
     const Calls& calls() const { return calls_; }
 
@@ -334,6 +395,20 @@ private:
     bool run_body(std::size_t base);
     void switch_on(const Linked& linked, std::uint64_t& active, std::uint32_t child, Io& io);
     void tail(Frame<Host>& f);
+    // A graph's Execute is over.
+    void leave_on(Behavior& graph, bool on) {
+        if constexpr (OwnsState<Host>)
+            host_.set_on(graph, on);
+        else if (on != ((host_.flags(graph) & program::behavior_flags::Active) != 0))
+            on ? host_.add_flags(graph, program::behavior_flags::Active) : host_.drop_flags(graph, program::behavior_flags::Active);
+    }
+    // Of the children of a body's graph.
+    static own::ChildMasks& masks(Linked& linked, const Behavior& graph) {
+        if constexpr (OwnsState<Host>)
+            return Host::masks(graph);
+        else
+            return linked.masks;
+    }
     // The outputs of a child that is called by its kernel, between their ports
     // and a KernelResult.
     std::uint64_t collect(const Linked& linked, const typename Linked::Child& child);
@@ -345,9 +420,11 @@ private:
     bool ready(const Instance<Host>& instance, Linked& linked, const Behavior& behavior);
     // The number among Body::delays of a link; None: not one of them.
     static std::uint32_t delay_number(const Instance<Host>& instance, const Body& body, const Link* link);
-    bool look(const Instance<Host>& instance, const Linked& linked, Rest& rest, std::uint32_t but = None);
-    void check_rest(const Instance<Host>& instance, const Linked& linked, const Rest& rest, std::uint32_t but);
+    bool look(const Instance<Host>& instance, const Linked& linked, Rest& rest, own::ChildMasks& masks, std::uint32_t but = None);
+    void check_rest(const Instance<Host>& instance, const Linked& linked, const Rest& rest, const own::ChildMasks& masks,
+                    std::uint32_t but);
     void store_rest(const Instance<Host>& instance, Linked& linked);
+    bool all_at_rest(Instance<Host>& instance);
     void generic_ends(Instance<Host>& instance, Linked& linked);
     void settle(const Instance<Host>& instance, Linked& linked);
     void mark(const Instance<Host>& instance, const Linked& linked, bool on);
@@ -362,6 +439,7 @@ private:
     std::vector<std::uint8_t> registers_;
     std::int32_t result_ = ResultOk;
     std::uint64_t executes_ = 0;
+    std::uint64_t natives_ = 0;
     Generic generic_;
     Calls calls_;
     std::uint64_t leave_every_ = 0;
@@ -389,8 +467,6 @@ void Executor<Host>::push(Instance<Host>& instance, Linked& linked, Behavior& gr
         host_.scanned(graph);
         f.body = true;
         f.next = rest.input ? linked.scan : linked.begin;
-        f.active = rest.active;
-        f.waiting = rest.waiting;
         return;
     }
     f.next = linked.procedure->scan;
@@ -417,6 +493,36 @@ bool Executor<Host>::run_kernel(const typename Host::Block& block, KernelResult&
     ++calls_.kernels;
     drop_frames(depth, late);
     return true;
+}
+
+template <typename Host>
+void Executor<Host>::run_native(Instance<Host>& instance, Behavior& graph) {
+    ++executes_;
+    ++natives_;
+    instance.since = Instance<Host>::Since::Ran;
+    Frame<Host>& f = frames_.emplace_back();
+    f.instance = &instance;
+    f.linked = &instance.bodies[0];
+    f.graph = &graph;
+    f.native = true;
+    f.late = static_cast<std::uint32_t>(late_.size());
+    const bool active = instance.native->run();
+    frames_.pop_back();
+    leave_on(graph, active);
+    result_ = ResultOk;
+}
+
+template <typename Host>
+void Executor<Host>::native_call(std::uint32_t behavior) {
+    Frame<Host>& f = frames_.back();
+    f.child = host_.id(*f.instance->records.behaviors[behavior]);
+    call(f.instance->blocks[behavior], *f.graph);
+    frames_.back().child = {};  // the call may have moved the frame
+}
+
+template <typename Host>
+bool Executor<Host>::native_kernel(std::uint32_t behavior, KernelResult& result) {
+    return run_kernel(frames_.back().instance->blocks[behavior], result);
 }
 
 // After a call: an Execute inside the block that broke off left its frames, as

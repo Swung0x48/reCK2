@@ -1,11 +1,12 @@
-// The tool's work from end to end (tools/aot/make.hpp), with real blocks as sites: a script is printed as it stands on
-// the classes, compiled apart by the compiler of the build, loaded, and run beside the same script on interpreted
-// bodies. The values it leaves are the same bits with every compiler.
+// The way of printed code from end to end, with real blocks as sites: a script is printed as it stands on the classes
+// (blocks/shelf.hpp), compiled apart by the compiler of the build (tools/aot/make.hpp), loaded, and run beside the same
+// script on interpreted bodies. The values it leaves are the same bits with every compiler.
 
 #include <cstdint>
+#include <filesystem>
 #include <iostream>
+#include <iterator>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,7 @@
 #include "../tools/aot/make.hpp"
 #include "reck2/blocks/engine_table.hpp"
 #include "reck2/blocks/runner.hpp"
+#include "reck2/blocks/shelf.hpp"
 #include "reck2/lean/native_steps.hpp"
 #include "test.hpp"
 
@@ -144,8 +146,6 @@ public:
         : scene_(scene), sites_(sites), module_(module), state_(scene.node().memory.get()) {
         for (const reck2::own::Node* const n : scene.instance().records.behaviors)
             blocks_.push_back(reck2::own::object<CKBehavior>(scene.engine(), n->id));
-        constexpr std::uint32_t Root = 0;
-        native::at<native::Graph>(state_, sites.placement.graph(Root)).input = 1;
     }
     void frame() {
         scene_.context->m_BehaviorContext.DeltaTime = FrameTime;
@@ -158,12 +158,11 @@ private:
     std::uint64_t kernel(std::uint32_t, bool&) override { return 0; }  // the script was compiled without
     bool call(std::uint32_t behavior) override {
         ++calls;
-        blocks_[behavior]->ModifyFlags(CKBEHAVIOR_ACTIVE, 0);  // the module has that as a bit of its graph
         blocks_[behavior]->Execute(FrameTime);
         return blocks_[behavior]->IsActive() != FALSE;
     }
-    bool left(std::uint32_t, std::uint32_t, std::uint64_t) override { return false; }
-    void never_ends(std::uint32_t) override {}
+    bool left(std::uint32_t, std::uint32_t, std::uint64_t, bool) override { return false; }
+    bool never_ends(std::uint32_t) override { return false; }
 
     const Scene& scene_;
     const reck2::blocks::Sites& sites_;
@@ -179,19 +178,18 @@ std::uint32_t bits(CKParameter* p) {
 
 }  // namespace
 
+constexpr const char* Host = "test-none";
+
 // site_test make FOLDER COMPILER: the script as a module in that folder. site_test FOLDER: the tests, with that module.
 int main(int argc, char** argv) {
     Scene printed;
     const reck2::blocks::Sites sites = reck2::blocks::sites_of(printed.instance(), printed.engine());
-    const reck2::lean::ModuleNeed need = reck2::aot::need_of(printed.instance(), sites, "test-none", "sites");
+    const reck2::lean::ModuleNeed need = reck2::blocks::need_of(printed.instance(), sites, Host, "sites");
     if (argc == 4) {
-        try {
-            reck2::aot::make_module(argv[2], need, printed.instance(), sites, argv[3]);
-            return 0;
-        } catch (const std::runtime_error& e) {
-            std::cerr << e.what() << '\n';
-            return 1;
-        }
+        std::filesystem::remove_all(argv[2]);  // of an earlier build
+        const std::string wrong = print_module(argv[2], need, printed.instance(), sites);
+        std::cerr << wrong << '\n';
+        return wrong.empty() ? reck2::aot::compile_modules(argv[2], argv[3], 1) : 1;
     }
     if (argc != 2) {
         std::cerr << "usage: site_test FOLDER | site_test make FOLDER COMPILER\n";
@@ -202,16 +200,17 @@ int main(int argc, char** argv) {
     suite.run("three blocks as sites of a module leave the bits their functions leave, the known ones with every compiler",
               [&](reck2::test::Suite& t) {
                   RECK2_CHECK(t, sites.placement.sites.size() == 3);
-                  const reck2::blocks::EngineTable engine = reck2::blocks::engine_table();
-                  const reck2::lean::LoadedModule loaded = load_module(argv[1], need, &engine);
-                  RECK2_CHECK(t, loaded.module);
-                  if (!loaded.module) {
-                      std::cerr << loaded.refused << '\n';
+                  const reck2::blocks::GraphRunner::FindPrinted find = reck2::blocks::shelf({argv[1]}, Host);
+                  RECK2_CHECK(t, find);
+                  const auto module = find ? find(printed.instance(), sites, "sites", false) : nullptr;
+                  RECK2_CHECK(t, module);
+                  if (!module)
                       return;
-                  }
+                  RECK2_CHECK(t, find(printed.instance(), sites, "another name", false) == module);
+                  RECK2_CHECK(t, !find(printed.instance(), sites, "sites", true));  // no counted one was made
 
                   const Scene interpreted;
-                  ModuleRun run(printed, sites, *loaded.module);
+                  ModuleRun run(printed, sites, *module);
                   constexpr int Frames = 40;
                   for (int f = 0; f < Frames; ++f) {
                       interpreted.frame();
@@ -223,6 +222,22 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, run.calls == 2 * Frames);  // the clock, and a or b: the sites are in the module
                   constexpr std::uint32_t After = 0xbf7ffff7;  // 3 - 40 * 0.1 in single precision, step by step
                   RECK2_CHECK(t, bits(printed.x) == After);
+              });
+
+    suite.run("what an engine is asked for it prints, once and as the tool does; an engine without a module says so and asks nobody",
+              [&](reck2::test::Suite& t) {
+                  const std::filesystem::path root = "site_test_printed";
+                  std::filesystem::remove_all(root);
+                  const auto print = reck2::blocks::printing(root, Host, {});
+                  RECK2_CHECK(t, !print(printed.instance(), sites, "sites", false));
+                  RECK2_CHECK(t, !print(printed.instance(), sites, "another name", false));
+                  const reck2::lean::ModuleFiles made = module_files(argv[1], need), files = module_files(root, need);
+                  using reck2::lean::read_text;
+                  RECK2_CHECK(t, read_text(files.source) == read_text(made.source) && !read_text(files.source).empty());
+                  RECK2_CHECK(t, read_text(files.pending) == read_text(made.manifest));
+                  const std::filesystem::directory_iterator all(files.source.parent_path());
+                  RECK2_CHECK(t, std::distance(begin(all), end(all)) == 2);
+                  RECK2_CHECK(t, !reck2::blocks::shelf({root}, Host));
               });
 
     return suite.finish();

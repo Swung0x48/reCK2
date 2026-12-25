@@ -116,7 +116,11 @@ struct BehaviorRecord : BehaviorState {
     std::vector<BehaviorRecord*> children;
 
     // The state bits of m_Flags (behavior_flags::StateMask), the interpreter's bookkeeping among them.
-    std::uint32_t& flags() const { return node->record->flags; }
+    std::uint32_t flags() const { return node->flags(); }
+    void set_flags(std::uint32_t flags) const {
+        node->drop_flags(~flags);
+        node->add_flags(flags);
+    }
 };
 
 struct IoRecord {
@@ -336,7 +340,7 @@ private:
     std::vector<Slot> slots_;  // by entry number
     // Of a freed behaviour: an Execute of it in progress still writes its flags.
     own::NodeRecord gone_record_;
-    own::Node gone_{.record = &gone_record_, .id = {}, .stack = {}, .memory = {}, .ports = {}, .links = {}};
+    own::Node gone_ = own::nobody(gone_record_);
     // One pool per kind: the scheduler reads the state of every link of a
     // graph and of its start at every Execute, so they lie side by side.
     program::Pool<BehaviorRecord> behaviors_;

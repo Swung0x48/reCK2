@@ -44,10 +44,13 @@ CK_CLASSID CKBehavior::GetClassID() {
 // ---- type and flags
 
 void Access::set_flags(CKBehavior& b, CKDWORD flags) {
-    if ((flags ^ b.state_->flags) & (bf::Active | bf::WaitsForMessage))
+    if ((flags ^ b.bits_->flags()) & RunBits::Flags)
         b.engine_->touched(b.id_);
+    constexpr std::uint32_t Here = reck2::own::RecordFlags & ~RunBits::Flags;
     // The reference interpreter keeps bits of its own in the word.
-    b.state_->flags = (b.state_->flags & ~reck2::own::RecordFlags) | (flags & reck2::own::RecordFlags);
+    b.state_->flags = (b.state_->flags & ~Here) | (flags & Here);
+    b.bits_->active.set((flags & bf::Active) != 0);
+    b.bits_->waiting.set((flags & bf::WaitsForMessage) != 0);
     pg::set_flags(b.engine_->scripts.module, b.id_, flags & bf::ProgramMask);
 }
 
@@ -478,10 +481,11 @@ void CKBehavior::Reset() {
     for (int i = 0; i < GetSubBehaviorCount(); ++i)
         if (CKBehavior* const child = GetSubBehavior(i)) {
             child->Reset();
-            child->state_->flags &= ~bf::Active;
+            child->bits_->active.set(false);
         }
     std::fill_n(state_->inputs(), state_->shape.inputs + state_->shape.outputs, 0u);
-    state_->flags &= ~(bf::WaitsForMessage | bf::ResetNextFrame | bf::DeactivateNextFrame | bf::ActivateNextFrame);
+    bits_->waiting.set(false);
+    state_->flags &= ~(bf::ResetNextFrame | bf::DeactivateNextFrame | bf::ActivateNextFrame);
     state_->flags |= bf::LaunchedOnce;
     if (node_->flags & bf::Script)
         ActivateInput(0, TRUE);
@@ -497,10 +501,7 @@ void CKBehavior::Activate(CKBOOL Active, CKBOOL breset) {
         Reset();
     else
         engine_->touched(id_);
-    if (Active)
-        state_->flags |= bf::Active;
-    else
-        state_->flags &= ~bf::Active;
+    bits_->active.set(Active != FALSE);
 }
 
 namespace {

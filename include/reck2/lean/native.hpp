@@ -17,17 +17,19 @@ namespace reck2::lean::native {
 
 struct Header {
     std::uint32_t at = 0;       // the behaviour whose site or call runs, for a fault in it
-    std::uint32_t changed = 0;  // not 0: the script's structure changed inside this execution
+    std::uint32_t changed = 0;  // not 0: printed code cannot go on in this execution, the host does (Host::left)
     std::uint64_t opened = 0;   // what that site has opened so far
 };
 inline constexpr std::uint32_t HeaderAt = 0;  // a script's block begins with it
-// Where a graph stands between two Executes. Bit n: its body's child n.
+// Which children of a graph are on, bit n: its body's child n; own::ChildMasks (own/record.hpp), in the graph's record.
 struct Graph {
     std::uint64_t active = 0;
     std::uint64_t waiting = 0;  // for a message
-    std::uint64_t delayed = 0;  // links whose countdown runs, by number of Body::delays
-    std::uint32_t input = 0;    // an own input that starts a link is on
-    std::uint32_t on = 0;       // ACTIVE of the graph itself, for the interpreted bodies
+};
+// Of a link with a delay, in its graph's record: own::Countdown (own/record.hpp).
+struct Countdown {
+    std::int16_t left = 1;
+    std::uint16_t waiting = 0;  // 1: the graph counts it down
 };
 // What is left to do in an Execute that is under way; complete at every call.
 struct Queue {
@@ -35,6 +37,7 @@ struct Queue {
     std::uint64_t queued = 0;  // children in `child`
     std::uint64_t late = 0;    // links with a delay of 1 that fired in it
     std::uint32_t depth = 0;
+    std::int32_t calls = 0;    // of children in this Execute, before the one that runs
     std::uint8_t child[64] = {};
 };
 
@@ -48,12 +51,15 @@ public:
     virtual std::uint64_t kernel(std::uint32_t behavior, bool& again) = 0;
     // Runs it by an ordinary call; its outputs are in their words. Gives whether it is still active.
     virtual bool call(std::uint32_t behavior) = 0;
-    // Header::changed is set after `child` of `graph` ran; opened: by its kernel or site. The host finishes this
-    // graph's Execute some other way and gives whether it stays active. It leaves `changed` until the root's ends,
-    // so every graph on the way out comes here.
-    virtual bool left(std::uint32_t graph, std::uint32_t child, std::uint64_t opened) = 0;
-    // The loop limit is hit.
-    virtual void never_ends(std::uint32_t graph) = 0;
+    // Header::changed is set after `child` of `graph` ran. opened: by its kernel or site; those of any other child are in
+    // their words. again: it stays active; Graph::active and Queue are still as before the call, but for what others
+    // wrote in it. The host finishes this graph's Execute some other way and gives whether the graph stays active. It
+    // leaves `changed` until the root's ends, so every graph on the way out comes here.
+    virtual bool left(std::uint32_t graph, std::uint32_t child, std::uint64_t opened, bool again) = 0;
+    // The loop limit is hit: the child that was to run is on top of Queue::child and does not run. The host ends the
+    // Execute with what is left over and gives whether the graph stays active. If printed code cannot start in it again,
+    // it sets Header::changed, for the graphs around it.
+    virtual bool never_ends(std::uint32_t graph) = 0;
     // Only in a build that counts what each site runs (RECK2_VISITED).
     virtual void visited(std::uint32_t /*behavior*/) {}
 

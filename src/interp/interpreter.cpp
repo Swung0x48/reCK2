@@ -20,7 +20,7 @@ namespace {
 
 // CKBehavior::ModifyFlags, on the state bits.
 void modify(state::BehaviorRecord& s, std::uint32_t add, std::uint32_t remove) {
-    s.flags() = ((s.flags() | add) & ~remove) & bf::StateMask;
+    s.set_flags(((s.flags() | add) & ~remove) & bf::StateMask);
 }
 
 // CKBehaviorIO::Activate.

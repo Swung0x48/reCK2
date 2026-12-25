@@ -37,7 +37,7 @@ void put_myself_id(const Module& m, const program::Param& p, std::span<std::uint
 void put_state(BehaviorRecord& to, const BehaviorRecord& from) {
     static_cast<BehaviorState&>(to) = from;
     to.node->stack = from.stack;
-    to.flags() = from.flags();
+    to.set_flags(from.flags());
 }
 void put_state(IoRecord& to, const IoRecord& from) { to.flags() = from.flags(); }
 void put_state(LinkRecord& to, const LinkRecord& from) { to = from.state(); }
@@ -282,7 +282,7 @@ void Store::modify_flags(program::BehaviorId b, std::uint32_t add, std::uint32_t
         if (changed != 0)
             touch(b, (changed & program::behavior_flags::Reserved0) == 0 ? b : program::BehaviorId{});
     }
-    s->flags() = modified();
+    s->set_flags(modified());
 }
 
 void Store::set_io(program::IoId io, std::uint32_t bits) {

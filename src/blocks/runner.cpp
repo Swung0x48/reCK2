@@ -6,6 +6,7 @@
 
 #include "../classes/access.hpp"
 #include "VxTimeProfiler.h"
+#include "printed.hpp"
 
 // The stand-in world is built from headers without reCK2's patches, which have no profile.
 #if __has_include("CKScriptProfile.h")
@@ -67,19 +68,47 @@ void GraphRunner::prepare() {
     for (const program::BehaviorId root : m.take_edited())
         if (const program::Behavior* const b = m.behavior(root); b && b->flags & bf::Script)
             driver_.added(root);
-    driver_.prepare();
+    if (!printed_)
+        return driver_.prepare();
+    driver_.prepare([this](Instance& script) {
+        const auto start = std::chrono::steady_clock::now();
+        printed_->give(script);
+        made(std::chrono::steady_clock::now() - start);
+    });
+}
+
+void GraphRunner::use_printed(FindPrinted find) {
+    printed_ = std::make_unique<Printed>(*this, ck_, engine_, std::move(find));
+}
+
+lean::Ran* GraphRunner::ran_of(CKBehavior* script) {
+    const auto found = script && script->GetName() ? ran_.find(script->GetName()) : ran_.end();
+    return found == ran_.end() ? nullptr : &found->second;
+}
+
+void GraphRunner::ran_on_the_spot(own::Node& graph) {
+    const program::Behavior* const b = engine_.scripts.module.behavior(graph.id);
+    Instance* const made = driver_.instance(graph);
+    if (!b || !(b->flags & bf::Script) || !made)
+        return;
+    made->ran = ran_of(object(graph.id));
+    if (made->ran)
+        ++made->ran->by[static_cast<std::size_t>(lean::Way::NotPacked)];
 }
 
 std::int32_t GraphRunner::run(program::BehaviorId behavior, float) {
     own::Node* const node = engine_.scripts.nodes.find(behavior);
     if (!node)
         return CKBR_OK;
-    if (!driver_.instance(*node) && !host_.is_graph(*node)) {  // one that has an instance is a graph
+    Instance* const made = driver_.instance(behavior);
+    if (!made && !host_.is_graph(*node)) {  // one that has an instance is a graph
         ++ck_.m_Stats.BuildingBlockExecuted;
         return execute(target(*node));
     }
-    const std::int32_t result = driver_.execute(*node);
-    if (!(node->record->flags & bf::Active))
+    const std::int32_t result = driver_.execute(*node, made);
+    if (!made && !ran_.empty() && engine_.scripts.nodes.find(behavior) == node)  // it may have destroyed itself
+        ran_on_the_spot(*node);
+    if (!node->bits.active.on())
         if (const program::Behavior* const b = engine_.scripts.module.behavior(behavior); b && b->flags & bf::Script)
             sleep_in_scene(ck_, object(behavior));
     count();
@@ -151,7 +180,7 @@ int GraphRunner::execute(const Target& block) {
         result = guarded(function, *b, ck_.m_BehaviorContext);
     }
     if (!(result & CKBR_ACTIVATENEXTFRAME))
-        block.node->record->flags &= ~bf::Active;
+        block.node->bits.active.set(false);
     return result;
 }
 
@@ -218,8 +247,10 @@ public:
         ran(object(graph.id));
         return true;
     }
+    void visited(CKBehavior* behavior) override { ran(behavior); }
 
 private:
+    bool counted() const override { return true; }
     void ran(CKBehavior* b) {
         if (b)
             profile_.Ran(b);

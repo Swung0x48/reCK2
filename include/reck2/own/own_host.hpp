@@ -100,9 +100,12 @@ public:
     OwnHost(const program::Module& m, Nodes& nodes, BlockCalls& calls)
         : OwnGraph(m, nodes, &calls), own_(nodes), calls_(calls) {}
 
-    static std::uint32_t flags(const Behavior& b) { return b.record->flags; }
-    static void add_flags(Behavior& b, std::uint32_t bits) { b.record->flags |= bits; }
-    static void drop_flags(Behavior& b, std::uint32_t bits) { b.record->flags &= ~bits; }
+    static std::uint32_t flags(const Behavior& b) { return b.flags(); }
+    static void add_flags(Behavior& b, std::uint32_t bits) { b.add_flags(bits); }
+    static void drop_flags(Behavior& b, std::uint32_t bits) { b.drop_flags(bits); }
+    static std::size_t slot(Id id) { return id.index; }
+    static void set_on(const Behavior& b, bool on) { b.bits.active.set(on); }
+    static ChildMasks& masks(const Behavior& graph) { return *graph.masks; }
     static bool active(const Io& io) { return *io.word != 0; }
     static void set_active(Io& io, bool on) { *io.word = on ? PortActive : 0; }
 
@@ -171,6 +174,9 @@ public:
 
     // The records of a script into its block, where its code's layout has them. Of a graph inside a script: nothing.
     void pack(const lean::Instance<OwnHost>& script);
+    // Whether every graph with a body has its children's bits by the numbers the body names them by. Not a child that
+    // another graph lists too and has (nodes.hpp).
+    static bool has_children(const lean::Instance<OwnHost>& script);
 
 private:
     Nodes& own_;

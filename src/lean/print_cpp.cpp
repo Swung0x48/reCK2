@@ -201,7 +201,7 @@ private:
         for (std::size_t n = 0; n < delays.size(); ++n) {
             const Source::Link& link = source_.links[delays[n].link];
             out += std::format("namespace Delay_{} {{  // {} to {}\n", n, port(link.start), port(link.end));
-            out += bit("Bit", n) + offset("Countdown", placement_.countdown(delays[n].link));
+            out += bit("Bit", n) + offset("CountdownAt", placement_.countdown(delays[n].link));
             out += number("int", "Turns", std::to_string(link.delay)) + "}\n";
         }
         return out;
@@ -381,7 +381,13 @@ private:
     std::string child_name(std::uint32_t n) const { return names_.behavior(body_->children[n].behavior); }
     std::string bit(std::uint32_t n) const { return child_name(n) + "::Bit"; }
     std::string delay(std::uint32_t n, const char* what) const { return std::format("{}::{}", names_.delay(p_, n), what); }
-    std::string countdown(std::uint32_t n) const { return std::format("at<std::int16_t>(s, {})", delay(n, "Countdown")); }
+    std::string countdown(std::uint32_t n) const { return std::format("at<Countdown>(s, {})", delay(n, "CountdownAt")); }
+    static std::string any(const std::vector<std::string>& words) {
+        std::string out;
+        for (const std::string& word : words)
+            out += (out.empty() ? "" : " | ") + word;
+        return out;
+    }
 
     void graph(std::uint32_t p) {
         p_ = p;
@@ -395,6 +401,7 @@ private:
         text(1, "Queue& q = at<Queue>(s, QueueAt);");
         text(1, "std::uint64_t active = g.active, first = 0, queued = 0, late = 0;");
         text(1, "[[maybe_unused]] std::uint64_t opened = 0;");
+        text(1, "[[maybe_unused]] bool again = false;");
         text(1, "std::uint32_t depth = 0;");
         text(1, "std::int32_t calls = 0;");
         if (!body_->flat) {
@@ -404,11 +411,16 @@ private:
             text(1, std::format("static constexpr std::int32_t priority[] = {{{}}};", list));
         }
         if (!body_->inputs.empty()) {
-            text(1, "if (g.input) {");
-            text(2, "g.input = 0;");
+            std::vector<std::string> ports;
+            for (const std::uint32_t io : body_->inputs)
+                ports.push_back(port(io));
+            const bool several = ports.size() > 1;  // else the scan is that very test
+            if (several)
+                text(1, std::format("if (({}) != 0) {{", any(ports)));
             pc_ = body_->scan;
-            segment(2, body_->begin);
-            text(1, "}");
+            segment(several ? 2 : 1, body_->begin);
+            if (several)
+                text(1, "}");
         }
         text(1, body_->flat ? "first = active;" : "first = active;\n    queue_all(q, first, queued, depth);");
         text(0, "next:");
@@ -438,30 +450,28 @@ private:
         const Body::Child& c = body_->children[n];
         const std::string name = child_name(n), number = name + "::Number";
         const SiteShape* const shape = c.procedure == None ? site_of(script_, placement_, c.behavior) : nullptr;
-        const auto again = [&](const std::string& condition) {
-            text(1, std::format("active = {} ? active | {} : active & ~{};", condition, bit(n), bit(n)));
-        };
         const auto run_site = [&] {
             text(1, std::format("RECK2_VISITED(f, {});", number));
             text(1, "h.opened = 0;");
-            again(std::format("{}::site(f, {}, opened)", name, number));
+            text(1, std::format("again = {}::site(f, {}, opened);", name, number));
         };
+        const auto run_call = [&] { text(1, std::format("again = f.host->call({});", number)); };
         text(0, name + ":" + names_.comment(c.behavior));
-        text(1, "if (calls++ > f.limit)");
-        text(2, "f.host->never_ends(Procedure);");
-        text(1, "save(g, q, active, first, queued, depth, late);");
+        text(1, "save(g, q, active, first, queued, depth, late, calls);");
+        text(1, "if (calls++ > f.limit) [[unlikely]]");
+        text(2, std::format("return never_ends(f, q, Procedure, {}::Child);", name));
         child_ = n;
         bits_ = shape && !c.kernel;
         if (c.procedure != None) {
             text(1, std::format("RECK2_VISITED(f, {});", number));
-            again(name + "::run(f)");
+            text(1, std::format("again = {}::run(f);", name));
         } else {
             text(1, std::format("h.at = {};", number));
             if (shape && row_of(source_.behaviors[c.behavior].function)->site.at_rest) {
                 text(1, std::format("if ({}) {{", at_rest(name, shape->ports.size())));
                 run_site();
                 text(1, "} else {");
-                again(std::format("f.host->call({})", number));
+                run_call();
                 text(1, std::format("opened = {};", taken(c.behavior)));
                 text(1, "}");
             } else if (shape) {
@@ -470,19 +480,18 @@ private:
                 text(1, "{");
                 text(2, "bool more;");
                 text(2, std::format("opened = f.host->kernel({}, more);", number));
-                again("more");
+                text(2, "again = more;");
                 text(1, "}");
             } else {
-                again(std::format("f.host->call({})", number));
+                run_call();
             }
         }
         // A site of a block that touches its own part of the script only changes nobody's structure.
         if (!shape || !c.kernel) {
-            text(1, "if (h.changed != 0) [[unlikely]] {");
-            text(2, "save(g, q, active, first, queued, depth, late);");
-            text(2, std::format("return f.host->left(Procedure, {}::Child, {});", name, shape || c.kernel ? "opened" : "0"));
-            text(1, "}");
+            text(1, "if (h.changed != 0) [[unlikely]]");
+            text(2, std::format("return f.host->left(Procedure, {}::Child, {}, again);", name, shape || c.kernel ? "opened" : "0"));
         }
+        text(1, std::format("active = again ? active | {0} : active & ~{0};", bit(n)));
         pc_ = c.segment;
         segment(1, None);
         text(1, "goto next;");
@@ -490,10 +499,10 @@ private:
 
     // No input is on.
     static std::string at_rest(const std::string& name, std::size_t inputs) {
-        std::string ports;
+        std::vector<std::string> ports;
         for (std::size_t i = 0; i < inputs; ++i)
-            ports += std::format("{}at<std::uint32_t>(s, {}::In_{})", i == 0 ? "" : " | ", name, i);
-        return "(" + ports + ") == 0";
+            ports.push_back(std::format("at<std::uint32_t>(s, {}::In_{})", name, i));
+        return "(" + any(ports) + ") == 0";
     }
     // An output in `opened`.
     std::string opened(std::uint32_t output) const { return std::format("{}::Opened_{}", child_name(child_), output); }
@@ -506,7 +515,7 @@ private:
         return bits;
     }
 
-    // CheckBehaviorActivity. A link with a delay of 1 is due in the Execute that fired it.
+    // CheckBehaviorActivity. A link with a delay of 1 is due in the Execute that fired it, unless its countdown says more.
     void tail() {
         text(0, "tail:");
         const auto open = [&](std::uint32_t n) {
@@ -515,39 +524,37 @@ private:
                 text(3, std::format("{} = PortOn;", port(d.io)));
             if (d.child != None)
                 text(3, std::format("active |= {};", bit(d.child)));
-            if (d.input)
-                input(3, d.child);
         };
-        const auto each = [&](bool one, const char* some, const auto& condition) {
-            const auto is = [&](const Body::Delay& d) { return (source_.links[d.link].delay == 1) == one; };
-            if (std::none_of(body_->delays.begin(), body_->delays.end(), is))
-                return;
-            text(1, std::format("if ({} != 0) {{", some));
-            for (std::uint32_t n = 0; n < body_->delays.size(); ++n)
-                if (is(body_->delays[n])) {
-                    text(2, std::format("if ({}) {{", condition(n)));
-                    open(n);
-                    text(2, "}");
-                }
-            text(1, "}");
-        };
-        each(true, "late", [&](std::uint32_t n) { return std::format("(late & {}) != 0", delay(n, "Bit")); });
-        // One whose countdown a host took over with a turn left counts down here too, whatever its delay.
-        if (!body_->delays.empty()) {
-            text(1, "if (g.delayed != 0) {");
-            for (std::uint32_t n = 0; n < body_->delays.size(); ++n) {
-                text(2, std::format("if (turn(g, {}, {})) {{", countdown(n), delay(n, "Bit")));
+        std::vector<std::uint32_t> all, late;
+        std::vector<std::string> waiting;
+        for (std::uint32_t n = 0; n < body_->delays.size(); ++n) {
+            all.push_back(n);
+            waiting.push_back(countdown(n) + ".waiting");
+            if (source_.links[body_->delays[n].link].delay == 1)
+                late.push_back(n);
+        }
+        const auto each = [&](const std::vector<std::uint32_t>& delays, const auto& over) {
+            for (const std::uint32_t n : delays) {
+                text(2, std::format("if ({}) {{", over(n)));
                 open(n);
                 text(2, "}");
             }
             text(1, "}");
+        };
+        if (!late.empty()) {
+            text(1, "if (late != 0) {");
+            each(late, [&](std::uint32_t n) {
+                return std::format("(late & {}) != 0 && due({}, {})", delay(n, "Bit"), countdown(n), delay(n, "Turns"));
+            });
+        }
+        if (!all.empty()) {
+            text(1, std::format("std::uint32_t waits = {};", any(waiting)));
+            text(1, "if (waits != 0) {");
+            text(2, "waits = 0;");
+            each(all, [&](std::uint32_t n) { return std::format("turn({}, waits)", countdown(n)); });
         }
         text(1, "g.active = active;");
-        text(1, "return (active | g.waiting | g.delayed) != 0;");
-    }
-
-    void input(int depth, std::uint32_t child) {
-        text(depth, std::format("at<Graph>(s, {}::GraphAt).input = 1;", child_name(child)));
+        text(1, std::format("return (active | g.waiting{}) != 0;", all.empty() ? "" : " | waits"));
     }
 
     // The instructions from pc_ to `end`, or to a `next`.
@@ -571,8 +578,7 @@ private:
             case BodyOp::Wake:
                 want(depth, i);
                 break;
-            case BodyOp::Input:
-                input(depth, i.bit);
+            case BodyOp::Input:  // its port says so
                 break;
             case BodyOp::SelfOut:
                 text(depth, std::format("{} = PortOn;", port(i.a)));
@@ -581,7 +587,7 @@ private:
                 text(depth, std::format("late |= {};", delay(i.a, "Bit")));
                 break;
             case BodyOp::Long:
-                text(depth, std::format("wait(g, {}, {}, {});", countdown(i.a), delay(i.a, "Bit"), delay(i.a, "Turns")));
+                text(depth, std::format("wait({}, {});", countdown(i.a), delay(i.a, "Turns")));
                 break;
             }
         }
@@ -698,7 +704,7 @@ std::vector<std::uint32_t> key_of(const Compiled& script, const Placement& place
         key.put(behavior.function.prototype);
         key.put(behavior.function.version);
         key.put(std::string_view(behavior.function.name));
-        key.put(behavior.function.host);
+        key.put(behavior.function.host != 0 ? 1u : 0u);  // the number is this process's
         key.put(behavior.outputs);
         key.put(behavior.links);
         key.put(behavior.children);
