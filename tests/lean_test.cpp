@@ -530,7 +530,7 @@ struct Shelf {
     reck2::lean::LoadedModule load(const reck2::lean::ModuleNeed& wanted) const {
         reck2::lean::Modules modules(need.engine, need.options, need.host);
         modules.add(root, nullptr);
-        return modules.find(wanted);
+        return {modules.find(wanted), modules.why_not(wanted)};
     }
     reck2::lean::LoadedModule load() const { return load(need); }
 };
@@ -1958,7 +1958,7 @@ int main(int argc, char** argv) {
     suite.run("generic code, bodies and printed code run one script on its block and leave the same in it",
               [&shelf](reck2::test::Suite& t) {
                   const reck2::lean::LoadedModule loaded = shelf.load();
-                  RECK2_CHECK(t, loaded.module && loaded.refused.empty());
+                  RECK2_CHECK(t, loaded.module);
                   if (!loaded.module)
                       return;
                   World reference;
@@ -2129,14 +2129,14 @@ int main(int argc, char** argv) {
                   fs::copy_file(shelf.files.binary, other.files.binary, fs::copy_options::overwrite_existing);
                   other.write(manifest(other.need));
                   RECK2_CHECK(t, other.files.manifest != shelf.files.manifest);
-                  RECK2_CHECK(t, shelf.load().module && shelf.load().refused.empty());
+                  RECK2_CHECK(t, shelf.load().module);
                   RECK2_CHECK(t, !other.load().module && other.load().refused.find("another key") != std::string::npos);
 
                   // The folder is read once.
                   reck2::lean::Modules modules(shelf.need.engine, shelf.need.options, shelf.need.host);
                   modules.add(shelf.root, nullptr);
                   fs::remove(shelf.files.manifest);
-                  RECK2_CHECK(t, modules.find(shelf.need).module && !shelf.load().module);
+                  RECK2_CHECK(t, modules.find(shelf.need) && !shelf.load().module);
                   shelf.write(right);
 
                   // What is no module of ours, under names that look like one, is refused and stops nothing.

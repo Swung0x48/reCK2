@@ -164,16 +164,19 @@ void Modules::add(const fs::path& root, const void* engine) {
     }
 }
 
-LoadedModule Modules::find(const ModuleNeed& need) const {
-    if (const auto it = loaded_.find({need.key, need.options}); it != loaded_.end())
-        return {it->second, {}};
+std::shared_ptr<const native::Module> Modules::find(const ModuleNeed& need) const {
+    const auto it = loaded_.find({need.key, need.options});
+    return it != loaded_.end() ? it->second : nullptr;
+}
+
+std::string Modules::why_not(const ModuleNeed& need) const {
     const std::string wanted = manifest(need);
     const fs::path name = need.script + "-";
     std::string refused;
     for (const Found& f : found_)
         if (f.binary.filename().native().starts_with(name.native()) || key_line(f.text) == key_line(wanted))
             refused += std::format("{} is not used: {}\n", utf8(f.binary), f.refused.empty() ? difference(f.text, wanted) : f.refused);
-    return {nullptr, refused};
+    return refused;
 }
 
 }  // namespace reck2::lean
