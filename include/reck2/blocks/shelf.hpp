@@ -28,8 +28,8 @@ lean::ModuleNeed need_of(const GraphRunner::Instance& script, const Sites& sites
                          bool counted = false);
 
 // For GraphRunner::use_printed: the modules of `host` in the folders, the first of them first. They are read and loaded
-// now, never again. For each script name and key without a module stderr is told so once, with what is wrong with those
-// that look like it. Null if there is no module at all, which is said now and once.
+// now, never again. Of a script without a module stderr is told once, with what is wrong with each that looks like its
+// own. Null if there is no module at all, which is said now and once.
 GraphRunner::FindPrinted shelf(const std::vector<std::filesystem::path>& roots, const std::string& host);
 
 // Writes the script's printed source and its manifest, as pending, into the folder of modules `root`, unless it is there

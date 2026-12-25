@@ -44,7 +44,8 @@ GraphRunner::FindPrinted shelf(const std::vector<std::filesystem::path>& roots, 
                const GraphRunner::Instance& script, const Sites& sites, const std::string& name, bool counted) mutable {
         const lean::ModuleNeed need = need_of(script, sites, host, name, counted);
         const lean::LoadedModule found = modules->find(need);
-        if (!found.module && said.emplace(name, need.key).second)
+        // Once for a name of which there is nothing, else once for each structure of it that is refused.
+        if (!found.module && said.emplace(name, found.refused.empty() ? std::vector<std::uint32_t>() : need.key).second)
             std::fprintf(stderr, "reCK2: the script \"%s\" has no printed code and runs interpreted%s%s", name.c_str(),
                          found.refused.empty() ? "\n" : ":\n", found.refused.c_str());
         return found.module;
