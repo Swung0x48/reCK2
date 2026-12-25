@@ -1,10 +1,11 @@
 """The check of sdk/ck over the headless engine: every source of it that is rebuilt compiles unchanged.
 
     python sdk/check/check.py --studio <checkout of BallanceTASStudio with its submodules> --out DIR
-                              [--ck2 <clone of CK2, else STUDIO/third_party/CK2>] [--compiler clang++]
+                              [--bmmo <clone of BallanceMMO>] [--ck2 <clone of CK2>] [--compiler clang++]
 
 It needs the engine's sources and what its configure step needs (engine/build/build_engine.py of the Studio names it),
-so it is run by hand; what can be checked without them is in sdk/CMakeLists.txt and runs with every RECK2_CK build.
+so it is run by hand (the clones: ../engine.py); what can be checked without them is in sdk/CMakeLists.txt and runs
+with every RECK2_CK build.
 In DIR it
   1. takes the engine with the patches of sdk/patches/order.txt and configures it (../engine.py);
   2. makes the SDK folder from the CK2 headers of that tree (make_sdk.cmake);
@@ -65,17 +66,19 @@ def script_bits(src):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--studio", type=Path, required=True)
+    p.add_argument("--bmmo", type=Path)
     p.add_argument("--ck2", type=Path)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--compiler", default="", help="in place of the database's (GCC and Clang take the same options)")
     a = p.parse_args()
     out, src, build = a.out.resolve(), a.out.resolve() / "engine/src", a.out.resolve() / "engine/build"
     if not (build / "compile_commands.json").exists():
+        studio = a.studio.resolve()
+        sources = engine.clones(studio, a.bmmo, a.ck2)
         out.mkdir(parents=True, exist_ok=True)
-        engine.export(a.studio.resolve(), out)
+        engine.export(studio, out)
         # Of the build only the headers that a step of it puts in place.
-        ck2 = a.ck2.resolve() if a.ck2 else a.studio.resolve() / "third_party/CK2"
-        if engine.recipe(a.studio.resolve(), ck2, out, "ivp_public_headers", ["-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]):
+        if engine.recipe(studio, *sources, out, "ivp_public_headers", ["-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]):
             return 1
     if os.name == "nt":
         compiler_environment(out / "engine/build_steps.bat")

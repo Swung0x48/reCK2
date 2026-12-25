@@ -2,10 +2,15 @@
 #
 # Five outside inputs, each the root of a checkout. A variable left empty means:
 # fetch that input at the commit below. CK2's is the one the engines are built
-# from too (sdk/engine.py reads it here, hosts/tas-studio names it again); the
+# from too (sdk/engine.py reads it here, hosts/tas-studio names it again), and
+# VxMath's and the blocks' are those of BMMO_COMMIT in sdk/engine.py; the
 # others are those the oracle traces were built from. Nothing of theirs is
 # copied into this repository, and their own CMake files are never run (CK2's
 # would fetch another VxMath, VxMath's and the input manager's need SDL3).
+#
+# The engines compute with the x87's rounding (VX_X87_GAME), the traces were
+# recorded without it, and so is this build: VxMath's x87 routines, all that
+# needs libx87 there, are left out.
 
 include(FetchContent)
 
@@ -33,9 +38,9 @@ endfunction()
 reck2_ck_input(RECK2_CK2_DIR reck2_ck2
     https://github.com/Swung0x48/CK2.git 3a58ad490cd05fd563e7940590264aaf3b9313f7)
 reck2_ck_input(RECK2_VXMATH_DIR reck2_vxmath
-    https://github.com/Swung0x48/VxMath.git 3c0fff40b38fe45f726d88d114940476efc3a101)
+    https://github.com/Swung0x48/VxMath.git 5cfd380c36359c1f088bcb892348984523b8066c)
 reck2_ck_input(RECK2_BUILDINGBLOCKS_DIR reck2_buildingblocks
-    https://github.com/Swung0x48/CKBuildingBlocks.git a9eb5d161707eafbc3d2403d1161512ab6b16107)
+    https://github.com/Swung0x48/CKBuildingBlocks.git b7c20abe1520855ea81c3ab6f3023850d078b78e)
 reck2_ck_input(RECK2_PARAMOPS_DIR reck2_paramops
     https://github.com/doyaGu/CKParameterOperations.git 85767adbdf70c327fcb9da9d179285a390bd6756)
 # Ballanced's input manager (n2-world.md, decision 8), at the commit the trace

@@ -6,7 +6,7 @@
 
 | 目录 | 是什么 | 打在哪 |
 |---|---|---|
-| `ck2/` | 对 CK2（和少数积木块）的补丁，路径从 BallanceMMO 的根目录算起 | BallanceMMO `275831ae`（Ballanced `899db89`、CKBuildingBlocks `15ffead`），CK2 换成 `3a58ad4`（`tas-studio/0014`），连同 BallanceTASStudio 自己的补丁；其中 `0009` 由这里的同名文件替掉 |
+| `ck2/` | 对 CK2（和少数积木块）的补丁，路径从 BallanceMMO 的根目录算起 | BallanceMMO `63b4778`（Ballanced `52f56ec`、CKBuildingBlocks `b7c20ab`，`tas-studio/0015`），CK2 换成 `3a58ad4`（`tas-studio/0014`），连同 BallanceTASStudio 自己的补丁；其中 `0006`、`0009` 由这里的同名文件替掉，它的 `0002` 不打 |
 | `tas-studio/` | 对无头 TAS 播放器的补丁（`engine/host`） | BallanceTASStudio `6cca9be`（v1.12.2） |
 | `image/` | 脚本状态的连续块里认识 CK 的那一半（源文件，和引擎一起编译） | 连同 `src/image/`、`include/reck2/image/` 的两个文件拷进 `engine/host/` |
 | `lean/` | 精简码在 CK 对象上的那一半：读活的图、CK 对象的后端、听通知的驱动 | 不拷也不打：引擎按固定的提交编译整个仓库里的这一份（0108） |
@@ -14,7 +14,7 @@
 | `own/` | 新播放器的补丁；比较每个行为跑了几次的 `runs_diff.py`；`census/` 让今天的播放器也数次数、写对象的转储，只为当对照构建 | `0001`（播放器）和 `0002`（快照）由 `sdk/engine.py` 打；`census/` 由门槛的工具打 |
 | `tools/` | 读量出来的结果，比较完整状态；`reference-set.txt` 说这棵树按哪一组参考比 | — |
 
-`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0109` 和 `tas-studio/0007`、`ck2/0110` 和 `tas-studio/0008`、`ck2/0111` 和 `tas-studio/0009`、`ck2/0112` 和 `tas-studio/0010`、`ck2/0114` 和 `tas-studio/0011`、`ck2/0115` 和 `tas-studio/0013` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。`ck2/0108`、`0118` 和 `tas-studio/0012` 是一组，它们还要 `ck2/0114` 和 `tas-studio/0011`。`ck2/0113` 是 `0114` 的地基，`ck2/0104`、`0106`、`0116`、`0117` 各自独立。两边都按编号打，没有 `tas-studio/0006`。`ck2/0009`、`ck2/0100` 和 `tas-studio/0014` 是一组：换到新的 CK2 要的改动，少一个就编不过；`ck2/0119` 把其中一处改回原版的样子。固定的库提交（`RECK2_COMMIT`）以最后打的 `tas-studio/0012` 为准。
+`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0109` 和 `tas-studio/0007`、`ck2/0110` 和 `tas-studio/0008`、`ck2/0111` 和 `tas-studio/0009`、`ck2/0112` 和 `tas-studio/0010`、`ck2/0114` 和 `tas-studio/0011`、`ck2/0115` 和 `tas-studio/0013` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。`ck2/0108`、`0118` 和 `tas-studio/0012` 是一组，它们还要 `ck2/0114` 和 `tas-studio/0011`。`ck2/0113` 是 `0114` 的地基，`ck2/0104`、`0106`、`0116` 各自独立。两边都按编号打，没有 `tas-studio/0006`。`ck2/0009`、`ck2/0100` 和 `tas-studio/0014` 是一组：换到新的 CK2 要的改动，少一个就编不过；`ck2/0119` 把其中一处改回原版的样子。`ck2/0006`、`0106` 和 `tas-studio/0015` 是一组：换到新的物理要的改动。固定的库提交（`RECK2_COMMIT`）以最后打的 `tas-studio/0012` 为准。
 
 目录里的全部补丁一起打在一份干净的检出上验过（2026-12-23）：都能打上，编得出来，37 份参考在关、`age`、`draws`、`skip`、`none` 五种开法下，各带和不带 `--kernels`，都和没打补丁的引擎逐字节相同；`--kernels-check` 比对核函数的链接，0 处不同。`ck2/0115` 和 `tas-studio/0013` 起 `none` 只答应结果相同，这一对和 `ck2/0116` 加上以后又都这样验过一遍，`none` 的 37 份结果相同。`ck2/0118` 加上以后，全部补丁又这样验过一遍；它后来又改过（倒数的写者），图体又接上了核函数，那以后重验的见 [`script-step5.md`](../docs/measurements/script-step5.md)。Linux x64（GCC）上五种开法各 37 份，带和不带 `--kernels`，也都相同。下面几样只在 SR01、HS01、HS12 三份上验，也都逐字节相同：`--lean` 不带核函数在 `age` 下（Windows），加 `--kernels` 在五种开法下（Windows 和 Linux x64，`none` 按结果比），CK2 的图解释器执行 0 次；`--script-image check` 加 `--kernels`，每个 tick 都和 CK 的对象一致（单独开、再加 `age` 是在 `0118` 以前跑的）；快照的退回再放（`--script-image on` 加 `--kernels`）只在 SR01 上跑过。凸包目录、逐脚本计时、`--script-notify-stats` 只和较早的几组补丁一起验过，没有带着现在的全部补丁重跑。
 
@@ -23,12 +23,14 @@
 在 BallanceTASStudio `6cca9be` 的一份自己的检出里（带 `third_party/BallanceMMO` 和它的子模块、`third_party/SDL`，还有 `third_party/reCK2`：本仓库的一份克隆，构建按 `build_engine.py` 里的 `RECK2_COMMIT` 从里面取核函数的源码）：
 
 ```sh
-cp RECK2/hosts/ck2/*.diff engine/patches/common/          # 0009 替掉它自己的同名补丁，其余从 0100 起，排在它们后面
+cp RECK2/hosts/ck2/*.diff engine/patches/common/          # 0006、0009 替掉它自己的同名补丁，其余从 0100 起，排在它们后面
 git apply RECK2/hosts/tas-studio/*.diff
 cp RECK2/hosts/unwatched/*.h RECK2/hosts/unwatched/*.cpp engine/host/
 cp RECK2/hosts/image/* RECK2/src/image/script_image.cpp RECK2/include/reck2/image/script_image.hpp engine/host/
 git clone RECK2 third_party/reCK2                         # 引擎编译它里面的核函数和精简码库
 git clone --recursive -b reck2/sdl https://github.com/Swung0x48/CK2 third_party/CK2   # 按 CK2_COMMIT 取，连同它的 deps/miniz
+git clone -b x87-soft https://github.com/Swung0x48/BallanceMMO third_party/BallanceMMO-x87   # 按 BMMO_COMMIT 取
+git -C third_party/BallanceMMO-x87 submodule update --init --recursive submodule/Ballanced
 python engine/build/build_engine.py --flavour x64soft --out OUT
 ```
 
@@ -93,6 +95,19 @@ CK2 用本仓库自己选的提交：上游 `sdl` 分支的 `5b2283a`，加我�
 CK2 要 CMake 3.25 或更新，GCC 下它给用到它的每个目标加 `-fno-devirtualize`。
 
 **结果和换以前的不全相同**（2026-12-24，Windows 和 Linux 各一遍）：37 份里 15 份逐字节相同，22 份不同；两个系统之间 37 份逐字节相同，各档之间也和换以前一样。22 份的不同都来自上游的一处改动：数组释放自己的参数时把对象编号还回去（`cdb8d18`），原版 CK2.dll 的那五处也是这样。单独把它撤掉，37 份又全部和现在的参考相同（Windows，`age`）。计分的 32 份里没有一份改变结束的帧和分数；11 份只有名字表的次序不同，8 份在轨迹为每个接触记下的数据里不同（对方物体的世界矩阵、接触的数值最多差 4e-16，或者对方在名字表里的序号变了；球不变），其中 3 份连名字表的次序也不同；不计分的 HS09、HS13、SR08 走法变了。参考因此换了一组，逐份见 [`new-ck2-references.md`](../docs/measurements/new-ck2-references.md)；一棵树按哪一组比，由 [`tools/reference-set.txt`](tools/reference-set.txt) 说。下面各节里“37 份逐位相同”都是换以前按旧的一组验的。
+
+### 0006、0106、`tas-studio/0015`：换到新的物理
+
+BallanceMMO 也用本仓库自己选的提交，`x87-soft` 分支的 `63b4778`；BallanceTASStudio 固定的版本没有动。那里的物理和 VxMath 用双精度算 x87 的结果，每次附一份证明，证明不了才退回 80 位的软件模型；模型是 libx87（`Swung0x48/libx87` 的 `bmmo` 分支，和 [`third_party/libx87`](../third_party/libx87/UPSTREAM) 同一个提交），整个引擎只编一份。TT Extra 按 2002 年的 x87 代码算也进了那里，四处遇到 NaN 时照原版走：两处测距、拉回半径 2，还有飞开的计时（计时是 NaN 就结束飞开）。
+
+- **`tas-studio/0015`**：`build_engine.py` 导出 BallanceMMO 时，用 `third_party/BallanceMMO-x87` 里的 `BMMO_COMMIT` 代替子模块的提交，写进构建编号和源码的戳；那份克隆没有取的子模块，从 `third_party/BallanceMMO` 拿。Studio 自己的 `0002` 就是搬进去的 TT Extra，不再打。`--plain` 不变。
+- **`ck2/0006`**：Studio 自己的 `0006`，取它 `56ebf5d` 的一份，文件名相同，拷过去就替掉旧的；只有 TT Extra 的一行判断和上下文不同。
+- **`ck2/0106`**：核函数没有动，跟着 `Extra.cpp` 新的样子重做。核函数遇到 NaN 时本来就这样走：NaN 的点、NaN 的界限、NaN 的长度各试一次，24、53、64 位下都和块现在的代码逐位相同。原来的 `ck2/0117`（MSVC 逐个成员复制软件 x87 的 10 字节数）那边已经有了，去掉了；量的数留在 [`script-float80.md`](../docs/measurements/script-float80.md)。
+- **自检：** CMake 变量 `IVP_X87_CERTIFICATES`，`ON`（默认）、`OFF`、`COUNT`、`CHECK`。`CHECK` 把物理里每个走快路径的结果和 80 位模型比，不同就中止；只对 64 位目标有效，不管 VxMath 的求逆。开着 `CHECK` 的新播放器在 SR01、HS01、HS12 上放完，没有中止，输出和参考相同（Windows x64，2026-12-24）。
+
+**结果没有变（2026-12-24，Windows MSVC 14.44 和 Linux GCC 各一遍）[测]：** 37 份参考在五档、带和不带核函数、再加核函数的核对，都和换以前的那一组参考（`2026-12-24`）逐字节相同，`none` 照它自己的规则只比结果；带精简码的五档在 SR01、HS01、HS12 上也相同。核函数回答的次数和换以前一样（Windows 80,280,841，Linux 80,495,529）。六个引擎同时放完 37 份，Windows 上一行从 25–27 秒到 14–16 秒，Linux 上从 30–36 秒到 18–22 秒（门槛的墙上时间，含载入，不是计时）。
+
+新播放器用同一个提交：[`sdk/engine.py`](../sdk/engine.py) 里也写着 `BMMO_COMMIT`，两处一起改。它的 libx87 就是 `third_party/libx87` 那一份，编引擎时先加进来，引擎自己带的就不编了。`src/ck` 给 CI 取的 VxMath 和积木块，也是这个 BallanceMMO 提交里的那两个。
 
 ### 0101 script-profile：脚本阶段的计时
 
@@ -352,12 +367,6 @@ python hosts/tools/notify_census.py RUNS --script Gameplay_Ingame
 - **`--script-image` 和 `--lean` 不能一起开**，播放器报一行就退出：连续块靠 CK2 的图解释器说谁跑过、参数什么时候写过，精简码自己写标志和端口，不说。以后要接起来，由驱动直接告诉它。
 - **`--script-notify-stats` 不能和前面三个一起开：** 它自己占着那个位置，也占着每个行为的看守。
 - `CKScriptImage` 不再自己占位置；别的宿主也要把听到的每句话转给它。
-
-### 0117 float80-copy：MSVC 逐个成员复制软件 x87 的 10 字节数
-
-只对 MSVC 生效（`#if defined(_MSC_VER) && !defined(__clang__)`），GCC 和 Clang 编出来的代码不变。物理的软件 x87 用的 10 字节数，MSVC 复制得很慢：14.38、14.44 编的引擎因此慢 1.34 到 1.56 倍，14.51 编的慢 2% 到 4%。给那个类写上逐个成员的复制就好了，但同样的写法让 GCC 16.2 编的引擎慢约 2%–4%（完整的游戏，两场；只有 HS12 超出散布），所以只对 MSVC 生效。改哪几行、每个编译器量到多少，在 [`docs/measurements/script-float80.md`](../docs/measurements/script-float80.md)。
-
-带着它，37 份参考在 Windows（MSVC）和 Linux（GCC）上五档都逐字节相同（2026-12-23）。**不同版本 MSVC 编的引擎仍然不要互相比快慢**：14.38 带着这个补丁没有计过时。更好的去处是物理源码自己的仓库，那样这个补丁就不用了。
 
 ### 0118 own-answers：积木块对自己做的不算消息
 

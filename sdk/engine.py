@@ -1,7 +1,9 @@
 """The headless engine from its own build recipe, with the patches of this folder: sources, configure step, one target.
 
     python sdk/engine.py --studio <checkout of BallanceTASStudio with its submodules> --out DIR
-                         [--ck2 <clone of CK2 with its submodule, else STUDIO/third_party/CK2>] [--reference] [--target ck_load|BallanceMMOSimTool] [--jobs 6]
+                         [--bmmo <clone of BallanceMMO at BMMO_COMMIT, else STUDIO/third_party/BallanceMMO-x87>]
+                         [--ck2 <clone of CK2 with its submodule, else STUDIO/third_party/CK2>]
+                         [--reference] [--target ck_load|BallanceMMOSimTool] [--jobs 6]
 
 builds the program TARGET, ck_load or the player, in DIR/engine/build: the other CK2 implementation less its script
 classes, compiled against the CK SDK, with reCK2's library in their place (engine.cmake). --reference builds the same
@@ -10,9 +12,10 @@ When only the link fails, DIR/missing.tsv lists the names it misses and who asks
 by name (Load, Save, Copy, PostLoad and the like) are not among them.
 A second run keeps the sources of the first and builds what changed; a patch that changed needs a new DIR.
 
-The recipe is engine/build/build_engine.py of the Studio, which says what its configure step needs; CK2 is not the
-Studio's but the commit src/ck/CMakeLists.txt fetches, taken from the clone. Nothing of the
-engine is copied into this repository. sdk/check/check.py uses the same sources.
+The recipe is engine/build/build_engine.py of the Studio, which says what its configure step needs. Two sources are not
+the Studio's: CK2, the commit src/ck/CMakeLists.txt fetches, and BallanceMMO, BMMO_COMMIT; both come from the clones, and
+submodules that BallanceMMO's clone does not hold from the Studio's. Nothing of the engine is copied into this repository.
+sdk/check/check.py uses the same sources.
 """
 import argparse
 import io
@@ -26,6 +29,8 @@ from pathlib import Path
 
 RECK2 = Path(__file__).resolve().parents[1]
 STUDIO = "6cca9be137e920a722c161673ba04a3c8ce025c8"  # the Studio commit the patches are for
+BMMO_COMMIT = "63b477854e55f136457f40eddd2b2ff2f4b8d70f"  # hosts/tas-studio names it again; src/ck its VxMath and blocks
+BMMO_HAS = "0002-tt-extra-x87.diff"  # the Studio's patch whose change that commit holds
 CK2_COMMIT = re.search(r"/CK2\.git ([0-9a-f]{40})\)", (RECK2 / "src/ck/CMakeLists.txt").read_text(encoding="utf-8"))[1]
 CK2_PLACE = "submodule/Ballanced/Source/CK2"  # in the sources of the engine
 
@@ -43,6 +48,7 @@ def export(studio, out, reference=False):
                          check=True, capture_output=True).stdout
     with tarfile.open(fileobj=io.BytesIO(tar)) as t:
         t.extractall(out / "studio", filter="data")
+    (out / "studio/engine/patches/common" / BMMO_HAS).unlink()
     for patch in patches(reference):
         shutil.copy2(patch, out / "studio/engine/patches/common")
     for file in (RECK2 / "hosts/unwatched").glob("*.*"):  # 0103 and 0109 compile them
@@ -53,20 +59,37 @@ def export(studio, out, reference=False):
                        env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(out)))
 
 
-def recipe(studio, ck2, out, target, options=(), jobs=4):
-    """Runs the recipe with our CK2, more CMake options and for another target than the player. Its exit status."""
+def clones(studio, bmmo=None, ck2=None):
+    """Where BallanceMMO and CK2 are taken from: the folders named, else the Studio's."""
+    bmmo = (bmmo or studio / "third_party/BallanceMMO-x87").resolve()
+    head = subprocess.run(["git", "-C", str(bmmo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    if head != BMMO_COMMIT:
+        sys.exit(f"{bmmo} is no clone of BallanceMMO at {BMMO_COMMIT}")
+    return bmmo, (ck2 or studio / "third_party/CK2").resolve()
+
+
+def recipe(studio, bmmo, ck2, out, target, options=(), jobs=4):
+    """Runs the recipe with our BallanceMMO and CK2, more CMake options and for another target than the player. Its exit
+    status."""
     sys.path.insert(0, str(out / "studio/engine/build"))
     import build_engine
-    build_engine.BMMO, build_engine.SDL = studio / "third_party/BallanceMMO", studio / "third_party/SDL"
+    build_engine.BMMO, build_engine.SDL = bmmo, studio / "third_party/SDL"
     run, export_tree, tree_hash = subprocess.run, build_engine.export_tree, build_engine.tree_hash
+    submodules = studio / "third_party/BallanceMMO"
 
-    def export_with_ck2(repo, commit, dest, prefix, log):
+    def export_ours(repo, commit, dest, prefix, log):
         source = (ck2, CK2_COMMIT) if prefix == CK2_PLACE else (repo, commit)
         export_tree(*source, dest, prefix, log)
+        while missing := next((line for line in log if line.endswith("(left out)")
+                               and (submodules / line.split()[0] / ".git").exists()), None):
+            log.remove(missing)
+            place, pinned = missing.split()[:2]
+            export_ours(submodules / place, pinned, dest, place, log)
 
     # Both the build id and the stamp that says whether the sources can be used again are made of these hashes.
-    build_engine.tree_hash = lambda files, prefix=b"": tree_hash(files, prefix + f"ck2 {CK2_COMMIT}\n".encode())
-    build_engine.export_tree = export_with_ck2
+    ours = f"bmmo {BMMO_COMMIT}\nck2 {CK2_COMMIT}\n".encode()
+    build_engine.tree_hash = lambda files, prefix=b"": tree_hash(files, prefix + ours)
+    build_engine.export_tree = export_ours
 
     def changed(command, *args, **kwargs):
         if command[0] == "cmd":  # Windows: the steps are in a batch file
@@ -102,6 +125,7 @@ def missing_names(log):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--studio", type=Path, required=True)
+    p.add_argument("--bmmo", type=Path)
     p.add_argument("--ck2", type=Path)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--reference", action="store_true")
@@ -109,7 +133,7 @@ def main():
     p.add_argument("--jobs", type=int, default=6)
     a = p.parse_args()
     studio, out = a.studio.resolve(), a.out.resolve()
-    ck2 = a.ck2.resolve() if a.ck2 else studio / "third_party/CK2"
+    bmmo, ck2 = clones(studio, a.bmmo, a.ck2)
     if not (out / "studio").exists():
         export(studio, out, a.reference)
     options = [f"-DCMAKE_PROJECT_BallanceMMO_INCLUDE={(RECK2 / 'sdk/engine.cmake').as_posix()}",
@@ -119,7 +143,7 @@ def main():
     log, table = out / "engine/build.log", out / "missing.tsv"
     for old in (log, table):  # of an earlier run
         old.unlink(missing_ok=True)
-    status = recipe(studio, ck2, out, a.target, options, a.jobs)
+    status = recipe(studio, bmmo, ck2, out, a.target, options, a.jobs)
     missing = missing_names(log) if status and log.exists() else {}
     if missing:
         rows = "".join(f"{name}\t{' '.join(sorted(who))}\n" for name, who in sorted(missing.items()))
