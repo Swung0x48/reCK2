@@ -46,7 +46,7 @@ struct SiteShape {
     std::vector<Operand> in, out, local;
     std::vector<std::uint32_t> ports;  // offsets of the inputs' words
     Place target;
-    std::uint32_t target_class = 0;
+    std::uint32_t target_class = 0;        // of the objects its type names; 0: the block has no target
     std::uint32_t manager = 0;             // number of its address in Frame::ref; of a kind whose row names one
     const OperationRow* operation = nullptr;  // of a kind that runs one (RunsOp)
     bool swapped = false;                  // its inputs change places

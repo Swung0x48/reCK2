@@ -697,7 +697,7 @@ bool may_be_left_after(const Source& script, const Body::Child& child, const Sit
         return std::ranges::any_of(list, [](const SiteShape::Operand& o) { return o.place.where == Where::None; });
     };
     return !site || !child.kernel || row_of(script.behaviors[child.behavior].function)->site.at_rest || asks(site->in) ||
-           asks(site->out) || asks(site->local);
+           asks(site->out) || asks(site->local) || (site->target.where == Where::None && site->target_class != 0);
 }
 
 std::vector<std::uint32_t> key_of(const Compiled& script, const Placement& placement) {

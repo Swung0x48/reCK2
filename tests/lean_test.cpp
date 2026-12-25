@@ -72,20 +72,33 @@ public:
     using Driver = reck2::lean::Driver<reck2::own::OwnHost>;
     using Instance = reck2::lean::Instance<reck2::own::OwnHost>;
 
-    // `leave_every`: it is left at every so many-th return of a call.
-    PrintedScript(Driver& driver, const Instance& script, const native::Module& module, std::uint64_t leave_every, std::uint64_t& places)
+    // `leave_every`: it is left at every so many-th return of a call; `by_fault`: by a fault, if the block is done anyway,
+    // so that the fault changes nothing.
+    PrintedScript(Driver& driver, const Instance& script, const native::Module& module, std::uint64_t leave_every, bool by_fault,
+                  std::uint64_t& places)
         : NativeCode(script.records.behaviors[0]->memory), driver_(driver), script_(script), module_(module),
-          leave_every_(leave_every), places_(places) {}
+          leave_every_(leave_every), by_fault_(by_fault), places_(places) {}
 
-    bool run(std::int32_t limit) override { return module_.run({memory.get(), nullptr, nullptr, nullptr, this, limit}); }
+    bool run(std::int32_t limit) override {
+        try {
+            return module_.run({memory.get(), nullptr, nullptr, nullptr, this, limit});
+        } catch (Fault) {
+            return driver_.native_faulted(0);
+        }
+    }
 
 private:
+    struct Fault {};
+
     std::uint64_t kernel(std::uint32_t, bool&) override { return 0; }  // no block here has one
     bool call(std::uint32_t behavior) override {
         driver_.native_call(behavior);
         const bool again = script_.records.behaviors[behavior]->bits.active.on();
-        if (leave_every_ != 0 && ++places_ % leave_every_ == 0)
+        if (leave_every_ != 0 && ++places_ % leave_every_ == 0) {
+            if (by_fault_ && !again)
+                throw Fault{};
             driver_.leave_native();
+        }
         return again;
     }
     bool left(std::uint32_t graph, std::uint32_t child, std::uint64_t opened, bool again) override {
@@ -97,6 +110,7 @@ private:
     const Instance& script_;
     const native::Module& module_;
     const std::uint64_t leave_every_;
+    const bool by_fault_;
     std::uint64_t& places_;
 };
 
@@ -109,6 +123,7 @@ public:
     bool by_kernels = false;
     std::shared_ptr<const native::Module> module;
     std::uint64_t leave_every = 0;
+    bool by_fault = false;
     std::uint64_t places = 0;
     reck2::lean::Ran ran;
 
@@ -116,7 +131,7 @@ public:
         driver().prepare([this](PrintedScript::Instance& script) {
             if (!module || !std::ranges::equal(module->key, key_of(*script.compiled, reck2::lean::InLayout(*script.compiled))))
                 return;
-            script.native = std::make_unique<PrintedScript>(driver(), script, *module, leave_every, places);
+            script.native = std::make_unique<PrintedScript>(driver(), script, *module, leave_every, by_fault, places);
             script.ran = &ran;
         });
     }
@@ -1947,12 +1962,13 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, printed.lean->printed() == Frames && printed.lean->ran.left == 0);
               });
 
-    suite.run("printed code left at every place, or at every n-th, does what the interpreter does, and the next Execute is printed again",
+    suite.run("printed code left at every place, or at every n-th, by a notice or a fault, does what the interpreter does, and the next Execute is printed again",
               [&shelf](reck2::test::Suite& t) {
                   const reck2::lean::LoadedModule loaded = shelf.load();
                   RECK2_CHECK(t, loaded.module);
                   if (!loaded.module)
                       return;
+                  for (const bool by_fault : {false, true})
                   for (const std::uint64_t every : {1u, 2u, 3u, 5u}) {
                       World reference;
                       World printed;
@@ -1961,6 +1977,7 @@ int main(int argc, char** argv) {
                       printed.lean.emplace(printed.m, printed.interp, printed.cache);
                       printed.lean->module = loaded.module;
                       printed.lean->leave_every = every;
+                      printed.lean->by_fault = by_fault;
                       for (World* w : {&reference, &printed})
                           w->start();
                       constexpr int Frames = 30;
