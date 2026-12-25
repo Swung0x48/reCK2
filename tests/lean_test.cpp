@@ -45,6 +45,10 @@
 #include "reck2/vm/graph_driver.hpp"
 #include "test.hpp"
 
+#if defined(_MSC_VER)
+#include <excpt.h>
+#endif
+
 namespace fs = std::filesystem;
 using namespace reck2::program;
 using namespace reck2::interp;
@@ -66,7 +70,37 @@ int pass(BlockContext& c) {
     return block_result::Ok;
 }
 
-// Runs printed code that has no sites, as the runner of the game does (src/blocks/printed.cpp).
+// A fault in a block as the runner of the game meets it (src/blocks/printed.cpp): with MSVC an access violation under a
+// guard around the whole run, elsewhere, where nothing catches one, an exception in its place.
+#if defined(_MSC_VER)
+void fault() {
+    *static_cast<volatile int*>(nullptr) = 0;
+}
+// False: a fault ended it.
+bool guarded(native::Function function, const native::Frame& frame, bool& active) {
+    __try {
+        active = function(frame);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+#else
+struct Fault {};
+void fault() {
+    throw Fault{};
+}
+bool guarded(native::Function function, const native::Frame& frame, bool& active) {
+    try {
+        active = function(frame);
+        return true;
+    } catch (Fault) {
+        return false;
+    }
+}
+#endif
+
+// Runs printed code that has no sites, as the runner of the game does.
 class PrintedScript final : public reck2::lean::NativeCode, native::Host {
 public:
     using Driver = reck2::lean::Driver<reck2::own::OwnHost>;
@@ -80,23 +114,19 @@ public:
           leave_every_(leave_every), by_fault_(by_fault), places_(places) {}
 
     bool run(std::int32_t limit) override {
-        try {
-            return module_.run({memory.get(), nullptr, nullptr, nullptr, this, limit});
-        } catch (Fault) {
-            return driver_.native_faulted(0);
-        }
+        const native::Frame frame{memory.get(), nullptr, nullptr, nullptr, this, limit};
+        bool active = false;
+        return guarded(module_.run, frame, active) ? active : driver_.native_faulted(0);
     }
 
 private:
-    struct Fault {};
-
     std::uint64_t kernel(std::uint32_t, bool&) override { return 0; }  // no block here has one
     bool call(std::uint32_t behavior) override {
         driver_.native_call(behavior);
         const bool again = script_.records.behaviors[behavior]->bits.active.on();
         if (leave_every_ != 0 && ++places_ % leave_every_ == 0) {
             if (by_fault_ && !again)
-                throw Fault{};
+                fault();
             driver_.leave_native();
         }
         return again;
@@ -1962,33 +1992,37 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, printed.lean->printed() == Frames && printed.lean->ran.left == 0);
               });
 
-    suite.run("printed code left at every place, or at every n-th, by a notice or a fault, does what the interpreter does, and the next Execute is printed again",
-              [&shelf](reck2::test::Suite& t) {
-                  const reck2::lean::LoadedModule loaded = shelf.load();
-                  RECK2_CHECK(t, loaded.module);
-                  if (!loaded.module)
-                      return;
-                  for (const bool by_fault : {false, true})
-                  for (const std::uint64_t every : {1u, 2u, 3u, 5u}) {
-                      World reference;
-                      World printed;
-                      for (World* w : {&reference, &printed})
-                          script_to_print(*w);
-                      printed.lean.emplace(printed.m, printed.interp, printed.cache);
-                      printed.lean->module = loaded.module;
-                      printed.lean->leave_every = every;
-                      printed.lean->by_fault = by_fault;
-                      for (World* w : {&reference, &printed})
-                          w->start();
-                      constexpr int Frames = 30;
-                      for (int f = 0; f < Frames; ++f) {
-                          RECK2_CHECK(t, reference.frame(f) == printed.frame(f));
-                          RECK2_CHECK(t, same_results(reference, printed) && printed.log == reference.log);
-                      }
-                      RECK2_CHECK(t, printed.lean->printed() == Frames && printed.lean->ran.left > Frames / (every + 1));
-                      RECK2_CHECK(t, every != 1 || printed.lean->ran.left == Frames);
-                  }
-              });
+    const auto left_on_the_way = [&shelf](bool by_fault) {
+        return [&shelf, by_fault](reck2::test::Suite& t) {
+            const reck2::lean::LoadedModule loaded = shelf.load();
+            RECK2_CHECK(t, loaded.module);
+            if (!loaded.module)
+                return;
+            for (const std::uint64_t every : {1u, 2u, 3u, 5u}) {
+                World reference;
+                World printed;
+                for (World* w : {&reference, &printed})
+                    script_to_print(*w);
+                printed.lean.emplace(printed.m, printed.interp, printed.cache);
+                printed.lean->module = loaded.module;
+                printed.lean->leave_every = every;
+                printed.lean->by_fault = by_fault;
+                for (World* w : {&reference, &printed})
+                    w->start();
+                constexpr int Frames = 30;
+                for (int f = 0; f < Frames; ++f) {
+                    RECK2_CHECK(t, reference.frame(f) == printed.frame(f));
+                    RECK2_CHECK(t, same_results(reference, printed) && printed.log == reference.log);
+                }
+                RECK2_CHECK(t, printed.lean->printed() == Frames && printed.lean->ran.left > Frames / (every + 1));
+                RECK2_CHECK(t, every != 1 || printed.lean->ran.left == Frames);
+            }
+        };
+    };
+    suite.run("printed code left by a notice at every place, or at every n-th, does what the interpreter does, and the next "
+              "Execute is printed again",
+              left_on_the_way(false));
+    suite.run("printed code left by a fault, the same", left_on_the_way(true));
 
     suite.run("printed code at the loop limit: the child that was next does not run and is left on the stack, and interpreted "
               "code goes on from there",
