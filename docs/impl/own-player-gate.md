@@ -178,11 +178,12 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --out
 | `runs` | 输出、每个行为的次数、谁在跑（`activity_diff.py`） | SR01、HS01、HS12 和三份菜单输入（重开、退出、掉落），各在 `off`、`skip`、`none`（下面“旧档名”） |
 | `graphs` | 小图和原版的行为相同，八种走法：单独、`--pair`、`--check`、`--check --leave`，各带和不带核函数；再由模块执行三种：单独、`--pair`、`--check --leave`（[`ck-graphs.md`](../spec/ck-graphs.md) §3） | Windows 全部 80 张；Linux 79 张，块会崩溃的那一张除外，那里没有接住它的保护 |
 | `snap` | 从快照接着跑和没退过一样（上面“快照”） | SR01、HS01、HS12，带和不带核函数；再加 `fall`、`pause`；一共退 64 次 |
-| `objects` | 每个对象的编号，和公开的 API 答它什么：两个播放器的 `--dump-objects` 逐字节相同（[`load-dump.md`](../spec/load-dump.md) §8） | SR01、HS01、HS12，`off`：转储也写每个块装着谁的函数，所以比什么都不换的那一种；关卡读完时和跑完时各一份，由 `runs` 的那几次顺带写 |
+| `objects` | 每个对象的编号，和公开的 API 答它什么：两个播放器的 `--dump-objects` 每一项都相同（[`load-dump.md`](../spec/load-dump.md) §8；下面“旧档名”说的两处另有对照） | SR01、HS01、HS12，各在 `off`、`skip`、`none`；关卡读完时和跑完时各一份，由 `runs` 的那几次顺带写 |
 
 **旧档名（2026-12-25）。** 行名和 `--unwatched` 的五个词没有改，但播放器只认需要的集合：`off` 是四样都要，`age`、`draws`、`skip` 都是 camera+random，`none` 是一样都不要。所以带这三个名字的行现在放的是同一件事。数次数、印库的几行每个集合只做一次。
 
-- `skip` 和对照播放器的 `skip` 比：两边不执行的脚本相同。只差一样，每个风扇脚本里的图 PlaySound（哪个风扇在响）：新播放器不要声音就不问，对照的 `skip` 还问。这张图和它里面的行为，次数和对照的 `none` 比；风扇的脚本什么时候停也和 `none` 比（门槛工具的 `counts_of_fans`）。HS12 上是 143 个行为。
+- `skip` 和对照播放器的 `skip` 比：两边不执行的脚本相同。只差一样，每个风扇脚本里的图 PlaySound（哪个风扇在响）：新播放器不要声音就不问，对照的 `skip` 还问。这张图和它里面的行为，次数和对照的 `none` 比；风扇的脚本什么时候停、转储里这些对象的样子，也和 `none` 比（门槛工具的 `expected_counts`、`expected_dump`）。HS12 上是 143 个行为。
+- 脚本 P_Extra_Life Anim Script 两边都不执行，对照的播放器却把里面两个块的函数换掉了；转储里这个脚本的块装着谁的函数，除了 `off` 都不比。
 - 别的组合没有进门槛。手工跑过（2026-12-25，开发机，SR01、HS01、HS12）：`camera` 和参考逐字节相同，`simulation` 只有镜头的两个字段不同；两种的对象编号都和什么都不省时相同。
 
 ### 由印出的代码执行的几行
