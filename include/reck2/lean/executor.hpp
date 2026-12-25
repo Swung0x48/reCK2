@@ -279,10 +279,17 @@ struct ChildAt {
     std::uint32_t child = None;
 };
 #else
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4324)  // padded on purpose
+#endif
 struct ChildAt {
     alignas(8) std::uint32_t graph = None;
     alignas(8) std::uint32_t child = None;
 };
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 #endif
 // The child of an instance of which `what` is `is`.
 inline ChildAt child_with(const std::vector<Body>& bodies, std::uint32_t Body::Child::* what, std::uint32_t is) {
