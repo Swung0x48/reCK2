@@ -6,7 +6,7 @@
 
 | 目录 | 是什么 | 打在哪 |
 |---|---|---|
-| `ck2/` | 对 CK2（和少数积木块）的补丁，路径从 BallanceMMO 的根目录算起 | BallanceMMO `63b4778`（Ballanced `52f56ec`、CKBuildingBlocks `b7c20ab`，`tas-studio/0015`），CK2 换成 `3a58ad4`（`tas-studio/0014`），连同 BallanceTASStudio 自己的补丁；其中 `0006`、`0009` 由这里的同名文件替掉，它的 `0002` 不打 |
+| `ck2/` | 对 CK2（和少数积木块）的补丁，路径从 BallanceMMO 的根目录算起 | BallanceMMO `24281ab`（Ballanced `652e411`、CKBuildingBlocks `925765e`，`tas-studio/0015`），CK2 换成 `3a58ad4`（`tas-studio/0014`），连同 BallanceTASStudio 自己的补丁；其中 `0006`、`0009` 由这里的同名文件替掉，它的 `0002` 不打 |
 | `tas-studio/` | 对无头 TAS 播放器的补丁（`engine/host`） | BallanceTASStudio `6cca9be`（v1.12.2） |
 | `image/` | 脚本状态的连续块里认识 CK 的那一半（源文件，和引擎一起编译） | 连同 `src/image/`、`include/reck2/image/` 的两个文件拷进 `engine/host/` |
 | `lean/` | 精简码在 CK 对象上的那一半：读活的图、CK 对象的后端、听通知的驱动 | 不拷也不打：引擎按固定的提交编译整个仓库里的这一份（0108） |
@@ -98,7 +98,7 @@ CK2 要 CMake 3.25 或更新，GCC 下它给用到它的每个目标加 `-fno-de
 
 ### 0006、0106、`tas-studio/0015`：换到新的物理
 
-BallanceMMO 也用本仓库自己选的提交，`x87-soft` 分支的 `63b4778`；BallanceTASStudio 固定的版本没有动。那里的物理和 VxMath 用双精度算 x87 的结果，每次附一份证明，证明不了才退回 80 位的软件模型；模型是 libx87（`Swung0x48/libx87` 的 `bmmo` 分支，和 [`third_party/libx87`](../third_party/libx87/UPSTREAM) 同一个提交），整个引擎只编一份。TT Extra 按 2002 年的 x87 代码算也进了那里，四处遇到 NaN 时照原版走：两处测距、拉回半径 2，还有飞开的计时（计时是 NaN 就结束飞开）。
+BallanceMMO 也用本仓库自己选的提交，`x87-soft` 分支的 `24281ab`（物理是 `bmmo-x87-soft` 的 `b4e7826`）；BallanceTASStudio 固定的版本没有动。那里的物理和 VxMath 用双精度算 x87 的结果，每次附一份证明，证明不了才退回 80 位的软件模型；模型是 libx87（`Swung0x48/libx87` 的 `bmmo` 分支，和 [`third_party/libx87`](../third_party/libx87/UPSTREAM) 同一个提交），整个引擎只编一份。x64 上物理在程序启动时查一次处理器：有 AVX2 和 FMA 就用它们算乘积的余数、一次算几个分量，没有就走普通的双精度代码，两条路给出同样的结果；没有开关可以强制走哪一条。TT Extra 按 2002 年的 x87 代码算也进了那里，四处遇到 NaN 时照原版走：两处测距、拉回半径 2，还有飞开的计时（计时是 NaN 就结束飞开）。
 
 - **`tas-studio/0015`**：`build_engine.py` 导出 BallanceMMO 时，用 `third_party/BallanceMMO-x87` 里的 `BMMO_COMMIT` 代替子模块的提交，写进构建编号和源码的戳；那份克隆没有取的子模块，从 `third_party/BallanceMMO` 拿。Studio 自己的 `0002` 就是搬进去的 TT Extra，不再打。`--plain` 不变。
 - **`ck2/0006`**：Studio 自己的 `0006`，取它 `56ebf5d` 的一份，文件名相同，拷过去就替掉旧的；只有 TT Extra 的一行判断和上下文不同。
@@ -107,7 +107,7 @@ BallanceMMO 也用本仓库自己选的提交，`x87-soft` 分支的 `63b4778`�
 
 **结果没有变（2026-12-24，Windows MSVC 14.44 和 Linux GCC 各一遍）[测]：** 37 份参考在五档、带和不带核函数、再加核函数的核对，都和换以前的那一组参考（`2026-12-24`）逐字节相同，`none` 照它自己的规则只比结果；带精简码的五档在 SR01、HS01、HS12 上也相同。核函数回答的次数和换以前一样（Windows 80,280,841，Linux 80,495,529）。六个引擎同时放完 37 份，Windows 上一行从 25–27 秒到 14–16 秒，Linux 上从 30–36 秒到 18–22 秒（门槛的墙上时间，含载入，不是计时）。
 
-新播放器用同一个提交：[`sdk/engine.py`](../sdk/engine.py) 里也写着 `BMMO_COMMIT`，两处一起改。它的 libx87 就是 `third_party/libx87` 那一份，编引擎时先加进来，引擎自己带的就不编了。`src/ck` 给 CI 取的 VxMath 和积木块，也是这个 BallanceMMO 提交里的那两个。
+新播放器用同一个提交：[`sdk/engine.py`](../sdk/engine.py) 里也写着 `BMMO_COMMIT`。换提交时要一起改的几处（这两处、`src/ck/CMakeLists.txt` 里的 VxMath 和积木块、`third_party/libx87`），它编引擎前核对一遍，哪一处不是那棵树钉住的提交就说出来并停下。那份克隆里可以同时有几个提交，编的总是 `BMMO_COMMIT`，不看它检出的是哪一个。它的 libx87 就是 `third_party/libx87` 那一份，编引擎时先加进来，引擎自己带的就不编了。`src/ck` 给 CI 取的 VxMath 和积木块，也是这个 BallanceMMO 提交里的那两个。
 
 ### 0101 script-profile：脚本阶段的计时
 

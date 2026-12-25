@@ -87,7 +87,7 @@
 
 - **行写错了也报：** Binary Switch 的行写成只开第一个输出，Delayer 写成从不要求再跑，`leave_open` 漏掉第 0 个输出，各报了出来；开关别的块的端口时不经 CK、调用完了不清 `opened`、中途摘链接时不把开了的输出写回端口，也各报了出来（第一样从前报不出来：那几项以为在动别的块，动的其实是自己）；重放那一侧把 Test 写成只开第一个输出，也报了。这道检查还查出一行真的写错了：Sound Load 的 `wait`。
 
-- **源码的版本：** （2026-12-23 比的，后来两边都换到了 `b7c20ab`）引擎构建用的 BuildingBlocks 比本仓库当时固定的 `a9eb5d1` 新。编了的 150 个文件逐个比过（不计换行符），9 个不同，都是大块或载入时才用的块：Calculator、TT Extra、TT Simple Shadow、TT Sky、TT List ScreenModes、TT Set Dynamic Position、Physicalize、PhysicsCollDetection、Set Physics Spring。**有核函数的 28 种，两边相同**，连同它们用到的共用源文件和头文件；只有 TT_Timer 的 `TimeManager.h` 多一行友元声明。 证明都是对着引擎构建的那一份。
+- **源码的版本：** （2026-12-23 比的，后来两边换成了同一个提交）引擎构建用的 BuildingBlocks 比本仓库当时固定的 `a9eb5d1` 新。编了的 150 个文件逐个比过（不计换行符），9 个不同，都是大块或载入时才用的块：Calculator、TT Extra、TT Simple Shadow、TT Sky、TT List ScreenModes、TT Set Dynamic Position、Physicalize、PhysicsCollDetection、Set Physics Spring。**有核函数的 28 种，两边相同**，连同它们用到的共用源文件和头文件；只有 TT_Timer 的 `TimeManager.h` 多一行友元声明。 证明都是对着引擎构建的那一份。
 - **播放器带着 0113：** `ck2/0101`–`0107`、`0113` 和 `tas-studio/0001`–`0005` 一起打在干净的检出上，37 份参考在关、`age`、`none` 三种开法下都和没打补丁的引擎逐字节相同（2026-12-23）。那里没有谁挂地址表，所以这只说明补丁自己不改变什么。
 - 第 3 节“经 `Execute`”的数是把核函数装进块里，由 CK2 的 `Execute` 调的；指令自己的时间在那一节末尾。
 - **没有和原版 DLL 比过。** 现有的工具只能跑 `VxMath.dll`，跑原版积木块 DLL 的只有一份设计。所以这里说的“相同”都是和重建的源码比。
