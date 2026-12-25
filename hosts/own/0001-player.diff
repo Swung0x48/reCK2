@@ -3,7 +3,7 @@ every behavior's runs, the activity log, the dump of the objects and the store o
 became of the reference player's patches (hosts/tas-studio), hunk by hunk: docs/impl/own-player-gate.md.
 
 diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
-index 92af022..562d448 100644
+index 92af022..6830720 100644
 --- a/engine/host/studio_host.cpp
 +++ b/engine/host/studio_host.cpp
 @@ -20,15 +20,24 @@
@@ -305,7 +305,7 @@ index 92af022..562d448 100644
  // OUT/ss_states.json: the states the run took, their size by part and the capture times.
  bool write_states_report(const std::filesystem::path &out, Host &host, const std::vector<double> &capture_ms,
                           double run_seconds) {
-@@ -2289,6 +2399,151 @@ int rand_selftest() {
+@@ -2289,6 +2399,160 @@ int rand_selftest() {
  #endif
  }
  
@@ -454,10 +454,19 @@ index 92af022..562d448 100644
 +            n(calls.kernels), check.differences ? ", first at " : "", check.first.c_str());
 +}
 +
++// Ends the process without taking the engine down, when every output is written. What the engine keeps outside the
++// process, and would remove itself, is its folder for temporary files.
++[[noreturn]] void leave(CKContext *ctx, int status) {
++    std::error_code ec;   // a folder that stays is no failure of the run
++    std::filesystem::remove_all(ctx->GetPathManager()->GetVirtoolsTemporaryFolder().CStr(), ec);
++    std::fflush(nullptr);
++    std::_Exit(status);
++}
++
  int run_batch(const studio_host_args &a) {
      std::vector<bts_input_frame> frames;
      if (FILE *f = std::fopen(a.tas.c_str(), "rb")) {
-@@ -2300,7 +2555,7 @@ int run_batch(const studio_host_args &a) {
+@@ -2300,7 +2564,7 @@ int run_batch(const studio_host_args &a) {
          log("--batch needs --tas RAW (frames), --level N and --out DIR");
          return 2;
      }
@@ -466,7 +475,7 @@ index 92af022..562d448 100644
      edit_plan edit;
      if (!a.ss_edit.empty()) {
          std::string why;
-@@ -2324,28 +2579,41 @@ int run_batch(const studio_host_args &a) {
+@@ -2324,28 +2588,41 @@ int run_batch(const studio_host_args &a) {
      }
      std::vector<double> capture_ms;   // per state taken by the straight run
      [[maybe_unused]] int64_t counted_frame = -1;
@@ -512,7 +521,7 @@ index 92af022..562d448 100644
              // one entry per kept capture (a budget may since have dropped the state)
              if (host.states() && host.states()->last_capture().frame == rec.frame && counted_frame != rec.frame) {
                  capture_ms.push_back(host.states()->last_capture().ms);
-@@ -2359,10 +2627,27 @@ int run_batch(const studio_host_args &a) {
+@@ -2359,10 +2636,27 @@ int run_batch(const studio_host_args &a) {
              }
              return true;
          });
@@ -542,7 +551,7 @@ index 92af022..562d448 100644
          std::filesystem::create_directories(dir);
          trace_file_header th{{'B', 'T', 'S', 'T', 'R', 'A', 'C', 'E'}, 1, BTS_TRACE_RECORD_VERSION,
                               sizeof(bts_trace_record), 0, records.size()};
-@@ -2382,27 +2667,29 @@ int run_batch(const studio_host_args &a) {
+@@ -2382,27 +2676,29 @@ int run_batch(const studio_host_args &a) {
          std::snprintf(json, sizeof(json),
                        "{\n \"run_id\": %u,\n \"end_reason\": %d,\n \"frames_played\": %lld,\n \"finish_frame\": %lld,\n"
                        " \"sr_ms\": %.17g,\n \"trace_hash\": \"%016llx\",\n \"error\": \"%s\",\n \"sr_at_finish\": %.17g,\n"
@@ -577,7 +586,7 @@ index 92af022..562d448 100644
      if (!a.ss_cold_import.empty() && r.end_reason != BTS_END_ERROR) {
          // The cold flow: this process has played to its first state only. It takes the state of frame F another
          // process wrote, restores it and plays the record from there to its end.
-@@ -2447,27 +2734,27 @@ int run_batch(const studio_host_args &a) {
+@@ -2447,27 +2743,27 @@ int run_batch(const studio_host_args &a) {
          if (outcome != "restored") ok = false;
      }
  #endif
@@ -612,15 +621,28 @@ index 92af022..562d448 100644
          if (a.ss_dump >= 0) {
              const std::string dump = host.states()->dump(a.ss_dump);
              if (dump.empty()) {
-@@ -2508,6 +2795,7 @@ int run_batch(const studio_host_args &a) {
-         std::_Exit(ok && end.end_reason != BTS_END_ERROR ? 0 : 1);
+@@ -2503,12 +2799,15 @@ int run_batch(const studio_host_args &a) {
+             ok &= write_file(out / "ss_census.txt", c.data(), c.size());
+         }
      }
+-    if (host.states() && host.states()->lost()) {   // its world is undefined: no teardown of half-made objects
+-        std::fflush(nullptr);
+-        std::_Exit(ok && end.end_reason != BTS_END_ERROR ? 0 : 1);
+-    }
++    const bool lost = host.states() && host.states()->lost();   // its world is undefined: no teardown of half-made objects
++#else
++    const bool lost = false;
  #endif
-+    if (a.dump_objects) ok &= dumped && ck_load::dump_file(*host.context(), out / "objects-end.txt", true);
-     return ok && end.end_reason != BTS_END_ERROR ? 0 : 1;
+-    return ok && end.end_reason != BTS_END_ERROR ? 0 : 1;
++    if (a.dump_objects && !lost) ok &= dumped && ck_load::dump_file(*host.context(), out / "objects-end.txt", true);
++    const int status = ok && end.end_reason != BTS_END_ERROR ? 0 : 1;
++    activity.reset();   // the one output still open
++    if (!a.teardown || lost) leave(host.context(), status);
++    return status;
  }
  
-@@ -2661,7 +2949,7 @@ int run_ipc(const studio_host_args &a) {
+ // ------------------------------------------------------------------------------------------------- IPC
+@@ -2661,7 +2960,7 @@ int run_ipc(const studio_host_args &a) {
      uint32_t type = 0;
      // The SAVED message of the state just taken and written to the store.
      auto send_saved = [&]() {
@@ -629,7 +651,7 @@ index 92af022..562d448 100644
          bts_ss::engine_states &st = *host->states();
          if (st.last_saved().frame < 0) return;   // no file was written
          bts_msg_saved m{};
-@@ -2783,7 +3071,7 @@ int run_ipc(const studio_host_args &a) {
+@@ -2783,7 +3082,7 @@ int run_ipc(const studio_host_args &a) {
                  send_restored(BTS_RESTORE_REFUSED, us(), -1, 0, "this engine keeps no snapshots");
                  continue;
              }
@@ -638,7 +660,7 @@ index 92af022..562d448 100644
              bts_ss::engine_states *st = host ? host->states() : nullptr;
              if (!st) {
                  ss.refused = true;
-@@ -2977,6 +3265,22 @@ std::vector<char *> studio_host_take_options(int argc, char **argv, studio_host_
+@@ -2977,6 +3276,23 @@ std::vector<char *> studio_host_take_options(int argc, char **argv, studio_host_
          else if (arg == "--ss-edit-stale" && has_value) host.ss_edit_stale = argv[++i];
          else if (arg == "--ss-keep-stale") host.ss_keep_stale = true;
          else if (arg == "--rand-selftest") host.rand_selftest = true;
@@ -653,6 +675,7 @@ index 92af022..562d448 100644
 +            host.print_modules = std::filesystem::absolute(studio_ipc::utf8_path(studio_ipc::native_to_utf8(argv[++i])));
 +        else if (arg == "--leave-every" && has_value) host.leave_every = std::strtoul(argv[++i], nullptr, 10);
 +        else if (arg == "--edit-every" && has_value) host.edit_every = std::strtoul(argv[++i], nullptr, 10);
++        else if (arg == "--teardown") host.teardown = true;
 +        else if (arg == "--activity-log") host.activity_log = true;
 +        else if (arg == "--dump-objects") host.dump_objects = true;
 +        else if (arg == "--hull-store" && has_value)   // absolute before the load: the engine changes into <root>/Bin
@@ -661,7 +684,7 @@ index 92af022..562d448 100644
          else if (arg == "--map" && has_value) host.map = studio_ipc::native_to_utf8(argv[++i]);
          else rest.push_back(argv[i]);
      }
-@@ -3002,7 +3306,8 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3002,7 +3318,8 @@ int studio_host_main(const studio_host_args &args) {
                            host.ss_witness || !host.ss_omit.empty() || host.ss_corrupt || host.ss_budget_mb != 0 ||
                            host.ss_dump >= 0 || !host.ss_test.empty() || !host.ss_edit.empty() || host.ss_edit_from >= 0 ||
                            !host.ss_edit_stale.empty() || host.ss_keep_stale || host.ss_pictures ||
@@ -671,7 +694,7 @@ index 92af022..562d448 100644
      const bool edit_args = host.ss_edit_from >= 0 || !host.ss_edit_stale.empty() || host.ss_keep_stale;
      // IPC mode takes --ss-test alone (its states come from the core's configuration)
      const bool ss_batch_only = ss_asked && !(host.ss_test.size() && host.snapshot_ms == 0 && !host.ss_gate &&
-@@ -3011,7 +3316,7 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3011,7 +3328,7 @@ int studio_host_main(const studio_host_args &args) {
                                               host.ss_dump < 0 && host.ss_edit.empty() && !edit_args &&
                                               !host.ss_pictures && host.ss_keep_render.empty());
      std::string bad_part, bad_test, bad_render;
@@ -680,7 +703,7 @@ index 92af022..562d448 100644
      for (const std::string &item : split_list(host.ss_omit))
          if (!bts_ss::ck_part_omittable(bts_ss::ck_part_of(item))) bad_part = item;
      bts_ss::test_spec_ok(host.ss_test, bad_test);
-@@ -3033,6 +3338,19 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3033,6 +3350,20 @@ int studio_host_main(const studio_host_args &args) {
      else if (!host.ss_edit.empty() && (host.ss_gate || !host.trace_text.empty()))
          log("--ss-edit runs alone: not with --ss-gate or --trace-text");
      else if (ss_asked && use_2002(host)) log("--snapshots: the 2002 physics keeps no snapshots");
@@ -693,6 +716,7 @@ index 92af022..562d448 100644
 +        log("--unwatched is age, draws, none or skip");
 +    else if (!host.unwatched.empty() && !host.batch) log("--unwatched is a batch option");
 +    else if (host.unwatched == "none" && host.orig_random) log("--unwatched none: not with --tas-orig-random");
++    else if (host.teardown && !host.batch) log("--teardown is a batch option");
 +    else if (host.activity_log && !host.batch) log("--activity-log is a batch option");
 +    else if (host.dump_objects && !host.batch) log("--dump-objects is a batch option");
 +    else if (host.kernels_check && (!host.batch || !use_kernels(host))) log("--kernels-check is a batch option, with the kernels on");
@@ -701,10 +725,10 @@ index 92af022..562d448 100644
      else if (!host.physics.empty() && host.physics != "source" && (host.physics != "2002" || !kHas2002))
          log("--physics %s: this build has %s", host.physics.c_str(), kHas2002 ? "2002 and source" : "source only");
 diff --git a/engine/host/studio_host.h b/engine/host/studio_host.h
-index 432f7f1..85be4b9 100644
+index 432f7f1..b67d1e7 100644
 --- a/engine/host/studio_host.h
 +++ b/engine/host/studio_host.h
-@@ -62,6 +62,41 @@
+@@ -62,6 +62,43 @@
  //                         hardware buffer; textures: a texture's copy in video memory), so the picture comparison must
  //                         find it
  //   --rand-selftest       compare the game's rand generator with the C library's over 10^6 draws, and exit
@@ -718,6 +742,8 @@ index 432f7f1..85be4b9 100644
 +//                         none: for playing a TAS back. The ball at every tick, the events and the finish are the
 +//                         same, all that only draws or sounds is left out and the camera does not follow; not with
 +//                         --tas-orig-random, whose scripts share the particles' random numbers
++//   --teardown            batch only, test: take the engine down before the process ends, as a program does that goes on
++//                         without it. A run ends without that when its outputs are written
 +//   --activity-log        batch only: write OUT/activity.txt, which objects' scripts run, in what order, tick by tick
 +//   --dump-objects        batch only: write OUT/objects-load.txt, after the frame that completed the level, and
 +//                         OUT/objects-end.txt, after the last: every object under its number, and what the CK API
@@ -746,7 +772,7 @@ index 432f7f1..85be4b9 100644
  // Every other argument is SimTool's (--boot-ticks, --tas-offset, --tas-reset-frame, ...), parsed by SimTool's own
  // parse() in sim_tool.cpp (engine/patches/common/0001-studio-host-entry.diff), so the defaults are --tas's.
  
-@@ -120,6 +155,18 @@ struct studio_host_args {
+@@ -120,6 +157,19 @@ struct studio_host_args {
      std::string ss_edit_stale;  // --ss-edit-stale A,P,Q[,T]
      bool ss_keep_stale = false; // --ss-keep-stale
      bool rand_selftest = false; // --rand-selftest
@@ -758,6 +784,7 @@ index 432f7f1..85be4b9 100644
 +    std::filesystem::path print_modules;   // --print-modules DIR, absolute
 +    unsigned leave_every = 0;   // --leave-every N
 +    unsigned edit_every = 0;    // --edit-every K
++    bool teardown = false;      // --teardown
 +    bool activity_log = false;  // --activity-log
 +    bool dump_objects = false;  // --dump-objects
 +    int kernels = -1;           // --kernels: 1, --no-kernels: 0; -1: the build's default
