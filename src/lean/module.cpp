@@ -1,6 +1,7 @@
 #include "reck2/lean/module.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <format>
 #include <fstream>
 #include <functional>
@@ -75,19 +76,9 @@ std::string difference(std::string_view found, std::string_view wanted) {
     return std::format("its \"{}\" differs at byte {} of the manifest: \"{}\", here \"{}\"", name, at, part(found), part(wanted));
 }
 
-// The binary beside a manifest that is the wanted one.
-LoadedModule take(const fs::path& file, const ModuleNeed& need, const void* engine) {
-    std::shared_ptr<void> binary = open(file);
-    if (!binary)
-        return {nullptr, "the system does not load it"};
-    native::Entry* const enter = entry(binary.get());
-    if (!enter)
-        return {nullptr, "it has no entry"};
-    const native::Module* const module = enter(engine);
-    if (!std::ranges::equal(module->key, need.key))
-        return {nullptr, "the binary is of another key than its manifest"};
-    module->prepare();
-    return {{std::move(binary), module}, {}};
+// From the line of the key on.
+std::string_view key_line(std::string_view text) {
+    return text.substr(std::min(text.rfind("\nkey"), text.size()));
 }
 
 }  // namespace
@@ -105,6 +96,28 @@ std::string manifest(const ModuleNeed& need) {
     return text + "\n";
 }
 
+std::optional<ModuleNeed> read_manifest(const std::string& text) {
+    ModuleNeed need;
+    std::istringstream lines(text);
+    std::string line;
+    std::getline(lines, line);  // the format
+    for (std::string* const value : {&need.engine, &need.options, &need.host, &need.script}) {
+        std::getline(lines, line);
+        *value = line.substr(std::min(line.find(' '), line.size() - 1) + 1);
+    }
+    std::getline(lines, line);
+    const char* const end = line.data() + line.size();
+    for (std::size_t at = line.find(' '); at != std::string::npos; at = line.find(' ', at + 1))
+        std::from_chars(line.data() + at + 1, end, need.key.emplace_back());
+    return manifest(need) == text ? std::optional(std::move(need)) : std::nullopt;
+}
+
+std::string read_text(const fs::path& file) {
+    std::ostringstream text;
+    text << std::ifstream(file, std::ios::binary).rdbuf();
+    return text.str();
+}
+
 ModuleFiles module_files(const fs::path& root, const ModuleNeed& need) {
     const std::string text = manifest(need);
     std::vector<std::uint32_t> bytes;
@@ -113,29 +126,53 @@ ModuleFiles module_files(const fs::path& root, const ModuleNeed& need) {
     const std::uint64_t hash = codec::hash(bytes);
     const std::string name = std::format("{}-{:08x}", need.script, static_cast<std::uint32_t>(hash));
     const fs::path folder = root / need.engine / need.host;
-    return {folder / (name + ".cpp"), folder / (name + Extension), folder / (name + ".manifest")};
+    return {folder / (name + ".cpp"), folder / (name + ".pending"), folder / (name + Extension), folder / (name + ".manifest")};
 }
 
-LoadedModule load_module(const fs::path& root, const ModuleNeed& need, const void* engine) {
+LoadedModule load_module(const fs::path& file, const ModuleNeed& need, const void* engine) {
+    std::shared_ptr<void> binary = open(file);
+    if (!binary)
+        return {nullptr, "the system does not load it"};
+    native::Entry* const enter = entry(binary.get());
+    if (!enter)
+        return {nullptr, "it has no entry"};
+    const native::Module* const module = enter(engine);
+    if (!std::ranges::equal(module->key, need.key))
+        return {nullptr, "the binary is of another key than its manifest"};
+    module->prepare();
+    return {{std::move(binary), module}, {}};
+}
+
+void Modules::add(const fs::path& root, const void* engine) {
+    std::error_code error;
+    const fs::path folder = fs::absolute(root, error) / engine_ / host_;
+    for (fs::directory_iterator file(folder, error); file != fs::directory_iterator(); file.increment(error)) {
+        if (file->path().extension() != ".manifest")
+            continue;
+        found_.push_back({fs::path(file->path()).replace_extension(Extension), read_text(file->path()), {}});
+        Found& found = found_.back();
+        const std::optional<ModuleNeed> need = read_manifest(found.text);
+        if (!need || need->engine != engine_ || need->host != host_ || !need->options.starts_with(options_))
+            continue;
+        const std::pair key(need->key, need->options);
+        if (loaded_.contains(key))
+            continue;
+        LoadedModule loaded = load_module(found.binary, *need, engine);
+        if (loaded.module)
+            loaded_.emplace(key, std::move(loaded.module));
+        found.refused = std::move(loaded.refused);
+    }
+}
+
+LoadedModule Modules::find(const ModuleNeed& need) const {
+    if (const auto it = loaded_.find({need.key, need.options}); it != loaded_.end())
+        return {it->second, {}};
     const std::string wanted = manifest(need);
     const fs::path name = need.script + "-";
     std::string refused;
-    // Nothing here throws for what lies in the folder: a manifest that cannot be read is an empty text, which is refused.
-    std::error_code error;
-    const fs::path folder = fs::absolute(root, error) / need.engine / need.host;
-    for (fs::directory_iterator file(folder, error); file != fs::directory_iterator(); file.increment(error)) {
-        const fs::path& path = file->path();
-        if (path.extension() != ".manifest" || !path.filename().native().starts_with(name.native()))
-            continue;
-        std::ostringstream text;
-        text << std::ifstream(path, std::ios::binary).rdbuf();
-        const std::string found = text.str();
-        const fs::path binary = fs::path(path).replace_extension(Extension);
-        LoadedModule loaded = found == wanted ? take(binary, need, engine) : LoadedModule{nullptr, difference(found, wanted)};
-        if (loaded.module)
-            return loaded;
-        refused += std::format("{} is not used: {}\n", utf8(binary), loaded.refused);
-    }
+    for (const Found& f : found_)
+        if (f.binary.filename().native().starts_with(name.native()) || key_line(f.text) == key_line(wanted))
+            refused += std::format("{} is not used: {}\n", utf8(f.binary), f.refused.empty() ? difference(f.text, wanted) : f.refused);
     return {nullptr, refused};
 }
 

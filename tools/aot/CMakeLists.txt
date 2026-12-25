@@ -12,9 +12,11 @@ reck2_module_kit(${BALLANCED}/BuildingBlocks ${BALLANCED}/Managers/ParameterOper
 add_executable(reck2_aot ${CMAKE_CURRENT_LIST_DIR}/main.cpp ${CMAKE_CURRENT_LIST_DIR}/make.cpp
     ${HOST}/null_managers.cpp ${HOST}/rasterizer_stub.cpp ${HOST}/studio_rand.cpp)
 target_include_directories(reck2_aot PRIVATE ${HOST})
-target_compile_definitions(reck2_aot PRIVATE RECK2_MODULE_KIT="${RECK2_MODULE_KIT}/module_$<CONFIG>.rsp")
+target_compile_definitions(reck2_aot PRIVATE RECK2_MODULE_KIT="${RECK2_MODULE_KIT}/module_$<CONFIG>.rsp"
+    RECK2_MODULE_COMPILER="${CMAKE_CXX_COMPILER}")
 target_compile_features(reck2_aot PRIVATE cxx_std_20)
-target_link_libraries(reck2_aot PRIVATE reck2_engine_table reck2_block_kernels BallanceMMO::BallancedHeadless)
+find_package(Threads REQUIRED)
+target_link_libraries(reck2_aot PRIVATE reck2_engine_table reck2_block_kernels BallanceMMO::BallancedHeadless Threads::Threads)
 if(MSVC)
     # The CK headers bind string literals to char*.
     target_compile_options(reck2_aot PRIVATE /Zc:strictStrings- /utf-8 /EHsc)
