@@ -54,13 +54,12 @@ PrintedScript::PrintedScript(Printed& all, Instance& script, Sites sites, std::s
     frame_ = {memory.get(), sites_.refs.data(), blocks_.data(), &all_.ck_, this, 0};
 
     // Each only once: a source is read by many blocks.
-    std::vector<std::uint32_t> numbers;
     for (const program::Ref entry : sites_.entries)
-        numbers.push_back(entry.index);
-    std::ranges::sort(numbers);
-    const auto rest = std::ranges::unique(numbers);
-    numbers.erase(rest.begin(), rest.end());
-    for (const std::uint32_t number : numbers)
+        listed_.push_back(entry.index);
+    std::ranges::sort(listed_);
+    const auto rest = std::ranges::unique(listed_);
+    listed_.erase(rest.begin(), rest.end());
+    for (const std::uint32_t number : listed_)
         all_.users_.emplace(number, this);
 }
 
@@ -225,8 +224,11 @@ void Printed::give(Instance& instance) {
     instance.ran = runner_.ran_of(script);
 }
 
-void Printed::unlist(const PrintedScript& script) {
-    std::erase_if(users_, [&script](const auto& user) { return user.second == &script; });
+void Printed::unlist(PrintedScript& script) {
+    for (const std::uint32_t number : std::exchange(script.listed_, {})) {
+        const auto [first, last] = users_.equal_range(number);
+        users_.erase(std::find_if(first, last, [&script](const auto& user) { return user.second == &script; }));
+    }
 }
 
 // It may run just now, and is gone only after that.

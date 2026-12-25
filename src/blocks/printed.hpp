@@ -51,6 +51,8 @@ protected:
     GraphRunner& runner() const;
 
 private:
+    friend class Printed;
+
     bool left(std::uint32_t graph, std::uint32_t child, std::uint64_t opened, bool again) override;
     bool never_ends(std::uint32_t graph) override;
     bool faulted();
@@ -67,6 +69,7 @@ private:
     std::vector<std::int32_t> sizes_;  // of sites_.values
     std::shared_ptr<const lean::native::Module> module_;
     std::vector<CKBehavior*> blocks_;  // by behaviour number
+    std::vector<std::uint32_t> listed_;  // its numbers in Printed::users_, each once
     bool unasked_ = false;             // an unasked-for write was said
 };
 
@@ -97,7 +100,7 @@ private:
 
     void drop_users(program::Ref entry);
     void drop(PrintedScript& script);
-    void unlist(const PrintedScript& script);
+    void unlist(PrintedScript& script);
 
     GraphRunner& runner_;
     CKContext& ck_;

@@ -5,7 +5,6 @@
 #include <format>
 #include <fstream>
 #include <functional>
-#include <sstream>
 #include <string_view>
 #include <system_error>
 
@@ -96,26 +95,43 @@ std::string manifest(const ModuleNeed& need) {
     return text + "\n";
 }
 
+// What manifest() writes, taken apart. Nothing else gets through, and it is not written again to see that: an engine reads
+// a hundred of them when it starts.
 std::optional<ModuleNeed> read_manifest(const std::string& text) {
+    std::string_view left = text;
+    const auto take = [&left](std::string_view next) {
+        const bool there = left.starts_with(next);
+        left.remove_prefix(there ? next.size() : 0);
+        return there;
+    };
     ModuleNeed need;
-    std::istringstream lines(text);
-    std::string line;
-    std::getline(lines, line);  // the format
-    for (std::string* const value : {&need.engine, &need.options, &need.host, &need.script}) {
-        std::getline(lines, line);
-        *value = line.substr(std::min(line.find(' '), line.size() - 1) + 1);
+    if (!take(Format))
+        return std::nullopt;
+    using Line = std::pair<std::string_view, std::string*>;
+    for (const auto& [name, value] : {Line("\nengine ", &need.engine), Line("\noptions ", &need.options), Line("\nhost ", &need.host), Line("\nscript ", &need.script)}) {
+        if (!take(name))
+            return std::nullopt;
+        *value = left.substr(0, left.find('\n'));
+        left.remove_prefix(value->size());
     }
-    std::getline(lines, line);
-    const char* const end = line.data() + line.size();
-    for (std::size_t at = line.find(' '); at != std::string::npos; at = line.find(' ', at + 1))
-        std::from_chars(line.data() + at + 1, end, need.key.emplace_back());
-    return manifest(need) == text ? std::optional(std::move(need)) : std::nullopt;
+    if (!take("\nkey"))
+        return std::nullopt;
+    while (take(" ")) {
+        const auto [end, error] = std::from_chars(left.data(), left.data() + left.size(), need.key.emplace_back());
+        const std::string_view digits = left.substr(0, static_cast<std::size_t>(end - left.data()));
+        if (error != std::errc() || (digits.size() > 1 && digits.front() == '0'))
+            return std::nullopt;
+        left.remove_prefix(digits.size());
+    }
+    return left == "\n" ? std::optional(std::move(need)) : std::nullopt;
 }
 
 std::string read_text(const fs::path& file) {
-    std::ostringstream text;
-    text << std::ifstream(file, std::ios::binary).rdbuf();
-    return text.str();
+    std::ifstream in(file, std::ios::binary);
+    std::string text;
+    for (char part[4096]; in.read(part, sizeof(part)), in.gcount() > 0;)
+        text.append(part, static_cast<std::size_t>(in.gcount()));
+    return text;
 }
 
 ModuleFiles module_files(const fs::path& root, const ModuleNeed& need) {
