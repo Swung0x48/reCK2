@@ -1,21 +1,24 @@
-doyaGu's libx87, imported into third_party/libx87, byte for byte.
+doyaGu's libx87 with four changes of ours that are not in his repository yet, imported into third_party/libx87, byte for
+byte.
 
-Repository: https://github.com/doyaGu/libx87
-Commit:     432f9c67e0b3165d62de4c2c64e0cfdd389a3389 (branch c, 2026-12-20)
+Repository: https://github.com/Swung0x48/libx87, a fork of https://github.com/doyaGu/libx87
+Commit:     47cf8dc62e09d6463f9f570bfbbf67ba2f35a3b9 (branch bmmo, 2026-12-24)
+            = branch c of doyaGu's repository and four pull requests to it, open on 2026-12-24
+Used by:    reCK2's library and the players' physics and VxMath (BMMO_COMMIT in sdk/engine.py names the same commit)
 Licence:    MIT (LICENSE)
 Left out:   .github, .gitignore, tests
 
 SHA-256:
 48f0cfb6339a661f907b1944270328cd7cf08d22a1ae31aab5e0f0f5bd08c636  CMakeLists.txt
 18c70b3e268a4a70fa4fec99cc23366a7003ac47f1cf65e6df549fa773c0e377  LICENSE
-4a71b924d15a0b11cfdf7831d568c19fbadc1c1be340372dea5c91f92ff37103  README.md
+b7adeff80f670e684753135ed211621f22e5de7da32fb917a6567849117535f7  README.md
 fa5c64876cfedbe96e35b18ec1bb5eed7f3d7e0f225c3b633bee04265561bef8  cmake/libx87-config.cmake.in
 ae3b90b877639f11c5e4480eddd291a94001a4ad5b5e11b06c547241c94e6464  cmake/libx87.pc.in
-ade35939a88242262b65fac8b9e8558d71f95f8c429847484a2ca026da8a04e8  include/libx87/cert.h
-0d88c7ce891ffaa805791e9e1d7aa59afc0c5c8b959b71b3b690a95ac57f4e07  include/libx87/detail/fast.h
+d4363f0e3d9520527fd362f870dfafa811c655530a22f391004b9d58c32147cd  include/libx87/cert.h
+224339233b8f0f145058118e895874987125b8cffcc0ec824831fed89cb16f46  include/libx87/detail/fast.h
 7b20e64067ec6ce3b3dc32318b4e1039ff0b9c8e07d763390f496dc28f75ad9d  include/libx87/detail/native.h
-38d8f963a38583afa600661677869d8af88de508ff749d7eca06f3257f79d718  include/libx87/x87.h
-e005e2151d9ec1a97eba409b47d7ca617e74fa984df523d70c940b827c0f35af  src/ext80.c
+799a86d0099f35a0a83545e228ad1ebf1db4b1c584cbb5f2163d0494f3174ad7  include/libx87/x87.h
+a5e29823a24d1939d6e8842dca594c3a399aa33616264a42c52900ad4473f81a  src/ext80.c
 77d3833bdca88dfbc66d4bee99649c0fac4bfa6216bf0ac96a3509f4ab559491  src/ext80_internal.h
 a16ccaa5ef9e75808903eed63993cb47c586cfbc004560f42f9d4cbd7450f5fd  src/state.c
-8dd76d620d91a112e4bb410fa55a982f56e712be3b25343697cb77b6c6834a4d  src/trans.c
+fc6786816e4a0ac18906ef558f86c916315096edd961fc4b0288ff71dff4f35e  src/trans.c
