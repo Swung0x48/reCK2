@@ -168,6 +168,8 @@ flowchart TB
 
 **等用户回答的：** `script-goal.md` 第 8 节的七个问题用户 2026-12-22 都已答，答案写在各题开头；另外，要不要一个链 Ballanced 的“金标准工具”（`n2-world.md`“要用户定的”第 4 条）；没人看的宿主上，镜头、音乐和打雷、球影和天空要不要也不跑（[`script-strip.md`](docs/measurements/script-strip.md) 最后）：回放档已经不跑，别的档没有动。没有回答时不做。
 
+**没了结的性能缺陷：** 换到新的物理以后，`Event_handler` 在两个播放器里每次多 9–15 纳秒（5%–9%，每份 0.2–0.7 毫秒）；关掉物理的证明就基本没有了，原因没有分清，见 [`own-player-gate.md`](docs/impl/own-player-gate.md)“多快”。
+
 **技术上没定的：**
 - 留给 BallanceMMO 的维护者：无头引擎每个 tick 按名字找一遍 Gameplay_Ingame（`headless_engine.cpp`）。`hosts/ck2/0116` 改成载入文件之后做一次，可以直接拿去。
 - JIT 后端选哪个：候选都没核实过平台支持。

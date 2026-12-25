@@ -98,7 +98,7 @@ CK2 要 CMake 3.25 或更新，GCC 下它给用到它的每个目标加 `-fno-de
 
 ### 0006、0106、`tas-studio/0015`：换到新的物理
 
-BallanceMMO 也用本仓库自己选的提交，`x87-soft` 分支的 `63b4778`；BallanceTASStudio 固定的版本没有动。那里的物理和 VxMath 用双精度算 x87 的结果，每次附一份证明，证明不了才退回 80 位的软件模型；模型是 libx87（`Swung0x48/libx87` 的 `bmmo` 分支，和 [`third_party/libx87`](../third_party/libx87/UPSTREAM) 同一个提交），整个引擎只编一份。TT Extra 按 2002 年的 x87 代码算也进了那里，三处遇到 NaN 时照原版走。
+BallanceMMO 也用本仓库自己选的提交，`x87-soft` 分支的 `63b4778`；BallanceTASStudio 固定的版本没有动。那里的物理和 VxMath 用双精度算 x87 的结果，每次附一份证明，证明不了才退回 80 位的软件模型；模型是 libx87（`Swung0x48/libx87` 的 `bmmo` 分支，和 [`third_party/libx87`](../third_party/libx87/UPSTREAM) 同一个提交），整个引擎只编一份。TT Extra 按 2002 年的 x87 代码算也进了那里，四处遇到 NaN 时照原版走：两处测距、拉回半径 2，还有飞开的计时（计时是 NaN 就结束飞开）。
 
 - **`tas-studio/0015`**：`build_engine.py` 导出 BallanceMMO 时，用 `third_party/BallanceMMO-x87` 里的 `BMMO_COMMIT` 代替子模块的提交，写进构建编号和源码的戳；那份克隆没有取的子模块，从 `third_party/BallanceMMO` 拿。Studio 自己的 `0002` 就是搬进去的 TT Extra，不再打。`--plain` 不变。
 - **`ck2/0006`**：Studio 自己的 `0006`，取它 `56ebf5d` 的一份，文件名相同，拷过去就替掉旧的；只有 TT Extra 的一行判断和上下文不同。
