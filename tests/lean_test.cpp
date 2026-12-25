@@ -1953,7 +1953,7 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, loaded.module);
                   if (!loaded.module)
                       return;
-                  for (const std::uint64_t every : {1, 2, 3, 5}) {
+                  for (const std::uint64_t every : {1u, 2u, 3u, 5u}) {
                       World reference;
                       World printed;
                       for (World* w : {&reference, &printed})
