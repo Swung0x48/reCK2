@@ -108,7 +108,7 @@ std::int32_t GraphRunner::run(program::BehaviorId behavior, float) {
     const std::int32_t result = driver_.execute(*node);
     if (!known && !ran_.empty() && engine_.scripts.nodes.find(behavior) == node)  // it may have destroyed itself
         ran_on_the_spot(*node);
-    if (!(node->record->flags & bf::Active))
+    if (!node->bits.active.on())
         if (const program::Behavior* const b = engine_.scripts.module.behavior(behavior); b && b->flags & bf::Script)
             sleep_in_scene(ck_, object(behavior));
     count();
@@ -180,7 +180,7 @@ int GraphRunner::execute(const Target& block) {
         result = guarded(function, *b, ck_.m_BehaviorContext);
     }
     if (!(result & CKBR_ACTIVATENEXTFRAME))
-        block.node->record->flags &= ~bf::Active;
+        block.node->bits.active.set(false);
     return result;
 }
 

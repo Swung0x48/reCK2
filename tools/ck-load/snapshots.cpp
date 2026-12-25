@@ -29,8 +29,8 @@ void change_all(reck2::own::Scripts& scripts) {
     reck2::own::Nodes& nodes = scripts.nodes;
     for (std::uint32_t i = 0; i < m.entry_count(); ++i) {
         const reck2::program::Ref e = m.entry(i);
-        if (reck2::own::NodeRecord* const r = nodes.node(m.as_behavior(e)))
-            r->flags ^= reck2::program::behavior_flags::Active;
+        if (const reck2::own::Node* const n = nodes.find(m.as_behavior(e)))
+            n->bits.active.set(!n->bits.active.on());
         if (std::uint32_t* const word = nodes.port(m.as_io(e)))
             *word ^= reck2::own::PortActive;
         if (reck2::own::Countdown* const down = nodes.countdown(m.as_link(e)))

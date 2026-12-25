@@ -62,7 +62,7 @@ public:
     DLL_EXPORT int CallSubBehaviorsCallbackFunction(CKDWORD Message, CKGUID *behguid = NULL);
 
     // RunTime Functions
-    DLL_EXPORT CKBOOL IsActive() { return (state_->flags & CKBEHAVIOR_ACTIVE) != 0; }
+    DLL_EXPORT CKBOOL IsActive() { return bits_->active.on(); }
     DLL_EXPORT int Execute(float delta);
 
     DLL_EXPORT CKBOOL IsParentScriptActiveInScene(CKScene *scn);
@@ -278,6 +278,7 @@ protected:                            // for the views the blocks' kernels are c
     const reck2::program::Behavior *node_ = nullptr;
     // Its record, alone or in its script's block; there from the constructor on.
     reck2::own::NodeRecord *state_ = nullptr;
+    const reck2::own::RunBits *bits_ = nullptr; // whether it is on, whether it waits for a message
     // Of a block: where its values are, while that holds (reck2/own/block_link.hpp). The value members ask it first.
     CKBlockLink *link_ = nullptr;
 

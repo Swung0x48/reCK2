@@ -100,9 +100,9 @@ public:
     OwnHost(const program::Module& m, Nodes& nodes, BlockCalls& calls)
         : OwnGraph(m, nodes, &calls), own_(nodes), calls_(calls) {}
 
-    static std::uint32_t flags(const Behavior& b) { return b.record->flags; }
-    static void add_flags(Behavior& b, std::uint32_t bits) { b.record->flags |= bits; }
-    static void drop_flags(Behavior& b, std::uint32_t bits) { b.record->flags &= ~bits; }
+    static std::uint32_t flags(const Behavior& b) { return b.flags(); }
+    static void add_flags(Behavior& b, std::uint32_t bits) { b.add_flags(bits); }
+    static void drop_flags(Behavior& b, std::uint32_t bits) { b.drop_flags(bits); }
     static bool active(const Io& io) { return *io.word != 0; }
     static void set_active(Io& io, bool on) { *io.word = on ? PortActive : 0; }
 

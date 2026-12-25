@@ -12,7 +12,6 @@ namespace reck2::blocks {
 
 namespace {
 
-namespace bf = program::behavior_flags;
 namespace native = lean::native;
 
 // False: a fault ended it.
@@ -93,7 +92,7 @@ bool PrintedScript::call(std::uint32_t behavior) {
     // between the calls it is none of them.
     all_.manager_.m_CurrentBehavior = blocks_[0];
     read_masks();
-    return (script_.records.behaviors[behavior]->record->flags & bf::Active) != 0;
+    return script_.records.behaviors[behavior]->bits.active.on();
 }
 
 void PrintedScript::visited(std::uint32_t behavior) {
@@ -102,14 +101,14 @@ void PrintedScript::visited(std::uint32_t behavior) {
 
 void PrintedScript::read_masks() {
     const lean::Compiled& code = *script_.compiled;
-    const auto flags = [this](std::uint32_t b) { return script_.records.behaviors[b]->record->flags; };
+    const auto bits = [this](std::uint32_t b) { return script_.records.behaviors[b]->bits; };
     for (std::uint32_t p = 0; p < code.code.bodies.size(); ++p) {
         const lean::Body& body = code.code.bodies[p];
         auto& graph = native::at<native::Graph>(state_, sites_.placement.graph(p));
         graph = {};
         for (std::size_t i = 0; i < body.children.size(); ++i) {
-            graph.active |= std::uint64_t{(flags(body.children[i].behavior) & bf::Active) != 0} << i;
-            graph.waiting |= std::uint64_t{(flags(body.children[i].behavior) & bf::WaitsForMessage) != 0} << i;
+            graph.active |= std::uint64_t{bits(body.children[i].behavior).active.on()} << i;
+            graph.waiting |= std::uint64_t{bits(body.children[i].behavior).waiting.on()} << i;
         }
     }
 }
@@ -119,10 +118,8 @@ void PrintedScript::write_masks() const {
     for (std::uint32_t p = 0; p < code.code.bodies.size(); ++p) {
         const lean::Body& body = code.code.bodies[p];
         const auto& graph = native::at<native::Graph>(state_, sites_.placement.graph(p));
-        for (std::size_t i = 0; i < body.children.size(); ++i) {
-            std::uint32_t& flags = script_.records.behaviors[body.children[i].behavior]->record->flags;
-            flags = graph.active >> i & 1 ? flags | bf::Active : flags & ~bf::Active;
-        }
+        for (std::size_t i = 0; i < body.children.size(); ++i)
+            script_.records.behaviors[body.children[i].behavior]->bits.active.set((graph.active >> i & 1) != 0);
     }
 }
 

@@ -411,6 +411,8 @@ CKERROR CKBehavior::Copy(CKObject& o, CKDependenciesContext& context) {
     copy.structure_version = node.structure_version;
     node = std::move(copy);
     state_->flags = from.state_->flags;
+    bits_->active.set(from.bits_->active.on());
+    bits_->waiting.set(from.bits_->waiting.on());
     Access::bind(*this, from.function_, from.callback_, from.callback_mask_, from.callback_arg_);
     SetInterfaceChunk(from.interface_chunk_ ? CreateCKStateChunk(from.interface_chunk_) : nullptr);
     return CK_OK;

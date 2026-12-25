@@ -44,7 +44,7 @@ int main() {
                   n.level(p.m);
                   n.value(p.local)->resize(4);
                   const std::uint8_t* const bytes = n.value(p.local)->data.get();
-                  n.node(p.a)->flags = behavior_flags::Active;
+                  n.find(p.a)->bits.active.set(true);
                   *n.port(p.out) = PortActive;
 
                   const IoId more = p.m.add_input(p.a, "More");
@@ -60,7 +60,7 @@ int main() {
                   const std::vector<Ref>& moved = follower.all;
                   const auto has = [&moved](Ref r) { return std::ranges::find(moved, r) != moved.end(); };
                   RECK2_CHECK(t, moved.size() == 4 && has(p.a) && has(p.in) && has(p.out) && has(more));
-                  RECK2_CHECK(t, n.node(p.a)->flags == behavior_flags::Active && n.node(p.a)->shape.inputs == 2);
+                  RECK2_CHECK(t, n.find(p.a)->flags() == behavior_flags::Active && n.node(p.a)->shape.inputs == 2);
                   RECK2_CHECK(t, *n.port(p.in) == 0 && *n.port(more) == PortActive && *n.port(p.out) == PortActive);
                   RECK2_CHECK(t, n.port(more) == n.node(p.a)->inputs() + 1 && !n.alone(more));
                   RECK2_CHECK(t, n.value(p.local)->data.get() == bytes);

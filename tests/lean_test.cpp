@@ -77,11 +77,11 @@ public:
         if (!by_kernels)
             return false;
         const BehaviorId id = block.node->id;
-        const std::uint32_t before = block.node->record->flags;
+        const std::uint32_t before = block.node->flags();
         call(block);
         if (block.node->id != id)
             return true;  // it deleted itself
-        const std::uint32_t flags = block.node->record->flags;
+        const std::uint32_t flags = block.node->flags();
         for (std::uint32_t i = 0; i < block.node->record->shape.outputs; ++i)
             if (std::uint32_t& port = block.node->record->outputs()[i]; std::exchange(port, 0) != 0)
                 result.opened |= std::uint64_t{1} << i;
@@ -419,8 +419,7 @@ private:
             f(p, native::at<native::Graph>(block_.get(), script().code.layout.graphs[p]));
     }
     void write(std::uint32_t behavior, bool active) const {
-        std::uint32_t& flags = in_->records.behaviors[behavior]->record->flags;
-        flags = active ? flags | bf::Active : flags & ~bf::Active;
+        in_->records.behaviors[behavior]->bits.active.set(active);
     }
 
     std::uint64_t kernel(std::uint32_t, bool&) override { return 0; }  // no block here has one
@@ -462,7 +461,7 @@ private:
                 host.queue_link(graph, *in_->records.links[body(p).delays[n].link]);
         host.walk_delayed(graph);
         return host.any_delayed(graph) || std::ranges::any_of(body(p).children, [this](const reck2::lean::Body::Child& c) {
-                   return (in_->records.behaviors[c.behavior]->record->flags & (bf::Active | bf::WaitsForMessage)) != 0;
+                   return in_->records.behaviors[c.behavior]->bits.flags() != 0;
                });
     }
 
@@ -1245,7 +1244,7 @@ int main(int argc, char** argv) {
                   w.frame(0);
                   // B is active as the body knows, so taking the bit away
                   // behind its back shows that it does not write it.
-                  w.store.behavior(b)->flags() &= ~bf::Active;
+                  w.store.behavior(b)->node->bits.active.set(false);
                   w.frame(1);
                   RECK2_CHECK(t, (w.store.behavior(b)->flags() & bf::Active) == 0);
                   const reck2::lean::Generic& g = w.lean->generic();
@@ -1448,8 +1447,8 @@ int main(int argc, char** argv) {
     suite.run("the check mode reports a state written during a call that nobody notified, in that very Execute",
               [](reck2::test::Suite& t) {
                   const std::function<void(World&, BehaviorId far)> writes[] = {
-                      [](World& w, BehaviorId far) { w.store.behavior(far)->flags() |= bf::Active; },
-                      [](World& w, BehaviorId far) { w.store.behavior(far)->flags() |= bf::WaitsForMessage; },
+                      [](World& w, BehaviorId far) { w.store.behavior(far)->node->bits.active.set(true); },
+                      [](World& w, BehaviorId far) { w.store.behavior(far)->node->bits.waiting.set(true); },
                   };
                   for (const auto& write : writes) {
                       World w;

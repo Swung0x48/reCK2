@@ -81,7 +81,13 @@ Ref Access::entry(CKObject* o) {
 
 void Access::place(const Nodes& nodes, Ref entry, Kind kind, CKObject& o) {
     switch (kind) {
-    case Kind::Behavior: static_cast<CKBehavior&>(o).state_ = nodes.node({entry.index, entry.generation}); break;
+    case Kind::Behavior: {
+        const Node* const node = nodes.find(program::BehaviorId{entry.index, entry.generation});
+        auto& b = static_cast<CKBehavior&>(o);
+        b.state_ = node ? node->record : nullptr;
+        b.bits_ = node ? &node->bits : nullptr;
+        break;
+    }
     case Kind::Io: static_cast<CKBehaviorIO&>(o).state_ = nodes.port({entry.index, entry.generation}); break;
     case Kind::Link: static_cast<CKBehaviorLink&>(o).state_ = nodes.countdown({entry.index, entry.generation}); break;
     case Kind::Param: static_cast<CKParameter&>(o).value_ = nodes.value({entry.index, entry.generation}); break;

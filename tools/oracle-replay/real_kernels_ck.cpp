@@ -163,7 +163,7 @@ int RealKernels::Impl::run(CKBEHAVIORFCT function, const CKBehaviorContext& c) {
     CKBehavior* const block = c.Behavior;
     ck::Context& ours = ck::context_of(*context);
     const program::BehaviorId id = ours.vm().module.as_behavior(*ours.entry_of(*block));
-    const std::uint32_t active = ours.vm().store.nodes().node(id)->flags & program::behavior_flags::Active;
+    const bool active = ours.vm().store.nodes().find(id)->bits.active.on();
     lean::KernelResult result;
     if (!by_kernel->run(by_kernel->link(block), result)) {
         ++counts.ordinary;
@@ -171,8 +171,8 @@ int RealKernels::Impl::run(CKBEHAVIORFCT function, const CKBehaviorContext& c) {
     }
     // As the function leaves them: the outputs in their words, and ACTIVE, which ends with the Execute around it.
     blocks::Kernels::leave_open(block, result.opened);
-    if (own::NodeRecord* const record = ours.vm().store.nodes().node(id))
-        record->flags |= active;
+    if (const own::Node* const node = ours.vm().store.nodes().find(id); node && active)
+        node->bits.active.set(true);
     if (++counts.runs % LookEvery == 0)
         counts.stale += by_kernel->stale().size();
     return result.again ? CKBR_ACTIVATENEXTFRAME : CKBR_OK;

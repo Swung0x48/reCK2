@@ -86,7 +86,8 @@ CKERROR CKBehavior::InitFctPtrFromPrototype(CKBehaviorPrototype* proto) {
     desc.has_function = d.function != nullptr;
     desc.has_callback = d.callback != nullptr;
     pg::init_fct_ptr_from_prototype(engine_->scripts.module, id_, import(*engine_, *proto), desc);
-    state_->flags |= desc.behavior_flags & reck2::own::RecordFlags;
+    state_->flags |= desc.behavior_flags & reck2::own::RecordFlags & ~reck2::own::RunBits::Flags;
+    bits_->set(desc.behavior_flags, true);
     callback_ = d.callback;
     callback_mask_ = d.callback_mask;
     callback_arg_ = d.callback_arg;

@@ -43,6 +43,33 @@ struct Countdown {
     std::uint16_t waiting = 0;  // 1: the graph counts it down
 };
 
+// Whether a node is on and whether it waits for a message are bits of a word; who reads or writes them goes by these.
+struct Bit {
+    std::uint32_t* word = nullptr;
+    std::uint32_t mask = 0;
+
+    bool on() const { return (*word & mask) != 0; }
+    void set(bool on) const { *word = on ? *word | mask : *word & ~mask; }
+};
+struct RunBits {
+    Bit active;   // ACTIVE
+    Bit waiting;  // WAITSFORMESSAGE
+
+    static constexpr std::uint32_t Flags =
+        program::behavior_flags::Active | program::behavior_flags::WaitsForMessage;
+    std::uint32_t flags() const {
+        return (active.on() ? program::behavior_flags::Active : 0u) |
+               (waiting.on() ? program::behavior_flags::WaitsForMessage : 0u);
+    }
+    // Those of `flags` among Flags.
+    void set(std::uint32_t flags, bool on) const {
+        if ((flags & program::behavior_flags::Active) != 0)
+            active.set(on);
+        if ((flags & program::behavior_flags::WaitsForMessage) != 0)
+            waiting.set(on);
+    }
+};
+
 struct NodeShape {
     std::uint32_t inputs = 0;
     std::uint32_t outputs = 0;

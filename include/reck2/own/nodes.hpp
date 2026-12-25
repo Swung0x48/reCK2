@@ -33,6 +33,7 @@ namespace reck2::own {
 // The state of a behaviour.
 struct Node {
     NodeRecord* record = nullptr;  // never null; of one that is gone: nobody's
+    RunBits bits;
     program::BehaviorId id;        // empty: gone
     // Of a graph that generic code runs: what is still to do, the top last.
     std::vector<program::BehaviorId> stack;
@@ -41,12 +42,34 @@ struct Node {
     std::vector<program::IoId> ports;  // inputs, then outputs, as they lie in the record
     std::vector<program::LinkId> links;
 
+    void lies_at(NodeRecord* at) {
+        record = at;
+        bits = {{&at->flags, program::behavior_flags::Active}, {&at->flags, program::behavior_flags::WaitsForMessage}};
+    }
+    // All that behavior_flags::StateMask names.
+    std::uint32_t flags() const { return record->flags | bits.flags(); }
+    void add_flags(std::uint32_t flags) const {
+        record->flags |= flags & ~RunBits::Flags;
+        bits.set(flags, true);
+    }
+    void drop_flags(std::uint32_t flags) const {
+        record->flags &= ~(flags & ~RunBits::Flags);
+        bits.set(flags, false);
+    }
+
     std::uint32_t* port(std::size_t i) const { return record->inputs() + i; }
     Countdown* countdown(std::size_t i) const { return record->countdowns() + i; }
     // Which word of the record; NoIndex: it lies elsewhere.
     std::uint32_t place(const std::uint32_t* port) const;
     std::uint32_t place(const Countdown* countdown) const;
 };
+
+// What stands for a node that is gone: its state is in `record`.
+inline Node nobody(NodeRecord& record) {
+    Node node;
+    node.lies_at(&record);
+    return node;
+}
 
 struct Port {
     std::uint32_t* word = nullptr;

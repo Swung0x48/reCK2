@@ -44,7 +44,7 @@ Nodes::Nodes(const Nodes& o) : slots_(o.slots_) {
             const auto& from = *static_cast<const Node*>(s.at);
             Node* const to = nodes_.add(from);
             to->memory = new_block(NodeRecord::bytes(from.record->shape));
-            to->record = reinterpret_cast<NodeRecord*>(to->memory.get());
+            to->lies_at(reinterpret_cast<NodeRecord*>(to->memory.get()));
             std::memcpy(static_cast<void*>(to->record), from.record, NodeRecord::bytes(from.record->shape));
             s.at = to;
             break;
@@ -103,7 +103,7 @@ void Nodes::add(const Module& m, Ref entry) {
         Node node;
         node.id = m.as_behavior(entry);
         node.memory = new_block(sizeof(NodeRecord));
-        node.record = init_record(node.memory.get(), {});
+        node.lies_at(init_record(node.memory.get(), {}));
         s.at = nodes_.add(std::move(node));
         break;
     }
@@ -126,7 +126,7 @@ void Nodes::drop(Slot& s) {
         auto* const node = static_cast<Node*>(s.at);
         leave(*node);
         nodes_.remove(node);
-        node->record = &gone_;
+        node->lies_at(&gone_);
         break;
     }
     case Kind::Io: {
@@ -196,7 +196,7 @@ void Nodes::level(const Module& m, program::BehaviorId id) {
     const Node before = *node;  // keeps its record alive
     const NodeShape shape = shape_of(*b);
     node->memory = new_block(NodeRecord::bytes(shape));
-    node->record = init_record(node->memory.get(), shape);
+    node->lies_at(init_record(node->memory.get(), shape));
     node->record->flags = before.record->flags;
     node->ports = b->inputs;
     node->ports.insert(node->ports.end(), b->outputs.begin(), b->outputs.end());
@@ -279,7 +279,7 @@ Block Nodes::pack(std::span<const Placed> records, std::size_t bytes) {
     for (const auto& [node, at] : records) {
         const Block old = std::exchange(node->memory, block);
         NodeRecord* const from = node->record;
-        node->record = reinterpret_cast<NodeRecord*>(block.get() + at);
+        node->lies_at(reinterpret_cast<NodeRecord*>(block.get() + at));
         std::memcpy(static_cast<void*>(node->record), from, NodeRecord::bytes(from->shape));
         for (std::size_t i = 0; i < node->ports.size(); ++i)
             if (Port* const p = find(node->ports[i]); p && p->word == from->inputs() + i) {
