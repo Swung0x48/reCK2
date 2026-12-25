@@ -27,8 +27,8 @@ const CKGUID BinarySwitch(0xeb506901, 0x984afccc), Test(0x17d66d26, 0x726b7dec),
 constexpr CKDWORD SubtractFloats[] = {0x67641171, 0x6499077a};
 constexpr float FrameTime = 20.0f;
 
-// Every frame: x = x - step; is x greater than the limit? Then a, else, by a switch whose condition only the class can
-// read, b.
+// Every frame, in a child graph: x = x - step; is x greater than the limit? Then a, else, by a switch whose condition only
+// the class can read, b. The last child of that graph is a site, and the graph around it has fewer children.
 struct Scene {
     struct Close {
         void operator()(CKContext* c) const { CKCloseContext(c); }
@@ -49,22 +49,27 @@ struct Scene {
         script->SetType(CKBEHAVIORTYPE_SCRIPT);
         script->CreateInput(const_cast<char*>("In"));
 
-        CKBehavior* const clock = plain("Clock");
-        CKBehavior* const op = block(Op);
-        CKBehavior* const test = block(Test);
-        CKBehavior* const choice = block(BinarySwitch);
-        CKBehavior* const a = plain("a");
-        CKBehavior* const b = plain("b");
+        CKBehavior* const clock = plain(script, "Clock");
+        CKBehavior* const sub = make("Sub");
+        sub->UseGraph();
+        sub->CreateInput(const_cast<char*>("In"));
+        script->AddSubBehavior(sub);
+        CKBehavior* const op = block(sub, Op);
+        CKBehavior* const test = block(sub, Test);
+        CKBehavior* const choice = block(sub, BinarySwitch);  // the third: CK's sort puts that one last
+        CKBehavior* const a = plain(sub, "a");
+        CKBehavior* const b = plain(sub, "b");
         for (CKBehavior* const counts : {a, b})
             counts->CreateLocalParameter(const_cast<char*>("Runs"), CKPGUID_INT);
         ran_a = a->GetLocalParameter(0);
         ran_b = b->GetLocalParameter(0);
-        link(script->GetInput(0), clock);
-        link(clock->GetOutput(0), op);
-        link(op->GetOutput(0), test);
-        link(test->GetOutput(0), a);
-        link(test->GetOutput(1), choice);
-        link(choice->GetOutput(1), b);
+        link(script, script->GetInput(0), clock);
+        link(script, clock->GetOutput(0), sub);
+        link(sub, sub->GetInput(0), op);
+        link(sub, op->GetOutput(0), test);
+        link(sub, test->GetOutput(0), a);
+        link(sub, test->GetOutput(1), choice);
+        link(sub, choice->GetOutput(1), b);
 
         x = op->GetOutputParameter(0);
         const float start = 3.0f;
@@ -101,14 +106,14 @@ private:
     CKBehavior* make(const char* name) const {
         return static_cast<CKBehavior*>(context->CreateObject(CKCID_BEHAVIOR, const_cast<char*>(name)));
     }
-    CKBehavior* block(CKGUID guid) const {
+    CKBehavior* block(CKBehavior* graph, CKGUID guid) const {
         CKBehavior* const b = make("");
         b->InitFromGuid(guid);
-        script->AddSubBehavior(b);
+        graph->AddSubBehavior(b);
         return b;
     }
     // One without a prototype. With a local parameter it counts there that it ran, without it runs in every frame.
-    CKBehavior* plain(const char* name) const {
+    CKBehavior* plain(CKBehavior* graph, const char* name) const {
         CKBehavior* const b = make(name);
         b->SetFunction([](const CKBehaviorContext& c) -> int {
             c.Behavior->ActivateInput(0, FALSE);
@@ -120,16 +125,16 @@ private:
         });
         b->CreateInput(const_cast<char*>("In"));
         b->CreateOutput(const_cast<char*>("Out"));
-        script->AddSubBehavior(b);
+        graph->AddSubBehavior(b);
         return b;
     }
-    void link(CKBehaviorIO* from, CKBehavior* to) const {
+    void link(CKBehavior* graph, CKBehaviorIO* from, CKBehavior* to) const {
         auto* const l = static_cast<CKBehaviorLink*>(context->CreateObject(CKCID_BEHAVIORLINK));
         l->SetInBehaviorIO(from);
         l->SetOutBehaviorIO(to->GetInput(0));
         l->SetInitialActivationDelay(0);
         l->ResetActivationDelay();
-        script->AddSubBehaviorLink(l);
+        graph->AddSubBehaviorLink(l);
     }
     template <typename T>
     CKParameterLocal* local(const char* name, CKGUID type, T value) const {
@@ -200,6 +205,10 @@ int main(int argc, char** argv) {
     suite.run("three blocks as sites of a module leave the bits their functions leave, the known ones with every compiler",
               [&](reck2::test::Suite& t) {
                   RECK2_CHECK(t, sites.placement.sites.size() == 3);
+                  // What the printer keeps of a graph's last child, a site, does not fit the graph it prints next.
+                  const std::vector<reck2::lean::Body>& bodies = printed.instance().compiled->code.bodies;
+                  RECK2_CHECK(t, bodies.size() == 2 && sites.placement.site(bodies[1].children.back().behavior));
+                  RECK2_CHECK(t, bodies[0].children.size() < bodies[1].children.size());
                   const reck2::blocks::GraphRunner::FindPrinted find = reck2::blocks::shelf({argv[1]}, Host);
                   RECK2_CHECK(t, find);
                   const auto module = find ? find(printed.instance(), sites, "sites", false) : nullptr;

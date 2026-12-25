@@ -46,7 +46,7 @@
 
 **新播放器能存、能退快照了。** 脚本那一半由 reCK2 存取，世界那一半照旧是宿主的；退回以后接着跑，和没退过的一样。谁管什么、退回的次序和还拒绝的，在 [`own-player-gate.md`](docs/impl/own-player-gate.md) 的“快照”。还没有的：和界面连着时的快照、写到文件里的状态、只退几个脚本。
 
-**印出来的代码有了宿主，六个脚本在三份记录上由它执行过。** 打印程序（`src/lean/print_cpp.cpp`）把一个脚本的函数体和它的积木块印成一份 C++，写法、钥匙和还没折掉的在 [`native-code.md`](docs/spec/native-code.md)。每个脚本编译成自己的一个模块，经一张函数表用引擎，按清单核对后在引擎启动时装载（第 4 节）；播放器印（`--print-modules DIR`），`reck2_aot --compile` 编译，两步分开。引擎里的宿主是 `src/blocks/printed.cpp`，播放器从程序旁边的 `reck2-modules` 和 `--modules DIR` 装载（第 5 节）；四个玩法脚本、Event_handler 和 PC_TwoFlames_MF 在 SR01、HS01、HS12 上由模块执行，结果和每个行为的次数都相同（实测，`age` 档，MSVC），每次执行的时间是函数体的 40% 到 83%（实测，第 5 节的表）；哪些子行为开着只有一个家，在图的记录里（[`lean-code.md`](docs/spec/lean-code.md) §5.1）。执行中被人写了或改了、循环到了上限、就地代码出了异常，就在半路交给通用精简码跑完，以后再由印出来的代码执行（第 6 节；播放器的 `--leave-every`、`--edit-every` 是给门槛强制走这条路的）。门槛里有由模块执行的几行：37 份 `age`、三份另外四档、强制离开、编辑、计数、快照，小图也是，两个系统都过（[`own-player-gate.md`](docs/impl/own-player-gate.md)）。
+**印出来的代码有了宿主，除三个以外的全部脚本由它执行。** 打印程序（`src/lean/print_cpp.cpp`）把一个脚本的函数体和它的积木块印成一份 C++，写法、钥匙和还没折掉的在 [`native-code.md`](docs/spec/native-code.md)。每个脚本编译成自己的一个模块，经一张函数表用引擎，按清单核对后在引擎启动时装载（第 4 节）；播放器印（`--print-modules DIR`），`reck2_aot --compile` 编译，两步分开。引擎里的宿主是 `src/blocks/printed.cpp`，播放器从程序旁边的 `reck2-modules` 和 `--modules DIR` 装载（第 5 节）；四个玩法脚本、Event_handler 和 PC_TwoFlames_MF 在 SR01、HS01、HS12 上由模块执行，结果和每个行为的次数都相同（实测，`age` 档，MSVC），每次执行的时间是函数体的 40% 到 83%（实测，第 5 节的表）；哪些子行为开着只有一个家，在图的记录里（[`lean-code.md`](docs/spec/lean-code.md) §5.1）。执行中被人写了或改了、循环到了上限、就地代码出了异常，就在半路交给通用精简码跑完，以后再由印出来的代码执行（第 6 节；播放器的 `--leave-every`、`--edit-every` 是给门槛强制走这条路的）。门槛里有由模块执行的几行：37 份 `age`、三份另外四档、强制离开、编辑、计数、快照，小图也是，两个系统都过；那里每个脚本都由印出的代码执行，凸包也读现成的，例外只有三个 Ball_Explosion，原因写在 [`own-player-gate.md`](docs/impl/own-player-gate.md)。
 
 ## 1. 这个工程是什么
 

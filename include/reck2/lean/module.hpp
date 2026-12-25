@@ -70,9 +70,11 @@ public:
     void add(const std::filesystem::path& root, const void* engine);
     bool empty() const { return found_.empty(); }
 
-    // The one whose manifest is the wanted one but for the script's name; reads no file. If there is none, `refused` has a
-    // line for each module of the script's name or key: its path in UTF-8 and why it is not taken. Empty: there is none.
-    LoadedModule find(const ModuleNeed& need) const;
+    // The one whose manifest is the wanted one but for the script's name, or null; reads no file.
+    std::shared_ptr<const native::Module> find(const ModuleNeed& need) const;
+    // If there is none: a line for each module of the script's name or key, its path in UTF-8 and why it is not taken. Empty:
+    // there is no such module. Goes over every manifest, so it is asked once for what is said once.
+    std::string why_not(const ModuleNeed& need) const;
 
 private:
     struct Found {
