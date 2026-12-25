@@ -3,7 +3,7 @@
 **结论：** 基本运算在两家处理器上和模型完全相同，超越函数在 AMD 上不同。所以：
 
 - **JIT 和手写的汇编只用允许表里的指令。** 产品里现在没有手写的 x87 汇编，只有 [`experiments/arm64-x87`](../../experiments/arm64-x87) 留着一个，当时拿来对照速度。表就在这里（以前由一个 CTest 检查逐个源文件去对，产品里没有汇编以后它什么都守不到，2026-12-23 去掉了）：`fld fild fst fstp fist fistp fxch`，`fld1 fldz fldpi fldl2e fldl2t fldlg2 fldln2`，`fadd faddp fiadd fsub fsubp fsubr fsubrp fisub fisubr fmul fmulp fimul fdiv fdivp fdivr fdivrp fidiv fidivr`，`fsqrt fabs fchs frndint fscale fxtract fprem fprem1`，`fcom fcomp fcompp ficom fucom fucomp fucompp fcomi fcomip fucomi fucomip ftst fxam`，以及只搬控制字和状态字的 `fldcw fnstcw fnstsw`。要加一条，先在这里量。
-- **八条超越函数指令一律走软件模型**（Bochs 的代码）：`fsin`、`fcos`、`fsincos`、`fptan`、`fpatan`、`fyl2x`、`fyl2xp1`、`f2xm1`。模型和现代 Intel 相同，项目以 Intel 为准（用户 2026-12-21）。AMD 机器上直接用这些指令，结果就和原版在 Intel 上不同。
+- **八条超越函数指令一律走软件模型**（量的时候是 Bochs 的代码，2026-12-25 起是 libx87）：`fsin`、`fcos`、`fsincos`、`fptan`、`fpatan`、`fyl2x`、`fyl2xp1`、`f2xm1`。模型和现代 Intel 相同，项目以 Intel 为准（用户 2026-12-21）。AMD 机器上直接用这些指令，结果就和原版在 Intel 上不同。
 
 两台机器：Intel i7-14700KF，AMD Ryzen 7 8845HS（Zen 4）。
 
@@ -59,7 +59,7 @@ Intel 上八条都是 **0** 差别（19.2 亿个输入，结果、标志、条�
 - **结果**逐位比 ST0、ST1，再用 `fst` 存成 32 位和 64 位各比一次（第二次舍入）。NaN 的载荷和安静位也要相同，不放宽：允许表和超越函数都没有只差 NaN 位的。
 - **模型**：
   - 加减乘除、开方、取整、`fscale`、比较、读入存出是 libx87，就是 `src/x87` 用的。
-  - 超越函数、`fprem`、`fprem1` 是 Bochs 的代码，在 reCK2 的 C 接口下面直接调用，因为那个接口固定就近舍入，也不返回标志。
+  - 超越函数、`fprem`、`fprem1` 量的时候是 Bochs 的代码。2026-12-25 它从仓库里去掉了：程序里 `fsin`、`fcos`、`fptan`、`fpatan`、`fyl2x`、`f2xm1` 的模型换成 libx87（在 i7-14700KF 上重跑，六条各 6000 万个输入，差别 0；AMD 没有重跑）；`fsincos`、`fyl2xp1`、`fprem`、`fprem1` 没有模型了，那几行只剩硬件的摘要有意义，上面的数是换之前的。
   - `fxtract`、`fxam` 和基本运算的 C1，reCK2 没有，按 Intel 手册写在比较程序里。
 - **程序自己的检查：** 故意让硬件换一种舍入方式，表的 317 行里 194 行报差别；故意去掉模型的标志，227 行报差别（那时还没有后加的 29 种寄存器形式）。故意把 `fmul` 和 `fld` 的 `st(3)` 编成 `st(2)`、`fmul` 的 `st(0)` 编成 `st(1)`，改动的五种形式都报差别。
 - **Intel 的两种核：** 大的一次跑在混合的核上。另外绑在 P 核、绑在 E 核各跑一次（每个控制字 10 万个输入），两张表和混合跑的逐字节相同（后加的 29 种没有分开跑）。

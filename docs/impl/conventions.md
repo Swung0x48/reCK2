@@ -4,7 +4,7 @@
 
 ## 语言和依赖
 
-- C++20。标准库之外没有依赖；要加依赖先问。记录在案的例外有三个：不稳定的排序调 doyaGu 的 VxMath 的 `XSort`（Apache-2.0，按固定提交拉取，只有 `src/program/sort.cpp` 用它的头文件；用户 2026-12-25 定）；另外两个和 x87 有关：算术用 doyaGu 的 libx87（MIT，`third_party/libx87/`，静态链接进 `reck2`）；超越函数指令用 Bochs 的文件，放在 `third_party/bochs-fpu/`，按各文件原来的许可证，单独编成共享库 `reck2_bochs_fpu`，reCK2 只经过 `third_party/bochs-fpu/glue/reck2_x87_trans.h` 调用（项目所有者 2026-12-21 定；许可证和来源见那里的 `README.md`、`UPSTREAM`）。
+- C++20。标准库之外没有依赖；要加依赖先问。记录在案的例外有两个：不稳定的排序调 doyaGu 的 VxMath 的 `XSort`（Apache-2.0，按固定提交拉取，只有 `src/program/sort.cpp` 用它的头文件；用户 2026-12-25 定）；x87 的算术和超越函数用 doyaGu 的 libx87（MIT，子模块 `third_party/libx87`，静态链接进 `reck2`）。
 - 库本身不抛异常，不用 RTTI。失败用返回值表达（`bool`、`std::optional`、小的结果类型），调用者必须能处理。
 - 能在 MSVC、GCC、Clang 上以严格警告、零警告编过；Windows x64、Linux x64、Linux ARM64、macOS ARM64 都是目标平台，不写只在一个平台成立的代码。
 
@@ -22,8 +22,8 @@
 - **整数宽度写明**（`std::uint32_t` 等）；写进文件或参与哈希的东西不依赖字节序以外的平台差异，字节序按小端写死。
 - **按项目而定的规则写成表项加具名函数**，不在调用处写特例。
 - **CK 的每条语义都要有出处。** 实现 CK 行为的函数，注释里写 `ck-scheduling.md` 的小节或 Ballanced 的文件和函数名。
-- **doyaGu 的仓库里有能直接用的，就直接用，不重写**（用户 2026-12-22 定；CK2、VxMath、CKBuildingBlocks、physics_RT、libx87、libnmo 等）。写新的一块之前先查那里的活跃分支（多数是 `sdl`，不是默认分支）。按固定提交在构建时拉取，或者带着原许可声明放进 `third_party/`；声称和原版一致的，接入前先用我们的对照（原版 DLL、硬件向量、轨迹）验一遍，验不过的函数，在他的代码里修好，提 PR 给他的 `sdl` 分支（用户 2026-12-22 定），一个问题一个 PR，带测试；合并之前，固定提交指到我们 fork 的修复分支。只有不适合放进上游的才在 reCK2 里写。用上一个新的库，就在同一个提交里把它写进 README 的“致谢”。
-- 其他项目的代码不整段照搬。`third_party/` 下的文件逐字节保持上游的样子，不改，不开 reCK2 的警告。ballance-tas 从 2026-12-24 起是 GPL-3.0：可以读，事实和做法可以用，代码不复制、不改写进来（本仓库是 BSD 3-Clause）。
+- **doyaGu 的仓库里有能直接用的，就直接用，不重写**（用户 2026-12-22 定；CK2、VxMath、CKBuildingBlocks、physics_RT、libx87、libnmo 等）。写新的一块之前先查那里的活跃分支（多数是 `sdl`，不是默认分支）。按固定提交在构建时拉取，或者做成 `third_party/` 下的子模块；声称和原版一致的，接入前先用我们的对照（原版 DLL、硬件向量、轨迹）验一遍，验不过的函数，在他的代码里修好，提 PR 给他的 `sdl` 分支（用户 2026-12-22 定），一个问题一个 PR，带测试；合并之前，固定提交指到我们 fork 的修复分支。只有不适合放进上游的才在 reCK2 里写。用上一个新的库，就在同一个提交里把它写进 README 的“致谢”。
+- 其他项目的代码不整段照搬。`third_party/` 下的文件保持上游的样子，不改，不开 reCK2 的警告。ballance-tas 从 2026-12-24 起是 GPL-3.0：可以读，事实和做法可以用，代码不复制、不改写进来（本仓库是 BSD 3-Clause）。
 
 ## 脚本的类和替身世界（选项 `RECK2_CK`）
 

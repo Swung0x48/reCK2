@@ -12,7 +12,7 @@
 | **现在。** 引擎底座；Linux、macOS、ARM64 的构建 | NeMo2 `sdl` `be4e811`，Apache-2.0；Ballanced `sdl` 就是播放器加它 | x87 构建的底座用它：一个提交同时定住 CK2、VxMath、积木块、运算库、渲染、输入、声音、插件八个子模块 | 先原样构建、无画面跑通一关 |
 | **现在。** 积木块：Proximity、Set Dynamic Position、Get Nearest In Group、Get Cell、Set Cell、TT_Timer、Key Event、Box Box、TT Extra、粒子等（W2、W11–W15） | CKBuildingBlocks `sdl` `ad285e2`，Apache-2.0。已真跑的 19 种和上面多数块，源文件和我们固定的逐字节相同；Set Dynamic Position 按原版的舍入次序改过，TT Extra 改了一处长度，粒子改成向 CK2 的上下文取随机数，不再用全局的 `rand` | 原样编译。装进他的 CK2 之后，它们用的就是真的实体、组、数组，不需要重放里那套世界记录和门 | 同上一关的逐帧对照，随机种子由宿主设定（他默认取当前时间）；Set Dynamic Position 另和原版 DLL 逐位比（X5），他没有这样的测试 |
 | **现在。** 插件登记的参数类型（W0） | 就在上面这些块的初始化函数里；Keyboard Key 在 SdlInputManager `sdl` `cbf8fa0`（无许可证文件） | 让插件自己登记，不再手抄进类型表 | 和 libnmo 的类型表按 GUID 比（有两个类型都叫 Proximity，不能按名字） |
-| **现在。** x87 的加减乘除、开方、取整、存取（D1） | libx87 `c` `2092cb0`（我们的四个 PR 已经合进去），MIT | 已经在换，替掉 `src/x87` 的大部分 | 我们的硬件向量和现有测试 |
+| **现在。** x87 的加减乘除、开方、取整、存取（D1）、超越函数 | libx87 `c` `2092cb0`（我们的四个 PR 已经合进去），MIT | 已经在换，替掉 `src/x87` 的大部分 | 我们的硬件向量和现有测试 |
 | **现在。** 标量参数运算的原版算术（D2） | CKParameterOperations `sdl` `ea94b36`，Apache-2.0，算术在 VxMath `sdl` `0202883`（Apache-2.0）里 | 用在 x87 构建。他写死 24 位。只做一次运算的函数，按推算在 64 位下结果也一样（极小、极大的数除外），没有实测；做几次的（Per Second、角度换算）要看 | 他测试里的确切位先跑一遍；和原版 DLL 比要等 x87 计划的问题 2 |
 | **现在。** 逐步执行的调试接口 | CK2 `sdl` 的 `CKDebugContext.cpp` | 原样留着；我们只实现它调的 `ExecuteStepStart`、`ExecuteStep` | 一步一步走完一帧，结果和一次走完相同 |
 | **以后。** 渲染、输入、声音、图片和视频读取、播放器 | CKRenderEngine `97ff57b`、CKPlugins `3f2adca`（Apache-2.0）；BallancePlayer `87206bb`（MIT）；SdlInputManager、SdlSoundManager `3e2de40`（无许可证文件）；都是 `sdl` | 原样用，经 NeMo2 带进来。“渲染引擎改成读状态库”取消 | 换引擎前后跑 Ballanced 自带的第一关自动路线，比逐帧状态 |
@@ -27,7 +27,7 @@
 | **现在。** 在零售里逐块记录执行 | BallanceModLoaderPlus `main` 的 `BehaviorFunctionPatch.cpp`：换掉某个原型的执行函数，再还原 | 拿来当录制的底子。缺：录制器和记录格式，全部原型一起换 | 装和不装各放一遍同一份 TAS，球的轨迹逐位相同 |
 | **现在。** 从运行中的 CK 读出图（附录 C 的活 CK 前端） | BallanceModLoaderPlus 的 `src/Behavior/CKGraph.cpp`，`main` 用于零售，`sdl` 用于新 CK2 | 照它读节点、端口、链接、运算和值，加一层翻成图字节码。它和它的运行时连在一起，要拆 | 读我们自己建的图，和原图逐项比 |
 | **现在。** 脚本会改的那部分世界状态的存取（数据表、当前小节、被脚本移动或隐藏的物体、组的成员） | CK2 `sdl` 的 `CKSaveObjectState`、`CKReadObjectState`，原版就有的逐对象存读 | 不经文件存读时它不碰脚本，正合适。先拿它做出正确的一版，再量够不够快；不够快的那几类自己存。缺：哪些对象要存要我们列；读回时不会去掉后来加的属性；组是清空再逐个加回；数组整个重建；对象在存之后新建或删除的，它不管 | 存、往前跑、恢复、再跑一遍，两遍逐帧相同 |
-| **现在。** Calculator 的 asin、acos（X4） | libx87 有这两个函数，步骤照 msvcrt | 步骤可用；它用自己的反正切，和硬件可差一个末位。所以照 `ci_acos` 的写法，反正切仍用 Bochs 的 | 和系统 32 位 msvcrt 大量随机比；他的测试只有 5 个输入，没有 24 位 |
+| **现在。** Calculator 的 asin、acos（X4） | libx87 有这两个函数，步骤照 msvcrt | 步骤可用，反正切现在和硬件逐位相同；只有参数是 80 位 NaN 时它留着载荷的低位，msvcrt 不留，所以照 `ci_acos` 的写法 | 和系统 32 位 msvcrt 大量随机比；他的测试只有 5 个输入，没有 24 位 |
 | **现在。** Vx3DMatrixFromRotation 的原版形式（X5） | VxMath `sdl` 的测试数据：原版 DLL 的 653 行输入输出（24 位） | 函数自己写，这些行当测试数据，标明来源，没有原版 DLL 的机器也能跑。缺 64 位、特大角度、NaN | 先抽几行在本机用原版 DLL 重取 |
 | **现在。** 整局和原版比 | BallanceTAS `main` `e84b3fd`，MIT：在零售里放 TAS，同一份跑两遍要求一致，逐帧比球；35 份公开 TAS 的清单和校验和 | 用清单和“先证明零售自己可重复”的做法。它为换物理 DLL 写，只能在 32 位零售上放，输入要自己接。TAS 文件来自第三方仓库，许可没查到：只按校验和下载，不进仓库 | 改一帧数据，比较必须报出来 |
 | **以后。** 从 `.nmo` / `.cmo` 直接得到图；查图、校验（附录 C、D） | libnmo `main` `3c23bdd`，MIT（C17 核心库，带 miniz、yyjson、stb）；NeMoFlow `main` `1884474`，MIT | 装进他的 CK2 之后，运行时的图由 CK2 加载文件时建，不再依赖这个前端；它留给离线编译和看图，两者都当外部工具。加进构建要先问用户 | 已试：结构和现有轨迹相同，只有开场脚本 Default Level 有几处不同，原因没查清；参数值和数据连线还没比 |
@@ -58,7 +58,7 @@
 | 我们的 | 他的 | 换不换 |
 |---|---|---|
 | `src/x87` | libx87 | 换，正在做：代码少，也有快速路径 |
-| Bochs 的正弦、反正切等 | libx87 的同名函数 | 不换：他的和硬件可差一个末位，还缺 `fprem`。仓库里仍有 LGPL 的文件 |
+| Bochs 的正弦、反正切等 | libx87 的同名函数 | 换了（2026-12-25）：他的现在和 Bochs、和硬件逐位相同（[`x87-ops.md`](../spec/x87-ops.md) 第 7 节），Bochs 的文件去掉了。他没有的 `fprem`、`fprem1`、`fsincos`、`fyl2xp1` 引擎也不用 |
 | `src/vxmath` 的求逆、矩阵乘向量 | VxMath `sdl` | 换，x87 计划里已和原版 DLL 比过，相同。矩阵相乘、包围盒留我们的，他的有差异 |
 | 引擎和 `src/ck` 编的 VxMath | VxMath `sdl` `7de3309`（2026-12-25） | 换：就用上游的头，加我们十一个提交，在 `Swung0x48/VxMath` 的 `reck2/sdl` 分支。十个会提给他：欧拉角矩阵用扩展精度算、加已归一化轴的旋转矩阵；x87 控制字可以由宿主给；处理器的频率要的时候才量；求逆先用双精度算，证明不了才用扩展精度；盒相交、`Magnitude`、`Normalize` 也这样；撤掉他三个函数里加宽的求和；`Vx3DMultiplyMatrix` 的最后一个数在寄存器里就写好，不再让处理器等存储；盒相交先用单精度看一遍，离接触远的直接有答案，近的照旧；一个测试自带它要的用例，又能编了；`VxVector` 的二元运算一个分量一个分量地读，刚分开写进去的向量马上拿来算也不用等存储。剩下一个留着旧的头文件名，BallanceMMO 不再包含它就去掉。撤掉的三个（和原版 DLL 比，游戏范围内不同的输入，撤之前 → 现在）：`VxRay::Transform` 70,338 个里 59,055 → 0；`Vx3DMultiplyMatrix4` 46,875 个里 38,061 → 0；`VxBbox::TransformTo` 60,393 个里 43,644 → 11,127，和换以前那版一样，它的原版写法还没有还原 |
 | 实体、组、数组、碰撞、世界区（W3–W7） | CK2、CKRenderEngine、CKBuildingBlocks | 接法试通后删；之前先留着，重放和测试还在用 |

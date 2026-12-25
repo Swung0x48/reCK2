@@ -69,7 +69,7 @@
 | doyaGu 已有什么、怎么用 | 查完（只读代码） | [`upstream.md`](docs/impl/upstream.md) |
 | N2 世界状态 | W1、W3–W7 做完，只有手写测试；W0、W2、W8–W15 没做 | [`n2-world.md`](docs/impl/n2-world.md) |
 | N3 精简码（旧称第 1 层） | 现在的规则在 [`lean-code.md`](docs/spec/lean-code.md)：编译器、缓存、链接、执行器、驱动分开；同一个执行器在重放的状态库和 CK2 的对象上跑（`hosts/lean`）。两边的图平常都跑图体（优化过的，§8），离开了才跑通用精简码。C4–C7 的路径已从代码里拿掉 | [`n3-compile.md`](docs/impl/n3-compile.md)（记录） |
-| x87 | 基本运算（libx87）、SSE 单精度运算、超越函数（Bochs）做完；没有接进引擎。下一步是四个几何积木块 | [`x87-ops.md`](docs/spec/x87-ops.md)、[`sse-ops.md`](docs/spec/sse-ops.md)；计划 [`x87.md`](docs/impl/x87.md) |
+| x87 | 基本运算和超越函数（libx87）、SSE 单精度运算做完；没有接进引擎。下一步是四个几何积木块 | [`x87-ops.md`](docs/spec/x87-ops.md)、[`sse-ops.md`](docs/spec/sse-ops.md)；计划 [`x87.md`](docs/impl/x87.md) |
 | 打了补丁的引擎在别的平台上 | Linux x64：带补丁 `ck2/0101`–`0107`、`tas-studio/0001`–`0005` 编了，37 份参考和 Windows 逐位相同；主线的全部补丁在 AMD 处理器（8845HS）上五档都相同，时间也量了。macOS ARM64：带全部补丁，同样逐位相同，时间也量了。**Linux ARM64 只交叉编译过，没有跑** | [`script-ports.md`](docs/measurements/script-ports.md)，怎么编在 [`hosts/README.md`](hosts/README.md) |
 | 物理的软件 x87：那个 10 字节数怎么复制 | 量完，只对 MSVC 生效，现在在物理源码自己的仓库里（原来是补丁 `ck2/0117`）：逐个成员复制让 MSVC 编的引擎更快（14.51 快 2%–4%，14.44 去掉 1.34 到 1.55 倍的慢），让 GCC 16.2 编的慢约 2%–4%（完整的游戏，两场；只有 HS12 超出散布） | [`script-float80.md`](docs/measurements/script-float80.md) |
 | 换到新的 CK2（上游 `5b2283a` 加我们的三个提交） | 做完。两个播放器都在它上面，两个系统上逐字节相同。22 份参考和旧的不同，都来自数组归还对象编号这一处，原版也这样做；计分的 32 份结束的帧和分数不变，参考换了一组 | [`hosts/README.md`](hosts/README.md)“换到新的 CK2”，[`new-ck2-references.md`](docs/measurements/new-ck2-references.md) |
@@ -124,7 +124,7 @@
 - 2026-12-20：“浮点x87必须要做，而且它的优先级更高”。x87 是主要的算术策略，标准是和 2002 原版逐位相同。
 - 2026-12-20：原版积木块 DLL 能不能在本机当输入：“可以，只在本机”。2026-12-21 加上 `VxMath.dll` 和 `CK2.dll`：“我允许了”。原版 DLL、它们的反汇编和大批输出都不进仓库、不发布。`CK2_3D.dll`、`ParameterOperations.dll` 和各管理器 DLL **没有问过，不在允许之内**。
 - 2026-12-21：“计划改成‘没签名的调用当成不透明调用，路径到它为止’ 照这个改”（设计 §6）。
-- 2026-12-21：超越函数用 Bochs 的实现，因为实测和 Intel 的 CPU 一致，“以这个intel的版本为准”；许可证“照各文件原许可用”。所以 Bochs 的文件单独成一个共享库，reCK2 本身仍是 BSD-3。
+- 2026-12-21：超越函数用 Bochs 的实现，因为实测和 Intel 的 CPU 一致，“以这个intel的版本为准”；许可证“照各文件原许可用”。所以 Bochs 的文件单独成一个共享库，reCK2 本身仍是 BSD-3。**2026-12-25 去掉了：** libx87 的超越函数现在和 Bochs、和 Intel 的 CPU 逐位相同（[`x87-ops.md`](docs/spec/x87-ops.md) 第 7 节），引擎不用的不留。
 - 2026-12-22：解释器“至少不能比原版更慢”，“没有达到原版性能的一概要被认为是性能bug”；而且“这个速度优化不能加入额外的程序的复杂度，应该是shave掉没用的工作以及比如你说的布局优化”。
 - 2026-12-22：状态记录之间可以互相存地址，由 `Store::sync` 在每次编辑后填。
 - 2026-12-22：能不能在实验树里加记录钩子、重新导出带世界状态的轨迹：“可以，而且从x87版导出”。
