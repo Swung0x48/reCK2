@@ -272,11 +272,20 @@ Instance<Host> link(Host& host, std::shared_ptr<const Compiled> compiled, Record
     return in;
 }
 
-// Which child of which graph, by its number and the graph's procedure.
+// Which child of which graph, by its number and the graph's procedure. Each number has eight bytes to itself for MSVC
+// 14.52 (19.52.37032, /O2): of a pair of eight bytes in one register, Executor::write_out_native took the whole register
+// for the graph's number as an index, the child's number in its upper half, and read 16 GB behind the array.
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4324)  // padded on purpose
+#endif
 struct ChildAt {
-    std::uint32_t graph = None;
-    std::uint32_t child = None;
+    alignas(8) std::uint32_t graph = None;
+    alignas(8) std::uint32_t child = None;
 };
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 // The child of an instance of which `what` is `is`.
 inline ChildAt child_with(const std::vector<Body>& bodies, std::uint32_t Body::Child::* what, std::uint32_t is) {
     for (std::uint32_t g = 0; g < bodies.size(); ++g)

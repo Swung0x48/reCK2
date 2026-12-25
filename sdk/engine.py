@@ -1,7 +1,7 @@
 """The headless engine from its own build recipe, with the patches of this folder: sources, configure step, one target.
 
     python sdk/engine.py --studio <checkout of BallanceTASStudio with its submodules> --out DIR
-                         [--bmmo <clone of BallanceMMO at BMMO_COMMIT, else STUDIO/third_party/BallanceMMO-x87>]
+                         [--bmmo <clone of BallanceMMO that holds BMMO_COMMIT, else STUDIO/third_party/BallanceMMO-x87>]
                          [--ck2 <clone of CK2 with its submodule, else STUDIO/third_party/CK2>]
                          [--reference] [--target ck_load|BallanceMMOSimTool] [--jobs 6]
 
@@ -29,7 +29,7 @@ from pathlib import Path
 
 RECK2 = Path(__file__).resolve().parents[1]
 STUDIO = "6cca9be137e920a722c161673ba04a3c8ce025c8"  # the Studio commit the patches are for
-BMMO_COMMIT = "63b477854e55f136457f40eddd2b2ff2f4b8d70f"  # hosts/tas-studio names it again; src/ck its VxMath and blocks
+BMMO_COMMIT = "841400521b40d410c7b9720d89ec6daf121fb6ed"  # check_pins: what moves with it
 BMMO_HAS = "0002-tt-extra-x87.diff"  # the Studio's patch whose change that commit holds
 CK2_COMMIT = re.search(r"/CK2\.git ([0-9a-f]{40})\)", (RECK2 / "src/ck/CMakeLists.txt").read_text(encoding="utf-8"))[1]
 CK2_PLACE = "submodule/Ballanced/Source/CK2"  # in the sources of the engine
@@ -59,12 +59,30 @@ def export(studio, out, reference=False):
                        env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(out)))
 
 
+def check_pins(bmmo):
+    """Ends the program unless every place that names a part of BMMO_COMMIT's tree names the commit which that tree pins."""
+    def pinned(repo, commit, place):
+        found = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"{commit}:{place}"],
+                               capture_output=True, text=True).stdout.strip()
+        return found or sys.exit(f"{repo} does not hold {commit} with {place}")
+
+    ballanced = bmmo / "submodule/Ballanced"
+    commit = pinned(bmmo, BMMO_COMMIT, "submodule/Ballanced")
+    blocks, vxmath = (pinned(ballanced, commit, f"Source/{name}") for name in ("BuildingBlocks", "VxMath"))
+    libx87 = pinned(ballanced / "Source/VxMath", vxmath, "deps/libx87")
+    for file, before, wanted in (("hosts/tas-studio/0015-newer-physics.diff", r'\+BMMO_COMMIT = "', BMMO_COMMIT),
+                                 ("src/ck/CMakeLists.txt", r"/CKBuildingBlocks\.git ", blocks),
+                                 ("src/ck/CMakeLists.txt", r"/VxMath\.git ", vxmath),
+                                 ("third_party/libx87/UPSTREAM", r"Commit: +", libx87)):
+        named = re.search(before + "([0-9a-f]{40})", (RECK2 / file).read_text(encoding="utf-8"))
+        if not named or named[1] != wanted:
+            sys.exit(f"{file} names {named and named[1]}, but BallanceMMO {BMMO_COMMIT[:8]} goes with {wanted}")
+
+
 def clones(studio, bmmo=None, ck2=None):
     """Where BallanceMMO and CK2 are taken from: the folders named, else the Studio's."""
     bmmo = (bmmo or studio / "third_party/BallanceMMO-x87").resolve()
-    head = subprocess.run(["git", "-C", str(bmmo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-    if head != BMMO_COMMIT:
-        sys.exit(f"{bmmo} is no clone of BallanceMMO at {BMMO_COMMIT}")
+    check_pins(bmmo)
     return bmmo, (ck2 or studio / "third_party/CK2").resolve()
 
 
@@ -74,7 +92,8 @@ def recipe(studio, bmmo, ck2, out, target, options=(), jobs=4):
     sys.path.insert(0, str(out / "studio/engine/build"))
     import build_engine
     build_engine.BMMO, build_engine.SDL = bmmo, studio / "third_party/SDL"
-    run, export_tree, tree_hash = subprocess.run, build_engine.export_tree, build_engine.tree_hash
+    run, git = subprocess.run, build_engine.git
+    export_tree, tree_hash = build_engine.export_tree, build_engine.tree_hash
     submodules = studio / "third_party/BallanceMMO"
 
     def export_ours(repo, commit, dest, prefix, log):
@@ -86,6 +105,9 @@ def recipe(studio, bmmo, ck2, out, target, options=(), jobs=4):
             place, pinned = missing.split()[:2]
             export_ours(submodules / place, pinned, dest, place, log)
 
+    # The recipe takes the commit that is checked out; a clone may hold several.
+    build_engine.git = lambda repo, *args: (
+        BMMO_COMMIT.encode() if (repo, *args) == (bmmo, "rev-parse", "HEAD") else git(repo, *args))
     # Both the build id and the stamp that says whether the sources can be used again are made of these hashes.
     ours = f"bmmo {BMMO_COMMIT}\nck2 {CK2_COMMIT}\n".encode()
     build_engine.tree_hash = lambda files, prefix=b"": tree_hash(files, prefix + ours)

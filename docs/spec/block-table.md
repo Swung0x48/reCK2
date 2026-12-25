@@ -32,7 +32,7 @@
 - 编译器这一侧，`lean::signature_of` 两种都认，名字由调用的一方给：重放里从句柄层来，没有句柄层的构建只认前一种；引擎里由下一条的 `kernel_of` 按地址查出来。
 - 引擎这一侧，核函数认的是**装着的函数的地址**：`kernel_of(kernels, block)` 拿 `block->GetFunction()` 去比。一个源文件里被 `SetFunction` 装上的每个非 `static` 函数各另编一份，连同名字；`row_of` 只给行认得的那些配上行。宿主换上的函数找不到，就经 CK 调用。
 
-加一行之前要读过它的源码；`Local` 的行在注释里写明它用到的 CK 调用。读的是 BuildingBlocks 固定提交，写在 [`src/ck/CMakeLists.txt`](../../src/ck/CMakeLists.txt)（现在是 `b7c20ab`；和读的时候的 `a9eb5d1` 比，CK 那一层编的积木块源码没有变）。
+加一行之前要读过它的源码；`Local` 的行在注释里写明它用到的 CK 调用。读的是 BuildingBlocks 固定提交，写在 [`src/ck/CMakeLists.txt`](../../src/ck/CMakeLists.txt)（现在是 `2dffb7c`；和读的时候的 `a9eb5d1` 比，CK 那一层编的积木块源码没有变）。
 
 **有核函数不等于 `Local`。** `kernel` 只说这个块的源码能按视图跑出同样的结果；`Local` 说的是它只动自己。TT Extra 有前者没有后者（它开关别的脚本）：引擎可以换上核函数，`lean::signature_of` 仍然不认它。反过来 `writes` 里可以有 `Entity` 而仍是 `Local`：Set Position、TT Set Dynamic Position 移动实体，Box Box Intersection 让实体重算自己存着的包围盒，都不碰脚本的图状态。
 
