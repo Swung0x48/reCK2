@@ -2114,6 +2114,8 @@ int main(int argc, char** argv) {
                   ++edited.key.back();
                   RECK2_CHECK(t, !shelf.load(edited).module && shelf.load(edited).refused.find("its \"key\" differs") != std::string::npos);
                   RECK2_CHECK(t, reck2::lean::read_manifest(right) == shelf.need && !reck2::lean::read_manifest(right + "more"));
+                  for (const char* const other : {" 0", "  ", " -", " +"})  // the last number written in another way
+                      RECK2_CHECK(t, !reck2::lean::read_manifest(std::string(right).replace(right.rfind(' '), 1, other)));
 
                   // Other names with the same key; with options behind the engine's it is another module.
                   reck2::lean::ModuleNeed wanted = shelf.need;
