@@ -100,8 +100,10 @@ struct Library {
     const char* options;
     const char* needs;
     std::span<const Row> rows;
-    // Gives it the table of what the sites call, blocks::EngineTable; before the first `prepare`.
-    void (*take_engine)(const void* table);
+    // Makes its code ready to run: gives it the table of what the sites call, blocks::EngineTable, and prepares every
+    // script. The engines of a process are one program and have one table, so only the first call does something; from any
+    // thread.
+    void (*take_engine)(const Library& library, const void* table);
 };
 
 }  // namespace reck2::lean::native

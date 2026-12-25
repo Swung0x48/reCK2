@@ -3,7 +3,7 @@ every behavior's runs, the activity log, the dump of the objects and the store o
 became of the reference player's patches (hosts/tas-studio), hunk by hunk: docs/impl/own-player-gate.md.
 
 diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
-index 92af022..fb91a4d 100644
+index 92af022..9845b02 100644
 --- a/engine/host/studio_host.cpp
 +++ b/engine/host/studio_host.cpp
 @@ -20,15 +20,25 @@
@@ -495,8 +495,8 @@ index 92af022..fb91a4d 100644
 +    };
 +    for (const auto &l : shelf.libraries())
 +        if (!l.refused.empty()) log("scripts: %s is not taken: %s", l.file.c_str(), l.refused.c_str());
-+    for (const auto &m : shelf.missing()) log("scripts: %s has no printed code: %s", m.script.c_str(), m.why.c_str());
-+    for (const auto &m : shelf.not_printed()) log("scripts: %s is not printed: %s", m.script.c_str(), m.why.c_str());
++    for (const auto &m : shelf.missing()) log("the script \"%s\" has no printed code: %s", m.script.c_str(), m.why.c_str());
++    for (const auto &m : shelf.not_printed()) log("the script \"%s\" is not printed: %s", m.script.c_str(), m.why.c_str());
 +    if (!a.batch) return;
 +    const std::string json =
 +        std::string("{\n \"interpret\": ") + (interprets(a) ? "true" : "false") + ",\n \"libraries\": " +

@@ -100,9 +100,7 @@ void Shelf::take() {
         const auto& [library, file] = engine_.libraries[taken_];
         const std::string refused = why_refused(*library, head_);
         if (refused.empty()) {
-            library->take_engine(&table);
-            for (const lean::native::Row& row : library->rows)
-                row.code->prepare();
+            library->take_engine(*library, &table);
             scripts_.add(*library);
         }
         libraries_.push_back({file, library->format == lean::native::LibraryFormat ? library->rows.size() : 0, refused});

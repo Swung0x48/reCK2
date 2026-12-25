@@ -8,8 +8,13 @@
 namespace reck2::blocks {
 
 // native::Library::take_engine.
-inline void take_engine(const void* table) {
-    engine = *static_cast<const EngineTable*>(table);
+inline void take_engine(const lean::native::Library& library, const void* table) {
+    [[maybe_unused]] static const bool ready = [&] {
+        engine = *static_cast<const EngineTable*>(table);
+        for (const lean::native::Row& row : library.rows)
+            row.code->prepare();
+        return true;
+    }();
 }
 
 // The same for every library of printed scripts, so that a program can tell them from other plugins.

@@ -186,10 +186,10 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --out
 
 **脚本库换了样子，门槛工具还没有跟上（2026-12-25）。** 一个脚本一个 DLL、按引擎和档位分两层的 `reck2-modules`、`.pending` 都没有了（[`native-code.md`](../spec/native-code.md) §4）。工具要改的：
 
-- 每一档、普通的和计数的，各用一个 `--print-modules` 目录，都给同一个 `--hull-store`；几关可以印进同一个。
+- 每一档、普通的和计数的，各用一个 `--print-modules` 目录，几关可以印进同一个。它们放在同一个上层目录里，凸包就都存进那里的一个 `reck2-hulls`。
 - 编译是 `reck2_aot --compile 印的目录 库的目录 …`，成对地给，一次给完：相同的代码只编译一次。每个库的目录里是一个库，运行时用 `--modules 库的目录`。只有一档的一份拷贝可以把库放在程序旁边的 `CompiledBehaviors`，和发出去的一样。
 - 不带库的几行要加 `--interpret`，否则播放器停下，退出码 1。带库的几行不加：缺一个脚本就停下，这就是那几行要查的。
-- 例外 `UNPRINTED` 和 `scripts.json` 的 `missing` 里 `printable` 为假的对照；库为什么不用在 `libraries` 的 `refused`。印的时候从日志里找 `is not printed`。
+- 例外 `UNPRINTED` 和 `scripts.json` 的 `missing` 里 `printable` 为假的对照；库为什么不用在 `libraries` 的 `refused`。日志里 `the script "…" has no printed code` 和 `is not printed` 的写法没有变。
 - 种错（拿走一个脚本）用 `--compile … --each` 做的那种目录，拿走一个库，或从印的目录里拿走一份再编。
 - 数出的个数是脚本，不是文件：`reck2_aot` 说 `N scripts, M different`。
 
