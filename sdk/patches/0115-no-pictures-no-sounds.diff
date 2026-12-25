@@ -1,25 +1,29 @@
-hosts/ck2/0115 whole, against a CKContext without the listener and the executor.
+The contents of pictures and of sounds can each be left unread. hosts/ck2/0115 with a switch for each, against a CKContext
+without the listener and the executor.
 
 diff --git a/submodule/Ballanced/Source/CK2/include/CKContext.h b/submodule/Ballanced/Source/CK2/include/CKContext.h
 index c3a1a84..4c179dc 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKContext.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKContext.h
-@@ -161,6 +161,10 @@ public:
+@@ -161,6 +161,12 @@ public:
      // The script phase's times (CKScriptProfile.h) go to `profile`, which stays the caller's; null (the start) = off.
      void SetScriptProfile(CKScriptProfile *profile) { m_ScriptProfile = profile; }
      CKScriptProfile *GetScriptProfile() const { return m_ScriptProfile; }
-+    // For a context nobody sees or hears: pictures and sounds loaded from now on keep their objects and file names, but
-+    // not their contents: a picture has no size, a sound is silence. Off at the start.
-+    void SetNoMedia(CKBOOL noMedia) { m_NoMedia = noMedia; }
-+    CKBOOL HasNoMedia() const { return m_NoMedia; }
++    // For a context nobody sees, or nobody hears: pictures, or sounds, loaded from now on keep their objects and file
++    // names, but not their contents: a picture has no size, a sound is silence. Off at the start.
++    void SetNoPictures(CKBOOL noPictures) { m_NoPictures = noPictures; }
++    CKBOOL HasNoPictures() const { return m_NoPictures; }
++    void SetNoSounds(CKBOOL noSounds) { m_NoSounds = noSounds; }
++    CKBOOL HasNoSounds() const { return m_NoSounds; }
      void UserProfileStart(CKDWORD UserSlot);
      float UserProfileEnd(CKDWORD UserSlot);
      float GetLastUserProfileTime(CKDWORD UserSlot);
-@@ -347,6 +351,7 @@ public:
+@@ -347,6 +353,8 @@ public:
  
      // Behind the original fields: the 2002 DLLs have the offsets above compiled in.
      CKScriptProfile *m_ScriptProfile;
-+    CKBOOL m_NoMedia;
++    CKBOOL m_NoPictures;
++    CKBOOL m_NoSounds;
  };
  
  #endif // CKCONTEXT_H
@@ -31,7 +35,7 @@ index 07d9c56..165b90e 100644
  }
  
  CKBOOL CKBitmapData::ReadFromChunk(CKStateChunk *chnk, CKContext *ctx, CKFile *f, CKDWORD Identifiers[5]) {
-+    if (ctx->HasNoMedia()) {
++    if (ctx->HasNoPictures()) {
 +        const int slotCount = chnk->SeekIdentifier(Identifiers[3]) ? chnk->ReadInt() : 0;
 +        if (slotCount < 0 || !SetSlotCount(slotCount))
 +            return FALSE;
@@ -51,11 +55,12 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKContext.cpp b/submodule/Ballan
 index 01885cf..da3c0d6 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKContext.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
-@@ -1789,6 +1789,7 @@ CKContext::CKContext(WIN_HANDLE iWin, int iRenderEngine, CKDWORD Flags) : m_Depe
+@@ -1789,6 +1789,8 @@ CKContext::CKContext(WIN_HANDLE iWin, int iRenderEngine, CKDWORD Flags) : m_Depe
  
      m_ProfilingEnabled = FALSE;
      m_ScriptProfile = nullptr;
-+    m_NoMedia = FALSE;
++    m_NoPictures = FALSE;
++    m_NoSounds = FALSE;
      m_SelectedRenderEngine = iRenderEngine;
      m_RenderManager = nullptr;
  
@@ -69,8 +74,8 @@ index 346da1f..2325163 100644
      CKERROR err = TryRecreate();
 -    if (err != CK_OK && Safe) {
 -        m_Context->OutputToConsole("CKError : Failed to load the sound file, creating a default blank sound.");
-+    if (err != CK_OK && (Safe || m_Context->HasNoMedia())) {
-+        if (!m_Context->HasNoMedia())
++    if (err != CK_OK && (Safe || m_Context->HasNoSounds())) {
++        if (!m_Context->HasNoSounds())
 +            m_Context->OutputToConsole("CKError : Failed to load the sound file, creating a default blank sound.");
  
          if (m_SoundReader) {
@@ -80,7 +85,7 @@ index 346da1f..2325163 100644
      Release();
  
 -    if (!m_FileName)
-+    if (!m_FileName || m_Context->HasNoMedia())
++    if (!m_FileName || m_Context->HasNoSounds())
          return CKERR_INVALIDPARAMETER;
  
      m_BufferPos = -1;

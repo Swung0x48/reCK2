@@ -23,7 +23,7 @@ namespace reck2::lean {
 struct Head {
     std::string engine;   // what its block sources, headers and table are (blocks::engine_name)
     std::string options;  // what they are compiled with, as far as it decides results (blocks::head_of)
-    std::string needs;    // what the host needs: whose scripts, and which tier
+    std::string needs;    // what the host needs of the game: its scripts do not run alike for another set
 
     bool operator==(const Head&) const = default;
 };

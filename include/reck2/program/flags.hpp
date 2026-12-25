@@ -34,8 +34,8 @@ inline constexpr std::uint32_t VariableInputs = 0x00000080;
 inline constexpr std::uint32_t VariableOutputs = 0x00000100;
 inline constexpr std::uint32_t VariableParameterInputs = 0x00000200;
 inline constexpr std::uint32_t VariableParameterOutputs = 0x00000400;
-// A script that stays active and is not run, because nobody watches: no name in CKEnums.h, CKBEHAVIOR_SKIPPED in the
-// engine's patches (sdk/patches/0112).
+// A script that stays active and is not run, because the host does not need it: no name in CKEnums.h,
+// CKBEHAVIOR_SKIPPED in the engine's patches (sdk/patches/0112).
 inline constexpr std::uint32_t Skipped = 0x00000800;
 inline constexpr std::uint32_t Topmost = 0x00004000;
 inline constexpr std::uint32_t BuildingBlock = 0x00008000;

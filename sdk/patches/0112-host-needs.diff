@@ -1,10 +1,20 @@
-For a context that nobody watches: the font manager's search for what is under the mouse can be off, and a script can stay
-active without being executed (the flag; reCK2's classes honour it). From hosts/ck2/0112.
+For a host that does not need all of the game: the font manager's search for what is under the mouse can be off, and a
+script can stay active without being executed (the flag; reCK2's classes honour it). From hosts/ck2/0112. The table of
+what is left out is hosts/own/host_needs.cpp, compiled in the place of the reference player's hosts/unwatched (0103).
 
 diff --git a/BallanceMMOServer/CMakeLists.txt b/BallanceMMOServer/CMakeLists.txt
 index d567eeb..513f4ee 100644
 --- a/BallanceMMOServer/CMakeLists.txt
 +++ b/BallanceMMOServer/CMakeLists.txt
+@@ -131,7 +131,7 @@ if (BMMO_BUILD_SIM)
+     add_library(BallanceMMOSim STATIC
+             sim/headless_engine.cpp sim/headless_engine.hpp
+             sim/studio_host.cpp sim/studio_ipc.cpp sim/studio_host.h sim/bts_proto.h
+-            sim/unwatched_blocks.cpp sim/unwatched_blocks.h
++            sim/host_needs.cpp sim/host_needs.h
+             sim/studio_snapshot.cpp sim/studio_snapshot.h sim/studio_ck_state.cpp sim/studio_ck_state.h
+             sim/studio_rand.cpp sim/studio_rand.h
+             sim/null_managers.cpp sim/null_managers.hpp
 @@ -177,7 +177,8 @@ if (BMMO_BUILD_SIM)
      target_include_directories(BallanceMMOSim PRIVATE
              "${CMAKE_CURRENT_LIST_DIR}/../submodule/Ballanced/Source/RenderEngine/include"
@@ -57,7 +67,7 @@ index f9b61a6..8f473cf 100644
      CKBEHAVIOR_VARIABLEOUTPUTS               = 0x00000100,  // Behavior may have its outputs changed by editing them
      CKBEHAVIOR_VARIABLEPARAMETERINPUTS       = 0x00000200,  // Behavior may have its number of input parameters changed by editing them
      CKBEHAVIOR_VARIABLEPARAMETEROUTPUTS      = 0x00000400,  // Behavior may have its number of output parameters changed by editing them
-+    CKBEHAVIOR_SKIPPED                       = 0x00000800,  // A script that stays active but is not executed: nobody watches this context. Never in a file
++    CKBEHAVIOR_SKIPPED                       = 0x00000800,  // A script that stays active but is not executed: the host does not need it. Never in a file
      CKBEHAVIOR_TOPMOST                       = 0x00004000,  // No other Behavior includes this one
      CKBEHAVIOR_BUILDINGBLOCK                 = 0x00008000,  // This behavior is a building block. Automatically set by the engine when coming from a DLL.
      CKBEHAVIOR_MESSAGESENDER                 = 0x00010000,  // Behavior may send messages during its execution.
