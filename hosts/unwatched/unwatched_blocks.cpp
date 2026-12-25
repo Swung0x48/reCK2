@@ -1,6 +1,9 @@
 #include "unwatched_blocks.h"
 
+#include <algorithm>
 #include <cstring>
+#include <utility>
+#include <vector>
 
 #include "CKAll.h"
 #include "Interface/CKFontManager.h"
@@ -185,46 +188,61 @@ public:
     CKDWORD GetValidFunctionsMask() override { return CKMANAGER_FUNC_PostLoad; }
 
     // Every file loaded ends here, after the blocks' own load callbacks; loading sets a block's function anew.
+    // Only what was made since the last file is looked at: CK lists objects in the order they were made in, and gives
+    // each a higher lifetime than all before it.
     CKERROR PostLoad() override {
-        replace(true);
-        if (tier_ >= SKIP) mark_skipped();
+        std::vector<CKObjectHandle> look = std::exchange(ask_again_, {});
+        const CK_ID *blocks = m_Context->GetObjectsListByClassID(CKCID_BEHAVIOR);
+        const int count = m_Context->GetObjectsCountByClassID(CKCID_BEHAVIOR);
+        const CKQWORD before = newest_;
+        for (int i = count - 1; i >= 0; --i) {
+            const CKObjectHandle block = m_Context->GetObjectHandle(blocks[i]);
+            if (block.Lifetime <= before) break;
+            newest_ = std::max(newest_, block.Lifetime);
+            look.push_back(block);
+        }
+        for (const CKObjectHandle &handle : look) {
+            auto *block = static_cast<CKBehavior *>(m_Context->GetObjectByHandle(handle));
+            if (!block) continue;   // one of ask_again_, deleted since
+            if (const row *r = row_of(block)) {
+                if (r->only && !r->only(block)) ask_again_.push_back(handle);
+                else if (block->GetFunction() != stand_in(*r)) block->SetFunction(stand_in(*r));
+            }
+            if (tier_ >= SKIP && is_skipped(block)) block->ModifyFlags(CKBEHAVIOR_SKIPPED, 0);
+        }
         return CK_OK;
     }
 
-    // The number of blocks whose function was not the stand-in.
-    int replace(bool attach) {
+    // The number of blocks whose function is not the stand-in.
+    int missed() {
         int found = 0;
         const XObjectPointerArray &blocks = m_Context->GetObjectListByType(CKCID_BEHAVIOR, TRUE);
         for (int i = 0; i < blocks.Size(); ++i) {
             auto *block = static_cast<CKBehavior *>(blocks[i]);
-            const CKBEHAVIORFCT stand_in = block->IsUsingFunction() ? stand_in_for(block) : nullptr;
-            if (!stand_in || block->GetFunction() == stand_in) continue;
-            ++found;
-            if (attach) block->SetFunction(stand_in);
+            const row *r = row_of(block);
+            found += r && (!r->only || r->only(block)) && block->GetFunction() != stand_in(*r);
         }
         return found;
     }
 
 private:
-    void mark_skipped() {
-        const XObjectPointerArray &blocks = m_Context->GetObjectListByType(CKCID_BEHAVIOR, TRUE);
-        for (int i = 0; i < blocks.Size(); ++i) {
-            auto *script = static_cast<CKBehavior *>(blocks[i]);
-            if (script->GetType() != CKBEHAVIORTYPE_SCRIPT || !script->GetName()) continue;
-            for (const skipped &s : kSkipped)
-                if ((tier_ == REPLAY || !s.replay) && matches(script->GetName(), s.script))
-                    script->ModifyFlags(CKBEHAVIOR_SKIPPED, 0);
-        }
+    bool is_skipped(CKBehavior *script) const {
+        if (script->GetType() != CKBEHAVIORTYPE_SCRIPT || !script->GetName()) return false;
+        for (const skipped &s : kSkipped)
+            if ((tier_ == REPLAY || !s.replay) && matches(script->GetName(), s.script)) return true;
+        return false;
     }
 
-    CKBEHAVIORFCT stand_in_for(CKBehavior *block) {
+    // The block's row; its `only` is not asked here. Null: none.
+    const row *row_of(CKBehavior *block) const {
+        if (!block->IsUsingFunction()) return nullptr;
         const CKGUID guid = block->GetPrototypeGuid();
-        for (const row &r : kTable) {
-            if (guid != r.block || (r.replay && tier_ != REPLAY) || (r.graphs[0] && !inside(block, r)) ||
-                (r.only && !r.only(block))) continue;
-            return r.stand_in ? r.stand_in : CKGetPrototypeFromGuid(kNop)->GetFunction();
-        }
+        for (const row &r : kTable)
+            if (guid == r.block && (!r.replay || tier_ == REPLAY) && (!r.graphs[0] || inside(block, r))) return &r;
         return nullptr;
+    }
+    static CKBEHAVIORFCT stand_in(const row &r) {
+        return r.stand_in ? r.stand_in : CKGetPrototypeFromGuid(kNop)->GetFunction();
     }
     static bool inside(CKBehavior *block, const row &r) {
         for (CKBehavior *graph = block->GetParent(); graph; graph = graph->GetParent())
@@ -234,6 +252,8 @@ private:
     }
 
     tier tier_;
+    CKQWORD newest_ = 0;   // the lifetime of the last block looked at
+    std::vector<CKObjectHandle> ask_again_;   // blocks their row's `only` has said no to: a script may give them another target
 };
 
 manager *of(CKContext *context) { return static_cast<manager *>(context->GetManagerByGuid(kManager)); }
@@ -248,6 +268,6 @@ void install(CKContext *context, tier wanted) {
     new manager(context, wanted);   // the context's from here on
 }
 
-int missed(CKContext *context) { return of(context) ? of(context)->replace(false) : 0; }
+int missed(CKContext *context) { return of(context) ? of(context)->missed() : 0; }
 
 }  // namespace unwatched
