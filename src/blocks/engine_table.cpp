@@ -29,8 +29,6 @@ EngineTable engine_table() {
 #define RECK2_SLOT(result, class, slot, name, parameters, arguments) \
     table.slot = &Thunk<class, result parameters, [](class* o, auto&... a) -> result { return o->name(a...); }>::run;
 #define RECK2_METHOD(result, class, name, parameters, arguments) RECK2_SLOT(result, class, class##_##name, name, parameters, arguments)
-#define RECK2_PRIVATE_METHOD(result, class, name, public_name, parameters, arguments) \
-    RECK2_SLOT(result, class, class##_##name, public_name, parameters, arguments)
 #define RECK2_CONSTRUCTOR(class, parameters, arguments) \
     table.class##_construct = &Thunk<class, void parameters, [](class* o, auto&... a) { new (o) class(a...); }>::run;
 #define RECK2_DESTRUCTOR(class) \
@@ -39,7 +37,6 @@ EngineTable engine_table() {
 #include "reck2/blocks/engine_table.inc"
 #undef RECK2_SLOT
 #undef RECK2_METHOD
-#undef RECK2_PRIVATE_METHOD
 #undef RECK2_CONSTRUCTOR
 #undef RECK2_DESTRUCTOR
 #undef RECK2_FUNCTION

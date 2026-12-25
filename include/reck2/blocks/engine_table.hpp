@@ -25,14 +25,11 @@ using Method = typename MethodOf<Class, Signature>::Pointer;
 
 struct EngineTable {
 #define RECK2_METHOD(result, class, name, parameters, arguments) Method<class, result parameters> class##_##name;
-#define RECK2_PRIVATE_METHOD(result, class, name, public_name, parameters, arguments) \
-    RECK2_METHOD(result, class, name, parameters, arguments)
 #define RECK2_CONSTRUCTOR(class, parameters, arguments) Method<class, void parameters> class##_construct;
 #define RECK2_DESTRUCTOR(class) Method<class, void()> class##_destroy;
 #define RECK2_FUNCTION(result, slot, name, parameters, arguments) result(*slot) parameters;
 #include "reck2/blocks/engine_table.inc"
 #undef RECK2_METHOD
-#undef RECK2_PRIVATE_METHOD
 #undef RECK2_CONSTRUCTOR
 #undef RECK2_DESTRUCTOR
 #undef RECK2_FUNCTION
