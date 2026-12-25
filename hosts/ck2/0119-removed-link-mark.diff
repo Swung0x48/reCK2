@@ -1,6 +1,6 @@
 A link taken out of its graph while its delay runs keeps the mark that says it is queued until it is added again, as in the
 original; the newer CK2 clears it, so the link's source would queue it once more although it is in no graph. This is our
-own proposal to that CK2 (branch fix/removed-link-pending-mark of the fork); when the commit CK2_COMMIT names holds it,
+own proposal to that CK2 (branch fix/removed-link-pending-mark of the fork); when the commit of sdk/inputs.txt holds it,
 this patch goes. Shown by the small graphs cut-delayed-link, edit-delay-of-other-root and delay-between-frames.
 
 diff --git a/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h b/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h

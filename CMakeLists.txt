@@ -29,13 +29,20 @@ add_subdirectory(third_party/libx87 SYSTEM)
 
 include(FetchContent)
 
-# Sets `var` to the input's root: the given checkout, or a fetch of `commit`.
-function(reck2_ck_input var name repository commit)
+# Sets `var` to the input's root: the given checkout, or a fetch of the commit
+# that the table of the inputs names (sdk/inputs.txt).
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/sdk/inputs.txt)
+function(reck2_input var input)
     if(${var})
         return()
     endif()
+    file(STRINGS ${PROJECT_SOURCE_DIR}/sdk/inputs.txt row REGEX "^${input} ")
+    separate_arguments(row UNIX_COMMAND "${row}")
+    list(GET row 1 repository)
+    list(GET row 2 commit)
+    string(TOLOWER reck2_${input} name)
     FetchContent_Declare(${name}
-        GIT_REPOSITORY ${repository}
+        GIT_REPOSITORY https://github.com/${repository}.git
         GIT_TAG ${commit}
         GIT_SUBMODULES ""
         # A folder without a CMakeLists.txt: populate only, add nothing.
@@ -47,9 +54,8 @@ endfunction()
 # VxMath, for the sort its XArray uses (src/program/sort.cpp): the one outside
 # input of the core library, one header and those it includes. The CK layer
 # compiles more of the same checkout (src/ck/CMakeLists.txt).
-set(RECK2_VXMATH_DIR "" CACHE PATH "Checkout of Swung0x48/VxMath; empty = fetch the pinned commit")
-reck2_ck_input(RECK2_VXMATH_DIR reck2_vxmath
-    https://github.com/Swung0x48/VxMath.git 300c23a52be6ad32e5703b4121947a046f56f933)
+set(RECK2_VXMATH_DIR "" CACHE PATH "Checkout of VxMath; empty = fetch the pinned commit")
+reck2_input(RECK2_VXMATH_DIR VxMath)
 
 add_library(reck2
     src/codec/binary.cpp

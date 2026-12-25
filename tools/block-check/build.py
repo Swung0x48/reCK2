@@ -21,7 +21,7 @@ def main():
     if not (out / "studio").exists():
         engine.export(studio, out)
     options = [f"-DCMAKE_PROJECT_BallanceMMO_INCLUDE={(HERE / 'engine.cmake').as_posix()}", "-DRECK2_OWN_CLASSES=ON"]
-    return engine.recipe(studio, *engine.clones(studio), out, "block-check", options, a.jobs)
+    return engine.recipe(studio, engine.clones(studio), out, "block-check", options, a.jobs)
 
 
 if __name__ == "__main__":
