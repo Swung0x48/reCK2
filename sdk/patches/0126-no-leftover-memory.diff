@@ -1,5 +1,5 @@
-Four values that keep what the memory held before: the padding of two blocks' structs, a 2D entity's rectangle before it has
-one, the description of a sprite text's font where there is none. Whoever writes the objects down then writes other bytes
+Five values that keep what the memory held before: the padding of two blocks' structs, a 2D entity's rectangle before it has
+one, a 3D entity's place on the screen before it is drawn, the description of a sprite text's font where there is none. Whoever writes the objects down then writes other bytes
 in every process, and of the Calculator's struct "is it all zero" is asked.
 
 diff --git a/submodule/Ballanced/Source/BuildingBlocks/Logics/Behaviors/Calculator.cpp b/submodule/Ballanced/Source/BuildingBlocks/Logics/Behaviors/Calculator.cpp
@@ -35,6 +35,17 @@ diff --git a/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp b/submod
      m_SourceRect = VxRect(0.0f, 0.0f, 1.0f, 1.0f);
      m_HomogeneousRect = nullptr;
      m_ZOrder = 0;
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CK3dEntity.cpp b/submodule/Ballanced/Source/RenderEngine/src/CK3dEntity.cpp
+--- a/submodule/Ballanced/Source/RenderEngine/src/CK3dEntity.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CK3dEntity.cpp
+@@ -721,6 +721,7 @@
+     m_LocalMatrix = VxMatrix::Identity();
+     m_WorldMatrix = VxMatrix::Identity();
+     m_InverseWorldMatrix = VxMatrix::Identity();
++    m_RenderExtents = VxRect(0.0f, 0.0f, 0.0f, 0.0f);
+ 
+     m_MoveableFlags = VX_MOVEABLE_PICKABLE | VX_MOVEABLE_VISIBLE | VX_MOVEABLE_WORLDALIGNED | VX_MOVEABLE_RENDERCHANNELS;
+ 
 diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKSpriteText.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKSpriteText.cpp
 --- a/submodule/Ballanced/Source/RenderEngine/src/CKSpriteText.cpp
 +++ b/submodule/Ballanced/Source/RenderEngine/src/CKSpriteText.cpp

@@ -154,7 +154,8 @@ ticks of a run from the file and of one that loaded the game found them: compare
 
 A second snapshot is then equal to the first but for: the "moved" flag of the 44 sounds, two flags of 93 meshes that say
 whether something computed is up to date, and the free places in the program's table, where the destroyed parameters were.
-Two processes write the same bytes but for one word of the running state, a clock.
+Two processes write the same bytes but for two values of the running state: a clock, and the free memory of the machine,
+which a script of the game asked for while it loaded.
 
 The file names no folder of the machine (`GameFolder`): the game keeps its folder in cells and texts, and there is a word for
 it in the bytes. Its key has the engine's inputs and patches, the needs, the settings and a checksum of every file that is
