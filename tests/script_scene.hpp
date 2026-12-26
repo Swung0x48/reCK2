@@ -10,6 +10,7 @@
 
 #include "CKAll.h"
 #include "reck2/blocks/runner.hpp"
+#include "reck2/ck/context.hpp"
 
 void reck2_all_kernels(std::vector<reck2::blocks::Kernel>& out);
 
@@ -97,5 +98,22 @@ inline int pass_on(const CKBehaviorContext& c) {
     c.Behavior->ActivateOutput(0);
     return s.during ? s.during(c.Behavior) : CKBR_OK;
 }
+
+// A scene whose script is run by the script phase, so it may sleep.
+struct Phase : Scene {
+    CKBeObject* const owner = reck2::ck::context_of(*context).world_object(900);
+    CKBehaviorManager& manager = *context->GetBehaviorManager();
+
+    explicit Phase(bool kernels = true) : Scene(kernels) {
+        script->SetOwner(owner);
+        reck2::ck::context_of(*context).set_scripts(900, {script->GetID()});
+        manager.AddObject(owner);
+    }
+    std::string frame() {
+        log.clear();
+        manager.Execute(20.0f);
+        return log;
+    }
+};
 
 }  // namespace reck2::test

@@ -104,6 +104,10 @@ void Shelf::add(const lean::native::Library& library, std::string name) {
         const EngineTable table = engine_table();
         library.take_engine(library, &table);
         scripts_.add(library);
+        for (const Missing& m : missing_)
+            if (scripts_.find(m.key))
+                for (const program::BehaviorId script : m.scripts)
+                    runner_.wait(script);
     }
     libraries_.push_back({std::move(name), library.format == lean::native::LibraryFormat ? library.rows.size() : 0, refused});
 }
@@ -119,6 +123,10 @@ const lean::native::Code* Shelf::find(const GraphRunner::Instance& script, const
         if (const std::string wrong = print_script(prints_, head_, name, script, sites); !wrong.empty())
             not_printed_.push_back({name, key, can_print(*script.compiled), wrong, true});
     const lean::native::Code* const code = scripts_.find(key);
+    // One without an instance is gone, or was edited and is about to be asked for.
+    const program::BehaviorId id = script.records.behaviors[0]->id;
+    for (Missing& m : missing_)
+        std::erase_if(m.scripts, [&](program::BehaviorId s) { return s == id || !runner_.driver().instance(s); });
     auto noted = std::ranges::find_if(missing_, [&](const Missing& m) { return m.script == name && m.key == key; });
     if (code) {
         if (noted != missing_.end())
@@ -134,9 +142,10 @@ const lean::native::Code* Shelf::find(const GraphRunner::Instance& script, const
         noted->why = others == 0 ? "no library has a script of its name or structure"
                                  : std::format("no library has its structure; of its name there are {} others", others);
     }
+    noted->scripts.push_back(id);
     noted->waits = !noted->interpreted;
     if (noted->waits)
-        runner_.wait(script.records.behaviors[0]->id);
+        runner_.wait(id);
     return nullptr;
 }
 
