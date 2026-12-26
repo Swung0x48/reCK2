@@ -22,15 +22,29 @@ namespace lf = program::link_old_flags;
 
 namespace {
 
+// The behaviour of each procedure: the Source's graph, then every graph one before it can run, as that one's stack names
+// them.
+std::vector<std::uint32_t> graphs_of(const Source& s) {
+    std::vector<std::uint32_t> graphs{0};
+    for (std::size_t i = 0; i < graphs.size(); ++i)
+        for (const std::uint32_t sub : s.behaviors[graphs[i]].subs)
+            if (s.behaviors[sub].graph && std::find(graphs.begin(), graphs.end(), sub) == graphs.end())
+                graphs.push_back(sub);
+    return graphs;
+}
+
+std::uint32_t procedure_of(const std::vector<std::uint32_t>& graphs, std::uint32_t graph) {
+    return static_cast<std::uint32_t>(std::find(graphs.begin(), graphs.end(), graph) - graphs.begin());
+}
+
 class Compiler {
 public:
-    explicit Compiler(const Source& s) : s_(s) {}
+    Compiler(const Source& s, const std::vector<std::uint32_t>& graphs) : s_(s), graphs_(graphs) {}
 
     Code run() {
         emit(Op::Stop);  // StopPosition
-        procedure_of(0);
-        for (std::size_t i = 0; i < graphs_.size(); ++i)
-            procedure(graphs_[i]);
+        for (const std::uint32_t graph : graphs_)
+            procedure(graph);
         return std::move(out_);
     }
 
@@ -48,22 +62,13 @@ private:
     std::uint32_t branch(Op op, std::uint32_t r) { return emit(op, 0, 0, r); }
     void patch(std::uint32_t pos) { out_.code[pos].a = here(); }
 
-    // The procedure number of a graph, which is compiled after those before it.
-    std::uint32_t procedure_of(std::uint32_t graph) {
-        const auto it = std::find(graphs_.begin(), graphs_.end(), graph);
-        if (it != graphs_.end())
-            return static_cast<std::uint32_t>(it - graphs_.begin());
-        graphs_.push_back(graph);
-        return static_cast<std::uint32_t>(graphs_.size() - 1);
-    }
-
     void procedure(std::uint32_t graph);
     void call(std::uint32_t sub);
     void after_call(std::uint32_t graph, std::uint32_t sub);
 
     const Source& s_;
+    const std::vector<std::uint32_t>& graphs_;
     Code out_;
-    std::vector<std::uint32_t> graphs_;
 };
 
 // Register 0 is the scratch register; the scan gives each firing link its
@@ -163,12 +168,10 @@ void Compiler::procedure(std::uint32_t graph) {
 
 void Compiler::call(std::uint32_t sub) {
     if (s_.behaviors[sub].graph) {
-        emit(Op::CallGraph, sub, procedure_of(sub));
+        emit(Op::CallGraph, sub, procedure_of(graphs_, sub));
         return;
     }
     emit(Op::CallBlock, sub);
-    if (std::find(out_.blocks.begin(), out_.blocks.end(), sub) == out_.blocks.end())
-        out_.blocks.push_back(sub);
 }
 
 // FindNextBehaviorsToExecute (2.3) for `sub`, in `graph`: its outputs in
@@ -205,11 +208,13 @@ void Compiler::after_call(std::uint32_t graph, std::uint32_t sub) {
     }
 }
 
-Resting resting(const Source& source, const Body& body) {
+Resting resting(const Source& source, const std::vector<Outline::Child>& children) {
     Resting waits;
-    for (std::size_t n = 0; n < body.children.size(); ++n) {
+    if (children.size() > 64)
+        return waits;
+    for (std::size_t n = 0; n < children.size(); ++n) {
         const std::uint64_t bit = std::uint64_t{1} << n;
-        const Source::Behavior& b = source.behaviors[body.children[n].behavior];
+        const Source::Behavior& b = source.behaviors[children[n].behavior];
         const Source::Function& f = b.function;
         const BlockRow* const row = b.graph || f.host != 0 ? nullptr : block_row(f.prototype, f.version);
         if (b.graph)
@@ -226,17 +231,32 @@ Resting resting(const Source& source, const Body& body) {
 
 }  // namespace
 
+Outline outline_of(const Source& source) {
+    const std::vector<std::uint32_t> graphs = graphs_of(source);
+    Outline out;
+    std::vector<bool> listed(source.behaviors.size());
+    for (const std::uint32_t graph : graphs) {
+        const Source::Behavior& g = source.behaviors[graph];
+        Outline::Graph& to = out.graphs.emplace_back(Outline::Graph{graph, {}, {}});
+        for (const std::uint32_t c : g.children)
+            to.children.push_back({c, source.behaviors[c].graph ? procedure_of(graphs, c) : None});
+        to.resting = resting(source, to.children);
+        for (const std::uint32_t sub : g.subs)
+            if (!source.behaviors[sub].graph && !listed[sub]) {
+                listed[sub] = true;
+                out.blocks.push_back(sub);
+            }
+    }
+    if (source.options.owned)
+        out.layout = make_layout(source, graphs);
+    return out;
+}
+
 Code compile(const Source& source) {
-    Code code = Compiler(source).run();
-    std::vector<std::uint32_t> graphs;
-    for (const Procedure& p : code.procedures)
-        graphs.push_back(p.graph);
+    const std::vector<std::uint32_t> graphs = graphs_of(source);
+    Code code = Compiler(source, graphs).run();
     if (!source.options.generic_only)
         code.bodies = make_bodies(source, graphs);
-    for (const Body& body : code.bodies)
-        code.resting.push_back(resting(source, body));
-    if (source.options.owned)
-        code.layout = make_layout(source, graphs);
     return code;
 }
 

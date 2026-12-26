@@ -81,7 +81,7 @@ public:
     }
 
     const std::string& behavior(std::uint32_t b) const { return behaviors_[b]; }
-    const std::string& graph(std::uint32_t procedure) const { return behaviors_[script_.code.procedures[procedure].graph]; }
+    const std::string& graph(std::uint32_t procedure) const { return behaviors_[script_.outline.graphs[procedure].behavior]; }
     std::string port(std::uint32_t io) const { return std::format("{}::{}", behaviors_[source_.ios[io].owner], ports_[io]); }
     std::string delay(std::uint32_t procedure, std::uint32_t n) const { return std::format("{}::Delay_{}", graph(procedure), n); }
     std::string value(const Place& place) const {
@@ -178,9 +178,9 @@ private:
     std::string definitions(std::uint32_t b) const {
         std::string out = std::format("namespace {} {{{}\n", behaviors_[b], comment(b));
         out += offset("Number", b);
-        const std::vector<Procedure>& procedures = script_.code.procedures;
+        const std::vector<Procedure>& procedures = script_.code().procedures;
         for (std::uint32_t p = 0; p < procedures.size(); ++p) {
-            const Body& body = script_.code.bodies[p];
+            const Body& body = script_.code().bodies[p];
             if (procedures[p].graph == b)
                 out += graph_definitions(p);
             for (std::size_t n = 0; n < body.children.size(); ++n)
@@ -199,7 +199,7 @@ private:
     }
     std::string graph_definitions(std::uint32_t p) const {
         std::string out = offset("Procedure", p) + offset("GraphAt", placement_.graph(p)) + offset("QueueAt", placement_.queue(p));
-        const std::vector<Body::Delay>& delays = script_.code.bodies[p].delays;
+        const std::vector<Body::Delay>& delays = script_.code().bodies[p].delays;
         for (std::size_t n = 0; n < delays.size(); ++n) {
             const Source::Link& link = source_.links[delays[n].link];
             out += std::format("namespace Delay_{} {{  // {} to {}\n", n, port(link.start), port(link.end));
@@ -244,7 +244,7 @@ private:
 class Printer {
 public:
     Printer(const std::string& name, const Compiled& script, const Placement& placement)
-        : name_(name), script_(script), source_(script.source), bodies_(script.code.bodies), placement_(placement), names_(script, placement) {}
+        : name_(name), script_(script), source_(script.source), bodies_(script.code().bodies), placement_(placement), names_(script, placement) {}
 
     std::string all() {
         out_ = "// Printed by src/lean/print_cpp.cpp; not to be edited. A behaviour is <kind>_<number>, a name in quotes its own in\n"
@@ -789,7 +789,7 @@ std::vector<std::uint32_t> key_of(const Compiled& script, const Placement& place
         key.put(static_cast<std::uint32_t>(source.links[l].delay));
         key.put(placement.countdown(l));
     }
-    for (std::uint32_t p = 0; p < script.code.bodies.size(); ++p) {
+    for (std::uint32_t p = 0; p < script.outline.graphs.size(); ++p) {
         key.put(placement.graph(p));
         key.put(placement.queue(p));
     }
@@ -806,7 +806,7 @@ std::string code_symbol(std::string_view digits) {
 }
 
 bool can_print(const Compiled& script) {
-    const std::vector<Body>& bodies = script.code.bodies;
+    const std::vector<Body>& bodies = script.code().bodies;
     return !bodies.empty() &&
            std::none_of(bodies.begin(), bodies.end(), [](const Body& b) { return b.refusal != Refusal::No || b.delays.size() > 64; });
 }

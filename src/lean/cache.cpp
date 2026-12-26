@@ -55,9 +55,7 @@ std::shared_ptr<const Compiled> Cache::get(Source source) {
         }
     }
     ++compiles_;
-    Compiled made{std::move(source), {}};
-    made.code = compile(made.source);
-    return kept_.emplace(h, std::make_shared<const Compiled>(std::move(made)))->second;
+    return kept_.emplace(h, std::make_shared<const Compiled>(std::move(source)))->second;
 }
 
 }  // namespace reck2::lean

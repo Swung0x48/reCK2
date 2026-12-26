@@ -3,7 +3,9 @@
 // Instances and the executor (docs/spec/lean-code.md section 7).
 //
 // An Instance is compiled code linked to one graph of a host: what stands
-// behind every number the code uses, and how to call each of its blocks.
+// behind every number the code uses, and how to call each of its blocks. One
+// that native code runs has no other code until that is needed: need_code()
+// makes it, when the native code is left or cannot start.
 //
 // The executor runs linked code. It goes where a frame says to go on, to the
 // end, and nothing else: it compiles nothing, asks no assumption whether it
@@ -72,6 +74,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -191,8 +194,9 @@ template <typename Host>
 struct Instance {
     std::shared_ptr<const Compiled> compiled;
     Records<Host> records;                     // by the numbers of compiled->source
-    std::vector<typename Host::Block> blocks;  // by behaviour number; of compiled->code.blocks
-    std::vector<LinkedBody<Host>> bodies;      // by procedure
+    std::vector<typename Host::Block> blocks;  // by behaviour number; of compiled->outline.blocks
+    const Code* code = nullptr;                // of `compiled`; null: only native code has run it so far
+    std::vector<LinkedBody<Host>> bodies;      // by procedure; with `code`
     // Another instance keeps Rests of the same records, or another graph has
     // the state of a child: this one always runs the generic code, and each
     // Execute is news to the other instances.
@@ -216,11 +220,11 @@ struct Instance {
 template <typename Host>
 void link_body(Instance<Host>& in, std::uint32_t procedure) {
     LinkedBody<Host>& linked = in.bodies[procedure];
-    linked.procedure = &in.compiled->code.procedures[procedure];
+    linked.procedure = &in.code->procedures[procedure];
     linked.rest.start = Rest::Start::Generic;
-    if (in.compiled->code.bodies.empty())
+    if (in.code->bodies.empty())
         return;
-    const Body& body = in.compiled->code.bodies[procedure];
+    const Body& body = in.code->bodies[procedure];
     linked.body = &body;
     if (body.refusal != Refusal::No)
         return;
@@ -262,14 +266,20 @@ void link_body(Instance<Host>& in, std::uint32_t procedure) {
 }
 
 template <typename Host>
-Instance<Host> link(Host& host, std::shared_ptr<const Compiled> compiled, Records<Host> records) {
-    Instance<Host> in{std::move(compiled), std::move(records), {}, {}};
-    in.blocks.resize(in.records.behaviors.size());
-    for (const std::uint32_t b : in.compiled->code.blocks)
-        in.blocks[b] = host.block(*in.records.behaviors[b]);
-    in.bodies.resize(in.compiled->code.procedures.size());
+void link_code(Instance<Host>& in) {
+    in.code = &in.compiled->code();
+    in.bodies.resize(in.code->procedures.size());
     for (std::uint32_t p = 0; p < in.bodies.size(); ++p)
         link_body(in, p);
+}
+
+// Without its interpreted code (link_code).
+template <typename Host>
+Instance<Host> link(Host& host, std::shared_ptr<const Compiled> compiled, Records<Host> records) {
+    Instance<Host> in{std::move(compiled), std::move(records), {}, nullptr, {}};
+    in.blocks.resize(in.records.behaviors.size());
+    for (const std::uint32_t b : in.compiled->outline.blocks)
+        in.blocks[b] = host.block(*in.records.behaviors[b]);
     return in;
 }
 
@@ -295,6 +305,9 @@ inline ChildAt child_with(const std::vector<Body>& bodies, std::uint32_t Body::C
                 return {g, c};
     return {};
 }
+
+// Frame::next while native code runs, which is nowhere in the instance's code.
+inline constexpr std::uint32_t NativePosition = StopPosition + 1;
 
 // One graph Execute in progress.
 template <typename Host>
@@ -351,6 +364,13 @@ struct Generic {
     }
 };
 
+// The interpreted code of the instances.
+struct Interpreted {
+    std::uint64_t instances = 0;  // that were given some
+    std::int64_t compile_ns = 0;  // finding or making it
+    std::int64_t link_ns = 0;
+};
+
 // The calls of blocks.
 struct Calls {
     std::uint64_t kernels = 0;   // by the kernel, out of a body
@@ -372,6 +392,11 @@ public:
     // The graph Executes in progress, a sub-graph's above its parent's.
     std::vector<Frame<Host>>& frames() { return frames_; }
     const std::vector<Frame<Host>>& frames() const { return frames_; }
+
+    // Gives an instance its interpreted code, if it has none yet. Everything but native code asks here first; also in the
+    // middle of a run of that, when somebody writes the script's state or edits it: it is the code of the graph as it was.
+    void need_code(Instance<Host>& instance);
+    const Interpreted& interpreted() const { return interpreted_; }
 
     // Starts an Execute of `graph`, the instance's own graph. `generic`: runs
     // no body.
@@ -449,7 +474,7 @@ private:
         return *reinterpret_cast<native::Header*>(in.native->memory.get() + native::HeaderAt);
     }
     static const native::Queue& queue(const Instance<Host>& in, std::uint32_t graph) {
-        return *reinterpret_cast<const native::Queue*>(in.native->memory.get() + in.compiled->code.layout.queues[graph]);
+        return *reinterpret_cast<const native::Queue*>(in.native->memory.get() + in.compiled->outline.layout.queues[graph]);
     }
 
     // body_run.hpp
@@ -482,6 +507,8 @@ private:
     bool ready(const Instance<Host>& instance, Linked& linked, const Behavior& behavior);
     // The number among Body::delays of a link; None: not one of them.
     static std::uint32_t delay_number(const Instance<Host>& instance, const Body& body, const Link* link);
+    static bool queued_by_body(const Instance<Host>& instance, std::uint32_t graph, const Link* link);
+    bool nothing_left(const Instance<Host>& instance, std::uint32_t graph, own::ChildMasks& masks, std::uint32_t but) const;
     bool look(const Instance<Host>& instance, const Linked& linked, Rest& rest, own::ChildMasks& masks, std::uint32_t but = None);
     void check_rest(const Instance<Host>& instance, const Linked& linked, const Rest& rest, const own::ChildMasks& masks,
                     std::uint32_t but);
@@ -510,11 +537,28 @@ private:
     std::uint64_t natives_ = 0;
     Generic generic_;
     Calls calls_;
+    Interpreted interpreted_;
     std::uint64_t leave_every_ = 0;
     std::uint64_t places_ = 0;
     std::uint64_t wrong_rests_ = 0;
     Check check_;
 };
+
+template <typename Host>
+void Executor<Host>::need_code(Instance<Host>& in) {
+    using Clock = std::chrono::steady_clock;
+    if (in.code)
+        return;
+    const Clock::time_point start = Clock::now();
+    in.compiled->code();
+    const Clock::time_point compiled = Clock::now();
+    link_code(in);
+    const Clock::time_point end = Clock::now();
+    ++interpreted_.instances;
+    interpreted_.compile_ns += std::chrono::nanoseconds(compiled - start).count();
+    interpreted_.link_ns += std::chrono::nanoseconds(end - compiled).count();
+    host_.made(end - start);
+}
 
 template <typename Host>
 void Executor<Host>::push(Instance<Host>& instance, Linked& linked, Behavior& graph, bool generic) {
@@ -570,10 +614,9 @@ bool Executor<Host>::run_native(Instance<Host>& instance, Behavior& graph) {
     instance.since = Instance<Host>::Since::Ran;
     Frame<Host>& f = frames_.emplace_back();
     f.instance = &instance;
-    f.linked = &instance.bodies[0];
     f.graph = &graph;
     f.native = true;
-    f.next = f.linked->procedure->loop;
+    f.next = NativePosition;
     f.late = static_cast<std::uint32_t>(late_.size());
     f.limit = host_.limit();
     const bool active = instance.native->run(f.limit);
@@ -632,10 +675,10 @@ bool Executor<Host>::run(std::size_t base) {
         }
         Frame<Host>& f = frames_.back();
         Instance<Host>& in = *f.instance;
-        const Instr* const code = in.compiled->code.code.data();
+        const Instr* const code = in.code->code.data();
         const Records<Host>& at = in.records;
-        if (registers_.size() < in.compiled->code.registers)
-            registers_.resize(in.compiled->code.registers);
+        if (registers_.size() < in.code->registers)
+            registers_.resize(in.code->registers);
         std::uint8_t* const reg = registers_.data();
         Behavior& graph = *f.graph;
         std::uint32_t pc = f.next;

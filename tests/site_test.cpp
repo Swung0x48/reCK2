@@ -279,7 +279,7 @@ int main(int argc, char** argv) {
               [&](reck2::test::Suite& t) {
                   RECK2_CHECK(t, sites.placement.sites.size() == 3);
                   // What the printer keeps of a graph's last child, a site, does not fit the graph it prints next.
-                  const std::vector<reck2::lean::Body>& bodies = printed.instance().compiled->code.bodies;
+                  const std::vector<reck2::lean::Body>& bodies = printed.instance().compiled->code().bodies;
                   RECK2_CHECK(t, bodies.size() == 2 && sites.placement.site(bodies[1].children.back().behavior));
                   RECK2_CHECK(t, bodies[0].children.size() < bodies[1].children.size());
                   reck2::blocks::Shelf shelf(*printed.runner, Needs, Fallback::Interpret);

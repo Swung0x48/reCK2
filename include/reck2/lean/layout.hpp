@@ -38,7 +38,7 @@ struct Layout {
     bool operator==(const Layout&) const = default;
 };
 
-// `graphs`: the behaviour of each procedure. A pure function of the Source, a part of compile().
+// `graphs`: the behaviour of each procedure. A pure function of the Source, a part of outline_of().
 Layout make_layout(const Source& source, std::span<const std::uint32_t> graphs);
 
 }  // namespace reck2::lean

@@ -34,7 +34,9 @@
 // outermost Execute of an instance that is not shared and whose graphs are all
 // at rest. Any other Execute runs as without it. A message takes `at_rest` back
 // and nothing else asks. What the code goes by besides the graph is the host's
-// to watch: drop_native() when it no longer holds.
+// to watch: drop_native() when it no longer holds. An instance that prepare()
+// finds native code for gets no other until something needs it
+// (Executor::need_code); every other one gets it when it is made.
 //
 // The check mode, for tests: at the start of an Execute from outside and
 // before and after a call the instance is compared with a new reading of its
@@ -50,12 +52,14 @@
 //   queued(graph): its stack, the top last; null for one that is gone
 //   look_anew(): the check mode is about to read; what the host remembers of
 //       what it was told may be wrong
-//   made(ns): an instance was made, reading and compiling the graph and linking
-//       took that long; whoever times scripts is not to count it as theirs
+//   made(ns): an instance or its interpreted code was made, reading, compiling
+//       and linking the graph took that long; whoever times scripts is not to
+//       count it as theirs
 //   pack(instance): a host that owns the state puts that of the instance's
 //       script into its block (lean/layout.hpp); no Execute is in progress
-//   has_children(instance): of such a host, whether the state of every body's
-//       children is where the body looks for it; else generic code runs it
+//   has_children(instance): of such a host, whether the state of the children
+//       of every graph with a body, or that could have one, is where the body
+//       and native code look for it; else generic code runs it
 //   Watch(driver, instance), one per instance, watch(b, Watch), unwatch(b,
 //       Watch): whoever writes or reads scheduling state of b tells `instance`,
 //       until b is another's or let go; for a host that hears of it by behaviour
@@ -87,7 +91,7 @@ struct Counts {
     std::uint64_t disagreements = 0;
     std::uint64_t touched = 0;  // told that somebody else writes scheduling state
     std::uint64_t reading = 0;  // ... reads it
-    std::int64_t compile_ns = 0;  // reading graphs and finding or making their code
+    std::int64_t compile_ns = 0;  // reading graphs and finding or making what there is of them; without Interpreted
     std::int64_t link_ns = 0;     // making instances of it
 };
 
@@ -159,6 +163,7 @@ public:
     const Counts& counts() const { return counts_; }
     const Generic& generic() const { return executor_.generic(); }
     const Calls& calls() const { return executor_.calls(); }
+    const Interpreted& interpreted() const { return executor_.interpreted(); }  // the instances that were given interpreted code
     std::uint64_t executes() const { return executor_.executes(); }  // graph Executes, those of sub-graphs too
     bool executing() const { return !executor_.frames().empty(); }
     std::uint64_t natives() const { return executor_.natives(); }
@@ -199,10 +204,12 @@ private:
     void check(const Instance<Host>& instance);
     Made* installed(Behavior& graph) const;
     bool is_installed(const Made& made) const;
-    Made& install(Behavior& graph, std::span<Behavior* const> queued);
+    // `code`: with its interpreted code; without, prepare() sees to that.
+    Made& install(Behavior& graph, std::span<Behavior* const> queued, bool code = true);
     void take_out(Made& made);
     void hold(Made& made);
     void find_shared(Made& made);
+    bool leads_outside(const Made& made) const;
     void let_go(Made& made);
     void forget_users(const void* record, const Made* but);
     bool called(const void* record) const;  // the same of a record
@@ -258,6 +265,8 @@ std::int32_t Driver<Host>::execute(Behavior& graph, Instance<Host>* has) {
         if (!executor_.run_native(*made, graph) && made->native_gone)
             made->native.reset();
     } else {
+        if (!made->code)
+            executor_.need_code(*made);
         const bool generic = base != 0 || made->shared;
         if (generic) {
             executor_.forget(*made);
@@ -300,8 +309,9 @@ bool Driver<Host>::native_never_ends(std::uint32_t graph) {
 template <typename Host>
 bool Driver<Host>::native_faulted(std::uint64_t opened) {
     executor_.drop_native_calls();
-    const Instance<Host>& in = *executor_.frames().back().instance;
-    const std::vector<Body>& bodies = in.compiled->code.bodies;
+    Instance<Host>& in = *executor_.frames().back().instance;
+    executor_.need_code(in);
+    const std::vector<Body>& bodies = in.code->bodies;
     ChildAt at = child_with(bodies, &Body::Child::behavior, executor_.native_header().at);
     executor_.leave_native(at.graph);
     bool active = native_left(at.graph, at.child, opened, false);
@@ -367,19 +377,19 @@ bool Driver<Host>::is_installed(const Made& made) const {
     return made.slot < instances_.size() && instances_[made.slot].get() == &made;
 }
 
-// Reads the graph, takes its code from the cache, which compiles it when it
-// has none, and links it. `queued`: see Reader::read().
+// Reads the graph, takes what there is of it from the cache, and links it.
+// `queued`: see Reader::read().
 template <typename Host>
-typename Driver<Host>::Made& Driver<Host>::install(Behavior& graph, std::span<Behavior* const> queued) {
+typename Driver<Host>::Made& Driver<Host>::install(Behavior& graph, std::span<Behavior* const> queued, bool code) {
     using Clock = std::chrono::steady_clock;
     const Clock::time_point start = Clock::now();
     Reading<Host> r = Reader<Host>::read(host_, graph, queued, options_);
-    std::shared_ptr<const Compiled> code = cache_.get(std::move(r.source));
-    const Clock::time_point compiled = Clock::now();
+    std::shared_ptr<const Compiled> compiled = cache_.get(std::move(r.source));
+    const Clock::time_point read = Clock::now();
 
     auto owned = std::make_unique<Made>(*this);
     Made& made = *owned;
-    static_cast<Instance<Host>&>(made) = link(host_, std::move(code), std::move(r.records));
+    static_cast<Instance<Host>&>(made) = link(host_, std::move(compiled), std::move(r.records));
     if (!host_.lives(graph)) {  // destroyed while it executes: this is for the rest of that Execute, an empty graph's
         out_.push_back(std::move(owned));
     } else {
@@ -391,11 +401,15 @@ typename Driver<Host>::Made& Driver<Host>::install(Behavior& graph, std::span<Be
             take_out(*instances_[made.slot]);
         instances_[made.slot] = std::move(owned);
     }
+    const Clock::time_point linked = Clock::now();
+    if (code)
+        executor_.need_code(made);  // which says itself how long it took
+    const Clock::time_point coded = Clock::now();
     hold(made);
-    const Clock::time_point end = Clock::now();
-    counts_.compile_ns += std::chrono::nanoseconds(compiled - start).count();
-    counts_.link_ns += std::chrono::nanoseconds(end - compiled).count();
-    host_.made(end - start);
+    const auto holding = Clock::now() - coded;
+    counts_.compile_ns += std::chrono::nanoseconds(read - start).count();
+    counts_.link_ns += std::chrono::nanoseconds(linked - read + holding).count();
+    host_.made(linked - start + holding);
     return made;
 }
 
@@ -434,19 +448,28 @@ void Driver<Host>::hold(Made& made) {
             host_.watch(*b, made.watch);
 }
 
+// Whether a link of it leads into another graph, or another graph has the state of a child, which may have an instance or
+// not. One that native code runs has no such links, or it could not be printed; one without code that has no native code
+// either cannot be asked yet.
+template <typename Host>
+bool Driver<Host>::leads_outside(const Made& made) const {
+    if (made.code && !made.code->bodies.empty() && made.code->bodies[0].refusal == Refusal::Outside)
+        return true;
+    if constexpr (OwnsState<Host>)
+        return !host_.has_children(made);
+    return false;
+}
+
 // Of two instances that hold the same record, the one whose graph the other
-// holds is shared; both, when neither holds the other's. So is one with a child
-// whose state another graph has, whether that graph has an instance or not.
+// holds is shared; both, when neither holds the other's. So is one that
+// leads_outside().
 template <typename Host>
 void Driver<Host>::find_shared(Made& made) {
     const auto holds = [](const Made& a, const Made& b) {
         const auto& list = a.records.behaviors;
         return std::find(list.begin(), list.end(), b.records.behaviors[0]) != list.end();
     };
-    const std::vector<Body>& bodies = made.compiled->code.bodies;
-    made.shared = !bodies.empty() && bodies[0].refusal == Refusal::Outside;
-    if constexpr (OwnsState<Host>)
-        made.shared |= !host_.has_children(made);
+    made.shared = made.code && leads_outside(made);
     each_record(made, [&](const void* record) {
         const auto [first, last] = users_.equal_range(record);
         for (auto it = first; it != last; ++it) {
@@ -510,7 +533,7 @@ void Driver<Host>::prepare(const F& packed) {
             continue;
         if (const Made* const has = installed(*graph); !has || (has->for_stop && !executing())) {
             ++counts_.batch;
-            install(*graph, {});
+            install(*graph, {}, !OwnsState<Host> || executing());
         }
         if constexpr (OwnsState<Host>) {
             if (executing()) {
@@ -523,6 +546,11 @@ void Driver<Host>::prepare(const F& packed) {
             made.native_gone = false;
             if (!made.native)
                 packed(static_cast<Instance<Host>&>(made));
+            if (!made.code) {
+                if (!made.native)
+                    executor_.need_code(made);
+                made.shared = made.shared || leads_outside(made);
+            }
         }
     }
 }
