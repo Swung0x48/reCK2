@@ -11,7 +11,7 @@
 | `image/` | 脚本状态的连续块里认识 CK 的那一半（源文件，和引擎一起编译） | 连同 `src/image/`、`include/reck2/image/` 的两个文件拷进 `engine/host/` |
 | `lean/` | 精简码在 CK 对象上的那一半：读活的图、CK 对象的后端、听通知的驱动 | 不拷也不打：引擎按固定的提交编译整个仓库里的这一份（0108） |
 | `unwatched/` | 没人看、没人听时换进去的空块、不执行的脚本（源文件，和引擎一起编译），以及它们允许改动的状态清单 | 拷进 `engine/host/` |
-| `own/` | 新播放器的补丁；宿主的需要和省掉什么的表（`host_needs`，和引擎一起编译）；比较每个行为跑了几次的 `runs_diff.py`；`census/` 让今天的播放器也数次数、写对象的转储，只为当对照构建 | `0001`（播放器）和 `0002`（快照）由 `sdk/engine.py` 打；`census/` 由门槛的工具打 |
+| `own/` | 新播放器的补丁；宿主的需要和省掉什么的表（`host_needs`），在图上改的几处（`script_edits`），都和引擎一起编译；比较每个行为跑了几次的 `runs_diff.py`；`census/` 让今天的播放器也数次数、写对象的转储，只为当对照构建 | `0001`（播放器）和 `0002`（快照）由 `sdk/engine.py` 打；`census/` 由门槛的工具打 |
 | `tools/` | 读量出来的结果，比较完整状态；`reference-set.txt` 说这棵树按哪一组参考比 | — |
 
 `ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0109` 和 `tas-studio/0007`、`ck2/0110` 和 `tas-studio/0008`、`ck2/0111` 和 `tas-studio/0009`、`ck2/0112` 和 `tas-studio/0010`、`ck2/0114` 和 `tas-studio/0011`、`ck2/0115` 和 `tas-studio/0013` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。`ck2/0108`、`0118` 和 `tas-studio/0012` 是一组，它们还要 `ck2/0114` 和 `tas-studio/0011`。`ck2/0113` 是 `0114` 的地基，`ck2/0104`、`0106`、`0116` 各自独立。两边都按编号打，没有 `tas-studio/0006`。`ck2/0009`、`ck2/0100` 和 `tas-studio/0014` 是一组：换到新的 CK2 要的改动，少一个就编不过；`ck2/0119` 把其中一处改回原版的样子。`ck2/0006`、`0106` 和 `tas-studio/0015` 是一组：换到新的物理要的改动。固定的库提交（`RECK2_COMMIT`）以最后打的 `tas-studio/0012` 为准。
@@ -63,7 +63,9 @@ python engine/build/build_engine.py --flavour x64soft --out OUT
 
 ## 宿主声明四样需要
 
-reCK2 自己的播放器（`own/`）没有档位。宿主在载入第一个文件以前回答四个问题：要不要画面（picture）、声音（sound）、镜头的位置（camera）、公用的随机数序列（random）。声明要的，和什么都不省的那次无头运行逐字节相同；球在每个 tick 的状态、事件、过关的时间，不管怎么声明都相同。能省的每一件工作是一张表里的一行，写着哪几样需要里有一样它就得做；表和换进去的空块在 [`own/host_needs.cpp`](own/host_needs.cpp)。
+reCK2 自己的播放器（`own/`）没有档位。宿主在载入第一个文件以前回答四个问题：要不要画面（picture）、声音（sound）、镜头的位置（camera）、公用的随机数序列（random）。声明要的，和什么都不省的那次无头运行逐字节相同；球在每个 tick 的状态、事件、过关的时间，不管怎么声明都相同。能省的每一件工作是一张表里的一行，写着哪几样需要里有一样它就得做；表和顶替的函数在 [`own/host_needs.cpp`](own/host_needs.cpp)。
+
+**省掉的有两种。** 一类积木块由别的函数顶替、一个根脚本不执行，是**编译遍**：登记在这个 `CKContext` 的修改表里（[`native-code.md`](../docs/spec/native-code.md) 第 9 节），在图读成精简码时起作用，块和图都不改，对象里看到的函数仍是文件里的。图片、声音文件的内容，三角形的次序，粒子，鼠标下面是什么，是引擎自己的活，在 context 里关掉。两种一起声明，只有整组：有一遍做不成，载入就停下，说出原因。
 
 **四样不互相独立。** 引擎在一处（`host_needs::complete`）把带出来的补上，并说出原因：要画面就要镜头（画面从那里拍）和随机数（粒子照它摆）；要声音也要这两样（从那里听；放哪首音乐照它选）。
 
@@ -86,7 +88,7 @@ reCK2 自己的播放器（`own/`）没有档位。宿主在载入第一个文�
 | `simulation` | random | **没有** |
 | `replay` | 没有 | 有，按结果 |
 
-别的组合都能声明，但没有进门槛。脚本库的头和清单里写的就是这个集合（`needs camera+random`），给别的集合印的库会被拒绝，并说出原因。宿主的 `CompiledBehaviors` 里直接放它声明的那一组的库；一次编译几组时每组一个子目录，用哪个由宿主选（[`native-code.md`](../docs/spec/native-code.md) 第 4 节）。没有随机数时不能用 `--tas-orig-random`：那时球的碎片照公用的序列飞。
+别的组合都能声明，但没有进门槛。脚本库的头和清单里写着这个集合（`needs camera+random`）和实际做了的修改（`edits`、`passes`），有一样不同的库会被拒绝，并说出原因。宿主的 `CompiledBehaviors` 里直接放它声明的那一组的库；一次编译几组时每组一个子目录，用哪个由宿主选（[`native-code.md`](../docs/spec/native-code.md) 第 4 节）。没有随机数时不能用 `--tas-orig-random`：那时球的碎片照公用的序列飞。
 
 **BallanceMMO 的服务器房间**可以声明不要随机数。物理会话里爆炸碎片的随机数来自它自己的、每个世界一份的发生器，关卡里没有别的玩法取公用的序列（BallanceMMO 的主会话 2026-12-25 读代码的结论，只直接量过第 6、8 关和试验场）。三个条件：
 - Ball_Explosion_Wood、Paper、Stone 里的 Random 块留在那个发生器上，不并回公用的序列。
@@ -95,7 +97,9 @@ reCK2 自己的播放器（`own/`）没有档位。宿主在载入第一个文�
 
 **脚本是按名字认的**，带 `*` 的几行看名字怎样开头：自己做的地图如果给球要用的脚本起了这样的名字，要声明那一行的需要。Push Button 和 Drag'n'Drop 要知道鼠标下面是什么，用到它们的地图要声明画面。
 
-C++ 接口是 [`own/host_needs.h`](own/host_needs.h)：`complete` 补全，`install(context, needs, say)` 每个 CKContext 调一次，状态都在那个 context 的管理器里。
+C++ 接口是 [`own/host_needs.h`](own/host_needs.h)：`complete` 补全，`declare(context, needs, changes, say)` 在载入第一个文件以前每个 CKContext 调一次，编译遍加进 `changes`，引擎的活在 context 里关掉。
+
+在图上改的三处不属于需要，登记在 [`own/script_edits.cpp`](own/script_edits.cpp)：播放器的热修复、爆炸脚本的随机数、回放 TAS 前的旧式修改。
 
 ## 对照播放器的几档
 

@@ -13,6 +13,7 @@
 #include "host_needs.h"
 #include "ivu_x87.hxx"
 #include "physics/physics_state.hpp"
+#include "reck2/blocks/changes.hpp"
 #include "reck2/own/byte_stream.hpp"
 
 // Functions that blocks of an old version, or with some settings, give themselves when they are loaded.
@@ -48,8 +49,7 @@ const std::pair<const char *, CKBEHAVIORFCT> kOfBlocks[] = {
 class HostFunctions final : public reck2::own::FunctionNames {
 public:
     using Function = reck2::own::Engine::Function;
-    HostFunctions() : known_(host_needs::stand_ins()) {
-        known_.insert(known_.end(), std::begin(kOfBlocks), std::end(kOfBlocks));
+    HostFunctions() : known_(std::begin(kOfBlocks), std::end(kOfBlocks)) {
         for (const char *const name : {"ListDriver", "ListScreenModes"})
             known_.emplace_back(std::string("hotfix ") + name, HotfixFunction(name));
         for (const char *const name : {"random_block", "explosion_set_position"})
@@ -148,6 +148,7 @@ std::string StartFile::start(bmmo::sim::headless_engine &engine, StartState &sta
     FullSnapshot all(*engine.context(), engine.render_context(), functions, settings_.needs, folder_of(settings_.root));
     if (std::string why = all.read(file); !why.empty()) return why;
     host_needs::loaded(engine.context());
+    engine.changes().restored(*engine.context());
     reck2::own::ByteReader host(file.sections.at("host"));
     state.rand = host.word();
     engine.set_ticks(host.word());

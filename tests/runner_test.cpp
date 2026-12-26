@@ -224,6 +224,75 @@ int main() {
                   }
               });
 
+    suite.run("The table of changes: edits before passes, each at its time; its texts have what is applied or due",
+              [](reck2::test::Suite& t) {
+                  using namespace reck2::blocks;
+                  using Is = Outcome::Is;
+                  Scene s(false);
+                  CKContext& c = *s.context;
+                  Changes changes;
+                  std::string ran;
+                  Is file = Is::NotApplicable;
+                  changes.add({"left out", "", LeaveOut{"Other*"}});
+                  changes.add({"a", "1", Edit{Edit::When::Composition, [&](CKContext&, const std::string& name) { ran += "a" + name; return Outcome{Is::Applied}; }}});
+                  changes.add({"b", "", Edit{Edit::When::File, [&](CKContext&, const std::string&) { ran += "b"; return Outcome{file}; }}});
+                  changes.add({"c", "", Edit{Edit::When::Level, [&](CKContext&, const std::string&) { ran += "c"; return Outcome{Is::Refused, "why"}; }}});
+                  changes.add({"d", "", Edit{Edit::When::Level, [&](CKContext&, const std::string&) { ran += "d"; return Outcome{}; }}, false});
+                  RECK2_CHECK(t, changes.edits() == "a(1), b, c" && changes.passes() == "left out" && changes.rows()[0].name == "a");
+                  changes.choose("left out", false);
+                  RECK2_CHECK(t, changes.passes() == "left out");  // one pass alone cannot be taken away
+                  changes.choose("b", false);
+                  RECK2_CHECK(t, changes.edits() == "a(1), c");
+                  changes.choose("b", true);
+                  RECK2_CHECK(t, changes.file_loaded(c).empty() && ran.empty());  // the composition is not there yet
+                  RECK2_CHECK(t, changes.composition_loaded(c, "f").empty() && ran == "afb");
+                  RECK2_CHECK(t, changes.rows()[1].outcome.is == Is::Due);
+                  file = Is::Applied;
+                  changes.file_loaded(c);
+                  file = Is::NotApplicable;
+                  changes.file_loaded(c);
+                  RECK2_CHECK(t, ran == "afbbb" && changes.rows()[1].outcome.is == Is::Applied);
+                  RECK2_CHECK(t, changes.before_level(c) == "c: why\n" && ran == "afbbbc" && changes.edits() == "a(1), b");
+              });
+
+    suite.run("Passes: another function for the blocks of a kind and no run of a script, and neither is written into the graph",
+              [](reck2::test::Suite& t) {
+                  using namespace reck2::blocks;
+                  static bool yes;
+                  yes = false;
+                  Phase s;
+                  CKContext& c = *s.context;
+                  Changes changes, none;
+                  changes.add({"Switch", "pass on", StandIn{BinarySwitch, reck2::test::pass_on, {"Script"}, [](CKBehavior*) { return yes; }}});
+                  none.add({"Switch", "", StandIn{CKGUID(1, 2), reck2::test::pass_on}});
+                  RECK2_CHECK(t, s.runner->use_passes(none).starts_with("Switch: ") && !s.runner->changes() && none.passes() == "none");
+                  RECK2_CHECK(t, s.runner->use_passes(changes).empty() && s.runner->changes() == &changes);
+                  CKBehavior* const own = s.make("Switch");
+                  own->InitFromGuid(BinarySwitch);
+                  s.script->AddSubBehavior(own);
+                  s.link(s.script->GetInput(0), own->GetInput(0), 0);
+                  const CKBEHAVIORFCT before = own->GetFunction();
+                  changes.composition_loaded(c, "");
+                  s.start();
+                  RECK2_CHECK(t, s.frame().empty());  // it said no
+                  yes = true;
+                  s.start();
+                  RECK2_CHECK(t, s.frame().empty());  // and is asked after a file only
+                  changes.file_loaded(c);
+                  s.start();
+                  RECK2_CHECK(t, s.frame() == own->GetName() && own->GetFunction() == before);
+
+                  Changes left;
+                  left.add({"Scr*", "", LeaveOut{"Scr*"}});
+                  Phase other;
+                  other.block("a");
+                  other.link(other.script->GetInput(0), other.script->GetSubBehavior(0)->GetInput(0), 0);
+                  other.runner->use_passes(left);
+                  left.composition_loaded(*other.context, "");
+                  other.start();
+                  RECK2_CHECK(t, other.frame().empty() && other.script->IsActive());
+              });
+
     suite.run("printed code runs an outermost Execute of a packed script at rest; else bodies do, and it is said why",
               [](reck2::test::Suite& t) {
                   using reck2::lean::Way;

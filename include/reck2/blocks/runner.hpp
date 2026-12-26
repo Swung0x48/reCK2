@@ -19,6 +19,7 @@
 
 #include "CKAll.h"
 
+#include "reck2/blocks/changes.hpp"
 #include "reck2/blocks/kernels.hpp"
 #include "reck2/lean/cache.hpp"
 #include "reck2/lean/driver.hpp"
@@ -55,6 +56,10 @@ public:
     // frame, because the frame itself made or edited it, runs interpreted to that frame's end.
     // Also, at any time, for one that runs interpreted and for which there is something by now: the next ready() asks for it.
     void wait(program::BehaviorId script);
+    // The passes of the table, all or none: gives a line for every one that is refused, and then nothing is taken. Before the
+    // first script is read; the table outlives the runner's frames.
+    std::string use_passes(Changes& changes);
+    const Changes* changes() const { return changes_; }  // null: it has none
     virtual bool counted() const { return false; }  // whether visited() does something
     // For tests, before the first frame: printed code is left in the middle at every n-th return of a call or kernel, as
     // if somebody had written its state there; that of a counted build at its sites too, where it asks. 0: never.
@@ -88,6 +93,7 @@ public:
     void looped(const own::Node& graph) override;
     void made(std::chrono::nanoseconds time) override;
     const char* function_name(std::uint32_t number) const override;
+    std::uint32_t stand_in(program::BehaviorId block) const override;
 
     // program::Watcher
     void edited(program::BehaviorId root) override {
@@ -110,6 +116,18 @@ private:
     // An Execute found no instance of this graph, as after an edit: the one it made is counted on.
     void ran_on_the_spot(own::Node& graph);
 
+    struct Pass {
+        StandIn by;
+        std::uint32_t function;  // its number
+    };
+    // The pass that this block runs by; null: none.
+    const Pass* pass_of(CKBehavior* block) const;
+    // After a file: its scripts that a pass leaves out do not run even in the frame that loaded them, and the scripts of
+    // blocks that have a pass now, and had none when they were read, are made again.
+    void file_loaded();
+    // Whether a pass does it.
+    bool leave_out(program::BehaviorId script);
+
     // Whether this graph and all that is on below it only wait.
     bool rests(const Instance& script, std::uint32_t procedure, own::Waiting& waiting) const;
     bool heard_elsewhere(const Instance& script, std::uint32_t procedure, const CKBeObject* owner) const;
@@ -124,6 +142,10 @@ private:
     std::optional<Kernels> kernels_;
     lean::Cache cache_;
     own::OwnHost host_;
+    const Changes* changes_ = nullptr;
+    std::vector<Pass> passes_;
+    std::vector<LeaveOut> left_out_;
+    mutable std::vector<program::BehaviorId> said_no_;  // the blocks for which StandIn::only did when they were read
     std::function<void()> again_;
     std::vector<program::BehaviorId> waiting_;
     std::unique_ptr<Printed> printed_;  // before the driver, whose instances hold what it watches over

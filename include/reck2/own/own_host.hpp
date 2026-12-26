@@ -43,6 +43,8 @@ public:
     virtual void made(std::chrono::nanoseconds) {}
     // The name of a function no prototype gives (program::Kernel::host); null: it has none.
     virtual const char* function_name(std::uint32_t number) const = 0;
+    // The number of the function that a pass puts in the place of the block's own (blocks/changes.hpp); 0: none does.
+    virtual std::uint32_t stand_in(program::BehaviorId /*block*/) const { return 0; }
 
 protected:
     ~BlockCalls() = default;
@@ -55,7 +57,7 @@ public:
     using Io = Port;
     using Link = Arc;
 
-    // `calls` names functions; none: those have their numbers only.
+    // `calls` names functions and has the passes; none: functions have their numbers only, and no pass is there.
     OwnGraph(const program::Module& m, const Nodes& nodes, const BlockCalls* calls = nullptr)
         : m_(m), nodes_(nodes), names_(calls) {}
 
