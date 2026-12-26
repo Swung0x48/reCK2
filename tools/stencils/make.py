@@ -3,17 +3,20 @@
     python tools/stencils/make.py --program reck2-stencils --kit DIR --clang DIR [--work DIR] [--check]
 
 compiles the source that --program (this folder's stencils.cpp) writes for src/blocks/stencils/sites.txt, and writes
-src/blocks/stencils/windows-x64.inc, which is committed: no build of an engine runs this. --check compares with the file
-that is there instead, and ends with status 1 if they differ; only the same Clang makes the same code.
+the table of the system it runs on beside that, windows-x64.inc or linux-x64.inc, which is committed: no build of an engine
+runs this. --check compares with the file that is there instead, and ends with status 1 if they differ; only the same Clang
+makes the same code.
 
---kit: the folder module_kit of an engine's build with MSVC (reck2_module_kit, src/blocks/CMakeLists.txt); its headers and
-definitions are the engine's, and so is the name in the table: an engine with another one does not take the stencils.
---clang: the folder of clang.exe, 19 or later. It runs in the environment of MSVC's compiler (vcvars64), whose headers it
-reads.
+--kit: the folder module_kit of an engine's build there, with MSVC or GCC (reck2_module_kit, src/blocks/CMakeLists.txt); its
+headers and definitions are the engine's, and so is the name in the table: an engine with another one does not take the
+stencils.
+--clang: the folder of the program clang, 19 or later. On Windows it runs in the environment of MSVC's compiler (vcvars64),
+whose headers it reads.
 When a site has no stencil yet, its line is in the log of the player, and in the file sites.txt beside scripts that were
 printed (--print-modules, reck2_aot --game): put it into sites.txt here.
 
-The code is compiled for ELF with the C++ rules of MSVC: COFF has no relocation for a constant inside an instruction.
+On Windows too the code is compiled for ELF, with the C++ rules of MSVC: COFF has no relocation for a constant inside an
+instruction. Each system has its own table: objects are laid out and called by the rules of its compiler.
 """
 import argparse
 import re
@@ -23,22 +26,27 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[2] / "src/blocks/stencils"
-FLAGS = ["--no-default-config", "--target=x86_64-pc-windows-msvc-elf", "-D_DLL", "-D_MT", "-std=c++20", "-O2", "-w",
-         "-fms-extensions", "-fms-compatibility", "-fdelayed-template-parsing", "-ffp-contract=off", "-fno-exceptions",
-         "-Xclang", "-fcxx-exceptions", "-fno-asynchronous-unwind-tables", "-fno-jump-tables", "-ffunction-sections",
-         "-fdata-sections", "-Xclang", "-mrelocation-model", "-Xclang", "static", "-fno-autolink", "-fno-ident"]
+WINDOWS = sys.platform == "win32"
+TARGET = ["--no-default-config", "--target=x86_64-pc-windows-msvc-elf" if WINDOWS else "--target=x86_64-pc-linux-gnu"]
+FLAGS = [*TARGET, "-std=c++20", "-O2", "-w", "-ffp-contract=off", "-fno-exceptions", "-Xclang", "-fcxx-exceptions",
+         "-fno-asynchronous-unwind-tables", "-fno-jump-tables", "-ffunction-sections", "-fdata-sections", "-Xclang",
+         "-mrelocation-model", "-Xclang", "static", "-fno-ident",
+         *(["-D_DLL", "-D_MT", "-fms-extensions", "-fms-compatibility", "-fdelayed-template-parsing", "-fno-autolink"] if WINDOWS
+           else ["-fno-pie", "-fplt", "-fno-stack-protector"])]
 OPPOSITE = {a: b for x, y in (("je", "jne"), ("jl", "jge"), ("jle", "jg"), ("jb", "jae"), ("jbe", "ja"), ("js", "jns"),
                               ("jo", "jno"), ("jp", "jnp")) for a, b in ((x, y), (y, x))}
 # The C library's and the compiler's names for what the stencils may call, as stitch.cpp knows them.
 IMPORTS = {n: n for n in ("memcpy", "memmove", "memset", "abort", "sin", "cos", "sqrtf", "powf", "strlen", "strcmp", "strncmp",
                           "__stdio_common_vsprintf")} | {"_CxxThrowException": "abort",
-           "??2@YAPEAX_K@Z": "new", "??3@YAXPEAX@Z": "delete", "??3@YAXPEAX_K@Z": "delete"}
+           "??2@YAPEAX_K@Z": "new", "??3@YAXPEAX@Z": "delete", "??3@YAXPEAX_K@Z": "delete",
+           "_Znwm": "new", "_ZdlPv": "delete", "_ZdlPvm": "delete"}
 NOTHING = {"_fltused"}  # a mark for the linker
 
 
 def arguments(kit):
-    """The kit's arguments, which are for cl, for clang."""
-    for line in (kit / "module_RelWithDebInfo.rsp").read_text().splitlines():
+    """The kit's headers and definitions, on Windows from what is for cl."""
+    lines = iter((kit / "module_RelWithDebInfo.rsp").read_text().splitlines())
+    for line in lines:
         if line.startswith("-I"):
             yield from ("-I", line[2:].strip('"'))
         elif line.startswith("-D"):
@@ -47,6 +55,8 @@ def arguments(kit):
             yield "-D" + line[2:]
         elif line.startswith("/FI"):
             yield from ("-include", line[3:])
+        elif line == "-include":
+            yield from (line, next(lines))
 
 
 wide = set()  # the stencils that use xmm6 or a later one
@@ -94,9 +104,12 @@ def arranged(match):
 def owned(match):
     """A function of a site's own text that is not inline and has the site's constants in it is a part of that stencil."""
     text = match[0]
-    site = re.search(r"@Site_(\d+)@", match[1])
-    if site and re.search(r"\breck2_[vb]\d+\b", text):
-        return re.sub(r"\.section[^\n]*", f'.section\t.text.cold.stencil_site_{site[1]},"ax",@progbits', text, count=1)
+    if m := re.search(r"@Site_(\d+)@", match[1]):
+        site = m[1]
+    elif m := re.search(r"(\d)Site_(\d+)", match[1]):  # 7Site_36 and the next name's length
+        site = m[2][:int(m[1]) - len("Site_")]
+    if m and re.search(r"\breck2_[vb]\d+\b", text):
+        return re.sub(r"\.section[^\n]*", f'.section\t.text.cold.stencil_site_{site},"ax",@progbits', text, count=1)
     return text
 
 
@@ -263,7 +276,7 @@ def main():
     p.add_argument("--check", action="store_true")
     a = p.parse_args()
     a.work.mkdir(parents=True, exist_ok=True)
-    sites, target, clang = HERE / "sites.txt", HERE / "windows-x64.inc", str(a.clang / "clang.exe")
+    sites, target, clang = HERE / "sites.txt", HERE / f"{'windows' if WINDOWS else 'linux'}-x64.inc", str(a.clang / "clang")
 
     def run(*command):
         r = subprocess.run([str(c) for c in command], capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -279,9 +292,9 @@ def main():
     names = re.findall(r"^RECK2_STENCIL\((\w+)\)", (a.work / "stencils.cpp").read_text(encoding="utf-8"), re.M)
     text = re.sub(r"^\s+\.section\s+\.text\.stencil_[^\n]*\n(?:\s+\.(?:globl|p2align|type)[^\n]*\n)*(stencil_\w+):[^\n]*\n(.*?)^\.Lfunc_end\d+:\n"
                   r"\s+\.size[^\n]*\n", arranged, text, flags=re.M | re.S)
-    text = re.sub(r'^\s+\.section\s+("\.text\.[^"\n]*"),[^\n]*\n.*?^\.Lfunc_end\d+:\n', owned, text, flags=re.M | re.S)
+    text = re.sub(r'^\s+\.section\s+("?\.text\.[^",\n]*"?),[^\n]*\n.*?^\.Lfunc_end\d+:\n', owned, text, flags=re.M | re.S)
     (a.work / "arranged.s").write_text(text, encoding="utf-8", newline="\n")
-    run(clang, *FLAGS[:2], "-c", a.work / "arranged.s", "-o", a.work / "stencils.o")
+    run(clang, *TARGET, "-c", a.work / "arranged.s", "-o", a.work / "stencils.o")
     made = table(Object(a.work / "stencils.o"), names, said)
     if a.check:
         if target.read_text(encoding="utf-8") != made:

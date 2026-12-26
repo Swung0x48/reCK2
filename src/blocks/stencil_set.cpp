@@ -2,6 +2,8 @@
 
 #if defined(_WIN32) && defined(_M_X64)
 #include "stencils/windows-x64.inc"
+#elif defined(__linux__) && defined(__x86_64__)
+#include "stencils/linux-x64.inc"
 #else
 namespace reck2::blocks {
 const StencilSet* stencil_set() { return nullptr; }

@@ -5,45 +5,67 @@
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#elif defined(__linux__)
+#include <sys/mman.h>
 #endif
 
 namespace reck2::blocks {
 
-#if defined(_WIN32) && defined(_M_X64)
-
 namespace {
+
 constexpr std::size_t Reserved = 64u << 20;  // of addresses; what is not taken costs nothing
 constexpr std::size_t Page = 4096;
+constexpr std::size_t whole_pages(std::size_t bytes) { return (bytes + Page - 1) & ~(Page - 1); }
+
+// What the system does: addresses there, if they are free; pages of them to write; those run and no longer written.
+#if defined(_WIN32)
+std::byte* reserve(std::uintptr_t at) {
+    return static_cast<std::byte*>(VirtualAlloc(reinterpret_cast<void*>(at), Reserved, MEM_RESERVE, PAGE_NOACCESS));
+}
+void release(std::byte* first) { VirtualFree(first, 0, MEM_RELEASE); }
+bool commit(std::byte* pages, std::size_t bytes) { return VirtualAlloc(pages, bytes, MEM_COMMIT, PAGE_READWRITE); }
+bool run_only(std::byte* pages, std::size_t bytes) {
+    DWORD before = 0;
+    return VirtualProtect(pages, bytes, PAGE_EXECUTE_READ, &before) && FlushInstructionCache(GetCurrentProcess(), pages, bytes);
+}
+#elif defined(__linux__)
+std::byte* reserve(std::uintptr_t at) {
+    void* const there = mmap(reinterpret_cast<void*>(at), Reserved, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
+    if (there == MAP_FAILED)
+        return nullptr;
+    if (reinterpret_cast<std::uintptr_t>(there) == at)
+        return static_cast<std::byte*>(there);
+    munmap(there, Reserved);  // a kernel from before 4.17 takes the address for a wish
+    return nullptr;
+}
+void release(std::byte* first) { munmap(first, Reserved); }
+bool commit(std::byte* pages, std::size_t bytes) { return mprotect(pages, bytes, PROT_READ | PROT_WRITE) == 0; }
+bool run_only(std::byte* pages, std::size_t bytes) { return mprotect(pages, bytes, PROT_READ | PROT_EXEC) == 0; }
+#else
+std::byte* reserve(std::uintptr_t) { return nullptr; }
+void release(std::byte*) {}
+bool commit(std::byte*, std::size_t) { return false; }
+bool run_only(std::byte*, std::size_t) { return false; }
+#endif
+
 }  // namespace
 
 CodeMemory::CodeMemory() {
     for (std::uintptr_t at = 0x10000000; at + Reserved < 0x7fff0000 && !first_; at += 0x1000000)
-        first_ = static_cast<std::byte*>(VirtualAlloc(reinterpret_cast<void*>(at), Reserved, MEM_RESERVE, PAGE_NOACCESS));
+        first_ = reserve(at);
 }
 CodeMemory::~CodeMemory() {
     if (first_)
-        VirtualFree(first_, 0, MEM_RELEASE);
+        release(first_);
 }
 std::byte* CodeMemory::take(std::size_t bytes) {
-    bytes = (bytes + Page - 1) & ~(Page - 1);
-    if (!first_ || bytes > Reserved - used_ || !VirtualAlloc(first_ + used_, bytes, MEM_COMMIT, PAGE_READWRITE))
+    bytes = whole_pages(bytes);
+    if (!first_ || bytes > Reserved - used_ || !commit(first_ + used_, bytes))
         return nullptr;
     std::byte* const pages = first_ + used_;
     used_ += bytes;
     return pages;
 }
-bool CodeMemory::seal(std::byte* pages, std::size_t bytes) {
-    DWORD before = 0;
-    return VirtualProtect(pages, bytes, PAGE_EXECUTE_READ, &before) && FlushInstructionCache(GetCurrentProcess(), pages, bytes);
-}
-
-#else
-
-CodeMemory::CodeMemory() = default;
-CodeMemory::~CodeMemory() = default;
-std::byte* CodeMemory::take(std::size_t) { return nullptr; }
-bool CodeMemory::seal(std::byte*, std::size_t) { return false; }
-
-#endif
+bool CodeMemory::seal(std::byte* pages, std::size_t bytes) { return run_only(pages, whole_pages(bytes)); }
 
 }  // namespace reck2::blocks

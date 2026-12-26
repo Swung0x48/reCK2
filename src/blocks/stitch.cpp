@@ -82,21 +82,27 @@ class Entrance {
 public:
     static constexpr std::size_t Bytes = 256;
 
-    static std::size_t write(std::byte* const at, const std::byte* begin, bool wide) {
+    static void write(std::byte* const at, const std::byte* begin, bool wide) {
         Entrance e{at};
+#if defined(_WIN32)
+        const std::initializer_list<int> take = {0x49, 0x89, 0xcc, 0x4c, 0x8b, 0x29};  // mov r12, rcx; mov r13, [rcx]
+#else
+        const std::initializer_list<int> take = {0x49, 0x89, 0xfc, 0x4c, 0x8b, 0x2f};  // the same with rdi
+        wide = false;                                                                  // nobody there keeps xmm registers
+#endif
         const int room = wide ? 0xc8 : 0x28;
         e.put({0x53, 0x55, 0x57, 0x56, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57});  // push rbx, rbp, rdi, rsi, r12 to r15
         e.put({0x48, 0x81, 0xec, room, 0, 0, 0});                                         // sub rsp, room
         if (wide)
             e.vectors(0x29);
-        e.put({0x49, 0x89, 0xcc, 0x4c, 0x8b, 0x29, 0xe8});  // mov r12, rcx; mov r13, [rcx]; call begin
+        e.put(take);
+        e.put({0xe8});  // call begin
         fill(e.at_, StencilHole::How::Relative32, address(begin) - 4);
         e.at_ += 4;
         if (wide)
             e.vectors(0x28);
         e.put({0x48, 0x81, 0xc4, room, 0, 0, 0});  // add rsp, room; pop them; ret
         e.put({0x41, 0x5f, 0x41, 0x5e, 0x41, 0x5d, 0x41, 0x5c, 0x5e, 0x5f, 0x5d, 0x5b, 0xc3});
-        return static_cast<std::size_t>(e.at_ - at);
     }
 
 private:
