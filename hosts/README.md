@@ -11,7 +11,7 @@
 | `image/` | 脚本状态的连续块里认识 CK 的那一半（源文件，和引擎一起编译） | 连同 `src/image/`、`include/reck2/image/` 的两个文件拷进 `engine/host/` |
 | `lean/` | 精简码在 CK 对象上的那一半：读活的图、CK 对象的后端、听通知的驱动 | 不拷也不打：引擎按固定的提交编译整个仓库里的这一份（0108） |
 | `unwatched/` | 没人看、没人听时换进去的空块、不执行的脚本（源文件，和引擎一起编译），以及它们允许改动的状态清单 | 拷进 `engine/host/` |
-| `own/` | 新播放器的补丁；宿主的需要和省掉什么的表（`host_needs`），在图上改的几处（`script_edits`），都和引擎一起编译；比较每个行为跑了几次的 `runs_diff.py`；`census/` 让今天的播放器也数次数、写对象的转储，只为当对照构建 | `0001`（播放器）和 `0002`（快照）由 `sdk/engine.py` 打；`census/` 由门槛的工具打 |
+| `own/` | 新播放器的补丁；宿主的需要和省掉什么的表（`host_needs`），在图上改的几处（`script_edits`），程序的 `new` 和 `delete`（`allocator`），都和引擎一起编译；比较每个行为跑了几次的 `runs_diff.py`；`census/` 让今天的播放器也数次数、写对象的转储，只为当对照构建 | `0001`（播放器）和 `0002`（快照）由 `sdk/engine.py` 打；`census/` 由门槛的工具打 |
 | `tools/` | 读量出来的结果，比较完整状态；`reference-set.txt` 说这棵树按哪一组参考比 | — |
 
 `ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0109` 和 `tas-studio/0007`、`ck2/0110` 和 `tas-studio/0008`、`ck2/0111` 和 `tas-studio/0009`、`ck2/0112` 和 `tas-studio/0010`、`ck2/0114` 和 `tas-studio/0011`、`ck2/0115` 和 `tas-studio/0013` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。`ck2/0108`、`0118` 和 `tas-studio/0012` 是一组，它们还要 `ck2/0114` 和 `tas-studio/0011`。`ck2/0113` 是 `0114` 的地基，`ck2/0104`、`0106`、`0116` 各自独立。两边都按编号打，没有 `tas-studio/0006`。`ck2/0009`、`ck2/0100` 和 `tas-studio/0014` 是一组：换到新的 CK2 要的改动，少一个就编不过；`ck2/0119` 把其中一处改回原版的样子。`ck2/0006`、`0106` 和 `tas-studio/0015` 是一组：换到新的物理要的改动。固定的库提交（`RECK2_COMMIT`）以最后打的 `tas-studio/0012` 为准。
@@ -151,7 +151,9 @@ BallanceMMO 也用本仓库自己选的提交，`x87-soft` 分支的 `34a6921`�
 
 **结果没有变（2026-12-24，Windows MSVC 14.44 和 Linux GCC 各一遍）[测]：** 37 份参考在五档、带和不带核函数、再加核函数的核对，都和换以前的那一组参考（`2026-12-24`）逐字节相同，`none` 照它自己的规则只比结果；带精简码的五档在 SR01、HS01、HS12 上也相同。核函数回答的次数和换以前一样（Windows 80,280,841，Linux 80,495,529）。六个引擎同时放完 37 份，Windows 上一行从 25–27 秒到 14–16 秒，Linux 上从 30–36 秒到 18–22 秒（门槛的墙上时间，含载入，不是计时）。换到现在这个提交（2026-12-25）以后又各一遍，仍然全部相同，次数也一样。
 
-新播放器用同一张表。换一样输入只改 `sdk/inputs.txt` 的一行，再跑 `python sdk/inputs.py`；库自己的构建和 `src/ck`（CI 也是）也读这张表。libx87 不在表里：编引擎时 `sdk/engine.cmake` 把 VxMath 那个提交带着的 libx87 交给 reCK2 的库（`RECK2_LIBX87_DIR`），整个引擎只有这一份，不用核对；库自己的构建和测试用子模块 `third_party/libx87`。VxMath 换了 libx87 的提交，子模块也跟着换，测试才测的是同一份。
+新播放器用同一张表。换一样输入只改 `sdk/inputs.txt` 的一行，再跑 `python sdk/inputs.py`；库自己的构建和 `src/ck`（CI 也是）也读这张表。mimalloc 不是谁的子模块，`sdk/engine.py` 把它放到表里写的位置。libx87 不在表里：编引擎时 `sdk/engine.cmake` 把 VxMath 那个提交带着的 libx87 交给 reCK2 的库（`RECK2_LIBX87_DIR`），整个引擎只有这一份，不用核对；库自己的构建和测试用子模块 `third_party/libx87`。VxMath 换了 libx87 的提交，子模块也跟着换，测试才测的是同一份。
+
+**内存由宿主程序选，不由引擎选。** C++ 的 `new` 和 `delete` 一个程序只有一份，所以引擎不带自己的分配器。我们自己的程序（播放器、`reck2_aot`、`ck_graphs`）默认用 mimalloc，构建选项 `RECK2_ALLOCATOR=system`（`sdk/engine.py --allocator system`）换回系统的，两种结果相同；写在 [`sdk/allocator.cmake`](../sdk/allocator.cmake)。`ck_load` 总是系统的，要和参考的那一个比。BallanceMMO 那样的宿主给自己的进程选什么都行，脚本库跟着它：库的 `new` 和 `delete` 经引擎的表去程序那一份（[`native-code.md`](../docs/spec/native-code.md) 第 4 节）。只换 `new` 和 `delete`，不换 `malloc`：MSVC 上换 `malloc` 要在每个程序旁边放两个 DLL，这样三个编译器的做法也一样。播放器用的是哪一种，日志的 `new and delete:` 一行和 `done.json` 的 `allocator` 都说；比较结果的工具不看这一项。
 
 ### 0120：x87 控制字只有一份
 

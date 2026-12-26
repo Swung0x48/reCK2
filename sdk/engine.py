@@ -1,8 +1,8 @@
 """The headless engine from its own build recipe, with the patches of this folder: sources, configure step, one target.
 
     python sdk/engine.py --studio <checkout of BallanceTASStudio with its submodules> --out DIR
-                         [--bmmo CLONE] [--ck2 CLONE] [--vxmath CLONE]
-                         [--reference] [--target ck_load|BallanceMMOSimTool] [--jobs 6]
+                         [--bmmo CLONE] [--ck2 CLONE] [--vxmath CLONE] [--mimalloc CLONE]
+                         [--allocator mimalloc|system] [--reference] [--target ck_load|BallanceMMOSimTool] [--jobs 6]
 
 builds the program TARGET, ck_load or the player, in DIR/engine/build: the other CK2 implementation less its script
 classes, compiled against the CK SDK, with reCK2's library in their place (engine.cmake). --reference builds the same
@@ -12,9 +12,10 @@ by name (Load, Save, Copy, PostLoad and the like) are not among them.
 A second run keeps the sources of the first and builds what changed; a patch that changed needs a new DIR.
 
 The recipe is engine/build/build_engine.py of the Studio, which says what its configure step needs. The commit of every
-source is that of inputs.txt. It is taken out of the first clone that holds it: the one given here for BallanceMMO, CK2 or
-VxMath, else STUDIO/third_party/BallanceMMO-x87, CK2 and VxMath; then the submodules of BallanceMMO's clone; then those of
-the Studio's BallanceMMO. Nothing of the engine is copied into this repository. sdk/check/check.py uses the same sources.
+source is that of inputs.txt. It is taken out of the first clone that holds it: the one given here for BallanceMMO, CK2,
+VxMath or mimalloc, else STUDIO/third_party/BallanceMMO-x87, CK2, VxMath and mimalloc; then the submodules of
+BallanceMMO's clone; then those of the Studio's BallanceMMO. Nothing of the engine is copied into this repository. sdk/check/check.py uses the same sources.
+--allocator: whose new and delete the program has (allocator.cmake); ck_load has always the system's.
 """
 import argparse
 import io
@@ -72,11 +73,11 @@ def check_physics(bmmo):
             sys.exit(f"{inputs.TABLE}: {name} is {inputs.COMMIT[name]}, but the {of} of the table asks for {asked}")
 
 
-def clones(studio, bmmo=None, ck2=None, vxmath=None):
+def clones(studio, bmmo=None, ck2=None, vxmath=None, mimalloc=None):
     """{name: clone} of the inputs that are not the Studio's: the folders given, else those in its third_party. Ends the
     program when a copy of what the table says is not like it, or its rows of the physics do not fit together."""
     found = {"BallanceMMO": bmmo or studio / "third_party/BallanceMMO-x87", "CK2": ck2 or studio / "third_party/CK2",
-             "VxMath": vxmath or studio / "third_party/VxMath"}
+             "VxMath": vxmath or studio / "third_party/VxMath", "mimalloc": mimalloc or studio / "third_party/mimalloc"}
     text, wanted = inputs.patch()
     if text != wanted:
         sys.exit(f"{inputs.PATCH} is not made from {inputs.TABLE}: python sdk/inputs.py")
@@ -105,6 +106,8 @@ def recipe(studio, given, out, target, options=(), jobs=4):
         if not clone:
             sys.exit(f"{name}: none of these clones holds {commit}: {', '.join(map(str, among))}")
         export_tree(clone, commit, dest, prefix, log)
+        if not prefix:  # no submodule brings it
+            export_ours(given["mimalloc"], None, dest, "submodule/mimalloc", log)
         while missing := next((line for line in log if line.endswith("(left out)")
                                and (submodules / line.split()[0] / ".git").exists()), None):
             log.remove(missing)
@@ -156,18 +159,23 @@ def main():
     p.add_argument("--bmmo", type=Path)
     p.add_argument("--ck2", type=Path)
     p.add_argument("--vxmath", type=Path)
+    p.add_argument("--mimalloc", type=Path)
+    p.add_argument("--allocator", choices=("mimalloc", "system"), default="mimalloc")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--reference", action="store_true")
     p.add_argument("--target", default="ck_load")
     p.add_argument("--jobs", type=int, default=6)
     a = p.parse_args()
     studio, out = a.studio.resolve(), a.out.resolve()
-    given = clones(studio, a.bmmo, a.ck2, a.vxmath)
+    given = clones(studio, a.bmmo, a.ck2, a.vxmath, a.mimalloc)
     if not (out / "studio").exists():
         export(studio, out, a.reference)
     options = [f"-DCMAKE_PROJECT_BallanceMMO_INCLUDE={(RECK2 / 'sdk/engine.cmake').as_posix()}",
                f"-DRECK2_OWN_CLASSES={'OFF' if a.reference else 'ON'}", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
                f"-DRECK2_VXMATH_DIR={(out / 'engine/src/submodule/Ballanced/Source/VxMath').as_posix()}"]
+    if not a.reference:
+        options += [f"-DRECK2_ALLOCATOR={a.allocator}",
+                    f"-DRECK2_MIMALLOC_DIR={(out / 'engine/src/submodule/mimalloc').as_posix()}"]
     if os.name == "nt":  # CMake's own is /INCREMENTAL, whose jump table slows the scripts by a tenth
         options.append("-DCMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO=/debug /INCREMENTAL:NO")
     log, table = out / "engine/build.log", out / "missing.tsv"

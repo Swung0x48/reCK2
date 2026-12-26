@@ -3,6 +3,9 @@
 // What makes compiled scripts a CK plugin: the one unit of a library that is not a script (lean/library.hpp writes it)
 // includes this.
 
+#include <cstdlib>
+#include <new>
+
 #include "reck2/blocks/module.hpp"
 
 namespace reck2::blocks {
@@ -53,6 +56,19 @@ inline CKPluginInfo* library_info() {
 
 RECK2_EXPORT int CKGetPluginInfoCount() { return 1; }
 RECK2_EXPORT CKPluginInfo* CKGetPluginInfo(int) { return reck2::blocks::library_info(); }
+
+// The engine's, by the table. A library makes nothing before an engine took it: what would, ends the program here, since
+// the engine's delete does not know such a block.
+void* operator new(std::size_t size) {
+    if (!reck2::blocks::engine.allocate)
+        std::abort();
+    return reck2::blocks::engine.allocate(size);
+}
+void operator delete(void* block) noexcept {
+    if (block)
+        reck2::blocks::engine.release(block);
+}
+void operator delete(void* block, std::size_t) noexcept { ::operator delete(block); }
 
 #undef RECK2_SCRIPT_LIBRARY
 #define RECK2_SCRIPT_LIBRARY(name)                                                                                          \

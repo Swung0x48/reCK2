@@ -2,6 +2,7 @@
 
     python sdk/check/check.py --studio <checkout of BallanceTASStudio with its submodules> --out DIR
                               [--bmmo <clone of BallanceMMO>] [--ck2 <clone of CK2>] [--vxmath <clone of VxMath>]
+                              [--mimalloc <clone of mimalloc>]
                               [--compiler clang++]
 
 It needs the engine's sources and what its configure step needs (engine/build/build_engine.py of the Studio names it),
@@ -70,13 +71,14 @@ def main():
     p.add_argument("--bmmo", type=Path)
     p.add_argument("--ck2", type=Path)
     p.add_argument("--vxmath", type=Path)
+    p.add_argument("--mimalloc", type=Path)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--compiler", default="", help="in place of the database's (GCC and Clang take the same options)")
     a = p.parse_args()
     out, src, build = a.out.resolve(), a.out.resolve() / "engine/src", a.out.resolve() / "engine/build"
     if not (build / "compile_commands.json").exists():
         studio = a.studio.resolve()
-        given = engine.clones(studio, a.bmmo, a.ck2, a.vxmath)
+        given = engine.clones(studio, a.bmmo, a.ck2, a.vxmath, a.mimalloc)
         out.mkdir(parents=True, exist_ok=True)
         engine.export(studio, out)
         # Of the build only the headers that a step of it puts in place.
