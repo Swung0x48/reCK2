@@ -587,14 +587,24 @@ extern const native::Code reck2_code_tested;
 
 namespace {
 
-// Random programs on stitched code beside the reference interpreter, one child at a time and with everything they meddle with.
+// Random programs on stitched code beside the reference interpreter: some at a loop limit that they reach, all with somebody
+// who gives the links with a delay of 1 another turn.
 void random_stitched(reck2::test::Suite& t) {
     for (std::uint32_t seed = 0; seed < 200; ++seed) {
         const auto code = stencils();
         World reference;
         World stitched;
-        for (World* w : {&reference, &stitched})
+        for (World* w : {&reference, &stitched}) {
             random_program(*w, seed);
+            if (seed % 4 == 0)
+                w->interp.set_max_iterations(2);
+            w->before_frame = [w](int f) {
+                for (std::uint32_t i = 0; f % 3 == 2 && i < w->m.entry_count(); ++i)
+                    if (const LinkId l = w->m.as_link(w->m.entry(i)); l && w->m.link(l)->initial_delay == 1)
+                        if (auto* const node = w->store.nodes().find(l); node && node->down)
+                            node->down->left = 2;
+            };
+        }
         stitched.lean.emplace(stitched.m, stitched.interp, stitched.cache);
         stitched.lean->stencils = code.get();
         for (World* w : {&reference, &stitched})
@@ -2208,6 +2218,8 @@ int main(int argc, char** argv) {
     suite.run("printed code whose blocks write, execute and edit what is not theirs, with loop limits that are hit in every graph",
               meddled_with(false));
     suite.run("stitched code whose blocks do that, stitched anew after each edit", meddled_with(true));
+
+    suite.run("random programs on stitched code", random_stitched);
 
     suite.run("a library of printed scripts: taken only with the engine's own head, of two rows with one key the first; its texts",
               [](reck2::test::Suite& t) {

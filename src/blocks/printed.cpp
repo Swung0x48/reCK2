@@ -159,12 +159,29 @@ bool PrintedScript::faulted() {
 
 namespace {
 
-// For tests: a script whose code is left at every n-th place where it asks for that (GraphRunner::force_leave_every).
+struct ForcedFault {};
+
+// For tests: a script whose code is left at every n-th place where it asks for that (GraphRunner::force_leave_every), and by
+// a fault at every m-th block that is done (force_fault_every).
 class LeavingScript final : public PrintedScript {
 public:
-    LeavingScript(Printed& all, Instance& script, Sites sites, const native::Code& code, std::uint64_t every,
-                  std::uint64_t& places)
-        : PrintedScript(all, script, std::move(sites), code), every_(every), places_(places) {}
+    struct Every {
+        std::uint64_t leave, fault;
+    };
+    LeavingScript(Printed& all, Instance& script, Sites sites, const native::Code& code, Every every,
+                  std::uint64_t& places, std::uint64_t& fault_places)
+        : PrintedScript(all, script, std::move(sites), code), every_(every), places_(places), fault_places_(fault_places) {}
+
+#if !defined(_MSC_VER)
+    // The guard of PrintedScript::run, where the compiler has none.
+    bool run(std::int32_t limit) override {
+        try {
+            return PrintedScript::run(limit);
+        } catch (const ForcedFault&) {
+            return faulted();
+        }
+    }
+#endif
 
 private:
     std::uint64_t kernel(std::uint32_t behavior, bool& again) override {
@@ -174,6 +191,8 @@ private:
     }
     bool call(std::uint32_t behavior) override {
         const bool again = PrintedScript::call(behavior);
+        if (every_.fault != 0 && !again && header().changed == 0 && ++fault_places_ % every_.fault == 0)
+            throw ForcedFault{};
         place();
         return again;
     }
@@ -184,12 +203,13 @@ private:
             place();
     }
     void place() {
-        if (++places_ % every_ == 0)
+        if (every_.leave != 0 && ++places_ % every_.leave == 0)
             runner().driver().leave_native();
     }
 
-    const std::uint64_t every_;
+    const Every every_;
     std::uint64_t& places_;
+    std::uint64_t& fault_places_;
 };
 
 }  // namespace
@@ -214,11 +234,12 @@ void Printed::give(Instance& instance) {
         return;
     Sites sites = sites_of(instance, engine_);
     if (const native::Code* const code = find_(instance, sites, name_of(script))) {
-        if (runner_.leave_every_ == 0)
+        if (runner_.leave_every_ == 0 && runner_.fault_every_ == 0)
             instance.native = std::make_unique<PrintedScript>(*this, instance, std::move(sites), *code);
         else
             instance.native = std::make_unique<LeavingScript>(*this, instance, std::move(sites), *code,
-                                                              runner_.leave_every_, runner_.places_);
+                                                              LeavingScript::Every{runner_.leave_every_, runner_.fault_every_},
+                                                              runner_.places_, runner_.fault_places_);
         runner_.ran_.try_emplace(name_of(script));
     }
     instance.ran = runner_.ran_of(script);

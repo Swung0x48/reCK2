@@ -4,3 +4,4 @@
 *.bat text eol=crlf
 *.trace text eol=lf
 tests/data/printed_*.cpp text eol=lf
+tests/data/operations.txt text eol=lf

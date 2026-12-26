@@ -24,7 +24,6 @@ struct Pushed {
     int number, dwarf;
 };
 constexpr Pushed Kept[] = {{3, 3}, {5, 6}, {7, 5}, {6, 4}, {12, 12}, {13, 13}, {14, 14}, {15, 15}};  // rbx, rbp, rdi, rsi, r12 to r15
-constexpr int KeptBytes = static_cast<int>(std::size(Kept)) * 8;
 constexpr int FirstWide = 6, LastWide = 15, WideAt = 32;  // xmm registers, from [rsp + 32] on
 constexpr int room(bool wide) { return wide ? 0xc8 : 0x28; }
 #if !defined(_WIN32)

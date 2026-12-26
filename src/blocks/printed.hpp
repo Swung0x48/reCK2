@@ -49,14 +49,14 @@ protected:
     void visited(std::uint32_t behavior) override;
 
     GraphRunner& runner() const;
+    bool faulted();
+    lean::native::Header& header() const;
 
 private:
     friend class Printed;
 
     bool left(std::uint32_t graph, std::uint32_t child, std::uint64_t opened, bool again) override;
     bool never_ends(std::uint32_t graph) override;
-    bool faulted();
-    lean::native::Header& header() const;
     std::uint64_t take_opened();  // Header::opened of the site that runs; 0 if it is none
 
     Printed& all_;

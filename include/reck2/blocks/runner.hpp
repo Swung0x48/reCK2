@@ -67,6 +67,9 @@ public:
     // For tests, before the first frame: printed code is left in the middle at every n-th return of a call or kernel, as
     // if somebody had written its state there; that of a counted build at its sites too, where it asks. 0: never.
     void force_leave_every(std::uint64_t n) { leave_every_ = n; }
+    // The same, by an exception out of every n-th ordinary call whose block is done, so that it changes nothing: every system
+    // has to find its way through the printed or stitched code to the guard.
+    void force_fault_every(std::uint64_t n) { fault_every_ = n; }
     // What ran the Executes of the scripts that had printed code since then, those of one name together.
     struct Runs {
         lean::Ran first;
@@ -153,8 +156,9 @@ private:
     std::unique_ptr<Printed> printed_;  // before the driver, whose instances hold what it watches over
     lean::Driver<own::OwnHost> driver_;
     std::map<std::string, Runs> ran_;
-    std::uint64_t leave_every_ = 0;
-    std::uint64_t places_ = 0;  // where it could be left, so far
+    std::uint64_t leave_every_ = 0, fault_every_ = 0;
+    std::uint64_t places_ = 0;  // where it could be left, so far; the same of faults
+    std::uint64_t fault_places_ = 0;
     bool in_kernel_ = false;  // the call in progress is by a kernel, which says nothing of what it does to its block
     // Of the driver's counts, what the context's statistics have.
     std::uint64_t told_graphs_ = 0;
