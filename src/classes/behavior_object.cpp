@@ -341,6 +341,8 @@ void CKBehavior::ApplyPatchLoad() {
 
 // Out of the list of its object or of its graph.
 void CKBehavior::PreDelete() {
+    if (!node_->parent)
+        engine_->sleepers.order_changed();
     if (node_->flags & bf::Script) {
         CKBeObject* const owner = GetOwner();
         if (owner && !owner->IsToBeDeleted() && owner->m_ScriptArray)

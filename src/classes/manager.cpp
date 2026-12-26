@@ -34,12 +34,14 @@ CKERROR CKBehaviorManager::AddObject(CKBeObject* beo) {
 
 void CKBehaviorManager::SortObjects() {
     m_BeObjects.Sort(CKBeObject::BeObjectPrioritySort);
+    engine_->sleepers.order_changed();
 }
 
 int CKBehaviorManager::RemoveAllObjects() {
     m_BeObjects.Clear();
     m_BeObjectNextFrame.Clear();
     m_Behaviors.Clear();
+    engine_->sleepers.order_changed();
     return 0;
 }
 
@@ -73,6 +75,11 @@ int CKBehaviorManager::RemoveObjectNextFrame(CKBeObject* beo) {
     return count(m_BeObjectNextFrame, beo, -1);
 }
 
+void CKBehaviorManager::MessageCame(CKBeObject* to) {
+    for (int i = 0; i < to->GetScriptCount(); ++i)
+        engine_->sleepers.wake_for_message(Access::id(to->GetScript(i)));
+}
+
 // Around everything a file brings (CKFile::LoadFileData), also when it cannot be read.
 CKERROR CKBehaviorManager::PreLoad() {
     engine_->file.emplace(engine_->scripts.nodes);
@@ -80,6 +87,7 @@ CKERROR CKBehaviorManager::PreLoad() {
 }
 
 CKERROR CKBehaviorManager::PostLoad() {
+    engine_->sleepers.order_changed();  // a file's scripts say for themselves what they are, objects in the list too
     engine_->file.reset();
     return CK_OK;
 }

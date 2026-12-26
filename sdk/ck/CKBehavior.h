@@ -111,8 +111,11 @@ public:
     // Inputs
     DLL_EXPORT void ActivateInput(int pos, CKBOOL active = TRUE)
     {
-        if (std::uint32_t *port = Input(pos))
+        if (std::uint32_t *port = Input(pos)) {
+            if (m_Context->m_BehaviorManager->m_CurrentBehavior != this)
+                WakeScript();
             *port = active ? reck2::own::PortActive : 0;
+        }
     }
     DLL_EXPORT CKBOOL IsInputActive(int pos)
     {
@@ -299,6 +302,8 @@ protected:                            // for the views the blocks' kernels are c
             TellRunner();
     }
     DLL_EXPORT void TellRunner();
+    // Somebody else than the block switches an input: its script may sleep (reck2/own/sleepers.hpp).
+    DLL_EXPORT void WakeScript();
 
     std::uint32_t *Input(int pos) const
     {

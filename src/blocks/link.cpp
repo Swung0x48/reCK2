@@ -65,13 +65,20 @@ void note_value(CKParameter* p, Link& link) {
         link.values.push_back(link.entries.back());
 }
 
+// The address goes into code: whoever wrote the value would not know that somebody else reads or counts it.
+Operand wire_to(CKParameter* p) {
+    const Operand o = value_of(p);
+    own::Access::value(*p).wired = true;
+    return o;
+}
+
 Operand input_operand(CKParameterIn* in, Link& link) {
     for (CKParameterIn* shared = in; shared && note(shared, link); shared = shared->GetSharedSource()) {
     }
     CKParameter* source = in ? in->GetRealSource() : nullptr;
     if (source)
         note_value(source, link);
-    return source && !computed(source) && fixed_size(source) ? value_of(source) : Operand{};
+    return source && !computed(source) && fixed_size(source) ? wire_to(source) : Operand{};
 }
 
 // CKParameterOut::DataChanged, spelled out; false when a destination needs CK.
@@ -88,7 +95,7 @@ bool add_copies(CKParameterOut* out, Link& link) {
             continue;
         const CK_PARAMETERCOPYFUNCTION copy = copier_of(to);
         if (copy != CK_ParameterCopier_Nope) {
-            const Operand value = value_of(to);
+            const Operand value = wire_to(to);
             const std::uint32_t bytes = copy == CK_ParameterCopier_Dword ? sizeof(CKDWORD) : value.size;
             const std::uint32_t given = static_cast<std::uint32_t>(out->GetDataSize());
             all = all && fixed_size(to) && value.data && bytes <= value.size && bytes <= given &&

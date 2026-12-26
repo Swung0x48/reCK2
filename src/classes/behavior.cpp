@@ -47,6 +47,10 @@ void Access::set_flags(CKBehavior& b, CKDWORD flags) {
     if ((flags ^ b.bits_->flags()) & RunBits::Flags)
         b.engine_->touched(b.id_);
     constexpr std::uint32_t Here = reck2::own::RecordFlags & ~RunBits::Flags;
+    if ((flags ^ static_cast<CKDWORD>(b.state_->flags)) & Here)
+        b.engine_->sleepers.wake(b.id_);
+    if (flags & (bf::ActivateNextFrame | bf::DeactivateNextFrame))
+        b.engine_->sleepers.ask();
     // The reference interpreter keeps bits of its own in the word.
     b.state_->flags = (b.state_->flags & ~Here) | (flags & Here);
     b.bits_->active.set((flags & bf::Active) != 0);
@@ -493,6 +497,10 @@ void CKBehavior::Reset() {
 
 void CKBehavior::TellRunner() {
     engine_->touched(id_);
+}
+
+void CKBehavior::WakeScript() {
+    engine_->sleepers.wake(id_);
 }
 
 // A flag word of 0 says that nothing has reset the behavior yet: Reset leaves LAUNCHEDONCE in it.

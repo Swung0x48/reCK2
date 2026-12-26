@@ -13,6 +13,7 @@
 #include "reck2/blocks/sites.hpp"
 #include "reck2/lean/native_steps.hpp"
 #include "reck2/own/engine_snapshot.hpp"
+#include "reck2/ck/context.hpp"
 #include "script_scene.hpp"
 #include "test.hpp"
 
@@ -21,6 +22,30 @@ using reck2::test::Scene;
 namespace {
 
 const CKGUID BinarySwitch(0xeb506901, 0x984afccc);
+const CKGUID SwitchOnMessage(0x1bb23f1d, 0x17ff14b9);
+
+// What the message manager calls.
+struct Receiver : CKBeObject {
+    using CKBeObject::AddLastFrameMessage;
+    using CKBeObject::RemoveAllLastFrameMessage;
+};
+
+// A scene whose script is run by the script phase, so it may sleep.
+struct Phase : Scene {
+    CKBeObject* const owner = reck2::ck::context_of(*context).world_object(900);
+    CKBehaviorManager& manager = *context->GetBehaviorManager();
+
+    Phase() {
+        script->SetOwner(owner);
+        reck2::ck::context_of(*context).set_scripts(900, {script->GetID()});
+        manager.AddObject(owner);
+    }
+    std::string frame() {
+        log.clear();
+        manager.Execute(20.0f);
+        return log;
+    }
+};
 
 // What stands in for the printed code of a script in which one block is on for good.
 struct ByHand {
@@ -490,6 +515,74 @@ int main() {
                   RECK2_CHECK(t, s.frame().size() == 2 && c->IsActive() && generic() == bodies);
                   c->Activate(FALSE, FALSE);
                   RECK2_CHECK(t, s.frame() == "b" && !c->IsActive());
+              });
+
+    suite.run("A script that only waits for a message is not visited before one is delivered", [](reck2::test::Suite& t) {
+        Phase s;
+        CKBehavior* const waits = s.make("Switch");
+        waits->InitFromGuid(SwitchOnMessage);
+        s.script->AddSubBehavior(waits);
+        for (int i = 0; i < waits->GetInputParameterCount(); ++i) {
+            CKParameterLocal* const type = s.script->CreateLocalParameter(const_cast<char*>("Type"), CKPGUID_MESSAGE);
+            const int number = 3 + i;
+            type->SetValue(&number);
+            waits->GetInputParameter(i)->SetDirectSource(type);
+        }
+        CKBehavior* const next = s.block("n");
+        s.link(s.script->GetInput(0), waits->GetInput(0), 0);
+        s.link(waits->GetOutput(0), next->GetInput(0), 0);
+        s.start();
+        for (int i = 0; i < 5; ++i)
+            RECK2_CHECK(t, s.frame().empty() && waits->IsActive());
+
+        CKMessage message(s.context.get());
+        message.SetMsgType(3);
+        (s.owner->*&Receiver::AddLastFrameMessage)(&message);
+        RECK2_CHECK(t, s.runner->slept() == 4 && s.frame() == "n");
+        (s.owner->*&Receiver::RemoveAllLastFrameMessage)();
+        RECK2_CHECK(t, s.frame().empty() && s.frame().empty());
+        waits->ActivateInput(1);  // Off
+        RECK2_CHECK(t, s.runner->slept() == 5 && s.frame().empty() && !waits->IsActive() && !s.script->IsActive());
+    });
+
+    suite.run("A script that only waits for a link's delay runs in the frame it is due, whoever looks or writes meanwhile",
+              [](reck2::test::Suite& t) {
+                  // What somebody does to it before frame 3.
+                  const std::function<void(CKBehavior*, CKBehaviorLink*)> acts[] = {
+                      [](CKBehavior*, CKBehaviorLink*) {},
+                      [&t](CKBehavior*, CKBehaviorLink* l) { RECK2_CHECK(t, l->GetActivationDelay() == 4); },
+                      [](CKBehavior*, CKBehaviorLink* l) { l->SetActivationDelay(2); },
+                      [](CKBehavior* script, CKBehaviorLink*) { script->ActivateInput(0); },
+                      [](CKBehavior* script, CKBehaviorLink*) { script->CreateInput(const_cast<char*>("Another")); },
+                      [](CKBehavior* script, CKBehaviorLink*) { script->Activate(FALSE, FALSE); },
+                      [](CKBehavior* script, CKBehaviorLink*) { script->ModifyFlags(CKBEHAVIOR_DEACTIVATENEXTFRAME, 0); },
+                  };
+                  for (const auto& act : acts) {
+                      Phase sleeps;
+                      Scene runs;  // Executed every frame
+                      const auto build = [](Scene& s) {
+                          CKBehavior* const a = s.block("a");
+                          CKBehavior* const b = s.block("b");
+                          s.link(s.script->GetInput(0), a->GetInput(0), 0);
+                          CKBehaviorLink* const l = s.link(a->GetOutput(0), b->GetInput(0), 7);
+                          s.start();
+                          return l;
+                      };
+                      CKBehaviorLink* const first = build(sleeps);
+                      CKBehaviorLink* const second = build(runs);
+                      for (int i = 0; i < 12; ++i) {
+                          if (i == 3) {
+                              act(sleeps.script, first);
+                              act(runs.script, second);
+                              if (runs.script->GetFlags() & CKBEHAVIOR_DEACTIVATENEXTFRAME)
+                                  runs.script->Activate(FALSE, FALSE);
+                          }
+                          const std::string ran = sleeps.frame();
+                          RECK2_CHECK(t, ran == runs.frame());
+                      }
+                      RECK2_CHECK(t, first->GetActivationDelay() == second->GetActivationDelay());
+                      RECK2_CHECK(t, sleeps.runner->slept() > 0);
+                  }
               });
 
     return suite.finish();

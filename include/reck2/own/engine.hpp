@@ -20,6 +20,7 @@
 
 #include "reck2/own/nodes.hpp"
 #include "reck2/own/runner.hpp"
+#include "reck2/own/sleepers.hpp"
 #include "reck2/program/program.hpp"
 
 class CKObject;
@@ -38,8 +39,14 @@ struct Engine final : Follower {
 
     // Who runs the scripts (runner.hpp); its owner installs it here, before the first frame. nullptr: nobody.
     ScriptRunner* runner = nullptr;
-    // For the members of the classes, before they write the scheduler's state of `b`.
-    void touched(program::BehaviorId b) const {
+    // Which of them the script phase goes past.
+    Sleepers sleepers{*this};
+    // For the members of the classes, before they write the scheduler's state of `b`; empty: that of all.
+    void touched(program::BehaviorId b) {
+        if (b)
+            sleepers.wake(b);
+        else
+            sleepers.order_changed();
         if (runner)
             runner->touched(b);
     }

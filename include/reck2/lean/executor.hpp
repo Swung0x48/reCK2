@@ -183,6 +183,7 @@ inline constexpr std::size_t Ways = 7;
 struct Ran {
     std::array<std::uint64_t, Ways> by{};  // by Way
     std::uint64_t looks = 0;               // how often its graphs were looked at first (Executor::native_ready)
+    std::uint64_t slept = 0;               // that were left out, as it only waited (own/sleepers.hpp)
     std::uint64_t left = 0;                // of the native ones, those that ended in generic code
 };
 

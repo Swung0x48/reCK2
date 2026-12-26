@@ -110,6 +110,9 @@ struct BlockRow {
     // settings or types: every column holds for each of them too.
     std::span<const char* const> also = {};
     SiteRow site = {};
+    // Of Wait::Countdown: the number of the local parameter that counts, by CK's index. A call with no input on that finds
+    // it above 1 lowers it by one and does nothing else.
+    std::int32_t counter = -1;
 
     constexpr bool is(std::uint8_t trait) const { return (traits & trait) != 0; }
 };

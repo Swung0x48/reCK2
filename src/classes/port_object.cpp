@@ -123,6 +123,7 @@ CKStateChunk* CKBehaviorLink::Save(CKFile* file, CKDWORD flags) {
     chunk->StartWrite();
     chunk->AddChunkAndDelete(base);
     chunk->WriteIdentifier(CK_STATESAVE_BEHAV_LINK_NEWDATA);
+    WakeScript();
     chunk->WriteDword(static_cast<CKWORD>(state_->left) |
                       static_cast<CKDWORD>(static_cast<CKWORD>(node_->initial_delay)) << 16);
     chunk->WriteObject(GetInBehaviorIO());
@@ -216,6 +217,7 @@ CKERROR CKBehaviorLink::Copy(CKObject& o, CKDependenciesContext& context) {
     link.start = from.node_->start;
     link.end = from.node_->end;
     link.initial_delay = from.node_->initial_delay;
+    from.WakeScript();
     *state_ = *from.state_;
     return CK_OK;
 }

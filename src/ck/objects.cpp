@@ -152,6 +152,7 @@ CKERROR CKBeObject::AddLastFrameMessage(CKMessage* msg) {
         m_LastFrameMessages->PushBack(msg);
         msg->AddRef();
     }
+    m_Context->GetBehaviorManager()->MessageCame(this);
     return CK_OK;
 }
 

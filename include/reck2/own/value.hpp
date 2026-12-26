@@ -69,6 +69,8 @@ struct ParamValue {
     std::unique_ptr<std::uint8_t[], ReleaseValue> data;  // CKParameter's buffer; none for size 0
     std::int32_t size = 0;
     ValueKind kind = ValueKind::Sized;
+    bool owed = false;                  // a countdown of a script that sleeps: it is behind (sleepers.hpp)
+    bool wired = false;                 // some block's code has read it by address: it is never owed
     std::uint32_t bits = 0;             // the state bits of its flag word (program::object_flags::state_mask)
     std::shared_ptr<ValueArena> arena;  // where its bytes go; null: each time an allocation of its own
 
