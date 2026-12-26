@@ -37,7 +37,7 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --mim
 | `0002`、`0007`、`0010`、`0013` | 没人看时换进去的空块 | 宿主声明四样需要，省掉的每一件是 [`host_needs.cpp`](../../hosts/own/host_needs.cpp) 里的一行（[`hosts/README.md`](../../hosts/README.md)“宿主声明四样需要”）；快照记构建名的 `0002` `studio_host.cpp#3` 去掉 |
 | `0005` 全部 | 凸包目录 | 留下；不给选项时读程序旁边的 `reck2-hulls`，见下 |
 | `0011` `build_engine.py#1`–`#5`，`0012` `build_engine.py` | 按固定提交取 reCK2 | 换成 `engine.py` 和 `sdk/engine.cmake`，用同一个工作树 |
-| `0011` `build_engine.py#6` | `/INCREMENTAL:NO` | 在 `engine.py` 里 |
+| `0011` `build_engine.py#6` | `/INCREMENTAL:NO` | 在 `engine.py` 里，那里还有 `/Ob2`（下面） |
 
 其余的改动是选项的读法、帮助和日志，跟着它们的那一项走。
 
@@ -148,6 +148,10 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --mim
 | 印好的代码按自己的编号除名 | 409 | 2175 |
 
 12 关那份每次运行差几十毫秒，最后几行的先后不算数；小的几项看成对的差：清单少 13（重置那一段，两份一样），顶点缓存少 11 上下，另外两项在波动以内。换空块 全部加起来（另一场）：742 / 2929 变 541 / 2689。
+
+## 编译选项
+
+新播放器和 `sdk/engine.py` 编的其他工具在 MSVC 上用 `/Zi /O2 /Ob2 /DNDEBUG`，调试信息照旧有；冻结的参考播放器和 `--reference` 还是 CMake 的 `/Zi /O2 /Ob1 /DNDEBUG`，它的选项记在 [`n1-handles.md`](n1-handles.md)。不一样是有意的：`/Ob1` 只内联写着 `inline` 的函数，而载入时走的许多小函数没有写；参考只用来给出结果，不必快。结果应当一样，由 37 份参考判断。GCC 和 Clang 的 `-O2 -g` 不压住内联，没有要改的。印出来的脚本库用 `cl /O2` 编，那本来就是 `/Ob2`；它们文件头里的选项一行不写内联，因为那不影响结果，也不影响两边能不能装在一起。
 
 ## 现成的凸包
 
