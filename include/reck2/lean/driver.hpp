@@ -115,6 +115,7 @@ public:
     void prepare() {
         prepare([](Instance<Host>&) {});
     }
+    bool prepared() const { return to_make_.empty(); }  // prepare() has nothing to do
     // The instance's native code no longer holds; prepare() asks for some again. If it runs, it is left, and is there
     // until its run ends.
     void drop_native(Instance<Host>& instance);

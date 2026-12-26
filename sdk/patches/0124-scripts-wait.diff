@@ -1,0 +1,16 @@
+CKContext::Process does nothing and says so while a script waits for its host's word: it has no compiled code, and whether
+it may run interpreted is not the engine's to say (CKBehaviorManager::ScriptsReady, sdk/ck/CKBehaviorManager.h).
+
+diff --git a/submodule/Ballanced/Source/CK2/src/CKContext.cpp b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
+--- a/submodule/Ballanced/Source/CK2/src/CKContext.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
+@@ -340,6 +340,9 @@
+ 
+ CKERROR CKContext::Process() {
+     if (m_Playing) {
++        if (!m_BehaviorManager->ScriptsReady())
++            return CKERR_SCRIPTSWAIT;
++
+         VxTimeProfiler profiler;
+ 
+         PreProcessFrame();
