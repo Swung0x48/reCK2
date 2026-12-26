@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 
+#include "CKNewObjects.h"
 #include "bmmo_headless_plugin_registry.h"
 #include "dump.hpp"
 #include "null_managers.hpp"
@@ -299,6 +300,39 @@ void save(Run& run) {
 
 void old(Run& run) { ck_load::load_old_shapes(run.context, *g_callbacks.out); }
 
+// A file with parameters of the kinds whose values from old files CollisionManager and FloorManager put right after a load,
+// each with such a value and with another. It is loaded after the same parameters were made once more beside it, for
+// whoever made them, they are put right with the next file. No file of the game has such a value.
+void old_values(Run& run) {
+    struct { CKGUID type; int old; const char* name; } const kinds[] = {
+        {CKPGUID_OBSTACLEPRECISION, 4, "precision"}, {CKPGUID_OBSTACLEPRECISIONBEH, 4, "precision of a block"},
+        {CKPGUID_FLOORGEOMETRY, 2, "geometry"}};
+    const auto make = [&] {
+        CKObjectArray* made = CreateCKObjectArray();
+        for (const auto& kind : kinds)
+            for (int value : {kind.old, kind.old + 1}) {
+                auto* output = run.context.CreateCKParameterOut(const_cast<CKSTRING>(kind.name), kind.type);
+                auto* local = run.context.CreateCKParameterLocal(const_cast<CKSTRING>(kind.name), kind.type);
+                output->SetValue(&value);
+                local->SetValue(&value);
+                made->InsertRear(output);
+                made->InsertRear(local);
+            }
+        return made;
+    };
+    const std::string path = run.out + ".old-values.nmo";
+    CKObjectArray* saved = make();
+    CKFile* file = run.context.CreateCKFile();
+    check(file->StartSave(const_cast<CKSTRING>(path.c_str())), "save " + path);
+    file->SaveObjects(saved);
+    check(file->EndSave(), "save " + path);
+    run.context.DeleteCKFile(file);
+    DeleteCKObjectArray(saved);
+    DeleteCKObjectArray(make());
+    run.last = load_into_level(run.context, path);
+    fs::remove(path);
+}
+
 void frames(Run& run) { ck_load::run_frames(run.context, run.records); }
 
 void snapshot(Run& run) {
@@ -307,12 +341,12 @@ void snapshot(Run& run) {
 
 const std::map<std::string, void (*)(Run&)> kSteps = {
     {"reset", reset}, {"copy", copy}, {"unload", unload}, {"cut", cut}, {"make", make}, {"sort", sort}, {"old", old},
-    {"save", save}, {"frames", frames}, {"snapshot", snapshot}};
+    {"old-values", old_values}, {"save", save}, {"frames", frames}, {"snapshot", snapshot}};
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 4) fail("usage: ck_load ROOT OUT FILE... [reset|copy|unload|cut|make|sort|old|save|frames|snapshot]...");
+    if (argc < 4) fail("usage: ck_load ROOT OUT FILE... [reset|copy|unload|cut|make|sort|old|old-values|save|frames|snapshot]...");
     const fs::path root = fs::canonical(argv[1]);
     const fs::path out_path = fs::absolute(argv[2]);
     std::ofstream out(out_path, std::ios::binary);
@@ -337,6 +371,9 @@ int main(int argc, char** argv) {
         if (step != kSteps.end()) step->second(run);
         else run.last = composition ? load_composition(context, words[i]) : load_into_level(context, words[i]);
         composition = false;
+        for (const CK_CLASSID cid : {CKCID_BEHAVIOR, CKCID_PARAMETEROUT, CKCID_PARAMETERLOCAL})
+            if (!CKNewObjects::IsInOrder(&context, cid))
+                fail(std::string("the list of the class ") + CKClassIDToString(cid) + " is not in the order its objects were made");
         std::cerr << words[i] << ": " << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count()
                   << " ms\n";
     }

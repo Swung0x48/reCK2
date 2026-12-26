@@ -173,6 +173,9 @@ def main():
     options = [f"-DCMAKE_PROJECT_BallanceMMO_INCLUDE={(RECK2 / 'sdk/engine.cmake').as_posix()}",
                f"-DRECK2_OWN_CLASSES={'OFF' if a.reference else 'ON'}", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
                f"-DRECK2_VXMATH_DIR={(out / 'engine/src/submodule/Ballanced/Source/VxMath').as_posix()}"]
+    if os.name == "nt" and not a.reference:
+        # CMake's own with /Ob1, which inlines only what says `inline`: here the compiler chooses, as GCC and Clang do anyway.
+        options += [f"-DCMAKE_{language}_FLAGS_RELWITHDEBINFO=/Zi /O2 /Ob2 /DNDEBUG" for language in ("C", "CXX")]
     if not a.reference:
         options += [f"-DRECK2_ALLOCATOR={a.allocator}",
                     f"-DRECK2_MIMALLOC_DIR={(out / 'engine/src/submodule/mimalloc').as_posix()}"]

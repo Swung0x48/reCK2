@@ -82,7 +82,9 @@ void CKBehaviorIO::ModifyObjectFlags(CKDWORD add, CKDWORD remove) {
     const CKDWORD flags = (GetObjectFlags() | add) & ~remove;
     pg::set_object_flags(engine_->scripts.module, id_, of::IoTypeMask, flags);
     if (const std::uint32_t open = flags & reck2::own::PortActive; open != *state_) {
-        engine_->touched(node_->owner);
+        // One that is in no list, as while a file is loaded, is no script's: the edit that puts it into one says so.
+        if (node_->owner || !engine_->scripts.nodes.alone(id_))
+            engine_->touched(node_->owner);
         *state_ = open;
     }
     m_ObjectFlags = flags & ~(of::IoTypeMask | of::IoActive);

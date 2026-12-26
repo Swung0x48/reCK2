@@ -99,7 +99,9 @@ private:
 
     void drop_users(program::Ref entry);
     void drop(PrintedScript& script);
+    void list(std::uint32_t number, PrintedScript& script);
     void unlist(PrintedScript& script);
+    bool used(program::Ref entry) const { return entry.index < used_.size() && used_[entry.index] != 0; }
 
     GraphRunner& runner_;
     CKContext& ck_;
@@ -107,6 +109,7 @@ private:
     own::Engine& engine_;
     GraphRunner::FindPrinted find_;
     std::unordered_multimap<std::uint32_t, PrintedScript*> users_;  // by the number of an entry its sites were read from
+    std::vector<std::uint32_t> used_;  // how many users_ has of a number: nearly every notice, in a load, is of an entry nobody uses
     std::set<std::pair<std::uint32_t, std::uint32_t>> edited_;      // the scripts that had code and lost it, by root
 };
 

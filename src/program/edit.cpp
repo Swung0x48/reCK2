@@ -1299,8 +1299,11 @@ bool set_object_id(Module& m, Ref ref, std::uint32_t object_id) {
     if (field == nullptr)
         return false;
     if (*field != object_id) {
+        // The first number of an entry that is nobody's yet: nobody can have made anything from it.
+        const bool news = *field != 0 || owner_behavior(m, ref);
         *field = object_id;
-        touch_entry(m, ref);
+        if (news)
+            touch_entry(m, ref);
     }
     return true;
 }

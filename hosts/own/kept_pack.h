@@ -9,8 +9,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
-#include <fstream>
+#include <memory>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -51,13 +52,19 @@ private:
         char magic[8];
         std::uint64_t format, index, count, check;
     };
+    struct Close {
+        void operator()(std::FILE *file) const { std::fclose(file); }
+    };
+    using File = std::unique_ptr<std::FILE, Close>;   // null: it could not be opened
+
+    // Unbuffered: every read and every write is of a whole part, and goes to the system as one.
+    File open(const char *mode) const;
     // Where the next block goes: behind everything.
-    std::uint64_t read_index(std::istream &file, Index &index) const;
-    void open();
+    std::uint64_t read_index(std::FILE *file, Index &index) const;
 
     std::filesystem::path path_;
     std::uint64_t format_;
-    std::ifstream file_;
+    File file_;
     Index index_;
     std::unordered_map<std::uint64_t, Added> added_;
 };

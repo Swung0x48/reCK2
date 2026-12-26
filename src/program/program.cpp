@@ -374,11 +374,17 @@ OperationId Module::new_operation(NameView name) {
 // Constructors.
 
 PrototypeId Module::add_prototype(Guid guid, std::uint32_t version) {
-    for (std::size_t i = 0; i < prototypes_.size(); ++i) {
-        if (prototypes_[i].guid == guid && prototypes_[i].version == version)
+    const auto is = [&](std::size_t i) { return prototypes_[i].guid == guid && prototypes_[i].version == version; };
+    // Every block of a file asks, often for the one that was asked for just before.
+    if (last_prototype_ < prototypes_.size() && is(last_prototype_))
+        return prototype_ids_[last_prototype_];
+    for (std::size_t i = 0; i < prototypes_.size(); ++i)
+        if (is(i)) {
+            last_prototype_ = i;
             return prototype_ids_[i];
-    }
+        }
     const PrototypeId id = push<Kind::Prototype>(prototypes_, Prototype{guid, version});
+    last_prototype_ = prototype_ids_.size();
     prototype_ids_.push_back(id);
     return id;
 }

@@ -1,0 +1,55 @@
+Every particle block that reads its settings gave the switch "show the interactors" to all particle blocks there are, looked
+for among all behaviors. Now, as long as the switch stays the same, only the behaviors made since then get it.
+
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.cpp b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.cpp
+--- a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.cpp
++++ b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.cpp
+@@ -21,14 +21,14 @@ ParticleManager::ParticleManager(CKContext *context) : CKBaseManager(context, PA
+ 
+ void ParticleManager::ShowInteractors(CKBOOL on)
+ {
+-    CK_ID *ids = m_Context->GetObjectsListByClassID(CKCID_BEHAVIOR);
+-    int count = m_Context->GetObjectsCountByClassID(CKCID_BEHAVIOR);
+-
++    // Every other block has this value already
++    if (on != m_ShowInteractors)
++        m_NewBehaviors = CKNewObjects(CKCID_BEHAVIOR);
+     m_ShowInteractors = on;
+ 
+-    for (int i = 0; i < count; ++i)
++    m_NewBehaviors.Each(m_Context, [this](CKObject *object)
+     {
+-        CKBehavior *beh = (CKBehavior *)CKGetObject(ids[i]);
++        CKBehavior *beh = (CKBehavior *)object;
+         // it's a building block
+         if (beh->GetType() == CKBEHAVIORTYPE_BASE)
+         {
+@@ -49,7 +49,7 @@ void ParticleManager::ShowInteractors(CKBOOL on)
+                 beh->SetLocalParameterValue(DISPLAYINTERACTORS, &m_ShowInteractors);
+             }
+         }
+-    }
++    });
+ }
+ 
+ void ParticleAttributeCallback(int AttribType, CKBOOL Set, CKBeObject *obj, void *arg);
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.h b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.h
+--- a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.h
++++ b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.h
+@@ -2,6 +2,7 @@
+ #define PARTICLEMANAGER_H
+ 
+ #include "CKBaseManager.h"
++#include "CKNewObjects.h"
+ 
+ #include "ParticleTools.h"
+ 
+@@ -161,6 +162,8 @@ public:
+ 
+ protected:
+     void _InteractorsSetRemoveMesh(int iAttribute, CK_ID iMeshID, CKBOOL iAdd);
++
++    CKNewObjects m_NewBehaviors{CKCID_BEHAVIOR}; // what ShowInteractors has not seen yet
+ };
+ 
+ extern ParticleManager TheParticleManager;
