@@ -10,20 +10,20 @@
 
 | | SR01 | HS01 | HS12 |
 |---|---|---|---|
-| **等价的玩法脚本**，`age` | **74.8** | **90.1** | **302.8** |
+| **等价的玩法脚本**，换空块 | **74.8** | **90.1** | **302.8** |
 | 等价的玩法脚本，ballance-tas（目标；带着它自己的计时） | 12.6 | 14.5 | 57.0 |
 | **实际脚本时间，不换空块**（真实游戏的数） | **468** | **618** | **1855** |
-| **实际脚本时间，`age`**（没有画面、没有声音的产品用这一档） | **332** | **403** | **1089** |
-| 　`draws`：每个粒子只留还剩多少寿命，随机数照取；还不是默认，条件在 [`script-particles.md`](docs/measurements/script-particles.md) 末尾 | 307 | 356 | 892 |
-| 　`skip`：`age` 再加上两个脚本整个不执行、不找鼠标下面是什么（[`script-strip.md`](docs/measurements/script-strip.md)，留给用户定的几项也在那里） | 298 | 365 | 979 |
-| 　`none`：不取粒子的随机数，只当量尺 | 289 | 332 | 786 |
+| **实际脚本时间，换空块**（没有画面、没有声音的产品用这一档） | **332** | **403** | **1089** |
+| 　粒子只留寿命：每个粒子只留还剩多少寿命，随机数照取；还不是默认，条件在 [`script-particles.md`](docs/measurements/script-particles.md) 末尾 | 307 | 356 | 892 |
+| 　少跑两个脚本：换空块再加上两个脚本整个不执行、不找鼠标下面是什么（[`script-strip.md`](docs/measurements/script-strip.md)，留给用户定的几项也在那里） | 298 | 365 | 979 |
+| 　不取随机数：不取粒子的随机数，只当量尺 | 289 | 332 | 786 |
 | 实际脚本时间，ballance-tas（不作目标） | 41 | 46 | 153 |
 
-各档换掉什么、谁能用，对照表在 [`hosts/README.md`](hosts/README.md)。同一台机器、别的场次，只看走势：`none` 的实际脚本时间，第 1 步之后 432 / 450 / 1218，第 1b 步之后 330 / 386 / 968。第二次载入时给了凸包目录，还能再省约 80（[`script-step9.md`](docs/measurements/script-step9.md)）。别的机器（13600KF、M6）上的数在各自的页里，不和上表比。
+这几种省法是冻结的对照播放器的选项，叫什么、换掉什么、谁能用，在 [`hosts/README.md`](hosts/README.md)“对照播放器的几档”。同一台机器、别的场次，只看走势：不取随机数的实际脚本时间，第 1 步之后 432 / 450 / 1218，第 1b 步之后 330 / 386 / 968。第二次载入时给了凸包目录，还能再省约 80（[`script-step9.md`](docs/measurements/script-step9.md)）。别的机器（13600KF、M6）上的数在各自的页里，不和上表比。
 
-**`--unwatched none` 现在是回放档**（用户 2026-12-23：“弄成ballance-tas那种，不要多余的工作”）：只答应一份 TAS 的结果相同（每个 tick 的球、事件、过关的时间），只画画、只出声的脚本和粒子都不执行，镜头不跟着球，图片和声音的内容不读。285H 上同一场的实际脚本时间 285 / 324 / 778 → **205 / 231 / 520**，给凸包目录、第二次载入 124 / 150 / 428，等价的玩法脚本 72.3 / 88.4 / 297.4 → 67.7 / 80.6 / 268.0；ballance-tas 40.7 / 46.5 / 152.8 和 12.6 / 14.4 / 57.2。上表里的 `none` 是之前的，那时只是不取粒子的随机数。去掉了什么、和 ballance-tas 逐份比、还剩什么，在 [`script-replay-tier.md`](docs/measurements/script-replay-tier.md)。
+**对照播放器的最后一档现在只算回放要的**（用户 2026-12-23：“弄成ballance-tas那种，不要多余的工作”）：只答应一份 TAS 的结果相同（每个 tick 的球、事件、过关的时间），只画画、只出声的脚本和粒子都不执行，镜头不跟着球，图片和声音的内容不读。285H 上同一场的实际脚本时间 285 / 324 / 778 → **205 / 231 / 520**，给凸包目录、第二次载入 124 / 150 / 428，等价的玩法脚本 72.3 / 88.4 / 297.4 → 67.7 / 80.6 / 268.0；ballance-tas 40.7 / 46.5 / 152.8 和 12.6 / 14.4 / 57.2。上表里“不取随机数”是之前的，那时只是不取粒子的随机数。去掉了什么、和 ballance-tas 逐份比、还剩什么，在 [`script-replay-tier.md`](docs/measurements/script-replay-tier.md)。
 
-**新播放器没有档位，宿主声明四样需要**（用户 2026-12-25：“按宿主声明四样需要来定”）：画面、声音、镜头、公用的随机数；省掉的每一件工作是 [`hosts/own/host_needs.cpp`](hosts/own/host_needs.cpp) 表里的一行。旧档名还能用：`off` 是四样都要，`age`、`draws`、`skip` 都是 camera+random，`none` 是一样都不要（[`hosts/README.md`](hosts/README.md)“宿主声明四样需要”）。
+**新播放器的宿主声明四样需要**（用户 2026-12-25：“按宿主声明四样需要来定”）：画面、声音、镜头、公用的随机数；省掉的每一件工作是 [`hosts/own/host_needs.cpp`](hosts/own/host_needs.cpp) 表里的一行。选项只有 `--needs`：几样用 `+` 连起来，一样都不要写 `nothing`；四个名字 `client`、`timeline`、`simulation`、`replay` 各是一组（[`hosts/README.md`](hosts/README.md)“宿主声明四样需要”）。
 
 第 2 步的手写帧是实验，默认关，不在上表里：同一场里它把等价的玩法脚本从 80.0 / 97.3 / 316.4 降到 45.2 / 52.5 / 201.0（[`script-step2.md`](docs/measurements/script-step2.md)）。
 
@@ -48,7 +48,7 @@
 
 **新播放器能存、能退快照了。** 脚本那一半由 reCK2 存取，世界那一半照旧是宿主的；退回以后接着跑，和没退过的一样。谁管什么、退回的次序和还拒绝的，在 [`own-player-gate.md`](docs/impl/own-player-gate.md) 的“快照”。还没有的：和界面连着时的快照、写到文件里的状态、只退几个脚本。
 
-**印出来的代码有了宿主，除三个以外的全部脚本由它执行。** 打印程序（`src/lean/print_cpp.cpp`）把一个脚本的函数体和它的积木块印成一份 C++，写法、钥匙和还没折掉的在 [`native-code.md`](docs/spec/native-code.md)。编好的脚本放在一个库里，它是普通的 CK 插件，引擎装好以后自己去读它的表，头合适才收，按结构查；经一张函数表用引擎（第 4 节）。播放器印（`--print-modules DIR`），`reck2_aot --compile` 编译，两步分开。引擎里的宿主是 `src/blocks/printed.cpp` 和 `shelf.cpp`，播放器从程序旁边的 `CompiledBehaviors` 或 `--modules DIR` 装载；一个能印的脚本没有代码时批处理停下，除非给 `--interpret`。门槛工具每一档做一个库，写在 [`own-player-gate.md`](docs/impl/own-player-gate.md)。四个玩法脚本、Event_handler 和 PC_TwoFlames_MF 在 SR01、HS01、HS12 上由模块执行，结果和每个行为的次数都相同（实测，`age` 档，MSVC），每次执行的时间是函数体的 40% 到 83%（实测，第 5 节的表）；哪些子行为开着只有一个家，在图的记录里（[`lean-code.md`](docs/spec/lean-code.md) §5.1）。执行中被人写了或改了、循环到了上限、就地代码出了异常，就在半路交给通用精简码跑完，以后再由印出来的代码执行（第 6 节；播放器的 `--leave-every`、`--edit-every` 是给门槛强制走这条路的）。门槛里有由模块执行的几行：37 份 `age`、三份另外四档、强制离开、编辑、计数、快照，小图也是，两个系统都过；那里每个脚本都由印出的代码执行，凸包也读现成的，例外只有三个 Ball_Explosion，原因写在 [`own-player-gate.md`](docs/impl/own-player-gate.md)。
+**印出来的代码有了宿主，除三个以外的全部脚本由它执行。** 打印程序（`src/lean/print_cpp.cpp`）把一个脚本的函数体和它的积木块印成一份 C++，写法、钥匙和还没折掉的在 [`native-code.md`](docs/spec/native-code.md)。编好的脚本放在一个库里，它是普通的 CK 插件，引擎装好以后自己去读它的表，头合适才收，按结构查；经一张函数表用引擎（第 4 节）。播放器印（`--print-modules DIR`），`reck2_aot --compile` 编译，两步分开。引擎里的宿主是 `src/blocks/printed.cpp` 和 `shelf.cpp`，播放器从程序旁边的 `CompiledBehaviors` 或 `--modules DIR` 装载；一个能印的脚本没有代码时批处理停下，除非给 `--interpret`。门槛工具每一组需要做一个库，写在 [`own-player-gate.md`](docs/impl/own-player-gate.md)。四个玩法脚本、Event_handler 和 PC_TwoFlames_MF 在 SR01、HS01、HS12 上由模块执行，结果和每个行为的次数都相同（实测，换空块，MSVC），每次执行的时间是函数体的 40% 到 83%（实测，第 5 节的表）；哪些子行为开着只有一个家，在图的记录里（[`lean-code.md`](docs/spec/lean-code.md) §5.1）。执行中被人写了或改了、循环到了上限、就地代码出了异常，就在半路交给通用精简码跑完，以后再由印出来的代码执行（第 6 节；播放器的 `--leave-every`、`--edit-every` 是给门槛强制走这条路的）。门槛里有由模块执行的几行：37 份 `timeline`、三份 `client` 和 `replay`、强制离开、编辑、计数、快照，小图也是，两个系统都过；那里每个脚本都由印出的代码执行，凸包也读现成的，例外只有三个 Ball_Explosion，原因写在 [`own-player-gate.md`](docs/impl/own-player-gate.md)。
 
 ## 1. 这个工程是什么
 
@@ -73,13 +73,13 @@
 | 打了补丁的引擎在别的平台上 | Linux x64：带补丁 `ck2/0101`–`0107`、`tas-studio/0001`–`0005` 编了，37 份参考和 Windows 逐位相同；主线的全部补丁在 AMD 处理器（8845HS）上五档都相同，时间也量了。macOS ARM64：带全部补丁，同样逐位相同，时间也量了。**Linux ARM64 只交叉编译过，没有跑** | [`script-ports.md`](docs/measurements/script-ports.md)，怎么编在 [`hosts/README.md`](hosts/README.md) |
 | 物理的软件 x87：那个 10 字节数怎么复制 | 量完，只对 MSVC 生效，现在在物理源码自己的仓库里（原来是补丁 `ck2/0117`）：逐个成员复制让 MSVC 编的引擎更快（14.51 快 2%–4%，14.44 去掉 1.34 到 1.55 倍的慢），让 GCC 16.2 编的慢约 2%–4%（完整的游戏，两场；只有 HS12 超出散布） | [`script-float80.md`](docs/measurements/script-float80.md) |
 | 换到新的 CK2（上游 `5b2283a` 加我们的三个提交） | 做完。两个播放器都在它上面，两个系统上逐字节相同。22 份参考和旧的不同，都来自数组归还对象编号这一处，原版也这样做；计分的 32 份结束的帧和分数不变，参考换了一组 | [`hosts/README.md`](hosts/README.md)“换到新的 CK2”，[`new-ck2-references.md`](docs/measurements/new-ck2-references.md) |
-| 换到新的物理（BallanceMMO `x87-soft` 的 `34a6921`，快路径做完的稳定点） | 做完，两个播放器都换了：物理和 VxMath 用双精度加证明算 x87，37 份参考在两个系统上逐字节不变，门槛每一行的墙上时间到原来的约六成；快路径做完以后，整份跑完又少 13%–26%（285H，`age`）。整棵树只有一个 libx87：`third_party/libx87`，内容相同，CI 取的 VxMath 和积木块也是；没有 AVX2 和 FMA 的处理器走的那条路，门槛的 `portable` 一行在两个系统上放 37 份，也逐字节相同 | [`hosts/README.md`](hosts/README.md)“换到新的物理” |
+| 换到新的物理（BallanceMMO `x87-soft` 的 `34a6921`，快路径做完的稳定点） | 做完，两个播放器都换了：物理和 VxMath 用双精度加证明算 x87，37 份参考在两个系统上逐字节不变，门槛每一行的墙上时间到原来的约六成；快路径做完以后，整份跑完又少 13%–26%（285H，换空块）。整棵树只有一个 libx87：`third_party/libx87`，内容相同，CI 取的 VxMath 和积木块也是；没有 AVX2 和 FMA 的处理器走的那条路，门槛的 `portable` 一行在两个系统上放 37 份，也逐字节相同 | [`hosts/README.md`](hosts/README.md)“换到新的物理” |
 | 外部输入的提交写进一张表；VxMath 换到上游的头（`7de3309` 加我们的十一个提交） | 做完，两个播放器都换了：两个系统的门槛（`--own`）在 `bdeae35` 上全部通过，37 份参考逐字节不变；VxMath 的 x87 精度就是物理存着的那一份，快照也带着它 | [`sdk/inputs.txt`](sdk/inputs.txt)，[`hosts/README.md`](hosts/README.md)“0120” |
 | N4 更多积木块、N5 JIT、N6 客户端和接入 | 没开始 | 设计 §11、§12 |
 
 编译线 `compile-c7`、x87 `x87-ops`、世界状态 `n2-world` 都已并进 main。`script-goal.md` 第 1 步的补丁和量法在 [`hosts/`](hosts/README.md)，结果在 [`script-step1.md`](docs/measurements/script-step1.md)、[`script-step1b.md`](docs/measurements/script-step1b.md)，也已并进 main。
 
-**速度（引擎里，285H，不增量链接，SR01 / HS01 / HS12，`--unwatched age`，同一场，[`script-step5.md`](docs/measurements/script-step5.md)）。** 等价的玩法脚本：CK2 的图解释器加核函数（现在的默认）58.8 / 70.9 / 250.9 毫秒，`--lean --kernels` 43.7 / 53.1 / 187.9，ballance-tas 12.5 / 14.7 / 56.8。实际脚本时间：294 / 356 / 962，开着 274 / 335 / 889（编译另算，1.7 / 1.7 / 3.1）；不换空块 418 / 559 / 1651，开着 399 / 539 / 1585；回放档 `none` 189 / 213 / 467，开着 170 / 190 / 402；镜头的替身不再挡住 Cam_Target 的核函数以后，另一场，开着 170 / 189 / 402 → 168 / 187 / 396，其中等价的玩法脚本 39.9 / 48.5 / 172.9 → 37.5 / 46.1 / 164.9（[`script-replay-tier.md`](docs/measurements/script-replay-tier.md)）。还不能设为默认：最慢的 tick 不变慢、关卡里不编译过了（后一条只在三份参考上）；37 份参考带着它在 Windows 上都对，存、退回、再跑过了三份，批处理里和经管道驱动（编辑器的用法）都做了，退回后的第一个 tick 0.24–0.39 毫秒（都不开是 0.20–0.32；以前要 11–13，恢复现在留着实例和链接）；自制地图没有做；“没有一个脚本变慢”没有过：只有一个积木块的显示脚本每次多 13–22 纳秒，试了两次没有追平，要靠让它们睡下。
+**速度（引擎里，285H，不增量链接，SR01 / HS01 / HS12，换空块，同一场，[`script-step5.md`](docs/measurements/script-step5.md)）。** 等价的玩法脚本：CK2 的图解释器加核函数（现在的默认）58.8 / 70.9 / 250.9 毫秒，`--lean --kernels` 43.7 / 53.1 / 187.9，ballance-tas 12.5 / 14.7 / 56.8。实际脚本时间：294 / 356 / 962，开着 274 / 335 / 889（编译另算，1.7 / 1.7 / 3.1）；不换空块 418 / 559 / 1651，开着 399 / 539 / 1585；只算结果 189 / 213 / 467，开着 170 / 190 / 402；镜头的替身不再挡住 Cam_Target 的核函数以后，另一场，开着 170 / 189 / 402 → 168 / 187 / 396，其中等价的玩法脚本 39.9 / 48.5 / 172.9 → 37.5 / 46.1 / 164.9（[`script-replay-tier.md`](docs/measurements/script-replay-tier.md)）。还不能设为默认：最慢的 tick 不变慢、关卡里不编译过了（后一条只在三份参考上）；37 份参考带着它在 Windows 上都对，存、退回、再跑过了三份，批处理里和经管道驱动（编辑器的用法）都做了，退回后的第一个 tick 0.24–0.39 毫秒（都不开是 0.20–0.32；以前要 11–13，恢复现在留着实例和链接）；自制地图没有做；“没有一个脚本变慢”没有过：只有一个积木块的显示脚本每次多 13–22 纳秒，试了两次没有追平，要靠让它们睡下。
 
 **速度（轨迹重放里）。** 图体的记账时间，M6 Mac mini 上（[`script-step5a.md`](docs/measurements/script-step5a.md)）：图解释器的 0.76 / 0.82 / 0.79，连块调用一起算 0.90 / 0.93 / 0.95，之前只有通用精简码是 4 倍多；引擎里的数在上面。只有通用精简码的时候，285H 上（[`script-step3a.md`](docs/measurements/script-step3a.md)）：通用精简码是图解释器的 2.3 到 2.5 倍；一关全部根编一遍 3.5 到 5.4 毫秒，缓存已有 2.2 到 3.4 毫秒。以前的：
 - 第 0 层在同样的缓存状态下仍比原版慢，1.2 到 1.4 倍。它以后只在测试里用，不再为它追速度；“不能比原版更慢”那条规则现在落在精简码上，是 `script-goal.md` 第 4 节设为默认的条件之一。
@@ -169,7 +169,7 @@ flowchart TB
 
 ## 7. 还开着的问题
 
-**等用户回答的：** `script-goal.md` 第 8 节的七个问题用户 2026-12-22 都已答，答案写在各题开头；另外，要不要一个链 Ballanced 的“金标准工具”（`n2-world.md`“要用户定的”第 4 条）；没人看的宿主上，镜头、音乐和打雷、球影和天空要不要也不跑（[`script-strip.md`](docs/measurements/script-strip.md) 最后）：回放档已经不跑，别的档没有动。没有回答时不做。
+**等用户回答的：** `script-goal.md` 第 8 节的七个问题用户 2026-12-22 都已答，答案写在各题开头；另外，要不要一个链 Ballanced 的“金标准工具”（`n2-world.md`“要用户定的”第 4 条）；没人看的宿主上，镜头、音乐和打雷、球影和天空要不要也不跑（[`script-strip.md`](docs/measurements/script-strip.md) 最后）：声明的需要里都没有的，新播放器已经不跑。没有回答时不做。
 
 **没了结的性能缺陷：** 换到新的物理以后 `Event_handler` 变慢的那件事，新播放器里已经没有了，今天的播放器还慢 2%–8%，原因没有分清；快路径做完的物理让新播放器的 `Gameplay_Events` 每次多 8–16 纳秒（每份 0.3–0.6 毫秒），今天的没有，没有查。见 [`own-player-gate.md`](docs/impl/own-player-gate.md)“多快”。
 

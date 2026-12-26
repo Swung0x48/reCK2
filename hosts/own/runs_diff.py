@@ -1,4 +1,4 @@
-"""Did every behaviour run as often? For two runs of one TAS in the same tier (docs/impl/own-player-gate.md).
+"""Did every behaviour run as often? For two runs of one TAS for the same needs (docs/impl/own-player-gate.md).
   python runs_diff.py REFERENCE NEW     two files runs.tsv of --script-profile runs: id, runs, name
 Exit status 0: all the same; 1: not; 2: nothing to compare."""
 import sys

@@ -206,10 +206,8 @@ const struct {
     unsigned needs;
 } kNeeds[] = {{"picture", PICTURE}, {"sound", SOUND}, {"camera", CAMERA}, {"random", RANDOM}},
   kNames[] = {
-    {"none", 0},
+    {"nothing", 0},
     {"client", ALL}, {"timeline", CAMERA | RANDOM}, {"simulation", RANDOM}, {"replay", 0},
-    // the tiers there were
-    {"off", ALL}, {"age", CAMERA | RANDOM}, {"draws", CAMERA | RANDOM}, {"skip", CAMERA | RANDOM},
 };
 
 // Who draws from the shared sequence, beside particles: two blocks, and a parameter operation.
@@ -374,7 +372,7 @@ std::string text(unsigned needs) {
     std::string words;
     for (const auto &row : kNeeds)
         if (needs & row.needs) words += (words.empty() ? "" : "+") + std::string(row.word);
-    return words.empty() ? "none" : words;
+    return words.empty() ? "nothing" : words;
 }
 
 unsigned complete(unsigned needs, const Say &say) {

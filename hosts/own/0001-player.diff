@@ -823,7 +823,7 @@ index 92af022..f0cc5d2 100644
 +        else if (arg == "--kernels") host.kernels = 1;
 +        else if (arg == "--no-kernels") host.kernels = 0;
 +        else if (arg == "--kernels-check" && has_value) host.kernels_check = std::strtoul(argv[++i], nullptr, 10);
-+        else if ((arg == "--needs" || arg == "--unwatched") && has_value) host.declared = argv[++i];
++        else if (arg == "--needs" && has_value) host.declared = argv[++i];
 +        else if (arg == "--modules" && has_value)   // absolute before the load, as --hull-store
 +            host.modules.push_back(std::filesystem::absolute(studio_ipc::utf8_path(studio_ipc::native_to_utf8(argv[++i]))));
 +        else if (arg == "--modules-late" && has_value)
@@ -889,7 +889,7 @@ index 92af022..f0cc5d2 100644
 +             host.script_profile != "runs")
 +        log("--script-profile is total, scripts or runs");
 +    else if (!host.script_profile.empty() && !host.batch) log("--script-profile is a batch option");
-+    else if (!needs) log("--needs %s: not a set of needs (picture, sound, camera, random, joined by +; or none)", host.declared.c_str());
++    else if (!needs) log("--needs %s: not a set of needs (picture, sound, camera, random, joined by +; or the word nothing)", host.declared.c_str());
 +    else if (!host.declared.empty() && !host.batch) log("--needs is a batch option");
 +    else if (!(host.needs & host_needs::RANDOM) && host.orig_random)
 +        log("--needs %s: not with --tas-orig-random, where the ball's pieces fly by the shared random sequence", host.declared.c_str());
@@ -907,7 +907,7 @@ diff --git a/engine/host/studio_host.h b/engine/host/studio_host.h
 index 432f7f1..84da31e 100644
 --- a/engine/host/studio_host.h
 +++ b/engine/host/studio_host.h
-@@ -62,6 +62,57 @@
+@@ -62,6 +62,55 @@
  //                         hardware buffer; textures: a texture's copy in video memory), so the picture comparison must
  //                         find it
  //   --rand-selftest       compare the game's rand generator with the C library's over 10^6 draws, and exit
@@ -916,12 +916,10 @@ index 432f7f1..84da31e 100644
 +//                         script, its hull building and its file loading; the total alone costs no clock read.
 +//                         runs: write OUT/runs.tsv, how often every behaviour ran from the engine's start on
 +//   --needs SET           batch only: what this host needs of the game, of picture, sound, camera and random (the shared
-+//                         random sequence), joined by +, or none; without the option all four. That stays as it is to the
++//                         random sequence), joined by +, or the word nothing; without the option all four. That stays as it is to the
 +//                         byte, with the ball at every tick, the events and the finish, and work that only serves the rest
 +//                         is left out (host_needs.h). Names of sets: client (all), timeline (camera+random), simulation
-+//                         (random), replay (none). Without random not with --tas-orig-random
-+//   --unwatched SET       the same option, as it was called. The tiers it had are names too: off is client; age, draws and
-+//                         skip are timeline; none is replay
++//                         (random), replay (nothing). Without random not with --tas-orig-random
 +//   --trace               batch only: write OUT/trace.bin, a record of every frame, and say in the log what ran the scripts.
 +//                         --trace-text, --snapshots and the options for tests ask for it too; without it done.json still
 +//                         has the hash of all records
@@ -965,7 +963,7 @@ index 432f7f1..84da31e 100644
  // Every other argument is SimTool's (--boot-ticks, --tas-offset, --tas-reset-frame, ...), parsed by SimTool's own
  // parse() in sim_tool.cpp (engine/patches/common/0001-studio-host-entry.diff), so the defaults are --tas's.
  
-@@ -70,6 +121,8 @@
+@@ -70,6 +119,8 @@
  #include <string>
  #include <vector>
  
@@ -974,7 +972,7 @@ index 432f7f1..84da31e 100644
  namespace bmmo::sim {
  class headless_engine;
  }
-@@ -120,6 +173,23 @@ struct studio_host_args {
+@@ -120,6 +171,23 @@ struct studio_host_args {
      std::string ss_edit_stale;  // --ss-edit-stale A,P,Q[,T]
      bool ss_keep_stale = false; // --ss-keep-stale
      bool rand_selftest = false; // --rand-selftest
