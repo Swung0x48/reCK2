@@ -792,16 +792,18 @@ void Replayer::time_compiling(const RootState& rs) {
         last = now;
     };
     const std::uint64_t compiled = timed_cache_.compiles();
-    timed_cache_.get(own::read(vm_.module, vm_.store.nodes(), *graph, {}, {}).source);
+    timed_cache_.get(own::read(vm_.module, vm_.store.nodes(), *graph, {}, {}).source)->code();
     lap(t.empty_cache_ns);
     own::OwnReading again = own::read(vm_.module, vm_.store.nodes(), *graph, {}, {});
     const std::shared_ptr<const lean::Compiled> code = timed_cache_.get(std::move(again.source));
+    code->code();
     lap(t.filled_cache_ns);
     own::OwnHost host(vm_.module, vm_.store.nodes(), vm_.lean);
-    lean::link(host, code, std::move(again.records));
+    lean::Instance<own::OwnHost> instance = lean::link(host, code, std::move(again.records));
+    lean::link_code(instance);
     lap(t.link_ns);
     ++t.instances;
-    t.instructions += code->code.code.size();
+    t.instructions += code->code().code.size();
     t.compiled += timed_cache_.compiles() - compiled;
 }
 
@@ -1286,7 +1288,7 @@ void Replayer::count_bodies(const Record& r, const RootState& rs, std::uint64_t 
     b.generic += vm_.lean.generic() - before;
     const auto* const instance = b.refusals.empty() ? vm_.lean.instance(rs.root) : nullptr;
     if (instance)
-        for (const lean::Body& body : instance->compiled->code.bodies)
+        for (const lean::Body& body : instance->compiled->code().bodies)
             ++b.refusals[std::string(lean::text(body.refusal))];
 }
 

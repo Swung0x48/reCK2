@@ -155,7 +155,7 @@ std::vector<Node*> OwnHost::queued(const Behavior& graph) const {
 
 void OwnHost::pack(const lean::Instance<OwnHost>& script) {
     Node& root = *script.records.behaviors[0];
-    const lean::Layout& layout = script.compiled->code.layout;
+    const lean::Layout& layout = script.compiled->outline.layout;
     if (!lives(root) || this->root(root) != slot(root))
         return;
     std::vector<Nodes::Placed> placed;
@@ -171,10 +171,14 @@ void OwnHost::pack(const lean::Instance<OwnHost>& script) {
 }
 
 bool OwnHost::has_children(const lean::Instance<OwnHost>& script) {
-    for (const lean::LinkedBody<OwnHost>& body : script.bodies) {
-        const Node& graph = *script.records.behaviors[body.procedure->graph];
-        for (std::size_t n = 0; n < body.children.size(); ++n)
-            if (const Node& child = *body.children[n].record; child.graph != &graph || child.bits.active.mask != lean::child_bit(n))
+    const std::vector<lean::Outline::Graph>& graphs = script.compiled->outline.graphs;
+    for (std::size_t p = 0; p < graphs.size(); ++p) {
+        if (script.code && (script.code->bodies.empty() || script.code->bodies[p].refusal != lean::Refusal::No))
+            continue;
+        const Node& graph = *script.records.behaviors[graphs[p].behavior];
+        for (std::size_t n = 0; n < graphs[p].children.size(); ++n)
+            if (const Node& child = *script.records.behaviors[graphs[p].children[n].behavior];
+                child.graph != &graph || child.bits.active.mask != lean::child_bit(n))
                 return false;
     }
     return true;

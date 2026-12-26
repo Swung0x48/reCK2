@@ -66,7 +66,7 @@ struct ByHand {
     // It is that of `block` in every script called Script.
     static reck2::blocks::GraphRunner::FindPrinted find(CKBehavior* block) {
         return [block](const auto& script, const reck2::blocks::Sites& sites, const std::string& name) -> const reck2::lean::native::Code* {
-            const auto& children = script.compiled->code.bodies[0].children;
+            const auto& children = script.compiled->outline.graphs[0].children;
             const auto at = std::ranges::find_if(children, [&](const auto& c) {
                 return script.records.behaviors[c.behavior]->id == reck2::own::Access::id(block);
             });
@@ -76,7 +76,7 @@ struct ByHand {
             child = static_cast<std::uint32_t>(at - children.begin());
             bit = std::uint64_t{1} << child;
             graph = sites.placement.graph(0);
-            queue = script.compiled->code.layout.queues[0];
+            queue = script.compiled->outline.layout.queues[0];
             output = sites.placement.port(script.compiled->source.behaviors[behavior].outputs[0]);
             return &code;
         };
@@ -330,6 +330,7 @@ int main() {
                   s.script->ActivateInput(0, FALSE);
                   RECK2_CHECK(t, s.frame() == "a" && s.frame() == "a" && a->IsActive() && s.script->IsActive());
                   RECK2_CHECK(t, asked == 1 && size == sizeof(CKBOOL) && ran(Way::Native) == 2);
+                  const auto interpreted = [&] { return s.runner->driver().interpreted().instances; };
 
                   // Somebody writes between two frames: it looks again and goes on.
                   a->Activate(TRUE, FALSE);
@@ -353,10 +354,12 @@ int main() {
                   outer->AddSubBehavior(calls);
                   s.runner->prepare();
                   s.log.clear();
+                  const std::uint64_t before_outer = interpreted();  // of `outer`, which has no printed code
                   outer->Activate(TRUE, FALSE);
                   calls->Activate(TRUE, FALSE);
                   outer->Execute(20.0f);
                   RECK2_CHECK(t, s.log == "a" && ran(Way::Nested) == 1 && ran(Way::Native) == 4);
+                  RECK2_CHECK(t, interpreted() == before_outer + 1);  // the first that something else ran
                   outer->Activate(FALSE, FALSE);
                   RECK2_CHECK(t, s.frame() == "a" && ran(Way::Native) == 5);
 
@@ -443,12 +446,13 @@ int main() {
                           return of.by[static_cast<std::size_t>(reck2::lean::Way::Native)];
                       }
                       const reck2::blocks::GraphRunner::Runs& ran() const { return s.runner->ran().at("Script"); }
+                      std::uint64_t interpreted() const { return s.runner->driver().interpreted().instances; }
                   };
                   Left never;
-                  RECK2_CHECK(t, never.frame() == "a" && never.left() == 0 && never.printed(false) == 1);
+                  RECK2_CHECK(t, never.frame() == "a" && never.left() == 0 && never.printed(false) == 1 && never.interpreted() == 0);
                   Left forced(2);
                   RECK2_CHECK(t, forced.frame() == "a" && forced.frame() == "ab" && forced.frame() == "a" && forced.frame() == "ab");
-                  RECK2_CHECK(t, forced.left() == 2 && forced.printed(false) == 4 && !forced.s.script->IsActive());
+                  RECK2_CHECK(t, forced.left() == 2 && forced.printed(false) == 4 && forced.interpreted() == 1 && !forced.s.script->IsActive());
 
                   Left written;
                   written.s.during = [&](CKBehavior* block) {
@@ -457,7 +461,7 @@ int main() {
                       return CKBR_OK;
                   };
                   written.frame();
-                  RECK2_CHECK(t, written.left() == 1 && written.printed(false) == 1);
+                  RECK2_CHECK(t, written.left() == 1 && written.printed(false) == 1 && written.interpreted() == 1);
                   written.s.during = nullptr;
                   RECK2_CHECK(t, written.frame() == "a" && written.left() == 1 && written.printed(false) == 2);
 

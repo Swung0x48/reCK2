@@ -492,22 +492,24 @@ struct Printed {
     Places places;
 
     // `site`: B is a Binary Switch, and its shape has a value of each kind of place.
-    explicit Printed(bool site) {
-        World w;
-        script_to_print(w);
-        reck2::lean::Source from = source(w);
+    explicit Printed(bool site) : script(graph(site)) {
         if (site) {
-            const auto kind = std::ranges::find(reck2::lean::block_table(), std::string_view("Binary Switch"), &reck2::lean::BlockRow::name);
-            for (reck2::lean::Source::Behavior& s : from.behaviors)
-                if (s.outputs.size() == 2)
-                    s.function = {kind->guid, kind->version, "", 0};
             using Where = reck2::lean::Place::Where;
             places.shape.in = {{{Where::State, 4000, 4}, {}, 0, false, {}}, {{Where::NoSource, 0, 0}, {}, 0, false, {}}};
             places.shape.out = {{{Where::Ref, 0, 4}, {}, 0, false, {{Where::State, 4004, 4}}}};
             places.shape.local = {{{}, {}, 0, false, {}}};
             places.shape.ports = {places.port(5)};
         }
-        script = {from, reck2::lean::compile(from)};
+    }
+    static reck2::lean::Source graph(bool site) {
+        World w;
+        script_to_print(w);
+        reck2::lean::Source from = source(w);
+        const auto kind = std::ranges::find(reck2::lean::block_table(), std::string_view("Binary Switch"), &reck2::lean::BlockRow::name);
+        for (reck2::lean::Source::Behavior& s : from.behaviors)
+            if (site && s.outputs.size() == 2)
+                s.function = {kind->guid, kind->version, "", 0};
+        return from;
     }
     std::string text(const std::string& name) const { return print_cpp(name, script, places); }
 };
@@ -1858,10 +1860,10 @@ int main() {
             w.store.add_script(w.m, w.script);
             w.interp.prepare();
             const auto* const made = w.lean->instance(w.script);
-            if (!RECK2_CHECK(t, made && made->compiled->code.bodies[0].children[0].kernel == c.kernel))
+            if (!RECK2_CHECK(t, made && made->code->bodies[0].children[0].kernel == c.kernel))
                 std::printf("  %s\n", c.name);
             const auto without = w.cache.get(source(w, {.kernels = false}));
-            RECK2_CHECK(t, !without->code.bodies[0].children[0].kernel);
+            RECK2_CHECK(t, !without->code().bodies[0].children[0].kernel);
         }
     });
 
@@ -2085,14 +2087,12 @@ int main() {
                   const std::vector<std::uint32_t> key = key_of(toy.script, toy.places);
                   RECK2_CHECK(t, key == key_of(toy.script, toy.places));
                   // A function no prototype gives has a number that is each process's own.
-                  std::uint32_t& number = std::ranges::find_if(toy.script.source.behaviors, [](const auto& b) {
-                                              return b.function.host != 0;
-                                          })->function.host;
-                  number += 1;
-                  RECK2_CHECK(t, key == key_of(toy.script, toy.places));
-                  number = 0;
-                  RECK2_CHECK(t, key != key_of(toy.script, toy.places));
-                  number = 1;
+                  const auto numbered = [&](std::uint32_t number) {
+                      reck2::lean::Source other = toy.script.source;
+                      std::ranges::find_if(other.behaviors, [](const auto& b) { return b.function.host != 0; })->function.host = number;
+                      return key_of(reck2::lean::Compiled(std::move(other)), toy.places);
+                  };
+                  RECK2_CHECK(t, key == numbered(1) && key == numbered(1000) && key != numbered(0));
                   toy.places.base = 8;
                   RECK2_CHECK(t, key != key_of(toy.script, toy.places));
               });

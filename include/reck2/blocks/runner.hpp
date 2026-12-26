@@ -43,6 +43,8 @@ public:
 
     const Kernels* kernels() const { return kernels_ ? &*kernels_ : nullptr; }
     lean::Driver<own::OwnHost>& driver() { return driver_; }
+    // How many different ones its graphs had so far (lean/cache.hpp).
+    std::uint64_t structures() const { return cache_.compiles(); }
 
     using Instance = lean::Instance<own::OwnHost>;
     // The printed code of a script that was just packed, null without; if the runner is counted(), one that says all it

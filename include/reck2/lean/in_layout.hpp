@@ -26,7 +26,7 @@ static_assert(sizeof(native::Countdown) == sizeof(own::Countdown) &&
 class InLayout final : public Placement {
 public:
     // The script must have one: a host that owns its scripts makes it (Reader::read).
-    explicit InLayout(const Compiled& script) : source_(script.source), layout_(script.code.layout) {}
+    explicit InLayout(const Compiled& script) : source_(script.source), layout_(script.outline.layout) {}
 
     std::map<std::uint32_t, SiteShape> sites;  // by behaviour
 

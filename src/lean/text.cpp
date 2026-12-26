@@ -221,7 +221,7 @@ std::string dump(const program::Module& m, const own::OwnReading& graph, const C
     for (std::size_t i = 0; i < source.links.size(); ++i)
         s += "  l" + std::to_string(i) + " " + io(source.links[i].start) + " -> " + io(source.links[i].end) + " delay " +
              std::to_string(source.links[i].delay) + "\n";
-    if (const Layout& layout = code.layout; layout.bytes != 0) {
+    if (const Layout layout = outline_of(source).layout; layout.bytes != 0) {
         const auto place = [](const char* what, std::size_t n, std::uint32_t at) {
             return at == None ? std::string()
                               : "  " + (what + std::to_string(n)) + " at " + std::to_string(at) + "\n";

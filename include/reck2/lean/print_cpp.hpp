@@ -80,7 +80,8 @@ bool may_have_site(const Source::Function& function);
 // of the script, and all of that by address; `site`: its shape, null without one.
 bool may_be_left_after(const Source& script, const Body::Child& child, const SiteShape* site);
 
-// Everything the printed code holds as a constant, and first which printer it is of (printer_revision.cmake).
+// Everything the printed code holds as a constant, and first which printer it is of (printer_revision.cmake). It is read
+// off the structure and the layout: whoever only looks a script up does not compile it.
 std::vector<std::uint32_t> key_of(const Compiled& script, const Placement& placement);
 // 16 hexadecimal digits, a hash of the key: the end of a printed script's file name, and of the name its native::Code has.
 std::string key_digits(std::span<const std::uint32_t> key);

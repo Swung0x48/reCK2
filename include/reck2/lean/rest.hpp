@@ -28,6 +28,49 @@ bool Executor<Host>::input_on(const Instance<Host>& in, const Body& body) const 
                        [&](std::uint32_t io) { return host_.active(*in.records.ios[io]); });
 }
 
+// Whether the body of a graph that has one queues this link: an own input starts it, or an output of a child that lists
+// it, and it has a delay.
+template <typename Host>
+bool Executor<Host>::queued_by_body(const Instance<Host>& in, std::uint32_t graph, const Link* link) {
+    const Source& source = in.compiled->source;
+    for (const std::uint32_t n : source.behaviors[graph].links) {
+        if (in.records.links[n] != link)
+            continue;
+        const Source::Link& l = source.links[n];
+        if (l.delay == 0 || l.start == None)
+            return false;
+        const Source::Io& from = source.ios[l.start];
+        return from.owner == graph || std::find(from.links.begin(), from.links.end(), n) != from.links.end();
+    }
+    return false;
+}
+
+// The part of look() that native code can start by, so it goes by the Source alone, of a graph that has a body or could
+// have one.
+template <typename Host>
+bool Executor<Host>::nothing_left(const Instance<Host>& in, std::uint32_t graph, own::ChildMasks& masks,
+                                  std::uint32_t but) const {
+    namespace bf = program::behavior_flags;
+    const Source& source = in.compiled->source;
+    const std::vector<std::uint32_t>& children = source.behaviors[graph].children;
+    const auto on = [&](std::uint32_t io) { return host_.active(*in.records.ios[io]); };
+    masks = {};
+    for (std::size_t k = 0; k < children.size(); ++k) {
+        if (k == but)
+            continue;
+        const std::uint32_t flags = host_.flags(*in.records.behaviors[children[k]]);
+        const std::vector<std::uint32_t>& outputs = source.behaviors[children[k]].outputs;
+        if ((flags & bf::Reserved0) != 0 || std::any_of(outputs.begin(), outputs.end(), on))
+            return false;
+        masks.active |= std::uint64_t{(flags & bf::Active) != 0} << k;
+        masks.waiting |= std::uint64_t{(flags & bf::WaitsForMessage) != 0} << k;
+    }
+    Behavior& record = *in.records.behaviors[graph];
+    bool known = true;
+    host_.each_delayed(record, [&](const Link* l) { known = known && queued_by_body(in, graph, l); });
+    return known && host_.empty(record);
+}
+
 // Reads where a graph stands, passing over child `but`, from the flags of its
 // children, whatever the masks say. False when no body
 // starts from there: something is left on the stack or on a child's output, the
@@ -36,35 +79,16 @@ bool Executor<Host>::input_on(const Instance<Host>& in, const Body& body) const 
 template <typename Host>
 bool Executor<Host>::look(const Instance<Host>& in, const Linked& linked, Rest& rest, own::ChildMasks& masks,
                           std::uint32_t but) {
-    namespace bf = program::behavior_flags;
-    const Source& source = in.compiled->source;
     const Body& body = *linked.body;
-    const Records<Host>& at = in.records;
-    const auto on = [&](std::uint32_t io) { return host_.active(*at.ios[io]); };
-
-    masks = {};
-    for (std::size_t k = 0; k < body.children.size(); ++k) {
-        if (k == but)
-            continue;
-        const std::uint32_t flags = host_.flags(*linked.children[k].record);
-        const std::vector<std::uint32_t>& outputs = source.behaviors[body.children[k].behavior].outputs;
-        if ((flags & bf::Reserved0) != 0 || std::any_of(outputs.begin(), outputs.end(), on))
-            return false;
-        masks.active |= std::uint64_t{(flags & bf::Active) != 0} << k;
-        masks.waiting |= std::uint64_t{(flags & bf::WaitsForMessage) != 0} << k;
-    }
-    rest.input = input_on(in, body);
-
-    Behavior& graph = *at.behaviors[linked.procedure->graph];
-    bool known = true;
-    host_.each_delayed(graph, [&](const Link* l) { known &= delay_number(in, body, l) != None; });
-    if (!known || !host_.empty(graph))
+    if (!nothing_left(in, linked.procedure->graph, masks, but))
         return false;
-    if constexpr (!OwnsState<Host>)  // else the tail goes by what the countdown says
+    rest.input = input_on(in, body);
+    if constexpr (!OwnsState<Host>) {  // else the tail goes by what the countdown says
+        Behavior& graph = *in.records.behaviors[linked.procedure->graph];
         for (const Body::Delay& d : body.delays) {
-            if (source.links[d.link].delay != 1)
+            if (in.compiled->source.links[d.link].delay != 1)
                 continue;
-            Link& l = *at.links[d.link];
+            Link& l = *in.records.links[d.link];
             const std::int32_t countdown = host_.countdown(l);
             bool listed = false;
             host_.each_delayed(graph, [&](const Link* x) { listed |= x == &l; });
@@ -72,6 +96,7 @@ bool Executor<Host>::look(const Instance<Host>& in, const Linked& linked, Rest& 
                 listed != ((host_.marks(l) & program::link_old_flags::InDelayedList) != 0))
                 return false;
         }
+    }
     return true;
 }
 
@@ -150,6 +175,11 @@ void Executor<Host>::store_rest(const Instance<Host>& in, Linked& linked) {
 template <typename Host>
 bool Executor<Host>::all_at_rest(Instance<Host>& in) {
     ++generic_.looks;
+    if (!in.code)  // only native code has run it, and every graph of that could have a body
+        return std::ranges::all_of(in.compiled->outline.graphs, [&](const Outline::Graph& graph) {
+            own::ChildMasks seen;
+            return nothing_left(in, graph.behavior, seen, None);
+        });
     bool all = true;
     for (Linked& b : in.bodies) {
         if (b.code.empty())
@@ -199,7 +229,8 @@ void Executor<Host>::write_out(Instance<Host>& in) {
         if (f.instance == &in) {
             in.since = Since::Ran;  // and goes on running
             if (f.native && header(in).changed == 0) {
-                const ChildAt at = child_with(in.compiled->code.bodies, &Body::Child::behavior, header(in).at);
+                need_code(in);
+                const ChildAt at = child_with(in.code->bodies, &Body::Child::behavior, header(in).at);
                 open_outputs(in, at, in.native->interrupted());
                 write_out_native(in, at.graph);
             }
@@ -248,7 +279,7 @@ void Executor<Host>::write_out(Frame<Host>& f, std::size_t late_end) {
 // each of them as soon as their child is over (native::Header::changed).
 template <typename Host>
 void Executor<Host>::write_out_native(const Instance<Host>& in, std::uint32_t graph) {
-    const std::vector<Body>& bodies = in.compiled->code.bodies;
+    const std::vector<Body>& bodies = in.code->bodies;
     native_children_.assign(bodies.size(), {});
     ChildAt running = child_with(bodies, &Body::Child::behavior, header(in).at);
     header(in).changed = 1;
@@ -270,7 +301,7 @@ void Executor<Host>::write_out_native(const Instance<Host>& in, std::uint32_t gr
 
 template <typename Host>
 void Executor<Host>::open_outputs(const Instance<Host>& in, ChildAt at, std::uint64_t opened) {
-    const std::uint32_t behavior = in.compiled->code.bodies[at.graph].children[at.child].behavior;
+    const std::uint32_t behavior = in.code->bodies[at.graph].children[at.child].behavior;
     if (!host_.lives(*in.records.behaviors[behavior]))
         return;
     const std::vector<std::uint32_t>& outputs = in.compiled->source.behaviors[behavior].outputs;
@@ -281,8 +312,10 @@ void Executor<Host>::open_outputs(const Instance<Host>& in, ChildAt at, std::uin
 template <typename Host>
 void Executor<Host>::leave_native(std::uint32_t graph) {
     Instance<Host>& in = *frames_.back().instance;
-    if (header(in).changed == 0)
+    if (header(in).changed == 0) {
+        need_code(in);
         write_out_native(in, graph);
+    }
     forget(in);
 }
 

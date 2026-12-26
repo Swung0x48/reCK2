@@ -80,7 +80,7 @@ struct Procedure {
     bool operator==(const Procedure&) const = default;
 };
 
-// What a graph's children are by the way they wait, bit n the body's child n: whether a script only waits is read off this
+// What a graph's children are by the way they wait, bit n its child n: whether a script only waits is read off this
 // and the masks of what is on (GraphRunner::waits).
 struct Resting {
     std::uint64_t message = 0;    // Wait::Message: with no message there and no input on, a call does nothing
@@ -90,20 +90,43 @@ struct Resting {
     bool operator==(const Resting&) const = default;
 };
 
-struct Code {
-    std::vector<Instr> code;
-    std::vector<Procedure> procedures;  // [0]: of the Source's graph
-    std::vector<Body> bodies;           // by procedure; none with Options::generic_only
-    std::vector<Resting> resting;       // by procedure; none without bodies
-    std::uint32_t registers = 0;        // the most any procedure uses
+// What is asked of a script whatever runs it: how its graphs are numbered, and where its state lies. A script that has
+// native code needs no more than this, and is not compiled (Compiled::code, cache.hpp).
+struct Outline {
+    struct Child {
+        std::uint32_t behavior = 0;
+        std::uint32_t procedure = None;  // of a graph
+
+        bool operator==(const Child&) const = default;
+    };
+    struct Graph {
+        std::uint32_t behavior = 0;
+        std::vector<Child> children;  // in the order of the masks
+        Resting resting;              // nothing of a graph with more children than a mask has bits
+
+        bool operator==(const Graph&) const = default;
+    };
+
+    std::vector<Graph> graphs;  // by procedure number; [0]: the Source's
     // What an instance has to link: an address per number the Source gives,
     // and the function of each of these blocks.
     std::vector<std::uint32_t> blocks;
     Layout layout;  // of the script's block; with Options::owned
 
+    bool operator==(const Outline&) const = default;
+};
+
+struct Code {
+    std::vector<Instr> code;
+    std::vector<Procedure> procedures;  // [0]: of the Source's graph
+    std::vector<Body> bodies;           // by procedure; none with Options::generic_only
+    std::uint32_t registers = 0;        // the most any procedure uses
+
     bool operator==(const Code&) const = default;
 };
 
+// Both are pure functions of the Source, and number its graphs alike.
+Outline outline_of(const Source& source);
 Code compile(const Source& source);
 
 }  // namespace reck2::lean
