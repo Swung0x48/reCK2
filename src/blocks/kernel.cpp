@@ -24,12 +24,15 @@ void take_kernels(std::vector<Kernel>& out, CKObjectDeclaration* declaration, co
     delete declaration;
 }
 
-const Kernel* kernel_of(const std::vector<Kernel>& kernels, CKBehavior* block) {
-    const CKBEHAVIORFCT installed = block->GetFunction();
+const Kernel* kernel_of(const std::vector<Kernel>& kernels, CKBEHAVIORFCT function) {
     for (const Kernel& k : kernels)
-        if (k.own == installed)
+        if (k.own == function)
             return &k;
     return nullptr;
+}
+
+const Kernel* kernel_of(const std::vector<Kernel>& kernels, CKBehavior* block) {
+    return kernel_of(kernels, block->GetFunction());
 }
 
 }  // namespace reck2::blocks

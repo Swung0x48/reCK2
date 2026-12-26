@@ -115,6 +115,17 @@ const reck2::lean::BlockRow* any_row(const Kernel& k) {
     return row && reck2::lean::holds_for(*row, k.name) ? row : nullptr;
 }
 
+// Puts the function of ours that a pass may have for the block (BlockRow::stand_in) in the place of its own, if there is one.
+void take_stand_in(const std::vector<Kernel>& kernels, CKBehavior* block) {
+    const Kernel* const own = reck2::blocks::kernel_of(kernels, block);
+    const reck2::lean::BlockRow* const row = own ? any_row(*own) : nullptr;
+    if (!row || !row->stand_in)
+        return;
+    for (const Kernel& k : kernels)
+        if (k.name && any_row(k) == row && std::strcmp(k.name, row->stand_in) == 0)
+            block->SetFunction(k.own);
+}
+
 // 0: equal throughout. Prints one line: guid, name, result, functions met,
 // rounds built, calls, calls that changed something, comparisons of the whole
 // world, links made (every other call used the last call's), calls that opened
@@ -135,6 +146,10 @@ int test(const std::vector<Kernel>& kernels, CKGUID guid, bool control, int roun
         Random ra(seed), rb(seed);
         if (!own.build(guid, c.prepare, c.defaults, ra) || !other.build(guid, c.prepare, c.defaults, rb))
             continue;
+        if (round & 4) {
+            take_stand_in(kernels, own.block());
+            take_stand_in(kernels, other.block());
+        }
         const Kernel* kernel = reck2::blocks::kernel_of(kernels, own.block());
         if (!kernel || !reck2::blocks::row_of(*kernel))
             continue;  // a function no kernel was made of, or none the table has

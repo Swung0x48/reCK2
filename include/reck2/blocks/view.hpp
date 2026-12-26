@@ -419,7 +419,8 @@ struct FunctionPair {
 void take_kernels(std::vector<Kernel>& out, CKObjectDeclaration* declaration, const char* source,
                   std::initializer_list<FunctionPair> pairs);
 
-// The kernel of the function installed in a block; null: none is known.
+// The kernel of a function, or of the one installed in a block; null: none is known.
+const Kernel* kernel_of(const std::vector<Kernel>& kernels, CKBEHAVIORFCT function);
 const Kernel* kernel_of(const std::vector<Kernel>& kernels, CKBehavior* block);
 
 }  // namespace reck2::blocks

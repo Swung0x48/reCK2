@@ -30,14 +30,17 @@ Kernels::~Kernels() {
         take(linked);
 }
 
-Kernels::Linked& Kernels::link(::CKBehavior* block) {
+Kernels::Linked& Kernels::link(::CKBehavior* block, CKBEHAVIORFCT stand_in) {
     Linked& linked = links_[own::Access::id(block).index];
     linked.block = block;
+    if (std::exchange(linked.stand_in, stand_in) != stand_in)
+        take(linked);
     return linked;
 }
 
-const Kernel* Kernels::kernel_for(::CKBehavior* block) const {
-    const Kernel* const kernel = kernel_of(kernels_, block);
+const Kernel* Kernels::kernel_for(const Linked& linked) const {
+    ::CKBehavior* const block = linked.block;
+    const Kernel* const kernel = kernel_of(kernels_, linked.stand_in ? linked.stand_in : block->GetFunction());
     return kernel && block->GetOutputCount() <= lean::KernelOutputs && has_its_sources(*row_of(*kernel), block) ? kernel
                                                                                                                : nullptr;
 }
@@ -55,7 +58,7 @@ void Kernels::fill(Linked& linked) {
             users_.resize(entry.index + 1);
         users_[entry.index].push_back(&linked);
     }
-    if (const Kernel* const kernel = kernel_for(linked.block))
+    if (const Kernel* const kernel = kernel_for(linked))
         linked.kernel = view::engine_function<CKBEHAVIORFCT>(kernel->function);
     own::Access::link(*linked.block) = &linked;
 }
@@ -116,7 +119,7 @@ std::vector<::CKBehavior*> Kernels::stale() const {
         CKBlockLink* const used = std::exchange(own::Access::link(*linked.block), nullptr);  // its members ask it
         link_block(linked.block, now);
         own::Access::link(*linked.block) = used;
-        const Kernel* const kernel = kernel_for(linked.block);
+        const Kernel* const kernel = kernel_for(linked);
         if (linked.kernel != (kernel ? view::engine_function<CKBEHAVIORFCT>(kernel->function) : nullptr) || !linked.same(now))
             found.push_back(linked.block);
     }

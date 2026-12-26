@@ -132,7 +132,8 @@ std::string GraphRunner::use_passes(Changes& changes) {
                 refused += change.name + ": " + change.outcome.why + '\n';
                 continue;
             }
-            passes.push_back({*by, engine_.number(reinterpret_cast<own::Engine::Function>(by->function))});
+            const std::uint32_t number = engine_.number(reinterpret_cast<own::Engine::Function>(by->function));
+            passes.push_back({*by, number, function_name(number) != nullptr});
         } else {
             continue;
         }
@@ -160,29 +161,12 @@ const GraphRunner::Pass* GraphRunner::pass_of(CKBehavior* block) const {
 std::uint32_t GraphRunner::stand_in(program::BehaviorId block) const {
     CKBehavior* const b = object(block);
     const Pass* const pass = b ? pass_of(b) : nullptr;
-    if (!pass)
-        return 0;
-    if (!pass->by.only || pass->by.only(b))
-        return pass->function;
-    if (std::ranges::find(said_no_, block) == said_no_.end())
-        said_no_.push_back(block);
-    return 0;
+    return pass ? pass->function : 0;
 }
 
 void GraphRunner::file_loaded() {
-    program::Module& m = engine_.scripts.module;
-    for (const program::BehaviorId root : m.edited())
+    for (const program::BehaviorId root : engine_.scripts.module.edited())
         leave_out(root);
-    for (const program::BehaviorId block : std::exchange(said_no_, {})) {
-        CKBehavior* const b = object(block);
-        const Pass* const pass = b ? pass_of(b) : nullptr;  // it can be gone, or in another graph
-        if (!pass)
-            continue;
-        if (pass->by.only(b))
-            m.touch(block);
-        else
-            said_no_.push_back(block);
-    }
 }
 
 bool GraphRunner::leave_out(program::BehaviorId script) {
@@ -366,8 +350,9 @@ own::BlockCalls::Target GraphRunner::target(own::Node& block) {
     CKBehavior* const b = object(block.id);
     if (!b)
         return {&block};
-    if (const Pass* const pass = pass_of(b); pass && (!pass->by.only || pass->by.only(b)))
-        return {&block, b, reinterpret_cast<const void*>(pass->by.function)};
+    if (const Pass* const pass = pass_of(b))
+        return {&block, b, reinterpret_cast<const void*>(pass->by.function),
+                kernels_ && pass->by_kernel ? &kernels_->link(b, pass->by.function) : nullptr};
     return {&block, b, reinterpret_cast<const void*>(b->GetFunction()), kernels_ ? &kernels_->link(b) : nullptr};
 }
 
@@ -382,7 +367,7 @@ int GraphRunner::execute(const Target& block) {
         kernels_->ready(*static_cast<Kernels::Linked*>(block.kernel));
     // Not while its kernel runs already: that call collects the outputs as bits, and whoever executes the block
     // from inside it looks for them in the ports.
-    // Nor for a pass's function: the block may have a table from before that was in its place.
+    // Nor for a pass's function that has no kernel: the block may have a table from before that was in its place.
     if (const CKBlockLink* const link = block.kernel ? Access::link(*b) : nullptr; link && link->kernel && !link->opened)
         function = link->kernel;
     manager_.m_CurrentBehavior = b;

@@ -27,8 +27,9 @@ bool has_place(const Place& p) {
 }
 
 const BlockRow* row_of(const Source::Function& f) {
-    const BlockRow* const row = f.host == 0 && f.name.empty() ? block_row(f.prototype, f.version) : nullptr;
-    return row && row->kernel && row->site.function && row->wait != Wait::Called ? row : nullptr;
+    const BlockRow* const row = f.host == 0 ? block_row(f.prototype, f.version) : nullptr;
+    const bool known = row && (f.name.empty() || (row->stand_in && f.name == row->stand_in));
+    return known && row->kernel && row->site.function && row->wait != Wait::Called ? row : nullptr;
 }
 
 // A null shape where the block gets no site, whatever the host says.
@@ -419,7 +420,14 @@ private:
         if (shape.operation)
             out_ += std::format("#include \"operations/{0}.inc\"\nRECK2_SITE_OPERATION({0})\n", shape.operation->function);
         // Declared inline before its source defines it: MSVC follows no request at the call (forceinline_calls) here.
-        out_ += std::format("RECK2_INLINE int {0}(const CKBehaviorContext&);\n#include \"{1}\"\nRECK2_SITE({0})\n}}\n", row.site.function, row.kernel);
+        const auto source = [this](const char* function, const std::string& file) {
+            out_ += std::format("RECK2_INLINE int {}(const CKBehaviorContext&);\n#include \"{}\"\n", function, file);
+        };
+        source(row.site.function, row.kernel);
+        const std::string& stand_in = source_.behaviors[b].function.name;
+        if (!stand_in.empty())
+            source(row.stand_in, std::format("reck2/blocks/stand_ins/{}.inc", stand_in));
+        out_ += std::format("RECK2_SITE({})\n}}\n", stand_in.empty() ? row.site.function : row.stand_in);
     }
 
     // --- Graphs.

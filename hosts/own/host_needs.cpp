@@ -21,6 +21,9 @@ struct BtsSkyImage {
 };
 void BtsSkyGet(CKBehavior *block, BtsSkyImage *out);
 
+// TT Set Dynamic Position, but a camera stays: compiled beside the block's kernel (reck2/blocks/stand_ins).
+int SetDynamicPositionOfNoCamera(const CKBehaviorContext &context);
+
 namespace host_needs {
 namespace {
 
@@ -61,24 +64,6 @@ bool proximity(const CKBehaviorContext &context) {
     return block->GetInputParameterObject(0) && block->GetInputParameterObject(1) && block->GetInputParameterObject(4);
 }
 
-// TT Set Dynamic Position lets one object follow another. A camera that follows changes only the picture. Where a key pushes
-// hangs on Cam_OrientRef: the camera's follow does not move it, the follow of Cam_Target does, in the last digits, and so
-// runs, like every one whose target is no camera (docs/measurements/script-replay-tier.md).
-bool moves_camera(CKBehavior *block) { return CKIsChildClassOf(block->GetTarget(), CKCID_CAMERA) != FALSE; }
-
-// Asks again: the target may have changed since the block was replaced.
-int camera_stays(const CKBehaviorContext &context) {
-    CKBehavior *block = context.Behavior;
-    if (!moves_camera(block))
-        return CKGetPrototypeFromGuid(block->GetPrototypeGuid())->GetFunction()(context);
-    for (int i = 0; i < 2; ++i)   // On, Off
-        if (block->IsInputActive(i)) {
-            block->ActivateInput(i, FALSE);
-            block->ActivateOutput(i);
-        }
-    return CKBR_OK;
-}
-
 // A block that takes its triggers and never fires: what hangs on it does not start.
 int never(const CKBehaviorContext &context) {
     CKBehavior *block = context.Behavior;
@@ -107,7 +92,6 @@ struct block {
     const char *by;            // the name of what stands in,
     CKBEHAVIORFCT function;    // and that; null: the function of Virtools' own Nop
     const char *graphs[2] = {};   // as StandIn has them (reck2/blocks/changes.hpp)
-    bool (*only)(CKBehavior *) = nullptr;
 };
 // a root script,
 using script = LeaveOut;
@@ -169,7 +153,10 @@ const saving kTable[] = {
          if (auto *fonts = static_cast<CKFontManager *>(context->GetManagerByGuid(FONT_MANAGER_GUID))) fonts->SetNoMouse(TRUE);
      }}},
 
-    {CAMERA, block{"TT Set Dynamic Position", CKGUID(0x0fd4755f, 0x7de22dc8), "follows-no-camera", camera_stays, {}, moves_camera}},
+    // A camera that follows changes only the picture. Where a key pushes hangs on Cam_OrientRef: the camera's follow does not
+    // move it, the follow of Cam_Target does, in the last digits, and so runs, like every one whose target is no camera
+    // (docs/measurements/script-replay-tier.md).
+    {CAMERA, block{"TT Set Dynamic Position", CKGUID(0x0fd4755f, 0x7de22dc8), "follows-no-camera", SetDynamicPositionOfNoCamera}},
 
     // Whatever draws random numbers. No particles at all, so nothing is left to do for the scripts that only make some.
     {PICTURE | RANDOM, block{"Point Particle System", POINTSYSTEM_GUID, "no-particles", no_particles}},
@@ -299,7 +286,7 @@ Change pass(const block &b) {
     std::string how = b.by;
     for (const char *graph : b.graphs)
         if (graph) how += std::string(" in ") + graph;
-    return {b.name, how, StandIn{b.kind, b.function ? b.function : CKGetPrototypeFromGuid(kNop)->GetFunction(), {b.graphs[0], b.graphs[1]}, b.only}};
+    return {b.name, how, StandIn{b.kind, b.function ? b.function : CKGetPrototypeFromGuid(kNop)->GetFunction(), {b.graphs[0], b.graphs[1]}}};
 }
 Change pass(const script &s) { return {s.script, "left-out", s}; }
 

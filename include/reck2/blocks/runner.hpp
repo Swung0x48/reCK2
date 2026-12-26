@@ -121,11 +121,11 @@ private:
     struct Pass {
         StandIn by;
         std::uint32_t function;  // its number
+        bool by_kernel;          // the block table knows it (BlockRow::stand_in)
     };
     // The pass that this block runs by; null: none.
     const Pass* pass_of(CKBehavior* block) const;
-    // After a file: its scripts that a pass leaves out do not run even in the frame that loaded them, and the scripts of
-    // blocks that have a pass now, and had none when they were read, are made again.
+    // After a file: its scripts that a pass leaves out do not run even in the frame that loaded them.
     void file_loaded();
     // Whether a pass does it.
     bool leave_out(program::BehaviorId script);
@@ -147,7 +147,6 @@ private:
     const Changes* changes_ = nullptr;
     std::vector<Pass> passes_;
     std::vector<LeaveOut> left_out_;
-    mutable std::vector<program::BehaviorId> said_no_;  // the blocks for which StandIn::only did when they were read
     std::function<void()> again_;
     std::vector<program::BehaviorId> waiting_;
     std::unique_ptr<Printed> printed_;  // before the driver, whose instances hold what it watches over

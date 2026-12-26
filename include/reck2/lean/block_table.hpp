@@ -113,6 +113,10 @@ struct BlockRow {
     // Of Wait::Countdown: the number of the local parameter that counts, by CK's index. A call with no input on that finds
     // it above 1 lowers it by one and does nothing else.
     std::int32_t counter = -1;
+    // A function of ours that a pass may put in the block's place (blocks/changes.hpp) and that calls the block's: the file
+    // reck2/blocks/stand_ins/<name>.inc, compiled behind `kernel` wherever that is. So every column holds for it too, and it
+    // has a kernel and a site.
+    const char* stand_in = nullptr;
 
     constexpr bool is(std::uint8_t trait) const { return (traits & trait) != 0; }
 };

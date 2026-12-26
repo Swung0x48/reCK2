@@ -42,11 +42,12 @@ public:
 
     struct Linked : Link {
         ::CKBehavior* block = nullptr;  // null: gone
-        bool to_fill = true;            // it has no kernel then either
+        CKBEHAVIORFCT stand_in = nullptr;  // runs in the place of its own function; null: none does
+        bool to_fill = true;               // it has no kernel then either
     };
 
-    // The block's table, at one address for as long as the block is there.
-    Linked& link(::CKBehavior* block);
+    // The block's table, at one address for as long as the block is there. stand_in: the function a pass has for the block.
+    Linked& link(::CKBehavior* block, CKBEHAVIORFCT stand_in = nullptr);
     // Fills the block's table, which its class goes by from then on (CKBehavior). Whether it has a kernel as it is wired
     // now.
     bool ready(Linked& linked) {
@@ -79,7 +80,7 @@ public:
 
 private:
     // The kernel the block can run by as it is wired now; null: none.
-    const Kernel* kernel_for(::CKBehavior* block) const;
+    const Kernel* kernel_for(const Linked& linked) const;
     void fill(Linked& linked);
     void take(Linked& linked);
     void take_users(program::Ref entry);
