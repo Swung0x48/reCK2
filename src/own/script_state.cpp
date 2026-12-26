@@ -25,28 +25,39 @@ std::size_t filled(std::size_t bytes) {
     return (bytes + sizeof(std::uint32_t) - 1) / sizeof(std::uint32_t) * sizeof(std::uint32_t);
 }
 
-// The entries of one script in the order its lists give, each once, with a number.
+// Walks one script after another: the entries of each in the order its lists give, each once, with a number.
 class Walk {
 public:
-    Walk(const program::Module& m, program::BehaviorId root) : m_(m) {
+    explicit Walk(const program::Module& m) : m_(m), met_(m.entry_count()) {}
+
+    ScriptOutline script(program::BehaviorId root) {
+        ++script_;
+        entries_.clear();
+        words_.clear();
         meet(root);
         for (std::size_t i = 0; i < entries_.size(); ++i)  // which grows
-            if (const program::Behavior* const b = m.behavior(m.as_behavior(entries_[i])))
+            if (const program::Behavior* const b = m_.behavior(m_.as_behavior(entries_[i])))
                 meet_all(*b);
-    }
-    const std::vector<Ref>& entries() const { return entries_; }
-
-    std::uint64_t key() {
         put(static_cast<std::uint32_t>(entries_.size()));
         for (const Ref e : entries_)
             describe(e);
-        return codec::hash(words_);
+        return {root, codec::hash(words_), entries_};
     }
+    // In any script so far.
+    bool walked(std::uint32_t entry) const { return met_[entry].script != 0; }
 
 private:
+    struct Met {
+        std::uint32_t script = 0;  // the last that has the entry, counted from 1
+        std::uint32_t number = 0;  // there
+    };
+    bool here(Ref e) const { return m_.kind(e) && met_[e.index].script == script_; }
+
     void meet(Ref e) {
-        if (m_.kind(e) && numbers_.emplace(e.index, static_cast<std::uint32_t>(entries_.size())).second)
-            entries_.push_back(e);
+        if (!m_.kind(e) || here(e))
+            return;
+        met_[e.index] = {script_, static_cast<std::uint32_t>(entries_.size())};
+        entries_.push_back(e);
     }
     void meet_all(const program::Behavior& b) {
         const auto each = [this](const auto& list) {
@@ -76,10 +87,7 @@ private:
         put(guid.d2);
     }
     // Entries outside the script count as none.
-    void put(Ref e) {
-        const auto it = m_.kind(e) ? numbers_.find(e.index) : numbers_.end();
-        put(it != numbers_.end() ? it->second : program::NoIndex);
-    }
+    void put(Ref e) { put(here(e) ? met_[e.index].number : program::NoIndex); }
     template <typename T>
     void put(const std::vector<T>& list) {
         put(static_cast<std::uint32_t>(list.size()));
@@ -135,8 +143,9 @@ private:
     }
 
     const program::Module& m_;
+    std::vector<Met> met_;  // by entry number
+    std::uint32_t script_ = 0;
     std::vector<Ref> entries_;
-    std::map<std::uint32_t, std::uint32_t> numbers_;  // by entry number
     std::vector<std::uint32_t> words_;
 };
 
@@ -159,32 +168,6 @@ program::Guid type_of(const program::Module& m, Ref e) {
     const program::ParamIn* const p = m.param_in(m.as_param_in(e));
     return p ? p->type : program::Guid{};
 }
-
-// All entries with state: the scripts, and what is in none. Both by CK_ID, which is the order of their making.
-struct Parts {
-    std::vector<program::BehaviorId> roots;
-    std::vector<Walk> walks;  // of each
-    std::vector<Ref> loose;
-
-    explicit Parts(const program::Module& m) {
-        const auto by_object = [&m](Ref e) { return object_of(m, e); };
-        std::vector<bool> walked(m.entry_count());
-        for (std::uint32_t i = 0; i < m.entry_count(); ++i)
-            if (const program::BehaviorId id = m.as_behavior(m.entry(i)); id && !m.behavior(id)->parent)
-                roots.push_back(id);
-        std::ranges::sort(roots, {}, by_object);
-        for (const program::BehaviorId root : roots) {
-            walks.emplace_back(m, root);
-            for (const Ref e : walks.back().entries())
-                walked[e.index] = true;
-        }
-        for (std::uint32_t i = 0; i < m.entry_count(); ++i)
-            if (const Kind kind = m.kind(m.entry(i)).value_or(Kind::Prototype);
-                !walked[i] && kind != Kind::Prototype && kind != Kind::Operation)
-                loose.push_back(m.entry(i));
-        std::ranges::sort(loose, {}, by_object);
-    }
-};
 
 bool is_null(const ParamValue& v) {
     return std::ranges::all_of(v.bytes(), [](std::uint8_t byte) { return byte == 0; });
@@ -251,17 +234,16 @@ void write_entry(StateWriter& out, const Scripts& s, Ref e) {
 
 class Reading {
 public:
-    Reading(StateReader& in, Scripts& scripts, Pass pass)
-        : in_(in), m_(scripts.module), nodes_(scripts.nodes), pass_(pass) {}
+    Reading(StateReader& in, Scripts& scripts, const StateOutline& here, Pass pass)
+        : in_(in), m_(scripts.module), nodes_(scripts.nodes), here_(here), pass_(pass) {}
 
     void run() {
-        Parts here(m_);
         const std::uint32_t scripts = in_.word();
-        if (scripts != here.roots.size())
-            in_.refuse(std::to_string(scripts) + " scripts are written, " + std::to_string(here.roots.size()) + " are here");
-        std::map<std::uint32_t, std::size_t> by_object;
-        for (std::size_t i = 0; i < here.roots.size(); ++i)
-            by_object.emplace(object_of(m_, here.roots[i]), i);
+        if (scripts != here_.scripts.size())
+            in_.refuse(std::to_string(scripts) + " scripts are written, " + std::to_string(here_.scripts.size()) + " are here");
+        std::map<std::uint32_t, const ScriptOutline*> by_object;
+        for (const ScriptOutline& script : here_.scripts)
+            by_object.emplace(object_of(m_, script.root), &script);
         for (std::uint32_t n = 0; n < scripts && in_.good(); ++n) {
             const auto it = by_object.find(in_.name(Named::What::Object));
             std::uint64_t key = in_.word();
@@ -272,24 +254,24 @@ public:
                 in_.refuse("a script that is written is none here");
                 break;
             }
-            Walk& walk = here.walks[it->second];
-            if (walk.key() != key)
-                in_.refuse(called(here.roots[it->second]) + " has another structure");
-            for (const Ref e : walk.entries())
+            const ScriptOutline& script = *it->second;
+            if (script.key != key)
+                in_.refuse(called(script.root) + " has another structure");
+            for (const Ref e : script.entries)
                 entry(e);
             by_object.erase(it);  // each once
         }
-        loose(here.loose);
+        loose();
     }
 
 private:
-    void loose(const std::vector<Ref>& here) {
+    void loose() {
         const std::uint32_t count = in_.word();
-        if (in_.good() && count != here.size())
-            in_.refuse(std::to_string(count) + " entries outside scripts are written, " + std::to_string(here.size()) +
+        if (in_.good() && count != here_.loose.size())
+            in_.refuse(std::to_string(count) + " entries outside scripts are written, " + std::to_string(here_.loose.size()) +
                        " are here");
         std::map<std::uint32_t, Ref> by_object;
-        for (const Ref e : here)
+        for (const Ref e : here_.loose)
             by_object.emplace(object_of(m_, e), e);
         for (std::uint32_t n = 0; n < count && in_.good(); ++n) {
             const auto it = by_object.find(in_.name(Named::What::Object));
@@ -392,13 +374,37 @@ private:
     StateReader& in_;
     const program::Module& m_;
     Nodes& nodes_;
+    const StateOutline& here_;
     Pass pass_;
 };
 
 }  // namespace
 
 std::uint64_t structure_key(const program::Module& m, program::BehaviorId root) {
-    return Walk(m, root).key();
+    return Walk(m).script(root).key;
+}
+
+StateOutline::StateOutline(const Scripts& s) : edits_(s.module.edits()), turnover_(s.nodes.turnover()) {
+    const program::Module& m = s.module;
+    const auto by_object = [&m](Ref e) { return object_of(m, e); };
+    std::vector<program::BehaviorId> roots;
+    for (std::uint32_t i = 0; i < m.entry_count(); ++i)
+        if (const program::BehaviorId id = m.as_behavior(m.entry(i)); id && !m.behavior(id)->parent)
+            roots.push_back(id);
+    std::ranges::sort(roots, {}, by_object);
+    Walk walk(m);
+    scripts.reserve(roots.size());
+    for (const program::BehaviorId root : roots)
+        scripts.push_back(walk.script(root));
+    for (std::uint32_t i = 0; i < m.entry_count(); ++i)
+        if (const Kind kind = m.kind(m.entry(i)).value_or(Kind::Prototype);
+            !walk.walked(i) && kind != Kind::Prototype && kind != Kind::Operation)
+            loose.push_back(m.entry(i));
+    std::ranges::sort(loose, {}, by_object);
+}
+
+bool StateOutline::of(const Scripts& s) const {
+    return edits_ == s.module.edits() && turnover_ == s.nodes.turnover();
 }
 
 void StateWriter::word(std::uint32_t value) {
@@ -501,18 +507,17 @@ void StateReader::refuse(std::string why) {
 }
 
 void write_state(StateWriter& out, const Scripts& s) {
-    Parts parts(s.module);
-    out.word(static_cast<std::uint32_t>(parts.roots.size()));
-    for (std::size_t i = 0; i < parts.roots.size(); ++i) {
-        const std::uint64_t key = parts.walks[i].key();
-        out.name(Named::What::Object, object_of(s.module, parts.roots[i]));
-        out.word(static_cast<std::uint32_t>(key));
-        out.word(static_cast<std::uint32_t>(key >> 32));
-        for (const Ref e : parts.walks[i].entries())
+    const StateOutline all(s);
+    out.word(static_cast<std::uint32_t>(all.scripts.size()));
+    for (const ScriptOutline& script : all.scripts) {
+        out.name(Named::What::Object, object_of(s.module, script.root));
+        out.word(static_cast<std::uint32_t>(script.key));
+        out.word(static_cast<std::uint32_t>(script.key >> 32));
+        for (const Ref e : script.entries)
             write_entry(out, s, e);
     }
-    out.word(static_cast<std::uint32_t>(parts.loose.size()));
-    for (const Ref e : parts.loose) {
+    out.word(static_cast<std::uint32_t>(all.loose.size()));
+    for (const Ref e : all.loose) {
         const program::Guid type = type_of(s.module, e);
         out.name(Named::What::Object, object_of(s.module, e));
         out.word(type.d1);
@@ -521,8 +526,8 @@ void write_state(StateWriter& out, const Scripts& s) {
     }
 }
 
-void read_state(StateReader& in, Scripts& scripts, Pass pass) {
-    Reading(in, scripts, pass).run();
+void read_state(StateReader& in, Scripts& scripts, const StateOutline& here, Pass pass) {
+    Reading(in, scripts, here, pass).run();
 }
 
 }  // namespace reck2::own

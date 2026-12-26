@@ -75,6 +75,27 @@ protected:
 // All that decides which entries a script has and in which order they are walked, and what they are.
 std::uint64_t structure_key(const program::Module& m, program::BehaviorId root);
 
+struct ScriptOutline {
+    program::BehaviorId root;
+    std::uint64_t key;                  // structure_key
+    std::vector<program::Ref> entries;  // in the order of the walk
+};
+
+// All entries with state, in the order of the bytes: the scripts, and what is in none. Both by CK_ID, which is the order of
+// their making. Whoever reads the same bytes in several passes makes it once.
+class StateOutline {
+public:
+    explicit StateOutline(const Scripts& scripts);
+    // Whether the scripts have had no edit since, nor an entry more or less.
+    bool of(const Scripts& scripts) const;
+
+    std::vector<ScriptOutline> scripts;
+    std::vector<program::Ref> loose;
+
+private:
+    std::uint64_t edits_, turnover_;  // Module::edits, Nodes::turnover
+};
+
 class StateWriter {
 public:
     explicit StateWriter(World& world) : world_(world) {}
@@ -127,6 +148,6 @@ void write_state(StateWriter& out, const Scripts& scripts);
 // Check says whether these scripts take the bytes and writes nothing; Write is for bytes that passed it. Values comes
 // before both where values that are addresses are still to be made: it writes the other ones, for whoever makes them.
 enum class Pass { Values, Check, Write };
-void read_state(StateReader& in, Scripts& scripts, Pass pass);
+void read_state(StateReader& in, Scripts& scripts, const StateOutline& here, Pass pass);
 
 }  // namespace reck2::own

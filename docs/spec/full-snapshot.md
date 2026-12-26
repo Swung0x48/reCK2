@@ -161,6 +161,33 @@ The file names no folder of the machine (`GameFolder`): the game keeps its folde
 it in the bytes. Its key has the engine's inputs and patches, the needs, the settings and a checksum of every file that is
 read before a level.
 
+## Reading a start file, and refusing it
+
+The file is read in one go and taken apart once; its sections stay where they are in the bytes. The checksum at its end and
+those of the game's files in the key are XXH64 with seed 0, zstd's own code. That finds damage, a cut and another file. It is no protection
+against somebody who makes a file to fit; whoever takes start files from strangers has to sign them.
+
+A file is refused in one of two places, and only the first is followed by an ordinary load in the same process:
+
+1. **`StartFile::open`**: there is no such file, it is no snapshot or one of another format, its checksum is not that of its
+   bytes, its key is not this player's. The engine has not been made yet and nothing is touched. The player says the reason and loads the game
+   as always; the outputs are those of a run without the file.
+2. **`StartFile::start`**: a check fails once the managers have started. The world is half made then, and no part of the reading takes
+   back what it did. **A context in which this happened is thrown away.** Nobody plays, saves or loads the game in it. Whoever
+   wants the game after that loads it in a new context, best in a new process, because plugins and managers keep things of their
+   own; the player says the reason and ends with status 1. A file whose checksum and key are right gets here only
+   through a mistake of ours or a forged file, so it is to be seen and not to be covered by a load that takes longer.
+
+The complete check of the script section before it writes is kept all the same: every value and every reference is looked at in a pass of
+its own, then written in another. It is not what makes a refusal harmless, but it says which value is wrong,
+where a writer without it would end in a crash. The two passes and the one that writes the values without addresses share
+one walk over the structure. The section keeps it, and makes it anew only when the structure was edited in between or an
+object of the scripts came or went.
+
+The structure's words are the only ones its module encodes to; `codec::decode` checks that while it reads (names
+in the order of their first use and none twice or unused, keys rising), and does not encode the module again to compare. The checksum alone would
+not do: `decode` is also given words that come from no file.
+
 ## Open points
 
 - A sound that fades is refused: its times cannot be read. The place a sound is played at is not written, nor the duplicates

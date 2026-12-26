@@ -4,8 +4,11 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
+#include <span>
 #include <string>
-#include <vector>
+
+#include "full_snapshot.hpp"
 
 namespace bmmo::sim {
 class headless_engine;
@@ -29,6 +32,13 @@ struct StartState {
 std::string write_start(bmmo::sim::headless_engine &engine, const StartSettings &settings, const StartState &state,
                         const std::filesystem::path &to);
 
+struct FileBytes {
+    std::unique_ptr<std::uint8_t[]> at;
+    std::size_t size = 0;   // 0 too if there is no such file
+
+    std::span<const std::uint8_t> bytes() const { return {at.get(), size}; }
+};
+
 // First whether the file can be used here at all: the engine is not touched.
 class StartFile {
 public:
@@ -37,7 +47,8 @@ public:
     std::string start(bmmo::sim::headless_engine &engine, StartState &state);
 
 private:
-    std::vector<std::uint8_t> bytes_;
+    FileBytes bytes_;
+    FullView file_;   // of these
     StartSettings settings_;
 };
 

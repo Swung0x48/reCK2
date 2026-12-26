@@ -212,7 +212,9 @@ bool ScriptSection::read(const CKBYTE* bytes, int size, Pass pass) {
     StateReader in(world, needs_, {bytes, static_cast<std::size_t>(size)});
     if (pass != Pass::Check)
         engine.touched({});
-    read_state(in, engine.scripts, pass);
+    if (!outline_ || !outline_->of(engine.scripts))
+        outline_.emplace(engine.scripts);
+    read_state(in, engine.scripts, *outline_, pass);
 
     XObjectPointerArray active;
     for (std::uint32_t n = in.word(); n > 0 && in.good(); --n)

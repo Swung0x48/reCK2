@@ -94,7 +94,7 @@ struct Example {
     }
     std::string read(std::span<const std::uint8_t> bytes, Pass pass, const std::string& needs = "sound") {
         StateReader in(world, needs, bytes);
-        read_state(in, s, pass);
+        read_state(in, s, StateOutline(s), pass);
         return in.why();
     }
 };

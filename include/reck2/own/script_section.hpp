@@ -12,6 +12,7 @@
 // make the latter: the check calls it when all other values are in their places already.
 
 #include <functional>
+#include <optional>
 #include <string>
 
 #include "CKRuntimeSnapshot.h"
@@ -45,6 +46,7 @@ private:
     std::string needs_;
     GameFolder folder_;
     Addresses addresses_;
+    std::optional<StateOutline> outline_;  // of the scripts the last pass met: a restore reads its bytes three times
     std::string refused_;
 };
 
