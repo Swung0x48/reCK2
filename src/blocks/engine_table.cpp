@@ -5,7 +5,7 @@
 #include <new>
 
 #if defined(_MSC_VER) && !defined(_DLL)
-#error "What a compiled script allocates the engine may free: both take the C runtime from its DLL (/MD, reck2_module_kit)."
+#error "What a compiled script gets from malloc the engine may free: both take the C runtime from its DLL (/MD, reck2_module_kit)."
 #endif
 
 namespace reck2::blocks {
@@ -25,6 +25,8 @@ struct Thunk<Class, Result(Args...), call> {
 
 EngineTable engine_table() {
     EngineTable table;
+    table.allocate = &::operator new;
+    table.release = &::operator delete;
 // The slot's name is put together first: windows.h has macros by the names of some methods.
 #define RECK2_SLOT(result, class, slot, name, parameters, arguments) \
     table.slot = &Thunk<class, result parameters, [](class* o, auto&... a) -> result { return o->name(a...); }>::run;

@@ -46,7 +46,7 @@ ctest --test-dir build --output-on-failure
 
 构建选项 `RECK2_SORT`：CK 用不稳定排序的地方用哪个排序，`original`（默认，和原版一样）或 `stable`。只有 `original` 的构建能和 Ballanced 对照（`reck2-oracle-replay` 在别的取值下拒绝运行）。
 
-构建选项 `RECK2_CK`（默认关）：CK API 那一层（`src/ck/`）和用源码编进来的积木块（[`docs/impl/n1-handles.md`](docs/impl/n1-handles.md)）。它要五份外部输入：Ballanced 的 CK2（头文件）、VxMath、积木块源码、标准运算库、Ballanced 的输入管理器，各用 `RECK2_CK2_DIR`、`RECK2_VXMATH_DIR`、`RECK2_BUILDINGBLOCKS_DIR`、`RECK2_PARAMOPS_DIR`、`RECK2_INPUTMANAGER_DIR` 给一个本地检出的根目录；没给的在配置时从 GitHub 拉取，提交都写在 [`sdk/inputs.txt`](sdk/inputs.txt)（默认构建也拉 VxMath，没有网络时要给 `RECK2_VXMATH_DIR`）。和真实数据的对照只在 MSVC 64 位的 RelWithDebInfo 构建上做。
+构建选项 `RECK2_CK`（默认关）：CK API 那一层（`src/ck/`）和用源码编进来的积木块（[`docs/impl/n1-handles.md`](docs/impl/n1-handles.md)）。它要五份外部输入：Ballanced 的 CK2（头文件）、VxMath、积木块源码、标准运算库、Ballanced 的输入管理器，各用 `RECK2_CK2_DIR`、`RECK2_VXMATH_DIR`、`RECK2_BUILDINGBLOCKS_DIR`、`RECK2_PARAMOPS_DIR`、`RECK2_INPUTMANAGER_DIR` 给一个本地检出的根目录；没给的在配置时从 GitHub 拉取，提交都写在 [`sdk/inputs.txt`](sdk/inputs.txt)（默认构建也拉 VxMath，没有网络时要给 `RECK2_VXMATH_DIR`）。测试 `site_test` 的程序用 mimalloc 当 `new` 和 `delete`，也按那张表拉取（`RECK2_MIMALLOC_DIR`；`RECK2_ALLOCATOR=system` 就不要它）。和真实数据的对照只在 MSVC 64 位的 RelWithDebInfo 构建上做。
 
 ## 文档
 
@@ -77,7 +77,7 @@ experiments/      在 Ballanced / BallanceMMO 上做的原型和测量脚本，�
 
 ## 致谢
 
-reCK2 建立在 [doyaGu](https://github.com/doyaGu) 对 Virtools 和 Ballance 的重建工作上，没有这些项目就没有它。用到的有：
+reCK2 建立在 [doyaGu](https://github.com/doyaGu) 对 Virtools 和 Ballance 的重建工作上，没有这些项目就没有它。用到的有（最后一项不是他的）：
 
 - [Ballanced](https://github.com/doyaGu/Ballanced)（MIT）：能跑起来的 Ballance，轨迹都从它的引擎里录。
 - [CK2](https://github.com/doyaGu/CK2)（Apache-2.0）：行为引擎的源码级重建。CK 的规则以它为准；世界的类用它的头文件，脚本一侧十一个类的声明（`sdk/ck`）照它的公开部分写成，这些类的存取、拷贝和删除（`src/classes`）照它的源码改写。
@@ -88,6 +88,7 @@ reCK2 建立在 [doyaGu](https://github.com/doyaGu) 对 Virtools 和 Ballance �
 - [CKRenderEngine](https://github.com/doyaGu/CKRenderEngine)（Apache-2.0）：实体变换和包围盒的规则来自它。
 - [SdlInputManager](https://github.com/doyaGu/SdlInputManager)（没有许可证文件，代码不编进来）：输入管理器，按键参数类型的登记以它为准。
 - [Virtools-SDK-2.1](https://github.com/doyaGu/Virtools-SDK-2.1)（没有许可证文件，不进仓库）：头文件和导入库，在本机编译对照原版 `CK2.dll` 的程序。
+- [mimalloc](https://github.com/microsoft/mimalloc)（MIT，微软）：有引擎的程序（播放器、`reck2_aot`、`ck_graphs`）的 `new` 和 `delete`。
 
 除 `sdk/ck` 里的声明和各处的补丁外，以上都按固定提交，或是子模块，或在构建时拉取，或只用来对照，不拷进仓库；其中几个取自 [Swung0x48](https://github.com/Swung0x48) 的 fork。
 

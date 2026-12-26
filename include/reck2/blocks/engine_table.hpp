@@ -4,6 +4,8 @@
 // 4). The engine fills it (engine_table.cpp) and hands it over when it loads the module; the module has a copy, so that a
 // call through it is one load and a call. engine_table.inc lists the functions.
 
+#include <cstddef>
+
 #include "CKAll.h"
 #if defined(VX_X87_GAME)
 #include <ivu_x87.hxx>
@@ -24,6 +26,10 @@ template <typename Class, typename Signature>
 using Method = typename MethodOf<Class, Signature>::Pointer;
 
 struct EngineTable {
+    // The program's new and delete. What a library makes the engine may free, and the other way round, but a library would
+    // have its own: a DLL always, a shared object when the program holds the C++ runtime itself, as the player does.
+    void* (*allocate)(std::size_t size);
+    void (*release)(void* block);
 #define RECK2_METHOD(result, class, name, parameters, arguments) Method<class, result parameters> class##_##name;
 #define RECK2_CONSTRUCTOR(class, parameters, arguments) Method<class, void parameters> class##_construct;
 #define RECK2_DESTRUCTOR(class) Method<class, void()> class##_destroy;

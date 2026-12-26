@@ -119,11 +119,12 @@ diff --git a/engine/build/inputs.txt b/engine/build/inputs.txt
 new file mode 100644
 --- /dev/null
 +++ b/engine/build/inputs.txt
-@@ -0,0 +1,18 @@
+@@ -0,0 +1,20 @@
 +# The outside inputs of reCK2 and of the engines it is built into, and the commit of each: named here and nowhere else.
 +# Who reads it: CMakeLists.txt and src/ck/CMakeLists.txt (reck2_input), engine.py, and the reference player's recipe,
 +# which has the copy that inputs.py writes into hosts/tas-studio/0015-inputs.diff. What an input takes in as a submodule
-+# of its own (libx87 in VxMath, the physics engine in the blocks) is named by its commit.
++# of its own (libx87 in VxMath, the physics engine in the blocks) is named by its commit. mimalloc is nobody's submodule:
++# engine.py puts it at its place, for the programs of allocator.cmake.
 +#
 +# name               repository on GitHub          commit                                    its place in the engine's sources
 +BallanceTASStudio    Swung0x48/BallanceTASStudio   0a5b6afbc671a84990a289c712005505e86d07bf  -
@@ -138,3 +139,4 @@ new file mode 100644
 +ParameterOperations  doyaGu/CKParameterOperations  85767adbdf70c327fcb9da9d179285a390bd6756  submodule/Ballanced/Source/Managers/ParameterOperations
 +SdlInputManager      doyaGu/SdlInputManager        62c386ccc060da97687abcb839bf6344b4842446  submodule/Ballanced/Source/Managers/SdlInputManager
 +SdlSoundManager      doyaGu/SdlSoundManager        4ada4c473e9884c9c6f759a8e9f0b3d4f988c6bd  submodule/Ballanced/Source/Managers/SdlSoundManager
++mimalloc             microsoft/mimalloc            b6d7aea7fb5715860553ed358d8beccab6de7902  submodule/mimalloc

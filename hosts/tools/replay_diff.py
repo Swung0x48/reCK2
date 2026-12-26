@@ -19,6 +19,7 @@ NOT_RESULT = {   # field of the record: why it may differ
     'camera_pos': 'where the picture is taken from; keys push along camera_yaw, which is compared',
     'camera_dir': 'the same: from the camera to the point it looks at'}
 WALL_TIMES = ('boot_seconds', 'run_seconds', 'load_seconds', 'reset_seconds', 'host_seconds', 'frames_per_second')   # of done.json
+PROGRAM = ('allocator',)   # of done.json: what the program is made of
 
 PLACES, at = {}, 0
 for name, form in FIELDS:
@@ -57,7 +58,7 @@ def differences(a, b):
         if x is None and f != 'trace.txt': out.append(f'{f}: the reference has none')   # trace.txt: only with an option of its own
         elif x is not None and x != y: out.append(f'{f}: differs' if y is not None else f'{f}: missing')
     p, q = (json.loads((d / 'done.json').read_text()) for d in (a, b))
-    out += [f'done.json {k}: {p.get(k)} / {q.get(k)}' for k in sorted(p | q) if k not in WALL_TIMES and p.get(k) != q.get(k)]
+    out += [f'done.json {k}: {p.get(k)} / {q.get(k)}' for k in sorted(p | q) if k not in WALL_TIMES + PROGRAM and p.get(k) != q.get(k)]
     return out, {name: v[0] for name, v in t.items() if name in NOT_RESULT}
 
 

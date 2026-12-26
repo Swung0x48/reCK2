@@ -58,7 +58,8 @@ if(RECK2_CK)
     # The script of site_test, made into a library as the tool does it with the kit of the engine at hand.
     add_executable(site_test site_test.cpp ${PROJECT_SOURCE_DIR}/tools/aot/make.cpp)
     find_package(Threads REQUIRED)
-    target_link_libraries(site_test PRIVATE reck2_engine_table reck2_block_kernels reck2_ck reck2_ck_warnings Threads::Threads)
+    include(${PROJECT_SOURCE_DIR}/sdk/allocator.cmake)
+    target_link_libraries(site_test PRIVATE reck2_allocator reck2_engine_table reck2_block_kernels reck2_ck reck2_ck_warnings Threads::Threads)
     get_directory_property(reck2_kit DIRECTORY ${PROJECT_SOURCE_DIR}/src/ck DEFINITION RECK2_MODULE_KIT)
     target_compile_definitions(site_test PRIVATE RECK2_MODULE_KIT="${reck2_kit}/module_$<CONFIG>.rsp")
     # In the build and not in the test, because MSVC's compiler wants the environment a build has.
