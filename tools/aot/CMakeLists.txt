@@ -8,15 +8,16 @@ reck2_module_kit(${BALLANCED}/BuildingBlocks ${BALLANCED}/Managers/ParameterOper
     ${CMAKE_BINARY_DIR}/reck2-sdk ${BALLANCED}/VxMath/include ${BALLANCED}/BuildingBlocks/X87Kernels
     ${BALLANCED}/BuildingBlocks/physics_RT/ivp/ivp_utility)
 
-# The managers without a device, the rasterizer that is not there and the random numbers are the headless host's own.
-add_executable(reck2_aot ${CMAKE_CURRENT_LIST_DIR}/main.cpp ${CMAKE_CURRENT_LIST_DIR}/make.cpp
-    ${HOST}/null_managers.cpp ${HOST}/rasterizer_stub.cpp ${HOST}/studio_rand.cpp)
+# The host's library has the changes that the player makes to the game's scripts, and the managers without a device. The
+# rasterizer that is not there has to be an object of the program itself, as in the player.
+add_executable(reck2_aot ${CMAKE_CURRENT_LIST_DIR}/main.cpp ${CMAKE_CURRENT_LIST_DIR}/make.cpp ${CMAKE_CURRENT_LIST_DIR}/game.cpp
+    ${HOST}/rasterizer_stub.cpp)
 target_include_directories(reck2_aot PRIVATE ${HOST})
 target_compile_definitions(reck2_aot PRIVATE RECK2_MODULE_KIT="${RECK2_MODULE_KIT}/module_$<CONFIG>.rsp"
     RECK2_MODULE_COMPILER="${CMAKE_CXX_COMPILER}")
 target_compile_features(reck2_aot PRIVATE cxx_std_20)
 find_package(Threads REQUIRED)
-target_link_libraries(reck2_aot PRIVATE reck2_engine_table reck2_block_kernels BallanceMMO::BallancedHeadless Threads::Threads)
+target_link_libraries(reck2_aot PRIVATE BallanceMMOSim reck2_engine_table reck2_block_kernels Threads::Threads)
 if(MSVC)
     # The CK headers bind string literals to char*.
     target_compile_options(reck2_aot PRIVATE /Zc:strictStrings- /utf-8 /EHsc)
