@@ -3,7 +3,7 @@
 whole phase. What the other side does comes from the notes of the plan; its source has no licence and is not copied."""
 import re
 
-TABLE = [   # group, the whole name of the script, reason; "here" = with --unwatched none
+TABLE = [   # group, the whole name of the script, reason; "here" = for a host that needs nothing, --needs replay
     ('same', r'Gameplay_Ingame', 'steering, camera and force, every frame on both sides'),
     ('same', r'Gameplay_Events', 'waits for keys, every frame on both sides'),
     ('same', r'Gameplay_SectorManager', 'switches the sectors; the same few executions'),
@@ -21,8 +21,8 @@ TABLE = [   # group, the whole name of the script, reason; "here" = with --unwat
     ('ball pieces', r'Ball_(ResetPieces|Explosion)_\w+', 'the resets are not timed over there'),
     ('ball pieces', r'Ball_Stone Script', 'one execution here, none over there'),
     ('menu, tutorial', r'Menu_\w+|MenuLevel_Init|Loading_Screen|Gameplay_Tutorial', 'pictures and texts, or a few executions'),
-    # not run over there, or only while something changes; the reason says why --unwatched skip leaves it out or cannot;
-    # none leaves out all but the two that hardly ever run
+    # not run over there, or only while something changes; the reason says why --needs timeline leaves it out or cannot;
+    # --needs replay leaves out all but the two that hardly ever run
     ('display, sound', r'Sound_Manager|P_Extra_Life Anim Script', 'skipped: sounds, a picture\'s pose and shadow; what reads them leads nowhere'),
     ('display, sound', r'Music_Manager|Gameplay_Blitz', 'draw shared random numbers; the thunder also sends messages'),
     ('display, sound', r'Ball_Shadow|Gameplay_Sky', 'make a material, a mesh and an entity; Gameplay_Events fades the sky\'s'),

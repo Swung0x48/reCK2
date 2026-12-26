@@ -1,4 +1,4 @@
-"""Do two runs of a TAS have the same result? For --unwatched none, the replay tier (hosts/README.md).
+"""Do two runs of a TAS have the same result? For a host that needs nothing (--needs replay, hosts/README.md).
   python replay_diff.py REFERENCE NEW        two output folders of the player, or two folders of such folders
 The result: the ball at every tick, what pushed and touched it, sector, points, lives, the clocks; every event with its
 frame; the level's objects; how and when the run ended, with its time. All of that is compared byte for byte. NOT_RESULT
