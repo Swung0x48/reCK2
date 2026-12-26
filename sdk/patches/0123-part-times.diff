@@ -128,15 +128,16 @@ index be1dac0..105233c 100644
 +    // The parts' times whoever asks for the work, script or host (CKScriptProfile.h): `times` stays the caller's, null = off.
 +    void SetPartTimes(CKPartTimes *times) { m_PartTimes = times; }
 +    CKPartTimes *GetPartTimes() const { return m_PartTimes; }
-     // For a context nobody sees or hears: pictures and sounds loaded from now on keep their objects and file names, but
-     // not their contents: a picture has no size, a sound is silence. Off at the start.
-     void SetNoMedia(CKBOOL noMedia) { m_NoMedia = noMedia; }
-@@ -371,6 +375,7 @@ public:
+     // For a context nobody sees, or nobody hears: pictures, or sounds, loaded from now on keep their objects and file
+     // names, but not their contents: a picture has no size, a sound is silence. Off at the start.
+     void SetNoPictures(CKBOOL noPictures) { m_NoPictures = noPictures; }
+@@ -373,7 +377,8 @@ public:
  
      // Behind the original fields: the 2002 DLLs have the offsets above compiled in.
      CKScriptProfile *m_ScriptProfile;
 +    CKPartTimes *m_PartTimes;
-     CKBOOL m_NoMedia;
+     CKBOOL m_NoPictures;
+     CKBOOL m_NoSounds;
  };
  
 diff --git a/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h b/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h
@@ -202,11 +203,12 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKContext.cpp b/submodule/Ballan
 index d00f09b..f9746e1 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKContext.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
-@@ -1816,6 +1816,7 @@ CKContext::CKContext(WIN_HANDLE iWin, int iRenderEngine, CKDWORD Flags) : m_Depe
+@@ -1816,7 +1816,8 @@ CKContext::CKContext(WIN_HANDLE iWin, int iRenderEngine, CKDWORD Flags) : m_Depe
  
      m_ProfilingEnabled = FALSE;
      m_ScriptProfile = nullptr;
 +    m_PartTimes = nullptr;
-     m_NoMedia = FALSE;
+     m_NoPictures = FALSE;
+     m_NoSounds = FALSE;
      m_SelectedRenderEngine = iRenderEngine;
      m_RenderManager = nullptr;

@@ -32,7 +32,7 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --out
 | 旧的 | 做什么 | 现在 |
 |---|---|---|
 | `0001` 全部，`0012` `studio_host.cpp#9` | 脚本计时、编译的次数和时间 | 留下，`CKScriptProfile` 在 `sdk/patches/0101`；多一种 `runs`，见下 |
-| `0002`、`0007`、`0010`、`0013` | 没人看时换进去的空块 | 留下，合成最后的样子；快照记构建名的 `0002` `studio_host.cpp#3` 去掉 |
+| `0002`、`0007`、`0010`、`0013` | 没人看时换进去的空块 | 档位没有了：宿主声明四样需要，省掉的每一件是 [`host_needs.cpp`](../../hosts/own/host_needs.cpp) 里的一行（[`hosts/README.md`](../../hosts/README.md)“宿主声明四样需要”）；快照记构建名的 `0002` `studio_host.cpp#3` 去掉 |
 | `0005` 全部 | 凸包目录 | 留下；不给选项时读程序旁边的 `reck2-hulls`，见下 |
 | `0011` `build_engine.py#1`–`#5`，`0012` `build_engine.py` | 按固定提交取 reCK2 | 换成 `engine.py` 和 `sdk/engine.cmake`，用同一个工作树 |
 | `0011` `build_engine.py#6` | `/INCREMENTAL:NO` | 在 `engine.py` 里 |
@@ -131,7 +131,7 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --out
 
 ## 没有画面就不做的
 
-给了 `--unwatched`（哪一档都一样）就是没有画面。这时播放器经 CK API 把渲染引擎的 `VertexCache` 选项设成 0：网格载入以后，三角形不再为显卡的顶点缓存重排。只改画的次序，没有画面就没有人用；不给 `--unwatched` 照旧重排。今天的播放器没有动。
+宿主不要画面时，播放器经 CK API 把渲染引擎的 `VertexCache` 选项设成 0：网格载入以后，三角形不再为显卡的顶点缓存重排。只改画的次序，没有画面就没有人用；要画面的照旧重排。这也是那张表里的一行。今天的播放器没有动。
 
 **启动和收尾省下的，测得（2026-12-25，开发机，绑一个核，同一场里九轮轮换，`none`，带模块和现成的凸包，整个进程的中位数，毫秒）：**
 
@@ -171,14 +171,20 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --out
 
 | 一项 | 比什么 | 范围 |
 |---|---|---|
-| 五档，不带核函数 | 输出逐字节；`none` 按结果 | 37 份，Windows 和 Linux |
-| 五档，带核函数 | 同上，并且有积木块接上 | 37 份，Windows 和 Linux |
+| 五个旧档名，不带核函数 | 输出逐字节；`none` 按结果 | 37 份，Windows 和 Linux |
+| 五个旧档名，带核函数 | 同上，并且有积木块接上 | 37 份，Windows 和 Linux |
 | `check+k` | 接上的链接和重新做的相同 | 37 份；接上的个数和调用的次数要重新记 |
 | `portable` | 设上 `IVP_X87_PORTABLE`，物理走没有 AVX2 和 FMA 的处理器走的那条路，输出仍然逐字节相同；HS12 单独放时至少慢到 1.15 倍，否则变量没有起作用 | `age`，带核函数，37 份，Windows 和 Linux；今天的播放器也有这一行 |
-| `runs` | 输出、每个行为的次数、谁在跑（`activity_diff.py`） | SR01、HS01、HS12，五档；再加三份菜单输入（重开、退出、掉落） |
+| `runs` | 输出、每个行为的次数、谁在跑（`activity_diff.py`） | SR01、HS01、HS12 和三份菜单输入（重开、退出、掉落），各在 `off`、`skip`、`none`（下面“旧档名”） |
 | `graphs` | 小图和原版的行为相同，八种走法：单独、`--pair`、`--check`、`--check --leave`，各带和不带核函数；再由模块执行三种：单独、`--pair`、`--check --leave`（[`ck-graphs.md`](../spec/ck-graphs.md) §3） | Windows 全部 80 张；Linux 79 张，块会崩溃的那一张除外，那里没有接住它的保护 |
 | `snap` | 从快照接着跑和没退过一样（上面“快照”） | SR01、HS01、HS12，带和不带核函数；再加 `fall`、`pause`；一共退 64 次 |
-| `objects` | 每个对象的编号，和公开的 API 答它什么：两个播放器的 `--dump-objects` 逐字节相同（[`load-dump.md`](../spec/load-dump.md) §8） | SR01、HS01、HS12，`age`；关卡读完时和跑完时各一份，由 `runs` 的那几次顺带写 |
+| `objects` | 每个对象的编号，和公开的 API 答它什么：两个播放器的 `--dump-objects` 每一项都相同（[`load-dump.md`](../spec/load-dump.md) §8；下面“旧档名”说的两处另有对照） | SR01、HS01、HS12，各在 `off`、`skip`、`none`；关卡读完时和跑完时各一份，由 `runs` 的那几次顺带写 |
+
+**旧档名（2026-12-25）。** 行名和 `--unwatched` 的五个词没有改，但播放器只认需要的集合：`off` 是四样都要，`age`、`draws`、`skip` 都是 camera+random，`none` 是一样都不要。所以带这三个名字的行现在放的是同一件事。数次数、印库的几行每个集合只做一次。
+
+- `skip` 和对照播放器的 `skip` 比：两边不执行的脚本相同。只差一样，每个风扇脚本里的图 PlaySound（哪个风扇在响）：新播放器不要声音就不问，对照的 `skip` 还问。这张图和它里面的行为，次数和对照的 `none` 比；风扇的脚本什么时候停、转储里这些对象的样子，也和 `none` 比（门槛工具的 `expected_counts`、`expected_dump`）。HS12 上是 143 个行为。
+- 脚本 P_Extra_Life Anim Script 两边都不执行，对照的播放器却把里面两个块的函数换掉了；转储里这个脚本的块装着谁的函数，除了 `off` 都不比。
+- 别的组合没有进门槛。手工跑过（2026-12-25，开发机，SR01、HS01、HS12）：`camera` 和参考逐字节相同，`simulation` 只有镜头的两个字段不同；两种的对象编号都和什么都不省时相同。
 
 ### 由印出的代码执行的几行
 
@@ -186,9 +192,9 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --out
 
 **脚本库换了样子，门槛工具跟上了（2026-12-25）。** 一个脚本一个 DLL、按引擎和档位分两层的 `reck2-modules` 都没有了（[`native-code.md`](../spec/native-code.md) §4）。工具现在这样做：
 
-- 每一档、普通的和计数的，各印进自己的目录，几关印进同一个；一共十个，在同一个上层目录里，凸包都存进那里的一个 `reck2-hulls`。
-- `reck2_aot --compile` 只调用一次，十对目录一起给：相同的代码只编译一次，每一对得一个库。放的时候用 `--modules` 指那一次运行该用的那个库的目录。
-- 不带库的几行（五档、`portable`、`runs`、`objects`、`snap`）加 `--interpret`。带库的几行不加：缺一个脚本播放器就停下，那一行就错，并且说出是哪个脚本。
+- 每个需要的集合、普通的和计数的，各印进自己的目录，几关印进同一个；一共六个，在同一个上层目录里，凸包都存进那里的一个 `reck2-hulls`。
+- `reck2_aot --compile` 只调用一次，六对目录一起给：相同的代码只编译一次，每一对得一个库。放的时候用 `--modules` 指那一次运行该用的那个库的目录。
+- 不带库的几行（五个旧档名、`portable`、`runs`、`objects`、`snap`）加 `--interpret`。带库的几行不加：缺一个脚本播放器就停下，那一行就错，并且说出是哪个脚本。
 - 数的是库里的脚本，印了几个就要有几个，库都要有清单。
 - 这种样子以前的树在构建以前就判为不过，说要把 main 合进去。
 

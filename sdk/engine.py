@@ -49,7 +49,7 @@ def export(studio, out, reference=False):
     (out / "studio/engine/patches/common" / BMMO_HAS).unlink()
     for patch in patches(reference):
         shutil.copy2(patch, out / "studio/engine/patches/common")
-    for file in (RECK2 / "hosts/unwatched").glob("*.*"):  # 0103 and 0109 compile them
+    for file in (RECK2 / "hosts/own").glob("host_needs.*"):  # 0112 compiles it
         shutil.copy2(file, out / "studio/engine/host")
     for patch in [] if reference else sorted((RECK2 / "hosts/own").glob("*.diff")):
         # The folder lies in no repository of its own: without the ceiling git would look for one above it.
