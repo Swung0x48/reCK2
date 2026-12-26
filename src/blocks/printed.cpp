@@ -60,7 +60,7 @@ PrintedScript::PrintedScript(Printed& all, Instance& script, Sites sites, const 
     const auto rest = std::ranges::unique(listed_);
     listed_.erase(rest.begin(), rest.end());
     for (const std::uint32_t number : listed_)
-        all_.users_.emplace(number, this);
+        all_.list(number, *this);
 }
 
 PrintedScript::~PrintedScript() {
@@ -245,9 +245,17 @@ void Printed::give(Instance& instance) {
     instance.ran = runner_.ran_of(script);
 }
 
+void Printed::list(std::uint32_t number, PrintedScript& script) {
+    users_.emplace(number, &script);
+    if (number >= used_.size())
+        used_.resize(std::max<std::size_t>(number + std::size_t{1}, used_.size() * 2));
+    ++used_[number];
+}
+
 void Printed::unlist(PrintedScript& script) {
     for (const std::uint32_t number : std::exchange(script.listed_, {})) {
         const auto [first, last] = users_.equal_range(number);
+        --used_[number];
         users_.erase(std::find_if(first, last, [&script](const auto& user) { return user.second == &script; }));
     }
 }
@@ -260,13 +268,15 @@ void Printed::drop(PrintedScript& script) {
 }
 
 void Printed::drop_users(program::Ref entry) {
+    if (!used(entry))
+        return;
     for (auto user = users_.find(entry.index); user != users_.end(); user = users_.find(entry.index))
         drop(*user->second);
 }
 
 void Printed::moved(std::span<const program::Ref> entries) {
     for (const program::Ref entry : entries) {
-        if (engine_.scripts.module.kind(entry) != program::Kind::Param)
+        if (!used(entry) || engine_.scripts.module.kind(entry) != program::Kind::Param)
             continue;
         std::vector<PrintedScript*> stale;
         const auto [first, last] = users_.equal_range(entry.index);
