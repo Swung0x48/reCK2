@@ -190,7 +190,7 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --out
 
 ### 由印出的代码执行的几行
 
-上面几行都不带模块，也不会带：没有模块的播放器跑的就是它们。下面几行另外跑，都带核函数，**每个脚本都由印出的代码执行**。每次运行：没有一个脚本报“没有印出的代码”，也没有一个跑过却一次都不由印出的代码执行，也没有一次执行的脚本没人给它找过模块；有就是错，并点名。例外写在一处，门槛工具的 `UNPRINTED`，每个带原因。今天是三个：Ball_Explosion_Wood、_Paper、_Stone。TAS 开始以前，播放器照 TAS 工具的做法拿掉它们的 `Set Position`，图里两条线从此接到一个不属于任何图的块上，这样的图不印；不做这一步（`--tas-no-legacy`），三个都印得出（实测，HS12）。引擎报了 `reCK2: WRONG`（[`native-code.md`](../spec/native-code.md) §6）也是错。
+上面几行都不带模块，也不会带：没有模块的播放器跑的就是它们。下面几行另外跑，都带核函数，**每个脚本都由印出的代码执行**。每次运行：没有一个脚本报“没有印出的代码”，也没有一个跑过却一次都不由印出的代码执行，也没有一次执行的脚本没人给它找过模块；有就是错，并点名。例外写在一处，门槛工具的 `UNPRINTED`，每个带原因。今天一个也没有。2026-12-26 以前的树有三个，Ball_Explosion_Wood、_Paper、_Stone：回放 TAS 以前拿掉 `Set Position` 时，两条线留在图的线表里，接着一个不属于任何图的块，这样的图不印；现在那两条线也从线表里去掉（[`native-code.md`](../spec/native-code.md) 第 9 节）。引擎报了 `reCK2: WRONG`（[`native-code.md`](../spec/native-code.md) §6）也是错。
 
 **脚本库换了样子，门槛工具跟上了（2026-12-25）。** 一个脚本一个 DLL、按引擎和需要分两层的 `reck2-modules` 都没有了（[`native-code.md`](../spec/native-code.md) §4）。工具现在这样做：
 
@@ -214,6 +214,10 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --out
 | `snap+m` | 和 `snap` 带核函数的那几次相同，用计数的模块；退回以后又有印出的代码执行 | 5 次，退 41 次 |
 | `teardown` | 加 `--teardown`：别的运行写完输出就结束，不拆引擎；这几次拆，带着装进来的库，输出仍然相同，正常退出 | SR01、HS01、HS12：`client`、`timeline`、`replay` 由库执行，`timeline` 再解释执行一遍，共 12 次 |
 | `late` | 库里没有关卡文件带来的那些脚本（`LATE`），所以 TAS 开始十几帧以后有一帧停下等宿主选（[`native-code.md`](../spec/native-code.md) 第 4 节）。`--modules-late` 给另一个目录：输出和参考相同，每个脚本都由印出的代码执行；`--interpret`：输出相同，那些脚本解释执行；都不给：退出码 1，说出是哪些脚本、为什么，写出的那几帧和没有停的那次的开头相同 | 三份，`timeline`，三种选择，共 9 次 |
+| `static` | `reck2_aot --game` 不玩，从游戏的文件做三个库。印出的文本和播放器在 `modules` 里印的逐字节相同，播放器有而它没有的只能是 `ONLY_IN_PLAY` 里的；再用这三个库玩，输出和参考相同，每个脚本由印出的代码执行。只有那张表里有东西的那几次才给 `--interpret`，解释执行的也只能是表里的脚本 | `timeline` 37 份，`client`、`replay` 每一关一份，共 63 次 |
+| `swap` | 不给库，全部解释执行（`--interpret`），到引擎的第 3000 个 tick 才交进库的目录，虽然没有脚本在等（`--modules-at`）：输出和参考相同，从那以后脚本由印出的代码执行 | 三份，`timeline` |
+
+`ONLY_IN_PLAY` 是门槛工具里唯一的一张表，每行带原因，今天两行：第 9 关载入时复制出来的 PC_TwoFlames_MF Script；`replay` 里 Gameplay_Ingame 的第二种结构。哪一行不再需要，门槛会说出来。
 
 有些脚本只跑几次，有些只在一关里有，所以离开、编辑和退回都按整行合计，不逐个脚本、逐份记录要求；不强制时也有几个脚本离开、编辑过（载入时，和 TAS 的那一步），所以要求的是比例。
 
