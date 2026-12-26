@@ -124,7 +124,7 @@ void Nodes::add(const Module& m, Ref entry) {
     Slot& s = slots_[entry.index];
     drop(s);
     s = {*m.kind(entry), entry.generation, nullptr};
-    ++places_;
+    ++places_, ++turnover_;
     switch (s.kind) {
     case Kind::Behavior: {
         Node node;
@@ -149,7 +149,7 @@ void Nodes::add(const Module& m, Ref entry) {
 void Nodes::drop(Slot& s) {
     if (s.generation == 0)
         return;
-    ++places_;
+    ++places_, ++turnover_;
     switch (s.kind) {
     case Kind::Behavior: {
         auto* const node = static_cast<Node*>(s.at);

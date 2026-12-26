@@ -93,7 +93,7 @@ public:
     std::vector<program::Ref> loose;
 
 private:
-    std::uint64_t edits_, places_;  // Module::edits, Nodes::places
+    std::uint64_t edits_, turnover_;  // Module::edits, Nodes::turnover
 };
 
 class StateWriter {

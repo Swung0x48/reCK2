@@ -384,7 +384,7 @@ std::uint64_t structure_key(const program::Module& m, program::BehaviorId root) 
     return Walk(m).script(root).key;
 }
 
-StateOutline::StateOutline(const Scripts& s) : edits_(s.module.edits()), places_(s.nodes.places()) {
+StateOutline::StateOutline(const Scripts& s) : edits_(s.module.edits()), turnover_(s.nodes.turnover()) {
     const program::Module& m = s.module;
     const auto by_object = [&m](Ref e) { return object_of(m, e); };
     std::vector<program::BehaviorId> roots;
@@ -404,7 +404,7 @@ StateOutline::StateOutline(const Scripts& s) : edits_(s.module.edits()), places_
 }
 
 bool StateOutline::of(const Scripts& s) const {
-    return edits_ == s.module.edits() && places_ == s.nodes.places();
+    return edits_ == s.module.edits() && turnover_ == s.nodes.turnover();
 }
 
 void StateWriter::word(std::uint32_t value) {
