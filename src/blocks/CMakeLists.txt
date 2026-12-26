@@ -257,7 +257,7 @@ function(reck2_module_kit root operations)
     # Every file that decides what a site does: what a library is compiled from, and this one, which cuts it out.
     set(read ${CMAKE_CURRENT_FUNCTION_LIST_FILE} ${operations} ${reck2}include/reck2/blocks/library.hpp
         ${reck2}include/reck2/blocks/module.hpp ${reck2}include/reck2/blocks/site_view.hpp
-        ${reck2}include/reck2/blocks/counted.hpp)
+        ${reck2}include/reck2/blocks/counted.hpp ${reck2}include/reck2/blocks/stencil.hpp)
     set(libraries ParameterOperationsStatic)
     foreach(row IN LISTS rows)
         string(REGEX REPLACE "^\"([^\"]+)\".*" "\\1" source ${row})
@@ -375,7 +375,8 @@ function(reck2_module_kit root operations)
 constexpr const char* ModuleOptions = R\"reck2($<JOIN:${told_options}, > $<JOIN:${told_definitions}, >)reck2\";
 ")
     add_library(reck2_engine_table STATIC ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/engine_table.cpp
-        ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/shelf.cpp)
+        ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/shelf.cpp ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/stitch.cpp
+        ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/code_memory.cpp ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/stencil_set.cpp)
     target_link_libraries(reck2_engine_table PUBLIC reck2_block_link)
     # Public: whether the table has the x87 rows is a definition's to say.
     target_include_directories(reck2_engine_table PUBLIC "${folders}")

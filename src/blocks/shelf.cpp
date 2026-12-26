@@ -9,6 +9,7 @@
 
 #include "reck2/blocks/engine_table.hpp"
 #include "reck2/lean/print_cpp.hpp"
+#include "reck2/lean/stencils.hpp"
 
 namespace reck2::blocks {
 
@@ -79,7 +80,7 @@ const lean::native::Library* load_library(const std::string& file, std::string& 
 
 Shelf::Shelf(GraphRunner& runner, std::string needs, Fallback fallback)
     : runner_(runner), head_(head_of(std::move(needs), runner.counted(), runner.changes())), fallback_(fallback) {
-    runner.use_printed([this](const GraphRunner::Instance& script, const Sites& sites, const std::string& name) { return find(script, sites, name); },
+    runner.use_printed([this](const GraphRunner::Instance& script, Sites& sites, const std::string& name) { return find(script, sites, name); },
                        [this] { std::erase_if(missing_, [](const Missing& m) { return m.waits; }); });
 }
 
@@ -117,16 +118,45 @@ void Shelf::add(const lean::native::Library& library, std::string name) {
     libraries_.push_back({std::move(name), library.format == lean::native::LibraryFormat ? library.rows.size() : 0, refused});
 }
 
-void Shelf::interpret() {
+void Shelf::choose(Fallback fallback) {
     for (Missing& m : missing_)
-        m.interpreted |= std::exchange(m.waits, false);
+        if (std::exchange(m.waits, false))
+            m.runs = fallback;
 }
 
-const lean::native::Code* Shelf::find(const GraphRunner::Instance& script, const Sites& sites, const std::string& name) {
+void Shelf::note_sites(const GraphRunner::Instance& script, const Sites& sites) {
+    const std::size_t before = sites_.size();
+    for (const lean::Body& body : script.compiled->code().bodies)
+        for (std::uint32_t n = 0; n < body.children.size(); ++n)
+            if (const lean::SiteShape* const shape = sites.placement.site(body.children[n].behavior)) {
+                std::vector<std::int32_t> values;
+                sites_.insert(form_line(site_form(script.compiled->source, body.children[n], n, *shape, values)));
+            }
+    if (sites_.size() == before)
+        return;
+    std::ofstream file(prints_ / "sites.txt", std::ios::binary);
+    for (const std::string& line : sites_)
+        file << line << '\n';
+}
+
+const lean::native::Code* Shelf::stitched(Missing& missing, const GraphRunner::Instance& script, Sites& sites) {
+    if (!stitcher_)
+        stitcher_ = std::make_unique<Stitcher>(runner_.counted());
+    missing.stitched = stitcher_->make(*script.compiled, sites, missing.key);
+    if (missing.stitched)
+        return &missing.stitched->code;
+    missing.not_stitched = stitcher_->why_not().empty() ? "there is no room for more code" : stitcher_->why_not();
+    return nullptr;
+}
+
+const lean::native::Code* Shelf::find(const GraphRunner::Instance& script, Sites& sites, const std::string& name) {
     std::vector<std::uint32_t> key = key_of(*script.compiled, sites.placement);
-    if (!prints_.empty() && printed_.emplace(name, key).second)
+    if (!prints_.empty() && printed_.emplace(name, key).second) {
         if (const std::string wrong = print_script(prints_, head_, name, script, sites); !wrong.empty())
-            not_printed_.push_back({name, key, can_print(*script.compiled), wrong, true});
+            not_printed_.push_back({name, key, can_print(*script.compiled), wrong, {}});
+        else
+            note_sites(script, sites);
+    }
     const lean::native::Code* const code = scripts_.find(key);
     // One without an instance is gone, or was edited and is about to be asked for.
     const program::BehaviorId id = script.records.behaviors[0]->id;
@@ -140,7 +170,10 @@ const lean::native::Code* Shelf::find(const GraphRunner::Instance& script, const
     }
     if (noted == missing_.end()) {
         const bool printable = can_print(*script.compiled);
-        noted = missing_.insert(noted, {name, std::move(key), printable, "a graph of it cannot be printed", !printable || fallback_ == Fallback::Interpret});
+        std::optional<Fallback> runs = printable ? fallback_ : Fallback::Interpret;
+        if (runs == Fallback::Ask)
+            runs.reset();
+        noted = missing_.insert(noted, {name, std::move(key), printable, "a graph of it cannot be printed", runs});
     }
     if (noted->printable) {
         const std::size_t others = scripts_.called(lean::printed_name(name));
@@ -148,10 +181,10 @@ const lean::native::Code* Shelf::find(const GraphRunner::Instance& script, const
                                  : std::format("no library has its structure; of its name there are {} others", others);
     }
     noted->scripts.push_back(id);
-    noted->waits = !noted->interpreted;
+    noted->waits = !noted->runs;
     if (noted->waits)
         runner_.wait(id);
-    return nullptr;
+    return noted->runs == Fallback::Stitch ? stitched(*noted, script, sites) : nullptr;
 }
 
 }  // namespace reck2::blocks

@@ -3,7 +3,7 @@
 // public CK API is used, so the same source runs against any CK2 that has it.
 //
 //   ck_graphs TABLE [CASE] [--pair] [--lean] [--kernels] [--check] [--leave]
-//             [--modules DIR] [--print-modules DIR]
+//             [--stitch] [--modules DIR] [--print-modules DIR]
 //
 // --pair: two contexts at once, each case and the next frame by frame in turn;
 // the output is the same. Built with a CK2 that has hosts/ck2/0108, 0114
@@ -17,7 +17,8 @@
 // not keep, the e and t of the output, is never printed. There --modules runs
 // the scripts by their printed code from DIR, where --print-modules prints them
 // and reck2_aot --compile makes the library (docs/spec/native-code.md section
-// 4); --leave leaves that code as often, with or without --check.
+// 4); --stitch puts that code together from stencils in place of a library
+// (section 10); --leave leaves either as often, with or without --check.
 //
 // CK objects are created and destroyed by CK2 only: the DLL may have another
 // C run-time than this program.
@@ -581,6 +582,7 @@ struct Options {
     bool lean = false, kernels = false, check = false, leave = false;
 #ifdef RECK2_OWN
     std::string modules, prints;
+    bool stitch = false;
 #endif
 };
 
@@ -608,8 +610,9 @@ public:
         runner_->driver().set_check(options.check);
         runner_->driver().set_leave_every(options.leave ? 3 : 0);
         runner_->force_leave_every(options.leave ? 3 : 0);
-        if (!options.modules.empty() || !options.prints.empty()) {
-            shelf_ = std::make_unique<reck2::blocks::Shelf>(*runner_, "ck-graphs", reck2::blocks::Shelf::Fallback::Interpret);
+        if (!options.modules.empty() || !options.prints.empty() || options.stitch) {
+            using Fallback = reck2::blocks::Shelf::Fallback;
+            shelf_ = std::make_unique<reck2::blocks::Shelf>(*runner_, "ck-graphs", options.stitch ? Fallback::Stitch : Fallback::Interpret);
             if (!options.modules.empty()) shelf_->add(options.modules);
             if (!options.prints.empty()) shelf_->print_to(options.prints);
         }
@@ -647,6 +650,8 @@ public:
         without += driver.calls().without;
         for (const auto& library : shelf_ ? shelf_->libraries() : std::vector<reck2::blocks::Shelf::Library>())
             if (!library.refused.empty()) fail((library.file + ": " + library.refused).c_str());
+        for (const auto& missing : shelf_ ? shelf_->missing() : std::vector<reck2::blocks::Shelf::Missing>())
+            if (!missing.not_stitched.empty()) fail(missing.not_stitched.c_str());
         for (const auto& [name, runs] : runner_->ran())
             for (const reck2::lean::Ran& ran : {runs.first, runs.edited}) {
                 printed += ran.by[static_cast<std::size_t>(reck2::lean::Way::Native)];
@@ -688,19 +693,21 @@ int main(int argc, char** argv) {
         else if (i + 1 < argc && word == "--print-modules") prints = argv[++i];
         else (word[0] == '-' ? options : names).push_back(word);
     if (names.empty())
-        fail("usage: ck_graphs TABLE [CASE] [--pair] [--lean] [--kernels] [--check] [--leave] [--modules DIR] [--print-modules DIR]");
+        fail("usage: ck_graphs TABLE [CASE] [--pair] [--lean] [--kernels] [--check] [--leave] [--stitch] [--modules DIR] [--print-modules DIR]");
     if (CKStartUp() != CK_OK) fail("CKStartUp failed");
 #ifdef RECK2_OWN
     options.push_back("--lean");
 #endif
     Options o{has(options, "--lean"), has(options, "--kernels"), has(options, "--check"), has(options, "--leave")};
-    if ((o.check && !o.lean) || (o.leave && !o.check && modules.empty())) fail("--check is of --lean, --leave of --check or --modules");
-    if (!modules.empty() || !prints.empty()) {
+    const bool stitch = has(options, "--stitch");
+    if ((o.check && !o.lean) || (o.leave && !o.check && modules.empty() && !stitch)) fail("--check is of --lean, --leave of --check, --stitch or --modules");
+    if (!modules.empty() || !prints.empty() || stitch) {
 #ifdef RECK2_OWN
         // This file's kernel goes by the row of a kind that has a site, and that is the kind's own source.
         if (o.kernels) fail("--kernels is not for printed code");
         o.modules = modules;
         o.prints = prints;
+        o.stitch = stitch;
 #else
         fail("built without printed code");
 #endif
@@ -733,7 +740,7 @@ int main(int argc, char** argv) {
         std::cerr << "kernels: " << World::kernels << " calls out of bodies, " << World::without
                   << " more were made through Execute for want of a link; " << World::differences
                   << " links unlike new ones" << std::endl;
-    if (!modules.empty())
+    if (!modules.empty() || stitch)
         std::cerr << "modules: " << World::printed << " executions of scripts by printed code, " << World::left
                   << " of them left in the middle" << std::endl;
 #ifdef RECK2_OWN  // a kernel is there or is not: no link comes and goes

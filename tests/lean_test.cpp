@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -32,6 +33,7 @@
 #include "reck2/lean/library.hpp"
 #include "reck2/lean/native_steps.hpp"
 #include "reck2/lean/print_cpp.hpp"
+#include "reck2/lean/stencils.hpp"
 #include "reck2/lean/signature.hpp"
 #include "reck2/lean/source.hpp"
 #include "reck2/program/edit.hpp"
@@ -162,9 +164,10 @@ public:
             const std::vector<std::uint32_t> key = key_of(*script.compiled, reck2::lean::InLayout(*script.compiled));
             // The first word is the printer's version, and the text in tests/data may be as old as it is still the same.
             if (!code || !std::ranges::equal(code->key.subspan(1), std::span(key).subspan(1)))
-                return;
+                return false;
             script.native = std::make_unique<PrintedScript>(driver(), script, *code, leave_every, by_fault, places);
             script.ran = &ran;
+            return false;
         });
     }
     std::uint64_t printed() const { return ran.by[static_cast<std::size_t>(reck2::lean::Way::Native)]; }
@@ -1927,6 +1930,38 @@ int main() {
                   const std::string text = print_cpp("graph", toy.script, reck2::lean::InLayout(toy.script));
                   as_expected(t, text, "printed_graph.cpp");
                   RECK2_CHECK(t, text == print_cpp("graph", toy.script, reck2::lean::InLayout(toy.script)));
+              });
+
+    suite.run("the same script as a list of stencils: each with where it goes on, what goes into its holes, and nothing of this process",
+              [](reck2::test::Suite& t) {
+                  struct NoForms final : reck2::lean::FormSet {
+                      std::optional<std::uint32_t> find(std::span<const std::uint32_t>) const override { return std::nullopt; }
+                  };
+                  const Printed toy(false);
+                  const reck2::lean::InLayout placement(toy.script);
+                  RECK2_CHECK(t, without_stencil(toy.script, placement, NoForms()).empty());  // it has no sites
+                  const reck2::lean::Operations all = operations_of(toy.script, placement, NoForms(), false);
+                  const std::vector<std::string> names = reck2::lean::fixed_stencils();
+                  std::string text;
+                  for (std::size_t i = 0; i < all.graphs.size(); ++i) {
+                      const auto& g = all.graphs[i];
+                      text += std::format("graph {}: at {}, queue {}, begins {}, children", i, g.at, g.queue, g.begin);
+                      for (const std::uint32_t child : g.children)
+                          text += std::format(" {}", child);
+                      for (const std::int32_t priority : g.priorities)
+                          text += std::format(" priority {}", priority);
+                      text += '\n';
+                  }
+                  for (std::size_t i = 0; i < all.list.size(); ++i) {
+                      const auto& o = all.list[i];
+                      const auto place = [](std::uint32_t at) { return at == reck2::lean::Operations::Nowhere ? "-" : std::to_string(at); };
+                      text += std::format("{}: {} next {} other {} graph {}:", i, names[o.stencil], place(o.next), place(o.other), o.graph);
+                      const std::size_t end = i + 1 < all.list.size() ? all.list[i + 1].values : all.values.size();
+                      for (std::size_t v = o.values; v < end; ++v)
+                          text += std::format(" {}", all.values[v]);
+                      text += '\n';
+                  }
+                  as_expected(t, text, "operations.txt");
               });
 
     suite.run("generic code, bodies and printed code run one script on its block and leave the same in it",

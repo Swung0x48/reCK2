@@ -1,0 +1,67 @@
+#pragma once
+
+// The stencils of this system as tools/stencils/make.py writes them: machine code, and what goes into its holes.
+
+#include <cstdint>
+#include <span>
+
+namespace reck2::blocks {
+
+struct StencilHole {
+    enum class What : std::uint8_t {
+        Value,       // number n of the operation's values
+        Bit,         // that as a bit
+        Next,        // Operation::next, ::other
+        Other,
+        Graph,       // Operations::Graph::at, ::queue; its number
+        Queue,
+        Procedure,
+        Children,    // the addresses of its lists
+        Priorities,
+        Support,     // this set's support, from its begin
+        Own,         // the stencil itself: its first part, its cold one
+        OwnCold,
+    };
+    enum class How : std::uint8_t { Relative32, Absolute32, Absolute64 };
+
+    std::uint32_t at;  // in its part
+    std::int32_t add;
+    What what;
+    How how;
+    std::uint16_t n;
+};
+struct StencilPart {
+    std::uint32_t at, size;    // in `code`
+    std::uint32_t holes, count;  // in `holes`
+    bool goes_on;              // to Operation::next behind its last byte; without the jump there
+};
+struct StencilRow {
+    const char* name;
+    StencilPart first, cold;  // cold: what hardly ever runs lies elsewhere
+    bool wide;                // it uses xmm6 to xmm15, which its caller's caller keeps
+};
+// A function of the C library or the compiler's that the stencils call: a jump there lies at `at` in the support.
+struct StencilImport {
+    std::uint32_t at;
+    const char* name;
+};
+struct StencilSet {
+    const char* engine;      // whose sites they are of (engine_name())
+    const char* fixed;       // hashes of lean::stencil_source: without a form,
+    const char* source;      // and with all of `forms`
+    const char* compiler;
+    std::span<const char* const> forms;  // lean::form_line
+    std::span<const StencilRow> rows;
+    std::span<const unsigned char> code;
+    std::span<const StencilHole> holes;
+    // Functions and data that stencils share. The first `executable` bytes are code; all behind may be written.
+    std::span<const unsigned char> support;
+    std::uint32_t executable;
+    std::uint32_t start;  // the function reck2_start (blocks/stencil.hpp)
+    std::span<const StencilHole> support_holes;
+    std::span<const StencilImport> imports;
+};
+// Null: there is none for this system.
+const StencilSet* stencil_set();
+
+}  // namespace reck2::blocks
