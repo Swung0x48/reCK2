@@ -15,6 +15,8 @@
 
 namespace reck2::blocks {
 
+class StencilCode;
+
 // One for each engine; it owns the memory its code lies in.
 class Stitcher {
 public:
@@ -40,9 +42,8 @@ public:
     const Made* make(const lean::Compiled& script, Sites& sites, const std::vector<std::uint32_t>& key);
 
 private:
-    struct Set;
     std::string why_not_;
-    std::unique_ptr<Set> set_;
+    std::unique_ptr<StencilCode> code_;
     const bool counted_;
     std::vector<std::unique_ptr<const Made>> made_;
 };

@@ -10,7 +10,10 @@ reck2_add_test(image_test)
 reck2_add_test(interp_test)
 
 # With the script it prints, as that is expected to be. Printed code is compiled without warnings (reck2_module_kit).
-reck2_add_test(lean_test data/printed_graph.cpp)
+# What puts scripts together from stencils belongs to an engine; without the blocks' sites it runs here too.
+set(stencil_code ${PROJECT_SOURCE_DIR}/src/blocks)
+reck2_add_test(lean_test data/printed_graph.cpp ${stencil_code}/stencil_code.cpp ${stencil_code}/stencil_set.cpp
+    ${stencil_code}/code_memory.cpp ${stencil_code}/code_frames.cpp)
 set_source_files_properties(data/printed_graph.cpp PROPERTIES COMPILE_OPTIONS $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>)
 target_link_libraries(lean_test PRIVATE reck2_reference)
 target_compile_definitions(lean_test PRIVATE RECK2_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
