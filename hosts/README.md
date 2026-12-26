@@ -86,7 +86,7 @@ reCK2 自己的播放器（`own/`）没有档位。宿主在载入第一个文�
 | `simulation` | random | **没有** |
 | `replay` | 没有 | 有，按结果 |
 
-别的组合都能声明，但没有进门槛。脚本库的头和清单里写的就是这个集合（`needs camera+random`），给别的集合印的库会被拒绝，并说出原因。没有随机数时不能用 `--tas-orig-random`：那时球的碎片照公用的序列飞。
+别的组合都能声明，但没有进门槛。脚本库的头和清单里写的就是这个集合（`needs camera+random`），给别的集合印的库会被拒绝，并说出原因。宿主的 `CompiledBehaviors` 里直接放它声明的那一组的库；一次编译几组时每组一个子目录，用哪个由宿主选（[`native-code.md`](../docs/spec/native-code.md) 第 4 节）。没有随机数时不能用 `--tas-orig-random`：那时球的碎片照公用的序列飞。
 
 **BallanceMMO 的服务器房间**可以声明不要随机数。物理会话里爆炸碎片的随机数来自它自己的、每个世界一份的发生器，关卡里没有别的玩法取公用的序列（BallanceMMO 的主会话 2026-12-25 读代码的结论，只直接量过第 6、8 关和试验场）。三个条件：
 - Ball_Explosion_Wood、Paper、Stone 里的 Random 块留在那个发生器上，不并回公用的序列。

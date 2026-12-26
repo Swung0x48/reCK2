@@ -6,7 +6,7 @@
 python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --out OUT --target BallanceMMOSimTool
 ```
 
-现在：能玩。每个根脚本从第一帧起就跑在 reCK2 自己的类上，由 `blocks::GraphRunner`（[`blocks/runner.hpp`](../../include/reck2/blocks/runner.hpp)）执行，图走图体，积木块走自己的函数或核函数；播放器在载入 `base.cmo` 之前装上它，和 context 一样长寿。37 份参考在 Windows 和 Linux 上每一组需要都和今天的播放器相同（下面“门槛”）。快照在批处理里能存、能退（下面“快照”）。印出来的代码编成脚本库，从程序旁边的 `CompiledBehaviors` 装载，给了 `--modules DIR` 就只从那里，`--print-modules DIR` 印出源码；关卡的凸包从程序旁边的 `reck2-hulls` 读（下面“现成的凸包”）；门槛里除三个以外的全部脚本由它执行（[`native-code.md`](../spec/native-code.md) 第 4–6 节，下面“由印出的代码执行的几行”）。没有的：和界面连着时的快照、单步。链接缺名字时，名字和谁要用它写在 `OUT/missing.tsv`。
+现在：能玩。每个根脚本从第一帧起就跑在 reCK2 自己的类上，由 `blocks::GraphRunner`（[`blocks/runner.hpp`](../../include/reck2/blocks/runner.hpp)）执行，图走图体，积木块走自己的函数或核函数；播放器在载入 `base.cmo` 之前装上它，和 context 一样长寿。37 份参考在 Windows 和 Linux 上每一组需要都和今天的播放器相同（下面“门槛”）。快照在批处理里能存、能退（下面“快照”）。印出来的代码编成脚本库，从程序旁边的 `CompiledBehaviors` 装载（里面直接放一组需要的库），给了 `--modules DIR` 就只从那里，`--print-modules DIR` 印出源码；关卡的凸包从程序旁边的 `reck2-hulls` 读（下面“现成的凸包”）；门槛里除三个以外的全部脚本由它执行（[`native-code.md`](../spec/native-code.md) 第 4–6 节，下面“由印出的代码执行的几行”）。没有的：和界面连着时的快照、单步。链接缺名字时，名字和谁要用它写在 `OUT/missing.tsv`。
 
 **本页的数里两个旧的说法。** 宿主声明四样需要是 2026-12-25 晚上才有的。在那以前量的数，“换空块”是只画只响的积木块不做、脚本都照跑，比现在的 `timeline` 省得少；“只算结果”就是现在的 `replay`。
 
@@ -195,7 +195,7 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --out
 **脚本库换了样子，门槛工具跟上了（2026-12-25）。** 一个脚本一个 DLL、按引擎和需要分两层的 `reck2-modules` 都没有了（[`native-code.md`](../spec/native-code.md) §4）。工具现在这样做：
 
 - 每个需要的集合、普通的和计数的，各印进自己的目录，几关印进同一个；一共六个，在同一个上层目录里，凸包都存进那里的一个 `reck2-hulls`。
-- `reck2_aot --compile` 只调用一次，六对目录一起给：相同的代码只编译一次，每一对得一个库。放的时候用 `--modules` 指那一次运行该用的那个库的目录。
+- `reck2_aot --compile` 只调用一次，六对目录一起给：相同的代码只编译一次，每一对得一个库。普通的库的目录就叫 `--needs` 写的那个集合，计数的后面加 `-counted`，同在一个上层目录里。工具在这里就是宿主：放的时候用 `--modules` 指那一次运行该用的那个库的目录。
 - 不带库的几行（三组需要、`check+k`、`portable`、`runs`、`objects`、`snap`）加 `--interpret`。带库的几行不加：缺一个脚本播放器就停下，那一行就错，并且说出是哪个脚本。
 - 数的是库里的脚本，印了几个就要有几个，库都要有清单。
 - 这种样子以前的树在构建以前就判为不过，说要把 main 合进去。
