@@ -139,6 +139,9 @@ public:
     // received last frame are now new ones of `types`, in that order.
     void set_last_frame_messages(CK_ID owner, std::span<const CKMessageType> types);
 
+    // CKContext::GetObjectsListByClassID: the objects of exactly this class, by CK_ID, until the next call for it.
+    std::vector<CK_ID>& objects_of(CK_CLASSID cid);
+
     // The object of an entry; nullptr if the entry is not live or has none yet.
     CKBehavior* behavior(program::BehaviorId entry) const;
     CKParameterIn* param_in(program::ParamInId entry) const;
@@ -220,6 +223,7 @@ private:
     std::vector<OperationType> operation_types_;                // by code
     std::map<std::uint32_t, CK_PARAMETEROPERATION> operations_;  // registry number -> the CK function
     std::map<CK_ID, WorldHandleSlot> world_;  // by CK_ID
+    std::map<CK_CLASSID, std::vector<CK_ID>> class_lists_;  // what objects_of gave
     std::unique_ptr<TtTimeManager> tt_time_;
     std::unique_ptr<InputManager> input_;
     std::unique_ptr<CollisionManager> collision_;

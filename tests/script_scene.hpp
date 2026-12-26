@@ -29,7 +29,8 @@ struct Scene {
     std::string log;
     std::function<int(CKBehavior*)> during;  // what a block does beside passing on
 
-    explicit Scene(bool kernels = true) {
+    // The first object it makes gets the number `first_object`.
+    explicit Scene(bool kernels = true, int first_object = 1) {
         CKContext* c = nullptr;
         CKCreateContext(&c, nullptr, 0, 0);
         context.reset(c);
@@ -37,6 +38,8 @@ struct Scene {
         std::vector<reck2::blocks::Kernel> all;
         reck2_all_kernels(all);
         runner = reck2::blocks::make_runner(*c, all, kernels);
+        for (int i = 1; i < first_object; ++i)
+            context->DestroyObject(make("gone"));
         script = make("Script");
         script->UseGraph();
         script->SetType(CKBEHAVIORTYPE_SCRIPT);

@@ -10,98 +10,16 @@
 
 #include "../src/classes/access.hpp"
 #include "CKAll.h"
+#include "counting_scene.hpp"
 #include "reck2/ck/context.hpp"
 #include "reck2/own/engine_snapshot.hpp"
-#include "script_scene.hpp"
 #include "test.hpp"
 
 using reck2::own::Access;
 using reck2::own::EngineSnapshot;
 using reck2::own::EngineSnapshots;
+using reck2::test::Counting;
 using reck2::test::Scene;
-
-namespace {
-
-const CKGUID CounterBlock(0x998f000f, 0xf000f899);
-
-// Two scripts that count to 4, a step every third frame, then a block that stays on for a second frame. Each call of a
-// block makes a text longer.
-struct Counting : Scene {
-    struct Script {
-        CKBehavior* script;
-        CKBehavior* counter;
-        CKParameterLocal* text;
-    };
-    std::vector<Script> scripts;
-    EngineSnapshots snapshots{*context};
-
-    explicit Counting(bool kernels) : Scene(kernels) {
-        CKBehavior* const first = script;
-        scripts.push_back(count());
-        script = make("Second");
-        script->UseGraph();
-        script->SetType(CKBEHAVIORTYPE_SCRIPT);
-        script->CreateInput(const_cast<char*>("In"));
-        scripts.push_back(count());
-        script = first;
-        during = [this](CKBehavior* b) {
-            const Script& s = b->GetParent() == scripts[0].script ? scripts[0] : scripts[1];
-            int n = 0;
-            s.counter->GetOutputParameterValue(0, &n);
-            log += std::to_string(n);
-            const std::string longer = text(s) + std::string(40, '.');
-            s.text->SetValue(longer.c_str(), static_cast<int>(longer.size() + 1));
-            return longer.size() == 200 ? CKBR_ACTIVATENEXTFRAME : CKBR_OK;
-        };
-    }
-    Script count() {
-        CKBehavior* const counter = make("Counter");
-        counter->InitFromGuid(CounterBlock);
-        script->AddSubBehavior(counter);
-        for (const int value : {4, 1, 1}) {  // how far, from where, by how much
-            auto* const p = static_cast<CKParameterLocal*>(context->CreateObject(CKCID_PARAMETERLOCAL));
-            p->SetGUID(CKPGUID_INT);
-            p->SetValue(&value);
-            counter->GetInputParameter(script->GetLocalParameterCount())->SetDirectSource(p);
-            script->AddLocalParameter(p);
-        }
-        CKBehavior* const step = block("s");
-        CKBehavior* const end = block("e");
-        link(script->GetInput(0), counter->GetInput(0), 0);
-        link(counter->GetOutput(1), step->GetInput(0), 0);
-        link(step->GetOutput(0), counter->GetInput(1), 3);
-        link(counter->GetOutput(0), end->GetInput(0), 0);
-        auto* const text = static_cast<CKParameterLocal*>(context->CreateObject(CKCID_PARAMETERLOCAL));
-        text->SetGUID(CKPGUID_STRING);
-        script->AddLocalParameter(text);
-        return {script, counter, text};
-    }
-    static std::string text(const Script& s) {
-        const auto* const at = static_cast<const char*>(s.text->GetReadDataPtr());
-        return at ? at : "";
-    }
-    void start() {
-        for (const Script& s : scripts) {
-            s.script->Activate(TRUE, FALSE);
-            s.script->ActivateInput(0);
-        }
-    }
-    // What the next frames show.
-    std::string run(int frames) {
-        std::string all;
-        for (int i = 0; i < frames; ++i) {
-            for (const Script& s : scripts) {
-                script = s.script;
-                all += frame();
-                all += (s.script->IsActive() ? "," : "-") + std::to_string(text(s).size());
-            }
-            all += ' ';
-        }
-        return all;
-    }
-};
-
-}  // namespace
 
 int main() {
     reck2::test::Suite suite;
