@@ -462,6 +462,7 @@ private:
     StableVector<Operation> operations_;
     StableVector<Prototype> prototypes_;
     std::vector<PrototypeId> prototype_ids_;  // entry handle of prototypes_[i]
+    std::size_t last_prototype_ = 0;          // the one add_prototype found last
 
     std::vector<std::uint32_t> free_slots_;                 // freed numbers, reused last-in first-out
     std::array<std::vector<void*>, KindCount> free_storage_;  // per kind: the entries freed, for new ones
