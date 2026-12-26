@@ -21,7 +21,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
      bool tick(std::string &error);
      bool choose(std::string &error);
      void say(const char *fmt, ...);   // log() and the sink, level 1
-@@ -617,7 +620,27 @@ void Host::say(const char *fmt, ...) {
+@@ -618,7 +621,27 @@ void Host::say(const char *fmt, ...) {
      if (sink_) sink_(1, std::string("studio-host: ") + text);
  }
  
@@ -49,7 +49,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
      scheme_ = s;
      const stopwatch watch(part_times_);
      bmmo::sim::engine_options options;
-@@ -676,13 +699,26 @@ bool Host::load(const frame_scheme &s, std::string &error) {
+@@ -677,13 +700,26 @@ bool Host::load(const frame_scheme &s, std::string &error) {
      runner_ = reck2::blocks::make_runner(*ctx_, kernels, use_kernels(args_));
      if (error = runner_->use_passes(changes); !error.empty()) return false;   // half of what the host declared is nothing it asked for
      runner_->force_leave_every(args_.leave_every);
@@ -78,7 +78,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
      if (error = changes.before_level(*ctx_); !error.empty()) return false;
  #ifndef BTS_NO_SNAPSHOTS
      if ((ss_interval_ > 0 || ss_store_) && !p2002_) {   // the birth log listens before the level's bodies are made
-@@ -2705,6 +2741,7 @@ int run_batch(const studio_host_args &a) {
+@@ -2711,6 +2747,7 @@ int run_batch(const studio_host_args &a) {
          log("load: %s", error.c_str());
          return 1;
      }
@@ -86,7 +86,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
      std::vector<double> capture_ms;   // per state taken by the straight run
      [[maybe_unused]] int64_t counted_frame = -1;
  #ifndef BTS_NO_SNAPSHOTS
-@@ -3421,6 +3458,10 @@ std::vector<char *> studio_host_take_options(int argc, char **argv, studio_host_
+@@ -3431,6 +3468,10 @@ std::vector<char *> studio_host_take_options(int argc, char **argv, studio_host_
          else if (arg == "--print-modules" && has_value)
              host.print_modules = std::filesystem::absolute(studio_ipc::utf8_path(studio_ipc::native_to_utf8(argv[++i])));
          else if (arg == "--interpret") host.interpret = true;
@@ -97,7 +97,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
          else if (arg == "--leave-every" && has_value) host.leave_every = std::strtoul(argv[++i], nullptr, 10);
          else if (arg == "--edit-every" && has_value) host.edit_every = std::strtoul(argv[++i], nullptr, 10);
          else if (arg == "--trace") host.trace = true;
-@@ -3503,6 +3544,9 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3513,6 +3554,9 @@ int studio_host_main(const studio_host_args &args) {
      else if (!host.declared.empty() && !host.batch) log("--needs is a batch option");
      else if (!(host.needs & host_needs::RANDOM) && host.orig_random)
          log("--needs %s: not with --tas-orig-random, where the ball's pieces fly by the shared random sequence", host.declared.c_str());
@@ -110,7 +110,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
 diff --git a/engine/host/studio_host.h b/engine/host/studio_host.h
 --- a/engine/host/studio_host.h
 +++ b/engine/host/studio_host.h
-@@ -101,6 +101,11 @@
+@@ -104,6 +104,11 @@
  //   --print-modules DIR   print every script into DIR, from which reck2_aot --compile makes a library (reCK2/tools/aot);
  //                         allows interpretation. DIR takes the scripts of any level, but for one set of needs, and either counted
  //                         ones (--script-profile runs) or not
@@ -122,8 +122,8 @@ diff --git a/engine/host/studio_host.h b/engine/host/studio_host.h
  //   --leave-every N       batch only, test: printed code is left in the middle at every N-th return of a call, and generic
  //                         code ends the execution (GraphRunner::force_leave_every)
  //   --edit-every K        batch only, test: before every K-th tick a script that had printed code gets an edit that changes
-@@ -182,6 +187,8 @@ struct studio_host_args {
-     std::vector<std::filesystem::path> modules_late;   // --modules-late DIR, the same
+@@ -187,6 +192,8 @@ struct studio_host_args {
+     std::filesystem::path modules_at;           // absolute; empty: none
      bool interpret = false;     // --interpret
      std::filesystem::path print_modules;   // --print-modules DIR, absolute
 +    std::filesystem::path write_start;   // --write-start FILE, absolute
