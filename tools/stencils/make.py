@@ -1,0 +1,296 @@
+"""The table of stencils (docs/spec/native-code.md section 10) that src/blocks/stitch.cpp puts scripts together from.
+
+    python tools/stencils/make.py --program reck2-stencils --kit DIR --clang DIR [--work DIR] [--check]
+
+compiles the source that --program (this folder's stencils.cpp) writes for src/blocks/stencils/sites.txt, and writes
+src/blocks/stencils/windows-x64.inc, which is committed: no build of an engine runs this. --check compares with the file
+that is there instead, and ends with status 1 if they differ; only the same Clang makes the same code.
+
+--kit: the folder module_kit of an engine's build with MSVC (reck2_module_kit, src/blocks/CMakeLists.txt); its headers and
+definitions are the engine's, and so is the name in the table: an engine with another one does not take the stencils.
+--clang: the folder of clang.exe, 19 or later. It runs in the environment of MSVC's compiler (vcvars64), whose headers it
+reads.
+When a site has no stencil yet, its line is in the log of the player, and in the file sites.txt beside scripts that were
+printed (--print-modules, reck2_aot --game): put it into sites.txt here.
+
+The code is compiled for ELF with the C++ rules of MSVC: COFF has no relocation for a constant inside an instruction.
+"""
+import argparse
+import re
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parents[2] / "src/blocks/stencils"
+FLAGS = ["--no-default-config", "--target=x86_64-pc-windows-msvc-elf", "-D_DLL", "-D_MT", "-std=c++20", "-O2", "-w",
+         "-fms-extensions", "-fms-compatibility", "-fdelayed-template-parsing", "-ffp-contract=off", "-fno-exceptions",
+         "-Xclang", "-fcxx-exceptions", "-fno-asynchronous-unwind-tables", "-fno-jump-tables", "-ffunction-sections",
+         "-fdata-sections", "-Xclang", "-mrelocation-model", "-Xclang", "static", "-fno-autolink", "-fno-ident"]
+OPPOSITE = {a: b for x, y in (("je", "jne"), ("jl", "jge"), ("jle", "jg"), ("jb", "jae"), ("jbe", "ja"), ("js", "jns"),
+                              ("jo", "jno"), ("jp", "jnp")) for a, b in ((x, y), (y, x))}
+# The C library's and the compiler's names for what the stencils may call, as stitch.cpp knows them.
+IMPORTS = {n: n for n in ("memcpy", "memmove", "memset", "abort", "sin", "cos", "sqrtf", "powf", "strlen", "strcmp", "strncmp",
+                          "__stdio_common_vsprintf")} | {"_CxxThrowException": "abort",
+           "??2@YAPEAX_K@Z": "new", "??3@YAXPEAX@Z": "delete", "??3@YAXPEAX_K@Z": "delete"}
+NOTHING = {"_fltused"}  # a mark for the linker
+
+
+def arguments(kit):
+    """The kit's arguments, which are for cl, for clang."""
+    for line in (kit / "module_RelWithDebInfo.rsp").read_text().splitlines():
+        if line.startswith("-I"):
+            yield from ("-I", line[2:].strip('"'))
+        elif line.startswith("-D"):
+            yield line
+        elif line.startswith("/D"):
+            yield "-D" + line[2:]
+        elif line.startswith("/FI"):
+            yield from ("-include", line[3:])
+
+
+wide = set()  # the stencils that use xmm6 or a later one
+
+
+def arranged(match):
+    """A stencil's code with its jump to the next one last, where stitch.cpp leaves it out, and what hardly ever runs in a
+    section of its own."""
+    name, body = match[1], match[2]
+    if re.search(r"%xmm([6-9]|1[0-5])\b", body):
+        wide.add(name)
+    lines = [re.sub(r"\s+#.*", "", line) for line in body.split("\n")]
+    lines = [l for l in lines if l.strip() and not l.strip().startswith(("#", ".p2align", ".type"))]
+    pieces, piece = [], []
+    for line in lines:
+        piece.append(line)
+        if re.match(r"\s+(rex64 )?(jmpq?|retq|ud2|int3)\b", line):
+            pieces.append(piece)
+            piece = []
+    if any(not line.startswith(".L") for line in piece):
+        sys.exit(f"{name} does not end in a jump: {piece}")
+    if piece:  # labels nothing stands behind
+        pieces.append(piece + ["\tud2"])
+
+    def goes_on(p):
+        return re.match(r"\s+jmp\s+reck2_next(@PLT)?$", p[-1])
+    for p in pieces:  # jCC next; jmp X: the other way round
+        if len(p) > 1 and (a := re.match(r"\s+(j\w+)\s+reck2_next(@PLT)?$", p[-2])) and (b := re.match(r"\s+jmp\s+(\S+)", p[-1])) \
+                and a[1] in OPPOSITE:
+            p[-2:] = [f"\t{OPPOSITE[a[1]]}\t{b[1]}", "\tjmp\treck2_next@PLT"]
+    cold = []
+    if len(pieces) > 1 and goes_on(pieces[0]):
+        pieces, cold = pieces[:1], pieces[1:]
+    elif len(pieces) > 1 and not goes_on(pieces[-1]):
+        for k in range(len(pieces) - 1, 0, -1):
+            if goes_on(pieces[k]):
+                pieces.append(pieces.pop(k))
+                break
+    text = f'\t.section\t.text.{name},"ax",@progbits\n\t.globl\t{name}\n{name}:\n' + "\n".join(l for p in pieces for l in p)
+    if cold:
+        text += f'\n\t.section\t.text.cold.{name},"ax",@progbits\n' + "\n".join(l for p in cold for l in p)
+    return text + "\n"
+
+
+def owned(match):
+    """A function of a site's own text that is not inline and has the site's constants in it is a part of that stencil."""
+    text = match[0]
+    site = re.search(r"@Site_(\d+)@", match[1])
+    if site and re.search(r"\breck2_[vb]\d+\b", text):
+        return re.sub(r"\.section[^\n]*", f'.section\t.text.cold.stencil_site_{site[1]},"ax",@progbits', text, count=1)
+    return text
+
+
+class Object:
+    """What is needed of a 64-bit ELF object."""
+
+    def __init__(self, path):
+        self.data = data = path.read_bytes()
+        at, = struct.unpack_from("<Q", data, 40)
+        size, count, names = struct.unpack_from("<HHH", data, 58)
+        fields = "name type flags addr off size link info align entry".split()
+        self.sections = [dict(zip(fields, struct.unpack_from("<IIQQQQIIQQ", data, at + i * size))) for i in range(count)]
+        for s in self.sections:
+            s["name"] = self.string(self.sections[names]["off"] + s["name"])
+        table = next(s for s in self.sections if s["type"] == 2)
+        strings = self.sections[table["link"]]["off"]
+        self.symbols = []  # name, section, value
+        for i in range(table["size"] // 24):
+            name, _, _, section, value, _ = struct.unpack_from("<IBBHQQ", data, table["off"] + i * 24)
+            self.symbols.append((self.string(strings + name), section, value))
+        self.relocations = {}  # by section: at, type, symbol, addend
+        for s in self.sections:
+            if s["type"] == 4:
+                rows = (struct.unpack_from("<QQq", data, s["off"] + k * 24) for k in range(s["size"] // 24))
+                self.relocations[s["info"]] = [(o, i & 0xFFFFFFFF, self.symbols[i >> 32], a) for o, i, a in rows]
+
+    def string(self, at):
+        return self.data[at:self.data.index(b"\0", at)].decode()
+
+    def content(self, i):
+        s = self.sections[i]
+        return b"\0" * s["size"] if s["type"] == 8 else self.data[s["off"]:s["off"] + s["size"]]
+
+
+# R_X86_64_64, _PC32, _PLT32, _32, _32S
+HOW = {1: "Absolute64", 2: "Relative32", 4: "Relative32", 10: "Absolute32", 11: "Absolute32"}
+HOLES = {"reck2_next": "Next", "reck2_other": "Other", "reck2_graph": "Graph", "reck2_queue": "Queue",
+         "reck2_procedure": "Procedure", "reck2_children": "Children", "reck2_priorities": "Priorities"}
+
+
+def table(o, names, said):
+    stencils = {}  # section: name, whether the cold part
+    for i, s in enumerate(o.sections):
+        if m := re.match(r"\.text\.(cold\.)?(stencil_\w+)$", s["name"]):
+            stencils[i] = (m[2], bool(m[1]))
+        if re.match(r"\.(ctors|init_array|CRT)", s["name"]):
+            sys.exit(f"something is to run at the start of the program: {s['name']}")
+    # What they refer to is shared: code first, then a page's border, then data. The sources of the sites have more.
+    needed = set(stencils) | {s for n, s, _ in o.symbols if n == "reck2_start"}
+    ahead = list(needed)
+    while ahead:
+        for *_, (_, section, _), _ in o.relocations.get(ahead.pop(), []):
+            if section and section not in needed:
+                needed.add(section)
+                ahead.append(section)
+    support, place = bytearray(), {}
+
+    def put(which):
+        for i, s in enumerate(o.sections):
+            if i in needed and i not in stencils and which(s):
+                support.extend(b"\0" * (-len(support) % max(1, s["align"])))
+                place[i] = len(support)
+                support.extend(o.content(i))
+    put(lambda s: s["flags"] & 4)
+    support.extend(b"\0" * (-len(support) % 16))
+    undefined = sorted({r[2][0] for i in needed for r in o.relocations.get(i, []) if r[2][1] == 0} - set(HOLES) - NOTHING)
+    undefined = [n for n in undefined if not re.match(r"reck2_[vb]\d+$", n)]
+    if unknown := [n for n in undefined if n.removeprefix("__imp_") not in IMPORTS]:
+        sys.exit(f"the stencils call what stitch.cpp does not know: {unknown}")
+    imports = []
+    jumps = {}
+    for n in undefined:  # jmp [rip + 2]; the address
+        jumps[n] = len(support)
+        imports.append((len(support) + 8, IMPORTS[n.removeprefix("__imp_")]))
+        support.extend(b"\xff\x25\x02\0\0\0" + b"\0" * 10)
+    support.extend(b"\0" * (-len(support) % 4096))
+    executable = len(support)
+    put(lambda s: not s["flags"] & 4)
+
+    def holes(i, owner):
+        rows = []
+        for at, kind, (name, section, value), add in o.relocations.get(i, []):
+            how, n = HOW.get(kind), 0
+            if not how:
+                sys.exit(f"relocation {kind} in {o.sections[i]['name']}")
+            if section == 0 and name in NOTHING:
+                continue
+            if section == 0 and (m := re.match(r"reck2_([vb])(\d+)$", name)):
+                what, n = {"v": "Value", "b": "Bit"}[m[1]], int(m[2])
+            elif section == 0 and name in HOLES:
+                what = HOLES[name]
+            elif section == 0:
+                what, value = "Support", jumps[name] + (8 if name.startswith("__imp_") else 0)
+            elif section in stencils:
+                if stencils[section][0] != owner:
+                    sys.exit(f"{owner} refers to {stencils[section]}")
+                what = "OwnCold" if stencils[section][1] else "Own"
+            else:
+                what, value = "Support", place[section] + value
+            rows.append((at, add + (0 if section == 0 and what != "Support" else value), what, how, n))
+            if what == "Bit" and (how != "Absolute64" or add):
+                sys.exit(f"{owner}: a bit has to stand alone in 64 bits")
+        return sorted(rows)
+    parts = {}
+    for i, (name, cold) in stencils.items():
+        parts.setdefault(name, {})[cold] = i
+    if set(parts) != {"stencil_" + n for n in names}:
+        sys.exit(f"stencils and names differ: {set(parts) ^ {'stencil_' + n for n in names}}")
+    code, all_holes, rows = bytearray(), [], []
+    for name in names:
+        row = []
+        for cold in (False, True):
+            i = parts["stencil_" + name].get(cold)
+            bytes_, own = (o.content(i), holes(i, "stencil_" + name)) if i is not None else (b"", [])
+            on = bool(own) and own[-1][2] == "Next" and own[-1][0] == len(bytes_) - 4 and bytes_[-5] == 0xE9
+            if on:
+                own, bytes_ = own[:-1], bytes_[:-5]
+            row.append(f"{{{len(code)}, {len(bytes_)}, {len(all_holes)}, {len(own)}, {str(on).lower()}}}")
+            code += bytes_
+            all_holes += own
+        rows.append(f'{{"{name}", {row[0]}, {row[1]}, {str("stencil_" + name in wide).lower()}}}')
+    support_holes = [(place[i] + at, add, what, how, n) for i in place for at, add, what, how, n in holes(i, None)]
+    if astray := {(o.sections[i]["name"], h[2], h[4]) for i in place for h in holes(i, None) if h[2] != "Support"}:
+        sys.exit(f"holes outside of the stencils: {sorted(astray)}")
+    start = next(place[s] + v for n, s, v in o.symbols if n == "reck2_start")
+
+    def listed(items, width):
+        items = list(items)
+        return "".join("    " + " ".join(f"{x}," for x in items[k:k + width]) + "\n" for k in range(0, len(items), width))
+    shown = lambda h: f"{{{h[0]}, {h[1]}, What::{h[2]}, How::{h[3]}, {h[4]}}}"
+    out = [f"""// Made by tools/stencils/make.py; not to be edited.
+namespace reck2::blocks {{
+namespace {{
+using What = StencilHole::What;
+using How = StencilHole::How;
+constexpr const char* Forms[] = {{
+""", *(f'    "{form}",\n' for form in said["forms"]), "};\nconstexpr StencilRow Rows[] = {\n", *(f"    {r},\n" for r in rows),
+           "};\nconstexpr unsigned char Code[] = {\n", listed(code, 32),
+           "};\nconstexpr StencilHole Holes[] = {\n", listed(map(shown, all_holes), 4),
+           "};\nconstexpr unsigned char Support[] = {\n", listed(support, 32),
+           "};\nconstexpr StencilHole SupportHoles[] = {\n", listed(map(shown, support_holes), 4),
+           "};\nconstexpr StencilImport Imports[] = {\n", *(f'    {{{at}, "{n}"}},\n' for at, n in imports), "};\n}  // namespace\n",
+           f"""
+const StencilSet* stencil_set() {{
+    static constexpr StencilSet set = {{
+        "{said["engine"]}", "{said["fixed"]}", "{said["source"]}",
+        "{said["compiler"]}",
+        Forms, Rows, Code, Holes, Support, {executable}, {start}, SupportHoles, Imports}};
+    return &set;
+}}
+}}  // namespace reck2::blocks
+"""]
+    print(f"{len(rows)} stencils, {len(code)} bytes, {len(all_holes)} holes; support {len(support)} bytes, {executable} of them code; "
+          f"calls {', '.join(undefined)}; xmm6 and later in {', '.join(sorted(wide)) or 'none'}")
+    return "".join(out)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--program", type=Path, required=True)
+    p.add_argument("--kit", type=Path, required=True)
+    p.add_argument("--clang", type=Path, required=True)
+    p.add_argument("--work", type=Path, default=Path("stencils"))
+    p.add_argument("--check", action="store_true")
+    a = p.parse_args()
+    a.work.mkdir(parents=True, exist_ok=True)
+    sites, target, clang = HERE / "sites.txt", HERE / "windows-x64.inc", str(a.clang / "clang.exe")
+
+    def run(*command):
+        r = subprocess.run([str(c) for c in command], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if r.returncode:
+            sys.exit(f"{command[0]}: status {r.returncode}\n{r.stderr[:6000]}")
+        return r.stdout
+    (a.work / "stencils.cpp").write_text(run(a.program, sites), encoding="utf-8", newline="\n")
+    source, fixed = run(a.program, sites, "--digits").split()
+    said = {"engine": re.search(r'EngineName = "(.*?)"', (a.kit / "engine_RelWithDebInfo.inc").read_text())[1], "source": source, "fixed": fixed,
+            "compiler": run(clang, "--version").splitlines()[0].split(" (")[0], "forms": sites.read_text(encoding="utf-8").splitlines()}
+    run(clang, *FLAGS, *arguments(a.kit), "-S", a.work / "stencils.cpp", "-o", a.work / "stencils.s")
+    text = (a.work / "stencils.s").read_text(encoding="utf-8")
+    names = re.findall(r"^RECK2_STENCIL\((\w+)\)", (a.work / "stencils.cpp").read_text(encoding="utf-8"), re.M)
+    text = re.sub(r"^\s+\.section\s+\.text\.stencil_[^\n]*\n(?:\s+\.(?:globl|p2align|type)[^\n]*\n)*(stencil_\w+):[^\n]*\n(.*?)^\.Lfunc_end\d+:\n"
+                  r"\s+\.size[^\n]*\n", arranged, text, flags=re.M | re.S)
+    text = re.sub(r'^\s+\.section\s+("\.text\.[^"\n]*"),[^\n]*\n.*?^\.Lfunc_end\d+:\n', owned, text, flags=re.M | re.S)
+    (a.work / "arranged.s").write_text(text, encoding="utf-8", newline="\n")
+    run(clang, *FLAGS[:2], "-c", a.work / "arranged.s", "-o", a.work / "stencils.o")
+    made = table(Object(a.work / "stencils.o"), names, said)
+    if a.check:
+        if target.read_text(encoding="utf-8") != made:
+            (a.work / target.name).write_text(made, encoding="utf-8", newline="\n")
+            sys.exit(f"{target} is not what this makes now, which is {a.work / target.name}")
+        print(f"{target.name} is what this makes")
+    else:
+        target.write_text(made, encoding="utf-8", newline="\n")
+
+
+if __name__ == "__main__":
+    main()

@@ -18,6 +18,12 @@ set_tests_properties(reck2_dump_lean PROPERTIES FIXTURES_REQUIRED reck2_example
     PASS_REGULAR_EXPRESSION "code of %[0-9]+.*scan:.*callb b[0-9]+.*tail:.*ret"
     FAIL_REGULAR_EXPRESSION "reck2-dump:")
 
+# The stencils' source, for tools/stencils/make.py, whose table is committed: whether it was made of today's.
+add_executable(reck2-stencils stencils/stencils.cpp)
+target_link_libraries(reck2-stencils PRIVATE reck2 reck2_warnings)
+set(reck2_stencils ${PROJECT_SOURCE_DIR}/src/blocks/stencils)
+add_test(NAME reck2_stencils COMMAND reck2-stencils ${reck2_stencils}/sites.txt ${reck2_stencils}/windows-x64.inc)
+
 # The trace line reader, shared by the replay and reck2-proto-check.
 add_library(reck2_trace_lines STATIC oracle-replay/trace_lines.cpp)
 target_include_directories(reck2_trace_lines PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/oracle-replay)

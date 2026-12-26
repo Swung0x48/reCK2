@@ -375,7 +375,8 @@ function(reck2_module_kit root operations)
 constexpr const char* ModuleOptions = R\"reck2($<JOIN:${told_options}, > $<JOIN:${told_definitions}, >)reck2\";
 ")
     add_library(reck2_engine_table STATIC ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/engine_table.cpp
-        ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/shelf.cpp)
+        ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/shelf.cpp ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/stitch.cpp
+        ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/code_memory.cpp ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/stencil_set.cpp)
     target_link_libraries(reck2_engine_table PUBLIC reck2_block_link)
     # Public: whether the table has the x87 rows is a definition's to say.
     target_include_directories(reck2_engine_table PUBLIC "${folders}")

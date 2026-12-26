@@ -143,7 +143,7 @@ void empty(const fs::path& folder) {
     fs::create_directories(folder);
     std::vector<fs::path> old;
     for (const fs::directory_entry& file : fs::directory_iterator(folder))
-        if (file.path().extension() == ".cpp" || file.path().filename() == "head.txt")
+        if (file.path().extension() == ".cpp" || file.path().filename() == "head.txt" || file.path().filename() == "sites.txt")
             old.push_back(file.path());
     for (const fs::path& file : old)
         fs::remove(file);

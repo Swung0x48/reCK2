@@ -1,0 +1,9 @@
+#include "stencil_set.hpp"
+
+#if defined(_WIN32) && defined(_M_X64)
+#include "stencils/windows-x64.inc"
+#else
+namespace reck2::blocks {
+const StencilSet* stencil_set() { return nullptr; }
+}  // namespace reck2::blocks
+#endif

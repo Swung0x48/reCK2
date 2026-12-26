@@ -73,7 +73,11 @@ add_library(reck2
     src/lean/layout.cpp
     src/lean/library.cpp
     src/lean/print_cpp.cpp
+    src/lean/operations.cpp
     src/lean/signatures.cpp
+    src/lean/site_text.cpp
+    src/lean/stencil_source.cpp
+    src/lean/steps.cpp
     src/lean/text.cpp
     src/own/blocks.cpp
     src/own/nodes.cpp

@@ -4,7 +4,7 @@
 
 set(reck2_printer_text)
 foreach(file IN ITEMS
-        src/lean/print_cpp.cpp src/lean/body.cpp src/lean/compile.cpp src/lean/block_table.cpp
+        src/lean/print_cpp.cpp src/lean/site_text.cpp src/lean/steps.cpp src/lean/steps.hpp src/lean/body.cpp src/lean/compile.cpp src/lean/block_table.cpp
         include/reck2/lean/print_cpp.hpp include/reck2/lean/body.hpp include/reck2/lean/code.hpp
         include/reck2/lean/block_table.hpp include/reck2/lean/kernel_call.hpp
         include/reck2/lean/native.hpp include/reck2/lean/native_steps.hpp

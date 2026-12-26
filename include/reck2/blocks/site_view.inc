@@ -61,13 +61,13 @@ public:
 class CKParameterOut {
     ::CKBehavior* const block;
     std::byte* const s;
-    void* const* const ref;
+    const Refs ref;
     const int i;
 
     ::CKParameterOut* real() const { return block->GetOutputParameter(i); }
 
 public:
-    RECK2_INLINE CKParameterOut(::CKBehavior* b, std::byte* state, void* const* refs, int number) : block(b), s(state), ref(refs), i(number) {}
+    RECK2_INLINE CKParameterOut(::CKBehavior* b, std::byte* state, Refs refs, int number) : block(b), s(state), ref(refs), i(number) {}
     RECK2_INLINE CKGUID GetGUID() const { return out_type(i); }
     RECK2_INLINE CK_CLASSID GetParameterClassID() const { return out_class(i); }
     RECK2_INLINE void* GetWriteDataPtr() { return out_size(i) != 0 ? out_at(s, ref, i) : real()->GetWriteDataPtr(); }
@@ -139,7 +139,7 @@ public:
 
 class CKBehavior {
     std::byte* const s;
-    void* const* const ref;
+    const Refs ref;
     ::CKBehavior* const block;
     ::CKContext* const context;
     std::uint64_t& open;  // Header::opened: of `opened`, what no write from outside has put into the ports yet
