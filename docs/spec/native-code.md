@@ -71,7 +71,7 @@
 
 **库里的表**（`native.hpp` 的 `Library`）。
 
-- 头：`format`，表本身的格式号；`engine`，就地代码读到的全部源码和头文件的散列，加系统、处理器和目标格式（`msvc` 或 `itanium`）；`options`，编译参数和定义里会改变结果、或决定两边合不合得上的：浮点的、C 运行库的、块的库的定义；警告、路径、优化的级别不写；`needs`，宿主声明的需要：picture、sound、camera、random 里要的几样，按这个次序用 `+` 连起来，一样都不要是 `nothing`（[`hosts/README.md`](../../hosts/README.md)“宿主声明四样需要”）。
+- 头：`format`，表本身的格式号；`engine`，就地代码读到的全部源码和头文件的散列，加系统、处理器和目标格式（`msvc` 或 `itanium`）；`options`，编译参数和定义里会改变结果、或决定两边合不合得上的：浮点的、C 运行库的、块的库的定义；警告、路径、优化的级别不写；`needs`，宿主声明的需要：picture、sound、camera、random 里要的几样，按这个次序用 `+` 连起来，一样都不要是 `nothing`（[`hosts/README.md`](../../hosts/README.md)“宿主声明四样需要”）；`edits` 和 `passes`，对脚本做了哪些修改（第 9 节）。
 - 每个脚本一行：名字，只给人看；`Code`，它带着整把钥匙（第 1 节）、入口和 `prepare`。
 - `take_engine`：引擎用它把函数表给库，每个库一份，库随即跑每个脚本的 `prepare`。一个进程里的几个上下文是同一个引擎，所以只有第一次调用做事，从哪个线程来都可以；插件管理器自己不是线程安全的，给目录还是要一个一个来。
 
@@ -99,10 +99,12 @@
 **清单。** 库旁边的 `<库的文件名>.manifest`，自己的文本格式，一项一行，给不想装载库的程序看：
 
 ```
-reck2-library 1
+reck2-library 2
 engine b1ff674932cb-windows-amd64-msvc
 options /MD /fp:precise CK_LIB …
 needs nothing
+edits player-hotfixes(language 1 skip-opening), explosion-random, tas-legacy
+passes Volume Control(nop), …, Gameplay_Sky(left-out)
 sha256 <库文件的 SHA-256>
 script <名字> <钥匙的每个字，十进制>
 ```
@@ -292,3 +294,25 @@ script <名字> <钥匙的每个字，十进制>
 **Key Event。** 能折的都折了。剩下管理器是不是空（指针在 `Frame::ref` 里，装载时就知道非空，可以给编译器一个假定，一行）和一次虚函数 `IsKeyDown`。同样属于闲置等待：键没变的帧不用调用。
 
 **Binary Switch。** 没有剩下的。
+
+## 9. 对脚本的修改：一张表
+
+宿主在载入以后、运行以前对脚本做的修改，只要结果由文件和配置决定，都登记在一张表里（`blocks::Changes`，[`changes.hpp`](../../include/reck2/blocks/changes.hpp)），每个 `CKContext` 一张，没有全局的。宿主和只载入文件的工具用同一段代码填表、同一段代码执行，所以得到同样的脚本、同样的钥匙。
+
+**一项**有名字、参数（结果还取决于什么，写成文字）、适用条件（配置要不要它）、做什么，和结果：还没到时候（`Due`）、做了（`Applied`）、不适用（`NotApplicable`）、拒绝（`Refused`，带原因）。
+
+**两层，先图，后精简码**，不管登记的先后；同一层内按登记的次序。
+
+| 层 | 做什么 | 什么时候 |
+|---|---|---|
+| `Edit` | 用 CK 的接口改图，改了以后谁看都是那样 | 第一个文件之后、它的脚本运行之前；或每个文件之后；或要关卡之前。三个时刻由宿主调用：`composition_loaded`、`file_loaded`、`before_level` |
+| `StandIn` | 一类积木块（可以限定在几个图里）由另一个函数顶替，按普通调用，不用核函数 | 脚本读成精简码时 |
+| `LeaveOut` | 一个根脚本不执行，也不为它编译、印或找代码。它在 CK 的表里仍然活动，别的脚本的次序不变 | 载入它的那个文件之后，它第一次运行以前 |
+
+后两种是编译遍：运行时的图保持文件里的样子，`GetFunction` 答的是块自己的函数。通用代码、图体、印出的代码都从同一份精简码的输入来，所以解释执行也经过它们。停在活动表里的脚本用调度状态里的一位记着（`Skipped`），和活动标志在一起。
+
+**现在有的。** 图上三项，在 [`script_edits.cpp`](../../hosts/own/script_edits.cpp)，每项调用引擎里本来就有的函数：`player-hotfixes`（播放器对 `Default Level` 的热修复），`explosion-random`（爆炸脚本的 Random 块和开头的 Set Position，每个文件之后；`--tas-orig-random` 时不要），`tas-legacy`（回放 TAS 前的旧式修改，关卡之前；要了才做）。编译遍由宿主的四样需要选出（[`host_needs.cpp`](../../hosts/own/host_needs.cpp)）：一次加进整组，`GraphRunner::use_passes` 整组收下；有一个做不成就一个也不收，播放器停下。一项图上的修改被拒绝时：热修复和随机数记进日志，照样往下走；`tas-legacy` 停下。
+
+**头里写什么。** `edits` 和 `passes` 各一行，按次序列出每一项，参数在括号里，一项也没有写 `none`。写的是已经做了的和还没到时候的；不适用和被拒绝的不写。所以宿主在第一个文件载入以后才拿出它的库（`Shelf` 在那时建），热修复没有做成的引擎不会收下照做成了印的库。还没到时候的那些做不成时，宿主自己决定停不停。
+
+**一个例外：**镜头跟着球走的那个块（TT Set Dynamic Position），顶不顶替要看目标是不是镜头，而目标是运行中才给的。它带一个条件（`StandIn::only`），读脚本时问，说不是的，每载入一个文件再问一次；答案变了，脚本重新读一遍。所以不要镜头时，Gameplay_Ingame 前后有两把钥匙。

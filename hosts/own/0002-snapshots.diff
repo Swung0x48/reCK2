@@ -5,7 +5,6 @@ table and the flags as this CK2 has them, with two more: every object's lifetime
 sequence. The counts of --script-profile runs are part of the host's half, so a restore puts them back.
 
 diff --git a/engine/host/studio_ck_state.cpp b/engine/host/studio_ck_state.cpp
-index 68298ea..cdf203c 100644
 --- a/engine/host/studio_ck_state.cpp
 +++ b/engine/host/studio_ck_state.cpp
 @@ -100,7 +100,7 @@ namespace bts_ss {
@@ -777,7 +776,6 @@ index 68298ea..cdf203c 100644
              reader x{a.parts[p]};
              const int n = x.get<int>();
 diff --git a/engine/host/studio_ck_state.h b/engine/host/studio_ck_state.h
-index b33a1d6..62b26e3 100644
 --- a/engine/host/studio_ck_state.h
 +++ b/engine/host/studio_ck_state.h
 @@ -14,6 +14,8 @@
@@ -893,10 +891,9 @@ index b33a1d6..62b26e3 100644
      // The render build, around every Render() (render/studio_render.cpp). A draw keeps the transparent objects it sees
      // in a list that outlives it and stamps each with the render context's draw count; the next draw keeps the listed
 diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
-index f0cc5d2..727f833 100644
 --- a/engine/host/studio_host.cpp
 +++ b/engine/host/studio_host.cpp
-@@ -356,6 +356,8 @@ public:
+@@ -357,6 +357,8 @@ public:
          next.PerBehavior = script_profile_.PerBehavior;
          return std::exchange(script_profile_, next);
      }
@@ -905,7 +902,7 @@ index f0cc5d2..727f833 100644
  #ifndef BTS_NO_SNAPSHOTS
      bts_ss::engine_states *states() { return ss_.get(); }
  #endif
-@@ -1423,6 +1425,11 @@ void Host::save_host(std::vector<uint8_t> &out) const {
+@@ -1427,6 +1429,11 @@ void Host::save_host(std::vector<uint8_t> &out) const {
      uint64_t level_hash = 1469598103934665603ull;
      fnv(level_hash, level_.data(), level_.size());
      w.put(static_cast<uint64_t>(level_.size())), w.put(level_hash);
@@ -917,7 +914,7 @@ index f0cc5d2..727f833 100644
  }
  
  bool Host::load_host(const std::vector<uint8_t> &in, std::string &error) {
-@@ -1447,6 +1454,15 @@ bool Host::load_host(const std::vector<uint8_t> &in, std::string &error) {
+@@ -1451,6 +1458,15 @@ bool Host::load_host(const std::vector<uint8_t> &in, std::string &error) {
      const uint64_t level_size = r.get<uint64_t>(), level_hash = r.get<uint64_t>();
      uint64_t now_hash = 1469598103934665603ull;
      fnv(now_hash, level_.data(), level_.size());
@@ -933,7 +930,7 @@ index f0cc5d2..727f833 100644
      if (r.bad || r.at != in.size()) error = "the host's part does not read back";
      else if (level_size != level_.size() || level_hash != now_hash) error = "the level blob differs from the state's";
      if (!error.empty()) return false;
-@@ -1797,9 +1813,9 @@ bool write_states_report(const std::filesystem::path &out, Host &host, const std
+@@ -1801,9 +1817,9 @@ bool write_states_report(const std::filesystem::path &out, Host &host, const std
      std::snprintf(line, sizeof(line),
                    "],\n \"total_bytes\": %zu,\n \"capture_ms_mean\": %.3f,\n \"capture_ms_max\": %.3f,\n"
                    " \"run_seconds\": %.3f,\n \"last_state\": {\"frame\": %lld, \"bytes\": %zu, \"host\": %zu,"
@@ -945,7 +942,7 @@ index f0cc5d2..727f833 100644
      json += line;
      for (int p = 0; p < bts_ss::CK_PART_COUNT; ++p)
          json += std::string(p ? ", " : "") + "\"" + bts_ss::ck_part_name(p) + "\": " + std::to_string(c.ck_parts[p]);
-@@ -2014,8 +2030,9 @@ bool picture_sink(int64_t frame, int width, int height, const std::vector<unsign
+@@ -2018,8 +2034,9 @@ bool picture_sink(int64_t frame, int width, int height, const std::vector<unsign
  // OUT/ss_gate.json holds one entry per restore.
  int snapshot_gate(const studio_host_args &a, const std::filesystem::path &out, Host &host,
                     const std::vector<bts_input_frame> &frames, const std::vector<bts_trace_record> &straight,
@@ -956,7 +953,7 @@ index f0cc5d2..727f833 100644
      const std::vector<uint8_t> straight_events = host.events();
      const std::vector<int64_t> states = ss.frames();
      std::vector<size_t> pick;
-@@ -2123,6 +2140,8 @@ int snapshot_gate(const studio_host_args &a, const std::filesystem::path &out, H
+@@ -2127,6 +2144,8 @@ int snapshot_gate(const studio_host_args &a, const std::filesystem::path &out, H
              else if (rr.tail_frames != straight_run.tail_frames) end_diff = "SR tail frames";
              else if (std::memcmp(&rr.sr_at_finish, &straight_run.sr_at_finish, sizeof(double))) end_diff = "SR at finish";
              else if (host.events() != straight_events) end_diff = "events";
@@ -965,7 +962,7 @@ index f0cc5d2..727f833 100644
              if (!rr.error.empty() && end_diff.empty()) end_diff = "error: " + rr.error;
              if (first_bad >= 0 || !end_diff.empty()) outcome = "differs";
          }
-@@ -2635,6 +2654,18 @@ bool is_checked(const studio_host_args &a) {
+@@ -2640,6 +2659,18 @@ bool is_checked(const studio_host_args &a) {
      std::_Exit(status);
  }
  
@@ -984,7 +981,7 @@ index f0cc5d2..727f833 100644
  int run_batch(const studio_host_args &a) {
      std::vector<bts_input_frame> frames;
      if (FILE *f = std::fopen(a.tas.c_str(), "rb")) {
-@@ -2729,12 +2760,13 @@ int run_batch(const studio_host_args &a) {
+@@ -2733,12 +2764,13 @@ int run_batch(const studio_host_args &a) {
          log("hulls: %d read, %d built, %d kept, %d files not usable; the folder: %s", h->m_Taken, h->m_Built, h->m_Kept, h->m_Refused,
              reinterpret_cast<const char *>(hulls_of(a).path.u8string().c_str()));
      else log("hulls: all built, %s", a.no_hull_store ? "--no-hull-store" : "there is no folder reck2-hulls beside this program");
@@ -1000,7 +997,7 @@ index f0cc5d2..727f833 100644
          json += ",\n \"clock_read_ns\": " + std::to_string(clock_read_ms() * 1e6) + "\n}\n";
          write_file(out / "script_profile.json", json.data(), json.size());
      }
-@@ -2848,6 +2880,7 @@ int run_batch(const studio_host_args &a) {
+@@ -2852,6 +2884,7 @@ int run_batch(const studio_host_args &a) {
          }
          played = again.read();
          ok &= write_file(out / "ss_edit.json", edit_json.data(), edit_json.size());
@@ -1008,7 +1005,7 @@ index f0cc5d2..727f833 100644
      }
  #endif
      // A failed continuation writes no edited outputs: nothing may pass for the edited run's.
-@@ -2880,7 +2913,11 @@ int run_batch(const studio_host_args &a) {
+@@ -2884,7 +2917,11 @@ int run_batch(const studio_host_args &a) {
                  ok &= write_file(out / ("ss_dump_" + std::to_string(a.ss_dump) + "_names.txt"), names.data(), names.size());
              }
          }
@@ -1021,7 +1018,7 @@ index f0cc5d2..727f833 100644
          if (!a.ss_export.empty()) {
              std::string e;
              if (!host.states()->export_states(a.ss_export, e)) log("--ss-export: %s", e.c_str()), ok = false;
-@@ -3028,7 +3065,8 @@ int run_ipc(const studio_host_args &a) {
+@@ -3032,7 +3069,8 @@ int run_ipc(const studio_host_args &a) {
      shared_block shm;
      const bool shm_ok = shm.open(a.shm, error);
      ipc_snapshots ss;
@@ -1031,7 +1028,7 @@ index f0cc5d2..727f833 100644
      bts_msg_hello hello{};
      hello.proto_version = BTS_PROTO_VERSION;
      hello.engine_flags = (use_2002(a) ? BTS_ENGINE_PHYS2002 : BTS_ENGINE_X87_SOFT) | (ss.capable ? BTS_ENGINE_SNAPSHOTS : 0u);
-@@ -3441,6 +3479,8 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3445,6 +3483,8 @@ int studio_host_main(const studio_host_args &args) {
      else if (!bad_test.empty()) log("--ss-test: %s", bad_test.c_str());
      else if (!bad_render.empty()) log("--ss-keep-render: %s is not groups, vertices or textures", bad_render.c_str());
      else if (ss_asked && !kHasSnapshots) log("--snapshots: this build keeps no snapshots");
@@ -1041,7 +1038,6 @@ index f0cc5d2..727f833 100644
      else if (ss_asked && host.batch && !(host.snapshot_ms > 0)) log("the snapshot options need --snapshots MS (MS > 0)");
      else if (host.ss_pictures && !host.ss_gate) log("--ss-pictures is an option of --ss-gate");
 diff --git a/engine/host/studio_host.h b/engine/host/studio_host.h
-index 84da31e..65803e8 100644
 --- a/engine/host/studio_host.h
 +++ b/engine/host/studio_host.h
 @@ -38,7 +38,8 @@
@@ -1066,7 +1062,6 @@ index 84da31e..65803e8 100644
  // parse() in sim_tool.cpp (engine/patches/common/0001-studio-host-entry.diff), so the defaults are --tas's.
  
 diff --git a/engine/host/studio_snapshot.cpp b/engine/host/studio_snapshot.cpp
-index 83874f0..6e10f15 100644
 --- a/engine/host/studio_snapshot.cpp
 +++ b/engine/host/studio_snapshot.cpp
 @@ -237,7 +237,8 @@ template <class T> bool same_pod(const T &a, const T &b) { return std::memcmp(&a
@@ -1298,7 +1293,6 @@ index 83874f0..6e10f15 100644
              if (at != std::string::npos) {
                  CKObject *o = ctx_->GetObject(static_cast<CK_ID>(std::strtoul(what.c_str() + at + 5, nullptr, 10)));
 diff --git a/engine/host/studio_snapshot.h b/engine/host/studio_snapshot.h
-index 10171ff..e910db7 100644
 --- a/engine/host/studio_snapshot.h
 +++ b/engine/host/studio_snapshot.h
 @@ -44,6 +44,8 @@ struct config {

@@ -6,10 +6,9 @@
 #include <functional>
 #include <optional>
 #include <string>
-#include <utility>
-#include <vector>
 
 #include "CKAll.h"
+#include "reck2/blocks/changes.hpp"
 
 namespace host_needs {
 
@@ -31,18 +30,13 @@ std::string text(unsigned needs);
 // With the needs that these bring along, each said with its reason.
 unsigned complete(unsigned needs, const Say &say);
 
-// Leaves out of this context what these needs (a complete set) do not keep. Once per context, before its first file: blocks
-// loaded later follow as they come, copies keep what they have. There is no way back. Without RANDOM, `say` also gets a
-// line for every script loaded that draws numbers and is not known to do without the shared sequence.
-void install(CKContext *context, unsigned needs, Say say);
-
-// Every function that install() can give a block, with a name that is the same in every build: for a snapshot, which cannot
-// keep an address. The same function may stand under several names.
-std::vector<std::pair<std::string, CKBEHAVIORFCT>> stand_ins();
+// Leaves out of this context what these needs (a complete set) do not keep, all of it. Once per context, before its first
+// file, and there is no way back. What scripts and blocks do is left out by passes (reck2/blocks/changes.hpp), which are
+// added to `changes` for whoever runs that table; no object is changed. The engine's own work is switched off in the context.
+// Without RANDOM, `say` also gets a line for every script loaded that draws numbers and is not known to do without the
+// shared sequence.
+void declare(CKContext *context, unsigned needs, reck2::blocks::Changes &changes, Say say);
 // The context got its objects from a snapshot and not from a file: later files bring the only new ones.
 void loaded(CKContext *context);
-
-// How many blocks of the table still run their own function (a check; 0 when everything was replaced).
-int missed(CKContext *context);
 
 }  // namespace host_needs

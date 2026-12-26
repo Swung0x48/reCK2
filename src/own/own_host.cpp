@@ -34,6 +34,8 @@ lean::Source::Function OwnGraph::function(const Behavior& b) const {
     const program::Behavior* const p = m_.behavior(b.id);
     if (!p || p->kind != program::BehaviorKind::Function || (p->flags & program::behavior_flags::UseFunction) == 0)
         return {};
+    if (const std::uint32_t number = names_ ? names_->stand_in(b.id) : 0; number != 0)
+        return {{}, 0, {}, number};
     if (const std::uint32_t number = p->function.host; number != 0) {
         const char* const name = names_ ? names_->function_name(number) : nullptr;
         const lean::BlockRow* const row = lean::signature_of(m_, b.id, name);

@@ -37,8 +37,13 @@ std::string ck_path(const fs::path& path) {
 
 }  // namespace
 
-lean::Head head_of(std::string needs, bool counted) {
-    return {engine_name(), std::string(module_options()) + (counted ? Counted : ""), std::move(needs)};
+lean::Head head_of(std::string needs, bool counted, const Changes* changes) {
+    lean::Head head{engine_name(), std::string(module_options()) + (counted ? Counted : ""), std::move(needs)};
+    if (changes) {
+        head.edits = changes->edits();
+        head.passes = changes->passes();
+    }
+    return head;
 }
 
 std::string print_script(const fs::path& folder, const lean::Head& head, const std::string& name, const GraphRunner::Instance& script,
@@ -55,7 +60,7 @@ std::string print_script(const fs::path& folder, const lean::Head& head, const s
     if (there.str().empty() && !(std::ofstream(folder / HeadFile, std::ios::binary) << wanted).flush())
         return "its folder cannot be written";
     if (!there.str().empty() && there.str() != wanted)
-        return "its folder holds scripts printed for another engine, other options or other needs";
+        return "its folder holds scripts printed for another engine, other options, other needs or other changes of the scripts";
     const std::string file = printed + '-' + lean::key_digits(key_of(*script.compiled, sites.placement)) + ".cpp";
     return (std::ofstream(folder / file, std::ios::binary) << text).flush() ? "" : "its file cannot be written";
 }
@@ -73,7 +78,7 @@ const lean::native::Library* load_library(const std::string& file, std::string& 
 }
 
 Shelf::Shelf(GraphRunner& runner, std::string needs, Fallback fallback)
-    : runner_(runner), head_(head_of(std::move(needs), runner.counted())), fallback_(fallback) {
+    : runner_(runner), head_(head_of(std::move(needs), runner.counted(), runner.changes())), fallback_(fallback) {
     runner.use_printed([this](const GraphRunner::Instance& script, const Sites& sites, const std::string& name) { return find(script, sites, name); },
                        [this] { std::erase_if(missing_, [](const Missing& m) { return m.waits; }); });
 }

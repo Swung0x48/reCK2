@@ -19,11 +19,13 @@
 
 namespace reck2::lean {
 
-// What all code of a library is made for, one line each. An engine takes a library only if all three are its own.
+// What all code of a library is made for, one line each. An engine takes a library only if all are its own.
 struct Head {
     std::string engine;   // what its block sources, headers and table are (blocks::engine_name)
     std::string options;  // what they are compiled with, as far as it decides results (blocks::head_of)
     std::string needs;    // what the host needs of the game: its scripts do not run alike for another set
+    std::string edits = "none";   // what was changed of its scripts: Changes::edits,
+    std::string passes = "none";  // and Changes::passes (blocks/changes.hpp)
 
     bool operator==(const Head&) const = default;
 };

@@ -22,6 +22,10 @@ function(reck2_join_engine)
             ${RECK2_ROOT}/src/blocks/sources.txt IN_TABLE)
         # The table without what it is compiled with: those are the building blocks' folders and definitions.
         target_link_libraries(BallanceMMOSimTool PRIVATE reck2_block_kernels $<LINK_ONLY:reck2_engine_table>)
+        # What the engine changes of the game's scripts (hosts/own/script_edits.h), for the player and for tools.
+        target_link_libraries(BallanceMMOSim PUBLIC reck2_block_link)
+        target_sources(BallanceMMOSim PRIVATE ${RECK2_ROOT}/hosts/own/script_edits.cpp)
+        target_include_directories(BallanceMMOSim PUBLIC ${RECK2_ROOT}/hosts/own)
         # The player starts from a snapshot of the whole engine (hosts/snapshot).
         target_sources(BallanceMMOSim PRIVATE ${RECK2_ROOT}/hosts/snapshot/full_snapshot.cpp
             ${RECK2_ROOT}/hosts/snapshot/particle_systems.cpp
@@ -33,13 +37,14 @@ function(reck2_join_engine)
         # Which engine such a snapshot is for: one of the same inputs and patches, on any machine.
         file(GLOB parts CONFIGURE_DEPENDS ${RECK2_ROOT}/sdk/patches/*.diff ${RECK2_ROOT}/hosts/ck2/*.diff)
         set(all "")
-        foreach(part ${RECK2_ROOT}/sdk/inputs.txt ${RECK2_ROOT}/sdk/patches/order.txt ${parts})
+        foreach(part ${RECK2_ROOT}/sdk/inputs.txt ${RECK2_ROOT}/sdk/patches/order.txt ${RECK2_ROOT}/hosts/own/script_edits.cpp ${parts})
             file(READ ${part} text)
             string(REPLACE "\r" "" text "${text}")
             string(SHA256 text "${text}")
             string(APPEND all ${text})
         endforeach()
-        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${parts} ${RECK2_ROOT}/sdk/patches/order.txt)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${parts} ${RECK2_ROOT}/sdk/patches/order.txt
+            ${RECK2_ROOT}/hosts/own/script_edits.cpp)
         string(SHA256 all "${all}")
         string(SUBSTRING ${all} 0 16 all)
         set_source_files_properties(${RECK2_ROOT}/hosts/snapshot/start_file.cpp TARGET_DIRECTORY BallanceMMOSim

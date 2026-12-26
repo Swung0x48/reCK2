@@ -80,7 +80,7 @@ void GraphRunner::prepare() {
     if (!m.any_edited() && driver_.prepared())
         return;
     for (const program::BehaviorId root : m.take_edited())
-        if (const program::Behavior* const b = m.behavior(root); b && b->flags & bf::Script)
+        if (const program::Behavior* const b = m.behavior(root); b && b->flags & bf::Script && !leave_out(root))
             driver_.added(root);
     if (!printed_)
         return driver_.prepare();
@@ -99,6 +99,98 @@ void GraphRunner::use_printed(FindPrinted find, std::function<void()> again) {
 void GraphRunner::wait(program::BehaviorId script) {
     if (std::ranges::find(waiting_, script) == waiting_.end())
         waiting_.push_back(script);
+}
+
+// ---- the passes
+
+namespace {
+
+const char* name_of(CKObject* object) { return object->GetName() ? object->GetName() : ""; }
+
+bool inside(CKBehavior* block, const StandIn& by) {
+    for (CKBehavior* graph = block->GetParent(); graph; graph = graph->GetParent())
+        for (const char* const wanted : by.graphs)
+            if (wanted && !std::strcmp(name_of(graph), wanted))
+                return true;
+    return false;
+}
+
+}  // namespace
+
+std::string GraphRunner::use_passes(Changes& changes) {
+    std::string refused;
+    std::vector<Pass> passes;
+    std::vector<LeaveOut> left_out;
+    for (Change& change : changes.rows_) {
+        if (change.outcome.is != Outcome::Is::Due)
+            continue;
+        if (const LeaveOut* const out = std::get_if<LeaveOut>(&change.what)) {
+            left_out.push_back(*out);
+        } else if (const StandIn* const by = std::get_if<StandIn>(&change.what)) {
+            if (!by->function || !CKGetPrototypeFromGuid(by->kind)) {
+                change.outcome = {Outcome::Is::Refused, "no block of its kind is registered, or none that stands in"};
+                refused += change.name + ": " + change.outcome.why + '\n';
+                continue;
+            }
+            passes.push_back({*by, engine_.number(reinterpret_cast<own::Engine::Function>(by->function))});
+        } else {
+            continue;
+        }
+        change.outcome.is = Outcome::Is::Applied;
+    }
+    if (!refused.empty())
+        return refused;
+    passes_ = std::move(passes);
+    left_out_ = std::move(left_out);
+    changes_ = &changes;
+    changes.file_loaded_ = [this] { file_loaded(); };
+    return {};
+}
+
+const GraphRunner::Pass* GraphRunner::pass_of(CKBehavior* block) const {
+    if (passes_.empty())
+        return nullptr;
+    const CKGUID kind = block->GetPrototypeGuid();
+    for (const Pass& pass : passes_)
+        if (kind == pass.by.kind && (!pass.by.graphs[0] || inside(block, pass.by)))
+            return &pass;
+    return nullptr;
+}
+
+std::uint32_t GraphRunner::stand_in(program::BehaviorId block) const {
+    CKBehavior* const b = object(block);
+    const Pass* const pass = b ? pass_of(b) : nullptr;
+    if (!pass)
+        return 0;
+    if (!pass->by.only || pass->by.only(b))
+        return pass->function;
+    if (std::ranges::find(said_no_, block) == said_no_.end())
+        said_no_.push_back(block);
+    return 0;
+}
+
+void GraphRunner::file_loaded() {
+    program::Module& m = engine_.scripts.module;
+    for (const program::BehaviorId root : m.edited())
+        leave_out(root);
+    for (const program::BehaviorId block : std::exchange(said_no_, {})) {
+        CKBehavior* const b = object(block);
+        if (!b)
+            continue;
+        if (pass_of(b)->by.only(b))
+            m.touch(block);
+        else
+            said_no_.push_back(block);
+    }
+}
+
+bool GraphRunner::leave_out(program::BehaviorId script) {
+    CKBehavior* const s = left_out_.empty() ? nullptr : object(script);
+    if (!s || s->GetType() != CKBEHAVIORTYPE_SCRIPT ||
+        std::ranges::none_of(left_out_, [&](const LeaveOut& out) { return out.is(name_of(s)); }))
+        return false;
+    s->ModifyFlags(bf::Skipped, 0);
+    return true;
 }
 
 lean::Ran* GraphRunner::ran_of(CKBehavior* script) {
@@ -272,6 +364,8 @@ own::BlockCalls::Target GraphRunner::target(own::Node& block) {
     CKBehavior* const b = object(block.id);
     if (!b)
         return {&block};
+    if (const Pass* const pass = pass_of(b); pass && (!pass->by.only || pass->by.only(b)))
+        return {&block, b, reinterpret_cast<const void*>(pass->by.function)};
     return {&block, b, reinterpret_cast<const void*>(b->GetFunction()), kernels_ ? &kernels_->link(b) : nullptr};
 }
 
@@ -286,7 +380,8 @@ int GraphRunner::execute(const Target& block) {
         kernels_->ready(*static_cast<Kernels::Linked*>(block.kernel));
     // Not while its kernel runs already: that call collects the outputs as bits, and whoever executes the block
     // from inside it looks for them in the ports.
-    if (const CKBlockLink* const link = Access::link(*b); link && link->kernel && !link->opened)
+    // Nor for a pass's function: the block may have a table from before that was in its place.
+    if (const CKBlockLink* const link = block.kernel ? Access::link(*b) : nullptr; link && link->kernel && !link->opened)
         function = link->kernel;
     manager_.m_CurrentBehavior = b;
     ck_.m_BehaviorContext.Behavior = b;

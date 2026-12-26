@@ -27,3 +27,4 @@ sdk/patches/0124-scripts-wait.diff own
 sdk/patches/0125-messages-wake.diff own
 sdk/patches/0126-no-leftover-memory.diff
 sdk/patches/0127-start-from-a-snapshot.diff own
+sdk/patches/0128-table-of-changes.diff own
