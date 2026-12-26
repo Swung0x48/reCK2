@@ -151,8 +151,6 @@ public:
     // Another number whenever an entry came or went, or a record, a port's word, a countdown or a value of a fixed size
     // lies elsewhere.
     std::uint64_t places() const { return places_; }
-    // Another number whenever an entry came or went.
-    std::uint64_t turnover() const { return turnover_; }
 
     // What the type of a value says of it, and so where its bytes lie (value.hpp). For whoever knows the types, before
     // the value has any.
@@ -221,7 +219,7 @@ private:
     NodeRecord gone_;
     std::uint32_t gone_port_ = 0;
     Countdown gone_countdown_;
-    std::uint64_t places_ = 0, turnover_ = 0;
+    std::uint64_t places_ = 0;
     std::vector<program::Ref> moved_;  // not told yet
     std::vector<Follower*> followers_;
 };

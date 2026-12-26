@@ -685,19 +685,6 @@ interp::KernelFn Context::kernel(std::function<int(const CKBehaviorContext&)> fu
     };
 }
 
-std::vector<CK_ID>& Context::objects_of(CK_CLASSID cid) {
-    std::vector<CK_ID>& list = class_lists_[cid];
-    list.clear();
-    for (const auto& [id, row] : vm_.objects)
-        if (row.handle && static_cast<CKObject*>(row.handle.get())->GetClassID() == cid)
-            list.push_back(id);
-    for (const auto& [id, slot] : world_)
-        if (slot.object->GetClassID() == cid)
-            list.push_back(id);
-    std::ranges::sort(list);
-    return list;
-}
-
 Context& context_of(CKContext& context) {
     return static_cast<Context&>(context);
 }
@@ -722,14 +709,6 @@ CK_CLASSID world_class_id(CKContext& context, CK_ID id) {
 // gives NULL only for an object that does not exist; here Context::object.
 CKObject* CKContext::GetObject(CK_ID ObjID) {
     return reck2::ck::context_of(*this).object(ObjID);
-}
-
-int CKContext::GetObjectsCountByClassID(CK_CLASSID cid) {
-    return static_cast<int>(reck2::ck::context_of(*this).objects_of(cid).size());
-}
-
-CK_ID* CKContext::GetObjectsListByClassID(CK_CLASSID cid) {
-    return reck2::ck::context_of(*this).objects_of(cid).data();
 }
 
 // The stand-in tells no lifetimes apart.

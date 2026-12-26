@@ -48,7 +48,7 @@ diff --git a/BallanceMMOServer/sim/headless_engine.cpp b/BallanceMMOServer/sim/h
      std::unique_ptr<headless_engine> headless_engine::create(const engine_options& options,
                                                               std::string& error) {
          error.clear();
-@@ -325,22 +328,8 @@ namespace bmmo::sim {
+@@ -315,22 +318,8 @@ namespace bmmo::sim {
              error = "composition has no CKLevel: " + resolved_file;
              return false;
          }
@@ -73,7 +73,7 @@ diff --git a/BallanceMMOServer/sim/headless_engine.cpp b/BallanceMMOServer/sim/h
          // Ballance TAS Studio (docs/engine.md 9): the render manager's "Default Mat" (the composition load's ClearAll
          // deleted the start-up one) is made now, not at the first draw that needs it, so that a build that draws and
          // one that does not give every later object the same CK id. Off (docs/engine.md 10): the lazy path.
-@@ -358,24 +347,9 @@ namespace bmmo::sim {
+@@ -348,24 +337,9 @@ namespace bmmo::sim {
              error = "CKContext::Play failed: " + std::to_string(played);
              return false;
          }
@@ -110,7 +110,7 @@ diff --git a/BallanceMMOServer/sim/headless_engine.hpp b/BallanceMMOServer/sim/h
  namespace bmmo::sim {
      struct engine_options {
          std::filesystem::path game_root;      // directory containing base.cmo
-@@ -84,9 +86,10 @@ namespace bmmo::sim {
+@@ -80,9 +82,10 @@ namespace bmmo::sim {
          // The behaviour frame's length in ms (0, the default: the session's fixed tick).  A TAS replay sets each
          // frame's own, as TASSupport sets the time manager's delta.
          void set_frame_ms(float ms) { frame_ms_ = ms; }
@@ -124,16 +124,16 @@ diff --git a/BallanceMMOServer/sim/headless_engine.hpp b/BallanceMMOServer/sim/h
          // load_level resets the x87 model to 24 bits (BMMO hosts do at every level load, TASX).  FALSE keeps the
          // process's state, as the 2002 game does (24 bits only until the process's first hull, then 64): a TAS replay
          // needs it, or every VxMath / CK2_3D operation before the level's first hull runs at the wrong precision.
-@@ -102,7 +105,7 @@ namespace bmmo::sim {
+@@ -97,7 +100,7 @@ namespace bmmo::sim {
          void log(const std::string& text) const;
  
      private:
 -        headless_engine() = default;
 +        headless_engine();
          bool finish_load(const std::string& resolved_file, std::string& error);
-         void set_game_info();
          void drain_player_commands();
-@@ -118,7 +121,7 @@ namespace bmmo::sim {
+         void advance_level_request();
+@@ -112,7 +115,7 @@ namespace bmmo::sim {
          void* game_info_ = nullptr;
          uint64_t ticks_ = 0;
          float frame_ms_ = 0.0f;

@@ -4,8 +4,6 @@
 #include <cstddef>
 #include <map>
 #include <string>
-#include <string_view>
-#include <unordered_set>
 #include <utility>
 
 namespace reck2::codec {
@@ -211,7 +209,8 @@ void write_entry(Writer& w, Strings& s, const Module& m, std::uint32_t number,
 // record bad; so does a value that does not fit its field.
 class Fields {
 public:
-    explicit Fields(std::span<const std::uint32_t> words, std::uint32_t numbers) : words_(words), numbers_(numbers) {}
+    explicit Fields(std::span<const std::uint32_t> words, std::uint32_t numbers, std::uint32_t strings)
+        : words_(words), numbers_(numbers), strings_(strings) {}
 
     std::uint32_t u32() {
         if (pos_ >= words_.size()) {
@@ -268,6 +267,12 @@ public:
             bad_ = true;
         return static_cast<E>(v);
     }
+    std::uint32_t string_index() {
+        const std::uint32_t i = u32();
+        if (i != NullString && i >= strings_)
+            bad_ = true;
+        return i;
+    }
 
     // Every field read, none left over.
     bool ok() const { return !bad_ && pos_ == words_.size(); }
@@ -276,6 +281,7 @@ private:
     std::span<const std::uint32_t> words_;
     std::size_t pos_ = 0;
     std::uint32_t numbers_;
+    std::uint32_t strings_;
     bool bad_ = false;
 };
 
@@ -285,7 +291,6 @@ struct Decoder {
     std::uint32_t numbers = 0;
     std::vector<std::string> strings;
     std::uint32_t string_count = 0;
-    std::uint32_t strings_used = 0;
 
     // The next record: its kind and its words after the header word.
     bool next(Record& kind, std::span<const std::uint32_t>& body) {
@@ -301,22 +306,16 @@ struct Decoder {
         return true;
     }
 
-    Fields fields(std::span<const std::uint32_t> body) const { return Fields(body, numbers); }
+    Fields fields(std::span<const std::uint32_t> body) const { return Fields(body, numbers, string_count); }
 
-    // False for a name that is none, or that has its first use before one that stands before it.
     template <typename T>
-    bool object_head(Fields& f, std::uint32_t& generation, T& e) {
+    void object_head(Fields& f, std::uint32_t& generation, T& e) const {
         generation = f.u32();
-        const std::uint32_t s = f.u32();
+        const std::uint32_t s = f.string_index();
         e.object_id = f.u32();
         e.object_flags = f.u32();
-        if (s == NullString)
-            return true;
-        if (s > strings_used || s >= strings.size())
-            return false;
-        strings_used += s == strings_used;
-        e.name = strings[s];
-        return true;
+        // A bad index has marked the record bad; leave the name NULL then.
+        e.name = s < strings.size() ? Name(strings[s]) : Name();
     }
 };
 
@@ -349,8 +348,7 @@ bool read_entry(Decoder& d, Module& m, Record kind, std::span<const std::uint32_
     switch (kind) {
     case Record::Behavior: {
         Behavior b;
-        if (!d.object_head(f, gen, b))
-            return false;
+        d.object_head(f, gen, b);
         b.kind = f.enumerated<BehaviorKind>(2);
         b.flags = f.u32();
         b.priority = f.i32();
@@ -378,8 +376,7 @@ bool read_entry(Decoder& d, Module& m, Record kind, std::span<const std::uint32_
     }
     case Record::Io: {
         Io io;
-        if (!d.object_head(f, gen, io))
-            return false;
+        d.object_head(f, gen, io);
         io.owner = f.ref<BehaviorId>();
         io.links = f.list<LinkId>();
         if (!f.ok())
@@ -389,8 +386,7 @@ bool read_entry(Decoder& d, Module& m, Record kind, std::span<const std::uint32_
     }
     case Record::Link: {
         Link l;
-        if (!d.object_head(f, gen, l))
-            return false;
+        d.object_head(f, gen, l);
         l.start = f.ref<IoId>();
         l.end = f.ref<IoId>();
         l.initial_delay = f.i16();
@@ -401,8 +397,7 @@ bool read_entry(Decoder& d, Module& m, Record kind, std::span<const std::uint32_
     }
     case Record::ParamIn: {
         ParamIn p;
-        if (!d.object_head(f, gen, p))
-            return false;
+        d.object_head(f, gen, p);
         p.type = f.guid();
         p.owner = f.ref<Ref>();
         p.source = f.ref<Ref>();
@@ -413,8 +408,7 @@ bool read_entry(Decoder& d, Module& m, Record kind, std::span<const std::uint32_
     }
     case Record::Param: {
         Param p;
-        if (!d.object_head(f, gen, p))
-            return false;
+        d.object_head(f, gen, p);
         p.cls = f.enumerated<ParamClass>(2);
         p.type = f.guid();
         p.owner = f.ref<Ref>();
@@ -426,8 +420,7 @@ bool read_entry(Decoder& d, Module& m, Record kind, std::span<const std::uint32_
     }
     case Record::Operation: {
         Operation op;
-        if (!d.object_head(f, gen, op))
-            return false;
+        d.object_head(f, gen, op);
         op.operation = f.guid();
         op.in1 = f.ref<ParamInId>();
         op.in2 = f.ref<ParamInId>();
@@ -554,10 +547,6 @@ std::optional<std::vector<std::uint32_t>> encode(const Module& m) {
     return out;
 }
 
-// One module, one encoding: words that are not exactly what the module encodes to are refused, so the hash of a decoded
-// file is the hash of its module. What a record holds stands in the module as it is; the rest is checked on the way: every
-// string once, all of them used, in the order of their first use, their padding zero (read_string); the sections in the
-// order of their keys; the free list a list of all freed numbers; only added classes.
 std::optional<Module> decode(std::span<const std::uint32_t> words) {
     Decoder d;
     d.words = words;
@@ -570,7 +559,7 @@ std::optional<Module> decode(std::span<const std::uint32_t> words) {
     std::uint32_t script_list_count = 0;
     std::uint32_t class_count = 0;
     {
-        Fields f(body, 0);
+        Fields f(body, 0, 0);
         const std::uint32_t magic = f.u32();
         const std::uint32_t version = f.u32();
         d.numbers = f.u32();
@@ -595,8 +584,6 @@ std::optional<Module> decode(std::span<const std::uint32_t> words) {
             return std::nullopt;
         d.strings.emplace_back(std::move(*s));
     }
-    if (std::unordered_set<std::string_view>(d.strings.begin(), d.strings.end()).size() != d.strings.size())
-        return std::nullopt;
 
     Module m;
     std::vector<std::pair<std::uint32_t, std::uint32_t>> freed;  // (position in the free list, number)
@@ -604,8 +591,6 @@ std::optional<Module> decode(std::span<const std::uint32_t> words) {
         if (!d.next(kind, body) || !read_entry(d, m, kind, body, freed))
             return std::nullopt;
     }
-    if (d.strings_used != d.string_count)
-        return std::nullopt;
     std::vector<std::uint32_t> order(freed.size(), NoIndex);
     for (const auto& [position, number] : freed) {
         if (position >= order.size() || order[position] != NoIndex)
@@ -616,8 +601,6 @@ std::optional<Module> decode(std::span<const std::uint32_t> words) {
         return std::nullopt;
 
     // Objects, script lists, classes: each section in increasing key order.
-    const auto next_key = [](std::int64_t& last, std::uint32_t key) { return key > std::exchange(last, std::int64_t{key}); };
-    std::int64_t last_object = 0, last_list = -1, last_class = 0;  // there is no object 0, and no class
     for (std::uint32_t i = 0; i < object_count; ++i) {
         if (!d.next(kind, body) || kind != Record::Object)
             return std::nullopt;
@@ -626,7 +609,7 @@ std::optional<Module> decode(std::span<const std::uint32_t> words) {
         WorldObject object;
         object.class_id = f.u32();
         object.this_type = f.guid();
-        if (!f.ok() || !next_key(last_object, id))
+        if (!f.ok())
             return std::nullopt;
         m.declare_object(id, object);
     }
@@ -636,7 +619,7 @@ std::optional<Module> decode(std::span<const std::uint32_t> words) {
         Fields f = d.fields(body);
         const std::uint32_t object = f.u32();
         std::vector<BehaviorId> scripts = f.list<BehaviorId>();
-        if (!f.ok() || !next_key(last_list, object))
+        if (!f.ok())
             return std::nullopt;
         m.scripts_mut(object) = std::move(scripts);
     }
@@ -648,7 +631,7 @@ std::optional<Module> decode(std::span<const std::uint32_t> words) {
         const std::uint32_t cid = f.u32();
         const std::uint32_t parent = f.u32();
         // The bound keeps a hostile id from sizing the class table.
-        if (!f.ok() || cid > MaxClassId || parent > MaxClassId || !next_key(last_class, cid))
+        if (!f.ok() || cid > MaxClassId || parent > MaxClassId)
             return std::nullopt;
         classes.emplace_back(cid, parent);
     }
@@ -667,6 +650,13 @@ std::optional<Module> decode(std::span<const std::uint32_t> words) {
             return std::nullopt;
         classes = std::move(waiting);
     }
+    // One module, one encoding: words that are not exactly what this module
+    // encodes to (strings repeated, unused or out of order, sections out of
+    // key order, nonzero padding) are refused, so the hash of a decoded file
+    // is the hash of its module.
+    const std::optional<std::vector<std::uint32_t>> again = encode(m);
+    if (!again || !std::equal(again->begin(), again->end(), words.begin(), words.end()))
+        return std::nullopt;
     return m;
 }
 

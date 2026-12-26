@@ -89,8 +89,6 @@ public:
     std::string composition_loaded(CKContext& context, const std::string& file);
     std::string file_loaded(CKContext& context);  // nothing before the composition was
     std::string before_level(CKContext& context);
-    // The context got the scripts of the composition with their edits from a snapshot.
-    void restored(CKContext& context);
 
     const std::vector<Change>& rows() const { return rows_; }
     // The rows of a level that are applied or due, name(parameters) if it has some, in their order: a library's head has them.
