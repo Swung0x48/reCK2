@@ -1,3 +1,5 @@
+#include <array>
+#include <span>
 #include <utility>
 
 #include "reck2/lean/stencils.hpp"
@@ -45,7 +47,7 @@ private:
         labels_[label] = static_cast<std::uint32_t>(items_.size());
         bound_ = true;
     }
-    Item& add(std::uint32_t stencil, std::vector<std::int32_t> values = {}) {
+    Item& add(std::uint32_t stencil, std::span<const std::int32_t> values = {}) {
         items_.push_back({{stencil, Nowhere, Nowhere, p_, static_cast<std::uint32_t>(out_.values.size())}});
         out_.values.insert(out_.values.end(), values.begin(), values.end());
         bound_ = false;
@@ -89,10 +91,9 @@ private:
     }
     void end() {}
     void step(Step step, std::initializer_list<Arg> args) {
-        std::vector<std::int32_t> values;
+        add(stencil_of(step), {}).last = is_last(step);
         for (const Arg arg : args)
-            values.push_back(value(arg));
-        add(stencil_of(step), std::move(values)).last = is_last(step);
+            out_.values.push_back(value(arg));
     }
     template <typename F>
     void when(Step condition, std::initializer_list<Arg> args, const F& inside) {
@@ -124,7 +125,7 @@ private:
     void call(std::uint32_t n, const ChildCall& call) {
         const Body::Child& child = body_->children[n];
         const auto number = static_cast<std::int32_t>(child.behavior);
-        const std::vector<std::int32_t> own = {number, static_cast<std::int32_t>(n), static_cast<std::int32_t>(n)};
+        const std::array<std::int32_t, 3> own = {number, static_cast<std::int32_t>(n), static_cast<std::int32_t>(n)};
         switch (call.by) {
         case ChildCall::By::Graph:
             visited(Fixed::VisitedGraph, number);
@@ -146,18 +147,18 @@ private:
             const std::uint32_t site = label();
             if (counted_ && call.at_rest)  // with an input on it is an ordinary call, which others count
                 for (const std::uint32_t port : shape.ports) {
-                    add(stencil_of(Step::Test), {static_cast<std::int32_t>(port)}).operation.next = site;
+                    add(stencil_of(Step::Test), std::array{static_cast<std::int32_t>(port)}).operation.next = site;
                 }
             visited(Fixed::VisitedSite, number);
             bind(site);
-            add(*forms_.find(form), std::move(values));
+            add(*forms_.find(form), values);
             break;
         }
         }
     }
     void visited(Fixed stencil, std::int32_t behavior) {
         if (counted_)
-            add(stencil_of(stencil), {behavior});
+            add(stencil_of(stencil), std::array{behavior});
     }
     void go_child(std::uint32_t n) { go(children_[n]); }
     void go_next() { go(next_); }
@@ -165,7 +166,7 @@ private:
     void waits(const std::vector<std::uint32_t>& delays) {
         step(Step::NoWaits, {});
         for (const std::uint32_t n : delays)
-            add(stencil_of(Fixed::Waiting), {value({What::Countdown, n})});
+            add(stencil_of(Fixed::Waiting), std::array{value({What::Countdown, n})});
     }
 
     // Labels become numbers of operations; the jumps go.
