@@ -1759,7 +1759,7 @@ constexpr StencilImport Imports[] = {
 
 const StencilSet* stencil_set() {
     static constexpr StencilSet set = {
-        "e1b0a9bf56c9-linux-x86_64-itanium", "a2457dbbf3129c66", "36b8962855db6d14",
+        "42fb587f4300-linux-x86_64-itanium", "a2457dbbf3129c66", "36b8962855db6d14",
         "clang version 23.1.5",
         Forms, Rows, Code, Holes, Support, 8192, 0, SupportHoles, Imports};
     return &set;
