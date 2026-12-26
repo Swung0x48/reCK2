@@ -181,8 +181,8 @@ A file is refused in one of two places, and only the first is followed by an ord
 The complete check of the script section before it writes is kept all the same: every value and every reference is looked at in a pass of
 its own, then written in another. It is not what makes a refusal harmless, but it says which value is wrong,
 where a writer without it would end in a crash. The two passes and the one that writes the values without addresses share
-one walk over the structure. The section keeps it, and makes it anew when the structure was edited in between, which
-a load callback of a block may do.
+one walk over the structure. The section keeps it, and makes it anew only when the structure was edited in between or an
+object of the scripts came or went.
 
 The structure's words are the only ones its module encodes to; `codec::decode` checks that while it reads (names
 in the order of their first use and none twice or unused, keys rising), and does not encode the module again to compare. The checksum alone would
