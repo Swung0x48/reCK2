@@ -23,7 +23,7 @@ std::string block(kept::Pack& pack, std::uint64_t key) {
     const kept::Pack::Entry* const entry = pack.find(key);
     if (!entry)
         return "none";
-    std::string head(entry->head, '\0'), body(entry->body, '\0');
+    std::string head(static_cast<std::size_t>(entry->head), '\0'), body(static_cast<std::size_t>(entry->body), '\0');
     return pack.read(*entry, head.data(), body.data()) ? head + '|' + body : "damaged";
 }
 
