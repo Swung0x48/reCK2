@@ -1,7 +1,7 @@
 What a level's load takes, for a host's clocks: the parts CKScriptProfile.h times inside scripts, files and hulls, go to a
 CKPartTimes of the host too, whoever asks for the work; the composition, which the headless engine loads by CKFile, counts
-as a file, and a hull read from the host's store is told apart from one computed. And a store that is only read
-(PhysicsHullStore). Behind hosts/ck2/0107, whose store and timer it changes.
+as a file, and a hull read from the host's store is told apart from one computed. Behind hosts/ck2/0107, whose timer it
+changes.
 
 diff --git a/BallanceMMOServer/sim/headless_engine.cpp b/BallanceMMOServer/sim/headless_engine.cpp
 index f23db1f..5fd91a4 100644
@@ -55,60 +55,6 @@ index c755abf..6b5b959 100644
      if (surface)
      {
  #if IVP_ENABLE_X87_EMULATION
-diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsHullStore.h b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsHullStore.h
-index 05b7ce3..5f7ae38 100644
---- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsHullStore.h
-+++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsHullStore.h
-@@ -26,8 +26,9 @@
- class PhysicsHullStore
- {
- public:
--    PhysicsHullStore(const std::filesystem::path &folder, const std::string &build)
--        : m_Folder(folder), m_Format("BMMO hull 2 " + build + "\n")
-+    // keeps: surfaces built are put into the folder; else it is only read.
-+    PhysicsHullStore(const std::filesystem::path &folder, const std::string &build, bool keeps = true)
-+        : m_Folder(folder), m_Format("BMMO hull 2 " + build + "\n"), m_Keeps(keeps)
-     {
-         std::random_device random;
-         char tag[32];
-@@ -67,10 +68,14 @@ public:
-         return NULL;
-     }
- 
--    // Keeps a surface just built.  Written beside its name and moved there, so no reader sees half a file.  A failure
--    // (a full disk, another engine reading the file) only means that a later load builds the surface again.
-+    // Told of a surface just built, and keeps it if this store keeps any.  Written beside its name and moved there, so
-+    // no reader sees half a file.  A failure (a full disk, another engine reading the file) only means that a later load
-+    // builds the surface again.
-     void Save(const std::vector<unsigned char> &inputs, const IVP_Compact_Surface *surface)
-     {
-+        ++m_Built;
-+        if (!m_Keeps)
-+            return;
-         const std::vector<unsigned char> head = Head(inputs);
-         const uint64_t key = Hash(head.data(), head.size());
-         const size_t size = surface->get_size();
-@@ -93,9 +98,11 @@ public:
-             ++m_Kept;
-     }
- 
--    // For the host's report: surfaces taken from the folder, files there that could not be used, files written.
-+    // For the host's report: surfaces taken from the folder, files there that could not be used, surfaces built, files
-+    // written.
-     int m_Taken = 0;
-     int m_Refused = 0;
-+    int m_Built = 0;
-     int m_Kept = 0;
- 
- private:
-@@ -138,6 +145,7 @@ private:
- 
-     std::filesystem::path m_Folder;
-     std::string m_Format;
-+    bool m_Keeps;
-     std::string m_PartSuffix;
- };
- 
 diff --git a/submodule/Ballanced/Source/CK2/include/CKContext.h b/submodule/Ballanced/Source/CK2/include/CKContext.h
 index be1dac0..105233c 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKContext.h

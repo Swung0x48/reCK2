@@ -55,6 +55,8 @@ function(reck2_join_engine)
         # What the engine changes of the game's scripts (hosts/own/script_edits.h), for the player and for tools.
         target_link_libraries(BallanceMMOSim PUBLIC reck2_block_link)
         target_sources(BallanceMMOSim PRIVATE ${RECK2_ROOT}/hosts/own/script_edits.cpp)
+        # What a host keeps in a folder for later runs (hosts/own/kept_stores.h).
+        target_sources(BallanceMMOSim PRIVATE ${RECK2_ROOT}/hosts/own/kept_pack.cpp ${RECK2_ROOT}/hosts/own/kept_stores.cpp)
         target_include_directories(BallanceMMOSim PUBLIC ${RECK2_ROOT}/hosts/own
             PRIVATE ${CMAKE_SOURCE_DIR}/BallanceMMOServer/sim)  # tas_legacy_edit.hpp
         include(${RECK2_ROOT}/tools/ck-graphs/own.cmake)
