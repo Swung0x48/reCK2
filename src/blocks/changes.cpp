@@ -36,9 +36,9 @@ void Changes::add(Change change) {
     rows_.insert(behind, std::move(change));
 }
 
-void Changes::choose(const std::string& name, bool chosen) {
+void Changes::choose(const std::string& edit, bool chosen) {
     for (Change& change : rows_)
-        if (change.name == name) {
+        if (is_edit(change) && change.name == edit) {
             change.chosen = chosen;
             change.outcome = at_first(change);
         }

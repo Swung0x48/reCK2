@@ -32,7 +32,7 @@ Outcome hotfixes(CKContext &context, const std::string &composition) {
     config.unlockHighResolution = false;
     config.debug = false;
     config.rookie = false;
-    if (!EditScript(context.GetCurrentLevel(), config, composition.c_str())) return {Is::Refused, "the boot script is not the one the hotfixes are for"};
+    if (!EditScript(context.GetCurrentLevel(), config, composition.c_str())) return {Is::Refused, "EditScript did not make all of them"};
     return {Is::Applied};
 }
 

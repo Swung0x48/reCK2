@@ -81,8 +81,9 @@ struct Change {
 class Changes {
 public:
     void add(Change change);
-    // For a row whose condition is known later than the row; before its time.
-    void choose(const std::string& name, bool chosen);
+    // The condition of an edit that is known later than its row; before its time. Passes are a host's whole set or none
+    // (GraphRunner::use_passes), so no name of theirs is known here.
+    void choose(const std::string& edit, bool chosen);
 
     // Each gives a line "name: why" for every row that was refused now, and so is not run again; empty: none was.
     std::string composition_loaded(CKContext& context, const std::string& file);

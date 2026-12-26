@@ -239,6 +239,11 @@ int main() {
                   changes.add({"c", "", Edit{Edit::When::Level, [&](CKContext&, const std::string&) { ran += "c"; return Outcome{Is::Refused, "why"}; }}});
                   changes.add({"d", "", Edit{Edit::When::Level, [&](CKContext&, const std::string&) { ran += "d"; return Outcome{}; }}, false});
                   RECK2_CHECK(t, changes.edits() == "a(1), b, c" && changes.passes() == "left out" && changes.rows()[0].name == "a");
+                  changes.choose("left out", false);
+                  RECK2_CHECK(t, changes.passes() == "left out");  // one pass alone cannot be taken away
+                  changes.choose("b", false);
+                  RECK2_CHECK(t, changes.edits() == "a(1), c");
+                  changes.choose("b", true);
                   RECK2_CHECK(t, changes.file_loaded(c).empty() && ran.empty());  // the composition is not there yet
                   RECK2_CHECK(t, changes.composition_loaded(c, "f").empty() && ran == "afb");
                   RECK2_CHECK(t, changes.rows()[1].outcome.is == Is::Due);
