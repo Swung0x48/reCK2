@@ -8,7 +8,7 @@
 
 namespace reck2::lean {
 
-enum class Fixed : std::uint32_t { Begin, Next, Waiting, Visited, CallGraph, CallKernel, Call, Count };
+enum class Fixed : std::uint32_t { Begin, Next, Waiting, VisitedGraph, VisitedSite, CallGraph, CallKernel, Call, Count };
 
 inline std::uint32_t stencil_of(Step step) { return static_cast<std::uint32_t>(step); }
 inline std::uint32_t stencil_of(Fixed one) { return static_cast<std::uint32_t>(step_table().size()) + static_cast<std::uint32_t>(one); }

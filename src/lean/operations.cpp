@@ -127,7 +127,7 @@ private:
         const std::vector<std::int32_t> own = {number, static_cast<std::int32_t>(n), static_cast<std::int32_t>(n)};
         switch (call.by) {
         case ChildCall::By::Graph:
-            visited(number);
+            visited(Fixed::VisitedGraph, number);
             add(stencil_of(Fixed::CallGraph), own).operation.other = graph_begins_[child.procedure];
             break;
         case ChildCall::By::Kernel:
@@ -148,16 +148,16 @@ private:
                 for (const std::uint32_t port : shape.ports) {
                     add(stencil_of(Step::Test), {static_cast<std::int32_t>(port)}).operation.next = site;
                 }
-            visited(number);
+            visited(Fixed::VisitedSite, number);
             bind(site);
             add(*forms_.find(form), std::move(values));
             break;
         }
         }
     }
-    void visited(std::int32_t behavior) {
+    void visited(Fixed stencil, std::int32_t behavior) {
         if (counted_)
-            add(stencil_of(Fixed::Visited), {behavior});
+            add(stencil_of(stencil), {behavior});
     }
     void go_child(std::uint32_t n) { go(children_[n]); }
     void go_next() { go(next_); }

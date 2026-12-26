@@ -225,7 +225,7 @@ std::vector<std::string> fixed_stencils() {
     std::vector<std::string> names;
     for (const StepRow& row : step_table())
         names.push_back(row.name);
-    names.insert(names.end(), {"begin", "next", "waiting", "visited", "call_graph", "call_kernel", "call"});
+    names.insert(names.end(), {"begin", "next", "waiting", "visited_graph", "visited_site", "call_graph", "call_kernel", "call"});
     return names;
 }
 
@@ -246,7 +246,10 @@ std::string stencil_source(std::span<const SiteForm> forms) {
     out += stencil("begin", "{  // the text's variables in the place of what came in the registers\n" + std::string(BeginText) + '\n' + Next + "\n}");
     out += stencil("next", filled(NextText, {Other}) + "\nRECK2_GO(reinterpret_cast<const Stencil*>(reck2_children)[child]);");
     out += stencil("waiting", "opened |= " + filled(WaitingText, {hole(0)}) + ";\n" + Next);
-    out += stencil("visited", std::format("f.host->visited({});\n{}", hole(0), Next));
+    // What a counted library has in the child's text (blocks/counted.hpp); a site is where the script is by then.
+    const std::string visited = std::format("f.host->visited({});\n{}", hole(0), Next);
+    out += stencil("visited_graph", visited);
+    out += stencil("visited_site", std::format("h.at = {};\nh.opened = 0;\n{}", hole(0), visited));
     out += "namespace Any {\n" + child_constants() + "RECK2_STENCIL_GRAPH\n}\n";
     for (const auto& [name, by] : {std::pair("call_graph", By::Graph), std::pair("call_kernel", By::Kernel), std::pair("call", By::Call)})
         out += stencil(name, child_text({by}, "Any") + '\n' + Next);
