@@ -88,6 +88,7 @@ void GraphRunner::prepare() {
         const auto start = std::chrono::steady_clock::now();
         printed_->give(script);
         made(std::chrono::steady_clock::now() - start);
+        return std::ranges::find(waiting_, script.records.behaviors[0]->id) != waiting_.end();
     });
 }
 
