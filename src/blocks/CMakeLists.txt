@@ -362,7 +362,11 @@ function(reck2_module_kit root operations)
     list(SORT hashes)
     string(SHA256 hash "${hashes}")
     string(SUBSTRING ${hash} 0 12 hash)
-    string(TOLOWER ${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR} machine)
+    set(processor ${CMAKE_SYSTEM_PROCESSOR})
+    if(CMAKE_SIZEOF_VOID_P EQUAL 4 AND processor MATCHES "^(AMD64|x86_64)$")  # CMake names the machine it runs on
+        set(processor x86)
+    endif()
+    string(TOLOWER ${CMAKE_SYSTEM_NAME}-${processor} machine)
     # What it is compiled with, as far as it decides results or whether both fit together: not warnings, not paths, not
     # how fast the code is.
     set(told_definitions $<FILTER:${definitions},EXCLUDE,_NO_WARNINGS$>)
