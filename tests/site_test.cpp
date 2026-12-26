@@ -353,13 +353,14 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, !scene.process() && bits(scene.x) == held && shelf.missing().size() == 1);
                   edit(false);
                   play(t, scene, reference, 1);
-                  RECK2_CHECK(t, scene.ran(reck2::lean::Way::Native) == Frames / 2 + 1);
+                  RECK2_CHECK(t, scene.ran(reck2::lean::Way::Native) == Frames / 2 + 1 && shelf.missing().empty());
                   edit(true);
                   RECK2_CHECK(t, !scene.process() && shelf.missing()[0].waits);
                   shelf.interpret();
                   RECK2_CHECK(t, scene.process() && !shelf.missing()[0].waits);
                   edit(false);
-                  RECK2_CHECK(t, scene.process());
+                  RECK2_CHECK(t, scene.process());  // in generic code: the link still has the longer delay to count down
+                  RECK2_CHECK(t, scene.process() && scene.ran(reck2::lean::Way::Native) == Frames / 2 + 2);
                   edit(true);
                   RECK2_CHECK(t, scene.process());
               });

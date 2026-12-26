@@ -75,10 +75,7 @@ const lean::native::Library* load_library(const std::string& file, std::string& 
 Shelf::Shelf(GraphRunner& runner, std::string needs, Fallback fallback)
     : runner_(runner), head_(head_of(std::move(needs), runner.counted())), fallback_(fallback) {
     runner.use_printed([this](const GraphRunner::Instance& script, const Sites& sites, const std::string& name) { return find(script, sites, name); },
-                       [this] {
-                           for (Missing& m : missing_)
-                               m.waits = false;
-                       });
+                       [this] { std::erase_if(missing_, [](const Missing& m) { return m.waits; }); });
 }
 
 void Shelf::add(const fs::path& folder) {
