@@ -74,6 +74,7 @@ private:
 
     // What the walk calls.
     void begin() {
+        large_ = needs_large() ? forms_.large().value_or(0) : 0;
         Operations::Graph& g = out_.graphs[p_];
         g.at = placement_.graph(p_);
         g.queue = placement_.queue(p_);
@@ -87,11 +88,11 @@ private:
         next_ = label();
         tail_ = label();
         bind(graph_begins_[p_]);
-        add(stencil_of(Fixed::Begin));
+        add(large_ != 0 ? large_ + stencil_of(Large::Begin) : stencil_of(Fixed::Begin));
     }
     void end() {}
     void step(Step step, std::initializer_list<Arg> args) {
-        add(stencil_of(step), {}).last = is_last(step);
+        add(large_ + stencil_of(step), {}).last = is_last(step);
         for (const Arg arg : args)
             out_.values.push_back(value(arg));
     }
@@ -117,12 +118,20 @@ private:
     }
     void next() {
         bind(next_);
-        Item& item = add(stencil_of(Fixed::Next));
+        Item& item = add(large_ != 0 ? large_ + stencil_of(Large::Next) : stencil_of(Fixed::Next));
         item.operation.other = tail_;
         item.last = true;
     }
     void child(std::uint32_t n) { bind(children_[n]); }
-    void call(std::uint32_t n, const ChildCall& call) {
+    void call(std::uint32_t n, const ChildCall& how) {
+        const auto half = static_cast<std::int32_t>(placement_.graph(p_) + n / 32 * 4);  // of Graph::active: where its bit is
+        if (large_ != 0)
+            add(large_ + stencil_of(Large::LoadHalf), std::array{half});
+        call_itself(n, how);
+        if (large_ != 0)
+            add(large_ + stencil_of(Large::StoreHalf), std::array{half});
+    }
+    void call_itself(std::uint32_t n, const ChildCall& call) {
         const Body::Child& child = body_->children[n];
         const auto number = static_cast<std::int32_t>(child.behavior);
         const std::array<std::int32_t, 3> own = {number, static_cast<std::int32_t>(n), static_cast<std::int32_t>(n)};
@@ -169,6 +178,17 @@ private:
             add(stencil_of(Fixed::Waiting), std::array{value({What::Countdown, n})});
     }
 
+    bool is_condition(std::uint32_t stencil) const {
+        const std::optional<std::uint32_t> large = forms_.large();
+        const std::uint32_t step = large && stencil >= *large ? stencil - *large : stencil;
+        return step < step_table().size() && lean::is_condition(static_cast<Step>(step));
+    }
+    bool needs_large() const {
+        const auto outputs = [this](const Body::Child& child) { return source_.behaviors[child.behavior].outputs.size(); };
+        return body_->children.size() > 32 || body_->delays.size() > 32 ||
+               std::ranges::any_of(body_->children, [&](const Body::Child& child) { return outputs(child) > 32; });
+    }
+
     // Labels become numbers of operations; the jumps go.
     void link() {
         const auto behind_jumps = [this](std::uint32_t item) {
@@ -187,7 +207,7 @@ private:
                 continue;
             Operations::Operation& o = item.operation;
             const std::uint32_t behind = item.last ? Nowhere : number[behind_jumps(i + 1)];
-            const bool condition = o.stencil < stencil_of(Fixed::Begin) && is_condition(static_cast<Step>(o.stencil));
+            const bool condition = is_condition(o.stencil);
             o.next = o.next != Nowhere ? place(o.next) : behind;
             o.other = o.other != Nowhere ? place(o.other) : condition ? behind : Nowhere;
             out_.list.push_back(o);
@@ -204,6 +224,7 @@ private:
     Operations out_;
     std::vector<Item> items_;
     std::vector<std::uint32_t> labels_;  // the item each stands before
+    std::uint32_t large_ = 0;            // of a graph that needs them, the number of the first of large_stencils()
     bool bound_ = false;                 // a label stands behind the last item
     std::vector<std::uint32_t> graph_begins_, children_;  // labels
     std::uint32_t next_ = 0, tail_ = 0;

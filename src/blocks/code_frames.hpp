@@ -14,8 +14,8 @@
 namespace reck2::blocks {
 
 // The way in from an ordinary call of a native::Function: a stencil keeps no register, so this does, and hands over the
-// frame and the script's block where preserve_none has its first two arguments. `wide`: something behind it uses xmm6 or a
-// later one.
+// frame and the script's block where preserve_none has its first two arguments (32-bit x86: the block in ebx, the frame on the
+// stack). `wide`: something behind it uses xmm6 or a later one.
 inline constexpr std::size_t EntranceBytes = 256;
 void write_entrance(std::byte* at, const std::byte* begin, bool wide);
 

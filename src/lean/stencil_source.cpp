@@ -96,25 +96,42 @@ private:
 
 std::string hole(std::size_t n) { return std::format("V{}", n); }
 std::string bit_hole(std::size_t n) { return std::format("B{}", n); }
+std::string large_name(std::string_view name, bool large) { return std::format("{}{}", large ? "large_" : "", name); }
 
-std::string stencil(const std::string& name, const std::string& body) {
-    return std::format("RECK2_STENCIL({}) {{\nRECK2_STENCIL_BEGIN\n{}\n}}\n", name, body);
+std::string stencil(const std::string& name, const std::string& body, const char* begin = "RECK2_STENCIL_BEGIN") {
+    return std::format("RECK2_STENCIL({}) {{\n{}\n{}\n}}\n", name, begin, body);
 }
 const std::string Next = "RECK2_GO(reck2_next);";
 const std::string Other = "RECK2_GO(reck2_other);";
 
-std::string step_stencil(Step step) {
+// One that runs a child.
+std::string child_stencil(const std::string& name, const ChildCall& call, const std::string& constants) {
+    const bool hands_over = call.by == By::Site || call.by == By::Kernel;
+    return stencil(name, child_text(call, constants) + (hands_over ? "\nRECK2_CHILD_OPENED\n" : "\n") + Next, "RECK2_CHILD_BEGIN");
+}
+
+// `large`: for a graph with more bits than a register has.
+std::string step_stencil(Step step, bool large = false) {
     const StepRow& row = step_table()[static_cast<std::size_t>(step)];
     std::vector<std::string> holes;
     for (std::size_t i = 0; i < row.args.size(); ++i)
-        holes.push_back(Arg::is_bit(row.args[i]) ? bit_hole(i) : hole(i));
+        holes.push_back(!Arg::is_bit(row.args[i]) ? hole(i) : large ? std::format("L{}", i) : bit_hole(i));
     std::string text = filled(row.text, holes);
     const bool waits = text.find("waits") != std::string::npos;  // a variable of the graph's end, when `opened` is no longer used
     if (is_condition(step))
         text = std::format("const bool yes = {};{}\nif (yes)\n    {}\n{}", text, waits ? "\nopened = waits;" : "", Next, Other);
     else if (!is_last(step))
         text += (waits ? "\nopened = waits;\n" : "\n") + Next;
-    return stencil(row.name, (waits ? "std::uint32_t waits = static_cast<std::uint32_t>(opened);\n" : "") + text);
+    return stencil(large_name(row.name, large), (waits ? "std::uint32_t waits = static_cast<std::uint32_t>(opened);\n" : "") + text);
+}
+
+std::string begin_stencil(bool large = false) {
+    return stencil(large_name("begin", large), "{  // the text's variables in the place of what came in the registers\n" +
+                                                   std::string(BeginText) + "\nRECK2_BEGUN\n" + Next + "\n}");
+}
+std::string next_stencil(bool large = false) {
+    return stencil(large_name("next", large),
+                   filled(NextText, {Other, large ? "std::uint64_t" : "Mask"}) + "\nRECK2_GO(reinterpret_cast<const Stencil*>(reck2_children)[child]);");
 }
 
 // The constants a child's text names, for the stencil of its call.
@@ -140,7 +157,7 @@ std::string site_stencil(const SiteForm& form, std::size_t number) {
         return std::optional(std::pair(hole(place.at), std::to_string(place.size)));
     };
     out += "}\n" + SiteText{name, form.function.name, places, true}.of(row, form.shape) + "}\n";
-    return out + stencil(std::format("site_{}", number), child_text(call, name) + '\n' + Next);
+    return out + child_stencil(std::format("site_{}", number), call, name);
 }
 
 }  // namespace
@@ -229,6 +246,14 @@ std::vector<std::string> fixed_stencils() {
     return names;
 }
 
+std::vector<std::string> large_stencils() {
+    std::vector<std::string> names;
+    for (const StepRow& row : step_table())
+        names.push_back(large_name(row.name, true));
+    names.insert(names.end(), {"large_begin", "large_next", "load_half", "store_half"});  // Large
+    return names;
+}
+
 std::string stencil_source(std::span<const SiteForm> forms) {
     std::string out =
         "// Written by src/lean/stencil_source.cpp for tools/stencils; not to be edited.\n"
@@ -243,8 +268,7 @@ std::string stencil_source(std::span<const SiteForm> forms) {
 
     for (std::size_t i = 0; i < step_table().size(); ++i)
         out += step_stencil(static_cast<Step>(i));
-    out += stencil("begin", "{  // the text's variables in the place of what came in the registers\n" + std::string(BeginText) + '\n' + Next + "\n}");
-    out += stencil("next", filled(NextText, {Other}) + "\nRECK2_GO(reinterpret_cast<const Stencil*>(reck2_children)[child]);");
+    out += begin_stencil() + next_stencil();
     out += stencil("waiting", "opened |= " + filled(WaitingText, {hole(0)}) + ";\n" + Next);
     // What a counted library has in the child's text (blocks/counted.hpp); a site is where the script is by then.
     const std::string visited = std::format("f.host->visited({});\n{}", hole(0), Next);
@@ -252,14 +276,22 @@ std::string stencil_source(std::span<const SiteForm> forms) {
     out += stencil("visited_site", std::format("h.at = {};\nh.opened = 0;\n{}", hole(0), visited));
     out += "namespace Any {\n" + child_constants() + "RECK2_STENCIL_GRAPH\n}\n";
     for (const auto& [name, by] : {std::pair("call_graph", By::Graph), std::pair("call_kernel", By::Kernel), std::pair("call", By::Call)})
-        out += stencil(name, child_text({by}, "Any") + '\n' + Next);
+        out += child_stencil(name, {by}, "Any");
     std::string fill;
     for (std::size_t i = 0; i < forms.size(); ++i) {
         out += site_stencil(forms[i], i);
         if (const char* const function = site_row(forms[i].function)->site.fill)
             fill += std::format("    RECK2_FILL(Site_{}, {})\n", i, function);
     }
-    return out + "RECK2_STENCIL_START {\n" + fill + "}\n";
+    out += "RECK2_STENCIL_START {\n" + fill + "}\n";
+
+    out += "#if !defined(__x86_64__)  // a table without them has no graph for them\n#include \"reck2/blocks/stencil_large.hpp\"\n";
+    for (std::size_t i = 0; i < step_table().size(); ++i)
+        out += step_stencil(static_cast<Step>(i), true);
+    out += begin_stencil(true) + next_stencil(true);
+    const std::string half = std::format("at<std::uint32_t>(s, {})", hole(0));
+    out += stencil("load_half", std::format("one = {};\n{}", half, Next)) + stencil("store_half", std::format("{} = one;\n{}", half, Next));
+    return out + "#endif\n";
 }
 
 std::string stencil_digits(std::span<const SiteForm> forms) {

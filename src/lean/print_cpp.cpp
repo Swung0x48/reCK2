@@ -361,7 +361,7 @@ private:
     }
     void next() {
         label("next");
-        text(filled(NextText, {"goto tail;"}));
+        text(filled(NextText, {"goto tail;", "std::uint64_t"}));
         text("switch (child) {");
         for (std::uint32_t n = 0; n < body_->children.size(); ++n)
             text(std::format("case {0}::Child: goto {0};", child_name(n)));

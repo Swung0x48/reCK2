@@ -83,11 +83,11 @@ inline constexpr std::string_view BeginText =  // the variables of a graph's Exe
     "[[maybe_unused]] bool again = false;\n"
     "std::uint32_t depth = 0;\n"
     "std::int32_t calls = 0;";
-inline constexpr std::string_view NextText =  // which child; $0: none is left
+inline constexpr std::string_view NextText =  // which child; $0: none is left, $1: the type of a mask
     "std::uint32_t child;\n"
     "if (depth != 0) {\n"
     "    child = q.child[--depth];\n"
-    "    queued &= ~(std::uint64_t{1} << child);\n"
+    "    queued &= ~($1{1} << child);\n"
     "} else if (first != 0) {\n"
     "    child = static_cast<std::uint32_t>(std::countr_zero(first));\n"
     "    first &= first - 1;\n"
