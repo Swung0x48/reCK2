@@ -22,6 +22,7 @@ BALLS, MENU, FIRST_LEVEL = ENTITIES + "Balls.nmo", ENTITIES + "Menu.nmo", ENTITI
 # What else can happen to script objects: the steps of main.cpp.
 CASES = {
     "steps-old": ["base.cmo", "old"],
+    "steps-old-values": ["base.cmo", "old-values", BALLS, "old-values"],
     "steps-frames": ["frames"],
     "steps-make": ["base.cmo", "make"],
     "steps-reset": ["base.cmo", MENU, "reset"],

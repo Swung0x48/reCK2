@@ -82,6 +82,7 @@
 | `InitFromPrototype` 的 | `steps-make` | 我们的类 |
 | `Copy` 的 | `steps-copy` | 次序由依赖关系的遍历决定，遍历问我们的类 |
 | 旧格式的数据块 | 读出来的每个字段。文件里没有的旧格式：`steps-old`，见 §4 | 我们的 `Load` |
+| 每个文件之后的改正：两种碰撞精度的 4 改成 2，地板形状的 2 改成 1（碰撞和地板管理器的 `PostLoad`） | `steps-old-values` 里这三种参数的值。游戏文件里没有一个要改，所以这一步先把带旧值的参数存成一个文件，再在旁边另造一份，然后加载它 | 引擎；只看上次以后造的对象（`sdk/patches/0130`） |
 | 加载时回调的次序 | `@callbacks`：Load、Attach | `CKFile` 对每个行为发一次；`SetOwner` 发的由我们的类决定 |
 | 复制和删除时的 | `steps-copy`、`steps-unload` 的 `@callbacks` | 我们的类 |
 | 复位时的 | `steps-old` 的 `@callbacks`：不带文件的 `Load` 发的 ReadState。游戏文件里没有一个行为带初值，所以 `steps-reset` 只复位别的对象。进场景的复位要跑起来才有 | 我们的类 |

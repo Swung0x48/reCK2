@@ -1,0 +1,271 @@
+After every file CollisionManager and FloorManager went over all parameters there are, for values of old files, and
+BallanceMMO's own Random block over all behaviors, for the scripts of the explosions. Now each looks at the objects made since
+it looked last (CKNewObjects, which says why it finds them all). One difference is wanted: a parameter that a script gave such
+a value itself, while the game ran, keeps it when the next file comes.
+
+diff --git a/submodule/Ballanced/Source/CK2/include/CKNewObjects.h b/submodule/Ballanced/Source/CK2/include/CKNewObjects.h
+new file mode 100644
+--- /dev/null
++++ b/submodule/Ballanced/Source/CK2/include/CKNewObjects.h
+@@ -0,0 +1,63 @@
++#ifndef CKNEWOBJECTS_H
++#define CKNEWOBJECTS_H
++
++#include "CKContext.h"
++
++// The objects of one class (not of those derived from it) that were made since somebody last asked, for whoever goes over
++// all of them after every file. One per asker and context.
++//
++// The new ones are the end of the class's list. A list is in the order its objects were made: CKContext::CreateObject
++// gives an object its lifetime, a number that only grows, and then appends it (CKObjectManager::RegisterObject,
++// FinishRegisterObject); a deletion takes objects out and moves none past another; a restored snapshot has the list and
++// the lifetimes of one moment. ClearAll makes the lists anew by number, but of the few objects it keeps: render contexts
++// and what is theirs, no parameter and no behavior. IsInOrder() is for checks and goes over the whole list.
++class CKNewObjects
++{
++public:
++    explicit CKNewObjects(CK_CLASSID cid) : m_Class(cid), m_Newest(0) {}
++
++    // Calls fn(CKObject *) for each, the oldest first. It must not make or destroy objects of the class.
++    template <class Function>
++    void Each(CKContext *context, Function fn)
++    {
++        const int count = context->GetObjectsCountByClassID(m_Class);
++        CK_ID *ids = context->GetObjectsListByClassID(m_Class);
++        CKQWORD newest = m_Newest;
++        int first = count;
++        for (; first > 0; --first)
++        {
++            const CKQWORD made = context->GetObjectHandle(ids[first - 1]).Lifetime; // 0: there is no object any more
++            if (made != 0 && made <= m_Newest)
++                break;
++            if (made > newest)
++                newest = made;
++        }
++        m_Newest = newest;
++        for (int i = first; i < count; ++i)
++            if (CKObject *object = context->GetObject(ids[i]))
++                fn(object);
++    }
++
++    static CKBOOL IsInOrder(CKContext *context, CK_CLASSID cid)
++    {
++        const int count = context->GetObjectsCountByClassID(cid);
++        CK_ID *ids = context->GetObjectsListByClassID(cid);
++        CKQWORD before = 0;
++        for (int i = 0; i < count; ++i)
++        {
++            const CKQWORD made = context->GetObjectHandle(ids[i]).Lifetime;
++            if (made == 0)
++                continue;
++            if (made <= before)
++                return FALSE;
++            before = made;
++        }
++        return TRUE;
++    }
++
++private:
++    CK_CLASSID m_Class;
++    CKQWORD m_Newest; // the lifetime of the last one that was there
++};
++
++#endif // CKNEWOBJECTS_H
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/Collision/CollisionManager.cpp b/submodule/Ballanced/Source/BuildingBlocks/Collision/CollisionManager.cpp
+--- a/submodule/Ballanced/Source/BuildingBlocks/Collision/CollisionManager.cpp
++++ b/submodule/Ballanced/Source/BuildingBlocks/Collision/CollisionManager.cpp
+@@ -694,53 +694,19 @@ CKERROR CollisionManager::OnPostCopy(CKDependenciesContext& iContext)
+ CKERROR CollisionManager::PostLoad()
+ {
+     /// Patch for old enums
+-    CK_ID *ids = m_Context->GetObjectsListByClassID(CKCID_PARAMETERLOCAL);
+-    int j, idcount = m_Context->GetObjectsCountByClassID(CKCID_PARAMETERLOCAL);
+-
+-    for (j = 0; j < idcount; ++j)
+-    {
+-        CKParameterLocal *pl = (CKParameterLocal *)m_Context->GetObject(ids[j]);
+-        if (!pl)
+-            continue;
+-
+-        if (pl->GetGUID() == CKPGUID_OBSTACLEPRECISION)
+-        {
+-            int *value = (int *)pl->GetWriteDataPtr();
+-            if (*value == 4)
+-                *value = 2;
+-        }
+-
+-        if (pl->GetGUID() == CKPGUID_OBSTACLEPRECISIONBEH)
+-        {
+-            int *value = (int *)pl->GetWriteDataPtr();
+-            if (*value == 4)
+-                *value = 2;
+-        }
+-    }
+-
+-    ids = m_Context->GetObjectsListByClassID(CKCID_PARAMETEROUT);
+-    idcount = m_Context->GetObjectsCountByClassID(CKCID_PARAMETEROUT);
+-
+-    for (j = 0; j < idcount; ++j)
++    const auto patch = [](CKObject *object)
+     {
+-        CKParameterLocal *pl = (CKParameterLocal *)m_Context->GetObject(ids[j]);
+-        if (!pl)
+-            continue;
+-
+-        if (pl->GetGUID() == CKPGUID_OBSTACLEPRECISION)
++        CKParameter *p = (CKParameter *)object;
++        const CKGUID type = p->GetGUID();
++        if (type == CKPGUID_OBSTACLEPRECISION || type == CKPGUID_OBSTACLEPRECISIONBEH)
+         {
+-            int *value = (int *)pl->GetWriteDataPtr();
++            int *value = (int *)p->GetWriteDataPtr();
+             if (*value == 4)
+                 *value = 2;
+         }
+-
+-        if (pl->GetGUID() == CKPGUID_OBSTACLEPRECISIONBEH)
+-        {
+-            int *value = (int *)pl->GetWriteDataPtr();
+-            if (*value == 4)
+-                *value = 2;
+-        }
+-    }
++    };
++    m_NewLocals.Each(m_Context, patch);
++    m_NewOutputs.Each(m_Context, patch);
+ 
+     return CK_OK;
+ }
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/Collision/CollisionManager.h b/submodule/Ballanced/Source/BuildingBlocks/Collision/CollisionManager.h
+--- a/submodule/Ballanced/Source/BuildingBlocks/Collision/CollisionManager.h
++++ b/submodule/Ballanced/Source/BuildingBlocks/Collision/CollisionManager.h
+@@ -10,6 +10,7 @@
+ #endif
+ 
+ #include "BoundariesManager2.h"
++#include "CKNewObjects.h"
+ 
+ // {secret}
+ typedef struct
+@@ -269,6 +270,10 @@ protected:
+     // Temp for profiling
+     int m_TestPerformed;
+     int m_TestPassed;
++
++    // What PostLoad has not seen yet
++    CKNewObjects m_NewLocals{CKCID_PARAMETERLOCAL};
++    CKNewObjects m_NewOutputs{CKCID_PARAMETEROUT};
+ };
+ 
+ #endif
+\ No newline at end of file
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/Collision/FloorManager.cpp b/submodule/Ballanced/Source/BuildingBlocks/Collision/FloorManager.cpp
+--- a/submodule/Ballanced/Source/BuildingBlocks/Collision/FloorManager.cpp
++++ b/submodule/Ballanced/Source/BuildingBlocks/Collision/FloorManager.cpp
+@@ -95,22 +95,16 @@ CKERROR FloorManager::OnCKPlay()
+ CKERROR FloorManager::PostLoad()
+ {
+     /// Patch for old enums
+-    CK_ID *ids = m_Context->GetObjectsListByClassID(CKCID_PARAMETEROUT);
+-    int idcount = m_Context->GetObjectsCountByClassID(CKCID_PARAMETEROUT);
+-
+-    for (int j = 0; j < idcount; ++j)
++    m_NewOutputs.Each(m_Context, [](CKObject *object)
+     {
+-        CKParameterOut *pl = (CKParameterOut *)m_Context->GetObject(ids[j]);
+-        if (!pl)
+-            continue;
+-
+-        if (pl->GetGUID() == CKPGUID_FLOORGEOMETRY)
++        CKParameterOut *p = (CKParameterOut *)object;
++        if (p->GetGUID() == CKPGUID_FLOORGEOMETRY)
+         {
+-            int *value = (int *)pl->GetWriteDataPtr();
++            int *value = (int *)p->GetWriteDataPtr();
+             if (*value == 2)
+                 *value = 1;
+         }
+-    }
++    });
+ 
+     // Si ya un pb su rles set atributes sur des ancinnes version de fichier,
+     // le faire aussi pour les locaux
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/Collision/FloorManager.h b/submodule/Ballanced/Source/BuildingBlocks/Collision/FloorManager.h
+--- a/submodule/Ballanced/Source/BuildingBlocks/Collision/FloorManager.h
++++ b/submodule/Ballanced/Source/BuildingBlocks/Collision/FloorManager.h
+@@ -11,6 +11,7 @@
+ #include "CKBaseManager.h"
+ #include "CKDefines.h"
+ #include "VxMath.h"
++#include "CKNewObjects.h"
+ 
+ // {partOf:Pre-Registred Parameter Types}
+ #ifndef CKPGUID_FLOORGEOMETRY
+@@ -164,5 +165,7 @@ protected:
+     int m_CacheSize;
+ 
+     HashFloor2Edges m_FloorEdges;
++
++    CKNewObjects m_NewOutputs{CKCID_PARAMETEROUT}; // what PostLoad has not seen yet
+ };
+ #endif
+diff --git a/BallanceMMOCommon/include/physics/physics_state.hpp b/BallanceMMOCommon/include/physics/physics_state.hpp
+--- a/BallanceMMOCommon/include/physics/physics_state.hpp
++++ b/BallanceMMOCommon/include/physics/physics_state.hpp
+@@ -15,6 +15,7 @@
+ 
+ class CKContext;
+ class CKIpionManager;
++class CKNewObjects;
+ 
+ namespace bmmo::physics {
+     // "ballanced-<engine revision>+bmmo-<repository revision>" of the build
+@@ -358,8 +359,9 @@ namespace bmmo::physics {
+     // Returns the number of blocks patched by this call, -1 without a context
+     // or when Logics is not registered.  The scripts' opening "Set Position"
+     // block is wrapped as well, so every explosion starts with
+-    // restore_explosion_pieces().
+-    int install_random_block(CKContext* context);
++    // restore_explosion_pieces().  `scripts` (of CKCID_BEHAVIOR): only among
++    // those made since it was asked last, for a caller after every file.
++    int install_random_block(CKContext* context, CKNewObjects* scripts = nullptr);
+     // Puts the trafo explosion pieces (the Ball_*Pieces_Frame hierarchies)
+     // back to their initial conditions, what the retail "TT Restore IC" of
+     // Ball_ResetPieces_* does after every explosion.  Needed once before the
+diff --git a/BallanceMMOCommon/src/physics/physics_state.cpp b/BallanceMMOCommon/src/physics/physics_state.cpp
+--- a/BallanceMMOCommon/src/physics/physics_state.cpp
++++ b/BallanceMMOCommon/src/physics/physics_state.cpp
+@@ -1,6 +1,7 @@
+ #include <physics/physics_state.hpp>
+ 
+ #include "CKAll.h"
++#include "CKNewObjects.h"
+ 
+ #include "CKIpionManager.h"
+ #include "PhysicsCallback.h"
+@@ -3592,19 +3593,18 @@ namespace bmmo::physics {
+         return restored;
+     }
+ 
+-    int install_random_block(CKContext* context) {
++    int install_random_block(CKContext* context, CKNewObjects* scripts) {
+         if (!context) return -1;
+         if (!CKGetPrototypeFromGuid(kRandomBlockGuid)) return -1;   // Logics is not registered
+         int patched = 0;
+-        const int count = context->GetObjectsCountByClassID(CKCID_BEHAVIOR);
+-        CK_ID* ids = context->GetObjectsListByClassID(CKCID_BEHAVIOR);
+-        for (int i = 0; i < count; ++i) {
+-            CKBehavior* behavior = CKBehavior::Cast(context->GetObject(ids[i]));
+-            if (!behavior || behavior->GetParent() || !behavior->GetName()) continue;
++        CKNewObjects all(CKCID_BEHAVIOR);
++        (scripts ? *scripts : all).Each(context, [&patched](CKObject* object) {
++            CKBehavior* behavior = CKBehavior::Cast(object);
++            if (!behavior || behavior->GetParent() || !behavior->GetName()) return;
+             for (const char* script: kExplosionScripts)
+                 if (std::strcmp(behavior->GetName(), script) == 0)
+                     patched += patch_random_blocks(behavior) + patch_explosion_placement(behavior);
+-        }
++        });
+         return patched;
+     }
+ 

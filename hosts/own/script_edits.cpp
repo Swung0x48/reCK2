@@ -3,6 +3,7 @@
 #include <utility>
 
 #include "CKAll.h"
+#include "CKNewObjects.h"
 #include "GameConfig.h"
 #include "physics/physics_state.hpp"
 #include "tas_legacy_edit.hpp"
@@ -37,8 +38,8 @@ Outcome hotfixes(CKContext &context, const std::string &composition) {
 }
 
 // Design 9.10: a generator of its own in every world for the Random blocks in the scripts of the explosions.
-Outcome random_block(CKContext &context, const std::function<void(const std::string &)> &say) {
-    const int patched = bmmo::physics::install_random_block(&context);
+Outcome random_block(CKContext &context, CKNewObjects &scripts, const std::function<void(const std::string &)> &say) {
+    const int patched = bmmo::physics::install_random_block(&context, &scripts);
     if (patched < 0) return {Is::Refused, "no \"Random\" prototype is registered"};
     if (patched == 0) return {Is::NotApplicable};
     say("random block: " + std::to_string(patched) + " instances patched");
@@ -55,8 +56,18 @@ Outcome tas_legacy(CKContext &context) {
 
 void add(reck2::blocks::Changes &changes, std::function<void(const std::string &)> say) {
     changes.add({HOTFIXES, "language " + std::to_string(kLanguage) + (kSkipOpening ? " skip-opening" : ""), Edit{Edit::When::Composition, hotfixes}});
-    changes.add({RANDOM, "", Edit{Edit::When::File, [say = std::move(say)](CKContext &context, const std::string &) { return random_block(context, say); }}});
+    changes.add({RANDOM, "", Edit{Edit::When::File, [say = std::move(say), scripts = CKNewObjects(CKCID_BEHAVIOR)](CKContext &context, const std::string &) mutable {
+        return random_block(context, scripts, say);
+    }}});
     changes.add({LEGACY, "", Edit{Edit::When::Level, [](CKContext &context, const std::string &) { return tas_legacy(context); }}, false});
+}
+
+std::vector<std::string> lists_out_of_order(CKContext &context) {
+    std::vector<std::string> lines;
+    for (const CK_CLASSID cid : {CKCID_BEHAVIOR, CKCID_PARAMETEROUT, CKCID_PARAMETERLOCAL})
+        if (!CKNewObjects::IsInOrder(&context, cid))
+            lines.push_back(std::string("the list of the class ") + CKClassIDToString(cid) + " is not in the order its objects were made");
+    return lines;
 }
 
 }  // namespace script_edits

@@ -5,6 +5,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 #include "reck2/blocks/changes.hpp"
 
@@ -17,5 +18,9 @@ inline constexpr char LEGACY[] = "tas-legacy";             // not wanted unless 
 
 // `say` gets a line whenever one did something.
 void add(reck2::blocks::Changes &changes, std::function<void(const std::string &line)> say);
+
+// For checks: the edit after every file, and the engine's managers, look only at the objects made since the last one
+// (CKNewObjects), which they find behind the older ones in the lists of the classes. A line for each list where one is not.
+std::vector<std::string> lists_out_of_order(CKContext &context);
 
 }  // namespace script_edits
