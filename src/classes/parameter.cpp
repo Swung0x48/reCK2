@@ -80,11 +80,12 @@ CKERROR CKParameter::GetValue(void* buf, CKBOOL) {
         return CKERR_INVALIDPARAMETER;
     if (value_->size == 0)
         return CKERR_NOTINITIALIZED;
-    std::memcpy(buf, value_->data.get(), static_cast<std::size_t>(value_->size));
+    std::memcpy(buf, Access::current(*this).data.get(), static_cast<std::size_t>(value_->size));
     return CK_OK;
 }
 
 CKERROR CKParameter::SetValue(const void* buf, int size) {
+    Access::current(*this);
     if (size > 0)
         engine_->scripts.nodes.resize(id_, size);
     if (value_->size == 0)
@@ -116,11 +117,11 @@ int CKParameter::GetDataSize() {
 }
 
 void* CKParameter::GetReadDataPtr(CKBOOL) {
-    return value_->data.get();
+    return Access::current(*this).data.get();
 }
 
 void* CKParameter::GetWriteDataPtr() {
-    return value_->data.get();
+    return Access::current(*this).data.get();
 }
 
 CKERROR CKParameter::SetStringValue(CKSTRING Value) {

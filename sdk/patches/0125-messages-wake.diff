@@ -1,0 +1,14 @@
+An object says when it has a message for the next frame: a script of its that waits for one may be out of the phase
+(CKBehaviorManager::MessageCame, sdk/ck/CKBehaviorManager.h).
+
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp b/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp
+--- a/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp
+@@ -922,6 +922,7 @@
+     if (!m_LastFrameMessages->IsHere(msg)) {
+         m_LastFrameMessages->PushBack(msg);
+         msg->AddRef();
++        m_Context->GetBehaviorManager()->MessageCame(this);
+     }
+     return CK_OK;
+ }

@@ -2,7 +2,7 @@
 // loaded. They follow src/CKBehaviorManager.cpp and src/CKDebugContext.cpp of doyaGu's CK2
 // (https://github.com/doyaGu/CK2, Apache License 2.0), at Swung0x48/CK2 50fb908; this file stays under that licence.
 
-#include "CKAll.h"
+#include "access.hpp"
 
 namespace {
 
@@ -49,7 +49,10 @@ CKERROR CKBehaviorManager::PreClearAll() {
 }
 
 CKERROR CKBehaviorManager::SequenceToBeDeleted(CK_ID*, int) {
+    const int before = m_BeObjects.Size();
     m_BeObjects.Check();
+    if (m_BeObjects.Size() != before)
+        engine_->sleepers.order_changed();
     m_Behaviors.Check();
     return CK_OK;
 }

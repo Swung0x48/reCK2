@@ -67,9 +67,10 @@ void CKBehaviorIO::CheckPreDeletion() {
 }
 
 void CKBehaviorIO::Activate(CKBOOL Active) {
-    if (node_->object_flags & of::IoOut)
-        if (CKBehavior* const owner = GetOwner())
-            Access::before_output(*owner);
+    if (!(node_->object_flags & of::IoOut))
+        engine_->sleepers.wake(node_->owner);
+    else if (CKBehavior* const owner = GetOwner())
+        Access::before_output(*owner);
     *state_ = Active ? reck2::own::PortActive : 0;
 }
 
@@ -136,7 +137,24 @@ CKBehaviorIO* CKBehaviorLink::GetOutBehaviorIO() {
     return object<CKBehaviorIO>(*engine_, node_->end);
 }
 
+// Its countdown is behind while its script sleeps.
+void CKBehaviorLink::WakeScript() const {
+    if (const pg::Io* const start = engine_->scripts.module.io(node_->start))
+        engine_->sleepers.wake(start->owner);
+}
+
+int CKBehaviorLink::GetActivationDelay() {
+    WakeScript();
+    return state_->left;
+}
+
+void CKBehaviorLink::SetActivationDelay(int delay) {
+    WakeScript();
+    state_->left = static_cast<std::int16_t>(delay);
+}
+
 void CKBehaviorLink::ResetActivationDelay() {
+    WakeScript();
     state_->left = node_->initial_delay;
 }
 

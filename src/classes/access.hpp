@@ -85,6 +85,13 @@ struct Access {
     static void retype(CKParameterIn& p);
     // Its value has the place its type asks for (own/value.hpp).
     static void settle(CKParameter& p);
+    static ParamValue& value(CKParameter& p) { return *p.value_; }
+    // ... for whoever reads or writes the bytes: a countdown of a script that sleeps is behind (own/sleepers.hpp).
+    static ParamValue& current(CKParameter& p) {
+        if (const program::Ref owner = p.node_->owner; p.value_->owed)
+            p.engine_->sleepers.wake({owner.index, owner.generation});
+        return *p.value_;
+    }
     // The value of the parameter's type at the start.
     static void start_value(CKParameter& p);
     static bool forget_type(CKObject& o, const CKParameterTypeDesc* type);

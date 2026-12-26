@@ -82,6 +82,10 @@ public:
     // CKERR_SCRIPTSWAIT with nothing done; it is called again when the host has chosen.
     DLL_EXPORT CKBOOL ScriptsReady();
 
+    // Not in CK: CKBeObject::AddLastFrameMessage says that the object has a message now. Its scripts that wait for one run
+    // in the next script phase.
+    DLL_EXPORT void MessageCame(CKBeObject *to);
+
 private:
     friend struct reck2::own::Access; // reCK2's own code
 
