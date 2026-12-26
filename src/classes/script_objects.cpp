@@ -18,6 +18,7 @@ namespace {
 
 constexpr std::uint32_t Magic = 0x4F324B52;  // "RK2O"
 constexpr std::uint32_t Format = 1;
+constexpr std::uint32_t MostObjects = 1 << 20;  // as CKRuntimeSnapshot::CreateObjects takes
 
 // Calls `visit` with the CK_ID of every entry that has an object.
 template <typename Visit>
@@ -169,11 +170,19 @@ bool ScriptObjects::read(std::span<const std::uint8_t> bytes) {
     if (!program)
         return refuse("the bytes are no program");
 
-    std::unordered_map<CK_ID, Ref> entries;
-    entries.reserve(program->entry_count());
+    std::uint32_t highest = 0;
+    std::size_t objects = 0;
+    each_object(*program, [&](Ref, std::uint32_t object) {
+        highest = std::max(highest, object);
+        ++objects;
+    });
+    if (highest > MostObjects)
+        return refuse("a part of the program has the number " + std::to_string(highest));
+    std::vector<Ref> entries(highest + std::size_t{1});
     bool good = true;
     each_object(*program, [&](Ref e, std::uint32_t object) {
-        good = good && object != 0 && entries.emplace(object, e).second;
+        good = good && object != 0 && !program->kind(entries[object]);
+        entries[object] = e;
     });
     each_kernel(*program, [&](program::Kernel& k) {
         const std::uint32_t i = k.host - Engine::FirstFunction;
@@ -193,6 +202,7 @@ bool ScriptObjects::read(std::span<const std::uint8_t> bytes) {
             k.host = engine.number(functions[k.host - Engine::FirstFunction]);
     });
     entries_ = std::move(entries);
+    objects_ = objects;
     engine.scripts.module.replace(std::move(*program));
     engine.scripts.nodes.level(engine.scripts.module);
     engine.file.emplace(engine.scripts.nodes);
@@ -206,11 +216,10 @@ CKSnapshotObjectMaker ScriptObjects::maker() {
 }
 
 CKObject* ScriptObjects::make(CK_ID number, CK_CLASSID cid, bool dynamic) {
-    const auto found = entries_.find(number);
-    if (found == entries_.end())
-        return nullptr;
     Engine& engine = Access::engine(&ck_);
-    const Ref entry = found->second;
+    const Ref entry = number < entries_.size() ? entries_[number] : Ref{};
+    if (!engine.scripts.module.kind(entry))
+        return nullptr;
     engine.adopt(entry);
     CKObject* const object =
         ck_.CreateObject(cid, nullptr, dynamic ? CK_OBJECTCREATION_DYNAMIC : CK_OBJECTCREATION_NONAMECHECK);
@@ -243,7 +252,7 @@ bool ScriptObjects::complete() {
     });
     if (without != 0)
         return refuse(std::to_string(without) + " parts of the program have no object");
-    return all == entries_.size() || refuse("the table has script objects that the program does not know");
+    return all == objects_ || refuse("the table has script objects that the program does not know");
 }
 
 }  // namespace reck2::own

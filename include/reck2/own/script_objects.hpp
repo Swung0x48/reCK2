@@ -19,7 +19,6 @@
 #include <cstdint>
 #include <span>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 #include "CKRuntimeSnapshot.h"
@@ -61,7 +60,8 @@ private:
 
     CKContext& ck_;
     FunctionNames& functions_;
-    std::unordered_map<CK_ID, program::Ref> entries_;
+    std::vector<program::Ref> entries_;  // by CK_ID
+    std::size_t objects_ = 0;            // how many of them there are
     std::string refused_;
 };
 
