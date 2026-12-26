@@ -200,8 +200,8 @@ void print_scripts(const Game& game, unsigned needs, const fs::path& folder) {
 
 std::vector<Making::Set> print_game(const Game& game) {
     register_plugins();
-    // The scripts name files from there.
-    fs::current_path(game.root / "Bin");
+    // The scripts name files from there, as the game's own player lies in it.
+    fs::current_path(fs::is_directory(game.root / "Bin") ? game.root / "Bin" : game.root);
     std::vector<Making::Set> sets;
     for (const unsigned needs : game.needs) {
         const std::string name = host_needs::text(needs);
