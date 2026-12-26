@@ -1,9 +1,9 @@
 # A full snapshot: CKRuntimeSnapshot that also makes the objects
 
 CK2's `CKRuntimeSnapshot` lays a state over a project that is already loaded. A full snapshot starts from an empty
-context. This is how the one becomes the other without a second mechanism, and which accessors CK2 needs for it. Built so
-far: steps 1 and 2, and the two sections named under step 4. `tests/container` runs them on CK2 with reCK2's script classes:
-a set of running scripts goes into an empty context from the bytes alone and goes on there.
+context. This is how the one becomes the other without a second mechanism, and which accessors CK2 needs for it. All the
+parts are built. `tests/container` runs steps 1, 2 and 4 on CK2 with reCK2's script classes; `hosts/snapshot` does the whole
+for the game: a new process starts from a file (`--start-from`) and plays a level from there.
 
 ## The parts, in the order they are restored
 
@@ -11,8 +11,8 @@ a set of running scripts goes into an empty context from the bytes alone and goe
 |---|---|---|---|
 | 1 | object table: number, class, name, owner, dynamic | CK2 (`CaptureObjects` / `CreateObjects`) | first cut |
 | 2 | structure of the scripts (graphs, pins, links, types) | whoever owns the script classes | reCK2: `own/script_objects.hpp`, joined to 1 by `maker` |
-| 3 | contents of the objects (state chunks, scene members, attributes, scripts of an object) | CK2 | next |
-| 4 | running state: today's `Capture` / `Restore` with its sections | CK2; reCK2's script state; BallanceMMO's physics blob | works on made objects |
+| 3 | contents of the objects (state chunks, scene members, attributes, scripts of an object) | CK2's state chunks and accessors, `hosts/snapshot`; reCK2: `own/address_values.hpp` | the game's |
+| 4 | running state: today's `Capture` / `Restore` with its sections | CK2; reCK2's script state; BallanceMMO's physics blob | the game's |
 
 Part 4 compares the catalogue of the live world (class, name, order) with the snapshot's before it writes anything. So
 parts 1 to 3 run before `Restore`, as calls of their own with bytes of their own. `Capture`, `Restore` and their format
@@ -80,8 +80,8 @@ out. Where the experiment does not speak the reason stands instead, marked *own 
 | 3 | CKObjectManager | `CKERROR SetDynamicObjectOrder(const XObjectArray &ids)` | the order dynamic objects die in | untried - here |
 | 4 | CKRuntimeSnapshot | `CaptureObjects`, `CreateObjects` | step 1 | *own test*: `Restore` refuses an empty context - here |
 | 5 | CKRuntimeSnapshot | (internal) the script half of `CKSnapshotCodec` in a source file of its own | the container on other script classes | *own test*: `CKRuntimeSnapshot.cpp` did not compile on reCK2's classes - here (`CKSnapshotCodec.h`, `CKSnapshotScripts.cpp`; reCK2's is `src/classes/snapshot_scripts.cpp`) |
-| 6 | CKBeObject | `CKERROR SetScripts(const XObjectPointerArray &scripts)`: the list and its order, no owner change, no ATTACH | scripts of an object | *inferred*: `AddScript` changes the owner and calls the blocks; the experiment wrote the private list and never left it out |
-| 7 | CKScene | `CKERROR SetObjectDescs(const XArray<CKSceneObjectDesc> &descs)`: members, flags and initial values in walking order | the scene | **yes** for members (670 of 714 are not in its Save), no for the order (kind 13) |
+| 6 | CKBeObject | `CKERROR SetScripts(const XObjectPointerArray &scripts)`: the list and its order, no owner change, no ATTACH | scripts of an object | *inferred*: `AddScript` changes the owner and calls the blocks; the experiment wrote the private list and never left it out - here |
+| 7 | CKScene | `CKERROR SetObjectDescs(const XArray<CKSceneObjectDesc> &descs)`: members, flags and initial values in walking order | the scene | **yes** for members (670 of 714 are not in its Save), no for the order (kind 13) - here |
 | 8 | CKParameter | `CKERROR SetTypeWithoutCreate(CKGUID type)`: type and size, not the type's create function | a structure's members are objects of the table already | *inferred*: create makes new objects (CKCallbackFunctions.cpp, `CKStructCreator`) |
 | 9 | CKDataArray | `CKERROR SetElementParameter(int row, int column, CKParameterOut *parameter)` | parameters in cells (`Load` without a file makes new ones) | untried (kind 5) |
 | 10 | CKAttributeManager, CKMessageManager | none: register again by name in the captured order with the public calls, refuse if a number differs | numbers kept in values | untried (kind 4) |
@@ -117,20 +117,54 @@ Shown by `tests/container` ("In a level"), on a level with scripts and with obje
   The physics does so (`CKIpionManager::OnCKPlay` calls `CreateEnvironment`), and its section needs the environment in 4.
   So does the LOD manager. In the test a manager of this kind has nothing without 1.
 
-The experiment played right after its level existed, which had the effect of 1. Only the game can show the rest:
+## The game
 
-- which way the physics gets its environment. Try first that its section's owner calls `CreateEnvironment` itself, which is
-  public and does nothing when there is one, between 3 and 4: it looks for the attribute "Coll Detection ID" on the objects
-  of the world, so in 1 it finds none and the manager reads no collision identifier from then on. After 1 it would have to
-  look again (`SetupCollisionDetectID`). Without the physics only the LOD manager needs 1;
-- what the resuming `Play` does after `Restore`. Read, not run: the input manager clears the keyboard and its queue, the
-  time manager takes the clock from now, the collision manager computes its boundaries again; and every block with an owner
-  gets CKM_BEHAVIORRESUME, on which Text Display shows its sprite, Simple Shadow and TT Sky add their render callbacks, and
-  the particle systems take the mesh off their emitter. TT Sky and the particle systems read an address from a local
-  parameter there. Capture before and after 5 and compare.
+`FullSnapshot` (`hosts/snapshot/full_snapshot.hpp`) is written where the game waits for a level: 43,714 objects in the table, about
+6 MB (5.99 million bytes). Of the accessors above, rows 1 to 7 are enough. Rows 8 to 14 were not needed: `maker` gives a parameter its type
+without the type's members, the cells of an array are written through `GetElement`, and the rest is public.
+
+The order in the reading process:
+
+1. the engine as always, with its plugins, `Reset` and `ClearAll`; then message types, attribute categories and types by name
+2. the managers' start, as above; it also makes the physics' environment
+3. `ScriptObjects::read`, `CreateObjects`; the default material is the render manager's own
+4. `SetCurrentLevel`, `AddRenderContext`; then the contents: state chunks, world matrices, scripts and attributes of the
+   objects, the scene's chunk and members
+5. the managers: fonts, the database's arrays, the particles' meshes, single activities, the numbers to give out next
+6. `SetupCollisionDetectID`: in 2 no object had the attribute. `CreateEnvironment` finds the environment there and does
+   nothing. The other order, no environment before 5, was not tried: 2 is needed for the LOD manager anyway
+7. `Restore`. Its check of the script section first writes all values that are no addresses, then `AddressValues` makes the
+   others (some blocks are told CKM_BEHAVIORLOAD for that, and read their other values), then it checks, then it writes
+8. what those callbacks changed in the world: object flags, meshes shown, the renderer's matrices, boxes and moved entities;
+   which sounds play; the particles in flight, in the emitters the callbacks made
+9. `Play` with the first tick only resumes, as above
+
+What a state chunk does not bring back in this game, found by writing a second snapshot from the restored engine:
+
+- a cell that is a parameter gets a new one, so the old one is put back into the cell and the new one destroyed;
+- the 2D roots of the render context become children of each other, so their chunk is not read, only their rectangle;
+- a sound takes the length that is written before its position and direction for their first number;
+- the priority of a sound, the private flag of six sprite texts, `CK_3DENTITY` flags, the inverse matrices;
+- the priority of an object, which only a file's chunk has;
+- that a sound plays: Wave Player asks for it also where nobody hears it, and the next track draws a random number;
+- a particle emitter's own memory: how many numbers a frame draws depends on it.
+
+The last three were not found by a second snapshot, as it left them out like the first. A dump of all objects at the first
+ticks of a run from the file and of one that loaded the game found them: compare those, not only two snapshots.
+
+A second snapshot is then equal to the first but for: the "moved" flag of the 44 sounds, two flags of 93 meshes that say
+whether something computed is up to date, and the free places in the program's table, where the destroyed parameters were.
+Two processes write the same bytes but for one word of the running state, a clock.
+
+The file names no folder of the machine (`GameFolder`): the game keeps its folder in cells and texts, and there is a word for
+it in the bytes. Its key has the engine's inputs and patches, the needs, the settings and a checksum of every file that is
+read before a level.
 
 ## Open points
 
+- A sound that fades is refused: its times cannot be read. The place a sound is played at is not written, nor the duplicates
+  Play Sound Instance makes.
+- Curves are not compared or written beyond their chunk (kind 6), and the last frame's matrices are refused if there are any.
 - Part 4 names classes by number and objects by place, the table names classes by number. Classes registered by a plugin
   need its name; whether the game has any was not looked at.
 - A value holding a time or an address of the process stays refused, as today.

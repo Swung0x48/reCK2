@@ -24,6 +24,7 @@ function(reck2_join_engine)
         target_link_libraries(BallanceMMOSimTool PRIVATE reck2_block_kernels $<LINK_ONLY:reck2_engine_table>)
         # The player starts from a snapshot of the whole engine (hosts/snapshot).
         target_sources(BallanceMMOSim PRIVATE ${RECK2_ROOT}/hosts/snapshot/full_snapshot.cpp
+            ${RECK2_ROOT}/hosts/snapshot/particle_systems.cpp
             ${RECK2_ROOT}/hosts/snapshot/start_file.cpp)
         target_include_directories(BallanceMMOSim PRIVATE ${RECK2_ROOT}/hosts/snapshot
             ${CMAKE_SOURCE_DIR}/BallanceMMOServer/sim

@@ -11,6 +11,7 @@
 //   managers    fonts, the database's arrays, the particles' shared meshes, activities, the numbers given out next
 //   running     the state of the run (CKRuntimeSnapshot::Capture, with the scripts and the physics as sections)
 //   world       flags of the objects, meshes shown, the renderer's matrices and boxes: put back last
+//   particles   the particles in flight and what their systems remember
 //   host        what the host adds
 //
 // The key says what the bytes depend on; the host makes it, and compares it itself where a difference has a reason to tell.

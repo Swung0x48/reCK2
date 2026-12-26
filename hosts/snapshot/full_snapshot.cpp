@@ -14,6 +14,7 @@
 #include "ParticleManager.h"
 #include "RCK3dEntity.h"
 #include "RCKRenderManager.h"
+#include "particle_systems.hpp"
 #include "physics_section.hpp"
 #include "reck2/own/address_values.hpp"
 #include "reck2/own/byte_stream.hpp"
@@ -175,6 +176,7 @@ void name_folder(CKDataArray &array, const reck2::own::GameFolder &folder, bool 
 void write_beside_chunk(ByteWriter &out, CKObject *o) {
     if (o->GetClassID() == CKCID_DATAARRAY)   // a cell that is a parameter keeps it; Load would make another one
         each_parameter_cell(*static_cast<CKDataArray *>(o), [&](CKUINTPTR &cell) { out.word(id(reinterpret_cast<CKObject *>(cell))); });
+    if (CKIsChildClassOf(o, CKCID_BEOBJECT)) out.number(static_cast<CKBeObject *>(o)->GetPriority());   // only files have it
     if (o->GetClassID() == CKCID_WAVESOUND) {
         CKWaveSound &sound = *static_cast<CKWaveSound *>(o);
         out.real(sound.GetPriority());
@@ -190,6 +192,10 @@ void read_beside_chunk(ByteReader &in, CKObject *o, std::vector<CK_ID> &spare) {
             if (cell) spare.push_back(id(reinterpret_cast<CKObject *>(cell)));
             cell = reinterpret_cast<CKUINTPTR>(o->GetCKContext()->GetObject(in.word()));
         });
+    if (CKIsChildClassOf(o, CKCID_BEOBJECT)) {
+        CKBeObject &object = *static_cast<CKBeObject *>(o);
+        if (const int priority = in.number(); object.GetPriority() != priority) object.SetPriority(priority);
+    }
     if (o->GetClassID() == CKCID_WAVESOUND) {
         CKWaveSound &sound = *static_cast<CKWaveSound *>(o);
         if (const float priority = in.real(); sound.GetPriority() != priority) sound.SetPriority(priority);
@@ -366,7 +372,31 @@ std::vector<CKMesh *> meshes(CK3dEntity &entity) {
     return all;
 }
 
+// Scripts ask whether a sound plays, also where nobody hears it. A fade has times of its own, which nothing gives.
+std::string write_playing_sounds(CKContext &ck, ByteWriter &out) {
+    std::string fading;
+    each_object(ck, [&](CKObject *o) {
+        if (o->GetClassID() != CKCID_WAVESOUND) return;
+        CKWaveSound &sound = *static_cast<CKWaveSound *>(o);
+        if (sound.GetState() & CK_WAVESOUND_FADE) fading = "the sound " + std::to_string(o->GetID()) + " fades";
+        if (sound.IsPlaying()) out.word(o->GetID());
+    });
+    out.word(0);
+    return fading;
+}
+
+std::string read_playing_sounds(CKContext &ck, ByteReader &in) {
+    while (const CK_ID number = in.word()) {
+        CKWaveSound *const sound = CKWaveSound::Cast(ck.GetObject(number));
+        if (!sound) return "a sound that is not here";
+        sound->Resume();
+        if (!sound->IsPlaying()) return "the sound " + std::to_string(number) + " does not play";
+    }
+    return "";
+}
+
 std::string write_world(CKContext &ck, ByteWriter &out) {
+    if (std::string why = write_playing_sounds(ck, out); !why.empty()) return why;
     each_object(ck, [&](CKObject *o) {
         if (has_chunk(o)) out.word(o->GetID()), out.word(o->GetObjectFlags() & ~FlagsOfMaking);
     });
@@ -388,6 +418,7 @@ std::string write_world(CKContext &ck, ByteWriter &out) {
 }
 
 std::string read_world(CKContext &ck, ByteReader in) {
+    if (std::string why = read_playing_sounds(ck, in); !why.empty()) return why;
     while (const CK_ID number = in.word()) {
         CKObject *const o = ck.GetObject(number);
         if (!o) return "the flags of an object that is not here";
@@ -557,7 +588,7 @@ std::string FullSnapshot::running(FullFile *to, const FullFile *from) {
 }
 
 std::string FullSnapshot::write(FullFile &to) {
-    ByteWriter registries, contents, managers, world;
+    ByteWriter registries, contents, managers, world, particles;
     write_registries(ck_, registries);
     to.sections["registries"] = registries.written();
     reck2::own::ScriptObjects scripts(ck_, functions_);
@@ -573,6 +604,8 @@ std::string FullSnapshot::write(FullFile &to) {
     to.sections["managers"] = managers.written();
     if (std::string why = write_world(ck_, world); !why.empty()) return why;
     to.sections["world"] = world.written();
+    write_particle_systems(ck_, particles);
+    to.sections["particles"] = particles.written();
     return running(&to, nullptr);
 }
 
@@ -605,7 +638,7 @@ std::string FullSnapshot::make_objects(const FullFile &from) {
 }
 
 std::string FullSnapshot::read(const FullFile &from) {
-    for (const char *const name : {"registries", "structure", "objects", "addresses", "contents", "managers", "running", "world"})
+    for (const char *const name : {"registries", "structure", "objects", "addresses", "contents", "managers", "running", "world", "particles"})
         if (!from.sections.contains(name)) return std::string("no section '") + name + "'";
     if (std::string why = read_registries(ck_, ByteReader(from.sections.at("registries"))); !why.empty()) return why;
     if (std::string why = make_objects(from); !why.empty()) return why;
@@ -643,6 +676,7 @@ std::string FullSnapshot::read(const FullFile &from) {
     physics->SetupCollisionDetectID();
     if (std::string why = running(nullptr, &from); !why.empty()) return why;
     if (std::string why = read_world(ck_, ByteReader(from.sections.at("world"))); !why.empty()) return why;
+    if (std::string why = read_particle_systems(ck_, ByteReader(from.sections.at("particles"))); !why.empty()) return why;
     manager<ParticleManager>(ck_, PARTICLE_MANAGER_GUID).m_TotalParticleCount = particles;
     return "";
 }
