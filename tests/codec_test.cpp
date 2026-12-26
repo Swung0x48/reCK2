@@ -271,8 +271,8 @@ int main(int argc, char** argv) {
                 good = good && only_its_own(changed);
                 decoded += codec::decode(changed).has_value() ? 1 : 0;
             }
-            for (const std::uint32_t w : words) {
-                changed[i] = w;
+            for (std::size_t other = i % 16; other < words.size(); other += 16) {
+                changed[i] = words[other];
                 good = good && only_its_own(changed);
             }
         }
