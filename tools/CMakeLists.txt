@@ -22,7 +22,9 @@ set_tests_properties(reck2_dump_lean PROPERTIES FIXTURES_REQUIRED reck2_example
 add_executable(reck2-stencils stencils/stencils.cpp)
 target_link_libraries(reck2-stencils PRIVATE reck2 reck2_warnings)
 set(reck2_stencils ${PROJECT_SOURCE_DIR}/src/blocks/stencils)
-add_test(NAME reck2_stencils COMMAND reck2-stencils ${reck2_stencils}/sites.txt ${reck2_stencils}/windows-x64.inc)
+foreach(system windows linux)
+    add_test(NAME reck2_stencils_${system} COMMAND reck2-stencils ${reck2_stencils}/sites.txt ${reck2_stencils}/${system}-x64.inc)
+endforeach()
 
 # The trace line reader, shared by the replay and reck2-proto-check.
 add_library(reck2_trace_lines STATIC oracle-replay/trace_lines.cpp)
