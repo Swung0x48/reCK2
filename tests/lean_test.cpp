@@ -2056,12 +2056,14 @@ int main() {
                   static constexpr std::uint32_t KeyA[] = {1, 2}, KeyB[] = {1, 2, 0};
                   static constexpr native::Code a{KeyA, nullptr, nullptr}, again{KeyA, nullptr, nullptr}, b{KeyB, nullptr, nullptr};
                   static constexpr native::Row rows[] = {{"one", &a}, {"namesake", &again}, {"one", &b}};
-                  const native::Library library{native::LibraryFormat, "engine", "options", "needs", rows, nullptr};
-                  const reck2::lean::Head head{"engine", "options", "needs"};
+                  const native::Library library{native::LibraryFormat, "engine", "options", "needs", "an edit", "a pass(1)", rows, nullptr};
+                  const reck2::lean::Head head{"engine", "options", "needs", "an edit", "a pass(1)"};
                   RECK2_CHECK(t, reck2::lean::why_refused(library, head).empty());
                   RECK2_CHECK(t, reck2::lean::why_refused(library, {"engine2", "options", "needs"}).starts_with("its line engine is another from byte 6"));
                   RECK2_CHECK(t, reck2::lean::why_refused(library, {"engine", "options more", "needs"}).starts_with("its line options "));
                   RECK2_CHECK(t, reck2::lean::why_refused(library, {"engine", "options", "Needs"}).starts_with("its line needs "));
+                  RECK2_CHECK(t, reck2::lean::why_refused(library, {"engine", "options", "needs", "none", "a pass(1)"}).starts_with("its line edits "));
+                  RECK2_CHECK(t, reck2::lean::why_refused(library, {"engine", "options", "needs", "an edit", "a pass(2)"}).starts_with("its line passes "));
                   native::Library newer = library;
                   ++newer.format;
                   RECK2_CHECK(t, reck2::lean::why_refused(newer, head).starts_with("its table has the format"));
@@ -2072,7 +2074,7 @@ int main() {
                   RECK2_CHECK(t, scripts.called("one") == 2 && scripts.called("namesake") == 0);
 
                   RECK2_CHECK(t, reck2::lean::read_head(head_text(head)) == head && !reck2::lean::read_head(head_text(head) + "more"));
-                  RECK2_CHECK(t, reck2::lean::manifest(library, "00ff") == "reck2-library 1\nengine engine\noptions options\nneeds needs\nsha256 00ff\n"
+                  RECK2_CHECK(t, reck2::lean::manifest(library, "00ff") == "reck2-library 2\nengine engine\noptions options\nneeds needs\nedits an edit\npasses a pass(1)\nsha256 00ff\n"
                                                               "script one 1 2\nscript namesake 1 2\nscript one 1 2 0\n");
               });
 

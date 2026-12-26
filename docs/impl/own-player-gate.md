@@ -180,12 +180,12 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --out
 | `runs` | 输出、每个行为的次数、谁在跑（`activity_diff.py`） | SR01、HS01、HS12 和三份菜单输入（重开、退出、掉落），各在 `client`、`timeline`、`replay`（下面“行按需要起名”） |
 | `graphs` | 小图和原版的行为相同，八种走法：单独、`--pair`、`--check`、`--check --leave`，各带和不带核函数；再由模块执行三种：单独、`--pair`、`--check --leave`（[`ck-graphs.md`](../spec/ck-graphs.md) §3） | Windows 全部 80 张；Linux 79 张，块会崩溃的那一张除外，那里没有接住它的保护 |
 | `snap` | 从快照接着跑和没退过一样（上面“快照”） | SR01、HS01、HS12，带和不带核函数；再加 `fall`、`pause`；一共退 64 次 |
-| `objects` | 每个对象的编号，和公开的 API 答它什么：两个播放器的 `--dump-objects` 每一项都相同（[`load-dump.md`](../spec/load-dump.md) §8；下面“行按需要起名”说的两处另有对照） | SR01、HS01、HS12，各在 `client`、`timeline`、`replay`；关卡读完时和跑完时各一份，由 `runs` 的那几次顺带写 |
+| `objects` | 每个对象的编号，和公开的 API 答它什么：两个播放器的 `--dump-objects` 每一项都相同（[`load-dump.md`](../spec/load-dump.md) §8；下面“行按需要起名”说的几处另有对照） | SR01、HS01、HS12，各在 `client`、`timeline`、`replay`；关卡读完时和跑完时各一份，由 `runs` 的那几次顺带写 |
 
 **行按需要起名（2026-12-25）。** `client` 是四样都要（不给选项），`timeline` 是 camera+random，`replay` 是一样都不要；每一组在每一种检查里放一次。播放器只有 `--needs`，还认旧选项的树，门槛在构建以前就判为不过，说要把 main 合进去。冻结的对照播放器有它自己的选项和几档，它数好的次数和转储存在那些名字下面；哪一组对哪一个，只写在门槛工具的一处（`newplayer.py` 的 `STORED`）。
 
 - `timeline` 和对照播放器里不执行同样那些脚本的一档比。只差一样，每个风扇脚本里的图 PlaySound（哪个风扇在响）：新播放器不要声音就不问，对照的那一档还问。这张图和它里面的行为，次数和对照给 `replay` 的那一档比；风扇的脚本什么时候停、转储里这些对象的样子，也和那一档比（门槛工具的 `expected_counts`、`expected_dump`）。HS12 上是 143 个行为。
-- 脚本 P_Extra_Life Anim Script 两边都不执行，对照的播放器却把里面两个块的函数换掉了；转储里这个脚本的块装着谁的函数，除了 `client` 都不比。
+- 对照的播放器把省掉的块换成别的函数，转储里看得到；新播放器的编译遍不动块（[`native-code.md`](../spec/native-code.md) 第 9 节）。所以在 `timeline`、`replay` 里，一种块如果在对照的 `client` 那次全都装着自己原型的函数，新播放器里也必须是；别的种类（图上改过的在里面）照对照的比。另有一个块：P_Extra_Life Anim Script 两边都不执行，对照的播放器把里面一个 Set Position 换成了 Nop 的函数，这里也要求是它自己的。
 - 别的组合没有进门槛：给它们数的次数和转储没有对照。手工跑过（2026-12-25，开发机，SR01、HS01、HS12）：`camera` 和参考逐字节相同，`simulation` 只有镜头的两个字段不同；两种的对象编号都和什么都不省时相同。
 
 ### 由印出的代码执行的几行
@@ -250,7 +250,7 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --out
 
 `portable` 为什么看时间：物理不说自己走了哪条路，两条路的输出又应当相同，变量没有传到也看不出来。所以 HS12 另外单独放，不设和设上交替，各两次，各取快的那次来比。种的错是不把变量传给播放器（开发机）：37 份仍然全部相同，时间是 1.00 倍，这一行报错。
 
-**过了没有（2026-12-24，测得）。** 换到新的 CK2 以后，按新的一组参考（[`new-ck2-references.md`](../measurements/new-ck2-references.md)），两台机器每一行又都全部相同；接上的积木块现在是 432（`timeline` 427，`replay` 423）。下面是换以前那一次。Windows：当时的五档带和不带核函数、`check+k` 各 37 份全部相同，`runs` 18 次全部相同，`graphs` 640 次全部相同；Linux（AMD）同样，没有 `graphs`。每个行为的次数在 SR01、HS01、HS12 上是 250 万、318 万、1016 万次（换空块），0 个行为不同。种了两个错：管理器丢掉一次激活请求，输出和次数都相同，`activity.txt` 六次全报出（SR01 从第 13 帧起停用的次序不同）；`Gameplay_Ingame` 图体里一条弧接到前一个孩子，输出一个字节不变，次数六次全报出（27–30 个行为，例如 `SetPhysicsForce` 多跑一次）。同一天加上 `objects`，两台机器各 6 份全部相同。给它种的错在开发机上用同一个比较看的，不是一次门槛：`TT Sky` 的局部参数少报一个，三份记录的输出和次数都相同，六份转储都不同，点名 `TT Sky` 的 `local value 3` 和那个参数的 `owner`。
+**过了没有（2026-12-24，测得）。** 换到新的 CK2 以后，按新的一组参考（[`new-ck2-references.md`](../measurements/new-ck2-references.md)），两台机器每一行又都全部相同；接上的积木块现在是 432（`timeline` 427，`replay` 423）；2026-12-26 起 `timeline` 410、`replay` 406，因为有编译遍顶替的块不再接（以前跑到一次就接上一张表，里面没有核函数）。下面是换以前那一次。Windows：当时的五档带和不带核函数、`check+k` 各 37 份全部相同，`runs` 18 次全部相同，`graphs` 640 次全部相同；Linux（AMD）同样，没有 `graphs`。每个行为的次数在 SR01、HS01、HS12 上是 250 万、318 万、1016 万次（换空块），0 个行为不同。种了两个错：管理器丢掉一次激活请求，输出和次数都相同，`activity.txt` 六次全报出（SR01 从第 13 帧起停用的次序不同）；`Gameplay_Ingame` 图体里一条弧接到前一个孩子，输出一个字节不变，次数六次全报出（27–30 个行为，例如 `SetPhysicsForce` 多跑一次）。同一天加上 `objects`，两台机器各 6 份全部相同。给它种的错在开发机上用同一个比较看的，不是一次门槛：`TT Sky` 的局部参数少报一个，三份记录的输出和次数都相同，六份转储都不同，点名 `TT Sky` 的 `local value 3` 和那个参数的 `owner`。
 
 **对照什么时候重跑：** 只有它的文件变了才重跑（`hosts/ck2`、`tas-studio`、`lean`、`unwatched`、`image` 和 `image` 带的两个源文件，还有 [`hosts/tools/reference-set.txt`](../../hosts/tools/reference-set.txt) 说的参考；文档不算）。新播放器的门槛先看这一点。
 

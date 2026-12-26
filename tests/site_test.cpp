@@ -237,12 +237,12 @@ std::uint32_t bits(CKParameter* p) {
 constexpr const char* Needs = "test-none";
 
 // Two tables that are not for this engine, this one and other_engine. Of another format nothing but its number may be read.
-constexpr native::Library OtherFormat{native::LibraryFormat + 1, nullptr, nullptr, nullptr, {}, nullptr};
+constexpr native::Library OtherFormat{native::LibraryFormat + 1, nullptr, nullptr, nullptr, nullptr, nullptr, {}, nullptr};
 
 }  // namespace
 
 RECK2_SCRIPT_LIBRARY(other_engine);
-const native::Library reck2_script_library_other_engine{native::LibraryFormat, "another engine", "", Needs, {}, nullptr};
+const native::Library reck2_script_library_other_engine{native::LibraryFormat, "another engine", "", Needs, "none", "none", {}, nullptr};
 
 // site_test make FOLDER COMPILER: the script as a library in that folder. site_test FOLDER: the tests, with that library.
 int main(int argc, char** argv) {
@@ -312,7 +312,7 @@ int main(int argc, char** argv) {
                   const native::Code code{key, [](const native::Frame&) { return false; }, [] {}};
                   const native::Row rows[] = {{"linked", &code}};
                   const reck2::lean::Head head = reck2::blocks::head_of(Needs, false);
-                  const native::Library linked{native::LibraryFormat, head.engine.c_str(), head.options.c_str(), Needs, rows,
+                  const native::Library linked{native::LibraryFormat, head.engine.c_str(), head.options.c_str(), Needs, "none", "none", rows,
                                                [](const native::Library&, const void*) {}};
                   reck2::blocks::Shelf shelf(*printed.runner, Needs, Fallback::Interpret);
                   shelf.add(linked, "linked");
@@ -340,7 +340,7 @@ int main(int argc, char** argv) {
                       RECK2_CHECK(t, libraries[3].file == "no such folder" && !libraries[3].refused.empty());
                       RECK2_CHECK(t, libraries[0].refused.starts_with("its line needs is another"));
                       RECK2_CHECK(t, libraries[1].file == "other engine" && libraries[1].refused.starts_with("its line engine is another"));
-                      RECK2_CHECK(t, libraries[2].scripts == 0 && libraries[2].refused.starts_with("its table has the format 2, here it is 1"));
+                      RECK2_CHECK(t, libraries[2].scripts == 0 && libraries[2].refused.starts_with("its table has the format 3, here it is 2"));
                   }
                   shelf.find(scene.instance(), sites, "Script");
                   RECK2_CHECK(t, shelf.missing().size() == 1 && shelf.not_printed().empty());

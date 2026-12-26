@@ -329,6 +329,7 @@ public:
     // Tells them. touch() does it for a behaviour, touch_entry (edit.hpp) for a parameter.
     void tell_changed(Ref entry);
     std::vector<BehaviorId> take_edited();
+    std::vector<BehaviorId> edited() const;                   // the same, and they stay
     bool any_edited() const { return !edited_.empty(); }  // since then
     // Another program in the place of this one, which has no entries. Who watches goes on, and finds all its roots edited;
     // their versions stay as they are.

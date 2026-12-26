@@ -6,7 +6,7 @@
 
 add_library(reck2_block_link STATIC ${CMAKE_CURRENT_LIST_DIR}/link.cpp ${CMAKE_CURRENT_LIST_DIR}/kernel.cpp
     ${CMAKE_CURRENT_LIST_DIR}/kernels.cpp ${CMAKE_CURRENT_LIST_DIR}/runner.cpp ${CMAKE_CURRENT_LIST_DIR}/sites.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/printed.cpp)
+    ${CMAKE_CURRENT_LIST_DIR}/printed.cpp ${CMAKE_CURRENT_LIST_DIR}/changes.cpp)
 target_link_libraries(reck2_block_link PUBLIC reck2 CK2Static VxMathStatic)
 
 # The engine's library of a building-block module, from the name of the module's directory.

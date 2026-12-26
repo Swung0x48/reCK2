@@ -1,0 +1,291 @@
+What the engine changes of the game's scripts is a table (include/reck2/blocks/changes.hpp) and runs from there: the
+Player's hotfixes and BallanceMMO's own Random block no longer by calls of their own, and the edit of a replayed TAS lies
+where every program with an engine can link it (hosts/own/script_edits.cpp has all three).
+
+diff --git a/BallanceMMOServer/CMakeLists.txt b/BallanceMMOServer/CMakeLists.txt
+--- a/BallanceMMOServer/CMakeLists.txt
++++ b/BallanceMMOServer/CMakeLists.txt
+@@ -132,6 +132,7 @@ if (BMMO_BUILD_SIM)
+             sim/headless_engine.cpp sim/headless_engine.hpp
+             sim/studio_host.cpp sim/studio_ipc.cpp sim/studio_host.h sim/bts_proto.h
+             sim/host_needs.cpp sim/host_needs.h
++            sim/tas_legacy_edit.cpp sim/tas_legacy_edit.hpp
+             sim/studio_snapshot.cpp sim/studio_snapshot.h sim/studio_ck_state.cpp sim/studio_ck_state.h
+             sim/studio_rand.cpp sim/studio_rand.h
+             sim/null_managers.cpp sim/null_managers.hpp
+diff --git a/BallanceMMOServer/sim/headless_engine.cpp b/BallanceMMOServer/sim/headless_engine.cpp
+--- a/BallanceMMOServer/sim/headless_engine.cpp
++++ b/BallanceMMOServer/sim/headless_engine.cpp
+@@ -9,9 +9,8 @@
+ 
+ #include "bmmo_headless_plugin_registry.h"
+ 
+-// Ballanced Player (unmodified sources compiled into the sim library).
+-#include "GameConfig.h"
+-bool EditScript(CKLevel* level, const CGameConfig& config, const char* resolvedFile);
++#include "reck2/blocks/changes.hpp"
++#include "script_edits.h"
+ 
+ #include <physics/physics_state.hpp>
+ #include <game/custom_map.hpp>
+@@ -131,7 +130,7 @@ namespace bmmo::sim {
+             }
+             CKDWORD GetValidFunctionsMask() override { return CKMANAGER_FUNC_PostLoad; }
+             CKERROR PostLoad() override {
+-                engine_.file_loaded();
++                engine_.changes().file_loaded(*m_Context);
+                 return CK_OK;
+             }
+         private:
+@@ -139,6 +138,10 @@ namespace bmmo::sim {
+         };
+     }
+ 
++    headless_engine::headless_engine(): changes_(std::make_unique<reck2::blocks::Changes>()) {
++        script_edits::add(*changes_, [this](const std::string& line) { log(line); });
++    }
++
+     std::unique_ptr<headless_engine> headless_engine::create(const engine_options& options,
+                                                              std::string& error) {
+         error.clear();
+@@ -325,22 +328,8 @@ namespace bmmo::sim {
+             error = "composition has no CKLevel: " + resolved_file;
+             return false;
+         }
+-        // Same boot-script hotfixes as the Player the clients run.  Only
+-        // language and the opening skip are gameplay-visible; neither touches
+-        // the physics world.
+-        {
+-            CGameConfig config;
+-            config.langId = 1;
+-            config.skipOpening = true;
+-            config.applyHotfix = true;
+-            config.unlockFramerate = false;
+-            config.unlockWidescreen = false;
+-            config.unlockHighResolution = false;
+-            config.debug = false;
+-            config.rookie = false;
+-            if (!EditScript(level, config, resolved_file.c_str()))
+-                log("warning: boot script hotfixes were not fully applied");
+-        }
++        if (const std::string refused = changes_->composition_loaded(*context_, resolved_file); !refused.empty())
++            log("warning: " + refused);
+         // Ballance TAS Studio (docs/engine.md 9): the render manager's "Default Mat" (the composition load's ClearAll
+         // deleted the start-up one) is made now, not at the first draw that needs it, so that a build that draws and
+         // one that does not give every later object the same CK id. Off (docs/engine.md 10): the lazy path.
+@@ -358,24 +347,9 @@ namespace bmmo::sim {
+             error = "CKContext::Play failed: " + std::to_string(played);
+             return false;
+         }
+-        // Deterministic "Random" block (design 9.10 / Part B): reroutes the
+-        // Random blocks inside the trafo explosion scripts once Balls.nmo
+-        // has been loaded by the boot scripts.  file_loaded() repeats this
+-        // after every file (SetFunction only on a mismatch), and
+-        // reset_session_clock repeats it at every anchor anyway.
+-        const int patched = bmmo::physics::install_random_block(context_);
+-        if (patched >= 0) log("random block: " + std::to_string(patched) + " instances patched");
+-        else log("random block: no \"Random\" prototype registered");
+         return true;
+     }
+ 
+-    // The "Random" block instances a file brought (design 9.10): base.cmo's own are caught by finish_load.
+-    void headless_engine::file_loaded() {
+-        if (!random_patch_) return;
+-        const int patched = bmmo::physics::install_random_block(context_);
+-        if (patched > 0) log("random block: " + std::to_string(patched) + " instances patched");
+-    }
+-
+     void headless_engine::drain_player_commands() {
+         auto* interface_manager = InterfaceManager::GetManager(context_);
+         if (!interface_manager) return;
+diff --git a/BallanceMMOServer/sim/headless_engine.hpp b/BallanceMMOServer/sim/headless_engine.hpp
+--- a/BallanceMMOServer/sim/headless_engine.hpp
++++ b/BallanceMMOServer/sim/headless_engine.hpp
+@@ -24,6 +24,8 @@ class CKBeObject;
+ class CKDataArray;
+ class BtsHostAccess;   // Ballance TAS Studio savestates: the tick count (common patch 0009)
+ 
++namespace reck2::blocks { class Changes; }
++
+ namespace bmmo::sim {
+     struct engine_options {
+         std::filesystem::path game_root;      // directory containing base.cmo
+@@ -84,9 +86,10 @@ namespace bmmo::sim {
+         // The behaviour frame's length in ms (0, the default: the session's fixed tick).  A TAS replay sets each
+         // frame's own, as TASSupport sets the time manager's delta.
+         void set_frame_ms(float ms) { frame_ms_ = ms; }
+-        // FALSE keeps the "Random" block the engine's own while a level loads (design 9.10 patches it by default).
+-        void set_random_patch(bool on) { random_patch_ = on; }
+-        void file_loaded();   // called by the context after every file
++        // What is changed of the game's scripts (reCK2, reck2/blocks/changes.hpp): the engine's own edits are in it from the
++        // start (script_edits.h).  A host adds and chooses before load_composition; that and every later file run it, except
++        // for the edits before a level, which are the host's to run.
++        reck2::blocks::Changes& changes() { return *changes_; }
+         // load_level resets the x87 model to 24 bits (BMMO hosts do at every level load, TASX).  FALSE keeps the
+         // process's state, as the 2002 game does (24 bits only until the process's first hull, then 64): a TAS replay
+         // needs it, or every VxMath / CK2_3D operation before the level's first hull runs at the wrong precision.
+@@ -102,7 +105,7 @@ namespace bmmo::sim {
+         void log(const std::string& text) const;
+ 
+     private:
+-        headless_engine() = default;
++        headless_engine();
+         bool finish_load(const std::string& resolved_file, std::string& error);
+         void set_game_info();
+         void drain_player_commands();
+@@ -118,7 +121,7 @@ namespace bmmo::sim {
+         void* game_info_ = nullptr;
+         uint64_t ticks_ = 0;
+         float frame_ms_ = 0.0f;
+-        bool random_patch_ = true;
++        std::unique_ptr<reck2::blocks::Changes> changes_;
+         bool reset_precision_on_load_ = true;
+         bool startup_acquired_ = false;
+         bmmo::game::level_request level_request_;
+diff --git a/BallanceMMOServer/sim/sim_tool.cpp b/BallanceMMOServer/sim/sim_tool.cpp
+--- a/BallanceMMOServer/sim/sim_tool.cpp
++++ b/BallanceMMOServer/sim/sim_tool.cpp
+@@ -50,6 +50,8 @@
+ // prop there too) or, with neither, the sector union started by --drop-sector.
+ 
+ #include "headless_engine.hpp"
++#include "reck2/blocks/changes.hpp"
++#include "script_edits.h"
+ #include "trafo_tool.hpp"
+ #include "trafo_synth.hpp"
+ #include "crash_report.hpp"
+@@ -2010,44 +2012,6 @@ namespace {
+         return 0;
+     }
+ 
+-    // TASSupport legacy mode (TASSupport::OnLoadScript): the first "Set Position" block of each trafo explosion script
+-    // is removed with BML's ScriptHelper::DeleteBB - deactivated, every link touching it re-pointed to one Nop block -
+-    // so the old ball's pieces are never physicalized.  Player.exe with legacy TASSupport has no piece bodies at all.
+-    void apply_tas_legacy_edit(bmmo::sim::headless_engine& engine) {
+-        CKContext* ctx = engine.context();
+-        CKBehavior* nop = nullptr;   // one Nop for all three scripts, as BML creates it once
+-        CKBehaviorIO* nop_in = nullptr;
+-        CKBehaviorIO* nop_out = nullptr;
+-        for (const char* name: {"Ball_Explosion_Wood", "Ball_Explosion_Paper", "Ball_Explosion_Stone"}) {
+-            auto* script = static_cast<CKBehavior*>(ctx->GetObjectByNameAndClass(const_cast<CKSTRING>(name), CKCID_BEHAVIOR, nullptr));
+-            if (!script) { std::fprintf(stderr, "tas: legacy: no script %s\n", name); continue; }
+-            CKBehavior* beh = nullptr;
+-            for (int i = 0; i < script->GetSubBehaviorCount() && !beh; ++i) {
+-                CKBehavior* sub = script->GetSubBehavior(i);
+-                if (sub && sub->GetName() && !std::strcmp(sub->GetName(), "Set Position")) beh = sub;
+-            }
+-            if (!beh) { std::fprintf(stderr, "tas: legacy: no Set Position in %s\n", name); continue; }
+-            beh->Activate(FALSE);
+-            int relinked = 0;
+-            const int links = script->GetSubBehaviorLinkCount();
+-            for (int i = 0; i < links; ++i) {
+-                CKBehaviorLink* link = script->GetSubBehaviorLink(i);
+-                if (link->GetInBehaviorIO()->GetOwner() == beh || link->GetOutBehaviorIO()->GetOwner() == beh) {
+-                    if (!nop) {
+-                        nop = static_cast<CKBehavior*>(ctx->CreateObject(CKCID_BEHAVIOR));
+-                        nop->InitFromGuid(CKGUID(0x302561c4, 0xd282980));
+-                        nop_in = nop->GetInput(0);
+-                        nop_out = nop->GetOutput(0);
+-                    }
+-                    link->SetInBehaviorIO(nop_out);
+-                    link->SetOutBehaviorIO(nop_in);
+-                    ++relinked;
+-                }
+-            }
+-            std::fprintf(stderr, "tas: legacy: %s Set Position removed (%d links)\n", name, relinked);
+-        }
+-    }
+-
+     int run_tas(bmmo::sim::headless_engine& engine, const arguments& args) {
+         std::vector<std::pair<float, uint32_t>> frames;
+         {
+@@ -2061,11 +2025,12 @@ namespace {
+             std::fprintf(stderr, "--tas: no frames in %s, or no --level\n", args.tas.c_str());
+             return 2;
+         }
+-        engine.set_random_patch(!args.tas_orig_random);
++        engine.changes().choose(script_edits::RANDOM, !args.tas_orig_random);
++        engine.changes().choose(script_edits::LEGACY, args.tas_legacy);
+         std::string error;
+         for (int i = 0; i < args.boot_ticks; ++i)
+             if (!engine.tick(error)) { std::fprintf(stderr, "boot tick failed: %s\n", error.c_str()); return 1; }
+-        if (args.tas_legacy) apply_tas_legacy_edit(engine);
++        if (const std::string refused = engine.changes().before_level(*engine.context()); !refused.empty()) std::fprintf(stderr, "tas: %s", refused.c_str());
+         engine.set_reset_precision_on_load(args.tas_reset_precision);
+         if (!engine.load_level(args.level, error)) { std::fprintf(stderr, "load_level: %s\n", error.c_str()); return 1; }
+         for (int i = 0; i < args.tas_offset; ++i)
+@@ -10251,7 +10216,6 @@ static int studio_host_entry(int argc, char** argv) {
+     host.seed = args.tas_seed;
+     host.reset_precision = args.tas_reset_precision;
+     host.orig_random = args.tas_orig_random;
+-    host.legacy_edit = &apply_tas_legacy_edit;
+     return studio_host_main(host);
+ }
+ 
+diff --git a/BallanceMMOServer/sim/tas_legacy_edit.cpp b/BallanceMMOServer/sim/tas_legacy_edit.cpp
+new file mode 100644
+--- /dev/null
++++ b/BallanceMMOServer/sim/tas_legacy_edit.cpp
+@@ -0,0 +1,45 @@
++#include "tas_legacy_edit.hpp"
++
++#include <cstdio>
++#include <cstring>
++
++#include "CKAll.h"
++
++namespace bmmo::sim {
++    int apply_tas_legacy_edit(CKContext* ctx) {
++        int edited = 0;
++        CKBehavior* nop = nullptr;   // one Nop for all three scripts, as BML creates it once
++        CKBehaviorIO* nop_in = nullptr;
++        CKBehaviorIO* nop_out = nullptr;
++        for (const char* name: {"Ball_Explosion_Wood", "Ball_Explosion_Paper", "Ball_Explosion_Stone"}) {
++            auto* script = static_cast<CKBehavior*>(ctx->GetObjectByNameAndClass(const_cast<CKSTRING>(name), CKCID_BEHAVIOR, nullptr));
++            if (!script) { std::fprintf(stderr, "tas: legacy: no script %s\n", name); continue; }
++            CKBehavior* beh = nullptr;
++            for (int i = 0; i < script->GetSubBehaviorCount() && !beh; ++i) {
++                CKBehavior* sub = script->GetSubBehavior(i);
++                if (sub && sub->GetName() && !std::strcmp(sub->GetName(), "Set Position")) beh = sub;
++            }
++            if (!beh) { std::fprintf(stderr, "tas: legacy: no Set Position in %s\n", name); continue; }
++            beh->Activate(FALSE);
++            int relinked = 0;
++            const int links = script->GetSubBehaviorLinkCount();
++            for (int i = 0; i < links; ++i) {
++                CKBehaviorLink* link = script->GetSubBehaviorLink(i);
++                if (link->GetInBehaviorIO()->GetOwner() == beh || link->GetOutBehaviorIO()->GetOwner() == beh) {
++                    if (!nop) {
++                        nop = static_cast<CKBehavior*>(ctx->CreateObject(CKCID_BEHAVIOR));
++                        nop->InitFromGuid(CKGUID(0x302561c4, 0xd282980));
++                        nop_in = nop->GetInput(0);
++                        nop_out = nop->GetOutput(0);
++                    }
++                    link->SetInBehaviorIO(nop_out);
++                    link->SetOutBehaviorIO(nop_in);
++                    ++relinked;
++                }
++            }
++            std::fprintf(stderr, "tas: legacy: %s Set Position removed (%d links)\n", name, relinked);
++            ++edited;
++        }
++        return edited;
++    }
++}
+diff --git a/BallanceMMOServer/sim/tas_legacy_edit.hpp b/BallanceMMOServer/sim/tas_legacy_edit.hpp
+new file mode 100644
+--- /dev/null
++++ b/BallanceMMOServer/sim/tas_legacy_edit.hpp
+@@ -0,0 +1,12 @@
++#pragma once
++
++class CKContext;
++
++namespace bmmo::sim {
++    // TASSupport legacy mode (TASSupport::OnLoadScript): the first "Set Position" block of each trafo explosion script
++    // is removed with BML's ScriptHelper::DeleteBB - deactivated, every link touching it re-pointed to one Nop block -
++    // so the old ball's pieces are never physicalized.  Player.exe with legacy TASSupport has no piece bodies at all.
++    // Gives how many of the scripts it edited.
++    int apply_tas_legacy_edit(CKContext* ctx);
++    inline constexpr int TAS_LEGACY_SCRIPTS = 3;
++}

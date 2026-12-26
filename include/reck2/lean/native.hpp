@@ -92,13 +92,15 @@ struct Row {
     const char* name;  // to show; nothing goes by it
     const Code* code;
 };
-inline constexpr std::uint32_t LibraryFormat = 1;
+inline constexpr std::uint32_t LibraryFormat = 2;
 struct Library {
     std::uint32_t format;  // of all that follows: LibraryFormat, or nothing else is read. First in every format
     // The head: lean::Head (library.hpp).
     const char* engine;
     const char* options;
     const char* needs;
+    const char* edits;
+    const char* passes;
     std::span<const Row> rows;
     // Makes its code ready to run: gives it the table of what the sites call, blocks::EngineTable, and prepares every
     // script. The engines of a process are one program and have one table, so only the first call does something; from any

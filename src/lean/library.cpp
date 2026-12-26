@@ -12,7 +12,7 @@ namespace reck2::lean {
 
 namespace {
 
-constexpr std::string_view Format = "reck2-library 1";
+constexpr std::string_view Format = "reck2-library 2";
 
 // The first difference of a line, and what each has from there on.
 std::string difference(std::string_view name, std::string_view found, std::string_view wanted) {
@@ -24,13 +24,14 @@ std::string difference(std::string_view name, std::string_view found, std::strin
 }  // namespace
 
 std::string head_text(const Head& head) {
-    return std::format("engine {}\noptions {}\nneeds {}\n", head.engine, head.options, head.needs);
+    return std::format("engine {}\noptions {}\nneeds {}\nedits {}\npasses {}\n", head.engine, head.options, head.needs, head.edits, head.passes);
 }
 
 std::optional<Head> read_head(std::string_view text) {
     Head head;
     std::string_view left = text;
-    for (const auto& [name, value] : {std::pair("engine ", &head.engine), std::pair("options ", &head.options), std::pair("needs ", &head.needs)}) {
+    for (const auto& [name, value] : {std::pair("engine ", &head.engine), std::pair("options ", &head.options), std::pair("needs ", &head.needs),
+                                      std::pair("edits ", &head.edits), std::pair("passes ", &head.passes)}) {
         const std::size_t end = left.find('\n');
         if (!left.starts_with(name) || end == std::string_view::npos)
             return std::nullopt;
@@ -49,6 +50,10 @@ std::string why_refused(const native::Library& library, const Head& head) {
         return difference("options", library.options, head.options);
     if (library.needs != head.needs)
         return difference("needs", library.needs, head.needs);
+    if (library.edits != head.edits)
+        return difference("edits", library.edits, head.edits);
+    if (library.passes != head.passes)
+        return difference("passes", library.passes, head.passes);
     return {};
 }
 
@@ -73,13 +78,13 @@ std::string library_cpp(const Head& head, const std::vector<std::string>& script
     out += std::format("}}\nRECK2_SCRIPT_LIBRARY({0});\n"
                        "constinit const reck2::lean::native::Library reck2_script_library_{0} = {{reck2::lean::native::LibraryFormat,\n",
                        printed_name(name));
-    for (const std::string& line : {head.engine, head.options, head.needs})
+    for (const std::string& line : {head.engine, head.options, head.needs, head.edits, head.passes})
         out += std::format("    R\"reck2({})reck2\",\n", line);
     return out + "    Rows, reck2::blocks::take_engine};\n";
 }
 
 std::string manifest(const native::Library& library, std::string_view sha256) {
-    std::string text = std::format("{}\n{}sha256 {}\n", Format, head_text({library.engine, library.options, library.needs}), sha256);
+    std::string text = std::format("{}\n{}sha256 {}\n", Format, head_text({library.engine, library.options, library.needs, library.edits, library.passes}), sha256);
     for (const native::Row& row : library.rows) {
         text += std::format("script {}", row.name);
         for (const std::uint32_t word : row.code->key)

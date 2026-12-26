@@ -1,7 +1,6 @@
 #include "host_needs.h"
 
 #include <algorithm>
-#include <cstring>
 #include <iterator>
 #include <utility>
 #include <variant>
@@ -24,6 +23,11 @@ void BtsSkyGet(CKBehavior *block, BtsSkyImage *out);
 
 namespace host_needs {
 namespace {
+
+using reck2::blocks::Change;
+using reck2::blocks::Changes;
+using reck2::blocks::LeaveOut;
+using reck2::blocks::StandIn;
 
 // One input, one output, but like the original it does nothing at all, and keeps its input, without a target.
 int nop_on_target(const CKBehaviorContext &context) {
@@ -98,16 +102,16 @@ const CKGUID kNop(0x302561c4, 0x0d282980);
 
 // What a row leaves out: what one kind of block does,
 struct block {
+    const char *name;
     CKGUID kind;
-    CKBEHAVIORFCT stand_in;    // null: the function of Virtools' own Nop
-    const char *graphs[2] = {};   // only inside graphs of these names, a root script or one in it; none: everywhere
-    bool (*only)(CKBehavior *) = nullptr;   // only blocks it says yes to after a load; the others keep their kernel
+    const char *by;            // the name of what stands in,
+    CKBEHAVIORFCT function;    // and that; null: the function of Virtools' own Nop
+    const char *graphs[2] = {};   // as StandIn has them (reck2/blocks/changes.hpp)
+    bool (*only)(CKBehavior *) = nullptr;
 };
-// a root script, which stays active in CK's lists, so that the order of the others does not change, but is not executed,
-struct script {
-    const char *name;   // with a * at the end, how the names of several begin
-};
-// or work of the engine itself.
+// a root script,
+using script = LeaveOut;
+// or work of the engine itself. Only this is done to the context; the others are passes of the table of changes.
 struct work {
     void (*leave_out)(CKContext *);
 };
@@ -126,32 +130,32 @@ struct saving {
 // the needs of its row.
 const saving kTable[] = {
     // Sound. Gain, pitch and pan are read back only by TT_GetSoundProperties, which feeds these three blocks.
-    {SOUND, block{CKGUID(0x33613f21, 0x776b185b), nullptr}},               // Volume Control
-    {SOUND, block{CKGUID(0x7b7c731e, 0x175b27a3), nullptr}},               // Pitch Control
-    {SOUND, block{CKGUID(0x6a5f17af, 0x63480864), nullptr}},               // Panning Control
-    {SOUND, block{CKGUID(0x00283a35, 0x38ef6b48), nullptr}},               // Play Sound Instance: a sound source, no CK object
-    {SOUND, block{CKGUID(0x38571b61, 0x64cd2174), work_when_triggered<proximity>}},   // TT ProximityVolumeControl: a gain every frame
-    {SOUND, block{CKGUID(0x2a2a63ca, 0x00826175), never, {"PlaySound"}}},  // TT Scaleable Proximity: which fan is heard
+    {SOUND, block{"Volume Control", CKGUID(0x33613f21, 0x776b185b), "nop", nullptr}},
+    {SOUND, block{"Pitch Control", CKGUID(0x7b7c731e, 0x175b27a3), "nop", nullptr}},
+    {SOUND, block{"Panning Control", CKGUID(0x6a5f17af, 0x63480864), "nop", nullptr}},
+    {SOUND, block{"Play Sound Instance", CKGUID(0x00283a35, 0x38ef6b48), "nop", nullptr}},   // a sound source, no CK object
+    {SOUND, block{"TT ProximityVolumeControl", CKGUID(0x38571b61, 0x64cd2174), "when-triggered", work_when_triggered<proximity>}},   // a gain every frame
+    {SOUND, block{"TT Scaleable Proximity", CKGUID(0x2a2a63ca, 0x00826175), "never", never, {"PlaySound"}}},   // which fan is heard
     {SOUND, script{"Sound_Manager"}},      // rolling, hits, effects: waits for messages and touches, sets gains, plays
     {SOUND, work{[](CKContext *context) { context->SetNoSounds(TRUE); }}},   // the contents of sound files
 
     // Colours, textures, texture coordinates, lights: written, never read by a script.
-    {PICTURE, block{CKGUID(0xd1d1d1d1, 0x30303030), nullptr}},             // Set Emissive
-    {PICTURE, block{CKGUID(0xe1e1e1e1, 0x1e1e1e1e), nop_on_target}},       // Set Diffuse
-    {PICTURE, block{CKGUID(0xeb123eb5, 0x5be321be), nullptr}},             // Set Texture
-    {PICTURE, block{CKGUID(0xf11d010a, 0xfb1d010a), nullptr}},             // Texture Scroller
-    {PICTURE, block{CKGUID(0x009c1208, 0x3a8d779e), nop_on_target}},       // TT_TextureSine: its own clock stops too
-    {PICTURE, block{CKGUID(0x32115590, 0x78951230), nop_on_target}},       // Set Light Color
+    {PICTURE, block{"Set Emissive", CKGUID(0xd1d1d1d1, 0x30303030), "nop", nullptr}},
+    {PICTURE, block{"Set Diffuse", CKGUID(0xe1e1e1e1, 0x1e1e1e1e), "nop-on-target", nop_on_target}},
+    {PICTURE, block{"Set Texture", CKGUID(0xeb123eb5, 0x5be321be), "nop", nullptr}},
+    {PICTURE, block{"Texture Scroller", CKGUID(0xf11d010a, 0xfb1d010a), "nop", nullptr}},
+    {PICTURE, block{"TT_TextureSine", CKGUID(0x009c1208, 0x3a8d779e), "nop-on-target", nop_on_target}},   // its own clock stops too
+    {PICTURE, block{"Set Light Color", CKGUID(0x32115590, 0x78951230), "nop-on-target", nop_on_target}},
 
     // Poses. Other scripts move bodies and reference frames with these blocks: only where the object is a picture, the
     // fan's rotor and the lightning sphere. No other block names them, only Show and Hide.
-    {PICTURE, block{CKGUID(0xffffffee, 0xeeffffff), nop_on_target, {"P_Modul_18_Particle Script", "Ball_LightningSphere"}}},   // Rotate
-    {PICTURE, block{CKGUID(0x41236987, 0xa54a87a6), nop_on_target, {"Ball_LightningSphere"}}},                                 // Scale
+    {PICTURE, block{"Rotate", CKGUID(0xffffffee, 0xeeffffff), "nop-on-target", nop_on_target, {"P_Modul_18_Particle Script", "Ball_LightningSphere"}}},
+    {PICTURE, block{"Scale", CKGUID(0x41236987, 0xa54a87a6), "nop-on-target", nop_on_target, {"Ball_LightningSphere"}}},
 
     // Switched on and off; in the frames between they hand a callback to the renderer or move the sky.
-    {PICTURE, block{CKGUID(0x055b29fe, 0x662d5ca0), work_when_triggered<text_shown>}},   // 2D Text
-    {PICTURE, block{CKGUID(0x7f0517c2, 0x52cc76bb), work_when_triggered<shadow>}},       // TT Simple Shadow: On makes a material
-    {PICTURE, block{CKGUID(0x36691920, 0x3b261630), work_when_triggered<sky>}},          // TT Sky: On makes a mesh and an entity
+    {PICTURE, block{"2D Text", CKGUID(0x055b29fe, 0x662d5ca0), "when-triggered", work_when_triggered<text_shown>}},
+    {PICTURE, block{"TT Simple Shadow", CKGUID(0x7f0517c2, 0x52cc76bb), "when-triggered", work_when_triggered<shadow>}},   // On makes a material
+    {PICTURE, block{"TT Sky", CKGUID(0x36691920, 0x3b261630), "when-triggered", work_when_triggered<sky>}},   // On makes a mesh and an entity
 
     {PICTURE, script{"P_Extra_Life Anim Script"}},   // the extra life's sphere swings and glows, its shadow is shown
     {PICTURE, work{[](CKContext *context) { context->SetNoPictures(TRUE); }}},   // the contents of picture files
@@ -165,13 +169,13 @@ const saving kTable[] = {
          if (auto *fonts = static_cast<CKFontManager *>(context->GetManagerByGuid(FONT_MANAGER_GUID))) fonts->SetNoMouse(TRUE);
      }}},
 
-    {CAMERA, block{CKGUID(0x0fd4755f, 0x7de22dc8), camera_stays, {}, moves_camera}},   // TT Set Dynamic Position
+    {CAMERA, block{"TT Set Dynamic Position", CKGUID(0x0fd4755f, 0x7de22dc8), "follows-no-camera", camera_stays, {}, moves_camera}},
 
     // Whatever draws random numbers. No particles at all, so nothing is left to do for the scripts that only make some.
-    {PICTURE | RANDOM, block{POINTSYSTEM_GUID, no_particles}},
-    {PICTURE | RANDOM, block{PLANARSYSTEM_GUID, no_particles}},
-    {PICTURE | RANDOM, block{SPHERICALSYSTEM_GUID, no_particles}},
-    {PICTURE | RANDOM, block{TIMEPOINTSYSTEM_GUID, no_particles}},
+    {PICTURE | RANDOM, block{"Point Particle System", POINTSYSTEM_GUID, "no-particles", no_particles}},
+    {PICTURE | RANDOM, block{"Planar Particle System", PLANARSYSTEM_GUID, "no-particles", no_particles}},
+    {PICTURE | RANDOM, block{"Spherical Particle System", SPHERICALSYSTEM_GUID, "no-particles", no_particles}},
+    {PICTURE | RANDOM, block{"TimePoint Particle System", TIMEPOINTSYSTEM_GUID, "no-particles", no_particles}},
     {PICTURE | RANDOM, script{"BallParticle_Frame script"}},
     {PICTURE | RANDOM, script{"P_Extra_Life_Particle_Blob Script"}},
     {PICTURE | RANDOM, script{"P_Extra_Life_Particle_Fizz Script"}},
@@ -219,12 +223,6 @@ const script kDrawsAllowed[] = {
     {"MenuLevel_Init"},     // what stands behind the menu
 };
 
-bool matches(const char *name, const char *pattern) {
-    const size_t length = std::strlen(pattern);
-    if (pattern[length - 1] == '*') return !std::strncmp(name, pattern, length - 1);
-    return !std::strcmp(name, pattern);
-}
-
 const char *name_of(CKObject *object) { return object->GetName() ? object->GetName() : ""; }
 
 CKBehavior *root_of(CKBehavior *graph) {
@@ -234,49 +232,20 @@ CKBehavior *root_of(CKBehavior *graph) {
 
 const CKGUID kManager(0x5be3a1c7, 0x2f904d68);
 
+// Without RANDOM: says after every file which of its scripts draw random numbers.
 class manager : public CKBaseManager {
 public:
-    manager(CKContext *context, unsigned needs, Say say)
-        : CKBaseManager(context, kManager, const_cast<CKSTRING>("Host Needs")), random_(needs & RANDOM), say_(std::move(say)) {
-        for (const saving &row : kTable) {
-            if (needs & row.kept_for) continue;
-            if (auto *b = std::get_if<block>(&row.what)) blocks_.push_back(b);
-            else if (auto *s = std::get_if<script>(&row.what)) scripts_.push_back(s);
-            else std::get<work>(row.what).leave_out(context);
-        }
+    manager(CKContext *context, std::vector<LeaveOut> left_out, Say say)
+        : CKBaseManager(context, kManager, const_cast<CKSTRING>("Host Needs")), left_out_(std::move(left_out)), say_(std::move(say)) {
         context->RegisterNewManager(this);
     }
     CKDWORD GetValidFunctionsMask() override { return CKMANAGER_FUNC_PostLoad; }
 
-    // Every file loaded ends here, after the blocks' own load callbacks; loading sets a block's function anew.
     CKERROR PostLoad() override {
-        std::vector<CKObject *> behaviors = made_since(CKCID_BEHAVIOR), operations;
-        if (!random_) operations = made_since(CKCID_PARAMETEROPERATION);
+        const std::vector<CKObject *> behaviors = made_since(CKCID_BEHAVIOR), operations = made_since(CKCID_PARAMETEROPERATION);
         newest_ = std::max(youngest(behaviors), youngest(operations));
-        if (!random_) say_who_draws(behaviors, operations);
-        for (const CKObjectHandle &handle : std::exchange(ask_again_, {}))
-            if (CKObject *object = m_Context->GetObjectByHandle(handle)) behaviors.push_back(object);   // or deleted since
-        for (CKObject *object : behaviors) {
-            auto *behavior = static_cast<CKBehavior *>(object);
-            if (const block *row = row_of(behavior)) {
-                if (row->only && !row->only(behavior)) ask_again_.push_back(m_Context->GetObjectHandle(behavior->GetID()));
-                else if (behavior->GetFunction() != stand_in(*row)) behavior->SetFunction(stand_in(*row));
-            }
-            if (is_left_out(behavior)) behavior->ModifyFlags(CKBEHAVIOR_SKIPPED, 0);
-        }
+        say_who_draws(behaviors, operations);
         return CK_OK;
-    }
-
-    // The number of blocks whose function is not the stand-in.
-    int missed() {
-        int found = 0;
-        const XObjectPointerArray &behaviors = m_Context->GetObjectListByType(CKCID_BEHAVIOR, TRUE);
-        for (int i = 0; i < behaviors.Size(); ++i) {
-            auto *behavior = static_cast<CKBehavior *>(behaviors[i]);
-            const block *row = row_of(behavior);
-            found += row && (!row->only || row->only(behavior)) && behavior->GetFunction() != stand_in(*row);
-        }
-        return found;
     }
 
 private:
@@ -301,7 +270,7 @@ private:
         const auto draws = [&](CKBehavior *graph) {
             CKBehavior *root = root_of(graph);
             for (const script &s : kDrawsAllowed)
-                if (matches(name_of(root), s.name)) return;
+                if (s.is(name_of(root))) return;
             if (is_left_out(root) || std::find(said.begin(), said.end(), root) != said.end()) return;
             said.push_back(root);
             say_(std::string("the script \"") + name_of(root) + "\" draws random numbers, and the host does not need the shared "
@@ -317,52 +286,26 @@ private:
         }
     }
 
-    bool is_left_out(CKBehavior *behavior) const {
-        return behavior->GetType() == CKBEHAVIORTYPE_SCRIPT &&
-               std::any_of(scripts_.begin(), scripts_.end(), [&](const script *s) { return matches(name_of(behavior), s->name); });
+    bool is_left_out(CKBehavior *root) const {
+        return std::any_of(left_out_.begin(), left_out_.end(), [&](const LeaveOut &out) { return out.is(name_of(root)); });
     }
 
-    // The block's row; its `only` is not asked here. Null: none.
-    const block *row_of(CKBehavior *behavior) const {
-        if (!behavior->IsUsingFunction()) return nullptr;
-        const CKGUID kind = behavior->GetPrototypeGuid();
-        for (const block *row : blocks_)
-            if (kind == row->kind && (!row->graphs[0] || inside(behavior, *row))) return row;
-        return nullptr;
-    }
-    static CKBEHAVIORFCT stand_in(const block &row) {
-        return row.stand_in ? row.stand_in : CKGetPrototypeFromGuid(kNop)->GetFunction();
-    }
-    static bool inside(CKBehavior *behavior, const block &row) {
-        for (CKBehavior *graph = behavior->GetParent(); graph; graph = graph->GetParent())
-            for (const char *wanted : row.graphs)
-                if (wanted && !std::strcmp(name_of(graph), wanted)) return true;
-        return false;
-    }
-
-    // The rows of the table that hold here, by what they leave out.
-    std::vector<const block *> blocks_;
-    std::vector<const script *> scripts_;
-    bool random_;
+    std::vector<LeaveOut> left_out_;
     Say say_;
     CKQWORD newest_ = 0;   // the lifetime of the newest object looked at
-    std::vector<CKObjectHandle> ask_again_;   // blocks their row's `only` has said no to: a script may give them another target
 };
+
+Change pass(const block &b) {
+    std::string how = b.by;
+    for (const char *graph : b.graphs)
+        if (graph) how += std::string(" in ") + graph;
+    return {b.name, how, StandIn{b.kind, b.function ? b.function : CKGetPrototypeFromGuid(kNop)->GetFunction(), {b.graphs[0], b.graphs[1]}, b.only}};
+}
+Change pass(const script &s) { return {s.script, "left-out", s}; }
 
 manager *of(CKContext *context) { return static_cast<manager *>(context->GetManagerByGuid(kManager)); }
 
 }  // namespace
-
-std::vector<std::pair<std::string, CKBEHAVIORFCT>> stand_ins() {
-    std::vector<std::pair<std::string, CKBEHAVIORFCT>> all;
-    for (const saving &row : kTable)
-        if (const auto *b = std::get_if<block>(&row.what)) {
-            char name[40];
-            std::snprintf(name, sizeof(name), "stand-in %08x-%08x", static_cast<unsigned>(b->kind.d1), static_cast<unsigned>(b->kind.d2));
-            all.emplace_back(name, b->stand_in ? b->stand_in : CKGetPrototypeFromGuid(kNop)->GetFunction());
-        }
-    return all;
-}
 
 void loaded(CKContext *context) {
     if (manager *const m = of(context)) m->PostLoad();
@@ -399,10 +342,15 @@ unsigned complete(unsigned needs, const Say &say) {
     return needs;
 }
 
-void install(CKContext *context, unsigned needs, Say say) {
-    if (needs != ALL && !of(context)) new manager(context, needs, std::move(say));   // the context's from here on
+void declare(CKContext *context, unsigned needs, Changes &changes, Say say) {
+    std::vector<LeaveOut> left_out;
+    for (const saving &row : kTable) {
+        if (needs & row.kept_for) continue;
+        if (const auto *b = std::get_if<block>(&row.what)) changes.add(pass(*b));
+        else if (const auto *s = std::get_if<script>(&row.what)) left_out.push_back(*s), changes.add(pass(*s));
+        else std::get<work>(row.what).leave_out(context);
+    }
+    if (!(needs & RANDOM)) new manager(context, std::move(left_out), std::move(say));   // the context's from here on
 }
-
-int missed(CKContext *context) { return of(context) ? of(context)->missed() : 0; }
 
 }  // namespace host_needs

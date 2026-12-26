@@ -21,7 +21,8 @@ namespace reck2::blocks {
 
 // The head of the libraries this engine takes for a host with these needs. `counted`: their code says of every site and
 // child graph that it runs (native::Host::visited).
-lean::Head head_of(std::string needs, bool counted);
+// `changes`: what was changed of its scripts, once the first file is loaded; null: nothing.
+lean::Head head_of(std::string needs, bool counted, const Changes* changes = nullptr);
 
 // Writes the script's printed source into `folder`, beside the head of all that is printed there. What went wrong, else
 // empty.
@@ -53,7 +54,8 @@ public:
         Ask,        // it waits
     };
 
-    // Serves the runner, and outlives its frames. `needs`: one line. `fallback` is the host's to say, there is no default.
+    // Serves the runner, and outlives its frames. Made when the runner's table of changes has run for the first file, whose
+    // results are in the head of its libraries. `needs`: one line. `fallback` is the host's to say, there is no default.
     //
     // With Ask no frame runs while a script waits that could be printed: CKContext::Process gives back CKERR_SCRIPTSWAIT
     // before it does anything, at the first call and in the middle of a run alike, and neither stops the program nor calls

@@ -312,13 +312,18 @@ void Module::tell_changed(Ref entry) {
         w->changed(entry);
 }
 
-std::vector<BehaviorId> Module::take_edited() {
+std::vector<BehaviorId> Module::edited() const {
     std::vector<BehaviorId> roots;
-    for (const std::uint32_t number : edited_) {
-        is_edited_[number] = false;
+    for (const std::uint32_t number : edited_)
         if (const BehaviorId root = as_behavior(entry(number)))
             roots.push_back(root);
-    }
+    return roots;
+}
+
+std::vector<BehaviorId> Module::take_edited() {
+    std::vector<BehaviorId> roots = edited();
+    for (const std::uint32_t number : edited_)
+        is_edited_[number] = false;
     edited_.clear();
     return roots;
 }
