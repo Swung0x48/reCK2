@@ -4,7 +4,7 @@
 # of its own (libx87 in VxMath, the physics engine in the blocks) is named by its commit.
 #
 # name               repository on GitHub          commit                                    its place in the engine's sources
-BallanceTASStudio    Swung0x48/BallanceTASStudio   6cca9be137e920a722c161673ba04a3c8ce025c8  -
+BallanceTASStudio    Swung0x48/BallanceTASStudio   0a5b6afbc671a84990a289c712005505e86d07bf  -
 BallanceMMO          Swung0x48/BallanceMMO         34a692125b55d2647950a0cd5fe8c6f9454a859d  .
 Ballanced            Swung0x48/Ballanced           67a210afd0f63471d2c7587b70097e44f9a2411d  submodule/Ballanced
 CK2                  Swung0x48/CK2                 250e72d3cf81927a95a339d5e522cfd3a47bba94  submodule/Ballanced/Source/CK2
