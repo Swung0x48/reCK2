@@ -130,7 +130,7 @@ new file mode 100644
 +BallanceTASStudio    Swung0x48/BallanceTASStudio   0a5b6afbc671a84990a289c712005505e86d07bf  -
 +BallanceMMO          Swung0x48/BallanceMMO         34a692125b55d2647950a0cd5fe8c6f9454a859d  .
 +Ballanced            Swung0x48/Ballanced           67a210afd0f63471d2c7587b70097e44f9a2411d  submodule/Ballanced
-+CK2                  Swung0x48/CK2                 7b57c7206cbbb76663772ce5b02f2149b1f42f52  submodule/Ballanced/Source/CK2
++CK2                  Swung0x48/CK2                 0e6d9a623dc1d01670416e3056c50f87fad9d21e  submodule/Ballanced/Source/CK2
 +VxMath               Swung0x48/VxMath              35187a2ef5f392d5b328bceca834a87fe3712895  submodule/Ballanced/Source/VxMath
 +BuildingBlocks       Swung0x48/CKBuildingBlocks    9592598a3e53e559ed290f3bc3d7f52f6b4ba4be  submodule/Ballanced/Source/BuildingBlocks
 +RenderEngine         Swung0x48/CKRenderEngine      cd6f55a8855a80c50dc0f89accdb4a39f3807122  submodule/Ballanced/Source/RenderEngine

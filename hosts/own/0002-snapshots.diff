@@ -893,7 +893,7 @@ diff --git a/engine/host/studio_ck_state.h b/engine/host/studio_ck_state.h
 diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
 --- a/engine/host/studio_host.cpp
 +++ b/engine/host/studio_host.cpp
-@@ -357,6 +357,8 @@ public:
+@@ -367,6 +367,8 @@ public:
          next.PerBehavior = script_profile_.PerBehavior;
          return std::exchange(script_profile_, next);
      }
@@ -902,7 +902,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
  #ifndef BTS_NO_SNAPSHOTS
      bts_ss::engine_states *states() { return ss_.get(); }
  #endif
-@@ -1433,6 +1435,11 @@ void Host::save_host(std::vector<uint8_t> &out) const {
+@@ -1452,6 +1454,11 @@ void Host::save_host(std::vector<uint8_t> &out) const {
      uint64_t level_hash = 1469598103934665603ull;
      fnv(level_hash, level_.data(), level_.size());
      w.put(static_cast<uint64_t>(level_.size())), w.put(level_hash);
@@ -914,7 +914,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
  }
  
  bool Host::load_host(const std::vector<uint8_t> &in, std::string &error) {
-@@ -1457,6 +1464,15 @@ bool Host::load_host(const std::vector<uint8_t> &in, std::string &error) {
+@@ -1476,6 +1483,15 @@ bool Host::load_host(const std::vector<uint8_t> &in, std::string &error) {
      const uint64_t level_size = r.get<uint64_t>(), level_hash = r.get<uint64_t>();
      uint64_t now_hash = 1469598103934665603ull;
      fnv(now_hash, level_.data(), level_.size());
@@ -930,7 +930,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
      if (r.bad || r.at != in.size()) error = "the host's part does not read back";
      else if (level_size != level_.size() || level_hash != now_hash) error = "the level blob differs from the state's";
      if (!error.empty()) return false;
-@@ -1807,9 +1823,9 @@ bool write_states_report(const std::filesystem::path &out, Host &host, const std
+@@ -1826,9 +1842,9 @@ bool write_states_report(const std::filesystem::path &out, Host &host, const std
      std::snprintf(line, sizeof(line),
                    "],\n \"total_bytes\": %zu,\n \"capture_ms_mean\": %.3f,\n \"capture_ms_max\": %.3f,\n"
                    " \"run_seconds\": %.3f,\n \"last_state\": {\"frame\": %lld, \"bytes\": %zu, \"host\": %zu,"
@@ -942,7 +942,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
      json += line;
      for (int p = 0; p < bts_ss::CK_PART_COUNT; ++p)
          json += std::string(p ? ", " : "") + "\"" + bts_ss::ck_part_name(p) + "\": " + std::to_string(c.ck_parts[p]);
-@@ -2024,8 +2040,9 @@ bool picture_sink(int64_t frame, int width, int height, const std::vector<unsign
+@@ -2043,8 +2059,9 @@ bool picture_sink(int64_t frame, int width, int height, const std::vector<unsign
  // OUT/ss_gate.json holds one entry per restore.
  int snapshot_gate(const studio_host_args &a, const std::filesystem::path &out, Host &host,
                     const std::vector<bts_input_frame> &frames, const std::vector<bts_trace_record> &straight,
@@ -953,7 +953,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
      const std::vector<uint8_t> straight_events = host.events();
      const std::vector<int64_t> states = ss.frames();
      std::vector<size_t> pick;
-@@ -2133,6 +2150,8 @@ int snapshot_gate(const studio_host_args &a, const std::filesystem::path &out, H
+@@ -2152,6 +2169,8 @@ int snapshot_gate(const studio_host_args &a, const std::filesystem::path &out, H
              else if (rr.tail_frames != straight_run.tail_frames) end_diff = "SR tail frames";
              else if (std::memcmp(&rr.sr_at_finish, &straight_run.sr_at_finish, sizeof(double))) end_diff = "SR at finish";
              else if (host.events() != straight_events) end_diff = "events";
@@ -962,7 +962,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
              if (!rr.error.empty() && end_diff.empty()) end_diff = "error: " + rr.error;
              if (first_bad >= 0 || !end_diff.empty()) outcome = "differs";
          }
-@@ -2646,6 +2665,18 @@ bool is_checked(const studio_host_args &a) {
+@@ -2667,6 +2686,18 @@ bool is_checked(const studio_host_args &a) {
      std::_Exit(status);
  }
  
@@ -981,8 +981,8 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
  int run_batch(const studio_host_args &a) {
      std::vector<bts_input_frame> frames;
      if (FILE *f = std::fopen(a.tas.c_str(), "rb")) {
-@@ -2739,12 +2770,13 @@ int run_batch(const studio_host_args &a) {
-         log("hulls: %d read, %d built, %d kept, %d files not usable; the folder: %s", h->m_Taken, h->m_Built, h->m_Kept, h->m_Refused,
+@@ -2765,12 +2796,13 @@ int run_batch(const studio_host_args &a) {
+         log("hulls: %d read, %d built, %d kept, %d kept ones not usable; the folder: %s", h->taken, h->built, h->written, h->refused,
              reinterpret_cast<const char *>(hulls_of(a).path.u8string().c_str()));
      else log("hulls: all built, %s", a.no_hull_store ? "--no-hull-store" : "there is no folder reck2-hulls beside this program");
 -    if (a.script_profile == "runs") write_runs(out / "runs.tsv", level_load, host.take_script_profile());
@@ -997,7 +997,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
          json += ",\n \"clock_read_ns\": " + std::to_string(clock_read_ms() * 1e6) + "\n}\n";
          write_file(out / "script_profile.json", json.data(), json.size());
      }
-@@ -2858,6 +2890,7 @@ int run_batch(const studio_host_args &a) {
+@@ -2884,6 +2916,7 @@ int run_batch(const studio_host_args &a) {
          }
          played = again.read();
          ok &= write_file(out / "ss_edit.json", edit_json.data(), edit_json.size());
@@ -1005,7 +1005,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
      }
  #endif
      // A failed continuation writes no edited outputs: nothing may pass for the edited run's.
-@@ -2890,7 +2923,11 @@ int run_batch(const studio_host_args &a) {
+@@ -2916,7 +2949,11 @@ int run_batch(const studio_host_args &a) {
                  ok &= write_file(out / ("ss_dump_" + std::to_string(a.ss_dump) + "_names.txt"), names.data(), names.size());
              }
          }
@@ -1018,7 +1018,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
          if (!a.ss_export.empty()) {
              std::string e;
              if (!host.states()->export_states(a.ss_export, e)) log("--ss-export: %s", e.c_str()), ok = false;
-@@ -3038,7 +3075,8 @@ int run_ipc(const studio_host_args &a) {
+@@ -3064,7 +3101,8 @@ int run_ipc(const studio_host_args &a) {
      shared_block shm;
      const bool shm_ok = shm.open(a.shm, error);
      ipc_snapshots ss;
@@ -1028,7 +1028,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
      bts_msg_hello hello{};
      hello.proto_version = BTS_PROTO_VERSION;
      hello.engine_flags = (use_2002(a) ? BTS_ENGINE_PHYS2002 : BTS_ENGINE_X87_SOFT) | (ss.capable ? BTS_ENGINE_SNAPSHOTS : 0u);
-@@ -3455,6 +3493,8 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3483,6 +3521,8 @@ int studio_host_main(const studio_host_args &args) {
      else if (!bad_test.empty()) log("--ss-test: %s", bad_test.c_str());
      else if (!bad_render.empty()) log("--ss-keep-render: %s is not groups, vertices or textures", bad_render.c_str());
      else if (ss_asked && !kHasSnapshots) log("--snapshots: this build keeps no snapshots");
@@ -1050,7 +1050,7 @@ diff --git a/engine/host/studio_host.h b/engine/host/studio_host.h
  //                         surfaces as they are and do not compare them), lose (every restore fails after its apply,
  //                         so the engine is lost). Also accepted in IPC mode, without --snapshots
  //   --ss-edit RAW         after the run, the edited continuation: restore the newest state at or before the first
-@@ -113,7 +114,9 @@
+@@ -116,7 +117,9 @@
  //                         in the folder reck2-hulls beside that of --print-modules, and any other reads those in the
  //                         folder reck2-hulls beside this program, if there is one, and writes nothing
  //   --no-hull-store       compute every hull
