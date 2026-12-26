@@ -175,9 +175,10 @@ void GraphRunner::file_loaded() {
         leave_out(root);
     for (const program::BehaviorId block : std::exchange(said_no_, {})) {
         CKBehavior* const b = object(block);
-        if (!b)
+        const Pass* const pass = b ? pass_of(b) : nullptr;  // it can be gone, or in another graph
+        if (!pass)
             continue;
-        if (pass_of(b)->by.only(b))
+        if (pass->by.only(b))
             m.touch(block);
         else
             said_no_.push_back(block);
