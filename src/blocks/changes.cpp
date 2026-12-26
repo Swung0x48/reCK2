@@ -78,14 +78,6 @@ std::string Changes::before_level(CKContext& context) {
     return run(Edit::When::Level, context, {});
 }
 
-void Changes::restored(CKContext& context) {
-    for (Change& change : rows_)
-        if (const Edit* const edit = std::get_if<Edit>(&change.what); edit && edit->when == Edit::When::Composition && counts(change))
-            change.outcome.is = Outcome::Is::Applied;
-    composition_ = true;
-    file_loaded(context);
-}
-
 std::string Changes::edits() const { return list(rows_, true); }
 std::string Changes::passes() const { return list(rows_, false); }
 
