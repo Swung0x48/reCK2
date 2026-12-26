@@ -419,6 +419,18 @@ const StencilSet* stencil_set() {{
     return "".join(out)
 
 
+def check_frames(text):
+    """arm64: what calls something has the frame register point at its frame, which is all the system is told (code_frames.cpp)."""
+    section, calls, frame = "", False, True
+    for line in (*text.split("\n"), "\t.section\tend"):
+        if m := re.match(r"\s+\.section\s+([^,\s]*)", line):
+            if calls and not frame:
+                sys.exit(f"{section} calls something and has no frame")
+            section, calls, frame = m[1], False, False
+        calls = calls or bool(re.match(r"\s+blr?\s", line))
+        frame = frame or bool(re.match(r"\s+(mov\s+x29, sp|add\s+x29, sp, )", line))
+
+
 def apple(clang):
     """The machine: an ELF object by the rules of macOS, which this clang makes but finds no headers for."""
     sdk = subprocess.run(["xcrun", "--show-sdk-path"], check=True, capture_output=True, text=True).stdout.strip()
@@ -482,6 +494,8 @@ def main():
     if not x86 and not ARM:  # nobody there asks how deep the stack is, nor who keeps an xmm register
         stack = Stack(text)
         text, wide = stack.marked, stack.wide
+    if ARM:
+        check_frames(text)
     write(a.work / "arranged.s", text)
     run(clang, *machine, "-c", a.work / "arranged.s", "-o", a.work / "stencils.o")
     made = table(Object(a.work / "stencils.o"), names, said, wide)
