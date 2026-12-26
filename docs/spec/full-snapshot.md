@@ -21,7 +21,8 @@ parts 1 to 3 run before `Restore`, as calls of their own with bytes of their own
 
     struct CKSnapshotObjectMaker {   // for an object the caller makes in its own way
         void *state;
-        CKObject *(*make)(void *state, CK_ID number, CK_CLASSID cid, CKBOOL dynamic);   // null: CreateObject makes it
+        CKObject *(*make)(void *state, CK_ID number, CK_CLASSID cid,
+                         const char *name, CKBOOL dynamic);   // null: CreateObject makes it
     };
     CKSnapshotResult CaptureObjects(CKContext *, CKDWORD revision, XArray<CKBYTE> &output);
     CKSnapshotResult CreateObjects(CKContext *, CKDWORD revision, const CKBYTE *data, int size,
@@ -33,7 +34,8 @@ parts 1 to 3 run before `Restore`, as calls of their own with bytes of their own
 - Objects stand in catalogue order (by class, within a class in the manager's list order). Lists that go by class
   therefore come back in the same order; making them in number order alone would not give that.
 - `kind` is 0 = full. Kind 1 = difference is reserved: base name and base check say which full snapshot it goes on. Today
-  both are empty and anything else is refused.
+  both are empty and anything else is refused. They are named once, here at the front of the whole snapshot; the sections
+  of part 4 carry nothing of it.
 - Making: the numbers still missing are put on the manager's free list so that `RegisterObject` hands them out in the
   order wanted, then every object is made with no name (a class may take "use the current one" for a name that exists),
   named, and given its owner. No placeholder objects: a number nobody has simply is not handed out.
@@ -42,8 +44,8 @@ parts 1 to 3 run before `Restore`, as calls of their own with bytes of their own
   table's. Any other object, or one that got another number, is a refusal. After a refusal once making has begun the
   context is thrown away, as with `Restore`.
 - `maker` is for reCK2: its script objects are bound to entries of the module, so the structure (part 2) is decoded first
-  and `make` adopts the entry before the constructor runs. The start of play that must follow the level (below) also goes
-  there.
+  and `make` adopts the entry before the constructor runs. It is also how a host answers the default material (known by
+  class and name) with the render manager's own.
 
 Not covered yet: a structure parameter's members and the parameters in array cells are in the table like any object, but
 the values that name them come with part 3 (rows 8 and 9 below). Tried on small worlds and on 45,000 objects made up for it,
@@ -53,18 +55,18 @@ not on the game's own objects.
 
 "Matters" is what the restore experiment on 37 recordings showed when the item was left out (its report calls the items
 kinds 1 to 16): **yes** = the run fails or the restore refuses; no = the outputs were equal without it; untried = never left
-out. "Here" = on the branch `reck2/snapshot` of CK2.
+out. Where the experiment does not speak the reason stands instead, marked *own test* or *inferred*. "Here" = on the branch `reck2/snapshot` of CK2.
 
 | | class | accessor | for | matters |
 |---|---|---|---|---|
-| 1 | CKObjectManager | `CKERROR SetFreeObjectIDs(int count, const XObjectArray &ids)`: the highest number and the free ones; refuses one in use | the numbers | **yes** (values hold numbers) - here |
-| 2 | CKObjectManager | `CKERROR SetClassObjectOrder(CK_CLASSID cid, const XObjectArray &ids)`: same members, this order | the catalogue | **yes** (`Restore` refuses) - here |
+| 1 | CKObjectManager | `CKERROR SetFreeObjectIDs(int count, const XObjectArray &ids)`: the highest number and the free ones; refuses one in use | the numbers | *inferred*: values hold numbers; the experiment made all 43,717 in place, none in another - here |
+| 2 | CKObjectManager | `CKERROR SetClassObjectOrder(CK_CLASSID cid, const XObjectArray &ids)`: same members, this order | the catalogue | *own test*: `Restore` compares the order and refuses - here |
 | 3 | CKObjectManager | `CKERROR SetDynamicObjectOrder(const XObjectArray &ids)` | the order dynamic objects die in | untried - here |
-| 4 | CKRuntimeSnapshot | `CaptureObjects`, `CreateObjects` | step 1 | **yes** - here |
-| 5 | CKRuntimeSnapshot | (internal) the script half of `CKSnapshotCodec` in a source file of its own | the container on other script classes | **yes** for reCK2: it does not compile there |
-| 6 | CKBeObject | `CKERROR SetScripts(const XObjectPointerArray &scripts)`: the list and its order, no owner change, no ATTACH | scripts of an object | **yes** (kind 1 needs it; `AddScript` calls the blocks) |
+| 4 | CKRuntimeSnapshot | `CaptureObjects`, `CreateObjects` | step 1 | *own test*: `Restore` refuses an empty context - here |
+| 5 | CKRuntimeSnapshot | (internal) the script half of `CKSnapshotCodec` in a source file of its own | the container on other script classes | *own test*: `CKRuntimeSnapshot.cpp` does not compile on reCK2's classes (the new file does) |
+| 6 | CKBeObject | `CKERROR SetScripts(const XObjectPointerArray &scripts)`: the list and its order, no owner change, no ATTACH | scripts of an object | *inferred*: `AddScript` changes the owner and calls the blocks; the experiment wrote the private list and never left it out |
 | 7 | CKScene | `CKERROR SetObjectDescs(const XArray<CKSceneObjectDesc> &descs)`: members, flags and initial values in walking order | the scene | **yes** for members (670 of 714 are not in its Save), no for the order (kind 13) |
-| 8 | CKParameter | `CKERROR SetTypeWithoutCreate(CKGUID type)`: type and size, not the type's create function | a structure's members are objects of the table already | **yes** (inferred: create makes new objects, CKCallbackFunctions.cpp `CKStructCreator`) |
+| 8 | CKParameter | `CKERROR SetTypeWithoutCreate(CKGUID type)`: type and size, not the type's create function | a structure's members are objects of the table already | *inferred*: create makes new objects (CKCallbackFunctions.cpp, `CKStructCreator`) |
 | 9 | CKDataArray | `CKERROR SetElementParameter(int row, int column, CKParameterOut *parameter)` | parameters in cells (`Load` without a file makes new ones) | untried (kind 5) |
 | 10 | CKAttributeManager, CKMessageManager | none: register again by name in the captured order with the public calls, refuse if a number differs | numbers kept in values | untried (kind 4) |
 | 11 | CKAttributeManager | `CKERROR SetAttributeObjectOrder(CKAttributeType type, const XObjectPointerArray &objects, CKBOOL global)` | lists by attribute | untried |
@@ -82,7 +84,8 @@ needs no accessor, only a pass over the blocks after part 3, before part 4 check
 
 - Play. `Restore` refuses a playing context; `CKContext::Play` on a context that was reset resets the level, and that
   destroys the dynamic objects. `Restore` leaves the context "not reset", so `Play` after it resumes only: that is the order
-  to use. The experiment did it the other way round (play right after the level exists), so this order is unproven.
+  proposed here. Measured is only the other one: the experiment started play right after the level existed and restored into
+  the playing engine, which `Restore` does not allow. So the first run of the whole chain has to prove this order.
 - The managers' `OnCKPlay` runs after the restore then, and may write over what a section put back. Each section's
   owner has to look at its own.
 - Part 4 names classes by number and objects by place, the table names classes by number. Classes registered by a plugin
