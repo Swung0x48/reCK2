@@ -37,7 +37,7 @@ OPPOSITE = {a: b for x, y in (("je", "jne"), ("jl", "jge"), ("jle", "jg"), ("jb"
                               ("jo", "jno"), ("jp", "jnp")) for a, b in ((x, y), (y, x))}
 # The C library's and the compiler's names for what the stencils may call, as stitch.cpp knows them.
 IMPORTS = {n: n for n in ("memcpy", "memmove", "memset", "abort", "sin", "cos", "sqrtf", "powf", "strlen", "strcmp", "strncmp",
-                          "__stdio_common_vsprintf")} | {"_CxxThrowException": "abort",
+                          "vsnprintf", "__stdio_common_vsprintf")} | {"_CxxThrowException": "abort",
            "??2@YAPEAX_K@Z": "new", "??3@YAXPEAX@Z": "delete", "??3@YAXPEAX_K@Z": "delete",
            "_Znwm": "new", "_ZdlPv": "delete", "_ZdlPvm": "delete"}
 NOTHING = {"_fltused"}  # a mark for the linker

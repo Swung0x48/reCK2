@@ -18,6 +18,20 @@ using By = ChildCall::By;
 
 // The words of a form, read back in the order they were put in.
 class Reader {
+    // How many of something follow, at most as many as there are words; and those.
+    std::size_t count() {
+        const std::size_t n = number();
+        good_ = good_ && n <= words_.size() - at_;
+        return good_ ? n : 0;
+    }
+    template <typename F>
+    auto list(const F& one) {
+        std::vector<decltype(one())> out;
+        for (std::size_t n = count(); n > 0; --n)
+            out.push_back(one());
+        return out;
+    }
+
 public:
     explicit Reader(std::span<const std::uint32_t> words) : words_(words) {}
 
@@ -75,19 +89,6 @@ public:
     }
 
 private:
-    std::size_t count() {
-        const std::size_t n = number();
-        good_ = good_ && n <= words_.size() - at_;
-        return good_ ? n : 0;
-    }
-    template <typename F>
-    auto list(const F& one) {
-        std::vector<decltype(one())> out;
-        for (std::size_t n = count(); n > 0; --n)
-            out.push_back(one());
-        return out;
-    }
-
     std::span<const std::uint32_t> words_;
     std::size_t at_ = 0;
     bool good_ = true;

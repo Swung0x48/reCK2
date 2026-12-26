@@ -43,6 +43,7 @@ const void* imported(std::string_view name) {
         {"cos", function<double(double)>(&std::cos)},
         {"sqrtf", function<float(float)>(&::sqrtf)},
         {"powf", function<float(float, float)>(&::powf)},
+        {"vsnprintf", reinterpret_cast<const void*>(&std::vsnprintf)},
         {"strlen", reinterpret_cast<const void*>(&std::strlen)},
         {"strcmp", reinterpret_cast<const void*>(&std::strcmp)},
         {"strncmp", reinterpret_cast<const void*>(&std::strncmp)},

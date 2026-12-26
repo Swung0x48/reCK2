@@ -248,7 +248,7 @@ const native::Library reck2_script_library_other_engine{native::LibraryFormat, "
 int main(int argc, char** argv) {
     namespace fs = std::filesystem;
     Scene printed;
-    const reck2::blocks::Sites sites = reck2::blocks::sites_of(printed.instance(), printed.engine());
+    reck2::blocks::Sites sites = reck2::blocks::sites_of(printed.instance(), printed.engine());
     if (argc == 4) {
         reck2::aot::Making making;
         making.compiler = argv[3];
@@ -345,7 +345,7 @@ int main(int argc, char** argv) {
                   shelf.find(scene.instance(), sites, "Script");
                   RECK2_CHECK(t, shelf.missing().size() == 1 && shelf.not_printed().empty());
                   const fs::directory_iterator all(prints);
-                  RECK2_CHECK(t, std::distance(begin(all), end(all)) == 2);  // the script and the head
+                  RECK2_CHECK(t, std::distance(begin(all), end(all)) == 3);  // the script, the head and the sites
               });
 
     // Beside a scene that nobody holds up.
@@ -406,6 +406,18 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, scene.process() && scene.ran(reck2::lean::Way::Native) == Frames / 2 + 2);
                   edit(true);
                   RECK2_CHECK(t, scene.process());
+              });
+
+    suite.run("where nothing can be stitched, as in an engine whose stencils were not made, a script runs interpreted and the host "
+              "learns why", [&](reck2::test::Suite& t) {
+                  const Scene scene(false), reference;
+                  reck2::blocks::Shelf shelf(*scene.runner, Needs, Fallback::Ask);
+                  scene.begin();
+                  RECK2_CHECK(t, !scene.process());
+                  shelf.stitch();
+                  play(t, scene, reference, Frames);
+                  RECK2_CHECK(t, shelf.missing().size() == 1 && !shelf.missing()[0].stitched && !shelf.missing()[0].not_stitched.empty());
+                  RECK2_CHECK(t, scene.ran(reck2::lean::Way::Native) == 0);
               });
 
     suite.run("a library that comes late is taken by a script that has run interpreted for a while",
