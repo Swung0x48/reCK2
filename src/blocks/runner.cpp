@@ -62,28 +62,41 @@ GraphRunner::~GraphRunner() {
 
 // ---- the scripts
 
+bool GraphRunner::ready() {
+    if (!waiting_.empty()) {
+        for (const program::BehaviorId script : std::exchange(waiting_, {}))
+            driver_.added(script);
+        again_();
+    }
+    prepare();
+    return waiting_.empty();
+}
+
 // A script that was edited has to be made again, and a new one is among the edited.
 void GraphRunner::prepare() {
     program::Module& m = engine_.scripts.module;
+    if (!m.any_edited() && driver_.prepared())
+        return;
     for (const program::BehaviorId root : m.take_edited())
         if (const program::Behavior* const b = m.behavior(root); b && b->flags & bf::Script)
             driver_.added(root);
     if (!printed_)
         return driver_.prepare();
-    bool any = false;
-    driver_.prepare([this, &any](Instance& script) {
-        any = true;
+    driver_.prepare([this](Instance& script) {
         const auto start = std::chrono::steady_clock::now();
         printed_->give(script);
         made(std::chrono::steady_clock::now() - start);
     });
-    if (any)
-        asked_();
 }
 
-void GraphRunner::use_printed(FindPrinted find, std::function<void()> asked) {
-    asked_ = std::move(asked);
+void GraphRunner::use_printed(FindPrinted find, std::function<void()> again) {
+    again_ = std::move(again);
     printed_ = std::make_unique<Printed>(*this, ck_, engine_, std::move(find));
+}
+
+void GraphRunner::wait(program::BehaviorId script) {
+    if (std::ranges::find(waiting_, script) == waiting_.end())
+        waiting_.push_back(script);
 }
 
 lean::Ran* GraphRunner::ran_of(CKBehavior* script) {

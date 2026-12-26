@@ -47,9 +47,13 @@ public:
     // The printed code of a script that was just packed, null without; if the runner is counted(), one that says all it
     // runs. shelf.hpp has one.
     using FindPrinted = std::function<const lean::native::Code*(const Instance& script, const Sites& sites, const std::string& name)>;
-    // From the next prepare() on. Before the first frame. `asked`: called after
-    // the last script of a prepare() that asked for some.
-    void use_printed(FindPrinted find, std::function<void()> asked = [] {});
+    // From the next prepare() on. Before the first frame. `again`: called before the scripts of wait() are asked for once
+    // more.
+    void use_printed(FindPrinted find, std::function<void()> again = [] {});
+    // From FindPrinted, for a script it has nothing for: it is not to run before the host has chosen. ready() is false
+    // then, each time after `find` was asked for these scripts again, as they are by then. One that is first seen within a
+    // frame, because the frame itself made or edited it, runs interpreted to that frame's end.
+    void wait(program::BehaviorId script);
     virtual bool counted() const { return false; }  // whether visited() does something
     // For tests, before the first frame: printed code is left in the middle at every n-th return of a call or kernel, as
     // if somebody had written its state there; that of a counted build at its sites too, where it asks. 0: never.
@@ -64,6 +68,7 @@ public:
     virtual void visited(CKBehavior*) {}
 
     // own::ScriptRunner
+    bool ready() override;
     void prepare() override;
     std::int32_t run(program::BehaviorId behavior, float delta) override;
     void touched(program::BehaviorId behavior) override;
@@ -108,7 +113,8 @@ private:
     std::optional<Kernels> kernels_;
     lean::Cache cache_;
     own::OwnHost host_;
-    std::function<void()> asked_;
+    std::function<void()> again_;
+    std::vector<program::BehaviorId> waiting_;
     std::unique_ptr<Printed> printed_;  // before the driver, whose instances hold what it watches over
     lean::Driver<own::OwnHost> driver_;
     std::map<std::string, Runs> ran_;

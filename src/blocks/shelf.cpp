@@ -1,7 +1,6 @@
 #include "reck2/blocks/shelf.hpp"
 
 #include <algorithm>
-#include <exception>
 #include <format>
 #include <fstream>
 #include <sstream>
@@ -73,10 +72,10 @@ const lean::native::Library* load_library(const std::string& file, std::string& 
     return library ? library() : nullptr;
 }
 
-Shelf::Shelf(GraphRunner& runner, std::string needs, Refuse refuse)
-    : head_(head_of(std::move(needs), runner.counted())), refuse_(std::move(refuse)) {
+Shelf::Shelf(GraphRunner& runner, std::string needs, Fallback fallback)
+    : runner_(runner), head_(head_of(std::move(needs), runner.counted())), fallback_(fallback) {
     runner.use_printed([this](const GraphRunner::Instance& script, const Sites& sites, const std::string& name) { return find(script, sites, name); },
-                       [this] { asked(); });
+                       [this] { std::erase_if(missing_, [](const Missing& m) { return m.waits; }); });
 }
 
 void Shelf::add(const fs::path& folder) {
@@ -109,31 +108,36 @@ void Shelf::add(const lean::native::Library& library, std::string name) {
     libraries_.push_back({std::move(name), library.format == lean::native::LibraryFormat ? library.rows.size() : 0, refused});
 }
 
-const lean::native::Code* Shelf::find(const GraphRunner::Instance& script, const Sites& sites, const std::string& name) {
-    std::vector<std::uint32_t> key = key_of(*script.compiled, sites.placement);
-    const lean::native::Code* const code = scripts_.find(key);
-    const bool first = (!code || !prints_.empty()) && noted_.emplace(name, std::move(key)).second;
-    if (!prints_.empty() && first)
-        if (const std::string wrong = print_script(prints_, head_, name, script, sites); !wrong.empty())
-            not_printed_.push_back({name, can_print(*script.compiled), wrong});
-    if (code)
-        return code;
-    const bool printable = can_print(*script.compiled);
-    wanting_ |= printable;
-    if (first) {
-        const std::size_t others = scripts_.called(lean::printed_name(name));
-        missing_.push_back({name, printable, !printable ? "a graph of it cannot be printed"
-                                             : others == 0 ? "no library has a script of its name or structure"
-                                                           : std::format("no library has its structure; of its name there are {} others", others)});
-    }
-    return nullptr;
+void Shelf::interpret() {
+    for (Missing& m : missing_)
+        m.interpreted |= std::exchange(m.waits, false);
 }
 
-void Shelf::asked() {
-    if (!std::exchange(wanting_, false) || !refuse_)
-        return;
-    refuse_(*this);
-    std::terminate();  // it promised not to return
+const lean::native::Code* Shelf::find(const GraphRunner::Instance& script, const Sites& sites, const std::string& name) {
+    std::vector<std::uint32_t> key = key_of(*script.compiled, sites.placement);
+    if (!prints_.empty() && printed_.emplace(name, key).second)
+        if (const std::string wrong = print_script(prints_, head_, name, script, sites); !wrong.empty())
+            not_printed_.push_back({name, key, can_print(*script.compiled), wrong, true});
+    const lean::native::Code* const code = scripts_.find(key);
+    auto noted = std::ranges::find_if(missing_, [&](const Missing& m) { return m.script == name && m.key == key; });
+    if (code) {
+        if (noted != missing_.end())
+            missing_.erase(noted);
+        return code;
+    }
+    if (noted == missing_.end()) {
+        const bool printable = can_print(*script.compiled);
+        noted = missing_.insert(noted, {name, std::move(key), printable, "a graph of it cannot be printed", !printable || fallback_ == Fallback::Interpret});
+    }
+    if (noted->printable) {
+        const std::size_t others = scripts_.called(lean::printed_name(name));
+        noted->why = others == 0 ? "no library has a script of its name or structure"
+                                 : std::format("no library has its structure; of its name there are {} others", others);
+    }
+    noted->waits = !noted->interpreted;
+    if (noted->waits)
+        runner_.wait(script.records.behaviors[0]->id);
+    return nullptr;
 }
 
 }  // namespace reck2::blocks

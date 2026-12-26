@@ -329,6 +329,7 @@ public:
     // Tells them. touch() does it for a behaviour, touch_entry (edit.hpp) for a parameter.
     void tell_changed(Ref entry);
     std::vector<BehaviorId> take_edited();
+    bool any_edited() const { return !edited_.empty(); }  // since then
 
     // Constructors of floating entries, as CKContext::CreateObject makes them:
     // no owner, in no list. A new CKBehavior is a function block without a

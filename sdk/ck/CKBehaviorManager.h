@@ -13,6 +13,8 @@
 typedef XSHashTable<int, CK_ID> BeObjectTable;
 typedef BeObjectTable::Iterator BeObjectTableIt;
 
+#define CKERR_SCRIPTSWAIT -200 // reCK2's own, of CKContext::Process: see CKBehaviorManager::ScriptsReady
+
 namespace reck2::own {
 struct Engine;
 struct Access;
@@ -74,6 +76,11 @@ public:
     // Not in CK: the rows or columns of the array have moved, or another parameter stands in a cell. Code linked to a
     // cell is linked again. Writing a cell says nothing.
     void ArrayReshaped(CKDataArray *array);
+
+    // Not in CK: whether the next frame can run. FALSE: a script has no compiled code, and who runs the scripts waits for
+    // the host's word (reck2/blocks/shelf.hpp). CKContext::Process asks before it does anything, and gives back
+    // CKERR_SCRIPTSWAIT with nothing done; it is called again when the host has chosen.
+    DLL_EXPORT CKBOOL ScriptsReady();
 
 private:
     friend struct reck2::own::Access; // reCK2's own code
