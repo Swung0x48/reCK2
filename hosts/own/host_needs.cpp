@@ -353,6 +353,21 @@ manager *of(CKContext *context) { return static_cast<manager *>(context->GetMana
 
 }  // namespace
 
+std::vector<std::pair<std::string, CKBEHAVIORFCT>> stand_ins() {
+    std::vector<std::pair<std::string, CKBEHAVIORFCT>> all;
+    for (const saving &row : kTable)
+        if (const auto *b = std::get_if<block>(&row.what)) {
+            char name[40];
+            std::snprintf(name, sizeof(name), "stand-in %08x-%08x", static_cast<unsigned>(b->kind.d1), static_cast<unsigned>(b->kind.d2));
+            all.emplace_back(name, b->stand_in ? b->stand_in : CKGetPrototypeFromGuid(kNop)->GetFunction());
+        }
+    return all;
+}
+
+void loaded(CKContext *context) {
+    if (manager *const m = of(context)) m->PostLoad();
+}
+
 std::optional<unsigned> read(const std::string &text) {
     for (const auto &name : kNames)
         if (text == name.word) return name.needs;
