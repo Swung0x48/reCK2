@@ -52,6 +52,12 @@
 
 #if defined(_MSC_VER)
 #include <excpt.h>
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#undef far  // names of ours
+#undef near
+#undef small
 #endif
 
 namespace fs = std::filesystem;
@@ -613,6 +619,47 @@ void random_stitched(reck2::test::Suite& t) {
             if (!RECK2_CHECK(t, reference.frame(f) == stitched.frame(f) && same_results(reference, stitched) && reference.log == stitched.log))
                 return;
     }
+}
+
+// What may be done with the memory there: "r-x" and the like, "" where this test cannot ask.
+std::string allowed(const void* at) {
+#if defined(_MSC_VER)
+    MEMORY_BASIC_INFORMATION info{};
+    if (VirtualQuery(at, &info, sizeof info) == 0 || info.State != MEM_COMMIT)
+        return "---";
+    switch (info.Protect) {
+    case PAGE_READWRITE: return "rw-";
+    case PAGE_EXECUTE_READ: return "r-x";
+    default: return std::format("{:x}", info.Protect);
+    }
+#elif defined(__linux__)
+    std::ifstream maps("/proc/self/maps");
+    for (std::string line; std::getline(maps, line);) {
+        std::uintptr_t first = 0, end = 0;
+        char can[5]{};
+        if (std::sscanf(line.c_str(), "%zx-%zx %4s", &first, &end, can) == 3 && first <= reinterpret_cast<std::uintptr_t>(at) &&
+            reinterpret_cast<std::uintptr_t>(at) < end)
+            return std::string(can, 3);
+    }
+    return "---";
+#else
+    (void)at;
+    return "";
+#endif
+}
+
+// Memory for code is written or run, never both; pages that are run stay as they are when more are taken.
+void written_then_run(reck2::test::Suite& t) {
+    reck2::blocks::CodeMemory memory;
+    std::byte* const first = memory.take(100);
+    if (!first || allowed(first).empty())
+        return;
+    RECK2_CHECK(t, allowed(first) == "rw-");
+    RECK2_CHECK(t, memory.seal(first, 100));
+    std::byte* const second = memory.take(5000);
+    RECK2_CHECK(t, second >= first + 100 && allowed(first) == "r-x" && allowed(second) == "rw-");
+    RECK2_CHECK(t, memory.seal(second, 5000) && allowed(second) == "r-x" && allowed(second + 4999) == "r-x");
+    RECK2_CHECK(t, memory.take(std::size_t{1} << 30) == nullptr);
 }
 
 // lean_test wrong-hole STENCIL N: whether these tests notice that hole N of that stencil is filled with what is 4 more, or with
@@ -2220,6 +2267,7 @@ int main(int argc, char** argv) {
     suite.run("stitched code whose blocks do that, stitched anew after each edit", meddled_with(true));
 
     suite.run("random programs on stitched code", random_stitched);
+    suite.run("memory for code is written, then run", written_then_run);
 
     suite.run("a library of printed scripts: taken only with the engine's own head, of two rows with one key the first; its texts",
               [](reck2::test::Suite& t) {
