@@ -13,7 +13,8 @@ namespace reck2::blocks {
 
 namespace {
 
-constexpr std::size_t Reserved = 64u << 20;  // of addresses; what is not taken costs nothing
+// Of addresses. What is not taken costs nothing, but a 32-bit program has few of them.
+constexpr std::size_t Reserved = sizeof(void*) == 4 ? 16u << 20 : 64u << 20;
 constexpr std::size_t Page = 4096;
 constexpr std::size_t whole_pages(std::size_t bytes) { return (bytes + Page - 1) & ~(Page - 1); }
 

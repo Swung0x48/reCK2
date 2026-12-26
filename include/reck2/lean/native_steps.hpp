@@ -44,7 +44,7 @@ struct Hole {
 };
 struct BitHole {
     const char* address;
-    RECK2_INLINE operator std::uint64_t() const { return reinterpret_cast<std::uint64_t>(address); }
+    RECK2_INLINE operator std::uintptr_t() const { return reinterpret_cast<std::uintptr_t>(address); }
 };
 using State = std::byte*;
 using InBlock = Hole;

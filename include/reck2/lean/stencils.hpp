@@ -37,6 +37,9 @@ std::optional<SiteForm> read_form(std::string_view line);
 
 // The number of a stencil is its place in a set: the fixed ones, then one for each form.
 std::vector<std::string> fixed_stencils();  // their names
+// Behind them in the set of a machine whose registers have 32 bits: the steps for a graph with more children, outputs of one
+// child or delays than that.
+std::vector<std::string> large_stencils();
 std::string stencil_source(std::span<const SiteForm> forms);
 std::string stencil_digits(std::span<const SiteForm> forms);  // a hash of that text
 
@@ -44,6 +47,8 @@ std::string stencil_digits(std::span<const SiteForm> forms);  // a hash of that 
 class FormSet {
 public:
     virtual std::optional<std::uint32_t> find(std::span<const std::uint32_t> words) const = 0;  // the stencil's number
+    // The number of the first of large_stencils(); none: every graph runs by the others.
+    virtual std::optional<std::uint32_t> large() const { return std::nullopt; }
 
 protected:
     ~FormSet() = default;

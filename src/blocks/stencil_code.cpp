@@ -22,8 +22,20 @@ const void* function(F* one) {
     return reinterpret_cast<const void*>(one);
 }
 
+#if defined(_WIN32) && defined(_M_IX86)
+extern "C" void _aulldiv();  // the compiler's own division of 64-bit numbers; only its address is wanted
+#endif
+
 const void* imported(std::string_view name) {
     static const std::map<std::string_view, const void*> known = {
+#if defined(_WIN32) && defined(_M_IX86)
+        // What the engine's own code calls here is not the C library's function of that name, and need not round alike.
+        {"sin", function<double(double)>([](double x) { return std::sin(x); })},
+        {"cos", function<double(double)>([](double x) { return std::cos(x); })},
+        {"sqrt", function<double(double)>([](double x) { return std::sqrt(x); })},
+        {"pow", function<double(double, double)>([](double x, double y) { return std::pow(x, y); })},
+        {"_aulldiv", reinterpret_cast<const void*>(&_aulldiv)},
+#endif
         {"memcpy", reinterpret_cast<const void*>(&std::memcpy)},
         {"memmove", reinterpret_cast<const void*>(&std::memmove)},
         {"memset", reinterpret_cast<const void*>(&std::memset)},
@@ -53,6 +65,10 @@ void fill(std::byte* at, StencilHole::How how, std::int64_t value) {
     }
     const auto word = static_cast<std::int32_t>(how == StencilHole::How::Relative32 ? value - reinterpret_cast<std::intptr_t>(at) : value);
     std::memcpy(at, &word, sizeof word);
+}
+
+std::uint64_t bit(std::int32_t n, StencilHole::How how) {
+    return std::uint64_t{1} << (how == StencilHole::How::Absolute64 ? n : n % 32);
 }
 
 std::int64_t address(const std::byte* at) {
@@ -107,6 +123,11 @@ std::string StencilCode::open(const void* engine) {
     if (engine)
         reinterpret_cast<void (*)(const void*)>(support_ + all_.start)(engine);
     return {};
+}
+
+std::optional<std::uint32_t> StencilCode::large() const {
+    const std::size_t others = lean::fixed_stencils().size() + all_.forms.size();
+    return all_.rows.size() > others ? std::optional(static_cast<std::uint32_t>(others)) : std::nullopt;
 }
 
 std::optional<std::uint32_t> StencilCode::find(std::span<const std::uint32_t> words) const {
@@ -177,7 +198,9 @@ lean::native::Function StencilCode::stitch(const Operations& script, std::size_t
             std::int64_t value = 0;
             switch (hole.what) {
             case What::Value: value = script.values[o.values + hole.n]; break;
-            case What::Bit: value = static_cast<std::int64_t>(std::uint64_t{1} << script.values[o.values + hole.n]); break;
+            case What::Bit: value = static_cast<std::int64_t>(bit(script.values[o.values + hole.n], hole.how)); break;
+            case What::BitLow: value = static_cast<std::uint32_t>(std::uint64_t{1} << script.values[o.values + hole.n]); break;
+            case What::BitHigh: value = static_cast<std::int64_t>((std::uint64_t{1} << script.values[o.values + hole.n]) >> 32); break;
             case What::Next: value = begin(o.next); break;
             case What::Other: value = begin(o.other); break;
             case What::Graph: value = g.at; break;
@@ -203,7 +226,7 @@ lean::native::Function StencilCode::stitch(const Operations& script, std::size_t
     for (std::size_t g = 0; g < lists.size(); ++g) {
         const Operations::Graph& graph = script.graphs[g];
         for (std::size_t n = 0; n < graph.children.size(); ++n) {
-            const std::int64_t child = begin(graph.children[n]);
+            const auto child = static_cast<std::intptr_t>(begin(graph.children[n]));
             std::memcpy(to + lists[g].first + n * sizeof child, &child, sizeof child);
         }
         if (!graph.priorities.empty())

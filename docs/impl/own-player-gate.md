@@ -234,7 +234,7 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --mim
 | `runs+m`、`objects+m` | 和 `runs`、`objects` 相同，用计数的模块 | 18 次，18 份转储 |
 | `snap+m` | 和 `snap` 带核函数的那几次相同，用计数的模块；退回以后又有印出的代码执行 | 5 次，退 41 次 |
 | `teardown` | 加 `--teardown`：别的运行写完输出就结束，不拆引擎；这几次拆，带着装进来的库，输出仍然相同，正常退出 | SR01、HS01、HS12：`client`、`timeline`、`replay` 由库执行，`timeline` 再解释执行一遍，共 12 次 |
-| `late` | 库里没有关卡文件带来的那些脚本（`LATE`），所以 TAS 开始十几帧以后有一帧停下等宿主选（[`native-code.md`](../spec/native-code.md) 第 4 节）。`--modules-late` 给另一个目录：输出和参考相同，每个脚本都由印出的代码执行；`--interpret`：输出相同，那些脚本由拼出来的代码执行；`--interpret-only`：输出相同，那些脚本解释执行；都不给：退出码 1，说出是哪些脚本、为什么，写出的那几帧和没有停的那次的开头相同 | 三份，`timeline`，四种选择，共 12 次 |
+| `late` | 库里没有关卡文件带来的那些脚本（`LATE`），所以 TAS 开始十几帧以后有一帧停下等宿主选（[`native-code.md`](../spec/native-code.md) 第 4 节）。`--modules-late` 给另一个目录：输出和参考相同，每个脚本都由印出的代码执行；`--interpret`：输出相同，那些脚本由拼出来的代码执行；`--interpret-only`：输出相同，那些脚本解释执行；（这两种在载入以前就说定了，没有一帧停下）；都不给：退出码 1，说出是哪些脚本、为什么，写出的那几帧和没有停的那次的开头相同 | 三份，`timeline`，四种选择，共 12 次 |
 | `static` | `reck2_aot --game` 不玩，从游戏的文件做三个库。印出的文本和播放器在 `modules` 里印的逐字节相同，播放器有而它没有的只能是 `ONLY_IN_PLAY` 里的；再用这三个库玩，输出和参考相同，每个脚本由印出的代码执行。只有那张表里有东西的那几次才给 `--interpret-only`，解释执行的也只能是表里的脚本 | `timeline` 37 份，`client`、`replay` 每一关一份，共 63 次 |
 | `swap` | 不给库，全部解释执行（`--interpret-only`），再来一遍全部拼（`--interpret`），到引擎的第 3000 个 tick 才交进库的目录，虽然没有脚本在等（`--modules-at`）：输出和参考相同，从那以后脚本由库里的代码执行 | 三份，`timeline`，两种，共 6 次 |
 | `fault` | 同上，`--fault-every 97` 和 `7`：每第 n 次普通调用，块做完以后抛出一个异常，穿过脚本的代码到外面那道保护；整行合起来，至少千分之一的执行这样离开过 | 三份，`timeline` |

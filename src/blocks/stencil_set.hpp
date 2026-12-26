@@ -10,7 +10,9 @@ namespace reck2::blocks {
 struct StencilHole {
     enum class What : std::uint8_t {
         Value,       // number n of the operation's values
-        Bit,         // that as a bit
+        Bit,         // that as a bit, of 64 or of the 32 it is in
+        BitLow,      // the lower half of those 64 bits,
+        BitHigh,     // the upper one
         Next,        // Operation::next, ::other
         Other,
         Graph,       // Operations::Graph::at, ::queue; its number
@@ -30,7 +32,8 @@ struct StencilHole {
     How how;
     std::uint16_t n;
 };
-// From `at` on in a piece of code: how many bytes lie on the stack above its return address.
+// From `at` on in a piece of code: how many bytes lie on the stack above its return address. Only where a system wants to be
+// told (code_frames.hpp).
 struct StackChange {
     std::uint32_t at, depth;
 };
@@ -43,7 +46,7 @@ struct StencilPart {
 struct StencilRow {
     const char* name;
     StencilPart first, cold;  // cold: what hardly ever runs lies elsewhere
-    bool wide;                // it, or what it calls here, uses xmm6 to xmm15, which its caller's caller keeps
+    bool wide;                // it, or what it calls here, uses xmm6 to xmm15, which its caller's caller keeps (x64)
 };
 // A function of the C library or the compiler's that the stencils call: a jump there lies at `at` in the support.
 struct StencilImport {
@@ -56,7 +59,7 @@ struct StencilSet {
     const char* source;      // and with all of `forms`
     const char* compiler;
     std::span<const char* const> forms;  // lean::form_line
-    std::span<const StencilRow> rows;
+    std::span<const StencilRow> rows;  // lean::fixed_stencils(), the forms, and large_stencils() or none of them
     std::span<const unsigned char> code;
     std::span<const StencilHole> holes;
     std::span<const StackChange> stack;

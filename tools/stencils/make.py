@@ -3,20 +3,23 @@
     python tools/stencils/make.py --program reck2-stencils --kit DIR --clang DIR [--work DIR] [--check]
 
 compiles the source that --program (this folder's stencils.cpp) writes for src/blocks/stencils/sites.txt, and writes
-the table of the system it runs on beside that, windows-x64.inc or linux-x64.inc, which is committed: no build of an engine
-runs this. --check compares with the file that is there instead, and ends with status 1 if they differ; only the same Clang
+the table of the kit's machine beside that, windows-x64.inc, windows-x86.inc or linux-x64.inc, which is committed: no build of
+an engine runs this. --check compares with the file that is there instead, and ends with status 1 if they differ; only the same Clang
 makes the same code.
 
 --kit: the folder module_kit of an engine's build there, with MSVC or GCC (reck2_module_kit, src/blocks/CMakeLists.txt); its
 headers and definitions are the engine's, and so is the name in the table: an engine with another one does not take the
 stencils.
---clang: the folder of the program clang, 19 or later. On Windows it runs in the environment of MSVC's compiler (vcvars64),
-whose headers it reads.
+--clang: the folder of the program clang, 19 or later. On Windows it runs in the environment of MSVC's compiler for that
+machine (vcvars64, vcvarsall amd64_x86), whose headers it reads.
 When a site has no stencil yet, its line is in the log of the player, and in the file sites.txt beside scripts that were
-printed (--print-modules, reck2_aot --game): put it into sites.txt here.
+printed (--print-modules, reck2_aot --game): put it into sites.txt here, or into sites-x86.txt when only
+32-bit programs have it, in which a pointer in a parameter has another size.
 
 On Windows too the code is compiled for ELF, with the C++ rules of MSVC: COFF has no relocation for a constant inside an
 instruction. Each system has its own table: objects are laid out and called by the rules of its compiler.
+For 32-bit x86 the convention the stencils call each other by has no name in C++, so there the code goes by way of LLVM's text
+(with_convention).
 """
 import argparse
 import re
@@ -27,18 +30,20 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[2] / "src/blocks/stencils"
 WINDOWS = sys.platform == "win32"
-TARGET = ["--no-default-config", "--target=x86_64-pc-windows-msvc-elf" if WINDOWS else "--target=x86_64-pc-linux-gnu"]
-FLAGS = [*TARGET, "-std=c++20", "-O2", "-w", "-ffp-contract=off", "-fno-exceptions", "-Xclang", "-fcxx-exceptions",
+FLAGS = ["-std=c++20", "-O2", "-w", "-ffp-contract=off", "-fno-exceptions", "-Xclang", "-fcxx-exceptions",
          "-fno-asynchronous-unwind-tables", "-fno-jump-tables", "-ffunction-sections", "-fdata-sections", "-Xclang",
          "-mrelocation-model", "-Xclang", "static", "-fno-ident",
          *(["-D_DLL", "-D_MT", "-fms-extensions", "-fms-compatibility", "-fdelayed-template-parsing", "-fno-autolink"] if WINDOWS
            else ["-fno-pie", "-fplt", "-fno-stack-protector"])]
+# As MSVC's /arch:SSE2; the way in and the call of a graph keep the stack at multiples of 16.
+FLAGS_X86 = ["-march=pentium4", "-mtune=generic", "-mstack-alignment=16", "-fomit-frame-pointer"]
 OPPOSITE = {a: b for x, y in (("je", "jne"), ("jl", "jge"), ("jle", "jg"), ("jb", "jae"), ("jbe", "ja"), ("js", "jns"),
                               ("jo", "jno"), ("jp", "jnp")) for a, b in ((x, y), (y, x))}
 # The C library's and the compiler's names for what the stencils may call, as stitch.cpp knows them.
-IMPORTS = {n: n for n in ("memcpy", "memmove", "memset", "abort", "sin", "cos", "sqrtf", "powf", "strlen", "strcmp", "strncmp",
+IMPORTS = {n: n for n in ("memcpy", "memmove", "memset", "abort", "sin", "cos", "sqrtf", "powf", "sqrt", "pow", "_aulldiv", "strlen", "strcmp", "strncmp",
                           "vsnprintf", "__stdio_common_vsprintf")} | {"_CxxThrowException": "abort",
            "??2@YAPEAX_K@Z": "new", "??3@YAXPEAX@Z": "delete", "??3@YAXPEAX_K@Z": "delete",
+           "_CxxThrowException@8": "abort", "??2@YAPAXI@Z": "new", "??3@YAXPAX@Z": "delete", "??3@YAXPAXI@Z": "delete",
            "_Znwm": "new", "_ZdlPv": "delete", "_ZdlPvm": "delete"}
 NOTHING = {"_fltused"}  # a mark for the linker
 
@@ -59,6 +64,19 @@ def arguments(kit):
             yield from (line, next(lines))
 
 
+def with_convention(text):
+    """LLVM's text with the stencils in its convention ghccc, which hands over four values in ebx, ebp, edi and esi and keeps no
+    register. They are written as fastcall, which nothing else here is."""
+    text = re.sub(r'@"\\01@(stencil_\w+|reck2_next|reck2_other)@16"', r"@\1", text)
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        if "x86_fastcallcc" in line:
+            if not re.match(r"(define|declare) .*@(stencil_\w+|reck2_next|reck2_other)\(|\s+(%\S+ = )?musttail call ", line):
+                sys.exit(f"a fastcall that is no stencil's: {line}")
+            lines[i] = re.sub(r"\binreg ", "", line.replace("x86_fastcallcc", "ghccc"))
+    return "\n".join(lines)
+
+
 def arranged(match):
     """A stencil's code with its jump to the next one last, where stitch.cpp leaves it out, and what hardly ever runs in a
     section of its own."""
@@ -68,7 +86,7 @@ def arranged(match):
     pieces, piece = [], []
     for line in lines:
         piece.append(line)
-        if re.match(r"\s+(rex64 )?(jmpq?|retq|ud2|int3)\b", line):
+        if re.match(r"\s+(rex64 )?(jmp[ql]?|ret[ql]|ud2|int3)\b", line):
             pieces.append(piece)
             piece = []
     if any(not line.startswith(".L") for line in piece):
@@ -177,24 +195,34 @@ class Stack:
 
 
 class Object:
-    """What is needed of a 64-bit ELF object."""
+    """What is needed of an ELF object. In one of 32 bits what is added to a relocation stands in the bytes it is for."""
 
     def __init__(self, path):
         self.data = data = path.read_bytes()
-        at, = struct.unpack_from("<Q", data, 40)
-        size, count, names = struct.unpack_from("<HHH", data, 58)
+        self.x86 = data[4] == 1
+        at, = struct.unpack_from("<I", data, 32) if self.x86 else struct.unpack_from("<Q", data, 40)
+        size, count, names = struct.unpack_from("<HHH", data, 46 if self.x86 else 58)
         fields = "name type flags addr off size link info align entry".split()
-        self.sections = [dict(zip(fields, struct.unpack_from("<IIQQQQIIQQ", data, at + i * size))) for i in range(count)]
+        section = "<10I" if self.x86 else "<IIQQQQIIQQ"
+        self.sections = [dict(zip(fields, struct.unpack_from(section, data, at + i * size))) for i in range(count)]
         for s in self.sections:
             s["name"] = self.string(self.sections[names]["off"] + s["name"])
         table = next(s for s in self.sections if s["type"] == 2)
         strings = self.sections[table["link"]]["off"]
         self.symbols = []  # name, section, value
-        for i in range(table["size"] // 24):
-            name, _, _, section, value, _ = struct.unpack_from("<IBBHQQ", data, table["off"] + i * 24)
+        for i in range(table["size"] // table["entry"]):
+            if self.x86:
+                name, value, _, _, _, section = struct.unpack_from("<IIIBBH", data, table["off"] + i * 16)
+            else:
+                name, _, _, section, value, _ = struct.unpack_from("<IBBHQQ", data, table["off"] + i * 24)
             self.symbols.append((self.string(strings + name), section, value))
-        self.relocations = {}  # by section: at, type, symbol, addend
+        self.relocations = {}  # by section: at, how, symbol, addend
         for s in self.sections:
+            if s["type"] == 9:
+                rows = (struct.unpack_from("<II", data, s["off"] + k * 8) for k in range(s["size"] // 8))
+                there = self.sections[s["info"]]["off"]
+                self.relocations[s["info"]] = [(o, i & 0xFF, self.symbols[i >> 8], struct.unpack_from("<i", data, there + o)[0])
+                                               for o, i in rows if there + o + 4 <= len(data)]
             if s["type"] == 4:
                 rows = (struct.unpack_from("<QQq", data, s["off"] + k * 24) for k in range(s["size"] // 24))
                 self.relocations[s["info"]] = [(o, i & 0xFFFFFFFF, self.symbols[i >> 32], a) for o, i, a in rows]
@@ -207,8 +235,10 @@ class Object:
         return b"\0" * s["size"] if s["type"] == 8 else self.data[s["off"]:s["off"] + s["size"]]
 
 
-# R_X86_64_64, _PC32, _PLT32, _32, _32S
+# R_X86_64_64, _PC32, _PLT32, _32, _32S; R_386_32, _PC32, _PLT32
 HOW = {1: "Absolute64", 2: "Relative32", 4: "Relative32", 10: "Absolute32", 11: "Absolute32"}
+HOW_X86 = {1: "Absolute32", 2: "Relative32", 4: "Relative32"}
+WHAT = {"v": "Value", "b": "Bit", "l": "BitLow", "h": "BitHigh"}
 HOLES = {"reck2_next": "Next", "reck2_other": "Other", "reck2_graph": "Graph", "reck2_queue": "Queue",
          "reck2_procedure": "Procedure", "reck2_children": "Children", "reck2_priorities": "Priorities"}
 
@@ -239,15 +269,17 @@ def table(o, names, said, wide):
     put(lambda s: s["flags"] & 4)
     support.extend(b"\0" * (-len(support) % 16))
     undefined = sorted({r[2][0] for i in needed for r in o.relocations.get(i, []) if r[2][1] == 0} - set(HOLES) - NOTHING)
-    undefined = [n for n in undefined if not re.match(r"reck2_[vb]\d+$", n)]
+    undefined = [n for n in undefined if not re.match(r"reck2_[vblh]\d+$", n)]
     if unknown := [n for n in undefined if n.removeprefix("__imp_") not in IMPORTS]:
         sys.exit(f"the stencils call what stitch.cpp does not know: {unknown}")
-    imports = []
+    imports, own_holes = [], []
     jumps = {}
-    for n in undefined:  # jmp [rip + 2]; the address
+    for n in undefined:  # jmp [rip + 2], in 32 bits of the address itself; the address
         jumps[n] = len(support)
         imports.append((len(support) + 8, IMPORTS[n.removeprefix("__imp_")]))
-        support.extend(b"\xff\x25\x02\0\0\0" + b"\0" * 10)
+        if o.x86:
+            own_holes.append((len(support) + 2, len(support) + 8, "Support", "Absolute32", 0))
+        support.extend(b"\xff\x25" + (b"\0" if o.x86 else b"\x02") + b"\0" * 13)
     support.extend(b"\0" * (-len(support) % 4096))
     executable = len(support)
 
@@ -273,13 +305,13 @@ def table(o, names, said, wide):
     def holes(i, owner):
         rows = []
         for at, kind, (name, section, value), add in o.relocations.get(i, []):
-            how, n = HOW.get(kind), 0
+            how, n = (HOW_X86 if o.x86 else HOW).get(kind), 0
             if not how:
                 sys.exit(f"relocation {kind} in {o.sections[i]['name']}")
             if section == 0 and name in NOTHING:
                 continue
-            if section == 0 and (m := re.match(r"reck2_([vb])(\d+)$", name)):
-                what, n = {"v": "Value", "b": "Bit"}[m[1]], int(m[2])
+            if section == 0 and (m := re.match(r"reck2_([vblh])(\d+)$", name)):
+                what, n = WHAT[m[1]], int(m[2])
             elif section == 0 and name in HOLES:
                 what = HOLES[name]
             elif section == 0:
@@ -291,8 +323,8 @@ def table(o, names, said, wide):
             else:
                 what, value = "Support", place[section] + value
             rows.append((at, add + (0 if section == 0 and what != "Support" else value), what, how, n))
-            if what == "Bit" and (how != "Absolute64" or add):
-                sys.exit(f"{owner}: a bit has to stand alone in 64 bits")
+            if what.startswith("Bit") and (how != ("Absolute32" if o.x86 else "Absolute64") or add):
+                sys.exit(f"{owner}: a bit has to stand alone in a whole register")
         return sorted(rows)
     parts = {}
     for i, (name, cold) in stencils.items():
@@ -314,7 +346,7 @@ def table(o, names, said, wide):
             code += bytes_
             all_holes += own
         rows.append(f'{{"{name}", {row[0]}, {row[1]}, {str(any(uses_wide(i) for i in parts["stencil_" + name].values())).lower()}}}')
-    support_holes = [(place[i] + at, add, what, how, n) for i in place for at, add, what, how, n in holes(i, None)]
+    support_holes = own_holes + [(place[i] + at, add, what, how, n) for i in place for at, add, what, how, n in holes(i, None)]
     if astray := {(o.sections[i]["name"], h[2], h[4]) for i in place for h in holes(i, None) if h[2] != "Support"}:
         sys.exit(f"holes outside of the stencils: {sorted(astray)}")
     start = next(place[s] + v for n, s, v in o.symbols if n == "reck2_start")
@@ -324,6 +356,8 @@ def table(o, names, said, wide):
         return "".join("    " + " ".join(f"{x}," for x in items[k:k + width]) + "\n" for k in range(0, len(items), width))
     changed = lambda c: f"{{{c[0]}, {c[1]}}}"
     shown = lambda h: f"{{{h[0]}, {h[1]}, What::{h[2]}, How::{h[3]}, {h[4]}}}"
+    # The depths of the stack, where there are any; else the table's spans are empty.
+    stacks = lambda name, rows: [f"}};\nconstexpr StackChange {name}[] = {{\n", listed(map(changed, rows), 16)] if rows else []
     out = [f"""// Made by tools/stencils/make.py; not to be edited.
 namespace reck2::blocks {{
 namespace {{
@@ -333,17 +367,17 @@ constexpr const char* Forms[] = {{
 """, *(f'    "{form}",\n' for form in said["forms"]), "};\nconstexpr StencilRow Rows[] = {\n", *(f"    {r},\n" for r in rows),
            "};\nconstexpr unsigned char Code[] = {\n", listed(code, 32),
            "};\nconstexpr StencilHole Holes[] = {\n", listed(map(shown, all_holes), 4),
-           "};\nconstexpr StackChange Stacks[] = {\n", listed(map(changed, all_stack), 16),
+           *stacks("Stacks", all_stack),
            "};\nconstexpr unsigned char Support[] = {\n", listed(support, 32),
            "};\nconstexpr StencilHole SupportHoles[] = {\n", listed(map(shown, support_holes), 4),
-           "};\nconstexpr StackChange SupportStack[] = {\n", listed(map(changed, support_stack), 16),
+           *stacks("SupportStack", support_stack),
            "};\nconstexpr StencilImport Imports[] = {\n", *(f'    {{{at}, "{n}"}},\n' for at, n in imports), "};\n}  // namespace\n",
            f"""
 const StencilSet* stencil_set() {{
     static constexpr StencilSet set = {{
         "{said["engine"]}", "{said["fixed"]}", "{said["source"]}",
         "{said["compiler"]}",
-        Forms, Rows, Code, Holes, Stacks, Support, {executable}, {start}, SupportHoles, SupportStack, Imports}};
+        Forms, Rows, Code, Holes, {"Stacks" if all_stack else "{}"}, Support, {executable}, {start}, SupportHoles, {"SupportStack" if support_stack else "{}"}, Imports}};
     return &set;
 }}
 }}  // namespace reck2::blocks
@@ -362,27 +396,45 @@ def main():
     p.add_argument("--check", action="store_true")
     a = p.parse_args()
     a.work.mkdir(parents=True, exist_ok=True)
-    sites, target, clang = HERE / "sites.txt", HERE / f"{'windows' if WINDOWS else 'linux'}-x64.inc", str(a.clang / "clang")
+    engine = re.search(r'EngineName = "(.*?)"', (a.kit / "engine_RelWithDebInfo.inc").read_text())[1]
+    x86 = "-x86-" in engine
+    machine = ["--no-default-config", f"--target={'i686' if x86 else 'x86_64'}-pc-{'windows-msvc-elf' if WINDOWS else 'linux-gnu'}"]
+    flags = [*machine, *FLAGS, *(FLAGS_X86 if x86 else [])]
+    sites = [HERE / "sites.txt", *([HERE / "sites-x86.txt"] if x86 else [])]
+    target = HERE / f"{'windows' if WINDOWS else 'linux'}-{'x86' if x86 else 'x64'}.inc"
+    clang = str(a.clang / "clang")
 
     def run(*command):
         r = subprocess.run([str(c) for c in command], capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode:
             sys.exit(f"{command[0]}: status {r.returncode}\n{r.stderr[:6000]}")
         return r.stdout
-    (a.work / "stencils.cpp").write_text(run(a.program, sites), encoding="utf-8", newline="\n")
-    source, fixed = run(a.program, sites, "--digits").split()
-    said = {"engine": re.search(r'EngineName = "(.*?)"', (a.kit / "engine_RelWithDebInfo.inc").read_text())[1], "source": source, "fixed": fixed,
-            "compiler": run(clang, "--version").splitlines()[0].split(" (")[0], "forms": sites.read_text(encoding="utf-8").splitlines()}
-    run(clang, *FLAGS, *arguments(a.kit), "-S", a.work / "stencils.cpp", "-o", a.work / "stencils.s")
+    (a.work / "stencils.cpp").write_text(run(a.program, *sites), encoding="utf-8", newline="\n")
+    source, fixed = run(a.program, *sites, "--digits").split()
+    said = {"engine": engine, "source": source, "fixed": fixed,
+            "compiler": run(clang, "--version").splitlines()[0].split(" (")[0], "forms": [line for f in sites for line in f.read_text(encoding="utf-8").splitlines()]}
+    if x86:
+        run(clang, *flags, *arguments(a.kit), "-S", "-emit-llvm", a.work / "stencils.cpp", "-o", a.work / "stencils.ll")
+        text = with_convention((a.work / "stencils.ll").read_text(encoding="utf-8"))
+        (a.work / "convention.ll").write_text(text, encoding="utf-8", newline="\n")
+        run(clang, *flags, "-S", a.work / "convention.ll", "-o", a.work / "stencils.s")
+    else:
+        run(clang, *flags, *arguments(a.kit), "-S", a.work / "stencils.cpp", "-o", a.work / "stencils.s")
     text = (a.work / "stencils.s").read_text(encoding="utf-8")
-    names = re.findall(r"^RECK2_STENCIL\((\w+)\)", (a.work / "stencils.cpp").read_text(encoding="utf-8"), re.M)
+    source_text = (a.work / "stencils.cpp").read_text(encoding="utf-8")
+    if not x86:
+        source_text = source_text[:source_text.index("#if !defined(__x86_64__)")]
+    names = re.findall(r"^RECK2_STENCIL\((\w+)\)", source_text, re.M)
     text = re.sub(r"^\s+\.section\s+\.text\.stencil_[^\n]*\n(?:\s+\.(?:globl|p2align|type)[^\n]*\n)*(stencil_\w+):[^\n]*\n(.*?)^\.Lfunc_end\d+:\n"
                   r"\s+\.size[^\n]*\n", arranged, text, flags=re.M | re.S)
     text = re.sub(r'^\s+\.section\s+("?\.text\.[^",\n]*"?),[^\n]*\n.*?^\.Lfunc_end\d+:\n', owned, text, flags=re.M | re.S)
-    stack = Stack(text)
-    (a.work / "arranged.s").write_text(stack.marked, encoding="utf-8", newline="\n")
-    run(clang, *TARGET, "-c", a.work / "arranged.s", "-o", a.work / "stencils.o")
-    made = table(Object(a.work / "stencils.o"), names, said, stack.wide)
+    wide = set()
+    if not x86:  # nobody there asks how deep the stack is, nor who keeps an xmm register
+        stack = Stack(text)
+        text, wide = stack.marked, stack.wide
+    (a.work / "arranged.s").write_text(text, encoding="utf-8", newline="\n")
+    run(clang, *machine, "-c", a.work / "arranged.s", "-o", a.work / "stencils.o")
+    made = table(Object(a.work / "stencils.o"), names, said, wide)
     if a.check:
         if target.read_text(encoding="utf-8") != made:
             (a.work / target.name).write_text(made, encoding="utf-8", newline="\n")

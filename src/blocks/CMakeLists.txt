@@ -257,7 +257,8 @@ function(reck2_module_kit root operations)
     # Every file that decides what a site does: what a library is compiled from, and this one, which cuts it out.
     set(read ${CMAKE_CURRENT_FUNCTION_LIST_FILE} ${operations} ${reck2}include/reck2/blocks/library.hpp
         ${reck2}include/reck2/blocks/module.hpp ${reck2}include/reck2/blocks/site_view.hpp
-        ${reck2}include/reck2/blocks/counted.hpp ${reck2}include/reck2/blocks/stencil.hpp)
+        ${reck2}include/reck2/blocks/counted.hpp ${reck2}include/reck2/blocks/stencil.hpp
+        ${reck2}include/reck2/blocks/stencil_large.hpp)
     set(libraries ParameterOperationsStatic)
     foreach(row IN LISTS rows)
         string(REGEX REPLACE "^\"([^\"]+)\".*" "\\1" source ${row})
@@ -362,7 +363,11 @@ function(reck2_module_kit root operations)
     list(SORT hashes)
     string(SHA256 hash "${hashes}")
     string(SUBSTRING ${hash} 0 12 hash)
-    string(TOLOWER ${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR} machine)
+    set(processor ${CMAKE_SYSTEM_PROCESSOR})
+    if(CMAKE_SIZEOF_VOID_P EQUAL 4 AND processor MATCHES "^(AMD64|x86_64)$")  # CMake names the machine it runs on
+        set(processor x86)
+    endif()
+    string(TOLOWER ${CMAKE_SYSTEM_NAME}-${processor} machine)
     # What it is compiled with, as far as it decides results or whether both fit together: not warnings, not paths, not
     # how fast the code is.
     set(told_definitions $<FILTER:${definitions},EXCLUDE,_NO_WARNINGS$>)

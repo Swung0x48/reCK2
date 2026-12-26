@@ -3,6 +3,7 @@
     python sdk/engine.py --studio <checkout of BallanceTASStudio with its submodules> --out DIR
                          [--bmmo CLONE] [--ck2 CLONE] [--vxmath CLONE] [--mimalloc CLONE]
                          [--allocator mimalloc|system] [--reference] [--target ck_load|BallanceMMOSimTool] [--jobs 6]
+                         [--x86]
 
 builds the program TARGET, ck_load or the player, in DIR/engine/build: the other CK2 implementation less its script
 classes, compiled against the CK SDK, with reCK2's library in their place (engine.cmake). --reference builds the same
@@ -15,6 +16,7 @@ The recipe is engine/build/build_engine.py of the Studio, which says what its co
 source is that of inputs.txt. It is taken out of the first clone that holds it: the one given here for BallanceMMO, CK2,
 VxMath or mimalloc, else STUDIO/third_party/BallanceMMO-x87, CK2, VxMath and mimalloc; then the submodules of
 BallanceMMO's clone; then those of the Studio's BallanceMMO. Nothing of the engine is copied into this repository. sdk/check/check.py uses the same sources.
+--x86: a 32-bit program, on Windows only; BTS_VCPKG_INSTALLED_X86 names its packages.
 --allocator: whose new and delete the program has (allocator.cmake); ck_load has always the system's.
 """
 import argparse
@@ -85,7 +87,7 @@ def clones(studio, bmmo=None, ck2=None, vxmath=None, mimalloc=None):
     return {name: clone.resolve() for name, clone in found.items()}
 
 
-def recipe(studio, given, out, target, options=(), jobs=4):
+def recipe(studio, given, out, target, options=(), jobs=4, x86=False):
     """Runs the recipe with the inputs of the table (given: what clones() returns), more CMake options and for another
     target than the player. Its exit status."""
     sys.path.insert(0, str(out / "studio/engine/build"))
@@ -134,7 +136,8 @@ def recipe(studio, given, out, target, options=(), jobs=4):
         return run(command, *args, **kwargs)
 
     build_engine.subprocess.run = changed
-    sys.argv = ["build_engine.py", "--flavour", "x64soft", "--out", str(out / "engine"), "--jobs", str(jobs), "--reuse-src"]
+    build_engine.FLAVOURS["x86soft"] = "x86"  # x64soft for the other machine; the Studio has none
+    sys.argv = ["build_engine.py", "--flavour", "x86soft" if x86 else "x64soft", "--out", str(out / "engine"), "--jobs", str(jobs), "--reuse-src"]
     try:
         return build_engine.main()
     finally:
@@ -164,6 +167,7 @@ def main():
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--reference", action="store_true")
     p.add_argument("--target", default="ck_load")
+    p.add_argument("--x86", action="store_true")
     p.add_argument("--jobs", type=int, default=6)
     a = p.parse_args()
     studio, out = a.studio.resolve(), a.out.resolve()
@@ -184,7 +188,7 @@ def main():
     log, table = out / "engine/build.log", out / "missing.tsv"
     for old in (log, table):  # of an earlier run
         old.unlink(missing_ok=True)
-    status = recipe(studio, given, out, a.target, options, a.jobs)
+    status = recipe(studio, given, out, a.target, options, a.jobs, a.x86)
     missing = missing_names(log) if status and log.exists() else {}
     if missing:
         rows = "".join(f"{name}\t{' '.join(sorted(who))}\n" for name, who in sorted(missing.items()))

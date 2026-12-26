@@ -17,6 +17,38 @@ extern "C" void __deregister_frame(void* section);
 
 namespace reck2::blocks {
 
+#if defined(_WIN32) && defined(_M_IX86)
+
+// Four registers are the caller's; the stack becomes a multiple of 16 bytes, for what sites keep there. The frame is the last
+// thing on it before the call: that is where a stencil looks for it (RECK2_FRAME, blocks/stencil.hpp).
+void write_entrance(std::byte* at, const std::byte* begin, bool) {
+    unsigned char code[] = {
+        0x53, 0x55, 0x57, 0x56,  // push ebx, ebp, edi, esi
+        0x8b, 0x44, 0x24, 0x14,  // mov eax, [esp + 20]: the frame
+        0x8b, 0xcc,              // mov ecx, esp
+        0x83, 0xe4, 0xf0,        // and esp, -16
+        0x83, 0xec, 0x08,        // sub esp, 8
+        0x51, 0x50,              // push ecx, eax
+        0x8b, 0x18,              // mov ebx, [eax]: the script's block
+        0xe8, 0, 0, 0, 0,        // call begin
+        0x8b, 0x64, 0x24, 0x04,  // mov esp, [esp + 4]
+        0x5e, 0x5f, 0x5d, 0x5b,  // pop esi, edi, ebp, ebx
+        0xc3,
+    };
+    constexpr std::size_t Distance = 21;
+    const auto distance = static_cast<std::int32_t>(begin - (at + Distance + 4));
+    std::memcpy(code + Distance, &distance, sizeof distance);
+    std::memcpy(at, code, sizeof code);
+}
+
+// Nothing to say. The system looks for whoever takes an exception in a list on the stack that compiled code with a guard puts
+// itself into, and does not ask whose code lies between; the guard puts the stack and its registers back itself.
+std::vector<std::byte> frame_table(std::span<const StackRange>, std::optional<Entrance>, std::size_t, std::size_t) { return {}; }
+KnownFrames::KnownFrames(std::byte* code, std::size_t) : table_(code) {}
+KnownFrames::~KnownFrames() = default;
+
+#else
+
 namespace {
 
 // What the way in pushes, in that order: the numbers of the registers in an instruction and in DWARF.
@@ -260,6 +292,8 @@ KnownFrames::~KnownFrames() {
 std::vector<std::byte> frame_table(std::span<const StackRange>, std::optional<Entrance>, std::size_t, std::size_t) { return {}; }
 KnownFrames::KnownFrames(std::byte*, std::size_t) : table_(nullptr) {}
 KnownFrames::~KnownFrames() = default;
+
+#endif
 
 #endif
 
