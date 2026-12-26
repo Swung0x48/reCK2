@@ -6,8 +6,8 @@
 
 | 目录 | 是什么 | 打在哪 |
 |---|---|---|
-| `ck2/` | 对 CK2（和少数积木块）的补丁，路径从 BallanceMMO 的根目录算起 | BallanceMMO `34a6921`（Ballanced `67a210a`、CKBuildingBlocks `9592598`，`tas-studio/0015`），CK2 换成 `3a58ad4`（`tas-studio/0014`），连同 BallanceTASStudio 自己的补丁；其中 `0006`、`0009` 由这里的同名文件替掉，它的 `0002` 不打 |
-| `tas-studio/` | 对无头 TAS 播放器的补丁（`engine/host`） | BallanceTASStudio `6cca9be`（v1.12.2） |
+| `ck2/` | 对 CK2（和少数积木块）的补丁，路径从 BallanceMMO 的根目录算起 | BallanceMMO `34a6921`（Ballanced `67a210a`、CKBuildingBlocks `9592598`，`tas-studio/0015`），CK2 换成 `3a58ad4`（`tas-studio/0014`），连同 BallanceTASStudio 自己的补丁；其中 `0006`、`0009` 由这里的同名文件替掉 |
+| `tas-studio/` | 对无头 TAS 播放器的补丁（`engine/host`） | BallanceTASStudio `0a5b6af`（v1.12.2 之后） |
 | `image/` | 脚本状态的连续块里认识 CK 的那一半（源文件，和引擎一起编译） | 连同 `src/image/`、`include/reck2/image/` 的两个文件拷进 `engine/host/` |
 | `lean/` | 精简码在 CK 对象上的那一半：读活的图、CK 对象的后端、听通知的驱动 | 不拷也不打：引擎按固定的提交编译整个仓库里的这一份（0108） |
 | `unwatched/` | 没人看、没人听时换进去的空块、不执行的脚本（源文件，和引擎一起编译），以及它们允许改动的状态清单 | 拷进 `engine/host/` |
@@ -20,7 +20,7 @@
 
 ## 构建
 
-在 BallanceTASStudio `6cca9be` 的一份自己的检出里（带 `third_party/BallanceMMO` 和它的子模块、`third_party/SDL`，还有 `third_party/reCK2`：本仓库的一份克隆，构建按 `build_engine.py` 里的 `RECK2_COMMIT` 从里面取核函数的源码）：
+在 BallanceTASStudio `0a5b6af` 的一份自己的检出里（带 `third_party/BallanceMMO` 和它的子模块、`third_party/SDL`，还有 `third_party/reCK2`：本仓库的一份克隆，构建按 `build_engine.py` 里的 `RECK2_COMMIT` 从里面取核函数的源码）：
 
 ```sh
 cp RECK2/hosts/ck2/*.diff engine/patches/common/          # 0006、0009 替掉它自己的同名补丁，其余从 0100 起，排在它们后面

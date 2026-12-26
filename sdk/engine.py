@@ -29,7 +29,6 @@ from pathlib import Path
 import inputs
 
 RECK2 = Path(__file__).resolve().parents[1]
-BMMO_HAS = "0002-tt-extra-x87.diff"  # the Studio's patch whose change our BallanceMMO holds
 
 
 def patches(reference=False):
@@ -46,7 +45,6 @@ def export(studio, out, reference=False):
                          check=True, capture_output=True).stdout
     with tarfile.open(fileobj=io.BytesIO(tar)) as t:
         t.extractall(out / "studio", filter="data")
-    (out / "studio/engine/patches/common" / BMMO_HAS).unlink()
     for patch in patches(reference):
         shutil.copy2(patch, out / "studio/engine/patches/common")
     for file in (RECK2 / "hosts/own").glob("host_needs.*"):  # 0112 compiles it
