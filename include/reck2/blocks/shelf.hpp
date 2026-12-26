@@ -7,8 +7,8 @@
 // have it.
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
-#include <functional>
 #include <set>
 #include <string>
 #include <vector>
@@ -41,20 +41,29 @@ public:
     };
     struct Missing {
         std::string script;
-        bool printable;  // else no library can have it: a graph of it has no body
+        std::vector<std::uint32_t> key;  // its structure
+        bool printable;  // else no library can have it: a graph of it has no body, and it always runs interpreted
         std::string why;
+        bool interpreted;    // the host has said that it may run so
+        bool waits = false;  // for the host to choose
     };
-    // Called when scripts that can be printed have no code, once all of a frame were asked for and before any runs. It
-    // does not return: it throws, or ends the process.
-    using Refuse = std::function<void(const Shelf&)>;
+    enum class Fallback {
+        Interpret,  // a script without printed code runs interpreted
+        Ask,        // it waits
+    };
 
-    // Serves the runner, and outlives its frames. `needs`: one line. `refuse`: null if a script without printed code may
-    // run interpreted; the host says which, there is no default.
-    Shelf(GraphRunner& runner, std::string needs, Refuse refuse);
+    // Serves the runner, and outlives its frames. `needs`: one line. `fallback` is the host's to say, there is no default.
+    //
+    // With Ask no frame runs while a script waits that could be printed: CKContext::Process gives back CKERR_SCRIPTSWAIT
+    // before it does anything, at the first call and in the middle of a run alike, and neither stops the program nor calls
+    // the host. The host reads which wait and why in missing(), and then calls interpret(), or add() with a library that
+    // has them, or takes the script or the edit back, and calls Process again; or it calls it no more.
+    Shelf(GraphRunner& runner, std::string needs, Fallback fallback);
     Shelf(const Shelf&) = delete;
     Shelf& operator=(const Shelf&) = delete;
 
-    // Loads the libraries that lie directly in the folder. Before the scripts they are for are there.
+    // Loads the libraries that lie directly in the folder, between two frames. They are looked in for the scripts that wait
+    // and for all that are packed from then on.
     void add(const std::filesystem::path& folder);
     // Takes one by its table, if its head is this engine's; the format is read first, and of another format nothing else.
     // The way of every library: a program calls it itself for one that is linked into it (RECK2_SCRIPT_LIBRARY). `name`: to
@@ -62,8 +71,11 @@ public:
     void add(const lean::native::Library& library, std::string name);
     // Prints every script that is asked for from now on into the folder. not_printed() has what went wrong.
     void print_to(std::filesystem::path folder) { prints_ = std::move(folder); }
+    // The scripts that wait run interpreted, and any other of the same name and structure.
+    void interpret();
 
-    // The printed code for a script that was just packed; null: it has none, which is noted once for each structure.
+    // The printed code for a script that was just packed; null: it has none, which is noted once for each structure, for
+    // as long as that is so.
     const lean::native::Code* find(const GraphRunner::Instance& script, const Sites& sites, const std::string& name);
 
     const std::vector<Library>& libraries() const { return libraries_; }
@@ -71,15 +83,13 @@ public:
     const std::vector<Missing>& not_printed() const { return not_printed_; }
 
 private:
-    void asked();  // all scripts of a prepare() were asked for
-
+    GraphRunner& runner_;
     lean::Head head_;
-    Refuse refuse_;
+    Fallback fallback_;
     lean::Scripts scripts_;
     std::vector<Library> libraries_;
     std::vector<Missing> missing_, not_printed_;
-    std::set<std::pair<std::string, std::vector<std::uint32_t>>> noted_;
-    bool wanting_ = false;  // one that can be printed is missing since the last asked()
+    std::set<std::pair<std::string, std::vector<std::uint32_t>>> printed_;
     std::filesystem::path prints_;
 };
 

@@ -141,6 +141,10 @@ CKERROR CKBehaviorManager::Execute(float delta) {
     return CK_OK;
 }
 
+CKBOOL CKBehaviorManager::ScriptsReady() {
+    return !engine_->runner || engine_->runner->ready();
+}
+
 // What was asked for the objects since the last frame, in the order of the table. A sort puts equal priorities in
 // another order, so it happens only when an object came.
 void CKBehaviorManager::ManageObjectsActivity() {

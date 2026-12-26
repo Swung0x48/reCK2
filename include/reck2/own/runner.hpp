@@ -13,6 +13,10 @@ namespace reck2::own {
 
 class ScriptRunner {
 public:
+    // Between two frames (CKBehaviorManager::ScriptsReady): makes the scripts ready that are new or changed. False: there
+    // are some their host has to decide about first, and no frame may run.
+    virtual bool ready() { return true; }
+
     // Once in a script phase, after its activation pass and before its first script. No script runs, and the program is
     // as the phase will find it: the time to compile what is new or changed and to pack its state.
     virtual void prepare() = 0;

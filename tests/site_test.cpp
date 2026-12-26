@@ -22,6 +22,7 @@ namespace {
 
 namespace native = reck2::lean::native;
 using reck2::own::Access;
+using Fallback = reck2::blocks::Shelf::Fallback;
 
 const CKGUID BinarySwitch(0xeb506901, 0x984afccc), Test(0x17d66d26, 0x726b7dec), Op(0x2d5d6d01, 0x6a353eb0);
 constexpr CKDWORD SubtractFloats[] = {0x67641171, 0x6499077a};
@@ -88,11 +89,12 @@ struct Scene {
         narrow->SetValue(&no, sizeof no);  // a size its type does not have
         choice->GetInputParameter(0)->SetDirectSource(narrow);
 
-        if (starts)
-            begin();
+        if (!starts)
+            return;
+        begin();
+        runner->prepare();
     }
     void begin() const {
-        runner->prepare();
         script->Activate(TRUE, FALSE);
         script->ActivateInput(0);
     }
@@ -101,6 +103,19 @@ struct Scene {
     void frame() const {
         runner->prepare();
         script->Execute(FrameTime);
+    }
+    // As CKContext::Process: false, and nothing done, while the host has to choose.
+    bool process() const {
+        if (!context->GetBehaviorManager()->ScriptsReady())
+            return false;
+        frame();
+        return true;
+    }
+    std::uint64_t ran(reck2::lean::Way way) const {
+        const auto& ran = runner->ran();
+        const auto runs = ran.find("Script");
+        const auto i = static_cast<std::size_t>(way);
+        return runs == ran.end() ? 0 : runs->second.first.by[i] + runs->second.edited.by[i];
     }
     const reck2::lean::Instance<reck2::own::OwnHost>& instance() const { return *runner->driver().instance(node()); }
     reck2::own::Node& node() const { return *engine().scripts.nodes.find(Access::id(script)); }
@@ -224,7 +239,7 @@ int main(int argc, char** argv) {
                   const std::vector<reck2::lean::Body>& bodies = printed.instance().compiled->code.bodies;
                   RECK2_CHECK(t, bodies.size() == 2 && sites.placement.site(bodies[1].children.back().behavior));
                   RECK2_CHECK(t, bodies[0].children.size() < bodies[1].children.size());
-                  reck2::blocks::Shelf shelf(*printed.runner, Needs, nullptr);
+                  reck2::blocks::Shelf shelf(*printed.runner, Needs, Fallback::Interpret);
                   shelf.add(argv[1]);
                   RECK2_CHECK(t, shelf.libraries().size() == 1 && shelf.libraries()[0].refused.empty() && shelf.libraries()[0].scripts == 1);
                   const native::Code* const code = shelf.find(printed.instance(), sites, "a site");
@@ -256,7 +271,7 @@ int main(int argc, char** argv) {
                   const reck2::lean::Head head = reck2::blocks::head_of(Needs, false);
                   const native::Library linked{native::LibraryFormat, head.engine.c_str(), head.options.c_str(), Needs, rows,
                                                [](const native::Library&, const void*) {}};
-                  reck2::blocks::Shelf shelf(*printed.runner, Needs, nullptr);
+                  reck2::blocks::Shelf shelf(*printed.runner, Needs, Fallback::Interpret);
                   shelf.add(linked, "linked");
                   RECK2_CHECK(t, shelf.libraries().size() == 1 && shelf.libraries()[0].refused.empty() && shelf.libraries()[0].scripts == 1);
                   RECK2_CHECK(t, shelf.find(printed.instance(), sites, "Script") == &code);
@@ -268,22 +283,14 @@ int main(int argc, char** argv) {
                   const fs::path prints = "site_test_printed";
                   fs::remove_all(prints);
                   const Scene scene(false);
-                  int refused = 0;
-                  reck2::blocks::Shelf shelf(*scene.runner, "other needs", [&](const reck2::blocks::Shelf& s) {
-                      ++refused;
-                      RECK2_CHECK(t, s.missing().size() == 1 && s.missing()[0].script == "Script" && s.missing()[0].printable);
-                      throw refused;
-                  });
+                  reck2::blocks::Shelf shelf(*scene.runner, "other needs", Fallback::Ask);
                   shelf.add(argv[1]);
                   shelf.add(reck2_script_library_other_engine, "other engine");
                   shelf.add(OtherFormat, "other format");
                   shelf.add("no such folder");
                   shelf.print_to(prints);
-                  try {
-                      scene.begin();
-                  } catch (int) {
-                  }
-                  RECK2_CHECK(t, refused == 1);
+                  RECK2_CHECK(t, !scene.process());
+                  RECK2_CHECK(t, shelf.missing().size() == 1 && shelf.missing()[0].script == "Script" && shelf.missing()[0].printable);
                   const auto& libraries = shelf.libraries();
                   RECK2_CHECK(t, libraries.size() == 4);
                   if (libraries.size() == 4) {
@@ -296,6 +303,66 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, shelf.missing().size() == 1 && shelf.not_printed().empty());
                   const fs::directory_iterator all(prints);
                   RECK2_CHECK(t, std::distance(begin(all), end(all)) == 2);  // the script and the head
+              });
+
+    // Beside a scene that nobody holds up.
+    const auto same = [](const Scene& a, const Scene& b) {
+        return bits(a.x) == bits(b.x) && bits(a.ran_a) == bits(b.ran_a) && bits(a.ran_b) == bits(b.ran_b);
+    };
+    constexpr int Frames = 40;
+    const auto play = [&](reck2::test::Suite& t, const Scene& scene, const Scene& reference, int frames) {
+        for (int f = 0; f < frames; ++f) {
+            reference.frame();
+            RECK2_CHECK(t, scene.process() && same(scene, reference));
+        }
+    };
+
+    suite.run("a script without printed code holds the frame up until the host has chosen; it goes on interpreted, or by a "
+              "folder that has it, as if nothing had been", [&](reck2::test::Suite& t) {
+                  for (const bool interprets : {false, true}) {
+                      const Scene scene(false), untouched, reference;
+                      reck2::blocks::Shelf shelf(*scene.runner, Needs, Fallback::Ask);
+                      scene.begin();
+                      for (int asks = 0; asks < 3; ++asks) {  // and where the host ends the run, that is all
+                          RECK2_CHECK(t, !scene.process() && same(scene, untouched));
+                          RECK2_CHECK(t, shelf.missing().size() == 1 && shelf.missing()[0].waits && !shelf.missing()[0].why.empty());
+                      }
+                      shelf.add("no such folder");
+                      RECK2_CHECK(t, !scene.process() && shelf.missing().size() == 1);
+                      if (interprets)
+                          shelf.interpret();
+                      else
+                          shelf.add(argv[1]);
+                      play(t, scene, reference, Frames);
+                      RECK2_CHECK(t, scene.ran(reck2::lean::Way::Native) == (interprets ? 0 : Frames));
+                      RECK2_CHECK(t, shelf.missing().size() == (interprets ? 1 : 0));
+                  }
+              });
+
+    suite.run("an edit in the middle of a run that leaves a script without code holds it up; taken back, it runs by its code; "
+              "allowed once, that structure is not asked about again", [&](reck2::test::Suite& t) {
+                  const Scene scene(false), reference;
+                  reck2::blocks::Shelf shelf(*scene.runner, Needs, Fallback::Ask);
+                  shelf.add(argv[1]);
+                  scene.begin();
+                  play(t, scene, reference, Frames / 2);
+                  CKBehaviorLink* const link = scene.script->GetSubBehaviorLink(1);
+                  const auto edit = [&](bool other) { link->SetInitialActivationDelay(other ? 2 : 0); };
+                  const auto held = bits(scene.x);
+                  edit(true);
+                  RECK2_CHECK(t, !scene.process() && bits(scene.x) == held && shelf.missing().size() == 1);
+                  edit(false);
+                  play(t, scene, reference, 1);
+                  RECK2_CHECK(t, scene.ran(reck2::lean::Way::Native) == Frames / 2 + 1 && shelf.missing().empty());
+                  edit(true);
+                  RECK2_CHECK(t, !scene.process() && shelf.missing()[0].waits);
+                  shelf.interpret();
+                  RECK2_CHECK(t, scene.process() && !shelf.missing()[0].waits);
+                  edit(false);
+                  RECK2_CHECK(t, scene.process());  // in generic code: the link still has the longer delay to count down
+                  RECK2_CHECK(t, scene.process() && scene.ran(reck2::lean::Way::Native) == Frames / 2 + 2);
+                  edit(true);
+                  RECK2_CHECK(t, scene.process());
               });
 
     return suite.finish();
