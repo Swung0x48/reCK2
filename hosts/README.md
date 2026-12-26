@@ -77,16 +77,16 @@ reCK2 自己的播放器（`own/`）没有档位。宿主在载入第一个文�
 | 画面、声音、随机数 | 脚本 Gameplay_Blitz、Ball_LightningSphere |
 | 四样里任何一样 | 脚本 Ball_Shadow、Gameplay_Sky：它们造对象，不执行的话以后的对象编号就变了 |
 
-**选项：** `--needs camera+random`，几样用 `+` 连起来；一样都不要写 `none`；不给就是四样都要。几种常用的有名字，名字只是名字：
+**选项：** `--needs camera+random`，几样用 `+` 连起来；一样都不要写 `nothing`；不给就是四样都要。几种常用的有名字，名字只是名字：
 
-| 名字 | 需要 | 以前的档位 | 门槛 |
-|---|---|---|---|
-| `client` | 四样 | 关（`off`） | 有 |
-| `timeline` | camera+random | `age`、`draws`、`skip` | 有 |
-| `simulation` | random | 没有过 | **没有** |
-| `replay` | 没有 | `none` | 有，按结果 |
+| 名字 | 需要 | 门槛 |
+|---|---|---|
+| `client` | 四样 | 有 |
+| `timeline` | camera+random | 有 |
+| `simulation` | random | **没有** |
+| `replay` | 没有 | 有，按结果 |
 
-`--unwatched` 是同一个选项的旧写法，旧的档名也是名字。别的组合都能声明，但没有进门槛。脚本库的头和清单里写的就是这个集合（`needs camera+random`），给别的集合印的库会被拒绝，并说出原因。没有随机数时不能用 `--tas-orig-random`：那时球的碎片照公用的序列飞。
+别的组合都能声明，但没有进门槛。脚本库的头和清单里写的就是这个集合（`needs camera+random`），给别的集合印的库会被拒绝，并说出原因。没有随机数时不能用 `--tas-orig-random`：那时球的碎片照公用的序列飞。
 
 **BallanceMMO 的服务器房间**可以声明不要随机数。物理会话里爆炸碎片的随机数来自它自己的、每个世界一份的发生器，关卡里没有别的玩法取公用的序列（BallanceMMO 的主会话 2026-12-25 读代码的结论，只直接量过第 6、8 关和试验场）。三个条件：
 - Ball_Explosion_Wood、Paper、Stone 里的 Random 块留在那个发生器上，不并回公用的序列。
@@ -99,7 +99,7 @@ C++ 接口是 [`own/host_needs.h`](own/host_needs.h)：`complete` 补全，`inst
 
 ## 对照播放器的几档
 
-这一节和下面的补丁说的是冻结的对照播放器（`ck2/`、`tas-studio/`、`unwatched/`）。
+这一节、开头说的几种开法和平台表、下面的补丁，说的都是冻结的对照播放器（`ck2/`、`tas-studio/`、`unwatched/`）：`--unwatched` 和它的几档只有它有，reCK2 自己的播放器不认。`docs/measurements/` 里 2026-12-25 以前的页和 `docs/impl/script-goal.md` 用的也是它的这些名字。
 
 宿主自己选，默认是第一档。后面几档只给没有画面、没有声音的宿主；选了就不能改回来，快照只在同一档之间存、退。`age`、`draws`、`skip` 的输出和关着时逐字节相同；**`none` 是回放档，只答应结果相同**。
 

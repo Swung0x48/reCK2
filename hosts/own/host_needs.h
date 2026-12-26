@@ -22,7 +22,7 @@ constexpr unsigned ALL = PICTURE | SOUND | CAMERA | RANDOM;
 
 using Say = std::function<void(const std::string &line)>;
 
-// "picture+camera", "none", or a name for a set; nothing: not one.
+// "picture+camera", "nothing", or a name for a set; no value: not one.
 std::optional<unsigned> read(const std::string &text);
 // The set as read() takes it, its needs in the order above.
 std::string text(unsigned needs);
