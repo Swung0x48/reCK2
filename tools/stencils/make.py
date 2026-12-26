@@ -13,7 +13,8 @@ stencils.
 --clang: the folder of the program clang, 19 or later. On Windows it runs in the environment of MSVC's compiler for that
 machine (vcvars64, vcvarsall amd64_x86), whose headers it reads.
 When a site has no stencil yet, its line is in the log of the player, and in the file sites.txt beside scripts that were
-printed (--print-modules, reck2_aot --game): put it into sites.txt here.
+printed (--print-modules, reck2_aot --game): put it into sites.txt here, or into sites-x86.txt when only
+32-bit programs have it, in which a pointer in a parameter has another size.
 
 On Windows too the code is compiled for ELF, with the C++ rules of MSVC: COFF has no relocation for a constant inside an
 instruction. Each system has its own table: objects are laid out and called by the rules of its compiler.
@@ -399,7 +400,8 @@ def main():
     x86 = "-x86-" in engine
     machine = ["--no-default-config", f"--target={'i686' if x86 else 'x86_64'}-pc-{'windows-msvc-elf' if WINDOWS else 'linux-gnu'}"]
     flags = [*machine, *FLAGS, *(FLAGS_X86 if x86 else [])]
-    sites, target = HERE / "sites.txt", HERE / f"{'windows' if WINDOWS else 'linux'}-{'x86' if x86 else 'x64'}.inc"
+    sites = [HERE / "sites.txt", *([HERE / "sites-x86.txt"] if x86 else [])]
+    target = HERE / f"{'windows' if WINDOWS else 'linux'}-{'x86' if x86 else 'x64'}.inc"
     clang = str(a.clang / "clang")
 
     def run(*command):
@@ -407,10 +409,10 @@ def main():
         if r.returncode:
             sys.exit(f"{command[0]}: status {r.returncode}\n{r.stderr[:6000]}")
         return r.stdout
-    (a.work / "stencils.cpp").write_text(run(a.program, sites), encoding="utf-8", newline="\n")
-    source, fixed = run(a.program, sites, "--digits").split()
+    (a.work / "stencils.cpp").write_text(run(a.program, *sites), encoding="utf-8", newline="\n")
+    source, fixed = run(a.program, *sites, "--digits").split()
     said = {"engine": engine, "source": source, "fixed": fixed,
-            "compiler": run(clang, "--version").splitlines()[0].split(" (")[0], "forms": sites.read_text(encoding="utf-8").splitlines()}
+            "compiler": run(clang, "--version").splitlines()[0].split(" (")[0], "forms": [line for f in sites for line in f.read_text(encoding="utf-8").splitlines()]}
     if x86:
         run(clang, *flags, *arguments(a.kit), "-S", "-emit-llvm", a.work / "stencils.cpp", "-o", a.work / "stencils.ll")
         text = with_convention((a.work / "stencils.ll").read_text(encoding="utf-8"))
