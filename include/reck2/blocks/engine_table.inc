@@ -43,6 +43,9 @@ RECK2_FUNCTION(const VxVector&, VxVector_axis0, VxVector::axis0, (), ())
 #if defined(VX_X87_GAME)  // inline without the x87
 RECK2_FUNCTION(void, Vx3DRotateVector, Vx3DRotateVector, (VxVector* to, const VxMatrix& m, const VxVector* v), (to, m, v))
 #endif
+#if defined(_MSC_VER) && defined(_M_IX86)  // inline elsewhere
+RECK2_FUNCTION(void, VxQuaternionSinCos, VxQuaternionSinCos, (double angle, double& sine, double& cosine), (angle, sine, cosine))
+#endif
 
 RECK2_DESTRUCTOR(XString)
 
