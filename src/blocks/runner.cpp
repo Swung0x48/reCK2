@@ -186,8 +186,8 @@ bool GraphRunner::waits(program::BehaviorId script, own::Waiting& waiting) {
         return false;
     if (!waiting.message)
         return true;
-    CKBehavior* const object_of = object(script);
-    CKBeObject* const owner = object_of ? object_of->GetOwner() : nullptr;
+    CKBehavior* const root = object(script);
+    CKBeObject* const owner = root ? root->GetOwner() : nullptr;
     return owner && owner->GetLastFrameMessageCount() == 0 && !heard_elsewhere(*made, 0, owner);
 }
 
