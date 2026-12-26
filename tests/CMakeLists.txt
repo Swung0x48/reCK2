@@ -20,6 +20,12 @@ reck2_add_test(lean_test data/printed_graph.cpp ${stencil_code}/stencil_code.cpp
 set_source_files_properties(data/printed_graph.cpp PROPERTIES COMPILE_OPTIONS $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>)
 target_link_libraries(lean_test PRIVATE reck2_reference)
 target_compile_definitions(lean_test PRIVATE RECK2_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
+# These tests notice one hole of a stencil that is filled with the wrong number: a port, a bit of a child, the queue.
+foreach(hole "take 0" "set 0" "active 0" "late 0" "not_queued 0" "queue 1" "waiting 0" "due 0")
+    string(REPLACE " " ";" hole_of ${hole})
+    string(REPLACE " " "_" hole ${hole})
+    add_test(NAME lean_test_wrong_hole_${hole} COMMAND lean_test wrong-hole ${hole_of})
+endforeach()
 
 reck2_add_test(nodes_test)
 reck2_add_test(program_test)
