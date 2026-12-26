@@ -3,14 +3,44 @@
 # with who runs scripts and the block kernels for the player, and adds the tools that run in an engine. The engine's
 # sources are not touched for it.
 
-include(${CMAKE_CURRENT_LIST_DIR}/own_classes.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/make_sdk.cmake)
+set(RECK2_ROOT ${CMAKE_CURRENT_LIST_DIR}/..)
 option(RECK2_OWN_CLASSES "The script classes of the CK API are reCK2's own" ON)
 if(RECK2_OWN_CLASSES)
-    set(CK2_ENABLE_RUNTIME_SNAPSHOT ON CACHE BOOL "" FORCE)  # src/classes has its script half
     # One libx87 in the engine: the one its VxMath takes in, not the submodule.
     set(RECK2_LIBX87_DIR ${CMAKE_SOURCE_DIR}/submodule/Ballanced/Source/VxMath/deps/libx87)
     add_subdirectory(${RECK2_ROOT} ${CMAKE_BINARY_DIR}/reck2 EXCLUDE_FROM_ALL)
 endif()
+
+# CK2Static stays the name the render engine and the blocks link, so all of them follow: its include folder is the CK
+# SDK, and the sources of the classes in sdk/ck are not in it any more.
+function(reck2_own_script_classes)
+    get_target_property(ck2 CK2Static SOURCE_DIR)
+    cmake_path(SET ck2 NORMALIZE ${ck2}/../include)
+    set(sdk ${CMAKE_BINARY_DIR}/reck2-sdk)
+    reck2_make_sdk(${ck2} ${sdk})
+    foreach(property IN ITEMS INCLUDE_DIRECTORIES INTERFACE_INCLUDE_DIRECTORIES SOURCES)
+        get_target_property(value CK2Static ${property})
+        string(REPLACE "${ck2}" "${sdk}" value "${value}")
+        set_target_properties(CK2Static PROPERTIES ${property} "${value}")
+    endforeach()
+
+    file(GLOB classes ${RECK2_ROOT}/sdk/ck/*.h)
+    list(TRANSFORM classes REPLACE ".*/(.*)\\.h$" "\\1")
+    list(JOIN classes "|" classes)
+    get_target_property(sources CK2Static SOURCES)
+    list(FILTER sources EXCLUDE REGEX "(^|/)(${classes})\\.cpp$")
+    set_target_properties(CK2Static PROPERTIES SOURCES "${sources}")
+
+    # Their members see what CK2's own sources see, in reCK2's C++.
+    file(GLOB sources ${RECK2_ROOT}/src/classes/*.cpp)
+    add_library(reck2_script_classes OBJECT ${sources})
+    target_include_directories(reck2_script_classes PRIVATE $<TARGET_PROPERTY:CK2Static,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(reck2_script_classes
+        PRIVATE $<TARGET_PROPERTY:CK2Static,COMPILE_DEFINITIONS> $<$<BOOL:${WIN32}>:NOMINMAX>)
+    target_link_libraries(reck2_script_classes PRIVATE reck2)
+    target_link_libraries(CK2Static PRIVATE reck2_script_classes PUBLIC reck2)
+endfunction()
 
 function(reck2_join_engine)
     set(CMAKE_CXX_STANDARD 20)
@@ -25,30 +55,8 @@ function(reck2_join_engine)
         # What the engine changes of the game's scripts (hosts/own/script_edits.h), for the player and for tools.
         target_link_libraries(BallanceMMOSim PUBLIC reck2_block_link)
         target_sources(BallanceMMOSim PRIVATE ${RECK2_ROOT}/hosts/own/script_edits.cpp)
-        target_include_directories(BallanceMMOSim PUBLIC ${RECK2_ROOT}/hosts/own)
-        # The player starts from a snapshot of the whole engine (hosts/snapshot).
-        target_sources(BallanceMMOSim PRIVATE ${RECK2_ROOT}/hosts/snapshot/full_snapshot.cpp
-            ${RECK2_ROOT}/hosts/snapshot/particle_systems.cpp
-            ${RECK2_ROOT}/hosts/snapshot/start_file.cpp)
-        target_include_directories(BallanceMMOSim PRIVATE ${RECK2_ROOT}/hosts/snapshot
-            ${CMAKE_SOURCE_DIR}/BallanceMMOServer/sim
-            ${CMAKE_SOURCE_DIR}/submodule/Ballanced/Source/BuildingBlocks
-            ${CMAKE_SOURCE_DIR}/submodule/Ballanced/Source/BuildingBlocks/TT_DatabaseManager_RT)
-        # Which engine such a snapshot is for: one of the same inputs and patches, on any machine.
-        file(GLOB parts CONFIGURE_DEPENDS ${RECK2_ROOT}/sdk/patches/*.diff ${RECK2_ROOT}/hosts/ck2/*.diff)
-        set(all "")
-        foreach(part ${RECK2_ROOT}/sdk/inputs.txt ${RECK2_ROOT}/sdk/patches/order.txt ${RECK2_ROOT}/hosts/own/script_edits.cpp ${parts})
-            file(READ ${part} text)
-            string(REPLACE "\r" "" text "${text}")
-            string(SHA256 text "${text}")
-            string(APPEND all ${text})
-        endforeach()
-        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${parts} ${RECK2_ROOT}/sdk/patches/order.txt
-            ${RECK2_ROOT}/hosts/own/script_edits.cpp)
-        string(SHA256 all "${all}")
-        string(SUBSTRING ${all} 0 16 all)
-        set_source_files_properties(${RECK2_ROOT}/hosts/snapshot/start_file.cpp TARGET_DIRECTORY BallanceMMOSim
-            PROPERTIES COMPILE_DEFINITIONS RECK2_ENGINE_KEY="${all}")
+        target_include_directories(BallanceMMOSim PUBLIC ${RECK2_ROOT}/hosts/own
+            PRIVATE ${CMAKE_SOURCE_DIR}/BallanceMMOServer/sim)  # tas_legacy_edit.hpp
         include(${RECK2_ROOT}/tools/ck-graphs/own.cmake)
         include(${RECK2_ROOT}/tools/aot/CMakeLists.txt)
     endif()

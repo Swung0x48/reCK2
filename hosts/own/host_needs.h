@@ -36,7 +36,5 @@ unsigned complete(unsigned needs, const Say &say);
 // Without RANDOM, `say` also gets a line for every script loaded that draws numbers and is not known to do without the
 // shared sequence.
 void declare(CKContext *context, unsigned needs, reck2::blocks::Changes &changes, Say say);
-// The context got its objects from a snapshot and not from a file: later files bring the only new ones.
-void loaded(CKContext *context);
 
 }  // namespace host_needs

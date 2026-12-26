@@ -281,10 +281,6 @@ void Module::bump(BehaviorId root) {
     if (!b)
         return;
     ++b->structure_version;
-    mark_edited(root);
-}
-
-void Module::mark_edited(BehaviorId root) {
     ++edits_;
     if (is_edited_.size() <= root.index)
         is_edited_.resize(slots_.size());
@@ -294,17 +290,6 @@ void Module::mark_edited(BehaviorId root) {
     }
     for (Watcher* const w : watchers_)
         w->edited(root);
-}
-
-void Module::replace(Module&& program) {
-    program.watchers_ = std::move(watchers_);
-    program.edits_ = edits_;
-    program.edited_.clear();
-    program.is_edited_.clear();
-    *this = std::move(program);
-    for (std::uint32_t i = 0; i < entry_count(); ++i)
-        if (const BehaviorId id = as_behavior(entry(i)); id && !behavior(id)->parent)
-            mark_edited(id);
 }
 
 void Module::tell_changed(Ref entry) {

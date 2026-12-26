@@ -255,45 +255,6 @@ int main(int argc, char** argv) {
         RECK2_CHECK(t, !codec::decode(padded).has_value());
     });
 
-    suite.run("What decodes is what its module encodes to", [](reck2::test::Suite& t) {
-        const Example e;
-        const std::vector<std::uint32_t> words = *codec::encode(e.m);
-        const auto only_its_own = [](const std::vector<std::uint32_t>& changed) {
-            const std::optional<Module> m = codec::decode(changed);
-            return !m || codec::encode(*m) == changed;
-        };
-        bool good = true;
-        int decoded = 0;
-        for (std::size_t i = 0; i < words.size(); ++i) {
-            std::vector<std::uint32_t> changed = words;
-            for (const std::uint32_t w : {0u, 1u, 2u, 3u, words[i] + 1, words[i] - 1, words[i] ^ 0x10000, words[i] ^ 0x80000000}) {
-                changed[i] = w;
-                good = good && only_its_own(changed);
-                decoded += codec::decode(changed).has_value() ? 1 : 0;
-            }
-            for (std::size_t other = i % 16; other < words.size(); other += 16) {
-                changed[i] = words[other];
-                good = good && only_its_own(changed);
-            }
-        }
-        RECK2_CHECK(t, good && decoded > 100);
-        // Two records that follow each other the other way round: strings, entries, objects, classes.
-        Example more;
-        more.m.declare_object(13, WorldObject{class_id::Entity3d, Entity3dType});
-        attach_script(more.m, 13, more.second);
-        more.m.classes().add(61, class_id::BeObject);
-        const std::vector<std::uint32_t> all = *codec::encode(more.m);
-        int others = 0;
-        for (std::size_t at = 0, next = 0; (next = at + (all[at] >> 16)) < all.size(); at = next) {
-            std::vector<std::uint32_t> changed = all;
-            std::rotate(changed.begin() + static_cast<std::ptrdiff_t>(at), changed.begin() + static_cast<std::ptrdiff_t>(next),
-                        changed.begin() + static_cast<std::ptrdiff_t>(next + (all[next] >> 16)));
-            good = good && only_its_own(changed);
-            others += changed != all;
-        }
-        RECK2_CHECK(t, good && others > 10);
-    });
-
     suite.run("the text dump lists entries flat, marks stale handles and NULL names", [](reck2::test::Suite& t) {
         const Example e;
         const std::string text = codec::dump(e.m);

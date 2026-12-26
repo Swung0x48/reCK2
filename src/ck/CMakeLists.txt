@@ -162,9 +162,6 @@ add_library(reck2_classes OBJECT
     ../classes/parameter_in.cpp
     ../classes/port.cpp
     ../classes/prototype.cpp
-    ../classes/script_objects.cpp
-    ../classes/script_section.cpp
-    ../classes/snapshot_scripts.cpp
     ../classes/sleepers.cpp
 )
 target_link_libraries(reck2_classes PUBLIC reck2 reck2_ck_headers PRIVATE reck2_ck_warnings)

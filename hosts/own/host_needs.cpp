@@ -303,13 +303,7 @@ Change pass(const block &b) {
 }
 Change pass(const script &s) { return {s.script, "left-out", s}; }
 
-manager *of(CKContext *context) { return static_cast<manager *>(context->GetManagerByGuid(kManager)); }
-
 }  // namespace
-
-void loaded(CKContext *context) {
-    if (manager *const m = of(context)) m->PostLoad();
-}
 
 std::optional<unsigned> read(const std::string &text) {
     for (const auto &name : kNames)
