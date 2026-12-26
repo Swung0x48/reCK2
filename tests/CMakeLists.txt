@@ -9,6 +9,9 @@ reck2_add_test(codec_test)
 reck2_add_test(image_test)
 reck2_add_test(interp_test)
 
+# What engines keep for later runs is the host's.
+reck2_add_test(kept_pack_test ${PROJECT_SOURCE_DIR}/hosts/own/kept_pack.cpp)
+
 # With the script it prints, as that is expected to be. Printed code is compiled without warnings (reck2_module_kit).
 reck2_add_test(lean_test data/printed_graph.cpp)
 set_source_files_properties(data/printed_graph.cpp PROPERTIES COMPILE_OPTIONS $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>)
@@ -70,4 +73,13 @@ if(RECK2_CK)
         DEPENDS site_test ${reck2_kit}/module_$<CONFIG>.rsp VERBATIM)
     add_custom_target(site_library ALL DEPENDS ${site_library}.made)
     add_test(NAME site_test COMMAND site_test ${site_library})
+
+    # Whether a library and the program have one new and delete.
+    add_library(program_new_library MODULE program_new_library.cpp)
+    foreach(what IN ITEMS INCLUDE_DIRECTORIES COMPILE_DEFINITIONS)
+        set_property(TARGET program_new_library PROPERTY ${what} $<TARGET_PROPERTY:reck2_ck,INTERFACE_${what}>)
+    endforeach()
+    add_executable(program_new_test program_new_test.cpp)
+    target_link_libraries(program_new_test PRIVATE reck2_engine_table reck2_block_kernels reck2_ck reck2_ck_warnings ${CMAKE_DL_LIBS})
+    add_test(NAME program_new_test COMMAND program_new_test $<TARGET_FILE:program_new_library>)
 endif()

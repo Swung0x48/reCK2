@@ -276,7 +276,7 @@ TT Set Dynamic Position 和 TT Extra 照原版的 x87 逐位算，原来全靠�
 
 量到的数和怎么证明的在 [`docs/measurements/script-step9.md`](../docs/measurements/script-step9.md)。
 
-**新播放器**（`own`）不给选项也读程序旁边的 `reck2-hulls`，由印模块的运行装满：[`own-player-gate.md`](../docs/impl/own-player-gate.md)“现成的凸包”。
+**新播放器**（`own`）不给选项也读程序旁边的 `reck2-hulls`，由印模块的运行装满；它把凸包放在一个包里，不是一块一个文件，键和核对的办法不变，也不读这里的文件（`sdk/patches/0129`、`hosts/own/kept_stores.h`）：[`own-player-gate.md`](../docs/impl/own-player-gate.md)“现成的凸包”。
 
 ### 0109 particle-draws：粒子只留下取随机数和结束的那一帧
 
