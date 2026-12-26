@@ -1,0 +1,50 @@
+graph 0: at 56, queue 240, begins 0, children 6 13
+graph 1: at 152, queue 336, begins 17, children 24 30 priority 0 priority 1
+0: begin next 1 other - graph 0:
+1: take next 2 other 4 graph 0: 40
+2: set next 3 other - graph 0: 96
+3: active next 4 other - graph 0: 0
+4: first next 5 other - graph 0:
+5: next next - other 16 graph 0:
+6: enter next 7 other - graph 0: 0
+7: call next 8 other - graph 0: 1 0 0
+8: take next 9 other 5 graph 0: 100
+9: set next 10 other - graph 0: 128
+10: active next 11 other - graph 0: 1
+11: not_queued next 12 other 5 graph 0: 1
+12: queue next 5 other - graph 0: 1 1
+13: enter next 14 other - graph 0: 1
+14: call_graph next 15 other 17 graph 0: 2 1 1
+15: clear next 5 other - graph 0: 132
+16: finish next - other - graph 0:
+17: begin next 18 other - graph 1:
+18: take next 19 other 21 graph 1: 128
+19: set next 20 other - graph 1: 192
+20: active next 21 other - graph 1: 0
+21: first next 22 other - graph 1:
+22: queue_all next 23 other - graph 1:
+23: next next - other 33 graph 1:
+24: enter next 25 other - graph 1: 0
+25: call next 26 other - graph 1: 3 0 0
+26: take next 27 other 28 graph 1: 196
+27: wait next 28 other - graph 1: 140 2
+28: take next 29 other 23 graph 1: 200
+29: late next 23 other - graph 1: 1
+30: enter next 31 other - graph 1: 1
+31: call next 32 other - graph 1: 4 1 1
+32: clear next 23 other - graph 1: 236
+33: late_any next 34 other 37 graph 1:
+34: due next 35 other 37 graph 1: 1 144 1
+35: set next 36 other - graph 1: 232
+36: active next 37 other - graph 1: 1
+37: no_waits next 38 other - graph 1:
+38: waiting next 39 other - graph 1: 140
+39: waiting next 40 other - graph 1: 144
+40: waits_any next 41 other 47 graph 1:
+41: no_waits next 42 other - graph 1:
+42: turn next 43 other 44 graph 1: 140
+43: set next 44 other - graph 1: 132
+44: turn next 45 other 47 graph 1: 144
+45: set next 46 other - graph 1: 232
+46: active next 47 other - graph 1: 1
+47: finish_waits next - other - graph 1:
