@@ -64,6 +64,9 @@ public:
     virtual Named::What what(program::Guid type) = 0;
     virtual Named name(Named::What what, std::uint32_t number) = 0;
     virtual std::optional<std::uint32_t> number(const Named& name) = 0;
+    // A text as the bytes have it, and back.
+    virtual std::string written(const std::string& text) { return text; }
+    virtual std::string here(const std::string& text) { return text; }
 
 protected:
     ~World() = default;
@@ -121,8 +124,9 @@ private:
 
 void write_state(StateWriter& out, const Scripts& scripts);
 
-// The first pass says whether these scripts take the bytes and writes nothing; the second is for bytes that passed it.
-enum class Pass { Check, Write };
+// Check says whether these scripts take the bytes and writes nothing; Write is for bytes that passed it. Values comes
+// before both where values that are addresses are still to be made: it writes the other ones, for whoever makes them.
+enum class Pass { Values, Check, Write };
 void read_state(StateReader& in, Scripts& scripts, Pass pass);
 
 }  // namespace reck2::own

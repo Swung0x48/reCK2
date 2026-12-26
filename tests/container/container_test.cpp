@@ -10,9 +10,11 @@
 #include "../test.hpp"
 #include "CKAll.h"
 #include "CKRuntimeSnapshot.h"
+#include "reck2/own/address_values.hpp"
 #include "reck2/own/script_objects.hpp"
 #include "reck2/own/script_section.hpp"
 
+using reck2::own::AddressValues;
 using reck2::own::Engine;
 using reck2::own::ScriptObjects;
 using reck2::own::ScriptSection;
@@ -350,6 +352,55 @@ int main() {
             RECK2_CHECK(t, x.table == y.table && x.structure == y.structure);
             RECK2_CHECK(t, section(*a.context) == section(*b.context));  // the clocks ran on by themselves
         }
+    });
+
+    suite.run("What the values point to comes from bytes, before the state is checked", [](reck2::test::Suite& t) {
+        const auto parameter = [](Counting& in, CKBehavior* graph, CKGUID type) {
+            auto* const p = static_cast<CKParameterLocal*>(in.context->CreateObject(CKCID_PARAMETERLOCAL));
+            p->SetGUID(type);
+            graph->AddLocalParameter(p);
+            return p->GetID();
+        };
+        Counting a(true);
+        CKBehavior* const graph = a.scripts[0].script;
+        const CK_ID list = parameter(a, graph, CKPGUID_OBJECTARRAY), option = parameter(a, graph, CKPGUID_COPYDEPENDENCIES);
+        const CK_ID unset = parameter(a, graph, CKPGUID_POINTER);
+        const auto collection = [](CKContext& c, CK_ID p) {
+            return *static_cast<XObjectArray**>(static_cast<CKParameter*>(c.GetObject(p))->GetWriteDataPtr());
+        };
+        const auto dependencies = [](CKContext& c, CK_ID p) {
+            return *static_cast<CKDependencies**>(static_cast<CKParameter*>(c.GetObject(p))->GetWriteDataPtr());
+        };
+        collection(*a.context, list)->PushBack(graph->GetID());
+        collection(*a.context, list)->PushBack(list);
+        dependencies(*a.context, option)->Resize(3);
+        dependencies(*a.context, option)->m_Flags = CK_DEPENDENCIES_CUSTOM;
+        (*dependencies(*a.context, option))[2] = 21;
+        const Snapshot from = full(*a.context);
+        AddressValues addresses(*a.context);
+        const Bytes values = addresses.write();
+        RECK2_CHECK(t, addresses.refused().empty() && !from.state.empty());
+
+        Counting b(Empty{}, true);
+        RECK2_CHECK(t, make(*b.context, from) == "");
+        AddressValues into(*b.context);
+        const auto with = [&](const Bytes& some) {
+            ScriptSection scripts(*b.context, "none", {},
+                                  [&]() -> std::string { return into.read(some) ? "" : into.refused(); });
+            const CKSnapshotSection section = scripts.section();
+            return CKRuntimeSnapshot::Restore(b.context.get(), Revision, from.state.data(), size(from.state), &section, 1);
+        };
+        RECK2_CHECK(t, with(Bytes(values.begin(), values.end() - 4)) != CK_SNAPSHOT_OK && !into.refused().empty());
+        RECK2_CHECK(t, with(values) == CK_SNAPSHOT_OK);
+        RECK2_CHECK(t, collection(*b.context, list)->Size() == 2 && (*collection(*b.context, list))[1] == list);
+        RECK2_CHECK(t, dependencies(*b.context, option)->m_Flags == CK_DEPENDENCIES_CUSTOM);
+        RECK2_CHECK(t, dependencies(*b.context, option)->Size() == 3 && (*dependencies(*b.context, option))[2] == 21);
+        RECK2_CHECK(t, full(*b.context) == from && into.write() == values);
+
+        // An address that nobody can write is a refusal with the name of the value.
+        const void* const somewhere = &values;
+        static_cast<CKParameter*>(a.context->GetObject(unset))->SetValue(&somewhere, sizeof somewhere);
+        RECK2_CHECK(t, addresses.write().empty() && addresses.refused().find("(Pointer)") != std::string::npos);
     });
 
     // What MSVC on Windows and GCC on Linux both write; it changes with a format or the scripts above.

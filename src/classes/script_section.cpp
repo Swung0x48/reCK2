@@ -16,7 +16,10 @@ namespace {
 // Names through the public API. For one capture or restore: it remembers which objects there are.
 class CkWorld final : public World {
 public:
-    explicit CkWorld(CKContext& context) : ck_(context) {}
+    CkWorld(CKContext& context, const GameFolder& folder) : ck_(context), folder_(folder) {}
+
+    std::string written(const std::string& text) override { return folder_.written(text); }
+    std::string here(const std::string& text) override { return folder_.here(text); }
 
     Named::What what(program::Guid type) override {
         const auto [it, first] = types_.try_emplace({type.d1, type.d2}, Named::What::Number);
@@ -108,6 +111,7 @@ private:
     }
 
     CKContext& ck_;
+    const GameFolder& folder_;
     std::map<std::pair<std::uint32_t, std::uint32_t>, Named::What> types_;
     std::map<CK_CLASSID, ByName> classes_;
 };
@@ -159,17 +163,19 @@ CKSnapshotSection ScriptSection::section() {
                 return true;
             },
             [](void* state, const CKBYTE* bytes, int size) {
-                return static_cast<ScriptSection*>(state)->read(bytes, size, false);
+                return static_cast<ScriptSection*>(state)->check(bytes, size);
             },
             [](void* state, const CKBYTE* bytes, int size) {
-                return static_cast<ScriptSection*>(state)->read(bytes, size, true);
+                return static_cast<ScriptSection*>(state)->read(bytes, size, Pass::Write);
             }};
 }
 
 void ScriptSection::capture(XArray<CKBYTE>& to) {
-    CkWorld world(ck_);
+    CkWorld world(ck_, folder_);
     StateWriter out(world);
-    write_state(out, Access::engine(&ck_).scripts);
+    Engine& engine = Access::engine(&ck_);
+    engine.sleepers.settle();  // a countdown of a script that sleeps is behind
+    write_state(out, engine.scripts);
 
     const CKBehaviorManager& manager = *ck_.GetBehaviorManager();
     out.word(static_cast<std::uint32_t>(manager.m_BeObjects.Size()));
@@ -188,13 +194,25 @@ void ScriptSection::capture(XArray<CKBYTE>& to) {
     std::ranges::copy(bytes, to.Begin());
 }
 
-bool ScriptSection::read(const CKBYTE* bytes, int size, bool write) {
+bool ScriptSection::check(const CKBYTE* bytes, int size) {
+    if (addresses_) {
+        if (!read(bytes, size, Pass::Values))
+            return false;
+        refused_ = addresses_();
+        if (!refused_.empty())
+            return false;
+    }
+    return read(bytes, size, Pass::Check);
+}
+
+bool ScriptSection::read(const CKBYTE* bytes, int size, Pass pass) {
+    const bool write = pass == Pass::Write;
     Engine& engine = Access::engine(&ck_);
-    CkWorld world(ck_);
+    CkWorld world(ck_, folder_);
     StateReader in(world, needs_, {bytes, static_cast<std::size_t>(size)});
-    if (write)
+    if (pass != Pass::Check)
         engine.touched({});
-    read_state(in, engine.scripts, write ? Pass::Write : Pass::Check);
+    read_state(in, engine.scripts, pass);
 
     XObjectPointerArray active;
     for (std::uint32_t n = in.word(); n > 0 && in.good(); --n)

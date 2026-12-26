@@ -190,6 +190,16 @@ bool is_null(const ParamValue& v) {
     return std::ranges::all_of(v.bytes(), [](std::uint8_t byte) { return byte == 0; });
 }
 
+// The text in `bytes` in other words. The value keeps the room it has after its text; what stood there does not count.
+template <typename Change>
+std::vector<std::uint8_t> reworded(std::span<const std::uint8_t> bytes, Change change) {
+    const auto end = std::ranges::find(bytes, 0);
+    const std::string old(bytes.begin(), end), text = change(old);
+    std::vector<std::uint8_t> all(bytes.size() + text.size() - old.size());
+    std::ranges::copy(text, all.begin());
+    return all;
+}
+
 void write_value(StateWriter& out, const ParamValue& v, program::Guid type) {
     out.word(static_cast<std::uint32_t>(v.kind));
     if (v.kind == ValueKind::Address) {
@@ -197,13 +207,16 @@ void write_value(StateWriter& out, const ParamValue& v, program::Guid type) {
         return;
     }
     const std::span<std::uint8_t> bytes = v.bytes();
-    out.word(static_cast<std::uint32_t>(bytes.size()));
     const Named::What what = out.world().what(type);
     if (what == Named::What::Text) {
-        std::vector<std::uint8_t> text(bytes.begin(), bytes.end());
-        std::fill(std::ranges::find(text, 0), text.end(), std::uint8_t{0});
+        const std::vector<std::uint8_t> text =
+            reworded(bytes, [&](const std::string& t) { return out.world().written(t); });
+        out.word(static_cast<std::uint32_t>(text.size()));
         out.bytes(text);
-    } else if (what == Named::What::Number || bytes.size() % sizeof(std::uint32_t) != 0) {
+        return;
+    }
+    out.word(static_cast<std::uint32_t>(bytes.size()));
+    if (what == Named::What::Number || bytes.size() % sizeof(std::uint32_t) != 0) {
         out.bytes(bytes);
     } else {
         for (std::size_t i = 0; i < bytes.size(); i += sizeof(std::uint32_t)) {
@@ -345,7 +358,7 @@ private:
         }
         const std::uint32_t size = in_.word();  // of an address: whether it is null
         if (v.kind == ValueKind::Address) {
-            if (in_.good() && (size != 0) != is_null(v))
+            if (in_.good() && pass_ != Pass::Values && (size != 0) != is_null(v))
                 in_.refuse(called(e) + ": an address, " + (size != 0 ? "written as null" : "which nobody has made here"));
             return;
         }
@@ -355,7 +368,9 @@ private:
         std::vector<std::uint8_t> bytes;
         if (what == Named::What::Number || what == Named::What::Text || size % sizeof(std::uint32_t) != 0) {
             const std::span<const std::uint8_t> written = in_.bytes(size);
-            bytes.assign(written.begin(), written.end());
+            bytes = what == Named::What::Text
+                        ? reworded(written, [&](const std::string& t) { return in_.world().here(t); })
+                        : std::vector<std::uint8_t>(written.begin(), written.end());
         } else {
             for (std::uint32_t i = 0; i < size && in_.good(); i += sizeof(std::uint32_t)) {
                 const std::uint32_t number = in_.name(what);
@@ -363,7 +378,7 @@ private:
                 bytes.insert(bytes.end(), at, at + sizeof number);
             }
         }
-        if (writes())
+        if (pass_ != Pass::Check && in_.good())
             nodes_.assign(m_.as_param(e), bytes);
     }
 

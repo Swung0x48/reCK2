@@ -222,8 +222,15 @@ CKObject* ScriptObjects::make(CK_ID number, CK_CLASSID cid, bool dynamic) {
         bind(engine, *static_cast<CKBehavior*>(object), *b);
     else if (const program::Operation* const o = m.operation(m.as_operation(entry)))
         bind(ck_, m, *static_cast<CKParameterOperation*>(object), *o);
-    else if (const program::ParamId p = m.as_param(entry); p && engine.scripts.nodes.value(p)->kind == ValueKind::Fixed)
-        engine.scripts.nodes.resize(p, static_cast<CKParameter*>(object)->GetParameterType()->DefaultSize);
+    else if (const program::ParamId p = m.as_param(entry)) {
+        CKParameter& made = *static_cast<CKParameter*>(object);
+        const CKParameterTypeDesc* const type = made.GetParameterType();
+        const ValueKind kind = engine.scripts.nodes.value(p)->kind;
+        if (kind == ValueKind::Fixed)
+            engine.scripts.nodes.resize(p, type->DefaultSize);
+        else if (kind == ValueKind::Address && type->CreateDefaultFunction)  // a type with memory of its own relies on having it
+            Access::start_value(made);
+    }
     return object;
 }
 

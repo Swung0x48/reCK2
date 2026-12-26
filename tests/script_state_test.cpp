@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "reck2/own/game_folder.hpp"
 #include "reck2/own/script_state.hpp"
 #include "reck2/program/edit.hpp"
 #include "test.hpp"
@@ -26,6 +27,10 @@ constexpr Guid Plain{3, 3};
 struct Messages final : World {
     std::vector<std::string> known;
     std::vector<std::uint32_t> objects;
+    GameFolder folder;
+
+    std::string written(const std::string& text) override { return folder.written(text); }
+    std::string here(const std::string& text) override { return folder.here(text); }
 
     Named::What what(Guid type) override {
         return type == Message ? Named::What::Message : type == Text ? Named::What::Text : Named::What::Number;
@@ -142,6 +147,42 @@ int main() {
         Example address({"Start", "Stop", "Again"}, 10);
         address.s.nodes.settle(address.message, ValueKind::Address);
         RECK2_CHECK(t, why(address, "(message)"));
+    });
+
+    suite.run("The values alone, for what is made from them before the check", [](reck2::test::Suite& t) {
+        Example a = running(), b({"Again", "New", "Start", "Stop"}, 500);
+        for (Example* const e : {&a, &b}) {
+            e->s.nodes.settle(e->unknown, ValueKind::Address);
+            e->s.nodes.resize(e->unknown, sizeof(void*));
+        }
+        a.set(a.unknown, 1);  // in b nobody has made this one yet
+        const std::vector<std::uint8_t> bytes = a.write();
+        RECK2_CHECK(t, b.read(bytes, Pass::Values).empty());
+        RECK2_CHECK(t, b.get(b.message) == 3 && b.get(b.loose) == 5 && b.s.nodes.value(b.text)->bytes().size() == 5);
+        RECK2_CHECK(t, !b.read(bytes, Pass::Check).empty());
+    });
+
+    suite.run("A text in the game's folder is in the folder of the game that reads it", [](reck2::test::Suite& t) {
+        const GameFolder there("C:\\Ballance"), here("/home/games/ballance"), nowhere;
+        RECK2_CHECK(t, there.written("C:\\Ballance\\Database.tdb") == "{game}\\Database.tdb");
+        RECK2_CHECK(t, there.written("C:\\Ballance") == "{game}" && here.here("{game}\\") == "/home/games/ballance\\");
+        RECK2_CHECK(t, there.written("C:\\Ballance2\\x") == "C:\\Ballance2\\x" && there.written("x C:\\Ballance") == "x C:\\Ballance");
+        RECK2_CHECK(t, nowhere.written("/a") == "/a" && nowhere.here("{game}/a") == "{game}/a");
+
+        Example a = running(), b = running();
+        a.world.folder = there;
+        b.world.folder = here;
+        const std::string path = "C:\\Ballance\\3D Entities";
+        std::vector<std::uint8_t> room(path.begin(), path.end());
+        room.insert(room.end(), {0, 0, 9});  // more than the text needs; what stands there does not count
+        a.s.nodes.assign(a.text, room);
+        const std::vector<std::uint8_t> bytes = a.write();
+        RECK2_CHECK(t, std::ranges::search(bytes, std::string_view("Ballance")).empty());
+        RECK2_CHECK(t, b.read(bytes, Pass::Check).empty() && b.read(bytes, Pass::Write).empty());
+        const std::span<const std::uint8_t> text = b.s.nodes.value(b.text)->bytes();
+        const std::string wanted = "/home/games/ballance\\3D Entities";
+        RECK2_CHECK(t, text.size() == wanted.size() + 3 && std::string(text.begin(), text.end()).c_str() == wanted);
+        RECK2_CHECK(t, b.write() == bytes);
     });
 
     return suite.finish();
