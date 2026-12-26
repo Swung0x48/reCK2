@@ -25,3 +25,5 @@ sdk/patches/0122-restored-objects.diff own
 sdk/patches/0123-part-times.diff
 sdk/patches/0124-scripts-wait.diff own
 sdk/patches/0125-messages-wake.diff own
+sdk/patches/0126-no-leftover-memory.diff
+sdk/patches/0127-start-from-a-snapshot.diff own

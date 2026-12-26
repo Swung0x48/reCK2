@@ -1,0 +1,60 @@
+Five values that keep what the memory held before: the padding of two blocks' structs, a 2D entity's rectangle before it has
+one, a 3D entity's place on the screen before it is drawn, the description of a sprite text's font where there is none. Whoever writes the objects down then writes other bytes
+in every process, and of the Calculator's struct "is it all zero" is asked.
+
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/Logics/Behaviors/Calculator.cpp b/submodule/Ballanced/Source/BuildingBlocks/Logics/Behaviors/Calculator.cpp
+--- a/submodule/Ballanced/Source/BuildingBlocks/Logics/Behaviors/Calculator.cpp
++++ b/submodule/Ballanced/Source/BuildingBlocks/Logics/Behaviors/Calculator.cpp
+@@ -612,6 +612,7 @@
+       beh->SetLocalParameterValue(0, local_expr,(int)strlen(local_expr)+1);
+       
+       Node_Total_Struct nts;
++      memset(&nts, 0, sizeof(nts)); // the padding too: whether the value is all zero says whether there are nodes
+       nts.nb_node = 0;
+       nts.node_stack = NULL;
+       beh->SetLocalParameterValue(1, &nts, sizeof(Node_Total_Struct));
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/Logics/Behaviors/DoOp.cpp b/submodule/Ballanced/Source/BuildingBlocks/Logics/Behaviors/DoOp.cpp
+--- a/submodule/Ballanced/Source/BuildingBlocks/Logics/Behaviors/DoOp.cpp
++++ b/submodule/Ballanced/Source/BuildingBlocks/Logics/Behaviors/DoOp.cpp
+@@ -167,6 +167,7 @@
+         }
+ 
+         A_LocalOpStruct opstruct;
++        memset(&opstruct, 0, sizeof(opstruct)); // the padding too
+         opstruct.opfct = pm->GetOperationFunction(opg, og, i1g, i2g);
+         opstruct.swap = FALSE;
+         if (!opstruct.opfct)
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp b/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp
+--- a/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp
+@@ -53,6 +53,7 @@
+ RCK2dEntity::RCK2dEntity(CKContext *Context, CKSTRING name) : RCKRenderObject(Context, name) {
+     m_Flags = CK_2DENTITY_RESERVED3 | CK_2DENTITY_RATIOOFFSET | CK_2DENTITY_CLIPTOCAMERAVIEW | CK_2DENTITY_STICKLEFT | CK_2DENTITY_STICKTOP;
+     m_Parent = nullptr;
++    m_Rect = VxRect(0.0f, 0.0f, 0.0f, 0.0f);
+     m_SourceRect = VxRect(0.0f, 0.0f, 1.0f, 1.0f);
+     m_HomogeneousRect = nullptr;
+     m_ZOrder = 0;
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CK3dEntity.cpp b/submodule/Ballanced/Source/RenderEngine/src/CK3dEntity.cpp
+--- a/submodule/Ballanced/Source/RenderEngine/src/CK3dEntity.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CK3dEntity.cpp
+@@ -721,6 +721,7 @@
+     m_LocalMatrix = VxMatrix::Identity();
+     m_WorldMatrix = VxMatrix::Identity();
+     m_InverseWorldMatrix = VxMatrix::Identity();
++    m_RenderExtents = VxRect(0.0f, 0.0f, 0.0f, 0.0f);
+ 
+     m_MoveableFlags = VX_MOVEABLE_PICKABLE | VX_MOVEABLE_VISIBLE | VX_MOVEABLE_WORLDALIGNED | VX_MOVEABLE_RENDERCHANNELS;
+ 
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKSpriteText.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKSpriteText.cpp
+--- a/submodule/Ballanced/Source/RenderEngine/src/CKSpriteText.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CKSpriteText.cpp
+@@ -225,7 +225,7 @@
+     chunk->WriteString(m_Text);
+ 
+     // Write font info
+-    VXFONTINFO fontInfo;
++    VXFONTINFO fontInfo = {};
+     VxGetFontInfo(m_Font, fontInfo);
+ 
+     chunk->WriteIdentifier(CK_STATESAVE_SPRITEFONT);

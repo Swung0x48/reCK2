@@ -18,6 +18,10 @@ namespace reck2::test {
 struct Scene;
 inline std::map<CKContext*, Scene*> scenes;  // for the function of the blocks
 
+inline int pass_on(const CKBehaviorContext& c);
+
+struct Empty {};  // for a context that has no objects yet
+
 // A script of blocks that write down that they ran.
 struct Scene {
     struct Close {
@@ -29,7 +33,7 @@ struct Scene {
     std::string log;
     std::function<int(CKBehavior*)> during;  // what a block does beside passing on
 
-    explicit Scene(bool kernels = true) {
+    Scene(Empty, bool kernels) {
         CKContext* c = nullptr;
         CKCreateContext(&c, nullptr, 0, 0);
         context.reset(c);
@@ -37,6 +41,11 @@ struct Scene {
         std::vector<reck2::blocks::Kernel> all;
         reck2_all_kernels(all);
         runner = reck2::blocks::make_runner(*c, all, kernels);
+    }
+    // The first object it makes gets the number `first_object`.
+    explicit Scene(bool kernels = true, int first_object = 1) : Scene(Empty{}, kernels) {
+        for (int i = 1; i < first_object; ++i)
+            context->DestroyObject(make("gone"));
         script = make("Script");
         script->UseGraph();
         script->SetType(CKBEHAVIORTYPE_SCRIPT);
@@ -52,13 +61,7 @@ struct Scene {
     // A block with an input and an output that passes on what comes.
     CKBehavior* block(const char* name) {
         CKBehavior* const b = make(name);
-        b->SetFunction([](const CKBehaviorContext& c) -> int {
-            Scene& s = *scenes.at(c.Context);
-            s.log += c.Behavior->GetName();
-            c.Behavior->ActivateInput(0, FALSE);
-            c.Behavior->ActivateOutput(0);
-            return s.during ? s.during(c.Behavior) : CKBR_OK;
-        });
+        b->SetFunction(pass_on);
         b->CreateInput(const_cast<char*>("In"));
         b->CreateOutput(const_cast<char*>("Out"));
         script->AddSubBehavior(b);
@@ -86,5 +89,13 @@ struct Scene {
         script->ActivateInput(0);
     }
 };
+
+inline int pass_on(const CKBehaviorContext& c) {
+    Scene& s = *scenes.at(c.Context);
+    s.log += c.Behavior->GetName();
+    c.Behavior->ActivateInput(0, FALSE);
+    c.Behavior->ActivateOutput(0);
+    return s.during ? s.during(c.Behavior) : CKBR_OK;
+}
 
 }  // namespace reck2::test

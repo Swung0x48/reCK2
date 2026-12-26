@@ -1,0 +1,132 @@
+--write-start and --start-from: the player writes everything there is when the game waits for a level, and starts from
+that instead of loading the game's files (hosts/snapshot/start_file.hpp).
+
+diff --git a/engine/host/studio_host.h b/engine/host/studio_host.h
+--- a/engine/host/studio_host.h
++++ b/engine/host/studio_host.h
+@@ -101,6 +101,11 @@
+ //   --print-modules DIR   print every script into DIR, from which reck2_aot --compile makes a library (reCK2/tools/aot);
+ //                         allows interpretation. DIR takes the scripts of any level, but for one set of needs, and either counted
+ //                         ones (--script-profile runs) or not
++//   --write-start FILE    batch only: load the game, play the ticks before the level, write everything there is into FILE and
++//                         end
++//   --start-from FILE     start from such a FILE instead of loading the game; the results are the same. One that is damaged or
++//                         made for another engine, other game files, needs or settings is not used: the log says why, and the
++//                         game is loaded. One that is refused later, while its objects are made, ends the run with the reason
+ //   --leave-every N       batch only, test: printed code is left in the middle at every N-th return of a call, and generic
+ //                         code ends the execution (GraphRunner::force_leave_every)
+ //   --edit-every K        batch only, test: before every K-th tick a script that had printed code gets an edit that changes
+@@ -183,6 +188,8 @@
+     std::vector<std::filesystem::path> modules_late;   // --modules-late DIR, the same
+     bool interpret = false;     // --interpret
+     std::filesystem::path print_modules;   // --print-modules DIR, absolute
++    std::filesystem::path write_start;   // --write-start FILE, absolute
++    std::filesystem::path start_from;    // --start-from FILE, absolute
+     unsigned leave_every = 0;   // --leave-every N
+     unsigned edit_every = 0;    // --edit-every K
+     bool trace = false;         // --trace
+diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
+--- a/engine/host/studio_host.cpp
++++ b/engine/host/studio_host.cpp
+@@ -24,6 +24,7 @@
+ #include "bts_proto.h"
+ #include "bts_snapshot.h"
+ #include "host_needs.h"
++#include "start_file.hpp"   // reCK2/hosts/snapshot
+ #include "headless_engine.hpp"
+ #include "crash_report.hpp"
+ #include <bmmo_build_id.h>
+@@ -363,6 +364,8 @@
+ #endif
+ 
+ private:
++    bool load(const frame_scheme &s, snapshot::StartFile *from, std::string &error);   // null: from the game's files
++    snapshot::StartSettings start_settings(const frame_scheme &s) const;
+     bool tick(std::string &error);
+     bool choose(std::string &error);
+     void say(const char *fmt, ...);   // log() and the sink, level 1
+@@ -616,7 +619,27 @@
+     if (sink_) sink_(1, std::string("studio-host: ") + text);
+ }
+ 
++snapshot::StartSettings Host::start_settings(const frame_scheme &s) const {
++    std::string all;
++    const auto add = [&](const char *name, long long value) { all += std::string(name) + ' ' + std::to_string(value) + '\n'; };
++    add("boot-ticks", s.boot_ticks);
++    add("screen-modes", s.screen_modes > 0 ? s.screen_modes : 0);
++    add("extra-x87", s.extra_x87);
++    add("default-mat", s.default_mat);
++    add("orig-random", s.orig_random);
++    return {args_.root, host_needs::text(args_.needs), all};
++}
++
+ bool Host::load(const frame_scheme &s, std::string &error) {
++    if (args_.start_from.empty()) return load(s, nullptr, error);
++    snapshot::StartFile from;
++    std::string why = from.open(args_.start_from, start_settings(s));
++    if (why.empty()) return load(s, &from, error);
++    log("--start-from: %s; the game is loaded", why.c_str());
++    return load(s, nullptr, error);
++}
++
++bool Host::load(const frame_scheme &s, snapshot::StartFile *from, std::string &error) {
+     scheme_ = s;
+     const stopwatch watch(part_times_);
+     bmmo::sim::engine_options options;
+@@ -673,12 +696,25 @@
+     if (!args_.print_modules.empty()) shelf_->print_to(args_.print_modules);
+     for (const std::filesystem::path &folder : args_.modules) shelf_->add(folder);
+     runner_->force_leave_every(args_.leave_every);
+-    if (!engine_->load_composition(error)) return false;
++    if (from) {
++        snapshot::StartState state;
++        if (const std::string why = from->start(*engine_, state); !why.empty()) {
++            // The world is half made: nothing can be loaded over it, and its blocks cannot be told that it goes.
++            log("--start-from: %s", why.c_str());
++            std::fflush(nullptr);
++            std::_Exit(1);
++        }
++        rand_state_ = state.rand;
++    } else if (!engine_->load_composition(error)) return false;
+     // run_tas from here on. With the 2002 DLL no BMMO script patch runs: its blocks would reach the source manager
+     // (Ballrain's hl-win recipe).
+     engine_->set_random_patch(!s.orig_random && !p2002_);
+-    for (int i = 0; i < s.boot_ticks; ++i)
++    for (int i = 0; i < s.boot_ticks && !from; ++i)
+         if (!tick(error)) return false;
++    if (!args_.write_start.empty()) {
++        error = snapshot::write_start(*engine_, start_settings(s), {rand_state_}, args_.write_start);
++        return error.empty();
++    }
+     if (s.legacy && args_.legacy_edit) args_.legacy_edit(*engine_);
+ #ifndef BTS_NO_SNAPSHOTS
+     if ((ss_interval_ > 0 || ss_store_) && !p2002_) {   // the birth log listens before the level's bodies are made
+@@ -2701,6 +2737,7 @@
+         log("load: %s", error.c_str());
+         return 1;
+     }
++    if (!a.write_start.empty()) return 0;
+     std::vector<double> capture_ms;   // per state taken by the straight run
+     [[maybe_unused]] int64_t counted_frame = -1;
+ #ifndef BTS_NO_SNAPSHOTS
+@@ -3418,6 +3455,10 @@
+         else if (arg == "--print-modules" && has_value)
+             host.print_modules = std::filesystem::absolute(studio_ipc::utf8_path(studio_ipc::native_to_utf8(argv[++i])));
+         else if (arg == "--interpret") host.interpret = true;
++        else if (arg == "--write-start" && has_value)
++            host.write_start = std::filesystem::absolute(studio_ipc::utf8_path(studio_ipc::native_to_utf8(argv[++i])));
++        else if (arg == "--start-from" && has_value)
++            host.start_from = std::filesystem::absolute(studio_ipc::utf8_path(studio_ipc::native_to_utf8(argv[++i])));
+         else if (arg == "--leave-every" && has_value) host.leave_every = std::strtoul(argv[++i], nullptr, 10);
+         else if (arg == "--edit-every" && has_value) host.edit_every = std::strtoul(argv[++i], nullptr, 10);
+         else if (arg == "--trace") host.trace = true;
+@@ -3500,6 +3541,9 @@
+     else if (!host.declared.empty() && !host.batch) log("--needs is a batch option");
+     else if (!(host.needs & host_needs::RANDOM) && host.orig_random)
+         log("--needs %s: not with --tas-orig-random, where the ball's pieces fly by the shared random sequence", host.declared.c_str());
++    else if (!host.write_start.empty() && !host.batch) log("--write-start is a batch option");
++    else if (!(host.write_start.empty() && host.start_from.empty()) && use_2002(host))
++        log("--write-start and --start-from: not with the 2002 physics");
+     else if (host.trace && !host.batch) log("--trace is a batch option");
+     else if (host.teardown && !host.batch) log("--teardown is a batch option");
+     else if (host.activity_log && !host.batch) log("--activity-log is a batch option");

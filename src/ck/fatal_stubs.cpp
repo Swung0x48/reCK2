@@ -276,6 +276,17 @@ CKLevel* CKContext::GetCurrentLevel() { fatal_stub("CKContext::GetCurrentLevel")
 CKRenderContext* CKContext::GetPlayerRenderContext() { fatal_stub("CKContext::GetPlayerRenderContext"); }
 CKRenderManager* CKContext::GetRenderManager() { fatal_stub("CKContext::GetRenderManager"); }
 CKTimeManager* CKContext::GetTimeManager() { fatal_stub("CKContext::GetTimeManager"); }
+CKMessageManager* CKContext::GetMessageManager() { fatal_stub("CKContext::GetMessageManager"); }
+CKAttributeManager* CKContext::GetAttributeManager() { fatal_stub("CKContext::GetAttributeManager"); }
+int CKMessageManager::GetMessageTypeCount() { fatal_stub("CKMessageManager::GetMessageTypeCount"); }
+CKSTRING CKMessageManager::GetMessageTypeName(CKMessageType) { fatal_stub("CKMessageManager::GetMessageTypeName"); }
+int CKAttributeManager::GetAttributeCount() { fatal_stub("CKAttributeManager::GetAttributeCount"); }
+CKSTRING CKAttributeManager::GetAttributeNameByType(CKAttributeType) {
+    fatal_stub("CKAttributeManager::GetAttributeNameByType");
+}
+CKAttributeType CKAttributeManager::GetAttributeTypeByName(CKSTRING) {
+    fatal_stub("CKAttributeManager::GetAttributeTypeByName");
+}
 CKBOOL CKSceneObject::IsActiveInCurrentScene() { fatal_stub("CKSceneObject::IsActiveInCurrentScene"); }
 CKBOOL CKBeObject::IsInGroup(CKGroup*) { fatal_stub("CKBeObject::IsInGroup"); }
 CKScene* CKLevel::GetLevelScene() { fatal_stub("CKLevel::GetLevelScene"); }

@@ -1,0 +1,132 @@
+What a host needs that starts from a snapshot of the whole engine (hosts/snapshot): the names and the file the database
+manager has, the functions given to blocks by the player's edits and by the physics by name, and an engine that starts
+empty.
+
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/TT_DatabaseManager_RT/DatabaseManager.h b/submodule/Ballanced/Source/BuildingBlocks/TT_DatabaseManager_RT/DatabaseManager.h
+--- a/submodule/Ballanced/Source/BuildingBlocks/TT_DatabaseManager_RT/DatabaseManager.h
++++ b/submodule/Ballanced/Source/BuildingBlocks/TT_DatabaseManager_RT/DatabaseManager.h
+@@ -47,6 +47,11 @@
+ 
+     bool SetProperty(CKSTRING filename, CKBOOL crypted);
+ 
++    int GetArrayCount() const { return m_ArrayNames.Size(); }
++    CKSTRING GetArrayName(int index) const { return m_ArrayNames[index]; }
++    const char *GetFilename() const { return m_Filename; } // NULL: none was set
++    CKBOOL IsCrypted() const { return m_Crypted; }
++
+     static DatabaseManager *GetManager(CKContext *context)
+     {
+         return (DatabaseManager *)context->GetManagerByGuid(TT_DATABASE_MANAGER_GUID);
+diff --git a/submodule/Ballanced/Source/Player/src/Hotfix.cpp b/submodule/Ballanced/Source/Player/src/Hotfix.cpp
+--- a/submodule/Ballanced/Source/Player/src/Hotfix.cpp
++++ b/submodule/Ballanced/Source/Player/src/Hotfix.cpp
+@@ -524,3 +524,13 @@
+ 
+     return true;
+ }
++
++// The functions this file gives to blocks, for a host that writes blocks down and makes them again. NULL: none of them.
++CKBEHAVIORFCT HotfixFunction(const char *name)
++{
++    if (strcmp(name, "ListDriver") == 0)
++        return ListDriver;
++    if (strcmp(name, "ListScreenModes") == 0)
++        return ListScreenModes;
++    return NULL;
++}
+diff --git a/BallanceMMOCommon/include/physics/physics_state.hpp b/BallanceMMOCommon/include/physics/physics_state.hpp
+--- a/BallanceMMOCommon/include/physics/physics_state.hpp
++++ b/BallanceMMOCommon/include/physics/physics_state.hpp
+@@ -13,6 +13,7 @@
+ #include <physics/world_hash.hpp>
+ #include <physics/world_hash_memo.hpp>
+ 
++struct CKBehaviorContext;
+ class CKContext;
+ class CKIpionManager;
+ 
+@@ -360,6 +361,9 @@
+     // block is wrapped as well, so every explosion starts with
+     // restore_explosion_pieces().
+     int install_random_block(CKContext* context);
++    // The functions it gives to blocks, "random_block" and "explosion_set_position", for a host that writes blocks down
++    // and makes them again.  Null: none of them.
++    int (*patched_block_function(const char* name))(const CKBehaviorContext&);
+     // Puts the trafo explosion pieces (the Ball_*Pieces_Frame hierarchies)
+     // back to their initial conditions, what the retail "TT Restore IC" of
+     // Ball_ResetPieces_* does after every explosion.  Needed once before the
+diff --git a/BallanceMMOCommon/src/physics/physics_state.cpp b/BallanceMMOCommon/src/physics/physics_state.cpp
+--- a/BallanceMMOCommon/src/physics/physics_state.cpp
++++ b/BallanceMMOCommon/src/physics/physics_state.cpp
+@@ -3606,6 +3606,12 @@
+                     patched += patch_random_blocks(behavior) + patch_explosion_placement(behavior);
+         }
+         return patched;
++    }
++
++    int (*patched_block_function(const char* name))(const CKBehaviorContext&) {
++        if (std::strcmp(name, "random_block") == 0) return &random_block;
++        if (std::strcmp(name, "explosion_set_position") == 0) return &explosion_set_position;
++        return nullptr;
+     }
+ 
+     // ---- bridge API v21: the trafo sets (game/trafo_sets.hpp) ----
+diff --git a/BallanceMMOServer/sim/headless_engine.hpp b/BallanceMMOServer/sim/headless_engine.hpp
+--- a/BallanceMMOServer/sim/headless_engine.hpp
++++ b/BallanceMMOServer/sim/headless_engine.hpp
+@@ -54,6 +54,10 @@
+         // Loads the composition (base.cmo) the same way BallancePlayer does and
+         // starts playing.  The retail Default Level script then boots the menu.
+         bool load_composition(std::string& error);
++        // Instead of load_composition: a context without any object, for a host that makes them itself and then calls
++        // set_ticks.  The first tick() plays.
++        void start_empty();
++        void set_ticks(uint64_t ticks) { ticks_ = ticks; }
+         // Runs exactly one behaviour frame with the fixed delta.
+         bool tick(std::string& error);
+         // Same frame, executed block by block through the CK debug stepper;
+@@ -92,6 +96,7 @@
+         CKContext* context() const { return context_; }
+         CKTimeManager* time_manager() const { return time_; }
+         CKIpionManager* physics() const;
++        CKRenderContext* render_context() const { return render_; }   // null: none
+         CKBeObject* level_object() const;
+         CKDataArray* data_array(const char* name) const;
+         void log(const std::string& text) const;
+@@ -99,6 +104,7 @@
+     private:
+         headless_engine() = default;
+         bool finish_load(const std::string& resolved_file, std::string& error);
++        void set_game_info();
+         void drain_player_commands();
+         void advance_level_request();
+         // Step CMAP: points Load LevelXX's file prefix at a copy of options_.map_file named as `level`'s slot
+diff --git a/BallanceMMOServer/sim/headless_engine.cpp b/BallanceMMOServer/sim/headless_engine.cpp
+--- a/BallanceMMOServer/sim/headless_engine.cpp
++++ b/BallanceMMOServer/sim/headless_engine.cpp
+@@ -297,7 +297,7 @@
+         return finish_load(resolved.CStr(), error);
+     }
+ 
+-    bool headless_engine::finish_load(const std::string& resolved_file, std::string& error) {
++    void headless_engine::set_game_info() {
+         if (auto* interface_manager = InterfaceManager::GetManager(context_)) {
+             interface_manager->SetDriver(0);
+             interface_manager->SetScreenMode(0);
+@@ -310,6 +310,16 @@
+             game_info_ = info;
+             interface_manager->SetGameInfo(info);
+         }
++    }
++
++    void headless_engine::start_empty() {
++        context_->Reset();
++        context_->ClearAll();
++        set_game_info();
++    }
++
++    bool headless_engine::finish_load(const std::string& resolved_file, std::string& error) {
++        set_game_info();
+         CKLevel* level = context_->GetCurrentLevel();
+         if (!level) {
+             error = "composition has no CKLevel: " + resolved_file;

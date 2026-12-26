@@ -6,8 +6,10 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
-class CKContext;
+#include "CKAll.h"
 
 namespace host_needs {
 
@@ -33,6 +35,12 @@ unsigned complete(unsigned needs, const Say &say);
 // loaded later follow as they come, copies keep what they have. There is no way back. Without RANDOM, `say` also gets a
 // line for every script loaded that draws numbers and is not known to do without the shared sequence.
 void install(CKContext *context, unsigned needs, Say say);
+
+// Every function that install() can give a block, with a name that is the same in every build: for a snapshot, which cannot
+// keep an address. The same function may stand under several names.
+std::vector<std::pair<std::string, CKBEHAVIORFCT>> stand_ins();
+// The context got its objects from a snapshot and not from a file: later files bring the only new ones.
+void loaded(CKContext *context);
 
 // How many blocks of the table still run their own function (a check; 0 when everything was replaced).
 int missed(CKContext *context);
