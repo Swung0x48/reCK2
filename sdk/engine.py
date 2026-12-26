@@ -47,7 +47,8 @@ def export(studio, out, reference=False):
                           inputs.COMMIT["BallanceTASStudio"], "engine", "proto"],
                          check=True, capture_output=True).stdout
     with tarfile.open(fileobj=io.BytesIO(tar)) as t:
-        t.extractall(out / "studio", filter="data")
+        # macOS's own Python 3.9 has no filters; the archive is git's own.
+        t.extractall(out / "studio", **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
     for patch in patches(reference):
         shutil.copy2(patch, out / "studio/engine/patches/common")
     for file in (RECK2 / "hosts/own").glob("host_needs.*"):  # 0112 compiles it
