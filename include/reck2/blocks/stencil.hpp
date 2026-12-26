@@ -7,9 +7,13 @@
 #include "reck2/lean/native_steps.hpp"
 
 // The variables of printed code (BeginText, src/lean/steps.hpp) that live from one step to the next.
-#if defined(__x86_64__)
+#if defined(__x86_64__) || defined(__aarch64__)
 #define RECK2_CONVENTION preserve_none
+#if defined(__x86_64__)
 #define RECK2_BIT_MODEL __attribute__((model("large")))
+#else
+#define RECK2_BIT_MODEL  // every hole is a pair of instructions, and holds one
+#endif
 #define RECK2_STATE_PARAMETERS                                                                                             \
     const reck2::lean::native::Frame *frame, std::byte *s, std::uint64_t active, std::uint64_t first, std::uint64_t queued, \
         std::uint64_t late, std::uint64_t opened, std::uint32_t depth, std::int32_t calls
@@ -30,6 +34,9 @@ using Mask = std::uint32_t;
 
 using Stencil = __attribute__((RECK2_CONVENTION)) bool (*)(RECK2_STATE_PARAMETERS);
 
+#if defined(__APPLE__)
+#pragma GCC visibility push(hidden)  // else their addresses are read from a table
+#endif
 extern "C" {
 __attribute__((RECK2_CONVENTION)) bool reck2_next(RECK2_STATE_PARAMETERS);   // Operation::next
 __attribute__((RECK2_CONVENTION)) bool reck2_other(RECK2_STATE_PARAMETERS);  // Operation::other
@@ -46,6 +53,9 @@ extern const char reck2_children[], reck2_priorities[];                      // 
 RECK2_HOLES(RECK2_HOLE)
 #undef RECK2_HOLE
 }
+#if defined(__APPLE__)
+#pragma GCC visibility pop
+#endif
 
 namespace reck2::lean::native {
 #define RECK2_HOLE(n)                  \
@@ -65,7 +75,7 @@ using namespace reck2::lean::native;
     [[maybe_unused]] const std::int32_t (&priority)[64] = *reinterpret_cast<const std::int32_t (*)[64]>(reck2_priorities); \
     [[maybe_unused]] bool again = false;
 #define RECK2_GO(where) [[clang::musttail]] return (where)(RECK2_STATE)
-#if defined(__x86_64__)
+#if defined(__x86_64__) || defined(__aarch64__)
 #define RECK2_STENCIL_BEGIN                   \
     [[maybe_unused]] const Frame& f = *frame; \
     RECK2_STENCIL_PLACES

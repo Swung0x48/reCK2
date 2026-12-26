@@ -678,15 +678,26 @@ int with_a_wrong_hole(const std::string& stencil, std::size_t n) {
     reck2::blocks::StencilSet set = *stencils_here;
     std::vector<Hole> holes(set.holes.begin(), set.holes.end());
     const auto row = std::ranges::find(set.rows, stencil, [](const auto& r) { return std::string(r.name); });
-    if (row == set.rows.end() || n >= row->first.count + row->cold.count) {
+    // Where each hole begins: on arm64 what goes into two instructions is one hole here.
+    const auto second = [](const Hole& h) { return h.how == Hole::How::Second16 || h.how == Hole::How::Low12; };
+    std::vector<std::size_t> begins;
+    if (row != set.rows.end())
+        for (const auto& part : {row->first, row->cold})
+            for (std::size_t i = part.holes; i < part.holes + part.count; ++i)
+                if (!second(holes[i]))
+                    begins.push_back(i);
+    if (n >= begins.size()) {
         std::cerr << "there is no such hole\n";
         return 2;
     }
-    Hole& hole = holes[n < row->first.count ? row->first.holes + n : row->cold.holes + n - row->first.count];
-    if (hole.what == Hole::What::Bit)
-        hole.what = Hole::What::Value;
-    else
-        hole.add += 4;
+    std::size_t at = begins[n];
+    do {
+        Hole& hole = holes[at];
+        if (hole.what == Hole::What::Bit)
+            hole.what = Hole::What::Value;
+        else
+            hole.add += 4;
+    } while (++at < holes.size() && second(holes[at]));
     set.holes = holes;
     stencils_here = &set;
     reck2::test::Suite suite;

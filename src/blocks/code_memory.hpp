@@ -1,6 +1,6 @@
 #pragma once
 
-// Memory for machine code. It lies below 2 GB, so that code takes any address in it as 32 bits, and is either written or run.
+// Memory for machine code. On x86 it lies below 2 GB, so that code takes any address in it as 32 bits. It is either written or run.
 
 #include <cstddef>
 
@@ -13,8 +13,10 @@ public:
     CodeMemory(const CodeMemory&) = delete;
     CodeMemory& operator=(const CodeMemory&) = delete;
 
-    // Whole pages, zero, to be written; null: there are none left.
+    // Whole pages, zero, to be written by this thread, and before it does anything else; null: there are none left.
     std::byte* take(std::size_t bytes);
+    // These pages of it, of `Page` bytes, are data: never run, and written for as long as they are there.
+    static bool data(std::byte* pages, std::size_t bytes);
     // From here on these pages of it are run and no longer written. False: the system does not allow that.
     static bool seal(std::byte* pages, std::size_t bytes);
 

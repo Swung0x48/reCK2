@@ -7,6 +7,10 @@
 #include <windows.h>
 #elif defined(__linux__)
 #include <sys/mman.h>
+#elif defined(__APPLE__) && defined(__aarch64__)
+#include <libkern/OSCacheControl.h>
+#include <pthread.h>
+#include <sys/mman.h>
 #endif
 
 namespace reck2::blocks {
@@ -15,7 +19,11 @@ namespace {
 
 // Of addresses. What is not taken costs nothing, but a 32-bit program has few of them.
 constexpr std::size_t Reserved = sizeof(void*) == 4 ? 16u << 20 : 64u << 20;
+#if defined(__APPLE__)
+constexpr std::size_t Page = 16384;
+#else
 constexpr std::size_t Page = 4096;
+#endif
 constexpr std::size_t whole_pages(std::size_t bytes) { return (bytes + Page - 1) & ~(Page - 1); }
 
 // What the system does: addresses there, if they are free; pages of them to write; those run and no longer written.
@@ -42,6 +50,23 @@ std::byte* reserve(std::uintptr_t at) {
 void release(std::byte* first) { munmap(first, Reserved); }
 bool commit(std::byte* pages, std::size_t bytes) { return mprotect(pages, bytes, PROT_READ | PROT_WRITE) == 0; }
 bool run_only(std::byte* pages, std::size_t bytes) { return mprotect(pages, bytes, PROT_READ | PROT_EXEC) == 0; }
+#elif defined(__APPLE__) && defined(__aarch64__)
+// The system gives a program one kind of memory for code it makes, wherever it likes, and each thread either writes all of
+// that or runs it.
+std::byte* reserve(std::uintptr_t) {
+    void* const there = mmap(nullptr, Reserved, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANON | MAP_JIT, -1, 0);
+    return there == MAP_FAILED ? nullptr : static_cast<std::byte*>(there);
+}
+void release(std::byte* first) { munmap(first, Reserved); }
+bool commit(std::byte*, std::size_t) {
+    pthread_jit_write_protect_np(0);
+    return true;
+}
+bool run_only(std::byte* pages, std::size_t bytes) {
+    pthread_jit_write_protect_np(1);
+    sys_icache_invalidate(pages, bytes);
+    return true;
+}
 #else
 std::byte* reserve(std::uintptr_t) { return nullptr; }
 void release(std::byte*) {}
@@ -66,6 +91,13 @@ std::byte* CodeMemory::take(std::size_t bytes) {
     std::byte* const pages = first_ + used_;
     used_ += bytes;
     return pages;
+}
+bool CodeMemory::data([[maybe_unused]] std::byte* pages, [[maybe_unused]] std::size_t bytes) {
+#if defined(__APPLE__)
+    return mmap(pages, whole_pages(bytes), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) == pages;
+#else
+    return true;
+#endif
 }
 bool CodeMemory::seal(std::byte* pages, std::size_t bytes) { return run_only(pages, whole_pages(bytes)); }
 
