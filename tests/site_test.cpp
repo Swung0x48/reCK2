@@ -344,8 +344,6 @@ int main(int argc, char** argv) {
                   }
                   shelf.find(scene.instance(), sites, "Script");
                   RECK2_CHECK(t, shelf.missing().size() == 1 && shelf.not_printed().empty());
-                  const std::string file = reck2::lean::printed_name("Script") + '-' + reck2::lean::key_digits(shelf.missing()[0].key);
-                  RECK2_CHECK(t, fs::exists(prints / (file + ".cpp")));
                   const fs::directory_iterator all(prints);
                   RECK2_CHECK(t, std::distance(begin(all), end(all)) == 2);  // the script and the head
               });
@@ -421,6 +419,29 @@ int main(int argc, char** argv) {
                   play(t, scene, reference, 1);
                   RECK2_CHECK(t, scene.ran(reck2::lean::Way::Native) == 0 && shelf.missing().size() == 1);
                   shelf.add(argv[1]);
+                  play(t, scene, reference, Frames);
+                  RECK2_CHECK(t, scene.ran(reck2::lean::Way::Native) == Frames && shelf.missing().empty());
+              });
+
+    suite.run("... as a host does it: it prints those that wait, lets them run, and gives the library between two frames",
+              [&](reck2::test::Suite& t) {
+                  const fs::path prints = "site_test_waiting";
+                  fs::remove_all(prints);
+                  const Scene scene(false), reference;
+                  reck2::blocks::Shelf shelf(*scene.runner, Needs, Fallback::Ask);
+                  scene.begin();
+                  RECK2_CHECK(t, !scene.process() && shelf.missing().size() == 1 && shelf.missing()[0].waits);
+                  shelf.print_to(prints);
+                  RECK2_CHECK(t, !scene.process());  // they are asked for again, and so printed
+                  shelf.print_to({});
+                  const std::string file = reck2::lean::printed_name("Script") + '-' + reck2::lean::key_digits(shelf.missing()[0].key);
+                  RECK2_CHECK(t, fs::exists(prints / (file + ".cpp")));
+                  shelf.interpret();
+                  play(t, scene, reference, Frames / 2);
+                  shelf.add(argv[1]);
+                  scene.frame();  // without the question that begins a frame nothing is exchanged
+                  reference.frame();
+                  RECK2_CHECK(t, same(scene, reference) && scene.ran(reck2::lean::Way::Native) == 0);
                   play(t, scene, reference, Frames);
                   RECK2_CHECK(t, scene.ran(reck2::lean::Way::Native) == Frames && shelf.missing().empty());
               });
