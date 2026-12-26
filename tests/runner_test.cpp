@@ -292,7 +292,7 @@ int main() {
                   RECK2_CHECK(t, s.frame().empty());  // and is asked after a file only
                   changes.file_loaded(c);
                   s.start();
-                  RECK2_CHECK(t, s.frame() == "Switch" && own->GetFunction() == before);
+                  RECK2_CHECK(t, s.frame() == own->GetName() && own->GetFunction() == before);
 
                   Changes left;
                   left.add({"Scr*", "", LeaveOut{"Scr*"}});
