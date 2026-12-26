@@ -25,8 +25,8 @@ public:
     DLL_EXPORT CKERROR SetOutBehaviorIO(CKBehaviorIO *ckbioout);
     CKBehaviorIO *GetOutBehaviorIO();
     CKBehaviorIO *GetInBehaviorIO();
-    int GetActivationDelay() { return state_->left; }
-    void SetActivationDelay(int delay) { state_->left = static_cast<std::int16_t>(delay); }
+    DLL_EXPORT int GetActivationDelay();
+    DLL_EXPORT void SetActivationDelay(int delay);
     void ResetActivationDelay();
     // Whether its graph counts it down.
     DLL_EXPORT CKBOOL IsActivationPending();
@@ -70,6 +70,7 @@ public:
 
 private:
     friend struct reck2::own::Access; // reCK2's own code
+    void WakeScript() const;
 
     // What reCK2 keeps for its context: the table its entry and every other object is found in.
     reck2::own::Engine *engine_ = nullptr;

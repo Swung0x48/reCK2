@@ -1,7 +1,9 @@
 #include "reck2/blocks/runner.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cstdio>
+#include <cstring>
 #include <utility>
 
 #include "../classes/access.hpp"
@@ -163,6 +165,103 @@ void GraphRunner::freed(program::Ref entry) {
     gone(nodes.find(program::LinkId{entry.index, entry.generation}));
 }
 
+// ---- the scripts that sleep
+
+namespace {
+
+// Calls f(n) for each bit n.
+template <typename F>
+void each_bit(std::uint64_t bits, const F& f) {
+    for (; bits != 0; bits &= bits - 1)
+        f(static_cast<std::size_t>(std::countr_zero(bits)));
+}
+
+}  // namespace
+
+// One rule for printed code, bodies and generic code: they leave the same records.
+bool GraphRunner::waits(program::BehaviorId script, own::Waiting& waiting) {
+    Instance* const made = driver_.instance(script);
+    if (!made || !made->records.behaviors[0]->bits.active.on() || made->compiled->code.resting.empty() ||
+        !rests(*made, 0, waiting) || !driver_.at_rest(*made))
+        return false;
+    if (!waiting.message)
+        return true;
+    CKBehavior* const root = object(script);
+    CKBeObject* const owner = root ? root->GetOwner() : nullptr;
+    return owner && owner->GetLastFrameMessageCount() == 0 && !heard_elsewhere(*made, 0, owner);
+}
+
+bool GraphRunner::rests(const Instance& script, std::uint32_t procedure, own::Waiting& waiting) const {
+    const lean::Code& code = script.compiled->code;
+    const lean::Resting& by = code.resting[procedure];
+    const own::Node& graph = *script.records.behaviors[code.procedures[procedure].graph];
+    const std::uint64_t active = graph.masks->active;
+    if ((active & ~(by.message | by.countdown | by.graphs)) != 0 || own::OwnHost::any_input(graph))
+        return false;
+
+    bool all = active != 0 || graph.masks->waiting != 0;
+    for (std::uint32_t i = 0; i < graph.record->shape.links; ++i) {
+        const own::Countdown& down = *graph.countdown(i);
+        if (!down.waiting)
+            continue;
+        if (down.left <= 1)
+            return false;
+        waiting.count({{}, graph.links[i]}, static_cast<std::uint64_t>(down.left));
+        all = true;
+    }
+    each_bit(active, [&](std::size_t n) {
+        const lean::Body::Child& child = code.bodies[procedure].children[n];
+        const std::uint64_t bit = std::uint64_t{1} << n;
+        if ((by.graphs & bit) != 0) {
+            all = all && rests(script, child.procedure, waiting);
+            return;
+        }
+        const own::Node& block = *script.records.behaviors[child.behavior];
+        all = all && !own::OwnHost::any_input(block);
+        if (!all)
+            return;
+        if ((by.message & bit) != 0) {
+            waiting.message = true;
+            return;
+        }
+        const lean::Source::Function& function = script.compiled->source.behaviors[child.behavior].function;
+        const auto counter = static_cast<std::size_t>(lean::block_row(function.prototype, function.version)->counter);
+        const std::vector<program::ParamId>& locals = engine_.scripts.module.behavior(block.id)->local_params;
+        const own::ParamValue* const value = counter < locals.size() ? engine_.scripts.nodes.value(locals[counter]) : nullptr;
+        std::int32_t left = 0;
+        if (value && !value->wired && value->size == static_cast<std::int32_t>(sizeof left))
+            std::memcpy(&left, value->data.get(), sizeof left);
+        if (left > 1)
+            waiting.count({locals[counter], {}}, static_cast<std::uint64_t>(left));
+        else
+            all = false;
+    });
+    return all;
+}
+
+// Whether a block of it that waits for a message is another object's: the delivery to that would not wake the script.
+bool GraphRunner::heard_elsewhere(const Instance& script, std::uint32_t procedure, const CKBeObject* owner) const {
+    const lean::Resting& by = script.compiled->code.resting[procedure];
+    const std::vector<lean::Body::Child>& children = script.compiled->code.bodies[procedure].children;
+    const own::Node& graph = *script.records.behaviors[script.compiled->code.procedures[procedure].graph];
+    bool other = false;
+    each_bit(graph.masks->active & (by.message | by.graphs), [&](std::size_t n) {
+        if (children[n].procedure != lean::None) {
+            other = other || heard_elsewhere(script, children[n].procedure, owner);
+        } else {
+            CKBehavior* const block = object(script.records.behaviors[children[n].behavior]->id);
+            other = other || !block || block->GetOwner() != owner;
+        }
+    });
+    return other;
+}
+
+void GraphRunner::slept(program::BehaviorId script, std::uint64_t turns) {
+    slept_ += turns;
+    if (const Instance* const made = driver_.instance(script); made && made->ran)
+        made->ran->slept += turns;
+}
+
 // ---- the blocks
 
 CKBehavior* GraphRunner::object(program::BehaviorId behavior) const {
@@ -268,13 +367,31 @@ public:
         return true;
     }
     void visited(CKBehavior* behavior) override { ran(behavior); }
+    // What waited in a script that slept would have run as often.
+    void slept(program::BehaviorId script, std::uint64_t turns) override {
+        GraphRunner::slept(script, turns);
+        if (const Instance* const made = driver().instance(script)) {
+            ran(object(script), turns);
+            slept(*made, 0, turns);
+        }
+    }
 
     bool counted() const override { return true; }
 
 private:
-    void ran(CKBehavior* b) {
-        if (b)
+    void ran(CKBehavior* b, std::uint64_t times = 1) {
+        for (; b && times != 0; --times)
             profile_.Ran(b);
+    }
+    void slept(const Instance& script, std::uint32_t procedure, std::uint64_t turns) {
+        const lean::Code& code = script.compiled->code;
+        const own::Node& graph = *script.records.behaviors[code.procedures[procedure].graph];
+        each_bit(graph.masks->active, [&](std::size_t n) {
+            const lean::Body::Child& child = code.bodies[procedure].children[n];
+            ran(object(script.records.behaviors[child.behavior]->id), turns);
+            if (child.procedure != lean::None)
+                slept(script, child.procedure, turns);
+        });
     }
 
     CKScriptProfile& profile_;

@@ -162,6 +162,14 @@ public:
     std::uint64_t executes() const { return executor_.executes(); }  // graph Executes, those of sub-graphs too
     bool executing() const { return !executor_.frames().empty(); }
     std::uint64_t natives() const { return executor_.natives(); }
+    // Between two Executes: whether every graph of it stands where a body can start.
+    bool at_rest(Instance<Host>& instance) {
+        if (executing() || instance.shared || !executor_.native_ready(instance))
+            return false;
+        if (!instance.native)
+            instance.at_rest = false;  // its bodies do not keep that up
+        return true;
+    }
     // The instance the graph has now; none: nullptr.
     Instance<Host>* instance(Behavior& graph) const { return installed(graph); }
     // The same by the graph's name alone.

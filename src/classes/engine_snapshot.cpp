@@ -39,6 +39,7 @@ void EngineSnapshots::renumbered(CKObject& object) {
 }
 
 void EngineSnapshots::take(EngineSnapshot& into) {
+    engine_.sleepers.settle();
     scripts_.take(into.scripts);
     into.frame = frame_record(*ck_.GetBehaviorManager());
 }

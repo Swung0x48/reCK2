@@ -108,7 +108,7 @@ CKStateChunk* CKParameter::Save(CKFile* file, CKDWORD flags) {
                 std::memcpy(&type, value_->data.get(), sizeof type);
             chunk->WriteGuid(m_Context->GetParameterManager()->ParameterTypeToGuid(type));
         } else {
-            chunk->WriteBuffer(value_->size, value_->data.get());
+            chunk->WriteBuffer(value_->size, Access::current(*this).data.get());
         }
     }
     if (GetClassID() == CKCID_PARAMETER)

@@ -7,9 +7,13 @@
 // It is installed in the engine (engine.hpp) before the first frame, belongs to whoever installs it, and outlives every
 // frame and call.
 
+#include <cstdint>
+
 #include "reck2/program/ids.hpp"
 
 namespace reck2::own {
+
+struct Waiting;  // sleepers.hpp
 
 class ScriptRunner {
 public:
@@ -43,6 +47,13 @@ public:
     // the state of all behaviours is about to be written, by a snapshot put back (engine_snapshot.hpp), between two
     // frames; everything lies where it lay.
     virtual void touched(program::BehaviorId behavior) = 0;
+
+    // Whether this script, which just ran and stays active, waits for something and has nothing else to do: until then
+    // every Execute of it would write nothing but the countdowns named in `waiting`. The phase goes past it then
+    // (sleepers.hpp).
+    virtual bool waits(program::BehaviorId /*script*/, Waiting& /*waiting*/) { return false; }
+    // That many Executes of it were left out, whose countdowns are written down now.
+    virtual void slept(program::BehaviorId /*script*/, std::uint64_t /*turns*/) {}
 
 protected:
     ~ScriptRunner() = default;

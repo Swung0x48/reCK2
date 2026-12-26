@@ -110,7 +110,7 @@ constexpr BlockRow Table[] = {
     // Ports, input parameters 0 to 7, local parameters 0 to 4, output
     // parameters 0 and 1, two entities' GetPosition or GetBaryCenter. Most
     // calls are the countdown in local parameter 1.
-    {"TT Scaleable Proximity", {0x2a2a63ca, 0x00826175}, 0x00010000, Entity, 0, Wait::Countdown, {15, {15, 0, 15, 15}}, Local | NeedsSources, "TT_Toolbox_RT/Behaviors/ScaleableProximity.cpp", {}, {"ScaleableProximity"}},
+    {"TT Scaleable Proximity", {0x2a2a63ca, 0x00826175}, 0x00010000, Entity, 0, Wait::Countdown, {15, {15, 0, 15, 15}}, Local | NeedsSources, "TT_Toolbox_RT/Behaviors/ScaleableProximity.cpp", {}, {"ScaleableProximity"}, 1},
     // GetTarget, port 0, input parameters 0 to 3, CK3dEntity::Rotate.
     {"Rotate", {0xffffffee, 0xeeffffff}, 0x00010000, Entity, Entity, Wait::None, First, Local, "3DTrans/Behaviors/Rotate.cpp"},
     // GetTarget, ports, input parameters 0 to 2, the sound's SetLoopMode,

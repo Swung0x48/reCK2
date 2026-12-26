@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "reck2/lean/block_table.hpp"
 #include "reck2/lean/code.hpp"
 #include "reck2/program/flags.hpp"
 
@@ -204,6 +205,25 @@ void Compiler::after_call(std::uint32_t graph, std::uint32_t sub) {
     }
 }
 
+Resting resting(const Source& source, const Body& body) {
+    Resting waits;
+    for (std::size_t n = 0; n < body.children.size(); ++n) {
+        const std::uint64_t bit = std::uint64_t{1} << n;
+        const Source::Behavior& b = source.behaviors[body.children[n].behavior];
+        const Source::Function& f = b.function;
+        const BlockRow* const row = b.graph || f.host != 0 ? nullptr : block_row(f.prototype, f.version);
+        if (b.graph)
+            waits.graphs |= bit;
+        else if (!row || !holds_for(*row, f.name.empty() ? nullptr : f.name.c_str()))
+            continue;
+        else if (row->wait == Wait::Message)
+            waits.message |= bit;
+        else if (row->wait == Wait::Countdown && row->counter >= 0)
+            waits.countdown |= bit;
+    }
+    return waits;
+}
+
 }  // namespace
 
 Code compile(const Source& source) {
@@ -213,6 +233,8 @@ Code compile(const Source& source) {
         graphs.push_back(p.graph);
     if (!source.options.generic_only)
         code.bodies = make_bodies(source, graphs);
+    for (const Body& body : code.bodies)
+        code.resting.push_back(resting(source, body));
     if (source.options.owned)
         code.layout = make_layout(source, graphs);
     return code;

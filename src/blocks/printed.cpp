@@ -233,6 +233,7 @@ void Printed::unlist(PrintedScript& script) {
 
 // It may run just now, and is gone only after that.
 void Printed::drop(PrintedScript& script) {
+    engine_.sleepers.wake(script.root_);
     unlist(script);
     runner_.driver().drop_native(script.script());
 }

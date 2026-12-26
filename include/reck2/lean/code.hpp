@@ -80,10 +80,21 @@ struct Procedure {
     bool operator==(const Procedure&) const = default;
 };
 
+// What a graph's children are by the way they wait, bit n the body's child n: whether a script only waits is read off this
+// and the masks of what is on (GraphRunner::waits).
+struct Resting {
+    std::uint64_t message = 0;    // Wait::Message: with no message there and no input on, a call does nothing
+    std::uint64_t countdown = 0;  // Wait::Countdown: BlockRow::counter
+    std::uint64_t graphs = 0;
+
+    bool operator==(const Resting&) const = default;
+};
+
 struct Code {
     std::vector<Instr> code;
     std::vector<Procedure> procedures;  // [0]: of the Source's graph
     std::vector<Body> bodies;           // by procedure; none with Options::generic_only
+    std::vector<Resting> resting;       // by procedure; none without bodies
     std::uint32_t registers = 0;        // the most any procedure uses
     // What an instance has to link: an address per number the Source gives,
     // and the function of each of these blocks.

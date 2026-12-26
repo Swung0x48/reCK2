@@ -25,6 +25,7 @@ struct CKScriptProfile {
 
 namespace bf = reck2::program::behavior_flags;
 using reck2::own::Access;
+using reck2::own::Sleepers;
 
 namespace {
 
@@ -56,9 +57,9 @@ void activate_scripts(CKBeObject& object) {
     }
 }
 
-// The scripts of an object, as many as there are before the first. Whether one was active: a skipped one is, it only
-// does not run, so its object keeps its place.
-bool run_scripts(CKBeObject& object, float delta, CKScriptProfile* profile) {
+// The scripts of the object at `place`, as many as there are before the first. Whether one was active: a skipped one is,
+// it only does not run, so its object keeps its place; so is one that sleeps.
+bool run_scripts(CKBeObject& object, std::size_t place, float delta, CKScriptProfile* profile, Sleepers& sleepers) {
     bool active = false;
     const int count = object.GetScriptCount();
     for (int i = 0; i < count; ++i) {
@@ -66,14 +67,41 @@ bool run_scripts(CKBeObject& object, float delta, CKScriptProfile* profile) {
         if (!script || !script->IsActive())
             continue;
         active = true;
-        if (Access::asked(*script) & bf::Skipped)
+        if ((Access::asked(*script) & bf::Skipped) || sleepers.asleep(Access::id(script)))
             continue;
+        sleepers.at(place, static_cast<std::size_t>(i));
+        const reck2::program::BehaviorId id = Access::id(script);
         if (profile && profile->PerScript)
             profile->Execute(script, delta);
         else
             script->Execute(delta);
+        sleepers.ran(id);
     }
+    sleepers.at(place + 1, 0);
     return active;
+}
+
+// Whether the next visit of the object does something: runs a script, or finds that none is active and lets the object
+// go.
+bool to_visit(CKBeObject& object, const Sleepers& sleepers) {
+    bool active = false;
+    for (int i = 0; i < object.GetScriptCount(); ++i) {
+        CKBehavior* const script = object.GetScript(i);
+        if (!script)
+            continue;
+        const bool on = script->IsActive() != FALSE;
+        if (on && !(Access::asked(*script) & bf::Skipped) && !sleepers.asleep(Access::id(script)))
+            return true;
+        active |= on;
+    }
+    return !active;
+}
+
+void leave_out(CKBeObject& object, std::size_t place, Sleepers& sleepers) {
+    for (int i = 0; i < object.GetScriptCount(); ++i)
+        if (CKBehavior* const script = object.GetScript(i))
+            sleepers.stay(place, Access::id(script));
+    sleepers.leave_out(place);
 }
 
 float script_times(CKBeObject& object) {
@@ -103,15 +131,20 @@ CKERROR CKBehaviorManager::Execute(float delta) {
         phase.emplace();
 
     ManageObjectsActivity();
-    for (int i = 0; i < m_BeObjects.Size(); ++i)
-        if (auto* const object = static_cast<CKBeObject*>(m_BeObjects[i]))
-            activate_scripts(*object);
+    Sleepers& sleepers = engine_->sleepers;
+    // An editor's statistics show every script.
+    sleepers.begin(m_BeObjects.Begin(), static_cast<std::size_t>(m_BeObjects.Size()), timed);
+    if (sleepers.take_asked())
+        for (int i = 0; i < m_BeObjects.Size(); ++i)
+            if (auto* const object = static_cast<CKBeObject*>(m_BeObjects[i]))
+                activate_scripts(*object);
     engine_->runner->prepare();
 
-    for (int i = 0; i < m_BeObjects.Size(); ++i) {
-        auto* const object = static_cast<CKBeObject*>(m_BeObjects[i]);
+    for (std::size_t i = sleepers.next(0); i < static_cast<std::size_t>(m_BeObjects.Size()); i = sleepers.next(i + 1)) {
+        auto* const object = static_cast<CKBeObject*>(m_BeObjects[static_cast<int>(i)]);
         if (!object)
             continue;
+        sleepers.at(i, 0);
         const bool character = object->GetClassID() == CKCID_CHARACTER;
         if (character && static_cast<CKCharacter*>(object)->IsAutomaticProcess())
             static_cast<CKCharacter*>(object)->ProcessAnimation(delta);
@@ -122,14 +155,20 @@ CKERROR CKBehaviorManager::Execute(float delta) {
             object->ResetExecutionTime();
             scripts.emplace();
         }
-        if (!run_scripts(*object, delta, profile) && !character)
+        if (!run_scripts(*object, i, delta, profile, sleepers) && !character)
             RemoveObjectNextFrame(object);
+        else if (!character && !to_visit(*object, sleepers))
+            leave_out(*object, i, sleepers);
         if (timed) {
             const float elapsed = scripts->Current();
             object->m_LastExecutionTime += script_times(*object) + elapsed;  // both, as in CK
             context.m_Stats.BehaviorCodeExecution += elapsed;
         }
     }
+
+    sleepers.end();
+    if (profile)
+        sleepers.settle();  // it counts what was left out too
 
     if (phase)
         context.m_Stats.TotalBehaviorExecution = phase->Current();
@@ -163,6 +202,7 @@ void CKBehaviorManager::ManageObjectsActivity() {
         }
     }
     m_BeObjectNextFrame.Clear();
+    engine_->sleepers.order_changed();
     if (came)
         SortObjects();
 }
@@ -180,7 +220,9 @@ int CKBehavior::Execute(float delta) {
         return CKBR_OK;
     CKBehaviorManager& manager = *context.GetBehaviorManager();
     manager.m_CurrentBehavior = this;
-    if (node_->parent)  // its graph did not call it, and finds outputs open that it did not see
+    if (!node_->parent)
+        engine_->sleepers.wake(id_);  // somebody else than the phase runs it
+    else  // its graph did not call it, and finds outputs open that it did not see
         engine_->touched(id_);
     ++context.m_Stats.BehaviorsExecuted;
     std::optional<VxTimeProfiler> time;

@@ -165,6 +165,7 @@ add_library(reck2_classes OBJECT
     ../classes/script_objects.cpp
     ../classes/script_section.cpp
     ../classes/snapshot_scripts.cpp
+    ../classes/sleepers.cpp
 )
 target_link_libraries(reck2_classes PUBLIC reck2 reck2_ck_headers PRIVATE reck2_ck_warnings)
 target_compile_definitions(reck2_classes PRIVATE NOMINMAX RECK2_NO_SCRIPT_PROFILE)

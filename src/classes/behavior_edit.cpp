@@ -218,6 +218,8 @@ void reck2::own::set_owner_object(Engine& engine, pg::BehaviorId b, CK_ID owner,
 
 // The block hears of it and may refuse, and so may every block below; then everything is as it was.
 CKERROR CKBehavior::SetOwner(CKBeObject* owner, CKBOOL callback) {
+    if (!node_->parent)
+        engine_->sleepers.order_changed();  // a script comes or goes with it
     CKBeObject* const last = GetOwner();
     if (last == owner)
         return SetSubBehaviorOwner(last, callback);
@@ -329,6 +331,8 @@ void CKBehavior::SetPriority(int priority) {
     engine_->level(node_->parent);
     if (CKBeObject* const owner = !GetParent() && (node_->flags & bf::Script) ? GetOwner() : nullptr)
         owner->SortScripts();
+    if (!node_->parent)
+        engine_->sleepers.order_changed();
 }
 
 int CKBehavior::BehaviorPrioritySort(CKObject* o1, CKObject* o2) {

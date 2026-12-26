@@ -381,7 +381,7 @@ index 92af022..f0cc5d2 100644
  // OUT/ss_states.json: the states the run took, their size by part and the capture times.
  bool write_states_report(const std::filesystem::path &out, Host &host, const std::vector<double> &capture_ms,
                           double run_seconds) {
-@@ -2289,6 +2444,197 @@ int rand_selftest() {
+@@ -2289,6 +2444,198 @@ int rand_selftest() {
  #endif
  }
  
@@ -512,12 +512,13 @@ index 92af022..f0cc5d2 100644
 +        };
 +        for (const reck2::lean::Ran &ran : {first, edited}) counted = std::accumulate(ran.by.begin(), ran.by.end(), counted);
 +        log("scripts: %s: %llu executions printed; not printed: %llu nested, %llu shared, %llu not packed, %llu not at rest, "
-+            "%llu taken out by a notice, %llu no module; looked at %llu times; left in the middle %llu; printed after the first edit %llu", name.c_str(), by(Way::Native), by(Way::Nested),
++            "%llu taken out by a notice, %llu no module; looked at %llu times; left in the middle %llu; printed after the first edit %llu; left out asleep %llu", name.c_str(), by(Way::Native), by(Way::Nested),
 +            by(Way::Shared), by(Way::NotPacked), by(Way::NotAtRest), by(Way::TakenOut), by(Way::NoCode), n(first.looks + edited.looks),
-+            n(first.left + edited.left), n(edited.by[static_cast<size_t>(Way::Native)]));
++            n(first.left + edited.left), n(edited.by[static_cast<size_t>(Way::Native)]), n(first.slept + edited.slept));
 +    }
 +    if (counted)
 +        log("scripts: %llu other graph executions from outside", n(driver.counts().executes - counted));
++    log("scripts: %llu executions of scripts left out asleep", n(host.runner().slept()));
 +    const reck2::blocks::Kernels *kernels = host.runner().kernels();
 +    if (!kernels) return;
 +    const reck2::blocks::Kernels::Counts &c = kernels->counts();

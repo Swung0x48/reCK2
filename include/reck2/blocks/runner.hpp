@@ -64,6 +64,8 @@ public:
         lean::Ran edited;  // of a script that lost its code since, by an edit or a notice, whether it got some again or not
     };
     const std::map<std::string, Runs>& ran() const { return ran_; }
+    // Executes of scripts that were left out while they slept, all together.
+    std::uint64_t slept() const { return slept_; }
     // Printed code of a counted build runs this block or graph, by nothing the runner sees.
     virtual void visited(CKBehavior*) {}
 
@@ -72,6 +74,8 @@ public:
     void prepare() override;
     std::int32_t run(program::BehaviorId behavior, float delta) override;
     void touched(program::BehaviorId behavior) override;
+    bool waits(program::BehaviorId script, own::Waiting& waiting) override;
+    void slept(program::BehaviorId script, std::uint64_t turns) override;
 
     // own::BlockCalls
     Target target(own::Node& block) override;
@@ -85,7 +89,10 @@ public:
     const char* function_name(std::uint32_t number) const override;
 
     // program::Watcher
-    void edited(program::BehaviorId root) override { driver_.edited(root.index); }
+    void edited(program::BehaviorId root) override {
+        engine_.sleepers.wake(root);
+        driver_.edited(root.index);
+    }
     void freed(program::Ref entry) override;
 
 protected:
@@ -102,6 +109,9 @@ private:
     // An Execute found no instance of this graph, as after an edit: the one it made is counted on.
     void ran_on_the_spot(own::Node& graph);
 
+    // Whether this graph and all that is on below it only wait.
+    bool rests(const Instance& script, std::uint32_t procedure, own::Waiting& waiting) const;
+    bool heard_elsewhere(const Instance& script, std::uint32_t procedure, const CKBeObject* owner) const;
     // An Execute of a block; what its function gives back.
     int execute(const Target& block);
     void count();
@@ -124,6 +134,7 @@ private:
     // Of the driver's counts, what the context's statistics have.
     std::uint64_t told_graphs_ = 0;
     std::uint64_t told_blocks_ = 0;
+    std::uint64_t slept_ = 0;
 };
 
 // One that also says every run to the context's CKScriptProfile, if that wants runs counted (PerBehavior) by now.
