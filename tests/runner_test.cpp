@@ -304,7 +304,7 @@ int main() {
                   const reck2::blocks::GraphRunner::FindPrinted find = ByHand::find(a);
                   int asked = 0;
                   std::uint32_t size = 0;  // of the condition, as the code would have it
-                  s.runner->use_printed([&](const auto& script, const reck2::blocks::Sites& sites, const std::string& name) {
+                  s.runner->use_printed([&](const auto& script, reck2::blocks::Sites& sites, const std::string& name) {
                       if (name == "Script") {
                           ++asked;
                           size = sites.placement.sites.empty() ? 0 : sites.placement.sites.begin()->second.in[0].place.size;
@@ -382,7 +382,7 @@ int main() {
                   CKBehavior* const a = s.block("a");
                   CKBehavior* const b = s.block("b");
                   s.link(s.script->GetInput(0), a->GetInput(0), 0);
-                  s.runner->use_printed([find = ByHand::find(a)](const auto& script, const auto& sites, const auto& name) {
+                  s.runner->use_printed([find = ByHand::find(a)](const auto& script, auto& sites, const auto& name) {
                       const auto* const code = find(script, sites, name);
                       ByHand::wakes = ByHand::bit ^ 3;  // of two children
                       return code;

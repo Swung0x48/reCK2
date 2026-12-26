@@ -113,11 +113,12 @@ public:
     // ... by whoever has asked for its instance already.
     std::int32_t execute(Behavior& graph, Instance<Host>* has);
     // `packed(Instance&)` is called for each instance of a host that owns the state once that lies in its block, one
-    // without native code: the time to give it some.
+    // without native code: the time to give it some. True: it will be added() again before it runs, so it is not given
+    // interpreted code in the meantime.
     template <typename F>
     void prepare(const F& packed);
     void prepare() {
-        prepare([](Instance<Host>&) {});
+        prepare([](Instance<Host>&) { return false; });
     }
     bool prepared() const { return to_make_.empty(); }  // prepare() has nothing to do
     // The instance's native code no longer holds; prepare() asks for some again. If it runs, it is left, and is there
@@ -544,10 +545,9 @@ void Driver<Host>::prepare(const F& packed) {
             host_.pack(made);
             made.packed = true;
             made.native_gone = false;
-            if (!made.native)
-                packed(static_cast<Instance<Host>&>(made));
+            const bool later = !made.native && packed(static_cast<Instance<Host>&>(made));
             if (!made.code) {
-                if (!made.native)
+                if (!made.native && !later)
                     executor_.need_code(made);
                 made.shared = made.shared || leads_outside(made);
             }

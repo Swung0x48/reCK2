@@ -49,7 +49,8 @@ public:
     using Instance = lean::Instance<own::OwnHost>;
     // The printed code of a script that was just packed, null without; if the runner is counted(), one that says all it
     // runs. shelf.hpp has one.
-    using FindPrinted = std::function<const lean::native::Code*(const Instance& script, const Sites& sites, const std::string& name)>;
+    // It may take sites out of `sites`: of the blocks that this code runs by a call.
+    using FindPrinted = std::function<const lean::native::Code*(const Instance& script, Sites& sites, const std::string& name)>;
     // From the next prepare() on. Before the first frame. `again`: called before the scripts of wait() are asked for once
     // more.
     void use_printed(FindPrinted find, std::function<void()> again = [] {});

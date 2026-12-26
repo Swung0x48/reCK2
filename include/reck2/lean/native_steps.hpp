@@ -21,6 +21,7 @@
 
 namespace reck2::lean::native {
 
+#if !defined(RECK2_STENCILS)
 template <typename T>
 RECK2_INLINE T& at(std::byte* s, std::uint32_t offset) {
     return *reinterpret_cast<T*>(s + offset);
@@ -30,6 +31,35 @@ using State = std::byte*;     // Frame::s
 using Refs = void* const*;    // Frame::ref
 using InBlock = std::uint32_t;    // an offset of the script's block
 using ByAddress = std::uint32_t;  // a number in Frame::ref
+#else
+// The same where a constant is a hole in a stencil (blocks/stencil.hpp): the address of something that is nowhere, which the
+// compiler leaves to be filled in.
+template <typename T>
+RECK2_INLINE T& at(std::byte* s, std::uintptr_t offset) {
+    return *reinterpret_cast<T*>(s + offset);
+}
+struct Hole {
+    const char* address;
+    RECK2_INLINE operator std::uintptr_t() const { return reinterpret_cast<std::uintptr_t>(address); }
+};
+struct BitHole {
+    const char* address;
+    RECK2_INLINE operator std::uint64_t() const { return reinterpret_cast<std::uint64_t>(address); }
+};
+using State = std::byte*;
+using InBlock = Hole;
+struct ByAddress {  // how far it lies in Frame::ref, in bytes
+    const char* address;
+    constexpr ByAddress(Hole hole) : address(hole.address) {}
+};
+struct Refs {
+    void* const* first;
+    RECK2_INLINE Refs(void* const* refs) : first(refs) {}
+    RECK2_INLINE void* operator[](ByAddress n) const {
+        return *reinterpret_cast<void* const*>(reinterpret_cast<const char*>(first) + reinterpret_cast<std::uintptr_t>(n.address));
+    }
+};
+#endif
 // The size a site gives for an input that has no source, and so no value; 0 is that of one only CK can answer for.
 inline constexpr int NoSource = -1;
 RECK2_INLINE bool take(std::uint32_t& port) {
