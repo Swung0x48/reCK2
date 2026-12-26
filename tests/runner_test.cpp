@@ -13,10 +13,10 @@
 #include "reck2/blocks/sites.hpp"
 #include "reck2/lean/native_steps.hpp"
 #include "reck2/own/engine_snapshot.hpp"
-#include "reck2/ck/context.hpp"
 #include "script_scene.hpp"
 #include "test.hpp"
 
+using reck2::test::Phase;
 using reck2::test::Scene;
 
 namespace {
@@ -28,23 +28,6 @@ const CKGUID SwitchOnMessage(0x1bb23f1d, 0x17ff14b9);
 struct Receiver : CKBeObject {
     using CKBeObject::AddLastFrameMessage;
     using CKBeObject::RemoveAllLastFrameMessage;
-};
-
-// A scene whose script is run by the script phase, so it may sleep.
-struct Phase : Scene {
-    CKBeObject* const owner = reck2::ck::context_of(*context).world_object(900);
-    CKBehaviorManager& manager = *context->GetBehaviorManager();
-
-    Phase() {
-        script->SetOwner(owner);
-        reck2::ck::context_of(*context).set_scripts(900, {script->GetID()});
-        manager.AddObject(owner);
-    }
-    std::string frame() {
-        log.clear();
-        manager.Execute(20.0f);
-        return log;
-    }
 };
 
 // What stands in for the printed code of a script in which one block is on for good.
