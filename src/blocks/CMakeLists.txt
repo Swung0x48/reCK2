@@ -257,7 +257,7 @@ function(reck2_module_kit root operations)
     # Every file that decides what a site does: what a library is compiled from, and this one, which cuts it out.
     set(read ${CMAKE_CURRENT_FUNCTION_LIST_FILE} ${operations} ${reck2}include/reck2/blocks/library.hpp
         ${reck2}include/reck2/blocks/module.hpp ${reck2}include/reck2/blocks/site_view.hpp
-        ${reck2}include/reck2/blocks/counted.hpp)
+        ${reck2}include/reck2/blocks/counted.hpp ${reck2}include/reck2/blocks/stencil.hpp)
     set(libraries ParameterOperationsStatic)
     foreach(row IN LISTS rows)
         string(REGEX REPLACE "^\"([^\"]+)\".*" "\\1" source ${row})
