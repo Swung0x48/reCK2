@@ -2,7 +2,7 @@
 // themselves are made by its CreateObjects from bytes, in a context that has nothing.
 
 #include <cstdint>
-#include <cstdio>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -33,15 +33,29 @@ int size(const Bytes& b) {
     return static_cast<int>(b.size());
 }
 
-// The one function the blocks of the tests are given beside their prototypes'.
+// A callback that writes down what it is told.
+CKERROR note(const CKBehaviorContext& c) {
+    const auto scene = reck2::test::scenes.find(c.Context);
+    if (scene != reck2::test::scenes.end())  // not while its context goes
+        scene->second->log += "<" + std::to_string(c.CallbackMessage) + ">";
+    return CK_OK;
+}
+const std::string Resumed = "<" + std::to_string(CKM_BEHAVIORRESUME) + ">";
+
+// The functions the blocks of the tests are given beside their prototypes'.
 struct Names : reck2::own::FunctionNames {
-    std::string known = "pass on";
+    std::map<std::string, Engine::Function> known{{"note", reinterpret_cast<Engine::Function>(&note)},
+                                                  {"pass on", reinterpret_cast<Engine::Function>(&reck2::test::pass_on)}};
 
     reck2::program::Name name(Engine::Function f) override {
-        return f == reinterpret_cast<Engine::Function>(&reck2::test::pass_on) ? reck2::program::Name(known) : std::nullopt;
+        for (const auto& [name, function] : known)
+            if (function == f)
+                return name;
+        return std::nullopt;
     }
     Engine::Function function(const std::string& name) override {
-        return name == known ? reinterpret_cast<Engine::Function>(&reck2::test::pass_on) : nullptr;
+        const auto found = known.find(name);
+        return found == known.end() ? nullptr : found->second;
     }
 };
 
@@ -146,6 +160,7 @@ struct Level : Counting {
     CKLevel* level = nullptr;
     CKBeObject* owner = nullptr;
     CKParameterOperation* operation = nullptr;
+    CKBeObject* passing = nullptr;  // came while the level ran
     Surroundings* surroundings = new Surroundings(*context);  // the context's
 
     explicit Level(bool kernels) : Counting(kernels) {
@@ -158,10 +173,12 @@ struct Level : Counting {
             static_cast<CKParameterOperation*>(context->CreateObject(CKCID_PARAMETEROPERATION, const_cast<char*>("Sum")));
         operation->Reconstruct(const_cast<char*>("Sum"), SumOperation, CKPGUID_INT, CKPGUID_FLOAT, CKPGUID_INT);
         graph->AddParameterOperation(operation);
+        scripts[0].counter->SetCallbackFunction(note);
         contents();
         context->Reset();
-        // What came while the level ran, and what a reset takes away: an object, and a parameter in a script.
-        context->CreateObject(CKCID_BEOBJECT, const_cast<char*>("Passing"), CK_OBJECTCREATION_DYNAMIC);
+        // What a reset takes away: an object, and parameters in a script.
+        passing = static_cast<CKBeObject*>(
+            context->CreateObject(CKCID_BEOBJECT, const_cast<char*>("Passing"), CK_OBJECTCREATION_DYNAMIC));
         for (const int value : {3, 4}) {
             auto* const p = static_cast<CKParameterLocal*>(
                 context->CreateObject(CKCID_PARAMETERLOCAL, nullptr, CK_OBJECTCREATION_DYNAMIC));
@@ -300,7 +317,10 @@ int main() {
             b.contents();
             RECK2_CHECK(t, restore(*b.context, from.state) == CK_SNAPSHOT_OK);
             RECK2_CHECK(t, full(*b.context) == from);
-            RECK2_CHECK(t, b.context->Play() == CK_OK && full(*b.context) == from);  // it goes on, nothing starts again
+            // It goes on, nothing starts again: the blocks are told so, and nobody else changed anything.
+            b.log.clear();
+            RECK2_CHECK(t, b.context->Play() == CK_OK && full(*b.context) == from);
+            RECK2_CHECK(t, b.log == Resumed);
 
             // That Play is no start, so a manager that waits for one has nothing; it gets one before the objects are made.
             RECK2_CHECK(t, !b.surroundings->there);
@@ -319,6 +339,7 @@ int main() {
             early.contents();
             RECK2_CHECK(t, early.context->Play() == CK_OK);
             RECK2_CHECK(t, restore(*early.context, from.state) == CK_SNAPSHOT_BUSY);
+            RECK2_CHECK(t, !early.context->GetObject(a.passing->GetID()));
             early.context->Pause();
             RECK2_CHECK(t, restore(*early.context, from.state) == CK_SNAPSHOT_TOPOLOGY);
 
@@ -338,7 +359,7 @@ int main() {
         a.run(5);  // the clock stands still
         const Snapshot from = full(*a.context);
         RECK2_CHECK(t, hash(from.table) == 0x2ba2283f9919f2ff);
-        RECK2_CHECK(t, hash(from.structure) == 0xe9d140698e3c6fbb);
+        RECK2_CHECK(t, hash(from.structure) == 0xd1d417907d416ea8);
         RECK2_CHECK(t, hash(from.state) == 0x621aad714678e0cd);
     });
 
@@ -350,10 +371,16 @@ int main() {
         ScriptObjects scripts(*b.context, names);
         for (std::size_t n = 0; n < from.structure.size(); n += 4)
             RECK2_CHECK(t, !scripts.read(std::span(from.structure).first(n)));
-        names.known = "another";
+        names.known.erase("pass on");
         RECK2_CHECK(t, !scripts.read(from.structure) && scripts.refused().find("'pass on'") != std::string::npos);
         RECK2_CHECK(t, make(*b.context, from) == "");
         RECK2_CHECK(t, make(*b.context, from) == "the context has scripts already");
+        // A table with more scripts than the structure.
+        Counting c(Empty{}, true);
+        Snapshot mixed = from;
+        a.make("New");
+        mixed.table = full(*a.context).table;
+        RECK2_CHECK(t, make(*c.context, mixed) == "the table has script objects that the program does not know");
         // A block runs a function nobody can name.
         a.scripts[0].counter->SetFunction([](const CKBehaviorContext&) { return 0; });
         RECK2_CHECK(t, full(*a.context).structure.empty());

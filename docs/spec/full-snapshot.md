@@ -107,8 +107,10 @@ Shown by `tests/container` ("In a level"), on a level with scripts and with obje
 5. `Play`
 
 - `Restore` before the contents is refused: it compares the scripts of an object and the members of a scene.
-- `Play` after `Restore` only resumes, because `Restore` leaves the context "not reset". The bytes are the same before and
-  after it, and the scripts go on.
+- `Play` after `Restore` only resumes, because `Restore` leaves the context "not reset". A block is told so
+  (CKM_BEHAVIORRESUME) and nothing else, the bytes are the same before and after it, and the scripts go on.
+- For 3 the test uses `AddScript` and `AddObjectToScene`. They call blocks and change script state; 4 puts that right in the
+  test, but a block of the game may do more when it is told (row 6).
 - `Play` between 2 and 4 resets the level, since the context was never played. That destroys the dynamic objects, and
   `Restore` refuses then. While it plays, `Restore` refuses in any case.
 - Why 1: some managers make what they need in an `OnCKPlay` that sees a reset context, and the resuming `Play` of 5 is none.

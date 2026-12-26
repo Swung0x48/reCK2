@@ -36,6 +36,7 @@ void each_object(const program::Module& m, Visit visit) {
     }
 }
 
+// With what every block runs, for a program that is being made.
 template <typename Visit>
 void each_kernel(program::Module& m, Visit visit) {
     for (std::uint32_t i = 0; i < m.entry_count(); ++i)
@@ -110,9 +111,17 @@ bool ScriptObjects::refuse(std::string why) {
 std::vector<std::uint8_t> ScriptObjects::write() {
     refused_.clear();
     const Engine& engine = Access::engine(&ck_);
+    const program::Module& m = engine.scripts.module;
+    std::vector<bool> used(engine.function_count());
+    for (std::uint32_t i = 0; i < m.entry_count(); ++i)
+        if (const program::Behavior* const b = m.behavior(m.as_behavior(m.entry(i))))
+            for (const std::uint32_t host : {b->function.host, b->callback.host})
+                if (host >= Engine::FirstFunction)
+                    used[host - Engine::FirstFunction] = true;
     std::vector<std::uint32_t> words{Magic, Format, engine.function_count()};
     for (std::uint32_t i = 0; i < engine.function_count(); ++i) {
-        const program::Name name = functions_.name(engine.function(Engine::FirstFunction + i));
+        const program::Name name =
+            used[i] ? functions_.name(engine.function(Engine::FirstFunction + i)) : program::Name("");
         if (!name) {
             refuse("a block runs a function nobody has a name for");
             return {};
@@ -123,7 +132,7 @@ std::vector<std::uint8_t> ScriptObjects::write() {
         for (std::size_t c = 0; c < name->size(); ++c)
             words[at + c / 4] |= std::uint32_t{static_cast<std::uint8_t>((*name)[c])} << (c % 4 * 8);
     }
-    const std::optional<std::vector<std::uint32_t>> program = codec::encode(engine.scripts.module);
+    const std::optional<std::vector<std::uint32_t>> program = codec::encode(m);
     if (!program) {
         refuse("the program cannot be written now");
         return {};
@@ -150,6 +159,8 @@ bool ScriptObjects::read(std::span<const std::uint8_t> bytes) {
         for (std::size_t c = 0; c < name.size(); ++c)
             name[c] = static_cast<char>(words[1 + c / 4] >> (c % 4 * 8));
         words = words.subspan(1 + (name.size() + 3) / 4);
+        if (name.empty())
+            continue;
         f = functions_.function(name);
         if (!f)
             return refuse("no function '" + name + "' here");
@@ -158,23 +169,25 @@ bool ScriptObjects::read(std::span<const std::uint8_t> bytes) {
     if (!program)
         return refuse("the bytes are no program");
 
-    std::vector<Ref> entries(1);
+    std::unordered_map<CK_ID, Ref> entries;
+    entries.reserve(program->entry_count());
     bool good = true;
     each_object(*program, [&](Ref e, std::uint32_t object) {
-        if (object >= entries.size())
-            entries.resize(std::max<std::size_t>(std::size_t{object} + 1, entries.size() * 2));
-        good = good && object != 0 && !entries[object];
-        entries[object] = e;
+        good = good && object != 0 && entries.emplace(object, e).second;
     });
     each_kernel(*program, [&](program::Kernel& k) {
-        good = good && (k.host == 0 || k.host - Engine::FirstFunction < functions.size());
+        const std::uint32_t i = k.host - Engine::FirstFunction;
+        good = good && (k.host == 0 || (i < functions.size() && functions[i]));
     });
     if (!good)
         return refuse("a part of the program without its own object or its function");
     if (std::string why = missing(ck_, *program); !why.empty())
         return refuse(std::move(why));
 
-    // Here the functions may have other numbers.
+    // Here the functions may have other numbers. In an engine without any they get the same ones.
+    for (const Engine::Function f : functions)
+        if (f)
+            engine.number(f);
     each_kernel(*program, [&](program::Kernel& k) {
         if (k.host != 0)
             k.host = engine.number(functions[k.host - Engine::FirstFunction]);
@@ -193,10 +206,11 @@ CKSnapshotObjectMaker ScriptObjects::maker() {
 }
 
 CKObject* ScriptObjects::make(CK_ID number, CK_CLASSID cid, bool dynamic) {
-    if (number >= entries_.size() || !entries_[number])
+    const auto found = entries_.find(number);
+    if (found == entries_.end())
         return nullptr;
     Engine& engine = Access::engine(&ck_);
-    const Ref entry = entries_[number];
+    const Ref entry = found->second;
     engine.adopt(entry);
     CKObject* const object =
         ck_.CreateObject(cid, nullptr, dynamic ? CK_OBJECTCREATION_DYNAMIC : CK_OBJECTCREATION_NONAMECHECK);
@@ -215,9 +229,14 @@ CKObject* ScriptObjects::make(CK_ID number, CK_CLASSID cid, bool dynamic) {
 
 bool ScriptObjects::complete() {
     const Engine& engine = Access::engine(&ck_);
-    std::uint32_t without = 0;
-    each_object(engine.scripts.module, [&](Ref e, std::uint32_t) { without += engine.object(e) == nullptr; });
-    return without == 0 || refuse(std::to_string(without) + " parts of the program have no object");
+    std::size_t all = 0, without = 0;
+    each_object(engine.scripts.module, [&](Ref e, std::uint32_t) {
+        ++all;
+        without += engine.object(e) == nullptr;
+    });
+    if (without != 0)
+        return refuse(std::to_string(without) + " parts of the program have no object");
+    return all == entries_.size() || refuse("the table has script objects that the program does not know");
 }
 
 }  // namespace reck2::own

@@ -2,6 +2,7 @@
 # (sdk/own_classes.cmake), and nothing else of an engine. Its own project, because reCK2's build has a stand-in for CK2.
 #   cmake -S tests/container -B <build> -DSDL3_DIR=... -DRECK2_CK2_DIR=... -DRECK2_VXMATH_DIR=...
 #         -DRECK2_BUILDINGBLOCKS_DIR=...
+#   cmake --build <build> --target container_test, then ctest -R container_test
 # with the checkouts CK2 and VxMath and their submodules, at the commits of sdk/inputs.txt.
 cmake_minimum_required(VERSION 3.25)
 project(reck2_container LANGUAGES C CXX)

@@ -13,11 +13,13 @@
 // (CKBeObject's list) is its own to bring back; the state comes last (script_section.hpp).
 //
 // The bytes, little-endian, in words of 32 bits: Magic | Format | functions: a count, then of each its name, a length and
-// its bytes, filled up to a word | the program (codec/binary.hpp), with the CK_IDs of the table made at the same moment.
+// its bytes, filled up to a word; no length for one that no block runs now | the program (codec/binary.hpp), with the
+// CK_IDs of the table made at the same moment.
 
 #include <cstdint>
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "CKRuntimeSnapshot.h"
@@ -48,7 +50,7 @@ public:
     // Refuses with nothing changed. From then on the program is there, and waits for its objects.
     bool read(std::span<const std::uint8_t> bytes);
     CKSnapshotObjectMaker maker();
-    // Whether every part of the program got its object.
+    // Whether every part of the program got its object, and every script object made is a part of it.
     bool complete();
 
     const std::string& refused() const { return refused_; }
@@ -59,7 +61,7 @@ private:
 
     CKContext& ck_;
     FunctionNames& functions_;
-    std::vector<program::Ref> entries_;  // by CK_ID
+    std::unordered_map<CK_ID, program::Ref> entries_;
     std::string refused_;
 };
 
