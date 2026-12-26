@@ -2,8 +2,10 @@
 // (blocks/shelf.hpp), compiled into a library by the compiler of the build (tools/aot/make.hpp), loaded, and run beside the same
 // script on interpreted bodies. The values it leaves are the same bits with every compiler.
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <iostream>
 #include <iterator>
 #include <memory>
@@ -16,6 +18,8 @@
 #include "reck2/blocks/runner.hpp"
 #include "reck2/blocks/shelf.hpp"
 #include "reck2/lean/native_steps.hpp"
+#include "reck2/own/engine_snapshot.hpp"
+#include "script_scene.hpp"
 #include "test.hpp"
 
 namespace {
@@ -195,6 +199,36 @@ private:
     std::vector<CKBehavior*> blocks_;
 };
 
+// Its script, in the script phase: a, after `delay` turns b, and with b already a again. In between it sleeps.
+struct Turns : reck2::test::Phase {
+    CKBehaviorLink* wait = nullptr;
+
+    explicit Turns(int delay) : Phase(false) { build(delay); }
+    // Another one, that the phase does not run.
+    void add(int delay) {
+        script = make("Script");
+        script->UseGraph();
+        script->SetType(CKBEHAVIORTYPE_SCRIPT);
+        script->CreateInput(const_cast<char*>("In"));
+        build(delay);
+    }
+    const reck2::blocks::GraphRunner::Instance& instance() const { return *runner->driver().instance(Access::id(script)); }
+    bool sleeps() const { return Access::engine(context.get()).sleepers.asleep(Access::id(script)); }
+
+private:
+    void build(int delay) {
+        CKBehavior* const a = block("a");
+        CKBehavior* const b = block("b");
+        link(script->GetInput(0), a->GetInput(0), 0);
+        wait = link(a->GetOutput(0), b->GetInput(0), delay);
+        link(b->GetOutput(0), a->GetInput(0), 0);
+        start();
+        runner->prepare();
+    }
+};
+constexpr int LongWait = 5, ShortWait = 3;  // each printed, in a folder of its own beside that of Scene
+constexpr const char *LongFolder = "_long", *ShortFolder = "_short";
+
 // Of a value of four bytes.
 std::uint32_t bits(CKParameter* p) {
     return *static_cast<const std::uint32_t*>(p->GetReadDataPtr());
@@ -216,14 +250,23 @@ int main(int argc, char** argv) {
     Scene printed;
     const reck2::blocks::Sites sites = reck2::blocks::sites_of(printed.instance(), printed.engine());
     if (argc == 4) {
-        const fs::path source = "site_printed";
-        fs::remove_all(source);  // of an earlier build
-        fs::remove_all(argv[2]);
-        const std::string wrong = print_script(source, reck2::blocks::head_of(Needs, false), "a site", printed.instance(), sites);
-        std::cerr << wrong << '\n';
         reck2::aot::Making making;
-        making.sets = {{source, argv[2]}};
         making.compiler = argv[3];
+        std::string wrong;
+        const auto print = [&](const std::string& folder, const std::string& name, const auto& script, const reck2::blocks::Sites& its_sites) {
+            const reck2::aot::Making::Set set{"site_printed" + folder, argv[2] + folder};
+            fs::remove_all(set.printed);  // of an earlier build
+            fs::remove_all(set.libraries);
+            wrong += print_script(set.printed, reck2::blocks::head_of(Needs, false), name, script, its_sites);
+            making.sets.push_back(set);
+        };
+        print("", "a site", printed.instance(), sites);
+        for (const int delay : {LongWait, ShortWait}) {
+            const Turns turns(delay);
+            print(delay == LongWait ? LongFolder : ShortFolder, "Script", turns.instance(),
+                  reck2::blocks::sites_of(turns.instance(), Access::engine(turns.context.get())));
+        }
+        std::cerr << wrong << '\n';
         return wrong.empty() ? make_libraries(making) : 1;
     }
     if (argc != 2) {
@@ -301,6 +344,8 @@ int main(int argc, char** argv) {
                   }
                   shelf.find(scene.instance(), sites, "Script");
                   RECK2_CHECK(t, shelf.missing().size() == 1 && shelf.not_printed().empty());
+                  const std::string file = reck2::lean::printed_name("Script") + '-' + reck2::lean::key_digits(shelf.missing()[0].key);
+                  RECK2_CHECK(t, fs::exists(prints / (file + ".cpp")));
                   const fs::directory_iterator all(prints);
                   RECK2_CHECK(t, std::distance(begin(all), end(all)) == 2);  // the script and the head
               });
@@ -364,6 +409,146 @@ int main(int argc, char** argv) {
                   edit(true);
                   RECK2_CHECK(t, scene.process());
               });
+
+    suite.run("a library that comes late is taken by a script that has run interpreted for a while",
+              [&](reck2::test::Suite& t) {
+                  const Scene scene(false), reference;
+                  reck2::blocks::Shelf shelf(*scene.runner, Needs, Fallback::Interpret);
+                  scene.begin();
+                  play(t, scene, reference, Frames / 2);
+                  RECK2_CHECK(t, shelf.missing().size() == 1 && shelf.missing()[0].scripts.size() == 1);
+                  shelf.add(argv[1] + std::string(LongFolder));  // of its name, not of its structure
+                  play(t, scene, reference, 1);
+                  RECK2_CHECK(t, scene.ran(reck2::lean::Way::Native) == 0 && shelf.missing().size() == 1);
+                  shelf.add(argv[1]);
+                  play(t, scene, reference, Frames);
+                  RECK2_CHECK(t, scene.ran(reck2::lean::Way::Native) == Frames && shelf.missing().empty());
+              });
+
+    suite.run("... by every script of that structure that is still there", [&](reck2::test::Suite& t) {
+        Turns turns(LongWait);
+        reck2::blocks::Shelf shelf(*turns.runner, Needs, Fallback::Interpret);
+        turns.add(LongWait);
+        CKBehavior* const gone = turns.script;
+        turns.add(LongWait);
+        CKBehavior* const second = turns.script;
+        turns.add(LongWait);
+        RECK2_CHECK(t, shelf.missing().size() == 1 && shelf.missing()[0].scripts.size() == 3);
+        turns.context->DestroyObject(gone);
+        shelf.add(argv[1] + std::string(LongFolder));
+        RECK2_CHECK(t, turns.context->GetBehaviorManager()->ScriptsReady() && shelf.missing().empty());
+        second->Execute(FrameTime);
+        turns.script->Execute(FrameTime);
+        RECK2_CHECK(t, turns.log == "aa");
+        RECK2_CHECK(t, turns.runner->ran().at("Script").first.by[static_cast<std::size_t>(reck2::lean::Way::Native)] == 2);
+    });
+
+    // Runs two scripts alike side by side, of which `turns` gets the long wait's library: before frame `late`, in which it
+    // sleeps, or `within` its Execute of that frame. In every frame after that one it runs by printed code or sleeps.
+    // `before`: what somebody does to each before a frame.
+    const auto swap = [&](reck2::test::Suite& t, Turns& turns, reck2::blocks::Shelf& shelf, Turns& reference, int late, bool within,
+                          const std::function<void(Turns&, int)>& before) {
+        const auto ways = [&] {
+            reck2::lean::Ran all;
+            if (const auto runs = turns.runner->ran().find("Script"); runs != turns.runner->ran().end())
+                for (std::size_t i = 0; i < all.by.size(); ++i)
+                    all.by[i] = runs->second.first.by[i] + runs->second.edited.by[i];
+            return all.by;
+        };
+        const auto add = [&] { shelf.add(argv[1] + std::string(LongFolder)); };
+        auto expected = ways();
+        for (int f = 0; f < late + 3 * LongWait; ++f) {
+            before(turns, f);
+            before(reference, f);
+            if (f == late) {
+                RECK2_CHECK(t, shelf.missing().size() == 1 && shelf.missing()[0].scripts == std::vector{Access::id(turns.script)});
+                expected = ways();
+                if (within) {
+                    turns.during = [&](CKBehavior*) {
+                        turns.during = nullptr;
+                        add();
+                        return CKBR_OK;
+                    };
+                } else {
+                    const bool slept = turns.sleeps();
+                    add();
+                    RECK2_CHECK(t, slept && turns.context->GetBehaviorManager()->ScriptsReady() && turns.sleeps());
+                }
+            }
+            RECK2_CHECK(t, turns.context->GetBehaviorManager()->ScriptsReady());
+            const std::string ran = turns.frame();
+            RECK2_CHECK(t, ran == reference.frame());
+            if (f == late)
+                RECK2_CHECK(t, ran.empty() != within && !turns.during);
+            if (f <= late)
+                continue;
+            if (!ran.empty() || !turns.sleeps())  // else it slept through the frame
+                ++expected[static_cast<std::size_t>(reck2::lean::Way::Native)];
+            RECK2_CHECK(t, ways() == expected);
+        }
+        RECK2_CHECK(t, shelf.missing().empty() && turns.runner->slept() == reference.runner->slept());
+        RECK2_CHECK(t, turns.wait->GetActivationDelay() == reference.wait->GetActivationDelay());
+    };
+    const auto nothing = [](Turns&, int) {};
+    // A script is asked for when it is packed, and Turns has its first pack behind it when the shelf comes.
+    const auto ask = [](const Turns& turns) { turns.runner->driver().added(Access::id(turns.script)); };
+
+    suite.run("... by one that sleeps, which sleeps on and wakes in the frame it was to", [&](reck2::test::Suite& t) {
+        Turns turns(LongWait), reference(LongWait);
+        reck2::blocks::Shelf shelf(*turns.runner, Needs, Fallback::Interpret);
+        ask(turns);
+        swap(t, turns, shelf, reference, 2, false, nothing);
+    });
+
+    suite.run("... by one that is in the middle of an Execute, which ends as it began", [&](reck2::test::Suite& t) {
+        Turns turns(LongWait), reference(LongWait);
+        reck2::blocks::Shelf shelf(*turns.runner, Needs, Fallback::Interpret);
+        ask(turns);
+        swap(t, turns, shelf, reference, LongWait, true, nothing);
+    });
+
+    suite.run("... by one that was left by printed code, as an edit from inside gave it another structure", [&](reck2::test::Suite& t) {
+        Turns turns(ShortWait), reference(ShortWait);
+        reck2::blocks::Shelf shelf(*turns.runner, Needs, Fallback::Interpret);
+        shelf.add(argv[1] + std::string(ShortFolder));
+        ask(turns);
+        swap(t, turns, shelf, reference, ShortWait + 2, false, [](Turns& of, int f) {
+            if (f == ShortWait)
+                of.during = [&of](CKBehavior*) {  // b, before a
+                    of.during = nullptr;
+                    of.wait->SetInitialActivationDelay(LongWait);
+                    return CKBR_OK;
+                };
+        });
+        const auto& [first, edited] = turns.runner->ran().at("Script");
+        RECK2_CHECK(t, first.left + edited.left == 1);
+    });
+
+    suite.run("a snapshot from before the library came is gone on from by printed code", [&](reck2::test::Suite& t) {
+        Turns turns(LongWait);
+        reck2::blocks::Shelf shelf(*turns.runner, Needs, Fallback::Interpret);
+        ask(turns);
+        reck2::own::EngineSnapshots snapshots(*turns.context);
+        reck2::own::EngineSnapshot before;
+        const auto frames = [&] {
+            std::string ran;
+            for (int f = 0; f < 3 * LongWait; ++f) {
+                RECK2_CHECK(t, turns.context->GetBehaviorManager()->ScriptsReady());
+                ran += turns.frame() + '.';
+            }
+            return ran;
+        };
+        turns.frame();
+        turns.frame();
+        snapshots.take(before);
+        const std::string interpreted = frames();
+        shelf.add(argv[1] + std::string(LongFolder));
+        frames();
+        RECK2_CHECK(t, !snapshots.put_back(before));
+        const auto natives = [&] { return turns.runner->ran().at("Script").first.by[static_cast<std::size_t>(reck2::lean::Way::Native)]; };
+        const std::uint64_t earlier = natives();
+        RECK2_CHECK(t, frames() == interpreted && natives() > earlier && shelf.missing().empty());
+    });
 
     return suite.finish();
 }

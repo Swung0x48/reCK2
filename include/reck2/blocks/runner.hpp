@@ -53,6 +53,7 @@ public:
     // From FindPrinted, for a script it has nothing for: it is not to run before the host has chosen. ready() is false
     // then, each time after `find` was asked for these scripts again, as they are by then. One that is first seen within a
     // frame, because the frame itself made or edited it, runs interpreted to that frame's end.
+    // Also, at any time, for one that runs interpreted and for which there is something by now: the next ready() asks for it.
     void wait(program::BehaviorId script);
     virtual bool counted() const { return false; }  // whether visited() does something
     // For tests, before the first frame: printed code is left in the middle at every n-th return of a call or kernel, as

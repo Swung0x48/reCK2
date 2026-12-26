@@ -46,6 +46,7 @@ public:
         std::string why;
         bool interpreted;    // the host has said that it may run so
         bool waits = false;  // for the host to choose
+        std::vector<program::BehaviorId> scripts{};  // those that are so; empty: none is now. One may be gone since
     };
     enum class Fallback {
         Interpret,  // a script without printed code runs interpreted
@@ -62,8 +63,9 @@ public:
     Shelf(const Shelf&) = delete;
     Shelf& operator=(const Shelf&) = delete;
 
-    // Loads the libraries that lie directly in the folder, between two frames. They are looked in for the scripts that wait
-    // and for all that are packed from then on.
+    // Loads the libraries that lie directly in the folder, between two frames. They are looked in for the scripts that wait,
+    // for those that run interpreted, which go on by their printed code from the next frame on, and for all that are packed
+    // from then on. A file the plugin manager has already is not read again: what is made later wants another path.
     void add(const std::filesystem::path& folder);
     // Takes one by its table, if its head is this engine's; the format is read first, and of another format nothing else.
     // The way of every library: a program calls it itself for one that is linked into it (RECK2_SCRIPT_LIBRARY). `name`: to
