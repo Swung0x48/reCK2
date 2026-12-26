@@ -29,13 +29,22 @@ std::int32_t OwnGraph::priority(const Behavior& b) const {
     return p ? p->priority : 0;
 }
 
+// One the block's row knows has its name, like a function that a callback installed; any other is opaque.
+lean::Source::Function OwnGraph::stand_in(const program::Behavior& b, std::uint32_t number) const {
+    const char* const name = names_->function_name(number);
+    const program::Prototype* const kind = m_.prototype(b.prototype);
+    const lean::BlockRow* const row = name && kind ? lean::block_row(kind->guid, kind->version) : nullptr;
+    return row && lean::holds_for(*row, name) ? lean::Source::Function{row->guid, row->version, name, 0}
+                                              : lean::Source::Function{{}, 0, {}, number};
+}
+
 // A graph flagged USEFUNCTION has no function: CK looks for it in its block data, which a graph does not have.
 lean::Source::Function OwnGraph::function(const Behavior& b) const {
     const program::Behavior* const p = m_.behavior(b.id);
     if (!p || p->kind != program::BehaviorKind::Function || (p->flags & program::behavior_flags::UseFunction) == 0)
         return {};
     if (const std::uint32_t number = names_ ? names_->stand_in(b.id) : 0; number != 0)
-        return {{}, 0, {}, number};
+        return stand_in(*p, number);
     if (const std::uint32_t number = p->function.host; number != 0) {
         const char* const name = names_ ? names_->function_name(number) : nullptr;
         const lean::BlockRow* const row = lean::signature_of(m_, b.id, name);

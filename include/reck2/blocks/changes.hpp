@@ -50,13 +50,13 @@ struct Edit {
     std::function<Outcome(CKContext& context, const std::string& composition)> apply;
 };
 
-// The blocks of one kind run by another function, by an ordinary call and never by a kernel.
+// The blocks of one kind run by another function: by an ordinary call, unless the block table knows it
+// (lean::BlockRow::stand_in) and it has a kernel and a site as the block's own has. Which blocks is known when a script is
+// read and stays so; what is known only in play the function itself asks.
 struct StandIn {
     CKGUID kind;
     CKBEHAVIORFCT function = nullptr;
     const char* graphs[2] = {};             // only inside graphs of these names, a root script or one in it; none: everywhere
-    bool (*only)(CKBehavior*) = nullptr;    // only blocks it says yes to, asked when the script is read; one it said no to is
-                                            // asked again after every file
 };
 
 // Root scripts that are not executed and have no code. They stay active in CK's lists, so the order of the others is the

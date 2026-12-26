@@ -166,7 +166,7 @@ constexpr BlockRow Table[] = {
     // set), ports 0 and 1, local parameters 0 (switched on) and 1, two entities'
     // GetPosition, the target's SetPosition, DeltaTime, output parameter 0.
     // Output 1 when input 1 is active, or no input while it is switched off.
-    {"TT Set Dynamic Position", {0x0fd4755f, 0x7de22dc8}, 0x00010000, Entity, Entity, Wait::Always, {2, {1, 2, 0, 0}}, Local | NeedsSources, "TT_Toolbox_RT/Behaviors/SetDynamicPosition.cpp", {}, {"SetDynamicPosition"}},
+    {"TT Set Dynamic Position", {0x0fd4755f, 0x7de22dc8}, 0x00010000, Entity, Entity, Wait::Always, {2, {1, 2, 0, 0}}, Local | NeedsSources, "TT_Toolbox_RT/Behaviors/SetDynamicPosition.cpp", {}, {"SetDynamicPosition"}, -1, "SetDynamicPositionOfNoCamera"},
     // Port 0, input parameters 0 to 2, of every member of the group GetObject,
     // CKIsChildClassOf and GetPosition, the referential's Transform, output
     // parameters 0 (first none, then the result) and 1.
@@ -217,7 +217,8 @@ const BlockRow* block_row(program::Guid guid, std::uint32_t version) {
 }
 
 bool holds_for(const BlockRow& row, const char* function) {
-    return !function || std::any_of(row.also.begin(), row.also.end(), [&](const char* name) { return std::string_view(name) == function; });
+    return !function || (row.stand_in && std::string_view(row.stand_in) == function) ||
+           std::any_of(row.also.begin(), row.also.end(), [&](const char* name) { return std::string_view(name) == function; });
 }
 
 bool called_by_kernel(const BlockRow& row, std::size_t outputs) {

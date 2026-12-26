@@ -86,6 +86,8 @@ protected:
     const Nodes& nodes_;
 
 private:
+    lean::Source::Function stand_in(const program::Behavior& b, std::uint32_t number) const;
+
     const BlockCalls* names_;
 };
 

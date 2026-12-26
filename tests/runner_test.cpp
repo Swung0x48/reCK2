@@ -258,12 +258,10 @@ int main() {
     suite.run("Passes: another function for the blocks of a kind and no run of a script, and neither is written into the graph",
               [](reck2::test::Suite& t) {
                   using namespace reck2::blocks;
-                  static bool yes;
-                  yes = false;
                   Phase s;
                   CKContext& c = *s.context;
                   Changes changes, none;
-                  changes.add({"Switch", "pass on", StandIn{BinarySwitch, reck2::test::pass_on, {"Script"}, [](CKBehavior*) { return yes; }}});
+                  changes.add({"Switch", "pass on", StandIn{BinarySwitch, reck2::test::pass_on, {"Script"}}});
                   none.add({"Switch", "", StandIn{CKGUID(1, 2), reck2::test::pass_on}});
                   RECK2_CHECK(t, s.runner->use_passes(none).starts_with("Switch: ") && !s.runner->changes() && none.passes() == "none");
                   RECK2_CHECK(t, s.runner->use_passes(changes).empty() && s.runner->changes() == &changes);
@@ -273,12 +271,6 @@ int main() {
                   s.link(s.script->GetInput(0), own->GetInput(0), 0);
                   const CKBEHAVIORFCT before = own->GetFunction();
                   changes.composition_loaded(c, "");
-                  s.start();
-                  RECK2_CHECK(t, s.frame().empty());  // it said no
-                  yes = true;
-                  s.start();
-                  RECK2_CHECK(t, s.frame().empty());  // and is asked after a file only
-                  changes.file_loaded(c);
                   s.start();
                   RECK2_CHECK(t, s.frame() == own->GetName() && own->GetFunction() == before);
 
