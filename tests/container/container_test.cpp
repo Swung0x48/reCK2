@@ -1,0 +1,363 @@
+// CKRuntimeSnapshot on reCK2's script classes: the scripts' state goes through its Capture and Restore, and the scripts
+// themselves are made by its CreateObjects from bytes, in a context that has nothing.
+
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "../counting_scene.hpp"
+#include "../test.hpp"
+#include "CKAll.h"
+#include "CKRuntimeSnapshot.h"
+#include "reck2/own/script_objects.hpp"
+#include "reck2/own/script_section.hpp"
+
+using reck2::own::Engine;
+using reck2::own::ScriptObjects;
+using reck2::own::ScriptSection;
+using reck2::test::Counting;
+using reck2::test::Empty;
+
+CKObjectDeclaration* FillBehaviorCounterDecl();
+
+namespace {
+
+constexpr CKDWORD Revision = 7;
+using Bytes = std::vector<CKBYTE>;
+
+Bytes bytes_of(const XArray<CKBYTE>& a) {
+    return {a.Begin(), a.End()};
+}
+int size(const Bytes& b) {
+    return static_cast<int>(b.size());
+}
+
+// The one function the blocks of the tests are given beside their prototypes'.
+struct Names : reck2::own::FunctionNames {
+    std::string known = "pass on";
+
+    reck2::program::Name name(Engine::Function f) override {
+        return f == reinterpret_cast<Engine::Function>(&reck2::test::pass_on) ? reck2::program::Name(known) : std::nullopt;
+    }
+    Engine::Function function(const std::string& name) override {
+        return name == known ? reinterpret_cast<Engine::Function>(&reck2::test::pass_on) : nullptr;
+    }
+};
+
+Bytes capture(CKContext& context) {
+    ScriptSection scripts(context, "none");
+    const CKSnapshotSection section = scripts.section();
+    XArray<CKBYTE> out;
+    return CKRuntimeSnapshot::Capture(&context, Revision, out, &section, 1) == CK_SNAPSHOT_OK ? bytes_of(out) : Bytes{};
+}
+
+CKSnapshotResult restore(CKContext& context, const Bytes& state) {
+    ScriptSection scripts(context, "none");
+    const CKSnapshotSection section = scripts.section();
+    const CKSnapshotResult result =
+        CKRuntimeSnapshot::Restore(&context, Revision, state.data(), size(state), &section, 1);
+    if (result != CK_SNAPSHOT_OK && !scripts.refused().empty())
+        std::printf("    %s\n", scripts.refused().c_str());
+    return result;
+}
+
+// The part of that which is the scripts'.
+Bytes section(CKContext& context) {
+    ScriptSection scripts(context, "none");
+    const CKSnapshotSection s = scripts.section();
+    XArray<CKBYTE> out;
+    s.capture(s.state, out);
+    return bytes_of(out);
+}
+
+// Everything an empty context needs.
+struct Snapshot {
+    Bytes table, structure, state;
+    bool operator==(const Snapshot&) const = default;
+};
+
+Snapshot full(CKContext& context) {
+    Names names;
+    XArray<CKBYTE> table;
+    CKRuntimeSnapshot::CaptureObjects(&context, Revision, table);
+    return {bytes_of(table), ScriptObjects(context, names).write(), capture(context)};
+}
+
+// The objects and the scripts' structure. Why not; empty: done.
+std::string make(CKContext& context, const Snapshot& from) {
+    Names names;
+    ScriptObjects scripts(context, names);
+    if (!scripts.read(from.structure))
+        return scripts.refused();
+    const CKSnapshotObjectMaker maker = scripts.maker();
+    const CKSnapshotResult made =
+        CKRuntimeSnapshot::CreateObjects(&context, Revision, from.table.data(), size(from.table), &maker);
+    if (made != CK_SNAPSHOT_OK)
+        return "CreateObjects says " + std::to_string(made);
+    return scripts.complete() ? "" : scripts.refused();
+}
+
+std::uint64_t hash(const Bytes& bytes) {
+    std::uint64_t h = 0xcbf29ce484222325;
+    for (const CKBYTE b : bytes)
+        h = (h ^ b) * 0x100000001b3;
+    return h;
+}
+
+void sum(CKContext*, CKParameterOut* result, CKParameterIn* a, CKParameterIn* b) {
+    int x = 0, y = 0;
+    a->GetValue(&x);
+    b->GetValue(&y);
+    x = x * 10 + y;
+    result->SetValue(&x);
+}
+
+// For an integer and a float; an operation with the two the other way round finds it swapped.
+const CKGUID SumOperation(0x5e1f0001, 0x5e1f0002);
+void register_sum(CKContext& context) {
+    CKParameterManager& types = *context.GetParameterManager();
+    types.RegisterOperationType(SumOperation, const_cast<char*>("Test Sum"));
+    CKGUID out = CKPGUID_INT, a = CKPGUID_INT, b = CKPGUID_FLOAT, operation = SumOperation;
+    types.RegisterOperationFunction(operation, out, a, b, sum);
+}
+
+// A manager as the physics' one: a Play makes its surroundings only when it is a start and not the end of a pause.
+struct Surroundings : CKBaseManager {
+    bool there = false;
+
+    explicit Surroundings(CKContext& context)
+        : CKBaseManager(&context, CKGUID(0x5e1f0005, 0x5e1f0006), const_cast<char*>("Surroundings")) {
+        context.RegisterNewManager(this);
+    }
+    CKERROR OnCKPlay() override {
+        there = there || m_Context->IsReseted();
+        return CK_OK;
+    }
+    CKERROR OnCKPostReset() override {
+        there = false;
+        return CK_OK;
+    }
+    CKDWORD GetValidFunctionsMask() override { return CKMANAGER_FUNC_OnCKPlay | CKMANAGER_FUNC_OnCKPostReset; }
+};
+
+// The scripts under an object in the scene of a level, played by the context itself.
+struct Level : Counting {
+    CKLevel* level = nullptr;
+    CKBeObject* owner = nullptr;
+    CKParameterOperation* operation = nullptr;
+    Surroundings* surroundings = new Surroundings(*context);  // the context's
+
+    explicit Level(bool kernels) : Counting(kernels) {
+        register_sum(*context);
+        context->SetRandomSeed(984);
+        level = static_cast<CKLevel*>(context->CreateObject(CKCID_LEVEL, const_cast<char*>("Level")));
+        owner = static_cast<CKBeObject*>(context->CreateObject(CKCID_BEOBJECT, const_cast<char*>("Owner")));
+        CKBehavior* const graph = scripts[1].script;
+        operation =
+            static_cast<CKParameterOperation*>(context->CreateObject(CKCID_PARAMETEROPERATION, const_cast<char*>("Sum")));
+        operation->Reconstruct(const_cast<char*>("Sum"), SumOperation, CKPGUID_INT, CKPGUID_FLOAT, CKPGUID_INT);
+        graph->AddParameterOperation(operation);
+        contents();
+        context->Reset();
+        // What came while the level ran, and what a reset takes away: an object, and a parameter in a script.
+        context->CreateObject(CKCID_BEOBJECT, const_cast<char*>("Passing"), CK_OBJECTCREATION_DYNAMIC);
+        for (const int value : {3, 4}) {
+            auto* const p = static_cast<CKParameterLocal*>(
+                context->CreateObject(CKCID_PARAMETERLOCAL, nullptr, CK_OBJECTCREATION_DYNAMIC));
+            p->SetGUID(value == 3 ? CKPGUID_FLOAT : CKPGUID_INT);
+            p->SetValue(&value, sizeof value);
+            graph->AddLocalParameter(p);
+            (value == 3 ? operation->GetInParameter1() : operation->GetInParameter2())->SetDirectSource(p);
+        }
+    }
+    Level(Empty empty, bool kernels) : Counting(empty, kernels) { register_sum(*context); }
+    // Before there is anything: a level that is gone again starts and is paused, for the managers.
+    void start_managers() {
+        CKObject* const passing = context->CreateObject(CKCID_LEVEL);
+        context->SetCurrentLevel(static_cast<CKLevel*>(passing));
+        context->Play();
+        context->Pause();
+        context->SetCurrentLevel(nullptr);
+        context->DestroyObject(passing);
+    }
+    // What the world's objects contain: not in the bytes yet, so each side does it by hand.
+    void contents() {
+        context->SetCurrentLevel(level);
+        level->GetLevelScene()->AddObjectToScene(owner);
+        for (const Script& s : scripts)
+            owner->AddScript(s.script);
+    }
+    void know(const Level& other) {
+        Counting::know(other);
+        level = static_cast<CKLevel*>(context->GetObject(other.level->GetID()));
+        owner = static_cast<CKBeObject*>(context->GetObject(other.owner->GetID()));
+        operation = static_cast<CKParameterOperation*>(context->GetObject(other.operation->GetID()));
+    }
+    int calculate() {
+        int result = 0;
+        operation->DoOperation();
+        operation->GetOutParameter()->GetValue(&result);
+        return result;
+    }
+    // Who runs in the next frames, and what the texts have come to.
+    std::string process(int frames) {
+        std::string all;
+        for (int i = 0; i < frames; ++i) {
+            log.clear();
+            runner->prepare();
+            context->Process();
+            all += log + "," + std::to_string(text(scripts[0]).size()) + " ";
+        }
+        return all;
+    }
+};
+
+int register_blocks() {
+    static CKPluginInfo info;
+    info.m_GUID = CKGUID(0x5e1f0003, 0x5e1f0004);
+    info.m_Type = CKPLUGIN_BEHAVIOR_DLL;
+    return CKGetPluginManager()->RegisterStaticPlugin(
+        const_cast<char*>("counter"), [] { return 1; }, [](int) { return &info; }, nullptr,
+        [](XObjectDeclarationArray* all) { CKStoreDeclaration(all, FillBehaviorCounterDecl()); });
+}
+
+}  // namespace
+
+int main() {
+    CKStartUp();
+    if (register_blocks() != CK_OK)
+        return 1;
+    reck2::test::Suite suite;
+
+    suite.run("Capture and Restore take the scripts' state as a section, from any frame, with kernels and without",
+              [](reck2::test::Suite& t) {
+                  for (const bool kernels : {false, true})
+                      for (int frames = 0; frames < 17; ++frames) {
+                          Counting a(kernels);
+                          a.start();
+                          a.run(frames);
+                          const Bytes state = capture(*a.context);
+                          RECK2_CHECK(t, !state.empty());
+                          Counting b(!kernels, 40);  // its objects have other numbers
+                          b.run(1);
+                          RECK2_CHECK(t, restore(*b.context, state) == CK_SNAPSHOT_OK);
+                          RECK2_CHECK(t, capture(*b.context) == state);
+                          RECK2_CHECK(t, b.run(20) == a.run(20));
+                          RECK2_CHECK(t, capture(*b.context) == capture(*a.context));
+                      }
+              });
+
+    suite.run("Without the section there is no snapshot", [](reck2::test::Suite& t) {
+        Counting a(true);
+        XArray<CKBYTE> out;
+        RECK2_CHECK(t, CKRuntimeSnapshot::Capture(a.context.get(), Revision, out) == CK_SNAPSHOT_UNSUPPORTED);
+        const Bytes state = capture(*a.context);
+        RECK2_CHECK(t, CKRuntimeSnapshot::Restore(a.context.get(), Revision, state.data(), size(state)) != CK_SNAPSHOT_OK);
+    });
+
+    suite.run("An empty context becomes the same scripts and goes on as they do", [](reck2::test::Suite& t) {
+        for (const bool kernels : {false, true})
+            for (int frames = 0; frames < 17; ++frames) {
+                Counting a(kernels, frames + 1);
+                a.start();
+                a.run(frames);
+                const Snapshot from = full(*a.context);
+                Counting b(Empty{}, !kernels);
+                RECK2_CHECK(t, make(*b.context, from) == "");
+                RECK2_CHECK(t, restore(*b.context, from.state) == CK_SNAPSHOT_OK);
+                RECK2_CHECK(t, full(*b.context) == from);
+                b.know(a);
+                RECK2_CHECK(t, b.run(20) == a.run(20));
+                RECK2_CHECK(t, full(*b.context) == full(*a.context));
+                // Its callback is there too: this one installs the block's function.
+                CKBehavior* const counter = b.scripts[1].counter;
+                const CKBEHAVIORFCT function = counter->GetFunction();
+                counter->SetFunction(reck2::test::pass_on);
+                counter->CallCallbackFunction(CKM_BEHAVIORLOAD);
+                RECK2_CHECK(t, function && counter->GetFunction() == function);
+            }
+    });
+
+    // docs/spec/full-snapshot.md, "The order".
+    suite.run("In a level: the objects, their contents, Restore, Play", [](reck2::test::Suite& t) {
+        for (const int frames : {1, 4, 5, 12}) {
+            Level a(true);
+            RECK2_CHECK(t, a.context->Play() == CK_OK);
+            for (const Counting::Script& s : a.scripts)
+                s.script->ActivateInput(0);
+            RECK2_CHECK(t, a.process(frames).starts_with("s1s1,40 "));
+            const Snapshot from = full(*a.context);
+            RECK2_CHECK(t, a.surroundings->there);
+            const auto made = [&](Level& b) {
+                RECK2_CHECK(t, make(*b.context, from) == "");
+                b.know(a);
+            };
+
+            Level b(Empty{}, false);
+            made(b);
+            RECK2_CHECK(t, restore(*b.context, from.state) == CK_SNAPSHOT_TOPOLOGY);  // the owner has no scripts yet
+            b.contents();
+            RECK2_CHECK(t, restore(*b.context, from.state) == CK_SNAPSHOT_OK);
+            RECK2_CHECK(t, full(*b.context) == from);
+            RECK2_CHECK(t, b.context->Play() == CK_OK && full(*b.context) == from);  // it goes on, nothing starts again
+
+            // That Play is no start, so a manager that waits for one has nothing; it gets one before the objects are made.
+            RECK2_CHECK(t, !b.surroundings->there);
+            Level started(Empty{}, true);
+            started.start_managers();
+            RECK2_CHECK(t, started.surroundings->there);
+            made(started);
+            started.contents();
+            RECK2_CHECK(t, restore(*started.context, from.state) == CK_SNAPSHOT_OK);
+            RECK2_CHECK(t, started.context->Play() == CK_OK && full(*started.context) == from);
+            RECK2_CHECK(t, started.surroundings->there);
+
+            // The first Play is a reset, and the objects that came while the level ran go.
+            Level early(Empty{}, false);
+            made(early);
+            early.contents();
+            RECK2_CHECK(t, early.context->Play() == CK_OK);
+            RECK2_CHECK(t, restore(*early.context, from.state) == CK_SNAPSHOT_BUSY);
+            early.context->Pause();
+            RECK2_CHECK(t, restore(*early.context, from.state) == CK_SNAPSHOT_TOPOLOGY);
+
+            const std::string on = a.process(20);
+            RECK2_CHECK(t, on.find("e5e5") != std::string::npos && b.process(20) == on && started.process(20) == on);
+            RECK2_CHECK(t, a.calculate() == 43 && b.calculate() == 43);
+            const Snapshot x = full(*a.context), y = full(*b.context);
+            RECK2_CHECK(t, x.table == y.table && x.structure == y.structure);
+            RECK2_CHECK(t, section(*a.context) == section(*b.context));  // the clocks ran on by themselves
+        }
+    });
+
+    // What MSVC on Windows and GCC on Linux both write; it changes with a format or the scripts above.
+    suite.run("The bytes are the same whatever machine writes them", [](reck2::test::Suite& t) {
+        Level a(true);
+        a.start();
+        a.run(5);  // the clock stands still
+        const Snapshot from = full(*a.context);
+        RECK2_CHECK(t, hash(from.table) == 0x2ba2283f9919f2ff);
+        RECK2_CHECK(t, hash(from.structure) == 0xe9d140698e3c6fbb);
+        RECK2_CHECK(t, hash(from.state) == 0x621aad714678e0cd);
+    });
+
+    suite.run("Bytes that do not fit are refused, and nothing has changed", [](reck2::test::Suite& t) {
+        Counting a(true);
+        const Snapshot from = full(*a.context);
+        Counting b(Empty{}, true);
+        Names names;
+        ScriptObjects scripts(*b.context, names);
+        for (std::size_t n = 0; n < from.structure.size(); n += 4)
+            RECK2_CHECK(t, !scripts.read(std::span(from.structure).first(n)));
+        names.known = "another";
+        RECK2_CHECK(t, !scripts.read(from.structure) && scripts.refused().find("'pass on'") != std::string::npos);
+        RECK2_CHECK(t, make(*b.context, from) == "");
+        RECK2_CHECK(t, make(*b.context, from) == "the context has scripts already");
+        // A block runs a function nobody can name.
+        a.scripts[0].counter->SetFunction([](const CKBehaviorContext&) { return 0; });
+        RECK2_CHECK(t, full(*a.context).structure.empty());
+    });
+
+    return suite.finish();
+}

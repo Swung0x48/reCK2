@@ -24,15 +24,15 @@ reck2_ck_folder(reck2_ck_sdk ${RECK2_CK_SDK})
 reck2_ck_folder(reck2_ck2_as_is ${RECK2_CK2_DIR}/include)
 
 # The files of the other implementation that stay in a program with these classes, the blocks and the operations.
-# Not here: two files that need the patches of sdk/patches, three that need a library of its deps folder, and its
-# snapshots, which read the private members of its own script classes and are off in its own build.
+# Not here: two files that need the patches of sdk/patches, three that need a library of its deps folder, and the script
+# half of its snapshots, which reads the private members of its own script classes (src/classes/snapshot_scripts.cpp).
 file(GLOB world ${RECK2_CK2_DIR}/src/*.cpp)
 foreach(header IN LISTS own)
     get_filename_component(class ${header} NAME_WE)
     list(REMOVE_ITEM world ${RECK2_CK2_DIR}/src/${class}.cpp)
 endforeach()
 foreach(file IN ITEMS CKCallbackFunctions CKParameterManager CKGlobals CKStateChunk CKJpegDecoder
-        CKRuntimeSnapshot)
+        CKSnapshotScripts)
     list(REMOVE_ITEM world ${RECK2_CK2_DIR}/src/${file}.cpp)
 endforeach()
 add_library(reck2_sdk_check OBJECT ${world} ${RECK2_CK_BLOCK_SOURCES} ${RECK2_CK_OPERATION_SOURCES})

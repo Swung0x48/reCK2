@@ -32,6 +32,18 @@ struct Counting : Scene {
         script->CreateInput(const_cast<char*>("In"));
         scripts.push_back(count());
         script = first;
+        count_along();
+    }
+    // An empty context, for the scripts of another one; know() finds them.
+    Counting(Empty empty, bool kernels) : Scene(empty, kernels) { count_along(); }
+    // The scripts are those of `other`, with its numbers.
+    void know(const Counting& other) {
+        const auto here = [this]<typename T>(T* o) { return static_cast<T*>(context->GetObject(o->GetID())); };
+        for (const Script& s : other.scripts)
+            scripts.push_back({here(s.script), here(s.counter), here(s.text)});
+        script = scripts[0].script;
+    }
+    void count_along() {
         during = [this](CKBehavior* b) {
             const Script& s = b->GetParent() == scripts[0].script ? scripts[0] : scripts[1];
             int n = 0;

@@ -330,6 +330,9 @@ public:
     void tell_changed(Ref entry);
     std::vector<BehaviorId> take_edited();
     bool any_edited() const { return !edited_.empty(); }  // since then
+    // Another program in the place of this one, which has no entries. Who watches goes on, and finds all its roots edited;
+    // their versions stay as they are.
+    void replace(Module&& program);
 
     // Constructors of floating entries, as CKContext::CreateObject makes them:
     // no owner, in no list. A new CKBehavior is a function block without a
@@ -444,6 +447,7 @@ private:
     template <Kind K, typename T>
     Ref restore_entry(StableVector<T>& store, std::uint32_t generation, T value);
     void bump(BehaviorId root);
+    void mark_edited(BehaviorId root);
     BehaviorId add_behavior(BehaviorId parent, BehaviorKind kind, NameView name);
     IoId add_io(BehaviorId owner, std::uint32_t direction, NameView name);
     ParamInId make_param_in(Ref owner, Guid type, NameView name);

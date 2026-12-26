@@ -2,14 +2,15 @@
 
 CK2's `CKRuntimeSnapshot` lays a state over a project that is already loaded. A full snapshot starts from an empty
 context. This is how the one becomes the other without a second mechanism, and which accessors CK2 needs for it. Built so
-far: step 1, and the two sections named under step 4.
+far: steps 1 and 2, and the two sections named under step 4. `tests/container` runs them on CK2 with reCK2's script classes:
+a set of running scripts goes into an empty context from the bytes alone and goes on there.
 
 ## The parts, in the order they are restored
 
 | | part | who owns it | state |
 |---|---|---|---|
 | 1 | object table: number, class, name, owner, dynamic | CK2 (`CaptureObjects` / `CreateObjects`) | first cut |
-| 2 | structure of the scripts (graphs, pins, links, types) | whoever owns the script classes | reCK2 has it (`program/codec.hpp`), not joined |
+| 2 | structure of the scripts (graphs, pins, links, types) | whoever owns the script classes | reCK2: `own/script_objects.hpp`, joined to 1 by `maker` |
 | 3 | contents of the objects (state chunks, scene members, attributes, scripts of an object) | CK2 | next |
 | 4 | running state: today's `Capture` / `Restore` with its sections | CK2; reCK2's script state; BallanceMMO's physics blob | works on made objects |
 
@@ -51,6 +52,21 @@ Not covered yet: a structure parameter's members and the parameters in array cel
 the values that name them come with part 3 (rows 8 and 9 below). Tried on small worlds and on 45,000 objects made up for it,
 not on the game's own objects.
 
+## Step 2: the scripts' structure
+
+`ScriptObjects` (`own/script_objects.hpp`) writes the program in its binary form (`codec/binary.hpp`), which has the CK_IDs
+of the table, and in front of it the names of the functions that blocks were given beside their prototypes'. The host has
+the names (`FunctionNames`); a function without one is a refusal, never an address. `read` checks everything before it
+changes anything: the blocks and the parameter types the program names have to be registered. Then it puts the program
+into the engine, and `maker` makes each script object for its entry, with the functions of its block or operation bound.
+No callback of a block runs. The runner may be there already; it finds all scripts new.
+
+The values are empty after that, or zero where the type fixes the size. Two kinds of them are not in the script section and have to be made before `Restore`:
+addresses (a block's load callback makes them) and objects of the world.
+
+On reCK2's classes a snapshot begins with the word "CKR2" and not "CKS2", because the walk over the objects has nothing of
+the scripts; the script section has it all, and `Capture` and `Restore` refuse without that section.
+
 ## What the later steps need from CK2, in the order to propose it
 
 "Matters" is what the restore experiment on 37 recordings showed when the item was left out (its report calls the items
@@ -63,7 +79,7 @@ out. Where the experiment does not speak the reason stands instead, marked *own 
 | 2 | CKObjectManager | `CKERROR SetClassObjectOrder(CK_CLASSID cid, const XObjectArray &ids)`: same members, this order | the catalogue | *own test*: `Restore` compares the order and refuses - here |
 | 3 | CKObjectManager | `CKERROR SetDynamicObjectOrder(const XObjectArray &ids)` | the order dynamic objects die in | untried - here |
 | 4 | CKRuntimeSnapshot | `CaptureObjects`, `CreateObjects` | step 1 | *own test*: `Restore` refuses an empty context - here |
-| 5 | CKRuntimeSnapshot | (internal) the script half of `CKSnapshotCodec` in a source file of its own | the container on other script classes | *own test*: `CKRuntimeSnapshot.cpp` does not compile on reCK2's classes (the new file does) |
+| 5 | CKRuntimeSnapshot | (internal) the script half of `CKSnapshotCodec` in a source file of its own | the container on other script classes | *own test*: `CKRuntimeSnapshot.cpp` did not compile on reCK2's classes - here (`CKSnapshotCodec.h`, `CKSnapshotScripts.cpp`; reCK2's is `src/classes/snapshot_scripts.cpp`) |
 | 6 | CKBeObject | `CKERROR SetScripts(const XObjectPointerArray &scripts)`: the list and its order, no owner change, no ATTACH | scripts of an object | *inferred*: `AddScript` changes the owner and calls the blocks; the experiment wrote the private list and never left it out |
 | 7 | CKScene | `CKERROR SetObjectDescs(const XArray<CKSceneObjectDesc> &descs)`: members, flags and initial values in walking order | the scene | **yes** for members (670 of 714 are not in its Save), no for the order (kind 13) |
 | 8 | CKParameter | `CKERROR SetTypeWithoutCreate(CKGUID type)`: type and size, not the type's create function | a structure's members are objects of the table already | *inferred*: create makes new objects (CKCallbackFunctions.cpp, `CKStructCreator`) |
@@ -80,14 +96,39 @@ each a section of its own; screen modes (16) to the host. Kind 3 (address values
 needs no accessor, only a pass over the blocks after part 3, before part 4 checks that the values are there. Kind 12
 (owners of parameters outside scripts) is in the table.
 
+## The order
+
+Shown by `tests/container` ("In a level"), on a level with scripts and with objects that came while it ran:
+
+1. **the managers' start**: in the empty context a level that is made for it, `Play`, `Pause`, and the level goes again
+2. `ScriptObjects::read`, then `CreateObjects` with its maker
+3. the contents of the objects (step 3)
+4. `Restore`
+5. `Play`
+
+- `Restore` before the contents is refused: it compares the scripts of an object and the members of a scene.
+- `Play` after `Restore` only resumes, because `Restore` leaves the context "not reset". The bytes are the same before and
+  after it, and the scripts go on.
+- `Play` between 2 and 4 resets the level, since the context was never played. That destroys the dynamic objects, and
+  `Restore` refuses then. While it plays, `Restore` refuses in any case.
+- Why 1: some managers make what they need in an `OnCKPlay` that sees a reset context, and the resuming `Play` of 5 is none.
+  The physics does so (`CKIpionManager::OnCKPlay` calls `CreateEnvironment`), and its section needs the environment in 4.
+  So does the LOD manager. In the test a manager of this kind has nothing without 1.
+
+The experiment played right after its level existed, which had the effect of 1. Only the game can show the rest:
+
+- which way the physics gets its environment. Try first that its section's owner calls `CreateEnvironment` itself, which is
+  public and does nothing when there is one, between 3 and 4: it looks for the attribute "Coll Detection ID" on the objects
+  of the world, so in 1 it finds none and the manager reads no collision identifier from then on. After 1 it would have to
+  look again (`SetupCollisionDetectID`). Without the physics only the LOD manager needs 1;
+- what the resuming `Play` does after `Restore`. Read, not run: the input manager clears the keyboard and its queue, the
+  time manager takes the clock from now, the collision manager computes its boundaries again; and every block with an owner
+  gets CKM_BEHAVIORRESUME, on which Text Display shows its sprite, Simple Shadow and TT Sky add their render callbacks, and
+  the particle systems take the mesh off their emitter. TT Sky and the particle systems read an address from a local
+  parameter there. Capture before and after 5 and compare.
+
 ## Open points
 
-- Play. `Restore` refuses a playing context; `CKContext::Play` on a context that was reset resets the level, and that
-  destroys the dynamic objects. `Restore` leaves the context "not reset", so `Play` after it resumes only: that is the order
-  proposed here. Measured is only the other one: the experiment started play right after the level existed and restored into
-  the playing engine, which `Restore` does not allow. So the first run of the whole chain has to prove this order.
-- The managers' `OnCKPlay` runs after the restore then, and may write over what a section put back. Each section's
-  owner has to look at its own.
 - Part 4 names classes by number and objects by place, the table names classes by number. Classes registered by a plugin
   need its name; whether the game has any was not looked at.
 - A value holding a time or an address of the process stays refused, as today.
