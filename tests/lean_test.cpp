@@ -457,7 +457,8 @@ struct Toy {
 
 // A program drawn from `seed`, the same in every World: graphs in graphs,
 // delays, priorities, and those kernels.
-void random_program(World& w, std::uint32_t seed) {
+// `more`: so many children more in the script's own graph.
+void random_program(World& w, std::uint32_t seed, std::size_t more = 0) {
     const auto toy = std::make_shared<Toy>(Toy{w, std::mt19937(seed)});
     const auto below = [toy](std::size_t n) { return toy->below(n); };
     const auto pick = [toy](const auto& list) { return toy->pick(list); };
@@ -470,7 +471,7 @@ void random_program(World& w, std::uint32_t seed) {
         std::vector<IoId> from = w.m.behavior(g)->inputs;
         std::vector<IoId> to = w.m.behavior(g)->outputs;
         const bool flat = below(2) == 0;
-        for (std::size_t n = 2 + below(4); n > 0; --n) {
+        for (std::size_t n = 2 + below(4) + (depth == 0 ? more : 0); n > 0; --n) {
             const std::int32_t priority = flat ? 0 : static_cast<std::int32_t>(below(3));
             const bool graph = depth < 2 && below(4) == 0;
             const auto block = below(2) == 0 ? &World::block : &World::kernel_block;
@@ -594,14 +595,15 @@ extern const native::Code reck2_code_tested;
 namespace {
 
 // Random programs on stitched code beside the reference interpreter: some at a loop limit that they reach, all with somebody
-// who gives the links with a delay of 1 another turn.
-void random_stitched(reck2::test::Suite& t) {
+// who gives the links with a delay of 1 another turn. `more`: see random_program.
+void random_stitched(reck2::test::Suite& t, std::size_t more) {
+    std::uint64_t ran = 0;
     for (std::uint32_t seed = 0; seed < 200; ++seed) {
         const auto code = stencils();
         World reference;
         World stitched;
         for (World* w : {&reference, &stitched}) {
-            random_program(*w, seed);
+            random_program(*w, seed, more);
             if (seed % 4 == 0)
                 w->interp.set_max_iterations(2);
             w->before_frame = [w](int f) {
@@ -618,8 +620,13 @@ void random_stitched(reck2::test::Suite& t) {
         for (int f = 0; f < 10; ++f)
             if (!RECK2_CHECK(t, reference.frame(f) == stitched.frame(f) && same_results(reference, stitched) && reference.log == stitched.log))
                 return;
+        ran += stitched.lean->printed();
     }
+    RECK2_CHECK(t, !stencils_here || ran > 500);
 }
+void small_stitched(reck2::test::Suite& t) { random_stitched(t, 0); }
+// The script's own graph has more children, delays or both than 32-bit registers have bits, or just not.
+void large_stitched(reck2::test::Suite& t) { random_stitched(t, 28); }
 
 // What may be done with the memory there: "r-x" and the like, "" where this test cannot ask.
 std::string allowed(const void* at) {
@@ -683,7 +690,7 @@ int with_a_wrong_hole(const std::string& stencil, std::size_t n) {
     set.holes = holes;
     stencils_here = &set;
     reck2::test::Suite suite;
-    suite.run("with a wrong hole", random_stitched);
+    suite.run("with a wrong hole", stencil.starts_with("large_") || stencil.ends_with("_half") ? large_stitched : small_stitched);
     stencils_here = nullptr;
     return suite.finish() == 0 ? 1 : 0;
 }
@@ -2266,7 +2273,8 @@ int main(int argc, char** argv) {
               meddled_with(false));
     suite.run("stitched code whose blocks do that, stitched anew after each edit", meddled_with(true));
 
-    suite.run("random programs on stitched code", random_stitched);
+    suite.run("random programs on stitched code", small_stitched);
+    suite.run("random programs of graphs with some 32 children on stitched code", large_stitched);
     suite.run("memory for code is written, then run", written_then_run);
 
     suite.run("a library of printed scripts: taken only with the engine's own head, of two rows with one key the first; its texts",

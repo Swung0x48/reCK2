@@ -627,7 +627,11 @@ bool Executor<Host>::run_native(Instance<Host>& instance, Behavior& graph) {
     if (h.changed == 0) [[likely]]
         return true;
     h.changed = 0;
-    instance.at_rest = false;  // whoever only read its state has not said so (write_out)
+    // Whoever only read its state has not said so (write_out), and what ended its graphs was generic code.
+    instance.at_rest = false;
+    for (Linked& b : instance.bodies)
+        if (b.rest.start == Rest::Start::Body)
+            b.rest.start = Rest::Start::Look;
     if (instance.ran)
         ++instance.ran->left;
     return false;
