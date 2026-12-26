@@ -37,9 +37,7 @@ public:
 CKERROR create(CKContext* context) {
     new Manager(context);
     const CKERROR error = bmmo::sim::null_input_manager_plugin_info(0)->m_InitInstanceFct(context);
-    CKBaseManager* const second = context->m_InactiveManagers[0];  // or a cleared context would let it take over
-    context->m_InactiveManagers.Clear();
-    delete second;
+    delete context->m_InactiveManagers[0];  // or a cleared context would let it take over
     return error;
 }
 
