@@ -14,6 +14,7 @@
 #include "ParticleManager.h"
 #include "RCK3dEntity.h"
 #include "RCKRenderManager.h"
+#include "common/xxhash.h"   // of zstd, which the engine is built with
 #include "particle_systems.hpp"
 #include "physics_section.hpp"
 #include "reck2/own/address_values.hpp"
@@ -25,22 +26,18 @@ namespace snapshot {
 using reck2::own::ByteReader;
 using reck2::own::ByteWriter;
 
+std::uint64_t checksum(std::span<const std::uint8_t> bytes) { return XXH64(bytes.data(), bytes.size(), 0); }
+
 namespace {
 
 constexpr std::uint32_t Magic = 0x46324B52;   // "RK2F"
-constexpr std::uint32_t Format = 1;
+constexpr std::uint32_t Format = 2;
 constexpr CKDWORD Revision = 1;   // of the bytes inside; who they are for is in the key
 
 CK_ID id(CKObject *o) { return o ? o->GetID() : 0; }
 CKSTRING chars(const std::optional<std::string> &text) { return text ? const_cast<CKSTRING>(text->c_str()) : nullptr; }
 Bytes copied(std::span<const std::uint8_t> bytes) { return Bytes(bytes.begin(), bytes.end()); }
-int size(const Bytes &bytes) { return static_cast<int>(bytes.size()); }
-
-std::uint32_t checksum(std::span<const std::uint8_t> bytes) {
-    std::uint32_t h = 0x811c9dc5;
-    for (const std::uint8_t b : bytes) h = (h ^ b) * 0x01000193;
-    return h;
-}
+int size(std::span<const std::uint8_t> bytes) { return static_cast<int>(bytes.size()); }
 
 Bytes bytes_of(const XArray<CKBYTE> &from) { return Bytes(from.Begin(), from.End()); }
 
@@ -545,27 +542,29 @@ Bytes FullFile::bytes() const {
     ByteWriter out;
     out.word(Magic), out.word(Format), out.text(key.c_str()), out.word(static_cast<std::uint32_t>(sections.size()));
     for (const auto &[name, bytes] : sections) out.text(name.c_str()), out.bytes(bytes);
-    out.word(checksum(out.written()));
+    const std::uint64_t sum = checksum(out.written());
+    out.word(static_cast<std::uint32_t>(sum)), out.word(static_cast<std::uint32_t>(sum >> 32));
     return out.written();
 }
 
-std::string FullFile::parse(std::span<const std::uint8_t> bytes) {
+std::string FullView::parse(std::span<const std::uint8_t> bytes) {
     ByteReader in(bytes);
     if (in.word() != Magic) return "not a snapshot of the whole engine";
     if (in.word() != Format) return "a snapshot of another format";
     key = in.text().value_or("");
     for (std::uint32_t n = in.word(); n > 0 && in.good(); --n) {
         const std::string name = in.text().value_or("");
-        sections[name] = copied(in.bytes());
+        sections[name] = in.bytes();
     }
-    const std::uint32_t sum = in.word();
-    if (!in.at_end() || sum != checksum(bytes.first(bytes.size() - 4))) return "the snapshot's bytes are damaged";
+    const std::uint32_t low = in.word(), high = in.word();
+    const std::uint64_t written = low | std::uint64_t{high} << 32;
+    if (!in.at_end() || written != checksum(bytes.first(bytes.size() - sizeof written))) return "the snapshot's bytes are damaged";
     return "";
 }
 
 // ---- the whole
 
-std::string FullSnapshot::running(FullFile *to, const FullFile *from) {
+std::string FullSnapshot::running(FullFile *to, const FullView *from) {
     reck2::own::AddressValues addresses(ck_);
     reck2::own::ScriptSection scripts(ck_, needs_, folder_, !from ? reck2::own::ScriptSection::Addresses() : [&]() -> std::string {
         return addresses.read(from->sections.at("addresses")) ? "" : addresses.refused();
@@ -580,7 +579,7 @@ std::string FullSnapshot::running(FullFile *to, const FullFile *from) {
         result = CKRuntimeSnapshot::Capture(&ck_, Revision, out, sections, 2);
         to->sections["running"] = bytes_of(out);
     } else {
-        const Bytes &bytes = from->sections.at("running");
+        const std::span<const std::uint8_t> bytes = from->sections.at("running");
         result = CKRuntimeSnapshot::Restore(&ck_, Revision, bytes.data(), size(bytes), sections, 2);
     }
     if (result == CK_SNAPSHOT_OK) return "";
@@ -609,7 +608,7 @@ std::string FullSnapshot::write(FullFile &to) {
     return running(&to, nullptr);
 }
 
-std::string FullSnapshot::make_objects(const FullFile &from) {
+std::string FullSnapshot::make_objects(const FullView &from) {
     // The managers' start. While there is a level that is gone again: the Play after the restore only goes on.
     CKObject *const passing = ck_.CreateObject(CKCID_LEVEL);
     ck_.SetCurrentLevel(static_cast<CKLevel *>(passing));
@@ -631,13 +630,13 @@ std::string FullSnapshot::make_objects(const FullFile &from) {
             return static_cast<RCKRenderManager *>(m.ck.GetRenderManager())->GetDefaultMaterial();
         return m.scripts.make(m.scripts.state, number, cid, name, dynamic);
     }};
-    const Bytes &table = from.sections.at("objects");
+    const std::span<const std::uint8_t> table = from.sections.at("objects");
     if (const auto made = CKRuntimeSnapshot::CreateObjects(&ck_, Revision, table.data(), size(table), &maker); made != CK_SNAPSHOT_OK)
         return said("CreateObjects", made);
     return scripts.complete() ? "" : scripts.refused();
 }
 
-std::string FullSnapshot::read(const FullFile &from) {
+std::string FullSnapshot::read(const FullView &from) {
     for (const char *const name : {"registries", "structure", "objects", "addresses", "contents", "managers", "running", "world", "particles"})
         if (!from.sections.contains(name)) return std::string("no section '") + name + "'";
     if (std::string why = read_registries(ck_, ByteReader(from.sections.at("registries"))); !why.empty()) return why;

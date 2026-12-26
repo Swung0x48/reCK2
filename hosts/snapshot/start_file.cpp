@@ -4,11 +4,11 @@
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <sstream>
 
 #include "CKAll.h"
 #include "CKIpionManager.h"
-#include "full_snapshot.hpp"
 #include "headless_engine.hpp"
 #include "host_needs.h"
 #include "ivu_x87.hxx"
@@ -71,9 +71,17 @@ private:
     std::vector<std::pair<std::string, CKBEHAVIORFCT>> known_;
 };
 
-std::vector<std::uint8_t> file_bytes(const fs::path &path) {
-    std::ifstream in(path, std::ios::binary);
-    return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+// In one go: megabytes that go through the stream's buffer cost milliseconds.
+FileBytes read_file(const fs::path &path) {
+    std::error_code ec;
+    const std::uintmax_t size = fs::file_size(path, ec);
+    if (ec) return {};
+    FileBytes file{std::make_unique_for_overwrite<std::uint8_t[]>(size), size};
+    std::ifstream in;
+    in.rdbuf()->pubsetbuf(nullptr, 0);
+    in.open(path, std::ios::binary);
+    in.read(reinterpret_cast<char *>(file.at.get()), static_cast<std::streamsize>(size));
+    return in ? std::move(file) : FileBytes();
 }
 
 // The files that are read before the level: the composition, the database and the objects. By their content.
@@ -85,9 +93,7 @@ std::string game_files(const fs::path &root) {
     std::sort(files.begin(), files.end(), [](const fs::path &a, const fs::path &b) { return a.filename() < b.filename(); });
     std::ostringstream all;
     for (const fs::path &file : files) {
-        std::uint64_t h = 0xcbf29ce484222325;
-        for (const std::uint8_t b : file_bytes(file)) h = (h ^ b) * 0x100000001b3;
-        all << "file " << file.filename().string() << ' ' << std::hex << h << std::dec << '\n';
+        all << "file " << file.filename().string() << ' ' << std::hex << checksum(read_file(file).bytes()) << std::dec << '\n';
     }
     return all.str();
 }
@@ -132,23 +138,20 @@ std::string write_start(bmmo::sim::headless_engine &engine, const StartSettings 
 
 std::string StartFile::open(const fs::path &file, const StartSettings &settings) {
     settings_ = settings;
-    bytes_ = file_bytes(file);
-    if (bytes_.empty()) return "there is no such file";
-    FullFile parsed;
-    if (std::string why = parsed.parse(bytes_); !why.empty()) return why;
-    return difference(parsed.key, key(settings));
+    bytes_ = read_file(file);
+    if (bytes_.size == 0) return "there is no such file";
+    if (std::string why = file_.parse(bytes_.bytes()); !why.empty()) return why;
+    return difference(file_.key, key(settings));
 }
 
 std::string StartFile::start(bmmo::sim::headless_engine &engine, StartState &state) {
     HostFunctions functions;
-    FullFile file;
-    if (std::string why = file.parse(bytes_); !why.empty()) return why;
-    if (!file.sections.contains("host")) return "no section 'host'";
+    if (!file_.sections.contains("host")) return "no section 'host'";
     engine.start_empty();
     FullSnapshot all(*engine.context(), engine.render_context(), functions, settings_.needs, folder_of(settings_.root));
-    if (std::string why = all.read(file); !why.empty()) return why;
+    if (std::string why = all.read(file_); !why.empty()) return why;
     host_needs::loaded(engine.context());
-    reck2::own::ByteReader host(file.sections.at("host"));
+    reck2::own::ByteReader host(file_.sections.at("host"));
     state.rand = host.word();
     engine.set_ticks(host.word());
     IVP_X87_Control x87 = IVP_X87_Control::current();

@@ -2,6 +2,7 @@
 // instead of loading the game's files (docs/spec/full-snapshot.md).
 //
 //   Magic | Format | the key, a text | a count of sections, then of each: its name, a length and its bytes | a checksum
+//   of all that, 2 words
 //
 //   registries  message types, attribute categories and types, in the order of their numbers
 //   structure   the scripts (ScriptObjects)
@@ -33,11 +34,22 @@ namespace snapshot {
 
 using Bytes = std::vector<std::uint8_t>;
 
+// XXH64: tells damaged bytes and other files apart, and is no protection against bytes that somebody made to fit.
+std::uint64_t checksum(std::span<const std::uint8_t> bytes);
+
+// One that is written.
 struct FullFile {
     std::string key;
     std::map<std::string, Bytes> sections;
 
     Bytes bytes() const;
+};
+
+// One that is read. Its sections lie in the bytes it was given, which stay there as long as it does.
+struct FullView {
+    std::string key;
+    std::map<std::string, std::span<const std::uint8_t>> sections;
+
     // Empty: it is one. Else why not.
     std::string parse(std::span<const std::uint8_t> bytes);
 };
@@ -51,11 +63,11 @@ public:
     // Both say why not; empty: done.
     std::string write(FullFile &to);
     // Into a context that was reset and cleared and has its managers. Once refused, the context is thrown away.
-    std::string read(const FullFile &from);
+    std::string read(const FullView &from);
 
 private:
-    std::string make_objects(const FullFile &from);
-    std::string running(FullFile *to, const FullFile *from);
+    std::string make_objects(const FullView &from);
+    std::string running(FullFile *to, const FullView *from);
 
     CKContext &ck_;
     CKRenderContext *render_;
