@@ -23,10 +23,15 @@ target_compile_definitions(lean_test PRIVATE RECK2_TEST_DATA="${CMAKE_CURRENT_SO
 # These tests notice one hole of a stencil that is filled with the wrong number: a port, a bit of a child, the queue, and
 # three that the game's scripts do not show: a link that is counting down (due), equal priorities (queue_sorted).
 # And, where registers have 32 bits, the steps of a graph with more children than that.
-set(holes "take 0" "set 0" "not_queued 0" "queue 1" "waiting 0" "due 3" "queue_sorted 2")
+set(holes "take 0" "set 0" "not_queued 0" "waiting 0" "queue_sorted 2")
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
+    list(APPEND holes "queue 0" "due 1")
+else()
+    list(APPEND holes "queue 1" "due 3")
+endif()
 if(CMAKE_SIZEOF_VOID_P EQUAL 4)
     list(APPEND holes "due 7" "large_next 3" "large_queue 2" "large_due 9" "large_not_queued 2" "load_half 0" "store_half 0")
-else()
+elseif(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
     list(APPEND holes "due 6")
 endif()
 foreach(hole IN LISTS holes)

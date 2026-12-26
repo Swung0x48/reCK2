@@ -13,6 +13,10 @@
 // Of the compiler's library: a whole .eh_frame section, which it takes as it stands.
 extern "C" void __register_frame(void* section);
 extern "C" void __deregister_frame(void* section);
+#elif defined(__APPLE__)
+// Of the system's library: one function's record of such a section.
+extern "C" void __register_frame(const void* record);
+extern "C" void __deregister_frame(const void* record);
 #endif
 
 namespace reck2::blocks {
@@ -46,6 +50,97 @@ void write_entrance(std::byte* at, const std::byte* begin, bool) {
 std::vector<std::byte> frame_table(std::span<const StackRange>, std::optional<Entrance>, std::size_t, std::size_t) { return {}; }
 KnownFrames::KnownFrames(std::byte* code, std::size_t) : table_(code) {}
 KnownFrames::~KnownFrames() = default;
+
+#elif defined(__aarch64__)
+
+// preserve_none has its first two arguments in x20 and x21, and keeps only the frame and link registers.
+void write_entrance(std::byte* at, const std::byte* begin, bool) {
+    std::uint32_t code[] = {
+        0xa9b57bfd, 0x910003fd,                          // stp x29, x30, [sp, #-176]!; mov x29, sp
+        0xa90153f3, 0xa9025bf5, 0xa90363f7, 0xa9046bf9, 0xa90573fb,  // stp x19, x20, [sp, #16] to x27, x28
+        0x6d0627e8, 0x6d072fea, 0x6d0837ec, 0x6d093fee,  // stp d8, d9, [sp, #96] to d14, d15
+        0xaa0003f4, 0xf9400015,                          // mov x20, x0: the frame; ldr x21, [x0]: the script's block
+        0x94000000,                                      // bl begin
+        0x6d493fee, 0x6d4837ec, 0x6d472fea, 0x6d4627e8,  // and back
+        0xa94573fb, 0xa9446bf9, 0xa94363f7, 0xa9425bf5, 0xa94153f3,
+        0xa8cb7bfd, 0xd65f03c0,                          // ldp x29, x30, [sp], #176; ret
+    };
+    constexpr std::size_t Call = 13;
+    code[Call] |= static_cast<std::uint32_t>((begin - (at + Call * sizeof code[0])) >> 2) & 0x03ffffff;
+    std::memcpy(at, code, sizeof code);
+}
+
+// Records of an .eh_frame section, one function for all stencils and one for the entrance. Whatever calls something here has
+// the frame register point at that and the link register on the stack, as everything on this system does, so no depths are asked for.
+std::vector<std::byte> frame_table(std::span<const StackRange>, std::optional<Entrance> entrance, std::size_t bytes, std::size_t at) {
+    constexpr int DefineStack = 0x0c, Saved = 0x80, SavedWide = 0x05;  // DW_CFA_def_cfa, _offset, _offset_extended
+    constexpr int FrameRegister = 29, LinkRegister = 30, D0 = 64, PlaceHere = 0x1b;  // DW_EH_PE_pcrel | sdata4
+    std::vector<std::byte> table;
+    const auto put = [&table](std::initializer_list<int> all) {
+        for (const int b : all)
+            table.push_back(static_cast<std::byte>(b));
+    };
+    const auto word = [&table](std::size_t value) {
+        const auto w = static_cast<std::uint32_t>(value);
+        table.resize(table.size() + sizeof w);
+        std::memcpy(table.data() + table.size() - sizeof w, &w, sizeof w);
+    };
+    const auto record = [&](const auto& content) {
+        const std::size_t begin = table.size();
+        word(0);
+        content();
+        while (table.size() % 8 != 0)
+            put({0});  // DW_CFA_nop
+        const auto length = static_cast<std::uint32_t>(table.size() - begin - 4);
+        std::memcpy(table.data() + begin, &length, sizeof length);
+    };
+    const auto function = [&](std::size_t from, std::size_t size, const auto& registers) {
+        record([&] {
+            word(table.size());  // back to the first record
+            word(from - (at + table.size()));
+            word(size);
+            put({0});
+            registers();
+        });
+    };
+    record([&] {
+        word(0);
+        put({1, 'z', 'R', 0, 1, 0x78, LinkRegister, 1, PlaceHere});  // offsets count in 1 and in -8
+        put({DefineStack, FrameRegister, 16, Saved | LinkRegister, 1, Saved | FrameRegister, 2});
+    });
+    function(0, entrance ? entrance->at : bytes, [] {});
+    if (entrance)
+        function(entrance->at, EntranceBytes, [&] {
+            put({DefineStack, FrameRegister, 0xb0, 1, Saved | FrameRegister, 22, Saved | LinkRegister, 21});
+            for (int x = 19; x <= 28; ++x)
+                put({Saved | x, 39 - x});
+            for (int d = 8; d <= 15; ++d)
+                put({SavedWide, D0 + d, 18 - d});
+        });
+    word(0);
+    return table;
+}
+
+namespace {
+
+// The functions' records in the table, which are those that do not begin with a 0.
+template <typename F>
+void each_function(const std::byte* table, const F& one) {
+    for (std::uint32_t head[2]; std::memcpy(head, table, sizeof head[0]), head[0] != 0; table += sizeof head[0] + head[0]) {
+        std::memcpy(head, table, sizeof head);
+        if (head[1] != 0)
+            one(table);
+    }
+}
+
+}  // namespace
+
+KnownFrames::KnownFrames(std::byte* code, std::size_t table) : table_(code + table) {
+    each_function(table_, [](const std::byte* record) { __register_frame(record); });
+}
+KnownFrames::~KnownFrames() {
+    each_function(table_, [](const std::byte* record) { __deregister_frame(record); });
+}
 
 #else
 

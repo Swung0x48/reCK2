@@ -51,6 +51,9 @@ const void* imported(std::string_view name) {
 #if defined(_MSC_VER)
         {"__stdio_common_vsprintf", reinterpret_cast<const void*>(&::__stdio_common_vsprintf)},
 #endif
+#if defined(__APPLE__) && defined(__aarch64__)
+        {"__sincos_stret", reinterpret_cast<const void*>(&__sincos_stret)},  // sin and cos of one number
+#endif
         {"new", reinterpret_cast<const void*>(static_cast<void* (*)(std::size_t)>(&::operator new))},
         {"delete", reinterpret_cast<const void*>(static_cast<void (*)(void*)>(&::operator delete))},
     };
@@ -58,17 +61,80 @@ const void* imported(std::string_view name) {
     return at == known.end() ? nullptr : at->second;
 }
 
-void fill(std::byte* at, StencilHole::How how, std::int64_t value) {
+#if defined(__aarch64__)
+// False: the place is too far for the instruction.
+bool fill_instruction(std::byte* at, StencilHole::How how, std::int64_t value) {
+    using How = StencilHole::How;
+    std::uint32_t word = 0;
+    std::memcpy(&word, at, sizeof word);
+    const auto here = static_cast<std::int64_t>(reinterpret_cast<std::intptr_t>(at));
+    const auto fits = [](std::int64_t distance, int bits) { return distance >> (bits - 1) == 0 || distance >> (bits - 1) == -1; };
+    const auto put = [&word](std::int64_t what, int bits, int from) {
+        word |= (static_cast<std::uint32_t>(what) & ((1u << bits) - 1)) << from;
+    };
+    bool good = true;
+    switch (how) {
+    case How::Branch26:
+    case How::Branch19: {
+        const int bits = how == How::Branch26 ? 26 : 19;
+        const std::int64_t distance = (value - here) >> 2;
+        good = fits(distance, bits);
+        put(distance, bits, how == How::Branch26 ? 0 : 5);
+        break;
+    }
+    case How::Page21: {
+        const std::int64_t pages = (value >> 12) - (here >> 12);
+        good = fits(pages, 21);
+        put(pages, 2, 29);
+        put(pages >> 2, 19, 5);
+        break;
+    }
+    case How::Low12: {  // of a load or store it counts in what that moves
+        const bool moves = (word & 0x3b000000) == 0x39000000;
+        const std::uint32_t scale = !moves ? 0 : (word & 0x04800000) == 0x04800000 ? 4 : word >> 30;
+        good = (value & ((1 << scale) - 1)) == 0;
+        put((value & 0xfff) >> scale, 12, 10);
+        break;
+    }
+    default: {  // First16: movz, Second16: movk; none is left for it: nop
+        const auto number = static_cast<std::uint64_t>(value);
+        const auto half = [number](int n) { return static_cast<std::uint32_t>(number >> (16 * n)) & 0xffff; };
+        int n = 0;
+        while (n < 3 && half(n) == 0)
+            ++n;
+        const std::uint32_t to = word & 31;
+        if (how == How::First16) {
+            n = number == 0 ? 0 : n;
+            word = 0xd2800000 | static_cast<std::uint32_t>(n) << 21 | half(n) << 5 | to;
+            break;
+        }
+        for (++n; n < 4 && half(n) == 0;)
+            ++n;
+        word = n >= 4 ? 0xd503201f : 0xf2800000 | static_cast<std::uint32_t>(n) << 21 | half(n) << 5 | to;
+        break;
+    }
+    }
+    std::memcpy(at, &word, sizeof word);
+    return good;
+}
+#endif
+
+bool fill(std::byte* at, StencilHole::How how, std::int64_t value) {
+#if defined(__aarch64__)
+    if (how > StencilHole::How::Absolute64)
+        return fill_instruction(at, how, value);
+#endif
     if (how == StencilHole::How::Absolute64) {
         std::memcpy(at, &value, sizeof value);
-        return;
+        return true;
     }
     const auto word = static_cast<std::int32_t>(how == StencilHole::How::Relative32 ? value - reinterpret_cast<std::intptr_t>(at) : value);
     std::memcpy(at, &word, sizeof word);
+    return true;
 }
 
 std::uint64_t bit(std::int32_t n, StencilHole::How how) {
-    return std::uint64_t{1} << (how == StencilHole::How::Absolute64 ? n : n % 32);
+    return std::uint64_t{1} << (how == StencilHole::How::Absolute32 ? n % 32 : n);
 }
 
 std::int64_t address(const std::byte* at) {
@@ -79,8 +145,20 @@ std::size_t aligned(std::size_t at, std::size_t to) {
     return (at + to - 1) & ~(to - 1);
 }
 
-constexpr std::uint8_t Jump = 0xe9;  // with a 32-bit distance from behind it
+#if defined(__aarch64__)
+constexpr std::size_t JumpBytes = 4;
+bool jump(std::byte* at, std::int64_t to) {
+    constexpr std::uint32_t Jump = 0x14000000;
+    std::memcpy(at, &Jump, sizeof Jump);
+    return fill(at, StencilHole::How::Branch26, to);
+}
+#else
 constexpr std::size_t JumpBytes = 5;
+bool jump(std::byte* at, std::int64_t to) {
+    *at = std::byte{0xe9};  // with a 32-bit distance from behind it
+    return fill(at + 1, StencilHole::How::Relative32, to - 4);
+}
+#endif
 
 // What lies on the stack in a piece of code of that size at `place`.
 void add_ranges(std::vector<StackRange>& to, std::span<const StackChange> changes, std::size_t place, std::size_t size) {
@@ -106,8 +184,8 @@ std::string StencilCode::open(const void* engine) {
     const std::size_t table_at = aligned(all_.support.size(), 8);
     const std::vector<std::byte> table = frame_table(ranges, std::nullopt, all_.executable, table_at);
     support_ = memory_.take(table_at + table.size());
-    if (!support_)
-        return "there is no memory for code below 2 GB";
+    if (!support_ || !CodeMemory::data(support_ + all_.executable, table_at + table.size() - all_.executable))
+        return "there is no memory for code";
     std::memcpy(support_, all_.support.data(), all_.support.size());
     std::ranges::copy(table, support_ + table_at);
     for (const StencilImport& i : all_.imports) {
@@ -116,10 +194,13 @@ std::string StencilCode::open(const void* engine) {
             return std::format("its stencils need {}", i.name);
         std::memcpy(support_ + i.at, &to, sizeof to);
     }
+    bool reached = true;
     for (const StencilHole& hole : all_.support_holes)
-        fill(support_ + hole.at, hole.how, address(support_) + hole.add);
+        reached &= fill(support_ + hole.at, hole.how, address(support_) + hole.add);
     if (!finish(support_, all_.executable, table_at))
         return "the system lets no program make code";
+    if (!reached)
+        return "its stencils do not fit into the memory";
     if (engine)
         reinterpret_cast<void (*)(const void*)>(support_ + all_.start)(engine);
     return {};
@@ -186,18 +267,21 @@ lean::native::Function StencilCode::stitch(const Operations& script, std::size_t
         return nullptr;
 
     const auto begin = [&](std::uint32_t operation) { return address(to + places[operation].first); };
+    bool reached = true;
     const auto copy = [&](const Operations::Operation& o, const Place& place, const StencilPart& part, std::size_t where, bool jumps) {
         std::byte* const out = to + where;
         std::memcpy(out, all_.code.data() + part.at, part.size);
-        if (jumps) {
-            out[part.size] = static_cast<std::byte>(Jump);
-            fill(out + part.size + 1, StencilHole::How::Relative32, begin(o.next) - 4);
-        }
+        if (jumps)
+            reached &= jump(out + part.size, begin(o.next));
         const Operations::Graph& g = script.graphs[o.graph];
         for (const StencilHole& hole : all_.holes.subspan(part.holes, part.count)) {
             std::int64_t value = 0;
             switch (hole.what) {
-            case What::Value: value = script.values[o.values + hole.n]; break;
+            case What::Value:
+                value = script.values[o.values + hole.n];
+                if (hole.how == StencilHole::How::First16 || hole.how == StencilHole::How::Second16)
+                    value = static_cast<std::uint32_t>(value);
+                break;
             case What::Bit: value = static_cast<std::int64_t>(bit(script.values[o.values + hole.n], hole.how)); break;
             case What::BitLow: value = static_cast<std::uint32_t>(std::uint64_t{1} << script.values[o.values + hole.n]); break;
             case What::BitHigh: value = static_cast<std::int64_t>((std::uint64_t{1} << script.values[o.values + hole.n]) >> 32); break;
@@ -212,7 +296,7 @@ lean::native::Function StencilCode::stitch(const Operations& script, std::size_t
             case What::Own: value = address(to + place.first); break;
             case What::OwnCold: value = address(to + place.cold); break;
             }
-            fill(out + hole.at, hole.how, value + hole.add);
+            reached &= fill(out + hole.at, hole.how, value + hole.add);
         }
     };
     for (std::size_t i = 0; i < script.list.size(); ++i) {
@@ -233,7 +317,7 @@ lean::native::Function StencilCode::stitch(const Operations& script, std::size_t
             std::memcpy(to + lists[g].second, graph.priorities.data(), graph.priorities.size() * sizeof(std::int32_t));
     }
     std::ranges::copy(table, to + table_at);
-    return finish(to, at, table_at) ? reinterpret_cast<lean::native::Function>(reinterpret_cast<std::uintptr_t>(to + entrance)) : nullptr;
+    return finish(to, at, table_at) && reached ? reinterpret_cast<lean::native::Function>(reinterpret_cast<std::uintptr_t>(to + entrance)) : nullptr;
 }
 
 }  // namespace reck2::blocks

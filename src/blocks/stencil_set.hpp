@@ -24,7 +24,20 @@ struct StencilHole {
         Own,         // the stencil itself: its first part, its cold one
         OwnCold,
     };
-    enum class How : std::uint8_t { Relative32, Absolute32, Absolute64 };
+    enum class How : std::uint8_t {
+        Relative32,
+        Absolute32,
+        Absolute64,
+        // arm64, each in an instruction's own bits: a jump's distance in 26 or 19 of them; an address as the distance of its page
+        // from the instruction's, and its place in the page; a number, which has at most two halfwords that are not 0, and for
+        // which the two instructions of an address are written anew.
+        Branch26,
+        Branch19,
+        Page21,
+        Low12,
+        First16,
+        Second16,
+    };
 
     std::uint32_t at;  // in its part
     std::int32_t add;
