@@ -4,8 +4,12 @@
 #include <array>
 #include <chrono>
 #include <cstring>
+#include <string>
 #include <thread>
 #include <utility>
+#if defined(_WIN32)
+#include <share.h>
+#endif
 
 namespace kept {
 namespace {
@@ -53,13 +57,30 @@ private:
 };
 
 template <typename T>
-void put_bytes(std::ostream &file, const T *data, std::size_t count) {
-    file.write(reinterpret_cast<const char *>(data), static_cast<std::streamsize>(count * sizeof(T)));
+bool put_bytes(std::FILE *file, const T *data, std::size_t count) {
+    return std::fwrite(data, sizeof(T), count, file) == count;
 }
 
 template <typename T>
-bool get_bytes(std::istream &file, T *data, std::size_t count) {
-    return static_cast<bool>(file.read(reinterpret_cast<char *>(data), static_cast<std::streamsize>(count * sizeof(T))));
+bool get_bytes(std::FILE *file, T *data, std::size_t count) {
+    return std::fread(data, sizeof(T), count, file) == count;
+}
+
+// C's own takes a long, which has 32 bits on Windows.
+bool seek(std::FILE *file, std::uint64_t offset, int from = SEEK_SET) {
+#if defined(_WIN32)
+    return _fseeki64(file, static_cast<long long>(offset), from) == 0;
+#else
+    return fseeko(file, static_cast<off_t>(offset), from) == 0;
+#endif
+}
+
+std::uint64_t position(std::FILE *file) {
+#if defined(_WIN32)
+    return static_cast<std::uint64_t>(_ftelli64(file));
+#else
+    return static_cast<std::uint64_t>(ftello(file));
+#endif
 }
 
 std::uint64_t block_checksum(std::uint64_t key, const void *head, std::size_t head_size, const void *body, std::size_t body_size) {
@@ -96,32 +117,34 @@ std::uint64_t checksum(const void *data, std::size_t size, std::uint64_t seed) {
 
 Pack::Pack(std::filesystem::path file, std::string_view format)
     : path_(std::move(file)), format_(checksum(format.data(), format.size())) {
-    open();
-    read_index(file_, index_);
+    file_ = open("rb");
+    if (file_)
+        read_index(file_.get(), index_);
 }
 
-void Pack::open() {
-    // Unbuffered, as every read is of a whole part. One library wants to be told before the file is open, one after.
-    file_.rdbuf()->pubsetbuf(nullptr, 0);
-    file_.open(path_, std::ios::binary);
-    if (file_.is_open())
-        file_.rdbuf()->pubsetbuf(nullptr, 0);
+Pack::File Pack::open(const char *mode) const {
+#if defined(_WIN32)
+    File file(_wfsopen(path_.c_str(), std::wstring(mode, mode + std::strlen(mode)).c_str(), _SH_DENYNO));
+#else
+    File file(std::fopen(path_.c_str(), mode));
+#endif
+    if (file)
+        std::setvbuf(file.get(), nullptr, _IONBF, 0);
+    return file;
 }
 
-std::uint64_t Pack::read_index(std::istream &file, Index &index) const {
+std::uint64_t Pack::read_index(std::FILE *file, Index &index) const {
     index.clear();
     Head head;
-    file.clear();
-    file.seekg(0);
-    if (!get_bytes(file, &head, 1) || std::memcmp(head.magic, Magic, sizeof(Magic)) != 0 || head.format != format_)
+    if (!seek(file, 0) || !get_bytes(file, &head, 1) || std::memcmp(head.magic, Magic, sizeof(Magic)) != 0 || head.format != format_)
         return sizeof(Head);
-    file.seekg(0, std::ios::end);
-    const std::uint64_t size = static_cast<std::uint64_t>(file.tellg());
+    if (!seek(file, 0, SEEK_END))
+        return sizeof(Head);
+    const std::uint64_t size = position(file);
     if (head.index > size || head.count > (size - head.index) / sizeof(Entry))
         return sizeof(Head);
     std::vector<Entry> entries(static_cast<std::size_t>(head.count));
-    file.seekg(static_cast<std::streamoff>(head.index));
-    if (!get_bytes(file, entries.data(), entries.size()) ||
+    if (!seek(file, head.index) || !get_bytes(file, entries.data(), entries.size()) ||
         head.check != block_checksum(0, &head, offsetof(Head, check), entries.data(), entries.size() * sizeof(Entry)))
         return sizeof(Head);
     index.reserve(entries.size());
@@ -141,10 +164,9 @@ bool Pack::read(const Entry &entry, void *head, void *body) {
         std::ranges::copy(added->second.body, static_cast<char *>(body));
         return true;
     }
-    file_.clear();
-    file_.seekg(static_cast<std::streamoff>(entry.offset));
-    return get_bytes(file_, static_cast<char *>(head), static_cast<std::size_t>(entry.head)) &&
-           get_bytes(file_, static_cast<char *>(body), static_cast<std::size_t>(entry.body)) &&
+    return file_ && seek(file_.get(), entry.offset) &&
+           get_bytes(file_.get(), static_cast<char *>(head), static_cast<std::size_t>(entry.head)) &&
+           get_bytes(file_.get(), static_cast<char *>(body), static_cast<std::size_t>(entry.body)) &&
            block_checksum(entry.key, head, static_cast<std::size_t>(entry.head), body, static_cast<std::size_t>(entry.body)) == entry.check;
 }
 
@@ -164,16 +186,15 @@ int Pack::write() {
     const Turn turn(std::move(place));
     if (!turn)
         return 0;
-    std::fstream file(path_, std::ios::in | std::ios::out | std::ios::binary);
-    if (!file.is_open()) {
-        std::ofstream(path_, std::ios::binary);
-        file.open(path_, std::ios::in | std::ios::out | std::ios::binary);
-    }
+    File file = open("r+b");
+    if (!file)
+        file = open("w+b");
+    if (!file)
+        return 0;
 
     Index index;   // with what other engines added
-    std::uint64_t end = read_index(file, index);
-    file.clear();
-    file.seekp(static_cast<std::streamoff>(end));
+    std::uint64_t end = read_index(file.get(), index);
+    bool whole = seek(file.get(), end);
     int written = 0;
     for (const auto &[key, block] : added_) {
         const auto there = index.find(key);
@@ -181,8 +202,8 @@ int Pack::write() {
             continue;
         Entry entry = index_.at(key);
         entry.offset = end;
-        put_bytes(file, block.head.data(), block.head.size());
-        put_bytes(file, block.body.data(), block.body.size());
+        whole = whole && put_bytes(file.get(), block.head.data(), block.head.size()) &&
+                put_bytes(file.get(), block.body.data(), block.body.size());
         end += entry.head + entry.body;
         index.insert_or_assign(key, entry);
         ++written;
@@ -191,20 +212,18 @@ int Pack::write() {
     entries.reserve(index.size());
     for (const auto &[key, entry] : index)
         entries.push_back(entry);
-    put_bytes(file, entries.data(), entries.size());
+    whole = whole && put_bytes(file.get(), entries.data(), entries.size());
     Head head{{}, format_, end, entries.size(), 0};
     std::memcpy(head.magic, Magic, sizeof(Magic));
     head.check = block_checksum(0, &head, offsetof(Head, check), entries.data(), entries.size() * sizeof(Entry));
-    if (!file.flush())
+    if (!whole)
         return 0;   // the head still points to the index from before
-    file.seekp(0);
-    put_bytes(file, &head, 1);
-    if (!file.flush())
+    if (!seek(file.get(), 0) || !put_bytes(file.get(), &head, 1))
         return 0;
     index_ = std::move(index);
     added_.clear();
-    if (!file_.is_open())
-        open();
+    if (!file_)
+        file_ = open("rb");
     return written;
 }
 
