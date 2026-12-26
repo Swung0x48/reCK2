@@ -1,46 +1,51 @@
-// The steps from a script to a library of compiled scripts (docs/spec/native-code.md section 4), each a run of its own.
+// The compiler of scripts: from the game's files to libraries of compiled scripts (docs/spec/native-code.md section 4).
 //
-//   reck2_aot [--counted] ROOT PRINTED NEEDS SCRIPT FILE...
+//   reck2_aot --game ROOT OUT --needs SET[,SET]... [--map FILE]... [--edits NAME[,NAME]...] [--counted] [--jobs N]
+//             [--compiler COMPILER]
 //
-// prints one script of the game into the folder PRINTED. The player does it for all it plays (--print-modules), and only
-// that has the scripts as it changes them. ROOT: the game's folder. NEEDS: the word of the host the code is for. SCRIPT:
-// the script's name. FILE...: the composition (base.cmo), then what the game loads into its level before the script is
-// there, named from ROOT. --counted: the code says of every site and child graph that it runs, for a player that counts
-// runs; the text is the same.
+// loads the files of the game in the folder ROOT, plays nothing, and makes a library of all their scripts for each SET, with
+// its manifest, in OUT/<set>, which is named as text() of hosts/own/host_needs.h spells it: OUT/camera+random. SET: what
+// the host needs of the game, as the player's --needs takes it. What was compiled stays in OUT/printed/<set>.
+//   --map: a level that is not the game's; its scripts go into the same libraries.
+//   --edits: the changes of hosts/own/script_edits.h that the host makes on the scripts, all of them; the word none: it
+//   makes none. Without: player-hotfixes and explosion-random. The player of a TAS makes tas-legacy too.
+//   --counted: for a player that counts runs (--script-profile runs): the code says of every site and child graph that it
+//   runs; the text is the same.
+//   --jobs: compilers at a time (1).
+//   --compiler: as the system finds it, else the one this program was built with; its arguments come from this build's kit
+//   (reck2_module_kit), so it is one that takes those: MSVC's on Windows, which wants its environment set, GCC or Clang
+//   elsewhere.
 //
 //   reck2_aot --compile PRINTED FOLDER [PRINTED FOLDER]... [--of FILE | --each] [--jobs N] [--compiler COMPILER]
 //
-// makes the scripts of each folder PRINTED one library in the FOLDER beside it, with its manifest. A script that several
-// have alike is compiled once. FILE: whose scripts they are (base.cmo); its library is Assembly-FILE.dll. --each: a
-// library for each script. N compilers at a time (1). COMPILER: as the system finds it, else the one this program was
-// built with; its arguments come from this build's kit (reck2_module_kit), so it is one that takes those: MSVC's on
-// Windows, which wants its environment set, GCC or Clang elsewhere.
+// makes the scripts of each folder PRINTED, where a running engine printed them (--print-modules of the player,
+// Shelf::print_to), one library in the FOLDER beside it, with its manifest. A script that several have alike is compiled
+// once. FILE: whose scripts they are (base.cmo); its library is Assembly-FILE.dll. --each: a library for each script.
 //
 //   reck2_aot --manifest LIBRARY
 //
 // writes the library's manifest anew, by what it says itself.
 
+#include <algorithm>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <iostream>
-#include <memory>
+#include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "../../src/classes/access.hpp"
-#include "bmmo_headless_plugin_registry.h"
-#include "make.hpp"
-#include "null_managers.hpp"
-#include "reck2/blocks/runner.hpp"
-#include "reck2/blocks/shelf.hpp"
+#include "CKAll.h"
 
-void reck2_all_kernels(std::vector<reck2::blocks::Kernel>& out);
+#include "game.hpp"
+#include "host_needs.h"
+#include "make.hpp"
 
 namespace {
 
 namespace fs = std::filesystem;
-using reck2::own::Access;
 
 [[noreturn]] void end(int result) {
     std::cout.flush();
@@ -52,121 +57,100 @@ using reck2::own::Access;
     end(1);
 }
 
-void check(CKERROR result, const std::string& what) {
-    if (result != CK_OK)
-        fail(what + ": error " + std::to_string(result));
+void start_engine() {
+    if (const CKERROR result = CKStartUp(); result != CK_OK)
+        fail("CKStartUp: error " + std::to_string(result));
 }
 
-CKContext& start(const fs::path& root) {
-    check(CKStartUp(), "CKStartUp");
-    CKPluginManager* const plugins = CKGetPluginManager();
-    const auto add = [&](const char* name, auto... parts) {
-        const CKERROR result = plugins->RegisterStaticPlugin(const_cast<CKSTRING>(name), parts...);
-        if (result != CKERR_ALREADYPRESENT)
-            check(result, std::string("plugin ") + name);
-    };
-    add("NullInput", nullptr, bmmo::sim::null_input_manager_plugin_info, nullptr, nullptr);
-    add("NullSound", nullptr, bmmo::sim::null_sound_manager_plugin_info, nullptr, nullptr);
-    for (const auto& p : bmmo::sim::kHeadlessStaticPlugins)
-        add(p.name, p.get_info_count, p.get_info, p.get_reader, p.register_declarations);
-
-    CKContext* context = nullptr;
-    check(CKCreateContext(&context, nullptr, 0, 0), "CKCreateContext");
-    context->SetVirtoolsVersion(CK_VIRTOOLS_DEV, 0x2000043);
-    const auto path = [&](int category, const fs::path& folder) {
-        XString s(folder.string().c_str());
-        context->GetPathManager()->AddPath(category, s);
-    };
-    path(DATA_PATH_IDX, root);
-    path(DATA_PATH_IDX, root / "3D Entities");
-    path(BITMAP_PATH_IDX, root / "Textures");
-    path(SOUND_PATH_IDX, root / "Sounds");
-    CKRECT rect{0, 0, 640, 480};
-    CKRenderManager* const render = context->GetRenderManager();
-    if (render->GetRenderDriverCount() > 0)
-        render->CreateRenderContext(nullptr, 0, &rect, FALSE, 32);
-    return *context;
+std::vector<std::string> split(const std::string& list) {
+    std::vector<std::string> words;
+    std::stringstream in(list);
+    for (std::string word; std::getline(in, word, ',');)
+        words.push_back(word);
+    return words;
 }
 
-// The first file is the composition, every other one goes into its level as the block Object Load does it.
-void load(CKContext& context, const std::string& file, bool composition) {
-    CKObjectArray* const objects = CreateCKObjectArray();
-    if (composition) {
-        CKFile* const reader = context.CreateCKFile();
-        check(reader->OpenFile(const_cast<CKSTRING>(file.c_str()), CK_LOAD_DEFAULT), "open " + file);
-        check(reader->LoadFileData(objects), "load " + file);
-        context.DeleteCKFile(reader);
-    } else {
-        context.SetAutomaticLoadMode(CKLOAD_OK, CKLOAD_OK, CKLOAD_USECURRENT, CKLOAD_USECURRENT);
-        check(context.Load(const_cast<CKSTRING>(file.c_str()), objects,
-                           static_cast<CK_LOAD_FLAGS>(CK_LOAD_DEFAULT | CK_LOAD_AUTOMATICMODE | CK_LOAD_AS_DYNAMIC_OBJECT)),
-              "load " + file);
-        CKLevel* const level = context.GetCurrentLevel();
-        level->BeginAddSequence(TRUE);
-        for (objects->Reset(); !objects->EndOfList(); objects->Next())
-            if (CKObject* const o = objects->GetData(&context))
-                level->AddObject(o);
-        level->BeginAddSequence(FALSE);
+// The arguments: what an option takes, one after the other, and what is none.
+class Arguments {
+public:
+    Arguments(int argc, char** argv) : at_(argv), end_(argv + argc) {}
+
+    bool more() const { return at_ != end_; }
+    std::string next() { return *at_++; }
+    std::string value(const std::string& option) {
+        if (!more())
+            fail(option + " wants a value");
+        return next();
     }
-    DeleteCKObjectArray(objects);
-    if (!context.GetCurrentLevel())
-        fail("no level in " + file);
+
+private:
+    char** at_;
+    char** end_;
+};
+
+// Whether it is an option of every way to compile.
+bool take(const std::string& option, Arguments& arguments, reck2::aot::Making& making) {
+    if (option == "--jobs")
+        making.jobs = static_cast<unsigned>(std::strtoul(arguments.value(option).c_str(), nullptr, 10));
+    else if (option == "--compiler")
+        making.compiler = arguments.value(option);
+    else
+        return false;
+    return true;
 }
 
-CKBehavior& script_called(CKContext& context, const std::string& name) {
-    const int n = context.GetObjectsCountByClassID(CKCID_BEHAVIOR);
-    const CK_ID* const ids = context.GetObjectsListByClassID(CKCID_BEHAVIOR);
-    for (int i = 0; i < n; ++i) {
-        auto* const b = static_cast<CKBehavior*>(context.GetObject(ids[i]));
-        if (b && b->GetType() == CKBEHAVIORTYPE_SCRIPT && b->GetName() && name == b->GetName())
-            return *b;
-    }
-    fail("no script is called " + name);
+unsigned needs_of(const std::string& set) {
+    const std::optional<unsigned> needs = host_needs::read(set);
+    if (!needs)
+        fail("not a set of needs: " + set);
+    return host_needs::complete(*needs, [](const std::string& line) { std::cerr << line << '\n'; });
 }
 
-void print(bool counted, int argc, char** argv) {
-    const fs::path root = fs::canonical(argv[0]);
-    const std::string needs = argv[2], name = argv[3];
-
-    CKContext& context = start(root);
-    std::vector<reck2::blocks::Kernel> kernels;
-    reck2_all_kernels(kernels);
-    const std::unique_ptr<reck2::blocks::GraphRunner> runner = reck2::blocks::make_runner(context, kernels, true);
-    constexpr int First = 4;
-    for (int i = First; i < argc; ++i)
-        load(context, (root / argv[i]).string(), i == First);
-
-    CKBehavior& script = script_called(context, name);
-    const reck2::own::Engine& engine = Access::engine(&context);
-    runner->prepare();
-    const auto* const instance = runner->driver().instance(*engine.scripts.nodes.find(Access::id(&script)));
-    if (!instance)
-        fail(name + " has no code");
-    const reck2::blocks::Sites sites = reck2::blocks::sites_of(*instance, engine);
-    if (const std::string wrong = print_script(argv[1], reck2::blocks::head_of(needs, counted), name, *instance, sites); !wrong.empty())
-        fail(name + " is not printed: " + wrong);
-    std::cout << name << ": " << instance->compiled->source.behaviors.size() << " behaviours, " << sites.placement.sites.size()
-              << " of them sites\n";
-    end(0);
-}
-
-void compile(int argc, char** argv) {
-    reck2::aot::Making making;
-    making.compiler = RECK2_MODULE_COMPILER;
+void make_game(Arguments arguments, reck2::aot::Making making) {
+    reck2::aot::Game game;
     std::vector<fs::path> folders;
-    for (int i = 0; i < argc; ++i) {
-        const std::string_view option = argv[i];
-        const bool more = i + 1 < argc;
+    while (arguments.more()) {
+        const std::string option = arguments.next();
+        if (take(option, arguments, making))
+            continue;
+        if (option == "--needs") {
+            for (const std::string& set : split(arguments.value(option)))
+                if (const unsigned needs = needs_of(set); std::ranges::find(game.needs, needs) == game.needs.end())
+                    game.needs.push_back(needs);
+        } else if (option == "--map") {
+            game.maps.push_back(fs::absolute(arguments.value(option)));
+        } else if (option == "--edits") {
+            const std::string names = arguments.value(option);
+            game.edits = names == "none" ? std::vector<std::string>{} : split(names);
+        } else if (option == "--counted") {
+            game.counted = true;
+        } else if (option.starts_with("--")) {
+            fail("not an option of --game: " + option);
+        } else {
+            folders.emplace_back(fs::absolute(option));
+        }
+    }
+    if (folders.size() != 2 || game.needs.empty())
+        fail("--game wants the game's folder, the one for the libraries, and --needs");
+    game.root = fs::canonical(folders[0]);
+    game.out = folders[1];
+    start_engine();
+    making.sets = print_game(game);
+    end(make_libraries(making) == 0 ? 0 : 1);
+}
+
+void compile(Arguments arguments, reck2::aot::Making making) {
+    std::vector<fs::path> folders;
+    while (arguments.more()) {
+        const std::string option = arguments.next();
+        if (take(option, arguments, making))
+            continue;
         if (option == "--each")
             making.each = true;
-        else if (option == "--of" && more)
-            making.of = argv[++i];
-        else if (option == "--jobs" && more)
-            making.jobs = static_cast<unsigned>(std::strtoul(argv[++i], nullptr, 10));
-        else if (option == "--compiler" && more)
-            making.compiler = argv[++i];
+        else if (option == "--of")
+            making.of = arguments.value(option);
         else if (option.starts_with("--"))
-            fail("not an option, or it wants a value: " + std::string(option));
+            fail("not an option of --compile: " + option);
         else
             folders.emplace_back(option);
     }
@@ -174,25 +158,28 @@ void compile(int argc, char** argv) {
         fail("--compile wants pairs of folders: the printed scripts, and where their library goes");
     for (std::size_t i = 0; i < folders.size(); i += 2)
         making.sets.push_back({folders[i], folders[i + 1]});
-    check(CKStartUp(), "CKStartUp");  // the plugin manager; no context, no file
+    start_engine();  // the plugin manager; no context, no file
     end(make_libraries(making) == 0 ? 0 : 1);
 }
 
 }  // namespace
 
-int main(int argc, char** argv) {
+int main(int argc, char** argv) try {
     const std::string_view way = argc > 1 ? argv[1] : "";
+    reck2::aot::Making making;
+    making.compiler = RECK2_MODULE_COMPILER;
+    if (way == "--game")
+        make_game({argc - 2, argv + 2}, making);
     if (way == "--compile")
-        compile(argc - 2, argv + 2);
+        compile({argc - 2, argv + 2}, making);
     if (way == "--manifest" && argc == 3) {
-        check(CKStartUp(), "CKStartUp");
+        start_engine();
         if (const std::string wrong = reck2::aot::write_manifest(argv[2]); !wrong.empty())
             fail(std::string(argv[2]) + ": " + wrong);
         end(0);
     }
-    const int options = way == "--counted" ? 2 : 1;
-    if (argc - options < 5)
-        fail("usage: reck2_aot [--counted] ROOT PRINTED NEEDS SCRIPT FILE... | reck2_aot --compile PRINTED FOLDER... [--of FILE | "
-             "--each] [--jobs N] [--compiler COMPILER] | reck2_aot --manifest LIBRARY");
-    print(options == 2, argc - options, argv + options);
+    fail("usage: reck2_aot --game ROOT OUT --needs SET,... [--map FILE]... [--edits NAME,...] [--counted] | reck2_aot --compile PRINTED "
+         "FOLDER... [--of FILE | --each] | reck2_aot --manifest LIBRARY; the first two take --jobs N and --compiler COMPILER");
+} catch (const std::exception& e) {
+    fail(e.what());
 }

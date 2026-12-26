@@ -226,7 +226,7 @@ diff --git a/BallanceMMOServer/sim/tas_legacy_edit.cpp b/BallanceMMOServer/sim/t
 new file mode 100644
 --- /dev/null
 +++ b/BallanceMMOServer/sim/tas_legacy_edit.cpp
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,47 @@
 +#include "tas_legacy_edit.hpp"
 +
 +#include <cstdio>
@@ -251,20 +251,22 @@ new file mode 100644
 +            if (!beh) { std::fprintf(stderr, "tas: legacy: no Set Position in %s\n", name); continue; }
 +            beh->Activate(FALSE);
 +            int relinked = 0;
-+            const int links = script->GetSubBehaviorLinkCount();
-+            for (int i = 0; i < links; ++i) {
++            for (int i = 0; i < script->GetSubBehaviorLinkCount();) {
 +                CKBehaviorLink* link = script->GetSubBehaviorLink(i);
-+                if (link->GetInBehaviorIO()->GetOwner() == beh || link->GetOutBehaviorIO()->GetOwner() == beh) {
-+                    if (!nop) {
-+                        nop = static_cast<CKBehavior*>(ctx->CreateObject(CKCID_BEHAVIOR));
-+                        nop->InitFromGuid(CKGUID(0x302561c4, 0xd282980));
-+                        nop_in = nop->GetInput(0);
-+                        nop_out = nop->GetOutput(0);
-+                    }
-+                    link->SetInBehaviorIO(nop_out);
-+                    link->SetOutBehaviorIO(nop_in);
-+                    ++relinked;
++                if (link->GetInBehaviorIO()->GetOwner() != beh && link->GetOutBehaviorIO()->GetOwner() != beh) {
++                    ++i;
++                    continue;
 +                }
++                if (!nop) {
++                    nop = static_cast<CKBehavior*>(ctx->CreateObject(CKCID_BEHAVIOR));
++                    nop->InitFromGuid(CKGUID(0x302561c4, 0xd282980));
++                    nop_in = nop->GetInput(0);
++                    nop_out = nop->GetOutput(0);
++                }
++                link->SetInBehaviorIO(nop_out);
++                link->SetOutBehaviorIO(nop_in);
++                script->RemoveSubBehaviorLink(link);
++                ++relinked;
 +            }
 +            std::fprintf(stderr, "tas: legacy: %s Set Position removed (%d links)\n", name, relinked);
 +            ++edited;
@@ -276,7 +278,7 @@ diff --git a/BallanceMMOServer/sim/tas_legacy_edit.hpp b/BallanceMMOServer/sim/t
 new file mode 100644
 --- /dev/null
 +++ b/BallanceMMOServer/sim/tas_legacy_edit.hpp
-@@ -0,0 +1,12 @@
+@@ -0,0 +1,15 @@
 +#pragma once
 +
 +class CKContext;
@@ -285,6 +287,9 @@ new file mode 100644
 +    // TASSupport legacy mode (TASSupport::OnLoadScript): the first "Set Position" block of each trafo explosion script
 +    // is removed with BML's ScriptHelper::DeleteBB - deactivated, every link touching it re-pointed to one Nop block -
 +    // so the old ball's pieces are never physicalized.  Player.exe with legacy TASSupport has no piece bodies at all.
++    // Here the links are then also taken out of the script's list: nothing runs through them, and a graph whose links lead
++    // to a block outside it cannot be printed.  They are not destroyed: that would free their numbers, and later objects
++    // would have others than in the original.
 +    // Gives how many of the scripts it edited.
 +    int apply_tas_legacy_edit(CKContext* ctx);
 +    inline constexpr int TAS_LEGACY_SCRIPTS = 3;
