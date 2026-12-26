@@ -179,6 +179,10 @@ std::string StencilCode::open(const void* engine) {
         if (const std::optional<lean::SiteForm> form = lean::read_form(all_.forms[i]))
             forms_.emplace(form->words(), fixed + i);
 
+    for (const StencilImport& i : all_.imports)
+        if (!imported(i.name))
+            return std::format("its stencils need {}", i.name);
+
     std::vector<StackRange> ranges;
     add_ranges(ranges, all_.support_stack, 0, all_.executable);
     const std::size_t table_at = aligned(all_.support.size(), 8);
@@ -190,8 +194,6 @@ std::string StencilCode::open(const void* engine) {
     std::ranges::copy(table, support_ + table_at);
     for (const StencilImport& i : all_.imports) {
         const void* const to = imported(i.name);
-        if (!to)
-            return std::format("its stencils need {}", i.name);
         std::memcpy(support_ + i.at, &to, sizeof to);
     }
     bool reached = true;
