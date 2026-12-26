@@ -29,3 +29,4 @@ sdk/patches/0126-no-leftover-memory.diff
 sdk/patches/0128-table-of-changes.diff own
 sdk/patches/0129-hull-store-of-the-host.diff
 sdk/patches/0130-new-objects-only.diff
+sdk/patches/0131-one-look-at-the-signature.diff
