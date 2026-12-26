@@ -246,7 +246,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
      bmmo::sim::engine_options options;
      options.game_root = args_.root;
      // A custom map: the engine loads it into the level's slot instead of the slot's own file (the slot still decides
-@@ -553,15 +663,47 @@ bool Host::load(const frame_scheme &s, std::string &error) {
+@@ -553,15 +663,48 @@ bool Host::load(const frame_scheme &s, std::string &error) {
      bts_rand_bind(&rand_state_);
      bts_srand(1);
      std::srand(1);
@@ -286,6 +286,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
 +    runner_ = reck2::blocks::make_runner(*ctx_, kernels, use_kernels(args_));
 +    if (error = runner_->use_passes(changes); !error.empty()) return false;   // half of what the host declared is nothing it asked for
 +    runner_->force_leave_every(args_.leave_every);
++    runner_->force_fault_every(args_.fault_every);
 +    if (!engine_->load_composition(error)) return false;
 +    shelf_ = std::make_unique<reck2::blocks::Shelf>(*runner_, host_needs::text(args_.needs), reck2::blocks::Shelf::Fallback::Ask);
 +    if (!args_.print_modules.empty()) shelf_->print_to(args_.print_modules);
@@ -301,7 +302,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
      if ((ss_interval_ > 0 || ss_store_) && !p2002_) {   // the birth log listens before the level's bodies are made
          bts_ss::config c;
          c.interval_ms = ss_interval_;
-@@ -584,10 +726,14 @@ bool Host::load(const frame_scheme &s, std::string &error) {
+@@ -584,10 +727,14 @@ bool Host::load(const frame_scheme &s, std::string &error) {
      }
  #endif
      engine_->set_reset_precision_on_load(s.reset_precision);
@@ -318,7 +319,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
          // drained every tick: the physics event log keeps at most 256 KB, and the level's build fills it
          if (ss_) ss_->after_frame(-1);
  #endif
-@@ -627,7 +773,8 @@ bool Host::load(const frame_scheme &s, std::string &error) {
+@@ -627,7 +774,8 @@ bool Host::load(const frame_scheme &s, std::string &error) {
          say("camera: InGameCam target %s, its parent %s", t && t->GetName() ? t->GetName() : "-",
              p && p->GetName() ? p->GetName() : "-");
      }
@@ -328,7 +329,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
      return true;
  }
  
-@@ -671,6 +818,48 @@ bool Host::reset_clock(std::string &error) {
+@@ -671,6 +819,48 @@ bool Host::reset_clock(std::string &error) {
      return true;
  }
  
@@ -377,7 +378,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
  bool Host::play(const bts_input_frame &in, bts_trace_record &rec, std::string &error) {
      if (frame_ == scheme_.reset_frame) {
          if (!reset_clock(error)) return false;
-@@ -678,8 +867,8 @@ bool Host::play(const bts_input_frame &in, bts_trace_record &rec, std::string &e
+@@ -678,8 +868,8 @@ bool Host::play(const bts_input_frame &in, bts_trace_record &rec, std::string &e
          psi_before_ = 0;
      }
      tick_inputs(in.delta_ms, in.keys);
@@ -388,7 +389,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
      if (ss_) ss_->after_frame(frame_);
  #endif
      last_delta_ = in.delta_ms;
-@@ -701,7 +890,7 @@ bool Host::play(const bts_input_frame &in, bts_trace_record &rec, std::string &e
+@@ -701,7 +891,7 @@ bool Host::play(const bts_input_frame &in, bts_trace_record &rec, std::string &e
  
  bool Host::tail_frame(std::string &error) {
      tick_inputs(last_delta_, 0);
@@ -397,7 +398,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
      after_tick();
      read_messages();
      ++event_frame_;
-@@ -1185,7 +1374,7 @@ void Host::store_contact(bts_trace_contact &c, const VxVector &centre, CK3dEntit
+@@ -1185,7 +1375,7 @@ void Host::store_contact(bts_trace_contact &c, const VxVector &centre, CK3dEntit
  // ------------------------------------------------------------------------------------------------- snapshots
  
  bool Host::snapshot_point(std::string &error) {
@@ -406,7 +407,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
      // No state after LevelFinish or a game over (the SR tail is not a frame), none before the level blob, the level
      // start and the camera navigation switched on after it: the level's start-up scripts still change the world for a
      // few frames after the level start (level 1: the TrafoType attributes of the three balls three frames after it, the
-@@ -1215,7 +1404,7 @@ bool Host::snapshot_point(std::string &error) {
+@@ -1215,7 +1405,7 @@ bool Host::snapshot_point(std::string &error) {
  }
  
  bool Host::configure_snapshots(double interval_ms, bool verify, const std::string &store, const std::string &tag) {
@@ -415,7 +416,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
      if (!ss_) return false;
      ss_->set_store(store, tag);
      ss_->configure(interval_ms, 0, verify, game_time_);
-@@ -1627,7 +1816,7 @@ struct trace_file_header {
+@@ -1627,7 +1817,7 @@ struct trace_file_header {
  };
  static_assert(sizeof(trace_file_header) == 32, "trace.bin header");
  
@@ -424,7 +425,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
  // OUT/ss_states.json: the states the run took, their size by part and the capture times.
  bool write_states_report(const std::filesystem::path &out, Host &host, const std::vector<double> &capture_ms,
                           double run_seconds) {
-@@ -2289,6 +2478,214 @@ int rand_selftest() {
+@@ -2289,6 +2479,214 @@ int rand_selftest() {
  #endif
  }
  
@@ -625,7 +626,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
 +
 +// Whether somebody checks this run: then it leaves trace.bin and, in the log, the account of its scripts.
 +bool is_checked(const studio_host_args &a) {
-+    return a.trace || !a.trace_text.empty() || a.snapshot_ms > 0 || a.kernels_check || a.leave_every || a.edit_every;
++    return a.trace || !a.trace_text.empty() || a.snapshot_ms > 0 || a.kernels_check || a.leave_every || a.fault_every || a.edit_every;
 +}
 +
 +// Ends the process without taking the engine down, when every output is written. What the engine keeps outside the
@@ -639,7 +640,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
  int run_batch(const studio_host_args &a) {
      std::vector<bts_input_frame> frames;
      if (FILE *f = std::fopen(a.tas.c_str(), "rb")) {
-@@ -2300,7 +2697,7 @@ int run_batch(const studio_host_args &a) {
+@@ -2300,7 +2698,7 @@ int run_batch(const studio_host_args &a) {
          log("--batch needs --tas RAW (frames), --level N and --out DIR");
          return 2;
      }
@@ -648,7 +649,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
      edit_plan edit;
      if (!a.ss_edit.empty()) {
          std::string why;
-@@ -2319,33 +2716,48 @@ int run_batch(const studio_host_args &a) {
+@@ -2319,33 +2717,48 @@ int run_batch(const studio_host_args &a) {
      if (a.ss_cold > 0) host.set_cold_first();
      std::string error;
      if (!host.load(scheme_from(a), error)) {
@@ -703,7 +704,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
              // one entry per kept capture (a budget may since have dropped the state)
              if (host.states() && host.states()->last_capture().frame == rec.frame && counted_frame != rec.frame) {
                  capture_ms.push_back(host.states()->last_capture().ms);
-@@ -2359,18 +2771,46 @@ int run_batch(const studio_host_args &a) {
+@@ -2359,18 +2772,46 @@ int run_batch(const studio_host_args &a) {
              }
              return true;
          });
@@ -760,7 +761,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
          written &= write_file(dir / "events.bin", host.events().data(), host.events().size());
          written &= write_file(dir / "level.bin", host.level_blob().data(), host.level_blob().size());
          bts_msg_done d;
-@@ -2382,27 +2822,29 @@ int run_batch(const studio_host_args &a) {
+@@ -2382,27 +2823,29 @@ int run_batch(const studio_host_args &a) {
          std::snprintf(json, sizeof(json),
                        "{\n \"run_id\": %u,\n \"end_reason\": %d,\n \"frames_played\": %lld,\n \"finish_frame\": %lld,\n"
                        " \"sr_ms\": %.17g,\n \"trace_hash\": \"%016llx\",\n \"error\": \"%s\",\n \"sr_at_finish\": %.17g,\n"
@@ -796,7 +797,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
      if (!a.ss_cold_import.empty() && r.end_reason != BTS_END_ERROR) {
          // The cold flow: this process has played to its first state only. It takes the state of frame F another
          // process wrote, restores it and plays the record from there to its end.
-@@ -2447,27 +2889,27 @@ int run_batch(const studio_host_args &a) {
+@@ -2447,27 +2890,27 @@ int run_batch(const studio_host_args &a) {
          if (outcome != "restored") ok = false;
      }
  #endif
@@ -831,7 +832,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
          if (a.ss_dump >= 0) {
              const std::string dump = host.states()->dump(a.ss_dump);
              if (dump.empty()) {
-@@ -2503,12 +2945,15 @@ int run_batch(const studio_host_args &a) {
+@@ -2503,12 +2946,15 @@ int run_batch(const studio_host_args &a) {
              ok &= write_file(out / "ss_census.txt", c.data(), c.size());
          }
      }
@@ -852,7 +853,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
  }
  
  // ------------------------------------------------------------------------------------------------- IPC
-@@ -2661,7 +3106,7 @@ int run_ipc(const studio_host_args &a) {
+@@ -2661,7 +3107,7 @@ int run_ipc(const studio_host_args &a) {
      uint32_t type = 0;
      // The SAVED message of the state just taken and written to the store.
      auto send_saved = [&]() {
@@ -861,7 +862,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
          bts_ss::engine_states &st = *host->states();
          if (st.last_saved().frame < 0) return;   // no file was written
          bts_msg_saved m{};
-@@ -2734,7 +3179,7 @@ int run_ipc(const studio_host_args &a) {
+@@ -2734,7 +3180,7 @@ int run_ipc(const studio_host_args &a) {
                      host->set_saved_sink(send_saved);
                  }
                  if (!host->load(s, error)) host.reset();
@@ -870,7 +871,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
                  apply_config();
              }
              // The level is not complete before frame ~23 (Host::level_complete), so LOADED carries no blob: LEVEL
-@@ -2783,7 +3228,7 @@ int run_ipc(const studio_host_args &a) {
+@@ -2783,7 +3229,7 @@ int run_ipc(const studio_host_args &a) {
                  send_restored(BTS_RESTORE_REFUSED, us(), -1, 0, "this engine keeps no snapshots");
                  continue;
              }
@@ -879,7 +880,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
              bts_ss::engine_states *st = host ? host->states() : nullptr;
              if (!st) {
                  ss.refused = true;
-@@ -2977,6 +3422,34 @@ std::vector<char *> studio_host_take_options(int argc, char **argv, studio_host_
+@@ -2977,6 +3423,35 @@ std::vector<char *> studio_host_take_options(int argc, char **argv, studio_host_
          else if (arg == "--ss-edit-stale" && has_value) host.ss_edit_stale = argv[++i];
          else if (arg == "--ss-keep-stale") host.ss_keep_stale = true;
          else if (arg == "--rand-selftest") host.rand_selftest = true;
@@ -901,6 +902,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
 +        else if (arg == "--interpret") host.interpret = true;
 +        else if (arg == "--interpret-only") host.interpret_only = true;
 +        else if (arg == "--leave-every" && has_value) host.leave_every = std::strtoul(argv[++i], nullptr, 10);
++        else if (arg == "--fault-every" && has_value) host.fault_every = std::strtoul(argv[++i], nullptr, 10);
 +        else if (arg == "--edit-every" && has_value) host.edit_every = std::strtoul(argv[++i], nullptr, 10);
 +        else if (arg == "--trace") host.trace = true;
 +        else if (arg == "--teardown") host.teardown = true;
@@ -914,7 +916,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
          else if (arg == "--map" && has_value) host.map = studio_ipc::native_to_utf8(argv[++i]);
          else rest.push_back(argv[i]);
      }
-@@ -2990,6 +3463,10 @@ int studio_host_main(const studio_host_args &args) {
+@@ -2990,6 +3465,10 @@ int studio_host_main(const studio_host_args &args) {
      studio_host_args host = args;
      std::error_code ec;
      if (!host.root.empty()) host.root = std::filesystem::absolute(host.root, ec).string();
@@ -925,7 +927,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
      if (!host.map.empty()) {
          const auto u8 = std::filesystem::absolute(std::filesystem::u8path(host.map), ec).u8string();
          host.map.assign(u8.begin(), u8.end());
-@@ -3002,7 +3479,8 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3002,7 +3481,8 @@ int studio_host_main(const studio_host_args &args) {
                            host.ss_witness || !host.ss_omit.empty() || host.ss_corrupt || host.ss_budget_mb != 0 ||
                            host.ss_dump >= 0 || !host.ss_test.empty() || !host.ss_edit.empty() || host.ss_edit_from >= 0 ||
                            !host.ss_edit_stale.empty() || host.ss_keep_stale || host.ss_pictures ||
@@ -935,7 +937,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
      const bool edit_args = host.ss_edit_from >= 0 || !host.ss_edit_stale.empty() || host.ss_keep_stale;
      // IPC mode takes --ss-test alone (its states come from the core's configuration)
      const bool ss_batch_only = ss_asked && !(host.ss_test.size() && host.snapshot_ms == 0 && !host.ss_gate &&
-@@ -3011,13 +3489,15 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3011,13 +3491,15 @@ int studio_host_main(const studio_host_args &args) {
                                               host.ss_dump < 0 && host.ss_edit.empty() && !edit_args &&
                                               !host.ss_pictures && host.ss_keep_render.empty());
      std::string bad_part, bad_test, bad_render;
@@ -952,7 +954,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
      if (host.rand_selftest) rc = rand_selftest();
      else if (!bad_part.empty()) log("--ss-omit: %s is not a part a restore can leave out", bad_part.c_str());
      else if (!bad_test.empty()) log("--ss-test: %s", bad_test.c_str());
-@@ -3033,6 +3513,21 @@ int studio_host_main(const studio_host_args &args) {
+@@ -3033,6 +3515,21 @@ int studio_host_main(const studio_host_args &args) {
      else if (!host.ss_edit.empty() && (host.ss_gate || !host.trace_text.empty()))
          log("--ss-edit runs alone: not with --ss-gate or --trace-text");
      else if (ss_asked && use_2002(host)) log("--snapshots: the 2002 physics keeps no snapshots");
@@ -970,14 +972,14 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
 +    else if (host.dump_objects && !host.batch) log("--dump-objects is a batch option");
 +    else if (host.kernels_check && (!host.batch || !use_kernels(host))) log("--kernels-check is a batch option, with the kernels on");
 +    else if ((!host.modules_late.empty() || !host.modules_at.empty()) && !host.batch) log("--modules-late and --modules-at are batch options");
-+    else if ((host.leave_every || host.edit_every) && !host.batch) log("--leave-every and --edit-every are batch options");
++    else if ((host.leave_every || host.fault_every || host.edit_every) && !host.batch) log("--leave-every, --fault-every and --edit-every are batch options");
      else if (host.root.empty()) log("--root GAME is required");
      else if (!host.physics.empty() && host.physics != "source" && (host.physics != "2002" || !kHas2002))
          log("--physics %s: this build has %s", host.physics.c_str(), kHas2002 ? "2002 and source" : "source only");
 diff --git a/engine/host/studio_host.h b/engine/host/studio_host.h
 --- a/engine/host/studio_host.h
 +++ b/engine/host/studio_host.h
-@@ -62,6 +62,64 @@
+@@ -62,6 +62,66 @@
  //                         hardware buffer; textures: a texture's copy in video memory), so the picture comparison must
  //                         find it
  //   --rand-selftest       compare the game's rand generator with the C library's over 10^6 draws, and exit
@@ -1027,6 +1029,8 @@ diff --git a/engine/host/studio_host.h b/engine/host/studio_host.h
 +//                         ones (--script-profile runs) or not
 +//   --leave-every N       batch only, test: printed code is left in the middle at every N-th return of a call, and generic
 +//                         code ends the execution (GraphRunner::force_leave_every)
++//   --fault-every N       batch only, test: an exception out of every N-th call of a block that is done ends the execution
++//                         likewise (GraphRunner::force_fault_every)
 +//   --edit-every K        batch only, test: before every K-th tick a script that had printed code gets an edit that changes
 +//                         nothing, each such script in its turn. Neither changes a result
 +//   --file-store DIR      keep the game's files that are loaded in DIR (made if missing), unpacked and checked, so the next run
@@ -1042,7 +1046,7 @@ diff --git a/engine/host/studio_host.h b/engine/host/studio_host.h
  // Every other argument is SimTool's (--boot-ticks, --tas-offset, --tas-reset-frame, ...), parsed by SimTool's own
  // parse() in sim_tool.cpp (engine/patches/common/0001-studio-host-entry.diff), so the defaults are --tas's.
  
-@@ -70,6 +128,8 @@
+@@ -70,6 +130,8 @@
  #include <string>
  #include <vector>
  
@@ -1051,7 +1055,7 @@ diff --git a/engine/host/studio_host.h b/engine/host/studio_host.h
  namespace bmmo::sim {
  class headless_engine;
  }
-@@ -88,7 +148,6 @@ struct studio_host_args {
+@@ -88,7 +150,6 @@ struct studio_host_args {
      bool legacy = true;         // not --tas-no-legacy
      bool reset_precision = false;  // --tas-reset-precision
      bool orig_random = false;   // --tas-orig-random
@@ -1059,7 +1063,7 @@ diff --git a/engine/host/studio_host.h b/engine/host/studio_host.h
      // the host's own options
      int screen_modes = -1;      // --screen-modes N: rows of the ScreenModes list; < 0: the NULL rasterizer's 18
      bool extra_x87 = true;      // not --no-extra-x87
-@@ -120,6 +179,27 @@ struct studio_host_args {
+@@ -120,6 +181,28 @@ struct studio_host_args {
      std::string ss_edit_stale;  // --ss-edit-stale A,P,Q[,T]
      bool ss_keep_stale = false; // --ss-keep-stale
      bool rand_selftest = false; // --rand-selftest
@@ -1077,6 +1081,7 @@ diff --git a/engine/host/studio_host.h b/engine/host/studio_host.h
 +    bool interpret_only = false;    // --interpret-only
 +    std::filesystem::path print_modules;   // --print-modules DIR, absolute
 +    unsigned leave_every = 0;   // --leave-every N
++    unsigned fault_every = 0;   // --fault-every N
 +    unsigned edit_every = 0;    // --edit-every K
 +    bool trace = false;         // --trace
 +    bool teardown = false;      // --teardown

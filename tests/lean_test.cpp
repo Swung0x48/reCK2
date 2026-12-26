@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <deque>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -20,10 +21,12 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "../src/blocks/stencil_code.hpp"
 #include "reck2/interp/interpreter.hpp"
 #include "reck2/interp/kernel.hpp"
 #include "reck2/interp/manager.hpp"
@@ -49,6 +52,12 @@
 
 #if defined(_MSC_VER)
 #include <excpt.h>
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#undef far  // names of ours
+#undef near
+#undef small
 #endif
 
 namespace fs = std::filesystem;
@@ -102,7 +111,7 @@ bool guarded(native::Function function, const native::Frame& frame, bool& active
 }
 #endif
 
-// Runs printed code that has no sites, as the runner of the game does.
+// Runs printed or stitched code that has no sites, as the runner of the game does (src/blocks/printed.cpp).
 class PrintedScript final : public reck2::lean::NativeCode, native::Host {
 public:
     using Driver = reck2::lean::Driver<reck2::own::OwnHost>;
@@ -122,7 +131,16 @@ public:
     }
 
 private:
-    std::uint64_t kernel(std::uint32_t, bool&) override { return 0; }  // no block here has one
+    std::uint64_t kernel(std::uint32_t behavior, bool& again) override {
+        again = call(behavior);
+        if (native::at<native::Header>(memory.get(), native::HeaderAt).changed != 0)
+            return 0;
+        const reck2::own::Node& node = *script_.records.behaviors[behavior];
+        std::uint64_t opened = 0;
+        for (std::uint32_t i = 0; i < node.record->shape.outputs; ++i)
+            opened |= std::uint64_t{std::exchange(node.record->outputs()[i], 0u) != 0} << i;
+        return opened;
+    }
     bool call(std::uint32_t behavior) override {
         driver_.native_call(behavior);
         const bool again = script_.records.behaviors[behavior]->bits.active.on();
@@ -147,13 +165,14 @@ private:
 };
 
 // Lean code whose bodies get what a block opened from the call itself, as from a kernel, if by_kernels; the script the
-// printed code is of runs by that, if there is some.
+// printed code is of runs by that, if there is some, and with stencils every script by what is stitched from them.
 class Driver final : public reck2::vm::GraphDriver {
 public:
     using GraphDriver::GraphDriver;
 
     bool by_kernels = false;
     const native::Code* code = nullptr;
+    reck2::blocks::StencilCode* stencils = nullptr;
     std::uint64_t leave_every = 0;
     bool by_fault = false;
     std::uint64_t places = 0;
@@ -161,7 +180,20 @@ public:
 
     void prepare() override {
         driver().prepare([this](PrintedScript::Instance& script) {
-            const std::vector<std::uint32_t> key = key_of(*script.compiled, reck2::lean::InLayout(*script.compiled));
+            const reck2::lean::InLayout placement(*script.compiled);
+            if (stencils) {
+                std::size_t bytes = 0;
+                if (!can_print(*script.compiled))
+                    return false;
+                const native::Function run = stencils->stitch(operations_of(*script.compiled, placement, *stencils, false), bytes);
+                if (!run)
+                    throw std::runtime_error("there is no room for more code");
+                stitched_.push_back({{}, run, nullptr});
+                script.native = std::make_unique<PrintedScript>(driver(), script, stitched_.back(), leave_every, by_fault, places);
+                script.ran = &ran;
+                return false;
+            }
+            const std::vector<std::uint32_t> key = key_of(*script.compiled, placement);
             // The first word is the printer's version, and the text in tests/data may be as old as it is still the same.
             if (!code || !std::ranges::equal(code->key.subspan(1), std::span(key).subspan(1)))
                 return false;
@@ -189,7 +221,22 @@ public:
             touched({}, {});  // no kernel does this silently
         return true;
     }
+
+private:
+    std::deque<native::Code> stitched_;
 };
+
+// What scripts are stitched from here, each time in new memory, without the sites; null: this system has no stencils.
+const reck2::blocks::StencilSet* stencils_here = reck2::blocks::stencil_set();
+std::unique_ptr<reck2::blocks::StencilCode> stencils() {
+    const reck2::blocks::StencilSet* const all = stencils_here;
+    if (!all)
+        return nullptr;
+    auto made = std::make_unique<reck2::blocks::StencilCode>(*all);
+    if (const std::string wrong = made->open(nullptr); !wrong.empty())
+        throw std::runtime_error(wrong);
+    return made;
+}
 
 // One VM: a script with input "In", toy blocks whose kernels log their name.
 struct World {
@@ -267,7 +314,7 @@ struct World {
             before_frame(f);  // may edit the program
             store.sync(m);
         }
-        if (lean && lean->code)
+        if (lean && (lean->code || lean->stencils))
             lean->prepare();
         interp.begin_frame();
         return interp.execute(script);
@@ -279,6 +326,7 @@ using Build = std::function<void(World&)>;
 struct Ran : Counts {
     reck2::lean::Generic generic;
     reck2::lean::Calls calls;
+    std::uint64_t stitched = 0;  // Executes of the script by stitched code
 };
 
 // Every script's state, as far as it is a result.
@@ -303,7 +351,9 @@ Ran compare(reck2::test::Suite& t, const Build& build, int frames) {
     World leaving2;
     World owing;
     World kernels;
-    World* const all[] = {&lean, &checked, &leaving, &leaving2, &owing, &kernels};
+    const auto code = stencils();
+    World stitched;
+    World* const all[] = {&lean, &checked, &leaving, &leaving2, &owing, &kernels, &stitched};
     build(reference);
     reference.start();
     for (World* w : all) {
@@ -312,6 +362,7 @@ Ran compare(reck2::test::Suite& t, const Build& build, int frames) {
         w->start();
     }
     kernels.lean->by_kernels = true;
+    stitched.lean->stencils = code.get();
     for (World* w : {&checked, &leaving, &leaving2, &kernels})
         w->lean->set_check(true);
     leaving.lean->set_leave_every(1);
@@ -325,11 +376,11 @@ Ran compare(reck2::test::Suite& t, const Build& build, int frames) {
     }
     for (World* w : all) {
         RECK2_CHECK(t, reference.log == w->log && !w->log.empty());
-        RECK2_CHECK(t, reference.reference.executes() == w->lean->executes() && w->reference.executes() == 0);
+        RECK2_CHECK(t, (w == &stitched || reference.reference.executes() == w->lean->executes()) && w->reference.executes() == 0);  // it counts no child graphs
         RECK2_CHECK(t, w->lean->counts().disagreements == 0);
     }
     RECK2_CHECK(t, (kernels.lean->calls().kernels != 0) == (lean.lean->calls().without != 0));
-    return {lean.lean->counts(), lean.lean->generic(), lean.lean->calls()};
+    return {lean.lean->counts(), lean.lean->generic(), lean.lean->calls(), stitched.lean->printed()};
 }
 
 // Runs every frame it is active in, and fires its output.
@@ -540,7 +591,108 @@ void as_expected(reck2::test::Suite& t, std::string text, const std::string& fil
 // Of tests/data/printed_graph.cpp, which is compiled into this program.
 extern const native::Code reck2_code_tested;
 
-int main() {
+namespace {
+
+// Random programs on stitched code beside the reference interpreter: some at a loop limit that they reach, all with somebody
+// who gives the links with a delay of 1 another turn.
+void random_stitched(reck2::test::Suite& t) {
+    for (std::uint32_t seed = 0; seed < 200; ++seed) {
+        const auto code = stencils();
+        World reference;
+        World stitched;
+        for (World* w : {&reference, &stitched}) {
+            random_program(*w, seed);
+            if (seed % 4 == 0)
+                w->interp.set_max_iterations(2);
+            w->before_frame = [w](int f) {
+                for (std::uint32_t i = 0; f % 3 == 2 && i < w->m.entry_count(); ++i)
+                    if (const LinkId l = w->m.as_link(w->m.entry(i)); l && w->m.link(l)->initial_delay == 1)
+                        if (auto* const node = w->store.nodes().find(l); node && node->down)
+                            node->down->left = 2;
+            };
+        }
+        stitched.lean.emplace(stitched.m, stitched.interp, stitched.cache);
+        stitched.lean->stencils = code.get();
+        for (World* w : {&reference, &stitched})
+            w->start();
+        for (int f = 0; f < 10; ++f)
+            if (!RECK2_CHECK(t, reference.frame(f) == stitched.frame(f) && same_results(reference, stitched) && reference.log == stitched.log))
+                return;
+    }
+}
+
+// What may be done with the memory there: "r-x" and the like, "" where this test cannot ask.
+std::string allowed(const void* at) {
+#if defined(_MSC_VER)
+    MEMORY_BASIC_INFORMATION info{};
+    if (VirtualQuery(at, &info, sizeof info) == 0 || info.State != MEM_COMMIT)
+        return "---";
+    switch (info.Protect) {
+    case PAGE_READWRITE: return "rw-";
+    case PAGE_EXECUTE_READ: return "r-x";
+    default: return std::format("{:x}", info.Protect);
+    }
+#elif defined(__linux__)
+    std::ifstream maps("/proc/self/maps");
+    for (std::string line; std::getline(maps, line);) {
+        std::uintptr_t first = 0, end = 0;
+        char can[5]{};
+        if (std::sscanf(line.c_str(), "%zx-%zx %4s", &first, &end, can) == 3 && first <= reinterpret_cast<std::uintptr_t>(at) &&
+            reinterpret_cast<std::uintptr_t>(at) < end)
+            return std::string(can, 3);
+    }
+    return "---";
+#else
+    (void)at;
+    return "";
+#endif
+}
+
+// Memory for code is written or run, never both; pages that are run stay as they are when more are taken.
+void written_then_run(reck2::test::Suite& t) {
+    reck2::blocks::CodeMemory memory;
+    std::byte* const first = memory.take(100);
+    if (!first || allowed(first).empty())
+        return;
+    RECK2_CHECK(t, allowed(first) == "rw-");
+    RECK2_CHECK(t, memory.seal(first, 100));
+    std::byte* const second = memory.take(5000);
+    RECK2_CHECK(t, second >= first + 100 && allowed(first) == "r-x" && allowed(second) == "rw-");
+    RECK2_CHECK(t, memory.seal(second, 5000) && allowed(second) == "r-x" && allowed(second + 4999) == "r-x");
+    RECK2_CHECK(t, memory.take(std::size_t{1} << 30) == nullptr);
+}
+
+// lean_test wrong-hole STENCIL N: whether these tests notice that hole N of that stencil is filled with what is 4 more, or with
+// a number in the place of a bit. Status 1: they do not.
+int with_a_wrong_hole(const std::string& stencil, std::size_t n) {
+    using Hole = reck2::blocks::StencilHole;
+    if (!stencils_here)
+        return 0;
+    reck2::blocks::StencilSet set = *stencils_here;
+    std::vector<Hole> holes(set.holes.begin(), set.holes.end());
+    const auto row = std::ranges::find(set.rows, stencil, [](const auto& r) { return std::string(r.name); });
+    if (row == set.rows.end() || n >= row->first.count + row->cold.count) {
+        std::cerr << "there is no such hole\n";
+        return 2;
+    }
+    Hole& hole = holes[n < row->first.count ? row->first.holes + n : row->cold.holes + n - row->first.count];
+    if (hole.what == Hole::What::Bit)
+        hole.what = Hole::What::Value;
+    else
+        hole.add += 4;
+    set.holes = holes;
+    stencils_here = &set;
+    reck2::test::Suite suite;
+    suite.run("with a wrong hole", random_stitched);
+    stencils_here = nullptr;
+    return suite.finish() == 0 ? 1 : 0;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc == 4 && argv[1] == std::string("wrong-hole"))
+        return with_a_wrong_hole(argv[2], std::stoul(argv[3]));
     reck2::test::Suite suite;
 
     suite.run("2.3 an output fires its links in its own list's order, not the graph's; LIFO among equals, "
@@ -1502,8 +1654,11 @@ int main() {
     });
 
     suite.run("random programs", [](reck2::test::Suite& t) {
+        std::uint64_t stitched = 0;
         for (std::uint32_t seed = 0; seed < 200; ++seed)
-            compare(t, [seed](World& w) { random_program(w, seed); }, 10);
+            stitched += compare(t, [seed](World& w) { random_program(w, seed); }, 10).stitched;
+        RECK2_CHECK(t, !reck2::blocks::stencil_set() || stitched > 1000);
+        std::printf("  %llu Executes by stitched code\n", static_cast<unsigned long long>(stitched));
     });
 
     suite.run("priorities above and below what rests on the stack", [](reck2::test::Suite& t) {
@@ -1997,8 +2152,12 @@ int main() {
                   RECK2_CHECK(t, printed.lean->printed() == Frames && printed.lean->ran.left == 0);
               });
 
-    const auto left_on_the_way = [](bool by_fault) {
-        return [by_fault](reck2::test::Suite& t) {
+    // By the printed code of this program or by what is stitched here.
+    const auto left_on_the_way = [](bool by_fault, bool stitches = false) {
+        return [by_fault, stitches](reck2::test::Suite& t) {
+            const auto code = stitches ? stencils() : nullptr;
+            if (stitches && !code)
+                return;
             for (const std::uint64_t every : {1u, 2u, 3u, 5u}) {
                 World reference;
                 World printed;
@@ -2006,6 +2165,7 @@ int main() {
                     script_to_print(*w);
                 printed.lean.emplace(printed.m, printed.interp, printed.cache);
                 printed.lean->code = &reck2_code_tested;
+                printed.lean->stencils = code.get();
                 printed.lean->leave_every = every;
                 printed.lean->by_fault = by_fault;
                 for (World* w : {&reference, &printed})
@@ -2024,10 +2184,14 @@ int main() {
               "Execute is printed again",
               left_on_the_way(false));
     suite.run("printed code left by a fault, the same", left_on_the_way(true));
+    suite.run("stitched code left by a notice, the same", left_on_the_way(false, true));
+    suite.run("stitched code left by a fault, the same: the system finds its way through it to the guard", left_on_the_way(true, true));
 
-    suite.run("printed code at the loop limit: the child that was next does not run and is left on the stack, and interpreted "
-              "code goes on from there",
-              [](reck2::test::Suite& t) {
+    const auto at_the_limit = [](bool stitches) {
+        return [stitches](reck2::test::Suite& t) {
+                  const auto code = stitches ? stencils() : nullptr;
+                  if (stitches && !code)
+                      return;
                   World reference;
                   World printed;
                   for (World* w : {&reference, &printed}) {
@@ -2036,6 +2200,7 @@ int main() {
                   }
                   printed.lean.emplace(printed.m, printed.interp, printed.cache);
                   printed.lean->code = &reck2_code_tested;
+                  printed.lean->stencils = code.get();
                   for (World* w : {&reference, &printed})
                       w->start();
                   RECK2_CHECK(t, reference.frame(0) == block_result::InfiniteLoop && printed.frame(0) == block_result::InfiniteLoop);
@@ -2046,12 +2211,20 @@ int main() {
                       RECK2_CHECK(t, same_results(reference, printed) && printed.log == reference.log);
                   }
                   RECK2_CHECK(t, printed.log.size() > 3);
-              });
+        };
+    };
+    suite.run("printed code at the loop limit: the child that was next does not run and is left on the stack, and interpreted "
+              "code goes on from there",
+              at_the_limit(false));
+    suite.run("stitched code at the loop limit, the same", at_the_limit(true));
 
-    suite.run("printed code whose blocks write, execute and edit what is not theirs, with loop limits that are hit in every graph",
-              [](reck2::test::Suite& t) {
+    const auto meddled_with = [](bool stitches) {
+        return [stitches](reck2::test::Suite& t) {
                   std::uint64_t left = 0, after_an_edit = 0, ended = 0;
                   for (std::uint32_t seed = 0; seed < 400; ++seed) {
+                      const auto code = stitches ? stencils() : nullptr;
+                      if (stitches && !code)
+                          return;
                       World reference;
                       World printed;
                       for (World* w : {&reference, &printed}) {
@@ -2064,6 +2237,7 @@ int main() {
                       }
                       printed.lean.emplace(printed.m, printed.interp, printed.cache);
                       printed.lean->code = &reck2_code_tested;
+                      printed.lean->stencils = code.get();
                       for (World* w : {&reference, &printed})
                           w->start();
                       std::uint64_t edits = printed.m.edits();
@@ -2086,7 +2260,14 @@ int main() {
                   std::printf("  %llu Executes left, %llu printed after an edit, %llu ended at the limit\n",
                               static_cast<unsigned long long>(left), static_cast<unsigned long long>(after_an_edit),
                               static_cast<unsigned long long>(ended));
-              });
+        };
+    };
+    suite.run("printed code whose blocks write, execute and edit what is not theirs, with loop limits that are hit in every graph",
+              meddled_with(false));
+    suite.run("stitched code whose blocks do that, stitched anew after each edit", meddled_with(true));
+
+    suite.run("random programs on stitched code", random_stitched);
+    suite.run("memory for code is written, then run", written_then_run);
 
     suite.run("a library of printed scripts: taken only with the engine's own head, of two rows with one key the first; its texts",
               [](reck2::test::Suite& t) {

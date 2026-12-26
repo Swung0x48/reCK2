@@ -59,15 +59,10 @@ def arguments(kit):
             yield from (line, next(lines))
 
 
-wide = set()  # the stencils that use xmm6 or a later one
-
-
 def arranged(match):
     """A stencil's code with its jump to the next one last, where stitch.cpp leaves it out, and what hardly ever runs in a
     section of its own."""
     name, body = match[1], match[2]
-    if re.search(r"%xmm([6-9]|1[0-5])\b", body):
-        wide.add(name)
     lines = [re.sub(r"\s+#.*", "", line) for line in body.split("\n")]
     lines = [l for l in lines if l.strip() and not l.strip().startswith(("#", ".p2align", ".type"))]
     pieces, piece = [], []
@@ -113,6 +108,74 @@ def owned(match):
     return text
 
 
+class Stack:
+    """How many bytes lie on the stack above the return address, followed through the code of each function: `marked` is the
+    text with a label stack_<bytes>_<n> wherever that changes, for the table; the system's unwinder needs it. A stencil
+    has a frame of one size, which it takes and gives back with push, pop, sub and add; what is not that ends this program."""
+    LABEL = re.compile(r"stack_(\d+)_\d+$")
+
+    def __init__(self, text):
+        self.at, self.wide = {}, set()  # at a label; the sections that use xmm6 or a later one
+        self.lines = [re.sub(r"\s+#.*", "", line) for line in text.split("\n")]
+        known = -1
+        while known != len(self.at):  # a jump may come before what it leads to
+            known = len(self.at)
+            self.pass_over(lambda section, line, depth: None)
+        out, shown = [], {}
+
+        def mark(section, line, depth):
+            if depth is None:
+                sys.exit(f"nothing leads to {line} in {section}")
+            if shown.get(section, 0) != depth:
+                shown[section] = depth
+                out.append(f"stack_{depth}_{len(out)}:")
+            if re.search(r"%xmm([6-9]|1[0-5])\b", line):
+                self.wide.add(section)
+        self.pass_over(mark, out)
+        self.marked = "\n".join(out) + "\n"
+
+    def label(self, name, depth):
+        if depth is not None and self.at.setdefault(name, depth) != depth:
+            sys.exit(f"{name} is reached with {self.at[name]} and with {depth} bytes on the stack")
+        return self.at.get(name)
+
+    def pass_over(self, visit, out=None):
+        section, depth = "", None
+        for line in self.lines:
+            words = line.split(None, 1)
+            if not words:
+                continue
+            if m := re.match(r'\s+\.section\s+("[^"]*"|[^,\s]*)', line):
+                section, depth = m[1].strip('"'), None
+            elif m := re.match(r'("[^"]*"|[^\s:]+):$', line):
+                depth = self.label(m[1], depth if m[1].startswith(".L") else 0)
+            elif section.startswith(".text") and not words[0].startswith("."):
+                visit(section, line, depth)
+                if depth is not None:
+                    depth = self.after(line, words[0], words[1] if len(words) > 1 else "", depth)
+            if out is not None:
+                out.append(line)
+
+    def after(self, line, what, to, depth):
+        if what.startswith("j"):
+            if to.startswith(".L"):
+                self.label(to, depth)
+            elif depth:
+                sys.exit(f"a jump out of the function with {depth} bytes on the stack: {line}")
+            return None if what.startswith("jmp") else depth
+        if re.match(r"ret|ud2|int3", what):
+            if what.startswith("ret") and depth:
+                sys.exit(f"a return with {depth} bytes on the stack")
+            return None
+        if what in ("pushq", "popq"):
+            return depth + (8 if what == "pushq" else -8)
+        if m := re.match(r"(sub|add)q\s+\$(-?\d+), %rsp$", line.strip()):
+            return depth + int(m[2]) * (1 if m[1] == "sub" else -1)
+        if re.search(r"(^|[ ,])%[re]?spl?$", to) and not re.match(r"cmp|test", what) or re.match(r"push|pop(?!cnt)|leave|enter", what):
+            sys.exit(f"the stack changes in a way this does not know: {line}")
+        return depth
+
+
 class Object:
     """What is needed of a 64-bit ELF object."""
 
@@ -150,7 +213,7 @@ HOLES = {"reck2_next": "Next", "reck2_other": "Other", "reck2_graph": "Graph", "
          "reck2_procedure": "Procedure", "reck2_children": "Children", "reck2_priorities": "Priorities"}
 
 
-def table(o, names, said):
+def table(o, names, said, wide):
     stencils = {}  # section: name, whether the cold part
     for i, s in enumerate(o.sections):
         if m := re.match(r"\.text\.(cold\.)?(stencil_\w+)$", s["name"]):
@@ -187,6 +250,24 @@ def table(o, names, said):
         support.extend(b"\xff\x25\x02\0\0\0" + b"\0" * 10)
     support.extend(b"\0" * (-len(support) % 4096))
     executable = len(support)
+
+    def stack(i, size, begin=0):
+        rows = sorted((v, int(m[1])) for n, s, v in o.symbols if s == i and v < size and (m := Stack.LABEL.match(n)))
+        return [(begin + at, depth) for at, depth in rows]
+    support_stack = []
+    for i in sorted(place, key=place.get):
+        support_stack += stack(i, o.sections[i]["size"], place[i])
+        if support_stack and support_stack[-1][1]:
+            support_stack.append((place[i] + o.sections[i]["size"], 0))
+
+    def uses_wide(i):
+        seen, more = {i}, [i]
+        while more:
+            for *_, (_, section, _), _ in o.relocations.get(more.pop(), []):
+                if section and section not in seen:
+                    seen.add(section)
+                    more.append(section)
+        return any(o.sections[s]["name"] in wide for s in seen)
     put(lambda s: not s["flags"] & 4)
 
     def holes(i, owner):
@@ -218,7 +299,7 @@ def table(o, names, said):
         parts.setdefault(name, {})[cold] = i
     if set(parts) != {"stencil_" + n for n in names}:
         sys.exit(f"stencils and names differ: {set(parts) ^ {'stencil_' + n for n in names}}")
-    code, all_holes, rows = bytearray(), [], []
+    code, all_holes, all_stack, rows = bytearray(), [], [], []
     for name in names:
         row = []
         for cold in (False, True):
@@ -227,10 +308,12 @@ def table(o, names, said):
             on = bool(own) and own[-1][2] == "Next" and own[-1][0] == len(bytes_) - 4 and bytes_[-5] == 0xE9
             if on:
                 own, bytes_ = own[:-1], bytes_[:-5]
-            row.append(f"{{{len(code)}, {len(bytes_)}, {len(all_holes)}, {len(own)}, {str(on).lower()}}}")
+            changes = stack(i, len(bytes_)) if i is not None else []
+            row.append(f"{{{len(code)}, {len(bytes_)}, {len(all_holes)}, {len(own)}, {len(all_stack)}, {len(changes)}, {str(on).lower()}}}")
+            all_stack += changes
             code += bytes_
             all_holes += own
-        rows.append(f'{{"{name}", {row[0]}, {row[1]}, {str("stencil_" + name in wide).lower()}}}')
+        rows.append(f'{{"{name}", {row[0]}, {row[1]}, {str(any(uses_wide(i) for i in parts["stencil_" + name].values())).lower()}}}')
     support_holes = [(place[i] + at, add, what, how, n) for i in place for at, add, what, how, n in holes(i, None)]
     if astray := {(o.sections[i]["name"], h[2], h[4]) for i in place for h in holes(i, None) if h[2] != "Support"}:
         sys.exit(f"holes outside of the stencils: {sorted(astray)}")
@@ -239,6 +322,7 @@ def table(o, names, said):
     def listed(items, width):
         items = list(items)
         return "".join("    " + " ".join(f"{x}," for x in items[k:k + width]) + "\n" for k in range(0, len(items), width))
+    changed = lambda c: f"{{{c[0]}, {c[1]}}}"
     shown = lambda h: f"{{{h[0]}, {h[1]}, What::{h[2]}, How::{h[3]}, {h[4]}}}"
     out = [f"""// Made by tools/stencils/make.py; not to be edited.
 namespace reck2::blocks {{
@@ -249,21 +333,23 @@ constexpr const char* Forms[] = {{
 """, *(f'    "{form}",\n' for form in said["forms"]), "};\nconstexpr StencilRow Rows[] = {\n", *(f"    {r},\n" for r in rows),
            "};\nconstexpr unsigned char Code[] = {\n", listed(code, 32),
            "};\nconstexpr StencilHole Holes[] = {\n", listed(map(shown, all_holes), 4),
+           "};\nconstexpr StackChange Stacks[] = {\n", listed(map(changed, all_stack), 16),
            "};\nconstexpr unsigned char Support[] = {\n", listed(support, 32),
            "};\nconstexpr StencilHole SupportHoles[] = {\n", listed(map(shown, support_holes), 4),
+           "};\nconstexpr StackChange SupportStack[] = {\n", listed(map(changed, support_stack), 16),
            "};\nconstexpr StencilImport Imports[] = {\n", *(f'    {{{at}, "{n}"}},\n' for at, n in imports), "};\n}  // namespace\n",
            f"""
 const StencilSet* stencil_set() {{
     static constexpr StencilSet set = {{
         "{said["engine"]}", "{said["fixed"]}", "{said["source"]}",
         "{said["compiler"]}",
-        Forms, Rows, Code, Holes, Support, {executable}, {start}, SupportHoles, Imports}};
+        Forms, Rows, Code, Holes, Stacks, Support, {executable}, {start}, SupportHoles, SupportStack, Imports}};
     return &set;
 }}
 }}  // namespace reck2::blocks
 """]
     print(f"{len(rows)} stencils, {len(code)} bytes, {len(all_holes)} holes; support {len(support)} bytes, {executable} of them code; "
-          f"calls {', '.join(undefined)}; xmm6 and later in {', '.join(sorted(wide)) or 'none'}")
+          f"calls {', '.join(undefined)}")
     return "".join(out)
 
 
@@ -293,9 +379,10 @@ def main():
     text = re.sub(r"^\s+\.section\s+\.text\.stencil_[^\n]*\n(?:\s+\.(?:globl|p2align|type)[^\n]*\n)*(stencil_\w+):[^\n]*\n(.*?)^\.Lfunc_end\d+:\n"
                   r"\s+\.size[^\n]*\n", arranged, text, flags=re.M | re.S)
     text = re.sub(r'^\s+\.section\s+("?\.text\.[^",\n]*"?),[^\n]*\n.*?^\.Lfunc_end\d+:\n', owned, text, flags=re.M | re.S)
-    (a.work / "arranged.s").write_text(text, encoding="utf-8", newline="\n")
+    stack = Stack(text)
+    (a.work / "arranged.s").write_text(stack.marked, encoding="utf-8", newline="\n")
     run(clang, *TARGET, "-c", a.work / "arranged.s", "-o", a.work / "stencils.o")
-    made = table(Object(a.work / "stencils.o"), names, said)
+    made = table(Object(a.work / "stencils.o"), names, said, stack.wide)
     if a.check:
         if target.read_text(encoding="utf-8") != made:
             (a.work / target.name).write_text(made, encoding="utf-8", newline="\n")

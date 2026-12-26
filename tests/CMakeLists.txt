@@ -13,10 +13,20 @@ reck2_add_test(interp_test)
 reck2_add_test(kept_pack_test ${PROJECT_SOURCE_DIR}/hosts/own/kept_pack.cpp)
 
 # With the script it prints, as that is expected to be. Printed code is compiled without warnings (reck2_module_kit).
-reck2_add_test(lean_test data/printed_graph.cpp)
+# What puts scripts together from stencils belongs to an engine; without the blocks' sites it runs here too.
+set(stencil_code ${PROJECT_SOURCE_DIR}/src/blocks)
+reck2_add_test(lean_test data/printed_graph.cpp ${stencil_code}/stencil_code.cpp ${stencil_code}/stencil_set.cpp
+    ${stencil_code}/code_memory.cpp ${stencil_code}/code_frames.cpp)
 set_source_files_properties(data/printed_graph.cpp PROPERTIES COMPILE_OPTIONS $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>)
 target_link_libraries(lean_test PRIVATE reck2_reference)
 target_compile_definitions(lean_test PRIVATE RECK2_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
+# These tests notice one hole of a stencil that is filled with the wrong number: a port, a bit of a child, the queue, and
+# three that the game's scripts do not show: a link that is counting down (due), equal priorities (queue_sorted).
+foreach(hole "take 0" "set 0" "not_queued 0" "queue 1" "waiting 0" "due 3" "due 6" "queue_sorted 2")
+    string(REPLACE " " ";" hole_of ${hole})
+    string(REPLACE " " "_" hole ${hole})
+    add_test(NAME lean_test_wrong_hole_${hole} COMMAND lean_test wrong-hole ${hole_of})
+endforeach()
 
 reck2_add_test(nodes_test)
 reck2_add_test(program_test)

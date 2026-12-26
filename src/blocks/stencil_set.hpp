@@ -30,15 +30,20 @@ struct StencilHole {
     How how;
     std::uint16_t n;
 };
+// From `at` on in a piece of code: how many bytes lie on the stack above its return address.
+struct StackChange {
+    std::uint32_t at, depth;
+};
 struct StencilPart {
     std::uint32_t at, size;    // in `code`
     std::uint32_t holes, count;  // in `holes`
+    std::uint32_t stack, changes;  // in `stack`; it begins with nothing there
     bool goes_on;              // to Operation::next behind its last byte; without the jump there
 };
 struct StencilRow {
     const char* name;
     StencilPart first, cold;  // cold: what hardly ever runs lies elsewhere
-    bool wide;                // it uses xmm6 to xmm15, which its caller's caller keeps
+    bool wide;                // it, or what it calls here, uses xmm6 to xmm15, which its caller's caller keeps
 };
 // A function of the C library or the compiler's that the stencils call: a jump there lies at `at` in the support.
 struct StencilImport {
@@ -54,11 +59,13 @@ struct StencilSet {
     std::span<const StencilRow> rows;
     std::span<const unsigned char> code;
     std::span<const StencilHole> holes;
+    std::span<const StackChange> stack;
     // Functions and data that stencils share. The first `executable` bytes are code; all behind may be written.
     std::span<const unsigned char> support;
     std::uint32_t executable;
     std::uint32_t start;  // the function reck2_start (blocks/stencil.hpp)
     std::span<const StencilHole> support_holes;
+    std::span<const StackChange> support_stack;
     std::span<const StencilImport> imports;
 };
 // Null: there is none for this system.
