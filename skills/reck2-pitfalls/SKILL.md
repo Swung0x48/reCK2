@@ -70,7 +70,7 @@ time by asking the processor, so none is required.
 | the same, 32-bit | SSE2 (`/arch:SSE2`, `-march=pentium4`) | none | a CPU without SSE2 cannot run it |
 | the physics' x87 fast path (ivp) | baseline | **AVX2 and FMA**, by function attribute | asked of the processor at start; without them a slower path gives the same numbers |
 | VxMath's pixel conversions | baseline | SSSE3, AVX2, one source file each | asked of the processor; integers only |
-| libx87's certificates | baseline | FMA only if the build itself turns it on, which ours does not | compile time |
+| libx87's certificates | baseline | the two-lane functions use FMA only if the build turns it on, which ours does not; the scalar product calls the C library's `fma()` always (VxMath's matrix inverse goes through it) | compile time; `fma()` is the C library's own, in software where the processor has none |
 | arm64 | the baseline of arm64, which always has a fused multiply-add | NEON | always there |
 
 Why the baseline is pinned and not left to the compiler:
@@ -92,8 +92,12 @@ Consequences:
   source (`target("avx2,fma")`) or per file in CMake.
 - Code compiled for the baseline and code that uses AVX run side by side in one process. A small slowdown of what
   runs right after the physics has been seen and not explained; measure before blaming a change of yours.
-- Not checked by any gate: a machine without AVX2, and one without FMA. The paths for them exist; whether the records
-  were played on them is a question for whoever owns that code.
+- The slower path can be forced on a machine that has AVX2 and FMA: the environment variable `IVP_X87_PORTABLE`
+  (any value, read once at start, x64 only). The gates' row `portable` plays the records that way and compares.
+- Not checked by anything: a run on a processor, or an emulator of one, that really lacks AVX2 or FMA. Forcing the path
+  proves its results, not that no newer instruction is executed elsewhere. `IVP_X87_PORTABLE` also does not reach the
+  C library's `fma()` in VxMath's inverse.
+- 32-bit builds have the certificates off altogether: only the 80-bit model runs there.
 
 ## Speed claims
 
