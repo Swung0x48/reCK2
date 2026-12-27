@@ -13,8 +13,8 @@ VxMath               doyaGu/VxMath                 9fcdc10ec7d45e4b5ed9de8e4b62b
 BuildingBlocks       Swung0x48/CKBuildingBlocks    9592598a3e53e559ed290f3bc3d7f52f6b4ba4be  submodule/Ballanced/Source/BuildingBlocks
 RenderEngine         Swung0x48/CKRenderEngine      cd6f55a8855a80c50dc0f89accdb4a39f3807122  submodule/Ballanced/Source/RenderEngine
 Player               Swung0x48/BallancePlayer      2870c91c6aa89db8cd41d4c7b56c442c2a99e008  submodule/Ballanced/Source/Player
-Plugins              doyaGu/CKPlugins              78ba36e60eaf420f5ec5253a01f5d80786cdf84b  submodule/Ballanced/Source/Plugins
-ParameterOperations  doyaGu/CKParameterOperations  85767adbdf70c327fcb9da9d179285a390bd6756  submodule/Ballanced/Source/Managers/ParameterOperations
-SdlInputManager      doyaGu/SdlInputManager        62c386ccc060da97687abcb839bf6344b4842446  submodule/Ballanced/Source/Managers/SdlInputManager
-SdlSoundManager      doyaGu/SdlSoundManager        4ada4c473e9884c9c6f759a8e9f0b3d4f988c6bd  submodule/Ballanced/Source/Managers/SdlSoundManager
+Plugins              doyaGu/CKPlugins              3f2adcadbceb1c6c9408534189ff5911e78b4492  submodule/Ballanced/Source/Plugins
+ParameterOperations  doyaGu/CKParameterOperations  ea94b36b86321063be449e5823ac089556de753c  submodule/Ballanced/Source/Managers/ParameterOperations
+SdlInputManager      doyaGu/SdlInputManager        e7ab0fd30e3b631f2c5f1b858e7476576c71f85a  submodule/Ballanced/Source/Managers/SdlInputManager
+SdlSoundManager      doyaGu/SdlSoundManager        cee42f947cc71fd82ccf553e9657f38f1ad76157  submodule/Ballanced/Source/Managers/SdlSoundManager
 mimalloc             microsoft/mimalloc            b6d7aea7fb5715860553ed358d8beccab6de7902  submodule/mimalloc

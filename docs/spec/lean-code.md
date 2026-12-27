@@ -402,7 +402,7 @@ tail:
 
 **运算表。** 图体推迟的写入（§8.4）里没有 ACTIVE 和 IO 位，所以现在没有一处要用这张表。调度器的写入再推迟下去，一次读别的行为调度状态的调用就会读到旧值，所以碰到这种运算的调用不算本地的。`lean::local_block`：有 `Local` 的行，并且它碰到的运算（`lean::operations_reached`：Op 自己跑的那个；输入参数和目标背后、可及范围里的那些）没有一个在表里、也没有说不出来的，并且都在这个块的根下面。
 
-- 表（`signatures.cpp` 的 `ScriptStateOperations`）按运算的 GUID，列出运算库（固定提交 `85767ad` 的 `ParameterOperationFunctions.cpp`）里注册了读行为或脚本调度状态的函数的那一个：Is Active。按 GUID 不按类型：不带运算库的构建判断相同；代价是 Is Active 对 BeObject 的那个（读场景里的激活）也算进去。
+- 表（`signatures.cpp` 的 `ScriptStateOperations`）按运算的 GUID，列出运算库（固定提交 `ea94b36` 的 `ParameterOperationFunctions.cpp`）里注册了读行为或脚本调度状态的函数的那一个：Is Active。按 GUID 不按类型：不带运算库的构建判断相同；代价是 Is Active 对 BeObject 的那个（读场景里的激活）也算进去。
 - Op 跑的运算由它的两个 GUID 局部参数说，从状态库读。没有状态的、旧形状的 Op 说不出来，算不透明。
 - 普查：每次有 `Local` 行的调用碰到的每个运算按 GUID 计一次，外加一行合计。
 

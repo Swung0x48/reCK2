@@ -49,6 +49,10 @@ RECK2_FUNCTION(void, VxQuaternionSinCos, VxQuaternionSinCos, (double angle, doub
 
 RECK2_DESTRUCTOR(XString)
 
+#if defined(VX_HAS_PARAMETER_MATH)  // inline without the x87
+RECK2_FUNCTION(float, VxParameterMath_Subtract, VxParameterMath::Subtract, (float a, float b), (a, b))
+#endif
+
 #if defined(VX_X87_GAME)  // the engine's x87 arithmetic and what is written on it
 RECK2_FUNCTION(void, vx_x87_matrix_from_rotation, vx_x87_matrix_from_rotation, (float* m, const float* axis, float angle), (m, axis, angle))
 RECK2_FUNCTION(VxVector, X87FollowStep, X87FollowStep, (const X87Follow& in), (in))

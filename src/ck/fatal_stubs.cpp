@@ -276,6 +276,7 @@ CKLevel* CKContext::GetCurrentLevel() { fatal_stub("CKContext::GetCurrentLevel")
 CKRenderContext* CKContext::GetPlayerRenderContext() { fatal_stub("CKContext::GetPlayerRenderContext"); }
 CKRenderManager* CKContext::GetRenderManager() { fatal_stub("CKContext::GetRenderManager"); }
 CKTimeManager* CKContext::GetTimeManager() { fatal_stub("CKContext::GetTimeManager"); }
+int CKContext::Random() { fatal_stub("CKContext::Random"); }
 CKBOOL CKSceneObject::IsActiveInCurrentScene() { fatal_stub("CKSceneObject::IsActiveInCurrentScene"); }
 CKBOOL CKBeObject::IsInGroup(CKGroup*) { fatal_stub("CKBeObject::IsInGroup"); }
 CKScene* CKLevel::GetLevelScene() { fatal_stub("CKLevel::GetLevelScene"); }

@@ -50,7 +50,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${reck2_own_heade
 # forced include, the outside sources included, so that a unit compiled with
 # /Zc:__cplusplus fails.
 add_library(reck2_ck_headers INTERFACE)
-target_include_directories(reck2_ck_headers SYSTEM INTERFACE ${RECK2_CK_SDK} ${RECK2_VXMATH_DIR}/include)
+target_include_directories(reck2_ck_headers SYSTEM INTERFACE ${RECK2_CK_SDK} ${RECK2_VXMATH_DIR}/include ${RECK2_PARAMOPS_DIR})
 target_include_directories(reck2_ck_headers INTERFACE ${PROJECT_SOURCE_DIR}/include)
 target_compile_definitions(reck2_ck_headers INTERFACE CK_LIB VX_LIB $<$<PLATFORM_ID:Windows>:WIN32 _WINDOWS>)
 target_compile_options(reck2_ck_headers INTERFACE
