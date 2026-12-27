@@ -59,6 +59,42 @@ description: The traps and standing rules of the reCK2 repository: what must be 
 - After each file load, scans look at new objects only; they rely on class lists being in creation order
   (`CKNewObjects.h`), which `ck_load` checks.
 
+## What the processor must have
+
+The whole program is compiled for the baseline of its CPU. Newer instructions are in it, but each is chosen at run
+time by asking the processor, so none is required.
+
+| Part | Compiled for | Newer instructions inside | How they are chosen |
+|---|---|---|---|
+| the engine, reCK2, the stencils (x64) | baseline x86-64: SSE2 | none | |
+| the same, 32-bit | SSE2 (`/arch:SSE2`, `-march=pentium4`) | none | a CPU without SSE2 cannot run it |
+| the physics' x87 fast path (ivp) | baseline | **AVX2 and FMA**, by function attribute | asked of the processor at start; without them a slower path gives the same numbers |
+| VxMath's pixel conversions | baseline | SSSE3, AVX2, one source file each | asked of the processor; integers only |
+| libx87's certificates | baseline | FMA only if the build itself turns it on, which ours does not | compile time |
+| arm64 | the baseline of arm64, which always has a fused multiply-add | NEON | always there |
+
+Why the baseline is pinned and not left to the compiler:
+
+- A compiler that may use FMA fuses `a * b + c` into one rounding wherever it likes, and the last bit changes. A
+  server built that way once left every client within seconds.
+- So contraction is off everywhere (`-ffp-contract=off`, `/fp:precise`), and x64 is pinned to the baseline
+  (`-march=x86-64`) so that no compiler default brings FMA in.
+
+Where FMA **is** used it is written by hand and on purpose: the physics uses it to get the exact rest of a product,
+which proves that a `double` result equals the x87 one. That is the opposite of a compiler's contraction: the result
+does not depend on whether the processor has FMA, only the speed does.
+
+Consequences:
+
+- Do not add `-march=native`, `/arch:AVX2` or the like to make something faster. Integer and memory code may gain;
+  anything that changes the order or the rounding of floating-point operations breaks equality.
+- A source search for compiler options does not find these instructions: they are requested per function in the
+  source (`target("avx2,fma")`) or per file in CMake.
+- Code compiled for the baseline and code that uses AVX run side by side in one process. A small slowdown of what
+  runs right after the physics has been seen and not explained; measure before blaming a change of yours.
+- Not checked by any gate: a machine without AVX2, and one without FMA. The paths for them exist; whether the records
+  were played on them is a question for whoever owns that code.
+
 ## Speed claims
 
 - Small differences are not judged on a development machine. The comparison with the other native player is by
