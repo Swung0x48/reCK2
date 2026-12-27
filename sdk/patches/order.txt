@@ -5,6 +5,9 @@
 # CK2's any more. Of the build lines those for hosts/own/host_needs are in (0103, 0112), the rest is the reference player's.
 hosts/ck2/0006-studio-quirk-switches.diff
 hosts/ck2/0009-studio-savestate-access.diff
+hosts/ck2/0097-object-of-a-wide-parameter.diff
+hosts/ck2/0098-profiler-clock-only-when-profiling.diff
+hosts/ck2/0099-name-of-the-sort.diff
 hosts/ck2/0100-render-context.diff
 sdk/patches/0101-script-profile.diff
 hosts/ck2/0102-clock-only-when-profiling.diff

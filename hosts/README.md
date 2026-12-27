@@ -6,7 +6,7 @@
 
 | 目录 | 是什么 | 打在哪 |
 |---|---|---|
-| `ck2/` | 对 CK2（和少数积木块）的补丁，路径从 BallanceMMO 的根目录算起 | BallanceMMO `34a6921`（Ballanced `67a210a`、CKBuildingBlocks `9592598`，`tas-studio/0015`），CK2 换成 `3a58ad4`（`tas-studio/0014`），连同 BallanceTASStudio 自己的补丁；其中 `0006`、`0009` 由这里的同名文件替掉 |
+| `ck2/` | 对 CK2（和少数积木块）的补丁，路径从 BallanceMMO 的根目录算起 | [`sdk/inputs.txt`](../sdk/inputs.txt) 里的提交（`tas-studio/0015`），连同 BallanceTASStudio 自己的补丁；其中 `0006`、`0009` 由这里的同名文件替掉 |
 | `tas-studio/` | 对无头 TAS 播放器的补丁（`engine/host`） | BallanceTASStudio `0a5b6af`（v1.12.2 之后） |
 | `image/` | 脚本状态的连续块里认识 CK 的那一半（源文件，和引擎一起编译） | 连同 `src/image/`、`include/reck2/image/` 的两个文件拷进 `engine/host/` |
 | `lean/` | 精简码在 CK 对象上的那一半：读活的图、CK 对象的后端、听通知的驱动 | 不拷也不打：引擎按固定的提交编译整个仓库里的这一份（0108） |
@@ -14,7 +14,7 @@
 | `own/` | 新播放器的补丁；宿主的需要和省掉什么的表（`host_needs`），在图上改的几处（`script_edits`），程序的 `new` 和 `delete`（`allocator`），都和引擎一起编译；比较每个行为跑了几次的 `runs_diff.py`；`census/` 让今天的播放器也数次数、写对象的转储，只为当对照构建 | `0001`（播放器）和 `0002`（快照）由 `sdk/engine.py` 打；`census/` 由门槛的工具打 |
 | `tools/` | 读量出来的结果，比较完整状态；`reference-set.txt` 说这棵树按哪一组参考比 | — |
 
-`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0109` 和 `tas-studio/0007`、`ck2/0110` 和 `tas-studio/0008`、`ck2/0111` 和 `tas-studio/0009`、`ck2/0112` 和 `tas-studio/0010`、`ck2/0114` 和 `tas-studio/0011`、`ck2/0115` 和 `tas-studio/0013` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。`ck2/0108`、`0118` 和 `tas-studio/0012` 是一组，它们还要 `ck2/0114` 和 `tas-studio/0011`。`ck2/0113` 是 `0114` 的地基，`ck2/0104`、`0106`、`0116` 各自独立。两边都按编号打，没有 `tas-studio/0006`。`ck2/0009`、`ck2/0100` 和 `tas-studio/0014` 是一组：换到新的 CK2 要的改动，少一个就编不过；`ck2/0119` 把其中一处改回原版的样子。`ck2/0006`、`0106` 和 `tas-studio/0015` 是一组：换到新的物理要的改动。固定的库提交（`RECK2_COMMIT`）以最后打的 `tas-studio/0012` 为准。
+`ck2/0101` 和 `tas-studio/0001`、`ck2/0103` 和 `tas-studio/0002`、`ck2/0105` 和 `tas-studio/0004`、`ck2/0107` 和 `tas-studio/0005`、`ck2/0109` 和 `tas-studio/0007`、`ck2/0110` 和 `tas-studio/0008`、`ck2/0111` 和 `tas-studio/0009`、`ck2/0112` 和 `tas-studio/0010`、`ck2/0114` 和 `tas-studio/0011`、`ck2/0115` 和 `tas-studio/0013` 各是一对，要一起用。`tas-studio/0003` 只给对照用：导出状态时写对象名，记下每个 tick 谁在跑。`ck2/0108`、`0118` 和 `tas-studio/0012` 是一组，它们还要 `ck2/0114` 和 `tas-studio/0011`。`ck2/0113` 是 `0114` 的地基，`ck2/0104`、`0106`、`0116` 各自独立。两边都按编号打，没有 `tas-studio/0006`。`ck2/0009`、`ck2/0100` 和 `tas-studio/0014` 是一组：换到新的 CK2 要的改动，少一个就编不过；`ck2/0097`、`0098`、`0099` 是同一次换的另外三处小改动，要排在 `0101` 前面。`ck2/0006`、`0106` 和 `tas-studio/0015` 是一组：换到新的物理要的改动。固定的库提交（`RECK2_COMMIT`）以最后打的 `tas-studio/0012` 为准。
 
 目录里的全部补丁一起打在一份干净的检出上验过（2026-12-23）：都能打上，编得出来，37 份参考在关、`age`、`draws`、`skip`、`none` 五种开法下，各带和不带 `--kernels`，都和没打补丁的引擎逐字节相同；`--kernels-check` 比对核函数的链接，0 处不同。`ck2/0115` 和 `tas-studio/0013` 起 `none` 只答应结果相同，这一对和 `ck2/0116` 加上以后又都这样验过一遍，`none` 的 37 份结果相同。`ck2/0118` 加上以后，全部补丁又这样验过一遍；它后来又改过（倒数的写者），图体又接上了核函数，那以后重验的见 [`script-step5.md`](../docs/measurements/script-step5.md)。Linux x64（GCC）上五种开法各 37 份，带和不带 `--kernels`，也都相同。下面几样只在 SR01、HS01、HS12 三份上验，也都逐字节相同：`--lean` 不带核函数在 `age` 下（Windows），加 `--kernels` 在五种开法下（Windows 和 Linux x64，`none` 按结果比），CK2 的图解释器执行 0 次；`--script-image check` 加 `--kernels`，每个 tick 都和 CK 的对象一致（单独开、再加 `age` 是在 `0118` 以前跑的）；快照的退回再放（`--script-image on` 加 `--kernels`）只在 SR01 上跑过。凸包目录、逐脚本计时、`--script-notify-stats` 只和较早的几组补丁一起验过，没有带着现在的全部补丁重跑。
 
@@ -23,14 +23,14 @@
 在 BallanceTASStudio `0a5b6af` 的一份自己的检出里（带 `third_party/BallanceMMO` 和它的子模块、`third_party/SDL`，还有 `third_party/reCK2`：本仓库的一份克隆，构建按 `build_engine.py` 里的 `RECK2_COMMIT` 从里面取核函数的源码）：
 
 ```sh
-cp RECK2/hosts/ck2/*.diff engine/patches/common/          # 0006、0009 替掉它自己的同名补丁，其余从 0100 起，排在它们后面
+cp RECK2/hosts/ck2/*.diff engine/patches/common/          # 0006、0009 替掉它自己的同名补丁，其余从 0097 起，排在它们后面
 git apply RECK2/hosts/tas-studio/*.diff
 cp RECK2/hosts/unwatched/*.h RECK2/hosts/unwatched/*.cpp engine/host/
 cp RECK2/hosts/image/* RECK2/src/image/script_image.cpp RECK2/include/reck2/image/script_image.hpp engine/host/
 git clone RECK2 third_party/reCK2                         # 引擎编译它里面的核函数和精简码库
 # 每样输入取哪个提交，看 RECK2/sdk/inputs.txt；0015 把它带进 build_engine.py。克隆里有那个提交就行，不看检出的是哪一个
-git clone --recursive -b reck2/sdl https://github.com/Swung0x48/CK2 third_party/CK2
-git clone --recursive -b reck2/sdl https://github.com/Swung0x48/VxMath third_party/VxMath
+git clone --recursive -b feat/unpacked-files https://github.com/Swung0x48/CK2 third_party/CK2
+git clone --recursive -b sdl https://github.com/doyaGu/VxMath third_party/VxMath
 git clone -b x87-soft https://github.com/Swung0x48/BallanceMMO third_party/BallanceMMO-x87
 git -C third_party/BallanceMMO-x87 submodule update --init --recursive submodule/Ballanced
 python engine/build/build_engine.py --flavour x64soft --out OUT
@@ -127,14 +127,16 @@ C++ 接口是一个函数 `unwatched::install(context, tier)`，每个 CKContext
 
 ## 补丁
 
-### 0009、0100、`tas-studio/0014`：换到新的 CK2
+### 0009、0097–0100、`tas-studio/0014`：换到新的 CK2 和 VxMath
 
-CK2 用本仓库自己选的提交：上游 `sdl` 分支的 `5b2283a`，加我们的三个提交（64 位的局部参数、只在量的时候读时钟、对象表满了就翻倍），在 `Swung0x48/CK2` 的 `reck2/sdl` 分支。BallanceMMO 和 BallanceTASStudio 固定的版本没有动，所以要的改动都在这里：
+CK2 用上游 `sdl` 分支的头（2026-12-26 起是 `9bce1a6`，我们提的五个 PR 都在里面），加一个提交：从宿主的存放处读解开的文件，在 `Swung0x48/CK2` 的 `feat/unpacked-files` 分支。VxMath 就是上游 `sdl` 的头，没有我们自己的提交了。BallanceMMO 和 BallanceTASStudio 固定的版本没有动，所以要的改动都在这里：
 
 - **`tas-studio/0014`**：快照读写对象表，改成走 `CKObjectManager` 的函数。新的 context 有自己的一串随机数，用时间作种子；播放器像对 C 库的那一串一样给它固定的种子（新播放器在 `own/0001`）。这一串的状态快照里没有存；在新的 CK2 上退回一份快照也没有跑过。
 - **`ck2/0009`**：Studio 自己的 `0009` 在新的 CK2 上重做的一份，文件名相同，拷过去就替掉它。另外多两个函数，`MoveSlot` 和 `ReserveSlots`：对象表在新的 CK2 里是私有的，一格除了对象还有它的寿命号。
 - **`ck2/0100`**：新的 `CKRenderContext` 多五个纯虚函数，固定着的 RenderEngine 没有。三个查询照它现有的状态回答；渲染选项的回调它没有，设的时候返回 FALSE；按 CK API 的说明，还没有人设过时该是 TRUE。游戏里没有谁调用这五个。
-- **`ck2/0119`**：新的 CK2 在链接从图里拿掉时顺手清掉“在排队”的记号，原版留着，直到它再加回来。这里照原版改回来；它也是我们提给那边的一个改动（分支 `fix/removed-link-pending-mark`），CK2 的提交哪天带上了它，这个补丁就去掉。小图 `cut-delayed-link`、`edit-delay-of-other-root`、`delay-between-frames` 看得见。
+- **`ck2/0097`**：比对象编号宽的局部参数（64 位程序里的指针参数）按对象读写时只动编号，其余清零。上游还没有。
+- **`ck2/0098`**：只在量时间的时候读时钟（`CKProfileTimer`）。上游还没有；`ck2/0102` 是物理里的同一件事。
+- **`ck2/0099`**：BallanceMMO 按旧名字 `XDeterministicQSort` 叫 VxMath 的排序，上游只有 `XSort`，次序相同。BallanceMMO 改了名字就去掉。
 
 CK2 要 CMake 3.25 或更新，GCC 下它给用到它的每个目标加 `-fno-devirtualize`。
 

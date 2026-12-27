@@ -722,7 +722,7 @@ index e211f23..9b8829c 100644
 +    m_Context->ScriptEdited(this);
      if (!m_GraphData || !cbkl)
          return CKERR_INVALIDPARAMETER;
-     cbkl->SetOldFlags(cbkl->GetOldFlags() & ~CKBL_OLD_IN_DELAYED_LIST);
+     cbkl->SetOldFlags(cbkl->GetOldFlags() & ~(CKBL_OLD_IN_DELAYED_LIST | CKBL_OLD_REMOVED_WHILE_DELAYED));
 @@ -1341,6 +1394,7 @@ CKERROR CKBehavior::AddSubBehaviorLink(CKBehaviorLink *cbkl) {
  }
  
@@ -1177,7 +1177,7 @@ index f14f89c..dbf03fa 100644
  
      CKBehaviorLink *link = (CKBehaviorLink *)&o;
 +    link->ScriptRead();
-     m_OldFlags = link->m_OldFlags & ~CKBL_OLD_IN_DELAYED_LIST;
+     m_OldFlags = link->m_OldFlags & ~(CKBL_OLD_IN_DELAYED_LIST | CKBL_OLD_REMOVED_WHILE_DELAYED);
      m_ActivationDelay = link->m_ActivationDelay;
      m_InitialActivationDelay = link->m_InitialActivationDelay;
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp b/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp
