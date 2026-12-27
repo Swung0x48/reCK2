@@ -38,7 +38,7 @@ Script-visible particle state is unchanged by construction:
 - lifetime subtraction is the same operation sequence;
 - deaths and pool order are the same, so GeneralParticleSystem finishes on the same frame.
 
-The skipped work is positions, colours, sizes, angles, texture frames, the moving interactors and the entity
+The skipped work is positions, colors, sizes, angles, texture frames, the moving interactors and the entity
 bbox (render or scene-graph only).
 
 ## Verification
@@ -47,7 +47,7 @@ bbox (render or scene-graph only).
    two rounds. `rw_same.py` reports 0 differing ticks out of 314,496 per round, on fields cores, hash, pose and
    probe_*.
 2. **Script-visible particle trace (diag build, never product).** One line per particle-block call: frame,
-   behaviour id, return value, outputs mask, live count, activity, emission time bits. One line per birth with
+   behavior id, return value, outputs mask, live count, activity, emission time bits. One line per birth with
    its life bits. The seed is fixed with BMMO_DIAG_SRAND, because CKStartUp seeds the CRT generator with
    srand(time) (CKGlobals.cpp:94). That means server particle lifetimes already differ from run to run, so
    nothing synced depends on them. Light versus full traces are byte-identical on all four sessions: L6 2.4 M
@@ -73,7 +73,7 @@ bbox (render or scene-graph only).
 2. A Ballanced commit bumping that pointer.
 3. A BallanceMMO commit with the two-file diff and the submodule bump.
 
-It also needs an engine-change number and a `docs/engine-changes.md` entry: retail behaviour by default, set only
+It also needs an engine-change number and a `docs/engine-changes.md` entry: retail behavior by default, set only
 in the server's world.
 
 ## Other numbers from the same samples
@@ -95,4 +95,4 @@ in the server's world.
 - CK2 CKBehavior.cpp:2512. Every executed graph walks all of its links each call.
 - Each walk clears `CKBL_OLD_TRIGGERED_THIS_FRAME` on every link and tests whether every link's in-IO is active.
 - It uses file-static `g_IosToActivate` / `g_IosToDeactivate` (not thread-safe either).
-- The optimisation must keep link-index order for activations and delayed-link pushes.
+- The optimization must keep link-index order for activations and delayed-link pushes.

@@ -38,7 +38,7 @@ of `Gameplay_Ingame` every tick for the random-block patch), not script executio
 
 ## How much work CK does per frame (Ballanced counters, summed per frame)
 
-- SR01: 139 behaviour executions, 93 building-block calls, 895 link traversals per frame.
+- SR01: 139 behavior executions, 93 building-block calls, 895 link traversals per frame.
 - HS12: 174, 114, 1 010 per frame.
 
 ## Where CK's script time goes (profiled, shares only)
