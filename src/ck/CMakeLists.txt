@@ -112,6 +112,7 @@ target_include_directories(reck2_tt_time_header SYSTEM INTERFACE ${RECK2_TT_TOOL
 # cmake/BallancedHeadless.cmake sets VXMATH_BUILD_STATIC ON and
 # VXMATH_BUILD_SHARED OFF; VX_LIB from VxMath's src/CMakeLists.txt, line 360).
 # So both use the scalar table.
+# VxProcessor.cpp is what a table of stencils asks for the processor (src/blocks/stitch.cpp).
 add_library(reck2_ck_outside OBJECT
     ${RECK2_VXMATH_DIR}/src/XString.cpp
     ${RECK2_VXMATH_DIR}/src/VxQuaternion.cpp
@@ -121,6 +122,7 @@ add_library(reck2_ck_outside OBJECT
     ${RECK2_VXMATH_DIR}/src/VxIntersect_Frustum.cpp
     ${RECK2_VXMATH_DIR}/src/VxIntersect_Plane.cpp
     ${RECK2_VXMATH_DIR}/src/VxIntersect_Sphere.cpp
+    ${RECK2_VXMATH_DIR}/src/VxProcessor.cpp
     ${RECK2_TT_TOOLBOX_DIR}/TimeManager.cpp
     ${RECK2_CK_BLOCK_SOURCES}
     ${RECK2_CK_OPERATION_SOURCES}
@@ -188,6 +190,9 @@ add_library(reck2_ck STATIC
     $<TARGET_OBJECTS:reck2_ck_outside>
 )
 target_link_libraries(reck2_ck PUBLIC reck2 reck2_ck_headers PRIVATE reck2_ck_warnings reck2_tt_time_header ${CMAKE_DL_LIBS})
+if(WIN32)  # VxProcessor.cpp
+    target_link_libraries(reck2_ck PRIVATE powrprof)
+endif()
 # Its own floating point unfused too: the string functions in types.cpp and
 # the world arithmetic seam, world_math.cpp, whose VxMatrix.inl inlines then
 # compute as in the trace build (there the render engine's units, MSVC x64

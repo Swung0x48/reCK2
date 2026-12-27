@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <span>
+#include <string>
 
 namespace reck2::blocks {
 
@@ -85,7 +86,14 @@ struct StencilSet {
     std::span<const StencilHole> support_holes;
     std::span<const StackChange> support_stack;
     std::span<const StencilImport> imports;
+    // What its code may ask of the processor beyond the least one of its kind, which every engine is compiled for: words of
+    // missing_features(), each with a space before the next. It decides neither results nor whether both fit together, so it
+    // is no part of `options`.
+    const char* features = "";
 };
+// Those of `features` that a processor with these extensions (InstructionSetExtensions of VxMath, which counts one only if the
+// system lets it be used) does not have, as text; one that nobody here can ask for is missing everywhere. Empty: it has all.
+std::string missing_features(const char* features, std::uint32_t extensions);
 // The one that was compiled in (src/blocks/stencils/built_in.cmake); null: there was none for this system.
 const StencilSet* stencil_set();
 
