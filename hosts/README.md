@@ -129,11 +129,11 @@ C++ 接口是一个函数 `unwatched::install(context, tier)`，每个 CKContext
 
 ### 0009、0097–0100、`tas-studio/0014`：换到新的 CK2 和 VxMath
 
-CK2 用上游 `sdl` 分支的头（2026-12-26 起是 `9bce1a6`，我们提的五个 PR 都在里面），加一个提交：从宿主的存放处读解开的文件，在 `Swung0x48/CK2` 的 `feat/unpacked-files` 分支。VxMath 就是上游 `sdl` 的头，没有我们自己的提交了。BallanceMMO 和 BallanceTASStudio 固定的版本没有动，所以要的改动都在这里：
+CK2 用上游 `sdl` 分支的头（2026-12-26 起是 `9bce1a6`，我们提的五个 PR 都在里面），加一个提交：从宿主的存放处读解开的文件，在 `Swung0x48/CK2` 的 `feat/unpacked-files` 分支。VxMath 就是上游 `sdl` 的头，没有我们自己的提交了。其余的外部输入也都在上游 `sdl` 的头上（2026-12-26）：参数运算、插件、输入和声音原样用；积木块、渲染引擎和 Player 各在 `Swung0x48` 的分支上另加几个提交——积木块是按 2002 年 DLL 算的 TT Extra 和我们的物理，渲染引擎是用 2002 年 x87 函数算的 `SetOrientation`、`GetScale` 和不回写局部矩阵的 `SetPosition`，Player 是字符串参数的长度。BallanceMMO 和 BallanceTASStudio 固定的版本没有动，所以要的改动都在这里：
 
-- **`tas-studio/0014`**：快照读写对象表，改成走 `CKObjectManager` 的函数。新的 context 有自己的一串随机数，用时间作种子；播放器像对 C 库的那一串一样给它固定的种子（新播放器在 `own/0001`）。这一串的状态快照里没有存；在新的 CK2 上退回一份快照也没有跑过。
+- **`tas-studio/0014`**：快照读写对象表，改成走 `CKObjectManager` 的函数。新的 context 有自己的一串随机数，用时间作种子；播放器像对 C 库的那一串一样给它固定的种子（新播放器在 `own/0001`）。积木块也从这一串取数；它的状态快照里有。
 - **`ck2/0009`**：Studio 自己的 `0009` 在新的 CK2 上重做的一份，文件名相同，拷过去就替掉它。另外多两个函数，`MoveSlot` 和 `ReserveSlots`：对象表在新的 CK2 里是私有的，一格除了对象还有它的寿命号。
-- **`ck2/0100`**：新的 `CKRenderContext` 多五个纯虚函数，固定着的 RenderEngine 没有。三个查询照它现有的状态回答；渲染选项的回调它没有，设的时候返回 FALSE；按 CK API 的说明，还没有人设过时该是 TRUE。游戏里没有谁调用这五个。
+- **`ck2/0100`**：BallanceMMO 的无画面构建接上游的 RenderEngine 和 Player。渲染引擎的几个光栅器换了名字，照新名字关掉；Player 的源码多要两个文件，生成的头改了名；Player 新加的生命显示修正关着：原版没有，而且它改脚本算出的值。
 - **`ck2/0097`**：比对象编号宽的局部参数（64 位程序里的指针参数）按对象读写时只动编号，其余清零。上游还没有。
 - **`ck2/0098`**：只在量时间的时候读时钟（`CKProfileTimer`）。上游还没有；`ck2/0102` 是物理里的同一件事。
 - **`ck2/0099`**：BallanceMMO 按旧名字 `XDeterministicQSort` 叫 VxMath 的排序，上游只有 `XSort`，次序相同。BallanceMMO 改了名字就去掉。
@@ -146,7 +146,7 @@ CK2 要 CMake 3.25 或更新，GCC 下它给用到它的每个目标加 `-fno-de
 
 BallanceMMO 也用本仓库自己选的提交，`x87-soft` 分支的 `34a6921`（物理是 `bmmo-x87-soft` 的 `91aabea`）；BallanceTASStudio 固定的版本没有动。那里的物理用双精度算 x87 的结果，每次附一份证明，证明不了才退回 80 位的软件模型；VxMath 只有四个函数这样做：求逆、两个有向盒是否相交、`Magnitude` 和 `Normalize`，是我们加在上游的头上的；盒相交在这之前还有一遍单精度的，带余量，离接触不够远的才往下走。模型是 libx87，整个引擎只编一份：VxMath 的子模块。x64 上物理在程序启动时查一次处理器：有 AVX2 和 FMA 就用它们算乘积的余数、一次算几个分量，没有就走普通的双精度代码，两条路给出同样的结果；环境变量 `IVP_X87_PORTABLE` 设成任意值，就强制走普通的那条（只在 x64 上，程序启动时读一次）；门槛的 `portable` 一行用它放 37 份（[`own-player-gate.md`](../docs/impl/own-player-gate.md)）。TT Extra 按 2002 年的 x87 代码算也进了那里，四处遇到 NaN 时照原版走：两处测距、拉回半径 2，还有飞开的计时（计时是 NaN 就结束飞开）。
 
-- **`tas-studio/0015`**：`build_engine.py` 按 [`sdk/inputs.txt`](../sdk/inputs.txt) 取每一样外部输入，不看 BallanceMMO 和它的子模块记着的提交。补丁的最后一段就是那张表的副本，由 `python sdk/inputs.py` 写，不手改；`sdk/engine.py` 编新播放器前核对两份相同，也核对表里的 Ballanced 和 BuildingBlocks 就是上一级的提交要的那两个：物理在积木块里，只改 BallanceMMO 那一行会编出旧的物理，而参考照样全部相同。每个提交从第一份有它的克隆里拿：`third_party/<名字>`（BallanceMMO 的叫 `BallanceMMO-x87`），上一级克隆里的子模块，`BallanceMMO-x87` 里的，`BallanceMMO` 里的；都没有就报出名字停下。表里的提交写进构建编号和源码的戳。Studio 自己的 `0002` 就是搬进 BallanceMMO 的 TT Extra，不再打。`--plain` 不变。
+- **`tas-studio/0015`**：`build_engine.py` 按 [`sdk/inputs.txt`](../sdk/inputs.txt) 取每一样外部输入，不看 BallanceMMO 和它的子模块记着的提交。补丁的最后一段就是那张表的副本，由 `python sdk/inputs.py` 写，不手改；`sdk/engine.py` 编新播放器前核对两份相同，也核对表里的 Ballanced 就是 BallanceMMO 要的那个、积木块里的物理就是它要的那一份：只改 BallanceMMO 那一行会编出旧的物理，而参考照样全部相同。每个提交从第一份有它的克隆里拿：`third_party/<名字>`（BallanceMMO 的叫 `BallanceMMO-x87`），上一级克隆里的子模块，`BallanceMMO-x87` 里的，`BallanceMMO` 里的；都没有就报出名字停下。表里的提交写进构建编号和源码的戳。Studio 自己的 `0002` 就是搬进 BallanceMMO 的 TT Extra，不再打。`--plain` 不变。
 - **`ck2/0006`**：Studio 自己的 `0006`，取它 `56ebf5d` 的一份，文件名相同，拷过去就替掉旧的；只有 TT Extra 的一行判断和上下文不同。
 - **`ck2/0106`**：核函数没有动，跟着 `Extra.cpp` 新的样子重做。核函数遇到 NaN 时本来就这样走：NaN 的点、NaN 的界限、NaN 的长度各试一次，24、53、64 位下都和块现在的代码逐位相同。原来的 `ck2/0117`（MSVC 逐个成员复制软件 x87 的 10 字节数）那边已经有了，去掉了；量的数留在 [`script-float80.md`](../docs/measurements/script-float80.md)。
 - **自检：** CMake 变量 `IVP_X87_CERTIFICATES`，`ON`（默认）、`OFF`、`COUNT`、`CHECK`。`CHECK` 把物理里每个走快路径的结果和 80 位模型比，不同就中止；只对 64 位目标有效，不管 VxMath 的那四个函数。开着 `CHECK` 的新播放器（完整的游戏，带核函数）把 37 份在 Windows 和 Linux 的 x64 上各放一遍，没有中止，输出和参考相同；设上 `IVP_X87_PORTABLE` 又各放一遍，也一样（2026-12-25）。

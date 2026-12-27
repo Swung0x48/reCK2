@@ -1298,11 +1298,11 @@ index 10b65b9..f64f816 100644
  
  #undef CK_PURE
 diff --git a/submodule/Ballanced/Source/RenderEngine/include/RCKLight.h b/submodule/Ballanced/Source/RenderEngine/include/RCKLight.h
-index 276943f..79c76ea 100644
+index 3b698be..a95ccad 100644
 --- a/submodule/Ballanced/Source/RenderEngine/include/RCKLight.h
 +++ b/submodule/Ballanced/Source/RenderEngine/include/RCKLight.h
-@@ -9,6 +9,7 @@
- class CKFixedFunctionPipeline;
+@@ -7,6 +7,7 @@
+ #include "CKLight.h"
  
  class RCKLight : public RCK3dEntity {
 +    friend class BtsCkAccess;   // Ballance TAS Studio: savestates read and write the run-time members

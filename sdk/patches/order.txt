@@ -8,7 +8,7 @@ hosts/ck2/0009-studio-savestate-access.diff
 hosts/ck2/0097-object-of-a-wide-parameter.diff
 hosts/ck2/0098-profiler-clock-only-when-profiling.diff
 hosts/ck2/0099-name-of-the-sort.diff
-hosts/ck2/0100-render-context.diff
+hosts/ck2/0100-render-engine-and-player.diff
 sdk/patches/0101-script-profile.diff
 hosts/ck2/0102-clock-only-when-profiling.diff
 hosts/ck2/0103-unwatched-blocks.diff

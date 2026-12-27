@@ -1970,10 +1970,19 @@ index 3ac9272..d45c79f 100644
          # Defines and Global Functions
          ${CK2_INCLUDE_DIR}/CKDefines2.h
 diff --git a/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp b/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp
-index 32ffbdf..30ed308 100644
+index 1be9202..c980a10 100644
 --- a/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp
 +++ b/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp
-@@ -367,7 +367,7 @@ CK2dEntity *RCK2dEntity::Pick(const Vx2DVector &pt, CKBOOL ignoreUnpickable) {
+@@ -361,7 +361,7 @@ CKBOOL RCK2dEntity::IsClipToParent() {
+ // IDA: 0x1005cabb - Internal Pick method used by RCKRenderContext::_Pick2D
+ CK2dEntity *RCK2dEntity::Pick(const Vx2DVector &pt, CKBOOL ignoreUnpickable) {
+     // Hierarchical hiding prunes this entire subtree; ordinary hiding only skips self.
+-    if (m_ObjectFlags & CK_OBJECT_HIERACHICALHIDE)
++    if (GetObjectFlags() & CK_OBJECT_HIERACHICALHIDE)
+         return nullptr;
+ 
+     // IDA line 16-24: Recursively check children in reverse order (back to front)
+@@ -380,7 +380,7 @@ CK2dEntity *RCK2dEntity::Pick(const Vx2DVector &pt, CKBOOL ignoreUnpickable) {
      // IDA line 27-28: Check visibility and interface object flag
      if (!IsVisible())
          return nullptr;
@@ -1982,7 +1991,7 @@ index 32ffbdf..30ed308 100644
          return nullptr;
  
      // IDA line 29-30: Check if point is inside m_VtxPos (sub_100600B0 = point-in-rect test)
-@@ -789,7 +789,7 @@ CKERROR RCK2dEntity::Render(CKRenderContext *context) {
+@@ -811,7 +811,7 @@ CKERROR RCK2dEntity::Render(CKRenderContext *context) {
      CK_FRAME_COST_ADD_2D_ENTITY_RENDER();
  
      // Check if hidden by parent hierarchy
@@ -1991,7 +2000,7 @@ index 32ffbdf..30ed308 100644
          return CK_OK;
  
      // Determine visibility
-@@ -797,7 +797,7 @@ CKERROR RCK2dEntity::Render(CKRenderContext *context) {
+@@ -819,7 +819,7 @@ CKERROR RCK2dEntity::Render(CKRenderContext *context) {
      if (IsVisible()) {
          CKScene *scene = m_Context->GetCurrentScene();
          // IDA: CKSceneObject::IsInScene(this, CurrentScene) || sub_100604B0(this)

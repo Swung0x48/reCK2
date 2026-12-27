@@ -11,8 +11,8 @@ Ballanced            Swung0x48/Ballanced           67a210afd0f63471d2c7587b70097
 CK2                  Swung0x48/CK2                 dfd63c3cd0990177dbc11effa85ab9fa13f40c75  submodule/Ballanced/Source/CK2
 VxMath               doyaGu/VxMath                 9fcdc10ec7d45e4b5ed9de8e4b62bbca6f068953  submodule/Ballanced/Source/VxMath
 BuildingBlocks       Swung0x48/CKBuildingBlocks    e438e5f6aae08ff7a014930bc2a15e8c129dc1ce  submodule/Ballanced/Source/BuildingBlocks
-RenderEngine         Swung0x48/CKRenderEngine      cd6f55a8855a80c50dc0f89accdb4a39f3807122  submodule/Ballanced/Source/RenderEngine
-Player               Swung0x48/BallancePlayer      2870c91c6aa89db8cd41d4c7b56c442c2a99e008  submodule/Ballanced/Source/Player
+RenderEngine         Swung0x48/CKRenderEngine      6e00763dfa5987bcfab5fd2c1697195ba9e890e1  submodule/Ballanced/Source/RenderEngine
+Player               Swung0x48/BallancePlayer      da630596b9dbc4c4caf7d96dbe5c8516ebf1f985  submodule/Ballanced/Source/Player
 Plugins              doyaGu/CKPlugins              3f2adcadbceb1c6c9408534189ff5911e78b4492  submodule/Ballanced/Source/Plugins
 ParameterOperations  doyaGu/CKParameterOperations  ea94b36b86321063be449e5823ac089556de753c  submodule/Ballanced/Source/Managers/ParameterOperations
 SdlInputManager      doyaGu/SdlInputManager        e7ab0fd30e3b631f2c5f1b858e7476576c71f85a  submodule/Ballanced/Source/Managers/SdlInputManager
