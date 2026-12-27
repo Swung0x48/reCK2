@@ -850,7 +850,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
 +    if (a.dump_objects && !lost) ok &= dumped && ck_load::dump_file(*host.context(), out / "objects-end.txt", true);
 +    const int status = ok && end.end_reason != BTS_END_ERROR ? 0 : 1;
 +    activity.reset();   // the one output still open
-+    if (!a.teardown || lost) leave(host.context(), status);
++    if (a.end_after_flush || lost) leave(host.context(), status);
 +    return status;
  }
  
@@ -907,7 +907,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
 +        else if (arg == "--fault-every" && has_value) host.fault_every = std::strtoul(argv[++i], nullptr, 10);
 +        else if (arg == "--edit-every" && has_value) host.edit_every = std::strtoul(argv[++i], nullptr, 10);
 +        else if (arg == "--trace") host.trace = true;
-+        else if (arg == "--teardown") host.teardown = true;
++        else if (arg == "--end-after-flush") host.end_after_flush = true;
 +        else if (arg == "--activity-log") host.activity_log = true;
 +        else if (arg == "--dump-objects") host.dump_objects = true;
 +        else if (arg == "--hull-store" && has_value)   // absolute before the load: the engine changes into <root>/Bin
@@ -969,7 +969,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
 +    else if (!(host.needs & host_needs::RANDOM) && host.orig_random)
 +        log("--needs %s: not with --tas-orig-random, where the ball's pieces fly by the shared random sequence", host.declared.c_str());
 +    else if (host.trace && !host.batch) log("--trace is a batch option");
-+    else if (host.teardown && !host.batch) log("--teardown is a batch option");
++    else if (host.end_after_flush && !host.batch) log("--end-after-flush is a batch option");
 +    else if (host.activity_log && !host.batch) log("--activity-log is a batch option");
 +    else if (host.dump_objects && !host.batch) log("--dump-objects is a batch option");
 +    else if (host.kernels_check && (!host.batch || !use_kernels(host))) log("--kernels-check is a batch option, with the kernels on");
@@ -997,8 +997,8 @@ diff --git a/engine/host/studio_host.h b/engine/host/studio_host.h
 +//   --trace               batch only: write OUT/trace.bin, a record of every frame, and say in the log what ran the scripts.
 +//                         --trace-text, --snapshots and the options for tests ask for it too; without it done.json still
 +//                         has the hash of all records
-+//   --teardown            batch only, test: take the engine down before the process ends, as a program does that goes on
-+//                         without it. A run ends without that when its outputs are written
++//   --end-after-flush     batch only: end the process as soon as the outputs are written, without taking the engine down.
++//                         Without it the engine is taken down first, as by a program that goes on without it
 +//   --activity-log        batch only: write OUT/activity.txt, which objects' scripts run, in what order, tick by tick
 +//   --dump-objects        batch only: write OUT/objects-load.txt, after the frame that completed the level, and
 +//                         OUT/objects-end.txt, after the last: every object under its number, and what the CK API
@@ -1086,7 +1086,7 @@ diff --git a/engine/host/studio_host.h b/engine/host/studio_host.h
 +    unsigned fault_every = 0;   // --fault-every N
 +    unsigned edit_every = 0;    // --edit-every K
 +    bool trace = false;         // --trace
-+    bool teardown = false;      // --teardown
++    bool end_after_flush = false;   // --end-after-flush
 +    bool activity_log = false;  // --activity-log
 +    bool dump_objects = false;  // --dump-objects
 +    int kernels = -1;           // --kernels: 1, --no-kernels: 0; -1: the build's default
