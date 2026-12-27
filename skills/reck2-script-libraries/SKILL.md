@@ -96,7 +96,7 @@ the classification of a multiplayer host's edits: `docs/notes/host-script-edits.
 ## The JIT's stencil tables
 
 `src/blocks/stencils/*.inc` are **generated and committed**: `windows-x64`, `linux-x64`, `windows-x86`,
-`macos-arm64`. The engine's ordinary build needs no Clang. They are made by `tools/stencils/make.py` from the same
+`macos-arm64`, `android-arm64`. The engine's ordinary build needs no Clang. They are made by `tools/stencils/make.py` from the same
 texts the printer uses (`--check` compares with the committed file; only the same Clang gives the same bytes).
 
 **A table carries the engine's build name. Whenever a public header of the engine or a block's source changes, that
