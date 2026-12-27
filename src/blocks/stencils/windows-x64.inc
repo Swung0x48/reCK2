@@ -1559,7 +1559,9 @@ constexpr StencilImport Imports[] = {
 
 const StencilSet* stencil_set() {
     static constexpr StencilSet set = {
-        "c5e0a7dd692b-windows-amd64-msvc", "fdd9f8bff2b1ff43", "9bcd15d55901ba19",
+        "d2d4bdda8481-windows-amd64-msvc",
+        R"(/MD /fp:precise CK_LIB VXMATH_ENABLE_X87_EMULATION=1 VX_BACKEND_SDL3=1 VX_LIB VX_X87_GAME=1 RECK2_SORT="original" IVP_ENABLE_X87_EMULATION=1 IVP_X87_ARITHMETIC=1 IVP_X87_CERTIFICATES=1 IVP_X87_ARITHMETIC_TRANSCENDENTAL=1)",
+        "fdd9f8bff2b1ff43", "9bcd15d55901ba19",
         "clang version 22.1.3",
         Forms, Rows, Code, Holes, Stacks, Support, 4096, 0, SupportHoles, SupportStack, Imports};
     return &set;

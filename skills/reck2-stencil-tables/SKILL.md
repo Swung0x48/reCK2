@@ -70,7 +70,9 @@ Three facts to remember:
 - **A table also carries the compile options and definitions** that decide results, the ones a library's `options` line
   has (`module_options()`; not warnings, paths or how fast the code is). An engine built with others has the same name,
   but refuses the table, and the reason names the options that only one of the two has. Make tables from the options the
-  engine is built with.
+  engine is built with. `linux-x64.inc` is made for the engine as GCC compiles it (`CC=gcc CXX=g++`), which has two
+  options more than Clang's (`-fno-devirtualize`, `-fno-devirtualize-speculatively`): an engine that Clang compiled for
+  x64 Linux does not take it.
 - **The engine's name is `<hash>-<system>-<cpu>-<object format>`.** The hash is the same on every platform for one
   source tree.
 
