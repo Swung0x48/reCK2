@@ -123,11 +123,13 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --mim
 
 [`compare_scripts.py`](../../hosts/tools/compare_scripts.py) 把三个时钟、它们的和、整个进程印在 ballance-tas 的旁边；加 `--clocks` 就只印这几行。整个进程的时间取自计时队列写在运行目录旁边的 `log.txt`，精确到 10 毫秒；没有这个文件就是 nan。刚拷过去的模块，头几次装载要多花约两秒（开发机上测得），所以每场计时先在每组需要空跑一次。
 
-## 输出写完就结束
+## 怎么结束
 
-批处理里，输出全写完以后播放器删掉路径管理器（引擎的临时目录归它，有就跟着它没），刷新文件，直接结束进程，不拆引擎。拆引擎不产生任何结果。以前它很久，大头是 `CKCloseContext`：路径管理器找一次找不到的文件就建一个空的临时目录，关的时候再经过 Windows 的外壳去删。2026-12-25 起 CK2 没人要就不建，VxMath 用普通的文件调用删。退出码和以前一样。
+批处理里，输出全写完以后播放器照普通程序的样子结束：先把引擎整个拆掉，再退出。拆的时候崩溃，退出码就不是 0，每一次运行都看得见。
 
-**`--teardown`** 照旧把引擎整个拆掉再结束，给嵌入引擎、自己还要接着跑的程序看这条路是好的；加上它，拆的时候崩溃才看得见。门槛只有 `teardown` 一行用它，别的行输出写完就结束。
+**`--end-after-flush`** 不拆：输出全写完以后播放器删掉路径管理器（引擎的临时目录归它，有就跟着它没），刷新文件，直接结束进程。拆引擎不产生任何结果，所以输出相同，只是省下拆的时间。快照恢复到一半失败的引擎，不管给不给这个选项都这样结束：它的世界已经不可信。以前它很久，大头是 `CKCloseContext`：路径管理器找一次找不到的文件就建一个空的临时目录，关的时候再经过 Windows 的外壳去删。2026-12-25 起 CK2 没人要就不建，VxMath 用普通的文件调用删。
+
+2026-12-25 到 12-26 反过来：默认不拆，`--teardown` 才拆。那段时间测的整个进程的时间，要给 `--end-after-flush` 才能比。门槛只有 `flushed` 一行用这个选项，别的行都拆。
 
 **不要的不写。** `trace.bin` 和日志里脚本执行的账（`scripts:`、`--kernels:` 那几行）是给人核对这次运行用的，要了才有：`--trace`，或者 `--trace-text`、`--snapshots`、`--kernels-check`、`--leave-every`、`--fault-every`、`--edit-every` 中的任何一个，它们都是核对。门槛每次都带 `--trace-text`，所以什么都不缺；计时的运行不带，就不再写。`events.bin`、`level.bin`、`done.json` 和 `hulls:` 一行总是有，给了 `--file-store` 也总有 `files:` 一行；`done.json` 里照旧有全部记录的哈希（`trace_hash`），不写轨迹的运行也能拿它和参考对。输出目录里以前留下的 `trace.bin` 会删掉，免得被当成这一次的。
 
@@ -233,7 +235,7 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --mim
 | `edit` | 同上，`--edit-every 7`；真的编辑过；整行合起来，至少一半的执行在那个脚本第一次编辑以后 | 三份，`timeline` |
 | `runs+m`、`objects+m` | 和 `runs`、`objects` 相同，用计数的模块 | 18 次，18 份转储 |
 | `snap+m` | 和 `snap` 带核函数的那几次相同，用计数的模块；退回以后又有印出的代码执行 | 5 次，退 41 次 |
-| `teardown` | 加 `--teardown`：别的运行写完输出就结束，不拆引擎；这几次拆，带着装进来的库，输出仍然相同，正常退出 | SR01、HS01、HS12：`client`、`timeline`、`replay` 由库执行，`timeline` 再解释执行一遍，共 12 次 |
+| `flushed` | 加 `--end-after-flush`：别的运行都把引擎拆掉再退出；这几次写完输出就结束，带着装进来的库，输出仍然相同，正常退出 | SR01、HS01、HS12：`client`、`timeline`、`replay` 由库执行，`timeline` 再解释执行一遍，共 12 次 |
 | `late` | 库里没有关卡文件带来的那些脚本（`LATE`），所以 TAS 开始十几帧以后有一帧停下等宿主选（[`native-code.md`](../spec/native-code.md) 第 4 节）。`--modules-late` 给另一个目录：输出和参考相同，每个脚本都由印出的代码执行；`--interpret`：输出相同，那些脚本由拼出来的代码执行；`--interpret-only`：输出相同，那些脚本解释执行；（这两种在载入以前就说定了，没有一帧停下）；都不给：退出码 1，说出是哪些脚本、为什么，写出的那几帧和没有停的那次的开头相同 | 三份，`timeline`，四种选择，共 12 次 |
 | `static` | `reck2_aot --game` 不玩，从游戏的文件做三个库。印出的文本和播放器在 `modules` 里印的逐字节相同，播放器有而它没有的只能是 `ONLY_IN_PLAY` 里的；再用这三个库玩，输出和参考相同，每个脚本由印出的代码执行。只有那张表里有东西的那几次才给 `--interpret-only`，解释执行的也只能是表里的脚本 | `timeline` 37 份，`client`、`replay` 每一关一份，共 63 次 |
 | `swap` | 不给库，全部解释执行（`--interpret-only`），再来一遍全部拼（`--interpret`），到引擎的第 3000 个 tick 才交进库的目录，虽然没有脚本在等（`--modules-at`）：输出和参考相同，从那以后脚本由库里的代码执行 | 三份，`timeline`，两种，共 6 次 |
@@ -280,6 +282,21 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --mim
 **过了没有（2026-12-24，测得）。** 换到新的 CK2 以后，按新的一组参考（[`new-ck2-references.md`](../measurements/new-ck2-references.md)），两台机器每一行又都全部相同；接上的积木块现在是 432（`timeline` 427，`replay` 423）；2026-12-26 起 `timeline` 410、`replay` 406，因为有编译遍顶替的块不再接（以前跑到一次就接上一张表，里面没有核函数）。下面是换以前那一次。Windows：当时的五档带和不带核函数、`check+k` 各 37 份全部相同，`runs` 18 次全部相同，`graphs` 640 次全部相同；Linux（AMD）同样，没有 `graphs`。每个行为的次数在 SR01、HS01、HS12 上是 250 万、318 万、1016 万次（换空块），0 个行为不同。种了两个错：管理器丢掉一次激活请求，输出和次数都相同，`activity.txt` 六次全报出（SR01 从第 13 帧起停用的次序不同）；`Gameplay_Ingame` 图体里一条弧接到前一个孩子，输出一个字节不变，次数六次全报出（27–30 个行为，例如 `SetPhysicsForce` 多跑一次）。同一天加上 `objects`，两台机器各 6 份全部相同。给它种的错在开发机上用同一个比较看的，不是一次门槛：`TT Sky` 的局部参数少报一个，三份记录的输出和次数都相同，六份转储都不同，点名 `TT Sky` 的 `local value 3` 和那个参数的 `owner`。
 
 **对照什么时候重跑：** 只有它的文件变了才重跑（`hosts/ck2`、`tas-studio`、`lean`、`unwatched`、`image` 和 `image` 带的两个源文件，还有 [`hosts/tools/reference-set.txt`](../../hosts/tools/reference-set.txt) 说的参考；文档不算）。新播放器的门槛先看这一点。
+
+### 32 位的和 Mac 上的
+
+拼代码的模板有四张表，上面的门槛只跑 Windows x64 和 Linux x64 的两张。另外两张各有自己的一道（2026-12-26），参考、行和判定是同一份代码，只有下面写的不同：
+
+- **32 位的 Windows 播放器**，在同一台 Windows 机器上，用 MSVC 的 32 位编译器，另有一个构建目录。它单独跑一次，不并进 64 位的那一道。
+- **macOS ARM64 的播放器**，用苹果的 Clang，另外编译积木库，跑它自己的测试（`tests` 一行）。那里没有编对照播放器：次数和对象转储用 Linux 上对照播放器的，参考由这个播放器解释执行放出来，37 份的哈希都和 Windows 的相同才拿来用。
+
+和 x64 不同的地方：
+
+- `printed` 三组需要各放全部 37 份（x64 上只有 `timeline` 是 37 份），所以解释执行、由库执行、由拼出来的代码执行各是 37 份乘三。为此 `modules` 每组需要每一关都印一份。
+- `portable` 两边都不放：物理用 AVX2 和 FMA 的那条路只在 x64 上有，这里只有一条路，没有什么可强制的。
+- 要核函数的行都写明 `--kernels`：这两种构建的默认是不带。
+- 32 位的对象转储，对照是 64 位的播放器，每一项都比，只放过两样。一样是值里有地址的参数（六种类型：Buffer、Pointer、2D Curve、Collection、Copy Dependencies、Delete Dependencies），它们的大小和值不比，还有一个报告地址空间大小的参数。另一样只在 `client` 里：球的滚动声里，TT SpeedOMeter 算出的速度，和由它算出的音高、音量，可以差最后一位。解释执行时就差，和拼出来的代码无关，输出里也没有；为什么差没有查过，猜是 32 位编译器把中间结果留在 x87 寄存器里。
+- Mac 上对象转储有两样不直接比，因为对照来自另一台机器：字体和两个内存大小的值；游戏目录的路径，两边都先换成同一个词，文本的长度按换过的算。别的每一项都相同。
 
 ## 多快
 

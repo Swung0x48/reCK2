@@ -31,7 +31,7 @@ BallanceMMOSimTool --studio-host --batch --tas RECORD.raw --level N --root GAME 
 | `--script-profile total\|scripts\|runs` | time in scripts as one sum, per script, or execution counts per behavior |
 | `--trace` | write the trace file (not written otherwise) |
 | `--dump-objects`, `--activity-log` | full object state at fixed points; which scripts ran in which frame |
-| `--teardown` | take the engine down before exit (see the player's own help for today's default) |
+| `--end-after-flush` | end the process as soon as the outputs are written; without it the engine is taken down first |
 
 Outputs in `OUT`: `done.json` (frames, `trace_hash`, `load_seconds`, `reset_seconds`, `host_seconds`, `allocator`),
 `events.bin`, `level.bin`, `scripts.json` (libraries taken, scripts missing and why), `script_profile.json`.
