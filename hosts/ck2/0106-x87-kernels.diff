@@ -35,151 +35,208 @@ index 3d7f395..bc8c116 100644
      if (WIN32 AND TARGET physics_RTStatic)
          target_compile_definitions(physics_RTStatic PRIVATE WIN32 _WINDOWS)
 diff --git a/submodule/Ballanced/Source/BuildingBlocks/TT_Gravity_RT/Behaviors/Extra.cpp b/submodule/Ballanced/Source/BuildingBlocks/TT_Gravity_RT/Behaviors/Extra.cpp
-index 373de8e..254ede5 100644
+index f3c6787..76cab8a 100644
 --- a/submodule/Ballanced/Source/BuildingBlocks/TT_Gravity_RT/Behaviors/Extra.cpp
 +++ b/submodule/Ballanced/Source/BuildingBlocks/TT_Gravity_RT/Behaviors/Extra.cpp
-@@ -8,8 +8,8 @@
+@@ -8,6 +8,7 @@
  #include "CKAll.h"
- #if defined(VX_X87_GAME)
- #include <ivu_x87.hxx>
--#include <optional>
+ #include "VxScalar.h"
  #include <string.h>
 +#include "../../X87Kernels/x87_kernels.h"
  #include "../../TT_InterfaceManager_RT/InterfaceManager.h"
- #endif
  
-@@ -170,9 +170,8 @@ const char *indices[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9"};
- static const int kMaxSmallBallCount = sizeof(indices) / sizeof(indices[0]);
- 
- #if defined(VX_X87_GAME)
--// BallanceMMO x87-soft headless engine: TT_Gravity_RT.dll (2002) TT Extra as its x87 code runs it, on the IVP x87 model
--// at the game thread's precision.  The followers' paths decide when a small ball is collected, hence Points.
--typedef IVP_U_Float80 F;
-+// BallanceMMO x87-soft headless engine: TT_Gravity_RT.dll (2002) TT Extra as its x87 code runs it: the formulas
-+// are in X87Kernels.  The followers' paths decide when a small ball is collected, hence Points.
- 
- // Ballance TAS Studio (docs/engine.md 10): the context's switch; off runs the Ballanced float code below each block.
- static bool X87Extra(CKContext *context)
-@@ -181,17 +180,6 @@ static bool X87Extra(CKContext *context)
+ #define TERRATOOLS_GUID CKGUID(0x56495254, 0x4f4f4c53)
+@@ -164,31 +165,12 @@ static bool X87Extra(CKContext *context)
      return !man || man->GetStudioSwitches().extraX87;
  }
  
--// 0x10002360: the squared distance (dz^2 + dy^2) + dx^2, left on the stack and compared with the float limit.
--static bool X87WithinSquare(IVP_X87_Arithmetic &x, const VxVector &a, const VxVector &b, float limit)
+-// The arithmetic of the original DLL, operation by operation. The paths of the
+-// small balls decide when each one is collected.
++// The arithmetic of the original DLL is in X87Kernels, but for what follows.
+ static VxScalar Difference(VxScalarContext &arithmetic, float first, float second)
+ {
+     return VxScalarSubtract(arithmetic, VxScalarLoad(arithmetic, first), VxScalarLoad(arithmetic, second));
+ }
+ 
+-static VxScalar Product(VxScalarContext &arithmetic, float first, float second)
 -{
--    const F dx = x.subtract(x.load(b.x), x.load(a.x));
--    const F dy = x.subtract(x.load(b.y), x.load(a.y));
--    const F dz = x.subtract(x.load(b.z), x.load(a.z));
--    const F d2 = x.add(x.add(x.multiply(dz, dz), x.multiply(dy, dy)), x.multiply(dx, dx));
--    const IVP_X87_Arithmetic::Relation r = x.compare(d2, x.load(limit));
--    return r != IVP_X87_Arithmetic::GREATER;   // test ah,0x41: a NaN counts as within
+-    return VxScalarMultiply(arithmetic, VxScalarLoad(arithmetic, first), VxScalarLoad(arithmetic, second));
 -}
 -
- // The idle rotation axis of small ball i (0x100026C6) as the 2002 VxMath.dll's VxVector::Normalize leaves it: on an SSE
- // CPU it scales by rsqrtss((z^2 + x^2) + y^2).  rsqrtss is an approximation whose bits differ between CPU vendors; the
- // scales here are an Intel CPU's (0x3F7FF000 for 1.0, 0x3F800800 for the other two lengths), which the retail
-@@ -577,15 +565,12 @@ int ExecuteExtraOnIdle(const CKBehaviorContext &behcontext)
-     activationDistance = activationDistance * activationDistance;
+-// 0x10002360: compares (dz^2 + dy^2) + dx^2 without storing it. A NaN counts as within.
+-static bool IsWithinSquare(VxScalarContext &arithmetic, const VxVector &first, const VxVector &second, float limit)
+-{
+-    const VxScalar x = Difference(arithmetic, second.x, first.x);
+-    const VxScalar y = Difference(arithmetic, second.y, first.y);
+-    const VxScalar z = Difference(arithmetic, second.z, first.z);
+-    const VxScalar square = VxScalarAdd(arithmetic,
+-                                        VxScalarAdd(arithmetic, VxScalarMultiply(arithmetic, z, z),
+-                                                    VxScalarMultiply(arithmetic, y, y)),
+-                                        VxScalarMultiply(arithmetic, x, x));
+-    return VxScalarCompare(arithmetic, square, VxScalarLoad(arithmetic, limit)) != VXSCALAR_GREATER;
+-}
+-
+ // 0x100026C6: the rotation of small ball i while idle.
+ static void GetIdleRotation(VxMatrix &rotation, int i, float angle, bool x87Game)
+ {
+@@ -229,70 +211,6 @@ static const VxMatrix &RememberIdleRotation(RotationMemo &last, int i, float ang
+     return last.matrix;
+ }
  
- #if defined(VX_X87_GAME)
--    std::optional<IVP_X87_Arithmetic> x87;
-+    const bool x87Game = X87Extra(context);
-     VxVector targetPos;
--    if (X87Extra(context))
+-// 0x10002768: rotates the position and puts it back at distance 2 from the center.
+-static VxVector RotateIdlePosition(VxScalarContext &arithmetic, const VxVector &position, const VxMatrix &rotation)
+-{
+-    VxVector result;
+-    for (int i = 0; i < 3; ++i) // each operation of Vx3DRotateVector is stored
 -    {
-+    if (x87Game)
-         target->GetPosition(&targetPos);
--        x87.emplace(IVP_X87_Control::current());
+-        const float x = VxScalarStore(arithmetic, Product(arithmetic, position.x, rotation[0][i]));
+-        const float y = VxScalarStore(arithmetic, Product(arithmetic, position.y, rotation[1][i]));
+-        const float z = VxScalarStore(arithmetic, Product(arithmetic, position.z, rotation[2][i]));
+-        const float sum = VxScalarStore(
+-            arithmetic, VxScalarAdd(arithmetic, VxScalarLoad(arithmetic, x), VxScalarLoad(arithmetic, y)));
+-        result[i] = VxScalarStore(
+-            arithmetic, VxScalarAdd(arithmetic, VxScalarLoad(arithmetic, sum), VxScalarLoad(arithmetic, z)));
 -    }
--    if (x87 ? !X87WithinSquare(*x87, ballPos, targetPos, activationDistance)
--            : CalcDistanceSquare(target, ballPos) > activationDistance)
-+    if (x87Game ? !X87WithinSquare(ballPos, targetPos, activationDistance)
-+                : CalcDistanceSquare(target, ballPos) > activationDistance)
- #else
-     if (CalcDistanceSquare(target, ballPos) > activationDistance)
- #endif
-@@ -637,29 +622,8 @@ int ExecuteExtraOnIdle(const CKBehaviorContext &behcontext)
+-
+-    const VxScalar square = VxScalarAdd(arithmetic,
+-                                        VxScalarAdd(arithmetic, Product(arithmetic, result.z, result.z),
+-                                                    Product(arithmetic, result.y, result.y)),
+-                                        Product(arithmetic, result.x, result.x));
+-    const VxScalar length = VxScalarSquareRoot(arithmetic, square);
+-    const VxScalarRelation relation = VxScalarCompare(arithmetic, length, VxScalarLoad(arithmetic, 2.0f));
+-    if (relation == VXSCALAR_EQUAL || relation == VXSCALAR_UNORDERED)
+-        return result;
+-
+-    // The halves of x and y are stored before they are doubled, the half of z is not.
+-    const VxScalar inverse = VxScalarDivide(arithmetic, VxScalarLoad(arithmetic, 1.0f), length);
+-    const float x =
+-        VxScalarStore(arithmetic, VxScalarMultiply(arithmetic, inverse, VxScalarLoad(arithmetic, result.x)));
+-    const float y =
+-        VxScalarStore(arithmetic, VxScalarMultiply(arithmetic, VxScalarLoad(arithmetic, result.y), inverse));
+-    const VxScalar z = VxScalarMultiply(arithmetic, inverse, VxScalarLoad(arithmetic, result.z));
+-    result.x =
+-        VxScalarStore(arithmetic, VxScalarAdd(arithmetic, VxScalarLoad(arithmetic, x), VxScalarLoad(arithmetic, x)));
+-    result.y =
+-        VxScalarStore(arithmetic, VxScalarAdd(arithmetic, VxScalarLoad(arithmetic, y), VxScalarLoad(arithmetic, y)));
+-    result.z = VxScalarStore(arithmetic, VxScalarAdd(arithmetic, z, z));
+-    return result;
+-}
+-
+-// 0x100029A5: ((position - oldPosition) * damping + away * force) + position.
+-static float FlyAway(VxScalarContext &arithmetic, float position, float oldPosition, const VxScalar &away,
+-                     float damping, float force)
+-{
+-    const VxScalar momentum = VxScalarMultiply(arithmetic, Difference(arithmetic, position, oldPosition),
+-                                               VxScalarLoad(arithmetic, damping));
+-    const VxScalar push = VxScalarMultiply(arithmetic, away, VxScalarLoad(arithmetic, force));
+-    return VxScalarStore(arithmetic, VxScalarAdd(arithmetic, VxScalarAdd(arithmetic, momentum, push),
+-                                                 VxScalarLoad(arithmetic, position)));
+-}
+-
+-// 0x10002D35: (((target - position) * force) * time + (position - oldPosition) * damping) + position.
+-static float FollowBall(VxScalarContext &arithmetic, float target, float position, float oldPosition, float force,
+-                        float time, float damping)
+-{
+-    const VxScalar pull = VxScalarMultiply(arithmetic,
+-                                           VxScalarMultiply(arithmetic, Difference(arithmetic, target, position),
+-                                                            VxScalarLoad(arithmetic, force)),
+-                                           VxScalarLoad(arithmetic, time));
+-    const VxScalar momentum = VxScalarMultiply(arithmetic, Difference(arithmetic, position, oldPosition),
+-                                               VxScalarLoad(arithmetic, damping));
+-    return VxScalarStore(arithmetic, VxScalarAdd(arithmetic, VxScalarAdd(arithmetic, pull, momentum),
+-                                                 VxScalarLoad(arithmetic, position)));
+-}
+-
+ CK3dEntity *GetChildOfTarget(int prefixLength, const char *name, CK3dEntity *target)
+ {
+     if (!target || !name || name[0] == '\0')
+@@ -626,10 +544,8 @@ int ExecuteExtraOnIdle(const CKBehaviorContext &behcontext)
+     VxVector targetPos;
+     target->GetPosition(&targetPos);
  
+-    VxScalarContext arithmetic;
+-    VxScalarInitContext(arithmetic);
+     const bool x87Game = X87Extra(context);
+-    if (x87Game ? !IsWithinSquare(arithmetic, ballPos, targetPos, activationDistance)
++    if (x87Game ? !X87WithinSquare(ballPos, targetPos, activationDistance)
+                 : SquareMagnitude(ballPos - targetPos) > activationDistance)
+     {
+         float rotationSpeed;
+@@ -653,7 +569,7 @@ int ExecuteExtraOnIdle(const CKBehaviorContext &behcontext)
              node->ball->GetPosition(&pos, target);
- #if defined(VX_X87_GAME)
--            if (x87)
--            {   // 0x10002768: the 2002 Vx3DMatrixFromRotation (VxMath.dll x87), Vx3DRotateVector (its SSE path), then
--                // back to radius 2: the length on the stack, x and y times 1/length stored before doubling.
--                IVP_X87_Arithmetic &x = *x87;
--                const VxVector axis = X87IdleAxis(i - 1);   // the switch advanced i
--                const VxMatrix &rotation = X87IdleRotation(node->rotation, axis, rotationSpeed);
--                auto f = [&](const F &v) { return x.load(x.store_float(v)); };
--                auto row = [&](int c) {
--                    return x.store_float(x.add(f(x.add(f(x.multiply(x.load(pos.x), x.load(rotation[0][c]))),
--                                                       f(x.multiply(x.load(pos.y), x.load(rotation[1][c]))))),
--                                               f(x.multiply(x.load(pos.z), x.load(rotation[2][c])))));
--                };
--                newPos.Set(row(0), row(1), row(2));
--                const F nx = x.load(newPos.x), ny = x.load(newPos.y), nz = x.load(newPos.z);
--                const F m = x.square_root(x.add(x.add(x.multiply(nz, nz), x.multiply(ny, ny)), x.multiply(nx, nx)));
--                const IVP_X87_Arithmetic::Relation r2 = x.compare(m, x.load(2.0f));
--                if (r2 == IVP_X87_Arithmetic::LESS || r2 == IVP_X87_Arithmetic::GREATER)   // test ah,0x40: a NaN is left alone
--                {
--                    const F r = x.divide(x.load(1.0f), m);
--                    const F hx = f(x.multiply(r, nx)), hy = f(x.multiply(ny, r)), hz = x.multiply(r, nz);
--                    newPos.Set(x.store_float(x.add(hx, hx)), x.store_float(x.add(hy, hy)), x.store_float(x.add(hz, hz)));
--                }
--            }
-+            if (x87Game)   // the matrix of the 2002 Vx3DMatrixFromRotation (VxMath.dll x87); the switch advanced i
-+                newPos = X87OrbitStep(pos, X87IdleRotation(node->rotation, X87IdleAxis(i - 1), rotationSpeed));
+             VxVector newPos;
+             if (x87Game)
+-                newPos = RotateIdlePosition(arithmetic, pos, RememberIdleRotation(node->rotation, i++, rotationSpeed));
++                newPos = X87OrbitStep(pos, RememberIdleRotation(node->rotation, i++, rotationSpeed));
              else
- #endif
              {
-@@ -783,17 +748,7 @@ int ExecuteExtraOnActivated(const CKBehaviorContext &behcontext)
-         VxVector newPos;
- #if defined(VX_X87_GAME)
-         if (x87Game)
--        {   // 0x100029A5: ((p - old) * damping + (p - away) * force) + p, (p - away) stored to float for y and z only
--            IVP_X87_Arithmetic x(IVP_X87_Control::current());
--            auto step = [&](float p, float o, const F &away) {
--                return x.store_float(x.add(x.add(x.multiply(x.subtract(x.load(p), x.load(o)), x.load(awayDamping)),
--                                                 x.multiply(away, x.load(awayForce))), x.load(p)));
--            };
--            const F awayX = x.subtract(x.load(pos.x), x.load(awayPos.x));
--            const F awayY = x.load(x.store_float(x.subtract(x.load(pos.y), x.load(awayPos.y))));
--            const F awayZ = x.load(x.store_float(x.subtract(x.load(pos.z), x.load(awayPos.z))));
--            newPos.Set(step(pos.x, oldPos.x, awayX), step(pos.y, oldPos.y, awayY), step(pos.z, oldPos.z, awayZ));
--        }
+                 GetIdleRotation(mat, i++, rotationSpeed, false);
+@@ -763,9 +679,6 @@ int ExecuteExtraOnActivated(const CKBehaviorContext &behcontext)
+     if (!smallBalls)
+         return CKBR_PARAMETERERROR;
+ 
+-    VxScalarContext arithmetic;
+-    VxScalarInitContext(arithmetic);
+-
+     const bool x87Game = X87Extra(behcontext.Context);
+     VxVector pos;
+     for (SmallBall *node = smallBalls; node != NULL; node = node->next)
+@@ -775,16 +688,10 @@ int ExecuteExtraOnActivated(const CKBehaviorContext &behcontext)
+         node->ball->GetPosition(&pos);
+         node->position = pos;
+ 
+-        // The distances from awayPos are stored for y and z, not for x.
+-        const VxScalar awayX = Difference(arithmetic, pos.x, awayPos.x);
+-        const float awayY = VxScalarStore(arithmetic, Difference(arithmetic, pos.y, awayPos.y));
+-        const float awayZ = VxScalarStore(arithmetic, Difference(arithmetic, pos.z, awayPos.z));
+-
+-        VxVector newPos(
+-            FlyAway(arithmetic, pos.x, oldPos.x, awayX, awayDamping, awayForce),
+-            FlyAway(arithmetic, pos.y, oldPos.y, VxScalarLoad(arithmetic, awayY), awayDamping, awayForce),
+-            FlyAway(arithmetic, pos.z, oldPos.z, VxScalarLoad(arithmetic, awayZ), awayDamping, awayForce));
+-        if (!x87Game)
++        VxVector newPos;
++        if (x87Game)
 +            newPos = X87FlyAwayStep({pos, oldPos, awayPos, awayDamping, awayForce, 0.0f});
-         else
- #endif
++        else
              newPos = pos + (pos - oldPos) * awayDamping + (pos - awayPos) * awayForce;
-@@ -856,10 +811,7 @@ int ExecuteExtraOnHit(const CKBehaviorContext &behcontext)
+         node->ball->SetPosition(&newPos);
+     }
+@@ -829,9 +736,6 @@ int ExecuteExtraOnHit(const CKBehaviorContext &behcontext)
+     float timeValue;
+     beh->GetLocalParameterValue(TIME_VALUE, &timeValue);
+ 
+-    VxScalarContext arithmetic;
+-    VxScalarInitContext(arithmetic);
+-
+     const bool x87Game = X87Extra(context);
+     VxVector pos;
+     int activatedBallCount = 0;
+@@ -845,7 +749,7 @@ int ExecuteExtraOnHit(const CKBehaviorContext &behcontext)
+ 
          float collDistance = 2.0f;
          beh->GetInputParameterValue(EXTRA_POINTS_COLLDISTANCE, &collDistance);
- #if defined(VX_X87_GAME)
--        std::optional<IVP_X87_Arithmetic> x87;
--        if (x87Game)
--            x87.emplace(IVP_X87_Control::current());
--        if (x87 ? X87WithinSquare(*x87, pos, ballPos, collDistance) : !(SquareMagnitude(ballPos - pos) > collDistance))
-+        if (x87Game ? X87WithinSquare(pos, ballPos, collDistance) : !(SquareMagnitude(ballPos - pos) > collDistance))
- #else
-         if (!(SquareMagnitude(ballPos - pos) > collDistance)) // the original skips only if greater: a NaN is within
- #endif
-@@ -915,16 +867,8 @@ int ExecuteExtraOnHit(const CKBehaviorContext &behcontext)
+-        if (x87Game ? IsWithinSquare(arithmetic, pos, ballPos, collDistance)
++        if (x87Game ? X87WithinSquare(pos, ballPos, collDistance)
+                     : !(SquareMagnitude(ballPos - pos) > collDistance))
+         {
+             ++activatedBallCount;
+@@ -897,11 +801,10 @@ int ExecuteExtraOnHit(const CKBehaviorContext &behcontext)
+             VxVector oldPos = node->position;
+             node->position = pos;
  
-             VxVector newPos;
- #if defined(VX_X87_GAME)
--            if (x87)
--            {   // 0x10002D35: (((b - p) * force) * time + (p - old) * damping) + p on the stack, stored once
--                IVP_X87_Arithmetic &x = *x87;
--                auto step = [&](float b, float p, float o) {
--                    return x.store_float(x.add(x.add(x.multiply(x.multiply(x.subtract(x.load(b), x.load(p)), x.load(node->force)),
--                                                                x.load(timeValue)),
--                                                     x.multiply(x.subtract(x.load(p), x.load(o)), x.load(damping))), x.load(p)));
--                };
--                newPos.Set(step(ballPos.x, pos.x, oldPos.x), step(ballPos.y, pos.y, oldPos.y), step(ballPos.z, pos.z, oldPos.z));
--            }
+-            VxVector newPos(
+-                FollowBall(arithmetic, ballPos.x, pos.x, oldPos.x, node->force, timeValue, damping),
+-                FollowBall(arithmetic, ballPos.y, pos.y, oldPos.y, node->force, timeValue, damping),
+-                FollowBall(arithmetic, ballPos.z, pos.z, oldPos.z, node->force, timeValue, damping));
+-            if (!x87Game)
++            VxVector newPos;
 +            if (x87Game)
 +                newPos = X87ChaseStep({pos, oldPos, ballPos, damping, node->force, timeValue});
-             else
- #endif
++            else
                  newPos = pos + (pos - oldPos) * damping + (ballPos - pos) * node->force * timeValue;
+             node->ball->SetPosition(&newPos);
+         }
 diff --git a/submodule/Ballanced/Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/SetDynamicPosition.cpp b/submodule/Ballanced/Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/SetDynamicPosition.cpp
 index f79e3d4..3aee9b9 100644
 --- a/submodule/Ballanced/Source/BuildingBlocks/TT_Toolbox_RT/Behaviors/SetDynamicPosition.cpp

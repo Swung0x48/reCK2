@@ -132,8 +132,8 @@ new file mode 100644
 +Ballanced            Swung0x48/Ballanced           67a210afd0f63471d2c7587b70097e44f9a2411d  submodule/Ballanced
 +CK2                  Swung0x48/CK2                 dfd63c3cd0990177dbc11effa85ab9fa13f40c75  submodule/Ballanced/Source/CK2
 +VxMath               doyaGu/VxMath                 9fcdc10ec7d45e4b5ed9de8e4b62bbca6f068953  submodule/Ballanced/Source/VxMath
-+BuildingBlocks       Swung0x48/CKBuildingBlocks    e438e5f6aae08ff7a014930bc2a15e8c129dc1ce  submodule/Ballanced/Source/BuildingBlocks
-+RenderEngine         Swung0x48/CKRenderEngine      6e00763dfa5987bcfab5fd2c1697195ba9e890e1  submodule/Ballanced/Source/RenderEngine
++BuildingBlocks       Swung0x48/CKBuildingBlocks    a5207009b9616f672f48ea0b7523d2e899be1919  submodule/Ballanced/Source/BuildingBlocks
++RenderEngine         Swung0x48/CKRenderEngine      ce9127eeed7af8d47f9bf7b1520a52874f4c47f4  submodule/Ballanced/Source/RenderEngine
 +Player               Swung0x48/BallancePlayer      da630596b9dbc4c4caf7d96dbe5c8516ebf1f985  submodule/Ballanced/Source/Player
 +Plugins              doyaGu/CKPlugins              3f2adcadbceb1c6c9408534189ff5911e78b4492  submodule/Ballanced/Source/Plugins
 +ParameterOperations  doyaGu/CKParameterOperations  ea94b36b86321063be449e5823ac089556de753c  submodule/Ballanced/Source/Managers/ParameterOperations
