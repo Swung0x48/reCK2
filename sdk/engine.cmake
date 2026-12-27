@@ -69,6 +69,8 @@ macro(reck2_engine_kit)
     file(CONFIGURE OUTPUT ${RECK2_MODULE_KIT}/target.txt CONTENT "${target}" @ONLY)
 endmacro()
 
+set(RECK2_ON_FIRST_CALL dbghelp.dll ole32.dll powrprof.dll shell32.dll winmm.dll)
+
 function(reck2_join_engine)
     set(CMAKE_CXX_STANDARD 20)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -97,6 +99,11 @@ function(reck2_join_engine)
         foreach(program IN ITEMS BallanceMMOSimTool reck2_aot ck_graphs)
             target_link_libraries(${program} PRIVATE reck2_allocator)
         endforeach()
+        if(MSVC)  # of the system's libraries for the shell, sound and crash reports a headless run calls none
+            list(TRANSFORM RECK2_ON_FIRST_CALL PREPEND /DELAYLOAD: OUTPUT_VARIABLE on_first_call)
+            target_link_options(BallanceMMOSimTool PRIVATE ${on_first_call})
+            target_link_libraries(BallanceMMOSimTool PRIVATE delayimp)
+        endif()
     endif()
     include(${RECK2_ROOT}/tools/ck-load/CMakeLists.txt)
     if(ANDROID)  # what SDL's own link takes in, which a static one does not say

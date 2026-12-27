@@ -22,7 +22,9 @@ if(RECK2_ALLOCATOR STREQUAL mimalloc)
         target_compile_options(reck2_allocator PRIVATE /Zc:__cplusplus)  # else its header leaves out the aligned new
     endif()
     target_include_directories(reck2_allocator SYSTEM PRIVATE ${RECK2_MIMALLOC_DIR}/include)
-    target_compile_definitions(reck2_allocator PRIVATE RECK2_MIMALLOC MI_STATIC_LIB MI_DEBUG=0 MI_STATS=0 MI_PROFILE=0)
+    # A program that ends gives all its memory back at once: no need to look for free pages to return before.
+    target_compile_definitions(reck2_allocator PRIVATE RECK2_MIMALLOC MI_STATIC_LIB MI_DEBUG=0 MI_STATS=0 MI_PROFILE=0
+        MI_SKIP_COLLECT_ON_EXIT)
     set_target_properties(reck2_allocator PROPERTIES COMPILE_WARNING_AS_ERROR OFF)
     find_package(Threads REQUIRED)
     target_link_libraries(reck2_allocator PUBLIC Threads::Threads)

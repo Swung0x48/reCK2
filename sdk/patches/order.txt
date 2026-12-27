@@ -38,3 +38,4 @@ sdk/patches/0133-android-without-java.diff
 sdk/patches/0134-user-folder-when-logging.diff
 sdk/patches/0135-curve-points-deleted-by-the-context.diff
 sdk/patches/0136-float-sum-and-difference.diff
+sdk/patches/0137-symbols-when-a-crash-asks.diff
