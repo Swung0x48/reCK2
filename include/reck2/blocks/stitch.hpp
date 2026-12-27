@@ -1,7 +1,7 @@
 #pragma once
 
 // Printed code without a compiler (docs/spec/native-code.md section 10): the operations of a script (lean/stencils.hpp) are
-// put together from the stencils that came with this program. The result is a native::Code like one out of a library.
+// put together from stencils (stencil_set.hpp). The result is a native::Code like one out of a library.
 
 #include <cstddef>
 #include <cstdint>
@@ -16,12 +16,14 @@
 namespace reck2::blocks {
 
 class StencilCode;
+struct StencilSet;
 
 // One for each engine; it owns the memory its code lies in.
 class Stitcher {
 public:
+    // `stencils`: whose they are is looked at here, and they are there for as long as this is; null: there are none.
     // `counted`: see Shelf's head_of.
-    explicit Stitcher(bool counted);
+    Stitcher(const StencilSet* stencils, bool counted);
     ~Stitcher();
     Stitcher(const Stitcher&) = delete;
     Stitcher& operator=(const Stitcher&) = delete;

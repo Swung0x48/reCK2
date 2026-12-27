@@ -1,6 +1,6 @@
 ---
 name: reck2-stencil-tables
-description: Making and checking the JIT's stencil tables with tools/stencils/make.py, and bringing the JIT to a new system or a new CPU: what the tool needs, which files name a platform, what must be proved before a table is committed, and what a new CPU costs beyond a new system. Use when a table must be remade, when scripts run interpreted on a platform that should stitch, or when porting reCK2's JIT.
+description: Making and checking the JIT's stencil tables with tools/stencils/make.py, from the engine's sources and a toolchain file alone, and bringing the JIT to a new system or a new CPU. What the tool needs, the two kinds of result, how a table gets into an engine, and what must be proved before one is committed. Use when a table must be remade, when scripts run interpreted on a platform that should stitch, or when porting reCK2's JIT.
 ---
 
 # Stencil tables
@@ -21,23 +21,45 @@ time by Clang and **committed** as `src/blocks/stencils/<system>-<cpu>.inc`. An 
 One table per system and CPU, because the code is laid out and called by that system's compiler's rules.
 A platform without a table is not an error: its scripts are interpreted, with the same results.
 
+**A new system on a CPU that has a table is a toolchain file and one command. Adding the table to an engine is one file.**
+
 ## The tool
 
 ```
-python tools/stencils/make.py --program reck2-stencils --kit DIR --clang DIR [--sysroot DIR] [--work DIR] [--check]
+python sdk/engine.py ... --out DIR --sources        # once: the engine's patched sources, nothing configured or built
+python tools/stencils/make.py --program reck2-stencils --sources DIR/engine --toolchain FILE [--clang DIR] [--check]
 ```
 
 | Argument | What it is |
 |---|---|
-| `--program` | `reck2-stencils`, built from `tools/stencils/stencils.cpp` (CMake target of the same name). It writes the stencils' C++ source from `src/blocks/stencils/sites.txt` |
-| `--kit` | the folder `module_kit` of an **engine build for the target** (`<build>/module_kit`). It gives the headers, the definitions and the engine's name |
-| `--clang` | the folder that holds `clang`, 19 or later. Apple's on macOS (`/usr/bin`), the NDK's for Android |
-| `--sysroot` | for arm64 Linux made on another kind of machine: that system's headers and GCC |
-| `--work` | scratch folder for the generated source, assembly and object |
+| `--program` | `reck2-stencils`, built from `tools/stencils/stencils.cpp` (CMake target of the same name) for the machine this runs on. It writes the stencils' C++ source from `src/blocks/stencils/sites.txt` |
+| `--sources` | the sources above. The tool configures them for the target in a few seconds and compiles nothing of them: no outside library is needed |
+| `--toolchain` | CMake's toolchain file of the target: `CMAKE_SYSTEM_NAME`, `CMAKE_SYSTEM_PROCESSOR`, the compilers, `CMAKE_SYSROOT`. Left out: the system the tool runs on |
+| `--clang` | the folder that holds `clang`, 19 or later, when the toolchain's compiler is not one (MSVC, GCC). Apple's on macOS (`/usr/bin`) |
+| `--sysroot`, `--target` | what Clang is told, if not what the toolchain file says |
+| `--kit` | instead of `--sources` and `--toolchain`: the folder `module_kit` of an engine build that is there |
+| `--work` | scratch folder for the configure, the generated source, assembly and object |
 | `--check` | compare with the committed file instead of writing; status 1 if they differ |
+| `--raw` | write the raw kind (below) for a CPU that could have a table |
 
-The tool picks the table from the engine name inside the kit, so **the kit decides the platform**, not the machine
-the tool runs on.
+On Windows run it in the environment of MSVC's compiler for the target: `vcvars64`, or `vcvarsall amd64_x86`.
+
+The platform is what the configure finds, not the machine the tool runs on. The name `<system>-<cpu>` is derived the way
+the engine's own name is. Every run ends with a report: the engine's name, the compiler and its target, the number of
+stencils, bytes and holes, what the shared code calls by name, and the platform's checks.
+
+## Two kinds of result
+
+| | Table | Raw set |
+|---|---|---|
+| For | x64, x86, arm64 (the rows of `CPUS`) | every other CPU, or with `--raw` |
+| File | `src/blocks/stencils/<system>-<cpu>.inc` | `<work>/<system>-<cpu>.raw.txt` |
+| Holds | code, and what goes into each hole | code, and Clang's relocations as they are |
+| An engine | takes it | cannot: nobody has said yet what the relocations mean |
+
+Both need a Clang that has `preserve_none` and guaranteed tail calls on that CPU (32-bit x86 has a way of its own). The
+tool asks it first; if it has not, it says so and makes nothing. Clang 23.1 has no `preserve_none` for riscv64,
+loongarch64, ppc64le, s390x, 32-bit ARM and WebAssembly, so today none of them gets even a raw set.
 
 Three facts to remember:
 
@@ -45,12 +67,14 @@ Three facts to remember:
   without anything being wrong.
 - **A table carries the engine's name.** When a public header of the engine or a block source changes, the name
   changes and **every** table must be remade, or the engine refuses them and interprets.
+- **The name does not cover the compile definitions.** An engine built with other options (`sdk/engine.py`) has the same
+  name. Make tables from the options the engine is built with.
 - **The engine's name is `<hash>-<system>-<cpu>-<object format>`.** The hash is the same on every platform for one
   source tree.
 
 ## Remaking the tables after a change
 
-1. Build the engine for each platform (`sdk/engine.py`, any target), so each has a fresh `module_kit`.
+1. Export the sources anew (`sdk/engine.py --sources`).
 2. Build `reck2-stencils` once per host machine.
 3. Run `make.py` once per table, on the machine and with the Clang the table names.
 4. `make.py --check` afterwards, and play records stitched (below). A table that was only remade is not verified.
@@ -63,24 +87,21 @@ This is the common case: another OS for x64, x86 or arm64.
 Prove the port first: play the reference records **interpreted** (`--interpret-only`) and compare with the reference
 outputs. If these differ, stop: the table cannot fix a port.
 
-**2. Teach the tool the platform** (`tools/stencils/make.py`, function `main`):
+**2. Make the table**: a toolchain file and the command above. The tool needs a change only if Clang must be told something
+that is particular to the system: a row of `SYSTEMS` in `make.py`, or of `CPUS` for the CPU, with a function for a rule.
+Without a row a system is taken as an ordinary ELF one.
 
-| Where | What to add |
-|---|---|
-| the engine-name test | how the new name ends, e.g. `-android-aarch64-itanium` |
-| `machine` | Clang's `--target=` for it, and what finds its headers |
-| `flags` | the flag set: reuse `FLAGS_ELF_ARM` or `FLAGS_X86`, or add one |
-| `target` | the file name of the new table |
+**3. Add it to the engine**: the file `src/blocks/stencils/<system>-<cpu>.inc`, and nothing else. CMake finds it by its
+name (`stencils/built_in.cmake`), and so do the checks of its source hash (`reck2_stencils_<name>`). Beside it goes
+`<system>-<cpu>.holes`: the holes `lean_test` must notice when they are filled with the wrong number.
 
-**3. Teach the engine the platform:**
+What the engine's own code asks of a system:
 
 | File | What |
 |---|---|
-| `src/blocks/stencil_set.cpp` | `#include` the new `.inc` under the right `#if` |
-| `src/blocks/code_memory.cpp` | how to get pages near the engine, make them writable, then executable; page size; the instruction-cache flush on CPUs that need one |
-| `src/blocks/code_frames.cpp` | how unwind records are registered, so a fault inside a block called from stitched code is caught |
+| `src/blocks/code_memory.cpp` | pages near the engine, first writable, then executable. Any system with `mmap` has it; Windows and Apple's arm64 (`MAP_JIT`) have their own |
+| `src/blocks/code_frames.cpp` | how unwind records are registered, so a fault inside a block called from stitched code is caught. glibc's Linux takes a whole section, LLVM's library one function at a time |
 | `src/blocks/stencil_code.cpp` | functions the stencils call by name that this system's C library spells differently |
-| `tests/CMakeLists.txt`, `tools/CMakeLists.txt` | the list of systems, and the planted wrong holes for this table |
 
 **4. Decide the platform's rules before compiling**, and make the tool check them:
 
@@ -90,7 +111,7 @@ outputs. If these differ, stop: the table cannot fix a port.
 - **No jump tables, no outlining, no branch protection, no stack protector** in stencils: each of them puts
   something into the code that the stitcher does not know.
 
-**5. Make the table**, then prove it. All of these, on the real system:
+**5. Prove it.** All of these, on the real system:
 
 | Check | Passes when |
 |---|---|
@@ -102,8 +123,18 @@ outputs. If these differ, stop: the table cannot fix a port.
 | a planted wrong hole | the run fails. A table whose errors nothing sees is not proved |
 | the made code | no reserved register in it |
 
-**6. Commit** the `.inc`, the tool's and the engine's changes, the test lists, and the platform in
-`docs/spec/native-code.md` section 10.
+**6. Commit** the `.inc` and its `.holes`, and the platform in `docs/spec/native-code.md` section 10.
+
+## A table from the host
+
+A host or a test can hand over a table it has from elsewhere, in the place of the built-in one:
+
+```cpp
+blocks::Shelf shelf(runner, needs, blocks::Shelf::Fallback::Stitch, &table);  // a StencilSet, reck2/blocks/stencil_set.hpp
+```
+
+The shelf looks at the engine's name and at the hashes of the source, as with its own, and refuses one that does not fit:
+those scripts are interpreted, and `Missing::not_stitched` says why. The table must live as long as the shelf. Null: none.
 
 ## Things each system taught us
 
@@ -117,11 +148,12 @@ outputs. If these differ, stop: the table cannot fix a port.
 
 ## A new CPU
 
-A new system reuses everything; a new CPU does not. Beyond all of the above it needs:
+A new system reuses everything; a new CPU does not. Start with the raw set the tool makes for it: it shows which
+relocations there are. Beyond all of the above it needs:
 
 | Part | Work |
 |---|---|
-| relocations | `make.py` reads the object's relocations and turns each into a hole kind (see the comment above `table`). A new CPU has its own set: each kind used must be given a meaning |
+| relocations | `make.py` reads the object's relocations and turns each into a hole kind (the `relocations` of its row in `CPUS`). A new CPU has its own set: each kind used must be given a meaning |
 | hole kinds | `include/reck2/blocks/stencil.hpp` and the stitcher (`src/blocks/stitch.cpp`) patch each kind: how a number, an address and a branch are written into that CPU's instructions |
 | the calling convention between stencils | the script's state lives in registers across stencils (`preserve_none` on x64 and arm64). The CPU needs a convention with enough registers and guaranteed tail calls, or the 32-bit way: fewer in registers, the rest in the record |
 | reach | how far a branch and an address load reach decides where code memory must lie |

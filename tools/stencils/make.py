@@ -657,8 +657,9 @@ __attribute__((preserve_none)) bool one({state}) {{ [[clang::musttail]] return n
                                          build.work / "convention.cpp", "-o", build.work / "convention.s")],
                        capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode:
+        first = next((line for line in r.stderr.splitlines() if " error: " in line), r.stderr)
         sys.exit(f"{build.name}: nothing is made. {build.compiler} has no convention for this CPU by which one stencil could hand "
-                 f"its registers to the next (preserve_none, musttail):\n{r.stderr[:2000]}")
+                 f"its registers to the next (preserve_none, musttail):\n  {first.split(' error: ')[-1]}")
     return "preserve_none and musttail are taken"
 
 

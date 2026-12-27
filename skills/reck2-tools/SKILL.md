@@ -92,11 +92,11 @@ replay is still the tool for "which execution first differs".
 ## `tools/stencils/make.py`
 
 ```
-python tools/stencils/make.py --program reck2-stencils --kit DIR --clang DIR [--work DIR] [--check]
+python tools/stencils/make.py --program reck2-stencils --sources DIR [--toolchain FILE] [--clang DIR] [--work DIR] [--check]
 ```
 
-Makes one platform's stencil table for the JIT, or with `--check` compares it with the committed one. `--kit` is the
-`module_kit` folder of an engine's build on that machine. See `reck2-script-libraries`.
+Makes one platform's stencil table for the JIT, or with `--check` compares it with the committed one. `--sources` is
+what `sdk/engine.py ... --sources` exported; no engine is built. See `reck2-stencil-tables`.
 
 ## `tools/x87-kernels` (`x87_vendors`)
 

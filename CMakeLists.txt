@@ -100,6 +100,7 @@ add_library(reck2
     src/x87/ops.cpp
 )
 include(src/lean/printer_revision.cmake)
+include(src/blocks/stencils/built_in.cmake)
 target_include_directories(reck2 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_include_directories(reck2 SYSTEM PRIVATE ${RECK2_VXMATH_DIR}/include)
 target_link_libraries(reck2 PUBLIC libx87::x87 PRIVATE ${CMAKE_DL_LIBS})

@@ -18,16 +18,18 @@ set_tests_properties(reck2_dump_lean PROPERTIES FIXTURES_REQUIRED reck2_example
     PASS_REGULAR_EXPRESSION "code of %[0-9]+.*scan:.*callb b[0-9]+.*tail:.*ret"
     FAIL_REGULAR_EXPRESSION "reck2-dump:")
 
-# The stencils' source, for tools/stencils/make.py, whose table is committed: whether it was made of today's.
+# The stencils' source, for tools/stencils/make.py, whose tables are committed: whether each was made of today's.
 add_executable(reck2-stencils stencils/stencils.cpp)
 target_link_libraries(reck2-stencils PRIVATE reck2 reck2_warnings)
 set(reck2_stencils ${PROJECT_SOURCE_DIR}/src/blocks/stencils)
-foreach(system windows-x64 windows-x86 linux-x64 macos-arm64 android-arm64 linux-arm64)
+file(GLOB tables CONFIGURE_DEPENDS ${reck2_stencils}/*.inc)
+foreach(table IN LISTS tables)
+    cmake_path(GET table STEM system)
     set(sites ${reck2_stencils}/sites.txt)
-    if(system MATCHES x86)  # and the sites of blocks that keep a pointer in a parameter
+    if(system MATCHES "-x86$")  # and the sites of blocks that keep a pointer in a parameter
         list(APPEND sites ${reck2_stencils}/sites-x86.txt)
     endif()
-    add_test(NAME reck2_stencils_${system} COMMAND reck2-stencils ${sites} ${reck2_stencils}/${system}.inc)
+    add_test(NAME reck2_stencils_${system} COMMAND reck2-stencils ${sites} ${table})
 endforeach()
 
 # The trace line reader, shared by the replay and reck2-proto-check.

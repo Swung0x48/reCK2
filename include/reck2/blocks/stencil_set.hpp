@@ -1,6 +1,7 @@
 #pragma once
 
-// The stencils of this system as tools/stencils/make.py writes them: machine code, and what goes into its holes.
+// The stencils of one system as tools/stencils/make.py writes them: machine code, and what goes into its holes. A host that
+// has a table of its own gives it to the Shelf (shelf.hpp).
 
 #include <cstdint>
 #include <span>
@@ -84,7 +85,7 @@ struct StencilSet {
     std::span<const StackChange> support_stack;
     std::span<const StencilImport> imports;
 };
-// Null: there is none for this system.
+// The one that was compiled in (src/blocks/stencils/built_in.cmake); null: there was none for this system.
 const StencilSet* stencil_set();
 
 }  // namespace reck2::blocks

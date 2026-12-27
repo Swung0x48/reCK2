@@ -58,6 +58,7 @@ macro(reck2_engine_kit)
     reck2_module_kit(${ballanced}/BuildingBlocks ${ballanced}/Managers/ParameterOperations/ParameterOperationFunctions.cpp
         ${CMAKE_BINARY_DIR}/reck2-sdk ${ballanced}/VxMath/include ${ballanced}/BuildingBlocks/X87Kernels
         ${ballanced}/BuildingBlocks/physics_RT/ivp/ivp_utility)
+    reck2_built_in_stencils(reck2_engine_table)
     set(target)
     foreach(what IN ITEMS CMAKE_CXX_COMPILER CMAKE_CXX_COMPILER_ID CMAKE_CXX_COMPILER_TARGET CMAKE_SYSROOT CMAKE_OSX_SYSROOT)
         if(${what})
