@@ -18,7 +18,7 @@ int main() {
         RECK2_CHECK(t, users.find(3) == nullptr);
         users.remove(3, &user[0]);
         for (int n = 0; n < 60000; ++n) {
-            const std::uint32_t used = random() % 700;
+            const auto used = static_cast<std::uint32_t>(random() % 700);
             int* const who = &user[random() % user.size()];
             std::vector<int*>& list = lists[used];
             const auto at = std::ranges::find(list, who);
