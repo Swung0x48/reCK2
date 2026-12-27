@@ -1,0 +1,83 @@
+---
+name: reck2-pitfalls
+description: The traps and standing rules of the reCK2 repository: what must be remade when the engine's name changes, equality rules, the frozen reference player, outside inputs and their pins, no helper threads, no new globals, privacy of a public repository, and what the checks do not cover. Use before changing the engine, its inputs or a host, and when a check fails for no visible reason.
+---
+
+# Pitfalls and rules
+
+## When something fails "for no reason"
+
+| Symptom | Usual cause |
+|---|---|
+| every library refused: "engine" line differs | the engine was rebuilt from changed sources; remake the libraries |
+| every script interpreted although stitching is allowed; gate rows with `+s` fail | the engine's name changed (a public header or a block source changed) and the stencil tables in `src/blocks/stencils` were not remade (`tools/stencils/make.py`) |
+| a library refused: "edits" line differs | it was compiled without the host's edits (`reck2_aot --game --edits ...`; a TAS host makes `tas-legacy` too) |
+| a library refused: "needs" line differs | the host was given another set's folder |
+| the run stops with "a script has no printed code" | no fallback was allowed and a script exists only at run time; allow one, or hand a folder in |
+| one script interpreted on level 9 | the copy of `PC_TwoFlames_MF Script` made in play: known, exists only at run time |
+| a build fails after `git pull`: libx87 folder empty | `git submodule update --init` |
+| outputs differ only in a trace's camera fields | another compiler version than the references' was used; compare runs of one build with each other |
+| Linux and Windows differ in particles or music under `client` | not a platform difference: that state is not repeatable between two runs of one program yet |
+
+## Equality
+
+- The measure is **results**: the outputs of the reference records. Internal CK state need not match the other
+  implementation, except where a host can see it through the CK API.
+- With one set of needs and one set of edits, every way of running scripts must give the same results. `replay`
+  (`nothing`) promises the result, not every byte.
+- The reference outputs come from a **frozen reference player** (the same world with CK2's own script classes,
+  `hosts/ck2`, `hosts/tas-studio`, `hosts/unwatched`). Do not change its files to make a difference go away. Its old
+  tier names (`off`, `age`, `skip`, `none`) are its own options and stay.
+- A changed expectation is changed in one named place and said aloud, never by leaving a field out quietly.
+- The fixed records do not reach every path: about a third of the JIT's holes are never executed by them, and a
+  random test of large graphs found a bug they never showed. Add a constructed case rather than trusting green rows.
+
+## Outside inputs
+
+- Every outside source is named once, with its commit, in `sdk/inputs.txt`; after editing it run `sdk/inputs.py`.
+  Nothing of the engine is copied into the repository.
+- The direction is upstream's latest: a fix in an outside source is one small commit fit to be proposed upstream,
+  carried on a fork branch until merged. A commit named in `sdk/inputs.txt` must be pushed before the repository is.
+- A new library needs the owner's yes, a pin, its licence checked, and a line in the README's acknowledgements in the
+  same commit.
+- Moving a pin changes the engine's name: libraries and stencil tables are remade, and the gate rebuilds the
+  reference player.
+
+## Design rules that are easy to break
+
+- **No helper threads, ever.** Real use runs many engine instances that fill every core; only less CPU time counts.
+  Judge start-up, load and frames by CPU time. When to spend compile time is the host's decision.
+- **No new globals.** State belongs to a context, a runner or a manager; several rooms live in one process. (Recorded
+  exception: the program's `new`/`delete`.)
+- **No per-frame scans** of scripts or objects. A check belongs where a thing is first looked up or changed.
+- **Per-item rules go into a table row plus a named function**, not into an inline exception.
+- **No guards for a few milliseconds.** A mechanism that needs "if this turns out wrong, start again" was declined
+  twice (a snapshot of the whole engine at start; leaving out the menu's never-run scripts). Do not bring them back
+  as speed measures.
+- **Compile and execute are separate.** No compiler runs inside the engine; a player's machine needs none.
+- Generated C++ uses named constants, not magic numbers.
+- After each file load, scans look at new objects only; they rely on class lists being in creation order
+  (`CKNewObjects.h`), which `ck_load` checks.
+
+## Speed claims
+
+- Small differences are not judged on a development machine. The comparison with the other native player is by
+  `load / reset / host` and the whole process, same rounds, interleaved.
+- The player's build type holds inlining back by default on MSVC; the engine's recipe sets full inlining. If a
+  timing looks 5-10 % worse than expected, look at the compile lines first.
+- A harness can bias one side: a log file opened write-through once cost one player 30 ms per run and the other
+  nothing. Check what the harness does to the program's output.
+
+## A public repository
+
+Nothing private goes in: no user names, e-mail, hosts, addresses, key names, player ids, local paths, record file
+names, trace excerpts or hashes of the original game's outputs. Traces and outputs of original binaries stay outside.
+The original engine binaries are local inputs only and never enter the repository. Code from GPL projects is read
+for facts and methods only; nothing is copied or translated.
+
+## What is not covered yet
+
+- The 32-bit and macOS players are not in an automatic gate; their equality was shown by scripted runs.
+- CI does not compare the stencil tables' bytes.
+- No Linux tables for 32-bit x86 or arm64: scripts are interpreted there.
+- A second host. What a multiplayer host needs beyond today is listed in `docs/notes/host-script-edits.md`.
