@@ -64,16 +64,24 @@ def holds(clone, commit):
                                                             stderr=subprocess.DEVNULL).returncode
 
 
-def check_physics(bmmo):
-    """Ends the program unless the table's Ballanced and BuildingBlocks are what BallanceMMO's commit asks for: the physics
-    lies in the blocks, and a table with an older commit of theirs would build the older physics."""
-    for of, name, place in (("BallanceMMO", "Ballanced", "submodule/Ballanced"),
-                            ("Ballanced", "BuildingBlocks", "Source/BuildingBlocks")):
-        clone = bmmo if of == "BallanceMMO" else bmmo / "submodule/Ballanced"
-        asked = subprocess.run(["git", "-C", str(clone), "rev-parse", f"{inputs.COMMIT[of]}:{place}"],
-                               check=True, capture_output=True, text=True).stdout.strip()
-        if asked != inputs.COMMIT[name]:
-            sys.exit(f"{inputs.TABLE}: {name} is {inputs.COMMIT[name]}, but the {of} of the table asks for {asked}")
+def check_physics(clones):
+    """Ends the program unless the table's Ballanced is what BallanceMMO's commit asks for, and the physics in the table's
+    building blocks that of the blocks this Ballanced asks for: the build files of the physics are BallanceMMO's."""
+    def named(input, what):
+        clone = next((c for c in clones[input] if holds(c, what.split(":")[0])), None)
+        if not clone:
+            sys.exit(f"{input}: none of these clones holds {what}: {', '.join(map(str, clones[input]))}")
+        return subprocess.run(["git", "-C", str(clone), "rev-parse", what],
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    ballanced, blocks = inputs.COMMIT["Ballanced"], inputs.COMMIT["BuildingBlocks"]
+    asked = named("BallanceMMO", f"{inputs.COMMIT['BallanceMMO']}:submodule/Ballanced")
+    if asked != ballanced:
+        sys.exit(f"{inputs.TABLE}: Ballanced is {ballanced}, but the BallanceMMO of the table asks for {asked}")
+    asked = named("Ballanced", f"{ballanced}:Source/BuildingBlocks")
+    if named("BuildingBlocks", f"{asked}:physics_RT") != named("BuildingBlocks", f"{blocks}:physics_RT"):
+        sys.exit(f"{inputs.TABLE}: the physics_RT of BuildingBlocks {blocks} is not that of {asked}, "
+                 "which the Ballanced of the table asks for")
 
 
 def clones(studio, bmmo=None, ck2=None, vxmath=None, mimalloc=None):
@@ -84,7 +92,10 @@ def clones(studio, bmmo=None, ck2=None, vxmath=None, mimalloc=None):
     text, wanted = inputs.patch()
     if text != wanted:
         sys.exit(f"{inputs.PATCH} is not made from {inputs.TABLE}: python sdk/inputs.py")
-    check_physics(found["BallanceMMO"])
+    # Where recipe() looks for these three.
+    beside = (found["BallanceMMO"], studio / "third_party/BallanceMMO")
+    check_physics({i.name: [clone / i.place for clone in beside] for i in inputs.INPUTS
+                   if i.name in ("BallanceMMO", "Ballanced", "BuildingBlocks")})
     return {name: clone.resolve() for name, clone in found.items()}
 
 

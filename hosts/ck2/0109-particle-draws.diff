@@ -38,7 +38,7 @@ index ac0322e..a1ade5c 100644
          ShowParticles(beh, FALSE);
          beh->ActivateOutput(1);
 diff --git a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleEmitter.cpp b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleEmitter.cpp
-index 8aa1e89..1ced9d8 100644
+index a4e38f6..fb949c4 100644
 --- a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleEmitter.cpp
 +++ b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleEmitter.cpp
 @@ -3,6 +3,7 @@
@@ -151,15 +151,15 @@ index 8aa1e89..1ced9d8 100644
 +        if (particleCount >= m_MaximumParticles || particleCount >= totalParticles)
 +            break;
 +        for (int i = 0; i < before; ++i)
-+            rand();
++            m_Context->Random();
 +        float life = m_Life;
 +        if (m_VariancesFlags & PV_LIFESPAN)
-+            life = m_Life + m_LifeVariation * RANDNUM;
++            life = m_Life + m_LifeVariation * ParticleRandomSigned(m_Context);
 +        if (life <= 0.0f)
 +            life = 0.001f;
 +        lives[particleCount++] = life;
 +        for (int i = 0; i < after; ++i)
-+            rand();
++            m_Context->Random();
 +    } while (--births > 0);
 +}
 +

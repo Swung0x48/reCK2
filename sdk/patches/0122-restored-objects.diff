@@ -1,5 +1,5 @@
-A restore of the player gives an object made again the lifetime it had, so that handles in a snapshot name it, and puts
-the context's random sequence back. Both need a word CKObjectManager and CKContext keep to themselves.
+A restore of the player gives an object made again the lifetime it had, so that handles in a snapshot name it. It needs
+a word CKObjectManager keeps to itself.
 
 diff --git a/submodule/Ballanced/Source/CK2/include/CKObjectManager.h b/submodule/Ballanced/Source/CK2/include/CKObjectManager.h
 --- a/submodule/Ballanced/Source/CK2/include/CKObjectManager.h
@@ -27,15 +27,3 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKObjectManager.cpp b/submodule/
  }
  
  void CKObjectManager::ReserveSlots(int count) {
-diff --git a/submodule/Ballanced/Source/CK2/include/CKContext.h b/submodule/Ballanced/Source/CK2/include/CKContext.h
---- a/submodule/Ballanced/Source/CK2/include/CKContext.h
-+++ b/submodule/Ballanced/Source/CK2/include/CKContext.h
-@@ -53,6 +53,8 @@
-     // creation and before loading content. Play/Reset do not rewind it.
-     // Use on the context's thread, or synchronize access to that context.
-     void SetRandomSeed(CKDWORD seed);
-+    // The seed from which the sequence goes on as it would now, for a snapshot.
-+    CKDWORD GetRandomSeed() const { return m_RandomState; }
-     int Random();
-     //------------------------------------------------------
-     // Objects Management

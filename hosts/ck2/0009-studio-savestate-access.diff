@@ -28,6 +28,7 @@ Why each hunk:
   must be parsed again from it (or the block would go on evaluating the expression of the later time). The node stack
   as plain values (operations, values, parameters by CK id) lets a savestate compare it, so a stack that was not
   parsed again shows.
+- CKContext.h: GetRandomSeed. The blocks and the operations draw from the context's random sequence.
 - RCK2dEntity.h: `friend class BtsCkAccess;`. The HUD's 2D entities (rects, flags, parent, z order) change in play
   (the life balls move) and their members are protected.
 - headless_engine.hpp: `friend class ::BtsHostAccess;` beside the private members (not beside ticks(), whose lines are
@@ -1155,6 +1156,18 @@ index 14a805f..9e67b98 100644
      friend class CKBehavior;
      friend class CKBehaviorIO;
  
+diff --git a/submodule/Ballanced/Source/CK2/include/CKContext.h b/submodule/Ballanced/Source/CK2/include/CKContext.h
+--- a/submodule/Ballanced/Source/CK2/include/CKContext.h
++++ b/submodule/Ballanced/Source/CK2/include/CKContext.h
+@@ -53,6 +53,8 @@
+     // creation and before loading content. Play/Reset do not rewind it.
+     // Use on the context's thread, or synchronize access to that context.
+     void SetRandomSeed(CKDWORD seed);
++    // The seed from which the sequence goes on as it would now, for a snapshot.
++    CKDWORD GetRandomSeed() const { return m_RandomState; }
+     int Random();
+     //------------------------------------------------------
+     // Objects Management
 diff --git a/submodule/Ballanced/Source/CK2/include/CKMessageManager.h b/submodule/Ballanced/Source/CK2/include/CKMessageManager.h
 index 257b48a..2bccc38 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKMessageManager.h

@@ -10,7 +10,7 @@ BallanceMMO          Swung0x48/BallanceMMO         34a692125b55d2647950a0cd5fe8c
 Ballanced            Swung0x48/Ballanced           67a210afd0f63471d2c7587b70097e44f9a2411d  submodule/Ballanced
 CK2                  Swung0x48/CK2                 dfd63c3cd0990177dbc11effa85ab9fa13f40c75  submodule/Ballanced/Source/CK2
 VxMath               doyaGu/VxMath                 9fcdc10ec7d45e4b5ed9de8e4b62bbca6f068953  submodule/Ballanced/Source/VxMath
-BuildingBlocks       Swung0x48/CKBuildingBlocks    9592598a3e53e559ed290f3bc3d7f52f6b4ba4be  submodule/Ballanced/Source/BuildingBlocks
+BuildingBlocks       Swung0x48/CKBuildingBlocks    e438e5f6aae08ff7a014930bc2a15e8c129dc1ce  submodule/Ballanced/Source/BuildingBlocks
 RenderEngine         Swung0x48/CKRenderEngine      cd6f55a8855a80c50dc0f89accdb4a39f3807122  submodule/Ballanced/Source/RenderEngine
 Player               Swung0x48/BallancePlayer      2870c91c6aa89db8cd41d4c7b56c442c2a99e008  submodule/Ballanced/Source/Player
 Plugins              doyaGu/CKPlugins              3f2adcadbceb1c6c9408534189ff5911e78b4492  submodule/Ballanced/Source/Plugins
