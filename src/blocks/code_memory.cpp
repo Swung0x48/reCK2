@@ -19,8 +19,8 @@ namespace {
 
 // Of addresses. What is not taken costs nothing, but a 32-bit program has few of them.
 constexpr std::size_t Reserved = sizeof(void*) == 4 ? 16u << 20 : 64u << 20;
-#if defined(__APPLE__)
-constexpr std::size_t Page = 16384;
+#if defined(__aarch64__)
+constexpr std::size_t Page = 16384;  // Android has machines with pages of 4 KB and of 16 KB
 #else
 constexpr std::size_t Page = 4096;
 #endif
@@ -49,7 +49,12 @@ std::byte* reserve(std::uintptr_t at) {
 }
 void release(std::byte* first) { munmap(first, Reserved); }
 bool commit(std::byte* pages, std::size_t bytes) { return mprotect(pages, bytes, PROT_READ | PROT_WRITE) == 0; }
-bool run_only(std::byte* pages, std::size_t bytes) { return mprotect(pages, bytes, PROT_READ | PROT_EXEC) == 0; }
+bool run_only(std::byte* pages, std::size_t bytes) {
+    if (mprotect(pages, bytes, PROT_READ | PROT_EXEC) != 0)
+        return false;
+    __builtin___clear_cache(reinterpret_cast<char*>(pages), reinterpret_cast<char*>(pages + bytes));  // nothing on x64
+    return true;
+}
 #elif defined(__APPLE__) && defined(__aarch64__)
 // The system gives a program one kind of memory for code it makes, wherever it likes, and each thread either writes all of
 // that or runs it.

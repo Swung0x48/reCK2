@@ -9,12 +9,12 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-#elif defined(__linux__)
+#elif defined(__linux__) && !defined(__ANDROID__)
 // Of the compiler's library: a whole .eh_frame section, which it takes as it stands.
 extern "C" void __register_frame(void* section);
 extern "C" void __deregister_frame(void* section);
-#elif defined(__APPLE__)
-// Of the system's library: one function's record of such a section.
+#elif defined(__APPLE__) || defined(__ANDROID__)
+// Of LLVM's library, on macOS the system's and on Android a part of this program: one function's record of such a section.
 extern "C" void __register_frame(const void* record);
 extern "C" void __deregister_frame(const void* record);
 #endif

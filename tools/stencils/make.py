@@ -3,14 +3,14 @@
     python tools/stencils/make.py --program reck2-stencils --kit DIR --clang DIR [--work DIR] [--check]
 
 compiles the source that --program (this folder's stencils.cpp) writes for src/blocks/stencils/sites.txt, and writes
-the table of the kit's machine beside that, windows-x64.inc, windows-x86.inc, linux-x64.inc or macos-arm64.inc, which is committed: no build of
-an engine runs this. --check compares with the file that is there instead, and ends with status 1 if they differ; only the same Clang
+the table of the kit's machine beside that, windows-x64.inc, windows-x86.inc, linux-x64.inc, macos-arm64.inc or
+android-arm64.inc, which is committed: no build of an engine runs this. --check compares with the file that is there instead, and ends with status 1 if they differ; only the same Clang
 makes the same code.
 
 --kit: the folder module_kit of an engine's build there, with MSVC or GCC (reck2_module_kit, src/blocks/CMakeLists.txt); its
 headers and definitions are the engine's, and so is the name in the table: an engine with another one does not take the
 stencils.
---clang: the folder of the program clang, 19 or later; on macOS Apple's, /usr/bin. On Windows it runs in the environment of MSVC's compiler for that
+--clang: the folder of the program clang, 19 or later; on macOS Apple's, /usr/bin; for Android the NDK's, on Linux. On Windows it runs in the environment of MSVC's compiler for that
 machine (vcvars64, vcvarsall amd64_x86), whose headers it reads.
 When a site has no stencil yet, its line is in the log of the player, and in the file sites.txt beside scripts that were
 printed (--print-modules, reck2_aot --game): put it into sites.txt here, or into sites-x86.txt when only
@@ -30,13 +30,17 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[2] / "src/blocks/stencils"
 WINDOWS = sys.platform == "win32"
-ARM = sys.platform == "darwin"
+MACOS = sys.platform == "darwin"
 FLAGS = ["-std=c++20", "-O2", "-w", "-ffp-contract=off", "-fno-exceptions", "-Xclang", "-fcxx-exceptions",
          "-fno-asynchronous-unwind-tables", "-fno-jump-tables", "-ffunction-sections", "-fdata-sections", "-fno-ident",
          *(["-fno-stack-protector", "-fvisibility=hidden", "-fvisibility-inlines-hidden", "-mno-outline",
-            "-Xclang", "-fno-split-cold-code"] if ARM else ["-Xclang", "-mrelocation-model", "-Xclang", "static"]),
+            "-Xclang", "-fno-split-cold-code"] if MACOS else ["-Xclang", "-mrelocation-model", "-Xclang", "static"]),
          *(["-D_DLL", "-D_MT", "-fms-extensions", "-fms-compatibility", "-fdelayed-template-parsing", "-fno-autolink"] if WINDOWS
-           else [] if ARM else ["-fno-pie", "-fplt", "-fno-stack-protector"])]
+           else [] if MACOS else ["-fno-pie", "-fplt", "-fno-stack-protector"])]
+# x18 is the system's there, as it is on macOS; a frame in every function that calls something (check_frames); no guards at
+# the way into a function, which nothing here jumps to but by an address in the code.
+FLAGS_ANDROID = ["-ffixed-x18", "-fno-omit-frame-pointer", "-momit-leaf-frame-pointer", "-mno-outline", "-mno-outline-atomics",
+                 "-mbranch-protection=none"]
 # As MSVC's /arch:SSE2; the way in and the call of a graph keep the stack at multiples of 16.
 FLAGS_X86 = ["-march=pentium4", "-mtune=generic", "-mstack-alignment=16", "-fomit-frame-pointer"]
 OPPOSITE = {a: b for x, y in (("je", "jne"), ("jl", "jge"), ("jle", "jg"), ("jb", "jae"), ("jbe", "ja"), ("js", "jns"),
@@ -46,7 +50,7 @@ IMPORTS = {n: n for n in ("memcpy", "memmove", "memset", "abort", "sin", "cos", 
                           "vsnprintf", "__stdio_common_vsprintf")} | {"_CxxThrowException": "abort",
            "??2@YAPEAX_K@Z": "new", "??3@YAXPEAX@Z": "delete", "??3@YAXPEAX_K@Z": "delete",
            "_CxxThrowException@8": "abort", "??2@YAPAXI@Z": "new", "??3@YAXPAX@Z": "delete", "??3@YAXPAXI@Z": "delete",
-           "_Znwm": "new", "_ZdlPv": "delete", "_ZdlPvm": "delete", "__sincos_stret": "__sincos_stret"}
+           "_Znwm": "new", "_ZdlPv": "delete", "_ZdlPvm": "delete", "__sincos_stret": "__sincos_stret", "sincos": "sincos"}
 NOTHING = {"_fltused"}  # a mark for the linker
 
 
@@ -91,22 +95,22 @@ def near(line, others):
 near.count = 0
 
 
-def arranged(match):
+def arranged(match, arm):
     """A stencil's code with its jump to the next one last, where stitch.cpp leaves it out, and what hardly ever runs in a
     section of its own."""
     name, body = match[1], match[2]
-    lines = [re.sub(r"\s+(//|#(?!\S)).*" if ARM else r"\s+#.*", "", line) for line in body.split("\n")]
+    lines = [re.sub(r"\s+(//|#(?!\S)).*" if arm else r"\s+#.*", "", line) for line in body.split("\n")]
     lines = [l for l in lines if l.strip() and not l.strip().startswith(("//", "#", ".p2align", ".type"))]
     pieces, piece = [], []
     for line in lines:
         piece.append(line)
-        if re.match(r"\s+(b|br|ret|brk|udf)(\s|$)" if ARM else r"\s+(rex64 )?(jmp[ql]?|ret[ql]|ud2|int3)\b", line):
+        if re.match(r"\s+(b|br|ret|brk|udf)(\s|$)" if arm else r"\s+(rex64 )?(jmp[ql]?|ret[ql]|ud2|int3)\b", line):
             pieces.append(piece)
             piece = []
     if any(not line.startswith(".L") for line in piece):
         sys.exit(f"{name} does not end in a jump: {piece}")
     if piece:  # labels nothing stands behind
-        pieces.append(piece + ["\tbrk\t#1" if ARM else "\tud2"])
+        pieces.append(piece + ["\tbrk\t#1" if arm else "\tud2"])
 
     def goes_on(p):
         return re.match(r"\s+(jmp|b)\s+reck2_next(@PLT)?$", p[-1])
@@ -123,7 +127,7 @@ def arranged(match):
                 pieces.append(pieces.pop(k))
                 break
     text = f'\t.section\t.text.{name},"ax",@progbits\n\t.globl\t{name}\n{name}:\n' + "\n".join(l for p in pieces for l in p)
-    if cold and ARM:  # a jump that asks for one bit does not reach that far
+    if cold and arm:  # a jump that asks for one bit does not reach that far
         there = {l[:-1] for p in cold for l in p if l.endswith(":")}
         for part, others in ((pieces, there), (cold, {l[:-1] for p in pieces for l in p if l.endswith(":")})):
             for p in part:
@@ -268,7 +272,7 @@ HOLES = {"reck2_next": "Next", "reck2_other": "Other", "reck2_graph": "Graph", "
          "reck2_procedure": "Procedure", "reck2_children": "Children", "reck2_priorities": "Priorities"}
 
 
-def table(o, names, said, wide):
+def table(o, names, said, wide, arm):
     stencils = {}  # section: name, whether the cold part
     for i, s in enumerate(o.sections):
         if m := re.match(r"\.text\.(cold\.)?(stencil_\w+)$", s["name"]):
@@ -293,7 +297,7 @@ def table(o, names, said, wide):
                 support.extend(o.content(i))
     put(lambda s: s["flags"] & 4)
     support.extend(b"\0" * (-len(support) % 16))
-    page = 16384 if ARM else 4096
+    page = 16384 if arm else 4096
     undefined = sorted({r[2][0] for i in needed for r in o.relocations.get(i, []) if r[2][1] == 0} - set(HOLES) - NOTHING)
     undefined = [n for n in undefined if not re.match(r"reck2_[vblh]\d+$", n)]
     if unknown := [n for n in undefined if n.removeprefix("__imp_") not in IMPORTS]:
@@ -305,7 +309,7 @@ def table(o, names, said, wide):
         imports.append((len(support) + 8, IMPORTS[n.removeprefix("__imp_")]))
         if o.x86:
             own_holes.append((len(support) + 2, len(support) + 8, "Support", "Absolute32", 0))
-        support.extend(b"\x50\0\0\x58\0\x02\x1f\xd6" + b"\0" * 8 if ARM else  # ldr x16, the address behind it; br x16
+        support.extend(b"\x50\0\0\x58\0\x02\x1f\xd6" + b"\0" * 8 if arm else  # ldr x16, the address behind it; br x16
                        b"\xff\x25" + (b"\0" if o.x86 else b"\x02") + b"\0" * 13)
     support.extend(b"\0" * (-len(support) % page))
     executable = len(support)
@@ -332,7 +336,7 @@ def table(o, names, said, wide):
     def holes(i, owner):
         rows = []
         for at, kind, (name, section, value), add in o.relocations.get(i, []):
-            how, n = (HOW_X86 if o.x86 else HOW_ARM if ARM else HOW).get(kind), 0
+            how, n = (HOW_X86 if o.x86 else HOW_ARM if arm else HOW).get(kind), 0
             if not how:
                 sys.exit(f"relocation {kind} in {o.sections[i]['name']}")
             if section == 0 and name in NOTHING:
@@ -350,7 +354,7 @@ def table(o, names, said, wide):
             else:
                 what, value = "Support", place[section] + value
             rows.append((at, add + (0 if section == 0 and what != "Support" else value), what, how, n))
-            if ARM and section == 0 and what in ("Value", "Bit", "Graph", "Queue", "Procedure"):
+            if arm and section == 0 and what in ("Value", "Bit", "Graph", "Queue", "Procedure"):
                 rows[-1] = (at, add, what, NUMBERS[how], n)
                 word, = struct.unpack_from("<I", o.content(i), at)
                 if add or how == "Low12" and (word >> 22 != 0x244 or word & 31 != word >> 5 & 31):  # add x, x
@@ -369,9 +373,9 @@ def table(o, names, said, wide):
         for cold in (False, True):
             i = parts["stencil_" + name].get(cold)
             bytes_, own = (o.content(i), holes(i, "stencil_" + name)) if i is not None else (b"", [])
-            on = bool(own) and own[-1][2] == "Next" and own[-1][0] == len(bytes_) - 4 and (ARM or bytes_[-5] == 0xE9)
+            on = bool(own) and own[-1][2] == "Next" and own[-1][0] == len(bytes_) - 4 and (arm or bytes_[-5] == 0xE9)
             if on:
-                own, bytes_ = own[:-1], bytes_[:-4 if ARM else -5]
+                own, bytes_ = own[:-1], bytes_[:-4 if arm else -5]
             changes = stack(i, len(bytes_)) if i is not None else []
             row.append(f"{{{len(code)}, {len(bytes_)}, {len(all_holes)}, {len(own)}, {len(all_stack)}, {len(changes)}, {str(on).lower()}}}")
             all_stack += changes
@@ -421,14 +425,24 @@ const StencilSet* stencil_set() {{
 
 def check_frames(text):
     """arm64: what calls something has the frame register point at its frame, which is all the system is told (code_frames.cpp)."""
-    section, calls, frame = "", False, True
-    for line in (*text.split("\n"), "\t.section\tend"):
-        if m := re.match(r"\s+\.section\s+([^,\s]*)", line):
-            if calls and not frame:
-                sys.exit(f"{section} calls something and has no frame")
-            section, calls, frame = m[1], False, False
-        calls = calls or bool(re.match(r"\s+blr?\s", line))
-        frame = frame or bool(re.match(r"\s+(mov\s+x29, sp|add\s+x29, sp, )", line))
+    # The cold part of a stencil begins with a label of its own and not a function's, and runs on the frame of the first part.
+    parts = [re.split(r"[,\s]", part, maxsplit=1) for part in re.split(r"^\s+\.section\s+", text, flags=re.M)[1:]]
+    framed = set()
+    for name, code in parts:
+        if re.search(r"^\s+(mov\s+x29, sp|add\s+x29, sp, )", code, re.M):
+            framed.add(name)
+        elif re.search(r"^\s+blr?\s", code, re.M):
+            label = re.search(r"^(\S+):", code, re.M)
+            if not (label and label[1].startswith(".L") and name.replace(".text.cold.", ".text.") in framed):
+                sys.exit(f"{name} calls something and has no frame")
+
+
+def check_registers(code):
+    """Android: x18 is the system's in every program, and what a table did with it the compiler of the engine would not see."""
+    if used := [line for line in code.split("\n") if re.search(r"\b[xw]18\b", line)]:
+        sys.exit("the register x18 is not ours:\n" + "\n".join(used[:20]))
+    if not re.search(r"\bx20\b", code):
+        sys.exit("this is no text of arm64 code")
 
 
 def apple(clang):
@@ -455,12 +469,14 @@ def main():
     a.work.mkdir(parents=True, exist_ok=True)
     engine = re.search(r'EngineName = "(.*?)"', (a.kit / "engine_RelWithDebInfo.inc").read_text())[1]
     x86 = "-x86-" in engine
-    if ARM and not engine.endswith("-darwin-arm64-itanium"):
+    android = engine.endswith("-android-aarch64-itanium")
+    arm = MACOS or android
+    if MACOS and not engine.endswith("-darwin-arm64-itanium"):
         sys.exit(f"no stencils are made for {engine}")
-    machine = apple(a.clang) if ARM else ["--no-default-config", f"--target={'i686' if x86 else 'x86_64'}-pc-{'windows-msvc-elf' if WINDOWS else 'linux-gnu'}"]
-    flags = [*machine, *FLAGS, *(FLAGS_X86 if x86 else [])]
+    machine = apple(a.clang) if MACOS else ["--target=aarch64-linux-android29"] if android else ["--no-default-config", f"--target={'i686' if x86 else 'x86_64'}-pc-{'windows-msvc-elf' if WINDOWS else 'linux-gnu'}"]
+    flags = [*machine, *FLAGS, *(FLAGS_X86 if x86 else FLAGS_ANDROID if android else [])]
     sites = [HERE / "sites.txt", *([HERE / "sites-x86.txt"] if x86 else [])]
-    target = HERE / "macos-arm64.inc" if ARM else HERE / f"{'windows' if WINDOWS else 'linux'}-{'x86' if x86 else 'x64'}.inc"
+    target = HERE / f"{'android' if android else 'macos'}-arm64.inc" if arm else HERE / f"{'windows' if WINDOWS else 'linux'}-{'x86' if x86 else 'x64'}.inc"
     clang = str(a.clang / "clang")
 
     def run(*command):
@@ -469,12 +485,12 @@ def main():
             sys.exit(f"{command[0]}: status {r.returncode}\n{r.stderr[:6000]}")
         return r.stdout
     text = run(a.program, *sites)
-    if ARM:  # that part is for registers of 32 bits
+    if arm:  # that part is for registers of 32 bits
         text = text[:text.index("#if !defined(__x86_64__)")]
     write(a.work / "stencils.cpp", text)
     source, fixed = run(a.program, *sites, "--digits").split()
     said = {"engine": engine, "source": source, "fixed": fixed,
-            "compiler": run(clang, "--version").splitlines()[0].split(" (")[0], "forms": [line for f in sites for line in f.read_text(encoding="utf-8").splitlines()]}
+            "compiler": re.sub(r"^Android \((\d+).*?\) (clang version \S+)", r"Android \2, build \1", run(clang, "--version").splitlines()[0]).split(" (")[0], "forms": [line for f in sites for line in f.read_text(encoding="utf-8").splitlines()]}
     if x86:
         run(clang, *flags, *arguments(a.kit), "-S", "-emit-llvm", a.work / "stencils.cpp", "-o", a.work / "stencils.ll")
         text = with_convention((a.work / "stencils.ll").read_text(encoding="utf-8"))
@@ -484,21 +500,23 @@ def main():
         run(clang, *flags, *arguments(a.kit), "-S", a.work / "stencils.cpp", "-o", a.work / "stencils.s")
     text = (a.work / "stencils.s").read_text(encoding="utf-8")
     source_text = (a.work / "stencils.cpp").read_text(encoding="utf-8")
-    if not x86 and not ARM:
+    if not x86 and not arm:
         source_text = source_text[:source_text.index("#if !defined(__x86_64__)")]
     names = re.findall(r"^RECK2_STENCIL\((\w+)\)", source_text, re.M)
     text = re.sub(r"^\s+\.section\s+\.text\.stencil_[^\n]*\n(?:\s+\.(?:globl|p2align|type)[^\n]*\n)*(stencil_\w+):[^\n]*\n(.*?)^\.Lfunc_end\d+:\n"
-                  r"\s+\.size[^\n]*\n", arranged, text, flags=re.M | re.S)
+                  r"\s+\.size[^\n]*\n", lambda m: arranged(m, arm), text, flags=re.M | re.S)
     text = re.sub(r'^\s+\.section\s+("?\.text\.[^",\n]*"?),[^\n]*\n.*?^\.Lfunc_end\d+:\n', owned, text, flags=re.M | re.S)
     wide = set()
-    if not x86 and not ARM:  # nobody there asks how deep the stack is, nor who keeps an xmm register
+    if not x86 and not arm:  # nobody there asks how deep the stack is, nor who keeps an xmm register
         stack = Stack(text)
         text, wide = stack.marked, stack.wide
-    if ARM:
+    if arm:
         check_frames(text)
     write(a.work / "arranged.s", text)
     run(clang, *machine, "-c", a.work / "arranged.s", "-o", a.work / "stencils.o")
-    made = table(Object(a.work / "stencils.o"), names, said, wide)
+    if android:
+        check_registers(run(a.clang / "llvm-objdump", "-d", a.work / "stencils.o"))
+    made = table(Object(a.work / "stencils.o"), names, said, wide, arm)
     if a.check:
         if target.read_text(encoding="utf-8") != made:
             write(a.work / target.name, made)

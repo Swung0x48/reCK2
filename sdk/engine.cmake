@@ -67,6 +67,9 @@ function(reck2_join_engine)
         endforeach()
     endif()
     include(${RECK2_ROOT}/tools/ck-load/CMakeLists.txt)
+    if(ANDROID)  # what SDL's own link takes in, which a static one does not say
+        target_link_libraries(SDL3-static INTERFACE android log)
+    endif()
 endfunction()
 
 # When all targets of the engine exist. A subdirectory cannot be added then any more, hence the include.
