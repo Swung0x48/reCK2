@@ -22,9 +22,14 @@ if(RECK2_ALLOCATOR STREQUAL mimalloc)
         target_compile_options(reck2_allocator PRIVATE /Zc:__cplusplus)  # else its header leaves out the aligned new
     endif()
     target_include_directories(reck2_allocator SYSTEM PRIVATE ${RECK2_MIMALLOC_DIR}/include)
-    # A program that ends gives all its memory back at once: no need to look for free pages to return before.
-    target_compile_definitions(reck2_allocator PRIVATE RECK2_MIMALLOC MI_STATIC_LIB MI_DEBUG=0 MI_STATS=0 MI_PROFILE=0
-        MI_SKIP_COLLECT_ON_EXIT)
+    target_compile_definitions(reck2_allocator PRIVATE RECK2_MIMALLOC MI_STATIC_LIB MI_DEBUG=0 MI_STATS=0 MI_PROFILE=0)
+    # A program that ends gives all its memory back at once, so by default mimalloc does not look for free pages to return
+    # before: a few milliseconds of every run. ON: it does, as it would by itself: for a tool that counts what is left at
+    # the end. The engine's own teardown is the same either way.
+    option(RECK2_ALLOCATOR_COLLECT_ON_EXIT "mimalloc returns its free pages to the system before the process ends" OFF)
+    if(NOT RECK2_ALLOCATOR_COLLECT_ON_EXIT)
+        target_compile_definitions(reck2_allocator PRIVATE MI_SKIP_COLLECT_ON_EXIT)
+    endif()
     set_target_properties(reck2_allocator PROPERTIES COMPILE_WARNING_AS_ERROR OFF)
     find_package(Threads REQUIRED)
     target_link_libraries(reck2_allocator PUBLIC Threads::Threads)

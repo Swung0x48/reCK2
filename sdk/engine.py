@@ -2,7 +2,7 @@
 
     python sdk/engine.py --studio <checkout of BallanceTASStudio with its submodules> --out DIR
                          [--bmmo CLONE] [--ck2 CLONE] [--vxmath CLONE] [--mimalloc CLONE]
-                         [--allocator mimalloc|system] [--reference] [--target ck_load|BallanceMMOSimTool] [--jobs 6]
+                         [--allocator mimalloc|system] [--collect-on-exit] [--reference] [--target ck_load|BallanceMMOSimTool] [--jobs 6]
                          [--x86] [--sources]
 
 builds the program TARGET, ck_load or the player, in DIR/engine/build: the other CK2 implementation less its script
@@ -20,6 +20,7 @@ BallanceMMO's clone; then those of the Studio's BallanceMMO. Nothing of the engi
 --sources: nothing is configured or built. DIR/engine/src holds the sources, the same for every system, and
 DIR/engine/options.cmake the options the recipe configures them with: what tools/stencils/make.py makes a table from.
 --allocator: whose new and delete the program has (allocator.cmake); ck_load has always the system's.
+--collect-on-exit: with mimalloc, it returns its free pages before the process ends (RECK2_ALLOCATOR_COLLECT_ON_EXIT).
 """
 import argparse
 import io
@@ -198,6 +199,7 @@ def main():
     p.add_argument("--vxmath", type=Path)
     p.add_argument("--mimalloc", type=Path)
     p.add_argument("--allocator", choices=("mimalloc", "system"), default="mimalloc")
+    p.add_argument("--collect-on-exit", action="store_true")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--reference", action="store_true")
     p.add_argument("--target", default="ck_load")
@@ -218,7 +220,7 @@ def main():
         # CMake's own with /Ob1, which inlines only what says `inline`: here the compiler chooses, as GCC and Clang do anyway.
         options += [f"-DCMAKE_{language}_FLAGS_RELWITHDEBINFO=/Zi /O2 /Ob2 /DNDEBUG" for language in ("C", "CXX")]
     if not a.reference:
-        options += [f"-DRECK2_ALLOCATOR={a.allocator}",
+        options += [f"-DRECK2_ALLOCATOR={a.allocator}", f"-DRECK2_ALLOCATOR_COLLECT_ON_EXIT={'ON' if a.collect_on_exit else 'OFF'}",
                     f"-DRECK2_MIMALLOC_DIR={(out / 'engine/src/submodule/mimalloc').as_posix()}"]
     if os.name == "nt":  # CMake's own is /INCREMENTAL, whose jump table slows the scripts by a tenth
         options.append("-DCMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO=/debug /INCREMENTAL:NO")
