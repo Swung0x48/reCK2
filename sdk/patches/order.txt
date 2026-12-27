@@ -39,3 +39,7 @@ sdk/patches/0134-user-folder-when-logging.diff
 sdk/patches/0135-curve-points-deleted-by-the-context.diff
 sdk/patches/0136-float-sum-and-difference.diff
 sdk/patches/0137-symbols-when-a-crash-asks.diff
+sdk/patches/0138-all-are-told-before-one-goes.diff
+sdk/patches/0139-no-reset-at-the-end.diff
+sdk/patches/0140-animations-deleted-by-the-context.diff
+sdk/patches/0141-keys-that-do-not-change.diff

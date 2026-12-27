@@ -71,13 +71,13 @@
 #include <cstdint>
 #include <memory>
 #include <span>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "reck2/lean/cache.hpp"
 #include "reck2/lean/executor.hpp"
 #include "reck2/lean/reader.hpp"
+#include "reck2/lean/users.hpp"
 
 namespace reck2::lean {
 
@@ -140,7 +140,6 @@ public:
     // links, by address.
     void added(Id graph) { to_make_.push_back(graph); }
     void changed(const void* record);
-    void all_changed();
     // An edit of the script with this root: every instance with a behavior of
     // it is taken out. For a host that gives the slot of a behavior's root, root(b).
     void edited(std::size_t root);
@@ -235,9 +234,9 @@ private:
     Executor<Host> executor_;
     std::vector<std::unique_ptr<Made>> instances_;       // by the graph's slot; none: to be made
     std::vector<std::unique_ptr<Made>> out_;             // taken out, but a frame may use them still
-    std::unordered_multimap<const void*, Made*> users_;  // the instances that use a record
+    Users<const void*, Made> users_;                     // the instances that use a record
     std::bitset<1 << 16> named_;  // by bit_of, the keys of users_ and a few more: most edits are of no record in use
-    std::unordered_multimap<std::size_t, Made*> of_root_;  // the instances with behaviors of a root, by its slot
+    Users<std::size_t, Made> of_root_;                   // the instances with behaviors of a root, by its slot
     std::vector<Id> to_make_;                            // for the next prepare()
     Counts counts_;
     std::uint64_t check_every_ = 0;
@@ -432,7 +431,7 @@ void Driver<Host>::hold(Made& made) {
     if (!options_.generic_only)
         find_shared(made);
     each_record(made, [&](const void* record) {
-        users_.emplace(record, &made);
+        users_.add(record, &made);
         named_.set(bit_of(record));
     });
     if constexpr (requires(Behavior& b) { host_.root(b); })
@@ -440,7 +439,7 @@ void Driver<Host>::hold(Made& made) {
             if (const std::size_t root = host_.root(*b);
                 std::find(made.roots.begin(), made.roots.end(), root) == made.roots.end()) {
                 made.roots.push_back(root);
-                of_root_.emplace(root, &made);
+                of_root_.add(root, &made);
             }
     made.in_users = true;
     made.watching = is_installed(made) && !made.shared && !options_.generic_only;
@@ -472,11 +471,9 @@ void Driver<Host>::find_shared(Made& made) {
     };
     made.shared = made.code && leads_outside(made);
     each_record(made, [&](const void* record) {
-        const auto [first, last] = users_.equal_range(record);
-        for (auto it = first; it != last; ++it) {
-            Made& other = *it->second;
+        users_.each(record, [&](Made& other) {
             if (!is_installed(made) || !is_installed(other))
-                continue;  // what is left of a destroyed graph's Execute
+                return;  // what is left of a destroyed graph's Execute
             const bool around = holds(made, other);
             const bool inside = holds(other, made);
             made.shared |= inside || !around;
@@ -484,7 +481,7 @@ void Driver<Host>::find_shared(Made& made) {
                 executor_.forget(other);
                 other.shared = true;
             }
-        }
+        });
     });
 }
 
@@ -492,16 +489,9 @@ template <typename Host>
 void Driver<Host>::let_go(Made& made) {
     if (!std::exchange(made.in_users, false))
         return;
-    each_record(made, [&](const void* record) {
-        const auto [first, last] = users_.equal_range(record);
-        const auto it = std::find_if(first, last, [&](const auto& user) { return user.second == &made; });
-        if (it != last)
-            users_.erase(it);
-    });
-    for (const std::size_t root : std::exchange(made.roots, {})) {
-        const auto [first, last] = of_root_.equal_range(root);
-        of_root_.erase(std::find_if(first, last, [&](const auto& user) { return user.second == &made; }));
-    }
+    each_record(made, [&](const void* record) { users_.remove(record, &made); });
+    for (const std::size_t root : std::exchange(made.roots, {}))
+        of_root_.remove(root, &made);
     if (made.watching)
         for (Behavior* const b : made.records.behaviors)
             host_.unwatch(*b, made.watch);
@@ -512,10 +502,10 @@ void Driver<Host>::let_go(Made& made) {
 
 template <typename Host>
 void Driver<Host>::forget_users(const void* record, const Made* but) {
-    const auto [first, last] = users_.equal_range(record);
-    for (auto it = first; it != last; ++it)
-        if (it->second != but)
-            executor_.forget(*it->second);
+    users_.each(record, [&](Made& user) {
+        if (&user != but)
+            executor_.forget(user);
+    });
 }
 
 // Whether `record` is the block whose call is in progress. What it does to
@@ -567,10 +557,10 @@ void Driver<Host>::drop_native(Instance<Host>& instance) {
 
 template <typename Host>
 void Driver<Host>::edited(std::size_t root) {
-    for (auto it = of_root_.find(root); it != of_root_.end(); it = of_root_.find(root)) {
+    while (Made* const made = of_root_.find(root)) {
         ++counts_.taken_out;
-        to_make_.push_back(it->second->graph);
-        take_out(*it->second);
+        to_make_.push_back(made->graph);
+        take_out(*made);
     }
 }
 
@@ -578,18 +568,11 @@ template <typename Host>
 void Driver<Host>::changed(const void* record) {
     if (!named_.test(bit_of(record)))
         return;
-    for (auto it = users_.find(record); it != users_.end(); it = users_.find(record)) {
+    while (Made* const made = users_.find(record)) {
         ++counts_.taken_out;
-        to_make_.push_back(it->second->graph);
-        take_out(*it->second);
+        to_make_.push_back(made->graph);
+        take_out(*made);
     }
-}
-
-template <typename Host>
-void Driver<Host>::all_changed() {
-    while (!users_.empty())
-        changed(users_.begin()->first);
-    named_.reset();
 }
 
 template <typename Host>
@@ -612,9 +595,7 @@ void Driver<Host>::reading(const void* record) {
         return;
     ++counts_.reading;
     if (record) {
-        const auto [first, last] = users_.equal_range(record);
-        for (auto it = first; it != last; ++it)
-            executor_.write_out(*it->second);
+        users_.each(record, [&](Made& user) { executor_.write_out(user); });
         return;
     }
     for (const std::unique_ptr<Made>& made : instances_)

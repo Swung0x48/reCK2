@@ -14,13 +14,13 @@
 #include <set>
 #include <span>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "reck2/blocks/runner.hpp"
 #include "reck2/blocks/sites.hpp"
 #include "reck2/lean/native.hpp"
+#include "reck2/lean/users.hpp"
 
 namespace reck2::blocks {
 
@@ -108,7 +108,7 @@ private:
     CKBehaviorManager& manager_;
     own::Engine& engine_;
     GraphRunner::FindPrinted find_;
-    std::unordered_multimap<std::uint32_t, PrintedScript*> users_;  // by the number of an entry its sites were read from
+    lean::Users<std::uint32_t, PrintedScript> users_;  // by the number of an entry its sites were read from
     std::vector<std::uint32_t> used_;  // how many users_ has of a number: nearly every notice, in a load, is of an entry nobody uses
     std::set<std::pair<std::uint32_t, std::uint32_t>> edited_;      // the scripts that had code and lost it, by root
 };

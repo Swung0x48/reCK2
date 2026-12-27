@@ -131,7 +131,7 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --mim
 
 2026-12-25 到 12-26 反过来：默认不拆，`--teardown` 才拆。那段时间测的整个进程的时间，要给 `--end-after-flush` 才能比。门槛只有 `flushed` 一行用这个选项，别的行都拆。
 
-**不要的不写。** `trace.bin` 和日志里脚本执行的账（`scripts:`、`--kernels:` 那几行）是给人核对这次运行用的，要了才有：`--trace`，或者 `--trace-text`、`--snapshots`、`--kernels-check`、`--leave-every`、`--fault-every`、`--edit-every` 中的任何一个，它们都是核对。门槛每次都带 `--trace-text`，所以什么都不缺；计时的运行不带，就不再写。`events.bin`、`level.bin`、`done.json` 和 `hulls:` 一行总是有，给了 `--file-store` 也总有 `files:` 一行；`done.json` 里照旧有全部记录的哈希（`trace_hash`），不写轨迹的运行也能拿它和参考对。输出目录里以前留下的 `trace.bin` 会删掉，免得被当成这一次的。
+**不要的不写。** `trace.bin` 和日志里脚本执行的账（`scripts:`、`--kernels:` 那几行）是给人核对这次运行用的，要了才有：`--trace`，或者 `--trace-text`、`--snapshots`、`--kernels-check`、`--leave-every`、`--fault-every`、`--edit-every` 中的任何一个，它们都是核对。门槛每次都带 `--trace-text`，所以什么都不缺；计时的运行不带，就不再写，每帧的记录里只有核对才看的部分（接触、力、摄像机）也不再读。`events.bin`、`level.bin`、`done.json` 和 `hulls:` 一行总是有，给了 `--file-store` 也总有 `files:` 一行；`done.json` 里照旧有 `trace_hash`（每帧的帧号和球的矩阵的哈希），不写轨迹的运行也能拿它和参考对。输出目录里以前留下的 `trace.bin` 会删掉，免得被当成这一次的。
 
 ## 没有画面就不做的
 
