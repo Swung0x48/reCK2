@@ -1,4 +1,4 @@
-# How CK executes behaviour scripts (Ballanced CK2), for a bit-exact script compiler
+# How CK executes behavior scripts (Ballanced CK2), for a bit-exact script compiler
 
 Read-only research, 2026-12-17. Every statement is about what **Ballanced** does at the cited line.
 Retail CK2.dll (the 2002 DLL the retail client loads) is "not determined" unless evidence is cited.
@@ -50,11 +50,11 @@ Manager order inside a phase: `CKContext::BuildSortedLists` (`CKContext.cpp:1647
 `m_ManagerTable` (`XHashTable<CKBaseManager*, CKGUID>`, `CKContext.h:19,272`) and inserts each manager **before the
 first one with a strictly lower** `GetFunctionPriority`. Higher priority runs first; equal priorities keep the
 hash table's iteration order. Priorities: default 0 (`CKBaseManager.h:11,557`); the time manager returns
-`MAX_MANAGERFUNC_PRIORITY` (30000) for PreProcess only (`CKTimeManager.h:349-355`). The behaviour, message,
+`MAX_MANAGERFUNC_PRIORITY` (30000) for PreProcess only (`CKTimeManager.h:349-355`). The behavior, message,
 object and physics managers do not override it (0).
 
 PreProcess implementers in CK2: time manager (`CKTimeManager.cpp:63`: clock, `m_DeltaTime` with min/max clamp
-and time scale, `++m_MainTickCount`), behaviour manager (`CKBehaviorManager.cpp:214-222`: clears
+and time scale, `++m_MainTickCount`), behavior manager (`CKBehaviorManager.cpp:214-222`: clears
 `CKBEHAVIOR_EXECUTEDLASTFRAME` on last frame's executed list and empties it - profiling bookkeeping only), plus the
 input manager (`Managers/SdlInputManager/SdlInputManager.cpp:990`).
 
@@ -67,7 +67,7 @@ PostProcess (all priority 0) is the hash-table order of their GUIDs: **not deter
 physics step is delivered this frame or next. (Memory note, not verified here: on the retail client BML+ runs
 the physics step and mods' OnProcess from its own PostProcess.)
 
-Objects destroyed while behaviours run are deferred: `Execute` sets `m_DeferDestroyObjects = TRUE`
+Objects destroyed while behaviors run are deferred: `Execute` sets `m_DeferDestroyObjects = TRUE`
 (`CKBehaviorManager.cpp:14,73`); `CKContext::DestroyObjects` queues them (`CKContext.cpp:150-158`); they die in
 `CKObjectManager::PostProcess` (`CKObjectManager.cpp:637-660`).
 
@@ -124,7 +124,7 @@ still executed (finding nothing active) in N+1, and is removed at the start of N
 - `CKBehavior::Activate(active, reset)` (`CKBehavior.cpp:1204-1211`): `Reset()` if `reset` **or** `m_Flags == 0`;
   then sets/clears `CKBEHAVIOR_ACTIVE`. It does not touch inputs except through `Reset()`.
 - `CKBehavior::Reset()` (`CKBehavior.cpp:2222-2276`): every graph link `m_ActivationDelay = m_InitialActivationDelay`;
-  clears `IN_DELAYED_LIST` on the delayed list and empties it; every sub-behaviour: clear `ACTIVE` and `Reset()`
+  clears `IN_DELAYED_LIST` on the delayed list and empties it; every sub-behavior: clear `ACTIVE` and `Reset()`
   recursively; deactivates all own inputs and outputs; sets `LAUNCHEDONCE`, clears
   `WAITSFORMESSAGE|RESETNEXTFRAME|DEACTIVATENEXTFRAME|ACTIVATENEXTFRAME`; **a script activates its input 0**
   (`:2274-2275`). `Reset()` sends no callback.
@@ -180,7 +180,7 @@ still executed (finding nothing active) in N+1, and is removed at the start of N
    (`:2547`).
 2. Deactivate all remembered sources (`:2553-2557`), **then** activate all remembered targets; a target of type IN
    sets its owner `ACTIVE` (`:2559-2570`). Sources active at frame start are: the graph's own inputs (activated by
-   the parent's propagation, or input 0 of a script by `Reset`), and sub-behaviour outputs left active between frames
+   the parent's propagation, or input 0 of a script by `Reset`), and sub-behavior outputs left active between frames
    (a message delivery, section 5; a delayed link into nothing executed; a BB that activated an output outside its
    own execution).
 3. Build the stack: `index = 0`; for `k = count-1 .. 0` push `m_SubBehaviors[k]` if `ACTIVE` (and not the graph
@@ -197,7 +197,7 @@ live order after load.
 For each output of the just-executed `beh` **in `m_OutputArray` order** that is active: deactivate it (`:2711`);
 for each link in that IO's `m_Links` (order = order of `SetInBehaviorIO`/`PostLoad` `AddIfNotHere`,
 `CKBehaviorLink.cpp:9-19,98-103`): set TRIGGERED; delayed link -> same queueing as in 2.2 (`:2723-2731`); delay 0 ->
-activate the target IO (`:2737`); if the target is an IN of another sub-behaviour: set its `ACTIVE`; if it is not
+activate the target IO (`:2737`); if the target is an IN of another sub-behavior: set its `ACTIVE`; if it is not
 already queued (`RESERVED0` clear) insert it into the stack (`:2740-2763`):
 
 ```
@@ -226,7 +226,7 @@ increment (`:368-373`), so at most `maxIterations + 1` pops run, then `WarnInfin
 set; `CheckBehaviorActivity` still runs. The stack index is reset at the next `CheckIOsActivation`, but those blocks'
 `RESERVED0` is only cleared when they are popped again, so a block left queued and **not** active next frame will
 not be queued by `FindNextBehaviorsToExecute` until something re-pushes it via `CheckIOsActivation` (Ballanced
-behaviour; edge case). `maxIterations = m_BehaviorMaxIteration`, default 8000 (`CKBehaviorManager.cpp:249`), loaded
+behavior; edge case). `maxIterations = m_BehaviorMaxIteration`, default 8000 (`CKBehaviorManager.cpp:249`), loaded
 from the file's manager chunk if present (`:192-202`; the chunk is only saved when it differs from 8000, `:181-183`).
 BallanceMMO never sets it (grep), but Ballance's files do: the S8 oracle trace reads a value other than 8000 after the
 level loads (its `max_iteration` line, docs/spec/oracle-trace.md section 3), so a replay takes it from there.
@@ -236,7 +236,7 @@ level loads (its `max_iteration` line, docs/spec/oracle-trace.md section 3), so 
 1. Every link in the delayed list `m_Links` (list order): set TRIGGERED; `m_ActivationDelay -= 1`; if still `> 0`
    keep it; else set delay 0, clear `IN_DELAYED_LIST`, set the **target IO's owner `ACTIVE`** (no IN/OUT check) and
    activate the target IO (`:2594-2616`). The kept links replace the list (`:2618-2622`).
-2. Clear the graph's `ACTIVE`; set it again if the delayed list is non-empty, or any sub-behaviour has `ACTIVE` or
+2. Clear the graph's `ACTIVE`; set it again if the delayed list is non-empty, or any sub-behavior has `ACTIVE` or
    `WAITSFORMESSAGE` (`:2624-2637`). Otherwise, for a script, clear `CK_SCENEOBJECT_ACTIVE` in the current scene's
    descriptor (`m_Global`, `:2639-2646`).
 
@@ -296,14 +296,14 @@ is active" (`CKEnums.h:390`); Ballanced deactivates unconditionally. Retail: **n
 | `LAUNCHEDONCE` 0x80000000 | set by `Reset`; read only as part of the whole word, by `Activate`, which resets first when the word is 0 |
 | `PRIORITY` 0x4, `COMPATIBLECLASSID` 0x10 | file-format markers only |
 
-Priority is the `m_Priority` field (sort key of scripts, sub-behaviours, stack insertion).
+Priority is the `m_Priority` field (sort key of scripts, sub-behaviors, stack insertion).
 
 ---
 
 ## 3. Parameters
 
 - **Input read** (`CKParameterIn.h:61-160`): `GetValue`/`GetReadDataPtr` go to `GetRealSource()`: the direct source
-  `m_OutSource` if not `CK_PARAMETERIN_SHARED`, else follow `m_InShared` (an input of the enclosing behaviour) until a
+  `m_OutSource` if not `CK_PARAMETERIN_SHARED`, else follow `m_InShared` (an input of the enclosing behavior) until a
   non-shared input, whose `m_OutSource` is returned (Ballanced adds cycle detection, `:123-160`). Then the source's
   `GetValue(buf, update=TRUE)` / `GetReadDataPtr(update=TRUE)` (defaults, `CKParameter.h:33,42`, `CKParameterOut.h:52,55`).
   `CKBehavior::GetInputParameterValue/ReadDataPtr/Object` and `GetTarget` all take this path
@@ -339,7 +339,7 @@ Priority is the `m_Priority` field (sort key of scripts, sub-behaviours, stack i
 
 ---
 
-## 4. Behaviour callbacks
+## 4. Behavior callbacks
 
 Gate: `CallCallbackFunction` (`CKBehavior.cpp:273-318`) maps the message to a `CKCB_*` bit through the table at
 `:275-295` and calls the BB's callback only if `m_BlockData->m_CallbackMask` (copied from the prototype,
@@ -356,14 +356,14 @@ receives both; `CKCB_BEHAVIORPPR` = 0x130 (`:372`) contains PAUSE, RESUME and PO
 | DEACTIVATESCRIPT (17) | `CKScene.cpp:268,308` | synchronously, flag set -> clear |
 | NEWSCENE (15) | `CKLevel::LaunchScene` -> `WarnAllBehaviors` (`CKLevel.cpp:208`) | every scene launch, after `Init` |
 | ATTACH (3) / DETACH (4) | `CKBehavior::SetOwner(owner, TRUE)` (`:1431-1454`, rollback on failure `:1467-1483`); DETACH also in delete-mode dependencies (`:2063-2065`) and `CKObjectManager.cpp:149` (clear-all); ATTACH after copy remap (`:2143-2145`) | owner change, deletion, copy |
-| LOAD (11) | `CKFile.cpp:1704` | after a file load, per loaded behaviour |
+| LOAD (11) | `CKFile.cpp:1704` | after a file load, per loaded behavior |
 | READSTATE (14) | `CKBehavior::Load(chunk, nullptr)` (`:1801`) | any in-memory state load, e.g. scene initial values (`CKScene.cpp:595-596`) |
 | PRESAVE (1) / POSTSAVE (10) | `CKFile.cpp:898,1055` | file save |
 | EDITED (12) / SETTINGSEDITED (13) | `NotifyEdition/NotifySettingsEdition` (`:1506-1512`) | editor only |
 | CREATE (7), DELETE (2), RESETINBREAKPOINT (18) | **no send site in Ballanced** | - |
 
 `WarnAllBehaviors` (`CKContext.cpp:1499-1516`) walks the CKCID_BEHAVIOR class list in its order and calls every
-behaviour **that has an owner**, active or not, in any scene.
+behavior **that has an owner**, active or not, in any scene.
 
 Typical BB reactions (count of `case CKM_BEHAVIOR*:` labels in `BB/`, an upper bound on what is delivered since the
 mask decides): LOAD 132, EDITED 79, SETTINGSEDITED 71, ATTACH 61, CREATE 57, RESET 50, DETACH 48, DELETE 44,
@@ -376,7 +376,7 @@ Callbacks run outside the scheduler and can write locals, activate IOs and creat
 
 ## 5. Messages (`CK2/src/CKMessageManager.cpp`)
 
-- `SendMessage*` (`:58-108`) only appends to `m_ReceivedMsgThisFrame`. **Nothing is delivered during behaviour
+- `SendMessage*` (`:58-108`) only appends to `m_ReceivedMsgThisFrame`. **Nothing is delivered during behavior
   execution.**
 - Delivery happens in `CKMessageManager::PostProcess` (`:280-419`), i.e. after all scripts of the frame (and before or
   after physics, see 1.1):
@@ -388,7 +388,7 @@ Callbacks run outside the scheduler and can write locals, activate IOs and creat
      (`:513-516`);
   3. then the type's waiting list (registration order): every entry whose BeObject matches (broadcast: class; single:
      same object; group: same object, member of the group, or the character of a body part) gets the message, its
-     output is activated **if the behaviour still has `WAITSFORMESSAGE`**, the flag is cleared, and the entry is
+     output is activated **if the behavior still has `WAITSFORMESSAGE`**, the flag is cleared, and the entry is
      removed (one message per registration) (`:337-403`);
   4. releases all messages.
 - "Wait Message" (`BB/Logics/Behaviors/WaitMes.cpp:64-96`): input 0 -> `RegisterWait(msg, beh, 0, owner)`, returns
@@ -429,7 +429,7 @@ its **source output** so the next `CheckIOsActivation` queues it (counted as ine
 | `m_SubBehaviors` order, `m_SubBehaviorLinks` order, IO `m_Links` order | graph / IO | only at load / edit / `SetPriority` | no (static) |
 | local parameter values | `CKParameter::m_Buffer` | yes (BB state) | yes, except opaque types |
 | BB output parameter values | same | yes | yes, except opaque types |
-| paramop output values (`m_Out`, not in any behaviour's arrays) | op-owned `CKParameterOut` | on every read | **no** (only matters if read with `update=FALSE`) |
+| paramop output values (`m_Out`, not in any behavior's arrays) | op-owned `CKParameterOut` | on every read | **no** (only matters if read with `update=FALSE`) |
 | `CKParameterIn` source / shared / DISABLED flag | `CKParameterIn.h:265-271` | rare (BB re-plugging, `EnableInputParameter`) | no |
 | attribute parameters of BeObjects | `CKBeObject::m_Attributes` | yes (attribute BBs) | not in the script walk (not determined elsewhere) |
 | CKDataArray cells | data arrays | yes | some written columns (`SR:295-330,2008-2020`); scope not determined here |
@@ -502,7 +502,7 @@ Source comments are sparse: the only CK2 markers are `CKBehavior.cpp:1276` ("CK2
 7. Activation pass re-reads the script count per iteration (`CKBehaviorManager.cpp:26-27`) while `ExecuteBehaviors`
    snapshots it (`CKBeObject.cpp:25`); which one retail does: not determined.
 8. `Activate` resets when `m_Flags == CKBEHAVIOR_NONE` (`CKBehavior.cpp:1205`) - odd condition, retail not determined.
-9. In-memory `CKBehavior::Save` (used for scene initial values) writes sub-behaviours and graph locals only; a BB's own
+9. In-memory `CKBehavior::Save` (used for scene initial values) writes sub-behaviors and graph locals only; a BB's own
    locals are not written (`:1693-1701`). Retail not determined.
 10. Group delivery recursion tests `GetClassID() == CKCID_GROUP` exactly (`CKMessageManager.cpp:526`).
 11. Manager order within a priority and all hash-iteration orders depend on Ballanced's hash table implementation.
