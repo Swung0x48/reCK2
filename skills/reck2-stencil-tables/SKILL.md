@@ -67,8 +67,10 @@ Three facts to remember:
   without anything being wrong.
 - **A table carries the engine's name.** When a public header of the engine or a block source changes, the name
   changes and **every** table must be remade, or the engine refuses them and interprets.
-- **The name does not cover the compile definitions.** An engine built with other options (`sdk/engine.py`) has the same
-  name. Make tables from the options the engine is built with.
+- **A table also carries the compile options and definitions** that decide results, the ones a library's `options` line
+  has (`module_options()`; not warnings, paths or how fast the code is). An engine built with others has the same name,
+  but refuses the table, and the reason names the options that only one of the two has. Make tables from the options the
+  engine is built with.
 - **The engine's name is `<hash>-<system>-<cpu>-<object format>`.** The hash is the same on every platform for one
   source tree.
 
@@ -133,7 +135,7 @@ A host or a test can hand over a table it has from elsewhere, in the place of th
 blocks::Shelf shelf(runner, needs, blocks::Shelf::Fallback::Stitch, &table);  // a StencilSet, reck2/blocks/stencil_set.hpp
 ```
 
-The shelf looks at the engine's name and at the hashes of the source, as with its own, and refuses one that does not fit:
+The shelf looks at the engine's name, at the compile options and at the hashes of the source, as with its own, and refuses one that does not fit:
 those scripts are interpreted, and `Missing::not_stitched` says why. The table must live as long as the shelf. Null: none.
 
 ## Things each system taught us

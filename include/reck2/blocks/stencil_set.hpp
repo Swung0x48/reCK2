@@ -68,7 +68,8 @@ struct StencilImport {
     const char* name;
 };
 struct StencilSet {
-    const char* engine;      // whose sites they are of (engine_name())
+    const char* engine;      // whose sites they are of (engine_name()),
+    const char* options;     // and what these are compiled with (module_options())
     const char* fixed;       // hashes of lean::stencil_source: without a form,
     const char* source;      // and with all of `forms`
     const char* compiler;

@@ -334,6 +334,11 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, why(&table) == "its stencils are those of another engine, another one");
                   const std::string engine = reck2::blocks::engine_name();
                   table.engine = engine.c_str();
+                  const std::string options = reck2::blocks::module_options(), others = "-ffast-math " + options.substr(options.find(' ') + 1);
+                  table.options = others.c_str();
+                  RECK2_CHECK(t, why(&table) == "its stencils were made for other compile options; only theirs: -ffast-math; only this engine's: " +
+                                                    options.substr(0, options.find(' ')));
+                  table.options = options.c_str();
                   RECK2_CHECK(t, why(&table) == "its stencils are older than its steps");
               });
 

@@ -12,7 +12,7 @@ with status 1 if they differ; only the same Clang makes the same code.
 --sources: the engine's sources, a folder that `python sdk/engine.py ... --out DIR --sources` made, once for all systems.
 They are configured here for the system and not built: that wants a toolchain and none of the libraries an engine is
 linked with. It is what gives the headers, the definitions and the name of an engine there; an engine with another name
-does not take the table.
+or other options does not take the table.
 --toolchain: CMake's toolchain file for that system; without it the system is this one. An engine is compiled there with MSVC, GCC
 or Clang, and so has the file to say. On Windows this runs in the environment of MSVC's compiler for the machine
 (vcvars64, vcvarsall amd64_x86), whose headers Clang reads too.
@@ -414,7 +414,9 @@ constexpr const char* Forms[] = {{
            f"""
 const StencilSet* stencil_set() {{
     static constexpr StencilSet set = {{
-        "{said["engine"]}", "{said["fixed"]}", "{said["source"]}",
+        "{said["engine"]}",
+        R"({said["options"]})",
+        "{said["fixed"]}", "{said["source"]}",
         "{said["compiler"]}",
         Forms, Rows, Code, Holes, {"Stacks" if all_stack else "{}"}, Support, {executable}, {start}, SupportHoles, {"SupportStack" if support_stack else "{}"}, Imports}};
     return &set;
@@ -615,7 +617,8 @@ class Build:
 
     def __init__(self, a, kit):
         self.work, self.run = a.work, run
-        self.engine = re.search(r'EngineName = "(.*?)"', (kit / "engine_RelWithDebInfo.inc").read_text())[1]
+        self.engine, self.options = re.search(r'EngineName = "(.*?)";.*ModuleOptions = R"reck2\((.*?)\)reck2"',
+                                              (kit / "engine_RelWithDebInfo.inc").read_text(), re.S).groups()
         # <what it is made of>-<system>-<cpu>-<whose C++ rules> (reck2_module_kit)
         _, system, cpu, _ = self.engine.split("-")
         self.cpu: Optional[Cpu] = CPUS.get(cpu)
@@ -726,8 +729,8 @@ def raw_set(build, text, said):
 
 def differences(old, new):
     """What is not the same in two tables, in a line."""
-    words = lambda text: re.search(r'StencilSet set = \{\n\s+"(.*?)", "(.*?)", "(.*?)",\n\s+"(.*?)"', text).groups()
-    found = [f"{what} {a} there, {b} here" for what, a, b in zip(("engine", "steps", "source", "compiler"), words(old), words(new)) if a != b]
+    words = lambda text: re.search(r'StencilSet set = \{\n\s+"(.*?)",\n\s+R"\((.*?)\)",\n\s+"(.*?)", "(.*?)",\n\s+"(.*?)"', text).groups()
+    found = [f"{what} {a} there, {b} here" for what, a, b in zip(("engine", "options", "steps", "source", "compiler"), words(old), words(new)) if a != b]
     parts = lambda text: dict(re.findall(r"constexpr [\w* ]+ (\w+)\[\] = \{\n(.*?)^\};", text, re.M | re.S))
     old, new = parts(old), parts(new)
     return "; ".join(found + [f"{name} differs" for name in {**old, **new} if old.get(name) != new.get(name)]) or "the text around the table"
@@ -755,7 +758,7 @@ def main():
     raw = a.raw or not build.cpu
     sites = [HERE / name for name in (build.cpu.sites if build.cpu else ("sites.txt",))]
     source, fixed = run(a.program, *sites, "--digits").split()
-    said = {"engine": build.engine, "source": source, "fixed": fixed, "compiler": build.compiler,
+    said = {"engine": build.engine, "options": build.options, "source": source, "fixed": fixed, "compiler": build.compiler,
             "forms": [line for f in sites for line in f.read_text(encoding="utf-8").splitlines()]}
     made, report = (raw_set if raw else made_table)(build, run(a.program, *sites), said)
     print("\n  ".join([f"{build.name}: engine {build.engine}", f"{build.compiler} {' '.join(build.machine)}", *report]))
