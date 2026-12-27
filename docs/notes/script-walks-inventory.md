@@ -19,7 +19,7 @@ The tree has uncommitted edits by others (`core_host.cpp`, `physics_world.cpp`, 
 
 - **CACHE**: a runtime cache of script state. A struct-copy snapshot would make it unnecessary.
 - **QUERY**: a read-only graph walk. An IR query could answer it.
-- **TRANSFORM**: a graph or CK-state rewrite that changes behaviour for multiplayer. It must survive as
+- **TRANSFORM**: a graph or CK-state rewrite that changes behavior for multiplayer. It must survive as
   a host-declared transform.
 - **HOST-WRITE / INIT**: a host write into scripts, or an initial-state fix. It becomes a declared
   external input.
@@ -161,14 +161,14 @@ only serves an "observing" capture, which only the reuse path sets.
 - **Purpose.** Every world must run each mechanism's ball sensors against the same ball choice, and
   under WORLD_PLAYER_MECHANISMS one copy per player slot.
 - **Pattern matched:**
-  - **Probes:** every behaviour with prototype `TT Scaleable Proximity` whose input 1 (ObjectA) real
+  - **Probes:** every behavior with prototype `TT Scaleable Proximity` whose input 1 (ObjectA) real
     source holds the entity `Ball_Pos_Frame`. It reads `GetValueObject` with the default update, as the
     server always did. It also reads input 0 Distance, input 3 Barycenter, inputs 4/5 exactness, local 2
     Use Outputs and local 3 axes. Barycenter == 1 refuses the whole rewire. The mechanism class requires
     a selected, non-keep-local root.
   - **Identity reads:** every `Get Cell` whose target resolves to `CurrentLevel` and whose input 1
     (column) equals the index of the column named `ActiveBall`. The read must sit in a root with a
-    rewired probe, and exactly one rewired probe must have a behaviour link from one of its outputs to
+    rewired probe, and exactly one rewired probe must have a behavior link from one of its outputs to
     one of the Get Cell's inputs in the same graph (the "gating probe").
     - "by-name" kind: a parameter operation reads output 0. It is found by scanning every
       CKParameterOperation for an input whose direct source is that output.
@@ -185,7 +185,7 @@ only serves an "observing" capture, which only the reuse path sets.
     `walk` is the pre-order position in the root.
 - **When.**
   - The rewire runs once at the anchor (and again on a re-anchor: `release` first).
-  - `place` runs before the behaviour pass of every live and every replayed tick.
+  - `place` runs before the behavior pass of every live and every replayed tick.
   - `release` runs at session end and on a re-anchor.
 - **Modifies:**
   - (a) Creates a 3D entity per probe and a CKParameterLocal naming it, then `SetDirectSource` on input 1
@@ -283,7 +283,7 @@ only serves an "observing" capture, which only the reuse path sets.
   log.
 - **As an IR query:** "Set Cell / Get Cell with target A and constant (0,4) in subtree X"; "entities in
   object columns of array B → their roots". The transform: "retarget these blocks' Target to a private
-  copy of A initialised with cell=1".
+  copy of A initialized with cell=1".
 
 ### A7. `depth_test.hpp`: DepthTest replaced by a host rule. Class TRANSFORM + HOST-WRITE.
 
@@ -300,7 +300,7 @@ only serves an "observing" capture, which only the reuse path sets.
   - the operator (input 0) must be "y below" (3/4 with operand B, 5/6 with operand A);
   - the group named `DepthTest`.
 - **When.** `apply` at the anchor in all three worlds (`PW` ~:405, `SC` anchor, `CH:3903`). `keep` per
-  frame on clients (`SC:2395`, `CH:5159`). `step` before the behaviour pass of every live and replayed
+  frame on clients (`SC:2395`, `CH:5159`). `step` before the behavior pass of every live and replayed
   tick (`PW:1112`; clients through the platform `depth_test`).
 - **Modifies:**
   - creates the float local `BMMO_DepthTestOff` = −FLT_MAX and `SetDirectSource` on the threshold input;
@@ -382,7 +382,7 @@ only serves an "observing" capture, which only the reuse path sets.
   - `quiesce_originals` and builds: at the anchor and when a member needs a set (`PW:1432`, `SC:1899`,
     `CH:2030`).
   - `run_trafo`: when an input is applied.
-  - `trafo_frame`: every tick, before the behaviour pass.
+  - `trafo_frame`: every tick, before the behavior pass.
   - `trafo_hold::poll`: after every live frame.
 - **Modifies (a lot):**
   - quiesce: unphysicalize originals, delete force controllers, `CallCallbackFunction(RESET)` on
@@ -778,7 +778,7 @@ The term mapping is inferred.
 Other switches in the same family:
 
 - `BMMO_RELATCH_MARK` (B4's per-root mark, default on);
-- `BMMO_LIVE_LINKS` and `BMMO_LIVE_ADDS` (`G/script_slots.hpp:146`, :154; restore behaviour, not caches);
+- `BMMO_LIVE_LINKS` and `BMMO_LIVE_ADDS` (`G/script_slots.hpp:146`, :154; restore behavior, not caches);
 - `BMMO_WORK_CUTS` (`G/script_record_reuse.hpp:80`; the placement name index and the headless Random
   hook, default on).
 
@@ -795,16 +795,16 @@ Other switches in the same family:
   - `quiesce_originals` (:469; read at :506-507): for each original piece material in the scene,
     `scene->GetObjectInitialValue(material)` → `CKReadObjectState(material, chunk)`. Undoes a fade the
     anchor interrupted. Runs at the anchor.
-  - `build_trafo_set` step 6 (:1024): for every copied object except behaviours and meshes,
+  - `build_trafo_set` step 6 (:1024): for every copied object except behaviors and meshes,
     `scene->SetObjectInitialValue(so, material ? save_material_initial_state(material) :
     CKSaveObjectState(o))`. Runs at set build.
   - `ensure_trafo_set` reselect (:1908-1909): `GetObjectInitialValue` + `CKReadObjectState` for every set
-    object (not behaviours or meshes). Puts a reselected set back to its built state.
+    object (not behaviors or meshes). Puts a reselected set back to its built state.
 - **Elsewhere:**
   - `PS:3423` `restore_initial_condition` (the original piece frames and children, at the anchor and per
     explosion through `explosion_set_position`);
   - `G/sector_placement.hpp:862` (`SetObjectInitialValue(CKSaveObjectState(c))` for placement copies).
-- **Script initial state never comes from a CKStateChunk.** Behaviours are skipped in the trafo IC step.
+- **Script initial state never comes from a CKStateChunk.** Behaviors are skipped in the trafo IC step.
   Script initial values are taken from live parameters at level load, before scripts run:
   - `capture_trafo_reference` (`G/trafo_sets.hpp:611`: every block's non-opaque locals and outputs, plus
     IO active masks, of the 8 originals);
@@ -828,7 +828,7 @@ Other switches in the same family:
   - No generation bump.
 - **`G/script_state.hpp`** (`sequencer_state` :38, `proximity_countdown_state` :168). Class INIT.
   Hosts: R H S.
-  - Finds behaviours named `Sequencer` with a `P_*` owner, and `TT Scaleable Proximity` blocks whose
+  - Finds behaviors named `Sequencer` with a `P_*` owner, and `TT Scaleable Proximity` blocks whose
     owner matches `P_` / `P?_`.
   - Captures output 0 / local 0, or locals 0 and 1, at load; restores them at the anchor (B6, B7).
 - **`G/custom_map.hpp`** (`find_level_loader` :44, `arm_bml_custom_level` :88). Finds Levelinit_build /

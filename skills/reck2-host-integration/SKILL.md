@@ -7,8 +7,8 @@ description: How a host program (game server, TAS tool, client) takes reCK2 in: 
 
 ## What reCK2 is to a host
 
-reCK2 is not an engine of its own. It is another implementation of the **script side of the CK API**: behaviours,
-links, IOs, parameters, the behaviour manager and what runs them. Everything else (objects, scenes, rendering,
+reCK2 is not an engine of its own. It is another implementation of the **script side of the CK API**: behaviors,
+links, IOs, parameters, the behavior manager and what runs them. Everything else (objects, scenes, rendering,
 physics, plugins, file loading) stays the CK2 the host already builds. A host keeps calling the CK API it called
 before: make a context, load files, call `CKContext::Process` once a frame.
 
@@ -91,7 +91,7 @@ and on which thread that compiler runs is the host's business; the engine starts
   rebuilt from changed sources.
 - **Scripts that only wait are not visited** (`include/reck2/own/sleepers.hpp`). CK's execution statistics count
   fewer executions. A raw pointer kept to a countdown parameter reads an old number while its script sleeps.
-- **The object list.** A host that swaps elements of the behaviour manager's object list in place (same buffer, same
+- **The object list.** A host that swaps elements of the behavior manager's object list in place (same buffer, same
   length) must call `CKBehaviorManager::SortObjects` so the engine notices.
 - **Edits at run time are caught, not forbidden.** A script whose structure changes leaves compiled code and is looked
   up again; under `Ask` the host hears of it at the next tick boundary.

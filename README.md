@@ -1,14 +1,14 @@
 # reCK2
 
-A reimplementation of the script engine of Virtools CK2, made for Ballance. The CK API stays as it is; behaviour graphs are compiled to machine code instead of being walked every frame, and the results stay the same.
+A reimplementation of the script engine of Virtools CK2, made for Ballance. The CK API stays as it is; behavior graphs are compiled to machine code instead of being walked every frame, and the results stay the same.
 
 ## At a glance
 
-Ballance's game logic is written as Virtools behaviour graphs: building blocks joined by links and parameters. CK2 walks those graphs every frame to decide which blocks run. reCK2 replaces exactly that script side: behaviours, links, IOs, parameters, the behaviour manager, and what executes them. Objects, scenes, rendering, physics, plugins and file loading remain [doyaGu's CK2](https://github.com/doyaGu/CK2).
+Ballance's game logic is written as Virtools behavior graphs: building blocks joined by links and parameters. CK2 walks those graphs every frame to decide which blocks run. reCK2 replaces exactly that script side: behaviors, links, IOs, parameters, the behavior manager, and what executes them. Objects, scenes, rendering, physics, plugins and file loading remain [doyaGu's CK2](https://github.com/doyaGu/CK2).
 
 ```mermaid
 flowchart LR
-  F["Behaviour graphs<br/>in the game's files"] --> L["Lean code<br/>compiled once per graph structure"]
+  F["Behavior graphs<br/>in the game's files"] --> L["Lean code<br/>compiled once per graph structure"]
   E["The host's registered edits<br/>and what it needs"] --> L
   L --> A["Script library<br/>C++ compiled ahead of time"]
   L --> J["Stitched at run time<br/>copy-and-patch JIT"]
@@ -105,36 +105,36 @@ experiments/      early prototypes and measurement scripts, not product code
 
 Run outputs, binaries, game files and recordings are not in the repository.
 
-## Acknowledgements
+## Acknowledgments
 
 reCK2 stands on [doyaGu](https://github.com/doyaGu)'s reconstruction of Virtools and Ballance; without those projects it would not exist. It uses (the last one is not his):
 
 - [Ballanced](https://github.com/doyaGu/Ballanced) (MIT): a Ballance that runs; the traces are recorded in its engine.
-- [CK2](https://github.com/doyaGu/CK2) (Apache-2.0): the source-level reconstruction of the behaviour engine. It is the authority for CK's rules; the world's classes use its headers, the declarations of the eleven script-side classes (`sdk/ck`) are written after its public part, and those classes' access, copy and deletion (`src/classes`) are rewritten from its source.
+- [CK2](https://github.com/doyaGu/CK2) (Apache-2.0): the source-level reconstruction of the behavior engine. It is the authority for CK's rules; the world's classes use its headers, the declarations of the eleven script-side classes (`sdk/ck`) are written after its public part, and those classes' access, copy and deletion (`src/classes`) are rewritten from its source.
 - [CKBuildingBlocks](https://github.com/doyaGu/CKBuildingBlocks) (Apache-2.0): the building blocks. Their source is compiled in and run.
 - [VxMath](https://github.com/doyaGu/VxMath) (Apache-2.0): the maths library, compiled in. The default build needs it too, headers only: sorting calls its `XSort`.
 - [libx87](https://github.com/doyaGu/libx87) (MIT): x87 addition, subtraction, multiplication, division, square root, rounding, loads and stores, and the transcendental functions; the submodule `third_party/libx87`, compiled in.
 - [CKParameterOperations](https://github.com/doyaGu/CKParameterOperations) (Apache-2.0): the standard parameter operations, compiled in.
 - [CKRenderEngine](https://github.com/doyaGu/CKRenderEngine) (Apache-2.0): the rules of entity transforms and bounding boxes come from it.
-- [SdlInputManager](https://github.com/doyaGu/SdlInputManager) (no licence file; its code is not compiled in): the input manager, the authority for how key parameter types are registered.
-- [Virtools-SDK-2.1](https://github.com/doyaGu/Virtools-SDK-2.1) (no licence file; not in the repository): headers and import libraries, for building programs locally that compare against the original `CK2.dll`.
+- [SdlInputManager](https://github.com/doyaGu/SdlInputManager) (no license file; its code is not compiled in): the input manager, the authority for how key parameter types are registered.
+- [Virtools-SDK-2.1](https://github.com/doyaGu/Virtools-SDK-2.1) (no license file; not in the repository): headers and import libraries, for building programs locally that compare against the original `CK2.dll`.
 - [mimalloc](https://github.com/microsoft/mimalloc) (MIT, Microsoft): `new` and `delete` of the programs with an engine (the player, `reck2_aot`, `ck_graphs`).
 
 Apart from the declarations in `sdk/ck` and the patches, all of these are taken at fixed commits, as a submodule, fetched at build time, or used only to compare against, and are not copied into the repository; some come from [Swung0x48](https://github.com/Swung0x48)'s forks.
 
 Thanks also to [Bochs](https://github.com/bochs-emu/Bochs) and to John R. Hauser's Berkeley SoftFloat: libx87's transcendental functions follow Bochs's steps and coefficients, and we compared against both.
 
-## Related projects and licence
+## Related projects and license
 
 - [BallanceMMO](https://github.com/Swung0x48/BallanceMMO) (BSD-3-Clause).
 - [BallanceModLoaderPlus](https://github.com/doyaGu/BallanceModLoaderPlus): the mod loader that a new CK / BML SDK has to meet.
 - [libnmo](https://github.com/doyaGu/libnmo) (MIT): reads and writes `.nmo` files.
-- [ballance-tas](https://github.com/bzy-nya/ballance-tas): GPL-3.0 since 2026-12-24 (no licence file before). This repository is BSD 3-Clause, so it only records facts and methods read from that project's documents, structure and source; none of its code is copied or rewritten.
+- [ballance-tas](https://github.com/bzy-nya/ballance-tas): GPL-3.0 since 2026-12-24 (no license file before). This repository is BSD 3-Clause, so it only records facts and methods read from that project's documents, structure and source; none of its code is copied or rewritten.
 
-The repository's own content is under the BSD 3-Clause licence, see [`LICENSE`](LICENSE). Exceptions:
+The repository's own content is under the BSD 3-Clause license, see [`LICENSE`](LICENSE). Exceptions:
 
-- The patches in `experiments/patches` contain pieces of the source of Ballanced and of its CK2, BuildingBlocks and other projects, which stay under their own licences.
-- The headers in `sdk/ck` are written after the public declarations of [CK2](https://github.com/doyaGu/CK2), with the private part replaced by reCK2's own, and are under Apache-2.0; each file states its origin and changes at the top, and the licence text is the [`LICENSE`](sdk/ck/LICENSE) there.
-- The patches in `sdk/patches` and `hosts/ck2` contain pieces of the source of CK2, CKBuildingBlocks and CKRenderEngine (Apache-2.0); some of them, and some in `hosts/tas-studio` and `hosts/own`, also contain pieces of BallanceMMO and BallanceTASStudio, which stay under their own licences.
+- The patches in `experiments/patches` contain pieces of the source of Ballanced and of its CK2, BuildingBlocks and other projects, which stay under their own licenses.
+- The headers in `sdk/ck` are written after the public declarations of [CK2](https://github.com/doyaGu/CK2), with the private part replaced by reCK2's own, and are under Apache-2.0; each file states its origin and changes at the top, and the license text is the [`LICENSE`](sdk/ck/LICENSE) there.
+- The patches in `sdk/patches` and `hosts/ck2` contain pieces of the source of CK2, CKBuildingBlocks and CKRenderEngine (Apache-2.0); some of them, and some in `hosts/tas-studio` and `hosts/own`, also contain pieces of BallanceMMO and BallanceTASStudio, which stay under their own licenses.
 - `third_party/libx87` is a submodule pointing at doyaGu's [libx87](https://github.com/doyaGu/libx87) (branch `c`), under MIT; see the `LICENSE` there.
 - The core library (`src/program/sort.cpp`) compiles in the sort of [VxMath](https://github.com/doyaGu/VxMath), from the header `XSort.h` fetched at build time, under Apache-2.0; its source is not in the repository.

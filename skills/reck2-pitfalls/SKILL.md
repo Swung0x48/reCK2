@@ -38,7 +38,7 @@ description: The traps and standing rules of the reCK2 repository: what must be 
   Nothing of the engine is copied into the repository.
 - The direction is upstream's latest: a fix in an outside source is one small commit fit to be proposed upstream,
   carried on a fork branch until merged. A commit named in `sdk/inputs.txt` must be pushed before the repository is.
-- A new library needs the owner's yes, a pin, its licence checked, and a line in the README's acknowledgements in the
+- A new library needs the owner's yes, a pin, its license checked, and a line in the README's acknowledgments in the
   same commit.
 - Moving a pin changes the engine's name: libraries and stencil tables are remade, and the gate rebuilds the
   reference player.

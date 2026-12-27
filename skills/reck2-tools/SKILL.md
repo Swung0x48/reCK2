@@ -28,7 +28,7 @@ BallanceMMOSimTool --studio-host --batch --tas RECORD.raw --level N --root GAME 
 | `--hull-store DIR`, `--no-hull-store` | the collision hulls' pack (`reck2-hulls` beside the program by default) |
 | `--kernels`, `--no-kernels`, `--kernels-check N` | block kernels on/off; compare every N-th kernel call with the block's own function |
 | `--leave-every N`, `--edit-every N`, `--fault-every N` | force leaving compiled code, editing a script, a fault in a block: for checks |
-| `--script-profile total\|scripts\|runs` | time in scripts as one sum, per script, or execution counts per behaviour |
+| `--script-profile total\|scripts\|runs` | time in scripts as one sum, per script, or execution counts per behavior |
 | `--trace` | write the trace file (not written otherwise) |
 | `--dump-objects`, `--activity-log` | full object state at fixed points; which scripts ran in which frame |
 | `--teardown` | take the engine down before exit (see the player's own help for today's default) |
