@@ -6,6 +6,16 @@
 include(${CMAKE_CURRENT_LIST_DIR}/make_sdk.cmake)
 set(RECK2_ROOT ${CMAKE_CURRENT_LIST_DIR}/..)
 option(RECK2_OWN_CLASSES "The script classes of the CK API are reCK2's own" ON)
+# For tools/stencils/make.py: the engine is configured and never built, so that it needs no library from outside, and of
+# the compiler no more than that it compiles. The kit is what any build of this engine for that system has, since the
+# engine's own CMake files say with what its libraries are compiled.
+option(RECK2_KIT_ONLY "Only the module kit" OFF)
+if(RECK2_KIT_ONLY)
+    foreach(sdl IN ITEMS SDL3 SDL3-static)  # what asks for SDL finds it is there already
+        add_library(${sdl} INTERFACE)
+        add_library(SDL3::${sdl} ALIAS ${sdl})
+    endforeach()
+endif()
 if(RECK2_OWN_CLASSES)
     # One libx87 in the engine: the one its VxMath takes in, not the submodule.
     set(RECK2_LIBX87_DIR ${CMAKE_SOURCE_DIR}/submodule/Ballanced/Source/VxMath/deps/libx87)
@@ -42,12 +52,31 @@ function(reck2_own_script_classes)
     target_link_libraries(CK2Static PRIVATE reck2_script_classes PUBLIC reck2)
 endfunction()
 
+# What printed scripts and stencils are compiled with, in RECK2_MODULE_KIT; target.txt there: what for, a word and its value a line.
+macro(reck2_engine_kit)
+    set(ballanced ${CMAKE_SOURCE_DIR}/submodule/Ballanced/Source)
+    reck2_module_kit(${ballanced}/BuildingBlocks ${ballanced}/Managers/ParameterOperations/ParameterOperationFunctions.cpp
+        ${CMAKE_BINARY_DIR}/reck2-sdk ${ballanced}/VxMath/include ${ballanced}/BuildingBlocks/X87Kernels
+        ${ballanced}/BuildingBlocks/physics_RT/ivp/ivp_utility)
+    set(target)
+    foreach(what IN ITEMS CMAKE_CXX_COMPILER CMAKE_CXX_COMPILER_ID CMAKE_CXX_COMPILER_TARGET CMAKE_SYSROOT CMAKE_OSX_SYSROOT)
+        if(${what})
+            string(APPEND target "${what} ${${what}}\n")
+        endif()
+    endforeach()
+    file(CONFIGURE OUTPUT ${RECK2_MODULE_KIT}/target.txt CONTENT "${target}" @ONLY)
+endmacro()
+
 function(reck2_join_engine)
     set(CMAKE_CXX_STANDARD 20)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     if(RECK2_OWN_CLASSES)
         reck2_own_script_classes()
         include(${RECK2_ROOT}/src/blocks/CMakeLists.txt)
+        if(RECK2_KIT_ONLY)
+            reck2_engine_kit()
+            return()
+        endif()
         reck2_add_block_kernels(${CMAKE_SOURCE_DIR}/submodule/Ballanced/Source/BuildingBlocks
             ${RECK2_ROOT}/src/blocks/sources.txt IN_TABLE)
         # The table without what it is compiled with: those are the building blocks' folders and definitions.
@@ -60,6 +89,7 @@ function(reck2_join_engine)
         target_include_directories(BallanceMMOSim PUBLIC ${RECK2_ROOT}/hosts/own
             PRIVATE ${CMAKE_SOURCE_DIR}/BallanceMMOServer/sim)  # tas_legacy_edit.hpp
         include(${RECK2_ROOT}/tools/ck-graphs/own.cmake)
+        reck2_engine_kit()
         include(${RECK2_ROOT}/tools/aot/CMakeLists.txt)
         include(${RECK2_ROOT}/sdk/allocator.cmake)
         foreach(program IN ITEMS BallanceMMOSimTool reck2_aot ck_graphs)

@@ -1,12 +1,7 @@
 # The program reck2_aot (docs/spec/native-code.md section 4), part of an engine's build with reCK2's script classes
-# (sdk/engine.cmake).
+# (sdk/engine.cmake), which has made the kit.
 
 set(HOST ${CMAKE_SOURCE_DIR}/BallanceMMOServer/sim)
-set(BALLANCED ${CMAKE_SOURCE_DIR}/submodule/Ballanced/Source)
-
-reck2_module_kit(${BALLANCED}/BuildingBlocks ${BALLANCED}/Managers/ParameterOperations/ParameterOperationFunctions.cpp
-    ${CMAKE_BINARY_DIR}/reck2-sdk ${BALLANCED}/VxMath/include ${BALLANCED}/BuildingBlocks/X87Kernels
-    ${BALLANCED}/BuildingBlocks/physics_RT/ivp/ivp_utility)
 
 # The host's library has the changes that the player makes to the game's scripts, and the managers without a device. The
 # rasterizer that is not there and the random numbers have to be objects of the program itself: the libraries that call
