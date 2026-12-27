@@ -15,6 +15,7 @@ description: The traps and standing rules of the reCK2 repository: what must be 
 | a library refused: "needs" line differs | the host was given another set's folder |
 | the run stops with "a script has no printed code" | no fallback was allowed and a script exists only at run time; allow one, or hand a folder in |
 | one script interpreted on level 9 | the copy of `PC_TwoFlames_MF Script` made in play: known, exists only at run time |
+| a changed patch of `hosts/own` or `sdk/patches` has no effect, and the build says it is fine | `sdk/engine.py` keeps the sources that lie in `--out` from an earlier run; give it a new folder |
 | a build fails after `git pull`: libx87 folder empty | `git submodule update --init` |
 | outputs differ only in a trace's camera fields | another compiler version than the references' was used; compare runs of one build with each other |
 | Linux and Windows differ in particles or music under `client` | not a platform difference: that state is not repeatable between two runs of one program yet |
@@ -66,7 +67,8 @@ time by asking the processor, so none is required.
 
 | Part | Compiled for | Newer instructions inside | How they are chosen |
 |---|---|---|---|
-| the engine, reCK2, the stencils (x64) | baseline x86-64: SSE2 | none | |
+| the engine, reCK2, the built-in stencils (x64) | baseline x86-64: SSE2 | none | |
+| a stencil table of the host's own | baseline, or more | what its `features` say, never FMA | the engine asks the processor before it takes the table, else it takes the built-in one |
 | the same, 32-bit | SSE2 (`/arch:SSE2`, `-march=pentium4`) | none | a CPU without SSE2 cannot run it |
 | the physics' x87 fast path (ivp) | baseline | **AVX2 and FMA**, by function attribute | asked of the processor at start; without them a slower path gives the same numbers |
 | VxMath's pixel conversions | baseline | SSSE3, AVX2, one source file each | asked of the processor; integers only |
