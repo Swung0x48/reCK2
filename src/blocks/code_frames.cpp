@@ -121,6 +121,7 @@ std::vector<std::byte> frame_table(std::span<const StackRange>, std::optional<En
     return table;
 }
 
+#if defined(__APPLE__) || defined(__ANDROID__)
 namespace {
 
 // The functions' records in the table, which are those that do not begin with a 0.
@@ -134,13 +135,19 @@ void each_function(const std::byte* table, const F& one) {
 }
 
 }  // namespace
+#endif
 
+#if defined(__linux__) && !defined(__ANDROID__)
+KnownFrames::KnownFrames(std::byte* code, std::size_t table) : table_(code + table) { __register_frame(table_); }
+KnownFrames::~KnownFrames() { __deregister_frame(table_); }
+#else
 KnownFrames::KnownFrames(std::byte* code, std::size_t table) : table_(code + table) {
     each_function(table_, [](const std::byte* record) { __register_frame(record); });
 }
 KnownFrames::~KnownFrames() {
     each_function(table_, [](const std::byte* record) { __deregister_frame(record); });
 }
+#endif
 
 #else
 

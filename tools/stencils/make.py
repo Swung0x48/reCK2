@@ -1,17 +1,18 @@
 """The table of stencils (docs/spec/native-code.md section 10) that src/blocks/stitch.cpp puts scripts together from.
 
-    python tools/stencils/make.py --program reck2-stencils --kit DIR --clang DIR [--work DIR] [--check]
+    python tools/stencils/make.py --program reck2-stencils --kit DIR --clang DIR [--sysroot DIR] [--work DIR] [--check]
 
 compiles the source that --program (this folder's stencils.cpp) writes for src/blocks/stencils/sites.txt, and writes
-the table of the kit's machine beside that, windows-x64.inc, windows-x86.inc, linux-x64.inc, macos-arm64.inc or
-android-arm64.inc, which is committed: no build of an engine runs this. --check compares with the file that is there instead, and ends with status 1 if they differ; only the same Clang
-makes the same code.
+the table of the kit's machine beside that, windows-x64.inc, windows-x86.inc, linux-x64.inc, macos-arm64.inc,
+android-arm64.inc or linux-arm64.inc, which is committed: no build of an engine runs this. --check compares with the file
+that is there instead, and ends with status 1 if they differ; only the same Clang makes the same code.
 
 --kit: the folder module_kit of an engine's build there, with MSVC or GCC (reck2_module_kit, src/blocks/CMakeLists.txt); its
 headers and definitions are the engine's, and so is the name in the table: an engine with another one does not take the
 stencils.
 --clang: the folder of the program clang, 19 or later; on macOS Apple's, /usr/bin; for Android the NDK's, on Linux. On Windows it runs in the environment of MSVC's compiler for that
 machine (vcvars64, vcvarsall amd64_x86), whose headers it reads.
+--sysroot: for arm64 Linux on a machine of another kind, the folder with that system's headers and GCC.
 When a site has no stencil yet, its line is in the log of the player, and in the file sites.txt beside scripts that were
 printed (--print-modules, reck2_aot --game): put it into sites.txt here, or into sites-x86.txt when only
 32-bit programs have it, in which a pointer in a parameter has another size.
@@ -39,7 +40,7 @@ FLAGS = ["-std=c++20", "-O2", "-w", "-ffp-contract=off", "-fno-exceptions", "-Xc
            else [] if MACOS else ["-fno-pie", "-fplt", "-fno-stack-protector"])]
 # x18 is the system's there, as it is on macOS; a frame in every function that calls something (check_frames); no guards at
 # the way into a function, which nothing here jumps to but by an address in the code.
-FLAGS_ANDROID = ["-ffixed-x18", "-fno-omit-frame-pointer", "-momit-leaf-frame-pointer", "-mno-outline", "-mno-outline-atomics",
+FLAGS_ELF_ARM = ["-ffixed-x18", "-fno-omit-frame-pointer", "-momit-leaf-frame-pointer", "-mno-outline", "-mno-outline-atomics",
                  "-mbranch-protection=none"]
 # As MSVC's /arch:SSE2; the way in and the call of a graph keep the stack at multiples of 16.
 FLAGS_X86 = ["-march=pentium4", "-mtune=generic", "-mstack-alignment=16", "-fomit-frame-pointer"]
@@ -463,6 +464,7 @@ def main():
     p.add_argument("--program", type=Path, required=True)
     p.add_argument("--kit", type=Path, required=True)
     p.add_argument("--clang", type=Path, required=True)
+    p.add_argument("--sysroot", type=Path)
     p.add_argument("--work", type=Path, default=Path("stencils"))
     p.add_argument("--check", action="store_true")
     a = p.parse_args()
@@ -470,13 +472,14 @@ def main():
     engine = re.search(r'EngineName = "(.*?)"', (a.kit / "engine_RelWithDebInfo.inc").read_text())[1]
     x86 = "-x86-" in engine
     android = engine.endswith("-android-aarch64-itanium")
-    arm = MACOS or android
+    linux_arm = engine.endswith("-linux-aarch64-itanium")
+    arm = MACOS or android or linux_arm
     if MACOS and not engine.endswith("-darwin-arm64-itanium"):
         sys.exit(f"no stencils are made for {engine}")
-    machine = apple(a.clang) if MACOS else ["--target=aarch64-linux-android29"] if android else ["--no-default-config", f"--target={'i686' if x86 else 'x86_64'}-pc-{'windows-msvc-elf' if WINDOWS else 'linux-gnu'}"]
-    flags = [*machine, *FLAGS, *(FLAGS_X86 if x86 else FLAGS_ANDROID if android else [])]
+    machine = apple(a.clang) if MACOS else ["--target=aarch64-linux-android29"] if android else ["--no-default-config", "--target=aarch64-unknown-linux-gnu", *([f"--sysroot={a.sysroot}"] if a.sysroot else [])] if linux_arm else ["--no-default-config", f"--target={'i686' if x86 else 'x86_64'}-pc-{'windows-msvc-elf' if WINDOWS else 'linux-gnu'}"]
+    flags = [*machine, *FLAGS, *(FLAGS_X86 if x86 else FLAGS_ELF_ARM if android or linux_arm else [])]
     sites = [HERE / "sites.txt", *([HERE / "sites-x86.txt"] if x86 else [])]
-    target = HERE / f"{'android' if android else 'macos'}-arm64.inc" if arm else HERE / f"{'windows' if WINDOWS else 'linux'}-{'x86' if x86 else 'x64'}.inc"
+    target = HERE / f"{'android' if android else 'linux' if linux_arm else 'macos'}-arm64.inc" if arm else HERE / f"{'windows' if WINDOWS else 'linux'}-{'x86' if x86 else 'x64'}.inc"
     clang = str(a.clang / "clang")
 
     def run(*command):
@@ -514,7 +517,7 @@ def main():
         check_frames(text)
     write(a.work / "arranged.s", text)
     run(clang, *machine, "-c", a.work / "arranged.s", "-o", a.work / "stencils.o")
-    if android:
+    if android or linux_arm:
         check_registers(run(a.clang / "llvm-objdump", "-d", a.work / "stencils.o"))
     made = table(Object(a.work / "stencils.o"), names, said, wide, arm)
     if a.check:
