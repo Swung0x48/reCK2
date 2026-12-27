@@ -393,6 +393,6 @@ reck2_aot --game 游戏目录 输出目录 --needs 集合[,集合]... [--map 文
 - **没有 Java 的程序**（`adb shell` 起的就是）里，SDL 的几个 Android 函数会出错退出，补丁 0133 绕开它们；播放器把存档的文件夹定成游戏的文件夹，数据库才读得到。同一个补丁让 `VxGetOs` 认得 Android：不认得时，脚本问到的系统版本不同，有一个 TT_Debug 积木不执行（输出不变）。
 - 对照过的（2026-12-27，一部 Android 16 的手机）：37 份记录、三组需要，解释、拼出来的和库各跑一遍，都和参考相同；离开、编辑、出错各在三份记录上试过，小图（`ck_graphs`）也相同。没有门槛，是手工跑的。`lean_test` 在手机上也全过。
 
-**glibc 的 ARM64 Linux。** 表和 Android 的分开，因为引擎的名字不同，做表的 Clang 和数学函数也不同。模板用一样的选项编译。在别的机器上做表，用 `make.py --sysroot` 给出那个系统的文件夹。对照过的（2026-12-27，同一部手机，带着自己的 glibc 起，不是一台 Linux 机器）：37 份记录、三组需要，解释的和拼出来的都和参考相同；离开、编辑、出错和小图也相同；`lean_test` 全过。用 Clang 配 libstdc++ 16 编引擎时，BallanceMMO 的 `sector_placement.hpp` 有一处编不过（`std::optional` 里的一个内嵌类），当时只在编的那份副本里改了；GCC 的门槛没有这个问题。
+**glibc 的 ARM64 Linux。** 表和 Android 的分开，因为引擎的名字不同，做表的 Clang 和数学函数也不同。模板用一样的选项编译。在别的机器上做表，用 `make.py --sysroot` 给出那个系统的文件夹。对照过的（2026-12-27，同一部手机，带着自己的 glibc 起，不是一台 Linux 机器）：37 份记录、三组需要，解释的和拼出来的都和参考相同；离开、编辑、出错和小图也相同；`lean_test` 全过。用 Clang 配 libstdc++ 16 编引擎时，BallanceMMO 的 `sector_placement.hpp` 有一处编不过（`std::optional` 里的一个内嵌类），当时只在编的那份副本里改了。
 
 **还没有的。** ARM64 的 Windows 没有表，32 位的 Linux 也没有，都解释执行。32 位的 Linux 还缺一张 `.eh_frame` 的栈表（那里的异常按地址找），而且没有一个 32 位的 Linux 播放器可以试。

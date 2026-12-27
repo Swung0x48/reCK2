@@ -439,8 +439,8 @@ def check_frames(text):
 
 
 def check_registers(code):
-    """Android: x18 is the system's in every program, and what a table did with it the compiler of the engine would not see."""
-    if used := [line for line in code.split("\n") if re.search(r"\b[xw]18\b", line)]:
+    """x18 is the system's in every program on Android, and what a table did with it the compiler of the engine would not see."""
+    if used := [line for line in code.split("\n") if re.search(r"^\s+[0-9a-f]+:.*\b[xw]18\b", line)]:
         sys.exit("the register x18 is not ours:\n" + "\n".join(used[:20]))
     if not re.search(r"\bx20\b", code):
         sys.exit("this is no text of arm64 code")
