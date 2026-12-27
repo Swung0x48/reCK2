@@ -1,6 +1,6 @@
 A program that is no app has no Java there, as one that is started in Android's shell: SDL's questions about the app's folders
 end it. What asks them asks first whether there is Java, and the folder for temporary files is then that of the environment,
-as on Linux.
+as on Linux; where the program itself lies is asked of the system too.
 
 The Android form of CK2 opens the game's database only below the folders that its host has named. There the headless engine
 names the game's folder for both, so files lie where they do on every other system.
@@ -49,6 +49,18 @@ diff --git a/submodule/Ballanced/Source/VxMath/src/VxWindowFunctionsSDL3.cpp b/s
          if (prefPath) {
              if (strlen(prefPath) > XString::MAX_LENGTH) {
                  SDL_free(prefPath);
+@@ -1368,6 +1375,11 @@
+ #else
+     if (Handle == NULL) {
+         // Get current executable path
++#ifdef __ANDROID__
++        char path[PATH_MAX];
++        if (!SDL_GetAndroidJNIEnv() && realpath("/proc/self/exe", path))
++            return path;
++#endif
+         const char *basePath = SDL_GetBasePath();
+         return basePath ? basePath : "";
+     }
 diff --git a/submodule/Ballanced/Source/VxMath/src/VxMemoryMappedFileSDL3.cpp b/submodule/Ballanced/Source/VxMath/src/VxMemoryMappedFileSDL3.cpp
 --- a/submodule/Ballanced/Source/VxMath/src/VxMemoryMappedFileSDL3.cpp
 +++ b/submodule/Ballanced/Source/VxMath/src/VxMemoryMappedFileSDL3.cpp
