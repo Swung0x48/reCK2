@@ -400,7 +400,7 @@ int main(int argc, char** argv) {
                           shelf.add(argv[1]);
                       play(t, scene, reference, Frames);
                       RECK2_CHECK(t, scene.ran(reck2::lean::Way::Native) == (interprets ? 0 : Frames));
-                      RECK2_CHECK(t, shelf.missing().size() == (interprets ? 1 : 0));
+                      RECK2_CHECK(t, shelf.missing().size() == (interprets ? 1u : 0u));
                   }
               });
 
