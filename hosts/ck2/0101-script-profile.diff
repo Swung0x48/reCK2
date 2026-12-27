@@ -149,19 +149,19 @@ index 9e7db70..f7eab1c 100644
  #include "CKGroup.h"
  #include "CKParameterOut.h"
  #include "CKMessage.h"
-@@ -27,7 +28,11 @@ void CKBeObject::ExecuteBehaviors(float delta) {
-             CKBehavior *beh = (CKBehavior *) m_ScriptArray->GetObject(i);
-             if (beh && beh->IsActive()) {
-                 executed = TRUE;
--                beh->Execute(delta);
-+                CKScriptProfile *profile = m_Context->GetScriptProfile();
-+                if (profile && profile->PerScript)
-+                    profile->Execute(beh, delta);
-+                else
-+                    beh->Execute(delta);
-                 m_LastExecutionTime += beh->GetLastExecutionTime();
-             }
+@@ -26,7 +27,11 @@ void CKBeObject::ExecuteBehaviors(float delta) {
+         CKBehavior *beh = GetScript(i);
+         if (beh && beh->IsActive()) {
+             executed = TRUE;
+-            beh->Execute(delta);
++            CKScriptProfile *profile = m_Context->GetScriptProfile();
++            if (profile && profile->PerScript)
++                profile->Execute(beh, delta);
++            else
++                beh->Execute(delta);
+             m_LastExecutionTime += beh->GetLastExecutionTime();
          }
+     }
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp b/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp
 index 8398e6b..d10e0d1 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp

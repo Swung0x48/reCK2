@@ -19,8 +19,8 @@ The player's list, in order, is [`sdk/patches/order.txt`](../sdk/patches/order.t
 |---|---|---|
 | `sdk/patches/*` (17) | all | none |
 | `hosts/own/*.diff` (2) | all | none |
-| `hosts/ck2/` 0006, 0009, 0100, 0102, 0103, 0104, 0106, 0107, 0109, 0116, 0120 | yes | yes |
-| `hosts/ck2/` 0101, 0105, 0108, 0110, 0111, 0112, 0113, 0114, 0115, 0118, 0119 | no | yes |
+| `hosts/ck2/` 0006, 0009, 0097, 0098, 0099, 0100, 0102, 0103, 0104, 0106, 0107, 0109, 0116, 0120 | yes | yes |
+| `hosts/ck2/` 0101, 0105, 0108, 0110, 0111, 0112, 0113, 0114, 0115, 0118 | no | yes |
 | `hosts/tas-studio/*` (14) | no | all |
 
 Why half of `ck2/` is not in the player: those patches change CK2's script classes, and the player has reCK2's classes instead. What they did for the rest of the engine lives on in `sdk/patches` under the same number.

@@ -1,0 +1,18 @@
+The sort of the qhull in the physics by the name VxMath has for it, XSort. BallanceMMO calls it by the earlier one,
+XDeterministicQSort, whose header doyaGu's VxMath does not have; the order is the same.
+
+diff --git a/BallanceMMOCommon/include/physics/deterministic_qsort_shim.h b/BallanceMMOCommon/include/physics/deterministic_qsort_shim.h
+index b178c20..271777a 100644
+--- a/BallanceMMOCommon/include/physics/deterministic_qsort_shim.h
++++ b/BallanceMMOCommon/include/physics/deterministic_qsort_shim.h
+@@ -15,8 +15,8 @@
+ 
+ #include <stdlib.h>
+ 
+-#include "XDeterministicSort.h"
++#include "XSort.h"
+ 
+-#define qsort(base, num, width, comp) XDeterministicQSort((base), (num), (width), (comp))
++#define qsort(base, num, width, comp) XSort((base), (num), (width), (comp))
+ 
+ #endif

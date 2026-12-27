@@ -62,16 +62,16 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp b/submodule/Balla
 index f7eab1c..74a0ef3 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp
-@@ -27,7 +27,8 @@ void CKBeObject::ExecuteBehaviors(float delta) {
-         for (int i = 0; i < count; ++i) {
-             CKBehavior *beh = (CKBehavior *) m_ScriptArray->GetObject(i);
-             if (beh && beh->IsActive()) {
--                executed = TRUE;
-+                executed = TRUE;   // a skipped one too: its owner stays in the list of active objects, at its place
-+                if (beh->m_Flags & CKBEHAVIOR_SKIPPED) continue;
-                 CKScriptProfile *profile = m_Context->GetScriptProfile();
-                 if (profile && profile->PerScript)
-                     profile->Execute(beh, delta);
+@@ -25,7 +25,8 @@ void CKBeObject::ExecuteBehaviors(float delta) {
+     for (int i = 0; i < GetScriptCount(); ++i) {
+         CKBehavior *beh = GetScript(i);
+         if (beh && beh->IsActive()) {
+-            executed = TRUE;
++            executed = TRUE;   // a skipped one too: its owner stays in the list of active objects, at its place
++            if (beh->m_Flags & CKBEHAVIOR_SKIPPED) continue;
+             CKScriptProfile *profile = m_Context->GetScriptProfile();
+             if (profile && profile->PerScript)
+                 profile->Execute(beh, delta);
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
 index f187ddc..3750201 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
