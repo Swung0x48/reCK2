@@ -35,3 +35,7 @@ sdk/patches/0130-new-objects-only.diff
 sdk/patches/0131-one-look-at-the-signature.diff
 sdk/patches/0132-interactors-of-new-blocks.diff
 sdk/patches/0133-android-without-java.diff
+sdk/patches/0134-user-folder-when-logging.diff
+sdk/patches/0135-curve-points-deleted-by-the-context.diff
+sdk/patches/0136-float-sum-and-difference.diff
+sdk/patches/0137-symbols-when-a-crash-asks.diff

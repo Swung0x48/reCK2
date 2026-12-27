@@ -87,6 +87,7 @@ reck2_aot --game <game folder> <output folder> --needs replay
 |---|---|---|
 | `RECK2_CK` | `OFF` (default), `ON` | build the CK API layer and the building blocks |
 | `RECK2_ALLOCATOR` | `mimalloc` (default), `system` | `new` and `delete` of programs with an engine |
+| `RECK2_ALLOCATOR_COLLECT_ON_EXIT` | `OFF` (default), `ON` | mimalloc returns its free pages before the process ends: a few ms; for leak checks |
 | `RECK2_SORT` | `original` (default), `stable` | the sort used where CK sorts unstably |
 
 ## Where to look

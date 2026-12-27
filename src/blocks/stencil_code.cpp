@@ -177,6 +177,8 @@ std::string StencilCode::open(const void* engine) {
     if (lean::stencil_digits({}) != all_.fixed)
         return "its stencils are older than its steps";
     const auto fixed = static_cast<std::uint32_t>(lean::fixed_stencils().size());
+    if (const std::size_t others = fixed + all_.forms.size(); all_.rows.size() > others)
+        large_ = static_cast<std::uint32_t>(others);
     for (std::uint32_t i = 0; engine && i < all_.forms.size(); ++i)
         if (const std::optional<lean::SiteForm> form = lean::read_form(all_.forms[i]))
             forms_.emplace(form->words(), fixed + i);
@@ -208,11 +210,6 @@ std::string StencilCode::open(const void* engine) {
     if (engine)
         reinterpret_cast<void (*)(const void*)>(support_ + all_.start)(engine);
     return {};
-}
-
-std::optional<std::uint32_t> StencilCode::large() const {
-    const std::size_t others = lean::fixed_stencils().size() + all_.forms.size();
-    return all_.rows.size() > others ? std::optional(static_cast<std::uint32_t>(others)) : std::nullopt;
 }
 
 std::optional<std::uint32_t> StencilCode::find(std::span<const std::uint32_t> words) const {

@@ -28,7 +28,7 @@ public:
     // null: none is here, and no site is found.
     std::string open(const void* engine);
     std::optional<std::uint32_t> find(std::span<const std::uint32_t> words) const override;
-    std::optional<std::uint32_t> large() const override;
+    std::optional<std::uint32_t> large() const override { return large_; }  // asked for every operation of a script
     // It is written, then run, and stays as it is until the end of this object: whoever still has it may still be in it. Null:
     // there is no room.
     lean::native::Function stitch(const lean::Operations& script, std::size_t& bytes);
@@ -41,6 +41,7 @@ private:
     std::deque<KnownFrames> frames_;  // gone before the memory is
     std::byte* support_ = nullptr;
     std::map<std::vector<std::uint32_t>, std::uint32_t> forms_;  // by words: the stencil
+    std::optional<std::uint32_t> large_;  // where large_stencils() begin in the set
 };
 
 }  // namespace reck2::blocks
