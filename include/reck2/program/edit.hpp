@@ -12,14 +12,14 @@
 // - parameter type compatibility (CKParameterManager::IsDerivedFrom and the
 //   type's class) for SetDirectSource, ShareSourceWith and AddDestination, and
 //   whether a type GUID is registered at all: the caller checks before calling;
-// - behaviour callbacks (CKM_BEHAVIORATTACH / DETACH in SetOwner and deletion),
+// - behavior callbacks (CKM_BEHAVIORATTACH / DETACH in SetOwner and deletion),
 //   and one that refuses and makes CK roll back: the caller's;
 // - state: parameter values (the reset by SetType, the CK_ID a "myself" local
 //   holds) and the link and delayed-list state that AddSubBehaviorLink and
 //   RemoveSubBehaviorLink change (state/edits.hpp);
 // - scenes: world operations.
 //
-// Making a behaviour from its prototype, rebuilding an operation and copying
+// Making a behavior from its prototype, rebuilding an operation and copying
 // are the script classes' own (src/classes): they make objects.
 //
 // A successful edit raises the structure version of every root it touched
@@ -82,7 +82,7 @@ bool set_name(Module& m, Ref entry, NameView name, bool shared);
 // CKObject::ModifyObjectFlags on any entry: the bits of `mask` in its flag word become those of `bits`.
 bool set_object_flags(Module& m, Ref entry, std::uint32_t mask, std::uint32_t bits);
 
-// ---------------------------------------------------------------- behaviour
+// ---------------------------------------------------------------- behavior
 
 // block.add / block.remove: CKBehavior::AddSubBehavior, RemoveSubBehavior.
 bool add_sub_behavior(Module& m, BehaviorId graph, BehaviorId child);
@@ -241,7 +241,7 @@ bool remove_destination(Module& m, ParamId out, ParamId dest);
 bool remove_all_destinations(Module& m, ParamId out);
 
 // set_owner: CKParameter::SetOwner (CKParameterLocal::SetOwner for a local),
-// CKParameterIn::SetOwner. The owner is a behaviour or an operation.
+// CKParameterIn::SetOwner. The owner is a behavior or an operation.
 bool set_param_owner(Module& m, ParamId p, Ref owner);
 bool set_param_in_owner(Module& m, ParamInId in, Ref owner);
 

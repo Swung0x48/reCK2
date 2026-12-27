@@ -1,6 +1,6 @@
 #pragma once
 
-// The behaviour manager that drives the frames of a trace (frames.cpp): the script classes' own, CKBehaviorManager, in a
+// The behavior manager that drives the frames of a trace (frames.cpp): the script classes' own, CKBehaviorManager, in a
 // build with the CK layer (real_kernels_ck.cpp), the VM's (interp::BehaviorManager) without it. The world's part, what
 // the lines of the trace say of the objects, goes in; the manager decides, and the replay follows it.
 //

@@ -1,6 +1,6 @@
 // The frame records of an oracle trace (docs/spec/oracle-trace.md 4.4 and 8,
 // docs/impl/n1-handles.md H10a, H10b): read and checked against themselves
-// and the records, and the frames driven by a behaviour manager (FrameLoop:
+// and the records, and the frames driven by a behavior manager (FrameLoop:
 // CKBehaviorManager of the script classes, or the VM's): what the world did
 // (the lists, the next-frame requests, the flag writes of the host, the scene
 // and the message manager) goes in, what the manager does (the next-frame
@@ -352,7 +352,7 @@ void Replayer::order_line(const std::vector<std::uint32_t>& order) {
 void Replayer::flag_line(std::uint32_t id, std::uint32_t before, std::uint32_t after, std::string_view write) {
     Summary::Frames& f = s_.frames;
     RootState* owner = nullptr;
-    std::size_t i = 0;  // a behaviour's first item is its flags, an IO's its only one
+    std::size_t i = 0;  // a behavior's first item is its flags, an IO's its only one
     if (const auto obj = vm_.objects.find(id); obj != vm_.objects.end()) {
         const pg::Ref e = obj->second.entry;
         for (auto& [n, rs] : roots_) {
@@ -392,7 +392,7 @@ void Replayer::pending_check(RootState& rs) {
             ++it;
             continue;
         }
-        // Another kind of object than a behaviour or an IO: the CK_ID went to
+        // Another kind of object than a behavior or an IO: the CK_ID went to
         // a new object after the one the line wrote was destroyed.
         const std::size_t i = rs.items_of[e.index].front();
         if (rs.kinds[i] > 2)
@@ -504,7 +504,7 @@ bool Replayer::opening_line(const std::vector<std::string_view>& parts) const {
 
 // The entry the manager holds for a script of an object's list. A script the
 // trace has not shown yet (it never ran, so no structure block has it) gets
-// a placeholder: a behaviour with only its CK_ID and the SCRIPT flag (the
+// a placeholder: a behavior with only its CK_ID and the SCRIPT flag (the
 // list is CKBeObject::m_ScriptArray, which holds scripts; CKScene::Init and
 // ActivateScript rely on the flag), holding the state bits its flag lines
 // left. Its first structure block takes the entry over, as for any CK_ID the
@@ -762,7 +762,7 @@ void Replayer::drive_record(const Record& r) {
 }
 
 // A flag line outside the activation pass: what the world did to a
-// behaviour or an IO, applied to its entry. A behaviour gets CKBehavior::
+// behavior or an IO, applied to its entry. A behavior gets CKBehavior::
 // Activate (reset for activate-reset) or CKScene::ActivateScript's flags
 // (scene; FrameLoop::request), every other write (the message
 // manager's wake) its raw bits; an IO its raw bits (io). Before must be what

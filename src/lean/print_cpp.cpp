@@ -41,7 +41,7 @@ std::string quoted(std::string_view name) {
     return '"' + out + '"';
 }
 
-// The constants of a printed script. A behaviour is its kind and its number, and what is its own stands in the
+// The constants of a printed script. A behavior is its kind and its number, and what is its own stands in the
 // namespace of that name: Test_19::In_0 a port, Test_19::pIn_1 a parameter, by CK's index.
 class Names {
 public:
@@ -214,7 +214,7 @@ private:
     const Source& source_;
     const Placement& placement_;
     std::vector<std::string> behaviors_;
-    std::vector<std::string> ports_;  // by IO, without the behaviour
+    std::vector<std::string> ports_;  // by IO, without the behavior
     Values own_, shared_;
 };
 
@@ -224,7 +224,7 @@ public:
         : GraphWalk(script, placement), name_(name), names_(script, placement) {}
 
     std::string all() {
-        out_ = "// Printed by src/lean/print_cpp.cpp; not to be edited. A behaviour is <kind>_<number>, a name in quotes its own in\n"
+        out_ = "// Printed by src/lean/print_cpp.cpp; not to be edited. A behavior is <kind>_<number>, a name in quotes its own in\n"
                "// the script. In, Out: its ports. pIn, pOut, pLocal: its parameters; Value: one of no block here.\n";
         includes();
         // Unnamed: what no site calls of its block's source, the callbacks for one, is not compiled then.

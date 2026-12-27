@@ -14,8 +14,8 @@ using program::Module;
 
 namespace {
 
-// Walk order of graph-bytecode.md section 8.2. Each behaviour is walked the
-// first time it is reached (the root counts as reached): a behaviour can sit
+// Walk order of graph-bytecode.md section 8.2. Each behavior is walked the
+// first time it is reached (the root counts as reached): a behavior can sit
 // in several children lists, its own included, since AddSubBehavior does not
 // take a child out of its old graph. This keeps the walk finite and linear.
 // The N0 census walk only skips a graph's own entry among its children.

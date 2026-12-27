@@ -1,4 +1,4 @@
-// Printed by src/lean/print_cpp.cpp; not to be edited. A behaviour is <kind>_<number>, a name in quotes its own in
+// Printed by src/lean/print_cpp.cpp; not to be edited. A behavior is <kind>_<number>, a name in quotes its own in
 // the script. In, Out: its ports. pIn, pOut, pLocal: its parameters; Value: one of no block here.
 #include "reck2/blocks/module.hpp"
 #include "headers/Logics/Behaviors/BinarySwitch.cpp"

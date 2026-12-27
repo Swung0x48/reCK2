@@ -1,4 +1,4 @@
-// The optimised code of a graph (docs/spec/lean-code.md section 8), made from
+// The optimized code of a graph (docs/spec/lean-code.md section 8), made from
 // the Source alone. The order of what a body does is the generic code's
 // (compile.cpp); what is left out, and why it may be, is in the document.
 

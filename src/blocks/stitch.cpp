@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <chrono>
 #include <format>
+#include <sstream>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -10,6 +12,19 @@
 #include "stencil_code.hpp"
 
 namespace reck2::blocks {
+namespace {
+
+// The options in `all` that are not in `others`, each with a space before it.
+std::string only_in(const std::string& all, const std::string& others) {
+    std::string only;
+    std::istringstream words(all);
+    for (std::string word; words >> word;)
+        if ((' ' + others + ' ').find(' ' + word + ' ') == std::string::npos)
+            only += ' ' + word;
+    return only.empty() ? " none" : only;
+}
+
+}  // namespace
 
 Stitcher::Stitcher(const StencilSet* stencils, bool counted) : counted_(counted) {
     if (!stencils) {
@@ -18,6 +33,11 @@ Stitcher::Stitcher(const StencilSet* stencils, bool counted) : counted_(counted)
     }
     if (std::string_view(stencils->engine) != engine_name()) {
         why_not_ = std::format("its stencils are those of another engine, {}", stencils->engine);
+        return;
+    }
+    if (const std::string theirs = stencils->options, ours = module_options(); theirs != ours) {
+        why_not_ = std::format("its stencils were made for other compile options; only theirs:{}; only this engine's:{}", only_in(theirs, ours),
+                               only_in(ours, theirs));
         return;
     }
     code_ = std::make_unique<StencilCode>(*stencils);

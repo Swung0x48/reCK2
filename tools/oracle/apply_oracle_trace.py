@@ -179,7 +179,7 @@ def main():
          "CKDiagOracleFlags(this, oracleBefore, breset"),
     ])
 
-    # Frame records (H10a): where a frame and the behaviour manager's pass
+    # Frame records (H10a): where a frame and the behavior manager's pass
     # begin and end, the next-frame table, the order of the pass, and the
     # writes of state bits outside a record with the messages behind them.
     def decl(*lines):

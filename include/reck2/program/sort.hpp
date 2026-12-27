@@ -1,10 +1,10 @@
 #pragma once
 
-// The two sorts CK uses on behaviour lists. The order of equal keys is part of
+// The two sorts CK uses on behavior lists. The order of equal keys is part of
 // the program:
 //
 // - ck_qsort: XArray::Sort, which is VxMath's XSort (VxMath/include/XSort.h).
-//   Unstable. Used for a graph's sub-behaviours (CKBehavior::AddSubBehavior,
+//   Unstable. Used for a graph's sub-behaviors (CKBehavior::AddSubBehavior,
 //   SortSubs) and the active objects (CKBehaviorManager::SortObjects).
 // - bubble_sort: XArray::BubbleSort (VxMath/include/XArray.h). Stable. Used for
 //   an object's scripts (CKBeObject::SortScripts).
@@ -35,7 +35,7 @@ void x_sort(void* base, std::size_t count, std::size_t width, int (*compare)(con
 }  // namespace detail
 
 // XArray::BubbleSort, step for step: passes from the end towards it1, swapping
-// neighbours that compare below zero; stops after a pass without a swap.
+// neighbors that compare below zero; stops after a pass without a swap.
 template <typename T, typename Compare>
 void bubble_sort(std::vector<T>& a, Compare compare) {
     if (a.size() <= 1)

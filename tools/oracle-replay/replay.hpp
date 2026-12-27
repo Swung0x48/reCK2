@@ -36,7 +36,7 @@
 //
 // A file with frame records (n1-handles.md H10a) also has them read and
 // checked against themselves and the records, and its frames are driven by
-// the VM's behaviour manager (H10b): its next-frame table, object list,
+// the VM's behavior manager (H10b): its next-frame table, object list,
 // activation pass and execution order must be the file's (frames.cpp).
 //
 // The graphs run on the VM's lean driver (docs/spec/lean-code.md), or, when
@@ -52,7 +52,7 @@
 // execution and the block calls inside it are timed (Summary::times,
 // n3-compile.md CB); nothing else changes.
 //
-// Records the format marks as not comparable are recognised and counted, and
+// Records the format marks as not comparable are recognized and counted, and
 // carry no weight either way. A tool, not part of the library: it may stop at
 // the first malformed line it cannot read past.
 
@@ -206,7 +206,7 @@ struct Summary {
     std::uint64_t x_not_predicted_by_kind[11] = {};  // by mirror item kind
     std::uint64_t x_unclassified = 0;           // in records whose start was loaded whole
 
-    // EXECUTEDLASTFRAME at a record's start, per behaviour item, against the
+    // EXECUTEDLASTFRAME at a record's start, per behavior item, against the
     // frame start (Interpreter::begin_frame at every new tick). Every case but
     // a predicted clear is a start difference of the record.
     std::uint64_t frame_starts = 0;
@@ -376,7 +376,7 @@ struct Summary {
         std::uint64_t x_lines = 0, x_explained = 0, x_after_reset = 0, x_unexplained = 0;
         std::uint64_t x_unexplained_by_kind[3] = {};
 
-        // Driving (H10b): the VM's behaviour manager (interp::BehaviorManager)
+        // Driving (H10b): the VM's behavior manager (interp::BehaviorManager)
         // runs every frame, fed with what the world does (the inputs) and
         // checked against what the file says the manager did (the
         // predictions). A failed prediction is a difference (`differences`,
@@ -468,7 +468,7 @@ struct Summary {
     std::uint64_t operations_untold = 0, opaque_by_operations = 0;
     // Frame lines (flag, send, objnext) whose in= names a call of a record,
     // by where they fell: in a local call (a flag line there is a problem: it
-    // writes another behaviour's state bits), in another call, outside any
+    // writes another behavior's state bits), in another call, outside any
     // call of the record (call -1), or in a call never replayed (a record not
     // compared or never read, or a call after a divergence). Each line counts
     // once, so the four rows add up to the lines with in= other than "-".

@@ -10,7 +10,7 @@ description: The traps and standing rules of the reCK2 repository: what must be 
 | Symptom | Usual cause |
 |---|---|
 | every library refused: "engine" line differs | the engine was rebuilt from changed sources; remake the libraries |
-| every script interpreted although stitching is allowed; gate rows with `+s` fail | the engine's name changed (a public header or a block source changed) and the stencil tables in `src/blocks/stencils` were not remade (`tools/stencils/make.py`) |
+| every script interpreted although stitching is allowed; gate rows with `+s` fail | the engine's name changed (a public header or a block source changed) and the stencil tables in `src/blocks/stencils` were not remade (`tools/stencils/make.py`); or the engine is built with other compile options than the tables were made for: `Missing::not_stitched` and the player's log say which |
 | a library refused: "edits" line differs | it was compiled without the host's edits (`reck2_aot --game --edits ...`; a TAS host makes `tas-legacy` too) |
 | a library refused: "needs" line differs | the host was given another set's folder |
 | the run stops with "a script has no printed code" | no fallback was allowed and a script exists only at run time; allow one, or hand a folder in |

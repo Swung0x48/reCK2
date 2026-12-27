@@ -23,10 +23,10 @@ void CKParamOpInitializeOperationFunctions(CKContext* context);
 
 // CKContext's own constructor and destructor. reCK2 keeps nothing in the
 // header's fields yet: every pointer and number starts at zero, except the
-// behaviour context's Context; the manager table is reck2::ck::Context's.
+// behavior context's Context; the manager table is reck2::ck::Context's.
 // The arguments are kept where CKContext::CKContext keeps them
-// (CKContext.cpp). The behaviour context is filled in the body: its own
-// constructor nulls only four of its fields, and value-initialising it would
+// (CKContext.cpp). The behavior context is filled in the body: its own
+// constructor nulls only four of its fields, and value-initializing it would
 // not zero the rest.
 CKContext::CKContext(WIN_HANDLE iWin, int iRenderEngine, CKDWORD Flags)
     : m_ObjectManager(),

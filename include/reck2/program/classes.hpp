@@ -1,7 +1,7 @@
 #pragma once
 
 // CK class identifiers and the class hierarchy, as far as the edit operations
-// need them: a behaviour's compatible class is a CK_CLASSID, and AddSubBehavior,
+// need them: a behavior's compatible class is a CK_CLASSID, and AddSubBehavior,
 // RemoveSubBehavior, UseTarget and CKBeObject::AddScript compare classes with
 // CKIsChildClassOf.
 //

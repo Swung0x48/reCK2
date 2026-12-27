@@ -145,7 +145,7 @@ void Nodes::add(const Module& m, Ref entry) {
     }
 }
 
-// Ends the state in a slot; what lies in the record of a behaviour that goes gets a place of its own.
+// Ends the state in a slot; what lies in the record of a behavior that goes gets a place of its own.
 void Nodes::drop(Slot& s) {
     if (s.generation == 0)
         return;

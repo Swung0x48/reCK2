@@ -1,5 +1,5 @@
 // The public part follows include/CKBehavior.h of doyaGu's CK2 (https://github.com/doyaGu/CK2, Apache License 2.0),
-// at Swung0x48/CK2 50fb908; this file stays under that licence. Changed by reCK2: comments shortened, private part
+// at Swung0x48/CK2 50fb908; this file stays under that license. Changed by reCK2: comments shortened, private part
 // and inline bodies its own; ports, flags and countdowns are in the record of the node, the graph in the program
 // module.
 #ifndef CKBEHAVIOR_H

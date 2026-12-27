@@ -123,7 +123,7 @@ const saving kTable[] = {
     {SOUND, script{"Sound_Manager"}},      // rolling, hits, effects: waits for messages and touches, sets gains, plays
     {SOUND, work{[](CKContext *context) { context->SetNoSounds(TRUE); }}},   // the contents of sound files
 
-    // Colours, textures, texture coordinates, lights: written, never read by a script.
+    // Colors, textures, texture coordinates, lights: written, never read by a script.
     {PICTURE, block{"Set Emissive", CKGUID(0xd1d1d1d1, 0x30303030), "nop", nullptr}},
     {PICTURE, block{"Set Diffuse", CKGUID(0xe1e1e1e1, 0x1e1e1e1e), "nop-on-target", nop_on_target}},
     {PICTURE, block{"Set Texture", CKGUID(0xeb123eb5, 0x5be321be), "nop", nullptr}},

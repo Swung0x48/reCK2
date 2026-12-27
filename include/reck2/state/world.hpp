@@ -68,9 +68,9 @@ struct Box {
 
 // The moveable flags the render manager's moved-entity list decides
 // (VX_MOVEABLE_HASMOVED, VX_MOVEABLE_RESERVED2): set by the propagation as
-// the render engine does, but not modelled, so == leaves them out
+// the render engine does, but not modeled, so == leaves them out
 // (graph-bytecode.md 8.6).
-inline constexpr std::uint32_t UnmodelledMoveableFlags = 0x00020000u | 0x40000000u;
+inline constexpr std::uint32_t UnmodeledMoveableFlags = 0x00020000u | 0x40000000u;
 
 // An entity's transform and boxes (family ent): what RCK3dEntity keeps. The
 // inverse is state, not a cache: whether it was valid when the entity moved
@@ -91,7 +91,7 @@ struct EntityRow {
 
     bool operator==(const EntityRow& o) const {
         return local == o.local && world == o.world && inverse_world == o.inverse_world &&
-               (moveable_flags & ~UnmodelledMoveableFlags) == (o.moveable_flags & ~UnmodelledMoveableFlags) &&
+               (moveable_flags & ~UnmodeledMoveableFlags) == (o.moveable_flags & ~UnmodeledMoveableFlags) &&
                parent == o.parent && children == o.children && mesh == o.mesh && skinned == o.skinned &&
                local_box == o.local_box && world_box == o.world_box;
     }

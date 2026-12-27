@@ -101,7 +101,7 @@ public:
 
     // ---- everybody else
 
-    // The script with this behaviour in it is visited again.
+    // The script with this behavior in it is visited again.
     void wake(program::BehaviorId behavior) {
         if (count_ != 0)
             wake_root(behavior);

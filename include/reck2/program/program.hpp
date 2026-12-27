@@ -113,7 +113,7 @@ struct Behavior {
     Kernel callback;
 
     // Structure version (graph-bytecode.md section 3). Meaningful on a root;
-    // it only grows, also across the times the behaviour is not a root.
+    // it only grows, also across the times the behavior is not a root.
     std::uint32_t structure_version = 0;
 
     bool operator==(const Behavior&) const = default;
@@ -154,7 +154,7 @@ struct ParamIn {
     std::uint32_t object_id = 0;
     std::uint32_t object_flags = 0;
     Guid type;
-    Ref owner;  // a behaviour or an operation
+    Ref owner;  // a behavior or an operation
     // Like CK's union m_OutSource / m_InShared: a parameter (output or local)
     // when object_flags::ParamInShared is clear, another input parameter when it
     // is set; none when empty.
@@ -172,7 +172,7 @@ struct Param {
     std::uint32_t object_flags = 0;
     ParamClass cls = ParamClass::Out;
     Guid type;
-    Ref owner;  // a behaviour or an operation
+    Ref owner;  // a behavior or an operation
     // CKParameterOut::m_Destinations, in propagation order. Always empty for a
     // local parameter. A destination is an output or local parameter, never an
     // input parameter (AddDestination takes a CKParameter).
@@ -205,7 +205,7 @@ struct Prototype {
 };
 
 // What the program needs to know about a world object (a CKBeObject) that owns
-// behaviours: its class, for the compatible-class checks, and the parameter
+// behaviors: its class, for the compatible-class checks, and the parameter
 // type a "myself" local parameter takes for it (CKParameterLocal::
 // SetAsMyselfParameter: CKParameterManager::ClassIDToType of the class, or
 // CKPGUID_BEOBJECT when that gives no type). The world declares its objects;
@@ -225,7 +225,7 @@ public:
     virtual void edited(BehaviorId root) = 0;
     // An entry was freed: its handle finds nothing any more.
     virtual void freed(Ref entry) = 0;
-    // This behaviour or parameter itself, its lists or its wires, was or is just being edited, in a script or not.
+    // This behavior or parameter itself, its lists or its wires, was or is just being edited, in a script or not.
     virtual void changed(Ref /*entry*/) {}
 
 protected:
@@ -265,12 +265,12 @@ public:
 
     // Number of entry numbers handed out, and the live handle for a number
     // (empty when out of range or freed). Together they walk every entry, e.g.
-    // to find the roots: behaviours without a parent.
+    // to find the roots: behaviors without a parent.
     std::uint32_t entry_count() const;
     Ref entry(std::uint32_t index) const;
 
-    // The root above a behaviour: the last one up the parent chain (the
-    // behaviour itself when it has no parent). Empty for an invalid handle.
+    // The root above a behavior: the last one up the parent chain (the
+    // behavior itself when it has no parent). Empty for an invalid handle.
     BehaviorId root_of(BehaviorId id) const;
 
     // The scripts of a world object (CKBeObject::m_ScriptArray), in order;
@@ -296,7 +296,7 @@ public:
     Operation* operation_mut(OperationId id);
 
     // Declares or redeclares a world object. forget_object also drops its
-    // script list; behaviours that name it as owner keep the CK_ID, as CK
+    // script list; behaviors that name it as owner keep the CK_ID, as CK
     // keeps m_Owner.
     void declare_object(std::uint32_t id, const WorldObject& object);
     void forget_object(std::uint32_t id);
@@ -321,12 +321,12 @@ public:
     void end_batch();
 
     // What has been edited, for whoever keeps something made from the program: the number of version increases of all
-    // roots so far, and the behaviours that had one as a root since the last call, each once, in the order of the
+    // roots so far, and the behaviors that had one as a root since the last call, each once, in the order of the
     // first (those freed since are left out; one may be no root any more).
     std::uint64_t edits() const { return edits_; }
     void watch(Watcher& watcher) { watchers_.push_back(&watcher); }
     void unwatch(Watcher& watcher) { std::erase(watchers_, &watcher); }
-    // Tells them. touch() does it for a behaviour, touch_entry (edit.hpp) for a parameter.
+    // Tells them. touch() does it for a behavior, touch_entry (edit.hpp) for a parameter.
     void tell_changed(Ref entry);
     std::vector<BehaviorId> take_edited();
     std::vector<BehaviorId> edited() const;                   // the same, and they stay
@@ -345,7 +345,7 @@ public:
 
     // Constructors. Each creates one entry and appends it to the end of its
     // owner's list. An empty handle comes back when an argument is not valid;
-    // an empty handle passed where CK accepts NULL is valid. A behaviour made
+    // an empty handle passed where CK accepts NULL is valid. A behavior made
     // without a parent is a root and keeps TOPMOST, as a fresh CKBehavior has
     // it; with a parent it is cleared, as AddSubBehavior does.
 
@@ -365,7 +365,7 @@ public:
     ParamInId add_input_param(BehaviorId owner, Guid type, NameView name);
     ParamId add_output_param(BehaviorId owner, Guid type, NameView name);
     ParamId add_local_param(BehaviorId owner, Guid type, NameView name);
-    // Creates the target parameter and sets it as the behaviour's target.
+    // Creates the target parameter and sets it as the behavior's target.
     ParamInId add_target_param(BehaviorId owner, Guid type, NameView name);
 
     // A link in `graph`, appended to the graph's links and, when start is

@@ -22,7 +22,7 @@
 // An instance with bodies keeps where its graphs stand and may owe the host's
 // state (executor.hpp), so a write or a read of a record by anyone else is news
 // to the instance that holds it (touched(), reading()): the host hears of it
-// for all records, or watches the behaviours it is given. Two instances can hold
+// for all records, or watches the behaviors it is given. Two instances can hold
 // the same record (a block executes a graph inside a script, a link leads into
 // another script): then only the one around the other keeps anything
 // (Instance::shared). An Execute inside another one runs the generic code.
@@ -46,7 +46,7 @@
 //
 // It asks the Host, besides what reader.hpp and executor.hpp name:
 //
-//   slot(b): a small number no other living behaviour has
+//   slot(b): a small number no other living behavior has
 //   lives(b): it was not destroyed; a graph in execution may have been, and
 //       reads as an empty one then
 //   queued(graph): its stack, the top last; null for one that is gone
@@ -62,7 +62,7 @@
 //       and native code look for it; else generic code runs it
 //   Watch(driver, instance), one per instance, watch(b, Watch), unwatch(b,
 //       Watch): whoever writes or reads scheduling state of b tells `instance`,
-//       until b is another's or let go; for a host that hears of it by behaviour
+//       until b is another's or let go; for a host that hears of it by behavior
 
 #include <algorithm>
 #include <bitset>
@@ -136,22 +136,22 @@ public:
     // For tests: the native code is left at the call in progress, as if somebody had written its state.
     void leave_native() { executor_.leave_native(); }
 
-    // What the host tells it; a record is one of its behaviours, ports and
+    // What the host tells it; a record is one of its behaviors, ports and
     // links, by address.
     void added(Id graph) { to_make_.push_back(graph); }
     void changed(const void* record);
     void all_changed();
-    // An edit of the script with this root: every instance with a behaviour of
-    // it is taken out. For a host that gives the slot of a behaviour's root, root(b).
+    // An edit of the script with this root: every instance with a behavior of
+    // it is taken out. For a host that gives the slot of a behavior's root, root(b).
     void edited(std::size_t root);
     // Somebody else is about to write scheduling state of `record`, to do with
-    // the behaviour `owner` (none: with more than one); null: of anything.
+    // the behavior `owner` (none: with more than one); null: of anything.
     void touched(const void* record, const Behavior* owner);
     // Whether `b` is in its call: what touches it now is no news.
     bool called(Id b) const { return b && executing() && executor_.frames().back().child == b; }
     // ... to read it.
     void reading(const void* record);
-    // The same of a behaviour the instance watches.
+    // The same of a behavior the instance watches.
     void touched(Instance<Host>& instance);
     void reading(Instance<Host>& instance);
 
@@ -193,7 +193,7 @@ private:
         typename Host::Watch watch;
         std::size_t slot = 0;
         Id graph{};
-        std::vector<std::size_t> roots;  // of its behaviours, by slot
+        std::vector<std::size_t> roots;  // of its behaviors, by slot
         bool in_users = false;
         bool watching = false;
         bool packed = false;
@@ -237,7 +237,7 @@ private:
     std::vector<std::unique_ptr<Made>> out_;             // taken out, but a frame may use them still
     std::unordered_multimap<const void*, Made*> users_;  // the instances that use a record
     std::bitset<1 << 16> named_;  // by bit_of, the keys of users_ and a few more: most edits are of no record in use
-    std::unordered_multimap<std::size_t, Made*> of_root_;  // the instances with behaviours of a root, by its slot
+    std::unordered_multimap<std::size_t, Made*> of_root_;  // the instances with behaviors of a root, by its slot
     std::vector<Id> to_make_;                            // for the next prepare()
     Counts counts_;
     std::uint64_t check_every_ = 0;
@@ -335,7 +335,7 @@ Way Driver<Host>::why_not_native(const Made& made, bool nested) {
 }
 
 // The top frame stopped: an edit during the call in progress made it the
-// driver's, or its stack holds a behaviour its code has nothing for (a block
+// driver's, or its stack holds a behavior its code has nothing for (a block
 // put it there). Its graph as it is now is compiled with what this Execute
 // still holds, and it goes on at the same place. The frames below it are of
 // the same instance or their own; each comes here in its turn.
@@ -345,7 +345,7 @@ void Driver<Host>::go_on() {
     Behavior* const child = host_.find(f.child);  // none also when it destroyed itself
     std::vector<Behavior*> queued = host_.queued(*f.graph);
     if (!child && !queued.empty() && !queued.back() && f.pops <= f.limit) {
-        host_.pop(*f.graph);  // a behaviour that is gone: popped and counted, nothing runs
+        host_.pop(*f.graph);  // a behavior that is gone: popped and counted, nothing runs
         ++f.pops;
     }
     std::erase(queued, nullptr);

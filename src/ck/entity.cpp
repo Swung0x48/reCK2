@@ -30,7 +30,7 @@ static_assert(sizeof(VxMatrix) == sizeof(state::Matrix) && std::is_standard_layo
 static_assert(sizeof(VxBbox) == sizeof(state::Box) && std::is_standard_layout_v<VxBbox> &&
                   offsetof(VxBbox, Max) == offsetof(state::Box, max) && offsetof(VxBbox, Min) == offsetof(state::Box, min),
               "state::Box stands for a VxBbox");
-static_assert(state::UnmodelledMoveableFlags == (VX_MOVEABLE_HASMOVED | VX_MOVEABLE_RESERVED2));
+static_assert(state::UnmodeledMoveableFlags == (VX_MOVEABLE_HASMOVED | VX_MOVEABLE_RESERVED2));
 
 // A moveable flag as a bit of the record's word (the header's enum is int).
 constexpr std::uint32_t bit(VX_MOVEABLE_FLAGS flag) {
@@ -80,7 +80,7 @@ void local_matrix_changed(state::World& world, CK_ID id);
 // The steps every *Changed function shares (graph-bytecode.md 8.6, steps 1,
 // 2 and 5) around its own: `clear` leaves the moveable bits it clears; then
 // HASMOVED and RESERVED2 as the render engine sets them (CK also puts the
-// entity on the render manager's moved list: not modelled); `own` updates
+// entity on the render manager's moved list: not modeled); `own` updates
 // the matrices; then the children in their order, skipping those with
 // DONTUPDATEFROMPARENT (and so their subtrees): with keep_children each
 // child's local matrix from this entity's inverse (filled first) and the

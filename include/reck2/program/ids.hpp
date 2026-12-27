@@ -12,7 +12,7 @@ namespace reck2::program {
 
 enum class Kind : std::uint8_t {
     Behavior,   // graph or function block (CKBehavior)
-    Io,         // behaviour input or output (CKBehaviorIO)
+    Io,         // behavior input or output (CKBehaviorIO)
     Link,       // CKBehaviorLink
     ParamIn,    // CKParameterIn
     Param,      // output or local parameter (CKParameterOut, CKParameterLocal)

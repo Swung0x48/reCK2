@@ -363,7 +363,7 @@ int main(int argc, char** argv) {
                   // Two cubes of one mesh, up to date with old boxes; a frame
                   // without a mesh; a user box turned by 45 degrees about z
                   // and scaled by sqrt 2 in x and y, so that its corners reach
-                  // 1 from its centre along x and y.
+                  // 1 from its center along x and y.
                   world.set_object(820, row(CKCID_MESH, "Cube mesh"));
                   world.set_mesh(820, {{{1, 1, 1}, {-1, -1, -1}}, true});
                   for (std::uint32_t id : {821u, 822u, 823u, 824u})

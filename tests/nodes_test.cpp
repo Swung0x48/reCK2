@@ -26,7 +26,7 @@ struct Graph {
 int main() {
     reck2::test::Suite suite;
 
-    suite.run("levelling gives each new entry a state, and a port and a link lie in the record that lists them",
+    suite.run("leveling gives each new entry a state, and a port and a link lie in the record that lists them",
               [](reck2::test::Suite& t) {
                   Graph p;
                   Nodes n;

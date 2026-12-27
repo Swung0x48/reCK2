@@ -268,7 +268,7 @@ CKERROR CKBehavior::SetSubBehaviorOwner(CKBeObject* owner, CKBOOL callback) {
     return CK_OK;
 }
 
-// ---- sub-behaviours and links
+// ---- sub-behaviors and links
 
 CKERROR CKBehavior::AddSubBehavior(CKBehavior* cbk) {
     if (node_->kind != pg::BehaviorKind::Graph || !cbk || cbk == this)

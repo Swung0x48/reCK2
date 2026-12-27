@@ -130,7 +130,7 @@ Result Values::set_value(ParamId p, const std::uint8_t* buf, std::int32_t size) 
     if (!current)
         return Result::NotInitialized;  // no state; see the header
     if (size > 0 && static_cast<std::size_t>(size) != current->size()) {
-        // CKParameter::SetValue reallocates; the new buffer is uninitialised
+        // CKParameter::SetValue reallocates; the new buffer is uninitialized
         // in CK when buf is NULL, zero here.
         std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size), 0);
         if (buf)

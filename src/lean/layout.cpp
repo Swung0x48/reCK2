@@ -14,7 +14,7 @@ constexpr std::uint32_t aligned(std::uint32_t at) {
     return (at + Mask) & ~Mask;
 }
 
-// The behaviours below and with the Source's graph, neighbours in the order they run: a graph, then what its inputs
+// The behaviors below and with the Source's graph, neighbors in the order they run: a graph, then what its inputs
 // start, each child followed by what its outputs start; then the children no such way leads to.
 class Order {
 public:

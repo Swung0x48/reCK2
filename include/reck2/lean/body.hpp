@@ -1,6 +1,6 @@
 #pragma once
 
-// Bodies (docs/spec/lean-code.md section 8): the optimised code of one graph.
+// Bodies (docs/spec/lean-code.md section 8): the optimized code of one graph.
 // Fixed when it is compiled: what follows each answer of each child. Left to
 // run time: which of the children that are on comes next. A body has one
 // segment per child, for when its call has returned: the tests of its outputs
@@ -27,7 +27,7 @@ namespace reck2::lean {
 // Why a graph has no body and always runs the generic code.
 enum class Refusal : std::uint8_t {
     No,
-    Outside,     // a link that starts or ends at a behaviour of another graph, or a child of two graphs: every
+    Outside,     // a link that starts or ends at a behavior of another graph, or a child of two graphs: every
                  // graph of the instance is refused, and what it does is news to the instances it reaches into
     Size,        // more than 64 children, or 65535 own inputs and outputs of children
     Shape,       // a child twice, or not what its stack can hold; a link that starts at neither an own input nor
@@ -98,7 +98,7 @@ struct Body {
     bool operator==(const Body&) const = default;
 };
 
-// By procedure number; `graphs`: the behaviour of each.
+// By procedure number; `graphs`: the behavior of each.
 std::vector<Body> make_bodies(const Source& source, const std::vector<std::uint32_t>& graphs);
 
 }  // namespace reck2::lean

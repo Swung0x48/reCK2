@@ -35,7 +35,7 @@ enum class CopyKind : std::uint8_t {
     SetValue,  // CK_ParameterCopier_SetValue: dest->SetValue(src bytes, src size); CK's default
                // when a type has neither a CopyFunction nor a SaveLoadFunction
     Dword,     // CK_ParameterCopier_Dword: the first four bytes (float, int, bool, enums, objects)
-    Memcpy,    // CK_ParameterCopier_Memcpy: dest-size bytes (vectors, matrices, colours)
+    Memcpy,    // CK_ParameterCopier_Memcpy: dest-size bytes (vectors, matrices, colors)
     Nope,      // CK_ParameterCopier_Nope: nothing (pointer)
     Custom,    // TypeDesc::custom_copy (struct, collection, curve, dependencies, state chunk and
                // save/load copiers; CK gives a type with a SaveLoadFunction and no CopyFunction
@@ -101,7 +101,7 @@ public:
 
     // The value a new parameter of `type` starts with (CKParameter's
     // constructor): default_size zero bytes; empty for an unregistered type.
-    // CreateDefaultFunction is not modelled. Fits state::ParamInit.
+    // CreateDefaultFunction is not modeled. Fits state::ParamInit.
     state::InitialValue initial_value(program::Guid type) const;
 
     // CKParameterManager::RegisterOperationFunction, without the separate

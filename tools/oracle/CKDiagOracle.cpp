@@ -5,7 +5,7 @@
 // file it writes is described in reCK2's docs/spec/oracle-trace.md. Off unless
 // the host calls CKContext::DiagOracleEnable.
 //
-// For every root script (a behaviour without a parent) and every
+// For every root script (a behavior without a parent) and every
 // CKBehavior::Execute on it, the trace has one record: what changed in the
 // root's graph state mirror (reCK2 docs/spec/graph-bytecode.md section 8.2)
 // since its last execution, every building-block function call with its
@@ -18,7 +18,7 @@
 // messages its owner received last frame.
 //
 // Frame records (lines outside the records, written when they happen): where
-// each CKContext::Process begins, the behaviour manager's pass and its end,
+// each CKContext::Process begins, the behavior manager's pass and its end,
 // the next-frame table the pass reads, the object list and the objects'
 // script lists when they change, the scripts the pass executes in order, and
 // the writes of state bits a mirror holds made outside a record
@@ -230,7 +230,7 @@ struct CKDiagOracle {
     std::unordered_set<CKParameterTypeDesc *> typesWritten;
     std::unordered_map<CKParameterTypeDesc *, bool> opaque;
     int nextRoot = 0;
-    int maxIteration = -1;   // the behaviour manager's iteration limit last written
+    int maxIteration = -1;   // the behavior manager's iteration limit last written
     long long seq = 0;
     long long nExecs = 0, nCalls = 0, nRewrites = 0, nBreaks = 0, nEdited = 0, nDrops = 0, nGone = 0, nUntraced = 0;
     long long nReads = 0, nMessages = 0, nCallTimes = 0;
@@ -240,12 +240,12 @@ struct CKDiagOracle {
     std::vector<std::pair<CK_ID, int>> table;         // the next-frame table, as ManageObjectsActivity reads it
     std::vector<std::pair<CK_ID, int>> objectsWritten;   // the object list last written: CK_ID, priority
     std::map<CK_ID, std::vector<CK_ID>> scriptsWritten;  // per object, its script list last written
-    // The part of the frame, cut at the hook points: "pre" (from the behaviour
+    // The part of the frame, cut at the hook points: "pre" (from the behavior
     // manager's PreProcess on), "pass" (from its pass, after
     // ManageObjectsActivity, until the first executed script), "loop" (from
     // there to the end of the loop), "post" (from there to the end of
     // CKContext::Process), "host" (until the next frame: outside Process, and
-    // the PreProcess of managers that run before the behaviour manager's).
+    // the PreProcess of managers that run before the behavior manager's).
     const char *phase = "host";
     long long nFrames = 0, nFlags = 0, nObjNext = 0, nSends = 0, nDelivers = 0;
 
@@ -341,7 +341,7 @@ template <class List> static CKDWORD PositionIn(List &list, const void *p) {
 }
 
 // The walk of graph-bytecode.md section 8.2 (reCK2 src/state/mirror.cpp),
-// step by step: each behaviour once (the root counts as reached), empty slots
+// step by step: each behavior once (the root counts as reached), empty slots
 // as empty items, the graph part only when there is m_GraphData.
 void CKDiagOracle::WalkBehavior(CKBehavior *b, Mirror &m) {
     Begin(m, kFlags, b); PushU32(m, b->m_Flags & kBehaviorState); End(m);
@@ -807,7 +807,7 @@ static CKDiagOracle *Get(CKContext *ctx) { return (CKDiagOracle *)ctx->m_DiagOra
 
 // ---- hooks (CKBehavior.cpp) ------------------------------------------------------
 
-// The top of CKBehavior::Execute on a behaviour without a parent: opens a
+// The top of CKBehavior::Execute on a behavior without a parent: opens a
 // record. False when the root is not traced (dropped, or already open).
 bool CKDiagOracleRootBegin(CKBehavior *beh) {
     CKDiagOracle *o = Get(beh->GetCKContext());
@@ -993,7 +993,7 @@ void CKDiagOracle::Lists() {
 
 // Points of a frame: 0 CKBehaviorManager::PreProcess (CKContext::Process has
 // run the time manager's PreProcess, so the tick is the frame's), 1 the
-// behaviour manager's pass after ManageObjectsActivity, 2 the end of the
+// behavior manager's pass after ManageObjectsActivity, 2 the end of the
 // pass's execution loop, 3 the end of CKContext::Process (after the
 // managers' PostProcess).
 void CKDiagOracleFrame(CKContext *ctx, int point) {
@@ -1056,7 +1056,7 @@ void CKDiagOracleRun(CKBehavior *script) {
     o->pass.push_back(script->GetID());
 }
 
-// A write of the state bits of a behaviour or an IO outside a record, with
+// A write of the state bits of a behavior or an IO outside a record, with
 // what they were before, which write it was (`write`: activate,
 // activate-reset, nextframe, scene, wake, io) and the part of the frame:
 // written when the state bits changed, and for every activate-reset (its
@@ -1111,21 +1111,21 @@ CKObject *CKDiagOracle::Named(const char *name, CK_CLASSID cid) {
     return obj;
 }
 
-// The first sub-behaviour of `graph` named `name` (the mod's Graph::FindFirst).
+// The first sub-behavior of `graph` named `name` (the mod's Graph::FindFirst).
 static CKBehavior *PlanSub(CKBehavior *graph, const char *name) {
     for (int i = 0; i < graph->GetSubBehaviorCount(); ++i) {
         CKBehavior *b = graph->GetSubBehavior(i);
         if (b && b->GetName() && strcmp(b->GetName(), name) == 0) return b;
     }
-    PlanError(std::string("no sub-behaviour ") + name + " in " + (graph->GetName() ? graph->GetName() : "-"));
+    PlanError(std::string("no sub-behavior ") + name + " in " + (graph->GetName() ? graph->GetName() : "-"));
 }
 
 // The steps of this frame's tick, run at the top of the frame (CKDiagOracleFrame
-// point 0: CKBehaviorManager::PreProcess, before the behaviour manager's pass),
+// point 0: CKBehaviorManager::PreProcess, before the behavior manager's pass),
 // each as the BML+ mod DebugUtilities does it: score=N writes N into row 0,
 // column 0 of the array Energy (the points, which Gameplay_Energy's Timer reads);
 // lifeup sends the message Life_Up to the groups All_Gameplay and All_Sound;
-// kill activates the behaviour Deactivate Ball in Gameplay_Ingame's BallManager
+// kill activates the behavior Deactivate Ball in Gameplay_Ingame's BallManager
 // and its input 0. lives=N, which the mod does not have, is written like score=N,
 // into row 0, column 1 of Energy: the lives, the cell add Life and sub Life in
 // Gameplay_Energy change and Deactivate Ball reads before its Test (lives > 0),

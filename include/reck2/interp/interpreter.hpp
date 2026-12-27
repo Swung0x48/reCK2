@@ -12,7 +12,7 @@
 // One Interpreter per VM; it holds no global state. It executes one root
 // script at a time; which scripts run in a frame and in what order (the
 // object list, its order, the activation pass over all objects) is the
-// behaviour manager's (manager.hpp). The scene descriptors, callbacks and
+// behavior manager's (manager.hpp). The scene descriptors, callbacks and
 // messages are not here.
 //
 // What CK leaves undefined is defined here, and listed in the spec:
@@ -20,7 +20,7 @@
 //   object), or an entry the store was not synced with after the edit that
 //   created it (a caller error): reads see all state bits clear, writes to
 //   it are dropped; such a link is passed over as CK passes over a NULL one,
-//   and such a behaviour is never queued and never executed (execute returns
+//   and such a behavior is never queued and never executed (execute returns
 //   Ok and does nothing). Entries outside every walk have state and run as
 //   in CK (spec sections 8.1 and 9), except for the bound below;
 // - an edit the store was not synced with (a caller error): the scheduler
@@ -33,7 +33,7 @@
 //   (RESERVED0 keeps each on the stack once); children added later and
 //   queued non-children can make the stack deeper, and CK then writes
 //   past the buffer;
-// - a behaviour whose USEFUNCTION flag disagrees with its kind: a function
+// - a behavior whose USEFUNCTION flag disagrees with its kind: a function
 //   block without USEFUNCTION runs as a graph without graph data (CK
 //   dereferences NULL) and does nothing; a graph with USEFUNCTION runs as a
 //   block without a function (GenericError, ACTIVE kept), as CK does;
@@ -42,8 +42,8 @@
 //   nothing and returns Ok. A re-entrant Execute that ends (a graph reached
 //   again through its children, or a script run by a block of its own) runs
 //   as in CK: the inner call rebuilds the shared iterator stack;
-// - reset reaches each behaviour once per call (CK recurses into a cycle of
-//   children until the stack overflows; a behaviour reached twice without a
+// - reset reaches each behavior once per call (CK recurses into a cycle of
+//   children until the stack overflows; a behavior reached twice without a
 //   cycle ends the same either way);
 // - a kernel must not fault or throw. CK on MSVC wraps the block function
 //   in __try/__except and turns an SEH exception into CKBR_OK
@@ -113,7 +113,7 @@ public:
     std::int32_t max_iterations() const { return max_iterations_; }
 
     // CKBehaviorManager::PreProcess: clears EXECUTEDLASTFRAME on the
-    // behaviours executed since the last call, and forgets them.
+    // behaviors executed since the last call, and forgets them.
     void begin_frame();
 
     // CKBehavior::Execute: runs a function block's kernel, or one pass of a
@@ -145,7 +145,7 @@ public:
     bool apply_next_frame(program::BehaviorId script);
 
     // CKBehavior::ResetExecutionTime: clears EXECUTEDLASTFRAME on the
-    // behaviour and its sub-behaviours, without touching the executed list.
+    // behavior and its sub-behaviors, without touching the executed list.
     void reset_execution_time(program::BehaviorId b);
 
     // The steps of a graph Execute that its executor does not spell out
@@ -162,7 +162,7 @@ public:
         ++depth_;
         return true;
     }
-    // Execute of a block whose function is known, and of any behaviour.
+    // Execute of a block whose function is known, and of any behavior.
     std::int32_t execute_block(state::BehaviorRecord& b, const KernelFn& function);
     std::int32_t execute(state::BehaviorRecord& b);
     // Where the function a block holds is, for as long as the kernel registry

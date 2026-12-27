@@ -11,7 +11,7 @@
 #include "reck2/ck/context.hpp"
 
 // The class ids of CKDefines.h. The headers declare these as mutable statics;
-// they are constant-initialised here and never written (CK writes them at
+// they are constant-initialized here and never written (CK writes them at
 // class registration, which reCK2 does not do).
 CK_CLASSID CKObject::m_ClassID = CKCID_OBJECT;
 CK_CLASSID CKSceneObject::m_ClassID = CKCID_SCENEOBJECT;

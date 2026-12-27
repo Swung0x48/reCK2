@@ -173,7 +173,7 @@ def main():
             if item < 0:
                 counts["calls_outside"] += 1
             elif state.get(cur) is not None and kinds[cur][item] != 0:
-                problem(lineno, "call names item %d, which is not a behaviour" % item)
+                problem(lineno, "call names item %d, which is not a behavior" % item)
         elif tag in ("dt", "s", "msg"):
             if not follows_call or cur_kind != "exec":
                 problem(lineno, "%s line not after a call line" % tag)

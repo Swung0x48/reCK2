@@ -15,10 +15,10 @@ namespace block_check {
 
 namespace {
 
-// The other behaviour a block reaches for: the scene's other block of four
-// outputs. The script keeps its behaviours in an order of its own.
+// The other behavior a block reaches for: the scene's other block of four
+// outputs. The script keeps its behaviors in an order of its own.
 template <class Context>
-auto* neighbour(const Context& c) {
+auto* neighbor(const Context& c) {
     auto* const script = c.Behavior->GetParent();
     for (int i = 0;; ++i)
         if (auto* const b = script->GetSubBehavior(i); b != c.Behavior && b->GetOutputCount() == 4)
@@ -54,7 +54,7 @@ int own_ports(const Context& c) {
 
 template <class Context>
 int others_ports(const Context& c) {
-    auto* const other = static_cast<decltype(c.Behavior)>(neighbour(c));
+    auto* const other = static_cast<decltype(c.Behavior)>(neighbor(c));
     other->ActivateOutput(1);
     other->ActivateInput(0);
     int seen = (other->IsOutputActive(1) != 0) * 2 + (other->IsInputActive(0) != 0);

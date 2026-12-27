@@ -26,7 +26,7 @@ public:
     virtual void prepare() = 0;
 
     // Runs `behavior`, a script or whatever a block executes by itself, for one time step of `delta` milliseconds. What
-    // it gives back is CKBehavior::Execute's; whether the behaviour stays active is Active in its record. The limit of
+    // it gives back is CKBehavior::Execute's; whether the behavior stays active is Active in its record. The limit of
     // iterations is CKBehaviorManager::GetBehaviorMaxIteration.
     //
     // What CK does around every call of a block's function is the runner's to do: it sets CKBehaviorContext::Behavior
@@ -44,7 +44,7 @@ public:
     // somebody else than its graph runs. Told as well: an output switched while its block is not m_CurrentBehavior, by
     // CKBehavior::ActivateOutput or by the port (CKBehavior::BeforeOutput is the one test), as listeners of the physics
     // do while the world is simulated. Its links fire at the graph's next start, be the block on or off. An empty handle:
-    // the state of all behaviours is about to be written, by a snapshot put back (engine_snapshot.hpp), between two
+    // the state of all behaviors is about to be written, by a snapshot put back (engine_snapshot.hpp), between two
     // frames; everything lies where it lay.
     virtual void touched(program::BehaviorId behavior) = 0;
 

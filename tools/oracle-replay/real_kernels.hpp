@@ -85,7 +85,7 @@ public:
     RealKernels& operator=(const RealKernels&) = delete;
 
     vm::Vm& vm();
-    // The behaviour manager that drives the frames of a trace.
+    // The behavior manager that drives the frames of a trace.
     FrameLoop& frames();
     const std::vector<RealKernel>& kernels() const;
 

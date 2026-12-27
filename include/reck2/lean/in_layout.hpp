@@ -28,7 +28,7 @@ public:
     // The script must have one: a host that owns its scripts makes it (Reader::read).
     explicit InLayout(const Compiled& script) : source_(script.source), layout_(script.outline.layout) {}
 
-    std::map<std::uint32_t, SiteShape> sites;  // by behaviour
+    std::map<std::uint32_t, SiteShape> sites;  // by behavior
 
     std::uint32_t graph(std::uint32_t procedure) const override { return layout_.graphs[procedure]; }
     std::uint32_t queue(std::uint32_t procedure) const override { return layout_.queues[procedure]; }

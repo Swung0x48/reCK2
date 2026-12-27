@@ -95,7 +95,7 @@ Bytes cat(Bytes a, const Bytes& b) {
 int main() {
     reck2::test::Suite suite;
 
-    suite.run("mirror order: per behaviour, then the graph part, then children once each (8.2)",
+    suite.run("mirror order: per behavior, then the graph part, then children once each (8.2)",
               [](reck2::test::Suite& t) {
                   Example e;
                   const Operation& op = *e.m.operation(e.add);
@@ -323,7 +323,7 @@ int main() {
                   RECK2_CHECK(t, store.restore(saved) && store == saved);
                   RECK2_CHECK(t, w.object(7) == row && row->name->c_str() == name && row->exists);
                   RECK2_CHECK(t, w.entity(7) == entity && entity->world.m[3][0] == 1);
-                  w.entity(7)->moveable_flags |= UnmodelledMoveableFlags;  // HASMOVED, RESERVED2: not compared
+                  w.entity(7)->moveable_flags |= UnmodeledMoveableFlags;  // HASMOVED, RESERVED2: not compared
                   RECK2_CHECK(t, store == saved);
 
                   w.set_object(7, ball);
@@ -457,7 +457,7 @@ int main() {
                   RECK2_CHECK(t, store.link(loose) && store.link(loose)->down().left == 1);  // outside every walk
                   RECK2_CHECK(t, mirror(e.m, store, e.g)->size() == 21);
 
-                  // A behaviour whose parent was freed is a root (CKBehavior::GetParent gives NULL).
+                  // A behavior whose parent was freed is a root (CKBehavior::GetParent gives NULL).
                   const BehaviorId p = e.m.add_graph({}, "P");
                   const BehaviorId c = e.m.add_graph(p, "C");
                   e.m.free_entry(p);

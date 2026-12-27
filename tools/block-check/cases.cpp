@@ -110,7 +110,7 @@ const Case kCases[] = {
 
 }  // namespace
 
-// The extra point the block wants below its owner: a floor, a centre and six
+// The extra point the block wants below its owner: a floor, a center and six
 // small balls, by name, each with a frame that has a script; and in every group
 // frames to put where a ball was caught.
 void make_extra(World& world, Random& random) {

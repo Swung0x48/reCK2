@@ -22,7 +22,7 @@ namespace lf = program::link_old_flags;
 
 namespace {
 
-// The behaviour of each procedure: the Source's graph, then every graph one before it can run, as that one's stack names
+// The behavior of each procedure: the Source's graph, then every graph one before it can run, as that one's stack names
 // them.
 std::vector<std::uint32_t> graphs_of(const Source& s) {
     std::vector<std::uint32_t> graphs{0};
@@ -176,7 +176,7 @@ void Compiler::call(std::uint32_t sub) {
 
 // FindNextBehaviorsToExecute (2.3) for `sub`, in `graph`: its outputs in
 // order, each active one cleared, then the links of the output's OWN list
-// in order; an IN target of another behaviour goes ACTIVE and, unless
+// in order; an IN target of another behavior goes ACTIVE and, unless
 // queued, into the stack by priority.
 void Compiler::after_call(std::uint32_t graph, std::uint32_t sub) {
     for (const std::uint32_t out : s_.behaviors[sub].outputs) {

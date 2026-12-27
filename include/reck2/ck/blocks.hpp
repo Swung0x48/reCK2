@@ -32,7 +32,7 @@ struct RealBlock {
     CKObjectDeclaration* (*fill)();  // the source's FillBehavior...Decl
     // What the block's code takes for granted beyond what a caller checks
     // for every block (n1-handles.md H5): a parameter it dereferences without
-    // a test, a variable it does not initialise before reading a value into
+    // a test, a variable it does not initialize before reading a value into
     // it, the size of the variable a value is copied into. True when the
     // block's state in `vm` gives it all that; nullptr for a block that needs
     // nothing more. Reads the store only, before the call: an input whose

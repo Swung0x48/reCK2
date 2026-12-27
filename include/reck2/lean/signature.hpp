@@ -9,7 +9,7 @@
 // block with another one makes an opaque call, as does a block of a prototype
 // version without a row.
 //
-// The read side: a call that reaches an operation function reading behaviour
+// The read side: a call that reaches an operation function reading behavior
 // or script state is opaque too, whatever its row (the operation table,
 // reads_script_state). So is one that reaches an operation, or reads through
 // an input parameter, of another root: a local call stays within its script.
@@ -38,7 +38,7 @@ namespace reck2::lean {
 const BlockRow* signature_of(const program::Module& m, program::BehaviorId block, const char* name);
 
 // The operation table: whether an operation function registered under the
-// operation GUID `operation` reads behaviour or script state.
+// operation GUID `operation` reads behavior or script state.
 bool reads_script_state(program::Guid operation);
 
 // The operations a call of `block`, which has `row`, reaches: the one its own function runs

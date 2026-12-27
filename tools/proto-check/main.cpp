@@ -9,7 +9,7 @@
 // no compiled prototype builds: it is counted, not compared. What is compared
 // (n1-handles.md H6 gives the reasons):
 // - the block: name, kind, version (the one InitFromPrototype gave the new
-//   instance), behaviour flags without TOPMOST (cleared when the block is put
+//   instance), behavior flags without TOPMOST (cleared when the block is put
 //   in a graph), compatible class, fn, cb, cbmask, object flags; fn not
 //   for a prototype whose row lists the functions its callback may swap in
 //   (its load callback decides fn, and the replay compares fn of every
@@ -21,7 +21,7 @@
 //   (compared_flags).
 // Not compared: CK_IDs, owner, parent, target, priority, links, sources,
 // destinations (the graph's) and values. The plan's exception, per list: a
-// list the prototype's behaviour flags let vary (ListRules) may have another
+// list the prototype's behavior flags let vary (ListRules) may have another
 // count and other parameter types; such an instance counts as exempted, with
 // the kinds of its differences. Any other difference counts as different.
 //
@@ -84,7 +84,7 @@ struct Item {
 
 struct ListRule {
     const char* key;
-    CKDWORD varies;  // the prototype's behaviour flags that let this list vary
+    CKDWORD varies;  // the prototype's behavior flags that let this list vary
 };
 
 // CKEnums.h: the VARIABLE flags let the editor change a list's count, the

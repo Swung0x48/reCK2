@@ -147,7 +147,7 @@ int main() {
         RECK2_CHECK(t, m.as_operation(m.param_in(op->in1)->owner) == e.add);
         RECK2_CHECK(t, m.param_in(op->in2)->name == "Pin 1");
         RECK2_CHECK(t, (m.param(op->out)->object_flags & object_flags::ParamOutParamOp) != 0);
-        // The operation's parameters are in no behaviour's lists.
+        // The operation's parameters are in no behavior's lists.
         RECK2_CHECK(t, m.behavior(e.timer)->input_params.size() == 1);
         RECK2_CHECK(t, m.behavior(e.timer)->output_params.empty());
     });
@@ -253,7 +253,7 @@ int main() {
 
     suite.run("the two sorts keep CK's order of equal priorities", [](reck2::test::Suite& t) {
         // The places after a sort by descending priority; one of None compares
-        // equal to every other, as a missing behaviour does.
+        // equal to every other, as a missing behavior does.
         constexpr int None = 99;
         const auto order = [](const std::vector<int>& priorities) {
             std::vector<std::size_t> places(priorities.size());
@@ -649,7 +649,7 @@ int main() {
         RECK2_CHECK(t, m.behavior(g)->output_params.size() == 1 && m.param(out) == nullptr);
         RECK2_CHECK(t, remove_output_param(m, g, 0) == out && m.behavior(g)->output_params.empty());
 
-        // ReplaceTargetParameter gives the new target to the behaviour.
+        // ReplaceTargetParameter gives the new target to the behavior.
         const BehaviorId b = m.add_graph({}, "b");
         modify_flags(m, b, behavior_flags::Targetable, 0);
         use_target(m, b, true, Entity3dType);

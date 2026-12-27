@@ -57,7 +57,7 @@ inline constexpr std::uint32_t InternallyCreatedLocalParams = 0x40000000;
 inline constexpr std::uint32_t LaunchedOnce = 0x80000000;
 
 // Bits written at run time. LAUNCHEDONCE: set by CKBehavior::Reset, cleared by
-// Load and dropped by Save, read only by Activate, which resets a behaviour
+// Load and dropped by Save, read only by Activate, which resets a behavior
 // whose whole word is 0. LOCKED is not here: only
 // InitFctPtrFromPrototype (prototype binding) sets it, and Save leaves it out of
 // the saved word for non-building-blocks (CKBehavior::Save).
@@ -117,7 +117,7 @@ inline constexpr std::uint32_t LinkActivatedLastFrame = 0x20000000;
 // - link: ACTIVATEDLASTFRAME. Neither CK2 nor the building blocks write it; it is
 //   state by its CKEnums.h description. The link's scheduler bits are in a
 //   separate word (CKBehaviorLink::m_OldFlags), which is all state.
-// - behaviour, operation: none. A prototype import is not a CKObject.
+// - behavior, operation: none. A prototype import is not a CKObject.
 inline constexpr std::array<std::uint32_t, KindCount> StateMaskByKind = {
     0,                                       // Kind::Behavior
     IoActive,                                // Kind::Io
