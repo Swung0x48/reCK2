@@ -2,6 +2,7 @@
 
     python tools/stencils/make.py --program reck2-stencils --sources DIR [--toolchain FILE] [--clang DIR]
                                   [--sysroot DIR] [--target TRIPLE] [--work DIR] [--check] [--raw]
+                                  [--features NAME,... --out FILE]
     python tools/stencils/make.py --program reck2-stencils --kit DIR ...
 
 compiles the source that --program (this folder's stencils.cpp) writes for src/blocks/stencils/sites.txt, and writes
@@ -25,6 +26,12 @@ CMAKE_CXX_COMPILER_TARGET).
 For a CPU that is not in CPUS below there is no table, since nobody has said what its relocations mean. The result is a
 raw set, <system>-<cpu>.raw.txt in --work: the code and Clang's relocations as they are, for whoever wants to say it. No engine
 takes one. --raw: one of a CPU that is there.
+
+--features: what the stencils' code may ask of the processor beyond the least one (FEATURES), such as avx2. The table says
+what that comes to, and an engine looks for it in its processor before it takes the table. Such a table is a host's own:
+--out names its file, a C++ source with one function that is called as the file is (windows-x64-avx2.cpp:
+windows_x64_avx2()), whose result the host gives to the Shelf. No other compiler flag can be given: one that changes
+results or how things are laid out belongs to the engine, and comes from its options.
 
 When a site has no stencil yet, its line is in the log of the player, and in the file sites.txt beside scripts that were
 printed (--print-modules, reck2_aot --game): put it into sites.txt here, or into sites-x86.txt when only
@@ -70,6 +77,12 @@ IMPORTS = {n: n for n in ("memcpy", "memmove", "memset", "abort", "sin", "cos", 
            "_CxxThrowException@8": "abort", "??2@YAPAXI@Z": "new", "??3@YAXPAX@Z": "delete", "??3@YAXPAXI@Z": "delete",
            "_Znwm": "new", "_ZdlPv": "delete", "_ZdlPvm": "delete", "__sincos_stret": "__sincos_stret", "sincos": "sincos"}
 NOTHING = {"_fltused"}  # a mark for the linker
+# What Clang says it may use, by its macro: the word for it in a table, which src/blocks/stitch.cpp asks the processor for.
+# It is also Clang's flag, behind -m. Not here: fma and all that brings it, since a fused multiply-add rounds once.
+FEATURES = {"__SSE3__": "sse3", "__SSSE3__": "ssse3", "__SSE4_1__": "sse4.1", "__SSE4_2__": "sse4.2", "__POPCNT__": "popcnt",
+            "__AVX__": "avx", "__AVX2__": "avx2",
+            "__CRC32__": "sse4.2",  # the same bit of the processor's answer
+            "__XSAVE__": "avx"}     # which counts only where the system saves its registers by that
 
 
 def arguments(kit):
@@ -175,7 +188,7 @@ class Stack:
     LABEL = re.compile(r"stack_(\d+)_\d+$")
 
     def __init__(self, text):
-        self.at, self.wide = {}, set()  # at a label; the sections that use xmm6 or a later one
+        self.at, self.wide = {}, set()  # at a label; the sections that use xmm6 or a later one, or as ymm
         self.lines = [re.sub(r"\s+#.*", "", line) for line in text.split("\n")]
         known = -1
         while known != len(self.at):  # a jump may come before what it leads to
@@ -189,7 +202,7 @@ class Stack:
             if shown.get(section, 0) != depth:
                 shown[section] = depth
                 out.append(f"stack_{depth}_{len(out)}:")
-            if re.search(r"%xmm([6-9]|1[0-5])\b", line):
+            if re.search(r"%[xy]mm([6-9]|1[0-5])\b", line):
                 self.wide.add(section)
         self.pass_over(mark, out)
         self.marked = "\n".join(out) + "\n"
@@ -398,7 +411,7 @@ def table(o, names, said, wide, cpu):
     # The depths of the stack, where there are any; else the table's spans are empty.
     stacks = lambda name, rows: [f"}};\nconstexpr StackChange {name}[] = {{\n", listed(map(changed, rows), 16)] if rows else []
     out = [f"""// Made by tools/stencils/make.py; not to be edited.
-namespace reck2::blocks {{
+{said["include"]}namespace reck2::blocks {{
 namespace {{
 using What = StencilHole::What;
 using How = StencilHole::How;
@@ -412,13 +425,13 @@ constexpr const char* Forms[] = {{
            *stacks("SupportStack", support_stack),
            "};\nconstexpr StencilImport Imports[] = {\n", *(f'    {{{at}, "{n}"}},\n' for at, n in imports), "};\n}  // namespace\n",
            f"""
-const StencilSet* stencil_set() {{
+const StencilSet* {said["function"]}() {{
     static constexpr StencilSet set = {{
         "{said["engine"]}",
         R"({said["options"]})",
         "{said["fixed"]}", "{said["source"]}",
         "{said["compiler"]}",
-        Forms, Rows, Code, Holes, {"Stacks" if all_stack else "{}"}, Support, {executable}, {start}, SupportHoles, {"SupportStack" if support_stack else "{}"}, Imports}};
+        Forms, Rows, Code, Holes, {"Stacks" if all_stack else "{}"}, Support, {executable}, {start}, SupportHoles, {"SupportStack" if support_stack else "{}"}, Imports{said["features"]}}};
     return &set;
 }}
 }}  // namespace reck2::blocks
@@ -633,11 +646,27 @@ class Build:
         triple = a.target or not self.system.triple_is_ours and told.get("CMAKE_CXX_COMPILER_TARGET") or f"{first}-{self.system.triple}"
         self.machine = [*self.system.plain, f"--target={triple}", *self.system.headers(self)]
         keeps = self.cpu is None or self.system.keeps_rules
+        self.features = self.asked_of_processor(a.features)
+        self.machine += [f"-m{f}" for f in a.features]
         self.flags = [*self.machine, *FLAGS, *self.system.flags, *([] if keeps else self.cpu.flags)]
         self.checks = () if keeps else self.cpu.checks
         self.arguments = list(arguments(kit))
         self.compiler = re.sub(r"^Android \((\d+).*?\) (clang version \S+)", r"Android \2, build \1",
                                run(self.clang / "clang", "--version").splitlines()[0]).split(" (")[0]
+
+    def asked_of_processor(self, features):
+        """All that Clang may use with these, as the words of FEATURES in its order."""
+        if not features:
+            return []
+        if unknown := set(features) - set(FEATURES.values()):
+            sys.exit(f"no table may ask for {', '.join(sorted(unknown))}: FEATURES has {', '.join(dict.fromkeys(FEATURES.values()))}")
+        write(self.work / "features.cpp", "")
+        macros = lambda *flags: set(re.findall(r"^#define (\w+)", run(self.clang / "clang", *self.machine, *flags, "-dM", "-E",
+                                                                       self.work / "features.cpp"), re.M))
+        more = macros(*(f"-m{f}" for f in features)) - macros()
+        if unknown := more - set(FEATURES):
+            sys.exit(f"these features bring what FEATURES does not have: {', '.join(sorted(unknown))}")
+        return list(dict.fromkeys(word for macro, word in FEATURES.items() if macro in more))
 
     def clang_text(self, source, text, to, *flags):
         write(self.work / source, text)
@@ -749,9 +778,17 @@ def main():
     p.add_argument("--work", type=Path, default=Path("stencils"))
     p.add_argument("--check", action="store_true")
     p.add_argument("--raw", action="store_true")
+    p.add_argument("--features", type=lambda text: text.split(","), default=[])
+    p.add_argument("--out", type=Path)
     a = p.parse_args()
     if a.kit and a.toolchain:
         p.error("the kit is of a system already: --toolchain goes with --sources")
+    if a.features and not a.out:
+        p.error("--features goes with --out: a table in this folder is for every processor of its kind")
+    if a.raw and a.out:
+        p.error("--out is for a table: a raw set goes to --work")
+    if a.out and a.out.resolve().parent == HERE:
+        p.error(f"--out: {HERE} has the built-in tables only")
     a.work = a.work.resolve()
     a.work.mkdir(parents=True, exist_ok=True)
     build = Build(a, a.kit or configured(a.sources.resolve(), a.toolchain and a.toolchain.resolve(), a.work / "engine"))
@@ -759,10 +796,15 @@ def main():
     sites = [HERE / name for name in (build.cpu.sites if build.cpu else ("sites.txt",))]
     source, fixed = run(a.program, *sites, "--digits").split()
     said = {"engine": build.engine, "options": build.options, "source": source, "fixed": fixed, "compiler": build.compiler,
+            "function": re.sub(r"\W", "_", a.out.stem) if a.out else "stencil_set",
+            "include": '#include "reck2/blocks/stencil_set.hpp"\n\n' if a.out else "",
+            "features": f',\n        "{" ".join(build.features)}"' if build.features else "",
             "forms": [line for f in sites for line in f.read_text(encoding="utf-8").splitlines()]}
     made, report = (raw_set if raw else made_table)(build, run(a.program, *sites), said)
+    if build.features:
+        report.append(f"asked of the processor: {' '.join(build.features)}")
     print("\n  ".join([f"{build.name}: engine {build.engine}", f"{build.compiler} {' '.join(build.machine)}", *report]))
-    target = a.work / f"{build.name}.raw.txt" if raw else HERE / f"{build.name}.inc"
+    target = a.work / f"{build.name}.raw.txt" if raw else a.out.resolve() if a.out else HERE / f"{build.name}.inc"
     if not a.check or raw:
         write(target, made)
         print(f"  written: {target}")

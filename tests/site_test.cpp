@@ -320,12 +320,15 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, shelf.find(printed.instance(), sites, "Script") == &code);
               });
 
-    suite.run("a table of stencils that a host hands over is looked at like the built-in one, and refused with the reason",
+    suite.run("a table of stencils that a host hands over is looked at like the built-in one; it is refused with the reason, and the "
+              "built-in one is asked",
               [&](reck2::test::Suite& t) {
                   const auto why = [&](const reck2::blocks::StencilSet* stencils) {
                       reck2::blocks::Shelf shelf(*printed.runner, Needs, Fallback::Stitch, stencils);
                       RECK2_CHECK(t, !shelf.find(printed.instance(), sites, "a site") && shelf.missing().size() == 1);
-                      return shelf.missing()[0].not_stitched;
+                      const std::string own = reck2::blocks::Stitcher(reck2::blocks::stencil_set(), false).why_not();
+                      RECK2_CHECK(t, !stencils || shelf.missing()[0].not_stitched == own);  // here that one has another engine
+                      return stencils ? shelf.stencils_refused() : shelf.missing()[0].not_stitched;
                   };
                   RECK2_CHECK(t, why(nullptr) == "there are no stencils for this system");
                   reck2::blocks::StencilSet table{};
@@ -340,7 +343,19 @@ int main(int argc, char** argv) {
                                                     options.substr(0, options.find(' ')));
                   table.options = options.c_str();
                   RECK2_CHECK(t, why(&table) == "its stencils are older than its steps");
+                  table.features = "sse3x";  // as of a processor that is still to come: every one here is without it
+                  RECK2_CHECK(t, why(&table) == "its stencils need what this processor does not have: sse3x");
               });
+
+    suite.run("what stencils need of the processor is looked for among what it is said to have", [](reck2::test::Suite& t) {
+        using reck2::blocks::missing_features;
+        constexpr std::uint32_t All = ~std::uint32_t(0);
+        RECK2_CHECK(t, missing_features("", 0).empty());
+        RECK2_CHECK(t, missing_features("popcnt avx avx2", 0) == "popcnt avx avx2");
+        RECK2_CHECK(t, missing_features("popcnt avx avx2", All ^ ISEX_AVX2) == "avx2");
+        RECK2_CHECK(t, missing_features("popcnt avx avx2", ISEX_POPCNT | ISEX_AVX | ISEX_AVX2).empty());
+        RECK2_CHECK(t, missing_features("avx fma", All) == "fma");  // nobody asks for that one
+    });
 
     suite.run("without a fitting library a host learns why, of the libraries and of the scripts, before one runs; what is "
               "asked for is printed, once",

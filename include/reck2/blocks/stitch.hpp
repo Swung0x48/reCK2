@@ -21,7 +21,7 @@ struct StencilSet;
 // One for each engine; it owns the memory its code lies in.
 class Stitcher {
 public:
-    // `stencils`: whose they are is looked at here, and they are there for as long as this is; null: there are none.
+    // `stencils`: whose they are, and whether this processor can run them, is looked at here, and they are there for as long as this is; null: there are none.
     // `counted`: see Shelf's head_of.
     Stitcher(const StencilSet* stencils, bool counted);
     ~Stitcher();

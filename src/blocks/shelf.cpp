@@ -140,8 +140,13 @@ void Shelf::note_sites(const GraphRunner::Instance& script, const Sites& sites) 
 }
 
 const lean::native::Code* Shelf::stitched(Missing& missing, const GraphRunner::Instance& script, Sites& sites) {
-    if (!stitcher_)
+    if (!stitcher_) {
         stitcher_ = std::make_unique<Stitcher>(stencils_, runner_.counted());
+        if (stencils_ && stencils_ != stencil_set() && !stitcher_->why_not().empty()) {
+            stencils_refused_ = stitcher_->why_not();
+            stitcher_ = std::make_unique<Stitcher>(stencil_set(), runner_.counted());
+        }
+    }
     missing.stitched = stitcher_->make(*script.compiled, sites, missing.key);
     if (missing.stitched)
         return &missing.stitched->code;
