@@ -1,0 +1,36 @@
+The sum and the difference of two floats as the x87 gives them in 24 bits, stored, are the processor's own: computed so,
+but for which NaN comes out. Gameplay_Energy subtracts several times a frame. A branch for upstream has it too.
+
+diff --git a/submodule/Ballanced/Source/VxMath/src/VxParameterMath.cpp b/submodule/Ballanced/Source/VxMath/src/VxParameterMath.cpp
+--- a/submodule/Ballanced/Source/VxMath/src/VxParameterMath.cpp
++++ b/submodule/Ballanced/Source/VxMath/src/VxParameterMath.cpp
+@@ -1,6 +1,7 @@
+ #include "VxParameterMath.h"
+ #include "VxFloat80.h"
+ 
++#include <cfloat>
+ #include <cmath>
+ #include <cstring>
+ 
+@@ -38,14 +39,21 @@ float arithmeticResult(float result, float reg, float mem) {
+     }
+     return fromBits(std::isnan(mem) ? m | 0x00400000u : 0xffc00000u);
+ }
++// Rounding a sum or a difference to 24 bits and then storing it as a FLOAT is one binary32 operation: a subnormal
++// result is exact, so nothing is rounded twice. Not a product or a quotient. Only which NaN comes out has rules of its own.
++constexpr bool FloatIsBinary32 = FLT_EVAL_METHOD == 0;
+ } // namespace
+ 
+ namespace VxParameterMath {
+ float Add(float a, float b) {
++    const float sum = a + b;
++    if (FloatIsBinary32 && !std::isnan(sum)) return sum;
+     Arithmetic fp;
+     return arithmeticResult(fp.store(VxFloat80Add(fp.context, fp.load(a), fp.load(b))), b, a);
+ }
+ float Subtract(float a, float b) {
++    const float difference = a - b;
++    if (FloatIsBinary32 && !std::isnan(difference)) return difference;
+     Arithmetic fp;
+     return arithmeticResult(fp.store(VxFloat80Subtract(fp.context, fp.load(a), fp.load(b))), a, b);
+ }
