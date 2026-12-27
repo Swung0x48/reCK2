@@ -204,14 +204,14 @@ void Interpreter::activate(BehaviorId b, bool active, bool reset) {
 
 // One bit per module entry per call guards against a cycle of children. Its
 // cost grows with the module, not the script; no script does this every frame, so
-// it stays (no behaviour depends on it beyond the cycle case).
+// it stays (no behavior depends on it beyond the cycle case).
 void Interpreter::reset(BehaviorId b) {
     std::vector<bool> reached(m_.entry_count(), false);
     reset_once(b, reached);
 }
 
 // CKBehavior::Reset (CKBehavior.cpp; ck-scheduling.md 1.4). It leaves the
-// behaviour's own ACTIVE, RESERVED0 and iterator stack alone.
+// behavior's own ACTIVE, RESERVED0 and iterator stack alone.
 void Interpreter::reset_once(BehaviorId b, std::vector<bool>& reached) {
     const program::Behavior* beh = m_.behavior(b);
     if (!beh || reached[b.index])
@@ -249,7 +249,7 @@ void Interpreter::reset_once(BehaviorId b, std::vector<bool>& reached) {
 }
 
 // CKScene::ActivateScript, the flags only (CKScene.cpp): it returns for a
-// behaviour that is not a script (GetType).
+// behavior that is not a script (GetType).
 void Interpreter::request_activation(BehaviorId script, bool activate, bool reset) {
     const program::Behavior* beh = m_.behavior(script);
     if (!beh || (beh->flags & bf::Script) == 0)
@@ -271,14 +271,14 @@ bool Interpreter::apply_next_frame(BehaviorId script) {
     return true;
 }
 
-// Once per behaviour per call, as reset (CK recurses into a cycle of children).
+// Once per behavior per call, as reset (CK recurses into a cycle of children).
 void Interpreter::reset_execution_time(BehaviorId b) {
     std::vector<bool> reached(m_.entry_count(), false);
     reset_execution_time_once(b, reached);
 }
 
 // CKBehavior::ResetExecutionTime (CKBehavior.cpp): the flag and every
-// sub-behaviour's, directly; CKBehaviorManager::m_Behaviors keeps them.
+// sub-behavior's, directly; CKBehaviorManager::m_Behaviors keeps them.
 void Interpreter::reset_execution_time_once(BehaviorId b, std::vector<bool>& reached) {
     const program::Behavior* beh = m_.behavior(b);
     if (!beh || reached[b.index])

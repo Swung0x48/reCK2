@@ -497,7 +497,7 @@ diff --git a/engine/host/studio_host.cpp b/engine/host/studio_host.cpp
 +    std::unordered_map<CK_ID, bool> active_;
 +};
 +
-+// OUT/runs.tsv: the id of every behaviour that ran, how often, and its name (hosts/own/runs_diff.py reads it).
++// OUT/runs.tsv: the id of every behavior that ran, how often, and its name (hosts/own/runs_diff.py reads it).
 +void write_runs(const std::filesystem::path &path, const CKScriptProfile &load, const CKScriptProfile &frames) {
 +    std::map<std::pair<CK_ID, std::string>, uint64_t> runs = load.Runs;
 +    for (const auto &[behavior, n] : frames.Runs) runs[behavior] += n;
@@ -988,7 +988,7 @@ diff --git a/engine/host/studio_host.h b/engine/host/studio_host.h
 +//   --script-profile total|scripts|runs  batch only, changes no result. total, scripts: write OUT/script_profile.json, the
 +//                         time of the script phase from the level load on (CKScriptProfile.h); scripts: also every root
 +//                         script, its hull building and its file loading; the total alone costs no clock read.
-+//                         runs: write OUT/runs.tsv, how often every behaviour ran from the engine's start on
++//                         runs: write OUT/runs.tsv, how often every behavior ran from the engine's start on
 +//   --needs SET           batch only: what this host needs of the game, of picture, sound, camera and random (the shared
 +//                         random sequence), joined by +, or the word nothing; without the option all four. That stays as it is to the
 +//                         byte, with the ball at every tick, the events and the finish, and work that only serves the rest

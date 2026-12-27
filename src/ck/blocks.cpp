@@ -157,7 +157,7 @@ bool binary_switch_ready(vm::Vm& vm, pg::BehaviorId b) {
 // node when the stacks drain) and at most one operator, so 128 characters
 // keep every array inside its bounds. A one-letter token names input
 // parameter letter - 'A' + 1, whose absence leaves a node's type
-// uninitialised; every input after the expression is read by GetValue into a
+// uninitialized; every input after the expression is read by GetValue into a
 // float[3], which keeps what it held when there is no source. A letter is
 // taken for such a token when nothing but an operator, a parenthesis, a
 // leading .X, .Y or .Z (state 0 keeps expecting an operand after it) or the
@@ -166,7 +166,7 @@ bool binary_switch_ready(vm::Vm& vm, pg::BehaviorId b) {
 // and the like too, the rule does not; that parse stops with CREATION_ERROR.
 // Not covered (no rule can see them without parsing or evaluating): after a
 // run-time error (division by zero, SQRT of a negative, LN of 0, .X of a
-// float) EvalNode leaves the float[3] uninitialised, and a float result into
+// float) EvalNode leaves the float[3] uninitialized, and a float result into
 // a Vector output leaves its last two floats so; either goes into the output.
 // CreateNodeStack does not test its end state, so an expression missing an
 // operand ("A+", "-", "SIN(") parses and EvalNode reads below the node array;
@@ -266,7 +266,7 @@ bool interpolator_ready(vm::Vm& vm, pg::BehaviorId b) {
 }
 
 // One function of Interpolator.cpp: A and B are copied into variables of
-// `Size` bytes, not every one of them initialised, and the result goes out
+// `Size` bytes, not every one of them initialized, and the result goes out
 // of one by SetOutputParameterValue, which copies output 0's own size. The
 // function is the one the block has, which its callback chose from C's type
 // at load (InterpolatorCallBack: LOAD, EDITED, SETTINGSEDITED), not C's type
@@ -283,7 +283,7 @@ bool interpolates(vm::Vm& vm, pg::BehaviorId b) {
 
 // LinearProgression.cpp, each of its three functions: Time is copied into a
 // float or an int that starts at 0, A and B into floats that are not
-// initialised; output 0 is read into a variable that starts at 0, output 1
+// initialized; output 0 is read into a variable that starts at 0, output 1
 // into one that is not; outputs 0 to 3 are written from variables of four
 // bytes by SetOutputParameterValue, which copies each output's own size.
 bool linear_progression_ready(vm::Vm& vm, pg::BehaviorId b) {
@@ -306,8 +306,8 @@ bool linear_progression_ready(vm::Vm& vm, pg::BehaviorId b) {
 }
 
 // Mini Calculator.cpp MiniCalculator: input 0 is used without a test; a and
-// b are not initialised before inputs 1 and 2 are copied into them, as
-// floats; x is not initialised unless the operator is one of the four (a
+// b are not initialized before inputs 1 and 2 are copied into them, as
+// floats; x is not initialized unless the operator is one of the four (a
 // String operator's first character, read through its data pointer without a
 // test, else an int that starts as CKADD); output 0 takes x's address as its
 // source of as many bytes as it holds.
@@ -356,7 +356,7 @@ bool per_second_ready(vm::Vm& vm, pg::BehaviorId b) {
     return true;
 }
 
-// sequencer.cpp Sequencer2: `current` is not initialised before output 0 is
+// sequencer.cpp Sequencer2: `current` is not initialized before output 0 is
 // read into it.
 bool sequencer_ready(vm::Vm& vm, pg::BehaviorId b) {
     const std::optional<Bytes> out = output(vm, b, 0);
@@ -374,7 +374,7 @@ bool streaming_event_ready(vm::Vm& vm, pg::BehaviorId b) {
 // SwitchOnMessage.cpp SwitchOnMessage: the owner (GetOwner) is used without
 // a test, so it must be a world object (Context::world_object: a CK_ID with
 // no row in the object table); when it received messages last frame, every
-// input parameter is copied into an int that is not initialised, so each
+// input parameter is copied into an int that is not initialized, so each
 // must have a source of that size (the rule does not see whether there are
 // messages).
 bool switch_on_message_ready(vm::Vm& vm, pg::BehaviorId b) {
@@ -441,7 +441,7 @@ bool test_ready(vm::Vm& vm, pg::BehaviorId b) {
     return true;
 }
 
-// Threshold.cpp Threshold: x and m are not initialised before X, MIN and MAX
+// Threshold.cpp Threshold: x and m are not initialized before X, MIN and MAX
 // are copied into them, as floats; output 0 takes x's address as its source
 // of as many bytes as it holds.
 bool threshold_ready(vm::Vm& vm, pg::BehaviorId b) {

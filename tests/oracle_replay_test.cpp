@@ -10,7 +10,7 @@
 // no frame start in between) and lives through root 0's rewrite (the store is
 // rebuilt). Root 2 is destroyed (final gone) and root 3 takes its CK_ID.
 // tests/data/frames.trace (also made up) has frame records (H10a) and is
-// driven by the behaviour manager (H10b): three frames; a script the second
+// driven by the behavior manager (H10b): three frames; a script the second
 // frame's activation pass activates after a scene request from the host; a
 // script earlier in the same object's list that the first script activates
 // while it runs (the loop has passed it: it runs in the third frame, its

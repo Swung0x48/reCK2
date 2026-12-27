@@ -30,7 +30,7 @@
 
 namespace {
 
-// The lean code of every root graph: a live behaviour without a live parent
+// The lean code of every root graph: a live behavior without a live parent
 // that Execute runs as a graph.
 std::string lean_text(const reck2::program::Module& m) {
     using namespace reck2::program;

@@ -3,7 +3,7 @@
 // Lean code (docs/spec/lean-code.md): the scheduler of one graph and of every
 // graph below it, spelled out as a flat list of small instructions, and the
 // compiler that makes it. compile() is a pure function of the Source: it reads
-// nothing else, and what it gives names behaviours, IOs and links by the
+// nothing else, and what it gives names behaviors, IOs and links by the
 // Source's numbers only. It holds no address, no function pointer, no entry
 // handle and no state, so every instance of the same graph shares it.
 
@@ -21,8 +21,8 @@ namespace reck2::lean {
 // means is the procedure's own.
 enum class Op : std::uint8_t {
     Stop,         // stop: leave the executor; the code has nothing for this place
-    FlagTest,     // ftst r,a,b: r = (state flags of behaviour a) & b != 0
-    FlagSet,      // fset a,b: set the state bits b of behaviour a
+    FlagTest,     // ftst r,a,b: r = (state flags of behavior a) & b != 0
+    FlagSet,      // fset a,b: set the state bits b of behavior a
     FlagClear,    // fclr a,b: clear them
     IoGet,        // iget r,a: r = IO a is active
     IoSet,        // iset a
@@ -33,8 +33,8 @@ enum class Op : std::uint8_t {
     Delayed,      // delayed: the delayed-list walk of CheckBehaviorActivity (2.5)
     DelayedAny,   // dany r: r = the delayed list is not empty
     StackClear,   // sclear
-    Push,         // push a: behaviour a on top of the stack
-    Insert,       // insert a,b: behaviour a into the stack by its priority b (2.3)
+    Push,         // push a: behavior a on top of the stack
+    Insert,       // insert a,b: behavior a into the stack by its priority b (2.3)
     Pop,          // pop a: the loop head (2.1, 2.4); a is the tail's position
     Branch,       // br a
     BranchTrue,   // brt r,a
@@ -58,10 +58,10 @@ struct Instr {
 inline constexpr std::uint32_t StopPosition = 0;
 
 // One graph's code: the scan of CheckIOsActivation and the first stack, the
-// loop with one piece per behaviour the stack can hold, and
+// loop with one piece per behavior the stack can hold, and
 // CheckBehaviorActivity at `tail`.
 struct Procedure {
-    // The code of a popped behaviour, and where it goes on when its call has
+    // The code of a popped behavior, and where it goes on when its call has
     // returned. No register is live there, nor at `loop`.
     struct Sub {
         std::uint32_t behavior = 0;
@@ -71,7 +71,7 @@ struct Procedure {
         bool operator==(const Sub&) const = default;
     };
 
-    std::uint32_t graph = 0;  // behaviour
+    std::uint32_t graph = 0;  // behavior
     std::uint32_t scan = 0;  // where an Execute of the graph starts
     std::uint32_t loop = 0;
     std::uint32_t tail = 0;

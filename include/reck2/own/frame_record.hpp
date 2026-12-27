@@ -1,6 +1,6 @@
 #pragma once
 
-// What the behaviour manager keeps from one frame to the next: which objects are active, in which order, and what was
+// What the behavior manager keeps from one frame to the next: which objects are active, in which order, and what was
 // asked for the next frame. A snapshot carries it beside the scripts' state. The lists themselves are the manager's
 // public fields, in the types of the CK API, because hosts read and write them.
 //

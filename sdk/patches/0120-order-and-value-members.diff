@@ -1,4 +1,4 @@
-Two files of BallanceMMO that took a protected field of a behaviour or an output through a derived class use the public
+Two files of BallanceMMO that took a protected field of a behavior or an output through a derived class use the public
 members reCK2's classes have for it: CKBehavior::SetSubBehaviorOrder and CKParameterOut::SetValueOnly (sdk/ck).
 
 diff --git a/BallanceMMOCommon/include/game/script_replay.hpp b/BallanceMMOCommon/include/game/script_replay.hpp

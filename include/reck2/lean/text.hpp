@@ -11,7 +11,7 @@
 
 namespace reck2::lean {
 
-// The records give the behaviours' entry numbers and names.
+// The records give the behaviors' entry numbers and names.
 std::string dump(const program::Module& m, const own::OwnReading& graph, const Code& code);
 
 }  // namespace reck2::lean

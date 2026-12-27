@@ -1,5 +1,5 @@
 // The public part follows include/CKBehaviorLink.h of doyaGu's CK2 (https://github.com/doyaGu/CK2, Apache License
-// 2.0), at Swung0x48/CK2 50fb908; this file stays under that licence. Changed by reCK2: comments shortened, private
+// 2.0), at Swung0x48/CK2 50fb908; this file stays under that license. Changed by reCK2: comments shortened, private
 // part and inline bodies its own; the countdown is in the record of its graph, the rest in the program module.
 #ifndef CKBEHAVIORLINK_H
 #define CKBEHAVIORLINK_H

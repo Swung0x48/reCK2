@@ -3,7 +3,7 @@
 //
 // Local rows: the comment names the CK calls the function makes, so that a
 // reader can check that it touches only the block's own part of the graph
-// state: no other behaviour's state, no program edit, no script activated,
+// state: no other behavior's state, no program edit, no script activated,
 // reset or executed. What it does to the world is in reads and writes.
 // Operations a call reaches count by the operation table (signatures.cpp).
 

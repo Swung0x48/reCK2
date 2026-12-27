@@ -1,12 +1,12 @@
 #pragma once
 
-// The behaviour manager: the world part of a frame that decides which root
+// The behavior manager: the world part of a frame that decides which root
 // scripts run and in what order (Ballanced CK2/src/CKBehaviorManager.cpp and
 // CKBeObject::ExecuteBehaviors; docs/notes/ck-scheduling.md 1.1 to 1.3, spec
 // docs/spec/graph-bytecode.md section 8.5). One per VM, next to its
 // interpreter; it holds no global state.
 //
-// Objects are behavioural objects (CKBeObject) by CK_ID: world objects, not
+// Objects are behavioral objects (CKBeObject) by CK_ID: world objects, not
 // entries of the module. Of each the manager keeps what it reads, its
 // priority (CKBeObject::GetPriority) and its script list (GetScript), and
 // whoever owns the objects keeps those in step (set_priority, set_scripts).
@@ -102,7 +102,7 @@ public:
     void begin_frame() { interp_.begin_frame(); }
 
     // CKBehaviorManager::Execute up to its execution loop: the frame time
-    // into the shared behaviour context, ManageObjectsActivity, the
+    // into the shared behavior context, ManageObjectsActivity, the
     // activation pass; then the graph executor prepares (Interpreter::prepare).
     // Returns the scripts the activation pass activated or deactivated, in its
     // order; the execution loop starts at the first object.

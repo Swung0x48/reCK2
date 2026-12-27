@@ -439,7 +439,7 @@ int main() {
                                      (bf::DeactivateNextFrame | bf::ExecutedLastFrame | bf::LaunchedOnce));
                   in.apply_next_frame(vm.script);
                   RECK2_CHECK(t, vm.flags(vm.script) == (bf::ExecutedLastFrame | bf::LaunchedOnce));
-                  // A behaviour that is not a script ignores the request.
+                  // A behavior that is not a script ignores the request.
                   in.request_activation(a, true, false);
                   RECK2_CHECK(t, (vm.flags(a) & bf::ActivateNextFrame) == 0);
                   // Activate(TRUE, FALSE) resets when the whole flag word is 0.
@@ -494,7 +494,7 @@ int main() {
                   RECK2_CHECK(t, table.entries() == (Entries{{1, 1}, {9, 1}}));  // with 8 buckets 9 would come first
               });
 
-    suite.run("1.2 behaviour manager: sort on add, activation pass, loop order, removal of an idle object",
+    suite.run("1.2 behavior manager: sort on add, activation pass, loop order, removal of an idle object",
               [](reck2::test::Suite& t) {
                   Vm vm;
                   const BehaviorId a = vm.block(vm.script, "A", 0, 0, pass);

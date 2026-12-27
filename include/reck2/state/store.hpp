@@ -16,7 +16,7 @@
 //
 // The readers below see the state of every live entry, whether a registered
 // root's walk reaches it or not (n1-handles.md H2b): a link
-// RemoveSubBehaviorLink left in an IO's list, a behaviour RemoveSubBehavior
+// RemoveSubBehaviorLink left in an IO's list, a behavior RemoveSubBehavior
 // took out of a children list while a link still leads to it, a parameter
 // only referenced from outside a walk. The walks only decide what a graph
 // state mirror lists and in which order (mirror.hpp). An entry reads as one
@@ -88,7 +88,7 @@ struct OperationState {
     bool operator==(const OperationState&) const = default;
 };
 
-// The records of behaviours, links and IOs: the state of the entry, and all
+// The records of behaviors, links and IOs: the state of the entry, and all
 // the scheduler needs of the program, in the form CK's objects hold it: the
 // addresses of other records instead of handles. sync() fills that part; a
 // handle without state gives nullptr, and is left out of a list. It is not
@@ -98,7 +98,7 @@ struct OperationState {
 struct LinkRecord;
 struct IoRecord;
 
-// What CKBehavior::Execute does with a behaviour.
+// What CKBehavior::Execute does with a behavior.
 enum class Runs : std::uint8_t {
     Nothing,  // no USEFUNCTION and no graph data
     Block,    // USEFUNCTION: its function
@@ -163,7 +163,7 @@ struct InitialValue {
     bool operator==(const InitialValue&) const = default;
 };
 
-// The flags of a behaviour the scheduler reads.
+// The flags of a behavior the scheduler reads.
 inline constexpr std::uint32_t SchedulerFlags = program::behavior_flags::Active |
                                                 program::behavior_flags::WaitsForMessage |
                                                 program::behavior_flags::Reserved0;
@@ -182,9 +182,9 @@ public:
     // Store::add_script registered `script`.
     virtual void added(program::BehaviorId script) = 0;
     // Someone other than the graph executor is about to change what the
-    // scheduler reads of `entry` (a behaviour with its two lists, an IO or a
+    // scheduler reads of `entry` (a behavior with its two lists, an IO or a
     // link); none: of any. `owner`: during whose own call this is no news, as
-    // the graph executor reads it afterwards: the behaviour, the IO's owner;
+    // the graph executor reads it afterwards: the behavior, the IO's owner;
     // none for a link and for RESERVED0.
     virtual void touched(program::Ref entry, program::BehaviorId owner) = 0;
     // Someone is about to read all state of `entry`; none: of any.
@@ -214,7 +214,7 @@ public:
 
     // Registers a root script, whose graph state mirror can then be taken
     // (mirror.hpp), and syncs. False, and nothing changes, when `root` is not
-    // a valid behaviour, has a live parent (itself included), or is
+    // a valid behavior, has a live parent (itself included), or is
     // registered already. A deleted parent counts as none
     // (CKBehavior::GetParent). A registered root stays registered until its
     // entry is freed.
@@ -338,7 +338,7 @@ private:
     std::unique_ptr<own::Nodes> own_;  // none: the caller's
     own::Nodes* nodes_;
     std::vector<Slot> slots_;  // by entry number
-    // Of a freed behaviour: an Execute of it in progress still writes its flags.
+    // Of a freed behavior: an Execute of it in progress still writes its flags.
     own::NodeRecord gone_record_;
     own::Node gone_ = own::nobody(gone_record_);
     // One pool per kind: the scheduler reads the state of every link of a

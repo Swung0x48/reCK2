@@ -34,7 +34,7 @@ enum class ItemKind : std::uint8_t {
 
 // One position of the walk: what kind of item, which entry (as the list holds
 // it: possibly empty or stale; empty for the three positions of an operations
-// list entry that is not an operation), and the behaviour whose item it is.
+// list entry that is not an operation), and the behavior whose item it is.
 struct ItemRef {
     ItemKind kind;
     program::Ref entry;
@@ -55,7 +55,7 @@ struct Item {
 
 // What of an item's value is a result: everything but what an execution on
 // compiled code does not leave (own/own_host.hpp), namely
-// - of a behaviour's flags EXECUTEDLASTFRAME,
+// - of a behavior's flags EXECUTEDLASTFRAME,
 // - of a link's TRIGGEREDTHISFRAME,
 // - of a graph's delayed list the order: all links that are due open their
 //   ports and do nothing else, whichever comes first.
@@ -63,10 +63,10 @@ struct Item {
 std::vector<std::uint8_t> result_of(ItemKind kind, std::span<const std::uint8_t> value);
 
 // The positions of a root's mirror, in order. Empty when `root` is not a
-// valid behaviour.
+// valid behavior.
 std::vector<ItemRef> walk(const program::Module& m, program::BehaviorId root);
 
-// The mirror of a root script. nullopt when `root` is not a valid behaviour
+// The mirror of a root script. nullopt when `root` is not a valid behavior
 // or not registered in `store` (Store::add_script). The store follows the
 // edits (Store::sync), so the mirror is there after an edit too.
 std::optional<std::vector<Item>> mirror(const program::Module& m, const Store& store,

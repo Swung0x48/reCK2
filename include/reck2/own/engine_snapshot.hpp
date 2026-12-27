@@ -1,6 +1,6 @@
 #pragma once
 
-// Snapshots of everything reCK2 owns of a context: the scripts' state (snapshot.hpp) and the behaviour manager's frame
+// Snapshots of everything reCK2 owns of a context: the scripts' state (snapshot.hpp) and the behavior manager's frame
 // record (frame_record.hpp). The rest of the world is the host's, with what the values lead to that are addresses. Taken
 // and put back between two frames. The order of a restore:
 //

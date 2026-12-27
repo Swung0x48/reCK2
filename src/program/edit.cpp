@@ -62,7 +62,7 @@ void move_item(std::vector<T>& v, std::size_t from, std::size_t to) {
 
 // CKBehavior::BehaviorPrioritySort: higher priority first, computed as CK
 // computes it (beh2 - beh1 in 32-bit int, which wraps in CK's build); a missing
-// behaviour compares equal.
+// behavior compares equal.
 int priority_sort(const Behavior* x, const Behavior* y) {
     if (x == nullptr || y == nullptr)
         return 0;
@@ -111,7 +111,7 @@ std::uint32_t compatible_class_of_subs(const Module& m, const Behavior& g) {
     return cid;
 }
 
-// The behaviour whose root an entry belongs to, for structure versions.
+// The behavior whose root an entry belongs to, for structure versions.
 BehaviorId owner_behavior(const Module& m, Ref ref) {
     switch (m.kind(ref).value_or(Kind::Prototype)) {
     case Kind::Behavior:
@@ -152,7 +152,7 @@ void touch_entry(Module& m, Ref ref) {
 namespace {
 
 // The type a "myself" local takes under `owner` (SetAsMyselfParameter): the
-// owning behaviour's object's type, CKPGUID_BEOBJECT without one.
+// owning behavior's object's type, CKPGUID_BEOBJECT without one.
 Guid myself_type(const Module& m, Ref owner) {
     if (const Behavior* b = m.behavior(m.as_behavior(owner))) {
         if (const WorldObject* o = m.object(b->owner_object))
@@ -312,7 +312,7 @@ bool set_object_flags(Module& m, Ref entry, std::uint32_t mask, std::uint32_t bi
     return true;
 }
 
-// ---------------------------------------------------------------- behaviour
+// ---------------------------------------------------------------- behavior
 
 bool add_sub_behavior(Module& m, BehaviorId graph, BehaviorId child) {
     const Behavior* g = m.behavior(graph);
@@ -535,7 +535,7 @@ bool use_target(Module& m, BehaviorId id, bool use, Guid type) {
             }
             Behavior& self = *m.behavior_mut(id);
             self.target = {};
-            // The parent may take this behaviour's class back.
+            // The parent may take this behavior's class back.
             if (Behavior* parent = m.behavior_mut(self.parent)) {
                 if (m.classes().is_child_of(self.compatible_class, parent->compatible_class))
                     parent->compatible_class = self.compatible_class;
@@ -560,7 +560,7 @@ bool set_target_parameter(Module& m, BehaviorId id, ParamInId target) {
         return false;
     in->owner = id;
     b->target = target;
-    // This behaviour no longer constrains the owner class: recompute the
+    // This behavior no longer constrains the owner class: recompute the
     // parent's from the children without a target.
     if (Behavior* parent = m.behavior_mut(b->parent))
         parent->compatible_class = compatible_class_of_subs(m, *parent);
@@ -668,7 +668,7 @@ IoId create_io(Module& m, BehaviorId owner, IoDirection dir, NameView name) {
         return {};
     const IoId id = m.new_io(name);
     Io& io = *m.io_mut(id);
-    // A dynamic behaviour creates dynamic IOs (CK_OBJECTCREATION_DYNAMIC).
+    // A dynamic behavior creates dynamic IOs (CK_OBJECTCREATION_DYNAMIC).
     if ((m.behavior(owner)->object_flags & object_flags::Dynamic) == object_flags::Dynamic)
         io.object_flags |= object_flags::Dynamic;
     add_io(m, owner, dir, id);
@@ -1421,7 +1421,7 @@ struct Closure {
     }
 };
 
-// The script at the top of a behaviour's parent chain, if it is a script
+// The script at the top of a behavior's parent chain, if it is a script
 // (CKBehavior::GetOwnerScript).
 BehaviorId owner_script(const Module& m, BehaviorId b) {
     const BehaviorId root = m.root_of(b);
@@ -1435,7 +1435,7 @@ void pre_delete(Module& m, Ref ref, const Going& going) {
     switch (*m.kind(ref)) {
     case Kind::Behavior: {
         // CKBehavior::PreDelete: a script leaves its object's list, any other
-        // behaviour its parent's children.
+        // behavior its parent's children.
         const BehaviorId id = m.as_behavior(ref);
         const Behavior& b = *m.behavior(id);
         if ((b.flags & behavior_flags::Script) != 0) {
@@ -1491,7 +1491,7 @@ void pre_delete(Module& m, Ref ref, const Going& going) {
     }
     case Kind::ParamIn: {
         // CKParameterIn::PreDelete: an operation's input slot is cleared; a
-        // behaviour input leaves the input list and the target of its owner
+        // behavior input leaves the input list and the target of its owner
         // and of every graph above it.
         const ParamInId id = m.as_param_in(ref);
         const Ref owner = m.param_in(id)->owner;
@@ -1526,7 +1526,7 @@ void pre_delete(Module& m, Ref ref, const Going& going) {
             break;
         }
         // CKParameterOut::PreDelete: only inside a script that stays. Walks
-        // up from the owner, leaving every behaviour's output list and
+        // up from the owner, leaving every behavior's output list and
         // clearing an operation's output slot.
         BehaviorId beh = m.as_behavior(p.owner);
         if (const Operation* op = m.operation(m.as_operation(p.owner)))

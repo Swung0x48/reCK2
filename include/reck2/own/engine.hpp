@@ -1,6 +1,6 @@
 #pragma once
 
-// What reCK2 keeps for one context, behind its behaviour manager (sdk/ck/CKBehaviorManager.h): the program, the
+// What reCK2 keeps for one context, behind its behavior manager (sdk/ck/CKBehaviorManager.h): the program, the
 // scripts' state, and the table that finds the object of an entry.
 //
 // The classes (sdk/ck, src/classes) and the module are two sides of one program. An object is made with its entry and
@@ -11,7 +11,7 @@
 // The objects themselves are the world's: it makes and frees them, gives their CK_IDs and holds their names and flag
 // words (CKObject). So the name in the module is only the one its entry was made with.
 //
-// All objects of a context are gone before its behaviour manager is.
+// All objects of a context are gone before its behavior manager is.
 
 #include <cstdint>
 #include <optional>

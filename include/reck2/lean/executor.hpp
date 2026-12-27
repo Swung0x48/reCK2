@@ -55,7 +55,7 @@
 //       sub-graph begins and ends with; false: it is not to run
 //   Timing, timing(): what the host notes when a graph Execute begins
 //   limit()  loop_limit_hit(graph)
-//   Id, id(b), find(Id): a name that outlives the behaviour; null when gone
+//   Id, id(b), find(Id): a name that outlives the behavior; null when gone
 //
 // and for bodies:
 //
@@ -140,7 +140,7 @@ struct LinkedBody {
     };
 
     Rest rest;
-    own::ChildMasks masks;  // for a host that does not own the state, whose behaviours have the same in their flags
+    own::ChildMasks masks;  // for a host that does not own the state, whose behaviors have the same in their flags
     std::vector<Instr> code;
     std::vector<Child> children;
     std::vector<std::uint64_t> fired;  // a bit per arc
@@ -194,7 +194,7 @@ template <typename Host>
 struct Instance {
     std::shared_ptr<const Compiled> compiled;
     Records<Host> records;                     // by the numbers of compiled->source
-    std::vector<typename Host::Block> blocks;  // by behaviour number; of compiled->outline.blocks
+    std::vector<typename Host::Block> blocks;  // by behavior number; of compiled->outline.blocks
     const Code* code = nullptr;                // of `compiled`; null: only native code has run it so far
     std::vector<LinkedBody<Host>> bodies;      // by procedure; with `code`
     // Another instance keeps Rests of the same records, or another graph has
@@ -202,7 +202,7 @@ struct Instance {
     // Execute is news to the other instances.
     bool shared = false;
     // What is left to do for a message about one of its records. Many come at
-    // once, about every behaviour of a script: only the first one has work.
+    // once, about every behavior of a script: only the first one has work.
     enum class Since : std::uint8_t {
         Ran,        // it is running, or ran since the last message
         Written,    // all it owed is written out
@@ -320,7 +320,7 @@ struct Frame {
     // The continuation: where to go on once the call in progress returns; in
     // the body's code while `body`.
     std::uint32_t next = StopPosition;
-    typename Host::Id child{};  // the behaviour that call runs; none at the loop head
+    typename Host::Id child{};  // the behavior that call runs; none at the loop head
     std::int32_t pops = 0;
     std::int32_t limit = 0;  // the loop limit when the Execute began (CK reads it once)
     std::int32_t result = ResultOk;

@@ -34,7 +34,7 @@
 // - IsDerivedFrom with a registered child and an unregistered parent (CK
 //   reads bit -1 of the derivation mask): not derived;
 // - SetValue with a new size and no data: the new bytes are zero (CK leaves
-//   them uninitialised);
+//   them uninitialized);
 // - CopyValue into a parameter of an unregistered type (CK calls a NULL copy
 //   function): refused with InvalidParameterType, after evaluating a flagged
 //   source as above.

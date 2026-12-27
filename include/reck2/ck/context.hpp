@@ -8,7 +8,7 @@
 //
 // The script classes themselves are reCK2's own (sdk/ck, src/classes) and use
 // this only through CK's API. Their program and state (own::Engine) hang on
-// the behaviour manager; the VM (reck2::vm::Vm) with the interpreter and the
+// the behavior manager; the VM (reck2::vm::Vm) with the interpreter and the
 // compiled code stands on the same.
 //
 // Context is a class derived from CKContext, which has no virtual functions,
@@ -32,7 +32,7 @@
 // kernel after the call that gave it.
 //
 // The world (graph-bytecode.md 8.6; n2-world.md W3). The objects a block
-// names by CK_ID that are not script entries (a behaviour's owner, a target,
+// names by CK_ID that are not script entries (a behavior's owner, a target,
 // an object parameter's value) are outside the module: their rows are in the
 // store's world area (state::World), and each has one handle here for its
 // whole life (world_object), made when first asked for, of the C++ class its
@@ -51,7 +51,7 @@
 //
 // The frame time blocks read (CKBehaviorContext::DeltaTime) is the
 // interpreter's (Interpreter::set_delta_time), written into the shared
-// behaviour context before every block call; no clock is read.
+// behavior context before every block call; no clock is read.
 //
 // The managers (graph-bytecode.md 8.6; n2-world.md W6, W7): one table per
 // context, by GUID (CKContext::RegisterNewManager, GetManagerByGuid), which
@@ -175,7 +175,7 @@ public:
     CKSTRING operation_name(CKGUID operation);
 
     // A block function as a kernel (CKBehavior::ExecuteFunction): the shared
-    // behaviour context m_BehaviorContext gets the executing block's object,
+    // behavior context m_BehaviorContext gets the executing block's object,
     // left there after the call as CK leaves it, and the function runs with
     // it. Without a function, or for a block without an object, the kernel
     // gives CKBR_GENERICERROR, as CK does for a block without a function.
@@ -202,7 +202,7 @@ private:
     };
     static HandleClass handle_class(const program::ClassHierarchy& classes, std::uint32_t cid);
 
-    // First, so that it goes last: every object needs the behaviour manager's
+    // First, so that it goes last: every object needs the behavior manager's
     // engine, and the VM's object table holds the script objects.
     std::map<CKGUID, CKBaseManager*> managers_;  // by GUID; none owned
     std::unique_ptr<CKBehaviorManager> behaviors_;

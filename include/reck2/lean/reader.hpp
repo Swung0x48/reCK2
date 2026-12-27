@@ -63,7 +63,7 @@ public:
     using Io = typename Host::Io;
     using Link = typename Host::Link;
 
-    // Reads `graph`, which runs as a graph. `queued`: behaviours its code must
+    // Reads `graph`, which runs as a graph. `queued`: behaviors its code must
     // be able to go on from besides those its lists lead to, for an Execute
     // that is continued in the middle (what is on its stack, the child that
     // just returned).
@@ -177,7 +177,7 @@ private:
         s.subs = std::move(numbers);
     }
 
-    // A behaviour a graph can run: its outputs with their own link lists. An
+    // A behavior a graph can run: its outputs with their own link lists. An
     // undelayed link onto an input queues the input's owner.
     template <typename Sub>
     void read_sub(Behavior* b, const Sub& sub) {

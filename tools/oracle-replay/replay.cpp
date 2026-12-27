@@ -391,7 +391,7 @@ void Replayer::check_opened(const Call& c, const pg::Behavior& block, const lean
 // The signature check (n3-compile.md C3) of the call `c` the record names
 // next, of `block`, before it runs (real or not). The frame lines held for
 // it count as in a local call or in another; a flag line in a local call is
-// a problem (another behaviour's state bits). A local call's c lines must be
+// a problem (another behavior's state bits). A local call's c lines must be
 // inside the block's reach (lean::may_change: its own flags by the bits the
 // line changes from the store's value, which is CK's before the call).
 // A call with a row first counts the operations it reaches (the census of
@@ -535,7 +535,7 @@ void Replayer::check_type(pg::Guid g, Fields& f) {
 }
 
 // The start of a CK frame: CKBehaviorManager::PreProcess clears
-// EXECUTEDLASTFRAME on the behaviours executed since its last call
+// EXECUTEDLASTFRAME on the behaviors executed since its last call
 // (Interpreter::begin_frame). Called once when a record's tick (CK's main
 // tick count, one per CKContext::Process) is past the last one; ticks with
 // no record in between leave the list empty, so one call stands for all.
@@ -943,7 +943,7 @@ bool Replayer::load_blocks(const Record& r, RootState& rs, const Installed& got,
                 return p->type;
             return std::nullopt;
         };
-        std::vector<std::pair<pg::BehaviorId, pg::Behavior>> blocks;  // the behaviours of the structure
+        std::vector<std::pair<pg::BehaviorId, pg::Behavior>> blocks;  // the behaviors of the structure
         for (const pg::Ref e : got.entries) {
             if (const auto t = type_of(e))
                 types.emplace_back(e, *t);
@@ -955,7 +955,7 @@ bool Replayer::load_blocks(const Record& r, RootState& rs, const Installed& got,
             ++s_.loads;
             if (!real_.load(id, m.prototype(m.behavior(id)->prototype)->guid)) {
                 ++s_.loads_failed;
-                problem(head + "the binding of behaviour CK_ID " + std::to_string(m.behavior(id)->object_id) +
+                problem(head + "the binding of behavior CK_ID " + std::to_string(m.behavior(id)->object_id) +
                         " failed");
             }
             const pg::Behavior& b = *m.behavior(id);
@@ -966,7 +966,7 @@ bool Replayer::load_blocks(const Record& r, RootState& rs, const Installed& got,
         for (const auto& [e, t] : types)
             if (type_of(e) != t)
                 ++s_.callback_retypes;
-        // The binding rewrites the behaviour flags (InitFctPtrFromPrototype:
+        // The binding rewrites the behavior flags (InitFctPtrFromPrototype:
         // the prototype's are or-ed in, LOCKED climbs or goes); CK's load did
         // the same before the trace was written, so nothing but the function,
         // the callback and the binding may change.
@@ -977,7 +977,7 @@ bool Replayer::load_blocks(const Record& r, RootState& rs, const Installed& got,
             before.binding = after.binding;
             before.structure_version = after.structure_version;
             if (!(before == after))
-                problem(head + "the load changed a field of behaviour CK_ID " + std::to_string(after.object_id) +
+                problem(head + "the load changed a field of behavior CK_ID " + std::to_string(after.object_id) +
                         " other than its function, callback and binding");
         }
         std::string error;
@@ -1067,7 +1067,7 @@ bool Replayer::load_blocks(const Record& r, RootState& rs, const Installed& got,
 // propagate). Telling another root's propagation from a real outside write
 // needs real propagation (H5) or more records from the exporter (H9).
 //
-// EXECUTEDLASTFRAME, per behaviour item, from the bit at the end of the
+// EXECUTEDLASTFRAME, per behavior item, from the bit at the end of the
 // root's last record (`before`), in the store before the x lines (`store`)
 // and at this start in CK (`now`): cleared by CK and clear in the store is a
 // predicted clear; wherever the store and CK differ it is a mismatch. The x
@@ -1170,12 +1170,12 @@ void Replayer::replay(Record& r, RootState& rs, const std::map<std::uint32_t, By
             problem(where(r) + ": the start state cannot be loaded");
     }
 
-    // One interpreter for the whole trace: its executed-behaviours list
+    // One interpreter for the whole trace: its executed-behaviors list
     // (CKBehaviorManager::m_Behaviors) runs across records and is cleared by
     // frame_start.
     vm_.interp.set_max_iterations(limit_for(r.seq));
     // The frame time is the record's (CKBehaviorManager::Execute writes it
-    // into the shared behaviour context before its pass); a record of an
+    // into the shared behavior context before its pass); a record of an
     // older file has none, and the blocks that read it stay on the replay
     // kernel (Gate::NoFrameTime).
     vm_.interp.set_delta_time(std::bit_cast<float>(r.dt.value_or(0)));
@@ -1763,13 +1763,13 @@ std::string format(const Summary& s) {
              "(%llu items checked at the close)",
              ull(f.flag_chained), ull(f.flag_gap), ull(f.flag_unknown), ull(f.flag_contradicted), ull(f.flag_closed));
         line("frames: flag lines on no live walk %llu: the object's first mirror has the state bits the last one left "
-             "%llu, not %llu; %llu objects never in a mirror as a behaviour or IO",
+             "%llu, not %llu; %llu objects never in a mirror as a behavior or IO",
              ull(f.flag_outside), ull(f.pending_same), ull(f.pending_differ), ull(f.pending_never));
         line("frames: x lines of kinds 0-2 at the starts checked %llu: explained by flag lines and the frame start "
              "%llu, after an activation with reset %llu, not explained %llu (kind 0: %llu, 1: %llu, 2: %llu)",
              ull(f.x_lines), ull(f.x_explained), ull(f.x_after_reset), ull(f.x_unexplained),
              ull(f.x_unexplained_by_kind[0]), ull(f.x_unexplained_by_kind[1]), ull(f.x_unexplained_by_kind[2]));
-        line("driven: predicted by the behaviour manager: next= %llu, not %llu; object list after a pass %llu, not "
+        line("driven: predicted by the behavior manager: next= %llu, not %llu; object list after a pass %llu, not "
              "%llu (%llu lists no hook records adopted); activation passes %llu scripts, not %llu passes; order lines "
              "%llu, not %llu",
              ull(f.table_predicted), ull(f.table_not_predicted), ull(f.list_predicted), ull(f.list_not_predicted),
@@ -1873,7 +1873,7 @@ std::string format(const Summary& s) {
              ull(s.operations.size()), ull(reaches), ull(s.operations_untold), ull(s.opaque_by_operations));
         for (const auto& [g, n] : s.operations)
             line("lean: operation %08x:%08x reached %llu times%s", g.first, g.second, ull(n),
-                 lean::reads_script_state({g.first, g.second}) ? " (reads behaviour or script state)" : "");
+                 lean::reads_script_state({g.first, g.second}) ? " (reads behavior or script state)" : "");
     }
     for (const std::string& p : s.problems)
         out += "problem: " + p + '\n';

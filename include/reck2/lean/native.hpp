@@ -16,7 +16,7 @@ class CKContext;
 namespace reck2::lean::native {
 
 struct Header {
-    std::uint32_t at = 0;       // the behaviour whose site or call runs, for a fault in it
+    std::uint32_t at = 0;       // the behavior whose site or call runs, for a fault in it
     std::uint32_t changed = 0;  // not 0: printed code cannot go on in this execution, the host does (Host::left)
     std::uint64_t opened = 0;   // what that site has opened so far and is not in its ports yet
 };
@@ -70,7 +70,7 @@ protected:
 struct Frame {
     std::byte* s;                // the script's block
     void* const* ref;            // the addresses behind Place::Where::Ref
-    ::CKBehavior* const* block;  // by behaviour number
+    ::CKBehavior* const* block;  // by behavior number
     ::CKContext* context;
     Host* host;
     std::int32_t limit;          // calls of children in one Execute of a graph

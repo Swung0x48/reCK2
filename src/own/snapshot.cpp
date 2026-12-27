@@ -56,7 +56,7 @@ std::uint32_t object_of(const program::Module& m, Ref e, Kind kind) {
 
 std::string text(const program::Module& m, const Difference& d) {
     static constexpr const char* What[] = {"the script", "the state of the", ""};
-    static constexpr const char* Kinds[] = {"behaviour", "port", "link", "input parameter", "parameter", "operation",
+    static constexpr const char* Kinds[] = {"behavior", "port", "link", "input parameter", "parameter", "operation",
                                             "prototype"};
     const program::Behavior* const b = m.behavior(m.as_behavior(d.entry));
     const program::Param* const p = m.param(m.as_param(d.entry));

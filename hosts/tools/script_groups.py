@@ -1,6 +1,6 @@
 """Which root scripts do the same work here and in ballance-tas: one row per kind of script, with the reason.
 `same` is the main number of docs/impl/script-goal.md. A script no row names is `not classified` and in no sum but the
-whole phase. What the other side does comes from the notes of the plan; its source has no licence and is not copied."""
+whole phase. What the other side does comes from the notes of the plan; its source has no license and is not copied."""
 import re
 
 TABLE = [   # group, the whole name of the script, reason; "here" = for a host that needs nothing, --needs replay

@@ -8,7 +8,7 @@
 // docs/spec/x87-ops.md.
 //
 // float and double cross this interface as their IEEE bit patterns, so a
-// signalling NaN stays one.
+// signaling NaN stays one.
 
 #include <libx87/x87.h>
 
@@ -21,12 +21,12 @@ namespace reck2::x87 {
 // integer bit, and the sign (bit 15) above the 15-bit biased exponent.
 using F80 = x87_float80_t;
 
-// fld m32/m64: exact. A signalling NaN is quieted.
+// fld m32/m64: exact. A signaling NaN is quieted.
 inline F80 ld_f32(std::uint32_t bits) { return x87_from_f32(std::bit_cast<float>(bits)); }
 inline F80 ld_f64(std::uint64_t bits) { return x87_from_f64(std::bit_cast<double>(bits)); }
 
 // The m32/m64 operand of fadd, fsub, fmul, fdiv (and fsubr, fdivr): as ld_f32
-// and ld_f64, except that a signalling NaN stays signalling, because the
+// and ld_f64, except that a signaling NaN stays signaling, because the
 // hardware's NaN choice still sees it so (measured). Only as an operand of
 // that one arithmetic operation, never kept as a register value.
 inline constexpr std::uint64_t QuietBit = std::uint64_t{1} << 62;

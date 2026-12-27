@@ -41,7 +41,7 @@ std::optional<Guid> op_operation(const Module& m, const value::Values& values, B
 
 // The operation table: the operation GUIDs under which the operation library
 // (ParameterOperationFunctions.cpp at the pinned commit ea94b36) registers a
-// function that reads a behaviour or a script. Keyed by GUID, not by the
+// function that reads a behavior or a script. Keyed by GUID, not by the
 // function the types select, so a build without the library's functions
 // (every operation bound to none) decides the same; that takes in the
 // BeObject variant of Is Active (IsActiveInCurrentScene) too.

@@ -1,5 +1,5 @@
 For a host that does not need all of the game: the font manager's search for what is under the mouse can be off, and a
-script can stay active without being executed (the flag; reCK2's classes honour it). From hosts/ck2/0112. The table of
+script can stay active without being executed (the flag; reCK2's classes honor it). From hosts/ck2/0112. The table of
 what is left out is hosts/own/host_needs.cpp, compiled in the place of the reference player's hosts/unwatched (0103).
 
 diff --git a/BallanceMMOServer/CMakeLists.txt b/BallanceMMOServer/CMakeLists.txt

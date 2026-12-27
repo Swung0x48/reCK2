@@ -2,7 +2,7 @@
 
 // The compiler's input (docs/spec/lean-code.md section 3): one graph with
 // every graph below it, as its scheduler reads them, in numbers of its own.
-// Behaviours, IOs and links are numbered in the order the front end meets
+// Behaviors, IOs and links are numbered in the order the front end meets
 // them; nothing here says which entries, objects or addresses they are, and
 // nothing is state. Of a host that owns the scripts' state it says too which place
 // in its record each port and link has. So a Source is the whole key of its compiled code: two
@@ -52,7 +52,7 @@ struct Source {
         bool graph = false;  // Execute runs it as a graph; else as a block
         std::int32_t priority = 0;
         Function function;
-        std::vector<std::uint32_t> outputs;  // IOs; of a behaviour some graph here can run
+        std::vector<std::uint32_t> outputs;  // IOs; of a behavior some graph here can run
         // Of a graph here:
         std::vector<std::uint32_t> links;
         std::vector<std::uint32_t> children;

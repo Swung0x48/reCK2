@@ -8,7 +8,7 @@
 // instruction, control word and input class; the digests at its end are of the hardware's answers only and compare two
 // processors directly.
 // The model is libx87: values by its x87_ctx_t functions, the ones reCK2 calls, exception flags by its x87_state_t
-// functions. fxtract, fxam and C1 are modelled here, from the SDM. fprem, fprem1, fsincos and fyl2xp1 have no model:
+// functions. fxtract, fxam and C1 are modeled here, from the SDM. fprem, fprem1, fsincos and fyl2xp1 have no model:
 // their rows show no difference whatever the hardware does, and only their digests say something.
 
 #include <libx87/x87.h>
@@ -81,7 +81,7 @@ struct Mode {
 };
 F80 arg(const Cell& c, int k) { return k == 0 ? make(c.ase, c.a) : make(c.bse, c.b); }
 
-// A memory operand of an operation: exact, but a signalling NaN stays one (include/reck2/x87/ops.hpp, arg_f32).
+// A memory operand of an operation: exact, but a signaling NaN stays one (include/reck2/x87/ops.hpp, arg_f32).
 enum Mem { None, M32, M64, I16, I32, I64 };
 F80 mem(const Cell& c, Mem k, unsigned& denormal) {
     if (k == M32) {
@@ -386,7 +386,7 @@ template <Mem M> void stored(Rng& g, Cell& c) {
     if (M >= I16) {
         const int bits = M == I16 ? 16 : M == I32 ? 32 : 64;
         if (how <= 1) a = at(g, g.range(-3, bits + 1));
-        if (how == 2) {   // n, n + 1/2 and their neighbours, n near a limit now and then
+        if (how == 2) {   // n, n + 1/2 and their neighbors, n near a limit now and then
             const int e = g.below(3) == 0 ? bits - 1 - static_cast<int>(g.below(2)) : g.range(0, bits - 1);
             u64 s = topbits(g.next() | Top | (g.below(3) == 0 ? ~0ull : 0), e + 1);
             if (e < 63 && g.below(2)) s |= Top >> (e + 1);

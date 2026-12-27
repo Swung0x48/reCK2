@@ -16,8 +16,8 @@ using program::Module;
 namespace {
 
 // The CK_ID a "myself" local holds (CKParameterLocal::SetAsMyselfParameter):
-// the owner behaviour's owner object, 0 when the parameter's owner is not a
-// behaviour or the object is not declared.
+// the owner behavior's owner object, 0 when the parameter's owner is not a
+// behavior or the object is not declared.
 std::uint32_t myself_id(const Module& m, const program::Param& p) {
     const program::Behavior* owner = m.behavior(m.as_behavior(p.owner));
     if (!owner || !m.object(owner->owner_object))
@@ -216,7 +216,7 @@ bool Store::add_script(const Module& m, program::BehaviorId root, const ParamIni
     const program::Behavior* r = m.behavior(root);
     // A root has no parent: CKBehavior::GetParent is GetObject(m_BehParent),
     // NULL for a deleted parent, non-NULL for both members of a parent cycle
-    // and for a behaviour that is its own parent.
+    // and for a behavior that is its own parent.
     if (!r || m.behavior(r->parent) || has_script(root))
         return false;
     roots_.push_back(root);

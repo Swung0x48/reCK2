@@ -232,7 +232,7 @@ bool StructureWriter::fill(std::size_t n, const std::vector<std::string_view>& p
         if (!hex(f.get("flags"), b.flags) || !dec(f.get("prio"), b.priority) ||
             !dec(f.get("cclass"), b.compatible_class) || !dec(f.get("owner"), b.owner_object) ||
             !guid(f.get("proto"), g) || !hex(f.get("ver"), ver))
-            return fail("bad behaviour fields");
+            return fail("bad behavior fields");
         b.parent = typed<pg::Kind::Behavior>(ref(f.get("parent")));
         b.target = typed<pg::Kind::ParamIn>(ref(f.get("target")));
         const std::string_view fn = f.get("fn");
@@ -376,7 +376,7 @@ bool StructureWriter::write(const std::vector<std::string>& text, Installed& out
         entries.push_back(std::move(parts));
     }
     if (entries.empty() || kinds[0] != pg::Kind::Behavior) {
-        error = "entry #0 is not a behaviour";
+        error = "entry #0 is not a behavior";
         return false;
     }
     // A CK_ID whose entry has another kind: CK destroyed the object and gave
