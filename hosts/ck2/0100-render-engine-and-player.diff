@@ -1,6 +1,6 @@
 The render engine and the Player at upstream's heads, in a build that has no picture. The render engine's own rasterizers are
 left out under the names they have now, so it falls back to the one that draws nothing. The Player's sources need two files
-more, and its new repair of the life display stays off: the original has none, and it changes what a game script computes.
+more, and its new repair of the life display is off unless asked for: the original has none, and it changes what a game script computes.
 
 diff --git a/BallanceMMOServer/CMakeLists.txt b/BallanceMMOServer/CMakeLists.txt
 index 9b51971..ccfeb10 100644
@@ -27,18 +27,6 @@ index 9b51971..ccfeb10 100644
      # The world's resync state (step A3) uses the session core's rules and
      # host support, whose message headers carry GameNetworkingSockets'
      # typedefs: headers only, the library links no transport.
-diff --git a/BallanceMMOServer/sim/headless_engine.cpp b/BallanceMMOServer/sim/headless_engine.cpp
-index 01f3f08..e125dbb 100644
---- a/BallanceMMOServer/sim/headless_engine.cpp
-+++ b/BallanceMMOServer/sim/headless_engine.cpp
-@@ -300,6 +300,7 @@ namespace bmmo::sim {
-             config.langId = 1;
-             config.skipOpening = true;
-             config.applyHotfix = true;
-+            config.fixLifeHud = false; // it changes what a game script computes
-             config.unlockFramerate = false;
-             config.unlockWidescreen = false;
-             config.unlockHighResolution = false;
 diff --git a/cmake/BallancedHeadless.cmake b/cmake/BallancedHeadless.cmake
 index a916ea5..e8429c0 100644
 --- a/cmake/BallancedHeadless.cmake
@@ -54,3 +42,16 @@ index a916ea5..e8429c0 100644
      set(CKRE_GENERATE_SHADERS OFF CACHE BOOL "" FORCE)
      set(CKRE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
      set(CKRE_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+diff --git a/submodule/Ballanced/Source/Player/src/GameConfig.h b/submodule/Ballanced/Source/Player/src/GameConfig.h
+index 9a48a83..ba8de1e 100644
+--- a/submodule/Ballanced/Source/Player/src/GameConfig.h
++++ b/submodule/Ballanced/Source/Player/src/GameConfig.h
+@@ -54,7 +54,7 @@ enum LogMode
+   X_BOOL ("Window",   "AlwaysHandleInput",       alwaysHandleInput,       false,              "--always-handle-input",                 '\0', true) \
+   X_BOOL ("Game",     "SkipOpening",             skipOpening,             false,              "--skip-opening",                        '\0', true) \
+   X_BOOL ("Game",     "ApplyHotfix",             applyHotfix,             true,               "--disable-hotfix",                      '\0', false) \
+-  X_BOOL ("Game",     "FixLifeHud",              fixLifeHud,              true,               "--disable-life-hud-fix",                '\0', false) \
++  X_BOOL ("Game",     "FixLifeHud",              fixLifeHud,              false,              "--disable-life-hud-fix",                '\0', false) \
+   X_BOOL ("Game",     "UnlockFramerate",         unlockFramerate,         false,              "--unlock-framerate",                    'u',  true) \
+   X_BOOL ("Game",     "UnlockWidescreen",        unlockWidescreen,        false,              "--unlock-widescreen",                   '\0', true) \
+   X_BOOL ("Game",     "UnlockHighResolution",    unlockHighResolution,    false,              "--unlock-high-resolution",              '\0', true) \
