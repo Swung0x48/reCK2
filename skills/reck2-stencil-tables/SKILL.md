@@ -27,7 +27,7 @@ A platform without a table is not an error: its scripts are interpreted, with th
 
 ```
 python sdk/engine.py ... --out DIR --sources        # once: the engine's patched sources, nothing configured or built
-python tools/stencils/make.py --program reck2-stencils --sources DIR/engine --toolchain FILE [--clang DIR] [--check]
+python tools/stencils/make.py --program reck2-stencils --sources DIR --toolchain FILE [--clang DIR] [--check]
 ```
 
 | Argument | What it is |

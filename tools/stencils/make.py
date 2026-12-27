@@ -513,8 +513,7 @@ def check_x18(build):
 
 @dataclasses.dataclass(frozen=True)
 class Cpu:
-    name: str               # in the table's
-    triple: str             # in Clang's name of the system
+    triple: str             # Clang's name of it, before the system's
     flags: list             # of any system whose compiler does not do so anyway (System.keeps_rules)
     kinds: dict             # the relocations: what StencilHole::How each is
     comment: str            # in assembly
@@ -534,13 +533,13 @@ class Cpu:
 
 X86_TEXT = dict(comment=r"\s+#.*", ends=r"\s+(rex64 )?(jmp[ql]?|ret[ql]|ud2|int3)\b", trap="\tud2",
                 last_jump=lambda code: 5 if code[-5] == 0xE9 else 0)
-X64 = Cpu("x64", "x86_64", [], import_jump=jump_from_here, alone=bit_alone("Absolute64"), frames=followed, **X86_TEXT,
+X64 = Cpu("x86_64", [], import_jump=jump_from_here, alone=bit_alone("Absolute64"), frames=followed, **X86_TEXT,
           # R_X86_64_64, _PC32, _PLT32, _32, _32S
           kinds={1: "Absolute64", 2: "Relative32", 4: "Relative32", 10: "Absolute32", 11: "Absolute32"})
-X86 = Cpu("x86", "i686", FLAGS_X86, import_jump=jump_from_address, alone=bit_alone("Absolute32"), compile=compiled_by_llvm_text,
+X86 = Cpu("i686", FLAGS_X86, import_jump=jump_from_address, alone=bit_alone("Absolute32"), compile=compiled_by_llvm_text,
           sites=("sites.txt", "sites-x86.txt"), masks=32, **X86_TEXT,
           kinds={1: "Absolute32", 2: "Relative32", 4: "Relative32"})  # R_386_32, _PC32, _PLT32
-ARM64 = Cpu("arm64", "aarch64", FLAGS_ARM, import_jump=jump_by_x16, alone=number_alone, frames=framed, checks=(check_x18,),
+ARM64 = Cpu("aarch64", FLAGS_ARM, import_jump=jump_by_x16, alone=number_alone, frames=framed, checks=(check_x18,),
             comment=r"\s+(//|#(?!\S)).*", ends=r"\s+(b|br|ret|brk|udf)(\s|$)", trap="\tbrk\t#1", last_jump=lambda code: 4,
             page=16384, short_jumps=True,
             # R_AARCH64_ABS64; _ADR_PREL_PG_HI21 and _ADD_ABS_LO12_NC, an address or, both rewritten, a number; _CONDBR19;
@@ -564,8 +563,7 @@ def headers_of_sysroot(build):
 
 @dataclasses.dataclass(frozen=True)
 class System:
-    name: str                   # in the table's
-    triple: str                 # in Clang's name of it, behind the CPU
+    triple: str                 # Clang's name of it, behind the CPU
     flags: list = dataclasses.field(default_factory=lambda: FLAGS_ELF)
     headers: Callable = headers_of_sysroot
     triple_is_ours: bool = False  # and no toolchain file's: an ELF object by the rules of a system that has none
@@ -575,11 +573,11 @@ class System:
 
 
 SYSTEMS = {  # by CMake's name of it; any other one is taken for an ELF system
-    "windows": System("windows", "pc-windows-msvc-elf", FLAGS_WINDOWS, triple_is_ours=True),
-    "darwin": System("macos", "apple-macos13.3-elf", FLAGS_APPLE, headers_of_apple, triple_is_ours=True, arm64="arm64",
+    "windows": System("pc-windows-msvc-elf", FLAGS_WINDOWS, triple_is_ours=True),
+    "darwin": System("apple-macos13.3-elf", FLAGS_APPLE, headers_of_apple, triple_is_ours=True, arm64="arm64",
                      keeps_rules=True, plain=[]),
-    "linux": System("linux", "unknown-linux-gnu"),
-    "android": System("android", "linux-android29", plain=[]),
+    "linux": System("unknown-linux-gnu"),
+    "android": System("linux-android29", plain=[]),
 }
 
 
@@ -621,10 +619,9 @@ class Build:
         # <what it is made of>-<system>-<cpu>-<whose C++ rules> (reck2_module_kit)
         _, system, cpu, _ = self.engine.split("-")
         self.cpu: Optional[Cpu] = CPUS.get(cpu)
-        self.system = SYSTEMS.get(system) or System(system, f"unknown-{system}")
-        self.name = f"{self.system.name}-{self.cpu.name if self.cpu else cpu}"
-        file = kit / "target.txt"  # sdk/engine.cmake; a kit that is older has none
-        told = dict(line.split(" ", 1) for line in file.read_text().splitlines()) if file.exists() else {}
+        self.system = SYSTEMS.get(system) or System(f"unknown-{system}")
+        told = dict(line.split(" ", 1) for line in (kit / "target.txt").read_text().splitlines())  # sdk/engine.cmake
+        self.name = told["STENCILS"]
         self.sysroot = a.sysroot or told.get("CMAKE_SYSROOT") or told.get("CMAKE_OSX_SYSROOT")
         if not a.clang and "Clang" not in told.get("CMAKE_CXX_COMPILER_ID", ""):
             sys.exit(f"the engine's compiler is {told.get('CMAKE_CXX_COMPILER_ID', 'not known')}: --clang has to say where one is")
