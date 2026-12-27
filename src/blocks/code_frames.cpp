@@ -11,9 +11,10 @@
 #include <windows.h>
 #elif defined(__linux__) && !defined(__ANDROID__)
 // Of the compiler's library: a whole .eh_frame section, which it takes as it stands.
+#define RECK2_WHOLE_SECTION
 extern "C" void __register_frame(void* section);
 extern "C" void __deregister_frame(void* section);
-#elif defined(__APPLE__) || defined(__ANDROID__)
+#else
 // Of LLVM's library, on macOS the system's and on Android a part of this program: one function's record of such a section.
 extern "C" void __register_frame(const void* record);
 extern "C" void __deregister_frame(const void* record);
@@ -121,7 +122,7 @@ std::vector<std::byte> frame_table(std::span<const StackRange>, std::optional<En
     return table;
 }
 
-#if defined(__APPLE__) || defined(__ANDROID__)
+#if !defined(RECK2_WHOLE_SECTION)
 namespace {
 
 // The functions' records in the table, which are those that do not begin with a 0.
@@ -137,7 +138,7 @@ void each_function(const std::byte* table, const F& one) {
 }  // namespace
 #endif
 
-#if defined(__linux__) && !defined(__ANDROID__)
+#if defined(RECK2_WHOLE_SECTION)
 KnownFrames::KnownFrames(std::byte* code, std::size_t table) : table_(code + table) { __register_frame(table_); }
 KnownFrames::~KnownFrames() { __deregister_frame(table_); }
 #else
@@ -327,7 +328,7 @@ KnownFrames::~KnownFrames() {
         RtlDeleteFunctionTable(reinterpret_cast<PRUNTIME_FUNCTION>(table_ + sizeof(DWORD)));
 }
 
-#elif defined(__linux__) && defined(__x86_64__)
+#elif defined(RECK2_WHOLE_SECTION) && defined(__x86_64__)
 
 // An .eh_frame section with one function, all the code.
 std::vector<std::byte> frame_table(std::span<const StackRange> ranges, std::optional<Entrance> entrance, std::size_t bytes, std::size_t at) {

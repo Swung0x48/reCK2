@@ -78,8 +78,8 @@ const lean::native::Library* load_library(const std::string& file, std::string& 
     return library ? library() : nullptr;
 }
 
-Shelf::Shelf(GraphRunner& runner, std::string needs, Fallback fallback)
-    : runner_(runner), head_(head_of(std::move(needs), runner.counted(), runner.changes())), fallback_(fallback) {
+Shelf::Shelf(GraphRunner& runner, std::string needs, Fallback fallback, const StencilSet* stencils)
+    : runner_(runner), head_(head_of(std::move(needs), runner.counted(), runner.changes())), fallback_(fallback), stencils_(stencils) {
     runner.use_printed([this](const GraphRunner::Instance& script, Sites& sites, const std::string& name) { return find(script, sites, name); },
                        [this] { std::erase_if(missing_, [](const Missing& m) { return m.waits; }); });
 }
@@ -141,7 +141,7 @@ void Shelf::note_sites(const GraphRunner::Instance& script, const Sites& sites) 
 
 const lean::native::Code* Shelf::stitched(Missing& missing, const GraphRunner::Instance& script, Sites& sites) {
     if (!stitcher_)
-        stitcher_ = std::make_unique<Stitcher>(runner_.counted());
+        stitcher_ = std::make_unique<Stitcher>(stencils_, runner_.counted());
     missing.stitched = stitcher_->make(*script.compiled, sites, missing.key);
     if (missing.stitched)
         return &missing.stitched->code;

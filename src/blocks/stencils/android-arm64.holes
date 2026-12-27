@@ -1,0 +1,11 @@
+# Holes of android-arm64.inc that lean_test must notice when they are filled with the wrong number: a stencil and which of its holes
+# (lean_test wrong-hole). A port, a bit of a child, the queue, and what the game's scripts do not show: a link that is
+# counting down (due), equal priorities (queue_sorted).
+take 0
+set 0
+not_queued 0
+waiting 0
+queue_sorted 2
+# hole 1 of queue is a jump
+queue 0
+due 2

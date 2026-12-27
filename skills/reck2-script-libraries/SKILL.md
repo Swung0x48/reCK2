@@ -100,7 +100,7 @@ the classification of a multiplayer host's edits: `docs/notes/host-script-edits.
 texts the printer uses (`--check` compares with the committed file; only the same Clang gives the same bytes).
 
 **A table carries the engine's build name. Whenever a public header of the engine or a block's source changes, that
-name changes and every table must be remade**, or every script falls back to the interpreter (results stay right,
+name changes and every table must be remade** (`reck2-stencil-tables`), or every script falls back to the interpreter (results stay right,
 speed is lost; the batch player's gate rows with `+s` catch it, the library tests cannot). CI compares only a hash of
 the stencil source, not the bytes.
 

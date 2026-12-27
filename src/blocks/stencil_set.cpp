@@ -1,19 +1,9 @@
-#include "stencil_set.hpp"
+#include "reck2/blocks/stencil_set.hpp"
 
-#if defined(_WIN32) && defined(_M_X64)
-#include "stencils/windows-x64.inc"
-#elif defined(_WIN32) && defined(_M_IX86)
-#include "stencils/windows-x86.inc"
-#elif defined(__ANDROID__) && defined(__aarch64__)
-#include "stencils/android-arm64.inc"
-#elif defined(__linux__) && defined(__x86_64__)
-#include "stencils/linux-x64.inc"
-#elif defined(__linux__) && defined(__aarch64__)
-#include "stencils/linux-arm64.inc"
-#elif defined(__APPLE__) && defined(__aarch64__)
-#include "stencils/macos-arm64.inc"
+#if defined(RECK2_STENCILS)
+#include RECK2_STENCILS
+#elif defined(RECK2_NO_STENCILS)
+const reck2::blocks::StencilSet* reck2::blocks::stencil_set() { return nullptr; }
 #else
-namespace reck2::blocks {
-const StencilSet* stencil_set() { return nullptr; }
-}  // namespace reck2::blocks
+#error "Nobody said whether this system has a table: reck2_built_in_stencils (stencils/built_in.cmake)."
 #endif

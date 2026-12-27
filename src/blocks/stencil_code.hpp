@@ -14,9 +14,9 @@
 
 #include "code_frames.hpp"
 #include "code_memory.hpp"
+#include "reck2/blocks/stencil_set.hpp"
 #include "reck2/lean/native.hpp"
 #include "reck2/lean/stencils.hpp"
-#include "stencil_set.hpp"
 
 namespace reck2::blocks {
 

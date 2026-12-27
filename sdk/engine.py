@@ -3,7 +3,7 @@
     python sdk/engine.py --studio <checkout of BallanceTASStudio with its submodules> --out DIR
                          [--bmmo CLONE] [--ck2 CLONE] [--vxmath CLONE] [--mimalloc CLONE]
                          [--allocator mimalloc|system] [--reference] [--target ck_load|BallanceMMOSimTool] [--jobs 6]
-                         [--x86]
+                         [--x86] [--sources]
 
 builds the program TARGET, ck_load or the player, in DIR/engine/build: the other CK2 implementation less its script
 classes, compiled against the CK SDK, with reCK2's library in their place (engine.cmake). --reference builds the same
@@ -17,6 +17,8 @@ source is that of inputs.txt. It is taken out of the first clone that holds it: 
 VxMath or mimalloc, else STUDIO/third_party/BallanceMMO-x87, CK2, VxMath and mimalloc; then the submodules of
 BallanceMMO's clone; then those of the Studio's BallanceMMO. Nothing of the engine is copied into this repository. sdk/check/check.py uses the same sources.
 --x86: a 32-bit program, on Windows only; BTS_VCPKG_INSTALLED_X86 names its packages.
+--sources: nothing is configured or built. DIR/engine/src holds the sources, the same for every system, and
+DIR/engine/options.cmake the options the recipe configures them with: what tools/stencils/make.py makes a table from.
 --allocator: whose new and delete the program has (allocator.cmake); ck_load has always the system's.
 """
 import argparse
@@ -99,9 +101,21 @@ def clones(studio, bmmo=None, ck2=None, vxmath=None, mimalloc=None):
     return {name: clone.resolve() for name, clone in found.items()}
 
 
+class OnlySources(Exception):
+    """The recipe is about to configure and was asked for the sources alone."""
+
+
+def write_options(steps, file):
+    """The recipe's own options for the engine, out of its configure step, as a file for cmake -C."""
+    rows = [f'set({name} "{value}" CACHE STRING "")\n' for name, value in re.findall(r"-D((?:BMMO|BUILD)_\w+)=([^\s\"]+)", steps)]
+    if not rows:
+        sys.exit("the recipe configures the engine without an option that this knows")
+    file.write_text("".join(rows), encoding="utf-8")
+
+
 def recipe(studio, given, out, target, options=(), jobs=4, x86=False):
     """Runs the recipe with the inputs of the table (given: what clones() returns), more CMake options and for another
-    target than the player. Its exit status."""
+    target than the player; without a target it ends when the sources are there. Its exit status."""
     sys.path.insert(0, str(out / "studio/engine/build"))
     import build_engine
     bmmo = given["BallanceMMO"]
@@ -137,6 +151,10 @@ def recipe(studio, given, out, target, options=(), jobs=4, x86=False):
     build_engine.export_tree = export_ours
 
     def changed(command, *args, **kwargs):
+        if not target and (command[0] == "cmd" or "-S" in command):
+            steps = Path(command[2]).read_text() if command[0] == "cmd" else " ".join(command)
+            write_options(steps, out / "engine/options.cmake")
+            raise OnlySources
         if command[0] == "cmd":  # Windows: the steps are in a batch file
             steps = Path(command[2])
             steps.write_text(steps.read_text().replace(" -G Ninja", " -G Ninja " + subprocess.list2cmdline(options))
@@ -148,10 +166,14 @@ def recipe(studio, given, out, target, options=(), jobs=4, x86=False):
         return run(command, *args, **kwargs)
 
     build_engine.subprocess.run = changed
+    if not target:  # the packages that Windows' configure step wants are not asked for
+        build_engine.env_path = lambda name, default=None: default or name
     build_engine.FLAVOURS["x86soft"] = "x86"  # x64soft for the other machine; the Studio has none
     sys.argv = ["build_engine.py", "--flavour", "x86soft" if x86 else "x64soft", "--out", str(out / "engine"), "--jobs", str(jobs), "--reuse-src"]
     try:
         return build_engine.main()
+    except OnlySources:
+        return 0
     finally:
         build_engine.subprocess.run = run
 
@@ -180,12 +202,15 @@ def main():
     p.add_argument("--reference", action="store_true")
     p.add_argument("--target", default="ck_load")
     p.add_argument("--x86", action="store_true")
+    p.add_argument("--sources", action="store_true")
     p.add_argument("--jobs", type=int, default=6)
     a = p.parse_args()
     studio, out = a.studio.resolve(), a.out.resolve()
     given = clones(studio, a.bmmo, a.ck2, a.vxmath, a.mimalloc)
     if not (out / "studio").exists():
         export(studio, out, a.reference)
+    if a.sources:
+        return recipe(studio, given, out, None)
     options = [f"-DCMAKE_PROJECT_BallanceMMO_INCLUDE={(RECK2 / 'sdk/engine.cmake').as_posix()}",
                f"-DRECK2_OWN_CLASSES={'OFF' if a.reference else 'ON'}", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
                f"-DRECK2_VXMATH_DIR={(out / 'engine/src/submodule/Ballanced/Source/VxMath').as_posix()}"]

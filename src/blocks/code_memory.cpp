@@ -5,12 +5,19 @@
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#elif defined(__linux__)
+#elif __has_include(<sys/mman.h>)
 #include <sys/mman.h>
-#elif defined(__APPLE__) && defined(__aarch64__)
+#if defined(MAP_JIT) && defined(__aarch64__)
+#define RECK2_CODE_OF_THE_SYSTEM  // memory for code is a kind of its own
 #include <libkern/OSCacheControl.h>
 #include <pthread.h>
-#include <sys/mman.h>
+#endif
+#if !defined(MAP_FIXED_NOREPLACE)  // Linux; elsewhere the address is a wish
+#define MAP_FIXED_NOREPLACE 0
+#endif
+#if !defined(MAP_NORESERVE)
+#define MAP_NORESERVE 0
+#endif
 #endif
 
 namespace reck2::blocks {
@@ -37,25 +44,7 @@ bool run_only(std::byte* pages, std::size_t bytes) {
     DWORD before = 0;
     return VirtualProtect(pages, bytes, PAGE_EXECUTE_READ, &before) && FlushInstructionCache(GetCurrentProcess(), pages, bytes);
 }
-#elif defined(__linux__)
-std::byte* reserve(std::uintptr_t at) {
-    void* const there = mmap(reinterpret_cast<void*>(at), Reserved, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
-    if (there == MAP_FAILED)
-        return nullptr;
-    if (reinterpret_cast<std::uintptr_t>(there) == at)
-        return static_cast<std::byte*>(there);
-    munmap(there, Reserved);  // a kernel from before 4.17 takes the address for a wish
-    return nullptr;
-}
-void release(std::byte* first) { munmap(first, Reserved); }
-bool commit(std::byte* pages, std::size_t bytes) { return mprotect(pages, bytes, PROT_READ | PROT_WRITE) == 0; }
-bool run_only(std::byte* pages, std::size_t bytes) {
-    if (mprotect(pages, bytes, PROT_READ | PROT_EXEC) != 0)
-        return false;
-    __builtin___clear_cache(reinterpret_cast<char*>(pages), reinterpret_cast<char*>(pages + bytes));  // nothing on x64
-    return true;
-}
-#elif defined(__APPLE__) && defined(__aarch64__)
+#elif defined(RECK2_CODE_OF_THE_SYSTEM)
 // The system gives a program one kind of memory for code it makes, wherever it likes, and each thread either writes all of
 // that or runs it.
 std::byte* reserve(std::uintptr_t) {
@@ -70,6 +59,24 @@ bool commit(std::byte*, std::size_t) {
 bool run_only(std::byte* pages, std::size_t bytes) {
     pthread_jit_write_protect_np(1);
     sys_icache_invalidate(pages, bytes);
+    return true;
+}
+#elif __has_include(<sys/mman.h>)
+std::byte* reserve(std::uintptr_t at) {
+    void* const there = mmap(reinterpret_cast<void*>(at), Reserved, PROT_NONE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
+    if (there == MAP_FAILED)
+        return nullptr;
+    if (reinterpret_cast<std::uintptr_t>(there) == at)
+        return static_cast<std::byte*>(there);
+    munmap(there, Reserved);  // a kernel from before 4.17 takes the address for a wish
+    return nullptr;
+}
+void release(std::byte* first) { munmap(first, Reserved); }
+bool commit(std::byte* pages, std::size_t bytes) { return mprotect(pages, bytes, PROT_READ | PROT_WRITE) == 0; }
+bool run_only(std::byte* pages, std::size_t bytes) {
+    if (mprotect(pages, bytes, PROT_READ | PROT_EXEC) != 0)
+        return false;
+    __builtin___clear_cache(reinterpret_cast<char*>(pages), reinterpret_cast<char*>(pages + bytes));  // nothing on x64
     return true;
 }
 #else
@@ -98,7 +105,7 @@ std::byte* CodeMemory::take(std::size_t bytes) {
     return pages;
 }
 bool CodeMemory::data([[maybe_unused]] std::byte* pages, [[maybe_unused]] std::size_t bytes) {
-#if defined(__APPLE__)
+#if defined(RECK2_CODE_OF_THE_SYSTEM)
     return mmap(pages, whole_pages(bytes), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) == pages;
 #else
     return true;

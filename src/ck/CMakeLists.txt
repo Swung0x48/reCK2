@@ -215,3 +215,4 @@ reck2_add_block_kernels(${RECK2_BUILDINGBLOCKS_DIR} ${CMAKE_CURRENT_BINARY_DIR}/
 
 # ... and what printed scripts need to be compiled into a library.
 reck2_module_kit(${RECK2_BUILDINGBLOCKS_DIR} ${RECK2_PARAMOPS_DIR}/ParameterOperationFunctions.cpp ${RECK2_CK_SDK} ${RECK2_VXMATH_DIR}/include)
+reck2_built_in_stencils(reck2_engine_table)

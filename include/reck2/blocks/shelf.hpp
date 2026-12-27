@@ -17,6 +17,7 @@
 
 #include "reck2/blocks/runner.hpp"
 #include "reck2/blocks/sites.hpp"
+#include "reck2/blocks/stencil_set.hpp"
 #include "reck2/blocks/stitch.hpp"
 #include "reck2/lean/library.hpp"
 
@@ -62,12 +63,14 @@ public:
     };
     // Serves the runner, and outlives its frames. Made when the runner's table of changes has run for the first file, whose
     // results are in the head of its libraries. `needs`: one line. `fallback` is the host's to say, there is no default.
+    // `stencils`: what it stitches from, for as long as it is there: those of the program, or a table the host has from
+    // elsewhere. Of one that is not this engine's no script is stitched, and Missing::not_stitched says so.
     //
     // With Ask no frame runs while a script waits that could be printed: CKContext::Process gives back CKERR_SCRIPTSWAIT
     // before it does anything, at the first call and in the middle of a run alike, and neither stops the program nor calls
     // the host. The host reads which wait and why in missing(), and then calls stitch() or interpret(), or add() with a library that
     // has them, or takes the script or the edit back, and calls Process again; or it calls it no more.
-    Shelf(GraphRunner& runner, std::string needs, Fallback fallback);
+    Shelf(GraphRunner& runner, std::string needs, Fallback fallback, const StencilSet* stencils = stencil_set());
     Shelf(const Shelf&) = delete;
     Shelf& operator=(const Shelf&) = delete;
 
@@ -109,6 +112,7 @@ private:
     std::set<std::pair<std::string, std::vector<std::uint32_t>>> printed_;
     std::filesystem::path prints_;
     std::set<std::string> sites_;  // of what was printed
+    const StencilSet* const stencils_;
     std::unique_ptr<Stitcher> stitcher_;
 };
 

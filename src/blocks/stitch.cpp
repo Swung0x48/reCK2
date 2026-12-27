@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <format>
 #include <string_view>
 #include <utility>
 
@@ -10,17 +11,16 @@
 
 namespace reck2::blocks {
 
-Stitcher::Stitcher(bool counted) : counted_(counted) {
-    const StencilSet* const all = stencil_set();
-    if (!all) {
+Stitcher::Stitcher(const StencilSet* stencils, bool counted) : counted_(counted) {
+    if (!stencils) {
         why_not_ = "there are no stencils for this system";
         return;
     }
-    if (std::string_view(all->engine) != engine_name()) {
-        why_not_ = "its stencils are those of another engine";
+    if (std::string_view(stencils->engine) != engine_name()) {
+        why_not_ = std::format("its stencils are those of another engine, {}", stencils->engine);
         return;
     }
-    code_ = std::make_unique<StencilCode>(*all);
+    code_ = std::make_unique<StencilCode>(*stencils);
     const EngineTable table = engine_table();
     why_not_ = code_->open(&table);
 }
