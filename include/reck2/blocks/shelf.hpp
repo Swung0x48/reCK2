@@ -64,7 +64,8 @@ public:
     // Serves the runner, and outlives its frames. Made when the runner's table of changes has run for the first file, whose
     // results are in the head of its libraries. `needs`: one line. `fallback` is the host's to say, there is no default.
     // `stencils`: what it stitches from, for as long as it is there: those of the program, or a table the host has from
-    // elsewhere. Of one that is not this engine's no script is stitched, and Missing::not_stitched says so.
+    // elsewhere. In the place of one that is not this engine's, or that this processor cannot run, those of the program are
+    // taken, and stencils_refused() says why. Null: none.
     //
     // With Ask no frame runs while a script waits that could be printed: CKContext::Process gives back CKERR_SCRIPTSWAIT
     // before it does anything, at the first call and in the middle of a run alike, and neither stops the program nor calls
@@ -97,6 +98,8 @@ public:
     const std::vector<Missing>& missing() const { return missing_; }
     const std::vector<Missing>& not_printed() const { return not_printed_; }
     const Stitcher* stitcher() const { return stitcher_.get(); }  // null: nothing was to be stitched yet
+    // Why the host's stencils are not taken; empty: they are, or are the program's, or nothing was to be stitched yet.
+    const std::string& stencils_refused() const { return stencils_refused_; }
 
 private:
     void choose(Fallback fallback);
@@ -114,6 +117,7 @@ private:
     std::set<std::string> sites_;  // of what was printed
     const StencilSet* const stencils_;
     std::unique_ptr<Stitcher> stitcher_;
+    std::string stencils_refused_;
 };
 
 }  // namespace reck2::blocks

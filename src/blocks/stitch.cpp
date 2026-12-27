@@ -8,7 +8,9 @@
 #include <string_view>
 #include <utility>
 
+#include "VxMath.h"
 #include "reck2/blocks/engine_table.hpp"
+#include "reck2/blocks/stencil_set.hpp"
 #include "stencil_code.hpp"
 
 namespace reck2::blocks {
@@ -24,7 +26,28 @@ std::string only_in(const std::string& all, const std::string& others) {
     return only.empty() ? " none" : only;
 }
 
+// The words of StencilSet::features (FEATURES in tools/stencils/make.py).
+struct Feature {
+    std::string_view name;
+    std::uint32_t extension;
+};
+constexpr Feature Features[] = {
+    {"sse3", ISEX_SSE3},     {"ssse3", ISEX_SSSE3},   {"sse4.1", ISEX_SSE41}, {"sse4.2", ISEX_SSE42},
+    {"popcnt", ISEX_POPCNT}, {"avx", ISEX_AVX},       {"avx2", ISEX_AVX2},
+};
+
 }  // namespace
+
+std::string missing_features(const char* features, std::uint32_t extensions) {
+    std::string missing;
+    std::istringstream words(features);
+    for (std::string word; words >> word;) {
+        const auto* const row = std::ranges::find(Features, word, &Feature::name);
+        if (row == std::end(Features) || !(extensions & row->extension))
+            missing += (missing.empty() ? "" : " ") + word;
+    }
+    return missing;
+}
 
 Stitcher::Stitcher(const StencilSet* stencils, bool counted) : counted_(counted) {
     if (!stencils) {
@@ -38,6 +61,10 @@ Stitcher::Stitcher(const StencilSet* stencils, bool counted) : counted_(counted)
     if (const std::string theirs = stencils->options, ours = module_options(); theirs != ours) {
         why_not_ = std::format("its stencils were made for other compile options; only theirs:{}; only this engine's:{}", only_in(theirs, ours),
                                only_in(ours, theirs));
+        return;
+    }
+    if (const std::string missing = missing_features(stencils->features, GetInstructionSetExtensions()); !missing.empty()) {
+        why_not_ = std::format("its stencils need what this processor does not have: {}", missing);
         return;
     }
     code_ = std::make_unique<StencilCode>(*stencils);

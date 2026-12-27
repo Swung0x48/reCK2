@@ -41,6 +41,7 @@ python tools/stencils/make.py --program reck2-stencils --sources DIR --toolchain
 | `--work` | scratch folder for the configure, the generated source, assembly and object |
 | `--check` | compare with the committed file instead of writing; status 1 if they differ |
 | `--raw` | write the raw kind (below) for a CPU that could have a table |
+| `--features`, `--out` | a table of the host's own, for a newer processor ("A table from the host") |
 
 On Windows run it in the environment of MSVC's compiler for the target: `vcvars64`, or `vcvarsall amd64_x86`.
 
@@ -79,7 +80,8 @@ Three facts to remember:
 ## Remaking the tables after a change
 
 1. Export the sources anew (`sdk/engine.py --sources`).
-2. Build `reck2-stencils` once per host machine.
+2. Build `reck2-stencils` once per host machine: `sdk/engine.py ... --out DIR --target reck2-stencils`, which leaves it in
+   `DIR/engine/build/reck2/tools`.
 3. Run `make.py` once per table, on the machine and with the Clang the table names.
 4. `make.py --check` afterwards, and play records stitched (below). A table that was only remade is not verified.
 
@@ -131,14 +133,47 @@ What the engine's own code asks of a system:
 
 ## A table from the host
 
-A host or a test can hand over a table it has from elsewhere, in the place of the built-in one:
+A host can hand over a table of its own, in the place of the built-in one: for a newer processor, or from a Clang of its choice.
 
-```cpp
-blocks::Shelf shelf(runner, needs, blocks::Shelf::Fallback::Stitch, &table);  // a StencilSet, reck2/blocks/stencil_set.hpp
+**1. Make it.** On top of the command above, `--out`, and `--features` if it is for a newer processor:
+
+```
+python tools/stencils/make.py --program reck2-stencils --sources DIR [--clang DIR] --features avx2 --out windows-x64-avx2.cpp
 ```
 
-The shelf looks at the engine's name, at the compile options and at the hashes of the source, as with its own, and refuses one that does not fit:
-those scripts are interpreted, and `Missing::not_stitched` says why. The table must live as long as the shelf. Null: none.
+`--features` takes the words of `FEATURES` in `make.py`, separated by commas. No other flag can be given to the stencils, and `fma`
+is refused, with everything that brings it: it rounds once where the engine rounds twice. `--out` is a C++ source with one
+function, called as the file is: `reck2::blocks::windows_x64_avx2()`. Keep it beside the host's own sources, never in
+`src/blocks/stencils`: whatever lies there is built in, and the tool refuses that folder.
+
+**2. Hand it in.** Compile the file into the program, declare the function, and give what it returns to the shelf:
+
+```cpp
+namespace reck2::blocks { const StencilSet* windows_x64_avx2(); }
+blocks::Shelf shelf(runner, needs, blocks::Shelf::Fallback::Stitch, blocks::windows_x64_avx2());  // reck2/blocks/stencil_set.hpp
+```
+
+It must live as long as the shelf. Null means: stitch nothing.
+
+**3. What the engine does with it.** At the first script to be stitched it looks at these, in this order:
+
+| Looked at | Refused when |
+|---|---|
+| the engine's name | it is another engine's |
+| `options` | an option that decides results or layout differs |
+| `features` | this processor, or its system, lacks one, or the engine has no way to ask for it |
+| the hashes of the source | the stencils are older than the steps |
+
+Whatever the reason, the engine then takes the built-in table, and `Shelf::stencils_refused()` says why. **Print it:** results are the
+same with either table, so nothing else shows that yours was not taken.
+
+`options` and `features` are kept apart on purpose. `options` comes from the engine's build, and has to be the same on both sides.
+`features` is only what the stencils' own code may ask of the processor; it changes neither results nor layout, so it is no
+reason to refuse a table unless the processor lacks it. Two tables of one engine have the same name and the same options and differ in
+`features`. The six built-in tables have none: they run on every processor of their kind.
+
+**4. Prove it** as a built-in one ("Prove it" above), against the built-in table in the same program. Nothing in the library's tests or in
+CI looks at a host's table: not at its hash, and `lean_test` has no wrong holes for it. It has to be remade by hand with the others.
 
 ## Things each system taught us
 
