@@ -1,0 +1,114 @@
+A program that is no app has no Java there, as one that is started in Android's shell: SDL's questions about the app's folders
+end it. What asks them asks first whether there is Java, and the folder for temporary files is then that of the environment,
+as on Linux; where the program itself lies is asked of the system too.
+
+The Android form of CK2 opens the game's database only below the folders that its host has named. There the headless engine
+names the game's folder for both, so files lie where they do on every other system.
+
+VxGetOs did not know Android's name. The game asks for the version of the system, and one block of its scripts did not run.
+
+diff --git a/BallanceMMOServer/sim/headless_engine.cpp b/BallanceMMOServer/sim/headless_engine.cpp
+--- a/BallanceMMOServer/sim/headless_engine.cpp
++++ b/BallanceMMOServer/sim/headless_engine.cpp
+@@ -206,6 +206,9 @@ namespace bmmo::sim {
+         // Paths: mirror the Player (composition directory for data, plus the
+         // conventional Textures and Sounds folders).
+         CKPathManager* paths = context->GetPathManager();
++#ifdef __ANDROID__
++        paths->SetProjectRoots(root.string().c_str(), root.string().c_str());
++#endif
+         add_path(paths, DATA_PATH_IDX, root);
+         add_path(paths, DATA_PATH_IDX, root / "3D Entities");
+         add_path(paths, BITMAP_PATH_IDX, root / "Textures");
+diff --git a/submodule/Ballanced/Source/VxMath/src/VxMemoryMappedFileSDL3.cpp b/submodule/Ballanced/Source/VxMath/src/VxMemoryMappedFileSDL3.cpp
+--- a/submodule/Ballanced/Source/VxMath/src/VxMemoryMappedFileSDL3.cpp
++++ b/submodule/Ballanced/Source/VxMath/src/VxMemoryMappedFileSDL3.cpp
+@@ -11,6 +11,10 @@
+ #include "VxPathEncoding.h"
+ 
+ #include <SDL3/SDL_iostream.h>
++#ifdef __ANDROID__
++#include <SDL3/SDL_system.h>
++#include <unistd.h>
++#endif
+ #include <stdlib.h>
+ #include <string.h>
+ 
+@@ -33,6 +37,13 @@ VxMemoryMappedFile::VxMemoryMappedFile(const char *pszFileName) {
+         return;
+     }
+     pszFileName = native.Begin();
++#endif
++#ifdef __ANDROID__
++    // What is in no folder SDL looks for in the app.
++    if (!SDL_GetAndroidJNIEnv() && access(pszFileName, R_OK) != 0) {
++        m_errCode = VxMMF_FileOpen;
++        return;
++    }
+ #endif
+     SDL_IOStream *io = SDL_IOFromFile(pszFileName, "rb");
+     if (!io) {
+diff --git a/submodule/Ballanced/Source/VxMath/src/VxWindowFunctionsSDL3.cpp b/submodule/Ballanced/Source/VxMath/src/VxWindowFunctionsSDL3.cpp
+--- a/submodule/Ballanced/Source/VxMath/src/VxWindowFunctionsSDL3.cpp
++++ b/submodule/Ballanced/Source/VxMath/src/VxWindowFunctionsSDL3.cpp
+@@ -720,9 +720,12 @@ XBOOL VxMoveWindow(WIN_HANDLE Win, int x, int y, int Width, int Height, XBOOL Re
+ 
+ XString VxGetTempPath() {
+ #if defined(__ANDROID__)
+-    const char *cache = SDL_GetAndroidCachePath();
+-    return cache ? cache : "";
+-#elif defined(_WIN32)
++    if (SDL_GetAndroidJNIEnv()) {
++        const char *cache = SDL_GetAndroidCachePath();
++        return cache ? cache : "";
++    }
++#endif
++#if defined(_WIN32)
+     DWORD length = GetTempPathA(0, NULL);
+     if (!length || length >= INT_MAX)
+         return "";
+@@ -1204,7 +1207,11 @@ XBOOL VxGetUserConfigPath(const char *appName, XString &path) {
+         if (!VxMakeNativeConfigPath(base, "", name, native))
+             return FALSE;
+     } else {
++#ifdef __ANDROID__
++        char *prefPath = SDL_GetAndroidJNIEnv() ? SDL_GetPrefPath("", name) : NULL;
++#else
+         char *prefPath = SDL_GetPrefPath("", name);
++#endif
+         if (prefPath) {
+             if (strlen(prefPath) > XString::MAX_LENGTH) {
+                 SDL_free(prefPath);
+@@ -1368,6 +1375,11 @@ XString VxGetModuleFileName(INSTANCE_HANDLE Handle) {
+ #else
+     if (Handle == NULL) {
+         // Get current executable path
++#ifdef __ANDROID__
++        char path[PATH_MAX];
++        if (!SDL_GetAndroidJNIEnv() && realpath("/proc/self/exe", path))
++            return path;
++#endif
+         const char *basePath = SDL_GetBasePath();
+         return basePath ? basePath : "";
+     }
+@@ -1759,7 +1771,7 @@ VX_OSINFO VxGetOs() {
+         return VXOS_WINSEVEN;
+     else if (strcmp(platform, "Mac OS X") == 0 || strcmp(platform, "macOS") == 0)
+         return VXOS_MACOSX;
+-    else if (strcmp(platform, "Linux") == 0)
++    else if (strcmp(platform, "Linux") == 0 || strcmp(platform, "Android") == 0)  // as VxWindowFunctionsPosix.cpp says it
+         return VXOS_LINUXX86;
+     
+     return VXOS_UNKNOWN;
+diff --git a/submodule/Ballanced/Source/VxMath/src/fonts/VxFontSearch.cpp b/submodule/Ballanced/Source/VxMath/src/fonts/VxFontSearch.cpp
+--- a/submodule/Ballanced/Source/VxMath/src/fonts/VxFontSearch.cpp
++++ b/submodule/Ballanced/Source/VxMath/src/fonts/VxFontSearch.cpp
+@@ -536,7 +536,7 @@ void VxGetFontDirectories(XClassArray<XString> &directories)
+ {
+     directories.Clear();
+ #ifdef __ANDROID__
+-    if (const char *root = SDL_GetAndroidInternalStoragePath())
++    if (const char *root = SDL_GetAndroidJNIEnv() ? SDL_GetAndroidInternalStoragePath() : nullptr)
+     {
+         XString fonts(root);
+         fonts << "/Fonts";

@@ -53,6 +53,8 @@ const void* imported(std::string_view name) {
 #endif
 #if defined(__APPLE__) && defined(__aarch64__)
         {"__sincos_stret", reinterpret_cast<const void*>(&__sincos_stret)},  // sin and cos of one number
+#elif defined(__ANDROID__)
+        {"sincos", reinterpret_cast<const void*>(&::sincos)},
 #endif
         {"new", reinterpret_cast<const void*>(static_cast<void* (*)(std::size_t)>(&::operator new))},
         {"delete", reinterpret_cast<const void*>(static_cast<void (*)(void*)>(&::operator delete))},

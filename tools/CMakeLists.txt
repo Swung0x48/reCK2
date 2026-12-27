@@ -22,7 +22,7 @@ set_tests_properties(reck2_dump_lean PROPERTIES FIXTURES_REQUIRED reck2_example
 add_executable(reck2-stencils stencils/stencils.cpp)
 target_link_libraries(reck2-stencils PRIVATE reck2 reck2_warnings)
 set(reck2_stencils ${PROJECT_SOURCE_DIR}/src/blocks/stencils)
-foreach(system windows-x64 windows-x86 linux-x64 macos-arm64)
+foreach(system windows-x64 windows-x86 linux-x64 macos-arm64 android-arm64 linux-arm64)
     set(sites ${reck2_stencils}/sites.txt)
     if(system MATCHES x86)  # and the sites of blocks that keep a pointer in a parameter
         list(APPEND sites ${reck2_stencils}/sites-x86.txt)

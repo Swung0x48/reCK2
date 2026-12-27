@@ -113,7 +113,10 @@ for facts and methods only; nothing is copied or translated.
 
 ## What is not covered yet
 
-- The 32-bit and macOS players are not in an automatic gate; their equality was shown by scripted runs.
+- The 32-bit, macOS, Android and arm64 Linux players are not in an automatic gate; their equality was shown by scripted runs.
 - CI does not compare the stencil tables' bytes.
-- No Linux tables for 32-bit x86 or arm64: scripts are interpreted there.
+- No Linux table for 32-bit x86: scripts are interpreted there. `linux-arm64` is for glibc, `android-arm64` for bionic.
+- Android: a program without Java (started by `adb shell`) dies in SDL's functions that ask the app for a folder. Ask
+  `SDL_GetAndroidJNIEnv()` first (patch 0133). Link the C++ library statically, or exceptions through stitched code are
+  not found. Keep x18 free.
 - A second host. What a multiplayer host needs beyond today is listed in `docs/notes/host-script-edits.md`.

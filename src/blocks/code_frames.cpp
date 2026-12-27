@@ -9,12 +9,12 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-#elif defined(__linux__)
+#elif defined(__linux__) && !defined(__ANDROID__)
 // Of the compiler's library: a whole .eh_frame section, which it takes as it stands.
 extern "C" void __register_frame(void* section);
 extern "C" void __deregister_frame(void* section);
-#elif defined(__APPLE__)
-// Of the system's library: one function's record of such a section.
+#elif defined(__APPLE__) || defined(__ANDROID__)
+// Of LLVM's library, on macOS the system's and on Android a part of this program: one function's record of such a section.
 extern "C" void __register_frame(const void* record);
 extern "C" void __deregister_frame(const void* record);
 #endif
@@ -121,6 +121,7 @@ std::vector<std::byte> frame_table(std::span<const StackRange>, std::optional<En
     return table;
 }
 
+#if defined(__APPLE__) || defined(__ANDROID__)
 namespace {
 
 // The functions' records in the table, which are those that do not begin with a 0.
@@ -134,13 +135,19 @@ void each_function(const std::byte* table, const F& one) {
 }
 
 }  // namespace
+#endif
 
+#if defined(__linux__) && !defined(__ANDROID__)
+KnownFrames::KnownFrames(std::byte* code, std::size_t table) : table_(code + table) { __register_frame(table_); }
+KnownFrames::~KnownFrames() { __deregister_frame(table_); }
+#else
 KnownFrames::KnownFrames(std::byte* code, std::size_t table) : table_(code + table) {
     each_function(table_, [](const std::byte* record) { __register_frame(record); });
 }
 KnownFrames::~KnownFrames() {
     each_function(table_, [](const std::byte* record) { __deregister_frame(record); });
 }
+#endif
 
 #else
 

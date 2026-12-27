@@ -24,7 +24,9 @@ target_compile_definitions(lean_test PRIVATE RECK2_TEST_DATA="${CMAKE_CURRENT_SO
 # three that the game's scripts do not show: a link that is counting down (due), equal priorities (queue_sorted).
 # And, where registers have 32 bits, the steps of a graph with more children than that.
 set(holes "take 0" "set 0" "not_queued 0" "waiting 0" "queue_sorted 2")
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
+if(ANDROID)
+    list(APPEND holes "queue 0" "due 2")  # hole 1 of that table is a jump
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
     list(APPEND holes "queue 0" "due 1")
 else()
     list(APPEND holes "queue 1" "due 3")

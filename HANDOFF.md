@@ -70,7 +70,7 @@
 | N2 世界状态 | W1、W3–W7 做完，只有手写测试；W0、W2、W8–W15 没做 | [`n2-world.md`](docs/impl/n2-world.md) |
 | N3 精简码（旧称第 1 层） | 现在的规则在 [`lean-code.md`](docs/spec/lean-code.md)：编译器、缓存、链接、执行器、驱动分开；同一个执行器在重放的状态库和 CK2 的对象上跑（`hosts/lean`）。两边的图平常都跑图体（优化过的，§8），离开了才跑通用精简码。C4–C7 的路径已从代码里拿掉 | [`n3-compile.md`](docs/impl/n3-compile.md)（记录） |
 | x87 | 基本运算和超越函数（libx87）、SSE 单精度运算做完；没有接进引擎。下一步是四个几何积木块 | [`x87-ops.md`](docs/spec/x87-ops.md)、[`sse-ops.md`](docs/spec/sse-ops.md)；计划 [`x87.md`](docs/impl/x87.md) |
-| 打了补丁的引擎在别的平台上 | Linux x64：带补丁 `ck2/0101`–`0107`、`tas-studio/0001`–`0005` 编了，37 份参考和 Windows 逐位相同；主线的全部补丁在 AMD 处理器（8845HS）上五档都相同，时间也量了。macOS ARM64：带全部补丁，同样逐位相同，时间也量了。**Linux ARM64 只交叉编译过，没有跑** | [`script-ports.md`](docs/measurements/script-ports.md)，怎么编在 [`hosts/README.md`](hosts/README.md) |
+| 打了补丁的引擎在别的平台上 | Linux x64：带补丁 `ck2/0101`–`0107`、`tas-studio/0001`–`0005` 编了，37 份参考和 Windows 逐位相同；主线的全部补丁在 AMD 处理器（8845HS）上五档都相同，时间也量了。macOS ARM64：带全部补丁，同样逐位相同，时间也量了。Android ARM64 和 glibc 的 Linux ARM64：在一部手机上跑过，逐位相同，见 [`native-code.md`](docs/spec/native-code.md) 第 10 节 | [`script-ports.md`](docs/measurements/script-ports.md)，怎么编在 [`hosts/README.md`](hosts/README.md) |
 | 物理的软件 x87：那个 10 字节数怎么复制 | 量完，只对 MSVC 生效，现在在物理源码自己的仓库里（原来是补丁 `ck2/0117`）：逐个成员复制让 MSVC 编的引擎更快（14.51 快 2%–4%，14.44 去掉 1.34 到 1.55 倍的慢），让 GCC 16.2 编的慢约 2%–4%（完整的游戏，两场；只有 HS12 超出散布） | [`script-float80.md`](docs/measurements/script-float80.md) |
 | 换到新的 CK2（上游 `5b2283a` 加我们的三个提交） | 做完。两个播放器都在它上面，两个系统上逐字节相同。22 份参考和旧的不同，都来自数组归还对象编号这一处，原版也这样做；计分的 32 份结束的帧和分数不变，参考换了一组 | [`hosts/README.md`](hosts/README.md)“换到新的 CK2”，[`new-ck2-references.md`](docs/measurements/new-ck2-references.md) |
 | 换到新的物理（BallanceMMO `x87-soft` 的 `34a6921`，快路径做完的稳定点） | 做完，两个播放器都换了：物理和 VxMath 用双精度加证明算 x87，37 份参考在两个系统上逐字节不变，门槛每一行的墙上时间到原来的约六成；快路径做完以后，整份跑完又少 13%–26%（285H，换空块）。整棵树只有一个 libx87：`third_party/libx87`，内容相同，CI 取的 VxMath 和积木块也是；没有 AVX2 和 FMA 的处理器走的那条路，门槛的 `portable` 一行在两个系统上放 37 份，也逐字节相同 | [`hosts/README.md`](hosts/README.md)“换到新的物理” |
@@ -234,7 +234,7 @@ flowchart TB
 
 - Ballanced 的 SDL 客户端能完整玩游戏（取自它的自述，没有亲自跑）。
 - BML+ 的源码对着“把手”式的头文件能不能不改就编过。它在 SDL 运行时上也有改虚表的钩子。
-- 打了补丁的引擎在 Linux ARM64 上的结果和速度：只交叉编译过，机器撤掉了。整个引擎在 ARM64 上的对照在 macOS 上做过了。
+- 打了补丁的引擎在 ARM64 的 Linux 机器上的速度：机器撤掉了。结果在 Android 的手机上对照过（bionic 和 glibc 两种构建）。
 - 各 JIT 库对 Windows x64 / Linux x64 / Linux ARM64 / macOS ARM64 的支持。
 - 恢复点数量在大图上会不会爆炸。
 - API 调用点的普查数字只是源码里的文本计数，不代表运行时的频率。
