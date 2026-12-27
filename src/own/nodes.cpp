@@ -157,8 +157,11 @@ void Nodes::drop(Slot& s) {
         let_go(*node);
         if (Node* const graph = node->graph) {
             move(*node, nullptr, 0);
-            std::erase(graph->children, node->id);
-            number(*graph);
+            auto& children = graph->children;
+            const auto at = children.erase(std::ranges::find(children, node->id));
+            for (auto i = static_cast<std::size_t>(at - children.begin()); i < children.size(); ++i)  // one place down
+                if (Node* const child = find(children[i]); child && child->graph == graph)
+                    move(*child, graph, i);
         }
         nodes_.remove(node);
         node->lies_at(&gone_);
