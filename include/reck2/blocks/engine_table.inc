@@ -49,6 +49,10 @@ RECK2_FUNCTION(void, VxQuaternionSinCos, VxQuaternionSinCos, (double angle, doub
 
 RECK2_DESTRUCTOR(XString)
 
+#if defined(VX_HAS_PARAMETER_MATH)  // inline without the x87
+RECK2_FUNCTION(float, VxParameterMath_Subtract, VxParameterMath::Subtract, (float a, float b), (a, b))
+#endif
+
 #if defined(VX_X87_GAME)  // the engine's x87 arithmetic and what is written on it
 RECK2_FUNCTION(void, vx_x87_matrix_from_rotation, vx_x87_matrix_from_rotation, (float* m, const float* axis, float angle), (m, axis, angle))
 RECK2_FUNCTION(VxVector, X87FollowStep, X87FollowStep, (const X87Follow& in), (in))
@@ -56,13 +60,15 @@ RECK2_FUNCTION(VxVector, X87OrbitStep, X87OrbitStep, (const VxVector& position, 
 RECK2_FUNCTION(VxVector, X87FlyAwayStep, X87FlyAwayStep, (const X87Flight& in), (in))
 RECK2_FUNCTION(VxVector, X87ChaseStep, X87ChaseStep, (const X87Flight& in), (in))
 RECK2_FUNCTION(bool, X87WithinSquare, X87WithinSquare, (const VxVector& a, const VxVector& b, float square), (a, b, square))
-RECK2_FUNCTION(IVP_X87_Control, IVP_X87_Control_current, IVP_X87_Control::current, (), ())
-RECK2_CONSTRUCTOR(IVP_X87_Arithmetic, (const IVP_X87_Control& control), (control))
-RECK2_METHOD(IVP_U_Float80, IVP_X87_Arithmetic, load, (int32_t v), (v))
-// The operations are written out in the headers; these are what they fall back to.
-RECK2_FUNCTION(x87_float80_t, x87_state_load_f32_slow, x87_state_load_f32_slow, (x87_state_t* s, float v), (s, v))
-RECK2_FUNCTION(float, x87_state_store_f32_slow, x87_state_store_f32_slow, (x87_state_t* s, x87_float80_t a), (s, a))
-RECK2_FUNCTION(x87_float80_t, x87_state_add_slow, x87_state_add_slow, (x87_state_t* s, x87_float80_t a, x87_float80_t b, unsigned neg_b), (s, a, b, neg_b))
-RECK2_FUNCTION(x87_float80_t, x87_state_mul_slow, x87_state_mul_slow, (x87_state_t* s, x87_float80_t a, x87_float80_t b), (s, a, b))
-RECK2_FUNCTION(x87_float80_t, x87_state_div_slow, x87_state_div_slow, (x87_state_t* s, x87_float80_t a, x87_float80_t b), (s, a, b))
+#endif
+
+#if VXMATH_ENABLE_X87_EMULATION  // VxScalar.h's, inline without the x87
+RECK2_FUNCTION(XWORD, VxGetFPUControlWord, VxGetFPUControlWord, (), ())
+RECK2_FUNCTION(void, VxFloatInitContext, VxFloatInitContext, (VxFloatContext& context, XWORD word), (context, word))
+RECK2_FUNCTION(VxFloat80, VxFloat80Load_float, VxFloat80Load, (VxFloatContext& context, float v), (context, v))
+RECK2_FUNCTION(VxFloat80, VxFloat80Load_int32, VxFloat80Load, (VxFloatContext& context, int32_t v), (context, v))
+RECK2_FUNCTION(float, VxFloat80StoreFloat, VxFloat80StoreFloat, (VxFloatContext& context, const VxFloat80& a), (context, a))
+RECK2_FUNCTION(VxFloat80, VxFloat80Add, VxFloat80Add, (VxFloatContext& context, const VxFloat80& a, const VxFloat80& b), (context, a, b))
+RECK2_FUNCTION(VxFloat80, VxFloat80Subtract, VxFloat80Subtract, (VxFloatContext& context, const VxFloat80& a, const VxFloat80& b), (context, a, b))
+RECK2_FUNCTION(VxFloat80, VxFloat80Divide, VxFloat80Divide, (VxFloatContext& context, const VxFloat80& a, const VxFloat80& b), (context, a, b))
 #endif

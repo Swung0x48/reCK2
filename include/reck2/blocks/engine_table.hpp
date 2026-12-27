@@ -7,9 +7,9 @@
 #include <cstddef>
 
 #include "CKAll.h"
+#include "ParameterMath.h"  // the arithmetic of the engine's operations
+#include "VxScalar.h"
 #if defined(VX_X87_GAME)
-#include <ivu_x87.hxx>
-
 #include "X87Kernels/x87_kernels.h"
 #endif
 
