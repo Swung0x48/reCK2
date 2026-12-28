@@ -81,17 +81,17 @@ index 74821c0..f6d254e 100644
  {
      static const float axes[6][3] = {{0.0f, 1.0f, 0.0f},   {0.0f, 0.0f, 1.0f},     {1.0f, 0.0f, 0.0f},
                                       {0.5f, 0.5f, 0.707f}, {0.707f, -0.707f, 0.0f}, {-0.5f, -0.5f, 0.707f}};
-     if (i >= 6)
-         i = 0;
-     VxVector axis(axes[i][0], axes[i][1], axes[i][2]);
+     if (i >= 6) // the original sets no axis from the seventh ball on: the sixth's stays
+         i = 5;
+     const VxVector axis(axes[i][0], axes[i][1], axes[i][2]);
 +    if (!x87Game)
 +    {
 +        Vx3DMatrixFromRotation(rotation, axis, angle);
 +        return;
 +    }
- #if VXMATH_ENABLE_X87_EMULATION
-     // The original VxMath.dll normalizes with rsqrtss, whose result depends on the CPU vendor.
-     // These are the scales of an Intel CPU.
+     // Intel RSQRTSS estimates for the unit and diagonal axes in the original game.
+     const float inverseLength = i < 3 ? 0.999755859375f : 1.000244140625f;
+     Vx3DMatrixFromRotationWithAxisEstimate(rotation, axis, angle, inverseLength);
 @@ -587,7 +600,9 @@ int ExecuteExtraOnIdle(const CKBehaviorContext &behcontext)
  
      VxScalarContext arithmetic;
