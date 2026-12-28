@@ -1,0 +1,290 @@
+The explosion block, session anchor and savestate use the seed of their physics manager.
+No second cursor is copied around a tick. Requires 0144 and 0145.
+
+diff --git a/BallanceMMOCommon/include/physics/physics_state.hpp b/BallanceMMOCommon/include/physics/physics_state.hpp
+--- a/BallanceMMOCommon/include/physics/physics_state.hpp
++++ b/BallanceMMOCommon/include/physics/physics_state.hpp
+@@ -348,15 +348,15 @@
+                       uint32_t behavior_id, std::string& error);
+     // The deterministic generator behind the hooked "Random" block
+     // (physics/deterministic_random.hpp).  reset_session_clock seeds it too.
+-    void random_reset(int32_t seed);
+-    int32_t random_get_state();
+-    void random_set_state(int32_t state);
+-    int32_t random_next();
++    void random_reset(CKIpionManager* physics, int32_t seed);
++    int32_t random_get_state(CKIpionManager* physics);
++    void random_set_state(CKIpionManager* physics, int32_t state);
++    int32_t random_next(CKIpionManager* physics);
+     // Routes the Virtools "Random" blocks (GUID 0c622386-1c3054f7) inside the
+     // trafo explosion scripts Ball_Explosion_Wood/Paper/Stone through the
+     // generator: the block's own arithmetic with random_next() in place of
+     // rand() and the Microsoft RAND_MAX.  Only those blocks: every other
+-    // Random in the game keeps the C runtime, so a draw that happens on one
++    // Random in the game keeps its own source, so a draw that happens on one
+     // side only can never shift the pieces' sequence.  Idempotent; needs the
+     // scripts to exist (Balls.nmo loaded); reset_session_clock calls it too.
+     // Returns the number of blocks patched by this call, -1 without a context
+diff --git a/BallanceMMOCommon/src/physics/physics_state.cpp b/BallanceMMOCommon/src/physics/physics_state.cpp
+--- a/BallanceMMOCommon/src/physics/physics_state.cpp
++++ b/BallanceMMOCommon/src/physics/physics_state.cpp
+@@ -1120,7 +1120,7 @@
+         // trafo explosion pieces draw from it, so it starts from the same seed
+         // at the same tick on every side - and the hook itself is (re)checked
+         // here, the one point every session and every recording passes.
+-        random_reset(seed);
++        random_reset(physics, seed);
+         install_random_block(physics->m_Context);
+         // The pieces themselves start from the file's initial conditions on
+         // every side, not from wherever the start-up frames dropped them.
+@@ -3144,22 +3144,20 @@
+             bool armed_ = false;
+         };
+ 
+-        deterministic_random g_random;
+         const CKGUID kRandomBlockGuid(0x0c622386, 0x1c3054f7);
+         constexpr float kRandomMax = static_cast<float>(deterministic_random::kMax);
+-
+-        // min + r * (max - min) / RAND_MAX, in the block's own operation order
+-        // (a product, then a quotient, then a sum: nothing to contract).
+-        float draw(float min, float max) {
+-            const float r = static_cast<float>(g_random.next());
+-            const float span = max - min;
+-            const float scaled = r * span;
+-            return min + scaled / kRandomMax;
+-        }
+ 
+         // Logics/Behaviors/Random.cpp (Ballanced) with rand() replaced by the
+         // deterministic generator and RAND_MAX by the Microsoft runtime's.
+         int random_block(const CKBehaviorContext& behcontext) {
++            auto* physics = CKIpionManager::GetManager(behcontext.Context);
++            if (!physics) return CKBR_OWNERERROR;
++            const auto draw = [physics](float min, float max) {
++                const float r = static_cast<float>(random_next(physics));
++                const float span = max - min;
++                const float scaled = r * span;
++                return min + scaled / kRandomMax;
++            };
+             CKBehavior* beh = behcontext.Behavior;
+             beh->ActivateInput(0, FALSE);
+             beh->ActivateOutput(0);
+@@ -3194,7 +3192,7 @@
+                 if (!pmax) return CKBR_OK;
+                 int max = 0;
+                 pmax->GetValue(&max);
+-                int res = min + g_random.next() * (max - min) / deterministic_random::kMax;
++                int res = min + random_next(physics) * (max - min) / deterministic_random::kMax;
+                 pout->SetValue(&res);
+                 return CKBR_OK;
+             }
+@@ -3248,7 +3246,7 @@
+                 return CKBR_OK;
+             }
+             if (guid == CKPGUID_BOOL) {
+-                CKBOOL res = g_random.next() & 1;
++                CKBOOL res = random_next(physics) & 1;
+                 pout->SetValue(&res);
+                 return CKBR_OK;
+             }
+@@ -3304,10 +3302,19 @@
+         return true;
+     }
+ 
+-    void random_reset(int32_t seed) { g_random.reset(seed == 0 ? 1 : seed); }
+-    int32_t random_get_state() { return static_cast<int32_t>(g_random.state); }
+-    void random_set_state(int32_t state) { g_random.state = static_cast<uint32_t>(state); }
+-    int32_t random_next() { return g_random.next(); }
++    void random_reset(CKIpionManager* physics, int32_t seed) {
++        random_set_state(physics, seed == 0 ? 1 : seed);
++    }
++
++    int32_t random_get_state(CKIpionManager* physics) { return static_cast<int32_t>(physics->m_BallPieceSeed); }
++    void random_set_state(CKIpionManager* physics, int32_t state) { physics->m_BallPieceSeed = static_cast<uint32_t>(state); }
++
++    int32_t random_next(CKIpionManager* physics) {
++        deterministic_random stream{physics->m_BallPieceSeed};
++        const int32_t value = stream.next();
++        physics->m_BallPieceSeed = stream.state;
++        return value;
++    }
+ 
+     namespace {
+         // The scripts whose Random blocks feed physics: the trafo explosions
+@@ -3507,7 +3514,7 @@
+             if (set_frame && scene) restore_piece_frame(scene, physics, set_frame, nullptr);
+             else restore_explosion_pieces(behcontext.Context);
+             if (state && frame)
+-                if (const auto seed = state->seeds.find(frame); seed != state->seeds.end()) random_reset(seed->second);
++                if (const auto seed = state->seeds.find(frame); seed != state->seeds.end()) random_reset(physics, seed->second);
+             return g_set_position_original ? g_set_position_original(behcontext) : CKBR_OK;
+         }
+ 
+diff --git a/BallanceMMOCommon/src/physics/physics_rt_bridge.cpp b/BallanceMMOCommon/src/physics/physics_rt_bridge.cpp
+--- a/BallanceMMOCommon/src/physics/physics_rt_bridge.cpp
++++ b/BallanceMMOCommon/src/physics/physics_rt_bridge.cpp
+@@ -470,10 +470,20 @@
+         return 1;
+     }
+ 
+-    void api_random_reset(int32_t seed) { bmmo::physics::random_reset(seed); }
+-    int32_t api_random_get_state() { return bmmo::physics::random_get_state(); }
+-    void api_random_set_state(int32_t state) { bmmo::physics::random_set_state(state); }
+-    int32_t api_random_next() { return bmmo::physics::random_next(); }
++    void api_random_reset(int32_t seed) {
++        if (auto* manager = client_physics()) bmmo::physics::random_reset(manager, seed);
++    }
++    int32_t api_random_get_state() {
++        auto* manager = client_physics();
++        return manager ? bmmo::physics::random_get_state(manager) : 0;
++    }
++    void api_random_set_state(int32_t state) {
++        if (auto* manager = client_physics()) bmmo::physics::random_set_state(manager, state);
++    }
++    int32_t api_random_next() {
++        auto* manager = client_physics();
++        return manager ? bmmo::physics::random_next(manager) : -1;
++    }
+ 
+     int32_t api_install_random_block(void* ck_context) {
+         return bmmo::physics::install_random_block(static_cast<CKContext*>(ck_context));
+diff --git a/BallanceMMOCommon/src/physics/physics_savestate_capture.cpp b/BallanceMMOCommon/src/physics/physics_savestate_capture.cpp
+--- a/BallanceMMOCommon/src/physics/physics_savestate_capture.cpp
++++ b/BallanceMMOCommon/src/physics/physics_savestate_capture.cpp
+@@ -814,7 +814,7 @@
+         out.physics_delta_time = physics->m_PhysicsDeltaTime;
+         out.time_factor = physics->m_PhysicsTimeFactor;
+         out.ivp_seed = env->get_movement_check_seed();
+-        out.random_state = bmmo::physics::random_get_state();
++        out.random_state = bmmo::physics::random_get_state(physics);
+         // Format 3 (step SPGH2): the spawn ghost's per-group state, when the
+         // rule is on in this world.
+         {
+diff --git a/BallanceMMOCommon/src/physics/physics_savestate_restore.cpp b/BallanceMMOCommon/src/physics/physics_savestate_restore.cpp
+--- a/BallanceMMOCommon/src/physics/physics_savestate_restore.cpp
++++ b/BallanceMMOCommon/src/physics/physics_savestate_restore.cpp
+@@ -699,7 +699,7 @@
+             }
+             physics_->m_PhysicsDeltaTime = physics_->m_DeltaTime * physics_->m_PhysicsTimeFactor;
+             env.set_movement_check_seed(world_.ivp_seed);
+-            bmmo::physics::random_set_state(world_.random_state);
++            bmmo::physics::random_set_state(physics_, world_.random_state);
+             // Format 3 (step SPGH2): the spawn ghost's per-group state, before
+             // anything below rechecks a body (the pair filter reads it).  A
+             // blob without it (the rule off where it was captured, format 2)
+diff --git a/BallanceMMOCommon/src/physics/physics_savestate_internal.hpp b/BallanceMMOCommon/src/physics/physics_savestate_internal.hpp
+--- a/BallanceMMOCommon/src/physics/physics_savestate_internal.hpp
++++ b/BallanceMMOCommon/src/physics/physics_savestate_internal.hpp
+@@ -376,7 +376,7 @@
+         // the manager (physics_RT side)
+         float delta_time_ms = 0.0f, physics_delta_time = 0.0f, time_factor = 0.0f;
+         int32_t ivp_seed = 0;             // movement check seed
+-        int32_t random_state = 0;         // bmmo::physics::random_get_state()
++        int32_t random_state = 0;         // ball piece generator
+         std::vector<int32_t> movable_objects;      // CKIpionManager::m_MovableObjects as objects[], in order (duplicates kept)
+         std::vector<callback_record> callbacks;    // the PreSimulate queue, slot by slot in vector order
+         // tables
+diff --git a/BallanceMMOServer/sim/physics_world.cpp b/BallanceMMOServer/sim/physics_world.cpp
+--- a/BallanceMMOServer/sim/physics_world.cpp
++++ b/BallanceMMOServer/sim/physics_world.cpp
+@@ -230,7 +230,6 @@
+         anchor_hash_ = hash.pose;
+         anchor_surfaces_ = hash.surfaces;
+         tick_ = 0;
+-        random_cursor_ = bmmo::physics::random_get_state();
+ 
+         navigation_ = bmmo::game::read_navigation_graph(context);
+         if (!navigation_.valid()) {
+@@ -1065,7 +1064,6 @@
+     }
+ 
+     bool physics_world::tick(std::string& error) {
+-        bmmo::physics::random_set_state(random_cursor_);
+         CKContext* context = engine_->context();
+         // The Key Event bindings and force values are outputs of
+         // Gameplay_Refresh, which runs a few frames after the anchor: re-read
+@@ -1212,7 +1210,6 @@
+             }
+         }
+         ++tick_;
+-        random_cursor_ = bmmo::physics::random_get_state();
+         if (options_.trace) {
+             bmmo::physics::world_hash h;
+             std::string ignored;
+@@ -1277,7 +1274,7 @@
+         step_state state;
+         state.tick = tick_;
+         state.rng_cursor = bmmo::physics::movement_seed(physics());
+-        state.random_cursor = random_cursor_;
++        state.random_cursor = bmmo::physics::random_get_state(physics());
+         state.callback_pending = callback_pending_;
+         state.sectors = sectors_;
+         proximity_.capture(state.proximity_hold);   // step G2
+@@ -1287,7 +1284,7 @@
+     void physics_world::restore_step_state(const step_state& state) {
+         tick_ = state.tick;
+         bmmo::physics::set_movement_seed(physics(), state.rng_cursor);
+-        random_cursor_ = state.random_cursor;
++        bmmo::physics::random_set_state(physics(), state.random_cursor);
+         callback_pending_ = state.callback_pending;
+         sectors_ = state.sectors;
+         // Step G2: the restored tick has not been placed for (tick() places
+diff --git a/BallanceMMOServer/sim/physics_world.hpp b/BallanceMMOServer/sim/physics_world.hpp
+--- a/BallanceMMOServer/sim/physics_world.hpp
++++ b/BallanceMMOServer/sim/physics_world.hpp
+@@ -231,16 +231,10 @@
+         // journal all take their first tick from tick_index().
+         void set_tick_index(uint32_t tick) { tick_ = tick; }
+ 
+-        // The world's own counters that a re-step reads and the IVP savestate
+-        // (physics/physics_savestate.hpp) does not carry: the blob holds the
+-        // environment, the manager's floats, the RNG cursors as the
+-        // generators have them and the entity matrices, but tick() starts
+-        // with random_set_state(random_cursor_) - so a
+-        // whole-frame re-step after a restore would put the LIVE world's
+-        // cursors back over the restored ones - and update_sectors() runs the
+-        // sector union (pacer included) against tick_.  The pending flag of
+-        // the per-tick PreSimulate callback rides along: at a tick boundary it
+-        // is false (the frame's Simulate consumed the callback).
++        // A diagnostic re-step can restore the two generators without a
++        // physics blob. Both cursors refer directly to this world. The blob
++        // itself carries them too, but not the tick index or sector union.
++        // A completed frame has consumed its PreSimulate callback.
+         //
+         // Test and diagnostics only (BallanceMMOSimTool --savestate-check
+         // records one per tick of its straight pass and puts the anchor's
+@@ -644,7 +638,6 @@
+         bmmo::game::sector_placement placement_;
+         uint64_t anchor_placement_ = 0;
+         void* filter_environment_ = nullptr;
+-        int random_cursor_ = 0;   // bmmo::physics::random_* state, saved/restored around tick()
+         int exact_log_ticks_ = 0;   // debug: exact core dumps after a Physicalize event
+         int rng_last_seed_ = 0, rng_last_cores_ = -1;   // debug: rng / awake-body change log
+         float rng_last_pdelta_ = -1.0f;                  // debug: physics pause/resume detection
+diff --git a/BallanceMMOServer/sim/sim_tool.cpp b/BallanceMMOServer/sim/sim_tool.cpp
+--- a/BallanceMMOServer/sim/sim_tool.cpp
++++ b/BallanceMMOServer/sim/sim_tool.cpp
+@@ -5089,7 +5089,7 @@
+                     // the RNG cursors as the replay left them.
+                     auto counters = straight[static_cast<size_t>(e)].counters;
+                     counters.rng_cursor = bmmo::physics::movement_seed(world->physics());
+-                    counters.random_cursor = bmmo::physics::random_get_state();
++                    counters.random_cursor = bmmo::physics::random_get_state(world->physics());
+                     world->restore_step_state(counters);
+                 }
+                 for (int k = 1; failure.empty() && k <= follow; ++k) {
+@@ -6330,7 +6330,6 @@
+         // The world's counters: tick S done, the RNG as the blob left it.
+         auto counters = world.capture_step_state();
+         counters.tick = S + 1;
+-        counters.random_cursor = bmmo::physics::random_get_state();
+         counters.callback_pending = false;
+         counters.sectors.restore(server_union);
+         world.restore_step_state(counters);
+@@ -9311,7 +9310,6 @@
+                 // The world's counters as the replay left the engine: its
+                 // union, its RNG cursors.
+                 auto st = world->capture_step_state();
+-                st.random_cursor = bmmo::physics::random_get_state();
+                 st.sectors.reset();
+                 st.sectors.restore(u);
+                 world->restore_step_state(st);

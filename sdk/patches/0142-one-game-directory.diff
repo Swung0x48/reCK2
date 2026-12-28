@@ -1,0 +1,69 @@
+The first headless engine selects the game directory before startup. Another engine must not
+change it under a live world. Creation and destruction are host operations between turns.
+
+diff --git a/BallanceMMOServer/sim/headless_engine.cpp b/BallanceMMOServer/sim/headless_engine.cpp
+--- a/BallanceMMOServer/sim/headless_engine.cpp
++++ b/BallanceMMOServer/sim/headless_engine.cpp
+@@ -59,9 +59,18 @@
+             return true;
+         }
+ 
+-        bool acquire_startup(std::string& error) {
++        bool acquire_startup(const std::filesystem::path& root, std::string& error) {
+             std::lock_guard lock(g_startup_mutex);
++            // Retail scripts open files relative to Bin. Never move a live world's working directory.
++            std::error_code ec;
++            const auto bin = root / "Bin";
++            const auto& directory = std::filesystem::is_directory(bin, ec) ? bin : root;
+             if (g_startup_references == 0) {
++                std::filesystem::current_path(directory, ec);
++                if (ec) {
++                    error = "cannot set the game directory: " + ec.message();
++                    return false;
++                }
+                 const CKERROR result = CKStartUp();
+                 if (result != CK_OK) {
+                     error = "CKStartUp failed: " + std::to_string(result);
+@@ -71,6 +80,9 @@
+                     CKShutdown();
+                     return false;
+                 }
++            } else if (!std::filesystem::equivalent(".", directory, ec)) {
++                error = "live worlds must use the same game directory";
++                return false;
+             }
+             ++g_startup_references;
+             return true;
+@@ -160,15 +172,7 @@
+             const auto absolute_map = std::filesystem::absolute(options.map_file, map_error);
+             if (!map_error) engine->options_.map_file = absolute_map;
+         }
+-        // The retail scripts use paths relative to the Player's working
+-        // directory (<root>/Bin): "..\\Database.tdb", "..\\Sounds\\...".
+-        {
+-            std::error_code cwd_error;
+-            const auto bin = root / "Bin";
+-            std::filesystem::current_path(std::filesystem::is_directory(bin, cwd_error) ? bin : root, cwd_error);
+-            if (cwd_error) engine->log("warning: could not change the working directory: " + cwd_error.message());
+-        }
+-        if (!acquire_startup(error)) return nullptr;
++        if (!acquire_startup(root, error)) return nullptr;
+         engine->startup_acquired_ = true;
+ 
+         CKPluginManager* plugins = CKGetPluginManager();
+diff --git a/BallanceMMOServer/sim/headless_engine.hpp b/BallanceMMOServer/sim/headless_engine.hpp
+--- a/BallanceMMOServer/sim/headless_engine.hpp
++++ b/BallanceMMOServer/sim/headless_engine.hpp
+@@ -5,7 +5,11 @@
+ // input manager.  It loads base.cmo and runs the retail scripts exactly like
+ // the Player does, one fixed 1/66 s behaviour frame per tick().
+ //
+-// Every method must be called from the thread that created the engine.
++// The host makes, runs and closes worlds in turn, on one thread. Create and
++// close between calls only, with every world idle. The first engine registers
++// the plugins before any context is created. A failed load or either order of
++// closing contexts leaves the plugins alive until the last engine is gone.
++// All live worlds must use the same game directory.
+ 
+ #include <cstdint>
+ #include <filesystem>

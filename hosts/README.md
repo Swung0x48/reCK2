@@ -17,8 +17,8 @@ The player's list, in order, is [`sdk/patches/order.txt`](../sdk/patches/order.t
 
 | Patches | The player | The reference player |
 |---|---|---|
-| `sdk/patches/*` (26) | all | none |
-| `hosts/own/*.diff` (4) | all | none |
+| `sdk/patches/*` (34) | all | none |
+| `hosts/own/*.diff` (7) | all | none |
 | `hosts/ck2/` 0006, 0009, 0097, 0098, 0099, 0100, 0102, 0103, 0104, 0106, 0107, 0109, 0116, 0120 | yes | yes |
 | `hosts/ck2/` 0101, 0105, 0108, 0110, 0111, 0112, 0113, 0114, 0115, 0118 | no | yes |
 | `hosts/tas-studio/*` (14) | no | all |
@@ -43,6 +43,9 @@ Why half of `ck2/` is not in the player: those patches change CK2's script class
 |---|---|
 | `0001-player.diff` | the batch player: options, load order, libraries, outputs |
 | `0002-snapshots.diff` | snapshots inside a run, on reCK2's own script state |
+| `0005-worlds-in-turn.diff` | two batch worlds on one thread, including a failed start |
+| `0006-movement-clock.diff` | reset the movement check seed on its environment and verify it after restore |
+| `0007-world-turn.diff` | bind the game random stream and arithmetic mode for a host turn |
 | `host_needs.*` | the four needs (picture, sound, camera, random) and the table of what each keeps |
 | `script_edits.*` | the host's edits to scripts, as rows of the table of changes |
 | `kept_stores.*`, `kept_pack.*` | the stores a host may keep between runs: unpacked game files, collision hulls |
@@ -83,6 +86,25 @@ python sdk/engine.py --studio <checkout of BallanceTASStudio> --out <folder> --t
 | `--interpret`, `--interpret-only` | what scripts without a library run by |
 
 More: [`skills/reck2-tools`](../skills/reck2-tools/SKILL.md). How to do the same in another program: [`skills/reck2-host-integration`](../skills/reck2-host-integration/SKILL.md).
+
+## Checking two worlds
+
+Use one game directory. The host starts the engine and registers the plugins before creating the first context.
+Create, load and close worlds only between turns, with every other world idle. Close in either order. Only the
+last release shuts down CK. Run one world at a time on one host thread. There is no support for concurrent execution.
+
+A headless engine starts with the game at 24-bit precision. Its first hull, even one from the store, selects
+64 bits. Use `const auto turn = engine.enter();` around a batch of direct CK or physics calls, including
+snapshots. A turn puts back the caller's selection on any exit. End the turn before handing a paused world to
+another host thread or closing it. The batch host also binds its own redirected random stream for the turn.
+The CK effects stream, the physics manager's ball pieces and the IVP movement checks have independent state.
+
+Add `--pair LEVEL RAW` to a source-physics batch run to alternate inputs with a second recording. Both inputs
+use the same needs and compilation options. Each world closes as soon as it finishes. The first writes the
+ordinary binary results and done.json in OUT, the second in OUT/pair. Compare trace.bin, events.bin, level.bin
+and the end and game clocks in done.json to separate solo runs with `--trace`. Wall times have no meaning here.
+With `--pair-menu`, a second context fails to load a composition and is closed, then a fresh neighbor stays in
+the menu. Only the first world has outputs. These checks do not use snapshots, custom maps or the 2002 DLL.
 
 ## The reference player's tiers
 

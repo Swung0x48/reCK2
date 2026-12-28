@@ -1,0 +1,29 @@
+Expose whether the caller has selected a control word. An implicit selection must be restored
+with reset(), including on builds where that also puts back the hardware control word.
+
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_utility/ivu_x87.hxx b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_utility/ivu_x87.hxx
+--- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_utility/ivu_x87.hxx
++++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_utility/ivu_x87.hxx
+@@ -478,6 +478,7 @@
+     IVP_X87_Arithmetic::Rounding rounding;
+ 
+     static IVP_X87_Control current();
++    static bool is_explicit(); // false means a host must leave with reset(), even at 64 bits
+     static bool is_extended_nearest(); // current() is 64-bit precision, nearest rounding
+     static void set(const IVP_X87_Control &control);
+     static void reset();
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_utility/ivu_x87.cxx b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_utility/ivu_x87.cxx
+--- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_utility/ivu_x87.cxx
++++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_utility/ivu_x87.cxx
+@@ -63,6 +63,11 @@
+     return result;
+ }
+ #endif
++
++bool IVP_X87_Control::is_explicit()
++{
++    return ivp_x87_control_is_explicit;
++}
+ 
+ bool IVP_X87_Control::is_extended_nearest()
+ {

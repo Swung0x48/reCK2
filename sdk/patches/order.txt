@@ -43,3 +43,11 @@ sdk/patches/0138-all-are-told-before-one-goes.diff
 sdk/patches/0139-no-reset-at-the-end.diff
 sdk/patches/0140-animations-deleted-by-the-context.diff
 sdk/patches/0141-keys-that-do-not-change.diff
+sdk/patches/0142-one-game-directory.diff own
+sdk/patches/0143-movement-seed.diff own
+sdk/patches/0144-movement-clock.diff own
+sdk/patches/0145-ball-piece-seed.diff own
+sdk/patches/0146-ball-piece-stream.diff own
+sdk/patches/0147-x87-selection.diff own
+sdk/patches/0148-headless-turns.diff own
+sdk/patches/0149-room-effects.diff own

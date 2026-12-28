@@ -1,0 +1,80 @@
+Each environment advances its own movement check stream. Keep the original multiply and
+conversion, with an explicit cursor. Hosts reset and save that cursor with the countdown.
+
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_physics/ivp_environment.hxx b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_physics/ivp_environment.hxx
+--- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_physics/ivp_environment.hxx
++++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_physics/ivp_environment.hxx
+@@ -215,7 +215,7 @@
+ 
+         if (next_movement_check == 0)
+         {
+-            next_movement_check = IVP_MOVEMENT_CHECK_COUNT * 3 / 2 + (short)(ivp_rand() * (IVP_MOVEMENT_CHECK_COUNT / 2));
++            next_movement_check = IVP_MOVEMENT_CHECK_COUNT * 3 / 2 + (short)(ivp_rand(movement_check_seed) * (IVP_MOVEMENT_CHECK_COUNT / 2));
+             return IVP_TRUE;
+         }
+         else
+@@ -234,6 +234,7 @@
+     IVP_Time_CODE current_time_code;
+     IVP_Time_CODE mindist_event_timestamp_reference;
+     short next_movement_check;
++    int movement_check_seed = 1; // only this environment advances the countdown's stream
+ 
+     IVP_ENV_STATE state;
+ 
+@@ -393,6 +394,10 @@
+     void simulate_variable_time_step(IVP_FLOAT delta_time); // simulate exactly one time step with a variable length
+                                                             // delta_time has to be in between 0.1 and 0.005
+ 
++    // The host can reset the stream or put back a saved cursor without changing the countdown.
++    int get_movement_check_seed() const { return movement_check_seed; }
++    void set_movement_check_seed(int seed) { movement_check_seed = seed; }
++
+     void reset_time(); // resets the time to zero
+ 
+     void *client_data; // store pointer to custom datastructure
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_utility/ivu_os_dep.cxx b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_utility/ivu_os_dep.cxx
+--- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_utility/ivu_os_dep.cxx
++++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_utility/ivu_os_dep.cxx
+@@ -5,25 +5,11 @@
+ 
+ // WIN32 ---------------------------------------------------------------------
+ 
+-static int IVP_RAND_SEED = 1;
+-
+ // returns 0 .. 1.0
+-IVP_FLOAT ivp_rand()
++IVP_FLOAT ivp_rand(int &seed)
+ {
+-    const uint next_seed = (uint)IVP_RAND_SEED * 75U;
+-    std::memcpy(&IVP_RAND_SEED, &next_seed, sizeof(IVP_RAND_SEED));
+-    IVP_FLOAT res = (IVP_RAND_SEED & 0xffff) / (float)0x10000;
++    const uint next_seed = (uint)seed * 75U;
++    std::memcpy(&seed, &next_seed, sizeof(seed));
++    IVP_FLOAT res = (seed & 0xffff) / (float)0x10000;
+     return res;
+ }
+-
+-void ivp_srand(int seed)
+-{
+-    if (seed == 0)
+-        seed = 1;
+-    IVP_RAND_SEED = seed;
+-}
+-
+-int ivp_srand_read()
+-{
+-    return IVP_RAND_SEED;
+-}
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_utility/ivu_types.hxx b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_utility/ivu_types.hxx
+--- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_utility/ivu_types.hxx
++++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_utility/ivu_types.hxx
+@@ -429,8 +429,7 @@
+ #define P_RES_EPS \
+     (P_MAX_WORLD_DOUBLE * P_DOUBLE_RES) // effective IVP_DOUBLE resolution for world coords
+ 
+-void ivp_srand(int seed);
+-IVP_FLOAT ivp_rand(); // returns [0 .. 1]
++IVP_FLOAT ivp_rand(int &seed); // returns [0 .. 1]
+ 
+ #if defined(PSXII)
+ #define IVP_NO_ALLOCA

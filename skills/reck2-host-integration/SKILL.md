@@ -97,6 +97,11 @@ and on which thread that compiler runs is the host's business; the engine starts
   up again; under `Ask` the host hears of it at the next tick boundary.
 - **No threads.** The engine starts none. Many instances in one process are expected; state belongs to a context or a
   runner, not to the process (the one exception is the program's `new`/`delete`).
+- **Several headless worlds.** One game directory. Register plugins before the first world runs. Only one host call
+  at a time, including creation and destruction. Close between turns in either order, shut down after the last
+  context. Do not run worlds concurrently. Use `const auto turn = engine.enter();` around direct calls through
+  the context or physics manager. The host must finish the turn before a handoff or close. A turn restores
+  the caller's x87 selection even on error. See the batch checks in `hosts/README.md`.
 - **Ending.** Take the engine down the ordinary way; libraries are CK plugins and are unloaded with it.
 - **Not there yet** (needed by a multiplayer host, see `docs/notes/host-script-edits.md` sections 5 and 6): a host
   intercepting a script's activation, a host running chosen scripts itself in a given order, switching edits on live
