@@ -2,15 +2,14 @@
 # The SDK comparison, frozen player and behavior counts share the library pins below.
 # Nested dependencies follow their parent commits. engine.py adds mimalloc separately.
 #
-# Local review candidates on reck2/pending. Before publication replace each topic below with its open PR number.
-# Entries give the repository, pending commit and topic branch based on upstream sdl.
-# CK2 e21262b84e5e53ca4931452d02f8a420c24c6883 feat/new-object-cursor
-# CKPlugins fea25142347104458e3c1f124123f7b89b931b11 perf/load-stored-compositions
-# CKBuildingBlocks 103f1ff6f03365597dfbbe067c4bb58f3bdf4988 fix/logics-local-padding
-# CKBuildingBlocks b2d7edd11240865f9eb1a59c38bfe2a5bf0b4190 perf/convert-new-collision-parameters
-# CKBuildingBlocks 67e0f7ad0dc7f69dc7ab595ee9497623c743e384 perf/update-new-particle-interactors
-# CKRenderEngine 94147dc572793654988a8bf86e0b210ade82bfe8 fix/initial-render-extents
-# VxMath 424fd8c25134ac91e288cbc01f0cceeeaa3bf285 fix/android-command-line-paths
+# Upstream pull requests for the reck2/pending pins
+# CK2 #10 feat/new-object-cursor
+# CKPlugins #1 perf/load-stored-compositions
+# CKBuildingBlocks #7 fix/logics-local-padding
+# CKBuildingBlocks #8 perf/convert-new-collision-parameters
+# CKBuildingBlocks #9 perf/update-new-particle-interactors
+# CKRenderEngine #8 fix/initial-render-extents
+# VxMath #17 fix/android-command-line-paths
 # name               repository on GitHub          commit                                    its place in the engine's sources
 BallanceTASStudio    Swung0x48/BallanceTASStudio   2025186c4f8b1f6aa81ef158c01632bb61e0f873  -
 BallanceMMO          Swung0x48/BallanceMMO         4c5f7b7f116f9eae5a80bb4ad83287ee6a8ef57f  .
