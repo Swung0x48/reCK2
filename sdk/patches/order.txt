@@ -26,13 +26,10 @@ sdk/patches/0122-restored-objects.diff own
 sdk/patches/0123-part-times.diff
 sdk/patches/0124-scripts-wait.diff own
 sdk/patches/0125-messages-wake.diff own
-sdk/patches/0126-no-leftover-memory.diff
 sdk/patches/0128-table-of-changes.diff own
 sdk/patches/0129-hull-store-of-the-host.diff
-sdk/patches/0130-new-objects-only.diff
-sdk/patches/0131-one-look-at-the-signature.diff
-sdk/patches/0132-interactors-of-new-blocks.diff
-sdk/patches/0133-android-without-java.diff
+sdk/patches/0130-host-random-on-load.diff
+sdk/patches/0133-host-android-roots.diff
 sdk/patches/0137-symbols-when-a-crash-asks.diff
 sdk/patches/0139-no-reset-at-the-end.diff
 sdk/patches/0141-keys-that-do-not-change.diff
