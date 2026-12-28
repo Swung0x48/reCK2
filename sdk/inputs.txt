@@ -12,8 +12,8 @@
 # CKBuildingBlocks 67e0f7ad0dc7f69dc7ab595ee9497623c743e384 #9 perf/update-new-particle-interactors
 # CKRenderEngine 94147dc572793654988a8bf86e0b210ade82bfe8 #8 fix/initial-render-extents
 # VxMath 424fd8c25134ac91e288cbc01f0cceeeaa3bf285 #17 fix/android-command-line-paths
-# physics_RT c890c4961ea250577da1688e009d4917b41d0caa fix/retail-contact-flags
-# ivp b9de3eb86a4866fd6a9da0de44bd322c5378b2fd fix/triangle-normal
+# physics_RT c890c4961ea250577da1688e009d4917b41d0caa #3 fix/retail-contact-flags
+# ivp b9de3eb86a4866fd6a9da0de44bd322c5378b2fd #6 fix/triangle-normal
 # ivp 3a583afa2108055f269cb7cae4eb2f271b1ebd37 review/control-selection
 # ivp f2228e13a70d99f6dc5cdaac96b1fc84a7e14842 review/certified-stores
 # ivp dfb74dcff61d5a6623f063640d7b1cc674570ddd review/normalization
@@ -34,6 +34,27 @@
 # ivp cf7b411719a193b0d3184af538643f67376dd11a review/row-prefix
 # ivp 9ba4401366712b0108c84e8a828feae0fb1a31c8 review/separation-bounds
 # ivp 2bdacd707d24c9754c5a93979846c2fc9731a461 review/fused-stores
+# ivp d4cd3fcb1ccd8a041a1cbe60fef29ac3ee4732a3 review/friction-components
+# ivp 9079936bc5ce293c42bb79a75b589789c33cd684 review/rounded-sums
+# ivp 3198f43204b6848d42a141265a1b62e3d309902d review/rounded-values
+# ivp 92f074fa3c786d1377d49b220940ce7ffbac0e60 review/transform-stores
+# ivp 09cb4cce4000920198de89c6e0a7498630853173 review/delayed-turns
+# ivp 7eb6c00a459ca65c88883a9baadfa40c40d0cf79 review/indexed-forces
+# ivp ceb17e30e9c331475aebc00a279bba1bf6730a6a review/collision-ranges
+# ivp c41c4d091b3f5f7b065e97bdd6262de6147e764d review/angular-steps
+# ivp 1b3c11905f5cb9d36838f135f76b618cbe5a2c8e review/private-angles
+# ivp ddc88402fcc7ef146c500eb1cdc3b5464dd4865c review/contact-retry
+# ivp da0f4545dd99821769556e0cf69fc5b501d32da8 review/quaternion-retry
+# ivp 1afe2584290b5e91e07f80c05f0c37f35cb45d68 review/energy-stores
+# ivp 89016ea760d4f470ff06d9e87f0a64e27251511e review/point-lengths
+# ivp ab1d6ba94bda73e2b37458b123541495c3819f5a review/constraint-steps
+# ivp c666517da858a08a8b333df554d3add309d739e8 review/world-impulses
+# ivp 27da8e0cb6bddb4dd6ea37bba00254659bdf9565 review/single-contact
+# ivp 309816ad64ee40ce2b390975400c140af1aed3f7 review/crossing-time
+# ivp 023ada21376e09e8c67ab6ebc7940f2e3753bc83 review/normalized-rotation
+# ivp df0ed34d4d722959392dc6b6ea172d3a55687a71 review/virtual-masses
+# ivp 74c990d72b84d5ca468714b683af9152a4fff831 review/movement-tests
+# ivp a6c99bebd2bbc98cbd2c2d1cf2bc0c454e7fd41d review/solver-loads
 # name               repository on GitHub          commit                                    its place in the engine's sources
 BallanceTASStudio    Swung0x48/BallanceTASStudio   8a8a1b97209964a48c61398bf87ed6ef7a4fb9ea  -
 BallanceMMO          Swung0x48/BallanceMMO         73ae1a522cdb01bbe7226559af842d73719306ce  .
@@ -49,7 +70,7 @@ CK2                  Swung0x48/CK2                 e21262b84e5e53ca4931452d02f8a
 VxMath               Swung0x48/VxMath              424fd8c25134ac91e288cbc01f0cceeeaa3bf285  submodule/Ballanced/Source/VxMath
 BuildingBlocks       Swung0x48/CKBuildingBlocks    67e0f7ad0dc7f69dc7ab595ee9497623c743e384  submodule/Ballanced/Source/BuildingBlocks
 physics_RT           Swung0x48/physics_RT          c890c4961ea250577da1688e009d4917b41d0caa  submodule/Ballanced/Source/BuildingBlocks/physics_RT
-ivp                  Swung0x48/source-physics      2bdacd707d24c9754c5a93979846c2fc9731a461  submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp
+ivp                  Swung0x48/source-physics      a6c99bebd2bbc98cbd2c2d1cf2bc0c454e7fd41d  submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp
 RenderEngine         Swung0x48/CKRenderEngine      94147dc572793654988a8bf86e0b210ade82bfe8  submodule/Ballanced/Source/RenderEngine
 Player               doyaGu/BallancePlayer         b0453a77976cf364dd18f6d4c33b977789edc543  submodule/Ballanced/Source/Player
 Plugins              Swung0x48/CKPlugins           fea25142347104458e3c1f124123f7b89b931b11  submodule/Ballanced/Source/Plugins
