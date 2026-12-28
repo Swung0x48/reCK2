@@ -1,21 +1,19 @@
-Keep the named-surface lookup first. Preserve the precision change when using a stored hull.
+Remember convex surfaces for prewarmed pieces and account for script time.
 
 diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
 --- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
 +++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
-@@ -3,6 +3,11 @@
- #include "PhysicsSnapshot.h"
- #endif
- 
-+#include "PhysicsHullStore.h"
+@@ -6,6 +6,9 @@
+ #include "CKTimeManager.h"
+ #include "CKMesh.h"
+ #include "PhysicsHullProvider.h"
 +#include "CKScriptProfile.h"
 +#include "ivp_compact_surface.hxx"
 +#include <unordered_map>
-+#include <vector>
- #include "CKTimeManager.h"
- #include "CKMesh.h"
  #include "CK3dEntity.h"
-@@ -46,6 +51,90 @@
+ #include "CK3dObject.h"
+ #include "CKParameterOut.h"
+@@ -50,6 +53,52 @@
          ivp_free_aligned(surface->m_CompactSurface);
      delete surface;
  }
@@ -28,44 +26,6 @@ diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager
 +        std::vector<unsigned char> bytes;
 +    };
 +    std::unordered_map<unsigned long long, Entry> entries;
-+
-+    static void Inputs(std::vector<unsigned char> &out, const VxVector &scale, int convexCount, CKMesh **convexes,
-+                       int concaveCount = 0, CKMesh **concaves = NULL)
-+    {
-+        const unsigned char *b = (const unsigned char *)&scale;
-+        out.assign(b, b + sizeof(scale));
-+#if IVP_ENABLE_X87_EMULATION
-+        // AddConvexSurface rounds the scaled vertices at the thread's x87 precision and rounding.
-+        const IVP_X87_Control control = IVP_X87_Control::current();
-+        const int mode[2] = {(int)control.precision, (int)control.rounding};
-+        b = (const unsigned char *)mode;
-+        out.insert(out.end(), b, b + sizeof(mode));
-+#endif
-+        b = (const unsigned char *)&convexCount;
-+        out.insert(out.end(), b, b + sizeof(convexCount));
-+        for (int i = 0; i < convexCount; ++i)
-+            Positions(out, convexes[i]);
-+        for (int i = 0; i < concaveCount; ++i)
-+        {
-+            Positions(out, concaves[i]);
-+            const int faces = concaves[i] ? concaves[i]->GetFaceCount() : 0;
-+            b = (const unsigned char *)&faces;
-+            out.insert(out.end(), b, b + sizeof(faces));
-+            b = faces > 0 ? (const unsigned char *)concaves[i]->GetFacesIndices() : NULL;
-+            out.insert(out.end(), b, b + faces * 3 * sizeof(CKWORD));
-+        }
-+    }
-+
-+    static void Positions(std::vector<unsigned char> &out, CKMesh *mesh)
-+    {
-+        const int count = mesh ? mesh->GetVertexCount() : -1;
-+        const unsigned char *b = (const unsigned char *)&count;
-+        out.insert(out.end(), b, b + sizeof(count));
-+        CKDWORD stride = 0;
-+        const CKBYTE *pos = count > 0 ? (const CKBYTE *)mesh->GetPositionsPtr(&stride) : NULL;
-+        for (int v = 0; v < count; ++v, pos += stride)
-+            out.insert(out.end(), pos, pos + sizeof(VxVector));
-+    }
 +
 +    static unsigned long long Hash(const std::vector<unsigned char> &inputs)
 +    {
@@ -103,102 +63,36 @@ diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager
 +        entry.bytes.assign(b, b + surface->get_size());
 +    }
 +};
- 
+
  class PhysicsObjectListener : public IVP_Listener_Object
  {
-@@ -191,6 +280,8 @@
-     m_ForceObserver = NULL;
-     m_ProcessingQueuedCallbacks = 0;
-     m_BmmoPhysics = 0;
-+    m_SurfaceMemo = NULL;
-+    m_HullStore = NULL;
-     m_HasPhysicsTime = 0.0f;
-     m_DePhysicalizeTime = 0.0f;
-     field_FC = 0.0f;
-@@ -530,47 +621,15 @@
-         IVP_SurfaceManager *surman = GetCollisionSurface(collisionSurface);
-         if (!surman)
-         {
--            IVP_SurfaceBuilder_Ledge_Soup builder;
--            int ledgeCount = 0;
--
--            if (convexCount > 0)
-+            IVP_Compact_Surface *compactSurface =
-+                GetOrBuildCollisionSurface(target, convexCount, convexes, concaveCount, concaves, scale);
-+            if (compactSurface)
-             {
--                for (int i = 0; i < convexCount; i++)
--                {
--                    if (convexes[i])
--                    {
--                        ledgeCount += AddConvexSurface(&builder, convexes[i], &scale);
--                    }
--                }
--            }
--
--            if (concaveCount > 0)
--            {
--                for (int i = 0; i < concaveCount; i++)
--                {
--                    if (concaves[i])
--                    {
--                        AddConcaveSurface(&builder, concaves[i], &scale);
--                        ++ledgeCount;
--                    }
--                }
--            }
--
--            if (ledgeCount != 0)
--            {
--                IVP_Compact_Surface *compactSurface = builder.compile();
--                if (compactSurface)
--                {
--                    surman = new IVP_SurfaceManager_Polygon(compactSurface);
--                    if (surman)
--                        AddCollisionSurface(collisionSurface, surman, compactSurface);
--                    else
--                        ivp_free_aligned(compactSurface);
--                }
--            }
--            else
--            {
--                m_Context->OutputToConsoleEx("Error: incorrect mesh for %s !\n", target->GetName());
-+                surman = new IVP_SurfaceManager_Polygon(compactSurface);
-+                if (surman)
-+                    AddCollisionSurface(collisionSurface, surman, compactSurface);
-+                else
-+                    ivp_free_aligned(compactSurface);
-             }
-         }
- 
-@@ -604,6 +663,109 @@
-     return CK_OK;
- }
- 
-+IVP_Compact_Surface *CKIpionManager::GetOrBuildCollisionSurface(CK3dEntity *target, int convexCount, CKMesh **convexes,
-+                                                                int concaveCount, CKMesh **concaves, VxVector &scale)
-+{
+@@ -632,20 +681,33 @@
+ IVP_Compact_Surface *CKIpionManager::GetOrBuildCollisionSurface(CK3dEntity *target, int convexCount, CKMesh **convexes,
+                                                                int concaveCount, CKMesh **concaves, VxVector &scale)
+ {
+-    if (!m_HullStore)
 +    CKScriptPartTimer timer(m_Context, CKSCRIPTPROFILE_HULLS);
 +    const bool memo = convexCount > 0 && concaveCount <= 0;
 +    if (!memo && !m_HullStore)
-+        return BuildCollisionSurface(target, convexCount, convexes, concaveCount, concaves, scale);
-+
-+    std::vector<unsigned char> inputs;
-+    PhysicsSurfaceMemo::Inputs(inputs, scale, convexCount, convexes, concaveCount, concaves);
+         return BuildCollisionSurface(target, convexCount, convexes, concaveCount, concaves, scale);
+
+     std::vector<unsigned char> inputs;
+     GetHullInputs(inputs, scale, convexCount, convexes, concaveCount, concaves);
+-    IVP_Compact_Surface *surface = m_HullStore->Load(inputs);
 +    IVP_Compact_Surface *surface = memo && m_SurfaceMemo ? m_SurfaceMemo->Find(inputs) : NULL;
 +    const bool remembered = surface != NULL;
 +    if (!surface && m_HullStore)
 +    {
 +        surface = m_HullStore->Load(inputs);
 +    }
-+    if (surface)
-+    {
-+#if IVP_ENABLE_X87_EMULATION
-+        IVP_X87_Control control = IVP_X87_Control::current();
-+        control.precision = IVP_X87_Arithmetic::PRECISION_64;
-+        IVP_X87_Control::set(control);
-+#endif
-+    }
+     if (surface)
+-    {
+         RestoreHullPrecision();
+-        return surface;
+-    }
+-    surface = BuildCollisionSurface(target, convexCount, convexes, concaveCount, concaves, scale);
+-    if (surface)
+-        m_HullStore->Save(inputs, surface);
 +    else
 +    {
 +        surface = BuildCollisionSurface(target, convexCount, convexes, concaveCount, concaves, scale);
@@ -211,44 +105,13 @@ diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager
 +            m_SurfaceMemo = new PhysicsSurfaceMemo;
 +        m_SurfaceMemo->Remember(inputs, surface);
 +    }
-+    return surface;
-+}
-+
-+IVP_Compact_Surface *CKIpionManager::BuildCollisionSurface(CK3dEntity *target, int convexCount, CKMesh **convexes,
-+                                                           int concaveCount, CKMesh **concaves, VxVector &scale)
-+{
-+    IVP_SurfaceBuilder_Ledge_Soup builder;
-+    int ledgeCount = 0;
-+
-+    if (convexCount > 0)
-+    {
-+        for (int i = 0; i < convexCount; i++)
-+        {
-+            if (convexes[i])
-+            {
-+                ledgeCount += AddConvexSurface(&builder, convexes[i], &scale);
-+            }
-+        }
-+    }
-+
-+    if (concaveCount > 0)
-+    {
-+        for (int i = 0; i < concaveCount; i++)
-+        {
-+            if (concaves[i])
-+            {
-+                AddConcaveSurface(&builder, concaves[i], &scale);
-+                ++ledgeCount;
-+            }
-+        }
-+    }
-+
-+    if (ledgeCount == 0)
-+    {
-+        m_Context->OutputToConsoleEx("Error: incorrect mesh for %s !\n", target->GetName());
-+        return NULL;
-+    }
-+    return builder.compile();
+     return surface;
+ }
+
+@@ -671,6 +733,33 @@
+         return NULL;
+     }
+     return builder.compile();
 +}
 +
 +int CKIpionManager::RememberConvexSurface(CK3dEntity *target, int convexCount, CKMesh **convexes)
@@ -264,7 +127,7 @@ diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager
 +    VxVector scale;
 +    target->GetScale(&scale);
 +    std::vector<unsigned char> inputs;
-+    PhysicsSurfaceMemo::Inputs(inputs, scale, convexCount, convexes);
++    GetHullInputs(inputs, scale, convexCount, convexes, 0, NULL);
 +    if (m_SurfaceMemo && m_SurfaceMemo->Has(inputs))
 +        return 0;
 +
@@ -276,15 +139,13 @@ diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager
 +    m_SurfaceMemo->Remember(inputs, compactSurface);
 +    ivp_free_aligned(compactSurface);
 +    return 1;
-+}
-+
+ }
+
  IVP_Polygon *CKIpionManager::CreatePhysicsMultiBall(CKSTRING name, float mass, int ballCount,
-                                                     VxVector *ballPositions, float *ballRadii,
-                                                     IVP_Material *material, float linearSpeedDampening,
-@@ -1019,6 +1181,8 @@
+@@ -1088,6 +1177,8 @@
          DeleteCollisionSurfaceOwner(surface);
      }
- 
+
 +    delete m_SurfaceMemo;
 +    m_SurfaceMemo = NULL;
      delete m_CollisionSurfaces;
@@ -293,187 +154,27 @@ diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager
 diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.h b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.h
 --- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.h
 +++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.h
-@@ -34,6 +34,8 @@
+@@ -34,6 +34,7 @@
  #define TERRATOOLS_GUID CKGUID(0x56495254, 0x4f4f4c53)
  #define TT_PHYSICS_MANAGER_GUID CKGUID(0x6BED328B, 0x141F5148)
- 
+
 +struct PhysicsSurfaceMemo;
-+class PhysicsHullStore;
+ class PhysicsHullProvider;
  class PhysicsObjectListener;
  class PhysicsCollisionListener;
- 
-@@ -219,9 +221,15 @@
+@@ -223,6 +224,7 @@
                               IVP_Compact_Surface *compactSurface);
- 
+
      CKBOOL RemoveCollisionSurface(const char *name);
 +    int RememberConvexSurface(CK3dEntity *target, int convexCount, CKMesh **convexes);
-+    void SetHullStore(PhysicsHullStore *store) { m_HullStore = store; }
      void SetBmmoPhysics(CKBOOL on);
      void NotifyScriptWakeup(IVP_Real_Object *object);
      void WakeUpFromScript(IVP_Real_Object *object);
-+    IVP_Compact_Surface *GetOrBuildCollisionSurface(CK3dEntity *target, int convexCount, CKMesh **convexes,
-+                                                    int concaveCount, CKMesh **concaves, VxVector &scale);
-+    IVP_Compact_Surface *BuildCollisionSurface(CK3dEntity *target, int convexCount, CKMesh **convexes,
-+                                               int concaveCount, CKMesh **concaves, VxVector &scale);
-     void DeleteCollisionSurfaces();
-     void DeletePrivateCollisionSurface(CK_ID owner);
-     void DeletePrivateCollisionSurfaces();
-@@ -296,6 +304,8 @@
-     int m_ProcessingQueuedCallbacks;
-     int m_BmmoPhysics;
- 
-+    PhysicsSurfaceMemo *m_SurfaceMemo;
-+    PhysicsHullStore *m_HullStore;   // the host's, see SetHullStore
- 
- 
-     CKBOOL KeepsBodyOf(CK_ID id) const
-diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsHullStore.h b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsHullStore.h
-new file mode 100644
-index 0000000..05b7ce3
---- /dev/null
-+++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/PhysicsHullStore.h
-@@ -0,0 +1,144 @@
-+#ifndef PHYSICS_RT_HULLSTORE_H
-+#define PHYSICS_RT_HULLSTORE_H
-+
-+#include <filesystem>
-+#include <fstream>
-+#include <random>
-+#include <string>
-+#include <vector>
-+
-+#include <stdint.h>
-+#include <stdio.h>
-+#include <string.h>
-+
-+#include "ivp_compact_surface.hxx"
-+
-+// Collision surfaces kept in a folder, one file each, so that a level loaded once does not compute them again.  A host
-+// that wants this makes one and hands it to CKIpionManager::SetHullStore; it belongs to that host and its one engine.
-+// Any number of engines, in any number of processes, may use the same folder at the same time.
-+//
-+// A file is a head (format, build id, the surface's whole input: PhysicsSurfaceMemo::Inputs), the size and the checksum
-+// of the surface, and its bytes.  It is named by the head's hash and used only when the head is the wanted one byte for
-+// byte and the rest is whole; any other file counts as missing, and the surface built instead replaces it.  The checksum
-+// goes on from the head's hash, so a surface under another input's head is refused too.  The build id stands for the
-+// pinned sources, the patches and the recipe, not for the compiler or for sources edited in place: use an empty folder
-+// after such a change.
-+class PhysicsHullStore
-+{
-+public:
-+    PhysicsHullStore(const std::filesystem::path &folder, const std::string &build)
-+        : m_Folder(folder), m_Format("BMMO hull 2 " + build + "\n")
-+    {
-+        std::random_device random;
-+        char tag[32];
-+        snprintf(tag, sizeof(tag), ".%08x%08x.part", random(), random());
-+        m_PartSuffix = tag;
-+    }
-+
-+    // A copy of the surface kept for this input (free it with ivp_free_aligned), or null.
-+    IVP_Compact_Surface *Load(const std::vector<unsigned char> &inputs)
-+    {
-+        const std::vector<unsigned char> head = Head(inputs);
-+        const uint64_t key = Hash(head.data(), head.size());
-+        std::ifstream in(File(key), std::ios::binary | std::ios::ate);
-+        if (!in)
-+            return NULL;
-+        std::vector<unsigned char> file((size_t)in.tellg());
-+        in.seekg(0);
-+        in.read((char *)file.data(), (std::streamsize)file.size());
-+
-+        const size_t start = head.size() + sizeof(Tail);
-+        Tail tail;
-+        if (in && file.size() > start && memcmp(file.data(), head.data(), head.size()) == 0)
-+        {
-+            const unsigned char *bytes = file.data() + start;
-+            const size_t size = file.size() - start;
-+            memcpy(&tail, bytes - sizeof(tail), sizeof(tail));
-+            if (tail.size == size && tail.checksum == Hash(bytes, size, key))
-+            {
-+                IVP_Compact_Surface *surface = (IVP_Compact_Surface *)ivp_malloc_aligned(size, 16);
-+                if (surface)
-+                    memcpy(surface, bytes, size);
-+                ++m_Taken;
-+                return surface;
-+            }
-+        }
-+        ++m_Refused;
-+        return NULL;
-+    }
-+
-+    // Keeps a surface just built.  Written beside its name and moved there, so no reader sees half a file.  A failure
-+    // (a full disk, another engine reading the file) only means that a later load builds the surface again.
-+    void Save(const std::vector<unsigned char> &inputs, const IVP_Compact_Surface *surface)
-+    {
-+        const std::vector<unsigned char> head = Head(inputs);
-+        const uint64_t key = Hash(head.data(), head.size());
-+        const size_t size = surface->get_size();
-+        const Tail tail = {size, Hash(surface, size, key)};
-+        const std::filesystem::path file = File(key);
-+        std::filesystem::path part = file;
-+        part += m_PartSuffix;
-+
-+        std::ofstream out(part, std::ios::binary | std::ios::trunc);
-+        out.write((const char *)head.data(), (std::streamsize)head.size());
-+        out.write((const char *)&tail, sizeof(tail));
-+        out.write((const char *)surface, (std::streamsize)size);
-+        out.close();
-+        std::error_code error;
-+        if (out)
-+            std::filesystem::rename(part, file, error);
-+        if (!out || error)
-+            std::filesystem::remove(part, error);
-+        else
-+            ++m_Kept;
-+    }
-+
-+    // For the host's report: surfaces taken from the folder, files there that could not be used, files written.
-+    int m_Taken = 0;
-+    int m_Refused = 0;
-+    int m_Kept = 0;
-+
-+private:
-+    struct Tail
-+    {
-+        uint64_t size;
-+        uint64_t checksum;
-+    };
-+
-+    std::vector<unsigned char> Head(const std::vector<unsigned char> &inputs) const
-+    {
-+        const uint64_t size = inputs.size();
-+        std::vector<unsigned char> head(m_Format.size() + sizeof(size) + inputs.size());
-+        memcpy(&head[0], m_Format.data(), m_Format.size());
-+        memcpy(&head[m_Format.size()], &size, sizeof(size));
-+        memcpy(&head[m_Format.size() + sizeof(size)], inputs.data(), inputs.size());
-+        return head;
-+    }
-+
-+    std::filesystem::path File(uint64_t key) const
-+    {
-+        char name[32];
-+        snprintf(name, sizeof(name), "%016llx.hull", (unsigned long long)key);
-+        return m_Folder / name;
-+    }
-+
-+    // FNV-1a over words of 8 bytes, each step folded so the high bits count too.  Every step is one to one in the hash
-+    // so far and in the word, so a change within one word never goes unnoticed.
-+    static uint64_t Hash(const void *data, size_t size, uint64_t hash = 1469598103934665603ull)
-+    {
-+        for (size_t at = 0; at < size; at += 8)
-+        {
-+            uint64_t word = 0;
-+            memcpy(&word, (const unsigned char *)data + at, size - at < 8 ? size - at : 8);
-+            hash = (hash ^ word) * 1099511628211ull;
-+            hash ^= hash >> 32;
-+        }
-+        return hash;
-+    }
-+
-+    std::filesystem::path m_Folder;
-+    std::string m_Format;
-+    std::string m_PartSuffix;
-+};
-+
-+#endif // PHYSICS_RT_HULLSTORE_H
+@@ -311,6 +313,7 @@
+ #endif
+
+ private:
++    PhysicsSurfaceMemo *m_SurfaceMemo = nullptr;
+     PhysicsHullProvider *m_HullStore = nullptr;
+     IVP_Compact_Surface *GetOrBuildCollisionSurface(CK3dEntity *target, int convexCount, CKMesh **convexes,
+                                                    int concaveCount, CKMesh **concaves, VxVector &scale);

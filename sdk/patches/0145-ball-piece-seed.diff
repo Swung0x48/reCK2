@@ -1,11 +1,11 @@
 diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.h b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.h
 --- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.h
 +++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.h
-@@ -307,6 +307,7 @@
-     PhysicsSurfaceMemo *m_SurfaceMemo;
-     PhysicsHullStore *m_HullStore;   // the host's, see SetHullStore
- 
+@@ -302,6 +302,7 @@
+     int m_BmmoPhysics;
+
 +    unsigned int m_BallPieceSeed = 1;
- 
+
+
      CKBOOL KeepsBodyOf(CK_ID id) const
      {

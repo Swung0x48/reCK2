@@ -1,7 +1,6 @@
 Report script, file and hull times to the host. Distinguish cached hulls from newly computed ones.
 
 diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
-index c755abf..6b5b959 100644
 --- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
 +++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
 @@ -768,9 +768,10 @@ IVP_Compact_Surface *CKIpionManager::GetOrBuildCollisionSurface(CK3dEntity *targ
@@ -13,20 +12,19 @@ index c755abf..6b5b959 100644
          surface = m_HullStore->Load(inputs);
      }
      if (surface)
-     {
- #if IVP_ENABLE_X87_EMULATION
+         RestoreHullPrecision();
+     else
 diff --git a/submodule/Ballanced/Source/CK2/include/CKContext.h b/submodule/Ballanced/Source/CK2/include/CKContext.h
-index be1dac0..105233c 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKContext.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKContext.h
 @@ -11,6 +11,7 @@
  #include "VxMemoryPool.h"
- 
+
  struct CKScriptProfile;
 +struct CKPartTimes;
- 
+
  //-------------------------------------------------------------------------
- 
+
 @@ -175,6 +176,9 @@ public:
      // The script phase's times (CKScriptProfile.h) go to `profile`, which stays the caller's; null (the start) = off.
      void SetScriptProfile(CKScriptProfile *profile) { m_ScriptProfile = profile; }
@@ -34,20 +32,18 @@ index be1dac0..105233c 100644
 +    // The parts' times whoever asks for the work, script or host (CKScriptProfile.h): `times` stays the caller's, null = off.
 +    void SetPartTimes(CKPartTimes *times) { m_PartTimes = times; }
 +    CKPartTimes *GetPartTimes() const { return m_PartTimes; }
-     // For a context nobody sees, or nobody hears: pictures, or sounds, loaded from now on keep their objects and file
-     // names, but not their contents: a picture has no size, a sound is silence. Off at the start.
-     void SetNoPictures(CKBOOL noPictures) { m_NoPictures = noPictures; }
-@@ -373,7 +377,8 @@ public:
- 
+     void UserProfileStart(CKDWORD UserSlot);
+     float UserProfileEnd(CKDWORD UserSlot);
+     float GetLastUserProfileTime(CKDWORD UserSlot);
+@@ -373,6 +377,7 @@ public:
+
      // Behind the original fields: the 2002 DLLs have the offsets above compiled in.
      CKScriptProfile *m_ScriptProfile;
 +    CKPartTimes *m_PartTimes;
-     CKBOOL m_NoPictures;
-     CKBOOL m_NoSounds;
  };
- 
+
+ #endif // CKCONTEXT_H
 diff --git a/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h b/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h
-index a13bd6d..1806e65 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h
 @@ -16,9 +16,16 @@
@@ -57,7 +53,7 @@ index a13bd6d..1806e65 100644
 +    CKSCRIPTPROFILE_HULL_FILES = 2, // ... of HULLS: a surface looked for in the host's store and read
      CKSCRIPTPROFILE_PARTS
  };
- 
+
 +// The parts since the host handed this to CKContext::SetPartTimes, in scripts and outside them, in milliseconds. A few
 +// hundred scopes a level: it needs no option.
 +struct CKPartTimes {
@@ -70,7 +66,7 @@ index a13bd6d..1806e65 100644
 @@ -78,25 +85,32 @@ struct CKScriptProfile {
      }
  };
- 
+
 -// Adds the time of its scope to a part of the root script running, if one is being timed.
 +// Adds the time of its scope to a part: to the host's CKPartTimes, and to the root script running if one is being timed.
  class CKScriptPartTimer {
@@ -98,7 +94,7 @@ index a13bd6d..1806e65 100644
      }
      CKScriptPartTimer(const CKScriptPartTimer &) = delete;
      CKScriptPartTimer &operator=(const CKScriptPartTimer &) = delete;
- 
+
  private:
      CKScriptTime *m_Script;
 +    CKPartTimes *m_Times;
@@ -106,15 +102,12 @@ index a13bd6d..1806e65 100644
      double m_Start;
  };
 diff --git a/submodule/Ballanced/Source/CK2/src/CKContext.cpp b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
-index d00f09b..f9746e1 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKContext.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
-@@ -1816,7 +1816,8 @@ CKContext::CKContext(WIN_HANDLE iWin, int iRenderEngine, CKDWORD Flags) : m_Depe
- 
+@@ -1816,5 +1816,6 @@ CKContext::CKContext(WIN_HANDLE iWin, int iRenderEngine, CKDWORD Flags) : m_Depe
+
      m_ProfilingEnabled = FALSE;
      m_ScriptProfile = nullptr;
 +    m_PartTimes = nullptr;
-     m_NoPictures = FALSE;
-     m_NoSounds = FALSE;
      m_SelectedRenderEngine = iRenderEngine;
      m_RenderManager = nullptr;

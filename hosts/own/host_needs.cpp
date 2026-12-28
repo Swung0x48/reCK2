@@ -121,7 +121,7 @@ const saving kTable[] = {
     {SOUND, block{"TT ProximityVolumeControl", CKGUID(0x38571b61, 0x64cd2174), "when-triggered", work_when_triggered<proximity>}},   // a gain every frame
     {SOUND, block{"TT Scaleable Proximity", CKGUID(0x2a2a63ca, 0x00826175), "never", never, {"PlaySound"}}},   // which fan is heard
     {SOUND, script{"Sound_Manager"}},      // rolling, hits, effects: waits for messages and touches, sets gains, plays
-    {SOUND, work{[](CKContext *context) { context->SetNoSounds(TRUE); }}},   // the contents of sound files
+    {SOUND, work{[](CKContext *context) { context->SetLoadSoundData(FALSE); }}},   // the contents of sound files
 
     // Colors, textures, texture coordinates, lights: written, never read by a script.
     {PICTURE, block{"Set Emissive", CKGUID(0xd1d1d1d1, 0x30303030), "nop", nullptr}},
@@ -142,7 +142,7 @@ const saving kTable[] = {
     {PICTURE, block{"TT Sky", CKGUID(0x36691920, 0x3b261630), "when-triggered", work_when_triggered<sky>}},   // On makes a mesh and an entity
 
     {PICTURE, script{"P_Extra_Life Anim Script"}},   // the extra life's sphere swings and glows, its shadow is shown
-    {PICTURE, work{[](CKContext *context) { context->SetNoPictures(TRUE); }}},   // the contents of picture files
+    {PICTURE, work{[](CKContext *context) { context->SetLoadBitmapData(FALSE); }}},   // the contents of picture files
     // No graphics card draws the meshes: their triangles are not put in the order its cache likes best.
     {PICTURE, work{[](CKContext *context) { context->GetRenderManager()->SetRenderOptions(const_cast<CKSTRING>("VertexCache"), 0); }}},
     // Of a particle only what is left of its life is kept. It is born, ages and dies with the same random draws, so every
@@ -150,7 +150,7 @@ const saving kTable[] = {
     {PICTURE, work{[](CKContext *context) { ParticleManager::GetManager(context)->SetUnseen(TRUE, TRUE); }}},
     // What is under the mouse. Only Push Button and Drag'n'Drop ask, and who sees no picture points at nothing.
     {PICTURE, work{[](CKContext *context) {
-         if (auto *fonts = static_cast<CKFontManager *>(context->GetManagerByGuid(FONT_MANAGER_GUID))) fonts->SetNoMouse(TRUE);
+         if (auto *fonts = static_cast<CKFontManager *>(context->GetManagerByGuid(FONT_MANAGER_GUID))) fonts->SetMousePickingEnabled(FALSE);
      }}},
 
     // A camera that follows changes only the picture. Where a key pushes hangs on Cam_OrientRef: the camera's follow does not

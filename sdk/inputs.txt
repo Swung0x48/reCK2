@@ -2,17 +2,13 @@
 # The SDK comparison, frozen player and behavior counts share the library pins below.
 # Nested dependencies follow their parent commits. engine.py adds mimalloc separately.
 #
-# Each pending row names the repository, commit, upstream pull request and topic on reck2/pending.
+# Pending rows name the repository, commit, pull request when open and topic.
+# The optional interface topics are on reck2/pending. Add their numbers when opened.
 # The library base is sdl, except main for physics_RT and master for ivp.
+# CK2 f755089710d8d409a98d304aa8ba555f303074ce feat/optional-media-data
+# CKBuildingBlocks 3380a830d4bc305348f985d6619cdc2a52596bc7 feat/optional-mouse-picking
+# physics_RT cdaf6e45d8ba6e77850d3622bff70de46348038e feat/hull-provider
 # IVP #7 includes the separate triangle normal fix from #6.
-# CK2 e21262b84e5e53ca4931452d02f8a420c24c6883 #10 feat/new-object-cursor
-# CKPlugins fea25142347104458e3c1f124123f7b89b931b11 #1 perf/load-stored-compositions
-# CKBuildingBlocks 103f1ff6f03365597dfbbe067c4bb58f3bdf4988 #7 fix/logics-local-padding
-# CKBuildingBlocks b2d7edd11240865f9eb1a59c38bfe2a5bf0b4190 #8 perf/convert-new-collision-parameters
-# CKBuildingBlocks 67e0f7ad0dc7f69dc7ab595ee9497623c743e384 #9 perf/update-new-particle-interactors
-# CKRenderEngine 94147dc572793654988a8bf86e0b210ade82bfe8 #8 fix/initial-render-extents
-# VxMath 424fd8c25134ac91e288cbc01f0cceeeaa3bf285 #17 fix/android-command-line-paths
-# physics_RT c890c4961ea250577da1688e009d4917b41d0caa #3 fix/retail-contact-flags
 # ivp b9de3eb86a4866fd6a9da0de44bd322c5378b2fd #6 fix/triangle-normal
 # ivp 20e338d911deec8572182d8bae14edc3605a7c7d #7 x87/certified-fast-path
 # name               repository on GitHub          commit                                    its place in the engine's sources
@@ -26,14 +22,14 @@ CensusStudio         Swung0x48/BallanceTASStudio   555feee360e47cef3ddd85c0781a7
 CensusMMO            Swung0x48/BallanceMMO         91131bef384c8be42abb313cf51d42c37515e632  -
 Ballanced            doyaGu/Ballanced              fdbbe14726394bf69bb5929e384841bfb9a1f89c  submodule/Ballanced
 NeMo2                doyaGu/NeMo2                  32a76dd4da6f7e8ee766dfb99013c15041b4a582  submodule/Ballanced/Source/NeMo2
-CK2                  Swung0x48/CK2                 e21262b84e5e53ca4931452d02f8a420c24c6883  submodule/Ballanced/Source/CK2
-VxMath               Swung0x48/VxMath              424fd8c25134ac91e288cbc01f0cceeeaa3bf285  submodule/Ballanced/Source/VxMath
-BuildingBlocks       Swung0x48/CKBuildingBlocks    67e0f7ad0dc7f69dc7ab595ee9497623c743e384  submodule/Ballanced/Source/BuildingBlocks
-physics_RT           Swung0x48/physics_RT          c890c4961ea250577da1688e009d4917b41d0caa  submodule/Ballanced/Source/BuildingBlocks/physics_RT
+CK2                  Swung0x48/CK2                 f755089710d8d409a98d304aa8ba555f303074ce  submodule/Ballanced/Source/CK2
+VxMath               doyaGu/VxMath                 424fd8c25134ac91e288cbc01f0cceeeaa3bf285  submodule/Ballanced/Source/VxMath
+BuildingBlocks       Swung0x48/CKBuildingBlocks    3380a830d4bc305348f985d6619cdc2a52596bc7  submodule/Ballanced/Source/BuildingBlocks
+physics_RT           Swung0x48/physics_RT          cdaf6e45d8ba6e77850d3622bff70de46348038e  submodule/Ballanced/Source/BuildingBlocks/physics_RT
 ivp                  Swung0x48/source-physics      20e338d911deec8572182d8bae14edc3605a7c7d  submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp
-RenderEngine         Swung0x48/CKRenderEngine      94147dc572793654988a8bf86e0b210ade82bfe8  submodule/Ballanced/Source/RenderEngine
+RenderEngine         doyaGu/CKRenderEngine         94147dc572793654988a8bf86e0b210ade82bfe8  submodule/Ballanced/Source/RenderEngine
 Player               doyaGu/BallancePlayer         b0453a77976cf364dd18f6d4c33b977789edc543  submodule/Ballanced/Source/Player
-Plugins              Swung0x48/CKPlugins           fea25142347104458e3c1f124123f7b89b931b11  submodule/Ballanced/Source/Plugins
+Plugins              doyaGu/CKPlugins              fea25142347104458e3c1f124123f7b89b931b11  submodule/Ballanced/Source/Plugins
 ParameterOperations  doyaGu/CKParameterOperations  ea94b36b86321063be449e5823ac089556de753c  submodule/Ballanced/Source/Managers/ParameterOperations
 SdlInputManager      doyaGu/SdlInputManager        e7ab0fd30e3b631f2c5f1b858e7476576c71f85a  submodule/Ballanced/Source/Managers/SdlInputManager
 SdlSoundManager      doyaGu/SdlSoundManager        cee42f947cc71fd82ccf553e9657f38f1ad76157  submodule/Ballanced/Source/Managers/SdlSoundManager

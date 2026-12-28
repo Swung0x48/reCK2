@@ -263,7 +263,7 @@ manager *of(CKContext *context) { return static_cast<manager *>(context->GetMana
 void install(CKContext *context, tier wanted) {
     if (of(context)) return;
     ParticleManager::GetManager(context)->SetUnseen(TRUE, wanted == DRAWS);
-    if (auto *fonts = static_cast<CKFontManager *>(context->GetManagerByGuid(FONT_MANAGER_GUID))) fonts->SetNoMouse(wanted >= SKIP);
+    if (auto *fonts = static_cast<CKFontManager *>(context->GetManagerByGuid(FONT_MANAGER_GUID))) fonts->SetMousePickingEnabled(wanted < SKIP);
     context->SetNoMedia(wanted == REPLAY);
     new manager(context, wanted);   // the context's from here on
 }

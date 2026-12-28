@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "CKAll.h"
-#include "PhysicsHullStore.h"
+#include "PhysicsHullProvider.h"
 #include "kept_pack.h"
 
 namespace kept {
@@ -41,10 +41,10 @@ private:
     std::string path_;     // the same; empty: there is no such file
 };
 
-// For CKIpionManager::SetHullStore: a surface under all that it was computed from (PhysicsSurfaceMemo::Inputs), which is
+// For CKIpionManager::SetHullStore: a surface under all that it was computed from (GetHullInputs), which is
 // compared byte for byte. `build` names the physics; each has a pack of its own. It stands for the pinned sources, the
 // patches and the recipe, not for the compiler or for sources edited in place: use an empty folder after such a change.
-class Hulls final : public PhysicsHullStore {
+class Hulls final : public PhysicsHullProvider {
 public:
     // keeps: surfaces built are put into the folder; else it is only read.
     Hulls(const std::filesystem::path &folder, std::string_view build, bool keeps);

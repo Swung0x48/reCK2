@@ -1,5 +1,4 @@
 diff --git a/submodule/Ballanced/Source/CK2/include/CKContext.h b/submodule/Ballanced/Source/CK2/include/CKContext.h
-index a4d722a..f75a7af 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKContext.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKContext.h
 @@ -10,6 +10,8 @@
@@ -22,9 +21,9 @@ index a4d722a..f75a7af 100644
      float UserProfileEnd(CKDWORD UserSlot);
      float GetLastUserProfileTime(CKDWORD UserSlot);
 @@ -357,6 +362,9 @@ public:
-     XObjectArray m_CopyObjects;
-     XObjectPointerArray m_ObjectsUnused;
      CKDWORD m_RandomState;
+     CKBOOL m_LoadBitmapData = TRUE;
+     CKBOOL m_LoadSoundData = TRUE;
 +
 +    // Behind the original fields: the 2002 DLLs have the offsets above compiled in.
 +    CKScriptProfile *m_ScriptProfile;
