@@ -43,3 +43,4 @@ sdk/patches/0138-all-are-told-before-one-goes.diff
 sdk/patches/0139-no-reset-at-the-end.diff
 sdk/patches/0140-animations-deleted-by-the-context.diff
 sdk/patches/0141-keys-that-do-not-change.diff
+sdk/patches/0142-one-game-directory.diff own
