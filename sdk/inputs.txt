@@ -55,6 +55,9 @@
 # ivp df0ed34d4d722959392dc6b6ea172d3a55687a71 review/virtual-masses
 # ivp 74c990d72b84d5ca468714b683af9152a4fff831 review/movement-tests
 # ivp a6c99bebd2bbc98cbd2c2d1cf2bc0c454e7fd41d review/solver-loads
+# ivp 73beb51ca7eb4c499fdea2c6e32672fa47d1728a review/caller-rounding
+# ivp 9777edc5ce6321b1f92e157b5cd9a29649b359a9 review/lazy-row-scale
+# ivp 98fe9b58620c30a0a4ff2a409e7513dbdb114149 review/edge-retry
 # name               repository on GitHub          commit                                    its place in the engine's sources
 BallanceTASStudio    Swung0x48/BallanceTASStudio   8a8a1b97209964a48c61398bf87ed6ef7a4fb9ea  -
 BallanceMMO          Swung0x48/BallanceMMO         73ae1a522cdb01bbe7226559af842d73719306ce  .
@@ -70,7 +73,7 @@ CK2                  Swung0x48/CK2                 e21262b84e5e53ca4931452d02f8a
 VxMath               Swung0x48/VxMath              424fd8c25134ac91e288cbc01f0cceeeaa3bf285  submodule/Ballanced/Source/VxMath
 BuildingBlocks       Swung0x48/CKBuildingBlocks    67e0f7ad0dc7f69dc7ab595ee9497623c743e384  submodule/Ballanced/Source/BuildingBlocks
 physics_RT           Swung0x48/physics_RT          c890c4961ea250577da1688e009d4917b41d0caa  submodule/Ballanced/Source/BuildingBlocks/physics_RT
-ivp                  Swung0x48/source-physics      a6c99bebd2bbc98cbd2c2d1cf2bc0c454e7fd41d  submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp
+ivp                  Swung0x48/source-physics      98fe9b58620c30a0a4ff2a409e7513dbdb114149  submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp
 RenderEngine         Swung0x48/CKRenderEngine      94147dc572793654988a8bf86e0b210ade82bfe8  submodule/Ballanced/Source/RenderEngine
 Player               doyaGu/BallancePlayer         b0453a77976cf364dd18f6d4c33b977789edc543  submodule/Ballanced/Source/Player
 Plugins              Swung0x48/CKPlugins           fea25142347104458e3c1f124123f7b89b931b11  submodule/Ballanced/Source/Plugins
