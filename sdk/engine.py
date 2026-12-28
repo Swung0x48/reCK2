@@ -84,7 +84,8 @@ def recipe(studio, given, out, target, options=(), jobs=4, x86=False, reference=
     table = {i.place: (i.name, i.commit) for i in pins}
 
     def export_ours(repo, commit, dest, prefix, log):
-        if not prefix:
+        # On macOS the recipe also exports SDL from its own root.
+        if repo == bmmo and not prefix:
             resolved.export_engine(git, table, given, studio / "third_party", dest, log, allocator=True)
         else:
             export_tree(repo, commit, dest, prefix, log)
