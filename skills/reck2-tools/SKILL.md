@@ -29,6 +29,7 @@ BallanceMMOSimTool --studio-host --batch --tas RECORD.raw --level N --root GAME 
 | `--kernels`, `--no-kernels`, `--kernels-check N` | block kernels on/off; compare every N-th kernel call with the block's own function |
 | `--leave-every N`, `--edit-every N`, `--fault-every N` | force leaving compiled code, editing a script, a fault in a block: for checks |
 | `--script-profile total\|scripts\|runs` | time in scripts as one sum, per script, or execution counts per behavior |
+| `--pair LEVEL RAW`, `--pair-menu` | one thread, two worlds in turn. Compare each output with a separate solo run. The second movie writes OUT/pair. See hosts/README.md |
 | `--trace` | write the trace file (not written otherwise) |
 | `--dump-objects`, `--activity-log` | full object state at fixed points; which scripts ran in which frame |
 | `--end-after-flush` | end the process as soon as the outputs are written; without it the engine is taken down first |
