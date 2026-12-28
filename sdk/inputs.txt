@@ -7,7 +7,7 @@
 # The library base is sdl, except main for physics_RT and master for ivp.
 # CK2 f755089710d8d409a98d304aa8ba555f303074ce feat/optional-media-data
 # CKBuildingBlocks 47e0e38af9cc8e3122090338b342eee16e35a76b feat/optional-mouse-picking
-# physics_RT cdaf6e45d8ba6e77850d3622bff70de46348038e feat/hull-provider
+# physics_RT 03336c3ccaf3264ebb87cd920336e7d6e346a06e feat/hull-provider
 # IVP #7 includes the separate triangle normal fix from #6.
 # ivp b9de3eb86a4866fd6a9da0de44bd322c5378b2fd #6 fix/triangle-normal
 # ivp 20e338d911deec8572182d8bae14edc3605a7c7d #7 x87/certified-fast-path
@@ -25,7 +25,7 @@ NeMo2                doyaGu/NeMo2                  32a76dd4da6f7e8ee766dfb99013c
 CK2                  Swung0x48/CK2                 f755089710d8d409a98d304aa8ba555f303074ce  submodule/Ballanced/Source/CK2
 VxMath               doyaGu/VxMath                 424fd8c25134ac91e288cbc01f0cceeeaa3bf285  submodule/Ballanced/Source/VxMath
 BuildingBlocks       Swung0x48/CKBuildingBlocks    47e0e38af9cc8e3122090338b342eee16e35a76b  submodule/Ballanced/Source/BuildingBlocks
-physics_RT           Swung0x48/physics_RT          cdaf6e45d8ba6e77850d3622bff70de46348038e  submodule/Ballanced/Source/BuildingBlocks/physics_RT
+physics_RT           Swung0x48/physics_RT          03336c3ccaf3264ebb87cd920336e7d6e346a06e  submodule/Ballanced/Source/BuildingBlocks/physics_RT
 ivp                  Swung0x48/source-physics      20e338d911deec8572182d8bae14edc3605a7c7d  submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp
 RenderEngine         doyaGu/CKRenderEngine         94147dc572793654988a8bf86e0b210ade82bfe8  submodule/Ballanced/Source/RenderEngine
 Player               doyaGu/BallancePlayer         b0453a77976cf364dd18f6d4c33b977789edc543  submodule/Ballanced/Source/Player
