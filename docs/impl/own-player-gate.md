@@ -1,6 +1,6 @@
 # 新播放器：补丁和门槛
 
-新播放器是 BallanceTASStudio 的无头播放器（`BallanceMMOSimTool`），脚本一侧的类换成 reCK2 自己的。它由 [`sdk/engine.py`](../../sdk/engine.py) 构建：外部输入各取 [`sdk/inputs.txt`](../../sdk/inputs.txt) 写着的提交（和今天的播放器相同），打上 [`order.txt`](../../sdk/patches/order.txt) 里的补丁，再打 [`hosts/own`](../../hosts/own) 的播放器补丁。库是同一个工作树里的，没有另外固定的提交。今天的播放器（`hosts/ck2`、`hosts/tas-studio`）冻结，只作对照。
+新播放器是 BallanceTASStudio 的无头播放器（`BallanceMMOSimTool`），脚本一侧的类换成 reCK2 自己的。它由 [`sdk/engine.py`](../../sdk/engine.py) 构建：宿主取两个 `reck2` 分支上 [`sdk/inputs.txt`](../../sdk/inputs.txt) 固定的提交，库打上 [`order.txt`](../../sdk/patches/order.txt) 里的补丁。reCK2 库用同一工作树。冻结的对照播放器用 `ReferenceStudio` 和 `ReferenceMMO`，见 [构建说明](../../hosts/README.md)。
 
 ```sh
 python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --mimalloc MIMALLOC --out OUT --target BallanceMMOSimTool
@@ -41,7 +41,7 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --mim
 
 其余的改动是选项的读法、帮助和日志，跟着它们的那一项走。
 
-快照的改动单独一份：[`0002-snapshots.diff`](../../hosts/own/0002-snapshots.diff)，见下。
+快照的改动见 BallanceTASStudio 的 `engine/host/studio_snapshot.cpp` 和 `studio_ck_state.cpp`，详见下文。
 
 ## 快照
 
@@ -100,7 +100,7 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --mim
 - 数的和计时的是同一个可执行文件。
 - 图体为了省时间不去看的睡着的子行为本来就没有跑，不算。
 
-对照的次数来自今天的播放器，多打 [`hosts/own/census`](../../hosts/own/census) 的两份补丁，只为数数构建，不进 `hosts/ck2`。数的时候总带 `--no-kernels`：精简码直接调用核函数的那条路不经过计数的地方。对照用 CK2 自己的图解释器数，再用精简码数一遍，两遍必须相同。
+对照的次数来自计数版播放器。用 `sdk/inputs.py --census` 取 `CensusStudio` 和 `CensusMMO`，另打 [CK2 计数补丁](../../hosts/own/census/engine.diff)。数的时候总带 `--no-kernels`：精简码直接调用核函数的那条路不经过计数的地方。对照用 CK2 自己的图解释器数，再用精简码数一遍，两遍必须相同。
 
 [`runs_diff.py`](../../hosts/own/runs_diff.py) 比较两份 `runs.tsv`，列出次数不同的行为。
 
@@ -281,7 +281,7 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --mim
 
 **过了没有（2026-12-24，测得）。** 换到新的 CK2 以后，按新的一组参考（[`new-ck2-references.md`](../measurements/new-ck2-references.md)），两台机器每一行又都全部相同；接上的积木块现在是 432（`timeline` 427，`replay` 423）；2026-12-26 起 `timeline` 410、`replay` 406，因为有编译遍顶替的块不再接（以前跑到一次就接上一张表，里面没有核函数）。下面是换以前那一次。Windows：当时的五档带和不带核函数、`check+k` 各 37 份全部相同，`runs` 18 次全部相同，`graphs` 640 次全部相同；Linux（AMD）同样，没有 `graphs`。每个行为的次数在 SR01、HS01、HS12 上是 250 万、318 万、1016 万次（换空块），0 个行为不同。种了两个错：管理器丢掉一次激活请求，输出和次数都相同，`activity.txt` 六次全报出（SR01 从第 13 帧起停用的次序不同）；`Gameplay_Ingame` 图体里一条弧接到前一个孩子，输出一个字节不变，次数六次全报出（27–30 个行为，例如 `SetPhysicsForce` 多跑一次）。同一天加上 `objects`，两台机器各 6 份全部相同。给它种的错在开发机上用同一个比较看的，不是一次门槛：`TT Sky` 的局部参数少报一个，三份记录的输出和次数都相同，六份转储都不同，点名 `TT Sky` 的 `local value 3` 和那个参数的 `owner`。
 
-**对照什么时候重跑：** 只有它的文件变了才重跑（`hosts/ck2`、`tas-studio`、`lean`、`unwatched`、`image` 和 `image` 带的两个源文件，还有 [`hosts/tools/reference-set.txt`](../../hosts/tools/reference-set.txt) 说的参考；文档不算）。新播放器的门槛先看这一点。
+**对照什么时候重跑：** 只有它的文件变了才重跑（对照用的宿主和库提交、`hosts/ck2`、`lean`、`unwatched`、`image` 和 `image` 带的两个源文件，还有 [`hosts/tools/reference-set.txt`](../../hosts/tools/reference-set.txt) 说的参考；文档不算）。新播放器的门槛先看这一点。
 
 ### 32 位的和 Mac 上的
 

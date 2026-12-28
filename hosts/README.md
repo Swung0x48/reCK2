@@ -1,59 +1,49 @@
 # Hosts
 
-What it takes to put reCK2 into an engine and a program that uses it. Patches and small sources only: the engine's sources, game files and recordings are not in the repository.
+[BallanceMMO](https://github.com/Swung0x48/BallanceMMO/tree/reck2) supplies the headless engine.
+[BallanceTASStudio](https://github.com/Swung0x48/BallanceTASStudio/tree/reck2) supplies its recipe and player.
+Fetch both `reck2` branches with their history. [The input table](../sdk/inputs.txt) pins a pair of commits for each build.
 
-## Two programs are built from here
-
-| Program | Script classes | Built by | Role |
-|---|---|---|---|
-| **The player** | reCK2's own | [`sdk/engine.py`](../sdk/engine.py) | the host that is developed and measured |
-| **The reference player** | CK2's own | the same recipe with every patch of `ck2/` and `tas-studio/` | frozen; its outputs are what the player is compared with |
-
-Both are BallanceTASStudio's headless player at the commit in [`sdk/inputs.txt`](../sdk/inputs.txt).
-
-## Which patches each one uses
-
-The player's list, in order, is [`sdk/patches/order.txt`](../sdk/patches/order.txt).
-
-| Patches | The player | The reference player |
+| Build | Host pins | Library patches |
 |---|---|---|
-| `sdk/patches/*` (34) | all | none |
-| `hosts/own/*.diff` (7) | all | none |
-| `hosts/ck2/` 0006, 0009, 0097, 0098, 0099, 0100, 0102, 0103, 0104, 0106, 0107, 0109, 0116, 0120 | yes | yes |
-| `hosts/ck2/` 0101, 0105, 0108, 0110, 0111, 0112, 0113, 0114, 0115, 0118 | no | yes |
-| `hosts/tas-studio/*` (14) | no | all |
+| Batch player with reCK2 scripts | BallanceTASStudio and BallanceMMO | [order.txt](../sdk/patches/order.txt) |
+| SDK comparison with CK2 scripts | SDKStudio and SDKMMO | Same list without rows marked `own` |
+| Frozen reference player | ReferenceStudio and ReferenceMMO | All of `hosts/ck2` |
+| Reference behavior counts | CensusStudio and CensusMMO | Frozen set plus `own/census/engine.diff` |
 
-Why half of `ck2/` is not in the player: those patches change CK2's script classes, and the player has reCK2's classes instead. What they did for the rest of the engine lives on in `sdk/patches` under the same number.
+Studio applies common patches in filename order, then the patches for the selected build.
+The library patches in `ck2/` numbered 0006 and 0009 replace Studio's copies.
+The player and SDK comparison use `own/host_needs.*` to select graphics, sound, camera and random draws.
+The reference uses `unwatched/` for substitutes, `image/` for snapshots and `lean/` for script execution.
 
-## Folders
+## Building
 
-| Folder | Holds | Used by |
-|---|---|---|
-| `own/` | the player's patches and sources | the player |
-| `ck2/` | patches to CK2 and a few building blocks | both, see above |
-| `tas-studio/` | patches to the headless player | the reference player |
-| `unwatched/` | do-nothing blocks for picture and sound, and the lists of state they may change | both |
-| `lean/` | lean code on CK objects: reads live graphs | the reference player, `ck_graphs` |
-| `image/` | the script state as one block of bytes, the half that knows CK | the reference player |
-| `tools/` | scripts that read and compare the players' outputs | checks and measurements |
+Use a new output folder when changing pins, patches or players.
 
-### `own/`
+```
+python sdk/engine.py --studio STUDIO --bmmo MMO --out OUT --target BallanceMMOSimTool
+```
 
-| File | What it is |
+Use `--reference` with `ck_load` for the SDK comparison.
+For the frozen player, stage Studio's recipe and sources with the command below.
+Add `--census` for behavior counts and object dumps. Run the exported `engine/build/build_engine.py`
+with its dependencies in the export's `third_party` folder.
+
+```
+python sdk/inputs.py --studio STUDIO --out EXPORT
+```
+
+## Player support in `own/`
+
+| Files | Purpose |
 |---|---|
-| `0001-player.diff` | the batch player: options, load order, libraries, outputs |
-| `0002-snapshots.diff` | snapshots inside a run, on reCK2's own script state |
-| `0005-worlds-in-turn.diff` | two batch worlds on one thread, including a failed start |
-| `0006-movement-clock.diff` | reset the movement check seed on its environment and verify it after restore |
-| `0007-world-turn.diff` | bind the game random stream and arithmetic mode for a host turn |
-| `host_needs.*` | the four needs (picture, sound, camera, random) and the table of what each keeps |
-| `script_edits.*` | the host's edits to scripts, as rows of the table of changes |
-| `kept_stores.*`, `kept_pack.*` | the stores a host may keep between runs: unpacked game files, collision hulls |
-| `allocator.*` | the program's `new` and `delete` |
-| `runs_diff.py` | did every behavior run as often in two runs? |
-| `census/` | patches that make the reference player count runs and dump objects, for comparison |
+| `host_needs.*` | Select work for each set of host needs |
+| `script_edits.*` | Register the host's script changes |
+| `kept_stores.*`, `kept_pack.*` | Reuse unpacked files and collision hulls |
+| `allocator.*` | Supply the player's allocator |
+| `runs_diff.py` | Compare behavior counts |
 
-### `tools/`
+## Comparison tools
 
 | Script | Question it answers |
 |---|---|
@@ -66,16 +56,6 @@ Why half of `ck2/` is not in the player: those patches change CK2's script class
 | `notify_census.py` | who told each root script what? |
 | `menu_input.py` | makes an input that restarts, quits, falls or pauses |
 | `reference-set.txt` | which set of reference outputs this tree is compared with |
-
-## Building
-
-```
-python sdk/engine.py --studio <checkout of BallanceTASStudio> --out <folder> --target BallanceMMOSimTool
-```
-
-- A patch that changed needs a new output folder.
-- `--reference` builds the same world with CK2's own script classes; `ck_load` only.
-- Each patch says at its top what it is for and what it depends on.
 
 ## What a host tells the player
 

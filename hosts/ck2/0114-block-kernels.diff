@@ -1,20 +1,3 @@
-diff --git a/BallanceMMOServer/CMakeLists.txt b/BallanceMMOServer/CMakeLists.txt
-index 293f85f..a4419e7 100644
---- a/BallanceMMOServer/CMakeLists.txt
-+++ b/BallanceMMOServer/CMakeLists.txt
-@@ -154,6 +154,12 @@ if (BMMO_BUILD_SIM)
-             "${CMAKE_CURRENT_LIST_DIR}/../BallanceMMOCommon/include/config"
-             "${BMMO_PLAYER_SRC_DIR}" "${BMMO_PLAYER_GENERATED_DIR}")
-     target_link_libraries(BallanceMMOSim PUBLIC ${BMMO_HEADLESS_TARGET} bmmo_zstd)
-+    # The block kernels (--kernels): reCK2's src/blocks, exported into reck2/ by build_engine.py, over the building
-+    # blocks' sources of this tree.
-+    include(${CMAKE_CURRENT_LIST_DIR}/../reck2/src/blocks/CMakeLists.txt)
-+    reck2_add_block_kernels(${CMAKE_CURRENT_LIST_DIR}/../submodule/Ballanced/Source/BuildingBlocks
-+            ${CMAKE_CURRENT_LIST_DIR}/../reck2/src/blocks/sources.txt IN_TABLE)
-+    target_link_libraries(BallanceMMOSim PUBLIC reck2_block_kernels)
-     # The bridge (physics_state.cpp, and the savestate's three translation
-     # units physics_savestate_*.cpp) reads IVP classes whose layout the macro
-     # changes - engine change #5 adds the per-unit movement-check countdown to
 diff --git a/submodule/Ballanced/Source/CK2/include/CKBehavior.h b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
 index 7f5f7ec..f1d3ceb 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKBehavior.h

@@ -15,7 +15,7 @@ description: The traps and standing rules of the reCK2 repository: what must be 
 | a library refused: "needs" line differs | the host was given another set's folder |
 | the run stops with "a script has no printed code" | no fallback was allowed and a script exists only at run time; allow one, or hand a folder in |
 | one script interpreted on level 9 | the copy of `PC_TwoFlames_MF Script` made in play: known, exists only at run time |
-| a changed patch of `hosts/own` or `sdk/patches` has no effect, and the build says it is fine | `sdk/engine.py` keeps the sources that lie in `--out` from an earlier run; give it a new folder |
+| a changed host pin or library patch has no effect, and the build says it is fine | `sdk/engine.py` keeps the sources that lie in `--out` from an earlier run; give it a new folder |
 | a build fails after `git pull`: libx87 folder empty | `git submodule update --init` |
 | outputs differ only in a trace's camera fields | another compiler version than the references' was used; compare runs of one build with each other |
 | Linux and Windows differ in particles or music under `client` | not a platform difference: that state is not repeatable between two runs of one program yet |
@@ -27,7 +27,7 @@ description: The traps and standing rules of the reCK2 repository: what must be 
 - With one set of needs and one set of edits, every way of running scripts must give the same results. `replay`
   (`nothing`) promises the result, not every byte.
 - The reference outputs come from a **frozen reference player** (the same world with CK2's own script classes,
-  `hosts/ck2`, `hosts/tas-studio`, `hosts/unwatched`). Do not change its files to make a difference go away. Its old
+  the ReferenceStudio and ReferenceMMO pins, `hosts/ck2`, `hosts/unwatched`). Do not change its files to make a difference go away. Its old
   tier names (`off`, `age`, `skip`, `none`) are its own options and stay.
 - A changed expectation is changed in one named place and said aloud, never by leaving a field out quietly.
 - The fixed records do not reach every path: about a third of the JIT's holes are never executed by them, and a
@@ -35,14 +35,13 @@ description: The traps and standing rules of the reCK2 repository: what must be 
 
 ## Outside inputs
 
-- Every outside source is named once, with its commit, in `sdk/inputs.txt`; after editing it run `sdk/inputs.py`.
+- Every outside source is named once, with its commit, in `sdk/inputs.txt`.
   Nothing of the engine is copied into the repository.
 - The direction is upstream's latest: a fix in an outside source is one small commit fit to be proposed upstream,
   carried on a fork branch until merged. A commit named in `sdk/inputs.txt` must be pushed before the repository is.
 - A new library needs the owner's yes, a pin, its license checked, and a line in the README's acknowledgments in the
   same commit.
-- Moving a pin changes the engine's name: libraries and stencil tables are remade, and the gate rebuilds the
-  reference player.
+- After moving a pin, check the module kit and stencil tables. The engine name depends on source content.
 
 ## Design rules that are easy to break
 

@@ -10,7 +10,7 @@ classes, compiled against the CK SDK, with reCK2's library in their place (engin
 world with that implementation's own script classes, for comparison; ck_load only. The two need a DIR each.
 When only the link fails, DIR/missing.tsv lists the names it misses and who asks for them. Virtual members nobody calls
 by name (Load, Save, Copy, PostLoad and the like) are not among them.
-A second run keeps the sources of the first and builds what changed; a patch that changed needs a new DIR.
+Use a new DIR after changing a pin, a patch or the choice of player.
 
 The recipe is engine/build/build_engine.py of the Studio, which says what its configure step needs. The commit of every
 source is that of inputs.txt. It is taken out of the first clone that holds it: the one given here for BallanceMMO, CK2,
@@ -23,13 +23,11 @@ DIR/engine/options.cmake the options the recipe configures them with: what tools
 --collect-on-exit: with mimalloc, it returns its free pages before the process ends (RECK2_ALLOCATOR_COLLECT_ON_EXIT).
 """
 import argparse
-import io
 import os
 import re
 import shutil
 import subprocess
 import sys
-import tarfile
 from pathlib import Path
 
 import inputs
@@ -45,21 +43,12 @@ def patches(reference=False):
 
 
 def export(studio, out, reference=False):
-    """The Studio's own engine recipe, with our patches beside its own and those of the player (hosts/own) in it."""
-    tar = subprocess.run(["git", "-c", "core.autocrlf=false", "-C", str(studio), "archive",
-                          inputs.COMMIT["BallanceTASStudio"], "engine", "proto"],
-                         check=True, capture_output=True).stdout
-    with tarfile.open(fileobj=io.BytesIO(tar)) as t:
-        # macOS's own Python 3.9 has no filters; the archive is git's own.
-        t.extractall(out / "studio", **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
+    """Stage the selected Studio recipe with the remaining library patches."""
+    inputs.export_studio(studio, out / "studio", inputs.for_build("SDK" if reference else ""))
     for patch in patches(reference):
         shutil.copy2(patch, out / "studio/engine/patches/common")
-    for file in (RECK2 / "hosts/own").glob("host_needs.*"):  # 0112 compiles it
+    for file in (RECK2 / "hosts/own").glob("host_needs.*"):
         shutil.copy2(file, out / "studio/engine/host")
-    for patch in [] if reference else sorted((RECK2 / "hosts/own").glob("*.diff")):
-        # The folder lies in no repository of its own: without the ceiling git would look for one above it.
-        subprocess.run(["git", "apply", "-p1", str(patch)], cwd=out / "studio", check=True,
-                       env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(out)))
 
 
 def holds(clone, commit):
@@ -67,7 +56,7 @@ def holds(clone, commit):
                                                             stderr=subprocess.DEVNULL).returncode
 
 
-def check_physics(clones):
+def check_physics(clones, bmmo_commit):
     """Ends the program unless the table's Ballanced is what BallanceMMO's commit asks for, and its physics subtree
     is from that host's own blocks. The remaining blocks come from the upstream repository."""
     def named(input, what):
@@ -78,7 +67,7 @@ def check_physics(clones):
                               check=True, capture_output=True, text=True).stdout.strip()
 
     ballanced, blocks = inputs.COMMIT["Ballanced"], inputs.COMMIT["HostPhysics"]
-    asked = named("BallanceMMO", f"{inputs.COMMIT['BallanceMMO']}:submodule/Ballanced")
+    asked = named("BallanceMMO", f"{bmmo_commit}:submodule/Ballanced")
     if asked != ballanced:
         sys.exit(f"{inputs.TABLE}: Ballanced is {ballanced}, but the BallanceMMO of the table asks for {asked}")
     asked = named("Ballanced", f"{ballanced}:Source/BuildingBlocks")
@@ -87,18 +76,16 @@ def check_physics(clones):
                  "which the Ballanced of the table asks for")
 
 
-def clones(studio, bmmo=None, ck2=None, vxmath=None, mimalloc=None):
-    """{name: clone} of the inputs that are not the Studio's: the folders given, else those in its third_party. Ends the
-    program when a copy of what the table says is not like it, or its rows of the physics do not fit together."""
+def clones(studio, bmmo=None, ck2=None, vxmath=None, mimalloc=None, reference=False):
+    """Locate the engine inputs and verify the host physics pins."""
     found = {"BallanceMMO": bmmo or studio / "third_party/BallanceMMO-x87", "CK2": ck2 or studio / "third_party/CK2",
              "VxMath": vxmath or studio / "third_party/VxMath", "mimalloc": mimalloc or studio / "third_party/mimalloc"}
-    text, wanted = inputs.patch()
-    if text != wanted:
-        sys.exit(f"{inputs.PATCH} is not made from {inputs.TABLE}: python sdk/inputs.py")
+    pins = inputs.for_build("SDK" if reference else "")
     # Where recipe() looks for these three.
     beside = (found["BallanceMMO"], studio / "third_party/BallanceMMO")
-    check_physics({i.name: [clone / i.place for clone in beside] for i in inputs.INPUTS
-                   if i.name in ("BallanceMMO", "Ballanced", "BuildingBlocks")})
+    check_physics({i.name: [clone / i.place for clone in beside] for i in pins
+                   if i.name in ("BallanceMMO", "Ballanced", "BuildingBlocks")},
+                  next(i.commit for i in pins if i.name == "BallanceMMO"))
     return {name: clone.resolve() for name, clone in found.items()}
 
 
@@ -114,7 +101,7 @@ def write_options(steps, file):
     file.write_text("".join(rows), encoding="utf-8")
 
 
-def recipe(studio, given, out, target, options=(), jobs=4, x86=False):
+def recipe(studio, given, out, target, options=(), jobs=4, x86=False, reference=False):
     """Runs the recipe with the inputs of the table (given: what clones() returns), more CMake options and for another
     target than the player; without a target it ends when the sources are there. Its exit status."""
     sys.path.insert(0, str(out / "studio/engine/build"))
@@ -124,7 +111,8 @@ def recipe(studio, given, out, target, options=(), jobs=4, x86=False):
     run, git = subprocess.run, build_engine.git
     export_tree, tree_hash = build_engine.export_tree, build_engine.tree_hash
     submodules = studio / "third_party/BallanceMMO"
-    table = {i.place: i for i in inputs.INPUTS}
+    pins = inputs.for_build("SDK" if reference else "")
+    table = {i.place: i for i in pins}
 
     def export_ours(repo, commit, dest, prefix, log):
         name = prefix
@@ -149,9 +137,9 @@ def recipe(studio, given, out, target, options=(), jobs=4, x86=False):
 
     # The recipe takes the commit that is checked out; a clone may hold several.
     build_engine.git = lambda repo, *args: (
-        inputs.COMMIT["BallanceMMO"].encode() if (repo, *args) == (bmmo, "rev-parse", "HEAD") else git(repo, *args))
+        table["."].commit.encode() if (repo, *args) == (bmmo, "rev-parse", "HEAD") else git(repo, *args))
     # Both the build id and the stamp that says whether the sources can be used again are made of these hashes.
-    ours = "".join(f"{i.name} {i.commit}\n" for i in inputs.INPUTS).encode()
+    ours = "".join(f"{i.name} {i.commit}\n" for i in pins).encode()
     build_engine.tree_hash = lambda files, prefix=b"": tree_hash(files, prefix + ours)
     build_engine.export_tree = export_ours
 
@@ -212,11 +200,11 @@ def main():
     p.add_argument("--jobs", type=int, default=6)
     a = p.parse_args()
     studio, out = a.studio.resolve(), a.out.resolve()
-    given = clones(studio, a.bmmo, a.ck2, a.vxmath, a.mimalloc)
+    given = clones(studio, a.bmmo, a.ck2, a.vxmath, a.mimalloc, a.reference)
     if not (out / "studio").exists():
         export(studio, out, a.reference)
     if a.sources:
-        return recipe(studio, given, out, None)
+        return recipe(studio, given, out, None, reference=a.reference)
     options = [f"-DCMAKE_PROJECT_BallanceMMO_INCLUDE={(RECK2 / 'sdk/engine.cmake').as_posix()}",
                f"-DRECK2_OWN_CLASSES={'OFF' if a.reference else 'ON'}", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
                f"-DRECK2_VXMATH_DIR={(out / 'engine/src/submodule/Ballanced/Source/VxMath').as_posix()}"]
@@ -231,7 +219,7 @@ def main():
     log, table = out / "engine/build.log", out / "missing.tsv"
     for old in (log, table):  # of an earlier run
         old.unlink(missing_ok=True)
-    status = recipe(studio, given, out, a.target, options, a.jobs, a.x86)
+    status = recipe(studio, given, out, a.target, options, a.jobs, a.x86, a.reference)
     missing = missing_names(log) if status and log.exists() else {}
     if missing:
         rows = "".join(f"{name}\t{' '.join(sorted(who))}\n" for name, who in sorted(missing.items()))

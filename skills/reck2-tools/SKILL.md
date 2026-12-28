@@ -106,5 +106,5 @@ mode. GCC or Clang on x86-64. For checking a new processor or a new libx87 (`doc
 
 ## `sdk/` scripts
 
-`sdk/engine.py` (build an engine target), `sdk/inputs.py` (after editing `sdk/inputs.txt`: writes its copy into the
-reference player's patch), `sdk/check/` (the script classes compile against the CK SDK as CK2's own would).
+`sdk/engine.py` (build an engine target), `sdk/inputs.py` (stage the frozen reference recipe with
+`--studio STUDIO --out EXPORT`), `sdk/check/` (the script classes compile against the CK SDK as CK2's own would).
