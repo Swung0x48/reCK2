@@ -35,7 +35,7 @@ index 245287f..f3c6787 100644
      SmallBall(SmallBall *n, CK3dEntity *b, const VxVector &pos, float f, bool init)
          : next(n), ball(b), position(pos), force(f), flag(init) {}
 @@ -201,6 +212,23 @@ static void GetIdleRotation(VxMatrix &rotation, int i, float angle, bool x87Game
- #endif
+     Vx3DMatrixFromRotationWithAxisEstimate(rotation, axis, angle, inverseLength);
  }
  
 +// GetIdleRotation, computed only when one of its inputs differs from the last call's. While the frame length stays the

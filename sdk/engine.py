@@ -68,8 +68,8 @@ def holds(clone, commit):
 
 
 def check_physics(clones):
-    """Ends the program unless the table's Ballanced is what BallanceMMO's commit asks for, and the physics in the table's
-    building blocks that of the blocks this Ballanced asks for: the build files of the physics are BallanceMMO's."""
+    """Ends the program unless the table's Ballanced is what BallanceMMO's commit asks for, and its physics subtree
+    is from that host's own blocks. The remaining blocks come from the upstream repository."""
     def named(input, what):
         clone = next((c for c in clones[input] if holds(c, what.split(":")[0])), None)
         if not clone:
@@ -77,13 +77,13 @@ def check_physics(clones):
         return subprocess.run(["git", "-C", str(clone), "rev-parse", what],
                               check=True, capture_output=True, text=True).stdout.strip()
 
-    ballanced, blocks = inputs.COMMIT["Ballanced"], inputs.COMMIT["BuildingBlocks"]
+    ballanced, blocks = inputs.COMMIT["Ballanced"], inputs.COMMIT["HostPhysics"]
     asked = named("BallanceMMO", f"{inputs.COMMIT['BallanceMMO']}:submodule/Ballanced")
     if asked != ballanced:
         sys.exit(f"{inputs.TABLE}: Ballanced is {ballanced}, but the BallanceMMO of the table asks for {asked}")
     asked = named("Ballanced", f"{ballanced}:Source/BuildingBlocks")
-    if named("BuildingBlocks", f"{asked}:physics_RT") != named("BuildingBlocks", f"{blocks}:physics_RT"):
-        sys.exit(f"{inputs.TABLE}: the physics_RT of BuildingBlocks {blocks} is not that of {asked}, "
+    if asked != blocks:
+        sys.exit(f"{inputs.TABLE}: HostPhysics {blocks} differs from {asked}, "
                  "which the Ballanced of the table asks for")
 
 
@@ -130,15 +130,19 @@ def recipe(studio, given, out, target, options=(), jobs=4, x86=False):
         name = prefix
         if prefix in table:
             name, _, commit, _ = table[prefix]
-        among = [given.get(name, repo), repo, bmmo / prefix, submodules / prefix]
+        source = str(Path(prefix).parent) if name == "HostPhysics" else prefix
+        among = [given.get(name, repo), repo, bmmo / source, submodules / source]
         clone = next((c for c in among if holds(c, commit)), None)
         if not clone:
             sys.exit(f"{name}: none of these clones holds {commit}: {', '.join(map(str, among))}")
+        if name == "HostPhysics":
+            commit += ":physics_RT"
         export_tree(clone, commit, dest, prefix, log)
         if not prefix:  # no submodule brings it
             export_ours(given["mimalloc"], None, dest, "submodule/mimalloc", log)
         while missing := next((line for line in log if line.endswith("(left out)")
-                               and (submodules / line.split()[0] / ".git").exists()), None):
+                               and (line.split()[0] in table or (submodules / line.split()[0] / ".git").exists()
+                                    or (bmmo / line.split()[0] / ".git").exists())), None):
             log.remove(missing)
             place, pinned = missing.split()[:2]
             export_ours(submodules / place, pinned, dest, place, log)

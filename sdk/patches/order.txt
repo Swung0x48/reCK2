@@ -5,8 +5,6 @@
 # CK2's any more. Of the build lines those for hosts/own/host_needs are in (0103, 0112), the rest is the reference player's.
 hosts/ck2/0006-studio-quirk-switches.diff
 hosts/ck2/0009-studio-savestate-access.diff
-hosts/ck2/0097-object-of-a-wide-parameter.diff
-hosts/ck2/0098-profiler-clock-only-when-profiling.diff
 hosts/ck2/0099-name-of-the-sort.diff
 hosts/ck2/0100-render-engine-and-player.diff
 sdk/patches/0101-script-profile.diff
@@ -35,13 +33,8 @@ sdk/patches/0130-new-objects-only.diff
 sdk/patches/0131-one-look-at-the-signature.diff
 sdk/patches/0132-interactors-of-new-blocks.diff
 sdk/patches/0133-android-without-java.diff
-sdk/patches/0134-user-folder-when-logging.diff
-sdk/patches/0135-curve-points-deleted-by-the-context.diff
-sdk/patches/0136-float-sum-and-difference.diff
 sdk/patches/0137-symbols-when-a-crash-asks.diff
-sdk/patches/0138-all-are-told-before-one-goes.diff
 sdk/patches/0139-no-reset-at-the-end.diff
-sdk/patches/0140-animations-deleted-by-the-context.diff
 sdk/patches/0141-keys-that-do-not-change.diff
 sdk/patches/0142-one-game-directory.diff own
 sdk/patches/0143-movement-seed.diff own
