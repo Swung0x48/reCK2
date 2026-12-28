@@ -3,26 +3,6 @@ script classes, which fill it, are reCK2's own (sdk/ck); here are the profile, i
 timed outside the scripts.
 From hosts/ck2/0101 and 0108.
 
-diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
-index c542c54..27f1fae 100644
---- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
-+++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
-@@ -4,6 +4,7 @@
- #include "CKMesh.h"
- #include "CK3dEntity.h"
- #include "CK3dObject.h"
-+#include "CKScriptProfile.h"
- #include "CKParameterOut.h"
- #include "VxMatrix.h"
- 
-@@ -758,6 +759,7 @@ int CKIpionManager::CreatePhysicsObjectOnParameters(CK3dEntity *target, int conv
- IVP_Compact_Surface *CKIpionManager::BuildCollisionSurface(CK3dEntity *target, int convexCount, CKMesh **convexes,
-                                                            int concaveCount, CKMesh **concaves, VxVector &scale)
- {
-+    CKScriptPartTimer timer(m_Context, CKSCRIPTPROFILE_HULLS);
-     IVP_SurfaceBuilder_Ledge_Soup builder;
-     int ledgeCount = 0;
- 
 diff --git a/submodule/Ballanced/Source/CK2/include/CKContext.h b/submodule/Ballanced/Source/CK2/include/CKContext.h
 index a4d722a..f75a7af 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKContext.h

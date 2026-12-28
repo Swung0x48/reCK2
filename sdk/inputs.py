@@ -49,6 +49,7 @@ def export_reference(studio, dest, census=False):
     engine = dest / "engine"
     table = "".join(" ".join(i) + "\n" for i in pins)
     (engine / "build/inputs.txt").write_bytes(table.encode())
+    shutil.copy2(TABLE.with_name("resolved.py"), engine / "build")
     for patch in (HOSTS / "ck2").glob("*.diff"):
         shutil.copy2(patch, engine / "patches/common")
     sources = ["hosts/unwatched/unwatched_blocks.*", "hosts/image/ck_script_image.*",

@@ -12,10 +12,10 @@ When only the link fails, DIR/missing.tsv lists the names it misses and who asks
 by name (Load, Save, Copy, PostLoad and the like) are not among them.
 Use a new DIR after changing a pin, a patch or the choice of player.
 
-The recipe is engine/build/build_engine.py of the Studio, which says what its configure step needs. The commit of every
+The Studio recipe supplies the configure options. resolved.py exports the pinned NeMo2 modules beside Player. The commit of every
 source is that of inputs.txt. It is taken out of the first clone that holds it: the one given here for BallanceMMO, CK2,
 VxMath or mimalloc, else STUDIO/third_party/BallanceMMO-x87, CK2, VxMath and mimalloc; then the submodules of
-BallanceMMO's clone; then those of the Studio's BallanceMMO. Nothing of the engine is copied into this repository. sdk/check/check.py uses the same sources.
+BallanceMMO's clone or a clone by input name in STUDIO/third_party. Nothing of the engine is copied into this repository. sdk/check/check.py uses the same sources.
 --x86: a 32-bit program, on Windows only; BTS_VCPKG_INSTALLED_X86 names its packages.
 --sources: nothing is configured or built. DIR/engine/src holds the sources, the same for every system, and
 DIR/engine/options.cmake the options the recipe configures them with: what tools/stencils/make.py makes a table from.
@@ -31,6 +31,7 @@ import sys
 from pathlib import Path
 
 import inputs
+import resolved
 
 RECK2 = Path(__file__).resolve().parents[1]
 
@@ -51,41 +52,10 @@ def export(studio, out, reference=False):
         shutil.copy2(file, out / "studio/engine/host")
 
 
-def holds(clone, commit):
-    return (clone / ".git").exists() and not subprocess.run(["git", "-C", str(clone), "cat-file", "-e", commit + "^{commit}"],
-                                                            stderr=subprocess.DEVNULL).returncode
-
-
-def check_physics(clones, bmmo_commit):
-    """Ends the program unless the table's Ballanced is what BallanceMMO's commit asks for, and its physics subtree
-    is from that host's own blocks. The remaining blocks come from the upstream repository."""
-    def named(input, what):
-        clone = next((c for c in clones[input] if holds(c, what.split(":")[0])), None)
-        if not clone:
-            sys.exit(f"{input}: none of these clones holds {what}: {', '.join(map(str, clones[input]))}")
-        return subprocess.run(["git", "-C", str(clone), "rev-parse", what],
-                              check=True, capture_output=True, text=True).stdout.strip()
-
-    ballanced, blocks = inputs.COMMIT["Ballanced"], inputs.COMMIT["HostPhysics"]
-    asked = named("BallanceMMO", f"{bmmo_commit}:submodule/Ballanced")
-    if asked != ballanced:
-        sys.exit(f"{inputs.TABLE}: Ballanced is {ballanced}, but the BallanceMMO of the table asks for {asked}")
-    asked = named("Ballanced", f"{ballanced}:Source/BuildingBlocks")
-    if asked != blocks:
-        sys.exit(f"{inputs.TABLE}: HostPhysics {blocks} differs from {asked}, "
-                 "which the Ballanced of the table asks for")
-
-
-def clones(studio, bmmo=None, ck2=None, vxmath=None, mimalloc=None, reference=False):
-    """Locate the engine inputs and verify the host physics pins."""
+def clones(studio, bmmo=None, ck2=None, vxmath=None, mimalloc=None):
+    """{name: clone} of the inputs that are not the Studio's: the folders given, else those in its third_party."""
     found = {"BallanceMMO": bmmo or studio / "third_party/BallanceMMO-x87", "CK2": ck2 or studio / "third_party/CK2",
              "VxMath": vxmath or studio / "third_party/VxMath", "mimalloc": mimalloc or studio / "third_party/mimalloc"}
-    pins = inputs.for_build("SDK" if reference else "")
-    # Where recipe() looks for these three.
-    beside = (found["BallanceMMO"], studio / "third_party/BallanceMMO")
-    check_physics({i.name: [clone / i.place for clone in beside] for i in pins
-                   if i.name in ("BallanceMMO", "Ballanced", "BuildingBlocks")},
-                  next(i.commit for i in pins if i.name == "BallanceMMO"))
     return {name: clone.resolve() for name, clone in found.items()}
 
 
@@ -110,34 +80,19 @@ def recipe(studio, given, out, target, options=(), jobs=4, x86=False, reference=
     build_engine.BMMO, build_engine.SDL = bmmo, studio / "third_party/SDL"
     run, git = subprocess.run, build_engine.git
     export_tree, tree_hash = build_engine.export_tree, build_engine.tree_hash
-    submodules = studio / "third_party/BallanceMMO"
     pins = inputs.for_build("SDK" if reference else "")
-    table = {i.place: i for i in pins}
+    table = {i.place: (i.name, i.commit) for i in pins}
 
     def export_ours(repo, commit, dest, prefix, log):
-        name = prefix
-        if prefix in table:
-            name, _, commit, _ = table[prefix]
-        source = str(Path(prefix).parent) if name == "HostPhysics" else prefix
-        among = [given.get(name, repo), repo, bmmo / source, submodules / source]
-        clone = next((c for c in among if holds(c, commit)), None)
-        if not clone:
-            sys.exit(f"{name}: none of these clones holds {commit}: {', '.join(map(str, among))}")
-        if name == "HostPhysics":
-            commit += ":physics_RT"
-        export_tree(clone, commit, dest, prefix, log)
-        if not prefix:  # no submodule brings it
-            export_ours(given["mimalloc"], None, dest, "submodule/mimalloc", log)
-        while missing := next((line for line in log if line.endswith("(left out)")
-                               and (line.split()[0] in table or (submodules / line.split()[0] / ".git").exists()
-                                    or (bmmo / line.split()[0] / ".git").exists())), None):
-            log.remove(missing)
-            place, pinned = missing.split()[:2]
-            export_ours(submodules / place, pinned, dest, place, log)
+        # On macOS the recipe also exports SDL from its own root.
+        if repo == bmmo and not prefix:
+            resolved.export_engine(git, table, given, studio / "third_party", dest, log, allocator=True)
+        else:
+            export_tree(repo, commit, dest, prefix, log)
 
     # The recipe takes the commit that is checked out; a clone may hold several.
     build_engine.git = lambda repo, *args: (
-        table["."].commit.encode() if (repo, *args) == (bmmo, "rev-parse", "HEAD") else git(repo, *args))
+        table["."][1].encode() if (repo, *args) == (bmmo, "rev-parse", "HEAD") else git(repo, *args))
     # Both the build id and the stamp that says whether the sources can be used again are made of these hashes.
     ours = "".join(f"{i.name} {i.commit}\n" for i in pins).encode()
     build_engine.tree_hash = lambda files, prefix=b"": tree_hash(files, prefix + ours)
@@ -200,7 +155,7 @@ def main():
     p.add_argument("--jobs", type=int, default=6)
     a = p.parse_args()
     studio, out = a.studio.resolve(), a.out.resolve()
-    given = clones(studio, a.bmmo, a.ck2, a.vxmath, a.mimalloc, a.reference)
+    given = clones(studio, a.bmmo, a.ck2, a.vxmath, a.mimalloc)
     if not (out / "studio").exists():
         export(studio, out, a.reference)
     if a.sources:

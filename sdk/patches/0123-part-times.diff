@@ -4,14 +4,14 @@ diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager
 index c755abf..6b5b959 100644
 --- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
 +++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
-@@ -768,7 +768,10 @@ IVP_Compact_Surface *CKIpionManager::GetOrBuildCollisionSurface(CK3dEntity *targ
+@@ -768,9 +768,10 @@ IVP_Compact_Surface *CKIpionManager::GetOrBuildCollisionSurface(CK3dEntity *targ
      IVP_Compact_Surface *surface = memo && m_SurfaceMemo ? m_SurfaceMemo->Find(inputs) : NULL;
      const bool remembered = surface != NULL;
      if (!surface && m_HullStore)
-+    {
+     {
 +        CKScriptPartTimer reading(m_Context, CKSCRIPTPROFILE_HULL_FILES);
          surface = m_HullStore->Load(inputs);
-+    }
+     }
      if (surface)
      {
  #if IVP_ENABLE_X87_EMULATION
