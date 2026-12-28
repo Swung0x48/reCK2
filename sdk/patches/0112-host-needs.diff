@@ -1,30 +1,5 @@
-For a host that does not need all of the game: the font manager's search for what is under the mouse can be off, and a
-script can stay active without being executed (the flag; reCK2's classes honor it). From hosts/ck2/0112. The table of
-what is left out is hosts/own/host_needs.cpp, compiled in the place of the reference player's hosts/unwatched (0103).
+Allow the host to skip mouse picking and keep a script active without running it.
 
-diff --git a/BallanceMMOServer/CMakeLists.txt b/BallanceMMOServer/CMakeLists.txt
-index d567eeb..513f4ee 100644
---- a/BallanceMMOServer/CMakeLists.txt
-+++ b/BallanceMMOServer/CMakeLists.txt
-@@ -131,7 +131,7 @@ if (BMMO_BUILD_SIM)
-     add_library(BallanceMMOSim STATIC
-             sim/headless_engine.cpp sim/headless_engine.hpp
-             sim/studio_host.cpp sim/studio_ipc.cpp sim/studio_host.h sim/bts_proto.h
--            sim/unwatched_blocks.cpp sim/unwatched_blocks.h
-+            sim/host_needs.cpp sim/host_needs.h
-             sim/studio_snapshot.cpp sim/studio_snapshot.h sim/studio_ck_state.cpp sim/studio_ck_state.h
-             sim/studio_rand.cpp sim/studio_rand.h
-             sim/null_managers.cpp sim/null_managers.hpp
-@@ -177,7 +177,8 @@ if (BMMO_BUILD_SIM)
-     target_include_directories(BallanceMMOSim PRIVATE
-             "${CMAKE_CURRENT_LIST_DIR}/../submodule/Ballanced/Source/RenderEngine/include"
-             "${CMAKE_CURRENT_LIST_DIR}/../submodule/Ballanced/Source/BuildingBlocks/TT_Toolbox_RT"
--            "${CMAKE_CURRENT_LIST_DIR}/../submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT")
-+            "${CMAKE_CURRENT_LIST_DIR}/../submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT"
-+            "${CMAKE_CURRENT_LIST_DIR}/../submodule/Ballanced/Source/BuildingBlocks")
-     foreach (_bts_target IN ITEMS CK2Static ParameterOperationsStatic 3DTransStatic BuildingBlocksAddons1Static
-             CamerasStatic CharactersStatic CollisionStatic ControllersStatic GridsStatic InterfaceStatic LightsStatic
-             LogicsStatic MaterialsStatic MeshModifiersStatic NarrativesStatic SoundsStatic VisualsStatic
 diff --git a/submodule/Ballanced/Source/BuildingBlocks/Interface/CKFontManager.cpp b/submodule/Ballanced/Source/BuildingBlocks/Interface/CKFontManager.cpp
 index f8637f1..3fff18a 100644
 --- a/submodule/Ballanced/Source/BuildingBlocks/Interface/CKFontManager.cpp

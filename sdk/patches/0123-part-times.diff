@@ -1,45 +1,5 @@
-What a level's load takes, for a host's clocks: the parts CKScriptProfile.h times inside scripts, files and hulls, go to a
-CKPartTimes of the host too, whoever asks for the work; the composition, which the headless engine loads by CKFile, counts
-as a file, and a hull read from the host's store is told apart from one computed. Behind hosts/ck2/0107, whose timer it
-changes.
+Report script, file and hull times to the host. Distinguish cached hulls from newly computed ones.
 
-diff --git a/BallanceMMOServer/sim/headless_engine.cpp b/BallanceMMOServer/sim/headless_engine.cpp
-index f23db1f..5fd91a4 100644
---- a/BallanceMMOServer/sim/headless_engine.cpp
-+++ b/BallanceMMOServer/sim/headless_engine.cpp
-@@ -3,6 +3,7 @@
- 
- #include "CKAll.h"
- #include "CKIpionManager.h"
-+#include "CKScriptProfile.h"
- #include "RCKRenderManager.h"
- #include "InterfaceManager.h"
- 
-@@ -23,6 +24,7 @@ bool EditScript(CKLevel* level, const CGameConfig& config, const char* resolvedF
- #include <cstring>
- #include <fstream>
- #include <mutex>
-+#include <optional>
- #include <system_error>
- #include <string_view>
- 
-@@ -254,6 +256,8 @@ namespace bmmo::sim {
-         context_->Reset();
-         context_->ClearAll();
- 
-+        // As CKContext::Load, which this load does not go through.
-+        std::optional<CKScriptPartTimer> loading(std::in_place, context_, CKSCRIPTPROFILE_FILES);
-         CKFile* file = context_->CreateCKFile();
-         if (!file) {
-             error = "CreateCKFile failed";
-@@ -289,6 +293,7 @@ namespace bmmo::sim {
-             error = "LoadFileData failed: " + std::to_string(result);
-             return false;
-         }
-+        loading.reset();
-         return finish_load(resolved.CStr(), error);
-     }
- 
 diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
 index c755abf..6b5b959 100644
 --- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp

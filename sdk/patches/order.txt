@@ -1,11 +1,7 @@
-# The patches of an engine whose script classes are reCK2's own (sdk/ck), in the order they apply, over the same sources
-# as hosts/ck2; sdk/engine.py builds it. "own" behind a name: it needs those classes, so the reference build, the same
-# world with the other implementation's script classes, leaves it out. Not in the list, of hosts/ck2: 0111, 0113, 0114
-# and 0118 whole, and what 0101, 0105, 0108, 0110 and 0112 change in the script classes: those classes are not
-# CK2's any more. Of the build lines those for hosts/own/host_needs are in (0103, 0112), the rest is the reference player's.
+# Library patches for sdk/engine.py. The Studio recipe applies common patches in filename order.
+# The SDK comparison (--reference) omits rows marked own. The frozen player uses all of hosts/ck2 instead.
 hosts/ck2/0006-studio-quirk-switches.diff
 hosts/ck2/0009-studio-savestate-access.diff
-hosts/ck2/0099-name-of-the-sort.diff
 hosts/ck2/0100-render-engine-and-player.diff
 sdk/patches/0101-script-profile.diff
 hosts/ck2/0102-clock-only-when-profiling.diff
@@ -18,26 +14,12 @@ hosts/ck2/0109-particle-draws.diff
 sdk/patches/0110-array-reshaped.diff own
 sdk/patches/0112-host-needs.diff
 sdk/patches/0115-no-pictures-no-sounds.diff
-hosts/ck2/0116-no-lookup-every-frame.diff
-hosts/ck2/0120-one-control-word.diff
 sdk/patches/0119-public-calls.diff own
-sdk/patches/0120-order-and-value-members.diff own
 sdk/patches/0122-restored-objects.diff own
 sdk/patches/0123-part-times.diff
 sdk/patches/0124-scripts-wait.diff own
 sdk/patches/0125-messages-wake.diff own
-sdk/patches/0128-table-of-changes.diff own
 sdk/patches/0129-hull-store-of-the-host.diff
-sdk/patches/0130-host-random-on-load.diff
-sdk/patches/0133-host-android-roots.diff
-sdk/patches/0137-symbols-when-a-crash-asks.diff
-sdk/patches/0139-no-reset-at-the-end.diff
-sdk/patches/0141-keys-that-do-not-change.diff
-sdk/patches/0142-one-game-directory.diff own
 sdk/patches/0143-movement-seed.diff own
-sdk/patches/0144-movement-clock.diff own
 sdk/patches/0145-ball-piece-seed.diff own
-sdk/patches/0146-ball-piece-stream.diff own
 sdk/patches/0147-x87-selection.diff own
-sdk/patches/0148-headless-turns.diff own
-sdk/patches/0149-room-effects.diff own

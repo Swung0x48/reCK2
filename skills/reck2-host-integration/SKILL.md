@@ -15,9 +15,8 @@ before: make a context, load files, call `CKContext::Process` once a frame.
 Without any of the additions below, an engine with reCK2 in it behaves like one without: every script runs, only by
 reCK2's interpreter.
 
-**Today one host uses it**: the batch player, which is a set of patches on BallanceMMO's headless player
-(`hosts/own/*.diff`, `hosts/own/host_needs.*`, `hosts/own/script_edits.*`). It is the reference for everything here.
-Read `hosts/own/0001-player.diff`, function `Host::load`, beside this text.
+The batch player uses the `reck2` branches of BallanceMMO and BallanceTASStudio pinned in `sdk/inputs.txt`.
+Read `Host::load` in Studio's `engine/host/studio_host.cpp` alongside `hosts/own/host_needs.*` and `hosts/own/script_edits.*`.
 
 ## Build wiring
 
@@ -25,7 +24,7 @@ Read `hosts/own/0001-player.diff`, function `Host::load`, beside this text.
   `CMAKE_PROJECT_<name>_INCLUDE`). It swaps the script classes' sources of `CK2Static` for reCK2's
   (`RECK2_OWN_CLASSES`, on by default) and adds reCK2's library. The engine's sources are not edited for it.
 - `sdk/engine.py` does the whole thing for the headless engine: gathers every outside source at the commit named in
-  `sdk/inputs.txt`, applies the patches of `sdk/patches/order.txt` and `hosts/own`, configures, builds one target.
+  `sdk/inputs.txt`, applies the library patches in `sdk/patches/order.txt`, configures, builds one target.
   `python sdk/engine.py --studio <checkout> --out DIR --target BallanceMMOSimTool` (`--x86` for 32-bit, `--allocator
   system|mimalloc`, `--reference` for the same world with CK2's own script classes).
 - `third_party/libx87` is a git submodule: `git submodule update --init` after cloning or switching.
