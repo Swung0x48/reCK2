@@ -4,7 +4,7 @@
 #
 # Each pending row names the repository, commit, upstream pull request and topic on reck2/pending.
 # The library base is sdl, except main for physics_RT and master for ivp.
-# The single IVP proposal includes #6 first. Add its pull request number when opened.
+# IVP #7 includes the separate triangle normal fix from #6.
 # CK2 e21262b84e5e53ca4931452d02f8a420c24c6883 #10 feat/new-object-cursor
 # CKPlugins fea25142347104458e3c1f124123f7b89b931b11 #1 perf/load-stored-compositions
 # CKBuildingBlocks 103f1ff6f03365597dfbbe067c4bb58f3bdf4988 #7 fix/logics-local-padding
@@ -14,16 +14,16 @@
 # VxMath 424fd8c25134ac91e288cbc01f0cceeeaa3bf285 #17 fix/android-command-line-paths
 # physics_RT c890c4961ea250577da1688e009d4917b41d0caa #3 fix/retail-contact-flags
 # ivp b9de3eb86a4866fd6a9da0de44bd322c5378b2fd #6 fix/triangle-normal
-# ivp 20e338d911deec8572182d8bae14edc3605a7c7d x87/certified-fast-path
+# ivp 20e338d911deec8572182d8bae14edc3605a7c7d #7 x87/certified-fast-path
 # name               repository on GitHub          commit                                    its place in the engine's sources
 BallanceTASStudio    Swung0x48/BallanceTASStudio   8a8a1b97209964a48c61398bf87ed6ef7a4fb9ea  -
-BallanceMMO          Swung0x48/BallanceMMO         73ae1a522cdb01bbe7226559af842d73719306ce  .
+BallanceMMO          Swung0x48/BallanceMMO         0aef5f04f31af276bf9c0e0e74f633bde3e23a69  .
 SDKStudio            Swung0x48/BallanceTASStudio   bf168437bc55cbb255702604315b5aaaf97d509f  -
 SDKMMO               Swung0x48/BallanceMMO         3eb4f9c2f4416dc2b061e198f1bc416f853e51e0  -
 ReferenceStudio      Swung0x48/BallanceTASStudio   6c31b7fc2340efc532c0c5c3308fbccb6038e9bf  -
-ReferenceMMO         Swung0x48/BallanceMMO         8c65e72c2f52ea89806b8c839e53ab493b253171  -
+ReferenceMMO         Swung0x48/BallanceMMO         5acf4265d0e70752c4e4a13b99e2d0d4b19418ad  -
 CensusStudio         Swung0x48/BallanceTASStudio   555feee360e47cef3ddd85c0781a7f2226af91f8  -
-CensusMMO            Swung0x48/BallanceMMO         21c69241853fd0a157fa29f7f10731b956aa3bcd  -
+CensusMMO            Swung0x48/BallanceMMO         91131bef384c8be42abb313cf51d42c37515e632  -
 Ballanced            doyaGu/Ballanced              fdbbe14726394bf69bb5929e384841bfb9a1f89c  submodule/Ballanced
 NeMo2                doyaGu/NeMo2                  32a76dd4da6f7e8ee766dfb99013c15041b4a582  submodule/Ballanced/Source/NeMo2
 CK2                  Swung0x48/CK2                 e21262b84e5e53ca4931452d02f8a420c24c6883  submodule/Ballanced/Source/CK2
