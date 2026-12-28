@@ -62,6 +62,12 @@
 # ivp a245e875f1ea60c63eb77c927e2c7d6e0fc20e04 review/contact-column
 # ivp 78d161439a47741399b7c8b32a7d9b0197f3d196 review/edge-stores
 # ivp 4163fe2f94c5ae8cb13f93de5b26f1ada5bbc259 review/solver-controls
+# ivp 0ca41e5ee57c848ef3db0b612fadb9c19edf255b review/rounded-add
+# ivp 10c4d168dd4be883efb8cabf94173ba1beea543b review/float-endpoints
+# ivp dbd32b6ecfe67711783fefd2bcd3db57823ea612 review/scaled-points
+# ivp 32556ff7e72f249d94bba3172e7ee6bcf0ec5fa9 review/dispatch-state
+# ivp ade99fa450039b08b69a51dfa07df6113da251af review/rotation-products
+# ivp b865794964713b6364a5df61508a4bd87c4758f0 review/squared-length
 # name               repository on GitHub          commit                                    its place in the engine's sources
 BallanceTASStudio    Swung0x48/BallanceTASStudio   8a8a1b97209964a48c61398bf87ed6ef7a4fb9ea  -
 BallanceMMO          Swung0x48/BallanceMMO         73ae1a522cdb01bbe7226559af842d73719306ce  .
@@ -77,7 +83,7 @@ CK2                  Swung0x48/CK2                 e21262b84e5e53ca4931452d02f8a
 VxMath               Swung0x48/VxMath              424fd8c25134ac91e288cbc01f0cceeeaa3bf285  submodule/Ballanced/Source/VxMath
 BuildingBlocks       Swung0x48/CKBuildingBlocks    67e0f7ad0dc7f69dc7ab595ee9497623c743e384  submodule/Ballanced/Source/BuildingBlocks
 physics_RT           Swung0x48/physics_RT          c890c4961ea250577da1688e009d4917b41d0caa  submodule/Ballanced/Source/BuildingBlocks/physics_RT
-ivp                  Swung0x48/source-physics      4163fe2f94c5ae8cb13f93de5b26f1ada5bbc259  submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp
+ivp                  Swung0x48/source-physics      b865794964713b6364a5df61508a4bd87c4758f0  submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp
 RenderEngine         Swung0x48/CKRenderEngine      94147dc572793654988a8bf86e0b210ade82bfe8  submodule/Ballanced/Source/RenderEngine
 Player               doyaGu/BallancePlayer         b0453a77976cf364dd18f6d4c33b977789edc543  submodule/Ballanced/Source/Player
 Plugins              Swung0x48/CKPlugins           fea25142347104458e3c1f124123f7b89b931b11  submodule/Ballanced/Source/Plugins
