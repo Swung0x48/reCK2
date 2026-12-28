@@ -68,6 +68,14 @@
 # ivp 32556ff7e72f249d94bba3172e7ee6bcf0ec5fa9 review/dispatch-state
 # ivp ade99fa450039b08b69a51dfa07df6113da251af review/rotation-products
 # ivp b865794964713b6364a5df61508a4bd87c4758f0 review/squared-length
+# ivp e6fe1bbe0b6b45f3788af0512d925d8479df7291 review/triangle-precision
+# ivp adb8be8a9995a7ca99c9d2f1aca499484b41b3fe review/edge-dispatch
+# ivp 69e6c38db313109fa3df751f8e647225722548ef review/ordered-products
+# ivp 89b81f9880f78197e102f3a9a5c717de13a57a64 review/inverse-spill
+# ivp 48f75057e1b9512cdc8225ab9e458c6aaeb0e8e1 review/processor-probe
+# ivp 9c65166ccf5cca6a9b973d7e69adc26f26b5bec1 review/direct-points
+# ivp 88e402625a105de0bef16952d73afe90a4b05164 review/stored-projections
+# ivp d2f2a1a65c2b296d7a559118135a5ee38562cd81 review/rotation-inputs
 # name               repository on GitHub          commit                                    its place in the engine's sources
 BallanceTASStudio    Swung0x48/BallanceTASStudio   8a8a1b97209964a48c61398bf87ed6ef7a4fb9ea  -
 BallanceMMO          Swung0x48/BallanceMMO         73ae1a522cdb01bbe7226559af842d73719306ce  .
@@ -83,7 +91,7 @@ CK2                  Swung0x48/CK2                 e21262b84e5e53ca4931452d02f8a
 VxMath               Swung0x48/VxMath              424fd8c25134ac91e288cbc01f0cceeeaa3bf285  submodule/Ballanced/Source/VxMath
 BuildingBlocks       Swung0x48/CKBuildingBlocks    67e0f7ad0dc7f69dc7ab595ee9497623c743e384  submodule/Ballanced/Source/BuildingBlocks
 physics_RT           Swung0x48/physics_RT          c890c4961ea250577da1688e009d4917b41d0caa  submodule/Ballanced/Source/BuildingBlocks/physics_RT
-ivp                  Swung0x48/source-physics      b865794964713b6364a5df61508a4bd87c4758f0  submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp
+ivp                  Swung0x48/source-physics      d2f2a1a65c2b296d7a559118135a5ee38562cd81  submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp
 RenderEngine         Swung0x48/CKRenderEngine      94147dc572793654988a8bf86e0b210ade82bfe8  submodule/Ballanced/Source/RenderEngine
 Player               doyaGu/BallancePlayer         b0453a77976cf364dd18f6d4c33b977789edc543  submodule/Ballanced/Source/Player
 Plugins              Swung0x48/CKPlugins           fea25142347104458e3c1f124123f7b89b931b11  submodule/Ballanced/Source/Plugins
