@@ -4,7 +4,7 @@
 #
 # Each pending row names the repository, commit, upstream pull request and topic on reck2/pending.
 # The library base is sdl, except main for physics_RT and master for ivp.
-# Physics topics without a number are local proposals. Record their pull requests before publication.
+# The single IVP proposal includes #6 first. Add its pull request number when opened.
 # CK2 e21262b84e5e53ca4931452d02f8a420c24c6883 #10 feat/new-object-cursor
 # CKPlugins fea25142347104458e3c1f124123f7b89b931b11 #1 perf/load-stored-compositions
 # CKBuildingBlocks 103f1ff6f03365597dfbbe067c4bb58f3bdf4988 #7 fix/logics-local-padding
@@ -14,68 +14,7 @@
 # VxMath 424fd8c25134ac91e288cbc01f0cceeeaa3bf285 #17 fix/android-command-line-paths
 # physics_RT c890c4961ea250577da1688e009d4917b41d0caa #3 fix/retail-contact-flags
 # ivp b9de3eb86a4866fd6a9da0de44bd322c5378b2fd #6 fix/triangle-normal
-# ivp 3a583afa2108055f269cb7cae4eb2f271b1ebd37 review/control-selection
-# ivp f2228e13a70d99f6dc5cdaac96b1fc84a7e14842 review/certified-stores
-# ivp dfb74dcff61d5a6623f063640d7b1cc674570ddd review/normalization
-# ivp 4a5e6ded6bf504429be52d575c5ed346514d6785 review/matrix-stores
-# ivp e889301cca940faa5bbc6cf5ab2b1cfb4830f0c5 review/collision-stores
-# ivp e62c4a558bc44b07fdf74e37872efd3286bddb4a review/solver-rows
-# ivp c38b988e2e505c18b5214d477265cb7c2b895de4 review/quaternion-matrix
-# ivp 6ea47e05d46fff1f136ed4a4b74858edf9bbd8f8 review/short-angles
-# ivp 8f57126e3826f2e4d3d51d89be71d79e0b07d41e review/float-bounds
-# ivp 0aa0c842c07b636eb9ec3fa07ba9533330991c71 review/solver-lanes
-# ivp f4ef3e6eed0a9e4a7d460f7a1b6537fbe5f7f65f review/point-lanes
-# ivp ae492735b38bbd217541cdecc76efbef52068a7e review/rotation-lanes
-# ivp c260463fbae362754d521ea0fa1f8b9da3678e9e review/edge-comparisons
-# ivp 6ddc73cef440801ead27f99986d6a2f67f40f104 review/friction
-# ivp 20e4c7f96ac300a760b0637b23715c0d53eec731 review/movement
-# ivp d486b02e704445c36989ba49ec733d5ff4918732 review/collision-events
-# ivp 783a42fb89579b7ed215762cc33b3da5cd1031a0 review/register-copies
-# ivp cf7b411719a193b0d3184af538643f67376dd11a review/row-prefix
-# ivp 9ba4401366712b0108c84e8a828feae0fb1a31c8 review/separation-bounds
-# ivp 2bdacd707d24c9754c5a93979846c2fc9731a461 review/fused-stores
-# ivp d4cd3fcb1ccd8a041a1cbe60fef29ac3ee4732a3 review/friction-components
-# ivp 9079936bc5ce293c42bb79a75b589789c33cd684 review/rounded-sums
-# ivp 3198f43204b6848d42a141265a1b62e3d309902d review/rounded-values
-# ivp 92f074fa3c786d1377d49b220940ce7ffbac0e60 review/transform-stores
-# ivp 09cb4cce4000920198de89c6e0a7498630853173 review/delayed-turns
-# ivp 7eb6c00a459ca65c88883a9baadfa40c40d0cf79 review/indexed-forces
-# ivp ceb17e30e9c331475aebc00a279bba1bf6730a6a review/collision-ranges
-# ivp c41c4d091b3f5f7b065e97bdd6262de6147e764d review/angular-steps
-# ivp 1b3c11905f5cb9d36838f135f76b618cbe5a2c8e review/private-angles
-# ivp ddc88402fcc7ef146c500eb1cdc3b5464dd4865c review/contact-retry
-# ivp da0f4545dd99821769556e0cf69fc5b501d32da8 review/quaternion-retry
-# ivp 1afe2584290b5e91e07f80c05f0c37f35cb45d68 review/energy-stores
-# ivp 89016ea760d4f470ff06d9e87f0a64e27251511e review/point-lengths
-# ivp ab1d6ba94bda73e2b37458b123541495c3819f5a review/constraint-steps
-# ivp c666517da858a08a8b333df554d3add309d739e8 review/world-impulses
-# ivp 27da8e0cb6bddb4dd6ea37bba00254659bdf9565 review/single-contact
-# ivp 309816ad64ee40ce2b390975400c140af1aed3f7 review/crossing-time
-# ivp 023ada21376e09e8c67ab6ebc7940f2e3753bc83 review/normalized-rotation
-# ivp df0ed34d4d722959392dc6b6ea172d3a55687a71 review/virtual-masses
-# ivp 74c990d72b84d5ca468714b683af9152a4fff831 review/movement-tests
-# ivp a6c99bebd2bbc98cbd2c2d1cf2bc0c454e7fd41d review/solver-loads
-# ivp 73beb51ca7eb4c499fdea2c6e32672fa47d1728a review/caller-rounding
-# ivp 9777edc5ce6321b1f92e157b5cd9a29649b359a9 review/lazy-row-scale
-# ivp 98fe9b58620c30a0a4ff2a409e7513dbdb114149 review/edge-retry
-# ivp cc74782b9a713b245fcc15544091cf36b078521e review/projection-bounds
-# ivp a245e875f1ea60c63eb77c927e2c7d6e0fc20e04 review/contact-column
-# ivp 78d161439a47741399b7c8b32a7d9b0197f3d196 review/edge-stores
-# ivp 4163fe2f94c5ae8cb13f93de5b26f1ada5bbc259 review/solver-controls
-# ivp 0ca41e5ee57c848ef3db0b612fadb9c19edf255b review/rounded-add
-# ivp 10c4d168dd4be883efb8cabf94173ba1beea543b review/float-endpoints
-# ivp dbd32b6ecfe67711783fefd2bcd3db57823ea612 review/scaled-points
-# ivp 32556ff7e72f249d94bba3172e7ee6bcf0ec5fa9 review/dispatch-state
-# ivp ade99fa450039b08b69a51dfa07df6113da251af review/rotation-products
-# ivp b865794964713b6364a5df61508a4bd87c4758f0 review/squared-length
-# ivp e6fe1bbe0b6b45f3788af0512d925d8479df7291 review/triangle-precision
-# ivp adb8be8a9995a7ca99c9d2f1aca499484b41b3fe review/edge-dispatch
-# ivp 69e6c38db313109fa3df751f8e647225722548ef review/ordered-products
-# ivp 89b81f9880f78197e102f3a9a5c717de13a57a64 review/inverse-spill
-# ivp 48f75057e1b9512cdc8225ab9e458c6aaeb0e8e1 review/processor-probe
-# ivp 9c65166ccf5cca6a9b973d7e69adc26f26b5bec1 review/direct-points
-# ivp 88e402625a105de0bef16952d73afe90a4b05164 review/stored-projections
-# ivp d2f2a1a65c2b296d7a559118135a5ee38562cd81 review/rotation-inputs
+# ivp 20e338d911deec8572182d8bae14edc3605a7c7d x87/certified-fast-path
 # name               repository on GitHub          commit                                    its place in the engine's sources
 BallanceTASStudio    Swung0x48/BallanceTASStudio   8a8a1b97209964a48c61398bf87ed6ef7a4fb9ea  -
 BallanceMMO          Swung0x48/BallanceMMO         73ae1a522cdb01bbe7226559af842d73719306ce  .
@@ -91,7 +30,7 @@ CK2                  Swung0x48/CK2                 e21262b84e5e53ca4931452d02f8a
 VxMath               Swung0x48/VxMath              424fd8c25134ac91e288cbc01f0cceeeaa3bf285  submodule/Ballanced/Source/VxMath
 BuildingBlocks       Swung0x48/CKBuildingBlocks    67e0f7ad0dc7f69dc7ab595ee9497623c743e384  submodule/Ballanced/Source/BuildingBlocks
 physics_RT           Swung0x48/physics_RT          c890c4961ea250577da1688e009d4917b41d0caa  submodule/Ballanced/Source/BuildingBlocks/physics_RT
-ivp                  Swung0x48/source-physics      d2f2a1a65c2b296d7a559118135a5ee38562cd81  submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp
+ivp                  Swung0x48/source-physics      20e338d911deec8572182d8bae14edc3605a7c7d  submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp
 RenderEngine         Swung0x48/CKRenderEngine      94147dc572793654988a8bf86e0b210ade82bfe8  submodule/Ballanced/Source/RenderEngine
 Player               doyaGu/BallancePlayer         b0453a77976cf364dd18f6d4c33b977789edc543  submodule/Ballanced/Source/Player
 Plugins              Swung0x48/CKPlugins           fea25142347104458e3c1f124123f7b89b931b11  submodule/Ballanced/Source/Plugins
