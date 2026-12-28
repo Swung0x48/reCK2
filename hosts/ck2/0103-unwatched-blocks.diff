@@ -93,7 +93,7 @@ index 1016e8c..16c85c6 100644
      // Particle System Creation
      ParticleEmitter *CreateNewEmitter(CKGUID guid, CK_ID entity);
      void DeleteEmitter(ParticleEmitter *iEmitter);
-@@ -148,6 +153,8 @@ public:
+@@ -149,5 +154,7 @@ public:
  
      int m_TotalParticleCount;
  
@@ -101,7 +101,6 @@ index 1016e8c..16c85c6 100644
 +
  protected:
      void _InteractorsSetRemoveMesh(int iAttribute, CK_ID iMeshID, CKBOOL iAdd);
- };
 diff --git a/BallanceMMOServer/CMakeLists.txt b/BallanceMMOServer/CMakeLists.txt
 index 9dcd59e..d937826 100644
 --- a/BallanceMMOServer/CMakeLists.txt
