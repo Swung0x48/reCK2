@@ -1634,7 +1634,7 @@ constexpr StencilImport Imports[] = {
 const StencilSet* stencil_set() {
     static constexpr StencilSet set = {
         "6ec37100bda3-linux-x86_64-itanium",
-        R"(-ffp-contract=off -fno-fast-math -fexcess-precision=standard -march=x86-64 -mtune=generic -fno-devirtualize -fno-devirtualize-speculatively -fno-strict-aliasing CK_LIB VXMATH_ENABLE_X87_EMULATION=1 VX_BACKEND_SDL3=1 VX_LIB VX_X87_GAME=1 RECK2_SORT="original" IVP_ENABLE_X87_EMULATION=1 IVP_X87_ARITHMETIC=1 IVP_X87_CERTIFICATES=1 IVP_X87_ARITHMETIC_TRANSCENDENTAL=1)",
+        R"(-ffp-contract=off -fno-fast-math -fexcess-precision=standard -march=x86-64 -mtune=generic -fno-devirtualize -fno-devirtualize-speculatively -fno-strict-aliasing CK_LIB VXMATH_ENABLE_X87_EMULATION=1 VX_BACKEND_SDL3=1 VX_LIB VX_X87_GAME=1 RECK2_SORT="original" IVP_ENABLE_X87_EMULATION=1 IVP_X87_ARITHMETIC=1 IVP_X87_ARITHMETIC_TRANSCENDENTAL=1 IVP_X87_CERTIFICATES=1)",
         "fdd9f8bff2b1ff43", "9bcd15d55901ba19",
         "clang version 23.1.5",
         Forms, Rows, Code, Holes, Stacks, Support, 4096, 0, SupportHoles, SupportStack, Imports};

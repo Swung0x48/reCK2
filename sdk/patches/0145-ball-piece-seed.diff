@@ -1,17 +1,11 @@
-Give each physics manager a word for the bridge's ball piece generator. It has the lifetime of
-the world, including when the manager replaces its IVP environment.
-
 diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.h b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.h
 --- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.h
 +++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.h
-@@ -364,6 +364,10 @@
+@@ -307,6 +307,7 @@
      PhysicsSurfaceMemo *m_SurfaceMemo;
      PhysicsHullStore *m_HullStore;   // the host's, see SetHullStore
  
-+    // The bridge's ball pieces have their own random stream, independent of the
-+    // game's effects and of IVP's movement checks. It survives an environment reset.
 +    unsigned int m_BallPieceSeed = 1;
-+
-     // Whether the body guard covers this entity's body: the guard is on, the
-     // entity is neither the player's ball nor one of the exempt entities.
+ 
      CKBOOL KeepsBodyOf(CK_ID id) const
+     {
