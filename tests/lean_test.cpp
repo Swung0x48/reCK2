@@ -1424,7 +1424,7 @@ int main(int argc, char** argv) {
                   w.lean.emplace(w.m, w.interp, w.cache);
                   w.start();
                   w.frame(0);
-                  w.store.behavior(b)->node->bits.active.set(false);
+                  w.store.behavior(b)->node->bits.set_active(false);
                   w.frame(1);
                   RECK2_CHECK(t, (w.store.behavior(b)->flags() & bf::Active) != 0 && (w.log == std::vector<std::string>{"A", "B", "A", "B"}));
                   const reck2::lean::Generic& g = w.lean->generic();
@@ -1630,7 +1630,7 @@ int main(int argc, char** argv) {
                   const BehaviorId far = w.block(w.script, "Far", 0, 0, pass);
                   const BehaviorId a = w.block(w.script, "A", 0, 1, [&](BlockContext&) {
                       if (++w.runs == 2)
-                          w.store.behavior(far)->node->bits.active.set(true);
+                          w.store.behavior(far)->node->bits.set_active(true);
                       return block_result::ActivateNextFrame;
                   });
                   w.link(w.script, w.in(w.script), w.in(a));

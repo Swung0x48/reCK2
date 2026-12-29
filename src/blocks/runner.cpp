@@ -397,7 +397,7 @@ int GraphRunner::execute(const Target& block) {
         result = guarded(function, *b, ck_.m_BehaviorContext);
     }
     if (!(result & CKBR_ACTIVATENEXTFRAME))
-        block.node->bits.active.set(false);
+        block.node->bits.set_active(false);
     return result;
 }
 

@@ -27,12 +27,7 @@ void point(Node& child, Node& graph, std::size_t number) {
     ChildMasks& m = graph.masks[number / ChildMasks::Children];
     const std::uint64_t mask = std::uint64_t{1} << number % ChildMasks::Children;
     child.graph = &graph;
-    child.bits = {{&m.active, mask}, {&m.waiting, mask}};
-    if (graph.record->shape.masks > 1) {
-        child.bits.active.summary = &graph.index->active;
-        child.bits.waiting.summary = &graph.index->waiting;
-        child.bits.active.number = child.bits.waiting.number = static_cast<std::uint32_t>(number / ChildMasks::Children);
-    }
+    child.bits = {{&m.active, mask}, {&m.waiting, mask}, graph.record->shape.masks > 1 ? &graph : nullptr};
 }
 
 // ... and are what they were at the last place, which has none of it any more. No graph: in its own flags.
@@ -54,6 +49,17 @@ std::uint32_t number(const Word* at, const Word* first, std::uint32_t count) {
 }
 
 }  // namespace
+
+std::uint32_t RunBits::word_number() const {
+    // A child's active word is the first member of its pair. Packing rebinds both pointers.
+    static_assert(offsetof(ChildMasks, active) == 0);
+    return wide ? static_cast<std::uint32_t>(reinterpret_cast<const ChildMasks*>(active.word) - wide->masks) : 0;
+}
+
+void RunBits::summarize(const Bit& bit) const {
+    auto& summary = &bit == &active ? wide->index->active : wide->index->waiting;
+    summary.set(word_number(), *bit.word != 0);
+}
 
 std::uint32_t Node::place(const std::uint32_t* port) const {
     return number(port, static_cast<const std::uint32_t*>(record->inputs()), record->shape.inputs + record->shape.outputs);

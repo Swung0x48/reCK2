@@ -131,7 +131,7 @@ class CKBehavior final : public ::CKBehavior {
             take_open(to);
         to.again = (result & CKBR_ACTIVATENEXTFRAME) != 0;
         if (!to.again)
-            bits_->active.set(false);
+            bits_->set_active(false);
     }
 
     // A value of a T's size, in and out of a parameter's own memory.

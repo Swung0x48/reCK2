@@ -46,9 +46,9 @@ int main() {
                   n.level(p.m);
                   const auto masks = [&p](const Nodes& of) { return *of.node(p.g)->masks(); };
                   const auto on = [](const Nodes& of, BehaviorId id) { return of.find(id)->bits.active.on(); };
-                  n.find(p.g)->bits.active.set(true);
-                  n.find(b)->bits.active.set(true);
-                  n.find(p.a)->bits.waiting.set(true);
+                  n.find(p.g)->bits.set_active(true);
+                  n.find(b)->bits.set_active(true);
+                  n.find(p.a)->bits.set_waiting(true);
                   RECK2_CHECK(t, n.node(p.g)->flags == behavior_flags::Active && n.node(b)->flags == 0);
                   RECK2_CHECK(t, masks(n).active == 0b10 && masks(n).waiting == 0b01);
                   RECK2_CHECK(t, n.find(b)->flags() == behavior_flags::Active);
@@ -59,10 +59,10 @@ int main() {
 
                   const Nodes::Placed placed[] = {{n.find(p.g), 8}};
                   n.pack(placed, 8 + NodeRecord::bytes(n.node(p.g)->shape));
-                  n.find(p.a)->bits.active.set(true);
+                  n.find(p.a)->bits.set_active(true);
                   RECK2_CHECK(t, masks(n).active == 0b11);
                   const Nodes copy(n);
-                  n.find(p.a)->bits.active.set(false);
+                  n.find(p.a)->bits.set_active(false);
                   RECK2_CHECK(t, on(copy, p.a) && masks(copy).active == 0b11 && !on(n, p.a));
 
                   const PrototypeId kind = p.m.add_prototype({3, 4}, 1);
@@ -70,7 +70,7 @@ int main() {
                   for (int i = 0; i < 68; ++i)
                       more.push_back(p.m.add_block(p.g, kind, "More"));
                   n.level(p.m);
-                  n.find(more.back())->bits.active.set(true);
+                  n.find(more.back())->bits.set_active(true);
                   const std::uint64_t sixth = std::uint64_t{1} << 5;
                   RECK2_CHECK(t, n.node(p.g)->shape.masks == 2 && n.node(p.g)->masks()[1].active == sixth);
                   RECK2_CHECK(t, on(n, b) && n.find(p.a)->bits.waiting.on() && n.node(more[0])->shape.masks == 0);
@@ -93,7 +93,7 @@ int main() {
                   n.level(p.m);
                   n.value(p.local)->resize(4);
                   const std::uint8_t* const bytes = n.value(p.local)->data.get();
-                  n.find(p.a)->bits.active.set(true);
+                  n.find(p.a)->bits.set_active(true);
                   *n.port(p.out) = PortActive;
 
                   const IoId more = p.m.add_input(p.a, "More");

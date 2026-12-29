@@ -49,24 +49,23 @@ struct Countdown {
 };
 
 // Whether a node is on and whether it waits for a message, wherever that is said; who reads or writes it goes by these.
+struct Node;
 struct Bit {
     std::uint64_t* word = nullptr;
     std::uint64_t mask = 0;
 
-    SparseSet* summary = nullptr;
-    std::uint32_t number = 0;  // word in a multiword graph
-
     bool on() const { return (*word & mask) != 0; }
-    void set(bool on) const {
-        const auto before = *word;
-        *word = on ? before | mask : before & ~mask;
-        if (summary && (before == 0) != (*word == 0))
-            summary->set(number, *word != 0);
-    }
 };
+
 struct RunBits {
-    Bit active;   // ACTIVE
-    Bit waiting;  // WAITSFORMESSAGE
+    Bit active;
+    Bit waiting;
+    const Node* wide = nullptr;  // parent of a child in a multiword graph
+
+    std::uint32_t word_number() const;
+
+    void set_active(bool on) const { write(active, on); }
+    void set_waiting(bool on) const { write(waiting, on); }
 
     static constexpr std::uint32_t Flags =
         program::behavior_flags::Active | program::behavior_flags::WaitsForMessage;
@@ -77,10 +76,19 @@ struct RunBits {
     // Those of `flags` among Flags.
     void set(std::uint32_t flags, bool on) const {
         if ((flags & program::behavior_flags::Active) != 0)
-            active.set(on);
+            set_active(on);
         if ((flags & program::behavior_flags::WaitsForMessage) != 0)
-            waiting.set(on);
+            set_waiting(on);
     }
+
+private:
+    void write(const Bit& bit, bool on) const {
+        const auto before = *bit.word;
+        *bit.word = on ? before | bit.mask : before & ~bit.mask;
+        if (wide && (before == 0) != (*bit.word == 0)) [[unlikely]]
+            summarize(bit);
+    }
+    void summarize(const Bit& bit) const;
 };
 
 // Of up to 64 children of a graph: bit n is number n of them.

@@ -149,7 +149,7 @@ public:
     static bool empty(const Behavior& graph) { return graph.stack.empty(); }
     const Behavior* top(const Behavior& graph) const { return find(graph.stack.back()); }
     static std::size_t child_number(const Behavior& b) {
-        return std::size_t{b.bits.active.number} * ChildMasks::Children + static_cast<std::size_t>(std::countr_zero(b.bits.active.mask));
+        return std::size_t{b.bits.word_number()} * ChildMasks::Children + static_cast<std::size_t>(std::countr_zero(b.bits.active.mask));
     }
     static void pop(Behavior& graph) { graph.stack.pop_back(); }
     static void push(Behavior& graph, const Behavior& b) { graph.stack.push_back(b.id); }
