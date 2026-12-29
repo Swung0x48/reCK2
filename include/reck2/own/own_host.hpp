@@ -112,9 +112,11 @@ public:
     static void set_on(const Behavior& b, bool on) { b.bits.active.set(on); }
     static ChildMasks& masks(const Behavior& graph) { return *graph.masks; }
     static bool active(const Io& io) { return *io.word != 0; }
-    static void set_active(Io& io, bool on) { *io.word = on ? PortActive : 0; }
+    static void set_active(Io& io, bool on) { io.set(on); }
 
-    static bool any_input(const Behavior& graph) {
+    static bool any_input(const Behavior& graph, bool indexed = false) {
+        if (indexed && graph.record->shape.inputs > SparseSet::Width)
+            return !graph.index->inputs.empty();
         std::uint32_t any = 0;
         for (std::uint32_t i = 0; i < graph.record->shape.inputs; ++i)
             any |= *graph.port(i);
@@ -139,9 +141,7 @@ public:
     static bool any_delayed(const Behavior& graph);
     template <typename F>
     void each_delayed(const Behavior& graph, const F& f) const {
-        for (std::uint32_t i = 0; i < graph.record->shape.links; ++i)
-            if (graph.countdown(i)->waiting)
-                f(static_cast<const Link*>(nodes_.find(graph.links[i])));
+        graph.each_delay([&](std::uint32_t i) { f(static_cast<const Link*>(nodes_.find(graph.links[i]))); });
     }
 
     static void scanned(const Behavior&) {}
@@ -149,7 +149,7 @@ public:
     static bool empty(const Behavior& graph) { return graph.stack.empty(); }
     const Behavior* top(const Behavior& graph) const { return find(graph.stack.back()); }
     static std::size_t child_number(const Behavior& b) {
-        return static_cast<std::size_t>(std::countr_zero(b.bits.active.mask));
+        return std::size_t{b.bits.active.number} * ChildMasks::Children + static_cast<std::size_t>(std::countr_zero(b.bits.active.mask));
     }
     static void pop(Behavior& graph) { graph.stack.pop_back(); }
     static void push(Behavior& graph, const Behavior& b) { graph.stack.push_back(b.id); }

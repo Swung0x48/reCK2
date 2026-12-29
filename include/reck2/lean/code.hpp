@@ -102,7 +102,7 @@ struct Outline {
     struct Graph {
         std::uint32_t behavior = 0;
         std::vector<Child> children;  // in the order of the masks
-        Resting resting;              // nothing of a graph with more children than a mask has bits
+        std::vector<Resting> resting;  // one per child mask word
 
         bool operator==(const Graph&) const = default;
     };

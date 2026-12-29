@@ -235,6 +235,7 @@ struct Instance {
     // the state of a child: this one always runs the generic code, and each
     // Execute is news to the other instances.
     bool shared = false;
+    bool wide = false;
     bool has_sparse_entries = false;  // only these graphs track writes to their sources
     // What is left to do for a message about one of its records. Many come at
     // once, about every behavior of a script: only the first one has work.

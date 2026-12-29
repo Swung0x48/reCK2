@@ -114,14 +114,14 @@ OwnReading read(const Module& m, const Nodes& nodes, Node& graph, std::span<Node
 void OwnHost::queue_link(const Behavior&, Link& l) const {
     if (l.down->left == 0)
         l.down->left = delay(l);
-    l.down->waiting = 1;
+    if (!l.down->waiting)
+        l.wait(true);
 }
 
 bool OwnHost::any_child(const Behavior& graph) {
-    for (std::uint32_t i = 0; i < graph.record->shape.masks; ++i)
-        if (graph.masks[i].active || graph.masks[i].waiting)
-            return true;
-    return false;
+    if (graph.record->shape.masks > 1)
+        return !graph.index->active.empty() || !graph.index->waiting.empty();
+    return graph.record->shape.masks && (graph.masks->active || graph.masks->waiting);
 }
 
 void OwnHost::index(const lean::Instance<OwnHost>& in, lean::LinkedBody<OwnHost>& linked) {
@@ -265,6 +265,8 @@ void OwnHost::walk_delayed(Behavior& graph) const {
 }
 
 bool OwnHost::any_delayed(const Behavior& graph) {
+    if (graph.index && graph.index->tracks_delays)
+        return !graph.index->delayed.empty();
     std::uint32_t any = 0;
     const Countdown* const first = graph.record->countdowns();
     for (std::uint32_t i = 0; i < graph.record->shape.links; ++i)
@@ -316,7 +318,7 @@ bool OwnHost::has_children(const lean::Instance<OwnHost>& script) {
         const Node& graph = *script.records.behaviors[graphs[p].behavior];
         for (std::size_t n = 0; n < graphs[p].children.size(); ++n)
             if (const Node& child = *script.records.behaviors[graphs[p].children[n].behavior];
-                child.graph != &graph || child.bits.active.mask != lean::child_bit(n))
+                child.graph != &graph || child_number(child) != n)
                 return false;
     }
     return true;

@@ -213,12 +213,12 @@ void Compiler::after_call(std::uint32_t graph, std::uint32_t sub) {
     }
 }
 
-Resting resting(const Source& source, const std::vector<Outline::Child>& children) {
-    Resting waits;
-    if (children.size() > 64)
-        return waits;
+std::vector<Resting> resting(const Source& source, const std::vector<Outline::Child>& children) {
+    constexpr auto width = own::ChildMasks::Children;
+    std::vector<Resting> words(std::max<std::size_t>(1, (children.size() + width - 1) / width));
     for (std::size_t n = 0; n < children.size(); ++n) {
-        const std::uint64_t bit = std::uint64_t{1} << n;
+        Resting& waits = words[n / width];
+        const std::uint64_t bit = std::uint64_t{1} << (n % width);
         const Source::Behavior& b = source.behaviors[children[n].behavior];
         const Source::Function& f = b.function;
         const BlockRow* const row = b.graph || f.host != 0 ? nullptr : block_row(f.prototype, f.version);
@@ -231,7 +231,7 @@ Resting resting(const Source& source, const std::vector<Outline::Child>& childre
         else if (row->wait == Wait::Countdown && row->counter >= 0)
             waits.countdown |= bit;
     }
-    return waits;
+    return words;
 }
 
 }  // namespace
