@@ -17,7 +17,10 @@ Studio applies common patches in filename order, then the patches for the select
 The library patches in `ck2/` numbered 0006 and 0009 replace Studio's copies.
 The player and AOT printer share BallanceMMO's game recipe in `sim/ck_script_adapter.cpp`.
 It selects graphics, sound, camera and random draws and applies the game's edits.
-The reference uses `unwatched/` for substitutes, `image/` for snapshots and `lean/` for script execution.
+The reference uses `unwatched/` for substitutes and `image/` for snapshots.
+The pinned Studio recipe builds the lean executor and block kernels from its own reCK2 revision.
+The reference uses CK2's interpreter with both options off to produce the expected outputs and counts.
+Block kernels look up array cells on each call. The reference needs no array edit notifications.
 
 ## Building
 
@@ -99,5 +102,9 @@ The reference player has an older option, `--unwatched`, with tiers of its own. 
 | `draws` | | `age` without the particles themselves |
 | `skip` | `--needs timeline` | `age` without two scripts and the mouse lookup |
 | `none` | `--needs replay` | the result of the run only |
+
+Only `none` disables loading bitmap and sound data through CKContext in the reference player.
+Use [replay_diff.py](tools/replay_diff.py) for this tier. It allows differences in camera position
+and direction and still compares camera yaw, inputs, forces, events and the end result.
 
 Rules of the comparison: [`docs/impl/own-player-gate.md`](../docs/impl/own-player-gate.md).

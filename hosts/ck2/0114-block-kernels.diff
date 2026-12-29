@@ -26,16 +26,15 @@ index 7f5f7ec..f1d3ceb 100644
  
  protected:
 diff --git a/submodule/Ballanced/Source/CK2/include/CKScriptListener.h b/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
-index c0c41a2..045a53e 100644
+index 1db5fe0..b7571e4 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
-@@ -29,6 +29,7 @@ protected:
+@@ -29,5 +29,6 @@ protected:
  class CKScriptListener
  {
  public:
 +    virtual void Prepare() {}                       // the scripts of this frame are switched on and about to run
      virtual void Edited(CKObject *what) = 0;        // the graph changes at this object; null: anything may change
-                                                     // a CKDataArray: its cells move, the graph does not; link again
      virtual void Relocated(CKParameter *what) = 0;  // only the buffer of the value moves
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
 index 3750201..683040a 100644

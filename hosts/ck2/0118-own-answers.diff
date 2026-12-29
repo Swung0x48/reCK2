@@ -83,7 +83,7 @@ index 143b5df..5a2947c 100644
              }
          }
 diff --git a/submodule/Ballanced/Source/CK2/include/CKScriptListener.h b/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
-index 045a53e..cf5eef2 100644
+index b7571e4..c1dd8db 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKScriptListener.h
 @@ -1,6 +1,7 @@
