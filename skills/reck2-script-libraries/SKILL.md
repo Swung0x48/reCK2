@@ -79,9 +79,10 @@ Ask the shelf (`Shelf::missing()`; the batch player writes `OUT/scripts.json` an
   object numbers, so its key can differ from the original's), a map's or a mod's own script, a script edited in play.
   Under `Fallback::Stitch` it is stitched; under `Ask` the host is told.
 - **The library was made with other edits or needs.** Then the whole library was refused: read the reason.
-- **It cannot be printed.** A script with a wide graph uses interpreted bodies, including under `Ask`.
-  Compact native code supports up to 64 children, 64 delay slots and 65,535 arcs per graph and 64 outputs
-  per child. Cross-graph links and unusual shapes can still require generic interpretation
+- **It needs an indexed library.** Above 64 children, 64 delay slots or 65,535 arcs per graph, or 64 outputs
+  per child, the printer emits bounded functions for the whole script. `Ask` waits for that library.
+  Stencils still require compact graphs, so `Stitch` falls back to bodies for this script.
+- **It cannot be printed.** Cross-graph links and unusual shapes can still require generic interpretation
   (`docs/spec/lean-code.md` 8.3).
 - **It was not at rest** when an execution began (a child's output already on), or it was left in the middle: that
   execution finishes interpreted and the next one is native again. A handful per run is normal.
