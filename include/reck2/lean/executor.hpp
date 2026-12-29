@@ -43,7 +43,8 @@
 //   queue_link(graph, link)  walk_delayed(graph)  any_delayed(graph)
 //   scanned(graph): its links were scanned, for a host that counts them
 //   clear_stack(graph): empty, with room for every child
-//   empty(graph)  on_top(graph, b)  pop(graph)
+//   empty(graph)  pop(graph)
+//   top(graph) for an owning host, on_top(graph, b) for a host over CK's objects
 //   push(graph, b)  insert(graph, b, priority)
 //   Block, block(b), call(Block, graph): Execute of a block out of `graph`
 //   run_kernel(Block, KernelResult&): runs the kernel of a block the block
@@ -234,6 +235,7 @@ struct Instance {
     // the state of a child: this one always runs the generic code, and each
     // Execute is news to the other instances.
     bool shared = false;
+    bool has_sparse_entries = false;  // only these graphs track writes to their sources
     // What is left to do for a message about one of its records. Many come at
     // once, about every behavior of a script: only the first one has work.
     enum class Since : std::uint8_t {
@@ -507,23 +509,35 @@ private:
     using Linked = LinkedBody<Host>;
 
     template <bool Checked>
-    const Procedure::Sub* next_sub(const Linked& linked, Behavior& graph, const Records<Host>& at) {
+    const Procedure::Sub* next_sub(Instance<Host>& in, Linked& linked, Behavior& graph) {
+        const Records<Host>& at = in.records;
         if constexpr (OwnsState<Host>) {
-            if (linked.index) {
-                if constexpr (Checked)
-                    ++generic_.probes;
-                const auto& targets = linked.index->targets;
-                const auto it = targets.find(host_.top(graph));
-                return it == targets.end() ? nullptr : it->second.sub;
-            }
-        }
-        for (const Procedure::Sub& s : linked.procedure->subs) {
             if constexpr (Checked)
                 ++generic_.probes;
-            if (host_.on_top(graph, *at.behaviors[s.behavior]))
-                return &s;
+            const auto* top = host_.top(graph);
+            if (!top)
+                return nullptr;
+            if (!linked.index) {
+                // A body has one Sub per child in mask order. On a leave we can usually use that
+                // position directly. Check identity before trusting it, including for shared children.
+                const auto n = host_.child_number(*top);
+                const auto& subs = linked.procedure->subs;
+                if (n < subs.size() && at.behaviors[subs[n].behavior] == top)
+                    return &subs[n];
+                host_.index(in, linked);
+            }
+            const auto& targets = linked.index->targets;
+            const auto it = targets.find(top);
+            return it == targets.end() ? nullptr : it->second.sub;
+        } else {
+            for (const Procedure::Sub& s : linked.procedure->subs) {
+                if constexpr (Checked)
+                    ++generic_.probes;
+                if (host_.on_top(graph, *at.behaviors[s.behavior]))
+                    return &s;
+            }
+            return nullptr;
         }
-        return nullptr;
     }
 
     template <bool Checked>
@@ -617,10 +631,11 @@ void Executor<Host>::need_code(Instance<Host>& in) {
     const Clock::time_point compiled = Clock::now();
     link_code(in);
     if constexpr (OwnsState<Host>)
-        if (host_.indexed)
-            for (Linked& b : in.bodies)
-                if (b.code.empty())
-                    host_.index(in, b);
+        for (Linked& b : in.bodies)
+            if (b.code.empty()) {
+                host_.index(in, b);
+                in.has_sparse_entries |= b.index->can_scan;
+            }
     const Clock::time_point end = Clock::now();
     ++interpreted_.instances;
     interpreted_.compile_ns += std::chrono::nanoseconds(compiled - start).count();
@@ -755,9 +770,6 @@ bool Executor<Host>::run(std::size_t base) {
         Behavior& graph = *f.graph;
         std::uint32_t pc = f.next;
         if constexpr (OwnsState<Host>) {
-            // A body may also leave for the generic loop. Bind its Pop targets only then.
-            if (host_.indexed && !f.linked->index)
-                host_.index(in, *f.linked);
             if (pc == f.linked->procedure->scan && !in.shared && f.linked->index && f.linked->index->can_scan) {
                 host_.scan(in, *f.linked, graph, Checked ? &generic_ : nullptr);
                 pc = f.linked->procedure->loop;
@@ -825,7 +837,7 @@ bool Executor<Host>::run(std::size_t base) {
                     pc = i.a;
                     break;
                 }
-                const Procedure::Sub* const sub = next_sub<Checked>(*f.linked, graph, at);
+                const Procedure::Sub* const sub = next_sub<Checked>(in, *f.linked, graph);
                 if (!sub) {
                     f.child = {};
                     return false;

@@ -4,6 +4,7 @@
 // module, the state the records of Nodes, on which generic code and bodies work directly. What an Execute owes nobody
 // is not made: the marks of links that fired, the order in which links wait, what ran in the last frame.
 
+#include <bit>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -147,7 +148,9 @@ public:
     static void clear_stack(Behavior& graph) { graph.stack.clear(); }
     static bool empty(const Behavior& graph) { return graph.stack.empty(); }
     const Behavior* top(const Behavior& graph) const { return find(graph.stack.back()); }
-    static bool on_top(const Behavior& graph, const Behavior& b) { return graph.stack.back() == b.id; }
+    static std::size_t child_number(const Behavior& b) {
+        return static_cast<std::size_t>(std::countr_zero(b.bits.active.mask));
+    }
     static void pop(Behavior& graph) { graph.stack.pop_back(); }
     static void push(Behavior& graph, const Behavior& b) { graph.stack.push_back(b.id); }
     void insert(Behavior& graph, const Behavior& b, std::int32_t priority) const;
@@ -184,8 +187,6 @@ public:
     // another graph lists too and has (nodes.hpp).
     static bool has_children(const lean::Instance<OwnHost>& script);
 
-    static bool indexed_by_default();
-    bool indexed = indexed_by_default();
     static bool any_child(const Behavior& graph);
     static void index(const lean::Instance<OwnHost>& in, lean::LinkedBody<OwnHost>& linked);
     void scan(const lean::Instance<OwnHost>& in, lean::LinkedBody<OwnHost>& linked, Behavior& graph, lean::Generic* work) const;

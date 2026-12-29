@@ -37,11 +37,10 @@ BallanceMMOSimTool --studio-host --batch --tas RECORD.raw --level N --root GAME 
 Outputs in `OUT`: `done.json` (frames, `trace_hash`, `load_seconds`, `reset_seconds`, `host_seconds`, `allocator`),
 `events.bin`, `level.bin`, `scripts.json` (libraries taken, scripts missing and why), `script_profile.json`.
 
-To try indexed scheduling, configure the engine with `-DRECK2_INDEXED_INTERPRETER=ON` and rebuild the player.
-It is off by default. It indexes stack targets in the generic interpreter. For a regular graph refused for size,
-it also checks graph inputs and notified child outputs, then reads the existing active words. Bulk changes such
-as a restore require a fresh look at outputs. Delay countdowns still use the ordinary walk. Use `--interpret-only`
-to compare players with the same kernel and needs settings. The switch leaves script libraries and stencils unchanged.
+The player's generic interpreter looks up stack targets by index. For a regular graph refused for size,
+it checks graph inputs and notified child outputs, then reads the existing active words. Shared graphs and
+unusual wiring retain the general entry scan. Bulk changes such as a restore require a fresh look at outputs.
+Delay countdowns still use the ordinary walk. Use `--interpret-only` to exercise the interpreter.
 
 ## `reck2_aot` (*engine*)
 

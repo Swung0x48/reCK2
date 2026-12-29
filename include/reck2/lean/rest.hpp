@@ -352,7 +352,7 @@ void Executor<Host>::forget(Instance<Host>& in, const void* touched) {
     using Since = typename Instance<Host>::Since;
     // A second notice can be for a different child, even while the script is already forgotten.
     if constexpr (OwnsState<Host>)
-        if (host_.indexed)
+        if (in.has_sparse_entries)
             for (Linked& b : in.bodies)
                 if (b.index && touched != in.records.behaviors[b.procedure->graph])
                     b.index->touched(touched);

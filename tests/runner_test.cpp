@@ -89,9 +89,8 @@ int main() {
     reck2::test::Suite suite;
 
     suite.run("A large graph: shared sources, duplicate targets, delayed and external wakes", [](reck2::test::Suite& t) {
-        const auto run = [&](unsigned count, bool indexed) {
+        for (const unsigned count : {65u, 257u}) {
             Scene s;
-            s.runner->driver().set_indexed(indexed);
             s.runner->driver().set_check(1);
             CKBehavior* const idle = s.block("i");
             for (unsigned i = 0; i < count - 3; ++i)
@@ -100,7 +99,7 @@ int main() {
             CKBehavior* const b = s.block("b");
             s.link(s.script->GetInput(0), a->GetInput(0), 0);
             s.link(s.script->GetInput(0), b->GetInput(0), 2);
-            s.link(idle->GetOutput(0), b->GetInput(0), 0);
+            CKBehaviorLink* const link = s.link(idle->GetOutput(0), b->GetInput(0), 0);
             s.link(idle->GetOutput(0), b->GetInput(0), 0);
             s.start();
             RECK2_CHECK(t, s.frame() == "a");
@@ -110,12 +109,8 @@ int main() {
             idle->ActivateOutput(0);
             RECK2_CHECK(t, s.frame() == "b" && !idle->IsOutputActive(0));
             const auto& work = s.runner->driver().generic();
-            if (indexed) {
-                RECK2_CHECK(t, work.sources == 6 && work.children == 0 && work.probes == 3);
-                RECK2_CHECK(t, work.words == 4u * ((count + 63) / 64));
-            } else {
-                RECK2_CHECK(t, work.sources == 16 && work.children == 4u * count && work.probes >= 3);
-            }
+            RECK2_CHECK(t, work.sources == 6 && work.children == 0 && work.probes == 3);
+            RECK2_CHECK(t, work.words == 4u * ((count + 63) / 64));
             // Start with work in every word at once. Use the graph's order after CK sorted its children.
             s.runner->driver().set_check(0);
             s.script->Activate(TRUE, FALSE);
@@ -128,11 +123,17 @@ int main() {
                 }
             }
             RECK2_CHECK(t, s.frame() == expected && !s.script->IsActive());
+
+            // A child input used as a source requires the general scan. Pop still uses the index.
+            RECK2_CHECK(t, link->SetInBehaviorIO(idle->GetInput(0)) == CK_OK);
+            s.runner->driver().set_check(1);
+            const auto before = work;
+            s.script->Activate(TRUE, FALSE);
+            idle->ActivateInput(0);
+            RECK2_CHECK(t, s.frame() == "b" && !idle->IsInputActive(0));
+            const auto scan = work - before;
+            RECK2_CHECK(t, scan.sources == 4 && scan.children == count && scan.words == 0 && scan.probes == 1);
             RECK2_CHECK(t, s.runner->driver().counts().disagreements == 0);
-        };
-        for (const unsigned count : {65u, 257u}) {
-            run(count, false);
-            run(count, true);
         }
     });
 

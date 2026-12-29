@@ -156,8 +156,6 @@ public:
 
     // Compares at every `every`-th occasion; 0: never.
     void set_check(std::uint64_t every);
-    // Select before the first Execute. This does not affect the compiler's input.
-    void set_indexed(bool on) requires OwnsState<Host> { host_.indexed = on; }
     void set_leave_every(std::uint64_t n) { executor_.set_leave_every(n); }  // see there
     // A difference the host's own check found.
     void disagree() { ++counts_.disagreements; }
