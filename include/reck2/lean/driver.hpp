@@ -311,12 +311,11 @@ bool Driver<Host>::native_faulted(std::uint64_t opened) {
     executor_.drop_native_calls();
     Instance<Host>& in = *executor_.frames().back().instance;
     executor_.need_code(in);
-    const std::vector<Body>& bodies = in.code->bodies;
-    ChildAt at = child_with(bodies, &Body::Child::behavior, executor_.native_header().at);
+    ChildAt at = in.code->parent[executor_.native_header().at];
     executor_.leave_native(at.graph);
     bool active = native_left(at.graph, at.child, opened, false);
     while (at.graph != 0) {
-        at = child_with(bodies, &Body::Child::procedure, at.graph);
+        at = in.code->parent[in.code->procedures[at.graph].graph];
         active = native_left(at.graph, at.child, 0, active);
     }
     return active;

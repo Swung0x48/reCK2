@@ -36,7 +36,7 @@ const char* name_of(CKObject* object) {
 // Whether the code looks for a write from outside after this block, which has a site.
 bool asked_after(const PrintedScript::Instance& script, std::uint32_t behavior, const lean::SiteShape& site) {
     const std::vector<lean::Body>& bodies = script.compiled->code().bodies;
-    const lean::ChildAt at = child_with(bodies, &lean::Body::Child::behavior, behavior);
+    const lean::ChildAt at = script.compiled->code().parent[behavior];
     return may_be_left_after(script.compiled->source, bodies[at.graph].children[at.child], &site);
 }
 

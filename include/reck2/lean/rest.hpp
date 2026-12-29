@@ -230,7 +230,7 @@ void Executor<Host>::write_out(Instance<Host>& in) {
             in.since = Since::Ran;  // and goes on running
             if (f.native && header(in).changed == 0) {
                 need_code(in);
-                const ChildAt at = child_with(in.code->bodies, &Body::Child::behavior, header(in).at);
+                const ChildAt at = in.code->parent[header(in).at];
                 open_outputs(in, at, in.native->interrupted());
                 write_out_native(in, at.graph);
             }
@@ -281,7 +281,7 @@ template <typename Host>
 void Executor<Host>::write_out_native(const Instance<Host>& in, std::uint32_t graph) {
     const std::vector<Body>& bodies = in.code->bodies;
     native_children_.assign(bodies.size(), {});
-    ChildAt running = child_with(bodies, &Body::Child::behavior, header(in).at);
+    ChildAt running = in.code->parent[header(in).at];
     header(in).changed = 1;
     for (;;) {
         const Linked& linked = in.bodies[graph];
@@ -294,7 +294,7 @@ void Executor<Host>::write_out_native(const Instance<Host>& in, std::uint32_t gr
             native_children_[graph] = host_.id(*linked.children[running.child].record);
         if (graph == 0)
             return;
-        running = child_with(bodies, &Body::Child::procedure, graph);
+        running = in.code->parent[linked.procedure->graph];
         graph = running.graph;
     }
 }
