@@ -7,6 +7,7 @@
 #include "../classes/access.hpp"
 #include "reck2/lean/native_steps.hpp"
 #include "reck2/lean/print_cpp.hpp"
+#include "reck2/lean/region_steps.hpp"
 
 namespace reck2::blocks {
 
@@ -44,18 +45,110 @@ bool asked_after(const PrintedScript::Instance& script, std::uint32_t behavior, 
 
 // ---- one script
 
+// The plugin only sees the operations of Work. The queues, including those of suspended parents,
+// stay in the instance where the interpreter will find them on an interruption or a fault.
+class PrintedScript::Indexed final : public native::regions::Work {
+    using Index = native::regions::Index;
+    using Target = native::regions::Target;
+
+public:
+    Indexed(Instance& script, own::OwnHost& host) : script_(script), host_(host) {}
+
+    void begin(Index graph) override {
+        auto& body = script_.bodies[graph];
+        auto& node = record(graph);
+        host_.scan(script_, body, node, nullptr, true);
+        auto& queue = *body.wide;
+        queue.calls = 0;
+        queue.first.clear();
+        queue.queued.clear();
+        queue.stack.clear();
+        node.active_words([&](Index w) { queue.first.put(w, node.masks[w].active); });
+        queue.begin(body.flat);
+    }
+
+    Index pop(Index graph, std::int32_t limit) override {
+        auto& q = *script_.bodies[graph].wide;
+        if (q.first.empty() && q.stack.empty())
+            return native::regions::Tail;
+        if (q.calls > limit)
+            return native::regions::Limit;
+        ++q.calls;
+        return q.pop();
+    }
+
+    bool tail(Index graph) override {
+        auto& node = record(graph);
+        host_.walk_delayed(node);
+        const bool active = host_.any_child(node) || host_.any_delayed(node);
+        host_.set_on(node, active);
+        return active;
+    }
+
+    void fire(Index graph, std::span<const Target> targets) override {
+        auto& body = script_.bodies[graph];
+        for (const Target& t : targets) {
+            switch (t.kind) {
+            case Target::Want:
+                host_.set_active(*script_.records.ios[t.input], true);
+                host_.set_on(*body.children[t.number].record, true);
+                body.wide->want(t.number, body.children, body.flat);
+                break;
+            case Target::Self:
+                host_.set_active(*script_.records.ios[t.number], true);
+                break;
+            case Target::Delay:
+                host_.queue_link(record(graph), *script_.records.links[t.number]);
+                break;
+            }
+        }
+    }
+
+    Index take(Index graph, Index child, Index from) override {
+        const auto& body = script_.bodies[graph];
+        const auto& node = *body.children[child].record;
+        const auto b = body.body->children[child].behavior;
+        const auto& outputs = script_.compiled->source.behaviors[b].outputs;
+        if (body.index->can_scan && outputs.size() > own::SparseSet::Width) {
+            if (node.index->outputs.empty())
+                return native::regions::Tail;
+            from = node.index->outputs.first();
+        }
+        for (; from < outputs.size(); ++from) {
+            auto& port = *script_.records.ios[outputs[from]];
+            if (host_.active(port)) {
+                host_.set_active(port, false);
+                return from;
+            }
+        }
+        return native::regions::Tail;
+    }
+
+private:
+    own::Node& record(Index graph) const {
+        return *script_.records.behaviors[script_.bodies[graph].procedure->graph];
+    }
+
+    Instance& script_;
+    own::OwnHost& host_;
+};
+
 PrintedScript::PrintedScript(Printed& all, Instance& script, Sites sites, const native::Code& code)
     : NativeCode(script.records.behaviors[0]->memory), all_(all), root_(script.records.behaviors[0]->id),
       run_(code.run), script_(script), sites_(std::move(sites)) {
     for (const own::Node* const n : script_.records.behaviors) {
         // An edit can make a previously indexed graph compact. Native code writes countdowns directly.
-        if (n->index)
+        if (n->index && !sites_.regions)
             n->index->tracks_delays = false;
         blocks_.push_back(own::object<CKBehavior>(all_.engine_, n->id));
     }
     for (const Sites::Value& v : sites_.values)
         sizes_.push_back(all_.engine_.scripts.nodes.value(v.parameter)->size);
     frame_ = {memory.get(), sites_.refs.data(), blocks_.data(), &all_.ck_, this, 0};
+    if (sites_.regions) {
+        indexed_ = std::make_unique<Indexed>(script_, runner().driver().bind_indexed(script_));
+        frame_.work = static_cast<native::regions::Work*>(indexed_.get());
+    }
 
     // Each only once: a source is read by many blocks.
     for (const program::Ref entry : sites_.entries)

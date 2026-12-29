@@ -1,4 +1,5 @@
 #include "reck2/blocks/sites.hpp"
+#include "reck2/lean/regions.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -101,6 +102,9 @@ private:
 Sites sites_of(const lean::Instance<own::OwnHost>& script, const own::Engine& engine) {
     const lean::Source& source = script.compiled->source;
     Sites out{lean::InLayout(*script.compiled), {}, {}, {}};
+    out.regions = lean::needs_regions(*script.compiled);
+    if (out.regions)
+        return out;
     for (std::uint32_t b = 0; b < source.behaviors.size(); ++b) {
         const lean::Source::Function& function = source.behaviors[b].function;
         if (source.behaviors[b].graph || source.behaviors[b].shape.outputs > lean::KernelOutputs ||
