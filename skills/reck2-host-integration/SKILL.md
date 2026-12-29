@@ -12,8 +12,13 @@ links, IOs, parameters, the behavior manager and what runs them. Everything else
 physics, plugins, file loading) stays the CK2 the host already builds. A host keeps calling the CK API it called
 before: make a context, load files, call `CKContext::Process` once a frame.
 
-Without any of the additions below, an engine with reCK2 in it behaves like one without: every script runs, only by
-reCK2's interpreter.
+The engine supplies an interpreter when the host installs no runner.
+For a new integration use only CK calls and the optional public header
+`reck2/CKScriptRuntime.h` in one adapter. See [runtime detection](../../docs/host-runtime.md).
+Check the feature bits before requesting any extension. A null service leaves ordinary gameplay available.
+
+The remaining setup describes the existing batch player's internal integration.
+It still owns the compiled execution path. Those implementation types are not part of the adapter API.
 
 The batch player uses the `reck2` branches of BallanceMMO and BallanceTASStudio pinned in `sdk/inputs.txt`.
 Read `Host::load` in Studio's `engine/host/studio_host.cpp` alongside `hosts/own/host_needs.*` and `hosts/own/script_edits.*`.

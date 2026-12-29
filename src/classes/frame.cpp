@@ -10,6 +10,9 @@
 
 #include "VxTimeProfiler.h"
 #include "access.hpp"
+#ifdef RECK2_ENGINE_RUNTIME
+#include "../blocks/runtime.hpp"
+#endif
 
 #ifndef RECK2_NO_SCRIPT_PROFILE
 #include "CKScriptProfile.h"
@@ -37,12 +40,13 @@ CKScriptProfile* profile_of([[maybe_unused]] CKContext& context) {
 #endif
 }
 
-// Without a runner no script can run. A world installs one before its first frame.
-bool can_run(CKContext* context, const char* member) {
-    if (Access::engine(context).runner)
-        return true;
-    context->OutputToConsoleEx(const_cast<CKSTRING>("%s : nobody runs scripts here"), member);
-    return false;
+// The stand-in world supplies its VM. A CK host need not know about runners.
+reck2::own::ScriptRunner* runner_for(reck2::own::Engine& engine, [[maybe_unused]] CKContext& context) {
+#ifdef RECK2_ENGINE_RUNTIME
+    if (!engine.runner)
+        reck2::blocks::install_interpreter(context);
+#endif
+    return engine.runner;
 }
 
 // What was asked for a script since the last frame. A script can come or go with it, so the count is read every time.
@@ -118,8 +122,9 @@ float script_times(CKBeObject& object) {
 // The lists are walked by position: a script may ask for a sort.
 CKERROR CKBehaviorManager::Execute(float delta) {
     CKContext& context = *m_Context;
-    if (!can_run(&context, "CKBehaviorManager::Execute"))
-        return CK_OK;
+    auto* const runner = runner_for(*engine_, context);
+    if (!runner)
+        return CKERR_NOTINITIALIZED;
     context.m_DeferDestroyObjects = TRUE;
     context.m_BehaviorContext.CurrentScene = context.GetCurrentScene();
     context.m_BehaviorContext.DeltaTime = delta;
@@ -138,7 +143,7 @@ CKERROR CKBehaviorManager::Execute(float delta) {
         for (int i = 0; i < m_BeObjects.Size(); ++i)
             if (auto* const object = static_cast<CKBeObject*>(m_BeObjects[i]))
                 activate_scripts(*object);
-    engine_->runner->prepare();
+    runner->prepare();
 
     for (std::size_t i = sleepers.next(0); i < static_cast<std::size_t>(m_BeObjects.Size()); i = sleepers.next(i + 1)) {
         auto* const object = static_cast<CKBeObject*>(m_BeObjects[static_cast<int>(i)]);
@@ -181,7 +186,8 @@ CKERROR CKBehaviorManager::Execute(float delta) {
 }
 
 CKBOOL CKBehaviorManager::ScriptsReady() {
-    return !engine_->runner || engine_->runner->ready();
+    auto* const runner = runner_for(*engine_, *m_Context);
+    return runner && runner->ready();
 }
 
 // What was asked for the objects since the last frame, in the order of the table. A sort puts equal priorities in
@@ -216,8 +222,9 @@ CKERROR CKBehaviorManager::PreProcess() {
 
 int CKBehavior::Execute(float delta) {
     CKContext& context = *m_Context;
-    if (!can_run(&context, "CKBehavior::Execute"))
-        return CKBR_OK;
+    auto* const runner = runner_for(*engine_, context);
+    if (!runner)
+        return CKBR_GENERICERROR;
     CKBehaviorManager& manager = *context.GetBehaviorManager();
     manager.m_CurrentBehavior = this;
     if (!node_->parent)
@@ -228,7 +235,7 @@ int CKBehavior::Execute(float delta) {
     std::optional<VxTimeProfiler> time;
     if (context.m_ProfilingEnabled)
         time.emplace();
-    const int result = engine_->runner->run(id_, delta);
+    const int result = runner->run(id_, delta);
     if (time)
         execution_time_ += time->Current();
     manager.m_CurrentBehavior = nullptr;

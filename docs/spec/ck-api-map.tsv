@@ -113,6 +113,7 @@ CKBehavior	RemoveSubBehavior	int pos	edit	block.remove
 CKBehavior	GetSubBehavior	int pos	sread	
 CKBehavior	GetSubBehaviorCount		sread	
 CKBehavior	MoveSubBehavior	int src, int dst	edit	block.reorder
+CKBehavior	SetSubBehaviorOrder	CKBehavior *const *order, int count	edit	block.reorder
 CKBehavior	AddSubBehaviorLink	CKBehaviorLink *cbkl	edit	link.add
 CKBehavior	RemoveSubBehaviorLink	CKBehaviorLink *cbkl	edit	link.remove
 CKBehavior	RemoveSubBehaviorLink	int pos	edit	link.remove
@@ -202,6 +203,7 @@ CKParameterIn	Enable	CKBOOL act = TRUE	write	enabled bit
 CKParameterIn	IsEnabled		read	enabled bit
 CKParameterOut	GetValue	void *buf, CKBOOL update = TRUE	read	value (may evaluate an operation)
 CKParameterOut	SetValue	const void *buf, int size = 0	write	value (propagates to destinations)
+CKParameterOut	SetValueOnly	const void *buf, int size = 0	write	value (no propagation)
 CKParameterOut	CopyValue	CKParameter *param, CKBOOL UpdateParam = TRUE	write	value (propagates to destinations)
 CKParameterOut	GetReadDataPtr	CKBOOL update = TRUE	ptr	value (may evaluate an operation)
 CKParameterOut	GetStringValue	char *Value, CKBOOL update = TRUE	read	value (may evaluate an operation)

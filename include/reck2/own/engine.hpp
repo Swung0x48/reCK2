@@ -14,6 +14,7 @@
 // All objects of a context are gone before its behavior manager is.
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
@@ -37,7 +38,7 @@ struct Engine final : Follower {
     // While a file is loaded: the values of its parameters lie together.
     std::optional<Nodes::FileValues> file;
 
-    // Who runs the scripts (runner.hpp); its owner installs it here, before the first frame. nullptr: nobody.
+    // The current runner can also belong to the host or a tool.
     ScriptRunner* runner = nullptr;
     // Which of them the script phase goes past.
     Sleepers sleepers{*this};
@@ -96,6 +97,10 @@ private:
     std::vector<Slot> objects_;  // by entry number
     program::Ref waiting_;
     std::vector<Function> functions_;
+
+public:
+    // Keep the optional owner out of the frame data and destroy it first.
+    std::unique_ptr<ScriptRunner> interpreter;
 };
 
 }  // namespace reck2::own

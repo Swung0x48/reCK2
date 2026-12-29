@@ -53,12 +53,14 @@ GraphRunner::GraphRunner(CKContext& context, const std::vector<Kernel>& all, boo
     std::erase_if(all_, [](const Kernel& k) { return !row_of(k); });
     if (use)
         kernels_.emplace(engine_.scripts.module, engine_.scripts.nodes, all_);
+    engine_.interpreter.reset();
     engine_.scripts.module.watch(*this);
     engine_.runner = this;
 }
 
 GraphRunner::~GraphRunner() {
-    engine_.runner = nullptr;
+    if (engine_.runner == this)
+        engine_.runner = nullptr;
     engine_.scripts.module.unwatch(*this);
 }
 

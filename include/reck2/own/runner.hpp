@@ -55,8 +55,7 @@ public:
     // That many Executes of it were left out, whose countdowns are written down now.
     virtual void slept(program::BehaviorId /*script*/, std::uint64_t /*turns*/) {}
 
-protected:
-    ~ScriptRunner() = default;
+    virtual ~ScriptRunner() = default;
 };
 
 }  // namespace reck2::own

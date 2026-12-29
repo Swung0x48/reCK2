@@ -328,8 +328,12 @@ int main() {
                   RECK2_CHECK(t, f.frame() == Log({"|", "b"}) && f.manager().GetObjectsCount() == 1);
                   RECK2_CHECK(t, (a->GetFlags() & CKBEHAVIOR_ACTIVATENEXTFRAME) != 0);  // nobody looked at it
 
-                  f.engine().runner = nullptr;  // told, and no script runs
-                  RECK2_CHECK(t, f.frame().empty() && b->Execute(20.0f) == CKBR_OK);
+                  // This deliberately detaches the stand-in VM. Only a full CK
+                  // engine has the built-in interpreter (tools/ck-runtime).
+                  f.engine().runner = nullptr;
+                  f.log.clear();
+                  RECK2_CHECK(t, f.manager().Execute(20.0f) == CKERR_NOTINITIALIZED);
+                  RECK2_CHECK(t, b->Execute(20.0f) == CKBR_GENERICERROR && f.log.empty());
               });
 
     suite.run("As many requests to come as to go: an object that was not there comes", [](reck2::test::Suite& t) {

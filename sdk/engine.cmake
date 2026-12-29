@@ -5,6 +5,10 @@
 
 include(${CMAKE_CURRENT_LIST_DIR}/make_sdk.cmake)
 set(RECK2_ROOT ${CMAKE_CURRENT_LIST_DIR}/..)
+option(CK_ENABLE_SCRIPT_ADAPTER "Test the optional script runtime adapter" OFF)
+if(CK_ENABLE_SCRIPT_ADAPTER AND NOT TARGET reCK2::HostAPI)
+    add_subdirectory(${RECK2_ROOT}/sdk/host-api ${CMAKE_BINARY_DIR}/host-api EXCLUDE_FROM_ALL)
+endif()
 option(RECK2_OWN_CLASSES "The script classes of the CK API are reCK2's own" ON)
 # For tools/stencils/make.py: the engine is configured and never built, so that it needs no library from outside, and of
 # the compiler no more than that it compiles. The kit is what any build of this engine for that system has, since the
@@ -77,8 +81,20 @@ function(reck2_join_engine)
     if(RECK2_OWN_CLASSES)
         reck2_own_script_classes()
         include(${RECK2_ROOT}/src/blocks/CMakeLists.txt)
+        get_directory_property(runtime_version DIRECTORY ${RECK2_ROOT} DEFINITION PROJECT_VERSION)
+        target_compile_definitions(reck2_script_classes PRIVATE RECK2_ENGINE_RUNTIME)
+        target_sources(reck2_block_link PRIVATE ${RECK2_ROOT}/src/blocks/runtime.cpp)
+        target_compile_definitions(reck2_block_link PRIVATE RECK2_RUNTIME_VERSION="${runtime_version}")
+        target_link_libraries(CK2Static PRIVATE reck2_block_link)
         if(RECK2_KIT_ONLY)
             reck2_engine_kit()
+            return()
+        endif()
+        # A standalone simulation has no Studio player, script profile or
+        # generated kernel table. CK2Static already owns its interpreter.
+        if(NOT EXISTS "${CMAKE_SOURCE_DIR}/BallanceMMOServer/sim/studio_host.cpp")
+            target_compile_definitions(reck2_script_classes PRIVATE RECK2_NO_SCRIPT_PROFILE)
+            include(${RECK2_ROOT}/tools/ck-runtime/CMakeLists.txt)
             return()
         endif()
         reck2_add_block_kernels(${CMAKE_SOURCE_DIR}/submodule/Ballanced/Source/BuildingBlocks
@@ -106,6 +122,7 @@ function(reck2_join_engine)
         endif()
     endif()
     include(${RECK2_ROOT}/tools/ck-load/CMakeLists.txt)
+    include(${RECK2_ROOT}/tools/ck-runtime/CMakeLists.txt)
     if(ANDROID)  # what SDL's own link takes in, which a static one does not say
         target_link_libraries(SDL3-static INTERFACE android log)
     endif()
