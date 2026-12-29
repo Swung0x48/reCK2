@@ -3,16 +3,16 @@ Report script, file and hull times to the host. Distinguish cached hulls from ne
 diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
 --- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
 +++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
-@@ -768,9 +768,10 @@ IVP_Compact_Surface *CKIpionManager::GetOrBuildCollisionSurface(CK3dEntity *targ
-     IVP_Compact_Surface *surface = memo && m_SurfaceMemo ? m_SurfaceMemo->Find(inputs) : NULL;
+@@ -673,7 +673,10 @@
+     IVP_Compact_Surface *surface = cache ? m_ConvexCache->Find(inputs) : NULL;
      const bool remembered = surface != NULL;
      if (!surface && m_HullStore)
-     {
++    {
 +        CKScriptPartTimer reading(m_Context, CKSCRIPTPROFILE_HULL_FILES);
          surface = m_HullStore->Load(inputs);
-     }
++    }
      if (surface)
-         RestoreHullPrecision();
+         IVP_SurfaceBuilder_Pointsoup::select_conversion_precision();
      else
 diff --git a/submodule/Ballanced/Source/CK2/include/CKContext.h b/submodule/Ballanced/Source/CK2/include/CKContext.h
 --- a/submodule/Ballanced/Source/CK2/include/CKContext.h

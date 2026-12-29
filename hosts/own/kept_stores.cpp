@@ -15,7 +15,7 @@ namespace kept {
 namespace {
 
 std::uint64_t key_of(std::string_view bytes) { return checksum(bytes.data(), bytes.size()); }
-std::uint64_t key_of(const std::vector<unsigned char> &bytes) { return checksum(bytes.data(), bytes.size()); }
+std::uint64_t key_of(const XArray<XBYTE> &bytes) { return checksum(bytes.Begin(), static_cast<std::size_t>(bytes.Size())); }
 
 std::filesystem::path hull_pack(const std::filesystem::path &folder, std::string_view build) {
     char name[40];
@@ -101,14 +101,15 @@ void Files::Keep(CKSTRING, const char *file, int file_size, const char *form, in
 Hulls::Hulls(const std::filesystem::path &folder, std::string_view build, bool keeps)
     : pack_(hull_pack(folder, build), build), keeps_(keeps) {}
 
-IVP_Compact_Surface *Hulls::Load(const std::vector<unsigned char> &inputs) {
+IVP_Compact_Surface *Hulls::Load(const XArray<XBYTE> &inputs) {
     const Pack::Entry *found = pack_.find(key_of(inputs));
     if (!found)
         return nullptr;
-    if (found->head == inputs.size() && found->body > 0 && found->body <= INT_MAX) {
-        kept_inputs_.resize(inputs.size());
+    const auto size = static_cast<std::size_t>(inputs.Size());
+    if (found->head == size && found->body > 0 && found->body <= INT_MAX) {
+        kept_inputs_.resize(size);
         void *surface = ivp_malloc_aligned(static_cast<int>(found->body), 16);
-        if (surface && pack_.read(*found, kept_inputs_.data(), surface) && kept_inputs_ == inputs) {
+        if (surface && pack_.read(*found, kept_inputs_.data(), surface) && std::memcmp(kept_inputs_.data(), inputs.Begin(), size) == 0) {
             ++taken;
             return static_cast<IVP_Compact_Surface *>(surface);
         }
@@ -118,10 +119,10 @@ IVP_Compact_Surface *Hulls::Load(const std::vector<unsigned char> &inputs) {
     return nullptr;
 }
 
-void Hulls::Save(const std::vector<unsigned char> &inputs, const IVP_Compact_Surface *surface) {
+void Hulls::Save(const XArray<XBYTE> &inputs, const IVP_Compact_Surface *surface) {
     ++built;
     if (keeps_)
-        pack_.put(key_of(inputs), bytes_of(inputs.data(), inputs.size()), bytes_of(surface, static_cast<std::size_t>(surface->get_size())));
+        pack_.put(key_of(inputs), bytes_of(inputs.Begin(), static_cast<std::size_t>(inputs.Size())), bytes_of(surface, static_cast<std::size_t>(surface->get_size())));
 }
 
 }  // namespace kept

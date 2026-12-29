@@ -6,8 +6,9 @@
 REF, NEW and REF2 are such folders, written by one executable; REF2 is a second run with REF's arguments. A place where
 REF and REF2 already differ (addresses, bytes never set) says nothing and is left out. Every other difference is
 printed as `part.field  object  (in how many states)`; those the list names are counted apart, with the list's line
-they fall under. An object goes by its id and the name it had at that state: ids are used again when a level is
-started again or left. Exit 0: nothing outside the list."""
+they fall under. The check for unseen particles also requires the exact aging policy in each run, before any
+run-to-run differences can be filtered. An object goes by its id and the name it had at that state: ids are
+used again when a level is started again or left. Exit 0: nothing outside the list."""
 import argparse, collections, re, struct, sys
 from pathlib import Path
 
@@ -56,6 +57,17 @@ def read_state(path, sizes):
     del s['object_diff']                                   # the part `objects` has the same
     s['forces'] = b''.join(s['forces'][k:k + 4] + s['forces'][k + 8:k + 64] for k in range(0, len(s['forces']), 64))   # 4 of 64 unused
     return s
+
+
+def emitter_mode(emitter, unseen, owner):
+    """The 64-bit emitter word holds a short draw count and two independent flags."""
+    interactors, deflectors = struct.unpack_from('<II', emitter, 252)
+    draws, age, few_inputs = struct.unpack_from('<hBB', emitter, 328)
+    # ConfigureStorage caches the manager's policy only for independent emitters.
+    expected = int(unseen and not interactors and not deflectors)
+    if age != expected:
+        raise ValueError(f'{owner}: m_AgeOnly is {age}, expected {expected}')
+    return draws, few_inputs
 
 
 def fields(part, data, run=None):
@@ -153,6 +165,8 @@ def fields(part, data, run=None):
             if not e.data: continue
             emitter, pool = e.blob(), e.num('i')
             for k in range(0, len(emitter), 4): out[i, f'emitter +{k}'] = emitter[k:k + 4]
+            if run and run.unseen is not None:
+                out[i, 'emitter +328'] = emitter_mode(emitter, run.unseen, f'{run.path}, frame {run.frame}, emitter {i}')
             if pool < -1:                                  # --unwatched draws: the lives and nothing else
                 rest = e.data[e.at:]
                 out[i, 'lives'] = sorted(rest[k:k + 4] for k in range(0, len(rest), 4))
@@ -225,7 +239,9 @@ def diff(a, b, runs):
     for i in names[0].keys() | names[1].keys():
         if names[0].get(i) != names[1].get(i): found['names', i, 'name', names[0].get(i) or names[1][i]] = tuple(n.get(i) for n in names)
     for part in a:
-        if part == 'picture': x, y = (fields(part, s[part], run) for s, run in zip((a, b), runs))
+        # A missing tier change can leave identical emitter bytes. Check both runs even then.
+        if part == 'picture' or (part == 'particles' and runs[0].unseen is not None):
+            x, y = (fields(part, s[part], run) for s, run in zip((a, b), runs))
         elif a[part] == b[part]: continue
         elif part in (*PARTS, *BLOCK_PARTS): x, y = fields(part, a[part]), fields(part, b[part])
         else: x, y = words(a[part]), words(b[part])
@@ -240,7 +256,8 @@ def diff(a, b, runs):
 
 class Run:
     """A folder of states. `names` are the objects' paths at the state read last (read them in order)."""
-    def __init__(self, path):
+    def __init__(self, path, unseen=None):
+        self.unseen = unseen
         self.path, self.names, self.picture = path, {}, {}
         head, *states = (path / 'names.txt').read_text(encoding='latin-1').split('\nstate ')
         self.sizes = tuple(map(int, head.split()[1:]))
@@ -252,6 +269,7 @@ class Run:
             self.picture[i] = r.blob('Q')
 
     def read(self, frame):
+        self.frame = frame
         later = bool(self.names)
         for line in self.changes[frame]:
             i, name = line.split('\t', 1)
@@ -269,12 +287,17 @@ def main():
     a.add_argument('--values', action='store_true', help='print the first two values of each difference')
     a = a.parse_args()
     rules = []
+    check_aging = False
     for line in (line for file in a.exceptions for line in file.read_text(encoding='utf-8').splitlines()):
         if line.strip() and not line.startswith('#'):
+            if line.strip() == 'check particle aging':
+                check_aging = True
+                continue
             place, who = re.split(r'\s{2,}', line.strip())[:2]
             rules.append((re.compile(place), re.compile(who), line.strip()))
-    ref, new = Run(a.ref), Run(a.new)
-    again = Run(a.again) if a.again else None
+    ref = Run(a.ref, False if check_aging else None)
+    new = Run(a.new, True if check_aging else None)
+    again = Run(a.again, ref.unseen) if a.again else None
     states = sorted(ref.changes)
     if not states or any(sorted(r.changes) != states for r in (new, again) if r):
         print('the runs have different states'); return 2
@@ -308,4 +331,7 @@ def main():
 
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except ValueError as error:
+        sys.exit(str(error))

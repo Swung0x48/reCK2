@@ -30,6 +30,10 @@ render_env\.pre callback .*  ^Render Context  TT Simple Shadow hands its callbac
 # Operations are worked out when a block reads them: these feed only replaced blocks.
 (heap_)?parameters\.value  < Get (Material List|Current|Element|Diffuse Color|Emissive Color) < Get Colors < lntro < AnimTrafo_MF Script  feeds Set Diffuse and Set Emissive
 
+# Require m_AgeOnly to match the tier and the two interaction masks, even in the second reference.
+# The draw count and input shortcut in the same word still have to match outside the draws tier.
+check particle aging
+
 # Particles that age but do not move. Their lives and the two lists they are in are compared.
 particles\.particle \d+  .  place, colour, size of a particle
 particles\.emitter \+(268|332|356)  .  padding in the object, never set

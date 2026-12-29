@@ -1,7 +1,5 @@
 Ballance TAS Studio, common patch 0009: access for the engine's snapshots (engine/host/studio_snapshot.*,
-studio_ck_state.*, studio_rand.*). No behaviour change: friends and accessors, plus two places that left bytes as the
-memory gave them, which are now zeros (nothing reads those bytes before writing them): a saved chunk's padding and
-TT Sky's projection matrix before its first render.
+studio_ck_state.*, studio_rand.*). The accessors and codecs below are specific to the host.
 
 Why each hunk:
 - CKBehavior, CKBehaviorLink, CKBehaviorIO, CKBeObject, CKMessageManager, CKTimeManager, CKParameter, CKScene and the
@@ -12,15 +10,9 @@ Why each hunk:
 - RCKMaterial.h, RCKLight.h, RCKTargetLight.h, RCKCamera.h, RCKTargetCamera.h, RCKMesh.h: `friend class BtsCkAccess;`. Scripts change
   materials (colours, blend, texture), lights, the camera's lens and meshes' vertex colours and texture coordinates in
   play; a savestate carries them raw by id (their setters mark caches or post messages a raw write must not).
-- CKStateChunk.cpp, CheckSize: the part of a grown buffer not written yet is set to zeros. A string or buffer is stored
-  padded to whole DWORDs and the padding was left as the heap gave it, so two saves of one unchanged object differed;
-  the savestate gate's witness hashes CKSaveObjectState chunks and needs equal bytes for an equal object.
 - Sky.cpp (TT Sky): BtsSkyGet / BtsSkySet. The block keeps its sky entity, its orientation object and its render
-  state in a struct only this file knows, behind a local parameter whose address the entity's render callbacks hold; a
-  restore to a time before the sky was made (or made again) puts the struct back in place. The On path now zeros the
-  struct before filling it, as the block's other paths do: its projection matrix was left as the stack gave it (the
-  pre-render callback writes it before the post-render callback reads it), so the local's bytes differed between two
-  runs of the same input.
+  state in a private struct, behind a local parameter whose address the entity's render callbacks hold; a
+  restore puts the structure back in place.
 - Calculator.cpp: BtsCalculatorParse and BtsCalculatorNodes. The block parses its expression into a node stack behind
   a local address and keeps the expression it parsed in a string local, parsing again only when its input expression
   differs from that string. A restore writes the string local back; where that changes the expression, the node stack
@@ -228,20 +220,8 @@ index a7ebb2d..0696200 100644
 +    beh->SetLocalParameterValue(0, &tss);
 +}
 diff --git a/submodule/Ballanced/Source/BuildingBlocks/TT_Gravity_RT/Behaviors/Sky.cpp b/submodule/Ballanced/Source/BuildingBlocks/TT_Gravity_RT/Behaviors/Sky.cpp
-index e9df626..c330b18 100644
 --- a/submodule/Ballanced/Source/BuildingBlocks/TT_Gravity_RT/Behaviors/Sky.cpp
 +++ b/submodule/Ballanced/Source/BuildingBlocks/TT_Gravity_RT/Behaviors/Sky.cpp
-@@ -363,6 +363,10 @@ int Sky(const CKBehaviorContext &behcontext)
-         ent->SetPickable(FALSE);
- 
-         Effect_ProjMat efp;
-+        // Ballance TAS Studio: zeros first, as the block's other paths do (the projection matrix is written by the
-+        // pre-render callback before the post-render callback reads it; left as the stack gave it, the local's bytes
-+        // differed between two runs of this path).
-+        memset(&efp, 0, sizeof(Effect_ProjMat));
-         efp.effect = distortion;
-         efp.entity = ent;
-         efp.orientation = orientation;
 @@ -614,4 +618,50 @@ int SkyPostRenderCallback(CKRenderContext *dev, CKRenderObject *obj, void *arg)
      dev->SetProjectionTransformationMatrix(efp->projmat);
  
@@ -296,10 +276,9 @@ index e9df626..c330b18 100644
 +    return (efp->entity != NULL) == (in->entity != 0) && (efp->orientation != NULL) == (in->orientation != 0);
 +}
 diff --git a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.cpp b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.cpp
-index a383497..7bef92c 100644
 --- a/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.cpp
 +++ b/submodule/Ballanced/Source/BuildingBlocks/TT_ParticleSystems_RT/ParticleManager.cpp
-@@ -748,3 +748,200 @@ void ParticleAttributeCallback(int AttribType, CKBOOL Set, CKBeObject *obj, void
+@@ -748,3 +748,225 @@
          }
      }
  }
@@ -316,7 +295,9 @@ index a383497..7bef92c 100644
 +// The block's emitter, or null when the block is not a particle system.
 +ParticleEmitter *BtsParticleEmitterOf(CKBehavior *beh)
 +{
-+    if (!beh || !beh->IsUsingFunction() || beh->GetFunction() != GeneralParticleSystem || beh->GetLocalParameterCount() < 1)
++    // The prototype's function: the block's own may be a stand-in.
++    CKBehaviorPrototype *proto = beh && beh->IsUsingFunction() ? CKGetPrototypeFromGuid(beh->GetPrototypeGuid()) : NULL;
++    if (!proto || proto->GetFunction() != GeneralParticleSystem || beh->GetLocalParameterCount() < 1)
 +        return NULL;
 +    ParticleEmitter *em = NULL;
 +    CKParameterLocal *p = beh->GetLocalParameter(0);
@@ -392,6 +373,9 @@ index a383497..7bef92c 100644
 +    memset(b + tail, 0, sizeof(Particle) - tail);
 +}
 +
++// Stands where the size of the pool does otherwise (-1: none) when the emitter keeps only the lives of its particles.
++static int BtsLivesMark(const ParticleEmitter *em) { return -2 - em->m_MaximumParticles; }
++
 +// The emitter as bytes: the object without its addresses, its pool with the links as indices, its impacts with their
 +// objects by id. False for an emitter of an unknown class. The CK objects the subclasses point at (CurveEmitter's
 +// m_Curve, ObjectEmitter's m_Shape) stay in the object's bytes as addresses: the engine's savestates live in this
@@ -414,6 +398,14 @@ index a383497..7bef92c 100644
 +    const int size32 = (int)size;
 +    BtsPut(out, &size32, 4);
 +    BtsPut(out, object.Begin(), size);
++    if (em->m_PlaceDraws)
++    {
++        // only the lives
++        const int lives = BtsLivesMark(em);
++        BtsPut(out, &lives, 4);
++        BtsPut(out, em->GetLives(), em->particleCount * sizeof(float));
++        return true;
++    }
 +    const int pool = em->m_BackPool ? em->m_MaximumParticles : -1;
 +    BtsPut(out, &pool, 4);
 +    Particle *base = BtsPoolBase(em);
@@ -457,8 +449,15 @@ index a383497..7bef92c 100644
 +    const CKBYTE *object = in + at;
 +    at += size32;
 +    memcpy(&pool, in + at, 4), at += 4;
-+    if (pool != (em->m_BackPool ? em->m_MaximumParticles : -1))
++    if (pool != (em->m_PlaceDraws ? BtsLivesMark(em) : em->m_BackPool ? em->m_MaximumParticles : -1))
 +        return false;
++    if (em->m_PlaceDraws)
++    {
++        int count = 0;
++        memcpy(&count, object + ((CKBYTE *)&em->particleCount - (CKBYTE *)em), 4);
++        if (n - at != count * (int)sizeof(float))
++            return false;
++    }
 +    // the object's own bytes, its addresses kept as they are
 +    size_t offsets[7], sizes[7];
 +    BtsEmitterPointers(em, offsets, sizes);
@@ -468,6 +467,11 @@ index a383497..7bef92c 100644
 +    memcpy((void *)em, object, (size_t)size32);
 +    for (int i = 0; i < 7; ++i)
 +        memcpy((CKBYTE *)em + offsets[i], keep[i], sizes[i]);
++    if (em->m_PlaceDraws)
++    {
++        memcpy(em->GetLives(), in + at, n - at);
++        return true;
++    }
 +    if (em->m_BackPool ? em->m_MaximumParticles != pool : pool != -1)
 +        return false;
 +    Particle *base = BtsPoolBase(em);
@@ -1001,20 +1005,6 @@ index 3016010..709c745 100644
  CKERROR CKObjectManager::DeleteAllObjects() {
      for (CK_CLASSID cid = 0; cid < g_MaxClassID; ++cid) {
          m_ClassLists[cid].Clear();
-diff --git a/submodule/Ballanced/Source/CK2/src/CKStateChunk.cpp b/submodule/Ballanced/Source/CK2/src/CKStateChunk.cpp
-index 1d8de7e..102da33 100644
---- a/submodule/Ballanced/Source/CK2/src/CKStateChunk.cpp
-+++ b/submodule/Ballanced/Source/CK2/src/CKStateChunk.cpp
-@@ -176,6 +176,9 @@ void CKStateChunk::CheckSize(int size) {
-             sz = 500;
-         int newSize = m_ChunkParser->DataSize + sz;
-         int *data = new int[newSize];
-+        // Ballance TAS Studio: the part not written yet starts as zeros, so the padding a string or buffer leaves
-+        // in its last DWORD is the same bytes every time (the savestate gate hashes saved chunks).
-+        memset(data + m_ChunkParser->CurrentPos, 0, (newSize - m_ChunkParser->CurrentPos) * sizeof(int));
-         if (m_Data) {
-             // Preserve existing storage when reserving after a backward fixup.
-             memcpy(data, m_Data, m_ChunkParser->DataSize * sizeof(int));
 diff --git a/submodule/Ballanced/Source/RenderEngine/include/RCK2dEntity.h b/submodule/Ballanced/Source/RenderEngine/include/RCK2dEntity.h
 index 449aca1..063694d 100644
 --- a/submodule/Ballanced/Source/RenderEngine/include/RCK2dEntity.h
