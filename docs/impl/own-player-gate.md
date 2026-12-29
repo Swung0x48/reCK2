@@ -34,7 +34,7 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --mim
 | 旧的 | 做什么 | 现在 |
 |---|---|---|
 | `0001` 全部，`0012` `studio_host.cpp#9` | 脚本计时、编译的次数和时间 | 留下，`CKScriptProfile` 在 `sdk/patches/0101`；多一种 `runs`，见下 |
-| `0002`、`0007`、`0010`、`0013` | 没人看时换进去的空块 | 宿主声明四样需要，省掉的每一件是 [`host_needs.cpp`](../../hosts/own/host_needs.cpp) 里的一行（[`hosts/README.md`](../../hosts/README.md)“宿主声明四样需要”）；快照记构建名的 `0002` `studio_host.cpp#3` 去掉 |
+| `0002`、`0007`、`0010`、`0013` | 没人看时换进去的空块 | 宿主声明四样需要，省掉的每一件是 `BallanceMMOServer/sim/ck_script_adapter.cpp` 里的一行（[`hosts/README.md`](../../hosts/README.md)“宿主声明四样需要”）；快照记构建名的 `0002` `studio_host.cpp#3` 去掉 |
 | `0005` 全部 | 凸包目录 | 留下；不给选项时读程序旁边的 `reck2-hulls`，见下 |
 | `0011` `build_engine.py#1`–`#5`，`0012` `build_engine.py` | 按固定提交取 reCK2 | 换成 `engine.py` 和 `sdk/engine.cmake`，用同一个工作树 |
 | `0011` `build_engine.py#6` | `/INCREMENTAL:NO` | 在 `engine.py` 里，那里还有 `/Ob2`（下面） |

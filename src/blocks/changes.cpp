@@ -78,7 +78,7 @@ std::string Changes::before_level(CKContext& context) {
     return run(Edit::When::Level, context, {});
 }
 
-std::string Changes::edits() const { return list(rows_, true); }
+std::string Changes::edits() const { return host_edits_.empty() ? list(rows_, true) : host_edits_; }
 std::string Changes::passes() const { return list(rows_, false); }
 
 }  // namespace reck2::blocks

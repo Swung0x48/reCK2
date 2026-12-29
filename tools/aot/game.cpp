@@ -14,10 +14,8 @@
 #include "bmmo_headless_plugin_registry.h"
 #include "host_needs.h"
 #include "null_managers.hpp"
-#include "reck2/blocks/changes.hpp"
 #include "reck2/blocks/runner.hpp"
 #include "reck2/blocks/shelf.hpp"
-#include "script_edits.h"
 
 void reck2_all_kernels(std::vector<reck2::blocks::Kernel>& out);
 
@@ -84,13 +82,13 @@ void load_composition(CKContext& context, const std::string& file) {
 
 // Into the level of the composition, as the block Object Load does it. The changes that are due after a file come where the
 // player has them: when it is read, and before its objects are in the level.
-void load(CKContext& context, const std::string& file, blocks::Changes& changes) {
+void load(CKContext& context, const std::string& file, host_needs::GameScripts& changes) {
     CKObjectArray* const objects = CreateCKObjectArray();
     context.SetAutomaticLoadMode(CKLOAD_OK, CKLOAD_OK, CKLOAD_USECURRENT, CKLOAD_USECURRENT);
     check(context.Load(const_cast<CKSTRING>(file.c_str()), objects,
                        static_cast<CK_LOAD_FLAGS>(CK_LOAD_DEFAULT | CK_LOAD_AUTOMATICMODE | CK_LOAD_AS_DYNAMIC_OBJECT)),
           "load " + file);
-    if (const std::string refused = changes.file_loaded(context); !refused.empty())
+    if (const std::string refused = changes.loaded(context); !refused.empty())
         say(file + ": " + refused);
 
     std::vector<CKObject*> loaded;
@@ -126,18 +124,6 @@ std::vector<fs::path> entities(const fs::path& root) {
     return files;
 }
 
-void choose(blocks::Changes& changes, const std::vector<std::string>& edits) {
-    std::vector<std::string> known;
-    for (const blocks::Change& change : changes.rows())
-        if (std::holds_alternative<blocks::Edit>(change.what))
-            known.push_back(change.name);
-    for (const std::string& edit : edits)
-        if (std::ranges::find(known, edit) == known.end())
-            throw std::runtime_error("no edit is called " + edit);
-    for (const std::string& edit : known)
-        changes.choose(edit, std::ranges::find(edits, edit) != edits.end());
-}
-
 // What an earlier run printed there.
 void empty(const fs::path& folder) {
     fs::create_directories(folder);
@@ -158,20 +144,16 @@ void print_scripts(const Game& game, unsigned needs, const fs::path& folder) {
     if (game.counted)
         context.SetScriptProfile(&profile);  // which makes the runner one that counts
 
-    blocks::Changes changes;
-    script_edits::add(changes, say);
-    if (game.edits)
-        choose(changes, *game.edits);
-    host_needs::declare(&context, needs, changes, say);
+    host_needs::GameScripts changes;
     std::vector<blocks::Kernel> kernels;
     reck2_all_kernels(kernels);
     const std::unique_ptr<blocks::GraphRunner> runner = blocks::make_runner(context, kernels, true);
-    if (const std::string refused = runner->use_passes(changes); !refused.empty())
+    if (const std::string refused = changes.configure(context, game_options(needs, game.edits), say); !refused.empty())
         throw std::runtime_error(refused);
 
     const std::string composition = (game.root / Composition).string();
     load_composition(context, composition);
-    if (const std::string refused = changes.composition_loaded(context, composition); !refused.empty())
+    if (const std::string refused = changes.loaded(context, composition.c_str()); !refused.empty())
         say(refused);
     blocks::Shelf shelf(*runner, host_needs::text(needs), blocks::Shelf::Fallback::Interpret);
     shelf.print_to(folder);

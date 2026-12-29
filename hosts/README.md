@@ -15,7 +15,8 @@ Fetch both `reck2` branches with their history. [The input table](../sdk/inputs.
 
 Studio applies common patches in filename order, then the patches for the selected build.
 The library patches in `ck2/` numbered 0006 and 0009 replace Studio's copies.
-The player and SDK comparison use `own/host_needs.*` to select graphics, sound, camera and random draws.
+The player and AOT printer share BallanceMMO's game recipe in `sim/ck_script_adapter.cpp`.
+It selects graphics, sound, camera and random draws and applies the game's edits.
 The reference uses `unwatched/` for substitutes, `image/` for snapshots and `lean/` for script execution.
 
 ## Building
@@ -39,8 +40,7 @@ python sdk/inputs.py --studio STUDIO --out EXPORT
 
 | Files | Purpose |
 |---|---|
-| `host_needs.*` | Select work for each set of host needs |
-| `script_edits.*` | Register the host's script changes |
+| `host_needs.*` | Translate AOT edit names to game options |
 | `kept_stores.*`, `kept_pack.*` | Reuse unpacked files and collision hulls |
 | `allocator.*` | Supply the player's allocator |
 | `runs_diff.py` | Compare behavior counts |

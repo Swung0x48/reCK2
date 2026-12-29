@@ -21,7 +21,7 @@ The remaining setup describes the existing batch player's internal integration.
 It still owns the compiled execution path. Those implementation types are not part of the adapter API.
 
 The batch player uses the `reck2` branches of BallanceMMO and BallanceTASStudio pinned in `sdk/inputs.txt`.
-Read `Host::load` in Studio's `engine/host/studio_host.cpp` alongside `hosts/own/host_needs.*` and `hosts/own/script_edits.*`.
+Read `Host::load` in Studio's `engine/host/studio_host.cpp` alongside BallanceMMO's `sim/ck_script_adapter.cpp`.
 
 ## Build wiring
 
@@ -38,20 +38,14 @@ Read `Host::load` in Studio's `engine/host/studio_host.cpp` alongside `hosts/own
 
 ## Start-up order
 
-In this order (the comments in `include/reck2/blocks/changes.hpp` and `shelf.hpp` are the authority):
-
-1. Make the context as usual.
-2. Fill the table of changes: `reck2::blocks::Changes`. The host's own edits of scripts are added to it
-   (`hosts/own/script_edits.h`: `script_edits::add`, then `changes.choose(name, bool)` for the optional ones).
-3. Declare what the host needs of the game: `host_needs::declare(context, needs, changes, say)`. Four needs: picture,
-   sound, camera, the shared random sequence. What they do not keep is left out by passes added to the table; an
-   inconsistent set is completed in one place with the reason. Once per context, before the first file, no way back.
-4. Optional stores, each a folder the host names (the engine picks none):
-   hulls (`SetHullStore`), unpacked game files (`CKPathManager::SetUnpackedFiles`).
-5. Make the runner: `reck2::blocks::make_runner(context, kernels, use_kernels)`, then
-   `runner->use_passes(changes)` **before the first script is read**. A non-empty string is an error to stop on.
-6. Load the composition. Then `changes.composition_loaded(context, file)`; after every later file
-   `changes.file_loaded(context)`; once before a level is asked for `changes.before_level(context)`.
+1. Make the context and set the desired CK profile.
+2. Set optional hull and unpacked file stores through the usual CK interfaces.
+3. Complete the four needs in `host_needs::complete` and select the game edits.
+4. Create the runner before the first script is read.
+5. Attach `host_needs::GameScripts` before loading. It submits the pass table through
+   `CKBehaviorRuntimeManager::Configure`. Stop on a rejected table.
+6. The load handler applies graph edits and calls `FileReady` after the composition and each file.
+   Call `before_level` before asking for a level.
 7. Make the shelf **after** the composition is loaded (its libraries' head names the changes that were applied):
    `reck2::blocks::Shelf(runner, host_needs::text(needs), fallback)`. `fallback` has no default.
 8. `shelf.add(folder)` for each folder of script libraries (absolute paths; libraries lie directly in it).

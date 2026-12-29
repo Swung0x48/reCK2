@@ -48,8 +48,10 @@ def export(studio, out, reference=False):
     inputs.export_studio(studio, out / "studio", inputs.for_build("SDK" if reference else ""))
     for patch in patches(reference):
         shutil.copy2(patch, out / "studio/engine/patches/common")
-    for file in (RECK2 / "hosts/own").glob("host_needs.*"):
-        shutil.copy2(file, out / "studio/engine/host")
+    if reference:
+        # The SDK recipe still lists these two files. Only ck_load is built.
+        for file in (RECK2 / "hosts/own").glob("host_needs.*"):
+            shutil.copy2(file, out / "studio/engine/host")
 
 
 def clones(studio, bmmo=None, ck2=None, vxmath=None, mimalloc=None):

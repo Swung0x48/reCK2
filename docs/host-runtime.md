@@ -47,9 +47,23 @@ and rejection of an incompatible major version. Run it with `--expect-runtime` o
 reCK2 and without arguments on CK2. Each run checks a block called through an active graph,
 then clears the world and repeats. Always close the context through CK.
 
-The current provider identifies itself but reports zero optional feature bits.
-The ordinary interpreter needs no configuration. A tool may still install its own runner.
-The manager returns `CKERR_NOTIMPLEMENTED` for optional operations until their implementations move into it.
+Ordinary interpretation needs no configuration. A tool may install its own runner.
+
+## Game edits
+
+With `CKBR_PASSES`, call `Configure` once before the first file.
+Pass a complete ordered table and a canonical needs string. A null table is valid only with zero rows.
+Use stable names and variants. A null substitute can request a built-in variant.
+The player knows `follows-no-camera` for TT Set Dynamic Position.
+Unsupported passes reject the whole table. Keep function code loaded until the context closes.
+Only after acceptance should the host switch off the corresponding world work.
+
+The host edits graphs through CK in the loader, where the complete file first becomes available.
+Call `FileReady` with the ordered edit signature after the composition.
+Use `none` for no edits and a null pointer after each subsequent file.
+The signature includes selected edits still due before the level and excludes refused edits.
+BallanceMMO's `sim/ck_script_adapter.cpp` shares this order with the AOT printer.
+Without the manager, keep ordinary graph edits and leave all work enabled.
 
 ## Standalone simulation
 

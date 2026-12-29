@@ -93,6 +93,8 @@ public:
     const std::vector<Change>& rows() const { return rows_; }
     // The rows of a level that are applied or due, name(parameters) if it has some, in their order: a library's head has them.
     // "none": there is none. A refused row is not among them, so whoever takes libraries asks after the composition.
+    // When the host edits the graph itself it supplies just the resulting list.
+    void host_edits(const std::string& edits) { host_edits_ = edits; }
     std::string edits() const;
     std::string passes() const;
 
@@ -101,6 +103,7 @@ private:
 
     std::string run(Edit::When when, CKContext& context, const std::string& composition);
 
+    std::string host_edits_;
     std::vector<Change> rows_;
     std::function<void()> file_loaded_;  // the runner's
     bool composition_ = false;

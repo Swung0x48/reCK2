@@ -7,7 +7,7 @@
 // its manifest, in OUT/<set>, which is named as text() of hosts/own/host_needs.h spells it: OUT/camera+random. SET: what
 // the host needs of the game, as the player's --needs takes it. What was compiled stays in OUT/printed/<set>.
 //   --map: a level that is not the game's; its scripts go into the same libraries.
-//   --edits: the changes of hosts/own/script_edits.h that the host makes on the scripts, all of them; the word none: it
+//   --edits: the changes of the host game recipe that the host makes on the scripts, all of them; the word none: it
 //   makes none. Without: player-hotfixes and explosion-random. The player of a TAS makes tas-legacy too.
 //   --counted: for a player that counts runs (--script-profile runs): the code says of every site and child graph that it
 //   runs; the text is the same.
