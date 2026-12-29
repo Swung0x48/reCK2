@@ -1,5 +1,7 @@
 # Library patches for sdk/engine.py. The Studio recipe applies common patches in filename order.
-# The SDK comparison (--reference) omits rows marked own. The frozen player uses all of hosts/ck2 instead.
+# The SDK comparison (--reference) omits rows marked own.
+# The reference and census builds take hosts/ck2/*.diff in filename order (sdk/inputs.py).
+# Numbers are local to each folder. The SDK's 0110 calls the reCK2 behavior manager.
 hosts/ck2/0006-studio-quirk-switches.diff
 hosts/ck2/0009-studio-savestate-access.diff
 hosts/ck2/0093-host-network-session.diff

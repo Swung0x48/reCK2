@@ -17,7 +17,10 @@ Studio applies common patches in filename order, then the patches for the select
 The library patches in `ck2/` numbered 0006 and 0009 replace Studio's copies.
 The player and AOT printer share BallanceMMO's game recipe in `sim/ck_script_adapter.cpp`.
 It selects graphics, sound, camera and random draws and applies the game's edits.
-The reference uses `unwatched/` for substitutes, `image/` for snapshots and `lean/` for script execution.
+The reference uses `unwatched/` for substitutes and `image/` for snapshots.
+The pinned Studio recipe builds the lean executor and block kernels from its own reCK2 revision.
+The reference uses CK2's interpreter with both options off to produce the expected outputs and counts.
+Block kernels look up array cells on each call. The reference needs no array edit notifications.
 
 ## Building
 

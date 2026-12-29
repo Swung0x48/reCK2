@@ -22,7 +22,7 @@ runs = [f for o in args.out for f in ([o] if (o / 'script_notify.json').exists()
 assert runs, 'no run has script_notify.json'
 
 executions, frames_moved, frames_edited, since = Counter(), Counter(), Counter(), defaultdict(Counter)
-told, arrays, unused, everyone = defaultdict(Counter), Counter(), Counter(), Counter()
+told, unused, everyone = defaultdict(Counter), Counter(), Counter()
 frames = wrong = 0
 for run in runs:
     d = json.loads((run / 'script_notify.json').read_text(encoding='utf-8', errors='replace'))
@@ -45,7 +45,6 @@ for run in runs:
             told[name][said(*source)] += n
             everyone[said(*source)[:2]] += n
     executions += here
-    for name, place, n in d['arrays']: arrays[name, d['places'][place][0]] += n
     for *source, n in d['unused']: unused[said(*source)[:2]] += n
     if (run / 'script_profile.json').exists():
         other = Counter()
@@ -80,10 +79,6 @@ row('all', total)
 
 print('\nmessages by kind and writer:', ', '.join(f'{m} by {w} {n}' for (m, w), n in everyone.most_common()))
 print('messages about what no script uses:', ', '.join(f'{m} by {w} {n}' for (m, w), n in unused.most_common()))
-print('arrays:')
-by_function = defaultdict(Counter)
-for (name, function), n in arrays.items(): by_function[function][name] += n
-for function, names in sorted(by_function.items()): print(f'  {function:34} {sum(names.values()):7}  {len(names)} arrays, most: {names.most_common(3)}')
 for name in args.script:
     print(f'\n{name}: who says what')
     for source, n in told[name].most_common():

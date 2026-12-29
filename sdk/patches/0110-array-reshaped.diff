@@ -1,5 +1,5 @@
 A CKDataArray says when its cells move: code made from a script may keep the address of one. The message goes to reCK2's
-own behavior manager. From hosts/ck2/0110.
+own behavior manager.
 
 diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp
 index ae7b5bd..af30add 100644
