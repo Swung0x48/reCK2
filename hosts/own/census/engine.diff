@@ -1,32 +1,24 @@
-How often every behavior runs, in the reference player's CK2: for a build that is made to count and gates nothing
-(docs/impl/own-player-gate.md). Every run passes here but those by a block's kernel, so it is played with --no-kernels. Its
-dump is that of tools/ck-load, whose three files lie beside the host's.
+Count each entry to CKBehavior::Execute, including nested graphs, blocks and menu calls.
 
-diff --git a/submodule/Ballanced/Source/CK2/include/CKGraphSteps.h b/submodule/Ballanced/Source/CK2/include/CKGraphSteps.h
-index 5a2947c..fa3d9b4 100644
---- a/submodule/Ballanced/Source/CK2/include/CKGraphSteps.h
-+++ b/submodule/Ballanced/Source/CK2/include/CKGraphSteps.h
-@@ -10,11 +10,14 @@
- #include "CKBehaviorManager.h"
- #include "CKContext.h"
- #include "CKScene.h"
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
+--- a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp
+@@ -1,3 +1,4 @@
+ #include "CKBehavior.h"
 +#include "CKScriptProfile.h"
  
- inline void CKBehavior::BeginExecute() {
-     CKBehaviorManager *behaviorManager = m_Context->GetBehaviorManager();
+ #include "CKBehaviorIO.h"
+@@ -377,4 +378,6 @@
      behaviorManager->m_CurrentBehavior = this;
      ++m_Context->m_Stats.BehaviorsExecuted;
 +    if (CKScriptProfile *profile = m_Context->GetScriptProfile(); profile && profile->PerBehavior)
 +        profile->Ran(this);
  
      if ((m_Flags & CKBEHAVIOR_EXECUTEDLASTFRAME) == 0) {
-         m_Flags |= CKBEHAVIOR_EXECUTEDLASTFRAME;
 diff --git a/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h b/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h
-index 9792739..be438ea 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h
-@@ -2,8 +2,11 @@
- #define CKSCRIPTPROFILE_H
+@@ -3,6 +3,9 @@
  
  #include <chrono>
 +#include <cstdint>
@@ -36,11 +28,10 @@ index 9792739..be438ea 100644
 +#include <utility>
  
  #include "CKContext.h"
- #include "CKBeObject.h"
-@@ -35,6 +38,16 @@ struct CKScriptProfile {
+@@ -34,4 +37,15 @@
+     std::unordered_map<CK_ID, CKScriptTime> Scripts;
      CKScriptTime *Current = nullptr; // the root script running, while PerScript
-     int Compilations = 0;   // instances of graphs a CKGraphExecutor made
-     double CompileMs = 0.0; // ... reading, compiling and linking them; neither PhaseMs nor a script's Ms has it
++
 +    bool PerBehavior = false; // also count every behavior's runs
 +    // How often each behavior ran, by id and name: an id is given again when its object is gone.
 +    std::map<std::pair<CK_ID, std::string>, std::uint64_t> Runs;
@@ -52,5 +43,4 @@ index 9792739..be438ea 100644
 +        ++Runs[{behavior->GetID(), name ? name : ""}];
 +    }
  
-     // Told within the phase, and within a script if one is running: their clocks have run on through it.
-     void Compiled(double ms) {
+     // Runs one root script and times it.

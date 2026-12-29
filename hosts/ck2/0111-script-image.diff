@@ -96,26 +96,6 @@ index 368e879..f187ddc 100644
      }
  
      for (int i = 0; i < activateCount; ++i) {
-diff --git a/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp b/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
-index dbf03fa..1510e82 100644
---- a/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
-+++ b/submodule/Ballanced/Source/CK2/src/CKBehaviorLink.cpp
-@@ -44,8 +44,13 @@ CKBehaviorLink::CKBehaviorLink(CKContext *Context, CKSTRING name) : CKObject(Con
- CKBehaviorLink::~CKBehaviorLink() {}
- 
- void CKBehaviorLink::ScriptMoved() {
--    if (m_InIO)
--        m_InIO->ScriptMoved();
-+    if (!m_InIO)
-+        return;
-+    m_InIO->ScriptMoved();
-+    // The link stands in the graph around that behavior, or in the behavior itself when it starts at one of its inputs.
-+    CKBehavior *graph = m_InIO->m_OwnerBehavior ? m_InIO->m_OwnerBehavior->GetParent() : nullptr;
-+    if (graph)
-+        graph->ScriptMoved();
- }
- 
- void CKBehaviorLink::ScriptRead() {
 diff --git a/submodule/Ballanced/Source/CK2/src/CKParameter.cpp b/submodule/Ballanced/Source/CK2/src/CKParameter.cpp
 index 5bd4061..a5beadf 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKParameter.cpp
