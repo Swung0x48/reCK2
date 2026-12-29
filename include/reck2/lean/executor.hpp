@@ -348,6 +348,10 @@ struct Generic {
     std::uint64_t refused = 0;      // no body
     std::uint64_t called = 0;       // called by generic code, shared or nested
     std::uint64_t written_out = 0;  // bodies that went on in the generic code
+    // Work in the generic scheduler, counted only by the checking executor.
+    std::uint64_t sources = 0;     // link source tests on entry
+    std::uint64_t children = 0;    // individual children tested for the initial stack
+    std::uint64_t probes = 0;      // candidates examined by Pop
 
     std::uint64_t executes() const { return not_ready + refused + called + written_out; }
     Generic& operator+=(const Generic& o) {
@@ -356,11 +360,14 @@ struct Generic {
         refused += o.refused;
         called += o.called;
         written_out += o.written_out;
+        sources += o.sources;
+        children += o.children;
+        probes += o.probes;
         return *this;
     }
     friend Generic operator-(const Generic& a, const Generic& b) {
         return {a.looks - b.looks, a.not_ready - b.not_ready, a.refused - b.refused, a.called - b.called,
-                a.written_out - b.written_out};
+                a.written_out - b.written_out, a.sources - b.sources, a.children - b.children, a.probes - b.probes};
     }
 };
 
@@ -692,6 +699,8 @@ bool Executor<Host>::run(std::size_t base) {
             case Op::Stop:
                 return false;
             case Op::FlagTest:
+                if constexpr (Checked)
+                    generic_.children += pc <= f.linked->procedure->loop;
                 reg[i.r] = (host_.flags(*at.behaviors[i.a]) & i.b) != 0;
                 break;
             case Op::FlagSet:
@@ -701,6 +710,8 @@ bool Executor<Host>::run(std::size_t base) {
                 host_.drop_flags(*at.behaviors[i.a], i.b);
                 break;
             case Op::IoGet:
+                if constexpr (Checked)
+                    generic_.sources += pc <= f.linked->procedure->loop;
                 reg[i.r] = host_.active(*at.ios[i.a]);
                 break;
             case Op::IoSet:
@@ -749,6 +760,8 @@ bool Executor<Host>::run(std::size_t base) {
                 }
                 const std::vector<Procedure::Sub>& subs = f.linked->procedure->subs;
                 const auto sub = std::find_if(subs.begin(), subs.end(), [&](const Procedure::Sub& s) {
+                    if constexpr (Checked)
+                        ++generic_.probes;
                     return host_.on_top(graph, *at.behaviors[s.behavior]);
                 });
                 if (sub == subs.end()) {

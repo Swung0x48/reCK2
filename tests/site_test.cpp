@@ -275,6 +275,22 @@ int main(int argc, char** argv) {
     }
     reck2::test::Suite suite;
 
+    suite.run("An operation feeding a Test also publishes its result to another reader", [](reck2::test::Suite& t) {
+        for (const Fallback mode : {Fallback::Interpret, Fallback::Stitch}) {
+            Scene scene(false);
+            CKParameterLocal* const copy = scene.script->CreateLocalParameter(const_cast<char*>("copy"), CKPGUID_FLOAT);
+            RECK2_CHECK(t, scene.x->AddDestination(copy) == CK_OK);
+            reck2::blocks::Shelf shelf(*scene.runner, Needs, mode);
+            scene.begin();
+            for (int i = 0; i < 40; ++i) {
+                scene.frame();
+                RECK2_CHECK(t, bits(scene.x) == bits(copy));
+                RECK2_CHECK(t, bits(scene.ran_a) + bits(scene.ran_b) == static_cast<unsigned>(i + 1));
+            }
+            RECK2_CHECK(t, bits(scene.ran_a) && bits(scene.ran_b));
+        }
+    });
+
     suite.run("three blocks as sites of a library's script leave the bits their functions leave, the known ones with every compiler",
               [&](reck2::test::Suite& t) {
                   RECK2_CHECK(t, sites.placement.sites.size() == 3);
