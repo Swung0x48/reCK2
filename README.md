@@ -82,7 +82,7 @@ reck2_aot --game <game folder> <output folder> --needs replay
 **Embed it in your own program.** See [`skills/reck2-host-integration`](skills/reck2-host-integration/SKILL.md).
 
 An ordinary CK host runs scripts without installing an executor. An optional adapter can
-[identify the runtime and check its services](hosts/runtime.md). Build once per engine SDK.
+[identify the runtime and check its services](docs/host-runtime.md). Build once per engine SDK.
 
 **CMake options.**
 

@@ -1,6 +1,6 @@
 # Hosts
 
-[Runtime selection and the CK-only host check](runtime.md)
+[Runtime selection and the CK-only host check](../docs/host-runtime.md)
 
 [BallanceMMO](https://github.com/Swung0x48/BallanceMMO/tree/reck2) supplies the headless engine.
 [BallanceTASStudio](https://github.com/Swung0x48/BallanceTASStudio/tree/reck2) supplies its recipe and player.
