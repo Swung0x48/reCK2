@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <bit>
+#include <memory>
+#include <utility>
 
 #include "reck2/lean/signature.hpp"
 
@@ -113,6 +115,141 @@ void OwnHost::queue_link(const Behavior&, Link& l) const {
     if (l.down->left == 0)
         l.down->left = delay(l);
     l.down->waiting = 1;
+}
+
+bool OwnHost::indexed_by_default() {
+#ifdef RECK2_INDEXED_INTERPRETER
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool OwnHost::any_child(const Behavior& graph) {
+    for (std::uint32_t i = 0; i < graph.record->shape.masks; ++i)
+        if (graph.masks[i].active || graph.masks[i].waiting)
+            return true;
+    return false;
+}
+
+void OwnHost::index(const lean::Instance<OwnHost>& in, lean::LinkedBody<OwnHost>& linked) {
+    linked.index = std::make_unique<lean::GenericIndex>();
+    auto& table = *linked.index;
+    const lean::Procedure& p = *linked.procedure;
+    const auto& at = in.records;
+    table.targets.reserve(p.subs.size());
+    for (const auto& sub : p.subs)
+        table.targets[at.behaviors[sub.behavior]].sub = &sub;
+
+    // Size is checked before shape in the body compiler. Only skip the ordinary scan when the
+    // child masks have the graph's order and a target can never be a source.
+    if (!linked.body || linked.body->refusal != lean::Refusal::Size)
+        return;
+    const lean::Source& s = in.compiled->source;
+    const auto& g = s.behaviors[p.graph];
+    const Node& graph = *at.behaviors[p.graph];
+    if (g.children != g.subs || g.children.size() != graph.children.size() || g.children.empty() ||
+        graph.record->shape.masks != (g.children.size() - 1) / ChildMasks::Children + 1)
+        return;
+    for (std::size_t n = 0; n < g.children.size(); ++n) {
+        const Node& child = *at.behaviors[g.children[n]];
+        if (child.graph != &graph || graph.children[n] != child.id)
+            return;
+    }
+    for (std::uint32_t i = 0; i < g.links.size(); ++i) {
+        const auto& link = s.links[g.links[i]];
+        if (link.delay < 0)
+            return;
+        if (link.end != lean::None) {
+            const auto& end = s.ios[link.end];
+            if (end.owner == lean::None || end.input == (end.owner == p.graph))
+                return;
+        }
+        if (link.start == lean::None)
+            continue;
+        const auto& from = s.ios[link.start];
+        if (from.owner == lean::None || from.input != (from.owner == p.graph))
+            return;
+        if (from.input) {
+            table.inputs[link.start].push_back(i);
+        } else {
+            const auto& outputs = s.behaviors[from.owner].outputs;
+            const auto child = table.targets.find(at.behaviors[from.owner]);
+            if (child == table.targets.end() || std::ranges::find(outputs, link.start) == outputs.end())
+                return;
+            child->second.links.push_back(i);
+            if (active(*at.ios[link.start]))
+                table.note(child->second);
+        }
+    }
+    table.can_scan = true;
+}
+
+void OwnHost::scan(const lean::Instance<OwnHost>& in, lean::LinkedBody<OwnHost>& linked, Behavior& graph,
+                   lean::Generic* work) const {
+    namespace bf = program::behavior_flags;
+    auto& table = *linked.index;
+    const auto& at = in.records;
+    const auto& s = in.compiled->source;
+    const auto& g = s.behaviors[linked.procedure->graph];
+    const auto on = [&](std::uint32_t io) {
+        if (work)
+            ++work->sources;
+        return active(*at.ios[io]);
+    };
+    auto& fired = table.fired;
+    fired.clear();
+    for (const auto& [input, links] : table.inputs)
+        if (on(input))
+            fired.insert(fired.end(), links.begin(), links.end());
+    const auto inspect = [&](lean::GenericIndex::Target& child) {
+        child.pending = false;
+        for (const auto i : child.links)
+            if (on(s.links[g.links[i]].start))
+                fired.push_back(i);
+    };
+    if (std::exchange(table.all_outputs, false)) {
+        for (auto& item : table.targets)
+            inspect(item.second);
+    } else {
+        for (auto* child : table.changed)
+            inspect(*child);
+    }
+    table.changed.clear();
+
+    // Follow the graph's link list here. The code after each call still follows the output's own list.
+    std::ranges::sort(fired);
+    for (const auto i : fired) {
+        const auto l = g.links[i];
+        if (s.links[l].delay != 0)
+            queue_link(graph, *at.links[l]);
+    }
+    for (const auto i : fired)
+        set_active(*at.ios[s.links[g.links[i]].start], false);
+    for (const auto i : fired) {
+        const auto& link = s.links[g.links[i]];
+        if (link.delay != 0 || link.end == lean::None)
+            continue;
+        set_active(*at.ios[link.end], true);
+        const auto& port = s.ios[link.end];
+        if (port.input)
+            add_flags(*at.behaviors[port.owner], bf::Active);
+    }
+
+    scanned(graph);
+    clear_stack(graph);
+    if (work)
+        work->words += graph.record->shape.masks;
+    for (std::size_t i = graph.record->shape.masks; i-- > 0;) {
+        std::uint64_t bits = graph.masks[i].active;
+        while (bits) {
+            const auto bit = static_cast<unsigned>(std::bit_width(bits) - 1);
+            bits &= ~lean::child_bit(bit);
+            Node& b = *at.behaviors[g.children[i * ChildMasks::Children + bit]];
+            add_flags(b, bf::Reserved0);
+            push(graph, b);
+        }
+    }
 }
 
 // The delayed list of CheckBehaviorActivity (2.5, 2.6). No IN / OUT test, as there.

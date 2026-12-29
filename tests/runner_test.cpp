@@ -88,6 +88,54 @@ struct ByHand {
 int main() {
     reck2::test::Suite suite;
 
+    suite.run("A large graph: shared sources, duplicate targets, delayed and external wakes", [](reck2::test::Suite& t) {
+        const auto run = [&](unsigned count, bool indexed) {
+            Scene s;
+            s.runner->driver().set_indexed(indexed);
+            s.runner->driver().set_check(1);
+            CKBehavior* const idle = s.block("i");
+            for (unsigned i = 0; i < count - 3; ++i)
+                s.block("x");
+            CKBehavior* const a = s.block("a");
+            CKBehavior* const b = s.block("b");
+            s.link(s.script->GetInput(0), a->GetInput(0), 0);
+            s.link(s.script->GetInput(0), b->GetInput(0), 2);
+            s.link(idle->GetOutput(0), b->GetInput(0), 0);
+            s.link(idle->GetOutput(0), b->GetInput(0), 0);
+            s.start();
+            RECK2_CHECK(t, s.frame() == "a");
+            RECK2_CHECK(t, s.frame().empty());
+            RECK2_CHECK(t, s.frame() == "b");
+            s.script->Activate(TRUE, FALSE);
+            idle->ActivateOutput(0);
+            RECK2_CHECK(t, s.frame() == "b" && !idle->IsOutputActive(0));
+            const auto& work = s.runner->driver().generic();
+            if (indexed) {
+                RECK2_CHECK(t, work.sources == 6 && work.children == 0 && work.probes == 3);
+                RECK2_CHECK(t, work.words == 4u * ((count + 63) / 64));
+            } else {
+                RECK2_CHECK(t, work.sources == 16 && work.children == 4u * count && work.probes >= 3);
+            }
+            // Start with work in every word at once. Use the graph's order after CK sorted its children.
+            s.runner->driver().set_check(0);
+            s.script->Activate(TRUE, FALSE);
+            std::string expected;
+            for (int i = 0; i < s.script->GetSubBehaviorCount(); ++i) {
+                CKBehavior* const child = s.script->GetSubBehavior(i);
+                if (child != idle) {
+                    child->Activate(TRUE, FALSE);
+                    expected += child->GetName();
+                }
+            }
+            RECK2_CHECK(t, s.frame() == expected && !s.script->IsActive());
+            RECK2_CHECK(t, s.runner->driver().counts().disagreements == 0);
+        };
+        for (const unsigned count : {65u, 257u}) {
+            run(count, false);
+            run(count, true);
+        }
+    });
+
     suite.run("Around a block: it is current and the context's, both counted; nobody is current afterwards",
               [](reck2::test::Suite& t) {
                   Scene s;

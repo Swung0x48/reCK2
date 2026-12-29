@@ -348,8 +348,14 @@ void Executor<Host>::resume_native(std::uint32_t graph, std::uint32_t child, std
 }
 
 template <typename Host>
-void Executor<Host>::forget(Instance<Host>& in) {
+void Executor<Host>::forget(Instance<Host>& in, const void* touched) {
     using Since = typename Instance<Host>::Since;
+    // A second notice can be for a different child, even while the script is already forgotten.
+    if constexpr (OwnsState<Host>)
+        if (host_.indexed)
+            for (Linked& b : in.bodies)
+                if (b.index && touched != in.records.behaviors[b.procedure->graph])
+                    b.index->touched(touched);
     if (in.since == Since::Forgotten)
         return;
     write_out(in);

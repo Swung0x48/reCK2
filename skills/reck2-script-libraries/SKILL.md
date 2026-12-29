@@ -33,6 +33,8 @@ reck2_aot --game ROOT OUT --needs SET[,SET]... [--map FILE]... [--edits NAME[,NA
   `explosion-random`. **A host that replays a TAS also makes `tas-legacy`**: say
   `--edits player-hotfixes,explosion-random,tas-legacy` or the player refuses the library.
 - `--map`: a level file that is not the game's; its scripts go into the same libraries.
+- On Windows, both `--game` and `--compile` accept `--compiler PATH/clang-cl.exe` in the MSVC environment.
+  The driver gets `/clang:-O2` for scripts and registration. Omitting the option keeps the build's compiler.
 - Output: `OUT/<set>/Assembly-base.cmo.dll` (`.so`, `.dylib`) and `Assembly-base.cmo.dll.manifest`; the printed
   sources stay in `OUT/printed/<set>`.
 
@@ -67,6 +69,9 @@ The engine trusts the library's own head, not the manifest. A library is refused
 edits or passes differ; the reason names the line.
 
 ## Why a script runs interpreted
+
+An empty root with no children, links or stack targets runs interpreted when no library has it, even under
+`Ask`. It has no missing entry. Adding work to it in an edit restores ordinary lookup.
 
 Ask the shelf (`Shelf::missing()`; the batch player writes `OUT/scripts.json` and log lines):
 

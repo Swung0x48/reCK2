@@ -173,6 +173,10 @@ const lean::native::Code* Shelf::find(const GraphRunner::Instance& script, Sites
             missing_.erase(noted);
         return code;
     }
+    // An empty root needs no library. Let the interpreter finish its Execute as usual, including its flags and ports.
+    const lean::Source::Behavior& root = script.compiled->source.behaviors.front();
+    if (root.graph && root.children.empty() && root.links.empty() && root.subs.empty())
+        return nullptr;
     if (noted == missing_.end()) {
         const bool printable = can_print(*script.compiled);
         std::optional<Fallback> runs = printable ? fallback_ : Fallback::Interpret;

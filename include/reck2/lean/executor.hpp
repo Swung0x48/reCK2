@@ -79,6 +79,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -119,6 +120,37 @@ constexpr std::uint64_t child_bit(std::size_t n) {
     return std::uint64_t{1} << n;
 }
 
+// Positions in the graph's link list, in its order. Graph inputs may change silently. A child's outputs
+// are consumed on return, so at the next entry only outputs touched by other writers need checking.
+struct GenericIndex {
+    struct Target {
+        const Procedure::Sub* sub = nullptr;
+        std::vector<std::uint32_t> links;
+        bool pending = false;
+    };
+    std::unordered_map<const void*, Target> targets;
+    std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> inputs;
+    std::vector<Target*> changed;  // the targets live as long as this table
+    std::vector<std::uint32_t> fired;
+    bool can_scan = false;
+    bool all_outputs = false;  // a restore or a write with no known owner
+
+    void note(Target& target) {
+        if (!std::exchange(target.pending, true))
+            changed.push_back(&target);
+    }
+
+    void touched(const void* record) {
+        if (!can_scan || all_outputs)
+            return;
+        const auto it = targets.find(record);
+        if (it == targets.end())
+            all_outputs = true;
+        else
+            note(it->second);
+    }
+};
+
 // A body with the addresses of its records in place of their numbers. What every
 // Execute of it asks is here itself, and does not lead to the compiled code.
 template <typename Host>
@@ -151,6 +183,7 @@ struct LinkedBody {
     bool flat = false;
     const Body* body = nullptr;
     const Procedure* procedure = nullptr;
+    std::unique_ptr<GenericIndex> index;
 };
 
 // Printed code of an instance (native.hpp), with whatever it runs on. The host makes it for a packed one
@@ -348,6 +381,11 @@ struct Generic {
     std::uint64_t refused = 0;      // no body
     std::uint64_t called = 0;       // called by generic code, shared or nested
     std::uint64_t written_out = 0;  // bodies that went on in the generic code
+    // Work in the generic scheduler, counted only by the checking executor.
+    std::uint64_t sources = 0;     // link source tests on entry
+    std::uint64_t children = 0;    // individual children tested for the initial stack
+    std::uint64_t probes = 0;      // candidates examined by Pop
+    std::uint64_t words = 0;       // active words tested for the initial stack
 
     std::uint64_t executes() const { return not_ready + refused + called + written_out; }
     Generic& operator+=(const Generic& o) {
@@ -356,11 +394,16 @@ struct Generic {
         refused += o.refused;
         called += o.called;
         written_out += o.written_out;
+        sources += o.sources;
+        children += o.children;
+        probes += o.probes;
+        words += o.words;
         return *this;
     }
     friend Generic operator-(const Generic& a, const Generic& b) {
         return {a.looks - b.looks, a.not_ready - b.not_ready, a.refused - b.refused, a.called - b.called,
-                a.written_out - b.written_out};
+                a.written_out - b.written_out, a.sources - b.sources, a.children - b.children, a.probes - b.probes,
+                a.words - b.words};
     }
 };
 
@@ -450,7 +493,7 @@ public:
     // code.
     void write_out(Instance<Host>& instance);
     // The same, and nothing is known of where its graphs stand.
-    void forget(Instance<Host>& instance);
+    void forget(Instance<Host>& instance, const void* touched = nullptr);
 
     void set_check(Check check) { check_ = std::move(check); }
     // For tests, in the check mode: every n-th place a body can be left at is
@@ -462,6 +505,26 @@ public:
 
 private:
     using Linked = LinkedBody<Host>;
+
+    template <bool Checked>
+    const Procedure::Sub* next_sub(const Linked& linked, Behavior& graph, const Records<Host>& at) {
+        if constexpr (OwnsState<Host>) {
+            if (linked.index) {
+                if constexpr (Checked)
+                    ++generic_.probes;
+                const auto& targets = linked.index->targets;
+                const auto it = targets.find(host_.top(graph));
+                return it == targets.end() ? nullptr : it->second.sub;
+            }
+        }
+        for (const Procedure::Sub& s : linked.procedure->subs) {
+            if constexpr (Checked)
+                ++generic_.probes;
+            if (host_.on_top(graph, *at.behaviors[s.behavior]))
+                return &s;
+        }
+        return nullptr;
+    }
 
     template <bool Checked>
     bool run(std::size_t base);
@@ -553,6 +616,11 @@ void Executor<Host>::need_code(Instance<Host>& in) {
     in.compiled->code();
     const Clock::time_point compiled = Clock::now();
     link_code(in);
+    if constexpr (OwnsState<Host>)
+        if (host_.indexed)
+            for (Linked& b : in.bodies)
+                if (b.code.empty())
+                    host_.index(in, b);
     const Clock::time_point end = Clock::now();
     ++interpreted_.instances;
     interpreted_.compile_ns += std::chrono::nanoseconds(compiled - start).count();
@@ -686,12 +754,23 @@ bool Executor<Host>::run(std::size_t base) {
         std::uint8_t* const reg = registers_.data();
         Behavior& graph = *f.graph;
         std::uint32_t pc = f.next;
+        if constexpr (OwnsState<Host>) {
+            // A body may also leave for the generic loop. Bind its Pop targets only then.
+            if (host_.indexed && !f.linked->index)
+                host_.index(in, *f.linked);
+            if (pc == f.linked->procedure->scan && !in.shared && f.linked->index && f.linked->index->can_scan) {
+                host_.scan(in, *f.linked, graph, Checked ? &generic_ : nullptr);
+                pc = f.linked->procedure->loop;
+            }
+        }
         for (bool in_frame = true; in_frame;) {
             const Instr& i = code[pc++];
             switch (i.op) {
             case Op::Stop:
                 return false;
             case Op::FlagTest:
+                if constexpr (Checked)
+                    generic_.children += pc <= f.linked->procedure->loop;
                 reg[i.r] = (host_.flags(*at.behaviors[i.a]) & i.b) != 0;
                 break;
             case Op::FlagSet:
@@ -701,6 +780,8 @@ bool Executor<Host>::run(std::size_t base) {
                 host_.drop_flags(*at.behaviors[i.a], i.b);
                 break;
             case Op::IoGet:
+                if constexpr (Checked)
+                    generic_.sources += pc <= f.linked->procedure->loop;
                 reg[i.r] = host_.active(*at.ios[i.a]);
                 break;
             case Op::IoSet:
@@ -717,9 +798,6 @@ bool Executor<Host>::run(std::size_t base) {
                 break;
             case Op::Queue:
                 host_.queue_link(graph, *at.links[i.a]);
-                break;
-            case Op::Delayed:
-                host_.walk_delayed(graph);
                 break;
             case Op::DelayedAny:
                 reg[i.r] = host_.any_delayed(graph);
@@ -747,11 +825,8 @@ bool Executor<Host>::run(std::size_t base) {
                     pc = i.a;
                     break;
                 }
-                const std::vector<Procedure::Sub>& subs = f.linked->procedure->subs;
-                const auto sub = std::find_if(subs.begin(), subs.end(), [&](const Procedure::Sub& s) {
-                    return host_.on_top(graph, *at.behaviors[s.behavior]);
-                });
-                if (sub == subs.end()) {
+                const Procedure::Sub* const sub = next_sub<Checked>(*f.linked, graph, at);
+                if (!sub) {
                     f.child = {};
                     return false;
                 }
@@ -789,6 +864,17 @@ bool Executor<Host>::run(std::size_t base) {
                 in_frame = false;
                 break;
             }
+            case Op::Delayed:
+                host_.walk_delayed(graph);
+                // The tail of a regular indexed graph tests the same flags as the entry, plus message waits.
+                if constexpr (OwnsState<Host>) {
+                    if (in.shared || !f.linked->index || !f.linked->index->can_scan)
+                        break;
+                    leave_on(graph, host_.any_delayed(graph) || host_.any_child(graph));
+                } else {
+                    break;
+                }
+                [[fallthrough]];
             case Op::Ret:
                 if (base == 0)  // else an Execute around this one may go on in these graphs
                     generic_ends(in, *f.linked);
