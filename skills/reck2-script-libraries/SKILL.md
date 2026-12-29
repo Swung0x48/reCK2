@@ -33,6 +33,8 @@ reck2_aot --game ROOT OUT --needs SET[,SET]... [--map FILE]... [--edits NAME[,NA
   `explosion-random`. **A host that replays a TAS also makes `tas-legacy`**: say
   `--edits player-hotfixes,explosion-random,tas-legacy` or the player refuses the library.
 - `--map`: a level file that is not the game's; its scripts go into the same libraries.
+- On Windows, both `--game` and `--compile` accept `--compiler PATH/clang-cl.exe` in the MSVC environment.
+  The driver gets `/clang:-O2` for scripts and registration. Omitting the option keeps the build's compiler.
 - Output: `OUT/<set>/Assembly-base.cmo.dll` (`.so`, `.dylib`) and `Assembly-base.cmo.dll.manifest`; the printed
   sources stay in `OUT/printed/<set>`.
 

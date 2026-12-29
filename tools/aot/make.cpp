@@ -4,6 +4,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
 #include <format>
 #include <fstream>
 #include <iostream>
@@ -61,10 +62,23 @@ bool run(std::string command) {
     return std::system(command.c_str()) == 0;
 }
 
-// The compiler with the kit's arguments and those `options` have beside them.
+#if defined(_WIN32)
+bool clang_cl(const Making& making) {
+    const std::string name = fs::path(making.compiler).filename().string();
+    return _stricmp(name.c_str(), "clang-cl") == 0 || _stricmp(name.c_str(), "clang-cl.exe") == 0;
+}
+#endif
+
+// The compiler with the kit's arguments and the extra options of this library.
 std::string compiler(const Making& making, std::string_view options) {
-    return std::format("\"{}\" @\"{}\"{} ", making.compiler, RECK2_MODULE_KIT,
-                       options.substr(std::string_view(blocks::module_options()).size()));
+    std::string command = std::format("\"{}\" @\"{}\"{} ", making.compiler, RECK2_MODULE_KIT,
+                                      options.substr(std::string_view(blocks::module_options()).size()));
+#if defined(_WIN32)
+    // clang-cl maps the kit's /O2 to -O3. Override it before /link, including for the registration unit.
+    if (clang_cl(making))
+        command += "/clang:-O2 ";
+#endif
+    return command;
 }
 
 std::string compile(const fs::path& source, const fs::path& object) {
@@ -102,7 +116,11 @@ bool write_source(const Library& library) {
 bool link(const Making& making, const Library& library) {
     std::string command = compiler(making, library.head->options) + '@' + quoted(library.beside(".rsp"));
 #if defined(_WIN32)
-    command += std::format(" /Fe{} /Fo{} /link /NOIMPLIB /NOEXP", quoted(library.file), quoted(library.beside(Object)));
+    command += " /Fe" + quoted(library.file);
+    // With object files alongside the source, clang-cl rejects a single output object name.
+    if (!clang_cl(making))
+        command += " /Fo" + quoted(library.beside(Object));
+    command += " /link /NOIMPLIB /NOEXP";
 #else
     command += " -o " + quoted(library.file);
 #endif
