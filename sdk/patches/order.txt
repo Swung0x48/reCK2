@@ -16,11 +16,9 @@ hosts/ck2/0107-hull-cache.diff
 hosts/ck2/0109-particle-draws.diff
 sdk/patches/0110-array-reshaped.diff own
 sdk/patches/0112-host-needs.diff
-sdk/patches/0115-no-pictures-no-sounds.diff
 sdk/patches/0119-public-calls.diff own
 sdk/patches/0122-restored-objects.diff own
 sdk/patches/0123-part-times.diff
 sdk/patches/0124-scripts-wait.diff own
 sdk/patches/0125-messages-wake.diff own
-sdk/patches/0129-hull-store-of-the-host.diff
 sdk/patches/0145-ball-piece-seed.diff own

@@ -1,85 +1,16 @@
 diff --git a/submodule/Ballanced/Source/CK2/include/CKContext.h b/submodule/Ballanced/Source/CK2/include/CKContext.h
-index 63fec2d..1834727 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKContext.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKContext.h
-@@ -176,6 +176,11 @@ public:
+@@ -176,6 +176,12 @@ public:
      void SetScriptProfile(CKScriptProfile *profile) { m_ScriptProfile = profile; }
      CKScriptProfile *GetScriptProfile() const { return m_ScriptProfile; }
  
-+    // For a context nobody sees or hears: pictures and sounds loaded from now on keep their objects and file names, but
-+    // not their contents: a picture has no size, a sound is silence. Off at the start.
-+    void SetNoMedia(CKBOOL noMedia) { m_NoMedia = noMedia; }
-+    CKBOOL HasNoMedia() const { return m_NoMedia; }
++    // One switch in the reference replay host selects both payload policies.
++    void SetNoMedia(CKBOOL skip) {
++        SetLoadBitmapData(!skip);
++        SetLoadSoundData(!skip);
++    }
 +
      // Who is told before a script changes; null: nobody.
      void SetScriptListener(CKScriptListener *listener) { m_ScriptListener = listener; }
      CKScriptListener *GetScriptListener() const { return m_ScriptListener; }
-@@ -378,6 +383,7 @@ public:
- 
-     // Behind the original fields: the 2002 DLLs have the offsets above compiled in.
-     CKScriptProfile *m_ScriptProfile;
-+    CKBOOL m_NoMedia;
-     CKScriptListener *m_ScriptListener = nullptr;
-     CKGraphExecutor *m_GraphExecutor = nullptr;
-     unsigned long long m_InterpretedGraphs = 0;
-diff --git a/submodule/Ballanced/Source/CK2/src/CKBitmapData.cpp b/submodule/Ballanced/Source/CK2/src/CKBitmapData.cpp
-index bc38063..2c20210 100644
---- a/submodule/Ballanced/Source/CK2/src/CKBitmapData.cpp
-+++ b/submodule/Ballanced/Source/CK2/src/CKBitmapData.cpp
-@@ -944,6 +944,19 @@ CKBOOL CKBitmapData::DumpToChunk(CKStateChunk *chnk, CKContext *ctx, CKFile *f,
- }
- 
- CKBOOL CKBitmapData::ReadFromChunk(CKStateChunk *chnk, CKContext *ctx, CKFile *f, CKDWORD Identifiers[5]) {
-+    if (ctx->HasNoMedia()) {
-+        const int slotCount = chnk->SeekIdentifier(Identifiers[3]) ? chnk->ReadInt() : 0;
-+        if (slotCount < 0 || !SetSlotCount(slotCount))
-+            return FALSE;
-+        for (int i = 0; i < slotCount; ++i) {
-+            XString fileName;
-+            chnk->ReadString(fileName);
-+            SetSlotFileName(i, fileName.Str() ? fileName.Str() : "");
-+        }
-+        m_BitmapFlags |= CKBITMAPDATA_INVALID;
-+        return TRUE;
-+    }
-+
-     XBitArray slotsMissing(1);
-     CKBOOL anyDataBlockProcessed = FALSE;
- 
-diff --git a/submodule/Ballanced/Source/CK2/src/CKContext.cpp b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
-index ec79972..a3e7987 100644
---- a/submodule/Ballanced/Source/CK2/src/CKContext.cpp
-+++ b/submodule/Ballanced/Source/CK2/src/CKContext.cpp
-@@ -1822,6 +1822,7 @@ CKContext::CKContext(WIN_HANDLE iWin, int iRenderEngine, CKDWORD Flags) : m_Depe
- 
-     m_ProfilingEnabled = FALSE;
-     m_ScriptProfile = nullptr;
-+    m_NoMedia = FALSE;
-     m_SelectedRenderEngine = iRenderEngine;
-     m_RenderManager = nullptr;
- 
-diff --git a/submodule/Ballanced/Source/CK2/src/CKWaveSound.cpp b/submodule/Ballanced/Source/CK2/src/CKWaveSound.cpp
-index 761fa5a..5e0ac19 100644
---- a/submodule/Ballanced/Source/CK2/src/CKWaveSound.cpp
-+++ b/submodule/Ballanced/Source/CK2/src/CKWaveSound.cpp
-@@ -718,8 +718,9 @@ CKERROR CKWaveSound::Recreate(CKBOOL Safe) {
-     SaveSettings();
- 
-     CKERROR err = TryRecreate();
--    if (err != CK_OK && Safe) {
--        m_Context->OutputToConsole("CKError : Failed to load the sound file, creating a default blank sound.");
-+    if (err != CK_OK && (Safe || m_Context->HasNoMedia())) {
-+        if (!m_Context->HasNoMedia())
-+            m_Context->OutputToConsole("CKError : Failed to load the sound file, creating a default blank sound.");
- 
-         if (m_SoundReader) {
-             m_SoundReader->Release();
-@@ -785,7 +786,7 @@ CKERROR CKWaveSound::TryRecreate() {
- 
-     Release();
- 
--    if (!m_FileName)
-+    if (!m_FileName || m_Context->HasNoMedia())
-         return CKERR_INVALIDPARAMETER;
- 
-     m_BufferPos = -1;
