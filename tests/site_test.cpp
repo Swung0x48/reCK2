@@ -275,6 +275,20 @@ int main(int argc, char** argv) {
     }
     reck2::test::Suite suite;
 
+    suite.run("An empty script runs without a library until an edit gives it work", [](reck2::test::Suite& t) {
+        reck2::test::Scene scene;
+        reck2::blocks::Shelf shelf(*scene.runner, Needs, Fallback::Ask);
+        CKBehaviorManager& manager = *scene.context->GetBehaviorManager();
+        scene.start();
+        RECK2_CHECK(t, manager.ScriptsReady() && shelf.missing().empty());
+        RECK2_CHECK(t, scene.frame().empty() && !scene.script->IsActive() && scene.script->IsInputActive(0));
+        scene.link(scene.script->GetInput(0), scene.block("a")->GetInput(0), 0);
+        scene.start();
+        RECK2_CHECK(t, !manager.ScriptsReady() && shelf.missing().size() == 1 && shelf.missing()[0].waits);
+        shelf.interpret();
+        RECK2_CHECK(t, manager.ScriptsReady() && scene.frame() == "a");
+    });
+
     suite.run("An operation feeding a Test also publishes its result to another reader", [](reck2::test::Suite& t) {
         for (const Fallback mode : {Fallback::Interpret, Fallback::Stitch}) {
             Scene scene(false);

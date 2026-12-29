@@ -70,6 +70,9 @@ edits or passes differ; the reason names the line.
 
 ## Why a script runs interpreted
 
+An empty root with no children, links or stack targets runs interpreted when no library has it, even under
+`Ask`. It has no missing entry. Adding work to it in an edit restores ordinary lookup.
+
 Ask the shelf (`Shelf::missing()`; the batch player writes `OUT/scripts.json` and log lines):
 
 - **No library has its structure.** It exists only at run time: a copy made in play (a copy's link order depends on
