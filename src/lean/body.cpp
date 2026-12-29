@@ -86,7 +86,7 @@ private:
     BodyInstr& emit(BodyOp op, std::uint32_t bit = 0, std::uint32_t a = 0) {
         if (out_.code.size() >= None - 1)
             throw std::length_error("too many body instructions");
-        return out_.code.emplace_back(BodyInstr{op, static_cast<std::uint8_t>(bit), a, 0, 0});
+        return out_.code.emplace_back(BodyInstr{op, bit, a, 0, 0});
     }
     std::uint32_t here() const { return static_cast<std::uint32_t>(out_.code.size()); }
     void fire(std::uint32_t link, BodyOp undelayed);
@@ -120,11 +120,6 @@ Refusal BodyCompiler::refusal() const {
     for (const std::uint32_t l : links)
         if (elsewhere(s_.links[l].start) || elsewhere(s_.links[l].end))
             return Refusal::Outside;
-    std::size_t arcs = out_.inputs.size();
-    for (const std::uint32_t c : g_.children)
-        arcs += s_.behaviors[c].outputs.size();
-    if (g_.children.size() > own::ChildMasks::Children || arcs > UINT16_MAX)
-        return Refusal::Size;
     const auto own = [&](std::uint32_t io) { return s_.ios[io].owner == graph_; };
     const auto usual = [&](std::uint32_t l) {
         const Source::Link& link = s_.links[l];
@@ -223,7 +218,6 @@ std::string_view text(Refusal refusal) {
     switch (refusal) {
     case Refusal::No: return "has a body";
     case Refusal::Outside: return "a link or a child of another graph";
-    case Refusal::Size: return "more than 64 children, or 65535 inputs and outputs";
     case Refusal::Shape: return "children or links of an unusual shape";
     }
     return "";

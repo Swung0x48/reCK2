@@ -47,8 +47,12 @@ bool asked_after(const PrintedScript::Instance& script, std::uint32_t behavior, 
 PrintedScript::PrintedScript(Printed& all, Instance& script, Sites sites, const native::Code& code)
     : NativeCode(script.records.behaviors[0]->memory), all_(all), root_(script.records.behaviors[0]->id),
       run_(code.run), script_(script), sites_(std::move(sites)) {
-    for (const own::Node* const n : script_.records.behaviors)
+    for (const own::Node* const n : script_.records.behaviors) {
+        // An edit can make a previously indexed graph compact. Native code writes countdowns directly.
+        if (n->index)
+            n->index->tracks_delays = false;
         blocks_.push_back(own::object<CKBehavior>(all_.engine_, n->id));
+    }
     for (const Sites::Value& v : sites_.values)
         sizes_.push_back(all_.engine_.scripts.nodes.value(v.parameter)->size);
     frame_ = {memory.get(), sites_.refs.data(), blocks_.data(), &all_.ck_, this, 0};

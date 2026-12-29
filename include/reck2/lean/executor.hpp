@@ -121,24 +121,32 @@ constexpr std::uint64_t child_bit(std::size_t n) {
     return std::uint64_t{1} << n;
 }
 
-// Positions in the graph's link list, in its order. Graph inputs may change silently. A child's outputs
-// are consumed on return, so at the next entry only outputs touched by other writers need checking.
+// Pop targets and source adjacency for the indexed entry shared by generic code and bodies.
+// A child's outputs are consumed on return. Only external writes can leave any for the next entry.
 struct GenericIndex {
     struct Target {
         const Procedure::Sub* sub = nullptr;
-        std::vector<std::uint32_t> links;
+        struct Segment { std::uint32_t body, generic; };
+        std::vector<Segment> segments;  // by output, with one past the last for the empty set
         bool pending = false;
     };
     std::unordered_map<const void*, Target> targets;
-    std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> inputs;
+    std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> inputs;  // by port position
+    std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> outputs;  // by IO
     std::vector<Target*> changed;  // the targets live as long as this table
     std::vector<std::uint32_t> fired;
     bool can_scan = false;
-    bool all_outputs = false;  // a restore or a write with no known owner
+    bool all_outputs = true;  // a restore or a write with no known owner
 
     void note(Target& target) {
         if (!std::exchange(target.pending, true))
             changed.push_back(&target);
+    }
+
+    void inspect_all() {
+        if (std::exchange(all_outputs, false))
+            for (auto& [_, target] : targets)
+                note(target);
     }
 
     void touched(const void* record) {
@@ -152,14 +160,64 @@ struct GenericIndex {
     }
 };
 
+// A body can be on the stack only once. A nested Execute uses the host stack.
+// Each graph therefore owns its own scratch, also while a child graph runs.
+struct WideQueue {
+    explicit WideQueue(const Body& b, bool marks)
+        : first(b.children.size()), queued(b.children.size()), late(marks ? b.delays.size() : 0),
+          active(marks ? b.children.size() : 0), waiting(marks ? b.children.size() : 0) {
+        stack.reserve(b.children.size());
+    }
+
+    own::SparseSet first, queued, late;
+    std::vector<std::uint32_t> stack;
+    // Only for hosts whose flags are separate from the masks.
+    own::SparseSet active, waiting;
+    std::unordered_map<const void*, std::uint32_t> delays;
+
+    void begin(bool flat) {
+        if (flat)
+            return;
+        first.each([&](std::uint32_t n) {
+            stack.push_back(n);
+            queued.set(n, true);
+            first.set(n, false);
+        }, true);
+    }
+
+    template <class Children>
+    void want(std::uint32_t child, const Children& children, bool flat) {
+        if (first.has(child) || queued.has(child))
+            return;
+        auto at = stack.end();
+        if (!flat)
+            while (at != stack.begin() && children[child].priority < children[*(at - 1)].priority)
+                --at;
+        stack.insert(at, child);
+        queued.set(child, true);
+    }
+
+    std::uint32_t pop() {
+        if (stack.empty()) {
+            const auto n = first.first();
+            first.set(n, false);
+            return n;
+        }
+        const auto n = stack.back();
+        stack.pop_back();
+        queued.set(n, false);
+        return n;
+    }
+};
+
 // A body with the addresses of its records in place of their numbers. What every
 // Execute of it asks is here itself, and does not lead to the compiled code.
 template <typename Host>
 struct LinkedBody {
     struct Instr {
         BodyOp op = BodyOp::Next;
-        std::uint8_t bit = 0;
-        std::uint16_t arc = 0;
+        std::uint32_t bit = 0;
+        std::uint32_t arc = 0;
         std::uint32_t skip = 0;  // test, out, opened; late: the delay's number
         void* at = nullptr;      // the Io or Link of `a`, the LinkedBody of child `bit`
     };
@@ -185,6 +243,8 @@ struct LinkedBody {
     const Body* body = nullptr;
     const Procedure* procedure = nullptr;
     std::unique_ptr<GenericIndex> index;
+    std::unique_ptr<WideQueue> wide;
+    std::vector<std::uint32_t> fired_words;
 };
 
 // Printed code of an instance (native.hpp), with whatever it runs on. The host makes it for a packed one
@@ -236,7 +296,12 @@ struct Instance {
     // Execute is news to the other instances.
     bool shared = false;
     bool wide = false;
-    bool has_sparse_entries = false;  // only these graphs track writes to their sources
+    struct Index {
+        struct Location { LinkedBody<Host>* parent = nullptr; LinkedBody<Host>* graph = nullptr; };
+        std::unordered_map<const void*, Location> locations;
+        own::SparseSet dirty;
+    };
+    std::unique_ptr<Index> index{};
     // What is left to do for a message about one of its records. Many come at
     // once, about every behavior of a script: only the first one has work.
     enum class Since : std::uint8_t {
@@ -265,6 +330,11 @@ void link_body(Instance<Host>& in, std::uint32_t procedure) {
     if (body.refusal != Refusal::No)
         return;
     linked.rest.start = Rest::Start::Look;
+    if (in.wide) {
+        linked.wide = std::make_unique<WideQueue>(body, KeepsMarks<Host>);
+        for (std::uint32_t i = 0; i < body.delays.size(); ++i)
+            linked.wide->delays.emplace(in.records.links[body.delays[i].link], i);
+    }
     linked.scan = body.scan;
     linked.begin = body.begin;
     linked.flat = body.flat;
@@ -275,7 +345,7 @@ void link_body(Instance<Host>& in, std::uint32_t procedure) {
                                    c.procedure == None ? nullptr : &in.bodies[c.procedure], c.priority, c.segment, c.kernel});
     for (const BodyInstr& i : body.code) {
         auto& to = linked.code.emplace_back(typename LinkedBody<Host>::Instr{
-            i.op, i.bit, static_cast<std::uint16_t>(i.arc), i.skip, nullptr});
+            i.op, i.bit, i.arc, i.skip, nullptr});
         switch (i.op) {
         case BodyOp::Test:
         case BodyOp::Out:
@@ -289,9 +359,8 @@ void link_body(Instance<Host>& in, std::uint32_t procedure) {
             to.at = linked.children[i.bit].graph;
             break;
         case BodyOp::Late:
-            to.skip = i.a;
-            break;
         case BodyOp::Long:
+            to.skip = i.a;
             to.at = in.records.links[body.delays[i.a].link];
             break;
         case BodyOp::Begin:
@@ -305,6 +374,7 @@ template <typename Host>
 void link_code(Instance<Host>& in) {
     in.code = &in.compiled->code();
     in.bodies.resize(in.code->procedures.size());
+    in.wide = in.compiled->source.options.wide || std::ranges::any_of(in.code->bodies, [](const Body& b) { return !b.compact(); });
     for (std::uint32_t p = 0; p < in.bodies.size(); ++p)
         link_body(in, p);
 }
@@ -334,7 +404,7 @@ struct Frame {
     // the body's code while `body`.
     std::uint32_t next = StopPosition;
     typename Host::Id child{};  // the behavior that call runs; none at the loop head
-    std::int32_t pops = 0;
+    std::int64_t pops = 0;  // a limit of INT32_MAX still permits one last call
     std::int32_t limit = 0;  // the loop limit when the Execute began (CK reads it once)
     std::int32_t result = ResultOk;
     typename Host::Timing timing{};
@@ -343,12 +413,13 @@ struct Frame {
     // is `queue`, its top last, above the children of `first`, the lowest on
     // top; `queued` are those in `queue`.
     bool body = false;
+    KernelResult* kernel = nullptr;  // partial outputs while a kernel is on the call stack
     // A mark for the time native code runs: `child` is its ordinary call, `next` is StopPosition once its instance is
     // taken out, `result` what the Execute returns. Nothing here is run or goes on.
     bool native = false;
-    std::uint8_t child_number = 0;  // of `child`
-    std::uint8_t depth = 0;         // of `queue`
-    std::uint32_t late = 0;         // where its fired links with a delay of 1 begin in Executor::late_
+    std::uint32_t child_number = 0;  // of `child`
+    std::uint32_t depth = 0;         // of `queue`
+    std::size_t late = 0;           // where its fired links with a delay of 1 begin in Executor::late_
     std::uint64_t first = 0;
     std::uint64_t queued = 0;
     std::uint8_t queue[64];
@@ -361,11 +432,13 @@ struct Generic {
     std::uint64_t refused = 0;      // no body
     std::uint64_t called = 0;       // called by generic code, shared or nested
     std::uint64_t written_out = 0;  // bodies that went on in the generic code
-    // Work in the generic scheduler, counted only by the checking executor.
+    // Scheduler work, counted only by the checking executor.
     std::uint64_t sources = 0;     // link source tests on entry
     std::uint64_t children = 0;    // individual children tested for the initial stack
     std::uint64_t probes = 0;      // candidates examined by Pop
     std::uint64_t words = 0;       // active words tested for the initial stack
+    std::uint64_t delays = 0;      // countdowns visited by indexed tails
+    std::uint64_t bulk = 0;        // full output inspections on binding or unknown writes
 
     std::uint64_t executes() const { return not_ready + refused + called + written_out; }
     Generic& operator+=(const Generic& o) {
@@ -378,12 +451,14 @@ struct Generic {
         children += o.children;
         probes += o.probes;
         words += o.words;
+        delays += o.delays;
+        bulk += o.bulk;
         return *this;
     }
     friend Generic operator-(const Generic& a, const Generic& b) {
         return {a.looks - b.looks, a.not_ready - b.not_ready, a.refused - b.refused, a.called - b.called,
                 a.written_out - b.written_out, a.sources - b.sources, a.children - b.children, a.probes - b.probes,
-                a.words - b.words};
+                a.words - b.words, a.delays - b.delays, a.bulk - b.bulk};
     }
 };
 
@@ -533,7 +608,7 @@ private:
     }
 
     // body_run.hpp
-    template <bool Checked>
+    template <bool Checked, bool Wide>
     bool run_body(std::size_t base);
     void switch_on(const Linked& linked, std::uint64_t& active, std::uint32_t child, Io& io);
     void tail(Frame<Host>& f);
@@ -563,7 +638,8 @@ private:
     // The number among Body::delays of a link; None: not one of them.
     static std::uint32_t delay_number(const Instance<Host>& instance, const Body& body, const Link* link);
     static bool queued_by_body(const Instance<Host>& instance, std::uint32_t graph, const Link* link);
-    bool nothing_left(const Instance<Host>& instance, std::uint32_t graph, own::ChildMasks& masks, std::uint32_t but) const;
+    bool nothing_left(const Instance<Host>& instance, std::uint32_t graph, own::ChildMasks& masks, std::uint32_t but,
+                      const WideQueue* wide = nullptr) const;
     bool look(const Instance<Host>& instance, const Linked& linked, Rest& rest, own::ChildMasks& masks, std::uint32_t but = None);
     void check_rest(const Instance<Host>& instance, const Linked& linked, const Rest& rest, const own::ChildMasks& masks,
                     std::uint32_t but);
@@ -608,12 +684,25 @@ void Executor<Host>::need_code(Instance<Host>& in) {
     in.compiled->code();
     const Clock::time_point compiled = Clock::now();
     link_code(in);
-    if constexpr (OwnsState<Host>)
-        for (Linked& b : in.bodies)
-            if (b.code.empty()) {
+    if constexpr (OwnsState<Host>) {
+        if (in.wide) {
+            in.index = std::make_unique<typename Instance<Host>::Index>();
+            in.index->dirty = own::SparseSet(in.bodies.size());
+            for (auto* b : in.records.behaviors)
+                if (b->index)
+                    b->rebuild_index();  // a previous compact binding may have written ports directly
+        }
+        for (Linked& b : in.bodies) {
+            if (b.code.empty() || in.wide)
                 host_.index(in, b);
-                in.has_sparse_entries |= b.index->can_scan;
+            if (in.index) {
+                in.index->locations[in.records.behaviors[b.procedure->graph]].graph = &b;
+                for (const auto& c : b.children)
+                    in.index->locations[c.record].parent = &b;
+                in.index->dirty.set(static_cast<std::uint32_t>(&b - in.bodies.data()), true);
             }
+        }
+    }
     const Clock::time_point end = Clock::now();
     ++interpreted_.instances;
     interpreted_.compile_ns += std::chrono::nanoseconds(compiled - start).count();
@@ -630,7 +719,7 @@ void Executor<Host>::push(Instance<Host>& instance, Linked& linked, Behavior& gr
     f.graph = &graph;
     f.limit = host_.limit();
     f.timing = host_.timing();
-    f.late = static_cast<std::uint32_t>(late_.size());
+    f.late = late_.size();
     const Rest& rest = linked.rest;
     if (linked.code.empty())
         ++generic_.refused;
@@ -639,6 +728,13 @@ void Executor<Host>::push(Instance<Host>& instance, Linked& linked, Behavior& gr
     else if (ready(instance, linked, graph)) {
         host_.scanned(graph);
         f.body = true;
+        if constexpr (OwnsState<Host>) {
+            if (linked.wide && linked.index->can_scan) {
+                host_.scan(instance, linked, graph, check_ ? &generic_ : nullptr, true);
+                f.next = linked.begin;
+                return;
+            }
+        }
         f.next = rest.input ? linked.scan : linked.begin;
         return;
     }
@@ -678,7 +774,7 @@ bool Executor<Host>::run_native(Instance<Host>& instance, Behavior& graph) {
     f.graph = &graph;
     f.native = true;
     f.next = NativePosition;
-    f.late = static_cast<std::uint32_t>(late_.size());
+    f.late = late_.size();
     f.limit = host_.limit();
     const bool active = instance.native->run(f.limit);
     result_ = frames_.back().result;
@@ -734,7 +830,7 @@ bool Executor<Host>::run(std::size_t base) {
         // Taken anew after every call and return: the frames may have moved,
         // and the continuation with them.
         if (frames_.back().body) {
-            if (run_body<Checked>(base))
+            if (frames_.back().instance->wide ? run_body<Checked, true>(base) : run_body<Checked, false>(base))
                 return true;
             continue;
         }
@@ -770,6 +866,21 @@ bool Executor<Host>::run(std::size_t base) {
                 host_.drop_flags(*at.behaviors[i.a], i.b);
                 break;
             case Op::IoGet:
+                if constexpr (OwnsState<Host>) {
+                    // Only post-call tests use register zero. Skip closed ports on a wide block,
+                    // including on the first return after leaving a body.
+                    if (i.r == 0 && f.linked->wide && f.linked->index->can_scan) {
+                        const auto owner = in.compiled->source.ios[i.a].owner;
+                        const auto& b = *at.behaviors[owner];
+                        if (b.record->shape.outputs > own::SparseSet::Width) {
+                            const auto next = host_.output_segment(*f.linked->index, b).generic;
+                            if (next != pc - 1) {
+                                pc = next;
+                                break;
+                            }
+                        }
+                    }
+                }
                 if constexpr (Checked)
                     generic_.sources += pc <= f.linked->procedure->loop;
                 reg[i.r] = host_.active(*at.ios[i.a]);
@@ -855,13 +966,16 @@ bool Executor<Host>::run(std::size_t base) {
                 break;
             }
             case Op::Delayed:
-                host_.walk_delayed(graph);
-                // The tail of a regular indexed graph tests the same flags as the entry, plus message waits.
                 if constexpr (OwnsState<Host>) {
-                    if (in.shared || !f.linked->index || !f.linked->index->can_scan)
+                    if (!in.shared && f.linked->index && f.linked->index->can_scan) {
+                        host_.walk_delayed(graph, Checked ? &generic_ : nullptr);
+                        leave_on(graph, host_.any_delayed(graph) || host_.any_child(graph));
+                    } else {
+                        host_.walk_delayed(graph);
                         break;
-                    leave_on(graph, host_.any_delayed(graph) || host_.any_child(graph));
+                    }
                 } else {
+                    host_.walk_delayed(graph);
                     break;
                 }
                 [[fallthrough]];

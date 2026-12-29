@@ -49,7 +49,7 @@ bool Executor<Host>::queued_by_body(const Instance<Host>& in, std::uint32_t grap
 // have one.
 template <typename Host>
 bool Executor<Host>::nothing_left(const Instance<Host>& in, std::uint32_t graph, own::ChildMasks& masks,
-                                  std::uint32_t but) const {
+                                  std::uint32_t but, const WideQueue* wide) const {
     namespace bf = program::behavior_flags;
     const Source& source = in.compiled->source;
     const std::vector<std::uint32_t>& children = source.behaviors[graph].children;
@@ -62,12 +62,16 @@ bool Executor<Host>::nothing_left(const Instance<Host>& in, std::uint32_t graph,
         const std::vector<std::uint32_t>& outputs = source.behaviors[children[k]].outputs;
         if ((flags & bf::Reserved0) != 0 || std::any_of(outputs.begin(), outputs.end(), on))
             return false;
-        masks.active |= std::uint64_t{(flags & bf::Active) != 0} << k;
-        masks.waiting |= std::uint64_t{(flags & bf::WaitsForMessage) != 0} << k;
+        if (k < own::ChildMasks::Children) {
+            masks.active |= std::uint64_t{(flags & bf::Active) != 0} << k;
+            masks.waiting |= std::uint64_t{(flags & bf::WaitsForMessage) != 0} << k;
+        }
     }
     Behavior& record = *in.records.behaviors[graph];
     bool known = true;
-    host_.each_delayed(record, [&](const Link* l) { known = known && queued_by_body(in, graph, l); });
+    host_.each_delayed(record, [&](const Link* l) {
+        known = known && (wide ? wide->delays.contains(l) : queued_by_body(in, graph, l));
+    });
     return known && host_.empty(record);
 }
 
@@ -80,7 +84,7 @@ template <typename Host>
 bool Executor<Host>::look(const Instance<Host>& in, const Linked& linked, Rest& rest, own::ChildMasks& masks,
                           std::uint32_t but) {
     const Body& body = *linked.body;
-    if (!nothing_left(in, linked.procedure->graph, masks, but))
+    if (!nothing_left(in, linked.procedure->graph, masks, but, linked.wide.get()))
         return false;
     rest.input = input_on(in, body);
     if constexpr (!OwnsState<Host>) {  // else the tail goes by what the countdown says
@@ -104,6 +108,30 @@ bool Executor<Host>::look(const Instance<Host>& in, const Linked& linked, Rest& 
 template <typename Host>
 void Executor<Host>::check_rest(const Instance<Host>& in, const Linked& linked, const Rest& rest,
                                 const own::ChildMasks& masks, std::uint32_t but) {
+    if (linked.wide) {
+        namespace bf = program::behavior_flags;
+        [[maybe_unused]] const auto& graph = *in.records.behaviors[linked.procedure->graph];
+        for (std::uint32_t n = 0; n < linked.children.size(); ++n) {
+            if (n == but)
+                continue;
+            [[maybe_unused]] const auto flags = host_.flags(*linked.children[n].record);
+            if constexpr (OwnsState<Host>) {
+                const auto w = n / own::ChildMasks::Children;
+                if (graph.record->shape.masks > 1 &&
+                    (graph.index->active.has(w) != (graph.masks[w].active != 0) ||
+                     graph.index->waiting.has(w) != (graph.masks[w].waiting != 0)))
+                    ++wrong_rests_;
+            } else if (linked.wide->active.has(n) != ((flags & bf::Active) != 0) ||
+                       linked.wide->waiting.has(n) != ((flags & bf::WaitsForMessage) != 0)) {
+                ++wrong_rests_;
+            }
+        }
+        Rest now;
+        own::ChildMasks seen;
+        if (!look(in, linked, now, seen, but) || (!OwnsState<Host> && now.input != rest.input))
+            ++wrong_rests_;
+        return;
+    }
     const std::uint64_t compared = but == None ? ~std::uint64_t{0} : ~(std::uint64_t{1} << but);
     Rest now;
     own::ChildMasks seen;
@@ -127,8 +155,14 @@ bool Executor<Host>::ready(const Instance<Host>& in, Linked& linked, const Behav
         ++generic_.not_ready;
         return false;
     }
+    if (linked.wide) {
+        linked.wide->first.clear();
+        linked.wide->queued.clear();
+        linked.wide->stack.clear();
+        linked.wide->late.clear();
+    }
     if constexpr (OwnsState<Host>) {
-        rest.input = host_.any_input(behavior);
+        rest.input = (!linked.wide || !linked.index->can_scan) && host_.any_input(behavior);
     } else {
         const std::uint32_t triggered = program::link_old_flags::TriggeredThisFrame;
         if (rest.marks == Rest::Marks::Any) {
@@ -140,7 +174,9 @@ bool Executor<Host>::ready(const Instance<Host>& in, Linked& linked, const Behav
         }
         for (const std::uint32_t n : linked.walked)
             host_.unmark(*in.records.links[linked.body->delays[n].link], triggered);
-        std::fill(linked.fired.begin(), linked.fired.end(), 0);
+        for (const auto w : linked.fired_words)
+            linked.fired[w] = 0;
+        linked.fired_words.clear();
         rest.marks = Rest::Marks::Owed;
     }
     linked.walked.clear();
@@ -151,7 +187,7 @@ bool Executor<Host>::ready(const Instance<Host>& in, Linked& linked, const Behav
 template <typename Host>
 void Executor<Host>::mark(const Instance<Host>& in, const Linked& linked, bool on) {
     const std::uint32_t triggered = program::link_old_flags::TriggeredThisFrame;
-    for (std::size_t w = 0; w < linked.fired.size(); ++w)
+    for (const auto w : linked.fired_words)
         for (std::uint64_t bits = linked.fired[w]; bits != 0; bits &= bits - 1)
             for (const std::uint32_t l : linked.body->arcs[w * 64 + static_cast<std::size_t>(std::countr_zero(bits))]) {
                 Link& link = *in.records.links[l];
@@ -166,10 +202,26 @@ void Executor<Host>::mark(const Instance<Host>& in, const Linked& linked, bool o
 // may still owe those of its last body.
 template <typename Host>
 void Executor<Host>::store_rest(const Instance<Host>& in, Linked& linked) {
+    if constexpr (OwnsState<Host>) {
+        if (linked.wide && linked.index->can_scan) {
+            if (check_ && linked.index->all_outputs && host_.empty(*in.records.behaviors[linked.procedure->graph]))
+                ++generic_.bulk;
+            linked.rest.start = host_.ready(in, linked) ? Rest::Start::Body : Rest::Start::Generic;
+            return;
+        }
+    }
     own::ChildMasks seen;
     linked.rest.start = look(in, linked, linked.rest, seen) ? Rest::Start::Body : Rest::Start::Generic;
-    if constexpr (!OwnsState<Host>)
+    if constexpr (!OwnsState<Host>) {
         linked.masks = seen;
+        if (linked.wide && linked.rest.start == Rest::Start::Body) {
+            for (std::uint32_t n = 0; n < linked.children.size(); ++n) {
+                const auto flags = host_.flags(*linked.children[n].record);
+                linked.wide->active.set(n, (flags & program::behavior_flags::Active) != 0);
+                linked.wide->waiting.set(n, (flags & program::behavior_flags::WaitsForMessage) != 0);
+            }
+        }
+    }
 }
 
 template <typename Host>
@@ -180,6 +232,18 @@ bool Executor<Host>::all_at_rest(Instance<Host>& in) {
             own::ChildMasks seen;
             return nothing_left(in, graph.behavior, seen, None);
         });
+    if (in.index) {
+        in.index->dirty.each([&](std::uint32_t p) {
+            auto& b = in.bodies[p];
+            if (!b.code.empty()) {
+                if (b.rest.start != Rest::Start::Body)
+                    store_rest(in, b);
+                if (b.rest.start == Rest::Start::Body)
+                    in.index->dirty.set(p, false);
+            }
+        });
+        return in.index->dirty.empty();
+    }
     bool all = true;
     for (Linked& b : in.bodies) {
         if (b.code.empty())
@@ -202,6 +266,10 @@ void Executor<Host>::generic_ends(Instance<Host>& in, Linked& linked) {
             store_rest(in, b);
     };
     store(linked);
+    if (in.index) {
+        in.index->dirty.set(static_cast<std::uint32_t>(&linked - in.bodies.data()), linked.rest.start != Rest::Start::Body);
+        return;  // owned inputs are read at entry, and children settle on their own returns
+    }
     for (const std::uint32_t g : linked.body->graphs)
         store(in.bodies[g]);
 }
@@ -221,8 +289,9 @@ void Executor<Host>::write_out(Instance<Host>& in) {
     if (in.since != Since::Ran)
         return;
     in.since = Since::Written;
-    for (Linked& b : in.bodies)
-        settle(in, b);
+    if constexpr (KeepsMarks<Host>)
+        for (Linked& b : in.bodies)
+            settle(in, b);
     std::size_t late_end = late_.size();
     for (std::size_t i = frames_.size(); i-- > 0;) {
         Frame<Host>& f = frames_[i];
@@ -266,7 +335,21 @@ template <typename Host>
 void Executor<Host>::write_out(Frame<Host>& f, std::size_t late_end) {
     const Linked& linked = *f.linked;
     settle(*f.instance, *f.linked);
-    put_stack(linked, *f.graph, f.first, f.queue, f.depth);
+    if (f.kernel)
+        leave_open(linked, linked.children[f.child_number], std::exchange(f.kernel->opened, 0));
+    if (linked.wide) {
+        const auto push = [&](std::uint32_t n) {
+            Behavior& child = *linked.children[n].record;
+            host_.add_flags(child, program::behavior_flags::Reserved0);
+            host_.push(*f.graph, child);
+        };
+        host_.clear_stack(*f.graph);
+        linked.wide->first.each(push, true);
+        for (const auto n : linked.wide->stack)
+            push(n);
+    } else {
+        put_stack(linked, *f.graph, f.first, f.queue, f.depth);
+    }
     for (std::size_t i = f.late; i < late_end; ++i)
         host_.queue_link(*f.graph, *f.instance->records.links[linked.body->delays[late_[i]].link]);
     f.next = f.child ? linked.procedure->subs[f.child_number].after : linked.procedure->loop;
@@ -331,7 +414,7 @@ void Executor<Host>::resume_native(std::uint32_t graph, std::uint32_t child, std
     f.graph = in.records.behaviors[linked.procedure->graph];
     f.limit = limit;
     f.timing = host_.timing();
-    f.late = static_cast<std::uint32_t>(late_.size());
+    f.late = late_.size();
     f.pops = queue(in, graph).calls;
     f.next = linked.procedure->loop;
     if (child != None) {
@@ -350,12 +433,22 @@ void Executor<Host>::resume_native(std::uint32_t graph, std::uint32_t child, std
 template <typename Host>
 void Executor<Host>::forget(Instance<Host>& in, const void* touched) {
     using Since = typename Instance<Host>::Since;
-    // A second notice can be for a different child, even while the script is already forgotten.
-    if constexpr (OwnsState<Host>)
-        if (in.has_sparse_entries)
-            for (Linked& b : in.bodies)
-                if (b.index && touched != in.records.behaviors[b.procedure->graph])
-                    b.index->touched(touched);
+    if (in.index && touched) {
+        // Owner notifications precede the store. Even a second notice can name a different child.
+        if (const auto it = in.index->locations.find(touched); it != in.index->locations.end()) {
+            write_out(in);
+            in.at_rest = false;
+            for (Linked* b : {it->second.parent, it->second.graph}) {
+                if (!b || b->code.empty())
+                    continue;
+                if (b == it->second.parent)
+                    b->index->touched(touched);
+                b->rest.start = Rest::Start::Look;
+                in.index->dirty.set(static_cast<std::uint32_t>(b - in.bodies.data()), true);
+            }
+            return;
+        }
+    }
     if (in.since == Since::Forgotten)
         return;
     write_out(in);
@@ -363,6 +456,10 @@ void Executor<Host>::forget(Instance<Host>& in, const void* touched) {
         in.since = Since::Forgotten;
     in.at_rest = false;
     for (Linked& b : in.bodies) {
+        if (in.index) {
+            b.index->all_outputs = true;
+            in.index->dirty.set(static_cast<std::uint32_t>(&b - in.bodies.data()), true);
+        }
         if (b.rest.start == Rest::Start::Body)
             b.rest.start = Rest::Start::Look;
         b.rest.marks = Rest::Marks::Any;

@@ -137,7 +137,7 @@ public:
         return true;
     }
     void queue_link(const Behavior& graph, Link& l) const;
-    void walk_delayed(Behavior& graph) const;
+    void walk_delayed(Behavior& graph, lean::Generic* work = nullptr) const;
     static bool any_delayed(const Behavior& graph);
     template <typename F>
     void each_delayed(const Behavior& graph, const F& f) const {
@@ -189,7 +189,14 @@ public:
 
     static bool any_child(const Behavior& graph);
     static void index(const lean::Instance<OwnHost>& in, lean::LinkedBody<OwnHost>& linked);
-    void scan(const lean::Instance<OwnHost>& in, lean::LinkedBody<OwnHost>& linked, Behavior& graph, lean::Generic* work) const;
+    void scan(const lean::Instance<OwnHost>& in, lean::LinkedBody<OwnHost>& linked, Behavior& graph, lean::Generic* work,
+              bool body = false) const;
+    static lean::GenericIndex::Target::Segment output_segment(const lean::GenericIndex& index, const Node& child) {
+        const auto& segments = index.targets.at(&child).segments;
+        const auto& open = child.index->outputs;
+        return open.empty() ? segments.back() : segments[open.first()];
+    }
+    static bool ready(const lean::Instance<OwnHost>& in, const lean::LinkedBody<OwnHost>& linked);
 
 private:
     Nodes& own_;

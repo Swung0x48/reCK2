@@ -109,8 +109,8 @@ int main() {
             idle->ActivateOutput(0);
             RECK2_CHECK(t, s.frame() == "b" && !idle->IsOutputActive(0));
             const auto& work = s.runner->driver().generic();
-            RECK2_CHECK(t, work.sources == 6 && work.children == 0 && work.probes == 3);
-            RECK2_CHECK(t, work.words == 4u * ((count + 63) / 64));
+            RECK2_CHECK(t, work.sources == 5 && work.children == 0 && work.probes == 1);
+            RECK2_CHECK(t, work.words == 3 && work.not_ready == 1 && work.refused == 0 && work.delays == 2 && work.bulk == 1);
             // Start with work in every word at once. Use the graph's order after CK sorted its children.
             s.runner->driver().set_check(0);
             s.script->Activate(TRUE, FALSE);

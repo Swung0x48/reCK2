@@ -131,83 +131,133 @@ void OwnHost::index(const lean::Instance<OwnHost>& in, lean::LinkedBody<OwnHost>
     const auto& at = in.records;
     table.targets.reserve(p.subs.size());
     for (const auto& sub : p.subs)
-        table.targets[at.behaviors[sub.behavior]].sub = &sub;
+        table.targets.try_emplace(at.behaviors[sub.behavior], lean::GenericIndex::Target{&sub, {}, false});
 
-    // Size is checked before shape in the body compiler. Only skip the ordinary scan when the
-    // child masks have the graph's order and a target can never be a source.
-    if (!linked.body || linked.body->refusal != lean::Refusal::Size)
+    if (!linked.wide)
         return;
-    const lean::Source& s = in.compiled->source;
+    const auto& s = in.compiled->source;
     const auto& g = s.behaviors[p.graph];
-    const Node& graph = *at.behaviors[p.graph];
-    if (g.children != g.subs || g.children.size() != graph.children.size() || g.children.empty() ||
-        graph.record->shape.masks != (g.children.size() - 1) / ChildMasks::Children + 1)
+    Node& graph = *at.behaviors[p.graph];
+    if (g.children.size() != graph.children.size() || g.links.size() != graph.links.size())
         return;
     for (std::size_t n = 0; n < g.children.size(); ++n) {
-        const Node& child = *at.behaviors[g.children[n]];
-        if (child.graph != &graph || graph.children[n] != child.id)
+        const auto c = g.children[n];
+        const Node& child = *at.behaviors[c];
+        if (child.graph != &graph || child_number(child) != n)
             return;
+        const auto& outputs = s.behaviors[c].outputs;
+        if (outputs.size() != child.record->shape.outputs)
+            return;
+        auto pos = linked.children[n].segment;
+        auto after = p.subs[n].after;
+        for (std::uint32_t i = 0; i < outputs.size(); ++i) {
+            if (s.ios[outputs[i]].place != child.record->shape.inputs + i)
+                return;
+            if (outputs.size() > SparseSet::Width) {
+                table.targets.at(&child).segments.push_back({pos, after});
+                pos = linked.code[pos].skip;
+                after = in.code->code[after + 1].a;  // IoGet, BranchFalse to the next test
+            }
+        }
+        if (outputs.size() > SparseSet::Width)
+            table.targets.at(&child).segments.push_back({pos, after});
     }
     for (std::uint32_t i = 0; i < g.links.size(); ++i) {
         const auto& link = s.links[g.links[i]];
-        if (link.delay < 0)
+        if (link.graph != p.graph || link.place != i)
             return;
-        if (link.end != lean::None) {
-            const auto& end = s.ios[link.end];
-            if (end.owner == lean::None || end.input == (end.owner == p.graph))
-                return;
-        }
         if (link.start == lean::None)
             continue;
         const auto& from = s.ios[link.start];
-        if (from.owner == lean::None || from.input != (from.owner == p.graph))
+        if (from.place == lean::None)
             return;
-        if (from.input) {
-            table.inputs[link.start].push_back(i);
-        } else {
-            const auto& outputs = s.behaviors[from.owner].outputs;
-            const auto child = table.targets.find(at.behaviors[from.owner]);
-            if (child == table.targets.end() || std::ranges::find(outputs, link.start) == outputs.end())
-                return;
-            child->second.links.push_back(i);
-            if (active(*at.ios[link.start]))
-                table.note(child->second);
-        }
+        if (from.input)
+            table.inputs[from.place].push_back(i);
+        else
+            table.outputs[link.start].push_back(i);
     }
+    if (graph.links.size() > SparseSet::Width)
+        graph.track_delays();
     table.can_scan = true;
 }
 
+// The runner announces external writes before they happen. Inspect the final ports on the
+// next read. An unlinked output can stay open through any number of generic executions.
+bool OwnHost::ready(const lean::Instance<OwnHost>& in, const lean::LinkedBody<OwnHost>& linked) {
+    auto& table = *linked.index;
+    const Node& graph = *in.records.behaviors[linked.procedure->graph];
+    if (!graph.stack.empty())
+        return false;
+    table.inspect_all();
+    const auto settled = [&](lean::GenericIndex::Target* target) {
+        const Node& b = *in.records.behaviors[target->sub->behavior];
+        const auto count = b.record->shape.outputs;
+        const auto* words = b.record->outputs();
+        const bool open = count > SparseSet::Width ? !b.index->outputs.empty()
+            : std::any_of(words, words + count, [](std::uint32_t word) { return word != 0; });
+        target->pending = open || (b.record->flags & program::behavior_flags::Reserved0);
+        return !target->pending;
+    };
+    std::erase_if(table.changed, settled);
+    if (!table.changed.empty())
+        return false;
+    bool known = true;
+    const auto& links = in.compiled->source.behaviors[linked.procedure->graph].links;
+    graph.each_delay([&](std::uint32_t i) { known &= linked.wide->delays.contains(in.records.links[links[i]]); });
+    return known;
+}
+
 void OwnHost::scan(const lean::Instance<OwnHost>& in, lean::LinkedBody<OwnHost>& linked, Behavior& graph,
-                   lean::Generic* work) const {
+                   lean::Generic* work, bool body) const {
     namespace bf = program::behavior_flags;
     auto& table = *linked.index;
     const auto& at = in.records;
     const auto& s = in.compiled->source;
     const auto& g = s.behaviors[linked.procedure->graph];
-    const auto on = [&](std::uint32_t io) {
-        if (work)
-            ++work->sources;
-        return active(*at.ios[io]);
-    };
     auto& fired = table.fired;
     fired.clear();
-    for (const auto& [input, links] : table.inputs)
-        if (on(input))
-            fired.insert(fired.end(), links.begin(), links.end());
-    const auto inspect = [&](lean::GenericIndex::Target& child) {
-        child.pending = false;
-        for (const auto i : child.links)
-            if (on(s.links[g.links[i]].start))
-                fired.push_back(i);
+    const auto append = [&](const auto& map, std::uint32_t n) {
+        if (const auto it = map.find(n); it != map.end())
+            fired.insert(fired.end(), it->second.begin(), it->second.end());
     };
-    if (std::exchange(table.all_outputs, false)) {
-        for (auto& item : table.targets)
-            inspect(item.second);
+    if (graph.record->shape.inputs > SparseSet::Width) {
+        graph.index->inputs.each([&](std::uint32_t n) {
+            if (work)
+                ++work->sources;
+            append(table.inputs, n);
+        });
     } else {
-        for (auto* child : table.changed)
-            inspect(*child);
+        for (const auto& [input, links] : table.inputs) {
+            if (work)
+                ++work->sources;
+            if (*graph.port(input))
+                fired.insert(fired.end(), links.begin(), links.end());
+        }
     }
-    table.changed.clear();
+    if (!body) {
+        if (work && table.all_outputs)
+            ++work->bulk;
+        table.inspect_all();
+        for (auto* target : table.changed) {
+            const auto b = target->sub->behavior;
+            const Node& child = *at.behaviors[b];
+            const auto& outputs = s.behaviors[b].outputs;
+            if (outputs.size() > SparseSet::Width) {
+                child.index->outputs.each([&](std::uint32_t n) {
+                    if (work)
+                        ++work->sources;
+                    append(table.outputs, outputs[n]);
+                });
+            } else {
+                for (const auto io : outputs) {
+                    if (work)
+                        ++work->sources;
+                    if (active(*at.ios[io]))
+                        append(table.outputs, io);
+                }
+            }
+        }
+    }
 
     // Follow the graph's link list here. The code after each call still follows the output's own list.
     std::ranges::sort(fired);
@@ -228,11 +278,16 @@ void OwnHost::scan(const lean::Instance<OwnHost>& in, lean::LinkedBody<OwnHost>&
             add_flags(*at.behaviors[port.owner], bf::Active);
     }
 
+    if (body)
+        return;
     scanned(graph);
+    // A limit hit can leave reservations behind even after the stack itself is cleared.
+    for (const auto id : graph.stack)
+        table.touched(find(id));
     clear_stack(graph);
-    if (work)
-        work->words += graph.record->shape.masks;
-    for (std::size_t i = graph.record->shape.masks; i-- > 0;) {
+    graph.active_words([&](std::uint32_t i) {
+        if (work)
+            ++work->words;
         std::uint64_t bits = graph.masks[i].active;
         while (bits) {
             const auto bit = static_cast<unsigned>(std::bit_width(bits) - 1);
@@ -241,27 +296,29 @@ void OwnHost::scan(const lean::Instance<OwnHost>& in, lean::LinkedBody<OwnHost>&
             add_flags(b, bf::Reserved0);
             push(graph, b);
         }
-    }
+    }, true);
 }
 
 // The delayed list of CheckBehaviorActivity (2.5, 2.6). No IN / OUT test, as there.
-void OwnHost::walk_delayed(Behavior& graph) const {
-    for (std::uint32_t i = 0; i < graph.record->shape.links; ++i) {
+void OwnHost::walk_delayed(Behavior& graph, lean::Generic* work) const {
+    graph.each_delay([&](std::uint32_t i) {
+        if (work)
+            ++work->delays;
         Countdown& down = *graph.countdown(i);
-        if (!down.waiting)
-            continue;
         down.left = static_cast<std::int16_t>(down.left - 1);
         if (down.left > 0)
-            continue;
+            return;
         down = {0, 0};
+        if (graph.index && graph.index->tracks_delays)
+            graph.index->delayed.set(i, false);
         const Arc* const link = nodes_.find(graph.links[i]);
         Port* const to = link ? end(*link) : nullptr;
         if (!to)
-            continue;
+            return;
         if (Node* const next = owner(*to))
             add_flags(*next, program::behavior_flags::Active);
         set_active(*to, true);
-    }
+    });
 }
 
 bool OwnHost::any_delayed(const Behavior& graph) {

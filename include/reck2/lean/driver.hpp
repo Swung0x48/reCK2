@@ -581,7 +581,7 @@ void Driver<Host>::touched(const void* record, const Behavior* owner) {
         return;
     ++counts_.touched;
     if (record) {
-        users_.each(record, [&](Made& user) { executor_.forget(user, record); });
+        users_.each(record, [&](Made& user) { executor_.forget(user, owner ? owner : record); });
         return;
     }
     for (const std::unique_ptr<Made>& made : instances_)
