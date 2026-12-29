@@ -142,10 +142,11 @@ int main() {
         CKBehavior* const a = s.block("a");
         CKBehavior* const b = s.block("b");
         for (int i = 0; i < 64; ++i) {
+            s.script->CreateInput(const_cast<char*>("In"));
             a->CreateOutput(const_cast<char*>("Out"));
             s.link(a->GetOutput(i), b->GetInput(0), 1);
         }
-        s.link(s.script->GetInput(0), a->GetInput(0), 0);
+        s.link(s.script->GetInput(64), a->GetInput(0), 0);
         auto* const last = s.link(a->GetOutput(64), b->GetInput(0), 3);
         s.during = [a](CKBehavior* block) {
             if (block == a) {
@@ -155,7 +156,8 @@ int main() {
             return CKBR_OK;
         };
         s.start();
-        RECK2_CHECK(t, s.frame() == "a" && last->GetActivationDelay() == 2);
+        s.script->ActivateInput(64);
+        RECK2_CHECK(t, s.frame() == "a" && !s.script->IsInputActive(64) && last->GetActivationDelay() == 2);
         reck2::own::EngineSnapshots snapshots(*s.context);
         reck2::own::EngineSnapshot saved;
         snapshots.take(saved);
@@ -163,6 +165,7 @@ int main() {
         RECK2_CHECK(t, !last->IsActivationPending() && !snapshots.put_back(saved));
         RECK2_CHECK(t, s.frame().empty() && s.frame().empty() && s.frame() == "b");
         s.start();
+        s.script->ActivateInput(64);
         s.runner->driver().set_check(1);
         s.runner->driver().set_leave_every(2);
         RECK2_CHECK(t, s.frame() == "a" && last->IsActivationPending() && !a->IsOutputActive(64));

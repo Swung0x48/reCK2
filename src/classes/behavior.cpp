@@ -498,7 +498,16 @@ void CKBehavior::Reset() {
         ActivateInput(0, TRUE);
 }
 
-void CKBehavior::PortChanged(std::uint32_t place, CKBOOL active) {
+void CKBehavior::ActivateWide(int pos, CKBOOL active, bool input) {
+    std::uint32_t* const port = input ? Input(pos) : Output(pos);
+    if (!port)
+        return;
+    if (!input)
+        BeforeOutput();
+    else if (m_Context->m_BehaviorManager->m_CurrentBehavior != this)
+        WakeScript();
+    *port = active ? reck2::own::PortActive : 0;
+    const auto place = static_cast<std::uint32_t>(pos) + (input ? 0 : state_->shape.inputs);
     engine_->scripts.nodes.find(id_)->port_changed(place, active != FALSE);
 }
 
