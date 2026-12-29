@@ -131,7 +131,7 @@ Nodes::Nodes(const Nodes& o) : slots_(o.slots_) {
         switch (s.kind) {
         case Kind::Behavior: {
             const auto& from = *static_cast<const Node*>(s.at);
-            Node* const to = nodes_.add({});
+            Node* const to = nodes_.add();
             to->id = from.id;
             to->stack = from.stack;
             to->ports = from.ports;
@@ -162,7 +162,7 @@ Nodes::Nodes(const Nodes& o) : slots_(o.slots_) {
         case Kind::ParamIn: s.at = words_.add(*static_cast<const std::uint32_t*>(s.at)); break;
         case Kind::Param: {
             const auto& from = *static_cast<const ParamValue*>(s.at);
-            ParamValue* const to = values_.add({});
+            ParamValue* const to = values_.add();
             to->assign(from.bytes());
             to->bits = from.bits;
             s.at = to;
@@ -205,20 +205,21 @@ void Nodes::add(const Module& m, Ref entry) {
     ++places_;
     switch (s.kind) {
     case Kind::Behavior: {
-        Node node;
+        Node& node = *nodes_.add();
         node.id = m.as_behavior(entry);
         NodeShape shape;
         shape.masks = shape_of(*m.behavior(node.id)).masks;
         node.memory = new_block(NodeRecord::bytes(shape));
         node.lies_at(init_record(node.memory.get(), shape));
-        node.rebuild_index();
-        s.at = nodes_.add(std::move(node));
+        if (shape.masks > 1)
+            node.rebuild_index();
+        s.at = &node;
         break;
     }
-    case Kind::Io: s.at = ports_.add({words_.add(0), m.as_io(entry), true}); break;
-    case Kind::Link: s.at = arcs_.add({countdowns_.add({}), m.as_link(entry), true}); break;
-    case Kind::ParamIn: s.at = words_.add(0); break;
-    case Kind::Param: s.at = values_.add({}); break;
+    case Kind::Io: s.at = ports_.add({words_.add(), m.as_io(entry), true}); break;
+    case Kind::Link: s.at = arcs_.add({countdowns_.add(), m.as_link(entry), true}); break;
+    case Kind::ParamIn: s.at = words_.add(); break;
+    case Kind::Param: s.at = values_.add(); break;
     case Kind::Operation: break;
     case Kind::Prototype: s = {}; break;
     }
@@ -279,7 +280,7 @@ void Nodes::remove(Ref entry) {
 // Moves the state of a port or a link to `place`; nullptr: one of its own.
 template <typename T, typename Word>
 void Nodes::put(T& entry, Word* T::*where, program::Pool<Word>& own, Word* place) {
-    Word* const to = place ? place : own.add({});
+    Word* const to = place ? place : own.add();
     *to = *(entry.*where);
     if (entry.alone)
         own.remove(entry.*where);
@@ -318,6 +319,7 @@ void Nodes::let_go(Node& graph) {
 
 std::vector<program::BehaviorId> Nodes::live(const std::vector<program::BehaviorId>& children) const {
     std::vector<program::BehaviorId> list;
+    list.reserve(children.size());
     std::ranges::copy_if(children, std::back_inserter(list), [this](program::BehaviorId id) { return find(id) != nullptr; });
     return list;
 }
@@ -342,6 +344,7 @@ void Nodes::level(const Module& m, program::BehaviorId id) {
     node->memory = new_block(NodeRecord::bytes(shape));
     node->lies_at(init_record(node->memory.get(), shape));
     node->record->flags = before.record->flags;
+    node->ports.reserve(b->inputs.size() + b->outputs.size());
     node->ports = b->inputs;
     node->ports.insert(node->ports.end(), b->outputs.begin(), b->outputs.end());
     node->links = b->links;
