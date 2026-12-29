@@ -304,8 +304,8 @@ private:
         field("side", io.GetType() == CK_BEHAVIORIO_IN ? "input" : "output");
         field("active", io.IsActive() ? 1 : 0);
         field("owner", id(io.GetOwner()));
-        int i = 0;
-        for (CKBehaviorLink* link : links_of(io)) field("link", i++, id(link));
+        for (int i = 0; i < io.GetLinkCount(); ++i)
+            field("link", i, id(io.GetLink(i)));
     }
 
     void link(CKBehaviorLink& l) {
@@ -498,3 +498,11 @@ bool dump_file(CKContext& context, const std::filesystem::path& path, bool last)
 }
 
 }  // namespace ck_load
+
+#ifdef BTS_BATCH_TOOLS
+#include "studio_tools.h"
+
+bool studio_tools::dump(CKContext& context, const std::filesystem::path& path, bool last) {
+    return ck_load::dump_file(context, path, last);
+}
+#endif

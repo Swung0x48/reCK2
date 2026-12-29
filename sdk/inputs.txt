@@ -25,7 +25,7 @@
 # ivp b9de3eb86a4866fd6a9da0de44bd322c5378b2fd #6 fix/triangle-normal
 # ivp 20e338d911deec8572182d8bae14edc3605a7c7d #7 x87/certified-fast-path
 # name               repository on GitHub          commit                                    its place in the engine's sources
-BallanceTASStudio    Swung0x48/BallanceTASStudio   2ffe090c0e755331e90c00b8b7719bb563a097cd  -
+BallanceTASStudio    Swung0x48/BallanceTASStudio   d0a10f673450c0061cf5857b432e88e170bfc275  -
 BallanceMMO          Swung0x48/BallanceMMO         568fd70789983199281fe013cdc0fbf71bb3e47b  .
 SDKStudio            Swung0x48/BallanceTASStudio   659498b329a484ee565be7ccda21f329fbfff150  -
 SDKMMO               Swung0x48/BallanceMMO         be3e5a7e1894bf60dd71514370539563cef87246  -

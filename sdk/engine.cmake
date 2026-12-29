@@ -107,11 +107,11 @@ function(reck2_join_engine)
         add_library(reck2_player_runtime OBJECT ${runtime_sources} ${RECK2_ROOT}/src/blocks/runtime_reports.cpp)
         target_link_libraries(reck2_player_runtime PRIVATE reck2_block_link)
         target_compile_definitions(reck2_player_runtime PRIVATE RECK2_PLAYER_RUNTIME RECK2_RUNTIME_VERSION="${runtime_version}")
-        target_link_libraries(BallanceMMOSim PUBLIC reck2_block_link PRIVATE reCK2::HostAPI)
-        # What a host keeps in a folder for later runs (hosts/own/kept_stores.h).
+        target_link_libraries(BallanceMMOSim PRIVATE reCK2::HostAPI)
+        # Studio declares the optional batch tools. Supply the two CK stores
+        # here and the object dump with ck_load. Only the adapter needs HostAPI.
         target_sources(BallanceMMOSim PRIVATE ${RECK2_ROOT}/hosts/own/kept_pack.cpp ${RECK2_ROOT}/hosts/own/kept_stores.cpp)
-        target_include_directories(BallanceMMOSim PUBLIC ${RECK2_ROOT}/hosts/own
-            PRIVATE ${CMAKE_SOURCE_DIR}/BallanceMMOServer/sim)  # tas_legacy_edit.hpp
+        target_include_directories(BallanceMMOSim PRIVATE ${CMAKE_SOURCE_DIR}/BallanceMMOServer/sim)
         include(${RECK2_ROOT}/tools/ck-graphs/own.cmake)
         reck2_engine_kit()
         include(${RECK2_ROOT}/tools/aot/CMakeLists.txt)
@@ -119,6 +119,7 @@ function(reck2_join_engine)
             target_sources(${player} PRIVATE $<TARGET_OBJECTS:reck2_player_runtime>)
         endforeach()
         include(${RECK2_ROOT}/sdk/allocator.cmake)
+        target_compile_definitions(BallanceMMOSim PRIVATE BTS_BATCH_TOOLS BTS_ALLOCATOR_NAME="${RECK2_ALLOCATOR}")
         foreach(program IN ITEMS BallanceMMOSimTool reck2_aot ck_graphs)
             target_link_libraries(${program} PRIVATE reck2_allocator)
         endforeach()

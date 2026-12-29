@@ -89,6 +89,38 @@ in that order before clearing a loaded world. The empty clear at the start of
 a composition load preserves its configuration. Closing a context also releases
 an unused configuration. No global runtime state or helper thread is needed.
 
+## Reports and tests
+
+Use the existing CK interfaces first.
+
+| Question | Source |
+|---|---|
+| Frame, behavior and block time, activity, link counts | `CKContext::EnableProfiling` and `GetProfileStats` give the last frame's `CKStats`. |
+| Named timings | `UserProfileStart`, `UserProfileEnd` and `GetLastUserProfileTime` for slots. `CKTimeProfiler` records timed marks. |
+| Which objects and behaviors are active | CK object and behavior-manager lists and CK activity flags. |
+| Ordered outgoing links, object dumps | `CKBehaviorIO::GetLinkCount` and `GetLink` in the CK dump tool. The last ID probe creates objects, so use it only at shutdown. |
+| Per-behavior runs, host phase timings | Keep the world's existing `CKScriptProfile` and `CKPartTimes` calls where available. |
+| Hulls, unpacked files, allocator | World store interfaces and program build settings. No behavior service. |
+
+`CKBehaviorManager` has no profile query for code selection.
+Last-frame CK activity cannot give a lifetime count of graphs dispatched by a particular executor.
+Use `Visit` between frames or at a wait. Borrowed strings and key words expire on return from
+the sink. Copy any retained values. Ignore unknown metrics.
+
+| Report | Feature | v1 rows in order |
+|---|---|---|
+| `CKBR_LIBRARY` | `CKBR_LIBRARIES` | One `scripts` count per file in submission order. `reason` is empty on success. |
+| `CKBR_MISSING` | `CKBR_LIBRARIES` | One `script` row per missing name and structure key, including printable, waiting and stitched flags and a reason. Stitched rows then supply `operations` with microseconds, `bytes` and `by_call`. Otherwise `not_stitched` may explain a failure. |
+| `CKBR_PRINT_ERROR` | `CKBR_PRINT` | A `script` row for each unprinted structure. The printable flag distinguishes a printing failure from an interpreted graph. |
+| `CKBR_TOTAL` | `CKBR_STATS` | Cumulative `graphs`, `whole`, `looks`, `touched`, `not_ready`, `refused`, `called`, `written_out`, `outside`, `slept`, `instances`, `structures` and `interpreted`. With kernels, also `filled`, `taken`, `kernels`, `ordinary` and `without`. Save load totals for differences. |
+| `CKBR_SCRIPT` | `CKBR_STATS` | By name for scripts that have had compiled code. `native`, `nested`, `shared`, `not_packed`, `not_at_rest`, `taken_out`, `no_code`, `looks`, `left` and `slept`, then the same counters with `CKBR_AFTER_EDIT`. Includes zero counts. |
+| `CKBR_STALE` | `CKBR_TESTS` | One block name and object ID per stale kernel address table. No rows when all match. |
+
+With `CKBR_TESTS`, `leaveEvery` forces a periodic exit from compiled execution.
+`faultEvery` tests the exception guard on ordinary calls. Zero disables each.
+The host still makes test edits with CK link setters and checks object order with `CKNewObjects`.
+Neither test nor statistics collection requires a callback on every frame.
+
 ## Standalone simulation
 
 For plain CK2 follow the host's `cmake/headless/README.md`.

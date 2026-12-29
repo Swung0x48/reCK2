@@ -126,3 +126,15 @@ void Hulls::Save(const XArray<XBYTE> &inputs, const IVP_Compact_Surface *surface
 }
 
 }  // namespace kept
+
+namespace studio_tools {
+
+std::unique_ptr<Files> files(const std::filesystem::path& folder) {
+    return std::make_unique<kept::Files>(folder);
+}
+
+std::unique_ptr<Hulls> hulls(const std::filesystem::path& folder, std::string_view build, bool keep) {
+    return std::make_unique<kept::Hulls>(folder, build, keep);
+}
+
+}  // namespace studio_tools

@@ -32,6 +32,21 @@ private:
 
 }  // namespace
 
+bool omit_script(CKContext* ck) {
+    auto* runtime = CKGetBehaviorRuntime(ck, CKBR_PASSES);
+    if (!runtime || runtime->FileReady("none") == CK_OK) return false;
+    char pattern[] = "scr*";
+    CKBehaviorPass pass{pattern, nullptr, {}, CKGUID(), nullptr, TRUE};
+    CKBehaviorOptions options{};
+    options.count = 1;
+    if (runtime->Configure(options) == CK_OK) return false;
+    options.passes = &pass;
+    if (runtime->Configure(options) != CK_OK || runtime->Configure(options) == CK_OK) return false;
+    pattern[0] = 'X';  // The manager owns a copy, including the terminal wildcard.
+    return ck->ClearAll() == CK_OK && runtime->FileReady(nullptr) != CK_OK &&
+           runtime->FileReady("none") == CK_OK && runtime->FileReady("none") != CK_OK;
+}
+
 bool check_adapter(CKContext* ck, bool expect_runtime) {
     auto* installed = CKGetBehaviorRuntime(ck);
     if (expect_runtime != (installed != nullptr)) return false;

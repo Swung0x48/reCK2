@@ -9,23 +9,19 @@
 #include <string_view>
 #include <vector>
 
-#include "CKAll.h"
-#include "PhysicsHullProvider.h"
+#include "studio_tools.h"
 #include "kept_pack.h"
 
 namespace kept {
 
 // For CKPathManager::SetUnpackedFiles. A kept file is used while the file it was made of has the same path, size and time
 // of change; when only the time differs, if a checksum over all of the file is the same.
-class Files final : public CKUnpackedFiles {
+class Files final : public studio_tools::Files {
 public:
     explicit Files(const std::filesystem::path &folder);
     char *Load(CKSTRING filename, int &size) override;
     void Keep(CKSTRING filename, const char *file, int file_size, const char *form, int form_size) override;
-    void write() { written += pack_.write(); }
-
-    // For the host's report: files taken from the pack, files unpacked, blocks written, blocks that could not be used.
-    int taken = 0, unpacked = 0, written = 0, refused = 0;
+    void write() override { written += pack_.write(); }
 
 private:
     // The first part of a block; the path follows it.
@@ -44,16 +40,13 @@ private:
 // For CKIpionManager::SetHullStore: a surface under all that it was computed from (GetHullInputs), which is
 // compared byte for byte. `build` names the physics; each has a pack of its own. It stands for the pinned sources, the
 // patches and the recipe, not for the compiler or for sources edited in place: use an empty folder after such a change.
-class Hulls final : public PhysicsHullProvider {
+class Hulls final : public studio_tools::Hulls {
 public:
     // keeps: surfaces built are put into the folder; else it is only read.
     Hulls(const std::filesystem::path &folder, std::string_view build, bool keeps);
     IVP_Compact_Surface *Load(const XArray<XBYTE> &inputs) override;
     void Save(const XArray<XBYTE> &inputs, const IVP_Compact_Surface *surface) override;
-    void write() { written += pack_.write(); }
-
-    // As Files.
-    int taken = 0, built = 0, written = 0, refused = 0;
+    void write() override { written += pack_.write(); }
 
 private:
     Pack pack_;

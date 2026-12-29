@@ -55,6 +55,11 @@ struct CKBehaviorOptions {
 
 // A report may contain several metrics per name and structure key.
 // Rows and their data are borrowed during the call only. Do not reenter CK.
+// Library: one "scripts" row per file, reason empty on success.
+// Missing/print error: "script" starts an entry. Its "operations" (with
+// microseconds), "bytes", "by_call" or "not_stitched" rows follow it.
+// Total and script: one count per metric, script counts split at the first
+// edit. Stale: one object per invalid link table. See docs/host-runtime.md.
 struct CKBehaviorRow {
     CKSTRING name, reason, metric;
     CK_ID object;
