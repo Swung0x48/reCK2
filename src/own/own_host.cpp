@@ -220,7 +220,14 @@ void OwnHost::scan(const lean::Instance<OwnHost>& in, lean::LinkedBody<OwnHost>&
         if (const auto it = map.find(n); it != map.end())
             fired.insert(fired.end(), it->second.begin(), it->second.end());
     };
-    if (graph.record->shape.inputs > SparseSet::Width) {
+    if (body && !table.can_scan) {
+        // A port outside its owner's record has no position in the sparse index.
+        for (std::uint32_t i = 0; i < g.links.size(); ++i) {
+            const auto io = s.links[g.links[i]].start;
+            if (io != lean::None && s.ios[io].owner == linked.procedure->graph && active(*at.ios[io]))
+                fired.push_back(i);
+        }
+    } else if (graph.record->shape.inputs > SparseSet::Width) {
         graph.index->inputs.each([&](std::uint32_t n) {
             if (work)
                 ++work->sources;
