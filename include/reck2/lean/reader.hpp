@@ -137,10 +137,10 @@ private:
         return n;
     }
 
-    // Even an empty hash table can allocate. Construct it only for a long list.
+    // Even an empty hash table can allocate. A duplicate at exactly one word still fits.
     using Seen = std::optional<std::unordered_set<Behavior*>>;
     static void append(std::vector<Behavior*>& list, Seen& seen, Behavior* b) {
-        if (list.size() < own::ChildMasks::Children) {
+        if (list.size() <= own::ChildMasks::Children) {
             if (std::ranges::find(list, b) != list.end())
                 return;
         } else {
