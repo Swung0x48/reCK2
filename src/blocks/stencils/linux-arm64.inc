@@ -2160,7 +2160,7 @@ constexpr StencilImport Imports[] = {
 
 const StencilSet* stencil_set() {
     static constexpr StencilSet set = {
-        "de3179e69632-linux-aarch64-itanium",
+        "71ebc2c1343c-linux-aarch64-itanium",
         R"(-ffp-contract=off -fno-fast-math -fexcess-precision=standard -fno-strict-aliasing CK_LIB VXMATH_ENABLE_X87_EMULATION=1 VX_BACKEND_SDL3=1 VX_SIMD_USE_SIMDE=1 VX_LIB VX_X87_GAME=1 RECK2_SORT="original" CKBB_X87_KERNELS=1 IVP_ENABLE_X87_EMULATION=1 IVP_X87_ARITHMETIC=1 IVP_X87_ARITHMETIC_TRANSCENDENTAL=1 IVP_X87_CERTIFICATES=1)",
         "fdd9f8bff2b1ff43", "9bcd15d55901ba19",
         "clang version 23.1.5",
