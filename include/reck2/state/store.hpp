@@ -142,7 +142,8 @@ struct LinkRecord {
         return {down().left, triggered | (down().waiting ? program::link_old_flags::InDelayedList : 0u), object_flags};
     }
     LinkRecord& operator=(const LinkState& s) {
-        down() = {s.countdown, static_cast<std::uint16_t>((s.old_flags & program::link_old_flags::InDelayedList) != 0)};
+        down().left = s.countdown;
+        arc->wait((s.old_flags & program::link_old_flags::InDelayedList) != 0);
         triggered = s.old_flags & ~program::link_old_flags::InDelayedList;
         object_flags = s.object_flags;
         return *this;

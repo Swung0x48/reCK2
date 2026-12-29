@@ -23,6 +23,7 @@
 #include <new>
 #include <type_traits>
 
+#include "reck2/own/sparse_set.hpp"
 #include "reck2/program/flags.hpp"
 
 namespace reck2::own {
@@ -52,8 +53,16 @@ struct Bit {
     std::uint64_t* word = nullptr;
     std::uint64_t mask = 0;
 
+    SparseSet* summary = nullptr;
+    std::uint32_t number = 0;  // word in a multiword graph
+
     bool on() const { return (*word & mask) != 0; }
-    void set(bool on) const { *word = on ? *word | mask : *word & ~mask; }
+    void set(bool on) const {
+        const auto before = *word;
+        *word = on ? before | mask : before & ~mask;
+        if (summary && (before == 0) != (*word == 0))
+            summary->set(number, *word != 0);
+    }
 };
 struct RunBits {
     Bit active;   // ACTIVE

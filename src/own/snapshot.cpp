@@ -186,6 +186,7 @@ std::optional<Difference> ScriptSnapshots::put_back(const ScriptSnapshot& from, 
         for (const Item& item : map.items)
             if (!item.at)
                 nodes_.assign({item.entry.index, item.entry.generation}, sized(item.offset));
+        nodes_.rebuild_indexes();
         return {};
     }
     // First all places, then the first write.
@@ -210,6 +211,7 @@ std::optional<Difference> ScriptSnapshots::put_back(const ScriptSnapshot& from, 
         else
             nodes_.assign(m_.as_param(entries[i]), sized(item.offset));
     }
+    nodes_.rebuild_indexes();
     return {};
 }
 

@@ -25,7 +25,7 @@ void modify(state::BehaviorRecord& s, std::uint32_t add, std::uint32_t remove) {
 
 // CKBehaviorIO::Activate.
 void switch_on(state::IoRecord& io) {
-    io.flags() |= of::IoActive;
+    io.port->set(true);
 }
 
 }  // namespace
@@ -138,7 +138,7 @@ void Interpreter::queue_link(state::BehaviorState& graph, state::LinkRecord& lin
     if (link.down().left == 0)
         link.down().left = link.initial_delay;
     if (!link.down().waiting) {
-        link.down().waiting = 1;
+        link.arc->wait(true);
         graph.delayed.push_back(link.id);
     }
 }
@@ -173,7 +173,8 @@ void Interpreter::walk_delayed(state::BehaviorState& graph) {
             delayed[remaining++] = l;
             continue;
         }
-        link->down() = {0, 0};
+        link->down().left = 0;
+        link->arc->wait(false);
         if (!link->end)
             continue;
         // No IN / OUT test here, and the owner goes active before the IO.
