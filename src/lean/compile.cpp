@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -24,26 +25,28 @@ namespace {
 
 // The behavior of each procedure: the Source's graph, then every graph one before it can run, as that one's stack names
 // them.
-std::vector<std::uint32_t> graphs_of(const Source& s) {
-    std::vector<std::uint32_t> graphs{0};
-    for (std::size_t i = 0; i < graphs.size(); ++i)
-        for (const std::uint32_t sub : s.behaviors[graphs[i]].subs)
-            if (s.behaviors[sub].graph && std::find(graphs.begin(), graphs.end(), sub) == graphs.end())
-                graphs.push_back(sub);
-    return graphs;
-}
+struct Graphs {
+    explicit Graphs(const Source& source) : number(source.behaviors.size(), None) {
+        number[0] = 0;
+        for (std::size_t i = 0; i < list.size(); ++i)
+            for (const auto sub : source.behaviors[list[i]].subs)
+                if (source.behaviors[sub].graph && number[sub] == None) {
+                    number[sub] = static_cast<std::uint32_t>(list.size());
+                    list.push_back(sub);
+                }
+    }
 
-std::uint32_t procedure_of(const std::vector<std::uint32_t>& graphs, std::uint32_t graph) {
-    return static_cast<std::uint32_t>(std::find(graphs.begin(), graphs.end(), graph) - graphs.begin());
-}
+    std::vector<std::uint32_t> list{0};
+    std::vector<std::uint32_t> number;
+};
 
 class Compiler {
 public:
-    Compiler(const Source& s, const std::vector<std::uint32_t>& graphs) : s_(s), graphs_(graphs) {}
+    Compiler(const Source& s, const Graphs& graphs) : s_(s), graphs_(graphs) {}
 
     Code run() {
         emit(Op::Stop);  // StopPosition
-        for (const std::uint32_t graph : graphs_)
+        for (const std::uint32_t graph : graphs_.list)
             procedure(graph);
         return std::move(out_);
     }
@@ -51,6 +54,8 @@ public:
 private:
     std::uint32_t here() const { return static_cast<std::uint32_t>(out_.code.size()); }
     std::uint32_t emit(Op op, std::uint32_t a = 0, std::uint32_t b = 0, std::uint32_t r = 0) {
+        if (out_.code.size() >= None - 1)
+            throw std::length_error("too many graph instructions");
         out_.code.push_back({op, r, a, b});
         return here() - 1;
     }
@@ -67,7 +72,7 @@ private:
     void after_call(std::uint32_t graph, std::uint32_t sub);
 
     const Source& s_;
-    const std::vector<std::uint32_t>& graphs_;
+    const Graphs& graphs_;
     Code out_;
 };
 
@@ -168,7 +173,7 @@ void Compiler::procedure(std::uint32_t graph) {
 
 void Compiler::call(std::uint32_t sub) {
     if (s_.behaviors[sub].graph) {
-        emit(Op::CallGraph, sub, procedure_of(graphs_, sub));
+        emit(Op::CallGraph, sub, graphs_.number[sub]);
         return;
     }
     emit(Op::CallBlock, sub);
@@ -208,12 +213,14 @@ void Compiler::after_call(std::uint32_t graph, std::uint32_t sub) {
     }
 }
 
-Resting resting(const Source& source, const std::vector<Outline::Child>& children) {
-    Resting waits;
-    if (children.size() > 64)
-        return waits;
+void classify(const Source& source, Outline::Graph& graph) {
+    constexpr auto width = own::ChildMasks::Children;
+    const auto& children = graph.children;
+    if (!children.empty())
+        graph.more.resize((children.size() - 1) / width);
     for (std::size_t n = 0; n < children.size(); ++n) {
-        const std::uint64_t bit = std::uint64_t{1} << n;
+        Resting& waits = n < width ? graph.first : graph.more[n / width - 1];
+        const std::uint64_t bit = std::uint64_t{1} << (n % width);
         const Source::Behavior& b = source.behaviors[children[n].behavior];
         const Source::Function& f = b.function;
         const BlockRow* const row = b.graph || f.host != 0 ? nullptr : block_row(f.prototype, f.version);
@@ -223,24 +230,24 @@ Resting resting(const Source& source, const std::vector<Outline::Child>& childre
             continue;
         else if (row->wait == Wait::Message)
             waits.message |= bit;
-        else if (row->wait == Wait::Countdown && row->counter >= 0)
-            waits.countdown |= bit;
+        else if (row->wait != Wait::Countdown || row->counter < 0)
+            continue;
+        waits.busy &= ~bit;
     }
-    return waits;
 }
 
 }  // namespace
 
 Outline outline_of(const Source& source) {
-    const std::vector<std::uint32_t> graphs = graphs_of(source);
+    const Graphs graphs(source);
     Outline out;
     std::vector<bool> listed(source.behaviors.size());
-    for (const std::uint32_t graph : graphs) {
+    for (const std::uint32_t graph : graphs.list) {
         const Source::Behavior& g = source.behaviors[graph];
-        Outline::Graph& to = out.graphs.emplace_back(Outline::Graph{graph, {}, {}});
+        Outline::Graph& to = out.graphs.emplace_back(Outline::Graph{graph, {}, {}, {}});
         for (const std::uint32_t c : g.children)
-            to.children.push_back({c, source.behaviors[c].graph ? procedure_of(graphs, c) : None});
-        to.resting = resting(source, to.children);
+            to.children.push_back({c, graphs.number[c]});
+        classify(source, to);
         for (const std::uint32_t sub : g.subs)
             if (!source.behaviors[sub].graph && !listed[sub]) {
                 listed[sub] = true;
@@ -248,15 +255,22 @@ Outline outline_of(const Source& source) {
             }
     }
     if (source.options.owned)
-        out.layout = make_layout(source, graphs);
+        out.layout = make_layout(source, graphs.list);
     return out;
 }
 
 Code compile(const Source& source) {
-    const std::vector<std::uint32_t> graphs = graphs_of(source);
+    const Graphs graphs(source);
     Code code = Compiler(source, graphs).run();
-    if (!source.options.generic_only)
-        code.bodies = make_bodies(source, graphs);
+    if (!source.options.generic_only) {
+        code.bodies = make_bodies(source, graphs.list);
+        code.parent.resize(source.behaviors.size());
+        for (std::uint32_t g = 0; g < code.bodies.size(); ++g) {
+            const auto& children = code.bodies[g].children;
+            for (std::uint32_t n = 0; n < children.size(); ++n)
+                code.parent[children[n].behavior] = {g, n};
+        }
+    }
     return code;
 }
 

@@ -109,8 +109,8 @@ int main() {
             idle->ActivateOutput(0);
             RECK2_CHECK(t, s.frame() == "b" && !idle->IsOutputActive(0));
             const auto& work = s.runner->driver().generic();
-            RECK2_CHECK(t, work.sources == 6 && work.children == 0 && work.probes == 3);
-            RECK2_CHECK(t, work.words == 4u * ((count + 63) / 64));
+            RECK2_CHECK(t, work.sources == 5 && work.children == 0 && work.probes == 1);
+            RECK2_CHECK(t, work.words == 3 && work.not_ready == 1 && work.refused == 0 && work.delays == 2 && work.bulk == 1);
             // Start with work in every word at once. Use the graph's order after CK sorted its children.
             s.runner->driver().set_check(0);
             s.script->Activate(TRUE, FALSE);
@@ -135,6 +135,44 @@ int main() {
             RECK2_CHECK(t, scan.sources == 4 && scan.children == count && scan.words == 0 && scan.probes == 1);
             RECK2_CHECK(t, s.runner->driver().counts().disagreements == 0);
         }
+    });
+
+    suite.run("Delay and output positions survive interruption, reset and restore", [](reck2::test::Suite& t) {
+        Scene s;
+        CKBehavior* const a = s.block("a");
+        CKBehavior* const b = s.block("b");
+        for (int i = 0; i < 64; ++i) {
+            s.script->CreateInput(const_cast<char*>("In"));
+            a->CreateOutput(const_cast<char*>("Out"));
+            s.link(a->GetOutput(i), b->GetInput(0), 1);
+        }
+        s.link(s.script->GetInput(64), a->GetInput(0), 0);
+        auto* const last = s.link(a->GetOutput(64), b->GetInput(0), 3);
+        s.during = [a](CKBehavior* block) {
+            if (block == a) {
+                a->ActivateOutput(0, FALSE);
+                a->ActivateOutput(64);
+            }
+            return CKBR_OK;
+        };
+        s.start();
+        s.script->ActivateInput(64);
+        RECK2_CHECK(t, s.frame() == "a" && !s.script->IsInputActive(64) && last->GetActivationDelay() == 2);
+        reck2::own::EngineSnapshots snapshots(*s.context);
+        reck2::own::EngineSnapshot saved;
+        snapshots.take(saved);
+        s.script->Reset();
+        RECK2_CHECK(t, !last->IsActivationPending() && !snapshots.put_back(saved));
+        RECK2_CHECK(t, s.frame().empty() && s.frame().empty() && s.frame() == "b");
+        s.start();
+        s.script->ActivateInput(64);
+        s.runner->driver().set_check(1);
+        s.runner->driver().set_leave_every(2);
+        RECK2_CHECK(t, s.frame() == "a" && last->IsActivationPending() && !a->IsOutputActive(64));
+        RECK2_CHECK(t, s.runner->driver().generic().written_out == 1);
+        a->GetOutput(64)->Activate();
+        RECK2_CHECK(t, s.frame().empty() && !a->IsOutputActive(64) && last->GetActivationDelay() == 1);
+        RECK2_CHECK(t, s.runner->driver().counts().disagreements == 0);
     });
 
     suite.run("Around a block: it is current and the context's, both counted; nobody is current afterwards",
@@ -616,8 +654,11 @@ int main() {
 
     suite.run("A script that only waits for a message is not visited before one is delivered", [](reck2::test::Suite& t) {
         Phase s;
+        for (int i = 0; i < 64; ++i)
+            s.block("idle");
         CKBehavior* const waits = s.make("Switch");
         waits->InitFromGuid(SwitchOnMessage);
+        waits->SetPriority(-1);
         s.script->AddSubBehavior(waits);
         for (int i = 0; i < waits->GetInputParameterCount(); ++i) {
             CKParameterLocal* const type = s.script->CreateLocalParameter(const_cast<char*>("Type"), CKPGUID_MESSAGE);

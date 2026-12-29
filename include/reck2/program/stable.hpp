@@ -32,10 +32,16 @@ public:
     T& operator[](std::size_t i) { return chunks_[i / Chunk][i % Chunk]; }
     const T& operator[](std::size_t i) const { return chunks_[i / Chunk][i % Chunk]; }
 
-    void push_back(T value) {
+    // A new chunk already contains value-initialized elements.
+    T& append() {
         if (size_ == chunks_.size() * Chunk)
             chunks_.push_back(std::make_unique<T[]>(Chunk));
-        (*this)[size_++] = std::move(value);
+        return (*this)[size_++];
+    }
+    T& push_back(T value) {
+        T& item = append();
+        item = std::move(value);
+        return item;
     }
 
     bool operator==(const StableVector& o) const {
@@ -58,11 +64,12 @@ private:
 template <typename T>
 class Pool {
 public:
+    T* add() {
+        return free_.empty() ? &items_.append() : add(T{});
+    }
     T* add(T value) {
-        if (free_.empty()) {
-            items_.push_back(std::move(value));
-            return &items_[items_.size() - 1];
-        }
+        if (free_.empty())
+            return &items_.push_back(std::move(value));
         T* item = free_.back();
         free_.pop_back();
         *item = std::move(value);

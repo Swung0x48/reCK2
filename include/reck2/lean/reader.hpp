@@ -24,8 +24,11 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <stdexcept>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -88,6 +91,8 @@ private:
     Number number(R* record, std::vector<R*>& records, std::vector<S>& sources) {
         const auto [it, added] = numbers_.try_emplace(record, static_cast<std::uint32_t>(records.size()));
         if (added) {
+            if (records.size() >= None - 1)
+                throw std::length_error("too many script records");
             records.push_back(record);
             sources.emplace_back();
         }
@@ -132,16 +137,29 @@ private:
         return n;
     }
 
-    void add_graph(Behavior* g) {
-        if (std::find(graphs_.begin(), graphs_.end(), g) == graphs_.end())
-            graphs_.push_back(g);
+    // Even an empty hash table can allocate. A duplicate at exactly one word still fits.
+    using Seen = std::optional<std::unordered_set<Behavior*>>;
+    static void append(std::vector<Behavior*>& list, Seen& seen, Behavior* b) {
+        if (list.size() <= own::ChildMasks::Children) {
+            if (std::ranges::find(list, b) != list.end())
+                return;
+        } else {
+            if (!seen)
+                seen.emplace(list.begin(), list.end());
+            if (!seen->insert(b).second)
+                return;
+        }
+        list.push_back(b);
     }
+    void add_graph(Behavior* g) { append(graphs_, known_, g); }
 
     void read_graph(Behavior* g, std::span<Behavior* const> queued) {
         const std::uint32_t n = behavior(g);
         std::vector<std::uint32_t> links;
         std::vector<std::uint32_t> children;
-        for (Link* l : host_.links(*g)) {
+        const auto& arcs = host_.links(*g);
+        links.reserve(arcs.size());
+        for (Link* l : arcs) {
             links.push_back(link(l));
             if constexpr (OwnsState<Host>)
                 if (const std::uint32_t place = host_.place(*l, *g); place != None) {
@@ -150,11 +168,15 @@ private:
                 }
         }
         std::vector<Behavior*> subs;
-        const auto sub = [&subs, g](Behavior* b) {
-            if (b != g && std::find(subs.begin(), subs.end(), b) == subs.end())
-                subs.push_back(b);
+        Seen listed;
+        const auto sub = [&](Behavior* b) {
+            if (b != g)
+                append(subs, listed, b);
         };
-        for (Behavior* c : host_.children(*g)) {
+        const auto& list = host_.children(*g);
+        children.reserve(list.size());
+        subs.reserve(list.size());
+        for (Behavior* c : list) {
             children.push_back(behavior(c));
             sub(c);
         }
@@ -163,12 +185,12 @@ private:
         for (; done < subs.size(); ++done)
             read_sub(subs[done], sub);
         for (Behavior* q : queued)  // the graph itself too, if someone put it there
-            if (std::find(subs.begin(), subs.end(), q) == subs.end())
-                subs.push_back(q);
+            append(subs, listed, q);
         for (; done < subs.size(); ++done)
             read_sub(subs[done], sub);
 
         std::vector<std::uint32_t> numbers;
+        numbers.reserve(subs.size());
         for (Behavior* s : subs)
             numbers.push_back(behavior(s));
         Source::Behavior& s = out_.source.behaviors[n];
@@ -183,11 +205,15 @@ private:
     void read_sub(Behavior* b, const Sub& sub) {
         const std::uint32_t n = behavior(b);
         std::vector<std::uint32_t> outputs;
-        for (Io* out : host_.outputs(*b)) {
+        const auto& ports = host_.outputs(*b);
+        outputs.reserve(ports.size());
+        for (Io* out : ports) {
             const std::uint32_t o = io(out);
             outputs.push_back(o);
             std::vector<std::uint32_t> links;
-            for (Link* l : host_.links(*out)) {
+            const auto& arcs = host_.links(*out);
+            links.reserve(arcs.size());
+            for (Link* l : arcs) {
                 links.push_back(link(l));
                 Io* const to = host_.delay(*l) == 0 ? host_.end(*l) : nullptr;
                 if (to && host_.is_input(*to) && host_.owner(*to))
@@ -203,6 +229,7 @@ private:
     Host& host_;
     Reading<Host> out_;
     std::unordered_map<const void*, std::uint32_t> numbers_;  // by record; only looked up
+    Seen known_;
     std::vector<Behavior*> graphs_;                           // to read, in order of discovery
 };
 

@@ -89,10 +89,10 @@ public:
     // Outputs
     DLL_EXPORT void ActivateOutput(int pos, CKBOOL active = TRUE)
     {
-        if (std::uint32_t *port = Output(pos)) {
-            BeforeOutput();
-            *port = active ? reck2::own::PortActive : 0;
-        }
+        if (static_cast<std::uint32_t>(pos) >= direct_outputs_)
+            return ActivateWide(pos, active, false);
+        BeforeOutput();
+        state_->outputs()[pos] = active ? reck2::own::PortActive : 0;
     }
     DLL_EXPORT CKBOOL IsOutputActive(int pos)
     {
@@ -111,11 +111,11 @@ public:
     // Inputs
     DLL_EXPORT void ActivateInput(int pos, CKBOOL active = TRUE)
     {
-        if (std::uint32_t *port = Input(pos)) {
-            if (m_Context->m_BehaviorManager->m_CurrentBehavior != this)
-                WakeScript();
-            *port = active ? reck2::own::PortActive : 0;
-        }
+        if (static_cast<std::uint32_t>(pos) >= direct_inputs_)
+            return ActivateWide(pos, active, true);
+        if (m_Context->m_BehaviorManager->m_CurrentBehavior != this)
+            WakeScript();
+        state_->inputs()[pos] = active ? reck2::own::PortActive : 0;
     }
     DLL_EXPORT CKBOOL IsInputActive(int pos)
     {
@@ -292,6 +292,9 @@ protected:                            // for the views the blocks' kernels are c
     void *callback_arg_ = nullptr;
 
     float execution_time_ = 0.0f;
+    // A wide list has no direct writes. The ordinary bounds check selects its indexed writer.
+    std::uint16_t direct_inputs_ = 0;
+    std::uint16_t direct_outputs_ = 0;
     CKStateChunk *interface_chunk_ = nullptr;
 
     // Before one of its outputs is switched, by this class or by the port. A block's own outputs are looked at after its
@@ -301,6 +304,7 @@ protected:                            // for the views the blocks' kernels are c
         if (m_Context->m_BehaviorManager->m_CurrentBehavior != this)
             TellRunner();
     }
+    DLL_EXPORT void ActivateWide(int pos, CKBOOL active, bool input);
     DLL_EXPORT void TellRunner();
     // Somebody else than the block switches an input: its script may sleep (reck2/own/sleepers.hpp).
     DLL_EXPORT void WakeScript();

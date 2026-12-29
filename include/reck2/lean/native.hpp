@@ -74,6 +74,7 @@ struct Frame {
     ::CKContext* context;
     Host* host;
     std::int32_t limit;          // calls of children in one Execute of a graph
+    void* work = nullptr;        // per-invocation storage for indexed code; unused by compact code
 };
 // Gives whether the script stays active.
 using Function = bool (*)(const Frame&);
@@ -92,7 +93,7 @@ struct Row {
     const char* name;  // to show; nothing goes by it
     const Code* code;
 };
-inline constexpr std::uint32_t LibraryFormat = 2;
+inline constexpr std::uint32_t LibraryFormat = 3;
 struct Library {
     std::uint32_t format;  // of all that follows: LibraryFormat, or nothing else is read. First in every format
     // The head: lean::Head (library.hpp).

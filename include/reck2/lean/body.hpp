@@ -29,7 +29,6 @@ enum class Refusal : std::uint8_t {
     No,
     Outside,     // a link that starts or ends at a behavior of another graph, or a child of two graphs: every
                  // graph of the instance is refused, and what it does is news to the instances it reaches into
-    Size,        // more than 64 children, or 65535 own inputs and outputs of children
     Shape,       // a child twice, or not what its stack can hold; a link that starts at neither an own input nor
                  // a child's output, that ends on one of those, that only the output lists; a negative delay
 };
@@ -51,7 +50,7 @@ enum class BodyOp : std::uint8_t {
 
 struct BodyInstr {
     BodyOp op = BodyOp::Next;
-    std::uint8_t bit = 0;    // child number; opened: output number
+    std::uint32_t bit = 0;    // child number; opened: output number
     std::uint32_t a = 0;     // IO or delay number
     std::uint32_t arc = 0;   // out, opened
     std::uint32_t skip = 0;  // test, out, opened: where to go on when it is off
@@ -94,6 +93,14 @@ struct Body {
     bool flat = true;                       // all their priorities equal
     std::vector<Arc> arcs;                  // own inputs first
     std::vector<Delay> delays;
+
+    bool wide_outputs = false;
+
+    // Eligibility for the compact native walk, independent of whether the graph has a body.
+    bool compact() const {
+        return children.size() <= own::ChildMasks::Children && delays.size() <= own::SparseSet::Width &&
+               arcs.size() <= UINT16_MAX && !wide_outputs;
+    }
 
     bool operator==(const Body&) const = default;
 };

@@ -109,12 +109,17 @@ public:
     static void add_flags(Behavior& b, std::uint32_t bits) { b.add_flags(bits); }
     static void drop_flags(Behavior& b, std::uint32_t bits) { b.drop_flags(bits); }
     static std::size_t slot(Id id) { return id.index; }
-    static void set_on(const Behavior& b, bool on) { b.bits.active.set(on); }
+    static void set_on(const Behavior& b, bool on) {
+        if (b.bits.active.on() != on)
+            b.bits.set_active(on);
+    }
     static ChildMasks& masks(const Behavior& graph) { return *graph.masks; }
     static bool active(const Io& io) { return *io.word != 0; }
-    static void set_active(Io& io, bool on) { *io.word = on ? PortActive : 0; }
+    static void set_active(Io& io, bool on) { io.set(on); }
 
-    static bool any_input(const Behavior& graph) {
+    static bool any_input(const Behavior& graph, bool indexed = false) {
+        if (indexed && graph.record->shape.inputs > SparseSet::Width)
+            return !graph.index->inputs.empty();
         std::uint32_t any = 0;
         for (std::uint32_t i = 0; i < graph.record->shape.inputs; ++i)
             any |= *graph.port(i);
@@ -135,13 +140,11 @@ public:
         return true;
     }
     void queue_link(const Behavior& graph, Link& l) const;
-    void walk_delayed(Behavior& graph) const;
+    void walk_delayed(Behavior& graph, lean::Generic* work = nullptr) const;
     static bool any_delayed(const Behavior& graph);
     template <typename F>
     void each_delayed(const Behavior& graph, const F& f) const {
-        for (std::uint32_t i = 0; i < graph.record->shape.links; ++i)
-            if (graph.countdown(i)->waiting)
-                f(static_cast<const Link*>(nodes_.find(graph.links[i])));
+        graph.each_delay([&](std::uint32_t i) { f(static_cast<const Link*>(nodes_.find(graph.links[i]))); });
     }
 
     static void scanned(const Behavior&) {}
@@ -149,7 +152,7 @@ public:
     static bool empty(const Behavior& graph) { return graph.stack.empty(); }
     const Behavior* top(const Behavior& graph) const { return find(graph.stack.back()); }
     static std::size_t child_number(const Behavior& b) {
-        return static_cast<std::size_t>(std::countr_zero(b.bits.active.mask));
+        return std::size_t{b.bits.word_number()} * ChildMasks::Children + static_cast<std::size_t>(std::countr_zero(b.bits.active.mask));
     }
     static void pop(Behavior& graph) { graph.stack.pop_back(); }
     static void push(Behavior& graph, const Behavior& b) { graph.stack.push_back(b.id); }
@@ -189,7 +192,14 @@ public:
 
     static bool any_child(const Behavior& graph);
     static void index(const lean::Instance<OwnHost>& in, lean::LinkedBody<OwnHost>& linked);
-    void scan(const lean::Instance<OwnHost>& in, lean::LinkedBody<OwnHost>& linked, Behavior& graph, lean::Generic* work) const;
+    void scan(const lean::Instance<OwnHost>& in, lean::LinkedBody<OwnHost>& linked, Behavior& graph, lean::Generic* work,
+              bool body = false) const;
+    static lean::GenericIndex::Target::Segment output_segment(const lean::GenericIndex& index, const Node& child) {
+        const auto& segments = index.targets.at(&child).segments;
+        const auto& open = child.index->outputs;
+        return open.empty() ? segments.back() : segments[open.first()];
+    }
+    static bool ready(const lean::Instance<OwnHost>& in, const lean::LinkedBody<OwnHost>& linked);
 
 private:
     Nodes& own_;

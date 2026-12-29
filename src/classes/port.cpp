@@ -71,7 +71,7 @@ void CKBehaviorIO::Activate(CKBOOL Active) {
         engine_->sleepers.wake(node_->owner);
     else if (CKBehavior* const owner = GetOwner())
         Access::before_output(*owner);
-    *state_ = Active ? reck2::own::PortActive : 0;
+    engine_->scripts.nodes.find(id_)->set(Active != FALSE);
 }
 
 CKDWORD CKBehaviorIO::GetObjectFlags() {
@@ -85,7 +85,7 @@ void CKBehaviorIO::ModifyObjectFlags(CKDWORD add, CKDWORD remove) {
         // One that is in no list, as while a file is loaded, is no script's: the edit that puts it into one says so.
         if (node_->owner || !engine_->scripts.nodes.alone(id_))
             engine_->touched(node_->owner);
-        *state_ = open;
+        engine_->scripts.nodes.find(id_)->set(open != 0);
     }
     m_ObjectFlags = flags & ~(of::IoTypeMask | of::IoActive);
 }

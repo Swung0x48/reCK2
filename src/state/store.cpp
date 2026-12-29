@@ -39,7 +39,7 @@ void put_state(BehaviorRecord& to, const BehaviorRecord& from) {
     to.node->stack = from.stack;
     to.set_flags(from.flags());
 }
-void put_state(IoRecord& to, const IoRecord& from) { to.flags() = from.flags(); }
+void put_state(IoRecord& to, const IoRecord& from) { to.port->write(from.flags()); }
 void put_state(LinkRecord& to, const LinkRecord& from) { to = from.state(); }
 void put_state(OperationState& to, const OperationState& from) { to = from; }
 
@@ -291,7 +291,7 @@ void Store::set_io(program::IoId io, std::uint32_t bits) {
         return;
     if (((s->flags() ^ bits) & program::object_flags::IoActive) != 0)
         touch(io, s->owner ? s->owner->id : program::BehaviorId{});
-    s->flags() = bits;
+    s->port->write(bits);
 }
 
 void Store::set_link(program::LinkId link, const LinkState& state) {

@@ -172,7 +172,7 @@ int RealKernels::Impl::run(CKBEHAVIORFCT function, const CKBehaviorContext& c) {
     // As the function leaves them: the outputs in their words, and ACTIVE, which ends with the Execute around it.
     blocks::Kernels::leave_open(block, result.opened);
     if (const own::Node* const node = ours.vm().store.nodes().find(id); node && active)
-        node->bits.active.set(true);
+        node->bits.set_active(true);
     if (++counts.runs % LookEvery == 0)
         counts.stale += by_kernel->stale().size();
     return result.again ? CKBR_ACTIVATENEXTFRAME : CKBR_OK;

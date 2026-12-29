@@ -12,8 +12,6 @@ namespace reck2::lean {
 
 namespace {
 
-constexpr std::string_view Format = "reck2-library 2";
-
 // The first difference of a line, and what each has from there on.
 std::string difference(std::string_view name, std::string_view found, std::string_view wanted) {
     const auto at = static_cast<std::size_t>(std::ranges::mismatch(found, wanted).in1 - found.begin());
@@ -84,7 +82,8 @@ std::string library_cpp(const Head& head, const std::vector<std::string>& script
 }
 
 std::string manifest(const native::Library& library, std::string_view sha256) {
-    std::string text = std::format("{}\n{}sha256 {}\n", Format, head_text({library.engine, library.options, library.needs, library.edits, library.passes}), sha256);
+    const Head head{library.engine, library.options, library.needs, library.edits, library.passes};
+    std::string text = std::format("reck2-library {}\n{}sha256 {}\n", native::LibraryFormat, head_text(head), sha256);
     for (const native::Row& row : library.rows) {
         text += std::format("script {}", row.name);
         for (const std::uint32_t word : row.code->key)

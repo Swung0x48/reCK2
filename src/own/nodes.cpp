@@ -27,7 +27,7 @@ void point(Node& child, Node& graph, std::size_t number) {
     ChildMasks& m = graph.masks[number / ChildMasks::Children];
     const std::uint64_t mask = std::uint64_t{1} << number % ChildMasks::Children;
     child.graph = &graph;
-    child.bits = {{&m.active, mask}, {&m.waiting, mask}};
+    child.bits = {{&m.active, mask}, {&m.waiting, mask}, graph.record->shape.masks > 1 ? &graph : nullptr};
 }
 
 // ... and are what they were at the last place, which has none of it any more. No graph: in its own flags.
@@ -50,12 +50,78 @@ std::uint32_t number(const Word* at, const Word* first, std::uint32_t count) {
 
 }  // namespace
 
+std::uint32_t RunBits::word_number() const {
+    // A child's active word is the first member of its pair. Packing rebinds both pointers.
+    static_assert(offsetof(ChildMasks, active) == 0);
+    return wide ? static_cast<std::uint32_t>(reinterpret_cast<const ChildMasks*>(active.word) - wide->masks) : 0;
+}
+
+void RunBits::summarize(const Bit& bit) const {
+    auto& summary = &bit == &active ? wide->index->active : wide->index->waiting;
+    summary.set(word_number(), *bit.word != 0);
+}
+
 std::uint32_t Node::place(const std::uint32_t* port) const {
     return number(port, static_cast<const std::uint32_t*>(record->inputs()), record->shape.inputs + record->shape.outputs);
 }
 
 std::uint32_t Node::place(const Countdown* countdown) const {
     return number(countdown, static_cast<const Countdown*>(record->countdowns()), record->shape.links);
+}
+
+void Node::port_changed(std::uint32_t n, bool on) const {
+    const auto& shape = record->shape;
+    if (n < shape.inputs) {
+        if (shape.inputs > SparseSet::Width)
+            index->inputs.set(n, on);
+    } else if (shape.outputs > SparseSet::Width && n - shape.inputs < shape.outputs) {
+        index->outputs.set(n - shape.inputs, on);
+    }
+}
+
+void Node::track_delays() {
+    if (!index)
+        index = std::make_unique<NodeIndex>();
+    index->tracks_delays = true;
+    index->delayed = SparseSet(record->shape.links);
+    for (std::uint32_t i = 0; i < record->shape.links; ++i)
+        if (countdown(i)->waiting)
+            index->delayed.set(i, true);
+}
+
+void Node::rebuild_index() {
+    const auto& s = record->shape;
+    if (s.masks <= 1 && s.inputs <= SparseSet::Width && s.outputs <= SparseSet::Width && !index)
+        return;
+    if (!index)
+        index = std::make_unique<NodeIndex>();
+    if (s.masks > 1) {
+        index->active = SparseSet(s.masks);
+        index->waiting = SparseSet(s.masks);
+        for (std::uint32_t w = 0; w < s.masks; ++w) {
+            index->active.set(w, masks[w].active != 0);
+            index->waiting.set(w, masks[w].waiting != 0);
+        }
+    }
+    const auto open_ports = [](SparseSet& set, const std::uint32_t* words, std::uint32_t count) {
+        if (count > SparseSet::Width) {
+            set = SparseSet(count);
+            for (std::uint32_t i = 0; i < count; ++i)
+                if (words[i])
+                    set.set(i, true);
+        }
+    };
+    open_ports(index->inputs, record->inputs(), s.inputs);
+    open_ports(index->outputs, record->outputs(), s.outputs);
+    if (index->tracks_delays)
+        track_delays();
+}
+
+void Nodes::rebuild_indexes() {
+    for (const Slot& s : slots_)
+        if (s.generation && s.kind == Kind::Behavior)
+            if (auto* node = static_cast<Node*>(s.at); node->index)
+                node->rebuild_index();
 }
 
 Nodes::Nodes(const Nodes& o) : slots_(o.slots_) {
@@ -65,22 +131,30 @@ Nodes::Nodes(const Nodes& o) : slots_(o.slots_) {
         switch (s.kind) {
         case Kind::Behavior: {
             const auto& from = *static_cast<const Node*>(s.at);
-            Node* const to = nodes_.add(from);
+            Node* const to = nodes_.add();
+            to->id = from.id;
+            to->stack = from.stack;
+            to->ports = from.ports;
+            to->links = from.links;
+            to->children = from.children;
             to->memory = new_block(NodeRecord::bytes(from.record->shape));
             std::memcpy(to->memory.get(), from.record, NodeRecord::bytes(from.record->shape));
             to->graph = nullptr;
             to->lies_at(reinterpret_cast<NodeRecord*>(to->memory.get()));
+            to->rebuild_index();
             s.at = to;
             break;
         }
         case Kind::Io: {
             Port port = *static_cast<const Port*>(s.at);
+            port.wide = nullptr;
             port.word = port.alone ? words_.add(*port.word) : nullptr;
             s.at = ports_.add(port);
             break;
         }
         case Kind::Link: {
             Arc arc = *static_cast<const Arc*>(s.at);
+            arc.graph = nullptr;
             arc.down = arc.alone ? countdowns_.add(*arc.down) : nullptr;
             s.at = arcs_.add(arc);
             break;
@@ -88,7 +162,7 @@ Nodes::Nodes(const Nodes& o) : slots_(o.slots_) {
         case Kind::ParamIn: s.at = words_.add(*static_cast<const std::uint32_t*>(s.at)); break;
         case Kind::Param: {
             const auto& from = *static_cast<const ParamValue*>(s.at);
-            ParamValue* const to = values_.add({});
+            ParamValue* const to = values_.add();
             to->assign(from.bytes());
             to->bits = from.bits;
             s.at = to;
@@ -109,12 +183,16 @@ Nodes::Nodes(const Nodes& o) : slots_(o.slots_) {
                 point(*find(to.children[i]), to, i);
         for (std::size_t i = 0; i < to.ports.size(); ++i)
             if (o.port(to.ports[i]) == from.port(i))
-                if (Port* const p = find(to.ports[i]))
+                if (Port* const p = find(to.ports[i])) {
                     p->word = to.port(i);
+                    p->wide = to.index ? &to : nullptr;
+                }
         for (std::size_t i = 0; i < to.links.size(); ++i)
             if (o.countdown(to.links[i]) == from.countdown(i))
-                if (Arc* const a = find(to.links[i]))
+                if (Arc* const a = find(to.links[i])) {
                     a->down = to.countdown(i);
+                    a->graph = &to;
+                }
     }
 }
 
@@ -127,19 +205,21 @@ void Nodes::add(const Module& m, Ref entry) {
     ++places_;
     switch (s.kind) {
     case Kind::Behavior: {
-        Node node;
+        Node& node = *nodes_.add();
         node.id = m.as_behavior(entry);
         NodeShape shape;
         shape.masks = shape_of(*m.behavior(node.id)).masks;
         node.memory = new_block(NodeRecord::bytes(shape));
         node.lies_at(init_record(node.memory.get(), shape));
-        s.at = nodes_.add(std::move(node));
+        if (shape.masks > 1)
+            node.rebuild_index();
+        s.at = &node;
         break;
     }
-    case Kind::Io: s.at = ports_.add({words_.add(0), m.as_io(entry), true}); break;
-    case Kind::Link: s.at = arcs_.add({countdowns_.add({}), m.as_link(entry), true}); break;
-    case Kind::ParamIn: s.at = words_.add(0); break;
-    case Kind::Param: s.at = values_.add({}); break;
+    case Kind::Io: s.at = ports_.add({words_.add(), m.as_io(entry), true}); break;
+    case Kind::Link: s.at = arcs_.add({countdowns_.add(), m.as_link(entry), true}); break;
+    case Kind::ParamIn: s.at = words_.add(); break;
+    case Kind::Param: s.at = values_.add(); break;
     case Kind::Operation: break;
     case Kind::Prototype: s = {}; break;
     }
@@ -200,12 +280,16 @@ void Nodes::remove(Ref entry) {
 // Moves the state of a port or a link to `place`; nullptr: one of its own.
 template <typename T, typename Word>
 void Nodes::put(T& entry, Word* T::*where, program::Pool<Word>& own, Word* place) {
-    Word* const to = place ? place : own.add({});
+    Word* const to = place ? place : own.add();
     *to = *(entry.*where);
     if (entry.alone)
         own.remove(entry.*where);
     entry.*where = to;
     entry.alone = !place;
+    if constexpr (std::is_same_v<T, Port>)
+        entry.wide = nullptr;
+    else
+        entry.graph = nullptr;
     moved_.push_back(entry.id);
 }
 
@@ -235,6 +319,7 @@ void Nodes::let_go(Node& graph) {
 
 std::vector<program::BehaviorId> Nodes::live(const std::vector<program::BehaviorId>& children) const {
     std::vector<program::BehaviorId> list;
+    list.reserve(children.size());
     std::ranges::copy_if(children, std::back_inserter(list), [this](program::BehaviorId id) { return find(id) != nullptr; });
     return list;
 }
@@ -253,11 +338,13 @@ void Nodes::level(const Module& m, program::BehaviorId id) {
         return;
     ++places_;
     let_go(*node);
-    const Node before = *node;  // keeps its record alive
+    Node before = std::move(*node);  // keeps its record alive
+    node->stack = std::move(before.stack);
     const NodeShape shape = shape_of(*b);
     node->memory = new_block(NodeRecord::bytes(shape));
     node->lies_at(init_record(node->memory.get(), shape));
     node->record->flags = before.record->flags;
+    node->ports.reserve(b->inputs.size() + b->outputs.size());
     node->ports = b->inputs;
     node->ports.insert(node->ports.end(), b->outputs.begin(), b->outputs.end());
     node->links = b->links;
@@ -265,13 +352,21 @@ void Nodes::level(const Module& m, program::BehaviorId id) {
     for (const program::BehaviorId child : node->children)
         if (const program::Behavior* const c = m.behavior(child); c && c->parent == id)
             move(*find(child), nullptr, 0);
+    node->rebuild_index();
     number(*node);
     for (std::size_t i = 0; i < node->ports.size(); ++i)
-        if (Port* const p = find(node->ports[i]); p && node->place(p->word) == program::NoIndex)
+        if (Port* const p = find(node->ports[i]); p && node->place(p->word) == program::NoIndex) {
             put(*p, &Port::word, words_, node->port(i));
+            if (shape.inputs > SparseSet::Width || shape.outputs > SparseSet::Width) {
+                p->wide = node;
+                node->port_changed(static_cast<std::uint32_t>(i), *p->word != 0);
+            }
+        }
     for (std::size_t i = 0; i < node->links.size(); ++i)
-        if (Arc* const a = find(node->links[i]); a && node->place(a->down) == program::NoIndex)
+        if (Arc* const a = find(node->links[i]); a && node->place(a->down) == program::NoIndex) {
             put(*a, &Arc::down, countdowns_, node->countdown(i));
+            a->graph = node;
+        }
     leave(before);
     moved_.push_back(id);
     tell();

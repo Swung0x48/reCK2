@@ -131,7 +131,7 @@ class CKBehavior final : public ::CKBehavior {
             take_open(to);
         to.again = (result & CKBR_ACTIVATENEXTFRAME) != 0;
         if (!to.again)
-            bits_->active.set(false);
+            bits_->set_active(false);
     }
 
     // A value of a T's size, in and out of a parameter's own memory.
@@ -164,8 +164,8 @@ public:
         return ::CKBehavior::IsOutputActive(pos);
     }
     void ActivateInput(int pos, CKBOOL active = TRUE) {
-        if (std::uint32_t* const port = opened() ? Input(pos) : nullptr)
-            activate(port, active);
+        if (opened() && static_cast<std::uint32_t>(pos) < direct_inputs_)
+            activate(state_->inputs() + pos, active);
         else
             ::CKBehavior::ActivateInput(pos, active);
     }

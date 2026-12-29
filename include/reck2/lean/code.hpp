@@ -84,7 +84,7 @@ struct Procedure {
 // and the masks of what is on (GraphRunner::waits).
 struct Resting {
     std::uint64_t message = 0;    // Wait::Message: with no message there and no input on, a call does nothing
-    std::uint64_t countdown = 0;  // Wait::Countdown: BlockRow::counter
+    std::uint64_t busy = ~std::uint64_t{0};  // an active bit here rules out sleep
     std::uint64_t graphs = 0;
 
     bool operator==(const Resting&) const = default;
@@ -102,7 +102,13 @@ struct Outline {
     struct Graph {
         std::uint32_t behavior = 0;
         std::vector<Child> children;  // in the order of the masks
-        Resting resting;              // nothing of a graph with more children than a mask has bits
+        Resting first;  // all a compact graph needs
+        std::vector<Resting> more;
+
+        const Resting& resting(std::uint32_t n) const {
+            const auto word = n / own::ChildMasks::Children;
+            return word ? more[word - 1] : first;
+        }
 
         bool operator==(const Graph&) const = default;
     };
@@ -116,9 +122,27 @@ struct Outline {
     bool operator==(const Outline&) const = default;
 };
 
+// Which child of which graph, by its number and the graph's procedure. Each number has eight bytes to itself for MSVC
+// 14.52 (19.52.37032, /O2): of a pair of eight bytes in one register, Executor::write_out_native took the whole register
+// for the graph's number as an index, the child's number in its upper half, and read 16 GB behind the array.
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4324)  // padded on purpose
+#endif
+struct ChildAt {
+    alignas(8) std::uint32_t graph = None;
+    alignas(8) std::uint32_t child = None;
+
+    bool operator==(const ChildAt&) const = default;
+};
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
+
 struct Code {
     std::vector<Instr> code;
     std::vector<Procedure> procedures;  // [0]: of the Source's graph
+    std::vector<ChildAt> parent;         // by behavior, for a native leave or fault
     std::vector<Body> bodies;           // by procedure; none with Options::generic_only
     std::uint32_t registers = 0;        // the most any procedure uses
 

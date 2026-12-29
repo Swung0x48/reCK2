@@ -218,7 +218,8 @@ CKERROR CKBehaviorLink::Copy(CKObject& o, CKDependenciesContext& context) {
     link.end = from.node_->end;
     link.initial_delay = from.node_->initial_delay;
     from.WakeScript();
-    *state_ = *from.state_;
+    state_->left = from.state_->left;
+    engine_->scripts.nodes.find(id_)->wait(from.state_->waiting != 0);
     return CK_OK;
 }
 

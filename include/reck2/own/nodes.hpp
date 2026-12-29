@@ -32,6 +32,14 @@
 
 namespace reck2::own {
 
+// Derived from the live record. Only multiword lists need an index. Never packed or saved.
+struct NodeIndex {
+    SparseSet active, waiting;  // nonempty mask words
+    SparseSet inputs, outputs;  // open ports
+    SparseSet delayed;          // link positions in the graph, including orphan waits
+    bool tracks_delays = false;
+};
+
 // The state of a behavior.
 struct Node {
     NodeRecord* record = nullptr;  // never null; of one that is gone: nobody's
@@ -46,6 +54,27 @@ struct Node {
     std::vector<program::LinkId> links;
     std::vector<program::BehaviorId> children;  // by their numbers in the masks
     Node* graph = nullptr;
+    std::unique_ptr<NodeIndex> index;
+
+    void rebuild_index();
+    void port_changed(std::uint32_t place, bool on) const;
+    void track_delays();
+    template <class F>
+    void active_words(const F& f, bool reverse = false) const {
+        if (record->shape.masks > 1)
+            index->active.each(f, reverse);
+        else if (record->shape.masks && masks->active)
+            f(0u);
+    }
+    template <class F>
+    void each_delay(const F& f) const {
+        if (index && index->tracks_delays)
+            index->delayed.each(f);
+        else
+            for (std::uint32_t i = 0; i < record->shape.links; ++i)
+                if (countdown(i)->waiting)
+                    f(i);
+    }
 
     void lies_at(NodeRecord* at) {
         record = at;
@@ -82,12 +111,27 @@ struct Port {
     std::uint32_t* word = nullptr;
     program::IoId id;
     bool alone = false;  // in no record
+    Node* wide = nullptr;  // only for a list of more than one word of ports
+
+    void write(std::uint32_t flags) const {
+        *word = flags;
+        if (wide)
+            wide->port_changed(wide->place(word), flags != 0);
+    }
+    void set(bool on) const { write(on ? PortActive : 0); }
 };
 
 struct Arc {
     Countdown* down = nullptr;
     program::LinkId id;
     bool alone = false;
+    Node* graph = nullptr;
+
+    void wait(bool on) const {
+        down->waiting = on;
+        if (graph && graph->index && graph->index->tracks_delays)
+            graph->index->delayed.set(graph->place(down), on);
+    }
 };
 
 // Keeps addresses of records, port words, countdowns or values.
@@ -147,6 +191,8 @@ public:
     void level(const program::Module& m, program::BehaviorId b);
     // After any edits: every entry, the freed ones included. The new entries.
     std::vector<program::Ref> level(const program::Module& m);
+
+    void rebuild_indexes();  // after a bulk restore
 
     // Another number whenever an entry came or went, or a record, a port's word, a countdown or a value of a fixed size
     // lies elsewhere.

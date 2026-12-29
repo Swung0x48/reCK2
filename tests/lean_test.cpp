@@ -358,7 +358,7 @@ Ran compare(reck2::test::Suite& t, const Build& build, int frames) {
     reference.start();
     for (World* w : all) {
         build(*w);
-        w->lean.emplace(w->m, w->interp, w->cache);
+        w->lean.emplace(w->m, w->interp, w->cache, reck2::lean::Options{.wide = w == &leaving2});
         w->start();
     }
     kernels.lean->by_kernels = true;
@@ -1424,7 +1424,7 @@ int main(int argc, char** argv) {
                   w.lean.emplace(w.m, w.interp, w.cache);
                   w.start();
                   w.frame(0);
-                  w.store.behavior(b)->node->bits.active.set(false);
+                  w.store.behavior(b)->node->bits.set_active(false);
                   w.frame(1);
                   RECK2_CHECK(t, (w.store.behavior(b)->flags() & bf::Active) != 0 && (w.log == std::vector<std::string>{"A", "B", "A", "B"}));
                   const reck2::lean::Generic& g = w.lean->generic();
@@ -1630,7 +1630,7 @@ int main(int argc, char** argv) {
                   const BehaviorId far = w.block(w.script, "Far", 0, 0, pass);
                   const BehaviorId a = w.block(w.script, "A", 0, 1, [&](BlockContext&) {
                       if (++w.runs == 2)
-                          w.store.behavior(far)->node->bits.active.set(true);
+                          w.store.behavior(far)->node->bits.set_active(true);
                       return block_result::ActivateNextFrame;
                   });
                   w.link(w.script, w.in(w.script), w.in(a));
@@ -1700,7 +1700,7 @@ int main(int argc, char** argv) {
         RECK2_CHECK(t, c.generic.looks == 1 && c.generic.not_ready == 0);
     });
 
-    suite.run("where a body cannot start: more children than it can count always, an output somebody left on that once",
+    suite.run("A second mask word starts in a body, a residual output starts in generic code",
               [](reck2::test::Suite& t) {
                   const Ran many = compare(
                       t,
@@ -1709,7 +1709,7 @@ int main(int argc, char** argv) {
                               w.link(w.script, w.in(w.script), w.in(w.block(w.script, "B", 0, 0, pass)));
                       },
                       2);
-                  RECK2_CHECK(t, many.generic.refused == 2 && many.generic.looks == 0);
+                  RECK2_CHECK(t, many.generic.executes() == 0 && many.generic.looks == 1);
                   const Ran once = compare(
                       t,
                       [](World& w) {
@@ -1725,6 +1725,26 @@ int main(int argc, char** argv) {
                       5);
                   RECK2_CHECK(t, once.generic.not_ready == 1 && once.generic.looks == 2);
               });
+
+    suite.run("A wide child returns through a nested graph with the last output open", [](reck2::test::Suite& t) {
+        for (const int limit : {0, 8000}) {
+            const auto runs = compare(t, [limit](World& w) {
+                const auto g = w.graph(w.script, "G");
+                const auto a = w.kernel_block(g, "A", 0, 65, [](BlockContext& ctx) {
+                    ctx.activate_output(64);
+                    return pass(ctx);
+                });
+                const auto b = w.block(w.script, "B", 1, 1, pass);
+                w.link(w.script, w.in(w.script), w.in(g));
+                w.link(g, w.in(g), w.in(a));
+                w.link(g, w.m.behavior(a)->outputs.back(), w.out(g));
+                w.link(w.script, w.out(g), w.in(b));
+                w.link(w.script, w.out(b), w.in(g), 1);
+                w.interp.set_max_iterations(limit);
+            }, 5);
+            RECK2_CHECK(t, runs.calls.ordinary && !runs.calls.kernels && !runs.stitched);
+        }
+    });
 
     suite.run("something is left over for several Executes: they run the generic code and none of them looks; the "
               "first one after it runs the body",
@@ -2311,7 +2331,7 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, scripts.called("one") == 2 && scripts.called("namesake") == 0);
 
                   RECK2_CHECK(t, reck2::lean::read_head(head_text(head)) == head && !reck2::lean::read_head(head_text(head) + "more"));
-                  RECK2_CHECK(t, reck2::lean::manifest(library, "00ff") == "reck2-library 2\nengine engine\noptions options\nneeds needs\nedits an edit\npasses a pass(1)\nsha256 00ff\n"
+                  RECK2_CHECK(t, reck2::lean::manifest(library, "00ff") == "reck2-library 3\nengine engine\noptions options\nneeds needs\nedits an edit\npasses a pass(1)\nsha256 00ff\n"
                                                               "script one 1 2\nscript namesake 1 2\nscript one 1 2 0\n");
               });
 

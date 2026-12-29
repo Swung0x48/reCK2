@@ -106,6 +106,11 @@ public:
         if (count_ != 0)
             wake_root(behavior);
     }
+    // Execute already knows this is a root. A missing entry ends the lookup.
+    void wake_script(program::BehaviorId script) {
+        if (const Sleeper* const s = count_ ? find(script) : nullptr)
+            wake(sleepers_[static_cast<std::size_t>(s - sleepers_.data())]);
+    }
     // A message was delivered to the script's owner.
     void wake_for_message(program::BehaviorId script) {
         if (const Sleeper* const s = count_ != 0 ? find(script) : nullptr; s && s->message)

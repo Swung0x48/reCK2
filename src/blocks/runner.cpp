@@ -199,10 +199,10 @@ void GraphRunner::ran_on_the_spot(own::Node& graph) {
 }
 
 std::int32_t GraphRunner::run(program::BehaviorId behavior, float) {
-    own::Node* const node = engine_.scripts.nodes.find(behavior);
+    Instance* const made = driver_.instance(behavior);
+    own::Node* const node = made ? made->root : engine_.scripts.nodes.find(behavior);
     if (!node)
         return CKBR_OK;
-    Instance* const made = driver_.instance(behavior);
     if (!made && !host_.is_graph(*node)) {  // one that has an instance is a graph
         ++ck_.m_Stats.BuildingBlockExecuted;
         return execute(target(*node));
@@ -249,11 +249,14 @@ void GraphRunner::freed(program::Ref entry) {
 
 namespace {
 
-// Calls f(n) for each bit n.
 template <typename F>
-void each_bit(std::uint64_t bits, const F& f) {
-    for (; bits != 0; bits &= bits - 1)
-        f(static_cast<std::size_t>(std::countr_zero(bits)));
+void each_active(const own::Node& graph, const F& f) {
+    graph.active_words([&](std::uint32_t w) {
+        for (auto bits = graph.masks[w].active; bits; bits &= bits - 1) {
+            const auto n = static_cast<unsigned>(std::countr_zero(bits));
+            f(w * own::ChildMasks::Children + n);
+        }
+    });
 }
 
 }  // namespace
@@ -261,7 +264,10 @@ void each_bit(std::uint64_t bits, const F& f) {
 // One rule for printed code, bodies and generic code: they leave the same records.
 bool GraphRunner::waits(program::BehaviorId script, own::Waiting& waiting) {
     Instance* const made = driver_.instance(script);
-    if (!made || !made->records.behaviors[0]->bits.active.on() ||
+    if (!made || made->shared)
+        return false;
+    const auto& graph = *made->root;
+    if ((graph.masks->active & made->root_busy) || !graph.bits.active.on() ||
         !rests(*made, 0, waiting) || !driver_.at_rest(*made))
         return false;
     if (!waiting.message)
@@ -273,48 +279,69 @@ bool GraphRunner::waits(program::BehaviorId script, own::Waiting& waiting) {
 
 bool GraphRunner::rests(const Instance& script, std::uint32_t procedure, own::Waiting& waiting) const {
     const lean::Outline::Graph& outline = script.compiled->outline.graphs[procedure];
-    const lean::Resting& by = outline.resting;
     const own::Node& graph = *script.records.behaviors[outline.behavior];
-    const std::uint64_t active = graph.masks->active;
-    if ((active & ~(by.message | by.countdown | by.graphs)) != 0 || own::OwnHost::any_input(graph))
+    if (own::OwnHost::any_input(graph, script.wide))
         return false;
 
-    bool all = active != 0 || graph.masks->waiting != 0;
-    for (std::uint32_t i = 0; i < graph.record->shape.links; ++i) {
-        const own::Countdown& down = *graph.countdown(i);
-        if (!down.waiting)
-            continue;
-        if (down.left <= 1)
-            return false;
-        waiting.count({{}, graph.links[i]}, static_cast<std::uint64_t>(down.left));
-        all = true;
-    }
-    each_bit(active, [&](std::size_t n) {
-        const lean::Outline::Child& child = outline.children[n];
-        const std::uint64_t bit = std::uint64_t{1} << n;
-        if ((by.graphs & bit) != 0) {
-            all = all && rests(script, child.procedure, waiting);
-            return;
-        }
-        const own::Node& block = *script.records.behaviors[child.behavior];
-        all = all && !own::OwnHost::any_input(block);
-        if (!all)
-            return;
-        if ((by.message & bit) != 0) {
-            waiting.message = true;
-            return;
-        }
-        const lean::Source::Function& function = script.compiled->source.behaviors[child.behavior].function;
-        const auto counter = static_cast<std::size_t>(lean::block_row(function.prototype, function.version)->counter);
-        const std::vector<program::ParamId>& locals = engine_.scripts.module.behavior(block.id)->local_params;
-        const own::ParamValue* const value = counter < locals.size() ? engine_.scripts.nodes.value(locals[counter]) : nullptr;
-        std::int32_t left = 0;
-        if (value && !value->wired && value->size == static_cast<std::int32_t>(sizeof left))
-            std::memcpy(&left, value->data.get(), sizeof left);
-        if (left > 1)
+    // The caller checked word zero for busy children. Test the others as whole words too.
+    const auto resting = [&](std::uint32_t word, const lean::Resting& by) {
+        for (auto bits = graph.masks[word].active; bits; bits &= bits - 1) {
+            const auto n = word * own::ChildMasks::Children + static_cast<unsigned>(std::countr_zero(bits));
+            const auto& child = outline.children[n];
+            const auto bit = own::SparseSet::bit(n);
+            const auto& block = *script.records.behaviors[child.behavior];
+            if ((by.graphs & bit) != 0) {
+                const auto& sub = script.compiled->outline.graphs[child.procedure];
+                if ((block.masks->active & sub.first.busy) || !rests(script, child.procedure, waiting))
+                    return false;
+                continue;
+            }
+            if (own::OwnHost::any_input(block, script.wide))
+                return false;
+            if ((by.message & bit) != 0) {
+                waiting.message = true;
+                continue;
+            }
+            const lean::Source::Function& function = script.compiled->source.behaviors[child.behavior].function;
+            if (!countdown_ || countdown_->guid != function.prototype || countdown_->version != function.version)
+                countdown_ = lean::block_row(function.prototype, function.version);
+            const auto counter = static_cast<std::size_t>(countdown_->counter);
+            const std::vector<program::ParamId>& locals = engine_.scripts.module.behavior(block.id)->local_params;
+            const own::ParamValue* const value = counter < locals.size() ? engine_.scripts.nodes.value(locals[counter]) : nullptr;
+            std::int32_t left = 0;
+            if (value && !value->wired && value->size == static_cast<std::int32_t>(sizeof left))
+                std::memcpy(&left, value->data.get(), sizeof left);
+            if (left <= 1)
+                return false;
             waiting.count({locals[counter], {}}, static_cast<std::uint64_t>(left));
-        else
+        }
+        return true;
+    };
+    if (!resting(0, outline.first))
+        return false;
+    bool all = true;
+    bool any = graph.masks->active || graph.masks->waiting;
+    if (!outline.more.empty()) {
+        graph.active_words([&](std::uint32_t w) {
+            if (w != 0 && all) {
+                const auto& by = outline.more[w - 1];
+                all = !(graph.masks[w].active & by.busy) && resting(w, by);
+            }
+        });
+        if (!all)
+            return false;
+        any = own::OwnHost::any_child(graph);
+    }
+
+    // Almost all lists have no pending links. Look up individual countdowns only on a hit.
+    if (!own::OwnHost::any_delayed(graph))
+        return any;
+    graph.each_delay([&](std::uint32_t i) {
+        const own::Countdown& down = *graph.countdown(i);
+        if (down.left <= 1)
             all = false;
+        else
+            waiting.count({{}, graph.links[i]}, static_cast<std::uint64_t>(down.left));
     });
     return all;
 }
@@ -322,11 +349,13 @@ bool GraphRunner::rests(const Instance& script, std::uint32_t procedure, own::Wa
 // Whether a block of it that waits for a message is another object's: the delivery to that would not wake the script.
 bool GraphRunner::heard_elsewhere(const Instance& script, std::uint32_t procedure, const CKBeObject* owner) const {
     const lean::Outline::Graph& outline = script.compiled->outline.graphs[procedure];
-    const lean::Resting& by = outline.resting;
     const std::vector<lean::Outline::Child>& children = outline.children;
     const own::Node& graph = *script.records.behaviors[outline.behavior];
     bool other = false;
-    each_bit(graph.masks->active & (by.message | by.graphs), [&](std::size_t n) {
+    each_active(graph, [&](std::uint32_t n) {
+        const auto& by = outline.resting(n);
+        if (!((by.message | by.graphs) & own::SparseSet::bit(n)))
+            return;
         if (children[n].procedure != lean::None) {
             other = other || heard_elsewhere(script, children[n].procedure, owner);
         } else {
@@ -384,7 +413,7 @@ int GraphRunner::execute(const Target& block) {
         result = guarded(function, *b, ck_.m_BehaviorContext);
     }
     if (!(result & CKBR_ACTIVATENEXTFRAME))
-        block.node->bits.active.set(false);
+        block.node->bits.set_active(false);
     return result;
 }
 
@@ -471,7 +500,7 @@ private:
     void slept(const Instance& script, std::uint32_t procedure, std::uint64_t turns) {
         const lean::Outline::Graph& outline = script.compiled->outline.graphs[procedure];
         const own::Node& graph = *script.records.behaviors[outline.behavior];
-        each_bit(graph.masks->active, [&](std::size_t n) {
+        each_active(graph, [&](std::size_t n) {
             const lean::Outline::Child& child = outline.children[n];
             ran(object(script.records.behaviors[child.behavior]->id), turns);
             if (child.procedure != lean::None)

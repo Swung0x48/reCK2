@@ -53,8 +53,8 @@ void Access::set_flags(CKBehavior& b, CKDWORD flags) {
         b.engine_->sleepers.ask();
     // The reference interpreter keeps bits of its own in the word.
     b.state_->flags = (b.state_->flags & ~Here) | (flags & Here);
-    b.bits_->active.set((flags & bf::Active) != 0);
-    b.bits_->waiting.set((flags & bf::WaitsForMessage) != 0);
+    b.bits_->set_active((flags & bf::Active) != 0);
+    b.bits_->set_waiting((flags & bf::WaitsForMessage) != 0);
     pg::set_flags(b.engine_->scripts.module, b.id_, flags & bf::ProgramMask);
 }
 
@@ -485,14 +485,30 @@ void CKBehavior::Reset() {
     for (int i = 0; i < GetSubBehaviorCount(); ++i)
         if (CKBehavior* const child = GetSubBehavior(i)) {
             child->Reset();
-            child->bits_->active.set(false);
+            child->bits_->set_active(false);
         }
     std::fill_n(state_->inputs(), state_->shape.inputs + state_->shape.outputs, 0u);
-    bits_->waiting.set(false);
+    if (state_->shape.masks > 1 || state_->shape.links > reck2::own::SparseSet::Width ||
+        state_->shape.inputs > reck2::own::SparseSet::Width || state_->shape.outputs > reck2::own::SparseSet::Width)
+        engine_->scripts.nodes.find(id_)->rebuild_index();
+    bits_->set_waiting(false);
     state_->flags &= ~(bf::ResetNextFrame | bf::DeactivateNextFrame | bf::ActivateNextFrame);
     state_->flags |= bf::LaunchedOnce;
     if (node_->flags & bf::Script)
         ActivateInput(0, TRUE);
+}
+
+void CKBehavior::ActivateWide(int pos, CKBOOL active, bool input) {
+    std::uint32_t* const port = input ? Input(pos) : Output(pos);
+    if (!port)
+        return;
+    if (!input)
+        BeforeOutput();
+    else if (m_Context->m_BehaviorManager->m_CurrentBehavior != this)
+        WakeScript();
+    *port = active ? reck2::own::PortActive : 0;
+    const auto place = static_cast<std::uint32_t>(pos) + (input ? 0 : state_->shape.inputs);
+    engine_->scripts.nodes.find(id_)->port_changed(place, active != FALSE);
 }
 
 void CKBehavior::TellRunner() {
@@ -509,7 +525,7 @@ void CKBehavior::Activate(CKBOOL Active, CKBOOL breset) {
         Reset();
     else
         engine_->touched(id_);
-    bits_->active.set(Active != FALSE);
+    bits_->set_active(Active != FALSE);
 }
 
 namespace {

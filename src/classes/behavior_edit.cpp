@@ -349,7 +349,7 @@ CKERROR CKBehavior::AddSubBehaviorLink(CKBehaviorLink* cbkl) {
     if (!cbkl || !pg::add_sub_behavior_link(engine_->scripts.module, id_, Access::id(cbkl)))
         return CKERR_INVALIDPARAMETER;
     engine_->level(id_);
-    Access::countdown(*cbkl).waiting = 0;
+    engine_->scripts.nodes.find(Access::id(cbkl))->wait(false);
     return CK_OK;
 }
 

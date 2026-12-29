@@ -311,12 +311,11 @@ bool Driver<Host>::native_faulted(std::uint64_t opened) {
     executor_.drop_native_calls();
     Instance<Host>& in = *executor_.frames().back().instance;
     executor_.need_code(in);
-    const std::vector<Body>& bodies = in.code->bodies;
-    ChildAt at = child_with(bodies, &Body::Child::behavior, executor_.native_header().at);
+    ChildAt at = in.code->parent[executor_.native_header().at];
     executor_.leave_native(at.graph);
     bool active = native_left(at.graph, at.child, opened, false);
     while (at.graph != 0) {
-        at = child_with(bodies, &Body::Child::procedure, at.graph);
+        at = in.code->parent[in.code->procedures[at.graph].graph];
         active = native_left(at.graph, at.child, 0, active);
     }
     return active;
@@ -532,10 +531,11 @@ void Driver<Host>::prepare(const F& packed) {
                 continue;
             }
             Made& made = *installed(*graph);
-            host_.pack(made);
-            made.packed = true;
+            made.packed = made.compiled->outline.layout.bytes != 0;
+            if (made.packed)
+                host_.pack(made);
             made.native_gone = false;
-            const bool later = !made.native && packed(static_cast<Instance<Host>&>(made));
+            const bool later = made.packed && !made.native && packed(static_cast<Instance<Host>&>(made));
             if (!made.code) {
                 if (!made.native && !later)
                     executor_.need_code(made);
@@ -581,7 +581,7 @@ void Driver<Host>::touched(const void* record, const Behavior* owner) {
         return;
     ++counts_.touched;
     if (record) {
-        users_.each(record, [&](Made& user) { executor_.forget(user, record); });
+        users_.each(record, [&](Made& user) { executor_.forget(user, owner ? owner : record); });
         return;
     }
     for (const std::unique_ptr<Made>& made : instances_)
