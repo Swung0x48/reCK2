@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <unordered_map>
@@ -136,15 +137,16 @@ private:
         return n;
     }
 
-    // Keep the short lists allocation-free apart from their ordered entries.
-    static void append(std::vector<Behavior*>& list, std::unordered_set<Behavior*>& seen, Behavior* b) {
+    // Even an empty hash table can allocate. Construct it only for a long list.
+    using Seen = std::optional<std::unordered_set<Behavior*>>;
+    static void append(std::vector<Behavior*>& list, Seen& seen, Behavior* b) {
         if (list.size() < own::ChildMasks::Children) {
             if (std::ranges::find(list, b) != list.end())
                 return;
         } else {
-            if (seen.empty())
-                seen.insert(list.begin(), list.end());
-            if (!seen.insert(b).second)
+            if (!seen)
+                seen.emplace(list.begin(), list.end());
+            if (!seen->insert(b).second)
                 return;
         }
         list.push_back(b);
@@ -155,7 +157,9 @@ private:
         const std::uint32_t n = behavior(g);
         std::vector<std::uint32_t> links;
         std::vector<std::uint32_t> children;
-        for (Link* l : host_.links(*g)) {
+        const auto& arcs = host_.links(*g);
+        links.reserve(arcs.size());
+        for (Link* l : arcs) {
             links.push_back(link(l));
             if constexpr (OwnsState<Host>)
                 if (const std::uint32_t place = host_.place(*l, *g); place != None) {
@@ -164,12 +168,15 @@ private:
                 }
         }
         std::vector<Behavior*> subs;
-        std::unordered_set<Behavior*> listed;
+        Seen listed;
         const auto sub = [&](Behavior* b) {
             if (b != g)
                 append(subs, listed, b);
         };
-        for (Behavior* c : host_.children(*g)) {
+        const auto& list = host_.children(*g);
+        children.reserve(list.size());
+        subs.reserve(list.size());
+        for (Behavior* c : list) {
             children.push_back(behavior(c));
             sub(c);
         }
@@ -183,6 +190,7 @@ private:
             read_sub(subs[done], sub);
 
         std::vector<std::uint32_t> numbers;
+        numbers.reserve(subs.size());
         for (Behavior* s : subs)
             numbers.push_back(behavior(s));
         Source::Behavior& s = out_.source.behaviors[n];
@@ -197,11 +205,15 @@ private:
     void read_sub(Behavior* b, const Sub& sub) {
         const std::uint32_t n = behavior(b);
         std::vector<std::uint32_t> outputs;
-        for (Io* out : host_.outputs(*b)) {
+        const auto& ports = host_.outputs(*b);
+        outputs.reserve(ports.size());
+        for (Io* out : ports) {
             const std::uint32_t o = io(out);
             outputs.push_back(o);
             std::vector<std::uint32_t> links;
-            for (Link* l : host_.links(*out)) {
+            const auto& arcs = host_.links(*out);
+            links.reserve(arcs.size());
+            for (Link* l : arcs) {
                 links.push_back(link(l));
                 Io* const to = host_.delay(*l) == 0 ? host_.end(*l) : nullptr;
                 if (to && host_.is_input(*to) && host_.owner(*to))
@@ -217,7 +229,7 @@ private:
     Host& host_;
     Reading<Host> out_;
     std::unordered_map<const void*, std::uint32_t> numbers_;  // by record; only looked up
-    std::unordered_set<Behavior*> known_;
+    Seen known_;
     std::vector<Behavior*> graphs_;                           // to read, in order of discovery
 };
 
