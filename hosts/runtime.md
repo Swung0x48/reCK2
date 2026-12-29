@@ -10,6 +10,41 @@ The CK classes have different private layouts. Do not swap DLLs in a running bui
 | Off | reCK2 | No host setup. An active script must actually execute on a tick. |
 | On | reCK2 | Check the interface version and requested capabilities before opting in. |
 
+## Optional adapter
+
+Install the interface separately with
+
+```sh
+cmake -S sdk/host-api -B api
+cmake --install api --prefix PREFIX
+```
+
+A host with its own CK SDK can then use this pattern.
+
+```cmake
+option(CK_ENABLE_SCRIPT_ADAPTER "Use optional script services" OFF)
+if(CK_ENABLE_SCRIPT_ADAPTER)
+    if(NOT TARGET reCK2::HostAPI)
+        find_package(reCK2 CONFIG REQUIRED)
+    endif()
+    target_sources(player PRIVATE adapter.cpp)
+    target_link_libraries(player PRIVATE reCK2::HostAPI)
+endif()
+```
+
+The target provides only the header and `RECK2_HOST_API_AVAILABLE=1`.
+In the adapter, check the major version in the high 16 bits of `RECK2_HOST_API_VERSION`.
+See `tools/ck-runtime/adapter.cpp`. Check `CKGetScriptRuntime(context)` after context creation.
+The result is borrowed. A null result means this context offers no compatible manager.
+Use `GetRuntimeInfo()` to read the runtime version and feature bits.
+Pass a mask as the second argument to require all those features.
+No other CK calls change, including `Play` and `Process`.
+
+Build the `ck_runtime` target in each assembled engine.
+With the option off the test host includes only CK headers.
+With it on, the same host also checks discovery, feature filtering, duplicate registration
+and rejection of an incompatible major version. Always close the context through CK.
+
 ## Checking dependencies
 
 Run `python sdk/check/host.py HOST` on each checkout.
