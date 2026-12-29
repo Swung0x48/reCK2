@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "CKAll.h"
+#include "../src/classes/access.hpp"
 #include "reck2/blocks/kernels.hpp"
 #include "reck2/ck/context.hpp"
 #include "test.hpp"
@@ -91,8 +92,10 @@ int main() {
                   const CKBOOL yes = TRUE;
                   s.condition->SetValue(&yes);
                   RECK2_CHECK(t, s.run() == 0 && s.kernels->counts().filled == 1);
+                  RECK2_CHECK(t, reck2::own::Access::link(*s.block) == s.linked);
                   CKParameterLocal* const no = s.local(FALSE);
                   s.block->GetInputParameter(0)->SetDirectSource(no);
+                  RECK2_CHECK(t, !reck2::own::Access::link(*s.block));
                   RECK2_CHECK(t, s.run() == 1 && s.kernels->counts().filled == 2);
                   const CKBOOL wide[2] = {TRUE, TRUE};
                   no->SetValue(wide, sizeof wide);

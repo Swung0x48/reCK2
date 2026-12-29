@@ -35,7 +35,7 @@
 | `again` | 返回“下一帧继续”；不写就返回“完成” |
 | `wait 消息 N`、`send 消息 O` | 等消息，到了打开输出 N；给对象发消息 |
 | `crash` | 写空指针 |
-| `on X.in0`、`off X.out0` | 开关任一端口。块在自己的动作里刚用 `out` 开的输出，不要再用 `off` 关：`--lean --kernels` 下它照样触发，核函数本来就不许这样做（[`block-table.md`](block-table.md) §5） |
+| `on X.in0`、`off X.out0` | 开关任一端口。块在自己的动作里刚用 `out` 开的输出，不要再用 `off` 关：`--kernels` 下它照样触发，核函数本来就不许这样做（[`block-table.md`](block-table.md) §5） |
 | `activate X [reset]`、`deactivate X [reset]` | `CKBehavior::Activate` |
 | `start X [reset]`、`stop X`、`startobject O [reset]`、`stopobject O` | `CKScene::Activate`、`DeActivate` |
 | `exec X` | 当场执行一个行为 |
@@ -82,9 +82,11 @@ ctest --test-dir <目录>
 
 这一项测试只跑两边相同的例子。
 
-给的 CK2 打了 [`hosts/ck2/0108`、`0114` 和 `0118`](../../hosts/README.md) 时加 `-DRECK2_LEAN=ON`，多两项 `ck_graphs_lean`、`ck_graphs_kernels`：同样的例子全部跑精简码，带检查模式，期望结果是同一份（只在今天的播放器固定的那个提交上编得过：它要的 `blocks/links.hpp` 后来去掉了）；后一项另给块挂上核函数。`ck_graphs 表 [例子] [--pair] [--lean] [--kernels] [--check] [--leave]` 可以单独跑；`--pair` 让两个 context 同时活着，每个例子和下一个一帧一帧轮流跑，结果和单独跑的一样；`--leave` 只能和 `--check` 一起用，图体里每碰到三个可以离开的地方就离开一次，改走通用精简码；`--kernels` 让每个块借用 Streaming Event 的那一行，它的核函数就是这个程序自己的块按视图再编一遍，由真的 `blocks::Links` 挂上、摘下，和 `--lean` 一起开时图体按核函数调用它们（会执行别人或复位自己的块除外，视图里没有这两件事）。整张表这样跑，如果没有一次核函数调用，或者没有一次碰到链接不在，就算失败。标准错误里报精简码和 CK2 的解释器各执行了几张图。
+使用 `ck_graphs 表 [例子] [--pair]` 运行 CK2 解释器。Windows 逐项比较当前表和记录的原版输出，包括 `e` 和 `t`。
 
-**在 reCK2 自己的类上跑**：`python sdk/engine.py --studio STUDIO --out OUT --target ck_graphs`（`tools/ck-graphs/own.cmake`）。同一份源码，图由 `blocks::GraphRunner` 执行，不用 `--lean`。**由印出的代码执行**：`--print-modules DIR` 印出每个例子的脚本，`reck2_aot --compile DIR LIB` 把它们编成一个库，`--modules LIB` 用它跑，步骤和播放器的一样（[`native-code.md`](native-code.md) §4）；这时 `--leave` 不必有 `--check`，印出的代码也每碰到三个可以离开的地方离开一次。整张表印出 76 个脚本，68 份不同的代码，每个例子都有脚本由它执行，250 次，强制时离开 111 次，80 个例子里有 69 个离开过；另有 19 个结构里有不能印的图，照旧不由印出的代码执行。`--stitch` 不要库，代码由程序自己拼（§10），别的都一样。这两样不能和 `--kernels` 一起：那里块借用 Streaming Event 的那一行，印出来的会是真的 Streaming Event 的源码。80 个例子这样跑和不这样跑的八种走法都和原版相同，比的时候去掉两个记号：`flags` 里的 `e` 和 `links` 里的 `t`，那是调度器自己的簿记，reCK2 的类不留。§4 的 4 个例子里有 3 个和原版不同，那是重建的 CK2 也不同的地方；没有逐行和重建的 CK2 比。
+reCK2 还支持 `--check`、`--leave` 和 `--kernels`。检查模式核对图的状态。同时启用核函数时，每帧结束还会重建地址表并检查差异。用核函数跑整张表时至少要有一次核函数调用。`--pair` 让两个上下文逐帧轮流执行。
+
+**在 reCK2 自己的类上跑**：`python sdk/engine.py --studio STUDIO --out OUT --target ck_graphs`（`tools/ck-graphs/own.cmake`）。同一份源码，图由 `blocks::GraphRunner` 执行。**由印出的代码执行**：`--print-modules DIR` 印出每个例子的脚本，`reck2_aot --compile DIR LIB` 把它们编成一个库，`--modules LIB` 用它跑，步骤和播放器的一样（[`native-code.md`](native-code.md) §4）；这时 `--leave` 不必有 `--check`，印出的代码也每碰到三个可以离开的地方离开一次。整张表印出 76 个脚本，68 份不同的代码，每个例子都有脚本由它执行，250 次，强制时离开 111 次，80 个例子里有 69 个离开过；另有 19 个结构里有不能印的图，照旧不由印出的代码执行。`--stitch` 不要库，代码由程序自己拼（§10），别的都一样。这两样不能和 `--kernels` 一起：那里块借用 Streaming Event 的那一行，印出来的会是真的 Streaming Event 的源码。80 个例子这样跑和不这样跑的八种走法都和原版相同，比的时候去掉两个记号：`flags` 里的 `e` 和 `links` 里的 `t`，那是调度器自己的簿记，reCK2 的类不留。§4 的 4 个例子里有 3 个和原版不同，那是重建的 CK2 也不同的地方；没有逐行和重建的 CK2 比。
 
 ## 4. 原版和重建的 CK2 不同的地方
 
