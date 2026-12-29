@@ -146,6 +146,7 @@ public:
     static void scanned(const Behavior&) {}
     static void clear_stack(Behavior& graph) { graph.stack.clear(); }
     static bool empty(const Behavior& graph) { return graph.stack.empty(); }
+    const Behavior* top(const Behavior& graph) const { return find(graph.stack.back()); }
     static bool on_top(const Behavior& graph, const Behavior& b) { return graph.stack.back() == b.id; }
     static void pop(Behavior& graph) { graph.stack.pop_back(); }
     static void push(Behavior& graph, const Behavior& b) { graph.stack.push_back(b.id); }
@@ -182,6 +183,12 @@ public:
     // numbers the body names them by. Not a child that
     // another graph lists too and has (nodes.hpp).
     static bool has_children(const lean::Instance<OwnHost>& script);
+
+    static bool indexed_by_default();
+    bool indexed = indexed_by_default();
+    static bool any_child(const Behavior& graph);
+    static void index(const lean::Instance<OwnHost>& in, lean::LinkedBody<OwnHost>& linked);
+    void scan(const lean::Instance<OwnHost>& in, lean::LinkedBody<OwnHost>& linked, Behavior& graph, lean::Generic* work) const;
 
 private:
     Nodes& own_;
