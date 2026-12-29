@@ -13,8 +13,7 @@ enum CKBehaviorFeature : CKDWORD {
     CKBR_STATS = 64, CKBR_TESTS = 128, CKBR_DEBUG = 256
 };
 enum CKBehaviorFallback : CKDWORD {
-    CKBR_INTERPRET, CKBR_STITCH_MISSING, CKBR_ASK_HOST,
-    CKBR_DEBUG_CONFIG = 0x10000u // reserved for CKBehaviorDebugOptions in Configure
+    CKBR_INTERPRET, CKBR_STITCH_MISSING, CKBR_ASK_HOST
 };
 enum CKBehaviorReport : CKDWORD {
     CKBR_LIBRARY, CKBR_MISSING, CKBR_PRINT_ERROR,
@@ -54,14 +53,9 @@ struct CKBehaviorOptions {
     CKDWORD leaveEvery, faultEvery; // zero in ordinary use
 };
 
-// With CKBR_DEBUG only. Pass directly to Configure by reference. Never slice
-// the tagged object or set CKBR_DEBUG_CONFIG on a plain v1.0 record.
-struct CKBehaviorDebugOptions final : CKBehaviorOptions {
-    explicit CKBehaviorDebugOptions(const CKBehaviorOptions& base)
-        : CKBehaviorOptions(base), policy(base.fallback) { fallback = CKBR_DEBUG_CONFIG; }
-    CKBehaviorFallback policy;
-    CKDWORD verifyEvery = 0; // check live kernel tables every N outer graph returns
-    CKBOOL countRuns = FALSE;
+struct CKBehaviorDebugOptions {
+    CKDWORD verifyEvery; // check live kernel tables every N outer graph returns, zero disables
+    CKBOOL countRuns;
 };
 
 // A report may contain several metrics per name and structure key.
@@ -101,6 +95,8 @@ public:
     virtual CKERROR ResolveWaiting(CKBehaviorFallback choice) = 0;
     virtual CKERROR Visit(CKBehaviorReport report, CKBehaviorSink sink,
                           void* user) = 0;
+    // Since 1.1, only with CKBR_DEBUG. Call before Configure.
+    virtual CKERROR ConfigureDebug(const CKBehaviorDebugOptions& options) = 0;
 };
 
 // Borrowed from this context. Zero features requests discovery alone.

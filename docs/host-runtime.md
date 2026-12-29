@@ -127,22 +127,23 @@ Neither test nor statistics collection requires a callback on every frame.
 Build the player with `sdk/engine.py --behavior-debug` or set
 `RECK2_BEHAVIOR_DEBUG=ON` in the engine build. The default is off, independent
 of the compiler's optimization settings. Probe `CKBR_DEBUG` before opting in.
-A 1.1 host can still discover a 1.0 manager for ordinary requests.
+Version 1.1 appends `ConfigureDebug` after `Visit`, keeping all 1.0 virtual slots in place.
+A 1.0 host works unchanged with a 1.1 manager. Call `ConfigureDebug` only if `CKBR_DEBUG` is present.
 
 ```cpp
 auto* runtime = CKGetBehaviorRuntime(context, CKBR_DEBUG | CKBR_KERNELS);
 if (!runtime) return CKERR_NOTIMPLEMENTED;
-CKBehaviorOptions base{};
-base.kernels = TRUE;
-CKBehaviorDebugOptions options(base);
-options.countRuns = TRUE;
-options.verifyEvery = 100;
+CKBehaviorDebugOptions debug{};
+debug.countRuns = TRUE;
+debug.verifyEvery = 100;
+if (CKERROR error = runtime->ConfigureDebug(debug); error != CK_OK) return error;
+CKBehaviorOptions options{};
+options.kernels = TRUE;
 return runtime->Configure(options);
 ```
 
-Pass the complete derived object by reference. The constructor saves the ordinary
-fallback in `policy` and tags the request. The tag is reserved for this type.
-The base layout, manager GUID and virtual methods are unchanged.
+ConfigureDebug copies the options before Configure. Configure validates them
+against the ordinary options. Clearing a loaded world resets both.
 
 With `countRuns`, visit `CKBR_RUNS` after FileReady. Each `runs` row holds an
 object ID, its name at entry (empty if unnamed) and a count in `value`.

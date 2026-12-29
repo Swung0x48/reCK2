@@ -54,32 +54,24 @@ public:
 
     CKSTRING GetLastErrorText() const override { return error_.c_str(); }
 
+#if defined(RECK2_PLAYER_RUNTIME) && defined(RECK2_BEHAVIOR_DEBUG)
+    CKERROR ConfigureDebug(const CKBehaviorDebugOptions& options) override {
+        if (passes_ || own::Access::engine(m_Context).runner)
+            return fail("Configure debug options before Configure", CKERR_INVALIDOPERATION);
+        debug_ = options;
+        error_.clear();
+        return CK_OK;
+    }
+#else
+    CKERROR ConfigureDebug(const CKBehaviorDebugOptions&) override { return CKERR_NOTIMPLEMENTED; }
+#endif
+
     CKERROR Configure(const CKBehaviorOptions& options) override {
         if (passes_ || own::Access::engine(m_Context).runner)
             return fail("Configure before execution", CKERR_INVALIDOPERATION);
         std::vector<Kernel> all;
 #ifdef RECK2_PLAYER_RUNTIME
-        CKBehaviorFallback policy = options.fallback;
-#ifdef RECK2_BEHAVIOR_DEBUG
-        const CKBehaviorDebugOptions* debug = nullptr;
-        std::unique_ptr<RunProfile> profile;
-        if (policy == CKBR_DEBUG_CONFIG) {
-            debug = &static_cast<const CKBehaviorDebugOptions&>(options);
-            policy = debug->policy;
-            if (debug->verifyEvery && !options.kernels)
-                return fail("Link checks require kernels");
-            if (debug->countRuns) {
-                if (!m_Context->GetScriptProfile())
-                    profile = std::make_unique<RunProfile>(*m_Context);
-                else if (!m_Context->GetScriptProfile()->PerBehavior)
-                    return fail("A timing profile is already attached", CKERR_INVALIDOPERATION);
-            }
-        }
-#else
-        if (policy == CKBR_DEBUG_CONFIG)
-            return fail("Behavior debug unavailable", CKERR_NOTIMPLEMENTED);
-#endif
-        switch (policy) {
+        switch (options.fallback) {
         case CKBR_INTERPRET: fallback_ = Shelf::Fallback::Interpret; break;
         case CKBR_STITCH_MISSING: fallback_ = Shelf::Fallback::Stitch; break;
         case CKBR_ASK_HOST: fallback_ = Shelf::Fallback::Ask; break;
@@ -95,19 +87,28 @@ public:
         auto passes = std::make_unique<RuntimePasses>();
         if (auto why = passes->read(options); !why.empty())
             return fail(why);
+#if defined(RECK2_PLAYER_RUNTIME) && defined(RECK2_BEHAVIOR_DEBUG)
+        if (debug_.verifyEvery && !options.kernels)
+            return fail("Link checks require kernels");
+        std::unique_ptr<RunProfile> profile;
+        if (debug_.countRuns) {
+            if (!m_Context->GetScriptProfile())
+                profile = std::make_unique<RunProfile>(*m_Context);
+            else if (!m_Context->GetScriptProfile()->PerBehavior)
+                return fail("A timing profile is already attached", CKERR_INVALIDOPERATION);
+        }
+#endif
         auto runner = make_runner(*m_Context, all, options.kernels != FALSE);
         if (auto why = runner->use_passes(passes->changes); !why.empty())
             return fail(why);
         runner->force_leave_every(options.leaveEvery);
         runner->force_fault_every(options.faultEvery);
 #if defined(RECK2_PLAYER_RUNTIME) && defined(RECK2_BEHAVIOR_DEBUG)
-        if (debug) {
-            if (debug->verifyEvery)
-                runner->verify_every(debug->verifyEvery);
-            if (debug->countRuns) {
-                profile_ = std::move(profile);
-                runs_ = m_Context->GetScriptProfile();
-            }
+        if (debug_.verifyEvery)
+            runner->verify_every(debug_.verifyEvery);
+        if (debug_.countRuns) {
+            profile_ = std::move(profile);
+            runs_ = m_Context->GetScriptProfile();
         }
 #endif
         runner_ = std::move(runner);
@@ -232,6 +233,7 @@ private:
 #endif
         runner_.reset();
 #if defined(RECK2_PLAYER_RUNTIME) && defined(RECK2_BEHAVIOR_DEBUG)
+        debug_ = {};
         runs_ = nullptr;
         profile_.reset();
 #endif
@@ -243,6 +245,7 @@ private:
     std::string error_;
     std::unique_ptr<RuntimePasses> passes_;
 #if defined(RECK2_PLAYER_RUNTIME) && defined(RECK2_BEHAVIOR_DEBUG)
+    CKBehaviorDebugOptions debug_{};
     std::unique_ptr<RunProfile> profile_;
     CKScriptProfile* runs_ = nullptr;
 #endif
