@@ -14,7 +14,7 @@ before: make a context, load files, call `CKContext::Process` once a frame.
 
 The engine supplies an interpreter when the host installs no runner.
 For a new integration use only CK calls and the optional public header
-`reck2/CKScriptRuntime.h` in one adapter. See [runtime detection](../../docs/host-runtime.md).
+`reck2/CKBehaviorRuntime.h` in one adapter. See [runtime detection](../../docs/host-runtime.md).
 Check the feature bits before requesting any extension. A null service leaves ordinary gameplay available.
 
 The remaining setup describes the existing batch player's internal integration.

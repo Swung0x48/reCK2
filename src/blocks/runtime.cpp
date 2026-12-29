@@ -1,6 +1,6 @@
 #include "runtime.hpp"
 
-#include "reck2/CKScriptRuntime.h"
+#include "reck2/CKBehaviorRuntime.h"
 #include "reck2/blocks/runner.hpp"
 #include "../classes/access.hpp"
 
@@ -10,21 +10,21 @@ namespace {
 // The first provider exposes discovery and ordinary execution. The existing
 // batch player still sets up compiled code itself. Advertise a feature only
 // when a caller can use it entirely through this interface.
-class Runtime final : public CKScriptRuntimeManager {
+class Runtime final : public CKBehaviorRuntimeManager {
 public:
-    explicit Runtime(CKContext& context) : CKScriptRuntimeManager(&context, "Script Runtime") {}
+    explicit Runtime(CKContext& context) : CKBehaviorRuntimeManager(&context, "Behavior Runtime") {}
 
-    CKScriptRuntimeInfo GetRuntimeInfo() const override {
+    CKBehaviorRuntimeInfo GetRuntimeInfo() const override {
         return {RECK2_HOST_API_VERSION, 0, "reCK2 " RECK2_RUNTIME_VERSION, CK_OK};
     }
 
     CKSTRING GetLastErrorText() const override { return "Optional script services are unavailable"; }
-    CKERROR Configure(const CKScriptOptions&) override { return CKERR_NOTIMPLEMENTED; }
+    CKERROR Configure(const CKBehaviorOptions&) override { return CKERR_NOTIMPLEMENTED; }
     CKERROR FileReady(CKSTRING) override { return CKERR_NOTIMPLEMENTED; }
     CKERROR AddDirectory(CKSTRING) override { return CKERR_NOTIMPLEMENTED; }
     CKERROR PrintTo(CKSTRING) override { return CKERR_NOTIMPLEMENTED; }
-    CKERROR ResolveWaiting(CKScriptFallback) override { return CKERR_NOTIMPLEMENTED; }
-    CKERROR Visit(CKScriptReport, CKScriptSink, void*) override { return CKERR_NOTIMPLEMENTED; }
+    CKERROR ResolveWaiting(CKBehaviorFallback) override { return CKERR_NOTIMPLEMENTED; }
+    CKERROR Visit(CKBehaviorReport, CKBehaviorSink, void*) override { return CKERR_NOTIMPLEMENTED; }
 };
 
 }  // namespace

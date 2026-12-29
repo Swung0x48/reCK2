@@ -5,7 +5,7 @@
 
 include(${CMAKE_CURRENT_LIST_DIR}/make_sdk.cmake)
 set(RECK2_ROOT ${CMAKE_CURRENT_LIST_DIR}/..)
-option(CK_ENABLE_SCRIPT_ADAPTER "Test the optional script runtime adapter" OFF)
+option(CK_ENABLE_SCRIPT_ADAPTER "Test the optional behavior runtime adapter" OFF)
 if(CK_ENABLE_SCRIPT_ADAPTER AND NOT TARGET reCK2::HostAPI)
     add_subdirectory(${RECK2_ROOT}/sdk/host-api ${CMAKE_BINARY_DIR}/host-api EXCLUDE_FROM_ALL)
 endif()

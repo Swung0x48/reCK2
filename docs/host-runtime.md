@@ -1,4 +1,4 @@
-# Script runtimes in a headless host
+# Behavior runtimes in a headless host
 
 Build the same source separately for each engine and its SDK.
 The CK classes have different private layouts. Do not swap DLLs in a running build.
@@ -34,7 +34,7 @@ endif()
 
 The target provides only the header and `RECK2_HOST_API_AVAILABLE=1`.
 In the adapter, check the major version in the high 16 bits of `RECK2_HOST_API_VERSION`.
-See `tools/ck-runtime/adapter.cpp`. Check `CKGetScriptRuntime(context)` after context creation.
+See `tools/ck-runtime/adapter.cpp`. Check `CKGetBehaviorRuntime(context)` after context creation.
 The result is borrowed. A null result means this context offers no compatible manager.
 Use `GetRuntimeInfo()` to read the runtime version and feature bits.
 Pass a mask as the second argument to require all those features.

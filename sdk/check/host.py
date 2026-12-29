@@ -25,7 +25,7 @@ def check_source(file):
         if file.name in SNAPSHOT and file.parent.name in {"host", "sim"}:
             code = re.sub(r'reck2::own::EngineSnapshots?\b|reck2/own/engine_snapshot\.hpp', '', code)
         if file.name in ADAPTER:
-            code = re.sub(r'reck2/CKScriptRuntime\.h|RECK2_HOST_API_(AVAILABLE|VERSION)\b', '', code)
+            code = re.sub(r'reck2/CKBehaviorRuntime\.h|RECK2_HOST_API_(AVAILABLE|VERSION)\b', '', code)
         if file.name == "CMakeLists.txt" or file.suffix == ".cmake":
             code = code.replace("reCK2::HostAPI", "")
         if SCRIPT.search(code) or HELPERS.search(code):
@@ -51,7 +51,7 @@ def check_build(build):
         if not lines.strip():
             raise SystemExit(f"Empty build evidence: {query}")
         for line in lines.splitlines():
-            if PROVIDER.search(line) or "CKScriptRuntime.h" in line:
+            if PROVIDER.search(line) or "CKBehaviorRuntime.h" in line:
                 yield line.strip()
 
 
