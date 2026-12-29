@@ -213,11 +213,13 @@ void Compiler::after_call(std::uint32_t graph, std::uint32_t sub) {
     }
 }
 
-std::vector<Resting> resting(const Source& source, const std::vector<Outline::Child>& children) {
+void classify(const Source& source, Outline::Graph& graph) {
     constexpr auto width = own::ChildMasks::Children;
-    std::vector<Resting> words(std::max<std::size_t>(1, (children.size() + width - 1) / width));
+    const auto& children = graph.children;
+    if (!children.empty())
+        graph.more.resize((children.size() - 1) / width);
     for (std::size_t n = 0; n < children.size(); ++n) {
-        Resting& waits = words[n / width];
+        Resting& waits = n < width ? graph.first : graph.more[n / width - 1];
         const std::uint64_t bit = std::uint64_t{1} << (n % width);
         const Source::Behavior& b = source.behaviors[children[n].behavior];
         const Source::Function& f = b.function;
@@ -228,10 +230,10 @@ std::vector<Resting> resting(const Source& source, const std::vector<Outline::Ch
             continue;
         else if (row->wait == Wait::Message)
             waits.message |= bit;
-        else if (row->wait == Wait::Countdown && row->counter >= 0)
-            waits.countdown |= bit;
+        else if (row->wait != Wait::Countdown || row->counter < 0)
+            continue;
+        waits.busy &= ~bit;
     }
-    return words;
 }
 
 }  // namespace
@@ -242,10 +244,10 @@ Outline outline_of(const Source& source) {
     std::vector<bool> listed(source.behaviors.size());
     for (const std::uint32_t graph : graphs.list) {
         const Source::Behavior& g = source.behaviors[graph];
-        Outline::Graph& to = out.graphs.emplace_back(Outline::Graph{graph, {}, {}});
+        Outline::Graph& to = out.graphs.emplace_back(Outline::Graph{graph, {}, {}, {}});
         for (const std::uint32_t c : g.children)
             to.children.push_back({c, graphs.number[c]});
-        to.resting = resting(source, to.children);
+        classify(source, to);
         for (const std::uint32_t sub : g.subs)
             if (!source.behaviors[sub].graph && !listed[sub]) {
                 listed[sub] = true;

@@ -264,8 +264,11 @@ void each_active(const own::Node& graph, const F& f) {
 // One rule for printed code, bodies and generic code: they leave the same records.
 bool GraphRunner::waits(program::BehaviorId script, own::Waiting& waiting) {
     Instance* const made = driver_.instance(script);
-    if (!made || made->shared || !made->records.behaviors[0]->bits.active.on() ||
-        !rests(*made, 0, waiting) || !driver_.at_rest(*made))
+    if (!made || made->shared)
+        return false;
+    const auto& graph = *made->records.behaviors.front();
+    if ((graph.masks->active & made->compiled->outline.graphs.front().first.busy) ||
+        !graph.bits.active.on() || !rests(*made, 0, waiting) || !driver_.at_rest(*made))
         return false;
     if (!waiting.message)
         return true;
@@ -280,15 +283,17 @@ bool GraphRunner::rests(const Instance& script, std::uint32_t procedure, own::Wa
     if (own::OwnHost::any_input(graph, script.wide))
         return false;
 
+    // The caller tested word zero. Look at higher words only if this graph has them.
     bool all = true;
-    graph.active_words([&](std::uint32_t w) {
-        const auto& by = outline.resting[w];
-        if ((graph.masks[w].active & ~(by.message | by.countdown | by.graphs)) != 0)
-            all = false;
-    });
-    if (!all)
-        return false;
-    bool any = own::OwnHost::any_child(graph);
+    if (!outline.more.empty()) {
+        graph.active_words([&](std::uint32_t w) {
+            if (w && (graph.masks[w].active & outline.more[w - 1].busy))
+                all = false;
+        });
+        if (!all)
+            return false;
+    }
+    bool any = graph.masks->active || graph.masks->waiting || (!outline.more.empty() && own::OwnHost::any_child(graph));
     graph.each_delay([&](std::uint32_t i) {
         const own::Countdown& down = *graph.countdown(i);
         if (down.left <= 1)
@@ -300,11 +305,13 @@ bool GraphRunner::rests(const Instance& script, std::uint32_t procedure, own::Wa
     if (!any || !all)
         return false;
     each_active(graph, [&](std::uint32_t n) {
-        const auto& by = outline.resting[n / own::ChildMasks::Children];
+        const auto& by = outline.resting(n);
         const lean::Outline::Child& child = outline.children[n];
         const auto bit = own::SparseSet::bit(n);
         if ((by.graphs & bit) != 0) {
-            all = all && rests(script, child.procedure, waiting);
+            const auto& sub = script.compiled->outline.graphs[child.procedure];
+            const auto& record = *script.records.behaviors[child.behavior];
+            all = all && !(record.masks->active & sub.first.busy) && rests(script, child.procedure, waiting);
             return;
         }
         const own::Node& block = *script.records.behaviors[child.behavior];
@@ -337,7 +344,7 @@ bool GraphRunner::heard_elsewhere(const Instance& script, std::uint32_t procedur
     const own::Node& graph = *script.records.behaviors[outline.behavior];
     bool other = false;
     each_active(graph, [&](std::uint32_t n) {
-        const auto& by = outline.resting[n / own::ChildMasks::Children];
+        const auto& by = outline.resting(n);
         if (!((by.message | by.graphs) & own::SparseSet::bit(n)))
             return;
         if (children[n].procedure != lean::None) {

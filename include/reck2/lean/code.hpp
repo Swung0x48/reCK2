@@ -84,7 +84,7 @@ struct Procedure {
 // and the masks of what is on (GraphRunner::waits).
 struct Resting {
     std::uint64_t message = 0;    // Wait::Message: with no message there and no input on, a call does nothing
-    std::uint64_t countdown = 0;  // Wait::Countdown: BlockRow::counter
+    std::uint64_t busy = ~std::uint64_t{0};  // an active bit here rules out sleep
     std::uint64_t graphs = 0;
 
     bool operator==(const Resting&) const = default;
@@ -102,7 +102,13 @@ struct Outline {
     struct Graph {
         std::uint32_t behavior = 0;
         std::vector<Child> children;  // in the order of the masks
-        std::vector<Resting> resting;  // one per child mask word
+        Resting first;  // all a compact graph needs
+        std::vector<Resting> more;
+
+        const Resting& resting(std::uint32_t n) const {
+            const auto word = n / own::ChildMasks::Children;
+            return word ? more[word - 1] : first;
+        }
 
         bool operator==(const Graph&) const = default;
     };
