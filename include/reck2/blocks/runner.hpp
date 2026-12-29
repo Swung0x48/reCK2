@@ -141,6 +141,9 @@ private:
     int execute(const Target& block);
     void count();
 
+    // Only the table row is immutable. Read the current local parameter and its value on every check.
+    mutable const lean::BlockRow* countdown_ = nullptr;
+
     CKContext& ck_;
     CKBehaviorManager& manager_;
     own::Engine& engine_;
