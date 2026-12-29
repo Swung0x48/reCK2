@@ -1,15 +1,13 @@
 #include "script_edits.h"
 
+#include <memory>
 #include <utility>
 
 #include "CKAll.h"
 #include "CKNewObjects.h"
-#include "GameConfig.h"
+#include "headless_engine.hpp"
 #include "physics/physics_state.hpp"
 #include "tas_legacy_edit.hpp"
-
-// The Player's (Hotfix.cpp).
-bool EditScript(CKLevel *level, const CGameConfig &config, const char *resolvedFile);
 
 namespace script_edits {
 namespace {
@@ -24,16 +22,8 @@ constexpr bool kSkipOpening = true;
 // The same as in the Player the clients run. Only the language and the skipped opening can be seen in the game; neither
 // touches the physics world.
 Outcome hotfixes(CKContext &context, const std::string &composition) {
-    CGameConfig config;
-    config.langId = kLanguage;
-    config.skipOpening = kSkipOpening;
-    config.applyHotfix = true;
-    config.unlockFramerate = false;
-    config.unlockWidescreen = false;
-    config.unlockHighResolution = false;
-    config.debug = false;
-    config.rookie = false;
-    if (!EditScript(context.GetCurrentLevel(), config, composition.c_str())) return {Is::Refused, "EditScript did not make all of them"};
+    if (!bmmo::sim::headless_engine::apply_player_edits(context, composition.c_str(), kLanguage, kSkipOpening))
+        return {Is::Refused, "EditScript did not make all of them"};
     return {Is::Applied};
 }
 
@@ -60,6 +50,15 @@ void add(reck2::blocks::Changes &changes, std::function<void(const std::string &
         return random_block(context, scripts, say);
     }}});
     changes.add({LEGACY, "", Edit{Edit::When::Level, [](CKContext &context, const std::string &) { return tas_legacy(context); }}, false});
+}
+
+reck2::blocks::Changes &attach(bmmo::sim::headless_engine &engine) {
+    auto table = std::make_shared<reck2::blocks::Changes>();
+    add(*table, [&engine](const std::string &line) { engine.log(line); });
+    engine.set_load_handler([table](CKContext &ck, const char *file) {
+        return file ? table->composition_loaded(ck, file) : table->file_loaded(ck);
+    });
+    return *table;
 }
 
 std::vector<std::string> lists_out_of_order(CKContext &context) {
