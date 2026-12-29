@@ -119,10 +119,6 @@ if(NOT RECK2_SORT IN_LIST RECK2_SORT_VALUES)
     message(FATAL_ERROR "RECK2_SORT is '${RECK2_SORT}'; allowed values: ${RECK2_SORT_VALUES}")
 endif()
 target_compile_definitions(reck2 PUBLIC RECK2_SORT="${RECK2_SORT}")
-option(RECK2_INDEXED_INTERPRETER "Index the generic interpreter's stack targets and large graph entries" OFF)
-if(RECK2_INDEXED_INTERPRETER)
-    set_property(SOURCE src/own/own_host.cpp APPEND PROPERTY COMPILE_DEFINITIONS RECK2_INDEXED_INTERPRETER)
-endif()
 target_link_libraries(reck2 PRIVATE reck2_warnings)
 
 # The reference interpreter, which walks the graphs: what lean code is compared

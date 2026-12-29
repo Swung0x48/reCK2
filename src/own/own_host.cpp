@@ -117,14 +117,6 @@ void OwnHost::queue_link(const Behavior&, Link& l) const {
     l.down->waiting = 1;
 }
 
-bool OwnHost::indexed_by_default() {
-#ifdef RECK2_INDEXED_INTERPRETER
-    return true;
-#else
-    return false;
-#endif
-}
-
 bool OwnHost::any_child(const Behavior& graph) {
     for (std::uint32_t i = 0; i < graph.record->shape.masks; ++i)
         if (graph.masks[i].active || graph.masks[i].waiting)
