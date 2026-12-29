@@ -38,6 +38,8 @@ bool omit_script(CKContext* ck) {
     char pattern[] = "scr*";
     CKBehaviorPass pass{pattern, nullptr, {}, CKGUID(), nullptr, TRUE};
     CKBehaviorOptions options{};
+    if (!CKGetBehaviorRuntime(ck, CKBR_DEBUG) &&
+        runtime->Configure(CKBehaviorDebugOptions(options)) != CKERR_NOTIMPLEMENTED) return false;
     options.count = 1;
     if (runtime->Configure(options) == CK_OK) return false;
     options.passes = &pass;
@@ -58,7 +60,7 @@ bool check_adapter(CKContext* ck, bool expect_runtime) {
         ck->ActivateManager(installed, FALSE);
     }
     if (CKGetBehaviorRuntime(ck)) return false;
-    auto* first = new Sample(ck, RECK2_HOST_API_VERSION);
+    auto* first = new Sample(ck, 0x00010000u); // old providers still answer ordinary requests
     if (ck->RegisterNewManager(first) != CK_OK || CKGetBehaviorRuntime(ck, CKBR_KERNELS) != first ||
         CKGetBehaviorRuntime(ck, CKBR_KERNELS | CKBR_STATS)) return false;
     auto* other = new Sample(ck, 0x00020000u);

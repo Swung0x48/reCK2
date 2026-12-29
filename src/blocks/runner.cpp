@@ -214,6 +214,14 @@ std::int32_t GraphRunner::run(program::BehaviorId behavior, float) {
         if (const program::Behavior* const b = engine_.scripts.module.behavior(behavior); b && b->flags & bf::Script)
             sleep_in_scene(ck_, object(behavior));
     count();
+#ifdef RECK2_BEHAVIOR_DEBUG
+    // Nested calls may still have outputs open in the enclosing kernel.
+    if (verify_every_ && !driver_.executing() && ++since_check_ == verify_every_) {
+        since_check_ = 0;
+        ++link_checks_;
+        link_differences_ += kernels_->stale().size();
+    }
+#endif
     return result;
 }
 
@@ -400,8 +408,12 @@ int GraphRunner::execute(const Target& block) {
     // Not while its kernel runs already: that call collects the outputs as bits, and whoever executes the block
     // from inside it looks for them in the ports.
     // Nor for a pass's function that has no kernel: the block may have a table from before that was in its place.
-    if (const CKBlockLink* const link = block.kernel ? Access::link(*b) : nullptr; link && link->kernel && !link->opened)
+    if (const CKBlockLink* const link = block.kernel ? Access::link(*b) : nullptr; link && link->kernel && !link->opened) {
         function = link->kernel;
+#ifdef RECK2_BEHAVIOR_DEBUG
+        ++ordinary_kernels_;
+#endif
+    }
     manager_.m_CurrentBehavior = b;
     ck_.m_BehaviorContext.Behavior = b;
     int result = CKBR_OK;

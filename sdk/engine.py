@@ -2,7 +2,7 @@
 
     python sdk/engine.py --studio <checkout of BallanceTASStudio with its submodules> --out DIR
                          [--bmmo CLONE] [--ck2 CLONE] [--vxmath CLONE] [--mimalloc CLONE]
-                         [--allocator mimalloc|system] [--collect-on-exit] [--reference] [--target ck_load|BallanceMMOSimTool] [--jobs 6]
+                         [--allocator mimalloc|system] [--collect-on-exit] [--reference] [--target ck_load|BallanceMMOSimTool] [--jobs 6] [--behavior-debug]
                          [--x86] [--sources]
 
 builds the program TARGET, ck_load or the player, in DIR/engine/build: the other CK2 implementation less its script
@@ -17,6 +17,7 @@ source is that of inputs.txt. It is taken out of the first clone that holds it: 
 VxMath or mimalloc, else STUDIO/third_party/BallanceMMO-x87, CK2, VxMath and mimalloc; then the submodules of
 BallanceMMO's clone or a clone by input name in STUDIO/third_party. Nothing of the engine is copied into this repository. sdk/check/check.py uses the same sources.
 --x86: a 32-bit program, on Windows only; BTS_VCPKG_INSTALLED_X86 names its packages.
+--behavior-debug: build the player with optional behavior counts and verification. Off by default.
 --sources: nothing is configured or built. DIR/engine/src holds the sources, the same for every system, and
 DIR/engine/options.cmake the options the recipe configures them with: what tools/stencils/make.py makes a table from.
 --allocator: whose new and delete the program has (allocator.cmake); ck_load has always the system's.
@@ -154,6 +155,7 @@ def main():
     p.add_argument("--target", default="ck_load")
     p.add_argument("--x86", action="store_true")
     p.add_argument("--sources", action="store_true")
+    p.add_argument("--behavior-debug", action="store_true", help="Build the player with behavior diagnostics")
     p.add_argument("--jobs", type=int, default=6)
     a = p.parse_args()
     studio, out = a.studio.resolve(), a.out.resolve()
@@ -165,6 +167,8 @@ def main():
     options = [f"-DCMAKE_PROJECT_BallanceMMO_INCLUDE={(RECK2 / 'sdk/engine.cmake').as_posix()}",
                f"-DRECK2_OWN_CLASSES={'OFF' if a.reference else 'ON'}", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
                f"-DRECK2_VXMATH_DIR={(out / 'engine/src/submodule/Ballanced/Source/VxMath').as_posix()}"]
+    if not a.reference:
+        options.append(f"-DRECK2_BEHAVIOR_DEBUG={'ON' if a.behavior_debug else 'OFF'}")
     if os.name == "nt" and not a.reference:
         # CMake's own with /Ob1, which inlines only what says `inline`: here the compiler chooses, as GCC and Clang do anyway.
         options += [f"-DCMAKE_{language}_FLAGS_RELWITHDEBINFO=/Zi /O2 /Ob2 /DNDEBUG" for language in ("C", "CXX")]

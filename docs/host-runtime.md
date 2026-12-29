@@ -99,7 +99,8 @@ Use the existing CK interfaces first.
 | Named timings | `UserProfileStart`, `UserProfileEnd` and `GetLastUserProfileTime` for slots. `CKTimeProfiler` records timed marks. |
 | Which objects and behaviors are active | CK object and behavior-manager lists and CK activity flags. |
 | Ordered outgoing links, object dumps | `CKBehaviorIO::GetLinkCount` and `GetLink` in the CK dump tool. The last ID probe creates objects, so use it only at shutdown. |
-| Per-behavior runs, host phase timings | Keep the world's existing `CKScriptProfile` and `CKPartTimes` calls where available. |
+| Per-behavior runs | `CKBR_RUNS` when configured on a debug player, or the existing counted profile. |
+| Host phase timings | Keep the existing `CKScriptProfile` and `CKPartTimes` calls where available. |
 | Hulls, unpacked files, allocator | World store interfaces and program build settings. No behavior service. |
 
 `CKBehaviorManager` has no profile query for code selection.
@@ -120,6 +121,53 @@ With `CKBR_TESTS`, `leaveEvery` forces a periodic exit from compiled execution.
 `faultEvery` tests the exception guard on ordinary calls. Zero disables each.
 The host still makes test edits with CK link setters and checks object order with `CKNewObjects`.
 Neither test nor statistics collection requires a callback on every frame.
+
+## Optional behavior diagnostics (1.1)
+
+Build the player with `sdk/engine.py --behavior-debug` or set
+`RECK2_BEHAVIOR_DEBUG=ON` in the engine build. The default is off, independent
+of the compiler's optimization settings. Probe `CKBR_DEBUG` before opting in.
+A 1.1 host can still discover a 1.0 manager for ordinary requests.
+
+```cpp
+auto* runtime = CKGetBehaviorRuntime(context, CKBR_DEBUG | CKBR_KERNELS);
+if (!runtime) return CKERR_NOTIMPLEMENTED;
+CKBehaviorOptions base{};
+base.kernels = TRUE;
+CKBehaviorDebugOptions options(base);
+options.countRuns = TRUE;
+options.verifyEvery = 100;
+return runtime->Configure(options);
+```
+
+Pass the complete derived object by reference. The constructor saves the ordinary
+fallback in `policy` and tags the request. The tag is reserved for this type.
+The base layout, manager GUID and virtual methods are unchanged.
+
+With `countRuns`, visit `CKBR_RUNS` after FileReady. Each `runs` row holds an
+object ID, its name at entry (empty if unnamed) and a count in `value`.
+The report includes hidden ticks and logical turns of sleeping scripts.
+Repeated visits do not consume the counts. The context normally owns the profile
+until the world is cleared. If the host already provides a PerBehavior profile,
+that profile owns the counting window, including any split or snapshot restore.
+Keep it attached throughout play. A timing-only profile cannot be replaced.
+Counted libraries must be printed with counting enabled.
+
+The debug player adds these metrics to `CKBR_TOTAL`.
+
+| Metric | Meaning |
+|---|---|
+| `native_starts` | Starts in printed or stitched code. For the reasons other paths ran and for exits, use `CKBR_SCRIPT` including `left` in both groups. |
+| `graph_check_points`, `disagreements` | Opportunities to compare graph records and source, and driver disagreements. |
+| `bound`, `ordinary_kernel` | With kernels, fills that installed a kernel and ordinary dispatches that selected one. `filled` includes tables without a kernel. `kernels` counts successful fast calls and `ordinary` counts driver Execute calls. |
+| `link_checks`, `link_differences` | With kernels, completed table scans and cumulative mismatching blocks across those scans. |
+
+A nonzero `verifyEvery` requires kernels. It compares live tables to fresh ones
+after every N outer graph returns and enables the driver's graph check at every
+Nth check point. Nested calls finish before a table scan. `CKBR_STALE` still
+returns current mismatches on demand, including a missing or wrong attachment.
+Neither check requires a table for a block whose table is lazily invalidated.
+Use these expensive checks only for diagnosis.
 
 ## Standalone simulation
 

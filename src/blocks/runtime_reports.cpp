@@ -57,7 +57,18 @@ void totals(GraphRunner& runner, CKBehaviorSink sink, void* user) {
     emit("instances", d.counts().batch + d.counts().on_the_spot + d.counts().stops);
     emit("structures", runner.structures());
     emit("interpreted", d.interpreted().instances);
+#ifdef RECK2_BEHAVIOR_DEBUG
+    emit("native_starts", d.natives());
+    emit("graph_check_points", d.counts().checks);
+    emit("disagreements", d.counts().disagreements);
+#endif
     if (const auto* kernels = runner.kernels()) {
+#ifdef RECK2_BEHAVIOR_DEBUG
+        emit("bound", kernels->counts().bound);
+        emit("ordinary_kernel", runner.ordinary_kernels());
+        emit("link_checks", runner.link_checks());
+        emit("link_differences", runner.link_differences());
+#endif
         emit("filled", kernels->counts().filled);
         emit("taken", kernels->counts().taken);
         emit("kernels", d.calls().kernels);

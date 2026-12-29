@@ -58,8 +58,12 @@ void Kernels::fill(Linked& linked) {
             users_.resize(entry.index + 1);
         users_[entry.index].push_back(&linked);
     }
-    if (const Kernel* const kernel = kernel_for(linked))
+    if (const Kernel* const kernel = kernel_for(linked)) {
         linked.kernel = view::engine_function<CKBEHAVIORFCT>(kernel->function);
+#ifdef RECK2_BEHAVIOR_DEBUG
+        ++counts_.bound;
+#endif
+    }
     own::Access::link(*linked.block) = &linked;
 }
 
@@ -116,11 +120,17 @@ std::vector<::CKBehavior*> Kernels::stale() const {
         if (linked.to_fill || !linked.block)
             continue;
         Link now;
-        CKBlockLink* const used = std::exchange(own::Access::link(*linked.block), nullptr);  // its members ask it
+        // Getters must rebuild from the objects, even if the attachment was wrong.
+        CKBlockLink*& slot = own::Access::link(*linked.block);
+        struct Restore {
+            CKBlockLink*& slot;
+            CKBlockLink* used;
+            ~Restore() { slot = used; }
+        } restore{slot, std::exchange(slot, nullptr)};
         link_block(linked.block, now);
-        own::Access::link(*linked.block) = used;
         const Kernel* const kernel = kernel_for(linked);
-        if (linked.kernel != (kernel ? view::engine_function<CKBEHAVIORFCT>(kernel->function) : nullptr) || !linked.same(now))
+        if (restore.used != &linked || !linked.same(now) ||
+            linked.kernel != (kernel ? view::engine_function<CKBEHAVIORFCT>(kernel->function) : nullptr))
             found.push_back(linked.block);
     }
     return found;
