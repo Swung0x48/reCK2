@@ -86,17 +86,13 @@ Ask the shelf (`Shelf::missing()`; the batch player writes `OUT/scripts.json` an
 
 ## Edits and passes
 
-What a host changes of the scripts once is a row of one table (`include/reck2/blocks/changes.hpp`) that the compiler
-and the host both run:
-
-- **Edit**: on the graph, with the CK API (when: after the composition, after every file, before a level).
-- **StandIn** / **LeaveOut**: passes from the graph to lean code; the graph stays as the file has it. The host's needs
-  are such passes (`hosts/own/host_needs.cpp`); the engine's own switches (no picture or sound contents, and so on)
-  stay host settings.
-- A host cannot switch off half a profile; `choose(name, bool)` works on edits only.
-
-A new host edit belongs in that table, registered by the host and named with `--edits` to the compiler. Background and
-the classification of a multiplayer host's edits: `docs/notes/host-script-edits.md`.
+The player and the printer share BallanceMMO's `sim/ck_script_adapter.cpp`.
+The host edits the graph through CK after the composition, after every file and before a level.
+It registers the entire set of substitutions and omitted roots before loading.
+The manager copies those passes and validates them together.
+The host supplies the ordered edit signature on the first `FileReady`.
+Keep `--edits` selection in `hosts/own/host_needs.cpp` in sync with the game recipe.
+See `docs/notes/host-script-edits.md` for the multiplayer case.
 
 ## The JIT's stencil tables
 

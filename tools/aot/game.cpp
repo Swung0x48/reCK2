@@ -14,10 +14,7 @@
 #include "bmmo_headless_plugin_registry.h"
 #include "host_needs.h"
 #include "null_managers.hpp"
-#include "reck2/blocks/runner.hpp"
-#include "reck2/blocks/shelf.hpp"
-
-void reck2_all_kernels(std::vector<reck2::blocks::Kernel>& out);
+#include "reck2/CKBehaviorRuntime.h"
 
 namespace reck2::aot {
 
@@ -145,36 +142,55 @@ void print_scripts(const Game& game, unsigned needs, const fs::path& folder) {
         context.SetScriptProfile(&profile);  // which makes the runner one that counts
 
     host_needs::GameScripts changes;
-    std::vector<blocks::Kernel> kernels;
-    reck2_all_kernels(kernels);
-    const std::unique_ptr<blocks::GraphRunner> runner = blocks::make_runner(context, kernels, true);
-    if (const std::string refused = changes.configure(context, game_options(needs, game.edits), say); !refused.empty())
+    auto* runtime = CKGetBehaviorRuntime(&context, CKBR_PASSES | CKBR_KERNELS | CKBR_PRINT);
+    if (!runtime)
+        throw std::runtime_error("This engine cannot print game scripts");
+    auto options = game_options(needs, game.edits);
+    options.kernels = true;
+    if (const std::string refused = changes.configure(context, options, say); !refused.empty())
         throw std::runtime_error(refused);
 
+    const auto prepare = [&] {
+        if (!context.GetBehaviorManager()->ScriptsReady())
+            throw std::runtime_error("Unexpected wait while printing");
+    };
     const std::string composition = (game.root / Composition).string();
     load_composition(context, composition);
     if (const std::string refused = changes.loaded(context, composition.c_str()); !refused.empty())
         say(refused);
-    blocks::Shelf shelf(*runner, host_needs::text(needs), blocks::Shelf::Fallback::Interpret);
-    shelf.print_to(folder);
-    runner->prepare();
+    const auto path = fs::absolute(folder).u8string();
+    if (runtime->PrintTo(reinterpret_cast<const char*>(path.c_str())) != CK_OK)
+        throw std::runtime_error(runtime->GetLastErrorText());
+    prepare();
     for (const fs::path& file : entities(game.root)) {
         load(context, file.string(), changes);
-        runner->prepare();
+        prepare();
     }
     if (const std::string refused = changes.before_level(context); !refused.empty())
         throw std::runtime_error(refused);
-    runner->prepare();
+    prepare();
     for (const fs::path& map : game.maps) {
         load(context, map.string(), changes);
-        runner->prepare();
+        prepare();
     }
 
-    for (const blocks::Shelf::Missing& m : shelf.not_printed()) {
-        if (m.printable)
-            throw std::runtime_error(m.script + " is not printed: " + m.why);
-        std::cout << std::format("{}: {} is not printed and always runs interpreted: {}\n", host_needs::text(needs), m.script, m.why);
-    }
+    struct Result {
+        std::string needs;
+        std::string failure;
+    } result{host_needs::text(needs), {}};
+    const auto report = [](const CKBehaviorRow& row, void* data) {
+        auto& result = *static_cast<Result*>(data);
+        if (row.flags & CKBR_PRINTABLE) {
+            if (result.failure.empty())
+                result.failure = std::format("{} is not printed: {}", row.name, row.reason);
+        } else {
+            std::cout << std::format("{}: {} is not printed and always runs interpreted: {}\n", result.needs, row.name, row.reason);
+        }
+    };
+    check(runtime->Visit(CKBR_PRINT_ERROR, report, &result), "print report");
+    if (!result.failure.empty())
+        throw std::runtime_error(result.failure);
+    check(runtime->PrintTo(nullptr), "end printing");
     context.SetScriptProfile(nullptr);
 }
 

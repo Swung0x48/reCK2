@@ -65,6 +65,30 @@ The signature includes selected edits still due before the level and excludes re
 BallanceMMO's `sim/ck_script_adapter.cpp` shares this order with the AOT printer.
 Without the manager, keep ordinary graph edits and leave all work enabled.
 
+## Compiled behavior
+
+The ordinary provider offers passes. A player linked with the kernel catalog and
+the library kit also supports kernel calls, libraries, stitching, waits and printing.
+Check `GetRuntimeInfo` before use. The first `FileReady` freezes the library identity.
+Before the first tick, pass absolute UTF-8 paths to `AddDirectory` or `PrintTo`.
+`PrintTo(nullptr)` ends printing. No compiler runs in the player.
+
+| Missing printable code | Behavior |
+|---|---|
+| `CKBR_INTERPRET` | Continue through the interpreter |
+| `CKBR_STITCH_MISSING` | Stitch where possible, interpret the rest |
+| `CKBR_ASK_HOST` | Return `waitStatus` from `Process` before starting the frame |
+
+Check `waitStatus` only with `CKBR_ASK`. Inspect `CKBR_MISSING` for waiting entries.
+Add a directory, resolve current waits with stitching or interpretation, or stop.
+Retry only `Process` with the original inputs. A later file may wait again.
+When a directory arrives between ticks, matching interpreted scripts can use it too.
+
+The context owns the configuration and releases libraries, executor and passes
+in that order before clearing a loaded world. The empty clear at the start of
+a composition load preserves its configuration. Closing a context also releases
+an unused configuration. No global runtime state or helper thread is needed.
+
 ## Standalone simulation
 
 For plain CK2 follow the host's `cmake/headless/README.md`.
@@ -97,7 +121,7 @@ and the corresponding definitions in `studio_ck_state.cpp`.
 The exception covers just the existing engine snapshot header and types.
 Keep the native CK save paths, world store and rollback code unchanged.
 
-The current batch host still has direct executor dependencies.
-A clean standalone MMO build is one milestone. The full Studio row stays open until its adapter is complete.
+The player uses separate simulation and Studio adapters.
+A clean standalone MMO build does not establish full Studio independence.
 The frozen and counting builds measure the old interpreter with separate recipes.
 Neither those builds nor the SDK comparison tool prove a standalone host build.

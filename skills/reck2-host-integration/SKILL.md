@@ -17,8 +17,8 @@ For a new integration use only CK calls and the optional public header
 `reck2/CKBehaviorRuntime.h` in one adapter. See [runtime detection](../../docs/host-runtime.md).
 Check the feature bits before requesting any extension. A null service leaves ordinary gameplay available.
 
-The remaining setup describes the existing batch player's internal integration.
-It still owns the compiled execution path. Those implementation types are not part of the adapter API.
+The context owns the executor, kernels and compiled libraries. The host owns its game edits.
+Keep the existing Studio snapshot seam separate.
 
 The batch player uses the `reck2` branches of BallanceMMO and BallanceTASStudio pinned in `sdk/inputs.txt`.
 Read `Host::load` in Studio's `engine/host/studio_host.cpp` alongside BallanceMMO's `sim/ck_script_adapter.cpp`.
@@ -41,43 +41,31 @@ Read `Host::load` in Studio's `engine/host/studio_host.cpp` alongside BallanceMM
 1. Make the context and set the desired CK profile.
 2. Set optional hull and unpacked file stores through the usual CK interfaces.
 3. Complete the four needs in `host_needs::complete` and select the game edits.
-4. Create the runner before the first script is read.
-5. Attach `host_needs::GameScripts` before loading. It submits the pass table through
+4. Choose kernels, libraries and the fallback before loading.
+5. Attach `host_needs::GameScripts`. It submits the pass table through
    `CKBehaviorRuntimeManager::Configure`. Stop on a rejected table.
 6. The load handler applies graph edits and calls `FileReady` after the composition and each file.
    Call `before_level` before asking for a level.
-7. Make the shelf **after** the composition is loaded (its libraries' head names the changes that were applied):
-   `reck2::blocks::Shelf(runner, host_needs::text(needs), fallback)`. `fallback` has no default.
-8. `shelf.add(folder)` for each folder of script libraries (absolute paths; libraries lie directly in it).
-9. Tick.
+7. Pass absolute UTF-8 directories to `PrintTo` and `AddDirectory` before the first tick.
+8. Drive the game with `CKContext::Process`.
 
 ## Scripts without compiled code
 
-`Shelf::Fallback` says what such a script runs by:
-
-| Value | Meaning |
+| Fallback | What runs |
 |---|---|
-| `Stitch` | machine code put together at run time from stencils; interpreted only where stitching is impossible |
-| `Interpret` | the interpreter only (the oracle; what checks and debugging want) |
-| `Ask` | nothing yet: the script waits and the host is told |
+| `CKBR_STITCH_MISSING` | Stitched code where possible, interpreter otherwise |
+| `CKBR_INTERPRET` | Interpreter |
+| `CKBR_ASK_HOST` | Wait for a decision from the host |
 
-With `Ask`, `CKContext::Process` returns `CKERR_SCRIPTSWAIT` **before it does anything** in that tick: no manager's
-pre-process, no script, no clock. This happens at the first tick and in the middle of a run alike (a level brings a
-script, an object with a script is made, a script is edited). Nothing calls back into the host and the process is not
-stopped. The host then reads `shelf.missing()` (name, structure key, reason, whether it waits) and does one of:
+With `CKBR_ASK`, compare the result of `Process` to the advertised `waitStatus`.
+Nothing in that frame has run. Read `Visit(CKBR_MISSING, ...)` and look for `CKBR_WAITING`.
+Supply more directories, call `ResolveWaiting` with interpretation or stitching, or stop.
+Retry only `Process`. Do not repeat the inputs or the host's level request.
+A directory may arrive later and replace interpreted code on the next tick.
 
-- `shelf.stitch()` or `shelf.interpret()`: that name and structure runs so from now on;
-- `shelf.add(folder)` with a library that has it (for instance one just compiled); the same call swaps in scripts that
-  already run interpreted, from the next tick;
-- nothing more: it ends the run.
-
-Calling `Process` again without choosing gives the same status. A host that calls
-`CKBehaviorManager::Execute` itself instead of `Process` must call `CKBehaviorManager::ScriptsReady()` first, or it is
-never held and late libraries are never swapped in.
-
-To compile what is missing: `shelf.print_to(folder)`, call `Process` once more (it still waits, and has now printed
-exactly the waiting scripts with their head), `shelf.print_to({})`, then `reck2_aot --compile` on that folder. When
-and on which thread that compiler runs is the host's business; the engine starts no thread.
+To print missing scripts, call `PrintTo` with an absolute directory and retry `Process`.
+It waits again after printing. End printing with `PrintTo(nullptr)`.
+Use `reck2_aot --compile` separately. The engine starts no thread.
 
 ## What a host must know
 
@@ -85,7 +73,7 @@ and on which thread that compiler runs is the host's business; the engine starts
   (library, stitched, interpreted). Needs that leave things out (`nothing` = replay) promise the result, not every
   byte of a trace that records cameras.
 - **Libraries belong to one engine build.** A library made for another build, other needs, other edits or passes is
-  refused at `add`, with the line that differs (`shelf.libraries()[i].refused`). Rebuild libraries when the engine is
+  refused at `AddDirectory`, with the reason in `CKBR_LIBRARY`. Rebuild libraries when the engine is
   rebuilt from changed sources.
 - **Scripts that only wait are not visited** (`include/reck2/own/sleepers.hpp`). CK's execution statistics count
   fewer executions. A raw pointer kept to a countdown parameter reads an old number while its script sleeps.

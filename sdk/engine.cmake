@@ -104,7 +104,7 @@ function(reck2_join_engine)
         target_link_libraries(BallanceMMOSimTool PRIVATE reck2_block_kernels $<LINK_ONLY:reck2_engine_table>)
         # The player and the printer link the game provider directly. Other
         # tools use the ordinary provider in the static archive, without kernels.
-        add_library(reck2_player_runtime OBJECT ${runtime_sources})
+        add_library(reck2_player_runtime OBJECT ${runtime_sources} ${RECK2_ROOT}/src/blocks/runtime_reports.cpp)
         target_link_libraries(reck2_player_runtime PRIVATE reck2_block_link)
         target_compile_definitions(reck2_player_runtime PRIVATE RECK2_PLAYER_RUNTIME RECK2_RUNTIME_VERSION="${runtime_version}")
         target_link_libraries(BallanceMMOSim PUBLIC reck2_block_link PRIVATE reCK2::HostAPI)
