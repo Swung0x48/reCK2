@@ -1,30 +1,184 @@
 #include "runtime.hpp"
+#include "runtime_passes.h"
 
-#include "reck2/CKScriptRuntime.h"
+#include "reck2/CKBehaviorRuntime.h"
 #include "reck2/blocks/runner.hpp"
 #include "../classes/access.hpp"
+
+#ifdef RECK2_PLAYER_RUNTIME
+#include <algorithm>
+#include "reck2/blocks/shelf.hpp"
+#include "runtime_reports.h"
+
+void reck2_all_kernels(std::vector<reck2::blocks::Kernel>& out);
+#endif
 
 namespace reck2::blocks {
 namespace {
 
-// The first provider exposes discovery and ordinary execution. The existing
-// batch player still sets up compiled code itself. Advertise a feature only
-// when a caller can use it entirely through this interface.
-class Runtime final : public CKScriptRuntimeManager {
+class Runtime final : public CKBehaviorRuntimeManager {
 public:
-    explicit Runtime(CKContext& context) : CKScriptRuntimeManager(&context, "Script Runtime") {}
+    explicit Runtime(CKContext& context) : CKBehaviorRuntimeManager(&context, "Behavior Runtime") {}
 
-    CKScriptRuntimeInfo GetRuntimeInfo() const override {
-        return {RECK2_HOST_API_VERSION, 0, "reCK2 " RECK2_RUNTIME_VERSION, CK_OK};
+    CKBehaviorRuntimeInfo GetRuntimeInfo() const override {
+#ifdef RECK2_PLAYER_RUNTIME
+        return {RECK2_HOST_API_VERSION,
+                CKBR_PASSES | CKBR_KERNELS | CKBR_LIBRARIES | CKBR_STITCH | CKBR_ASK | CKBR_PRINT | CKBR_STATS | CKBR_TESTS,
+                "reCK2 " RECK2_RUNTIME_VERSION, CKERR_SCRIPTSWAIT};
+#else
+        return {RECK2_HOST_API_VERSION, CKBR_PASSES, "reCK2 " RECK2_RUNTIME_VERSION, CK_OK};
+#endif
     }
 
-    CKSTRING GetLastErrorText() const override { return "Optional script services are unavailable"; }
-    CKERROR Configure(const CKScriptOptions&) override { return CKERR_NOTIMPLEMENTED; }
-    CKERROR FileReady(CKSTRING) override { return CKERR_NOTIMPLEMENTED; }
+    CKSTRING GetLastErrorText() const override { return error_.c_str(); }
+
+    CKERROR Configure(const CKBehaviorOptions& options) override {
+        if (passes_ || own::Access::engine(m_Context).runner)
+            return fail("Configure before execution", CKERR_INVALIDOPERATION);
+        std::vector<Kernel> all;
+#ifdef RECK2_PLAYER_RUNTIME
+        switch (options.fallback) {
+        case CKBR_INTERPRET: fallback_ = Shelf::Fallback::Interpret; break;
+        case CKBR_STITCH_MISSING: fallback_ = Shelf::Fallback::Stitch; break;
+        case CKBR_ASK_HOST: fallback_ = Shelf::Fallback::Ask; break;
+        default: return fail("Invalid fallback");
+        }
+        needs_ = options.needs ? options.needs : "";
+        // Even without kernel calls the runner uses this catalog to identify functions.
+        reck2_all_kernels(all);
+#else
+        if (options.kernels || options.fallback != CKBR_INTERPRET || options.leaveEvery || options.faultEvery)
+            return fail("Unsupported behavior options", CKERR_NOTIMPLEMENTED);
+#endif
+        auto passes = std::make_unique<RuntimePasses>();
+        if (auto why = passes->read(options); !why.empty())
+            return fail(why);
+        auto runner = make_runner(*m_Context, all, options.kernels != FALSE);
+        if (auto why = runner->use_passes(passes->changes); !why.empty())
+            return fail(why);
+        runner->force_leave_every(options.leaveEvery);
+        runner->force_fault_every(options.faultEvery);
+        runner_ = std::move(runner);
+        passes_ = std::move(passes);
+        error_.clear();
+        return CK_OK;
+    }
+
+    CKERROR FileReady(CKSTRING edits) override {
+        if (!passes_ || loaded_ == (edits != nullptr))
+            return fail("Expected the composition first, then later files", CKERR_INVALIDOPERATION);
+        if (!loaded_) {
+            if (!*edits)
+                return fail("Use none for an empty edit list");
+            passes_->changes.host_edits(edits);
+            passes_->changes.composition_loaded(*m_Context, {});
+#ifdef RECK2_PLAYER_RUNTIME
+            shelf_ = std::make_unique<Shelf>(*runner_, needs_, fallback_);
+#endif
+            loaded_ = true;
+        } else {
+            passes_->changes.file_loaded(*m_Context);
+        }
+        return CK_OK;
+    }
+
+    CKDWORD GetValidFunctionsMask() override {
+        return CKMANAGER_FUNC_PreLoad | CKMANAGER_FUNC_PreClearAll | CKMANAGER_FUNC_OnCKEnd;
+    }
+    CKERROR PreLoad() override {
+        if (runner_)
+            started_ = true;
+        return CK_OK;
+    }
+    CKERROR PreClearAll() override {
+        // A composition load clears the initial world before opening the first file.
+        if (started_ || loaded_)
+            reset();
+        return CK_OK;
+    }
+    CKERROR OnCKEnd() override {
+        reset();
+        return CK_OK;
+    }
+
+#ifdef RECK2_PLAYER_RUNTIME
+    CKERROR AddDirectory(CKSTRING directory) override { return folder(directory, false); }
+    CKERROR PrintTo(CKSTRING directory) override { return folder(directory, true); }
+
+    CKERROR ResolveWaiting(CKBehaviorFallback choice) override {
+        if (!shelf_ || !std::ranges::any_of(shelf_->missing(), &Shelf::Missing::waits))
+            return fail("No scripts are waiting", CKERR_INVALIDOPERATION);
+        if (choice == CKBR_INTERPRET)
+            shelf_->interpret();
+        else if (choice == CKBR_STITCH_MISSING)
+            shelf_->stitch();
+        else
+            return fail("Expected interpretation or stitching");
+        return CK_OK;
+    }
+
+    CKERROR Visit(CKBehaviorReport report, CKBehaviorSink sink, void* user) override {
+        if (!sink)
+            return fail("Missing report sink");
+        if (!shelf_)
+            return fail("Load the composition before requesting reports", CKERR_INVALIDOPERATION);
+        if (!report_runtime(*runner_, *shelf_, report, sink, user))
+            return fail("Unknown report", CKERR_NOTIMPLEMENTED);
+        return CK_OK;
+    }
+
+private:
+    CKERROR folder(CKSTRING directory, bool print) {
+        if (!shelf_)
+            return fail("Load the composition first", CKERR_INVALIDOPERATION);
+        try {
+            std::filesystem::path path;
+            if (directory)
+                path = std::filesystem::path(reinterpret_cast<const char8_t*>(directory));
+            if (!(print && !directory) && !path.is_absolute())
+                return fail("Expected an absolute path");
+            if (print)
+                shelf_->print_to(path);
+            else
+                shelf_->add(path);
+            return CK_OK;
+        } catch (const std::filesystem::filesystem_error& e) {
+            return fail(e.what());
+        }
+    }
+#else
     CKERROR AddDirectory(CKSTRING) override { return CKERR_NOTIMPLEMENTED; }
     CKERROR PrintTo(CKSTRING) override { return CKERR_NOTIMPLEMENTED; }
-    CKERROR ResolveWaiting(CKScriptFallback) override { return CKERR_NOTIMPLEMENTED; }
-    CKERROR Visit(CKScriptReport, CKScriptSink, void*) override { return CKERR_NOTIMPLEMENTED; }
+    CKERROR ResolveWaiting(CKBehaviorFallback) override { return CKERR_NOTIMPLEMENTED; }
+    CKERROR Visit(CKBehaviorReport, CKBehaviorSink, void*) override { return CKERR_NOTIMPLEMENTED; }
+
+private:
+#endif
+    CKERROR fail(const std::string& why, CKERROR code = CKERR_INVALIDPARAMETER) {
+        error_ = why;
+        return code;
+    }
+
+    void reset() {
+#ifdef RECK2_PLAYER_RUNTIME
+        shelf_.reset();
+#endif
+        runner_.reset();
+        started_ = false;
+        passes_.reset();
+        loaded_ = false;
+    }
+
+    std::string error_;
+    std::unique_ptr<RuntimePasses> passes_;
+    std::unique_ptr<GraphRunner> runner_;
+#ifdef RECK2_PLAYER_RUNTIME
+    std::unique_ptr<Shelf> shelf_;
+    std::string needs_;
+    Shelf::Fallback fallback_ = Shelf::Fallback::Interpret;
+#endif
+    bool started_ = false;
+    bool loaded_ = false;
 };
 
 }  // namespace

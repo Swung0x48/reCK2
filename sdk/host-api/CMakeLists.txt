@@ -2,8 +2,8 @@
 cmake_minimum_required(VERSION 3.25)
 project(reCK2HostAPI LANGUAGES NONE)
 
-set(header "${CMAKE_CURRENT_LIST_DIR}/../../include/reck2/CKScriptRuntime.h")
-configure_file("${header}" include/reck2/CKScriptRuntime.h COPYONLY)
+set(header "${CMAKE_CURRENT_LIST_DIR}/../../include/reck2/CKBehaviorRuntime.h")
+configure_file("${header}" include/reck2/CKBehaviorRuntime.h COPYONLY)
 add_library(reck2_host_api INTERFACE)
 add_library(reCK2::HostAPI ALIAS reck2_host_api)
 set_target_properties(reck2_host_api PROPERTIES EXPORT_NAME HostAPI)

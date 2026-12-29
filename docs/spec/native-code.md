@@ -330,7 +330,7 @@ reck2_aot --game 游戏目录 输出目录 --needs 集合[,集合]... [--map 文
 
 后两种是编译遍：运行时的图保持文件里的样子，`GetFunction` 答的是块自己的函数。通用代码、图体、印出的代码都从同一份精简码的输入来，所以解释执行也经过它们。停在活动表里的脚本用调度状态里的一位记着（`Skipped`），和活动标志在一起。
 
-**现在有的。** 图上三项，在 [`script_edits.cpp`](../../hosts/own/script_edits.cpp)，每项调用引擎里本来就有的函数：`player-hotfixes`（播放器对 `Default Level` 的热修复），`explosion-random`（爆炸脚本的 Random 块和开头的 Set Position，每个文件之后；`--tas-orig-random` 时不要），`tas-legacy`（回放 TAS 前的旧式修改，关卡之前；要了才做：三个爆炸脚本里拿掉 Set Position，原来接它的两条线改接到引擎自己的一个空块，再从图的线表里去掉，线本身不删，所以端口上的次序和别的对象都不变，图也印得出）。编译遍由宿主的四样需要选出（[`host_needs.cpp`](../../hosts/own/host_needs.cpp)）：一次加进整组，`GraphRunner::use_passes` 整组收下；有一个做不成就一个也不收，播放器停下。一项图上的修改被拒绝时：热修复和随机数记进日志，照样往下走；`tas-legacy` 停下。
+**现在有的。** 图上三项，在 `BallanceMMOServer/sim/ck_script_adapter.cpp`，每项调用引擎里本来就有的函数：`player-hotfixes`（播放器对 `Default Level` 的热修复），`explosion-random`（爆炸脚本的 Random 块和开头的 Set Position，每个文件之后；`--tas-orig-random` 时不要），`tas-legacy`（回放 TAS 前的旧式修改，关卡之前；要了才做：三个爆炸脚本里拿掉 Set Position，原来接它的两条线改接到引擎自己的一个空块，再从图的线表里去掉，线本身不删，所以端口上的次序和别的对象都不变，图也印得出）。编译遍由宿主的四样需要选出（`BallanceMMOServer/sim/ck_script_adapter.cpp`）：一次加进整组，`GraphRunner::use_passes` 整组收下；有一个做不成就一个也不收，播放器停下。一项图上的修改被拒绝时：热修复和随机数记进日志，照样往下走；`tas-legacy` 停下。
 
 **头里写什么。** `edits` 和 `passes` 各一行，按次序列出每一项，参数在括号里，一项也没有写 `none`。写的是已经做了的和还没到时候的；不适用和被拒绝的不写。所以宿主在第一个文件载入以后才拿出它的库（`Shelf` 在那时建），热修复没有做成的引擎不会收下照做成了印的库。还没到时候的那些做不成时，宿主自己决定停不停。
 

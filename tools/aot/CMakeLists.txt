@@ -7,8 +7,8 @@ set(HOST ${CMAKE_SOURCE_DIR}/BallanceMMOServer/sim)
 # rasterizer that is not there and the random numbers have to be objects of the program itself: the libraries that call
 # them come after the host's, and GNU's linker does not go back to it.
 add_executable(reck2_aot ${CMAKE_CURRENT_LIST_DIR}/main.cpp ${CMAKE_CURRENT_LIST_DIR}/make.cpp ${CMAKE_CURRENT_LIST_DIR}/game.cpp
-    ${HOST}/rasterizer_stub.cpp ${HOST}/studio_rand.cpp)
-target_include_directories(reck2_aot PRIVATE ${HOST})
+    ${HOST}/rasterizer_stub.cpp ${RECK2_ROOT}/hosts/own/host_needs.cpp ${HOST}/studio_rand.cpp)
+target_include_directories(reck2_aot PRIVATE ${HOST} ${RECK2_ROOT}/hosts/own)
 target_compile_definitions(reck2_aot PRIVATE RECK2_MODULE_KIT="${RECK2_MODULE_KIT}/module_$<CONFIG>.rsp"
     RECK2_MODULE_COMPILER="${CMAKE_CXX_COMPILER}")
 target_compile_features(reck2_aot PRIVATE cxx_std_20)

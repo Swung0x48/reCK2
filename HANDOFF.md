@@ -23,7 +23,7 @@
 
 **对照播放器的最后一档现在只算回放要的**（用户 2026-12-23：“弄成ballance-tas那种，不要多余的工作”）：只答应一份 TAS 的结果相同（每个 tick 的球、事件、过关的时间），只画画、只出声的脚本和粒子都不执行，镜头不跟着球，图片和声音的内容不读。285H 上同一场的实际脚本时间 285 / 324 / 778 → **205 / 231 / 520**，给凸包目录、第二次载入 124 / 150 / 428，等价的玩法脚本 72.3 / 88.4 / 297.4 → 67.7 / 80.6 / 268.0；ballance-tas 40.7 / 46.5 / 152.8 和 12.6 / 14.4 / 57.2。上表里“不取随机数”是之前的，那时只是不取粒子的随机数。去掉了什么、和 ballance-tas 逐份比、还剩什么，在 [`script-replay-tier.md`](docs/measurements/script-replay-tier.md)。
 
-**新播放器的宿主声明四样需要**（用户 2026-12-25：“按宿主声明四样需要来定”）：画面、声音、镜头、公用的随机数；省掉的每一件工作是 [`hosts/own/host_needs.cpp`](hosts/own/host_needs.cpp) 表里的一行。选项只有 `--needs`：几样用 `+` 连起来，一样都不要写 `nothing`；四个名字 `client`、`timeline`、`simulation`、`replay` 各是一组（[`hosts/README.md`](hosts/README.md)“宿主声明四样需要”）。
+**新播放器的宿主声明四样需要**（用户 2026-12-25：“按宿主声明四样需要来定”）：画面、声音、镜头、公用的随机数；省掉的每一件工作是 `BallanceMMOServer/sim/ck_script_adapter.cpp` 表里的一行。选项只有 `--needs`：几样用 `+` 连起来，一样都不要写 `nothing`；四个名字 `client`、`timeline`、`simulation`、`replay` 各是一组（[`hosts/README.md`](hosts/README.md)“宿主声明四样需要”）。
 
 第 2 步的手写帧是实验，默认关，不在上表里：同一场里它把等价的玩法脚本从 80.0 / 97.3 / 316.4 降到 45.2 / 52.5 / 201.0（[`script-step2.md`](docs/measurements/script-step2.md)）。
 

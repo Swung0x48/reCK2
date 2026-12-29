@@ -7,6 +7,7 @@
 
 #ifdef CK_ENABLE_SCRIPT_ADAPTER
 bool check_adapter(CKContext* ck, bool expect_runtime);
+bool omit_script(CKContext* ck);
 #endif
 
 namespace {
@@ -18,7 +19,7 @@ int count(const CKBehaviorContext& context) {
 
 // The host supplies no executor. A successful return from Process alone
 // cannot tell whether the active script actually reached its block.
-bool play(CKContext& ck, int& calls) {
+bool play(CKContext& ck, int& calls, int expected = 1) {
     auto* level = static_cast<CKLevel*>(ck.CreateObject(CKCID_LEVEL, "level"));
     if (!level) return false;
     ck.SetCurrentLevel(level);
@@ -44,7 +45,7 @@ bool play(CKContext& ck, int& calls) {
     const int before = calls;
     CKERROR result = ck.Process();
     std::printf("Process returned %d, block calls %d\n", int(result), calls - before);
-    return result == CK_OK && calls == before + 1;
+    return result == CK_OK && calls == before + expected;
 }
 
 }  // namespace
@@ -57,7 +58,12 @@ int main(int argc, char** argv) {
     if (ok) {
         ok = play(*ck, calls) && ck->Reset() == CK_OK && ck->ClearAll() == CK_OK && play(*ck, calls);
 #ifdef CK_ENABLE_SCRIPT_ADAPTER
-        ok = ok && check_adapter(ck, argc == 2 && !std::strcmp(argv[1], "--expect-runtime"));
+        const bool own = argc == 2 && !std::strcmp(argv[1], "--expect-runtime");
+        if (own) {
+            ok = ok && ck->Reset() == CK_OK && ck->ClearAll() == CK_OK && omit_script(ck) && play(*ck, calls, 0);
+            ok = ok && ck->Reset() == CK_OK && ck->ClearAll() == CK_OK && play(*ck, calls);
+        }
+        ok = ok && check_adapter(ck, own);
 #endif
         if (CKCloseContext(ck) != CK_OK) ok = false;
     }
