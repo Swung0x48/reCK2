@@ -38,9 +38,7 @@ struct Engine final : Follower {
     // While a file is loaded: the values of its parameters lie together.
     std::optional<Nodes::FileValues> file;
 
-    // Tools can install a runner before the first frame. Otherwise the CK
-    // implementation creates the ordinary interpreter on the first execution.
-    std::unique_ptr<ScriptRunner> interpreter;
+    // The current runner can also belong to the host or a tool.
     ScriptRunner* runner = nullptr;
     // Which of them the script phase goes past.
     Sleepers sleepers{*this};
@@ -99,6 +97,10 @@ private:
     std::vector<Slot> objects_;  // by entry number
     program::Ref waiting_;
     std::vector<Function> functions_;
+
+public:
+    // Keep the optional owner out of the frame data and destroy it first.
+    std::unique_ptr<ScriptRunner> interpreter;
 };
 
 }  // namespace reck2::own
