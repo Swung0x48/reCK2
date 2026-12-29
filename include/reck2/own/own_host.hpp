@@ -109,7 +109,10 @@ public:
     static void add_flags(Behavior& b, std::uint32_t bits) { b.add_flags(bits); }
     static void drop_flags(Behavior& b, std::uint32_t bits) { b.drop_flags(bits); }
     static std::size_t slot(Id id) { return id.index; }
-    static void set_on(const Behavior& b, bool on) { b.bits.active.set(on); }
+    static void set_on(const Behavior& b, bool on) {
+        if (b.bits.active.on() != on)
+            b.bits.set_active(on);
+    }
     static ChildMasks& masks(const Behavior& graph) { return *graph.masks; }
     static bool active(const Io& io) { return *io.word != 0; }
     static void set_active(Io& io, bool on) { io.set(on); }

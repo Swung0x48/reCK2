@@ -228,7 +228,7 @@ int CKBehavior::Execute(float delta) {
     CKBehaviorManager& manager = *context.GetBehaviorManager();
     manager.m_CurrentBehavior = this;
     if (!node_->parent)
-        engine_->sleepers.wake(id_);  // somebody else than the phase runs it
+        engine_->sleepers.wake_script(id_);  // somebody else than the phase runs it
     else  // its graph did not call it, and finds outputs open that it did not see
         engine_->touched(id_);
     ++context.m_Stats.BehaviorsExecuted;
