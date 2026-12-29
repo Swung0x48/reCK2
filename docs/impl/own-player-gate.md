@@ -24,10 +24,7 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --mim
 | `0003` `studio_snapshot.cpp#1`、`#2`，`studio_host.cpp#3` | 快照里对象的路径：`GetParent`、`GetOwner`、`GetInBehaviorIO` | 去掉：名字由 `EngineSnapshots::compare` 说 |
 | `0004` `studio_ck_state.cpp#1`–`#7` | 直接读写 `m_ObjectFlags`、`m_Flags`、端口数组、`m_InitialActivationDelay` | 脚本的去掉，对象的标志走 `GetObjectFlags`、`ModifyObjectFlags`（`hosts/own/0002`） |
 | `0004` `studio_snapshot.cpp#1`–`#3` | 告诉监听者读过、恢复过（`ScriptRead`、`Restored`） | 去掉：没有监听者 |
-| `0008` 全部，`0012` `script_notify_stats.cpp` | 监听者，数通知 | 去掉：没有通知 |
 | `0009` `studio_ck_state.*`、`studio_snapshot.*` 全部，`studio_host.cpp#1`–`#7` | `CKScriptImage`：脚本的标志和值从一个连续块存取，和它的计时、报告 | 去掉：脚本自己的块就是它要的 |
-| `0011` `studio_host.cpp#2`–`#10` | `reck2::blocks::Links`：把积木块接上核函数，数和对照 | 换成 `blocks::Kernels`，只在图体里用；`--kernels`（默认开）、`--no-kernels`、`--kernels-check N` 和那一行日志照旧。接上的个数比今天的播放器少（306 对 1962）：今天的在载入时把有核函数的块全接上，这里第一次被图体调用时才接；核函数答掉的调用差不多一样多，37 份一共 7900 万对 8062 万次 |
-| `0012` `studio_host.cpp#1`–`#8`、`#10`–`#14` | `CkDriver`、监听者的列表、`--lean`、`--lean-check` | 去掉：只有一种执行方式 |
 
 不伸进脚本类的：
 
@@ -100,7 +97,7 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --mim
 - 数的和计时的是同一个可执行文件。
 - 图体为了省时间不去看的睡着的子行为本来就没有跑，不算。
 
-对照的次数来自计数版播放器。用 `sdk/inputs.py --census` 取 `CensusStudio` 和 `CensusMMO`，另打 [CK2 计数补丁](../../hosts/own/census/engine.diff)。数的时候总带 `--no-kernels`：精简码直接调用核函数的那条路不经过计数的地方。对照用 CK2 自己的图解释器数，再用精简码数一遍，两遍必须相同。
+对照的次数来自计数版播放器。用 `sdk/inputs.py --census` 取 `CensusStudio` 和 `CensusMMO`，另打 [CK2 计数补丁](../../hosts/own/census/engine.diff)。每次进入 CK2 的 `CKBehavior::Execute` 都按行为编号和名称记一次，包括菜单和隐藏帧。
 
 [`runs_diff.py`](../../hosts/own/runs_diff.py) 比较两份 `runs.tsv`，列出次数不同的行为。
 
@@ -269,7 +266,7 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --mim
 
 **种的错（开发机，同一套比较）。** 全部脚本由模块执行时，从目录里拿走一个（换空块的 Event_handler，普通的），每行三份记录：`printed` 15 次里 3 次、`leave` 6 次里 3 次、`edit` 3 次全报 `Event_handler: has no module for a structure of it`，输出仍然相同。下面几个是只有六个脚本时种的。`--edit-every` 的编辑把连线留在错的端口上：`edit` 三份全不同，从 SR01 的第 12824 帧起轨迹不同，并且说六个脚本编辑以后都没有模块。从目录里拿走一个模块（换空块的 Event_handler）：`printed` 49 份里 37 份、`leave` 和 `edit` 的全部都报 `Event_handler: has no module for a structure of it`，输出仍然相同，所以只比输出看不见它。离开时忘掉还排着的孩子：`leave` 六次全不同。离开时丢掉块已经打开的输出：同样全不同。在不看的就地代码那里也离开：计数的三次都报 `reCK2: WRONG`，点名脚本和块，其中两次输出仍然相同，只比输出看不见它。
 
-**不再要的：** `--lean` 的几行和 `--lean-check`、`ck_graphs` 的精简码几种走法、`--script-image check`。它们检查的是旧的做法（`ck_graphs` 的 `--pair`、`--check`、`--leave` 在新播放器这一边留着）。两个播放器之间完整状态的比较（`state_diff.py`）要写到文件里的状态，还没有，由每组需要的次数代替。
+对照端只跑 CK2 解释器。当前播放器负责检查核函数、图体、编译代码和中途退出。两边的轨迹以同一组固定输出为准。
 
 **加上 `snap` 以后（2026-12-24，测得）：** 两台机器每一行全部相同；`snap` 8 次，一共退 64 次，Windows 43 秒，Linux（AMD）56 秒。
 
@@ -281,7 +278,7 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --mim
 
 **过了没有（2026-12-24，测得）。** 换到新的 CK2 以后，按新的一组参考（[`new-ck2-references.md`](../measurements/new-ck2-references.md)），两台机器每一行又都全部相同；接上的积木块现在是 432（`timeline` 427，`replay` 423）；2026-12-26 起 `timeline` 410、`replay` 406，因为有编译遍顶替的块不再接（以前跑到一次就接上一张表，里面没有核函数）。下面是换以前那一次。Windows：当时的五档带和不带核函数、`check+k` 各 37 份全部相同，`runs` 18 次全部相同，`graphs` 640 次全部相同；Linux（AMD）同样，没有 `graphs`。每个行为的次数在 SR01、HS01、HS12 上是 250 万、318 万、1016 万次（换空块），0 个行为不同。种了两个错：管理器丢掉一次激活请求，输出和次数都相同，`activity.txt` 六次全报出（SR01 从第 13 帧起停用的次序不同）；`Gameplay_Ingame` 图体里一条弧接到前一个孩子，输出一个字节不变，次数六次全报出（27–30 个行为，例如 `SetPhysicsForce` 多跑一次）。同一天加上 `objects`，两台机器各 6 份全部相同。给它种的错在开发机上用同一个比较看的，不是一次门槛：`TT Sky` 的局部参数少报一个，三份记录的输出和次数都相同，六份转储都不同，点名 `TT Sky` 的 `local value 3` 和那个参数的 `owner`。
 
-**对照什么时候重跑：** 只有它的文件变了才重跑（对照用的宿主和库提交、`hosts/ck2`、`lean`、`unwatched`、`image` 和 `image` 带的两个源文件，还有 [`hosts/tools/reference-set.txt`](../../hosts/tools/reference-set.txt) 说的参考；文档不算）。新播放器的门槛先看这一点。
+**对照什么时候重跑：** 只有它的文件变了才重跑（对照用的宿主和库提交、`hosts/ck2`、`sdk/reference`、小图及其用例、`unwatched`、`image` 和 `image` 带的两个源文件，还有 [`hosts/tools/reference-set.txt`](../../hosts/tools/reference-set.txt) 说的参考；文档不算）。新播放器的门槛先看这一点。
 
 ### 32 位的和 Mac 上的
 
@@ -299,6 +296,8 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --mim
 - Mac 上对象转储有两样不直接比，因为对照来自另一台机器：字体和两个内存大小的值；游戏目录的路径，两边都先换成同一个词，文本的长度按换过的算。别的每一项都相同。
 
 ## 多快
+
+下列历史测量使用当时的播放器和选项。当前参考构建只运行 CK2 解释器。
 
 测得，2026-12-24，285H 笔记本，同一场，五轮交替，中位数（最小–最大），毫秒，SR01 / HS01 / HS12。编译另算，每份 1.2 / 1.2 / 2.9（开发机）。
 
