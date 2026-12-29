@@ -30,6 +30,8 @@ struct Options {
     // the layout of their block, and leaves out the marks of links that fired,
     // which nobody reads there.
     bool owned = false;
+    // Exercise the indexed scheduler even on a compact script. Such scripts have no native lowering yet.
+    bool wide = false;
 
     bool operator==(const Options&) const = default;
 };

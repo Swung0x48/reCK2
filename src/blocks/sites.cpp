@@ -103,7 +103,8 @@ Sites sites_of(const lean::Instance<own::OwnHost>& script, const own::Engine& en
     Sites out{lean::InLayout(*script.compiled), {}, {}, {}};
     for (std::uint32_t b = 0; b < source.behaviors.size(); ++b) {
         const lean::Source::Function& function = source.behaviors[b].function;
-        if (source.behaviors[b].graph || !lean::may_have_site(function))
+        if (source.behaviors[b].graph || source.behaviors[b].shape.outputs > lean::KernelOutputs ||
+            !lean::may_have_site(function))
             continue;
         const own::Node& node = *script.records.behaviors[b];
         CKBehavior* const block = own::object<CKBehavior>(engine, node.id);

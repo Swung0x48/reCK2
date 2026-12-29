@@ -95,6 +95,14 @@ struct Body {
     std::vector<Arc> arcs;                  // own inputs first
     std::vector<Delay> delays;
 
+    bool wide_outputs = false;
+
+    // Eligibility for the compact native walk, independent of whether the graph has a body.
+    bool compact() const {
+        return children.size() <= own::ChildMasks::Children && delays.size() <= own::SparseSet::Width &&
+               arcs.size() <= UINT16_MAX && !wide_outputs;
+    }
+
     bool operator==(const Body&) const = default;
 };
 

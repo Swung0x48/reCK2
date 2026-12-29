@@ -87,7 +87,7 @@ std::vector<std::uint32_t> key_of(const Compiled& script, const Placement& place
 std::string key_digits(std::span<const std::uint32_t> key);
 std::string code_symbol(std::string_view digits);
 
-// Not if a graph of it has no body, or more than 64 links with a delay.
+// Only if all graphs have compact bodies and their packed offsets fit.
 bool can_print(const Compiled& script);
 // The C++; `name` is an identifier. Empty if it cannot be printed.
 std::string print_cpp(const std::string& name, const Compiled& script, const Placement& placement);

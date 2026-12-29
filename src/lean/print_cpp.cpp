@@ -450,6 +450,8 @@ std::vector<std::uint32_t> key_of(const Compiled& script, const Placement& place
         key.put(placement.queue(p));
     }
     key.put(source.options.kernels ? 1u : 0u);
+    if (source.options.wide)
+        key.put(std::string_view("indexed"));
     return key.words;
 }
 
@@ -462,9 +464,13 @@ std::string code_symbol(std::string_view digits) {
 }
 
 bool can_print(const Compiled& script) {
-    const std::vector<Body>& bodies = script.code().bodies;
-    return !bodies.empty() &&
-           std::none_of(bodies.begin(), bodies.end(), [](const Body& b) { return b.refusal != Refusal::No || b.delays.size() > 64; });
+    const auto& options = script.source.options;
+    if (options.wide || (options.owned && !script.outline.layout.bytes))
+        return false;
+    const auto& bodies = script.code().bodies;
+    return !bodies.empty() && std::ranges::all_of(bodies, [](const Body& b) {
+        return b.refusal == Refusal::No && b.compact();
+    });
 }
 
 std::string print_cpp(const std::string& name, const Compiled& script, const Placement& placement) {
