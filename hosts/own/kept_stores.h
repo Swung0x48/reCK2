@@ -48,8 +48,8 @@ class Hulls final : public PhysicsHullProvider {
 public:
     // keeps: surfaces built are put into the folder; else it is only read.
     Hulls(const std::filesystem::path &folder, std::string_view build, bool keeps);
-    IVP_Compact_Surface *Load(const std::vector<unsigned char> &inputs) override;
-    void Save(const std::vector<unsigned char> &inputs, const IVP_Compact_Surface *surface) override;
+    IVP_Compact_Surface *Load(const XArray<XBYTE> &inputs) override;
+    void Save(const XArray<XBYTE> &inputs, const IVP_Compact_Surface *surface) override;
     void write() { written += pack_.write(); }
 
     // As Files.

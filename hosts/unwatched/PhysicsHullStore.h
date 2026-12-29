@@ -37,7 +37,7 @@ public:
     }
 
     // A copy of the surface kept for this input (free it with ivp_free_aligned), or null.
-    IVP_Compact_Surface *Load(const std::vector<unsigned char> &inputs) override
+    IVP_Compact_Surface *Load(const XArray<XBYTE> &inputs) override
     {
         const std::vector<unsigned char> head = Head(inputs);
         const uint64_t key = Hash(head.data(), head.size());
@@ -70,7 +70,7 @@ public:
 
     // Keeps a surface just built.  Written beside its name and moved there, so no reader sees half a file.  A failure
     // (a full disk, another engine reading the file) only means that a later load builds the surface again.
-    void Save(const std::vector<unsigned char> &inputs, const IVP_Compact_Surface *surface) override
+    void Save(const XArray<XBYTE> &inputs, const IVP_Compact_Surface *surface) override
     {
         const std::vector<unsigned char> head = Head(inputs);
         const uint64_t key = Hash(head.data(), head.size());
@@ -106,13 +106,13 @@ private:
         uint64_t checksum;
     };
 
-    std::vector<unsigned char> Head(const std::vector<unsigned char> &inputs) const
+    std::vector<unsigned char> Head(const XArray<XBYTE> &inputs) const
     {
-        const uint64_t size = inputs.size();
-        std::vector<unsigned char> head(m_Format.size() + sizeof(size) + inputs.size());
+        const uint64_t size = static_cast<uint64_t>(inputs.Size());
+        std::vector<unsigned char> head(m_Format.size() + sizeof(size) + static_cast<size_t>(size));
         memcpy(&head[0], m_Format.data(), m_Format.size());
         memcpy(&head[m_Format.size()], &size, sizeof(size));
-        memcpy(&head[m_Format.size() + sizeof(size)], inputs.data(), inputs.size());
+        memcpy(&head[m_Format.size() + sizeof(size)], inputs.Begin(), static_cast<size_t>(size));
         return head;
     }
 

@@ -7,12 +7,7 @@ hosts/ck2/0094-host-snapshot-access.diff
 hosts/ck2/0096-host-physics.diff
 hosts/ck2/0100-render-engine-and-player.diff
 sdk/patches/0101-script-profile.diff
-hosts/ck2/0102-clock-only-when-profiling.diff
-hosts/ck2/0103-unwatched-blocks.diff
-hosts/ck2/0104-extra-rotation-memo.diff
 sdk/patches/0105-flag-word-private.diff own
-hosts/ck2/0106-x87-kernels.diff
-hosts/ck2/0107-hull-cache.diff
 hosts/ck2/0109-particle-draws.diff
 sdk/patches/0110-array-reshaped.diff own
 sdk/patches/0112-host-needs.diff

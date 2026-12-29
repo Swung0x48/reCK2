@@ -261,7 +261,7 @@ diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/Behaviors/SetP
 diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
 --- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
 +++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
-@@ -183,6 +183,14 @@
+@@ -183,6 +183,16 @@
      m_HasPhysicsCalls = 0;
      m_PhysicalizeCalls = 0;
      m_DePhysicalizeCalls = 0;
@@ -273,6 +273,8 @@ diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager
 +    m_ForceObserver = NULL;
 +    m_ProcessingQueuedCallbacks = 0;
 +    m_BmmoPhysics = 0;
++    SetLookupTimingOutsideProfiling(FALSE);
++    EnableConvexCache(TRUE);
      m_HasPhysicsTime = 0.0f;
      m_DePhysicalizeTime = 0.0f;
      field_FC = 0.0f;
@@ -375,7 +377,7 @@ diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager
 --- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.h
 +++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.h
 @@ -129,6 +129,31 @@
-     PhysicsObject *GetPhysicsObject(CK3dEntity *entity, CKBOOL logging);
+     void SetLookupTimingOutsideProfiling(CKBOOL enabled) { m_TimeUnprofiledLookups = enabled; }
      void RemovePhysicsObject(CK3dEntity *entity);
  
 +    struct PhysicsCreateParams

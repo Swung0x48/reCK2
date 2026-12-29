@@ -192,3 +192,30 @@ index 2d9c9fc..652fbcc 100644
      m_SelectedRenderEngine = iRenderEngine;
      m_RenderManager = nullptr;
  
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
+--- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
++++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/CKIpionManager.cpp
+@@ -6,6 +6,7 @@
+
+ #include "CKTimeManager.h"
+ #include "CKMesh.h"
++#include "CKScriptProfile.h"
+ #include "CK3dEntity.h"
+ #include "CK3dObject.h"
+ #include "CKParameterOut.h"
+@@ -663,6 +664,7 @@
+ IVP_Compact_Surface *CKIpionManager::GetOrBuildCollisionSurface(CK3dEntity *target, int convexCount, CKMesh **convexes,
+                                                                int concaveCount, CKMesh **concaves, VxVector &scale)
+ {
++    CKScriptPartTimer timer(m_Context, CKSCRIPTPROFILE_HULLS);
+     const bool cache = m_ConvexCache && convexCount > 0 && concaveCount <= 0;
+     XArray<XBYTE> inputs;
+     if ((!cache && !m_HullStore) || !GetHullInputs(inputs, scale, convexCount, convexes, concaveCount, concaves))
+@@ -689,6 +691,7 @@
+ {
+     if (!m_ConvexCache || !target || convexCount <= 0 || !convexes)
+         return -1;
++    CKScriptPartTimer timer(m_Context, CKSCRIPTPROFILE_HULLS);
+     // A point soup conversion selects extended precision. Do not change
+     // precision as a side effect of precomputing a shape.
+     if ((VxGetFPUControlWord() & 0x0300) != 0x0300)
