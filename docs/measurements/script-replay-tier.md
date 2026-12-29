@@ -1,6 +1,6 @@
 # 回放档：`--unwatched none` 只算回放一份 TAS 要的（2026-12-23）
 
-用户 2026-12-23：“那你把none搞的更激进一点，弄成ballance-tas那种，不要多余的工作。工作量参考ballance-tas，把不需要的去掉。并验证tas仍然能回放，且和ballance-tas一样”。答应什么、不再答应什么、谁能用，在 [`hosts/README.md`](../../hosts/README.md)“几档”；怎么做的在那里的 0115、0116。
+用户 2026-12-23：“那你把none搞的更激进一点，弄成ballance-tas那种，不要多余的工作。工作量参考ballance-tas，把不需要的去掉。并验证tas仍然能回放，且和ballance-tas一样”。答应什么、不再答应什么、谁能用，在 [`hosts/README.md`](../../hosts/README.md)。现在的对照实现见 [unwatched_blocks.cpp](../../hosts/unwatched/unwatched_blocks.cpp)。
 
 三个数并列时依次是 SR01 / HS01 / HS12，毫秒，整份 TAS 的合计（20587 / 25372 / 65243 个 tick，含载入关卡，不含启动程序到主菜单）。机器是 Core Ultra 9 285H 笔记本，绑一个性能核，五轮轮着跑，取中位数。HS01 是其中 1:30.344 的那一份。
 

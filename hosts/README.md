@@ -103,4 +103,8 @@ The reference player has an older option, `--unwatched`, with tiers of its own. 
 | `skip` | `--needs timeline` | `age` without two scripts and the mouse lookup |
 | `none` | `--needs replay` | the result of the run only |
 
+Only `none` disables loading bitmap and sound data through CKContext in the reference player.
+Use [replay_diff.py](tools/replay_diff.py) for this tier. It allows differences in camera position
+and direction and still compares camera yaw, inputs, forces, events and the end result.
+
 Rules of the comparison: [`docs/impl/own-player-gate.md`](../docs/impl/own-player-gate.md).
