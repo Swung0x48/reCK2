@@ -74,7 +74,7 @@ Stitcher::Stitcher(const StencilSet* stencils, bool counted) : counted_(counted)
 Stitcher::~Stitcher() = default;
 
 const Stitcher::Made* Stitcher::make(const lean::Compiled& script, Sites& sites, const std::vector<std::uint32_t>& key) {
-    if (!why_not_.empty())
+    if (!why_not_.empty() || sites.refs.size() > INT32_MAX / sizeof(void*))
         return nullptr;
     const auto take_out = [&sites](const std::vector<std::uint32_t>& blocks) {
         for (const std::uint32_t block : blocks)

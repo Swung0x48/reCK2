@@ -109,8 +109,17 @@ struct NodeRecord {
         constexpr std::size_t Align = alignof(ChildMasks);
         return (countdown_at(shape, shape.links) + Align - 1) / Align * Align;
     }
+    static constexpr std::uint64_t wide_bytes(const NodeShape& shape) {
+        constexpr std::uint64_t align = alignof(ChildMasks);
+        const auto ports = std::uint64_t{shape.inputs} + shape.outputs;
+        const auto end = sizeof(NodeRecord) + ports * sizeof(std::uint32_t) + std::uint64_t{shape.links} * sizeof(Countdown);
+        return (end + align - 1) / align * align + std::uint64_t{shape.masks} * sizeof(ChildMasks);
+    }
     static constexpr std::size_t bytes(const NodeShape& shape) {
-        return masks_at(shape) + shape.masks * sizeof(ChildMasks);
+        const auto size = wide_bytes(shape);
+        if (size > SIZE_MAX)
+            throw std::bad_array_new_length();
+        return static_cast<std::size_t>(size);
     }
 };
 
@@ -121,7 +130,7 @@ static_assert(sizeof(Countdown) == 4 && alignof(Countdown) <= 4 && std::is_trivi
 inline NodeRecord* init_record(void* memory, const NodeShape& shape) {
     std::memset(memory, 0, NodeRecord::bytes(shape));  // what aligns the masks too: records are compared as bytes
     auto* const record = new (memory) NodeRecord{0, shape};
-    for (std::uint32_t i = 0; i < shape.inputs + shape.outputs; ++i)
+    for (std::size_t i = 0; i < std::size_t{shape.inputs} + shape.outputs; ++i)
         new (record->inputs() + i) std::uint32_t{0};
     for (std::uint32_t i = 0; i < shape.links; ++i)
         new (record->countdowns() + i) Countdown{};

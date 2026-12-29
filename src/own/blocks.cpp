@@ -22,7 +22,7 @@ struct ReleaseBlock {
 }  // namespace
 
 Block new_block(std::size_t bytes) {
-    const std::size_t words = (bytes + sizeof(std::uint64_t) - 1) / sizeof(std::uint64_t);
+    const std::size_t words = bytes / sizeof(std::uint64_t) + (bytes % sizeof(std::uint64_t) != 0);
     auto* const memory = new std::uint64_t[words]();
     return Block(reinterpret_cast<std::byte*>(memory), ReleaseBlock{memory, words * sizeof(std::uint64_t)});
 }

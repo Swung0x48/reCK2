@@ -25,7 +25,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <stdexcept>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -88,6 +90,8 @@ private:
     Number number(R* record, std::vector<R*>& records, std::vector<S>& sources) {
         const auto [it, added] = numbers_.try_emplace(record, static_cast<std::uint32_t>(records.size()));
         if (added) {
+            if (records.size() >= None - 1)
+                throw std::length_error("too many script records");
             records.push_back(record);
             sources.emplace_back();
         }
@@ -132,10 +136,20 @@ private:
         return n;
     }
 
-    void add_graph(Behavior* g) {
-        if (std::find(graphs_.begin(), graphs_.end(), g) == graphs_.end())
-            graphs_.push_back(g);
+    // Keep the short lists allocation-free apart from their ordered entries.
+    static void append(std::vector<Behavior*>& list, std::unordered_set<Behavior*>& seen, Behavior* b) {
+        if (list.size() < own::ChildMasks::Children) {
+            if (std::ranges::find(list, b) != list.end())
+                return;
+        } else {
+            if (seen.empty())
+                seen.insert(list.begin(), list.end());
+            if (!seen.insert(b).second)
+                return;
+        }
+        list.push_back(b);
     }
+    void add_graph(Behavior* g) { append(graphs_, known_, g); }
 
     void read_graph(Behavior* g, std::span<Behavior* const> queued) {
         const std::uint32_t n = behavior(g);
@@ -150,9 +164,10 @@ private:
                 }
         }
         std::vector<Behavior*> subs;
-        const auto sub = [&subs, g](Behavior* b) {
-            if (b != g && std::find(subs.begin(), subs.end(), b) == subs.end())
-                subs.push_back(b);
+        std::unordered_set<Behavior*> listed;
+        const auto sub = [&](Behavior* b) {
+            if (b != g)
+                append(subs, listed, b);
         };
         for (Behavior* c : host_.children(*g)) {
             children.push_back(behavior(c));
@@ -163,8 +178,7 @@ private:
         for (; done < subs.size(); ++done)
             read_sub(subs[done], sub);
         for (Behavior* q : queued)  // the graph itself too, if someone put it there
-            if (std::find(subs.begin(), subs.end(), q) == subs.end())
-                subs.push_back(q);
+            append(subs, listed, q);
         for (; done < subs.size(); ++done)
             read_sub(subs[done], sub);
 
@@ -203,6 +217,7 @@ private:
     Host& host_;
     Reading<Host> out_;
     std::unordered_map<const void*, std::uint32_t> numbers_;  // by record; only looked up
+    std::unordered_set<Behavior*> known_;
     std::vector<Behavior*> graphs_;                           // to read, in order of discovery
 };
 
