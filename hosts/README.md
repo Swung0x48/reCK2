@@ -1,5 +1,7 @@
 # Hosts
 
+[Runtime selection and the CK-only host check](runtime.md)
+
 [BallanceMMO](https://github.com/Swung0x48/BallanceMMO/tree/reck2) supplies the headless engine.
 [BallanceTASStudio](https://github.com/Swung0x48/BallanceTASStudio/tree/reck2) supplies its recipe and player.
 Fetch both `reck2` branches with their history. [The input table](../sdk/inputs.txt) pins a pair of commits for each build.

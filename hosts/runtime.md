@@ -43,7 +43,31 @@ No other CK calls change, including `Play` and `Process`.
 Build the `ck_runtime` target in each assembled engine.
 With the option off the test host includes only CK headers.
 With it on, the same host also checks discovery, feature filtering, duplicate registration
-and rejection of an incompatible major version. Always close the context through CK.
+and rejection of an incompatible major version. Run it with `--expect-runtime` on
+reCK2 and without arguments on CK2. Each run checks a block called through an active graph,
+then clears the world and repeats. Always close the context through CK.
+
+The current provider identifies itself but reports zero optional feature bits.
+The ordinary interpreter needs no configuration. A tool may still install its own runner.
+The manager returns `CKERR_NOTIMPLEMENTED` for optional operations until their implementations move into it.
+
+## Standalone simulation
+
+For plain CK2 follow the host's `cmake/headless/README.md`.
+Supply its own library inputs and build with no CMake project injection.
+
+To check the same simulation with reCK2, use a second fresh host export.
+Apply just the script integration patches 0105, 0110, 0112, 0119, 0124 and 0125
+from `sdk/patches`, in order at the root of the export. The host already supplies its physics hooks and seed.
+Add these configure options to the host command, using absolute paths.
+
+```sh
+-DCMAKE_PROJECT_BallanceMMO_INCLUDE=PROVIDER/sdk/engine.cmake
+-DRECK2_VXMATH_DIR=SOURCE/submodule/Ballanced/Source/VxMath
+```
+
+The existing CK2Static target selects the script implementation. There is no Studio
+player or kernel catalog in this build. Leave the adapter off for the ordinary interpreter check.
 
 ## Checking dependencies
 

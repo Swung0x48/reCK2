@@ -14,6 +14,7 @@
 // All objects of a context are gone before its behavior manager is.
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
@@ -37,7 +38,9 @@ struct Engine final : Follower {
     // While a file is loaded: the values of its parameters lie together.
     std::optional<Nodes::FileValues> file;
 
-    // Who runs the scripts (runner.hpp); its owner installs it here, before the first frame. nullptr: nobody.
+    // Tools can install a runner before the first frame. Otherwise the CK
+    // implementation creates the ordinary interpreter on the first execution.
+    std::unique_ptr<ScriptRunner> interpreter;
     ScriptRunner* runner = nullptr;
     // Which of them the script phase goes past.
     Sleepers sleepers{*this};

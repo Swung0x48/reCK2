@@ -1,6 +1,9 @@
 // CKBehaviorManager: the lists of objects. The frame loop is in frame.cpp.
 
 #include "access.hpp"
+#ifdef RECK2_ENGINE_RUNTIME
+#include "../blocks/runtime.hpp"
+#endif
 
 using reck2::own::Access;
 
@@ -10,6 +13,9 @@ CKBehaviorManager::CKBehaviorManager(CKContext* Context)
       m_BehaviorMaxIteration(8000),
       engine_(new reck2::own::Engine) {
     m_Context->RegisterNewManager(this);
+#ifdef RECK2_ENGINE_RUNTIME
+    reck2::blocks::register_runtime(*m_Context);
+#endif
 }
 
 CKBehaviorManager::~CKBehaviorManager() {
