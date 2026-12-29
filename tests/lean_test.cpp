@@ -2331,7 +2331,7 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, scripts.called("one") == 2 && scripts.called("namesake") == 0);
 
                   RECK2_CHECK(t, reck2::lean::read_head(head_text(head)) == head && !reck2::lean::read_head(head_text(head) + "more"));
-                  RECK2_CHECK(t, reck2::lean::manifest(library, "00ff") == "reck2-library 2\nengine engine\noptions options\nneeds needs\nedits an edit\npasses a pass(1)\nsha256 00ff\n"
+                  RECK2_CHECK(t, reck2::lean::manifest(library, "00ff") == "reck2-library 3\nengine engine\noptions options\nneeds needs\nedits an edit\npasses a pass(1)\nsha256 00ff\n"
                                                               "script one 1 2\nscript namesake 1 2\nscript one 1 2 0\n");
               });
 

@@ -164,7 +164,7 @@ public:
         return ::CKBehavior::IsOutputActive(pos);
     }
     void ActivateInput(int pos, CKBOOL active = TRUE) {
-        if (std::uint32_t* const port = opened() ? Input(pos) : nullptr)
+        if (std::uint32_t* const port = opened() && state_->shape.inputs <= own::SparseSet::Width ? Input(pos) : nullptr)
             activate(port, active);
         else
             ::CKBehavior::ActivateInput(pos, active);

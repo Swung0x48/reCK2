@@ -237,7 +237,7 @@ std::uint32_t bits(CKParameter* p) {
 constexpr const char* Needs = "test-none";
 
 // Two tables that are not for this engine, this one and other_engine. Of another format nothing but its number may be read.
-constexpr native::Library OtherFormat{native::LibraryFormat + 1, nullptr, nullptr, nullptr, nullptr, nullptr, {}, nullptr};
+constexpr native::Library OtherFormat{native::LibraryFormat - 1, nullptr, nullptr, nullptr, nullptr, nullptr, {}, nullptr};
 
 }  // namespace
 
@@ -407,7 +407,7 @@ int main(int argc, char** argv) {
                       RECK2_CHECK(t, libraries[3].file == "no such folder" && !libraries[3].refused.empty());
                       RECK2_CHECK(t, libraries[0].refused.starts_with("its line needs is another"));
                       RECK2_CHECK(t, libraries[1].file == "other engine" && libraries[1].refused.starts_with("its line engine is another"));
-                      RECK2_CHECK(t, libraries[2].scripts == 0 && libraries[2].refused.starts_with("its table has the format 3, here it is 2"));
+                      RECK2_CHECK(t, libraries[2].scripts == 0 && libraries[2].refused.starts_with("its table has the format 2, here it is 3"));
                   }
                   shelf.find(scene.instance(), sites, "Script");
                   RECK2_CHECK(t, shelf.missing().size() == 1 && shelf.not_printed().empty());

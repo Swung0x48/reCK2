@@ -92,6 +92,8 @@ public:
         if (std::uint32_t *port = Output(pos)) {
             BeforeOutput();
             *port = active ? reck2::own::PortActive : 0;
+            if (state_->shape.outputs > reck2::own::SparseSet::Width)
+                PortChanged(state_->shape.inputs + static_cast<std::uint32_t>(pos), active);
         }
     }
     DLL_EXPORT CKBOOL IsOutputActive(int pos)
@@ -115,6 +117,8 @@ public:
             if (m_Context->m_BehaviorManager->m_CurrentBehavior != this)
                 WakeScript();
             *port = active ? reck2::own::PortActive : 0;
+            if (state_->shape.inputs > reck2::own::SparseSet::Width)
+                PortChanged(static_cast<std::uint32_t>(pos), active);
         }
     }
     DLL_EXPORT CKBOOL IsInputActive(int pos)
@@ -301,6 +305,7 @@ protected:                            // for the views the blocks' kernels are c
         if (m_Context->m_BehaviorManager->m_CurrentBehavior != this)
             TellRunner();
     }
+    DLL_EXPORT void PortChanged(std::uint32_t place, CKBOOL active);
     DLL_EXPORT void TellRunner();
     // Somebody else than the block switches an input: its script may sleep (reck2/own/sleepers.hpp).
     DLL_EXPORT void WakeScript();

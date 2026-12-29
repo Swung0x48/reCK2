@@ -488,11 +488,18 @@ void CKBehavior::Reset() {
             child->bits_->active.set(false);
         }
     std::fill_n(state_->inputs(), state_->shape.inputs + state_->shape.outputs, 0u);
+    if (state_->shape.masks > 1 || state_->shape.links > reck2::own::SparseSet::Width ||
+        state_->shape.inputs > reck2::own::SparseSet::Width || state_->shape.outputs > reck2::own::SparseSet::Width)
+        engine_->scripts.nodes.find(id_)->rebuild_index();
     bits_->waiting.set(false);
     state_->flags &= ~(bf::ResetNextFrame | bf::DeactivateNextFrame | bf::ActivateNextFrame);
     state_->flags |= bf::LaunchedOnce;
     if (node_->flags & bf::Script)
         ActivateInput(0, TRUE);
+}
+
+void CKBehavior::PortChanged(std::uint32_t place, CKBOOL active) {
+    engine_->scripts.nodes.find(id_)->port_changed(place, active != FALSE);
 }
 
 void CKBehavior::TellRunner() {
