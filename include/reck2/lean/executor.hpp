@@ -315,6 +315,9 @@ struct Instance {
     // Every graph stands where a body, and so native code, can start, and nobody has written since; a message takes it
     // back (Executor::forget).
     bool at_rest = false;
+    // Keep the root and its first busy mask together for the phase. The node stays put across packing.
+    typename Host::Behavior* root = nullptr;
+    std::uint64_t root_busy = 0;  // first word of children that rule out sleep
     Ran* ran = nullptr;  // where its Executes are counted; null: they are not
 };
 
@@ -383,6 +386,8 @@ void link_code(Instance<Host>& in) {
 template <typename Host>
 Instance<Host> link(Host& host, std::shared_ptr<const Compiled> compiled, Records<Host> records) {
     Instance<Host> in{std::move(compiled), std::move(records), {}, nullptr, {}};
+    in.root = in.records.behaviors.front();
+    in.root_busy = in.compiled->outline.graphs.front().first.busy;
     in.blocks.resize(in.records.behaviors.size());
     for (const std::uint32_t b : in.compiled->outline.blocks)
         in.blocks[b] = host.block(*in.records.behaviors[b]);

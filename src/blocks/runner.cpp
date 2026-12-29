@@ -200,7 +200,7 @@ void GraphRunner::ran_on_the_spot(own::Node& graph) {
 
 std::int32_t GraphRunner::run(program::BehaviorId behavior, float) {
     Instance* const made = driver_.instance(behavior);
-    own::Node* const node = made ? made->records.behaviors.front() : engine_.scripts.nodes.find(behavior);
+    own::Node* const node = made ? made->root : engine_.scripts.nodes.find(behavior);
     if (!node)
         return CKBR_OK;
     if (!made && !host_.is_graph(*node)) {  // one that has an instance is a graph
@@ -266,9 +266,9 @@ bool GraphRunner::waits(program::BehaviorId script, own::Waiting& waiting) {
     Instance* const made = driver_.instance(script);
     if (!made || made->shared)
         return false;
-    const auto& graph = *made->records.behaviors.front();
-    if ((graph.masks->active & made->compiled->outline.graphs.front().first.busy) ||
-        !graph.bits.active.on() || !rests(*made, 0, waiting) || !driver_.at_rest(*made))
+    const auto& graph = *made->root;
+    if ((graph.masks->active & made->root_busy) || !graph.bits.active.on() ||
+        !rests(*made, 0, waiting) || !driver_.at_rest(*made))
         return false;
     if (!waiting.message)
         return true;
