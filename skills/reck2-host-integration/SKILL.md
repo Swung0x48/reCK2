@@ -42,7 +42,7 @@ Read `Host::load` in Studio's `engine/host/studio_host.cpp` alongside BallanceMM
 2. Set optional hull and unpacked file stores through the usual CK interfaces.
 3. Complete the four needs in `host_needs::complete` and select the game edits.
 4. Choose kernels, libraries and the fallback before loading.
-5. Attach `host_needs::GameScripts`. It submits the pass table through
+5. Call `host_needs::attach`. The engine owns the file handler. It submits the pass table through
    `CKBehaviorRuntimeManager::Configure`. Stop on a rejected table.
 6. The load handler applies graph edits and calls `FileReady` after the composition and each file.
    Call `before_level` before asking for a level.

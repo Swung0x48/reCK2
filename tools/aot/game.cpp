@@ -166,7 +166,7 @@ void print_scripts(const Game& game, unsigned needs, const fs::path& folder) {
         load(context, file.string(), changes);
         prepare();
     }
-    if (const std::string refused = changes.before_level(context); !refused.empty())
+    if (const std::string refused = host_needs::before_level(context, options); !refused.empty())
         throw std::runtime_error(refused);
     prepare();
     for (const fs::path& map : game.maps) {
