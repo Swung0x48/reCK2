@@ -26,11 +26,12 @@ diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_intern
 diff --git a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_intern/ivp_sim_unit.hxx b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_intern/ivp_sim_unit.hxx
 --- a/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_intern/ivp_sim_unit.hxx
 +++ b/submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp/ivp_intern/ivp_sim_unit.hxx
-@@ -31,6 +31,10 @@
+@@ -31,6 +31,11 @@
  
      IVP_Vector_of_Cores_2 sim_unit_cores;
      IVP_U_Vector<IVP_Sim_Unit_Controller_Core_List> controller_cores;
 +
++#define IVP_HAS_UNIT_MOVEMENT_CHECK 1
 +    // A network host can isolate a unit's sleep schedule from unrelated bodies.
 +    enum { MOVEMENT_CHECK_FIRST = 10, MOVEMENT_CHECK_PERIOD = 17 };
 +    short next_movement_check;

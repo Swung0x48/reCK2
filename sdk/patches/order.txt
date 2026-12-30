@@ -5,7 +5,6 @@
 hosts/ck2/0006-studio-quirk-switches.diff
 hosts/ck2/0009-studio-savestate-access.diff
 hosts/ck2/0093-host-network-session.diff
-hosts/ck2/0094-host-snapshot-access.diff
 hosts/ck2/0096-host-physics.diff
 hosts/ck2/0100-render-engine-and-player.diff
 sdk/patches/0101-script-profile.diff
@@ -18,4 +17,3 @@ sdk/patches/0122-restored-objects.diff own
 sdk/patches/0123-part-times.diff
 sdk/patches/0124-scripts-wait.diff own
 sdk/patches/0125-messages-wake.diff own
-sdk/patches/0145-ball-piece-seed.diff own
