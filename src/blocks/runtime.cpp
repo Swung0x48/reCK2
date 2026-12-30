@@ -267,7 +267,6 @@ private:
 
 void register_runtime(CKContext& context) {
     context.RegisterNewManager(new Runtime(context));
-    snapshot::install(context);
 }
 
 void install_interpreter(CKContext& context) {
