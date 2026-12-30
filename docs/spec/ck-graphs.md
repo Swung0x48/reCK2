@@ -45,7 +45,7 @@
 | `delay L N`、`initial L N`、`prio B N` | 剩余延迟、初始延迟、优先级 |
 | `swap B`、`unswap B`、`nofunction B` | 换执行函数 |
 | `limit N` | 改上限 |
-| `restore B on`、`restore B off` | 宿主恢复到一个 B 活跃（不活跃）的状态：先说 `Restored`，再直接写 B 的 ACTIVE 位。没有人听的 CK2（原版也是）里只有写；reCK2 的类用 `ModifyFlags`，它们只有这一个入口 |
+| `restore B on`、`restore B off` | 模拟宿主恢复 B 的活动状态。CK2 直接写 ACTIVE 位，reCK2 调用 `ModifyFlags`。完整快照另由 `snapshot_test` 检查，保存待触发的输出后先运行一帧，再恢复并核对后续行为 |
 | `reuse` | 把刚释放的行为和端口那样大的内存占满，读已经销毁的对象就会露馅 |
 
 ## 2. 结果怎么读
