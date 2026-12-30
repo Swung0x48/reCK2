@@ -23,7 +23,7 @@ struct Sites {
         std::uint32_t ref = 0;
     };
     std::vector<Value> values;
-    bool regions = false;  // indexed code calls the linked kernels instead of inlining sites
+    bool regions = false;  // indexed code binds a separate slice of refs per site
 };
 
 // `script`: with its records in its block (OwnHost::pack). The shapes and addresses hold until the script or a type

@@ -29,12 +29,14 @@ struct Output {
 
 struct Child {
     Index ordinal, behavior, first;  // first output
+    Index refs = 0;
 };
 
 class Work {
 public:
     virtual void begin(Index graph) = 0;
     virtual Index pop(Index graph, std::int32_t limit) = 0;
+    virtual void summarize(Index graph, Index word, bool active) = 0;
     virtual bool tail(Index graph) = 0;
     virtual void fire(Index graph, std::span<const Target> targets) = 0;
     // Take the next open port from this output onward. Tail when none is left.
@@ -50,6 +52,7 @@ using Region = void (*)(Step&);
 struct Procedure {
     Index parent, child;  // where this graph returns
     Index first;          // region of child zero
+    Index masks;
 };
 
 struct Step {
@@ -58,6 +61,8 @@ struct Step {
     Header& header;
     const Output* outputs;
     const Target* targets;
+    Frame view;
+    Graph* masks = nullptr;
     Index graph = 0, child = 0, down = Tail;
     bool returning = false, again = false;
     std::uint64_t opened = 0;
@@ -91,6 +96,32 @@ struct Step {
     void kernel(const Child& c) {
         header.at = c.behavior;
         opened = frame.host->kernel(c.behavior, again);
+        dispatch(c);
+    }
+
+    template <auto function>
+    void site(const Child& c) {
+        header.at = c.behavior;
+        header.opened = 0;
+        RECK2_VISITED(frame, c.behavior);
+        view.ref = c.refs ? frame.ref + c.refs : frame.ref;
+        again = function(view, c.behavior, opened);
+        if (header.changed) [[unlikely]] {
+            opened = header.opened;
+            return;
+        }
+        constexpr Index Width = 64;
+        const Index word = child / Width;
+        const auto bit = std::uint64_t{1} << (child % Width);
+        auto& active = masks[word].active;
+        const auto before = active;
+        active = again ? active | bit : active & ~bit;
+        if ((before == 0) != (active == 0))
+            work.summarize(graph, word, active != 0);
+        dispatch(c);
+    }
+
+    void dispatch(const Child& c) {
         if (!header.changed)
             for (auto bits = opened; bits; bits &= bits - 1)
                 fire(c.first + static_cast<Index>(std::countr_zero(bits)));
@@ -129,7 +160,7 @@ inline bool leave(Step& s, const Procedure* procedures) {
 // graph consumes C++ stack. A leave completes the innermost graph first, then each suspended call.
 inline bool execute(const Frame& f, const Procedure* procedures, const Region* regions,
                     const Output* outputs, const Target* targets) {
-    Step s{f, *static_cast<Work*>(f.work), at<Header>(f.s, HeaderAt), outputs, targets};
+    Step s{f, *static_cast<Work*>(f.work), at<Header>(f.s, HeaderAt), outputs, targets, f};
     const auto enter = [&] {
         s.work.begin(s.graph);
         s.child = s.work.pop(s.graph, f.limit);
@@ -147,6 +178,7 @@ inline bool execute(const Frame& f, const Procedure* procedures, const Region* r
             s.child = p.child;
             s.returning = true;
         } else {
+            s.masks = &at<Graph>(f.s, p.masks);
             regions[p.first + s.child / RegionSize](s);
             if (s.down != Tail) {
                 s.graph = s.down;

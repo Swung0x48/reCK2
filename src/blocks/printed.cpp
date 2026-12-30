@@ -77,6 +77,12 @@ public:
         return q.pop();
     }
 
+    void summarize(Index graph, Index word, bool active) override {
+        auto& node = record(graph);
+        if (node.record->shape.masks > 1)
+            node.index->active.set(word, active);
+    }
+
     bool tail(Index graph) override {
         auto& node = record(graph);
         host_.walk_delayed(node);

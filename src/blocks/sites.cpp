@@ -19,7 +19,8 @@ using lean::SiteShape;
 class Shapes {
 public:
     Shapes(CKContext& context, const own::Nodes& nodes, Sites& to)
-        : context_(context), types_(*context.GetParameterManager()), nodes_(nodes), to_(to), refs_(to.refs) {}
+        : context_(context), types_(*context.GetParameterManager()), nodes_(nodes), to_(to), refs_(to.refs),
+          first_(to.regions ? refs_.size() : 0) {}
 
     // Nothing: the block gets no site.
     std::optional<SiteShape> of(const lean::BlockRow& row, CKBehavior* block) {
@@ -55,7 +56,7 @@ public:
             return std::nullopt;
         for (const program::Ref entry : link.values) {
             const program::ParamId parameter{entry.index, entry.generation};
-            if (const auto at = std::ranges::find(refs_, nodes_.value(parameter)->data.get()); at != refs_.end())
+            if (const auto at = std::find(refs_.begin() + first_, refs_.end(), nodes_.value(parameter)->data.get()); at != refs_.end())
                 to_.values.push_back({parameter, static_cast<std::uint32_t>(at - refs_.begin())});
         }
         return shape;
@@ -63,7 +64,7 @@ public:
 
 private:
     std::uint32_t ref(void* address) {
-        const std::ptrdiff_t at = std::ranges::find(refs_, address) - refs_.begin();
+        const std::ptrdiff_t at = std::find(refs_.begin() + first_, refs_.end(), address) - refs_.begin();
         if (at == std::ssize(refs_))
             refs_.push_back(address);
         return static_cast<std::uint32_t>(at);
@@ -95,6 +96,7 @@ private:
     const own::Nodes& nodes_;
     Sites& to_;
     std::vector<void*>& refs_;
+    const std::size_t first_;  // a region site has a contiguous slice, including its own aliases
 };
 
 }  // namespace
@@ -103,17 +105,22 @@ Sites sites_of(const lean::Instance<own::OwnHost>& script, const own::Engine& en
     const lean::Source& source = script.compiled->source;
     Sites out{lean::InLayout(*script.compiled), {}, {}, {}};
     out.regions = lean::needs_regions(*script.compiled);
-    if (out.regions)
-        return out;
     for (std::uint32_t b = 0; b < source.behaviors.size(); ++b) {
         const lean::Source::Function& function = source.behaviors[b].function;
         if (source.behaviors[b].graph || source.behaviors[b].shape.outputs > lean::KernelOutputs ||
             !lean::may_have_site(function))
             continue;
+        const auto& row = *lean::block_row(function.prototype, function.version);
+        // Direct site writes do not maintain a wide input index. A block with an at-rest site
+        // also needs a second call path when it has input. Leave both to the linked kernel.
+        if (out.regions && (!source.options.kernels || row.site.at_rest ||
+                            source.behaviors[b].shape.inputs > own::SparseSet::Width ||
+                            !lean::called_by_kernel(row, source.behaviors[b].outputs.size())))
+            continue;
         const own::Node& node = *script.records.behaviors[b];
         CKBehavior* const block = own::object<CKBehavior>(engine, node.id);
         std::optional<SiteShape> shape =
-            Shapes(*block->GetCKContext(), engine.scripts.nodes, out).of(*lean::block_row(function.prototype, function.version), block);
+            Shapes(*block->GetCKContext(), engine.scripts.nodes, out).of(row, block);
         if (!shape)
             continue;
         for (std::uint32_t i = 0; i < node.record->shape.inputs; ++i) {

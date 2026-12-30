@@ -2,10 +2,16 @@
 
 #include <algorithm>
 #include <format>
+#include <map>
+#include <optional>
+#include <set>
 #include <stdexcept>
 
 #include "reck2/lean/kernel_call.hpp"
 #include "reck2/lean/region_steps.hpp"
+#include "site_text.hpp"
+#include "steps.hpp"
+#include "words.hpp"
 
 namespace reck2::lean {
 
@@ -44,8 +50,86 @@ namespace {
 // Bound both branches and statements per function. The work for each child is a single call,
 // independent of the number of its outputs and of the links starting at each output.
 struct Printer {
+    const Source& source;
+    const Placement& placement;
     std::string functions, regions, procedures, outputs, targets;
     std::uint32_t region = 0, output = 0, target = 0;
+
+    std::set<std::string> headers;
+    std::map<std::vector<std::uint32_t>, std::string> forms;
+    std::vector<std::uint32_t> inputs;
+    std::string sites, fill;
+
+    explicit Printer(const Compiled& script, const Placement& at)
+        : source(script.source), placement(at), inputs(source.behaviors.size()) {}
+
+    // Compile each distinct shape once. The frame selects the block's slice of parameter addresses.
+    // Port constants are byte offsets relative to this block's first input.
+    std::string site(std::uint32_t b, SiteShape shape, std::uint32_t& refs) {
+        const auto& function = source.behaviors[b].function;
+        const BlockRow& row = *site_row(function);
+        std::uint32_t first = None;
+        const auto relative = [&](std::uint32_t& at) {
+            if (first == None)
+                first = at;
+            at -= first;
+        };
+        const auto place = [&](Place& p) {
+            if (p.where == Place::Where::Ref)
+                relative(p.at);
+        };
+        for (auto* list : {&shape.in, &shape.out, &shape.local})
+            for (auto& op : *list) {
+                place(op.place);
+                for (auto& copy : op.copies)
+                    place(copy);
+            }
+        place(shape.target);
+        if (row.site.manager != program::Guid{})
+            relative(shape.manager);
+        refs = first == None ? 0 : first;
+        if (!shape.ports.empty()) {
+            inputs[b] = shape.ports.front();
+            for (auto& port : shape.ports)
+                port -= inputs[b];
+        }
+        Words key;
+        key.put(function.prototype);
+        key.put(function.version);
+        key.put(std::string_view(function.name));
+        key.put(shape);
+        auto [at, added] = forms.try_emplace(std::move(key.words));
+        if (added) {
+            auto& name = at->second;
+            name = std::format("Site_{}", forms.size());
+            headers.emplace(row.kernel);
+            sites += "namespace " + name + " {\n";
+            for (std::size_t i = 0; i < shape.ports.size(); ++i)
+                sites += std::format("constexpr Input In_{}{{{}}};\n", i, shape.ports[i]);
+            const auto value = [](const std::string&, const Place& p) {
+                return std::optional(std::pair(std::to_string(p.at), std::to_string(p.size)));
+            };
+            sites += "}\n" + SiteText{name, function.name, value}.of(row, shape);
+            if (row.site.fill)
+                fill += std::format("    RECK2_FILL({}, {})\n", name, row.site.fill);
+        }
+        return at->second;
+    }
+
+    std::string includes() const {
+        if (forms.empty())
+            return {};
+        std::string text = "#include \"reck2/blocks/module.hpp\"\n";
+        for (const auto& h : headers)
+            text += std::format("#include \"headers/{}\"\n", h);
+        text += "#include \"reck2/blocks/site_view.hpp\"\nnamespace {\nusing namespace reck2::lean::native;\n"
+                "constexpr std::uint32_t InputBase[] = {";
+        for (std::size_t i = 0; i < inputs.size(); ++i)
+            text += std::format("{}{},", i % 24 == 0 ? "\n" : "", inputs[i]);
+        return text + "\n};\nstruct Input { std::uint32_t offset; };\nusing reck2::lean::native::at;\n"
+                      "template<class T> RECK2_INLINE T& at(State s, Input i) {\n"
+                      "    return at<T>(s, InputBase[at<Header>(s, HeaderAt).at] + i.offset);\n}\n" + sites + "}\n";
+    }
 
     void segment(const Body& body, std::uint32_t pc) {
         while (body.code[pc].op != BodyOp::Next) {
@@ -76,8 +160,8 @@ struct Printer {
         }
     }
 
-    void procedure(const Body& body, ChildAt parent) {
-        procedures += std::format("    {{{}, {}, {}}},\n", parent.graph, parent.child, region);
+    void procedure(const Body& body, ChildAt parent, std::uint32_t masks) {
+        procedures += std::format("    {{{}, {}, {}, {}}},\n", parent.graph, parent.child, region, masks);
         constexpr auto size = native::regions::RegionSize;
         for (std::size_t base = 0; base < body.children.size(); base += size) {
             functions += std::format("void region_{}(Step& step) {{\n    constexpr Index RegionNumber = {};\n", region, base / size);
@@ -85,14 +169,17 @@ struct Printer {
             std::string cases;
             for (auto n = base; n < std::min(body.children.size(), base + size); ++n) {
                 const Body::Child& c = body.children[n];
-                functions += std::format("    static constexpr Child Child_{}{{{}, {}, {}}};\n", n, n, c.behavior, output);
+                std::uint32_t refs = 0;
                 cases += std::format("        case Child_{}.ordinal: step.", n);
                 if (c.procedure != None) {
                     functions += std::format("    constexpr Index Graph_{} = {};\n", c.procedure, c.procedure);
                     cases += std::format("subgraph(Child_{}, Graph_{}); break;\n", n, c.procedure);
+                } else if (const auto* shape = placement.site(c.behavior)) {
+                    cases += std::format("site<{}::site>(Child_{}); break;\n", site(c.behavior, *shape, refs), n);
                 } else {
                     cases += std::format("{}(Child_{}); break;\n", c.kernel ? "kernel" : "call", n);
                 }
+                functions += std::format("    static constexpr Child Child_{}{{{}, {}, {}, {}}};\n", n, n, c.behavior, output, refs);
                 segment(body, c.segment);
             }
             functions += "    do {\n        switch (step.child) {\n" + cases +
@@ -107,12 +194,12 @@ std::string print_regions(const Compiled& script, const Placement& placement) {
     if (!can_print_regions(script))
         return {};
     const Code& code = script.code();
-    Printer printer;
+    Printer printer(script, placement);
     for (std::uint32_t p = 0; p < code.bodies.size(); ++p)
-        printer.procedure(code.bodies[p], code.parent[code.procedures[p].graph]);
+        printer.procedure(code.bodies[p], code.parent[code.procedures[p].graph], placement.graph(p));
 
     std::string out = "// Printed by reCK2. One call per child, in bounded regions.\n"
-                      "#include \"reck2/lean/region_steps.hpp\"\n"
+                      + printer.includes() + "#include \"reck2/lean/region_steps.hpp\"\n"
                       "namespace {\nusing namespace reck2::lean::native::regions;\n";
     out += printer.functions;
     const auto table = [&](const char* type, const char* name, const std::string& entries) {
@@ -124,7 +211,7 @@ std::string print_regions(const Compiled& script, const Placement& placement) {
     table("Target", "Targets", printer.targets);
     out += "bool run(const reck2::lean::native::Frame& frame) {\n"
            "    return execute(frame, Procedures, Regions, Outputs, Targets);\n"
-           "}\nvoid prepare() {}\nconstexpr Index Key[] = {";
+           "}\nvoid prepare() {\n" + printer.fill + "}\nconstexpr Index Key[] = {";
     const auto key = library_key(script, placement, true);
     for (std::size_t i = 0; i < key.size(); ++i)
         out += std::format("{}{},", i % 24 == 0 ? "\n" : "", key[i]);
