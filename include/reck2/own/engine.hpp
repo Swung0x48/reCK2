@@ -99,6 +99,9 @@ private:
     std::vector<Function> functions_;
 
 public:
+    // Observers that outlive ClearAll can distinguish even two empty worlds.
+    std::shared_ptr<std::uint64_t> generation;
+
     // Keep the optional owner out of the frame data and destroy it first.
     std::unique_ptr<ScriptRunner> interpreter;
 };

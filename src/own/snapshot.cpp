@@ -107,6 +107,7 @@ std::shared_ptr<const ScriptSnapshot::Map> ScriptSnapshots::make_map() const {
     std::vector<std::span<std::byte>> memory;
     const Block* block = nullptr;
     const ValueArena* arena = nullptr;
+    bool separate = false;
     for (std::uint32_t i = 0; i < m_.entry_count(); ++i) {
         const Ref e = m_.entry(i);
         const Kind kind = m_.kind(e).value_or(Kind::Prototype);
@@ -114,11 +115,13 @@ std::shared_ptr<const ScriptSnapshot::Map> ScriptSnapshots::make_map() const {
             map.roots.push_back({m_.as_behavior(e), m_.behavior(m_.as_behavior(e))->structure_version});
         const ParamValue* const v = nodes_.value(m_.as_param(e));
         const program::Guid type = v ? m_.param(m_.as_param(e))->type : program::Guid{};
-        if (v && v->kind != ValueKind::Fixed) {
-            if (v->kind == ValueKind::Address && !plain_buffer(m_, m_.as_param(e))) {
-                map.addresses.push_back(m_.as_param(e));
-                continue;
-            }
+        const bool plain = v && v->kind == ValueKind::Address && plain_buffer(m_, m_.as_param(e));
+        if (v && !plain && (v->kind == ValueKind::Address || (indirect_ && indirect_(m_.as_param(e))))) {
+            map.addresses.push_back(m_.as_param(e));
+            separate |= v->kind == ValueKind::Fixed;
+            continue;
+        }
+        if (v && (plain || v->kind == ValueKind::Sized)) {
             map.items.push_back({e, kind, object_of(m_, e, kind), type, nullptr, static_cast<std::uint32_t>(map.sized.size()), 0});
             map.sized.push_back(v);
             continue;
@@ -139,6 +142,17 @@ std::shared_ptr<const ScriptSnapshot::Map> ScriptSnapshots::make_map() const {
         } else {
             memory.push_back(state);
         }
+    }
+    // A custom pointer subtype in a fixed arena precludes copying the
+    // whole arena. Build pieces only for the individual plain values.
+    if (separate) {
+        for (auto& item : map.items) {
+            if (!item.at) continue;
+            item.offset = map.bytes;
+            map.pieces.push_back({item.at, item.bytes, item.offset});
+            map.bytes += item.bytes;
+        }
+        return made;
     }
     const std::less<> before;
     std::ranges::sort(memory, before, [](std::span<std::byte> s) { return s.data(); });
@@ -188,6 +202,32 @@ std::optional<Difference> ScriptSnapshots::check(const ScriptSnapshot& from) {
     return Difference{Difference::What::Script, root.id, Kind::Behavior, b ? b->object_id : 0};
 }
 
+std::optional<Difference> ScriptSnapshots::check_values(const ScriptSnapshot& from, const FindValue& find,
+                                                         std::span<const std::uint32_t> creating) {
+    if (from.map_ == map()) return {};
+    return match(*from.map_, find, creating, nullptr);
+}
+
+std::optional<Difference> ScriptSnapshots::match(const Map& map, const FindValue& find,
+                                                 std::span<const std::uint32_t> creating,
+                                                 std::vector<Ref>* entries) const {
+    for (const Item& item : map.items) {
+        Ref e = item.entry;
+        if (!nodes_.has(e) && item.kind == Kind::Param && find)
+            e = find(item.object);
+        if (!e && item.kind == Kind::Param && std::ranges::find(creating, item.object) != creating.end())
+            continue;
+        const program::Param* const p = m_.param(m_.as_param(e));
+        const ParamValue* const v = nodes_.value(m_.as_param(e));
+        const bool there = item.at ? state_of(nodes_, e, item.kind).size() == item.bytes
+                                   : v && (v->kind == ValueKind::Sized || plain_buffer(m_, m_.as_param(e)));
+        if (!there || (p && p->type != item.type))
+            return Difference{Difference::What::Gone, item.entry, item.kind, item.object};
+        if (entries) entries->push_back(e);
+    }
+    return {};
+}
+
 std::optional<Difference> ScriptSnapshots::put_back(const ScriptSnapshot& from, const FindValue& find) {
     if (const std::optional<Difference> d = check(from))
         return d;
@@ -208,18 +248,8 @@ std::optional<Difference> ScriptSnapshots::put_back(const ScriptSnapshot& from, 
     // First all places, then the first write.
     std::vector<Ref> entries;
     entries.reserve(map.items.size());
-    for (const Item& item : map.items) {
-        Ref e = item.entry;
-        if (!nodes_.has(e) && item.kind == Kind::Param && find)
-            e = find(item.object);
-        const program::Param* const p = m_.param(m_.as_param(e));
-        const ParamValue* const v = nodes_.value(m_.as_param(e));
-        const bool there = item.at ? state_of(nodes_, e, item.kind).size() == item.bytes
-                                   : v && (v->kind == ValueKind::Sized || plain_buffer(m_, m_.as_param(e)));
-        if (!there || (p && p->type != item.type))
-            return Difference{Difference::What::Gone, item.entry, item.kind, item.object};
-        entries.push_back(e);
-    }
+    if (auto d = match(map, find, {}, &entries))
+        return d;
     for (std::size_t i = 0; i < entries.size(); ++i) {
         const Item& item = map.items[i];
         if (item.at)

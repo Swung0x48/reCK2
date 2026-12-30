@@ -46,6 +46,7 @@ CKERROR CKBehaviorManager::OnCKPause() {
 CKERROR CKBehaviorManager::PreClearAll() {
     // CKCloseContext calls ClearAll before deleting objects and managers.
     // Leave any externally supplied runner with its owner.
+    if (engine_->generation) ++*engine_->generation;
     engine_->interpreter.reset();
     RemoveAllObjects();
     return CK_OK;

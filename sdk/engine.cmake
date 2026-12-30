@@ -88,7 +88,18 @@ function(reck2_join_engine)
         set(runtime_sources ${RECK2_ROOT}/src/blocks/runtime.cpp ${RECK2_ROOT}/src/blocks/runtime_passes.cpp)
         target_sources(reck2_block_link PRIVATE ${runtime_sources})
         target_compile_definitions(reck2_block_link PRIVATE RECK2_RUNTIME_VERSION="${runtime_version}")
-        target_link_libraries(CK2Static PRIVATE reck2_block_link)
+
+        set(snapshot ${RECK2_ROOT}/src/snapshot)
+        add_library(reck2_snapshots STATIC
+            ${snapshot}/manager.cpp ${snapshot}/support.cpp ${snapshot}/image.cpp
+            ${snapshot}/objects.cpp ${snapshot}/parameters.cpp ${snapshot}/arrays.cpp
+            ${snapshot}/messages.cpp ${snapshot}/scene.cpp ${snapshot}/entities.cpp
+            ${snapshot}/motion.cpp ${snapshot}/picture.cpp ${snapshot}/mesh.cpp)
+        target_link_libraries(reck2_snapshots PRIVATE CK2Static reck2 VxMathStatic)
+        target_include_directories(reck2_snapshots PRIVATE
+            ${CMAKE_SOURCE_DIR}/submodule/Ballanced/Source/RenderEngine/include
+            ${CMAKE_BINARY_DIR}/Ballanced/RenderEngine/include)
+        target_link_libraries(CK2Static PRIVATE reck2_block_link reck2_snapshots)
         if(RECK2_KIT_ONLY)
             reck2_engine_kit()
             return()

@@ -1,0 +1,231 @@
+// A CK-only client. Exercise both sides of the write boundary.
+#include <reck2/CKSnapshotManager.h>
+#include <reck2/CKBehaviorRuntime.h>
+
+#include <cstdio>
+#include <cstring>
+#include <memory>
+
+namespace {
+
+#define REQUIRE(test) do { if (!(test)) { \
+    std::fprintf(stderr, "line %d: %s (%s)\n", __LINE__, #test, m->GetLastErrorText()); return false; \
+} } while (false)
+
+struct Extra final : CKBaseManager, CKSnapshotSupport {
+    explicit Extra(CKContext& ck) : CKBaseManager(&ck, CKGUID(1, 91), "extra") { ck.RegisterNewManager(this); }
+    int state = 7, loads = 0;
+    CKParameter* local = nullptr;
+    bool reject = false, fail = false;
+
+    CKBOOL Owns(CKParameter* p) const override { return local == p; }
+    CKSTRING Save(CKSnapshotWriter& out) const override {
+        return out.Write(&state, sizeof(state)) ? nullptr : "cannot save";
+    }
+    CKSTRING Check(CKSnapshotReader& in) const override {
+        int value;
+        in.Read(&value, sizeof(value));
+        if (reject) in.Read(&value, 1); // Ignoring an overrun still refuses the load.
+        return nullptr;
+    }
+    CKSTRING Load(CKSnapshotReader& in) override {
+        in.Read(&state, sizeof(state));
+        return fail ? "commit failed" : nullptr;
+    }
+    void Loaded() override { ++loads; }
+};
+
+int step(const CKBehaviorContext& context) {
+    auto& b = *context.Behavior;
+    CKSnapshotResult status;
+    static_cast<CKSnapshotManager*>(b.GetAppData())->Save(&status);
+    int value = status == CKSNAPSHOT_BUSY ? b.m_Context->Random() : -1;
+    b.SetLocalParameterValue(0, &value);
+    return CKBR_OK;
+}
+
+bool play(CKContext& ck, CKSnapshotManager* m) {
+    auto* level = static_cast<CKLevel*>(ck.CreateObject(CKCID_LEVEL, "level"));
+    ck.SetCurrentLevel(level);
+    auto* group = static_cast<CKGroup*>(ck.CreateObject(CKCID_GROUP, "owner"));
+    auto* array = static_cast<CKDataArray*>(ck.CreateObject(CKCID_DATAARRAY, "table"));
+    array->InsertColumn(-1, CKARRAYTYPE_STRING, "word");
+    array->AddRow();
+    array->SetElementStringValue(0, 0, "start");
+    group->AddObject(array);
+    level->AddObject(group);
+    auto* script = static_cast<CKBehavior*>(ck.CreateObject(CKCID_BEHAVIOR, "script"));
+    auto* block = static_cast<CKBehavior*>(ck.CreateObject(CKCID_BEHAVIOR, "step"));
+    auto* link = static_cast<CKBehaviorLink*>(ck.CreateObject(CKCID_BEHAVIORLINK));
+    script->SetType(CKBEHAVIORTYPE_SCRIPT);
+    script->UseGraph();
+    block->UseFunction();
+    block->SetFunction(step);
+    block->SetAppData(m);
+    block->CreateLocalParameter("result", CKPGUID_INT);
+    auto* local = block->CreateLocalParameter("external", CKPGUID_POINTER);
+    auto* start = script->CreateInput("start");
+    auto* in = block->CreateInput("in");
+    link->SetInitialActivationDelay(0);
+    link->SetActivationDelay(0);
+    REQUIRE(group->AddScript(script) == CK_OK && script->AddSubBehavior(block) == CK_OK);
+    REQUIRE(link->SetInBehaviorIO(start) == CK_OK && link->SetOutBehaviorIO(in) == CK_OK);
+    REQUIRE(script->AddSubBehaviorLink(link) == CK_OK && ck.Play() == CK_OK);
+    ck.GetTimeManager()->SetMinimumDeltaTime(16);
+    ck.GetTimeManager()->SetMaximumDeltaTime(16);
+    ck.SetRandomSeed(1234);
+    REQUIRE(m->Save());
+    auto* extra = new Extra(ck);
+    local->SetValue(&extra);
+    CKSnapshotResult result;
+    int rows = 0;
+    REQUIRE(m->FindUnsupported([](const CKSnapshotRow& row, void* count) {
+        if (!row.supported && row.reason && (row.object || row.manager)) ++*static_cast<int*>(count);
+    }, &rows) == CKSNAPSHOT_REFUSED && rows == 2);
+    REQUIRE(!m->Save(&result) && result == CKSNAPSHOT_REFUSED);
+    REQUIRE(m->AddSupport(extra, extra) == CKSNAPSHOT_OK);
+    REQUIRE(!m->Save() && std::strstr(m->GetLastErrorText(), "external"));
+    extra->local = local;
+
+    auto type = ck.GetMessageManager()->AddMessageType("go");
+    ck.GetMessageManager()->SendMessageSingle(type, group, group);
+    auto first = m->Save();
+    REQUIRE(first && m->GetSize(first));
+    auto run = [&] {
+        group->Clear();
+        array->RemoveRow(0);
+        ++extra->state;
+        return ck.Process() == CK_OK ? m->Save() : 0;
+    };
+    auto next = run();
+    int value = -1;
+    block->GetLocalParameterValue(0, &value);
+    REQUIRE(next && value > 0 && !m->Compare(first, next));
+    extra->reject = true;
+    REQUIRE(m->Load(first) == CKSNAPSHOT_REFUSED && !extra->loads);
+    REQUIRE(m->Compare(next, m->Save()));
+    extra->reject = false;
+    REQUIRE(m->Load(first, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK && extra->loads == 1);
+    REQUIRE(group->GetObject(0) == array && array->GetRowCount() == 1);
+    REQUIRE(m->Compare(next, run()));
+    script->CreateInput("another");
+    REQUIRE(m->Check(first) == CKSNAPSHOT_REFUSED && !m->GetSize(next));
+
+    auto current = m->Save();
+    extra->fail = true;
+    REQUIRE(current && m->Load(current) == CKSNAPSHOT_LOST);
+    REQUIRE(!m->Save(&result) && result == CKSNAPSHOT_LOST);
+    return true;
+}
+
+bool objects(CKContext& ck, CKSnapshotManager* m, CKSnapshotManager* second) {
+    REQUIRE(m && second && !CKCreateSnapshotManager(nullptr, nullptr));
+    // Bare CK with the runtime alone. Inserting another manager can rehash
+    // the table and change the order in which plugins register attributes.
+    const CKGUID order[] = {
+        OBJECT_MANAGER_GUID, TIME_MANAGER_GUID, ATTRIBUTE_MANAGER_GUID, PARAMETER_MANAGER_GUID,
+        PATH_MANAGER_GUID, CK_BEHAVIOR_RUNTIME_GUID, MESSAGE_MANAGER_GUID, BEHAVIOR_MANAGER_GUID
+    };
+    REQUIRE(ck.GetManagerCount() == 8 && ck.GetAttributeManager()->GetAttributeCount() == 0);
+    for (int i = 0; i < ck.GetManagerCount(); ++i)
+        REQUIRE(ck.GetManager(i)->GetGuid() == order[i]);
+
+    auto* stateless = new CKBaseManager(&ck, CKGUID(92, 2), "stateless");
+    REQUIRE(ck.RegisterNewManager(stateless) == CK_OK);
+    REQUIRE(m->AddSupport(stateless, nullptr) == CKSNAPSHOT_OK);
+    auto empty = m->Save();
+    auto foreign = second->Save();
+    REQUIRE(empty && foreign && m->Load(foreign) == CKSNAPSHOT_REFUSED);
+    REQUIRE(second->Free(foreign) == CKSNAPSHOT_OK && !second->GetSize(foreign));
+    auto* item = ck.CreateObject(CKCID_OBJECT, "first");
+    auto old = ck.GetObjectHandle(item->GetID());
+    auto saved = m->Save();
+    REQUIRE(saved && m->Load(empty, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK);
+    REQUIRE(!ck.GetObjectByHandle(old));
+    REQUIRE(m->Load(saved, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK);
+    REQUIRE(!ck.GetObjectByHandle(old) && ck.GetObject(old.Id));
+    REQUIRE(m->Load(saved, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK);
+    ck.DestroyObject(old.Id, CK_DESTROY_FREEID);
+    auto* replacement = ck.CreateObject(CKCID_OBJECT, "replacement");
+    REQUIRE(replacement->GetID() == old.Id);
+    auto before = m->Save();
+    REQUIRE(m->Load(saved) == CKSNAPSHOT_REFUSED && std::strstr(m->GetLastErrorText(), "first"));
+    REQUIRE(m->Compare(before, m->Save()));
+
+    CKParameterTypeDesc type;
+    type.Guid = CKGUID(50, 1);
+    type.TypeName = "derived address";
+    type.DerivedFrom = CKPGUID_POINTER;
+    type.DefaultSize = sizeof(void*);
+    REQUIRE(ck.GetParameterManager()->RegisterParameterType(&type) == CK_OK);
+    auto* custom = ck.CreateCKParameterLocal("derived", type.Guid);
+    custom->SetValue(&replacement);
+    REQUIRE(!m->Save() && std::strstr(m->GetLastErrorText(), "derived"));
+    CKObject* zero = nullptr;
+    custom->SetValue(&zero);
+
+    auto* table = static_cast<CKDataArray*>(ck.CreateObject(CKCID_DATAARRAY, "rows"));
+    table->InsertColumn(-1, CKARRAYTYPE_PARAMETER, "number", CKPGUID_INT);
+    auto none = m->Save();
+    table->AddRow();
+    int number = 42;
+    REQUIRE(table->SetElementValue(0, 0, &number));
+    auto one = m->Save();
+    REQUIRE(none && one && m->Load(none, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK);
+    REQUIRE(!table->GetRowCount() && m->Load(one, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK);
+    int restored = 0;
+    REQUIRE(table->GetRowCount() == 1 && table->GetElementValue(0, 0, &restored) && restored == number);
+    table->RemoveRow(0);
+    REQUIRE(m->Load(one, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK);
+
+    CKDeferredDeletion pending{};
+    auto& queue = ck.m_ObjectManager->m_DeferredDeletions[0];
+    queue.PushBack(&pending);
+    CKSnapshotResult status;
+    auto busy = m->Save(&status);
+    queue.PopBack();
+    REQUIRE(!busy && status == CKSNAPSHOT_BUSY);
+    delete stateless;
+    REQUIRE(m->Check(before) == CKSNAPSHOT_REFUSED);
+    auto prior = m->Save();
+    REQUIRE(prior && ck.ClearAll() == CK_OK && !m->GetSize(prior));
+    std::unique_ptr<CKSnapshotManager, decltype(&CKDestroySnapshotManager)> limited(
+        CKCreateSnapshotManager(&ck, "nothing"), CKDestroySnapshotManager);
+    m = limited.get();
+    REQUIRE(m && m->AddSupport(CKGetBehaviorRuntime(&ck), nullptr) == CKSNAPSHOT_OK);
+    bool random = true;
+    m->GetCapabilities([](const CKSnapshotRow& row, void* out) {
+        if (!std::strcmp(row.aspect, "random")) *static_cast<bool*>(out) = row.supported != FALSE;
+    }, &random);
+    REQUIRE(!random);
+    auto number_only = m->Save();
+    ck.SetRandomSeed(123);
+    REQUIRE(number_only && m->Load(number_only) == CKSNAPSHOT_OK && ck.GetRandomSeed() == 123);
+    ck.SetCurrentLevel(static_cast<CKLevel*>(ck.CreateObject(CKCID_LEVEL, "another")));
+    REQUIRE(m->Load(number_only) == CKSNAPSHOT_REFUSED);
+    return true;
+}
+
+}  // namespace
+
+int main() {
+    if (CKStartUp() != CK_OK) return 1;
+    CKContext *a = nullptr, *b = nullptr;
+    bool ok = CKCreateContext(&a, nullptr, 0, 0) == CK_OK && CKCreateContext(&b, nullptr, 0, 0) == CK_OK &&
+              a->GetManagerCount() == 8 && a->GetAttributeManager()->GetAttributeCount() == 0;
+    auto* first = CKCreateSnapshotManager(a, nullptr);
+    auto* second = CKCreateSnapshotManager(b, nullptr);
+    ok = ok && first && second &&
+         first->AddSupport(CKGetBehaviorRuntime(a), nullptr) == CKSNAPSHOT_OK &&
+         second->AddSupport(CKGetBehaviorRuntime(b), nullptr) == CKSNAPSHOT_OK &&
+         objects(*a, first, second) && play(*b, second);
+    CKDestroySnapshotManager(second);
+    if (b) CKCloseContext(b);
+    if (a) CKCloseContext(a);
+    // A stale host call must not follow a pointer into the closed context.
+    CKSnapshotResult status{};
+    ok = ok && !first->Save(&status) && status == CKSNAPSHOT_REFUSED;
+    CKDestroySnapshotManager(first);
+    CKShutdown();
+    return ok ? 0 : 1;
+}

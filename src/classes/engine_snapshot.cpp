@@ -30,8 +30,28 @@ std::size_t EngineSnapshot::bytes() const {
     return scripts.bytes() + frame.objects.size() * sizeof(frame.objects[0]);
 }
 
+std::weak_ptr<const std::uint64_t> EngineSnapshots::generation(CKContext& context) {
+    auto& generation = Access::engine(&context).generation;
+    if (!generation) generation = std::make_shared<std::uint64_t>(0);
+    return generation;
+}
+
 EngineSnapshots::EngineSnapshots(CKContext& context)
-    : ck_(context), engine_(Access::engine(&context)), scripts_(engine_.scripts) {}
+    : ck_(context), engine_(Access::engine(&context)),
+      scripts_(engine_.scripts, [&engine = engine_](program::ParamId id) {
+          auto* p = static_cast<CKParameter*>(engine.object(id));
+          return p && indirect_parent(*p->m_Context->GetParameterManager(), p->GetParameterType());
+      }) {}
+
+bool EngineSnapshots::indirect_parent(CKParameterManager& types, const CKParameterTypeDesc* type) {
+    if (!type || !type->DerivedFrom.IsValid()) return false;
+    for (int left = types.GetParameterTypesCount(); left && type->DerivedFrom.IsValid(); --left) {
+        type = types.GetParameterTypeDescription(type->DerivedFrom);
+        if (!type) break;
+        if (value_kind(*type) == ValueKind::Address) return true;
+    }
+    return false;
+}
 
 void EngineSnapshots::renumbered(CKObject& object) {
     if (const program::Ref entry = Access::entry(&object))
@@ -46,6 +66,12 @@ void EngineSnapshots::take(EngineSnapshot& into) {
 
 std::optional<std::string> EngineSnapshots::check(const EngineSnapshot& from) {
     return say(engine_.scripts.module, scripts_.check(from.scripts));
+}
+
+std::optional<std::string> EngineSnapshots::check_values(const EngineSnapshot& from, std::span<const CK_ID> creating) {
+    return say(engine_.scripts.module, scripts_.check_values(from.scripts, [this](std::uint32_t object) {
+        return entry_as<program::Kind::Param>(engine_, ck_.GetObject(object));
+    }, creating));
 }
 
 std::optional<std::string> EngineSnapshots::put_back(const EngineSnapshot& from) {
@@ -66,6 +92,12 @@ std::optional<std::string> EngineSnapshots::compare(const EngineSnapshot& a, con
     if (const std::optional<Difference> d = ScriptSnapshots::compare(a.scripts, b.scripts))
         return say(engine_.scripts.module, d);
     return same(a.frame, b.frame) ? std::nullopt : std::optional<std::string>("the frame record differs");
+}
+
+void EngineSnapshots::indirect(std::vector<CKParameter*>& out) {
+    out.clear();
+    for (const auto id : scripts_.addresses())
+        if (auto* object = engine_.object(id)) out.push_back(static_cast<CKParameter*>(object));
 }
 
 std::vector<CKParameter*> EngineSnapshots::addresses(const EngineSnapshot& of) const {
