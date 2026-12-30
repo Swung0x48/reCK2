@@ -1,0 +1,48 @@
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp b/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp
+index 9e7db70..f7eab1c 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp
+@@ -5,6 +5,7 @@
+ #include "CKBehaviorManager.h"
+ #include "CKScene.h"
+ #include "CKBehavior.h"
++#include "CKScriptProfile.h"
+ #include "CKGroup.h"
+ #include "CKParameterOut.h"
+ #include "CKMessage.h"
+@@ -26,7 +27,11 @@ void CKBeObject::ExecuteBehaviors(float delta) {
+         CKBehavior *beh = GetScript(i);
+         if (beh && beh->IsActive()) {
+             executed = TRUE;
+-            beh->Execute(delta);
++            CKScriptProfile *profile = m_Context->GetScriptProfile();
++            if (profile && profile->PerScript)
++                profile->Execute(beh, delta);
++            else
++                beh->Execute(delta);
+             m_LastExecutionTime += beh->GetLastExecutionTime();
+         }
+     }
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp b/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp
+index 8398e6b..d10e0d1 100644
+--- a/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBehaviorManager.cpp
+@@ -6,6 +6,7 @@
+ #include "CKStateChunk.h"
+ #include "CKCharacter.h"
+ #include "CKProfileTimer.h"
++#include "CKScriptProfile.h"
+
+ static void ActivateFrameScripts(XObjectPointerArray &objects) {
+     for (XObjectPointerArray::Iterator it = objects.Begin(); it != objects.End(); ++it) {
+@@ -72,6 +73,10 @@ CKERROR CKBehaviorManager::Execute(float delta) {
+     }
+
+     m_Context->m_Stats.TotalBehaviorExecution = totalProfiler.Current();
++    if (CKScriptProfile *profile = m_Context->GetScriptProfile()) {
++        ++profile->Frames;
++        profile->PhaseMs += m_Context->m_Stats.TotalBehaviorExecution;
++    }
+     m_Context->m_DeferDestroyObjects = FALSE;
+     return CK_OK;
+ }

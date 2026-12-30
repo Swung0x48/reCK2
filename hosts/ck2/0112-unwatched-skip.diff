@@ -1,15 +1,3 @@
-diff --git a/submodule/Ballanced/Source/CK2/include/CKEnums.h b/submodule/Ballanced/Source/CK2/include/CKEnums.h
-index 5807a24..bd22581 100644
---- a/submodule/Ballanced/Source/CK2/include/CKEnums.h
-+++ b/submodule/Ballanced/Source/CK2/include/CKEnums.h
-@@ -317,6 +317,7 @@ typedef enum CK_BEHAVIOR_FLAGS
-     CKBEHAVIOR_VARIABLEOUTPUTS               = 0x00000100,  // Behavior may have its outputs changed by editing them
-     CKBEHAVIOR_VARIABLEPARAMETERINPUTS       = 0x00000200,  // Behavior may have its number of input parameters changed by editing them
-     CKBEHAVIOR_VARIABLEPARAMETEROUTPUTS      = 0x00000400,  // Behavior may have its number of output parameters changed by editing them
-+    CKBEHAVIOR_SKIPPED                       = 0x00000800,  // A script that stays active but is not executed: nobody watches this context. Never in a file
-     CKBEHAVIOR_TOPMOST                       = 0x00004000,  // No other Behavior includes this one
-     CKBEHAVIOR_BUILDINGBLOCK                 = 0x00008000,  // This behavior is a building block. Automatically set by the engine when coming from a DLL.
-     CKBEHAVIOR_MESSAGESENDER                 = 0x00010000,  // Behavior may send messages during its execution.
 diff --git a/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp b/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp
 index f7eab1c..74a0ef3 100644
 --- a/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp

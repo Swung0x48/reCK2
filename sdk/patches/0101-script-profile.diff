@@ -1,7 +1,5 @@
-Where a script phase's time goes, and how often every behavior runs: a host hands a CKScriptProfile to the context. The
-script classes, which fill it, are reCK2's own (sdk/ck); here are the profile, its place in CKContext, and the two parts
-timed outside the scripts.
-From hosts/ck2/0101 and 0108.
+The shared script profile, its place in CKContext and timings outside the scripts.
+CK2's behavior manager and reCK2's script classes fill the same profile.
 
 diff --git a/submodule/Ballanced/Source/CK2/include/CKContext.h b/submodule/Ballanced/Source/CK2/include/CKContext.h
 --- a/submodule/Ballanced/Source/CK2/include/CKContext.h

@@ -15,32 +15,3 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKBehavior.cpp b/submodule/Balla
 +        profile->Ran(this);
  
      if ((m_Flags & CKBEHAVIOR_EXECUTEDLASTFRAME) == 0) {
-diff --git a/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h b/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h
---- a/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h
-+++ b/submodule/Ballanced/Source/CK2/include/CKScriptProfile.h
-@@ -3,6 +3,9 @@
- 
- #include <chrono>
-+#include <cstdint>
-+#include <map>
- #include <string>
- #include <unordered_map>
-+#include <utility>
- 
- #include "CKContext.h"
-@@ -34,4 +37,15 @@
-     std::unordered_map<CK_ID, CKScriptTime> Scripts;
-     CKScriptTime *Current = nullptr; // the root script running, while PerScript
-+
-+    bool PerBehavior = false; // also count every behavior's runs
-+    // How often each behavior ran, by id and name: an id is given again when its object is gone.
-+    std::map<std::pair<CK_ID, std::string>, std::uint64_t> Runs;
-+
-+    // A run: a block's function called once, or one pass through a graph from its inputs to its outputs, whoever asked
-+    // for it. Said before it begins.
-+    void Ran(CKBehavior *behavior) {
-+        const char *name = behavior->GetName();
-+        ++Runs[{behavior->GetID(), name ? name : ""}];
-+    }
- 
-     // Runs one root script and times it.
