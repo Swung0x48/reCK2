@@ -262,7 +262,10 @@ manager *of(CKContext *context) { return static_cast<manager *>(context->GetMana
 
 void install(CKContext *context, tier wanted) {
     if (of(context)) return;
-    ParticleManager::GetManager(context)->SetUnseen(TRUE, wanted == DRAWS);
+    auto *particles = ParticleManager::GetManager(context);
+    particles->SetUnseen(TRUE, wanted == DRAWS);
+    // Their bounds decide which score balls the view update turns toward the camera.
+    particles->SetKeepSpriteBounds(wanted != REPLAY);
     if (auto *fonts = static_cast<CKFontManager *>(context->GetManagerByGuid(FONT_MANAGER_GUID))) fonts->SetMousePickingEnabled(wanted < SKIP);
     context->SetLoadBitmapData(wanted != REPLAY);
     context->SetLoadSoundData(wanted != REPLAY);
