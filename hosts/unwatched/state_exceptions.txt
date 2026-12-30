@@ -15,6 +15,8 @@ entities\.(inverse matrix|up to date)  .  derived on request
 
 # Poses only a picture has: the fan's rotor, the lightning sphere, the extra life's sphere with its ball, the sky.
 entities\.(local matrix|world matrix|world box|hierarchical box|node box)  (P_Modul_18_Rotor|Ball_LightningSphere|P_Extra_Life_S(phere|ilverBall)|TT_Sky_Entity)  Rotate, Scale, Set Position, TT Sky
+entities\.node box  ^3D Entity P_Extra_Life_MF$  the box round those of the Extra Life
+entities\.node flags  ^3D (Entity P_Extra_Life_MF|Object P_Extra_Life_Sphere|Sprite P_Extra_Life_SilverBall)$  whether the view update found that box in view
 render\.moved  (P_Modul_18_Rotor|Ball_LightningSphere|P_Extra_Life_S(phere|ilverBall)|TT_Sky_Entity)  the same objects, not moved in this frame
 
 # What the replaced blocks write.

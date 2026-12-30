@@ -42,6 +42,10 @@ recreates missing shadow materials by ID. TT Extra's compiled site binds the loc
 and has a new script key. Strict playback needs rebuilt libraries for scripts with that site.
 For a missing script, use `--interpret-only` to interpret it or `--interpret` to allow stitching.
 
+For the Studio presenter, build the x64 player with `--render`. The
+OpenGL driver requires a working graphics session even for a hidden
+window. The ordinary headless player uses the NULL driver.
+
 ## Player support in `own/`
 
 | Files | Purpose |
@@ -69,10 +73,50 @@ For a missing script, use `--interpret-only` to interpret it or `--interpret` to
 | Option | Meaning |
 |---|---|
 | `--needs SET` | `picture`, `sound`, `camera`, `random` joined by `+`; `nothing`; or `client`, `timeline`, `simulation`, `replay` |
-| `--modules DIR` | a folder of script libraries for that set |
+| `--modules DIR` | a folder of script libraries for the effective set |
+| `--view-update on\|off` | override the end-of-step view policy |
 | `--interpret`, `--interpret-only` | what scripts without a library run by |
 
 More: [`skills/reck2-tools`](../skills/reck2-tools/SKILL.md). How to do the same in another program: [`skills/reck2-host-integration`](../skills/reck2-host-integration/SKILL.md).
+
+## Updating the view between steps
+
+Choose once at the end of each successful game step, before publishing
+a frame or taking a snapshot. A presenter calls `Render()` on a drawn
+frame. On an undrawn frame the shared BallanceMMO host calls
+`UpdateViewWithoutDrawing(context, mode)` from `sim/update_view.cpp`.
+An installed presenter makes that same choice on behalf of the host.
+Never do both. A normal caller of `headless_engine::tick` needs no extra
+call. The implementation uses the public CK2 headers and VxMath.
+
+The batch player updates the view by default for picture, camera or
+sound. Pure replay and simulation skip it by default. Both overrides
+are available. Studio has its own per-record accuracy switch, on by default.
+
+With the update off, small balls can be a few hundredths of a unit away
+from where they are in the drawn game and, in an extreme case, a ball can
+be collected one frame earlier or later.
+
+| Batch request | Default | Library folder |
+|---|---|---|
+| client, or no `--needs` | on | `picture+sound+camera+random` |
+| timeline | on | `camera+random` |
+| replay, simulation, nothing | off | `nothing` |
+| random alone | off | `random` |
+
+Enabling the update adds camera follow and the random sequence that
+places particles. Use `camera+random` for an explicitly enabled replay.
+Disabling it leaves independently requested needs in place.
+The AOT printer takes the sets it is given. Counting uses the corresponding
+`-counted` folders.
+
+The headless engine starts with `view_update::off`.
+Choose `score_positions` for the stock game when only the camera and the
+six orbiting score sprites' relative positions are observed. Child emitters
+keep motion and lifetime to supply the hierarchy bounds used for culling.
+A trace-only client batch also uses this path. Use `full` for presentation,
+custom maps or reusable picture snapshots. The shared host owns the update.
+Studio selects the policy for its records.
 
 ## Checking two worlds
 
