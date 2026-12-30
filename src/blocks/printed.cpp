@@ -275,6 +275,11 @@ void PrintedScript::visited(std::uint32_t behavior) {
 
 bool PrintedScript::moved(program::ParamId value) {
     const own::ParamValue& now = *all_.engine_.scripts.nodes.value(value);
+    for (auto& buffer : sites_.buffers)
+        if (buffer.source.parameter == value) {
+            buffer.local.data = now.data.get();
+            buffer.local.size = now.size;
+        }
     for (std::size_t i = 0; i < sites_.values.size(); ++i)
         if (sites_.values[i].parameter == value) {
             if (now.size != sizes_[i])

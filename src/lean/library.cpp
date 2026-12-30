@@ -39,10 +39,17 @@ std::optional<Head> read_head(std::string_view text) {
     return left.empty() ? std::optional(std::move(head)) : std::nullopt;
 }
 
+bool compatible_engine(std::string_view built, std::string_view current) {
+    // Only the Extra site changed. Its buffer binding differs in width from the
+    // old pointer operand. The call table and every other site still match.
+    const bool previous = built.starts_with("71ebc2c1343c-") || built.starts_with("cfc2d3e767b2-");
+    return built == current || (previous && current.starts_with("760710e7fbb6-") && current.substr(12) == built.substr(12));
+}
+
 std::string why_refused(const native::Library& library, const Head& head) {
     if (library.format != native::LibraryFormat)
         return std::format("its table has the format {}, here it is {}", library.format, native::LibraryFormat);
-    if (library.engine != head.engine)
+    if (!compatible_engine(library.engine, head.engine))
         return difference("engine", library.engine, head.engine);
     if (library.options != head.options)
         return difference("options", library.options, head.options);

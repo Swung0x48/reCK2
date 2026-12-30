@@ -8,6 +8,7 @@
 #include <limits>
 
 #include "CKAll.h"
+#include "TT_Gravity_RT/Behaviors/ExtraState.h"
 #include "ParameterOperationTypes.h"
 #include "bmmo_headless_plugin_registry.h"
 #include "sim/null_managers.hpp"
@@ -682,7 +683,20 @@ void add_value(std::string& out, CKParameter* p) {
     const int size = p->GetDataSize();
     add(out, &size, sizeof size);
     const void* data = p->GetReadDataPtr(FALSE);
-    if (data && !is_pointer(p))
+    auto* block = p->GetGUID() == CKPGUID_VOIDBUF ? CKBehavior::Cast(p->GetOwner()) : nullptr;
+    // The two contexts use different lifetime numbers. Compare the ID and whether
+    // that lifetime still resolves, together with all the other bytes of the local.
+    if (block && block->GetPrototypeGuid() == CKGUID(0x36106bd9, 0x51813906) && block->GetLocalParameter(1) == p) {
+        if (data && size == sizeof(TTExtra::SmallBalls)) {
+            auto balls = *static_cast<const TTExtra::SmallBalls*>(data);
+            for (auto& item : balls.items)
+                item.lifetime = item.Resolve(p->GetCKContext()) != nullptr;
+            add(out, &balls, sizeof balls);
+        }
+        return;
+    }
+    const bool plain = block && block->GetPrototypeGuid() == CKGUID(0x7f0517c2, 0x52cc76bb) && block->GetLocalParameter(0) == p;
+    if (data && (plain || !is_pointer(p)))
         add(out, data, static_cast<std::size_t>(size));
 }
 

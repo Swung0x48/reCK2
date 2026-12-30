@@ -32,6 +32,9 @@ struct Head {
 std::string head_text(const Head& head);
 std::optional<Head> read_head(std::string_view text);  // none if it is not one to the byte
 
+// Older libraries can still supply unchanged scripts when the differing site changes the full key.
+bool compatible_engine(std::string_view built, std::string_view current);
+
 // Why an engine of this head does not take the library; empty: it does.
 std::string why_refused(const native::Library& library, const Head& head);
 

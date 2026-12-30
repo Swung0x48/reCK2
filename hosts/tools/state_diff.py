@@ -12,7 +12,7 @@ used again when a level is started again or left. Exit 0: nothing outside the li
 import argparse, collections, re, struct, sys
 from pathlib import Path
 
-PARTS = '''time tt_time behaviours links parameters beobjects messages behaviour_manager scenes arrays entities render 2d extra
+PARTS = '''time tt_time behaviours links parameters beobjects messages behaviour_manager scenes arrays entities render 2d
 shadow particles input sound groups attributes heap_parameters opaque 2d_derived materials lights cameras textures scene_env
 meshes sky callbacks render_env dependencies objects allocator'''.split()
 # Moveable flags that say which of an entity's derived values (inverse matrix, boxes, screen extents) were worked out

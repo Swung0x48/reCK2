@@ -5,12 +5,22 @@
 namespace reck2::own {
 namespace {
 
+// Only these two block locals hold plain records. Other buffers may contain addresses.
+bool value_buffer(CKParameter *p) {
+    CKBehavior *block = CKBehavior::Cast(p->GetOwner());
+    if (!block) return false;
+    const CKGUID guid = block->GetPrototypeGuid();
+    return (guid == CKGUID(0x7f0517c2, 0x52cc76bb) && block->GetLocalParameter(0) == p) ||  // TT Simple Shadow
+           (guid == CKGUID(0x36106bd9, 0x51813906) && block->GetLocalParameter(1) == p);    // TT Extra
+}
+
 // Studio saves dependencies, heap values and opaque block state separately.
 bool plain(CKParameter *p) {
     const CKGUID g = p->GetGUID();
+    if (g == CKPGUID_VOIDBUF) return value_buffer(p);
     if (g == CKPGUID_COPYDEPENDENCIES || g == CKPGUID_DELETEDEPENDENCIES || g == CKPGUID_SAVEDEPENDENCIES ||
         g == CKPGUID_REPLACEDEPENDENCIES || g == CKPGUID_POINTER || g == CKPGUID_OBJECTARRAY ||
-        g == CKPGUID_VOIDBUF || g == CKPGUID_2DCURVE)
+        g == CKPGUID_2DCURVE)
         return false;
     const auto *type = p->GetParameterType();
     return !type || (type->dwFlags & CKPARAMETERTYPE_STRUCT) || !type->SaveLoadFunction ||
@@ -86,7 +96,8 @@ std::vector<CKParameter *> EngineSnapshots::addresses(const EngineSnapshot &) co
     const auto &all = ck_.GetObjectListByType(CKCID_PARAMETER, TRUE);
     for (int i = 0; i < all.Size(); ++i) {
         auto *p = static_cast<CKParameter *>(all[i]);
-        if (p->GetGUID() != CKPGUID_POINTER && p->GetGUID() != CKPGUID_VOIDBUF) continue;
+        const CKGUID g = p->GetGUID();
+        if (g != CKPGUID_POINTER && (g != CKPGUID_VOIDBUF || value_buffer(p))) continue;
         const auto *data = static_cast<const uint8_t *>(p->GetReadDataPtr(FALSE));
         if (data && std::any_of(data, data + p->GetDataSize(), [](auto byte) { return byte != 0; })) out.push_back(p);
     }

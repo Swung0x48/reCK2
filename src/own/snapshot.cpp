@@ -13,6 +13,22 @@ using program::Ref;
 
 namespace {
 
+// Most void buffers can contain addresses. These locals store only values and CK object IDs.
+bool plain_buffer(const program::Module& m, ParamId id) {
+    const auto* p = m.param(id);
+    if (!p || p->type != program::Guid{0x4d082c90, 0x0c8339a2}) // CKPGUID_VOIDBUF
+        return false;
+    const auto* block = m.behavior(m.as_behavior(p->owner));
+    const auto* proto = block ? m.prototype(block->prototype) : nullptr;
+    if (!proto)
+        return false;
+    if (proto->guid == program::Guid{0x7f0517c2, 0x52cc76bb}) // TT Simple Shadow
+        return !block->local_params.empty() && block->local_params[0] == id;
+    if (proto->guid == program::Guid{0x36106bd9, 0x51813906}) // TT Extra
+        return block->local_params.size() > 1 && block->local_params[1] == id;
+    return false;
+}
+
 std::byte* bytes_of(void* p) {
     return static_cast<std::byte*>(p);
 }
@@ -99,7 +115,7 @@ std::shared_ptr<const ScriptSnapshot::Map> ScriptSnapshots::make_map() const {
         const ParamValue* const v = nodes_.value(m_.as_param(e));
         const program::Guid type = v ? m_.param(m_.as_param(e))->type : program::Guid{};
         if (v && v->kind != ValueKind::Fixed) {
-            if (v->kind == ValueKind::Address) {
+            if (v->kind == ValueKind::Address && !plain_buffer(m_, m_.as_param(e))) {
                 map.addresses.push_back(m_.as_param(e));
                 continue;
             }
@@ -199,7 +215,7 @@ std::optional<Difference> ScriptSnapshots::put_back(const ScriptSnapshot& from, 
         const program::Param* const p = m_.param(m_.as_param(e));
         const ParamValue* const v = nodes_.value(m_.as_param(e));
         const bool there = item.at ? state_of(nodes_, e, item.kind).size() == item.bytes
-                                   : v && v->kind == ValueKind::Sized;
+                                   : v && (v->kind == ValueKind::Sized || plain_buffer(m_, m_.as_param(e)));
         if (!there || (p && p->type != item.type))
             return Difference{Difference::What::Gone, item.entry, item.kind, item.object};
         entries.push_back(e);
