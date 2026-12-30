@@ -54,8 +54,10 @@ the callback. Do not reenter CK.
   curves, state chunks, time, messages, groups, data rows, scene flags,
   transforms, bounds, animation cursors, object flags and allocation order.
 * The needs supplied at creation select the random sequence, camera
-  settings, logical wave state and picture data. Picture data includes 2D
-  geometry, materials, lights, texture settings, fog and mesh values.
+  settings, logical wave state and picture data. Camera settings include
+  the current view and projection and how 3D sprites face the camera.
+  Picture data includes 2D geometry, materials, lights, texture settings,
+  fog and mesh values.
   Unknown needs keep all four.
 * Keep authored resources, application data and script declarations stable.
   This includes names, parameter enable settings and editor flags.

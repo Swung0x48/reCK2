@@ -41,8 +41,8 @@ struct Animation : RCKKeyedAnimation {
 };
 
 struct Sprite : RCKSprite3D {
-    static void transfer(CKContext& ck, RCKSprite3D& s, Archive& io) {
-        io.object(ck, s.*&Sprite::m_Material);
+    static void transfer(World& world, RCKSprite3D& s, Archive& io) {
+        if (world.needs.picture) io.object(world.ck, s.*&Sprite::m_Material);
         io(s.*&Sprite::m_Mode, s.*&Sprite::m_Offset, s.*&Sprite::m_Rect);
     }
 };
@@ -55,8 +55,8 @@ void motion(World& world, Archive& io) {
     each<RCKCurvePoint>(ck, CKCID_CURVEPOINT, [&](auto& p) { Point::transfer(ck, p, io); });
     each<RCKObjectAnimation>(ck, CKCID_OBJECTANIMATION, [&](auto& t) { Track::transfer(ck, t, io); });
     each<RCKKeyedAnimation>(ck, CKCID_KEYEDANIMATION, [&](auto& a) { Animation::transfer(a, io); });
-    if (world.needs.picture)
-        each<RCKSprite3D>(ck, CKCID_SPRITE3D, [&](auto& s) { Sprite::transfer(ck, s, io); });
+    if (world.needs.picture || world.needs.camera) // The view update turns sprites by their mode.
+        each<RCKSprite3D>(ck, CKCID_SPRITE3D, [&](auto& s) { Sprite::transfer(world, s, io); });
 }
 
 }  // namespace reck2::snapshot
