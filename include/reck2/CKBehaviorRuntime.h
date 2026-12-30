@@ -4,20 +4,20 @@
 #pragma once
 #include "CKAll.h"
 
-#define RECK2_HOST_API_VERSION 0x00010000u
+#define RECK2_HOST_API_VERSION 0x00010001u
 #define CK_BEHAVIOR_RUNTIME_GUID CKGUID(0x6ee2d7ab, 0x1258b4cd)
 
 enum CKBehaviorFeature : CKDWORD {
     CKBR_PASSES = 1, CKBR_KERNELS = 2, CKBR_LIBRARIES = 4,
     CKBR_STITCH = 8, CKBR_ASK = 16, CKBR_PRINT = 32,
-    CKBR_STATS = 64, CKBR_TESTS = 128
+    CKBR_STATS = 64, CKBR_TESTS = 128, CKBR_DEBUG = 256
 };
 enum CKBehaviorFallback : CKDWORD {
     CKBR_INTERPRET, CKBR_STITCH_MISSING, CKBR_ASK_HOST
 };
 enum CKBehaviorReport : CKDWORD {
     CKBR_LIBRARY, CKBR_MISSING, CKBR_PRINT_ERROR,
-    CKBR_TOTAL, CKBR_SCRIPT, CKBR_STALE
+    CKBR_TOTAL, CKBR_SCRIPT, CKBR_STALE, CKBR_RUNS
 };
 enum CKBehaviorRowFlags : CKDWORD {
     CKBR_PRINTABLE = 1, CKBR_WAITING = 2, CKBR_STITCHED = 4,
@@ -53,13 +53,19 @@ struct CKBehaviorOptions {
     CKDWORD leaveEvery, faultEvery; // zero in ordinary use
 };
 
+struct CKBehaviorDebugOptions {
+    CKDWORD verifyEvery; // check live kernel tables every N outer graph returns, zero disables
+    CKBOOL countRuns;
+};
+
 // A report may contain several metrics per name and structure key.
 // Rows and their data are borrowed during the call only. Do not reenter CK.
 // Library: one "scripts" row per file, reason empty on success.
 // Missing/print error: "script" starts an entry. Its "operations" (with
 // microseconds), "bytes", "by_call" or "not_stitched" rows follow it.
 // Total and script: one count per metric, script counts split at the first
-// edit. Stale: one object per invalid link table. See docs/host-runtime.md.
+// edit. Stale: one object per invalid link table. Runs: a count per object
+// ID and name at entry, including logical turns asleep. See docs/host-runtime.md.
 struct CKBehaviorRow {
     CKSTRING name, reason, metric;
     CK_ID object;
@@ -89,6 +95,8 @@ public:
     virtual CKERROR ResolveWaiting(CKBehaviorFallback choice) = 0;
     virtual CKERROR Visit(CKBehaviorReport report, CKBehaviorSink sink,
                           void* user) = 0;
+    // Since 1.1, only with CKBR_DEBUG. Call before Configure.
+    virtual CKERROR ConfigureDebug(const CKBehaviorDebugOptions& options) = 0;
 };
 
 // Borrowed from this context. Zero features requests discovery alone.
@@ -98,7 +106,8 @@ inline CKBehaviorRuntimeManager* CKGetBehaviorRuntime(CKContext* context, CKDWOR
     auto* runtime = static_cast<CKBehaviorRuntimeManager*>(context->GetManagerByGuid(CK_BEHAVIOR_RUNTIME_GUID));
     if (!runtime) return nullptr;
     const CKBehaviorRuntimeInfo info = runtime->GetRuntimeInfo();
-    if ((info.apiVersion >> 16) != (RECK2_HOST_API_VERSION >> 16) || info.apiVersion < RECK2_HOST_API_VERSION)
+    const CKDWORD minimum = (features & CKBR_DEBUG) ? 0x00010001u : 0x00010000u;
+    if ((info.apiVersion >> 16) != (RECK2_HOST_API_VERSION >> 16) || info.apiVersion < minimum)
         return nullptr;
     return (info.features & features) == features ? runtime : nullptr;
 }

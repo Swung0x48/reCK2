@@ -9,6 +9,9 @@
 #include <algorithm>
 #include "reck2/blocks/shelf.hpp"
 #include "runtime_reports.h"
+#ifdef RECK2_BEHAVIOR_DEBUG
+#include "CKScriptProfile.h"
+#endif
 
 void reck2_all_kernels(std::vector<reck2::blocks::Kernel>& out);
 #endif
@@ -16,21 +19,52 @@ void reck2_all_kernels(std::vector<reck2::blocks::Kernel>& out);
 namespace reck2::blocks {
 namespace {
 
+#if defined(RECK2_PLAYER_RUNTIME) && defined(RECK2_BEHAVIOR_DEBUG)
+// A host may already supply the counted profile, including its snapshot
+// boundaries. Otherwise own one, also during the first file's empty clear.
+struct RunProfile : CKScriptProfile {
+    explicit RunProfile(CKContext& ck) : context(ck) {
+        PerBehavior = true;
+        context.SetScriptProfile(this);
+    }
+    ~RunProfile() {
+        if (context.GetScriptProfile() == this)
+            context.SetScriptProfile(nullptr);
+    }
+    CKContext& context;
+};
+#endif
+
 class Runtime final : public CKBehaviorRuntimeManager {
 public:
     explicit Runtime(CKContext& context) : CKBehaviorRuntimeManager(&context, "Behavior Runtime") {}
 
     CKBehaviorRuntimeInfo GetRuntimeInfo() const override {
 #ifdef RECK2_PLAYER_RUNTIME
-        return {RECK2_HOST_API_VERSION,
-                CKBR_PASSES | CKBR_KERNELS | CKBR_LIBRARIES | CKBR_STITCH | CKBR_ASK | CKBR_PRINT | CKBR_STATS | CKBR_TESTS,
-                "reCK2 " RECK2_RUNTIME_VERSION, CKERR_SCRIPTSWAIT};
+        CKDWORD features = CKBR_PASSES | CKBR_KERNELS | CKBR_LIBRARIES | CKBR_STITCH |
+                           CKBR_ASK | CKBR_PRINT | CKBR_STATS | CKBR_TESTS;
+#ifdef RECK2_BEHAVIOR_DEBUG
+        features |= CKBR_DEBUG;
+#endif
+        return {RECK2_HOST_API_VERSION, features, "reCK2 " RECK2_RUNTIME_VERSION, CKERR_SCRIPTSWAIT};
 #else
         return {RECK2_HOST_API_VERSION, CKBR_PASSES, "reCK2 " RECK2_RUNTIME_VERSION, CK_OK};
 #endif
     }
 
     CKSTRING GetLastErrorText() const override { return error_.c_str(); }
+
+#if defined(RECK2_PLAYER_RUNTIME) && defined(RECK2_BEHAVIOR_DEBUG)
+    CKERROR ConfigureDebug(const CKBehaviorDebugOptions& options) override {
+        if (passes_ || own::Access::engine(m_Context).runner)
+            return fail("Configure debug options before Configure", CKERR_INVALIDOPERATION);
+        debug_ = options;
+        error_.clear();
+        return CK_OK;
+    }
+#else
+    CKERROR ConfigureDebug(const CKBehaviorDebugOptions&) override { return CKERR_NOTIMPLEMENTED; }
+#endif
 
     CKERROR Configure(const CKBehaviorOptions& options) override {
         if (passes_ || own::Access::engine(m_Context).runner)
@@ -53,11 +87,30 @@ public:
         auto passes = std::make_unique<RuntimePasses>();
         if (auto why = passes->read(options); !why.empty())
             return fail(why);
+#if defined(RECK2_PLAYER_RUNTIME) && defined(RECK2_BEHAVIOR_DEBUG)
+        if (debug_.verifyEvery && !options.kernels)
+            return fail("Link checks require kernels");
+        std::unique_ptr<RunProfile> profile;
+        if (debug_.countRuns) {
+            if (!m_Context->GetScriptProfile())
+                profile = std::make_unique<RunProfile>(*m_Context);
+            else if (!m_Context->GetScriptProfile()->PerBehavior)
+                return fail("A timing profile is already attached", CKERR_INVALIDOPERATION);
+        }
+#endif
         auto runner = make_runner(*m_Context, all, options.kernels != FALSE);
         if (auto why = runner->use_passes(passes->changes); !why.empty())
             return fail(why);
         runner->force_leave_every(options.leaveEvery);
         runner->force_fault_every(options.faultEvery);
+#if defined(RECK2_PLAYER_RUNTIME) && defined(RECK2_BEHAVIOR_DEBUG)
+        if (debug_.verifyEvery)
+            runner->verify_every(debug_.verifyEvery);
+        if (debug_.countRuns) {
+            profile_ = std::move(profile);
+            runs_ = m_Context->GetScriptProfile();
+        }
+#endif
         runner_ = std::move(runner);
         passes_ = std::move(passes);
         error_.clear();
@@ -122,6 +175,21 @@ public:
             return fail("Missing report sink");
         if (!shelf_)
             return fail("Load the composition before requesting reports", CKERR_INVALIDOPERATION);
+#ifdef RECK2_BEHAVIOR_DEBUG
+        if (report == CKBR_RUNS) {
+            if (!runs_)
+                return fail("Run counting was not requested", CKERR_INVALIDOPERATION);
+            CKBehaviorRow row{};
+            row.metric = "runs";
+            for (const auto& [key, count] : runs_->Runs) {
+                row.object = key.first;
+                row.name = key.second.c_str();
+                row.value = count;
+                sink(row, user);
+            }
+            return CK_OK;
+        }
+#endif
         if (!report_runtime(*runner_, *shelf_, report, sink, user))
             return fail("Unknown report", CKERR_NOTIMPLEMENTED);
         return CK_OK;
@@ -164,6 +232,11 @@ private:
         shelf_.reset();
 #endif
         runner_.reset();
+#if defined(RECK2_PLAYER_RUNTIME) && defined(RECK2_BEHAVIOR_DEBUG)
+        debug_ = {};
+        runs_ = nullptr;
+        profile_.reset();
+#endif
         started_ = false;
         passes_.reset();
         loaded_ = false;
@@ -171,6 +244,11 @@ private:
 
     std::string error_;
     std::unique_ptr<RuntimePasses> passes_;
+#if defined(RECK2_PLAYER_RUNTIME) && defined(RECK2_BEHAVIOR_DEBUG)
+    CKBehaviorDebugOptions debug_{};
+    std::unique_ptr<RunProfile> profile_;
+    CKScriptProfile* runs_ = nullptr;
+#endif
     std::unique_ptr<GraphRunner> runner_;
 #ifdef RECK2_PLAYER_RUNTIME
     std::unique_ptr<Shelf> shelf_;

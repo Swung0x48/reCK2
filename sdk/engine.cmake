@@ -9,6 +9,7 @@ option(CK_ENABLE_SCRIPT_ADAPTER "Test the optional behavior runtime adapter" OFF
 if(CK_ENABLE_SCRIPT_ADAPTER AND NOT TARGET reCK2::HostAPI)
     add_subdirectory(${RECK2_ROOT}/sdk/host-api ${CMAKE_BINARY_DIR}/host-api EXCLUDE_FROM_ALL)
 endif()
+option(RECK2_BEHAVIOR_DEBUG "Enable behavior diagnostics in the player" OFF)
 option(RECK2_OWN_CLASSES "The script classes of the CK API are reCK2's own" ON)
 # For tools/stencils/make.py: the engine is configured and never built, so that it needs no library from outside, and of
 # the compiler no more than that it compiles. The kit is what any build of this engine for that system has, since the
@@ -97,6 +98,9 @@ function(reck2_join_engine)
             target_compile_definitions(reck2_script_classes PRIVATE RECK2_NO_SCRIPT_PROFILE)
             include(${RECK2_ROOT}/tools/ck-runtime/CMakeLists.txt)
             return()
+        endif()
+        if(RECK2_BEHAVIOR_DEBUG)
+            target_compile_definitions(reck2_block_link PUBLIC RECK2_BEHAVIOR_DEBUG)
         endif()
         reck2_add_block_kernels(${CMAKE_SOURCE_DIR}/submodule/Ballanced/Source/BuildingBlocks
             ${RECK2_ROOT}/src/blocks/sources.txt IN_TABLE)

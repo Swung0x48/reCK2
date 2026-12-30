@@ -64,6 +64,15 @@ public:
     std::string use_passes(Changes& changes);
     const Changes* changes() const { return changes_; }  // null: it has none
     virtual bool counted() const { return false; }  // whether visited() does something
+#ifdef RECK2_BEHAVIOR_DEBUG
+    void verify_every(std::uint32_t n) {
+        driver_.set_check(n);
+        verify_every_ = n;
+    }
+    std::uint64_t link_checks() const { return link_checks_; }
+    std::uint64_t link_differences() const { return link_differences_; }
+    std::uint64_t ordinary_kernels() const { return ordinary_kernels_; }
+#endif
     // For tests, before the first frame: printed code is left in the middle at every n-th return of a call or kernel, as
     // if somebody had written its state there; that of a counted build at its sites too, where it asks. 0: never.
     void force_leave_every(std::uint64_t n) { leave_every_ = n; }
@@ -167,6 +176,10 @@ private:
     std::uint64_t told_graphs_ = 0;
     std::uint64_t told_blocks_ = 0;
     std::uint64_t slept_ = 0;
+#ifdef RECK2_BEHAVIOR_DEBUG
+    std::uint32_t verify_every_ = 0, since_check_ = 0;
+    std::uint64_t link_checks_ = 0, link_differences_ = 0, ordinary_kernels_ = 0;
+#endif
 };
 
 // One that also says every run to the context's CKScriptProfile, if that wants runs counted (PerBehavior) by now.

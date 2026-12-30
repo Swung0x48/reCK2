@@ -68,6 +68,9 @@ public:
     struct Counts {
         std::uint64_t filled = 0;  // tables, of blocks with a kernel or without
         std::uint64_t taken = 0;   // tables taken away again
+#ifdef RECK2_BEHAVIOR_DEBUG
+        std::uint64_t bound = 0;   // fills that installed a kernel
+#endif
     };
     const Counts& counts() const { return counts_; }
     // For tests: the blocks whose table is in use and unlike one made now, what a missed message leaves behind.
