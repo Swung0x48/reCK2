@@ -15,9 +15,9 @@ In DIR it
   4. checks the members (members.py) and compiles every unit that sees CK2 against the SDK folder (compile_check.py).
 known.tsv says what is not expected to compile, and why. A second run uses the tree that is there.
 
-Not looked at: reCK2's own code on the CK API that still stands on the other implementation's classes (src/blocks,
-hosts/lean, hosts/image; src/ck and src/classes are built against sdk/ck by the RECK2_CK build), and what only the client with a window has (its managers for input, sound and MIDI, the MIDI blocks,
-the picture and video readers, the player itself).
+The reference image uses CK2's own classes. The RECK2_CK build checks src/ck and src/classes against sdk/ck.
+This check also leaves out the windowed client's input, sound and MIDI managers, the MIDI blocks,
+the picture and video readers and the player itself.
 """
 import argparse
 import os

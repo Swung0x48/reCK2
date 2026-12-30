@@ -1,27 +1,8 @@
-// Builds the small graphs of tests/data/ck_graphs.txt in a real CK2, runs them
-// frame by frame and prints what happened (docs/spec/ck-graphs.md). Only the
-// public CK API is used, so the same source runs against any CK2 that has it.
-//
-//   ck_graphs TABLE [CASE] [--pair] [--lean] [--kernels] [--check] [--leave]
-//             [--stitch] [--modules DIR] [--print-modules DIR]
-//
-// --pair: two contexts at once, each case and the next frame by frame in turn;
-// the output is the same. Built with a CK2 that has hosts/ck2/0108, 0114
-// and 0118 (CMake: RECK2_LEAN), --lean runs the graphs as lean code, --kernels
-// gives the blocks a kernel, this file's own block compiled against the views,
-// which blocks::Links hangs on them and a body then calls; --check compares the
-// code with the graph around every call, and each link in every frame; --leave
-// with it takes every third chance to leave a body; the last lines on stderr
-// count. In an engine with reCK2's script classes (own.cmake: RECK2_OWN) every
-// graph runs by blocks::GraphRunner, without --lean, and what those classes do
-// not keep, the e and t of the output, is never printed. There --modules runs
-// the scripts by their printed code from DIR, where --print-modules prints them
-// and reck2_aot --compile makes the library (docs/spec/native-code.md section
-// 4); --stitch puts that code together from stencils in place of a library
-// (section 10); --leave leaves either as often, with or without --check.
-//
-// CK objects are created and destroyed by CK2 only: the DLL may have another
-// C run-time than this program.
+// Run tests/data/ck_graphs.txt with CK2 or reCK2 and compare the output
+// with the same recorded cases (docs/spec/ck-graphs.md). --pair alternates
+// two contexts. In the reCK2 build --check checks graph state and kernel
+// links, --leave forces exits and --kernels uses the test block's kernel.
+// CK objects are created and destroyed by CK2 only.
 
 #include <algorithm>
 #include <cstdio>
@@ -35,10 +16,6 @@
 #include <vector>
 
 #include "CKAll.h"
-#ifdef RECK2_LEAN
-#include "ck_host.hpp"
-#include "reck2/blocks/links.hpp"
-#endif
 #ifdef RECK2_OWN
 #include "../../src/classes/access.hpp"
 #include "reck2/blocks/runner.hpp"
@@ -186,7 +163,7 @@ public:
     void begin();
     void frame(int frame);
     void end() {
-#if defined(RECK2_LEAN) || defined(RECK2_OWN)  // whoever looked a GUID without a declaration up before: it has no prototype, that is all
+#ifdef RECK2_OWN  // whoever looked a GUID without a declaration up before: it has no prototype, that is all
         for (const auto& n : nodes_)
             if (alive(*n, n->behavior)) n->behavior->GetPrototype();
 #endif
@@ -247,7 +224,7 @@ int run_swapped(const CKBehaviorContext& c) {
     return node.run->execute(node, *c.Behavior, true);
 }
 
-#if defined(RECK2_LEAN) || defined(RECK2_OWN)
+#ifdef RECK2_OWN
 int run_kernel(const reck2::blocks::view::CKBehaviorContext& c) {
     Node& node = *static_cast<Node*>(c.Behavior->GetAppData());
     return node.run->execute(node, *c.Behavior, false);
@@ -345,7 +322,7 @@ void Run::add_block(const Words& w) {
             edited(b.InitFromPrototype(proto));
         } else {
             b.SetFunction(run_block);
-#if defined(RECK2_LEAN) || defined(RECK2_OWN)
+#ifdef RECK2_OWN
             // Not one that does what the views have no word for: executes others, or resets itself.
             if (kernels_ && std::none_of(n.actions.begin(), n.actions.end(), [&n](const Action& a) {
                     return a.words[0] == "exec" || a.words == Words{"activate", n.name, "reset"};
@@ -486,11 +463,8 @@ void Run::act(Node* self, const Words& w, bool& again) {
     else if (verb == "unswap") beh(1)->SetFunction(run_block);
     else if (verb == "nofunction") beh(1)->SetFunction(nullptr);
     else if (verb == "limit") ck_.GetBehaviorManager()->SetBehaviorMaxIteration(number(1));
-    else if (verb == "restore") {  // a state in which the block is active, or not: only Restored tells of it
-#ifdef RECK2_LEAN
-        if (CKScriptListener* listener = ck_.GetScriptListener()) listener->Restored();
-#endif
-#ifdef RECK2_OWN  // they have one way in
+    else if (verb == "restore") {
+#ifdef RECK2_OWN
         const bool on = arg(2) == "on";
         beh(1)->ModifyFlags(on ? CKBEHAVIOR_ACTIVE : 0, on ? 0 : CKBEHAVIOR_ACTIVE);
 #else
@@ -561,25 +535,8 @@ void Run::frame(int frame) {
     print_state();
 }
 
-#ifdef RECK2_LEAN
-// The one listener of a context passes everything on, to the links first.
-class Listeners final : public CKScriptListener {
-public:
-    void add(CKScriptListener& one) { all_.push_back(&one); }
-    void Prepare() override { for (auto* l : all_) l->Prepare(); }
-    void Edited(CKObject* what) override { for (auto* l : all_) l->Edited(what); }
-    void Relocated(CKParameter* what) override { for (auto* l : all_) l->Relocated(what); }
-    void Deleted(CKObject* what) override { for (auto* l : all_) l->Deleted(what); }
-    void Read() override { for (auto* l : all_) l->Read(); }
-    void Restored() override { for (auto* l : all_) l->Restored(); }
-
-private:
-    std::vector<CKScriptListener*> all_;
-};
-#endif
-
 struct Options {
-    bool lean = false, kernels = false, check = false, leave = false;
+    bool kernels = false, check = false, leave = false;
 #ifdef RECK2_OWN
     std::string modules, prints;
     bool stitch = false;
@@ -592,20 +549,7 @@ public:
     // `waits`: prints when it ends, not on the way.
     World(const Case& table, bool waits, const Options& options) {
         if (CKCreateContext(&context_, nullptr, 0, 0) != CK_OK || !context_) fail("CKCreateContext failed");
-#ifdef RECK2_LEAN
-        if (options.kernels) {
-            links_ = std::make_unique<reck2::blocks::Links>(*context_, std::vector{RunKernel}, options.check);
-            listeners_.add(*links_);
-        }
-        if (options.lean) {
-            lean_ = std::make_unique<reck2::lean::CkDriver>(
-                *context_, [](CKBehavior& b) { return b.GetFunction() == run_block ? RunKernel.name : nullptr; });
-            lean_->driver().set_check(options.check);
-            lean_->driver().set_leave_every(options.leave ? 3 : 0);
-            listeners_.add(*lean_);
-        }
-        if (options.kernels || options.lean) context_->SetScriptListener(&listeners_);
-#elif defined(RECK2_OWN)
+#ifdef RECK2_OWN
         runner_ = reck2::blocks::make_runner(*context_, {RunKernel}, options.kernels);
         runner_->driver().set_check(options.check);
         runner_->driver().set_leave_every(options.leave ? 3 : 0);
@@ -617,7 +561,7 @@ public:
             if (!options.prints.empty()) shelf_->print_to(options.prints);
         }
 #else
-        if (options.lean || options.kernels) fail("built without lean code");
+        if (options.kernels || options.check || options.leave) fail("option requires reCK2");
 #endif
         run_ = std::make_unique<Run>(*context_, table, options.kernels, waits ? later_ : std::cout);
         run_->begin();
@@ -625,22 +569,7 @@ public:
     ~World() {
         run_->end();
         std::cout << later_.str() << std::flush;
-#ifdef RECK2_LEAN
-        interpreted += context_->GetInterpretedGraphs();
-        if (lean_) {
-            if (context_->ProcessDebugStart() == CK_OK) fail("single stepping would walk the graphs");
-            executed += lean_->driver().executes();
-            generic += lean_->driver().generic().executes();
-            stops += lean_->driver().counts().stops;
-            disagreements += lean_->driver().counts().disagreements;
-            kernels += lean_->driver().calls().kernels;
-            without += lean_->driver().calls().without;
-        }
-        context_->SetScriptListener(nullptr);
-        lean_.reset();
-        if (links_) differences += links_->counts().differences;
-        links_.reset();
-#elif defined(RECK2_OWN)
+#ifdef RECK2_OWN
         const auto& driver = runner_->driver();
         executed += driver.executes();
         generic += driver.generic().executes();
@@ -663,20 +592,23 @@ public:
     }
     World(const World&) = delete;
     World& operator=(const World&) = delete;
-    Run& run() { return *run_; }
+    int frames() const { return run_->frames(); }
+    void frame(int frame, [[maybe_unused]] bool check) {
+        run_->frame(frame);
+#ifdef RECK2_OWN
+        if (check && runner_->kernels())
+            differences += runner_->kernels()->stale().size();
+#endif
+    }
 
-    static inline unsigned long long executed = 0, generic = 0, interpreted = 0, stops = 0, disagreements = 0;
+    static inline unsigned long long executed = 0, generic = 0, stops = 0, disagreements = 0;
     static inline unsigned long long kernels = 0, without = 0, differences = 0;
     static inline unsigned long long printed = 0, left = 0;  // executions of scripts by their printed code
 
 private:
     CKContext* context_ = nullptr;
     std::ostringstream later_;
-#ifdef RECK2_LEAN
-    Listeners listeners_;
-    std::unique_ptr<reck2::blocks::Links> links_;
-    std::unique_ptr<reck2::lean::CkDriver> lean_;
-#elif defined(RECK2_OWN)
+#ifdef RECK2_OWN
     std::unique_ptr<reck2::blocks::GraphRunner> runner_;
     std::unique_ptr<reck2::blocks::Shelf> shelf_;
 #endif
@@ -693,14 +625,14 @@ int main(int argc, char** argv) {
         else if (i + 1 < argc && word == "--print-modules") prints = argv[++i];
         else (word[0] == '-' ? options : names).push_back(word);
     if (names.empty())
-        fail("usage: ck_graphs TABLE [CASE] [--pair] [--lean] [--kernels] [--check] [--leave] [--stitch] [--modules DIR] [--print-modules DIR]");
+        fail("usage: ck_graphs TABLE [CASE] [--pair] [--kernels] [--check] [--leave] [--stitch] [--modules DIR] [--print-modules DIR]");
     if (CKStartUp() != CK_OK) fail("CKStartUp failed");
-#ifdef RECK2_OWN
-    options.push_back("--lean");
-#endif
-    Options o{has(options, "--lean"), has(options, "--kernels"), has(options, "--check"), has(options, "--leave")};
+    for (const auto& option : options)
+        if (option != "--pair" && option != "--kernels" && option != "--check" && option != "--leave" && option != "--stitch")
+            fail("unknown option " + option);
+    Options o{has(options, "--kernels"), has(options, "--check"), has(options, "--leave")};
     const bool stitch = has(options, "--stitch");
-    if ((o.check && !o.lean) || (o.leave && !o.check && modules.empty() && !stitch)) fail("--check is of --lean, --leave of --check, --stitch or --modules");
+    if (o.leave && !o.check && modules.empty() && !stitch) fail("--leave needs --check, --stitch or --modules");
     if (!modules.empty() || !prints.empty() || stitch) {
 #ifdef RECK2_OWN
         // This file's kernel goes by the row of a kind that has a site, and that is the kind's own source.
@@ -723,8 +655,8 @@ int main(int argc, char** argv) {
         for (int frame = 1; more; ++frame) {
             more = false;
             for (auto& w : worlds) {
-                if (frame > w->run().frames()) continue;
-                w->run().frame(frame);
+                if (frame > w->frames()) continue;
+                w->frame(frame, o.check);
                 more = true;
             }
         }
@@ -732,9 +664,9 @@ int main(int argc, char** argv) {
     }
     CKShutdown();
     if (cases.empty()) fail("no such case");
+#ifdef RECK2_OWN
     std::cerr << "graph executions: " << World::executed << " on lean code (" << World::generic
-              << " not wholly in a body), " << World::interpreted
-              << " in CK2's interpreter; " << World::stops << " went on in new code, " << World::disagreements
+              << " not wholly in a body), " << World::stops << " went on in new code, " << World::disagreements
               << " disagreements" << std::endl;
     if (o.kernels)
         std::cerr << "kernels: " << World::kernels << " calls out of bodies, " << World::without
@@ -743,10 +675,9 @@ int main(int argc, char** argv) {
     if (!modules.empty() || stitch)
         std::cerr << "modules: " << World::printed << " executions of scripts by printed code, " << World::left
                   << " of them left in the middle" << std::endl;
-#ifdef RECK2_OWN  // a kernel is there or is not: no link comes and goes
     const bool idle = o.kernels && names.size() == 1 && World::kernels == 0;
+    return World::disagreements != 0 || World::differences != 0 || idle;
 #else
-    const bool idle = o.lean && o.kernels && names.size() == 1 && (World::kernels == 0 || World::without == 0);
+    return 0;
 #endif
-    return World::disagreements != 0 || World::differences != 0 || idle || (o.lean && World::interpreted != 0);
 }

@@ -18,9 +18,11 @@ The library patches in `ck2/` numbered 0006 and 0009 replace Studio's copies.
 The player and AOT printer share BallanceMMO's game recipe in `sim/ck_script_adapter.cpp`.
 It selects graphics, sound, camera and random draws and applies the game's edits.
 The reference uses `unwatched/` for substitutes and `image/` for snapshots.
-The pinned Studio recipe builds the lean executor and block kernels from its own reCK2 revision.
-The reference uses CK2's interpreter with both options off to produce the expected outputs and counts.
-Block kernels look up array cells on each call. The reference needs no array edit notifications.
+Both reference builds run CK2's own behavior classes and interpreter. The counter
+records every entry to `CKBehavior::Execute`, including menu calls and nested graphs.
+The [Studio](../sdk/reference/studio.diff) and [MMO](../sdk/reference/mmo.diff) changes
+apply to exported sources only. They remove the old executor and kernel dependencies
+from both host pairs. The script image uses the local snapshot sources.
 
 ## Building
 
@@ -58,7 +60,6 @@ python sdk/inputs.py --studio STUDIO --out EXPORT
 | `script_times.py` | how long is the script phase, in total and per script? |
 | `compare_scripts.py` | the same against ballance-tas |
 | `script_groups.py` | which root scripts do the same work in both? |
-| `notify_census.py` | who told each root script what? |
 | `menu_input.py` | makes an input that restarts, quits, falls or pauses |
 | `reference-set.txt` | which set of reference outputs this tree is compared with |
 

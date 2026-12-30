@@ -297,6 +297,7 @@ int main() {
             if (restored) {
                 EngineSnapshot now;
                 snapshots.take(now);
+                RECK2_CHECK(t, s.frame() == "b" + before);  // Consume the output before restoring it.
                 RECK2_CHECK(t, !snapshots.put_back(now));
             }
             const std::string first = s.frame();

@@ -1,0 +1,27 @@
+--- a/BallanceMMOServer/CMakeLists.txt
++++ b/BallanceMMOServer/CMakeLists.txt
+@@ -135,3 +135,2 @@
+             sim/unwatched_blocks.cpp sim/unwatched_blocks.h
+-            sim/script_notify_stats.cpp sim/script_notify_stats.h
+             sim/script_image.cpp sim/script_image.hpp sim/ck_script_image.cpp sim/ck_script_image.h
+@@ -152,2 +151,4 @@
+             "${BMMO_PLAYER_SRC_DIR}/Utils.cpp")
++    configure_file(sim/script_image.hpp reck2/image/script_image.hpp COPYONLY)
++    target_include_directories(BallanceMMOSim PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+     target_include_directories(BallanceMMOSim PUBLIC ${CMAKE_CURRENT_LIST_DIR}
+@@ -157,8 +158,2 @@
+     target_link_libraries(BallanceMMOSim PUBLIC ${BMMO_HEADLESS_TARGET} bmmo_zstd)
+-    # The block kernels (--kernels): reCK2's src/blocks, exported into reck2/ by build_engine.py, over the building
+-    # blocks' sources of this tree.
+-    include(${CMAKE_CURRENT_LIST_DIR}/../reck2/src/blocks/CMakeLists.txt)
+-    reck2_add_block_kernels(${CMAKE_CURRENT_LIST_DIR}/../submodule/Ballanced/Source/BuildingBlocks
+-            ${CMAKE_CURRENT_LIST_DIR}/../reck2/src/blocks/sources.txt IN_TABLE)
+-    target_link_libraries(BallanceMMOSim PUBLIC reck2_block_kernels)
+     # The bridge (physics_state.cpp, and the savestate's three translation
+@@ -184,6 +179,2 @@
+     bmmo_add_build_id(BallanceMMOSim)
+-    # Lean code for the scripts (--lean): reCK2's own compiler and executor, exported into reck2/ by build_engine.py.
+-    add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../reck2/hosts/lean reck2_lean)
+-    target_link_libraries(reck2_lean_ck PUBLIC CK2Static)
+-    target_link_libraries(BallanceMMOSim PUBLIC reck2_lean_ck)
+     # Ballance TAS Studio savestates (common patch 0009): the CK half reads the render engine's entities and the

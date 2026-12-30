@@ -4,11 +4,9 @@
 // into a Source, and gives what stands behind each number, the address table
 // of an instance.
 //
-// The Host says what a program is made of. The parts of the library that touch
-// one, this file, executor.hpp and driver.hpp, are templates over it; there are
-// two, the one that owns the scripts' state (own/own_host.hpp) and the one over
-// CK's own objects (hosts/lean/ck_host.hpp). The front end asks it, for its types Behavior, Io
-// and Link:
+// The reader, executor and driver are templates over the host. OwnHost
+// (own/own_host.hpp) supplies the program and its script state. The reader
+// asks the host for these operations on Behavior, Io and Link.
 //
 //   is_graph(b)  priority(b)  function(b): what Source::Behavior holds
 //   children(b)  links(b)  outputs(b)  links(io): lists of pointers, in order,

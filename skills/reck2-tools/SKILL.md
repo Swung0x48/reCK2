@@ -66,10 +66,12 @@ Builds the small graphs of `tests/data/ck_graphs.txt` in a real engine, runs the
 happened; the expected output is `tests/data/ck_graphs.expected`.
 
 ```
-ck_graphs TABLE [CASE] [--pair] [--lean] [--kernels] [--check] [--leave] [--stitch] [--modules DIR] [--print-modules DIR]
+ck_graphs TABLE [CASE] [--pair] [--kernels] [--check] [--leave] [--stitch] [--modules DIR] [--print-modules DIR]
 ```
 
-Use it for a new scheduling case: add the graph to the table, run it against the reference engine for the expected
+CK2 runs the table with its interpreter. In the reCK2 build, `--check --kernels` also compares live tables with fresh ones after each frame.
+
+For a new scheduling case, add the graph to the table, run it against the reference engine for the expected
 text, then against reCK2 in every mode (`docs/spec/ck-graphs.md`).
 
 ## `block-check` (*engine*)
