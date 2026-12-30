@@ -74,7 +74,11 @@ public:
         if (q.calls > limit)
             return native::regions::Limit;
         ++q.calls;
-        return q.pop();
+        const Index child = q.pop();
+        calls = &q.calls;
+        freeBelow = !script_.bodies[graph].flat || !q.stack.empty() ? 0 :
+                    q.first.empty() ? native::regions::Tail : q.first.first();
+        return child;
     }
 
     void summarize(Index graph, Index word, bool active) override {
@@ -85,7 +89,26 @@ public:
 
     bool tail(Index graph) override {
         auto& node = record(graph);
-        host_.walk_delayed(node);
+        const auto& body = script_.bodies[graph];
+        if (body.index->can_scan) {
+            // The link index is in graph order. Its endpoints stay bound until an edit.
+            const auto& source = script_.compiled->source;
+            const auto& links = source.behaviors[body.procedure->graph].links;
+            node.each_delay([&](Index i) {
+                auto& arc = *script_.records.links[links[i]];
+                if (--arc.down->left > 0)
+                    return;
+                arc.down->left = 0;
+                arc.wait(false);
+                const auto to = source.links[links[i]].end;
+                if (to != lean::None) {
+                    host_.set_on(*script_.records.behaviors[source.ios[to].owner], true);
+                    host_.set_active(*script_.records.ios[to], true);
+                }
+            });
+        } else {
+            host_.walk_delayed(node);
+        }
         const bool active = host_.any_child(node) || host_.any_delayed(node);
         host_.set_on(node, active);
         return active;
@@ -103,9 +126,14 @@ public:
             case Target::Self:
                 host_.set_active(*script_.records.ios[t.number], true);
                 break;
-            case Target::Delay:
-                host_.queue_link(record(graph), *script_.records.links[t.number]);
+            case Target::Delay: {
+                auto& arc = *script_.records.links[t.number];
+                if (!arc.down->left)
+                    arc.down->left = script_.compiled->source.links[t.number].delay;
+                if (!arc.down->waiting)
+                    arc.wait(true);
                 break;
+            }
             }
         }
     }

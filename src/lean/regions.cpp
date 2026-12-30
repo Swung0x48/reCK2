@@ -40,8 +40,13 @@ bool can_print_regions(const Compiled& script) {
 
 std::vector<std::uint32_t> library_key(const Compiled& script, const Placement& placement, bool regions) {
     auto key = key_of(script, placement);
-    if (regions)
+    if (regions) {
         key.push_back(RECK2_REGION_REVISION);
+        for (const auto& b : script.source.behaviors) {
+            key.push_back(b.shape.inputs);
+            key.push_back(b.shape.outputs);
+        }
+    }
     return key;
 }
 
@@ -133,14 +138,18 @@ struct Printer {
 
     void segment(const Body& body, std::uint32_t pc) {
         while (body.code[pc].op != BodyOp::Next) {
+            const auto port = placement.port(body.code[pc].a);
             const auto end = body.code[pc].skip;
             const auto first = target;
             for (++pc; pc < end; ++pc) {
                 const BodyInstr& i = body.code[pc];
                 switch (i.op) {
-                case BodyOp::Want:
-                    targets += std::format("    {{Target::Want, {}, {}}},\n", i.bit, i.a);
+                case BodyOp::Want: {
+                    const auto& shape = source.behaviors[body.children[i.bit].behavior].shape;
+                    const auto offset = shape.inputs <= KernelOutputs ? placement.port(i.a) : None;
+                    targets += std::format("    {{Target::Want, {}, {}, {}}},\n", i.bit, i.a, offset);
                     break;
+                }
                 case BodyOp::SelfOut:
                     targets += std::format("    {{Target::Self, {}, 0}},\n", i.a);
                     break;
@@ -155,7 +164,7 @@ struct Printer {
                 }
                 ++target;
             }
-            outputs += std::format("    {{{}, {}}},\n", first, target);
+            outputs += std::format("    {{{}, {}, {}}},\n", first, target, port);
             ++output;
         }
     }
@@ -175,14 +184,18 @@ struct Printer {
                     functions += std::format("    constexpr Index Graph_{} = {};\n", c.procedure, c.procedure);
                     cases += std::format("subgraph(Child_{}, Graph_{}); break;\n", n, c.procedure);
                 } else if (const auto* shape = placement.site(c.behavior)) {
-                    cases += std::format("site<{}::site>(Child_{}); break;\n", site(c.behavior, *shape, refs), n);
+                    cases += std::format("site<{}::site>(Child_{}, active); break;\n", site(c.behavior, *shape, refs), n);
                 } else {
-                    cases += std::format("{}(Child_{}); break;\n", c.kernel ? "kernel" : "call", n);
+                    cases += std::format("{}(Child_{}, active); break;\n", c.kernel ? "kernel" : "call", n);
                 }
-                functions += std::format("    static constexpr Child Child_{}{{{}, {}, {}, {}}};\n", n, n, c.behavior, output, refs);
+                const auto& block = source.behaviors[c.behavior];
+                const auto count = block.shape.outputs > KernelOutputs ||
+                                   std::ranges::any_of(block.outputs, [&](auto io) { return placement.port(io) == None; })
+                                       ? None : static_cast<std::uint32_t>(block.outputs.size());
+                functions += std::format("    static constexpr Child Child_{}{{{}, {}, {}, {}, {}}};\n", n, n, c.behavior, output, refs, count);
                 segment(body, c.segment);
             }
-            functions += "    do {\n        switch (step.child) {\n" + cases +
+            functions += "    [[maybe_unused]] std::uint64_t active = 0;\n    do {\n        switch (step.child) {\n" + cases +
                          "        }\n    } while (step.advance(RegionNumber));\n}\n";
         }
     }

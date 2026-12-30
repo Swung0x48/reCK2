@@ -14,6 +14,8 @@ namespace reck2::lean::native::regions {
 
 using Index = std::uint32_t;
 inline constexpr Index RegionSize = 128;
+inline constexpr Index Width = 64;
+static_assert(RegionSize % Width == 0);
 inline constexpr Index Tail = UINT32_MAX;
 inline constexpr Index Limit = Tail - 1;
 
@@ -21,21 +23,26 @@ struct Target {
     enum Kind : Index { Want, Self, Delay } kind;
     Index number;  // child, output IO or link
     Index input;   // IO of Want
+    Index port = Tail;  // direct input write, when there is no port index to update
 };
 
 struct Output {
     Index first, end;  // targets
+    Index port;
 };
 
 struct Child {
     Index ordinal, behavior, first;  // first output
-    Index refs = 0;
+    Index refs, count;
 };
 
 class Work {
 public:
     virtual void begin(Index graph) = 0;
     virtual Index pop(Index graph, std::int32_t limit) = 0;
+    // A flat queue with nothing pushed has no pending child below its first set bit.
+    Index freeBelow = 0;
+    std::int64_t* calls = nullptr;
     virtual void summarize(Index graph, Index word, bool active) = 0;
     virtual bool tail(Index graph) = 0;
     virtual void fire(Index graph, std::span<const Target> targets) = 0;
@@ -66,8 +73,17 @@ struct Step {
     Index graph = 0, child = 0, down = Tail;
     bool returning = false, again = false;
     std::uint64_t opened = 0;
+    Index next = Tail;
+    bool cached = false;
 
     bool advance(Index region) {
+        if (next != Tail) {
+            child = next;
+            next = Tail;
+            cached = true;
+            return true;  // direct edges stay in the current word
+        }
+        cached = false;
         if (header.changed || down != Tail) [[unlikely]]
             return false;
         child = work.pop(graph, frame.limit);
@@ -86,21 +102,31 @@ struct Step {
                 fire(c.first + i);
     }
 
-    void call(const Child& c) {
+    void call(const Child& c, std::uint64_t& active) {
         opened = 0;
         header.at = c.behavior;
         again = frame.host->call(c.behavior);
-        ports(c);
+        if (header.changed) [[unlikely]]
+            return;
+        if (c.count > Width) {
+            ports(c);
+            return;
+        }
+        for (Index i = 0; i < c.count; ++i)
+            if (take(at<std::uint32_t>(frame.s, outputs[c.first + i].port)))
+                opened |= std::uint64_t{1} << i;
+        finish(c, active, false);
     }
 
-    void kernel(const Child& c) {
+    void kernel(const Child& c, std::uint64_t& active) {
         header.at = c.behavior;
         opened = frame.host->kernel(c.behavior, again);
-        dispatch(c);
+        if (!header.changed)
+            finish(c, active, false);
     }
 
     template <auto function>
-    void site(const Child& c) {
+    void site(const Child& c, std::uint64_t& active) {
         header.at = c.behavior;
         header.opened = 0;
         RECK2_VISITED(frame, c.behavior);
@@ -110,21 +136,41 @@ struct Step {
             opened = header.opened;
             return;
         }
-        constexpr Index Width = 64;
-        const Index word = child / Width;
-        const auto bit = std::uint64_t{1} << (child % Width);
-        auto& active = masks[word].active;
-        const auto before = active;
-        active = again ? active | bit : active & ~bit;
-        if ((before == 0) != (active == 0))
-            work.summarize(graph, word, active != 0);
-        dispatch(c);
+        finish(c, active, true);
     }
 
-    void dispatch(const Child& c) {
-        if (!header.changed)
-            for (auto bits = opened; bits; bits &= bits - 1)
-                fire(c.first + static_cast<Index>(std::countr_zero(bits)));
+    void finish(const Child& c, std::uint64_t& active, bool ran_site) {
+        const Index word = child / Width;
+        // A single output with a single flat, unqueued successor: fuse the wake and pop.
+        // Publish the combined mask before another kernel can fault or call out.
+        if (std::has_single_bit(opened)) {
+            const Output& o = outputs[c.first + static_cast<Index>(std::countr_zero(opened))];
+            if (o.end == o.first + 1) {
+                const Target& to = targets[o.first];
+                if (to.port != Tail && to.number / Width == word && to.number < work.freeBelow && *work.calls <= frame.limit) {
+                    ++*work.calls;
+                    at<std::uint32_t>(frame.s, to.port) = PortOn;
+                    next = to.number;
+                }
+            }
+        }
+        if (ran_site || next != Tail) {
+            const auto before = ran_site && cached ? active : masks[word].active;
+            active = before;
+            if (ran_site) {
+                const auto bit = std::uint64_t{1} << (child % Width);
+                active = again ? active | bit : active & ~bit;
+            }
+            if (next != Tail)
+                active |= std::uint64_t{1} << (next % Width);
+            masks[word].active = active;
+            if ((before == 0) != (active == 0))
+                work.summarize(graph, word, active != 0);
+        }
+        if (next != Tail)
+            return;
+        for (auto bits = opened; bits; bits &= bits - 1)
+            fire(c.first + static_cast<Index>(std::countr_zero(bits)));
     }
 
     void subgraph(const Child& c, Index procedure) {
