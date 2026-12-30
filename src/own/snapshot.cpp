@@ -107,6 +107,7 @@ std::shared_ptr<const ScriptSnapshot::Map> ScriptSnapshots::make_map() const {
     std::vector<std::span<std::byte>> memory;
     const Block* block = nullptr;
     const ValueArena* arena = nullptr;
+    bool separate = false;
     for (std::uint32_t i = 0; i < m_.entry_count(); ++i) {
         const Ref e = m_.entry(i);
         const Kind kind = m_.kind(e).value_or(Kind::Prototype);
@@ -114,11 +115,13 @@ std::shared_ptr<const ScriptSnapshot::Map> ScriptSnapshots::make_map() const {
             map.roots.push_back({m_.as_behavior(e), m_.behavior(m_.as_behavior(e))->structure_version});
         const ParamValue* const v = nodes_.value(m_.as_param(e));
         const program::Guid type = v ? m_.param(m_.as_param(e))->type : program::Guid{};
-        if (v && v->kind != ValueKind::Fixed) {
-            if (v->kind == ValueKind::Address && !plain_buffer(m_, m_.as_param(e))) {
-                map.addresses.push_back(m_.as_param(e));
-                continue;
-            }
+        const bool plain = v && v->kind == ValueKind::Address && plain_buffer(m_, m_.as_param(e));
+        if (v && !plain && (v->kind == ValueKind::Address || (indirect_ && indirect_(m_.as_param(e))))) {
+            map.addresses.push_back(m_.as_param(e));
+            separate |= v->kind == ValueKind::Fixed;
+            continue;
+        }
+        if (v && (plain || v->kind == ValueKind::Sized)) {
             map.items.push_back({e, kind, object_of(m_, e, kind), type, nullptr, static_cast<std::uint32_t>(map.sized.size()), 0});
             map.sized.push_back(v);
             continue;
@@ -139,6 +142,17 @@ std::shared_ptr<const ScriptSnapshot::Map> ScriptSnapshots::make_map() const {
         } else {
             memory.push_back(state);
         }
+    }
+    // A custom pointer subtype in a fixed arena precludes copying the
+    // whole arena. Build pieces only for the individual plain values.
+    if (separate) {
+        for (auto& item : map.items) {
+            if (!item.at) continue;
+            item.offset = map.bytes;
+            map.pieces.push_back({item.at, item.bytes, item.offset});
+            map.bytes += item.bytes;
+        }
+        return made;
     }
     const std::less<> before;
     std::ranges::sort(memory, before, [](std::span<std::byte> s) { return s.data(); });

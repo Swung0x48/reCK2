@@ -143,6 +143,18 @@ bool objects(CKContext& ck, CKContext& other) {
     REQUIRE(m->Load(saved) == CKSNAPSHOT_REFUSED && std::strstr(m->GetLastErrorText(), "first"));
     REQUIRE(m->Compare(before, m->Save()));
 
+    CKParameterTypeDesc type;
+    type.Guid = CKGUID(50, 1);
+    type.TypeName = "derived address";
+    type.DerivedFrom = CKPGUID_POINTER;
+    type.DefaultSize = sizeof(void*);
+    REQUIRE(ck.GetParameterManager()->RegisterParameterType(&type) == CK_OK);
+    auto* custom = ck.CreateCKParameterLocal("derived", type.Guid);
+    custom->SetValue(&replacement);
+    REQUIRE(!m->Save() && std::strstr(m->GetLastErrorText(), "derived"));
+    CKObject* zero = nullptr;
+    custom->SetValue(&zero);
+
     auto* table = static_cast<CKDataArray*>(ck.CreateObject(CKCID_DATAARRAY, "rows"));
     table->InsertColumn(-1, CKARRAYTYPE_PARAMETER, "number", CKPGUID_INT);
     auto none = m->Save();

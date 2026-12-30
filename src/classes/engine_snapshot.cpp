@@ -31,7 +31,21 @@ std::size_t EngineSnapshot::bytes() const {
 }
 
 EngineSnapshots::EngineSnapshots(CKContext& context)
-    : ck_(context), engine_(Access::engine(&context)), scripts_(engine_.scripts) {}
+    : ck_(context), engine_(Access::engine(&context)),
+      scripts_(engine_.scripts, [&engine = engine_](program::ParamId id) {
+          auto* p = static_cast<CKParameter*>(engine.object(id));
+          return p && indirect_parent(*p->m_Context->GetParameterManager(), p->GetParameterType());
+      }) {}
+
+bool EngineSnapshots::indirect_parent(CKParameterManager& types, const CKParameterTypeDesc* type) {
+    if (!type || !type->DerivedFrom.IsValid()) return false;
+    for (int left = types.GetParameterTypesCount(); left && type->DerivedFrom.IsValid(); --left) {
+        type = types.GetParameterTypeDescription(type->DerivedFrom);
+        if (!type) break;
+        if (value_kind(*type) == ValueKind::Address) return true;
+    }
+    return false;
+}
 
 void EngineSnapshots::renumbered(CKObject& object) {
     if (const program::Ref entry = Access::entry(&object))

@@ -53,23 +53,7 @@ CK_CLASSID CKParameter::GetClassID() {
 }
 
 void Access::settle(CKParameter& p) {
-    auto kind = value_kind(*p.type_);
-    // A registered subtype can have its own copy function. Its bytes still
-    // carry an address when the underlying CK type does.
-    auto parent = p.type_->DerivedFrom;
-    if (parent.IsValid() && kind != ValueKind::Address) {
-        auto* types = p.m_Context->GetParameterManager();
-        for (int left = types->GetParameterTypesCount(); left && parent.IsValid(); --left) {
-            auto* base = types->GetParameterTypeDescription(parent);
-            if (!base) break;
-            if (value_kind(*base) == ValueKind::Address) {
-                kind = ValueKind::Address;
-                break;
-            }
-            parent = base->DerivedFrom;
-        }
-    }
-    p.engine_->scripts.nodes.settle(p.id_, kind);
+    p.engine_->scripts.nodes.settle(p.id_, reck2::own::value_kind(*p.type_));
 }
 
 // The value a type starts with.

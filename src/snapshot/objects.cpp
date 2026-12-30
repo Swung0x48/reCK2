@@ -80,8 +80,10 @@ void recipes(CKContext& ck, std::map<CK_ID, Recipe>& out) {
         for (int c = 0; c < a.GetColumnCount(); ++c) {
             if (a.GetColumnType(c) != CKARRAYTYPE_PARAMETER) continue;
             auto g = a.GetColumnParameterGuid(c);
-            auto* type = ck.GetParameterManager()->GetParameterTypeDescription(g);
-            if (!type || (!own::fixed_size(*type) && g != CKPGUID_STRING)) continue;
+            auto& types = *ck.GetParameterManager();
+            auto* type = types.GetParameterTypeDescription(g);
+            if (!type || (!own::fixed_size(*type) && g != CKPGUID_STRING) ||
+                own::EngineSnapshots::indirect_parent(types, type)) continue;
             for (int r = 0; r < a.GetRowCount(); ++r) {
                 auto* p = reinterpret_cast<CKParameterOut*>((*a.m_DataMatrix[r])[c]);
                 if (!p || p->GetClassID() != CKCID_PARAMETEROUT || p->GetOwner() != &a ||

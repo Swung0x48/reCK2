@@ -25,6 +25,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "reck2/own/nodes.hpp"
@@ -96,7 +97,10 @@ std::string text(const program::Module& m, const Difference& difference);
 
 class ScriptSnapshots {
 public:
-    explicit ScriptSnapshots(Scripts& scripts) : m_(scripts.module), nodes_(scripts.nodes) {}
+    // Some registered subtypes can contain pointers even with a plain copier.
+    using Indirect = std::function<bool(program::ParamId)>;
+    explicit ScriptSnapshots(Scripts& scripts, Indirect indirect = {})
+        : m_(scripts.module), nodes_(scripts.nodes), indirect_(std::move(indirect)) {}
 
     // `into` keeps its memory for the next one.
     void take(ScriptSnapshot& into);
@@ -124,6 +128,7 @@ private:
 
     const program::Module& m_;
     Nodes& nodes_;
+    Indirect indirect_;
     std::shared_ptr<const Map> map_;  // the last one made
 };
 

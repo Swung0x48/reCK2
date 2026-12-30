@@ -52,6 +52,7 @@ public:
 
     // All indirect values in the current layout, including nulls. Does not settle sleepers.
     void indirect(std::vector<CKParameter*>& out);
+    static bool indirect_parent(CKParameterManager& types, const CKParameterTypeDesc* type);
 
     // The parameters whose value is an address, but for those that are null: what they lead to is not in the snapshot.
     std::vector<CKParameter*> addresses(const EngineSnapshot& of) const;
