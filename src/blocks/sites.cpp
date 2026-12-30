@@ -20,7 +20,7 @@ class Shapes {
 public:
     Shapes(CKContext& context, const own::Nodes& nodes, Sites& to)
         : context_(context), types_(*context.GetParameterManager()), nodes_(nodes), to_(to), refs_(to.refs),
-          first_(to.regions ? refs_.size() : 0) {}
+          first_(to.regions ? std::ssize(refs_) : 0) {}
 
     // Nothing: the block gets no site.
     std::optional<SiteShape> of(const lean::BlockRow& row, CKBehavior* block) {
@@ -96,7 +96,7 @@ private:
     const own::Nodes& nodes_;
     Sites& to_;
     std::vector<void*>& refs_;
-    const std::size_t first_;  // a region site has a contiguous slice, including its own aliases
+    const std::ptrdiff_t first_;  // a region site has a contiguous slice, including its own aliases
 };
 
 }  // namespace

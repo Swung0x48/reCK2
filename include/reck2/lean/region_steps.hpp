@@ -39,11 +39,13 @@ struct Child {
 
 class Work {
 public:
+    // After pop, ordinals below this bound are absent from the pending flat stack.
+    // Zero disables direct handoff, including for all queues ordered by priority.
+    Index free_below = 0;
+    std::int64_t* calls = nullptr;  // of the current graph, valid until descent
+
     virtual void begin(Index graph) = 0;
     virtual Index pop(Index graph, std::int32_t limit) = 0;
-    // A flat queue with nothing pushed has no pending child below its first set bit.
-    Index freeBelow = 0;
-    std::int64_t* calls = nullptr;
     virtual void summarize(Index graph, Index word, bool active) = 0;
     virtual bool tail(Index graph) = 0;
     virtual void fire(Index graph, std::span<const Target> targets) = 0;
@@ -140,22 +142,27 @@ struct Step {
         finish(c, active, true);
     }
 
+    // Fuse a wake and its immediately following pop only when neither can be observed separately.
+    Index direct(const Child& c) const {
+        if (!std::has_single_bit(opened))
+            return Tail;
+        const Output& o = outputs[c.first + static_cast<Index>(std::countr_zero(opened))];
+        if (o.end != o.first + 1)
+            return Tail;
+        const Target& to = targets[o.first];
+        if (to.port == Tail || to.number / Width != child / Width || to.number >= work.free_below || *work.calls > frame.limit)
+            return Tail;
+        ++*work.calls;
+        at<std::uint32_t>(frame.s, to.port) = PortOn;
+        return to.number;
+    }
+
     void finish(const Child& c, std::uint64_t& active, bool ran_site) {
-        const Index word = child / Width;
-        // A single output with a single flat, unqueued successor: fuse the wake and pop.
-        // Publish the combined mask before another kernel can fault or call out.
-        if (std::has_single_bit(opened)) {
-            const Output& o = outputs[c.first + static_cast<Index>(std::countr_zero(opened))];
-            if (o.end == o.first + 1) {
-                const Target& to = targets[o.first];
-                if (to.port != Tail && to.number / Width == word && to.number < work.freeBelow && *work.calls <= frame.limit) {
-                    ++*work.calls;
-                    at<std::uint32_t>(frame.s, to.port) = PortOn;
-                    next = to.number;
-                }
-            }
-        }
+        next = direct(c);
+        // Only an inlined site leaves the active bit to us. Publish the combined mask before
+        // the next child can fault or call out. Ordinary calls may have written the word.
         if (ran_site || next != Tail) {
+            const Index word = child / Width;
             const auto before = ran_site && cached ? active : masks[word].active;
             active = before;
             if (ran_site) {

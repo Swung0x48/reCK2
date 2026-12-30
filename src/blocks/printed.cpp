@@ -86,12 +86,12 @@ public:
         ++q.calls;
         calls = &q.calls;
         if (!q.queued.empty()) {
-            freeBelow = 0;
+            free_below = 0;
             return q.pop();
         }
         const Index child = q.stack.back();
         q.stack.pop_back();
-        freeBelow = q.stack.empty() ? native::regions::Tail : q.stack.back();
+        free_below = q.stack.empty() ? native::regions::Tail : q.stack.back();
         return child;
     }
 

@@ -42,6 +42,7 @@ std::vector<std::uint32_t> library_key(const Compiled& script, const Placement& 
     auto key = key_of(script, placement);
     if (regions) {
         key.push_back(RECK2_REGION_REVISION);
+        // Direct port access is only valid for lists without an index.
         for (const auto& b : script.source.behaviors) {
             key.push_back(b.shape.inputs);
             key.push_back(b.shape.outputs);
@@ -68,31 +69,34 @@ struct Printer {
     explicit Printer(const Compiled& script, const Placement& at)
         : source(script.source), placement(at), inputs(source.behaviors.size()) {}
 
-    // Compile each distinct shape once. The frame selects the block's slice of parameter addresses.
-    // Port constants are byte offsets relative to this block's first input.
+    // The frame selects a slice of parameter addresses. Keep aliases and gaps within it.
+    static std::uint32_t rebase(SiteShape& shape, const BlockRow& row) {
+        std::uint32_t first = None;
+        const auto each = [&](auto f) {
+            const auto place = [&](Place& p) {
+                if (p.where == Place::Where::Ref)
+                    f(p.at);
+            };
+            for (auto* list : {&shape.in, &shape.out, &shape.local})
+                for (auto& op : *list) {
+                    place(op.place);
+                    for (auto& copy : op.copies)
+                        place(copy);
+                }
+            place(shape.target);
+            if (row.site.manager != program::Guid{})
+                f(shape.manager);
+        };
+        each([&](auto at) { first = std::min(first, at); });
+        each([&](auto& at) { at -= first; });
+        return first == None ? 0 : first;
+    }
+
+    // Compile each distinct shape once. Input offsets are relative to the current block.
     std::string site(std::uint32_t b, SiteShape shape, std::uint32_t& refs) {
         const auto& function = source.behaviors[b].function;
         const BlockRow& row = *site_row(function);
-        std::uint32_t first = None;
-        const auto relative = [&](std::uint32_t& at) {
-            if (first == None)
-                first = at;
-            at -= first;
-        };
-        const auto place = [&](Place& p) {
-            if (p.where == Place::Where::Ref)
-                relative(p.at);
-        };
-        for (auto* list : {&shape.in, &shape.out, &shape.local})
-            for (auto& op : *list) {
-                place(op.place);
-                for (auto& copy : op.copies)
-                    place(copy);
-            }
-        place(shape.target);
-        if (row.site.manager != program::Guid{})
-            relative(shape.manager);
-        refs = first == None ? 0 : first;
+        refs = rebase(shape, row);
         if (!shape.ports.empty()) {
             inputs[b] = shape.ports.front();
             for (auto& port : shape.ports)
@@ -146,7 +150,7 @@ struct Printer {
                 switch (i.op) {
                 case BodyOp::Want: {
                     const auto& shape = source.behaviors[body.children[i.bit].behavior].shape;
-                    const auto offset = shape.inputs <= KernelOutputs ? placement.port(i.a) : None;
+                    const auto offset = shape.inputs <= own::SparseSet::Width ? placement.port(i.a) : None;
                     targets += std::format("    {{Target::Want, {}, {}, {}}},\n", i.bit, i.a, offset);
                     break;
                 }
@@ -186,7 +190,7 @@ struct Printer {
                     kind = "Subgraph";
                     binding = c.procedure;
                     cases[kind] = "subgraph(c, c.binding)";
-                } else if (const auto* shape = placement.site(c.behavior)) {
+                } else if (const auto* shape = site_of(source, placement, c.behavior)) {
                     kind = site(c.behavior, *shape, binding);
                     cases[kind] = "site<" + kind + "::site>(c, active)";
                 } else {
@@ -208,7 +212,7 @@ struct Printer {
             functions += "    enum class Kind : Index { " + names + "};\n"
                          "    struct Entry { Kind kind; Child child; };\n"
                          "    static constexpr Entry Children[] = {\n" + rows + "    };\n"
-                         "    [[maybe_unused]] std::uint64_t active = 0;\n"
+                         "    [[maybe_unused]] std::uint64_t active{};\n"
                          "    do {\n"
                          "        const auto& [kind, c] = Children[step.child % RegionSize];\n"
                          "        switch (kind) {\n" + calls +
