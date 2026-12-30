@@ -45,23 +45,39 @@ struct Mesh : RCKMesh {
         if (materials(m, false) != want) throw std::runtime_error("could not put back the material channels of a mesh");
     }
 
-    // Built from the faces, as the first draw does it. True when they were made anew.
-    static bool put_groups(CKContext& ck, RCKMesh& m, Archive& io, bool built) {
+    static void write_groups(CKContext& ck, RCKMesh& m, const std::vector<CK_ID>& want) {
+        auto& groups = m.*&Mesh::m_MaterialGroups;
+        for (size_t i = 0; i < want.size(); ++i) {
+            auto* material = static_cast<RCKMaterial*>(ck.GetObject(want[i]));
+            if (i == static_cast<size_t>(groups.Size())) groups.PushBack(new CKMaterialGroup(material));
+            else if (groups[i]) groups[i]->m_Material = material;
+        }
+    }
+
+    // The faces of each material and, with several materials, a copy of their vertices. The mesh builds them from its
+    // faces as for a first draw and drops the groups that no face uses.
+    static void put_groups(CKContext& ck, RCKMesh& m, Archive& io, bool built, bool changed) {
         auto now = materials(m, true);
         auto want = saved(io, now);
-        bool build = !built && (m.*&Mesh::m_Flags & VXMESH_OPTIMIZED);
-        if (now == want && !build) return false;
+        auto& groups = m.*&Mesh::m_MaterialGroups;
         auto flags = m.*&Mesh::m_Flags;
+        bool copies = false;
+        for (int i = 0; i < groups.Size(); ++i) copies |= groups[i] && groups[i]->m_RemapData;
+        if (now == want && (!(flags & VXMESH_OPTIMIZED) || (built && !(changed && copies)))) return;
         auto valid = m.*&Mesh::m_Valid;
         auto mask = m.*&Mesh::m_FaceChannelMask;
-        m.DeleteRenderGroup();
-        for (CK_ID key : want) m.CreateNewMaterialGroup(static_cast<CKMaterial*>(ck.GetObject(key)));
-        if (flags & VXMESH_OPTIMIZED) m.CreateRenderGroups();
+        XArray<CKFace> faces = m.*&Mesh::m_Faces;
+        write_groups(ck, m, want);
+        m.*&Mesh::m_Flags &= ~VXMESH_OPTIMIZED;
+        m.GetMaterialCount();
+        if (!(flags & VXMESH_OPTIMIZED)) {  // not drawn yet: with the groups that no face uses
+            write_groups(ck, m, want);
+            m.*&Mesh::m_Faces = faces;
+        }
         if (materials(m, true) != want) throw std::runtime_error("could not put back the material groups of a mesh");
         m.*&Mesh::m_Flags = flags;
         m.*&Mesh::m_Valid = valid;
         m.*&Mesh::m_FaceChannelMask = mask;
-        return true;
     }
 
     static void transfer(World& world, RCKMesh& m, Archive& io, size_t& index) {
@@ -101,7 +117,7 @@ struct Mesh : RCKMesh {
         array(m.*&Mesh::m_FaceVertexIndices);
         array(m.*&Mesh::m_LineIndices);
         if (auto* weights = m.*&Mesh::m_VertexWeights) array(*weights);
-        if (io.loading()) changed |= put_groups(world.ck, m, io, built);
+        if (io.loading()) put_groups(world.ck, m, io, built, changed);
         else saved(io, materials(m, true));
         auto& channels = m.*&Mesh::m_MaterialChannels;
         for (int i = 0; i < channels.Size(); ++i) {
@@ -132,11 +148,6 @@ struct Mesh : RCKMesh {
         if (io.loading()) {
             m.*&Mesh::m_VertexBufferReady = FALSE;
             m.*&Mesh::m_IndexBufferReady = FALSE;
-            // Each group of a mesh with several draws from its own copy of the vertices.
-            auto& groups = m.*&Mesh::m_MaterialGroups;
-            if (changed)
-                for (int i = 0; i < groups.Size(); ++i)
-                    if (auto* copy = m.GetVBuffer(groups[i])) copy->Update(&m, 1);
         }
     }
 };
