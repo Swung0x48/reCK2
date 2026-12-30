@@ -13,8 +13,10 @@ public:
     CodeMemory(const CodeMemory&) = delete;
     CodeMemory& operator=(const CodeMemory&) = delete;
 
-    // Whole pages, zero, to be written by this thread, and before it does anything else; null: there are none left.
+    // Whole pages to be written by this thread before it does anything else. Null when there are none left.
     std::byte* take(std::size_t bytes);
+    std::size_t remaining() const;
+    void discard(std::byte* pages);  // the last, unpublished script, after seal
     // These pages of it, of `Page` bytes, are data: never run, and written for as long as they are there.
     static bool data(std::byte* pages, std::size_t bytes);
     // From here on these pages of it are run and no longer written. False: the system does not allow that.

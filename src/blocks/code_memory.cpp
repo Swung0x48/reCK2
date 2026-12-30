@@ -26,6 +26,7 @@ namespace {
 
 // Of addresses. What is not taken costs nothing, but a 32-bit program has few of them.
 constexpr std::size_t Reserved = sizeof(void*) == 4 ? 16u << 20 : 64u << 20;
+static_assert(Reserved < (1u << 27));  // even the entrance's ARM64 bl reaches the entire pool
 #if defined(__aarch64__)
 constexpr std::size_t Page = 16384;  // Android has machines with pages of 4 KB and of 16 KB
 #else
@@ -96,15 +97,30 @@ CodeMemory::~CodeMemory() {
     if (first_)
         release(first_);
 }
+std::size_t CodeMemory::remaining() const { return first_ ? Reserved - used_ : 0; }
+
+void CodeMemory::discard(std::byte* pages) {
+    const auto start = static_cast<std::size_t>(pages - first_);
+#if defined(_WIN32)
+    if (!VirtualFree(pages, used_ - start, MEM_DECOMMIT))
+        return;
+#endif
+    used_ = start;
+}
+
 std::byte* CodeMemory::take(std::size_t bytes) {
+    if (!bytes || bytes > remaining())
+        return nullptr;
     bytes = whole_pages(bytes);
-    if (!first_ || bytes > Reserved - used_ || !commit(first_ + used_, bytes))
+    if (!commit(first_ + used_, bytes))
         return nullptr;
     std::byte* const pages = first_ + used_;
     used_ += bytes;
     return pages;
 }
 bool CodeMemory::data([[maybe_unused]] std::byte* pages, [[maybe_unused]] std::size_t bytes) {
+    if (reinterpret_cast<std::uintptr_t>(pages) % Page != 0)
+        return false;  // sealing the support code must leave its data writable
 #if defined(RECK2_CODE_OF_THE_SYSTEM)
     return mmap(pages, whole_pages(bytes), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) == pages;
 #else
