@@ -70,4 +70,6 @@ Save writes deterministic bytes into a private section of at most
 `UINT32_MAX` bytes. Check and Load must each read the entire section. Return
 null on success or a borrowed error string on failure. Save and Check must
 leave the world unchanged. Load runs after the CK records are back. After
-all managers load, `Loaded()` can discard derived caches.
+all managers load, `Loaded()` can discard derived caches. CK cannot discover
+DLL globals or function-local static state. The owning manager must account
+for any such state that affects replay.

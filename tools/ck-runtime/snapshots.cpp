@@ -171,6 +171,11 @@ bool objects(CKContext& ck, CKContext& other) {
     CKBehaviorOptions options{};
     options.needs = "nothing";
     REQUIRE(CKGetBehaviorRuntime(&ck)->Configure(options) == CK_OK);
+    bool random = true;
+    m->GetCapabilities([](const CKSnapshotRow& row, void* out) {
+        if (!std::strcmp(row.aspect, "random")) *static_cast<bool*>(out) = row.supported != FALSE;
+    }, &random);
+    REQUIRE(!random);
     auto number_only = m->Save();
     ck.SetRandomSeed(123);
     REQUIRE(number_only && m->Load(number_only) == CKSNAPSHOT_OK && ck.GetRandomSeed() == 123);

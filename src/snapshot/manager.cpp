@@ -79,6 +79,7 @@ public:
         row("random", needs_.random, "context sequence");
         row("drawing", false, "render callbacks and device resources are not restored");
         row("other managers", false, "must declare support or no state");
+        row("module globals", false, "CK cannot discover DLL globals or function-local static state");
     }
 
     CKSnapshotResult AddSupport(CKBaseManager* owner, CKSnapshotSupport* support) override {
