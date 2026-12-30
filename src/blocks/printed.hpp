@@ -70,6 +70,8 @@ private:
     std::vector<CKBehavior*> blocks_;  // by behavior number
     std::vector<std::uint32_t> listed_;  // its numbers in Printed::users_, each once
     bool unasked_ = false;             // an unasked-for write was said
+    class Indexed;
+    std::unique_ptr<Indexed> indexed_;
 };
 
 // Those of one context.

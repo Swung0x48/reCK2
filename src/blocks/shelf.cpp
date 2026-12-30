@@ -9,6 +9,7 @@
 
 #include "reck2/blocks/engine_table.hpp"
 #include "reck2/lean/print_cpp.hpp"
+#include "reck2/lean/regions.hpp"
 #include "reck2/lean/stencils.hpp"
 
 namespace reck2::blocks {
@@ -50,7 +51,8 @@ lean::Head head_of(std::string needs, bool counted, const Changes* changes) {
 std::string print_script(const fs::path& folder, const lean::Head& head, const std::string& name, const GraphRunner::Instance& script,
                          const Sites& sites) {
     const std::string printed = lean::printed_name(name);
-    const std::string text = print_cpp(printed, *script.compiled, sites.placement);
+    const std::string text = sites.regions ? print_regions(*script.compiled, sites.placement)
+                                           : print_cpp(printed, *script.compiled, sites.placement);
     if (text.empty())
         return "it has a graph that cannot be printed";
     std::error_code error;
@@ -62,7 +64,8 @@ std::string print_script(const fs::path& folder, const lean::Head& head, const s
         return "its folder cannot be written";
     if (!there.str().empty() && there.str() != wanted)
         return "its folder holds scripts printed for another engine, other options, other needs or other changes of the scripts";
-    const std::string file = printed + '-' + lean::key_digits(key_of(*script.compiled, sites.placement)) + ".cpp";
+    const auto key = library_key(*script.compiled, sites.placement, sites.regions);
+    const std::string file = printed + '-' + lean::key_digits(key) + ".cpp";
     return (std::ofstream(folder / file, std::ios::binary) << text).flush() ? "" : "its file cannot be written";
 }
 
@@ -140,6 +143,10 @@ void Shelf::note_sites(const GraphRunner::Instance& script, const Sites& sites) 
 }
 
 const lean::native::Code* Shelf::stitched(Missing& missing, const GraphRunner::Instance& script, Sites& sites) {
+    if (sites.regions) {
+        missing.not_stitched = "indexed graphs have no stencils";
+        return nullptr;
+    }
     if (!stitcher_) {
         stitcher_ = std::make_unique<Stitcher>(stencils_, runner_.counted());
         if (stencils_ && stencils_ != stencil_set() && !stitcher_->why_not().empty()) {
@@ -155,11 +162,12 @@ const lean::native::Code* Shelf::stitched(Missing& missing, const GraphRunner::I
 }
 
 const lean::native::Code* Shelf::find(const GraphRunner::Instance& script, Sites& sites, const std::string& name) {
-    std::vector<std::uint32_t> key = key_of(*script.compiled, sites.placement);
+    std::vector<std::uint32_t> key = library_key(*script.compiled, sites.placement, sites.regions);
+    const auto printable = [&] { return sites.regions ? can_print_regions(*script.compiled) : can_print(*script.compiled); };
     if (!prints_.empty() && printed_.emplace(name, key).second) {
         if (const std::string wrong = print_script(prints_, head_, name, script, sites); !wrong.empty())
-            not_printed_.push_back({name, key, can_print(*script.compiled), wrong, {}});
-        else
+            not_printed_.push_back({name, key, printable(), wrong, {}});
+        else if (!sites.regions)
             note_sites(script, sites);
     }
     const lean::native::Code* const code = scripts_.find(key);
@@ -178,11 +186,11 @@ const lean::native::Code* Shelf::find(const GraphRunner::Instance& script, Sites
     if (root.graph && root.children.empty() && root.links.empty() && root.subs.empty())
         return nullptr;
     if (noted == missing_.end()) {
-        const bool printable = can_print(*script.compiled);
-        std::optional<Fallback> runs = printable ? fallback_ : Fallback::Interpret;
+        const bool eligible = printable();
+        std::optional<Fallback> runs = eligible ? fallback_ : Fallback::Interpret;
         if (runs == Fallback::Ask)
             runs.reset();
-        noted = missing_.insert(noted, {name, std::move(key), printable, "a graph of it cannot be printed", runs});
+        noted = missing_.insert(noted, {name, std::move(key), eligible, "a graph of it cannot be printed", runs});
     }
     if (noted->printable) {
         const std::size_t others = scripts_.called(lean::printed_name(name));

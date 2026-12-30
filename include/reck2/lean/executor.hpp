@@ -171,6 +171,7 @@ struct WideQueue {
 
     own::SparseSet first, queued, late;
     std::vector<std::uint32_t> stack;
+    std::int64_t calls = 0;  // native pops, including the current child, even at a limit of INT32_MAX
     // Only for hosts whose flags are separate from the masks.
     own::SparseSet active, waiting;
     std::unordered_map<const void*, std::uint32_t> delays;
@@ -659,6 +660,7 @@ private:
     void open_outputs(const Instance<Host>& instance, ChildAt at, std::uint64_t opened);
     // The stack of a graph in progress, as Frame says it.
     void put_stack(const Linked& linked, Behavior& graph, std::uint64_t first, const std::uint8_t* queue, std::size_t depth);
+    void put_stack(const Linked& linked, Behavior& graph, const WideQueue& queue);
 
     Host& host_;
     std::vector<Frame<Host>> frames_;
@@ -791,9 +793,14 @@ bool Executor<Host>::run_native(Instance<Host>& instance, Behavior& graph) {
     h.changed = 0;
     // Whoever only read its state has not said so (write_out), and what ended its graphs was generic code.
     instance.at_rest = false;
-    for (Linked& b : instance.bodies)
+    for (Linked& b : instance.bodies) {
         if (b.rest.start == Rest::Start::Body)
             b.rest.start = Rest::Start::Look;
+        if (instance.index) {
+            b.index->all_outputs = true;
+            instance.index->dirty.set(static_cast<std::uint32_t>(&b - instance.bodies.data()), true);
+        }
+    }
     if (instance.ran)
         ++instance.ran->left;
     return false;

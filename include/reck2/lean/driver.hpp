@@ -124,6 +124,11 @@ public:
     // The instance's native code no longer holds; prepare() asks for some again. If it runs, it is left, and is there
     // until its run ends.
     void drop_native(Instance<Host>& instance);
+    // Indexed native code shares the linked body's queues and sparse input and delay indexes.
+    Host& bind_indexed(Instance<Host>& instance) {
+        executor_.need_code(instance);
+        return host_;
+    }
     // The native code of an instance, from inside its run.
     void native_call(std::uint32_t behavior) { executor_.native_call(behavior); }
     bool native_kernel(std::uint32_t behavior, KernelResult& result) { return executor_.native_kernel(behavior, result); }
@@ -536,8 +541,8 @@ void Driver<Host>::prepare(const F& packed) {
                 host_.pack(made);
             made.native_gone = false;
             const bool later = made.packed && !made.native && packed(static_cast<Instance<Host>&>(made));
-            if (!made.code) {
-                if (!made.native && !later)
+            if (!made.code || made.wide) {
+                if (!made.code && !made.native && !later)
                     executor_.need_code(made);
                 made.shared = made.shared || leads_outside(made);
             }

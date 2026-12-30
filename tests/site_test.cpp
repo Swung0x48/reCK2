@@ -229,6 +229,32 @@ private:
 constexpr int LongWait = 5, ShortWait = 3;  // each printed, in a folder of its own beside that of Scene
 constexpr const char *LongFolder = "_long", *ShortFolder = "_short";
 
+// Cross a region boundary, then fire the last delay from the last output.
+struct Regions : reck2::test::Scene {
+    Regions() {
+        auto* first = block("a");
+        for (int i = 1; i < 128; ++i)
+            block("idle");
+        auto* last = block("b");
+        link(script->GetInput(0), first->GetInput(0), 0);
+        link(script->GetInput(0), last->GetInput(0), 0);
+        link(first->GetOutput(0), last->GetInput(0), 0);
+        for (int i = 0; i <= 64; ++i) {
+            if (i)
+                last->CreateOutput(const_cast<char*>("out"));
+            link(last->GetOutput(i), first->GetInput(0), 2);
+        }
+        during = [last](CKBehavior* b) {
+            if (b == last) {
+                b->ActivateOutput(0, FALSE);
+                b->ActivateOutput(64);
+            }
+            return CKBR_OK;
+        };
+        start();
+    }
+};
+
 // Of a value of four bytes.
 std::uint32_t bits(CKParameter* p) {
     return *static_cast<const std::uint32_t*>(p->GetReadDataPtr());
@@ -261,6 +287,10 @@ int main(int argc, char** argv) {
             making.sets.push_back(set);
         };
         print("", "a site", printed.instance(), sites);
+        Regions wide;
+        wide.runner->prepare();
+        const auto& instance = *wide.runner->driver().instance(Access::id(wide.script));
+        print("_regions", "Script", instance, reck2::blocks::sites_of(instance, Access::engine(wide.context.get())));
         for (const int delay : {LongWait, ShortWait}) {
             const Turns turns(delay);
             print(delay == LongWait ? LongFolder : ShortFolder, "Script", turns.instance(),
@@ -274,6 +304,26 @@ int main(int argc, char** argv) {
         return 2;
     }
     reck2::test::Suite suite;
+
+    suite.run("One queue spans printed regions, including a leave", [&](reck2::test::Suite& t) {
+        enum class Stop { None, Leave, Fault };
+        for (const auto stop : {Stop::None, Stop::Leave, Stop::Fault}) {
+            Regions scene;
+            if (stop == Stop::Leave)
+                scene.runner->force_leave_every(1);
+            if (stop == Stop::Fault)
+                scene.runner->force_fault_every(1);
+            reck2::blocks::Shelf shelf(*scene.runner, Needs, Fallback::Ask);
+            auto& manager = *scene.context->GetBehaviorManager();
+            RECK2_CHECK(t, !manager.ScriptsReady() && shelf.missing().size() == 1 && shelf.missing().front().waits);
+            shelf.add(argv[1] + std::string("_regions"));
+            RECK2_CHECK(t, manager.ScriptsReady() && shelf.missing().empty());
+            RECK2_CHECK(t, scene.frame() == "ab");
+            RECK2_CHECK(t, scene.frame().empty() && scene.frame() == "ab");
+            const auto& ran = scene.runner->ran().at("Script").first;
+            RECK2_CHECK(t, ran.by[static_cast<std::size_t>(reck2::lean::Way::Native)] == 3 && ran.left == (stop == Stop::None ? 0u : 2u));
+        }
+    });
 
     suite.run("An empty script runs without a library until an edit gives it work", [](reck2::test::Suite& t) {
         reck2::test::Scene scene;

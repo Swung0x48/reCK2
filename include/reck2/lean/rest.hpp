@@ -329,6 +329,19 @@ void Executor<Host>::put_stack(const Linked& linked, Behavior& graph, std::uint6
         push(queue[i]);
 }
 
+template <typename Host>
+void Executor<Host>::put_stack(const Linked& linked, Behavior& graph, const WideQueue& queue) {
+    const auto push = [&](std::uint32_t n) {
+        Behavior& child = *linked.children[n].record;
+        host_.add_flags(child, program::behavior_flags::Reserved0);
+        host_.push(graph, child);
+    };
+    host_.clear_stack(graph);
+    queue.first.each(push, true);
+    for (const auto n : queue.stack)
+        push(n);
+}
+
 // All a body in progress owes; its fired links with a delay of 1 are
 // late_[f.late, late_end).
 template <typename Host>
@@ -337,19 +350,10 @@ void Executor<Host>::write_out(Frame<Host>& f, std::size_t late_end) {
     settle(*f.instance, *f.linked);
     if (f.kernel)
         leave_open(linked, linked.children[f.child_number], std::exchange(f.kernel->opened, 0));
-    if (linked.wide) {
-        const auto push = [&](std::uint32_t n) {
-            Behavior& child = *linked.children[n].record;
-            host_.add_flags(child, program::behavior_flags::Reserved0);
-            host_.push(*f.graph, child);
-        };
-        host_.clear_stack(*f.graph);
-        linked.wide->first.each(push, true);
-        for (const auto n : linked.wide->stack)
-            push(n);
-    } else {
+    if (linked.wide)
+        put_stack(linked, *f.graph, *linked.wide);
+    else
         put_stack(linked, *f.graph, f.first, f.queue, f.depth);
-    }
     for (std::size_t i = f.late; i < late_end; ++i)
         host_.queue_link(*f.graph, *f.instance->records.links[linked.body->delays[late_[i]].link]);
     f.next = f.child ? linked.procedure->subs[f.child_number].after : linked.procedure->loop;
@@ -368,11 +372,15 @@ void Executor<Host>::write_out_native(const Instance<Host>& in, std::uint32_t gr
     header(in).changed = 1;
     for (;;) {
         const Linked& linked = in.bodies[graph];
-        const native::Queue& q = queue(in, graph);
         Behavior& record = *in.records.behaviors[linked.procedure->graph];
-        put_stack(linked, record, q.first, q.child, q.depth);
-        for (std::uint64_t late = q.late; late != 0; late &= late - 1)
-            host_.queue_link(record, *in.records.links[linked.body->delays[static_cast<std::size_t>(std::countr_zero(late))].link]);
+        if (linked.wide) {
+            put_stack(linked, record, *linked.wide);  // delays are already in the graph's countdowns
+        } else {
+            const native::Queue& q = queue(in, graph);
+            put_stack(linked, record, q.first, q.child, q.depth);
+            for (std::uint64_t late = q.late; late != 0; late &= late - 1)
+                host_.queue_link(record, *in.records.links[linked.body->delays[static_cast<std::size_t>(std::countr_zero(late))].link]);
+        }
         if (running.graph == graph)
             native_children_[graph] = host_.id(*linked.children[running.child].record);
         if (graph == 0)
@@ -415,10 +423,11 @@ void Executor<Host>::resume_native(std::uint32_t graph, std::uint32_t child, std
     f.limit = limit;
     f.timing = host_.timing();
     f.late = late_.size();
-    f.pops = queue(in, graph).calls;
+    f.pops = linked.wide ? linked.wide->calls : queue(in, graph).calls;
     f.next = linked.procedure->loop;
     if (child != None) {
-        ++f.pops;
+        if (!linked.wide)
+            ++f.pops;
         f.child = native_children_[graph];
         f.next = linked.procedure->subs[child].after;
         // It was on when it started; if somebody switched it off since, asking to be run again does not switch it on.
