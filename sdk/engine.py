@@ -2,12 +2,13 @@
 
     python sdk/engine.py --studio <checkout of BallanceTASStudio with its submodules> --out DIR
                          [--bmmo CLONE] [--ck2 CLONE] [--vxmath CLONE] [--mimalloc CLONE]
-                         [--allocator mimalloc|system] [--collect-on-exit] [--reference] [--target ck_load|BallanceMMOSimTool] [--jobs 6] [--behavior-debug]
+                         [--allocator mimalloc|system] [--collect-on-exit] [--reference | --census] [--target ck_load|BallanceMMOSimTool] [--jobs 6] [--behavior-debug]
                          [--x86] [--sources]
 
 builds the program TARGET, ck_load or the player, in DIR/engine/build: the other CK2 implementation less its script
 classes, compiled against the CK SDK, with reCK2's library in their place (engine.cmake). --reference builds the same
-world with that implementation's own script classes, for comparison; ck_load only. The two need a DIR each.
+world with CK2's own script classes. The CK2 player also includes snapshot and unwatched playback diagnostics.
+--census adds per-behavior counts to that player. Use one output directory per configuration.
 When only the link fails, DIR/missing.tsv lists the names it misses and who asks for them. Virtual members nobody calls
 by name (Load, Save, Copy, PostLoad and the like) are not among them.
 Use a new DIR after changing a pin, a patch or the choice of player.
@@ -37,22 +38,14 @@ import resolved
 RECK2 = Path(__file__).resolve().parents[1]
 
 
-def patches(reference=False):
-    """The patches in their order; for the reference without those that call reCK2's classes."""
-    lines = (RECK2 / "sdk/patches/order.txt").read_text(encoding="utf-8").splitlines()
-    rows = [line.split() for line in lines if line and not line.startswith("#")]
-    return [RECK2 / row[0] for row in rows if not (reference and "own" in row[1:])]
-
-
-def export(studio, out, reference=False):
-    """Stage the selected Studio recipe with the remaining library patches."""
-    inputs.export_studio(studio, out / "studio", inputs.for_build("SDK" if reference else ""))
-    for patch in patches(reference):
-        shutil.copy2(patch, out / "studio/engine/patches/common")
-    if reference:
-        # The SDK recipe still lists these two files. Only ck_load is built.
-        for file in (RECK2 / "hosts/own").glob("host_needs.*"):
-            shutil.copy2(file, out / "studio/engine/host")
+def export(studio, out, mode="own"):
+    """The SDK comparison uses only the common patches."""
+    inputs.export_studio(studio, out / "studio")
+    for line in (RECK2 / "sdk/patches/order.txt").read_text(encoding="utf-8").splitlines():
+        if line and not line.startswith("#"):
+            path, *modes = line.split()
+            if not modes or mode in modes:
+                shutil.copy2(RECK2 / path, out / "studio/engine/patches/common")
 
 
 def clones(studio, bmmo=None, ck2=None, vxmath=None, mimalloc=None):
@@ -74,7 +67,7 @@ def write_options(steps, file):
     file.write_text("".join(rows), encoding="utf-8")
 
 
-def recipe(studio, given, out, target, options=(), jobs=4, x86=False, reference=False):
+def recipe(studio, given, out, target, options=(), jobs=4, x86=False):
     """Runs the recipe with the inputs of the table (given: what clones() returns), more CMake options and for another
     target than the player; without a target it ends when the sources are there. Its exit status."""
     sys.path.insert(0, str(out / "studio/engine/build"))
@@ -83,7 +76,7 @@ def recipe(studio, given, out, target, options=(), jobs=4, x86=False, reference=
     build_engine.BMMO, build_engine.SDL = bmmo, studio / "third_party/SDL"
     run, git = subprocess.run, build_engine.git
     export_tree, tree_hash = build_engine.export_tree, build_engine.tree_hash
-    pins = inputs.for_build("SDK" if reference else "")
+    pins = inputs.INPUTS
     table = {i.place: (i.name, i.commit) for i in pins}
 
     def export_ours(repo, commit, dest, prefix, log):
@@ -152,27 +145,37 @@ def main():
     p.add_argument("--collect-on-exit", action="store_true")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--reference", action="store_true")
+    p.add_argument("--census", action="store_true", help="Build the counting CK2 player")
     p.add_argument("--target", default="ck_load")
     p.add_argument("--x86", action="store_true")
     p.add_argument("--sources", action="store_true")
     p.add_argument("--behavior-debug", action="store_true", help="Build the player with behavior diagnostics")
     p.add_argument("--jobs", type=int, default=6)
     a = p.parse_args()
+    mode = "own"
+    if a.census:
+        mode = "census"
+        a.target = "BallanceMMOSimTool"
+    elif a.reference:
+        mode = "reference" if a.target == "BallanceMMOSimTool" else "sdk"
+    own = mode == "own"
     studio, out = a.studio.resolve(), a.out.resolve()
     given = clones(studio, a.bmmo, a.ck2, a.vxmath, a.mimalloc)
     if not (out / "studio").exists():
-        export(studio, out, a.reference)
+        export(studio, out, mode)
     if a.sources:
-        return recipe(studio, given, out, None, reference=a.reference)
+        return recipe(studio, given, out, None)
     options = [f"-DCMAKE_PROJECT_BallanceMMO_INCLUDE={(RECK2 / 'sdk/engine.cmake').as_posix()}",
-               f"-DRECK2_OWN_CLASSES={'OFF' if a.reference else 'ON'}", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+               f"-DRECK2_OWN_CLASSES={'ON' if own else 'OFF'}", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+               f"-DCK_ENABLE_SCRIPT_ADAPTER={'ON' if own else 'OFF'}",
+               f"-DRECK2_REFERENCE_PLAYER={'ON' if mode in ('reference', 'census') else 'OFF'}",
                f"-DRECK2_VXMATH_DIR={(out / 'engine/src/submodule/Ballanced/Source/VxMath').as_posix()}"]
-    if not a.reference:
+    if own:
         options.append(f"-DRECK2_BEHAVIOR_DEBUG={'ON' if a.behavior_debug else 'OFF'}")
-    if os.name == "nt" and not a.reference:
+    if os.name == "nt" and own:
         # CMake's own with /Ob1, which inlines only what says `inline`: here the compiler chooses, as GCC and Clang do anyway.
         options += [f"-DCMAKE_{language}_FLAGS_RELWITHDEBINFO=/Zi /O2 /Ob2 /DNDEBUG" for language in ("C", "CXX")]
-    if not a.reference:
+    if own:
         options += [f"-DRECK2_ALLOCATOR={a.allocator}", f"-DRECK2_ALLOCATOR_COLLECT_ON_EXIT={'ON' if a.collect_on_exit else 'OFF'}",
                     f"-DRECK2_MIMALLOC_DIR={(out / 'engine/src/submodule/mimalloc').as_posix()}"]
     if os.name == "nt":  # CMake's own is /INCREMENTAL, whose jump table slows the scripts by a tenth
@@ -180,7 +183,7 @@ def main():
     log, table = out / "engine/build.log", out / "missing.tsv"
     for old in (log, table):  # of an earlier run
         old.unlink(missing_ok=True)
-    status = recipe(studio, given, out, a.target, options, a.jobs, a.x86, a.reference)
+    status = recipe(studio, given, out, a.target, options, a.jobs, a.x86)
     missing = missing_names(log) if status and log.exists() else {}
     if missing:
         rows = "".join(f"{name}\t{' '.join(sorted(who))}\n" for name, who in sorted(missing.items()))

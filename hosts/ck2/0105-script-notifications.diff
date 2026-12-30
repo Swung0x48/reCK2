@@ -132,35 +132,35 @@ diff --git a/submodule/Ballanced/Source/CK2/include/CKContext.h b/submodule/Ball
 index f75a7af..3feb8f1 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKContext.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKContext.h
-@@ -9,6 +9,7 @@
+@@ -8,6 +8,7 @@
+ #include "CKObjectManager.h"
  #include "XHashTable.h"
  #include "VxTimeProfiler.h"
- #include "VxMemoryPool.h"
 +#include "CKScriptListener.h"
- 
+ #include "VxMemoryPool.h"
+
  struct CKScriptProfile;
- 
-@@ -173,6 +174,12 @@ public:
-     // The script phase's times (CKScriptProfile.h) go to `profile`, which stays the caller's; null (the start) = off.
-     void SetScriptProfile(CKScriptProfile *profile) { m_ScriptProfile = profile; }
-     CKScriptProfile *GetScriptProfile() const { return m_ScriptProfile; }
+@@ -170,6 +171,12 @@ public:
+     void EnableProfiling(CKBOOL enable);
+     CKBOOL IsProfilingEnable();
+     void GetProfileStats(CKStats *stats);
 +
 +    // Who is told before a script changes; null: nobody.
 +    void SetScriptListener(CKScriptListener *listener) { m_ScriptListener = listener; }
 +    CKScriptListener *GetScriptListener() const { return m_ScriptListener; }
 +    void ScriptEdited(CKObject *what) { if (m_ScriptListener) m_ScriptListener->Edited(what); }
 +    void ScriptRead() { if (m_ScriptListener) m_ScriptListener->Read(); }
-     void UserProfileStart(CKDWORD UserSlot);
-     float UserProfileEnd(CKDWORD UserSlot);
-     float GetLastUserProfileTime(CKDWORD UserSlot);
-@@ -365,6 +372,7 @@ public:
- 
+     // The script phase's times (CKScriptProfile.h) go to `profile`, which stays the caller's; null (the start) = off.
+     void SetScriptProfile(CKScriptProfile *profile) { m_ScriptProfile = profile; }
+     CKScriptProfile *GetScriptProfile() const { return m_ScriptProfile; }
+@@ -362,6 +369,7 @@ public:
+     CKDWORD m_RandomState;
+     CKBOOL m_LoadBitmapData = TRUE;
+     CKBOOL m_LoadSoundData = TRUE;
++    CKScriptListener *m_ScriptListener = nullptr;
+
      // Behind the original fields: the 2002 DLLs have the offsets above compiled in.
      CKScriptProfile *m_ScriptProfile;
-+    CKScriptListener *m_ScriptListener = nullptr;
- };
- 
- #endif // CKCONTEXT_H
 diff --git a/submodule/Ballanced/Source/CK2/include/CKObject.h b/submodule/Ballanced/Source/CK2/include/CKObject.h
 index 0bb7e00..2feae15 100644
 --- a/submodule/Ballanced/Source/CK2/include/CKObject.h

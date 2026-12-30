@@ -64,7 +64,7 @@
 - `src/image/`：布局、比较、读写文件形式，不认识 CK。
 - `hosts/image/`：`CKScriptImage`，从 CK 的对象读写，接收通知。
 - `hosts/ck2/0111`：增加参数写入、借出地址的通知，补齐子行为复位和消息端口关闭时的状态变动。
-- 参考播放器支持 `--script-image on|check|time`，默认关。播放器原来的读写代码还留着：关着时用它，检查模式拿它当独立的对照。以后默认打开了，读的那一半只给检查模式用，写的那一半（`restore_scripts`）和量时间的 `time` 模式删掉。
+- CK2 对照播放器用脚本镜像保存内存快照。`--script-image check` 每帧把增量读取与完整重读比较。`--ss-export` 仍然直接读 CK 对象来比较分档差异。旧版 `time` 的测量记录见[历史数据](../measurements/script-image.md)。
 
 启用脚本映像时，参考播放器把 `CKScriptImage` 直接注册为上下文的监听者，接收脚本状态、参数写入和地址借出通知。它也占用每个行为的看守。
 

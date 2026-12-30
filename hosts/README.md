@@ -4,42 +4,37 @@
 
 [BallanceMMO](https://github.com/Swung0x48/BallanceMMO/tree/reck2) supplies the headless engine.
 [BallanceTASStudio](https://github.com/Swung0x48/BallanceTASStudio/tree/reck2) supplies its recipe and player.
-Fetch both `reck2` branches with their history. [The input table](../sdk/inputs.txt) pins a pair of commits for each build.
-
-| Build | Host pins | Library patches |
-|---|---|---|
-| Batch player with reCK2 scripts | BallanceTASStudio and BallanceMMO | [order.txt](../sdk/patches/order.txt) |
-| SDK comparison with CK2 scripts | SDKStudio and SDKMMO | Same list without rows marked `own` |
-| Frozen reference player | ReferenceStudio and ReferenceMMO | All of `hosts/ck2` |
-| Reference behavior counts | CensusStudio and CensusMMO | Frozen set plus `own/census/engine.diff` |
-
-Studio applies common patches in filename order, then the patches for the selected build.
-The library patches in `ck2/` numbered 0006 and 0009 replace Studio's copies.
-The player and AOT printer share BallanceMMO's game recipe in `sim/ck_script_adapter.cpp`.
-It selects graphics, sound, camera and random draws and applies the game's edits.
-The reference uses `unwatched/` for substitutes and `image/` for snapshots.
-Both reference builds run CK2's own behavior classes and interpreter. The counter
-records every entry to `CKBehavior::Execute`, including menu calls and nested graphs.
-The [Studio](../sdk/reference/studio.diff) and [MMO](../sdk/reference/mmo.diff) changes
-apply to exported sources only. They remove the old executor and kernel dependencies
-from both host pairs. The script image uses the local snapshot sources.
+[The input table](../sdk/inputs.txt) pins one commit from each host's `reck2` branch.
+All builds export the same engine and game edits. Studio applies its common patches
+in filename order, then the selected flavor's patches, then BallanceMMO's session
+and rollback patches from `cmake/headless`. The latter are also used by the standalone
+simulation. IVP exposes the contact comparator query. physics_RT owns surface removal.
 
 ## Building
 
-Use a new output folder when changing pins, patches or players.
+Use a separate output folder per build. Start with the following command and add
+the options in the table. The [patch list](../sdk/patches/order.txt) identifies
+which patches each build adds to the unmarked ones. Patches 0006 and 0009
+replace Studio's copies.
 
-```
-python sdk/engine.py --studio STUDIO --bmmo MMO --out OUT --target BallanceMMOSimTool
+```sh
+python sdk/engine.py --studio STUDIO --bmmo MMO --out OUT
 ```
 
-Use `--reference` with `ck_load` for the SDK comparison.
-For the frozen player, stage Studio's recipe and sources with the command below.
-Add `--census` for behavior counts and object dumps. Run the exported `engine/build/build_engine.py`
-with its dependencies in the export's `third_party` folder.
+| Build | Options | Adapter | Additional patches |
+|---|---|---|---|
+| Batch player with reCK2 scripts | `--target BallanceMMOSimTool` | On | `own` |
+| SDK comparison with CK2 scripts | `--reference --target ck_load` | Off | None |
+| CK2 reference player | `--reference --target BallanceMMOSimTool` | Off | `reference` |
+| CK2 behavior counts | `--census` | Off | `reference` and `census` |
 
-```
-python sdk/inputs.py --studio STUDIO --out EXPORT
-```
+The player and AOT printer share BallanceMMO's game recipe in `sim/ck_script_adapter.cpp`.
+It selects graphics, sound, camera and random draws and applies the game's edits.
+The CK2 players use `unwatched/` for substitutes and `image/` for snapshots.
+They keep the redirected explosion links in CK2's original order for object dumps.
+The counter records every entry to `CKBehavior::Execute`, including menu calls and nested graphs.
+Use `--script-image check` to compare incremental reads with a full read after each tick.
+The state files from `--ss-export` are for `state_diff.py` only. Restores use in-memory snapshots.
 
 ## Player support in `own/`
 

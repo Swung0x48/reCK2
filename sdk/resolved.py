@@ -62,13 +62,3 @@ def export_engine(git, table, given, third_party, dest, log, allocator=False):
     missing = set(table) - seen - {"-", "submodule/mimalloc"}
     if missing:
         raise SystemExit("Pinned inputs missing from the submodule tree: " + ", ".join(sorted(missing)))
-
-    # The frozen SDK, reference and census hosts still use the old accessor
-    # name. Give them the same definition as physics_RT, without modifying IVP.
-    legacy = dest / "BallanceMMOCommon/src/physics/physics_savestate_internal.hpp"
-    if legacy.is_file():
-        text = legacy.read_bytes()
-        start = text.index(b"class IVP_BMMO_State {")
-        end = text.index(b"namespace bmmo::physics::savestate", start)
-        legacy.write_bytes(text[:start] + b'#include "Snapshot/Access.h"\nusing IVP_BMMO_State = IVP_PhysicsRT_Snapshot;\n\n'
-                           + text[end:])

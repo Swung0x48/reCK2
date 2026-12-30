@@ -1,6 +1,6 @@
 ---
 name: reck2-pitfalls
-description: The traps and standing rules of the reCK2 repository: what must be remade when the engine's name changes, equality rules, the frozen reference player, outside inputs and their pins, no helper threads, no new globals, privacy of a public repository, and what the checks do not cover. Use before changing the engine, its inputs or a host, and when a check fails for no visible reason.
+description: The traps and standing rules of the reCK2 repository: what must be remade when the engine's name changes, equality rules, the fixed reference outputs, outside inputs and their pins, no helper threads, no new globals, privacy of a public repository, and what the checks do not cover. Use before changing the engine, its inputs or a host, and when a check fails for no visible reason.
 ---
 
 # Pitfalls and rules
@@ -26,9 +26,10 @@ description: The traps and standing rules of the reCK2 repository: what must be 
   implementation, except where a host can see it through the CK API.
 - With one set of needs and one set of edits, every way of running scripts must give the same results. `replay`
   (`nothing`) promises the result, not every byte.
-- The reference outputs come from a **frozen reference player** (the same world with CK2's own script classes,
-  the ReferenceStudio and ReferenceMMO pins, `hosts/ck2`, `hosts/unwatched`). Do not change its files to make a difference go away. Its old
-  tier names (`off`, `age`, `skip`, `none`) are its own options and stay.
+- Keep the **reference outputs** fixed. Both players use the host commits in `sdk/inputs.txt`.
+  The CK2 reference uses its own script classes and the reference patches in `sdk/patches/order.txt`.
+  Check the outputs and counts when moving either host. Keep its `--unwatched` tiers
+  (`off`, `age`, `draws`, `skip`, `none`).
 - A changed expectation is changed in one named place and said aloud, never by leaving a field out quietly.
 - The fixed records do not reach every path: about a third of the JIT's holes are never executed by them, and a
   random test of large graphs found a bug they never showed. Add a constructed case rather than trusting green rows.
