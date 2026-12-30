@@ -63,21 +63,35 @@ public:
         queue.first.clear();
         queue.queued.clear();
         queue.stack.clear();
-        node.active_words([&](Index w) { queue.first.put(w, node.masks[w].active); });
-        queue.begin(body.flat);
+        // Seed the stack in reverse order. With equal priorities its top is the lowest
+        // pending ordinal until the first push. Only a push needs a membership set.
+        node.active_words([&](Index w) {
+            auto bits = node.masks[w].active;
+            if (!body.flat)
+                queue.queued.put(w, bits);
+            while (bits) {
+                const auto bit = static_cast<Index>(std::bit_width(bits) - 1);
+                queue.stack.push_back(w * own::SparseSet::Width + bit);
+                bits ^= std::uint64_t{1} << bit;
+            }
+        }, true);
     }
 
     Index pop(Index graph, std::int32_t limit) override {
         auto& q = *script_.bodies[graph].wide;
-        if (q.first.empty() && q.stack.empty())
+        if (q.stack.empty())
             return native::regions::Tail;
         if (q.calls > limit)
             return native::regions::Limit;
         ++q.calls;
-        const Index child = q.pop();
         calls = &q.calls;
-        freeBelow = !script_.bodies[graph].flat || !q.stack.empty() ? 0 :
-                    q.first.empty() ? native::regions::Tail : q.first.first();
+        if (!q.queued.empty()) {
+            freeBelow = 0;
+            return q.pop();
+        }
+        const Index child = q.stack.back();
+        q.stack.pop_back();
+        freeBelow = q.stack.empty() ? native::regions::Tail : q.stack.back();
         return child;
     }
 
@@ -121,6 +135,9 @@ public:
             case Target::Want:
                 host_.set_active(*script_.records.ios[t.input], true);
                 host_.set_on(*body.children[t.number].record, true);
+                if (body.wide->queued.empty())
+                    for (const Index n : body.wide->stack)
+                        body.wide->queued.set(n, true);
                 body.wide->want(t.number, body.children, body.flat);
                 break;
             case Target::Self:
