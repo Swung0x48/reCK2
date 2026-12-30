@@ -4,6 +4,7 @@
 #include <chrono>
 #include <format>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -49,54 +50,69 @@ std::string missing_features(const char* features, std::uint32_t extensions) {
     return missing;
 }
 
-Stitcher::Stitcher(const StencilSet* stencils, bool counted) : counted_(counted) {
-    if (!stencils) {
-        why_not_ = "there are no stencils for this system";
-        return;
-    }
-    if (std::string_view(stencils->engine) != engine_name()) {
-        why_not_ = std::format("its stencils are those of another engine, {}", stencils->engine);
-        return;
-    }
-    if (const std::string theirs = stencils->options, ours = module_options(); theirs != ours) {
-        why_not_ = std::format("its stencils were made for other compile options; only theirs:{}; only this engine's:{}", only_in(theirs, ours),
-                               only_in(ours, theirs));
-        return;
-    }
-    if (const std::string missing = missing_features(stencils->features, GetInstructionSetExtensions()); !missing.empty()) {
-        why_not_ = std::format("its stencils need what this processor does not have: {}", missing);
-        return;
-    }
-    code_ = std::make_unique<StencilCode>(*stencils);
+static std::string open_set(const StencilSet* stencils, std::unique_ptr<StencilCode>& code, const StencilCode* compact = nullptr) {
+    if (!stencils)
+        return "there are no stencils for this system";
+    if (std::string_view(stencils->engine) != engine_name())
+        return std::format("its stencils are those of another engine, {}", stencils->engine);
+    if (const std::string theirs = stencils->options, ours = module_options(); theirs != ours)
+        return std::format("its stencils were made for other compile options; only theirs:{}; only this engine's:{}", only_in(theirs, ours),
+                           only_in(ours, theirs));
+    if (const std::string missing = missing_features(stencils->features, GetInstructionSetExtensions()); !missing.empty())
+        return std::format("its stencils need what this processor does not have: {}", missing);
+    auto family = std::make_unique<StencilCode>(*stencils, compact);
     const EngineTable table = engine_table();
-    why_not_ = code_->open(&table);
+    if (auto error = family->open(&table); !error.empty())
+        return error;
+    code = std::move(family);
+    return {};
+}
+
+Stitcher::Stitcher(const StencilSet* stencils, bool counted) : counted_(counted) {
+    why_not_ = open_set(stencils, code_);
 }
 Stitcher::~Stitcher() = default;
 
-const Stitcher::Made* Stitcher::make(const lean::Compiled& script, Sites& sites, const std::vector<std::uint32_t>& key) {
+const Stitcher::Made* Stitcher::make(const lean::Compiled& script, Sites& sites, const std::vector<std::uint32_t>& key) try {
     if (!why_not_.empty() || sites.refs.size() > INT32_MAX / sizeof(void*))
         return nullptr;
-    const auto take_out = [&sites](const std::vector<std::uint32_t>& blocks) {
-        for (const std::uint32_t block : blocks)
+    const auto take_out = [&sites](const Made& made) {
+        for (const std::uint32_t block : made.by_call)
             sites.placement.sites.erase(block);
     };
     if (const auto at = std::ranges::find(made_, key, [](const auto& m) -> const auto& { return m->key; }); at != made_.end()) {
-        take_out((*at)->by_call);
+        take_out(**at);
+        sites.stitched = (*at)->indexed.get();
         return at->get();
     }
     const auto start = std::chrono::steady_clock::now();
     auto made = std::make_unique<Made>();
     made->key = key;
-    made->by_call = without_stencil(script, sites.placement, *code_);
-    take_out(made->by_call);
-    const lean::Operations operations = operations_of(script, sites.placement, *code_, counted_);
-    const lean::native::Function run = code_->stitch(operations, made->bytes);
+    if (sites.regions) {
+        if (!indexed_ && indexed_error_.empty())
+            indexed_error_ = open_set(indexed::stencil_set(), indexed_, code_.get());
+        if (!indexed_error_.empty())
+            return nullptr;
+        made->indexed = std::make_unique<lean::IndexedProgram>();
+    }
+    StencilCode& family = sites.regions ? *indexed_ : *code_;
+    made->by_call = without_stencil(script, sites.placement, family);
+    take_out(*made);
+    const auto operations = sites.regions ? indexed_operations(script, sites.placement, family, counted_, *made->indexed)
+                                          : operations_of(script, sites.placement, family, counted_);
+    const lean::native::Function run = family.stitch(operations, made->bytes);
     if (!run)
         return nullptr;
     made->operations = operations.list.size();
     made->code = {made->key, run, nullptr};
     made->microseconds = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count();
-    return made_.emplace_back(std::move(made)).get();
+    const Made* published = made_.emplace_back(std::move(made)).get();
+    sites.stitched = published->indexed.get();
+    return published;
+} catch (const std::bad_alloc&) {
+    return nullptr;
+} catch (const std::length_error&) {
+    return nullptr;
 }
 
 }  // namespace reck2::blocks

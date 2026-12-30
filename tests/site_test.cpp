@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "../src/blocks/stencil_code.hpp"
 #include "../src/classes/access.hpp"
 #include "../tools/aot/make.hpp"
 #include "reck2/blocks/engine_table.hpp"
@@ -322,6 +323,36 @@ int main(int argc, char** argv) {
             RECK2_CHECK(t, scene.frame().empty() && scene.frame() == "ab");
             const auto& ran = scene.runner->ran().at("Script").first;
             RECK2_CHECK(t, ran.by[static_cast<std::size_t>(reck2::lean::Way::Native)] == 3 && ran.left == (stop == Stop::None ? 0u : 2u));
+        }
+    });
+
+    suite.run("Stitched sections share the queue, including the last output and delay", [](reck2::test::Suite& t) {
+        const auto* table = reck2::blocks::indexed::stencil_set();
+        if (!table)
+            return;
+        // Like lean_test, the standalone engine has no sites of the table's engine.
+        reck2::blocks::StencilCode compact(*reck2::blocks::stencil_set());
+        reck2::blocks::StencilCode stencils(*table, &compact);
+        RECK2_CHECK(t, stencils.open(nullptr).empty());
+        for (const bool fault : {false, true}) {
+            reck2::lean::IndexedProgram program;
+            native::Code code{};
+            Regions scene;
+            if (fault)
+                scene.runner->force_fault_every(1);
+            scene.runner->use_printed([&](const auto& script, auto& places, const auto&) {
+                RECK2_CHECK(t, places.regions && places.placement.sites.empty());
+                const auto ops = indexed_operations(*script.compiled, places.placement, stencils, scene.runner->counted(), program);
+                std::size_t bytes = 0;
+                code.run = stencils.stitch(ops, bytes);
+                RECK2_CHECK(t, code.run && bytes);
+                places.stitched = &program;
+                return code.run ? &code : nullptr;
+            });
+            RECK2_CHECK(t, scene.frame() == "ab");
+            RECK2_CHECK(t, scene.frame().empty() && scene.frame() == "ab");
+            const auto& ran = scene.runner->ran().at("Script").first;
+            RECK2_CHECK(t, ran.by[static_cast<std::size_t>(reck2::lean::Way::Native)] == 3 && ran.left == (fault ? 2u : 0u));
         }
     });
 

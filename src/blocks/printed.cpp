@@ -2,12 +2,13 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <optional>
 #include <utility>
 
 #include "../classes/access.hpp"
 #include "reck2/lean/native_steps.hpp"
 #include "reck2/lean/print_cpp.hpp"
-#include "reck2/lean/region_steps.hpp"
+#include "reck2/lean/stencils.hpp"
 
 namespace reck2::blocks {
 
@@ -53,6 +54,17 @@ class PrintedScript::Indexed final : public native::regions::Work {
 
 public:
     Indexed(Instance& script, own::OwnHost& host) : script_(script), host_(host) {}
+
+    void bind(native::Frame& frame, const lean::IndexedProgram* program) {
+        frame.work = static_cast<Work*>(this);
+        if (program) {
+            auto& header = native::at<native::Header>(frame.s, native::HeaderAt);
+            run_.emplace(native::regions::Run{
+                {frame, *this, header, program->outputs.data(), program->targets.data(), frame},
+                program->children.data(), program->procedures.data()});
+            frame.work = &*run_;
+        }
+    }
 
     void begin(Index graph) override {
         auto& body = script_.bodies[graph];
@@ -182,6 +194,7 @@ private:
 
     Instance& script_;
     own::OwnHost& host_;
+    std::optional<native::regions::Run> run_;
 };
 
 PrintedScript::PrintedScript(Printed& all, Instance& script, Sites sites, const native::Code& code)
@@ -198,7 +211,7 @@ PrintedScript::PrintedScript(Printed& all, Instance& script, Sites sites, const 
     frame_ = {memory.get(), sites_.refs.data(), blocks_.data(), &all_.ck_, this, 0};
     if (sites_.regions) {
         indexed_ = std::make_unique<Indexed>(script_, runner().driver().bind_indexed(script_));
-        frame_.work = static_cast<native::regions::Work*>(indexed_.get());
+        indexed_->bind(frame_, sites_.stitched);
     }
 
     // Each only once: a source is read by many blocks.

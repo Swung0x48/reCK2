@@ -143,10 +143,6 @@ void Shelf::note_sites(const GraphRunner::Instance& script, const Sites& sites) 
 }
 
 const lean::native::Code* Shelf::stitched(Missing& missing, const GraphRunner::Instance& script, Sites& sites) {
-    if (sites.regions) {
-        missing.not_stitched = "indexed graphs have no stencils";
-        return nullptr;
-    }
     if (!stitcher_) {
         stitcher_ = std::make_unique<Stitcher>(stencils_, runner_.counted());
         if (stencils_ && stencils_ != stencil_set() && !stitcher_->why_not().empty()) {
@@ -157,7 +153,8 @@ const lean::native::Code* Shelf::stitched(Missing& missing, const GraphRunner::I
     missing.stitched = stitcher_->make(*script.compiled, sites, missing.key);
     if (missing.stitched)
         return &missing.stitched->code;
-    missing.not_stitched = stitcher_->why_not().empty() ? "there is no room for more code" : stitcher_->why_not();
+    const auto& why = stitcher_->why_not(sites.regions);
+    missing.not_stitched = why.empty() ? "there is no room for more code" : why;
     return nullptr;
 }
 

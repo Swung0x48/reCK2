@@ -9,6 +9,10 @@
 #include "reck2/own/engine.hpp"
 #include "reck2/own/own_host.hpp"
 
+namespace reck2::lean {
+struct IndexedProgram;
+}
+
 namespace reck2::blocks {
 
 struct Sites {
@@ -24,6 +28,7 @@ struct Sites {
     };
     std::vector<Value> values;
     bool regions = false;  // indexed code binds a separate slice of refs per site
+    const lean::IndexedProgram* stitched = nullptr;
 };
 
 // `script`: with its records in its block (OwnHost::pack). The shapes and addresses hold until the script or a type
