@@ -38,14 +38,39 @@ import resolved
 RECK2 = Path(__file__).resolve().parents[1]
 
 
+def patches(mode):
+    """The library patches of patches/order.txt for a mode: own, reference, census, or sdk for only the common ones."""
+    rows = [line.split() for line in (RECK2 / "sdk/patches/order.txt").read_text(encoding="utf-8").splitlines()
+            if line and not line.startswith("#")]
+    return [RECK2 / path for path, *modes in rows if not modes or mode in modes]
+
+
+def options(mode, src, allocator="mimalloc", collect_on_exit=False, behavior_debug=False):
+    """The CMake options that join reCK2 to the engine whose sources are in src."""
+    own = mode == "own"
+    found = [f"-DCMAKE_PROJECT_BallanceMMO_INCLUDE={(RECK2 / 'sdk/engine.cmake').as_posix()}",
+             f"-DRECK2_OWN_CLASSES={'ON' if own else 'OFF'}", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+             f"-DCK_ENABLE_SCRIPT_ADAPTER={'ON' if own else 'OFF'}",
+             f"-DRECK2_REFERENCE_PLAYER={'ON' if mode in ('reference', 'census') else 'OFF'}",
+             f"-DRECK2_VXMATH_DIR={(src / 'submodule/Ballanced/Source/VxMath').as_posix()}"]
+    if own:
+        found.append(f"-DRECK2_BEHAVIOR_DEBUG={'ON' if behavior_debug else 'OFF'}")
+    if os.name == "nt" and own:
+        # CMake's own with /Ob1, which inlines only what says `inline`: here the compiler chooses, as GCC and Clang do anyway.
+        found += [f"-DCMAKE_{language}_FLAGS_RELWITHDEBINFO=/Zi /O2 /Ob2 /DNDEBUG" for language in ("C", "CXX")]
+    if own:
+        found += [f"-DRECK2_ALLOCATOR={allocator}", f"-DRECK2_ALLOCATOR_COLLECT_ON_EXIT={'ON' if collect_on_exit else 'OFF'}",
+                  f"-DRECK2_MIMALLOC_DIR={(src / 'submodule/mimalloc').as_posix()}"]
+    if os.name == "nt":  # CMake's own is /INCREMENTAL, whose jump table slows the scripts by a tenth
+        found.append("-DCMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO=/debug /INCREMENTAL:NO")
+    return found
+
+
 def export(studio, out, mode="own"):
     """The SDK comparison uses only the common patches."""
     inputs.export_studio(studio, out / "studio")
-    for line in (RECK2 / "sdk/patches/order.txt").read_text(encoding="utf-8").splitlines():
-        if line and not line.startswith("#"):
-            path, *modes = line.split()
-            if not modes or mode in modes:
-                shutil.copy2(RECK2 / path, out / "studio/engine/patches/common")
+    for patch in patches(mode):
+        shutil.copy2(patch, out / "studio/engine/patches/common")
 
 
 def clones(studio, bmmo=None, ck2=None, vxmath=None, mimalloc=None):
@@ -160,32 +185,17 @@ def main():
         a.target = "BallanceMMOSimTool"
     elif a.reference:
         mode = "reference" if a.target == "BallanceMMOSimTool" else "sdk"
-    own = mode == "own"
     studio, out = a.studio.resolve(), a.out.resolve()
     given = clones(studio, a.bmmo, a.ck2, a.vxmath, a.mimalloc)
     if not (out / "studio").exists():
         export(studio, out, mode)
     if a.sources:
         return recipe(studio, given, out, None, render=a.render)
-    options = [f"-DCMAKE_PROJECT_BallanceMMO_INCLUDE={(RECK2 / 'sdk/engine.cmake').as_posix()}",
-               f"-DRECK2_OWN_CLASSES={'ON' if own else 'OFF'}", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
-               f"-DCK_ENABLE_SCRIPT_ADAPTER={'ON' if own else 'OFF'}",
-               f"-DRECK2_REFERENCE_PLAYER={'ON' if mode in ('reference', 'census') else 'OFF'}",
-               f"-DRECK2_VXMATH_DIR={(out / 'engine/src/submodule/Ballanced/Source/VxMath').as_posix()}"]
-    if own:
-        options.append(f"-DRECK2_BEHAVIOR_DEBUG={'ON' if a.behavior_debug else 'OFF'}")
-    if os.name == "nt" and own:
-        # CMake's own with /Ob1, which inlines only what says `inline`: here the compiler chooses, as GCC and Clang do anyway.
-        options += [f"-DCMAKE_{language}_FLAGS_RELWITHDEBINFO=/Zi /O2 /Ob2 /DNDEBUG" for language in ("C", "CXX")]
-    if own:
-        options += [f"-DRECK2_ALLOCATOR={a.allocator}", f"-DRECK2_ALLOCATOR_COLLECT_ON_EXIT={'ON' if a.collect_on_exit else 'OFF'}",
-                    f"-DRECK2_MIMALLOC_DIR={(out / 'engine/src/submodule/mimalloc').as_posix()}"]
-    if os.name == "nt":  # CMake's own is /INCREMENTAL, whose jump table slows the scripts by a tenth
-        options.append("-DCMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO=/debug /INCREMENTAL:NO")
     log, table = out / "engine/build.log", out / "missing.tsv"
     for old in (log, table):  # of an earlier run
         old.unlink(missing_ok=True)
-    status = recipe(studio, given, out, a.target, options, a.jobs, a.x86, a.render)
+    status = recipe(studio, given, out, a.target, options(mode, out / "engine/src", a.allocator, a.collect_on_exit, a.behavior_debug),
+                    a.jobs, a.x86, a.render)
     missing = missing_names(log) if status and log.exists() else {}
     if missing:
         rows = "".join(f"{name}\t{' '.join(sorted(who))}\n" for name, who in sorted(missing.items()))
