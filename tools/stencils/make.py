@@ -104,7 +104,7 @@ def arguments(kit):
 def with_convention(text):
     """LLVM's text with the stencils in its convention ghccc, which hands over four values in ebx, ebp, edi and esi and keeps no
     register, and which has no name in C++. They are written as fastcall, which nothing else here is."""
-    text = re.sub(r'@"\\01@(stencil_\w+|reck2_next|reck2_other)@16"', r"@\1", text)
+    text = re.sub(r'@"\\01@(stencil_\w+|reck2_next|reck2_other)@(?:16|4)"', r"@\1", text)
     lines = text.split("\n")
     for i, line in enumerate(lines):
         if "x86_fastcallcc" in line:
@@ -230,6 +230,8 @@ class Stack:
                 out.append(line)
 
     def after(self, line, what, to, depth):
+        if what == "rex64":
+            what, to = to.split(None, 1)
         if what.startswith("j"):
             if to.startswith(".L"):
                 self.label(to, depth)
@@ -696,7 +698,7 @@ def made_table(build, text, said):
     """The file for src/blocks/stencils, and what to say of it."""
     cpu = build.cpu
     if cpu.masks == 64:
-        text = text[:text.index("#if !defined(__x86_64__)")]
+        text = text.split("#if !defined(__x86_64__)", 1)[0]
         convention = check_convention(build)
     else:
         convention = "ghccc, by LLVM's text"
@@ -801,6 +803,15 @@ def main():
             "features": f',\n        "{" ".join(build.features)}"' if build.features else "",
             "forms": [line for f in sites for line in f.read_text(encoding="utf-8").splitlines()]}
     made, report = (raw_set if raw else made_table)(build, run(a.program, *sites), said)
+    if not raw:
+        # Compile in isolation: support layout, references and patch order of existing rows stay fixed.
+        args = [a.program, "--indexed", *sites]
+        source, fixed = run(*args, "--digits").split()
+        build.work = a.work / "indexed"
+        build.work.mkdir(exist_ok=True)
+        extra, checks = made_table(build, run(*args), dict(said, source=source, fixed=fixed, include=""))
+        made += "\n" + extra.replace("namespace reck2::blocks", "namespace reck2::blocks::indexed")
+        report.extend(["indexed: " + checks[0], *checks[1:]])
     if build.features:
         report.append(f"asked of the processor: {' '.join(build.features)}")
     print("\n  ".join([f"{build.name}: engine {build.engine}", f"{build.compiler} {' '.join(build.machine)}", *report]))

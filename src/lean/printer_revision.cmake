@@ -27,3 +27,6 @@ reck2_revision(print_cpp.cpp RECK2_PRINTER_REVISION
 # Indexed scripts carry the compact revision plus a revision of their own lowering.
 reck2_revision(regions.cpp RECK2_REGION_REVISION
     src/lean/regions.cpp include/reck2/lean/region_steps.hpp)
+
+reck2_revision(stencil_source.cpp RECK2_INDEXED_REVISION
+    include/reck2/lean/indexed_stencils.hpp include/reck2/lean/region_steps.hpp)

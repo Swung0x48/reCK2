@@ -96,5 +96,8 @@ struct StencilSet {
 std::string missing_features(const char* features, std::uint32_t extensions);
 // The one that was compiled in (src/blocks/stencils/built_in.cmake); null: there was none for this system.
 const StencilSet* stencil_set();
+namespace indexed {
+const StencilSet* stencil_set();
+}
 
 }  // namespace reck2::blocks
