@@ -36,6 +36,7 @@ struct EngineSnapshot {
 class EngineSnapshots {
 public:
     explicit EngineSnapshots(CKContext& context);
+    static std::weak_ptr<const std::uint64_t> generation(CKContext& context);
 
     // The host gave an object it made again the number it had (its m_ID).
     void renumbered(CKObject& object);

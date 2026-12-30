@@ -1,9 +1,8 @@
-// Optional, context-local checkpoints. The GUID fixes the v1 layouts.
+// Optional, context-local checkpoints.
 #pragma once
 #include "CKAll.h"
 
 #define RECK2_SNAPSHOT_API_VERSION 0x00010000u
-#define CK_SNAPSHOT_MANAGER_GUID CKGUID(0x39ee8c42, 0x6fb7fd13)
 
 using CKSNAPSHOT = CKQWORD; // zero is invalid
 
@@ -45,10 +44,9 @@ public:
     virtual void Loaded() {}
 };
 
-class CKSnapshotManager : public CKBaseManager {
+class CKSnapshotManager {
 protected:
-    explicit CKSnapshotManager(CKContext* context)
-        : CKBaseManager(context, CK_SNAPSHOT_MANAGER_GUID, "Snapshot Manager") {}
+    ~CKSnapshotManager() = default;
 
 public:
     virtual CKDWORD GetVersion() const = 0;
@@ -68,11 +66,8 @@ public:
     virtual CKSTRING GetLastErrorText() const = 0;
 };
 
-inline CKSnapshotManager* CKGetSnapshotManager(CKContext* context) {
-    if (!context) return nullptr;
-    auto* manager = static_cast<CKSnapshotManager*>(context->GetManagerByGuid(CK_SNAPSHOT_MANAGER_GUID));
-    if (!manager) return nullptr;
-    const CKDWORD version = manager->GetVersion();
-    return (version >> 16) == (RECK2_SNAPSHOT_API_VERSION >> 16) && version >= RECK2_SNAPSHOT_API_VERSION
-        ? manager : nullptr;
-}
+// The host owns one service per reCK2 world. Pass the same needs string
+// as for script execution (null requests all outputs). Destroy the service
+// before closing the context. Both calls run on the context thread.
+extern "C" CKSnapshotManager* CKCreateSnapshotManager(CKContext* context, const char* needs);
+extern "C" void CKDestroySnapshotManager(CKSnapshotManager* manager);

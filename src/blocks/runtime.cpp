@@ -1,5 +1,4 @@
 #include "runtime.hpp"
-#include "../snapshot/register.hpp"
 #include "runtime_passes.h"
 
 #include "reck2/CKBehaviorRuntime.h"
@@ -114,7 +113,6 @@ public:
 #endif
         runner_ = std::move(runner);
         passes_ = std::move(passes);
-        snapshot::configure(*m_Context, options.needs);
         error_.clear();
         return CK_OK;
     }
@@ -147,10 +145,8 @@ public:
     }
     CKERROR PreClearAll() override {
         // A composition load clears the initial world before opening the first file.
-        if (started_ || loaded_) {
+        if (started_ || loaded_)
             reset();
-            snapshot::configure(*m_Context, nullptr);
-        }
         return CK_OK;
     }
     CKERROR OnCKEnd() override {

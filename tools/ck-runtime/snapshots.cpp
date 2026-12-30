@@ -4,6 +4,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <memory>
 
 namespace {
 
@@ -37,14 +38,13 @@ struct Extra final : CKBaseManager, CKSnapshotSupport {
 int step(const CKBehaviorContext& context) {
     auto& b = *context.Behavior;
     CKSnapshotResult status;
-    CKGetSnapshotManager(b.m_Context)->Save(&status);
+    static_cast<CKSnapshotManager*>(b.GetAppData())->Save(&status);
     int value = status == CKSNAPSHOT_BUSY ? b.m_Context->Random() : -1;
     b.SetLocalParameterValue(0, &value);
     return CKBR_OK;
 }
 
-bool play(CKContext& ck) {
-    auto* m = CKGetSnapshotManager(&ck);
+bool play(CKContext& ck, CKSnapshotManager* m) {
     auto* level = static_cast<CKLevel*>(ck.CreateObject(CKCID_LEVEL, "level"));
     ck.SetCurrentLevel(level);
     auto* group = static_cast<CKGroup*>(ck.CreateObject(CKCID_GROUP, "owner"));
@@ -61,6 +61,7 @@ bool play(CKContext& ck) {
     script->UseGraph();
     block->UseFunction();
     block->SetFunction(step);
+    block->SetAppData(m);
     block->CreateLocalParameter("result", CKPGUID_INT);
     auto* local = block->CreateLocalParameter("external", CKPGUID_POINTER);
     auto* start = script->CreateInput("start");
@@ -117,10 +118,18 @@ bool play(CKContext& ck) {
     return true;
 }
 
-bool objects(CKContext& ck, CKContext& other) {
-    auto* m = CKGetSnapshotManager(&ck);
-    auto* second = CKGetSnapshotManager(&other);
-    REQUIRE(m && second && !CKGetSnapshotManager(nullptr));
+bool objects(CKContext& ck, CKSnapshotManager* m, CKSnapshotManager* second) {
+    REQUIRE(m && second && !CKCreateSnapshotManager(nullptr, nullptr));
+    // Bare CK with the runtime alone. Inserting another manager can rehash
+    // the table and change the order in which plugins register attributes.
+    const CKGUID order[] = {
+        OBJECT_MANAGER_GUID, TIME_MANAGER_GUID, ATTRIBUTE_MANAGER_GUID, PARAMETER_MANAGER_GUID,
+        PATH_MANAGER_GUID, CK_BEHAVIOR_RUNTIME_GUID, MESSAGE_MANAGER_GUID, BEHAVIOR_MANAGER_GUID
+    };
+    REQUIRE(ck.GetManagerCount() == 8 && ck.GetAttributeManager()->GetAttributeCount() == 0);
+    for (int i = 0; i < ck.GetManagerCount(); ++i)
+        REQUIRE(ck.GetManager(i)->GetGuid() == order[i]);
+
     auto* stateless = new CKBaseManager(&ck, CKGUID(92, 2), "stateless");
     REQUIRE(ck.RegisterNewManager(stateless) == CK_OK);
     REQUIRE(m->AddSupport(stateless, nullptr) == CKSNAPSHOT_OK);
@@ -180,9 +189,10 @@ bool objects(CKContext& ck, CKContext& other) {
     REQUIRE(m->Check(before) == CKSNAPSHOT_REFUSED);
     auto prior = m->Save();
     REQUIRE(prior && ck.ClearAll() == CK_OK && !m->GetSize(prior));
-    CKBehaviorOptions options{};
-    options.needs = "nothing";
-    REQUIRE(CKGetBehaviorRuntime(&ck)->Configure(options) == CK_OK);
+    std::unique_ptr<CKSnapshotManager, decltype(&CKDestroySnapshotManager)> limited(
+        CKCreateSnapshotManager(&ck, "nothing"), CKDestroySnapshotManager);
+    m = limited.get();
+    REQUIRE(m && m->AddSupport(CKGetBehaviorRuntime(&ck), nullptr) == CKSNAPSHOT_OK);
     bool random = true;
     m->GetCapabilities([](const CKSnapshotRow& row, void* out) {
         if (!std::strcmp(row.aspect, "random")) *static_cast<bool*>(out) = row.supported != FALSE;
@@ -193,9 +203,6 @@ bool objects(CKContext& ck, CKContext& other) {
     REQUIRE(number_only && m->Load(number_only) == CKSNAPSHOT_OK && ck.GetRandomSeed() == 123);
     ck.SetCurrentLevel(static_cast<CKLevel*>(ck.CreateObject(CKCID_LEVEL, "another")));
     REQUIRE(m->Load(number_only) == CKSNAPSHOT_REFUSED);
-    ck.ActivateManager(m, FALSE);
-    REQUIRE(!CKGetSnapshotManager(&ck));
-    ck.ActivateManager(m, TRUE);
     return true;
 }
 
@@ -205,9 +212,20 @@ int main() {
     if (CKStartUp() != CK_OK) return 1;
     CKContext *a = nullptr, *b = nullptr;
     bool ok = CKCreateContext(&a, nullptr, 0, 0) == CK_OK && CKCreateContext(&b, nullptr, 0, 0) == CK_OK &&
-              objects(*a, *b) && play(*b);
+              a->GetManagerCount() == 8 && a->GetAttributeManager()->GetAttributeCount() == 0;
+    auto* first = CKCreateSnapshotManager(a, nullptr);
+    auto* second = CKCreateSnapshotManager(b, nullptr);
+    ok = ok && first && second &&
+         first->AddSupport(CKGetBehaviorRuntime(a), nullptr) == CKSNAPSHOT_OK &&
+         second->AddSupport(CKGetBehaviorRuntime(b), nullptr) == CKSNAPSHOT_OK &&
+         objects(*a, first, second) && play(*b, second);
+    CKDestroySnapshotManager(second);
     if (b) CKCloseContext(b);
     if (a) CKCloseContext(a);
+    // A stale host call must not follow a pointer into the closed context.
+    CKSnapshotResult status{};
+    ok = ok && !first->Save(&status) && status == CKSNAPSHOT_REFUSED;
+    CKDestroySnapshotManager(first);
     CKShutdown();
     return ok ? 0 : 1;
 }

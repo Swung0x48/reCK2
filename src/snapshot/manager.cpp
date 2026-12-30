@@ -1,6 +1,4 @@
-#include "register.hpp"
 #include "world.hpp"
-#include "reck2/CKBehaviorRuntime.h"
 
 #include <map>
 #include <random>
@@ -32,27 +30,19 @@ Needs parse(const char* needs) {
 
 class Manager final : public CKSnapshotManager {
 public:
-    explicit Manager(CKContext& ck) : CKSnapshotManager(&ck) {}
-    CKDWORD GetVersion() const override { return RECK2_SNAPSHOT_API_VERSION; }
-    CKSTRING GetLastErrorText() const override { return error_.c_str(); }
+    Manager(CKContext& ck, const char* needs)
+        : m_Context(&ck), lifetime_(own::EngineSnapshots::generation(ck)), needs_(parse(needs)) {}
 
-    CKDWORD GetValidFunctionsMask() override { return CKMANAGER_FUNC_PreClearAll | CKMANAGER_FUNC_OnCKEnd; }
-    CKERROR PreClearAll() override {
-        images_.clear();
-        world_.reset();
-        lost_ = false;
-        return CK_OK;
+    CKDWORD GetVersion() const override {
+        refresh();
+        return RECK2_SNAPSHOT_API_VERSION;
     }
-    CKERROR OnCKEnd() override { return PreClearAll(); }
-
-    void configure(Needs needs) {
-        images_.clear();
-        world_.reset();
-        needs_ = needs;
+    CKSTRING GetLastErrorText() const override {
+        return refresh() ? error_.c_str() : "context closed";
     }
 
     void GetCapabilities(CKSnapshotSink sink, void* user) const override {
-        if (!sink) return;
+        if (!refresh() || !sink) return;
         auto row = [&](const char* name, bool supported, const char* reason) {
             sink({name, supported, reason, nullptr, nullptr}, user);
         };
@@ -84,6 +74,7 @@ public:
 
     CKSnapshotResult AddSupport(CKBaseManager* owner, CKSnapshotSupport* support) override {
         if (active_) return CKSNAPSHOT_BUSY;
+        if (!refresh()) return CKSNAPSHOT_REFUSED;
         if (lost_) return CKSNAPSHOT_LOST;
         retire();
         if (!owner || m_Context->GetManagerByGuid(owner->GetGuid()) != owner || builtin(owner))
@@ -155,6 +146,24 @@ public:
     }
 
 private:
+    // Never touch the borrowed context after its script engine has gone.
+    // The generation changes on ClearAll even without a current level.
+    bool refresh() const {
+        auto live = lifetime_.lock();
+        if (!active_) {
+            const auto level = live ? m_Context->GetObjectHandle(m_Context->m_CurrentLevel).Lifetime : 0;
+            const bool cleared = !live || generation_ != *live;
+            if (cleared || level_ != level) {
+                images_.clear();
+                world_.reset();
+                generation_ = live ? *live : 0;
+                level_ = level;
+                if (cleared) lost_ = false;
+            }
+        }
+        return bool(live);
+    }
+
     // A manager can leave the context before the context itself dies.
     // Look up the saved GUID before dereferencing any borrowed pointer.
     void retire() {
@@ -168,10 +177,9 @@ private:
 
     bool builtin(CKBaseManager* m) const {
         auto& ck = *m_Context;
-        return m == this || m == ck.m_ObjectManager || m == ck.m_BehaviorManager ||
+        return m == ck.m_ObjectManager || m == ck.m_BehaviorManager ||
                m == ck.m_ParameterManager || m == ck.m_MessageManager || m == ck.m_AttributeManager ||
-               m == ck.m_TimeManager || m == ck.m_PathManager || m == ck.GetManagerByGuid(RENDER_MANAGER_GUID) ||
-               m == ck.GetManagerByGuid(CK_BEHAVIOR_RUNTIME_GUID);
+               m == ck.m_TimeManager || m == ck.m_PathManager || m == ck.GetManagerByGuid(RENDER_MANAGER_GUID);
     }
 
     CKSnapshotResult inspect(Image* image, CKSnapshotSink sink = nullptr, void* user = nullptr) {
@@ -242,6 +250,7 @@ private:
     template<class F>
     CKSnapshotResult run(F operation) {
         if (active_) return CKSNAPSHOT_BUSY;
+        if (!refresh()) return CKSNAPSHOT_REFUSED;
         if (lost_) return CKSNAPSHOT_LOST;
         auto& ck = *m_Context;
         if (ck.m_DeferDestroyObjects || ck.m_BehaviorManager->m_CurrentBehavior ||
@@ -263,12 +272,10 @@ private:
         try {
             error_.clear();
             retire();
-            CKQWORD level = ck.GetObjectHandle(ck.m_CurrentLevel).Lifetime;
-            if (!images_.empty() && (level_ != level || world_->scripts.check(images_.begin()->second.scripts))) {
+            if (!images_.empty() && world_->scripts.check(images_.begin()->second.scripts)) {
                 images_.clear();
                 world_.reset();
             }
-            level_ = level;
             if (!world_) world_.emplace(ck);
             world_->needs = needs_;
             return operation();
@@ -279,25 +286,32 @@ private:
         }
     }
 
+    CKContext* m_Context;
+    std::weak_ptr<const std::uint64_t> lifetime_;
+    mutable std::uint64_t generation_ = 0;
     std::vector<Section> owners_;
-    std::optional<World> world_;
-    std::map<CKSNAPSHOT, Image> images_;
+    mutable std::optional<World> world_;
+    mutable std::map<CKSNAPSHOT, Image> images_;
     CKSNAPSHOT next_ = 0;
-    CKQWORD level_ = 0;
+    mutable CKQWORD level_ = 0;
     Needs needs_;
-    bool active_ = false, writing_ = false, lost_ = false;
+    bool active_ = false, writing_ = false;
+    mutable bool lost_ = false;
     std::string error_;
 };
 
 }  // namespace
-
-void install(CKContext& context) {
-    context.RegisterNewManager(new Manager(context));
-}
-
-void configure(CKContext& context, const char* needs) {
-    if (auto* manager = CKGetSnapshotManager(&context))
-        static_cast<Manager*>(manager)->configure(parse(needs));
-}
-
 }  // namespace reck2::snapshot
+
+CKSnapshotManager* CKCreateSnapshotManager(CKContext* context, const char* needs) {
+    if (!context) return nullptr;
+    try {
+        return new reck2::snapshot::Manager(*context, needs);
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+void CKDestroySnapshotManager(CKSnapshotManager* manager) {
+    delete static_cast<reck2::snapshot::Manager*>(manager);
+}

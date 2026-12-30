@@ -3,7 +3,6 @@
 #include "access.hpp"
 #ifdef RECK2_ENGINE_RUNTIME
 #include "../blocks/runtime.hpp"
-#include "../snapshot/register.hpp"
 #endif
 
 using reck2::own::Access;
@@ -16,7 +15,6 @@ CKBehaviorManager::CKBehaviorManager(CKContext* Context)
     m_Context->RegisterNewManager(this);
 #ifdef RECK2_ENGINE_RUNTIME
     reck2::blocks::register_runtime(*m_Context);
-    reck2::snapshot::install(*m_Context);
 #endif
 }
 

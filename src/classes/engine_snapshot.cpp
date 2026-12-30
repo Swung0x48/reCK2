@@ -30,6 +30,12 @@ std::size_t EngineSnapshot::bytes() const {
     return scripts.bytes() + frame.objects.size() * sizeof(frame.objects[0]);
 }
 
+std::weak_ptr<const std::uint64_t> EngineSnapshots::generation(CKContext& context) {
+    auto& generation = Access::engine(&context).generation;
+    if (!generation) generation = std::make_shared<std::uint64_t>(0);
+    return generation;
+}
+
 EngineSnapshots::EngineSnapshots(CKContext& context)
     : ck_(context), engine_(Access::engine(&context)),
       scripts_(engine_.scripts, [&engine = engine_](program::ParamId id) {

@@ -1,21 +1,29 @@
 # In-memory snapshots
 
-Include `<reck2/CKSnapshotManager.h>` from the optional [HostAPI](host-runtime.md).
-`CKGetSnapshotManager(context)` returns a borrowed version 1 manager or null.
-Use the context thread between frames. Keep the host's input position and other
-host data separately, keyed by the returned number.
+The host owns one service per reCK2 context. Include
+`<reck2/CKSnapshotManager.h>` and link the reCK2 engine's
+`reck2_snapshots` library. The header needs only the CK SDK.
+Pass the same needs string used for script execution. Null requests all
+outputs. Creation leaves CK's manager table and initialization order alone.
+
+Create the service on the context thread, connect the managers in that world
+and use it between frames. Keep host data separately, keyed by snapshot
+number. Destroy the service before closing its context.
 
 ```cpp
-auto* m = CKGetSnapshotManager(context);
+auto* m = CKCreateSnapshotManager(context, needs);
 if (!m) return;
+// Declare external managers here, including the stateless script runtime.
+m->AddSupport(runtime, nullptr);
 CKSnapshotResult result;
 CKSNAPSHOT saved = m->Save(&result);
-if (!saved) return;  // Inspect result and m->GetLastErrorText().
+if (!saved) { CKDestroySnapshotManager(m); return; }
 
 // After advancing this same world
 result = m->Load(saved);
-if (result == CKSNAPSHOT_LOST) return;  // Discard this world.
 m->Free(saved);
+CKDestroySnapshotManager(m);
+if (result == CKSNAPSHOT_LOST) return;  // Discard this world.
 ```
 
 `Check(saved)` performs the read-only preflight. Load repeats it. **BUSY** means
@@ -28,7 +36,9 @@ difference through `GetLastErrorText()`. Copy the text before another call.
 
 Numbers belong to one live world. Clearing the context, replacing the level,
 editing script structure or changing the support set invalidates them.
-The manager checks the level lifetime and script versions on access.
+A clear expires images on the next call, even without a level. Destruction
+also releases them. A closed context rejects further world operations.
+The service checks level lifetime and script versions on access.
 `GetSize` reports logical bytes, excluding shared script layouts, class
 lists, baseline geometry and container overhead. Zero means unavailable.
 Free numbers as they leave the history.
@@ -43,10 +53,10 @@ the callback. Do not reenter CK.
 * The manager keeps scripts, scheduling, plain parameter values, collections,
   curves, state chunks, time, messages, groups, data rows, scene flags,
   transforms, bounds, animation cursors, object flags and allocation order.
-* The behavior runtime's declared needs select the random sequence, camera
+* The needs supplied at creation select the random sequence, camera
   settings, logical wave state and picture data. Picture data includes 2D
   geometry, materials, lights, texture settings, fog and mesh values.
-  Without a declaration the manager keeps all four.
+  Unknown needs keep all four.
 * Keep authored resources, application data and script declarations stable.
   This includes names, parameter enable settings and editor flags.
   A changed scene membership, initial condition, column layout, attribute
