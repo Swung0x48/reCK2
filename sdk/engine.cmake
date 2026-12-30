@@ -86,7 +86,15 @@ function(reck2_join_engine)
         get_directory_property(runtime_version DIRECTORY ${RECK2_ROOT} DEFINITION PROJECT_VERSION)
         target_compile_definitions(reck2_script_classes PRIVATE RECK2_ENGINE_RUNTIME)
         set(runtime_sources ${RECK2_ROOT}/src/blocks/runtime.cpp ${RECK2_ROOT}/src/blocks/runtime_passes.cpp)
-        target_sources(reck2_block_link PRIVATE ${runtime_sources})
+        set(snapshot ${RECK2_ROOT}/src/snapshot)
+        target_sources(reck2_block_link PRIVATE ${runtime_sources}
+            ${snapshot}/manager.cpp ${snapshot}/support.cpp ${snapshot}/image.cpp
+            ${snapshot}/objects.cpp ${snapshot}/parameters.cpp ${snapshot}/arrays.cpp
+            ${snapshot}/messages.cpp ${snapshot}/scene.cpp ${snapshot}/entities.cpp
+            ${snapshot}/motion.cpp ${snapshot}/picture.cpp ${snapshot}/mesh.cpp)
+        target_include_directories(reck2_block_link PRIVATE
+            ${CMAKE_SOURCE_DIR}/submodule/Ballanced/Source/RenderEngine/include
+            ${CMAKE_BINARY_DIR}/Ballanced/RenderEngine/include)
         target_compile_definitions(reck2_block_link PRIVATE RECK2_RUNTIME_VERSION="${runtime_version}")
         target_link_libraries(CK2Static PRIVATE reck2_block_link)
         if(RECK2_KIT_ONLY)
