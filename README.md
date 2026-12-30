@@ -177,7 +177,7 @@ BSD 3-Clause, see [`LICENSE`](LICENSE). Exceptions:
 | Where | License | Why |
 |---|---|---|
 | `sdk/ck` | Apache-2.0 ([`LICENSE`](sdk/ck/LICENSE)) | written after CK2's public declarations; each file states its origin and changes |
-| `sdk/patches`, `hosts/ck2`, `hosts/own/census` | their sources' own | pieces of CK2, CKBuildingBlocks and CKRenderEngine (Apache-2.0), the player and physics |
+| `sdk/patches`, `hosts/ck2`, `hosts/own/census` | their sources' own | pieces of CK2 and CKRenderEngine (Apache-2.0) and physics |
 | `experiments/patches` | their sources' own | contain pieces of Ballanced and its CK2, BuildingBlocks and others |
 | `third_party/libx87` | MIT | submodule, doyaGu's libx87, branch `c` |
 | `XSort.h` in `src/program/sort.cpp` | Apache-2.0 | VxMath's sort, fetched at build time; not in the repository |
