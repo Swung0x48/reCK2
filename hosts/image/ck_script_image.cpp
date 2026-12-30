@@ -77,6 +77,25 @@ public:
     static void ReadWaiting(CKBehavior *b, std::vector<uint8_t> &out) {
         for (int k = 0; k < b->m_GraphData->m_Links.Size(); ++k) Append(out, IdOf(b->m_GraphData->m_Links[k]));
     }
+    // The comparison files include every link, even ones outside a graph.
+    static void Export(CKBehavior *b, std::vector<uint8_t> &out) {
+        Append(out, IdOf(b)), Append(out, b->m_Flags), Append(out, b->m_LastExecutionTime);
+        for (auto *ports : {&b->m_InputArray, &b->m_OutputArray}) {
+            Append(out, ports->Size());
+            for (int i = 0; i < ports->Size(); ++i) Append(out, (*ports)[i]->GetObjectFlags());
+        }
+        Append(out, b->m_GraphData ? b->m_GraphData->m_Links.Size() : -1);
+        if (b->m_GraphData) ReadWaiting(b, out);
+    }
+    static void Export(CKBehaviorLink *link, std::vector<uint8_t> &out) {
+        Append(out, IdOf(link)), Append(out, link->m_ActivationDelay);
+        Append(out, link->m_InitialActivationDelay), Append(out, link->m_OldFlags);
+    }
+    static void Export(CKParameter *p, std::vector<uint8_t> &out) {
+        const int size = p->m_Buffer && p->m_Size > 0 ? p->m_Size : 0;
+        Append(out, IdOf(p)), Append(out, size);
+        if (size) out.insert(out.end(), p->m_Buffer, p->m_Buffer + size);
+    }
     static bool ExecutedLastFrame(CKBehavior *b) { return (b->m_Flags & CKBEHAVIOR_EXECUTEDLASTFRAME) != 0; }
 
     // The writers say so first, as CK2's own do; that also marks the item for the next Refresh.
@@ -192,6 +211,20 @@ CKScriptImage::CKScriptImage(CKContext *context, bool (*plain)(CKParameter *)) :
 CKScriptImage::~CKScriptImage() {
     const XObjectPointerArray &behaviors = m_Context->GetObjectListByType(CKCID_BEHAVIOR, TRUE);
     for (int i = 0; i < behaviors.Size(); ++i) static_cast<CKBehavior *>(behaviors[i])->SetScriptWatcher(nullptr);
+}
+
+void CKScriptImage::Export(std::vector<uint8_t> &behaviors, std::vector<uint8_t> &links, std::vector<uint8_t> &values) const {
+    const auto &bs = m_Context->GetObjectListByType(CKCID_BEHAVIOR, TRUE);
+    Append(behaviors, bs.Size());
+    for (int i = 0; i < bs.Size(); ++i) Access::Export(static_cast<CKBehavior *>(bs[i]), behaviors);
+    const auto &ls = m_Context->GetObjectListByType(CKCID_BEHAVIORLINK, TRUE);
+    Append(links, ls.Size());
+    for (int i = 0; i < ls.Size(); ++i) Access::Export(static_cast<CKBehaviorLink *>(ls[i]), links);
+    const auto &ps = m_Context->GetObjectListByType(CKCID_PARAMETER, TRUE);
+    for (int i = 0; i < ps.Size(); ++i) {
+        auto *p = static_cast<CKParameter *>(ps[i]);
+        if (m_Plain(p)) Access::Export(p, values);
+    }
 }
 
 void CKScriptImage::Deleted(CKObject *what) {

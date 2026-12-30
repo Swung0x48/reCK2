@@ -32,6 +32,7 @@ public:
     int Relaid() const { return m_Relaid; }
 
     void Save(reck2::image::Saved &out);
+    void Export(std::vector<uint8_t> &behaviors, std::vector<uint8_t> &links, std::vector<uint8_t> &values) const;
     // Whether the copy was made of these scripts, with the same wiring and functions. If not, `why` names one that
     // differs.
     bool Accepts(const reck2::image::Saved &saved, std::string &why);
