@@ -14,8 +14,8 @@ simulation. IVP exposes the contact comparator query. physics_RT owns surface re
 
 Use a separate output folder per build. Start with the following command and add
 the options in the table. The [patch list](../sdk/patches/order.txt) identifies
-which patches each build adds to the unmarked ones. Patches 0006 and 0009
-replace Studio's copies.
+which patches each build adds to the unmarked ones. Studio's switches and its
+access to the snapshots' state are patches 0006 and 0009 of the pinned Studio commit.
 
 ```sh
 python sdk/engine.py --studio STUDIO --bmmo MMO --out OUT
