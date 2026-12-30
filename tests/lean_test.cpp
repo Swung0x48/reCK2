@@ -667,6 +667,7 @@ void written_then_run(reck2::test::Suite& t) {
     RECK2_CHECK(t, second >= first + 100 && allowed(first) == "r-x" && allowed(second) == "rw-");
     RECK2_CHECK(t, memory.seal(second, 5000) && allowed(second) == "r-x" && allowed(second + 4999) == "r-x");
     RECK2_CHECK(t, memory.take(std::size_t{1} << 30) == nullptr);
+    RECK2_CHECK(t, memory.take(SIZE_MAX) == nullptr);  // rounding up must not wrap to zero
 }
 
 // lean_test wrong-hole STENCIL N: whether these tests notice that hole N of that stencil is filled with what is 4 more, or with

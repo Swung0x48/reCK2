@@ -18,13 +18,16 @@ namespace lean = reck2::lean;
 
 int main(int argc, char** argv) {
     std::vector<std::string> sites(argv + 1, argv + argc);
+    const bool indexed = !sites.empty() && sites.front() == "--indexed";
+    if (indexed)
+        sites.erase(sites.begin());
     std::string other;  // --digits or TABLE
     if (!sites.empty() && !sites.back().ends_with(".txt")) {
         other = sites.back();
         sites.pop_back();
     }
     if (sites.empty()) {
-        std::cerr << "reck2-stencils SITES... [--digits | TABLE]\n";
+        std::cerr << "reck2-stencils [--indexed] SITES... [--digits | TABLE]\n";
         return 2;
     }
     std::vector<lean::SiteForm> forms;
@@ -50,9 +53,10 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    const std::string all = lean::stencil_digits(forms), fixed = lean::stencil_digits({});
+    const auto digits = indexed ? lean::indexed_digits : lean::stencil_digits;
+    const std::string all = digits(forms), fixed = digits({});
     if (other.empty()) {
-        std::cout << lean::stencil_source(forms);
+        std::cout << (indexed ? lean::indexed_source(forms) : lean::stencil_source(forms));
         return 0;
     }
     if (other == "--digits") {
@@ -61,7 +65,8 @@ int main(int argc, char** argv) {
     }
     std::ifstream in(other);
     const std::string table{std::istreambuf_iterator<char>(in), {}};
-    if (table.find('"' + all + '"') != std::string::npos && table.find('"' + fixed + '"') != std::string::npos)
+    const auto present = [&](const auto& hash) { return table.find('"' + hash + '"') != std::string::npos; };
+    if (present(all) && present(fixed) && present(lean::indexed_digits(forms)) && present(lean::indexed_digits({})))
         return 0;
     std::cerr << other << " was not made of today's stencils: the steps, the sites' text or the list of sites changed since. "
               << "Run tools/stencils/make.py\n";

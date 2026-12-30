@@ -13,6 +13,7 @@
 #include <string_view>
 #include <vector>
 
+#include "reck2/lean/indexed_stencils.hpp"
 #include "reck2/lean/print_cpp.hpp"
 
 namespace reck2::lean {
@@ -42,6 +43,18 @@ std::vector<std::string> fixed_stencils();  // their names
 std::vector<std::string> large_stencils();
 std::string stencil_source(std::span<const SiteForm> forms);
 std::string stencil_digits(std::span<const SiteForm> forms);  // a hash of that text
+
+// A separate translation unit, convention and support image for indexed graphs.
+std::string indexed_source(std::span<const SiteForm> forms);
+std::string indexed_digits(std::span<const SiteForm> forms);
+enum class IndexedStep : std::uint32_t { Begin, Dispatch, Tail, Return, End, Visit, Call, Kernel, Count };
+
+struct IndexedProgram {
+    std::vector<native::regions::Procedure> procedures;
+    std::vector<native::regions::Child> children;
+    std::vector<native::regions::Output> outputs;
+    std::vector<native::regions::Target> targets;
+};
 
 // The forms a set has stencils for, by their words.
 class FormSet {
@@ -74,10 +87,13 @@ struct Operations {
     std::vector<Operation> list;
     std::vector<std::int32_t> values;
     std::vector<Graph> graphs;  // by procedure; [0] is the script's own
+    std::vector<std::uint32_t> sections;  // ends of bounded groups of indexed stencils
 };
 // For a script that can_print() and whose sites all have a stencil. `counted`: the code says of every site and child graph
 // that it runs (native::Host::visited).
 Operations operations_of(const Compiled& script, const Placement& placement, const FormSet& forms, bool counted);
+Operations indexed_operations(const Compiled& script, const Placement& placement, const FormSet& forms, bool counted,
+                              IndexedProgram& program);
 // The blocks of the script that have a site for which there is no stencil. To be asked before operations_of, which wants
 // them taken out of the placement: they run by a call.
 std::vector<std::uint32_t> without_stencil(const Compiled& script, const Placement& placement, const FormSet& forms);

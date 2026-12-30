@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -22,7 +23,8 @@ namespace reck2::blocks {
 
 class StencilCode final : public lean::FormSet {
 public:
-    explicit StencilCode(const StencilSet& set) : all_(set) {}
+    explicit StencilCode(const StencilSet& set, const StencilCode* compact = nullptr)
+        : all_(set), indexed_(compact != nullptr), memory_(compact ? compact->memory_ : std::make_shared<CodeMemory>()) {}
 
     // Before all else; gives what is wrong, else nothing. `engine`: the table of the engine whose sites the set has (engine_table.hpp);
     // null: none is here, and no site is found.
@@ -34,10 +36,11 @@ public:
     lean::native::Function stitch(const lean::Operations& script, std::size_t& bytes);
 
 private:
-    bool finish(std::byte* code, std::size_t bytes, std::size_t table);
+    bool finish(std::byte* code, std::size_t bytes, std::size_t table, bool reached);
 
     const StencilSet& all_;
-    CodeMemory memory_;
+    const bool indexed_;
+    std::shared_ptr<CodeMemory> memory_;
     std::deque<KnownFrames> frames_;  // gone before the memory is
     std::byte* support_ = nullptr;
     std::map<std::vector<std::uint32_t>, std::uint32_t> forms_;  // by words: the stencil

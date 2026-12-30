@@ -1,5 +1,7 @@
+#include <algorithm>
 #include <array>
 #include <span>
+#include <stdexcept>
 #include <utility>
 
 #include "reck2/lean/stencils.hpp"
@@ -234,6 +236,121 @@ private:
 
 Operations operations_of(const Compiled& script, const Placement& placement, const FormSet& forms, bool counted) {
     return Lister(script, placement, forms, counted).all();
+}
+
+Operations indexed_operations(const Compiled& script, const Placement& placement, const FormSet& forms, bool counted,
+                              IndexedProgram& program) {
+    using namespace native::regions;
+    const auto index = [](std::size_t n) {
+        if (n >= INT32_MAX)
+            throw std::length_error("indexed stencil table exceeds the addressable range");
+        return static_cast<Index>(n);
+    };
+    const auto& source = script.source;
+    const auto& code = script.code();
+    Operations out;
+    out.graphs.resize(code.bodies.size());
+    std::vector<Index> dispatch;
+    const auto emit = [&](IndexedStep kind, Index graph, Index next = Nowhere, Index other = Nowhere) {
+        const auto i = index(out.list.size());
+        out.list.push_back({static_cast<Index>(kind), next, other, graph, index(out.values.size())});
+        return i;
+    };
+
+    // First assign a single entry, dispatcher and tail to each procedure. Graph calls jump to
+    // the child's entry. Its return stencil resumes the parent without a machine stack frame.
+    Index first = 0;
+    for (Index p = 0; p < out.graphs.size(); ++p) {
+        if (p && p % RegionSize == 0)
+            out.sections.push_back(index(out.list.size()));
+        auto& g = out.graphs[p];
+        g.at = placement.graph(p);
+        const ChildAt parent = code.parent[code.procedures[p].graph];
+        program.procedures.push_back({parent.graph, parent.child, first, g.at});
+        first = index(first + code.bodies[p].children.size());
+        g.begin = emit(IndexedStep::Begin, p);
+        dispatch.push_back(emit(IndexedStep::Dispatch, p));
+        const auto tail = emit(IndexedStep::Tail, p);
+        out.list[g.begin].next = dispatch.back();
+        out.list[dispatch.back()].other = tail;
+        if (p == 0) {
+            const auto end = emit(IndexedStep::End, p);
+            out.list[tail].next = end;
+        } else {
+            const auto ret = emit(IndexedStep::Return, parent.graph, dispatch[parent.graph]);
+            out.list[tail].next = ret;
+            out.values.push_back(static_cast<std::int32_t>(parent.child));
+            out.values.push_back(static_cast<std::int32_t>(program.procedures[parent.graph].first + parent.child));
+        }
+    }
+
+    // The body's arcs preserve the output's own order. A large fan-out is data, never a chain
+    // of branches that has to reach across the whole script.
+    const auto output = [&](Index graph, Index io, const Body::Arc& arc) {
+        const auto begin = index(program.targets.size());
+        for (const Index l : arc) {
+            const auto& link = source.links[l];
+            if (link.delay) {
+                program.targets.push_back({Target::Delay, l, 0});
+            } else if (link.end != None) {
+                const Index owner = source.ios[link.end].owner;
+                if (owner == graph) {
+                    program.targets.push_back({Target::Self, link.end, 0});
+                } else {
+                    const bool direct = source.behaviors[owner].shape.inputs <= Width;
+                    program.targets.push_back({Target::Want, code.parent[owner].child, link.end, direct ? placement.port(link.end) : None});
+                }
+            }
+        }
+        program.outputs.push_back({begin, index(program.targets.size()), placement.port(io)});
+    };
+    for (Index p = 0; p < code.bodies.size(); ++p) {
+        const Body& body = code.bodies[p];
+        auto arc = body.inputs.size();
+        for (Index n = 0; n < body.children.size(); ++n) {
+            if (n % RegionSize == 0 && (out.sections.empty() || out.sections.back() != out.list.size()))
+                out.sections.push_back(index(out.list.size()));
+            const auto& child = body.children[n];
+            const auto b = child.behavior;
+            const auto& block = source.behaviors[b];
+            const auto descriptor = index(program.children.size());
+            const auto start = index(program.outputs.size());
+            bool small = block.shape.outputs <= Width;
+            for (const auto io : block.outputs) {
+                output(code.procedures[p].graph, io, body.arcs[arc++]);
+                small &= program.outputs.back().port != None;
+            }
+            program.children.push_back({b, start, 0, small ? index(block.outputs.size()) : None});
+
+            const auto* shape = placement.site(b);
+            const bool graph = child.procedure != None;
+            const bool visit = counted && (shape || graph);
+            const auto entry = index(out.list.size());
+            if (visit) {
+                emit(IndexedStep::Visit, p);
+                out.values.push_back(static_cast<std::int32_t>(b));
+            }
+            auto target = graph ? out.graphs[child.procedure].begin : index(out.list.size());
+            if (!graph) {
+                emit(child.kernel ? IndexedStep::Kernel : IndexedStep::Call, p, dispatch[p]);
+                std::vector<std::int32_t> values;
+                if (shape) {
+                    const auto form = site_form(source, child, n, *shape, values);
+                    out.list.back().stencil = forms.find(form.words()).value();
+                } else {
+                    values = {static_cast<std::int32_t>(b), 0};
+                }
+                values[1] = static_cast<std::int32_t>(descriptor);
+                out.values.insert(out.values.end(), values.begin(), values.end());
+            }
+            if (visit)
+                out.list[entry].next = target;
+            out.graphs[p].children.push_back(visit ? entry : target);
+        }
+    }
+    if (out.sections.empty() || out.sections.back() != out.list.size())
+        out.sections.push_back(index(out.list.size()));
+    return out;
 }
 
 std::vector<std::uint32_t> without_stencil(const Compiled& script, const Placement& placement, const FormSet& forms) {

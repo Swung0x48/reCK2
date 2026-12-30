@@ -80,7 +80,7 @@ bool fill_instruction(std::byte* at, StencilHole::How how, std::int64_t value) {
     case How::Branch19: {
         const int bits = how == How::Branch26 ? 26 : 19;
         const std::int64_t distance = (value - here) >> 2;
-        good = fits(distance, bits);
+        good = (value - here) % 4 == 0 && fits(distance, bits);
         put(distance, bits, how == How::Branch26 ? 0 : 5);
         break;
     }
@@ -124,13 +124,18 @@ bool fill_instruction(std::byte* at, StencilHole::How how, std::int64_t value) {
 bool fill(std::byte* at, StencilHole::How how, std::int64_t value) {
 #if defined(__aarch64__)
     if (how > StencilHole::How::Absolute64)
-        return fill_instruction(at, how, value);
+        return reinterpret_cast<std::uintptr_t>(at) % 4 == 0 && fill_instruction(at, how, value);
 #endif
     if (how == StencilHole::How::Absolute64) {
         std::memcpy(at, &value, sizeof value);
         return true;
     }
-    const auto word = static_cast<std::int32_t>(how == StencilHole::How::Relative32 ? value - reinterpret_cast<std::intptr_t>(at) : value);
+    if (how == StencilHole::How::Relative32) {
+        value -= reinterpret_cast<std::intptr_t>(at);
+        if (value < INT32_MIN || value > INT32_MAX)
+            return false;
+    }
+    const auto word = static_cast<std::int32_t>(value);
     std::memcpy(at, &word, sizeof word);
     return true;
 }
@@ -174,9 +179,12 @@ void add_ranges(std::vector<StackRange>& to, std::span<const StackChange> change
 }  // namespace
 
 std::string StencilCode::open(const void* engine) {
-    if (lean::stencil_digits({}) != all_.fixed)
+    if ((indexed_ ? lean::indexed_digits({}) : lean::stencil_digits({})) != all_.fixed)
         return "its stencils are older than its steps";
-    const auto fixed = static_cast<std::uint32_t>(lean::fixed_stencils().size());
+    const auto fixed = indexed_ ? static_cast<std::uint32_t>(lean::IndexedStep::Count)
+                                : static_cast<std::uint32_t>(lean::fixed_stencils().size());
+    if (fixed + all_.forms.size() > all_.rows.size())
+        return "its stencil table is incomplete";
     if (const std::size_t others = fixed + all_.forms.size(); all_.rows.size() > others)
         large_ = static_cast<std::uint32_t>(others);
     for (std::uint32_t i = 0; engine && i < all_.forms.size(); ++i)
@@ -187,13 +195,21 @@ std::string StencilCode::open(const void* engine) {
         if (!imported(i.name))
             return std::format("its stencils need {}", i.name);
 
+    if (all_.start >= all_.executable || all_.executable > all_.support.size() || all_.support.size() > memory_->remaining())
+        return "the stencil support does not fit";
     std::vector<StackRange> ranges;
     add_ranges(ranges, all_.support_stack, 0, all_.executable);
     const std::size_t table_at = aligned(all_.support.size(), 8);
     const std::vector<std::byte> table = frame_table(ranges, std::nullopt, all_.executable, table_at);
-    support_ = memory_.take(table_at + table.size());
-    if (!support_ || !CodeMemory::data(support_ + all_.executable, table_at + table.size() - all_.executable))
+    if (table_at > memory_->remaining() || table.size() > memory_->remaining() - table_at)
+        return "there is no memory for unwind information";
+    support_ = memory_->take(table_at + table.size());
+    if (!support_)
         return "there is no memory for code";
+    if (!CodeMemory::data(support_ + all_.executable, table_at + table.size() - all_.executable)) {
+        CodeMemory::seal(support_, all_.executable);
+        return "there is no memory for stencil data";
+    }
     std::memcpy(support_, all_.support.data(), all_.support.size());
     std::ranges::copy(table, support_ + table_at);
     for (const StencilImport& i : all_.imports) {
@@ -203,10 +219,8 @@ std::string StencilCode::open(const void* engine) {
     bool reached = true;
     for (const StencilHole& hole : all_.support_holes)
         reached &= fill(support_ + hole.at, hole.how, address(support_) + hole.add);
-    if (!finish(support_, all_.executable, table_at))
-        return "the system lets no program make code";
-    if (!reached)
-        return "its stencils do not fit into the memory";
+    if (!finish(support_, all_.executable, table_at, reached))
+        return reached ? "the system refused code or its unwind table" : "its stencils do not fit into the memory";
     if (engine)
         reinterpret_cast<void (*)(const void*)>(support_ + all_.start)(engine);
     return {};
@@ -218,52 +232,103 @@ std::optional<std::uint32_t> StencilCode::find(std::span<const std::uint32_t> wo
 }
 
 // From here on the code is run and no longer written, and the system knows its frames.
-bool StencilCode::finish(std::byte* code, std::size_t bytes, std::size_t table) {
-    return CodeMemory::seal(code, bytes) && frames_.emplace_back(code, table).known();
+bool StencilCode::finish(std::byte* code, std::size_t bytes, std::size_t table, bool reached) {
+    // Even on a failed patch the thread must leave write mode on Apple silicon.
+    if (!CodeMemory::seal(code, bytes) || !reached)
+        return false;
+    if (frames_.emplace_back(code, table).known())
+        return true;
+    frames_.pop_back();
+    return false;
 }
 
 lean::native::Function StencilCode::stitch(const Operations& script, std::size_t& bytes) {
-    // Where everything goes: the operations one after the other, what they hardly ever run, the way in, the graphs' lists,
-    // and what the system is told of the stack.
+    // Lay out a section at a time. Conditional branches to cold code stay local, even
+    // when a graph spans many megabytes. Entries in another section go through its table.
+    constexpr auto Section = lean::native::regions::RegionSize;
+    const auto room = memory_->remaining();
+    if (script.graphs.empty() || script.list.empty() || script.list.size() > room)
+        return nullptr;
     struct Place {
         std::size_t first, cold;
+        bool jump;
     };
     std::vector<Place> places;
     places.reserve(script.list.size());
     std::size_t at = 0;
     bool wide = false;
     std::vector<StackRange> ranges;
-    const auto stack = [&](const StencilPart& part, std::size_t place) {
-        add_ranges(ranges, all_.stack.subspan(part.stack, part.changes), place, part.size);
+    const auto lay_out = [&](const StencilPart& part, bool jumps) {
+        if (part.size > room - at || (jumps && JumpBytes > room - at - part.size))
+            return false;
+#if defined(__aarch64__)
+        if (part.size % 4)
+            return false;
+#endif
+        add_ranges(ranges, all_.stack.subspan(part.stack, part.changes), at, part.size);
+        at += part.size + (jumps ? JumpBytes : 0);
+        return true;
     };
-    const auto falls = [&](std::size_t i) { return script.list[i].next == i + 1; };
-    for (std::size_t i = 0; i < script.list.size(); ++i) {
-        const StencilRow& s = all_.rows[script.list[i].stencil];
-        places.push_back({at, 0});
-        stack(s.first, at);
-        at += s.first.size + (s.first.goes_on && !falls(i) ? JumpBytes : 0);
-        wide |= s.wide;
-    }
-    for (std::size_t i = 0; i < script.list.size(); ++i)
-        if (const StencilPart& cold = all_.rows[script.list[i].stencil].cold; cold.size != 0) {
-            places[i].cold = at;
-            stack(cold, at);
-            at += cold.size + (cold.goes_on ? JumpBytes : 0);
+    std::size_t first = 0;
+    const auto section = [&](std::size_t end) {
+        at = aligned(at, 16);
+        if (at > room || end > script.list.size())
+            return false;
+        for (auto i = first; i < end; ++i) {
+            const auto& op = script.list[i];
+            const StencilRow& s = all_.rows[op.stencil];
+            const bool jump = s.first.goes_on && (op.next != i + 1 || i + 1 == end);
+            places.push_back({at, 0, jump});
+            if (!lay_out(s.first, jump))
+                return false;
+            wide |= s.wide;
         }
+        for (auto i = first; i < end; ++i) {
+            const StencilPart& cold = all_.rows[script.list[i].stencil].cold;
+            if (cold.size) {
+                places[i].cold = at;
+                if (!lay_out(cold, cold.goes_on))
+                    return false;
+            }
+        }
+        first = end;
+        return true;
+    };
+    for (const auto end : script.sections)
+        if (!section(end))
+            return nullptr;
+    if (first < script.list.size() && !section(script.list.size()))
+        return nullptr;
+
+    // The whole pool fits the entrance's direct call on both x86 and ARM64.
     const std::size_t entrance = aligned(at, 16);
     at = aligned(entrance + EntranceBytes, 64);
-    std::vector<std::pair<std::size_t, std::size_t>> lists;  // of each graph: its children, its priorities
+    struct Lists {
+        std::size_t directory, children, priorities;
+    };
+    std::vector<Lists> lists;
     for (const Operations::Graph& g : script.graphs) {
-        const std::size_t children = at;
-        at += g.children.size() * sizeof(void*);
-        lists.emplace_back(children, at);
+        const auto count = g.children.size();
+        if (at > room || count > (room - at) / sizeof(void*))
+            return nullptr;
+        const auto directory = at;
+        if (indexed_)
+            at += ((count + Section - 1) / Section) * sizeof(void*);
+        const auto children = at;
+        at += count * sizeof(void*);
+        if (at > room || g.priorities.size() > (room - at) / sizeof(std::int32_t))
+            return nullptr;
+        lists.push_back({directory, children, at});
         at = aligned(at + g.priorities.size() * sizeof(std::int32_t), sizeof(void*));
     }
     const std::size_t table_at = aligned(at, 8);
-    const std::vector<std::byte> table = frame_table(ranges, Entrance{static_cast<std::uint32_t>(entrance), wide}, at, table_at);
+    if (table_at > room)
+        return nullptr;
+    const auto table = frame_table(ranges, Entrance{static_cast<std::uint32_t>(entrance), wide}, at, table_at);
+    if (table.size() > room - table_at)
+        return nullptr;
     at = table_at + table.size();
-    bytes = at;
-    std::byte* const to = memory_.take(at);
+    std::byte* const to = memory_->take(at);
     if (!to)
         return nullptr;
 
@@ -291,8 +356,8 @@ lean::native::Function StencilCode::stitch(const Operations& script, std::size_t
             case What::Graph: value = g.at; break;
             case What::Queue: value = g.queue; break;
             case What::Procedure: value = o.graph; break;
-            case What::Children: value = address(to + lists[o.graph].first); break;
-            case What::Priorities: value = address(to + lists[o.graph].second); break;
+            case What::Children: value = address(to + lists[o.graph].directory); break;
+            case What::Priorities: value = address(to + lists[o.graph].priorities); break;
             case What::Support: value = address(support_); break;
             case What::Own: value = address(to + place.first); break;
             case What::OwnCold: value = address(to + place.cold); break;
@@ -303,22 +368,33 @@ lean::native::Function StencilCode::stitch(const Operations& script, std::size_t
     for (std::size_t i = 0; i < script.list.size(); ++i) {
         const Operations::Operation& o = script.list[i];
         const StencilRow& s = all_.rows[o.stencil];
-        copy(o, places[i], s.first, places[i].first, s.first.goes_on && !falls(i));
+        copy(o, places[i], s.first, places[i].first, places[i].jump);
         if (s.cold.size != 0)
             copy(o, places[i], s.cold, places[i].cold, s.cold.goes_on);
     }
     write_entrance(to + entrance, to + places[script.graphs[0].begin].first, wide);
     for (std::size_t g = 0; g < lists.size(); ++g) {
         const Operations::Graph& graph = script.graphs[g];
+        if (indexed_) {
+            for (std::size_t n = 0; n < graph.children.size(); n += Section) {
+                const auto* const start = to + lists[g].children + n * sizeof(void*);
+                std::memcpy(to + lists[g].directory + n / Section * sizeof start, &start, sizeof start);
+            }
+        }
         for (std::size_t n = 0; n < graph.children.size(); ++n) {
             const auto child = static_cast<std::intptr_t>(begin(graph.children[n]));
-            std::memcpy(to + lists[g].first + n * sizeof child, &child, sizeof child);
+            std::memcpy(to + lists[g].children + n * sizeof child, &child, sizeof child);
         }
         if (!graph.priorities.empty())
-            std::memcpy(to + lists[g].second, graph.priorities.data(), graph.priorities.size() * sizeof(std::int32_t));
+            std::memcpy(to + lists[g].priorities, graph.priorities.data(), graph.priorities.size() * sizeof(std::int32_t));
     }
     std::ranges::copy(table, to + table_at);
-    return finish(to, at, table_at) && reached ? reinterpret_cast<lean::native::Function>(reinterpret_cast<std::uintptr_t>(to + entrance)) : nullptr;
+    if (!finish(to, at, table_at, reached)) {
+        memory_->discard(to);
+        return nullptr;
+    }
+    bytes = at;
+    return reinterpret_cast<lean::native::Function>(reinterpret_cast<std::uintptr_t>(to + entrance));
 }
 
 }  // namespace reck2::blocks

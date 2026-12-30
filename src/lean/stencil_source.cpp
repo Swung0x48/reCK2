@@ -139,7 +139,7 @@ std::string child_constants() {
     return constant("Hole", "Number", hole(0)) + constant("Hole", "Child", hole(1)) + constant("BitHole", "Bit", bit_hole(2));
 }
 
-std::string site_stencil(const SiteForm& form, std::size_t number) {
+std::string site_stencil(const SiteForm& form, std::size_t number, bool indexed = false) {
     const BlockRow& row = *site_row(form.function);
     const std::string name = std::format("Site_{}", number);
     const ChildCall call{By::Site, row.site.at_rest, form.asked, form.shape.ports.size(), form.outputs};
@@ -157,6 +157,15 @@ std::string site_stencil(const SiteForm& form, std::size_t number) {
         return std::optional(std::pair(hole(place.at), std::to_string(place.size)));
     };
     out += "}\n" + SiteText{name, form.function.name, places, true}.of(row, form.shape) + "}\n";
+    if (indexed) {
+        // The same port, parameter and copy holes as the compact site. V1 selects a descriptor,
+        // never a bit. The indexed scheduler owns all fan-out and every continuation.
+        return out + stencil(std::format("site_{}", number),
+            "h.at = V0;\nh.opened = 0;\n"
+            "step.again = " + name + "::site(f, V0, step.opened);\n"
+            "if (h.changed) step.opened = h.opened;\n"
+            "else step.finish(run.children[V1], run.active, true);\n" + Next, "INDEXED_BEGIN");
+    }
     return out + child_stencil(std::format("site_{}", number), call, name);
 }
 
@@ -297,6 +306,79 @@ std::string stencil_source(std::span<const SiteForm> forms) {
 std::string stencil_digits(std::span<const SiteForm> forms) {
     Words text;
     text.put(std::string_view(stencil_source(forms)));
+    return key_digits(text.words);
+}
+
+std::string indexed_source(std::span<const SiteForm> forms) {
+    std::string out = "#define RECK2_STENCILS\n#include \"reck2/blocks/module.hpp\"\n";
+    std::set<std::string> sources;
+    for (const SiteForm& form : forms)
+        sources.insert(site_row(form.function)->kernel);
+    for (const auto& file : sources)
+        out += std::format("#include \"headers/{}\"\n", file);
+    out += R"(#include "reck2/blocks/site_view.hpp"
+// Share the compact holes and entrance, but only pass the frame and script between steps.
+#define reck2_next compact_next
+#define reck2_other compact_other
+#include "reck2/blocks/stencil.hpp"
+#undef reck2_next
+#undef reck2_other
+#include "reck2/lean/indexed_stencils.hpp"
+#undef RECK2_STATE_PARAMETERS
+#undef RECK2_STATE
+#if defined(__x86_64__) || defined(__aarch64__)
+#define RECK2_STATE_PARAMETERS const Frame* frame, std::byte* s
+#define RECK2_STATE frame, s
+#else
+#define RECK2_STATE_PARAMETERS std::byte* s
+#define RECK2_STATE s
+#endif
+extern "C" __attribute__((RECK2_CONVENTION)) bool reck2_next(RECK2_STATE_PARAMETERS);
+extern "C" __attribute__((RECK2_CONVENTION)) bool reck2_other(RECK2_STATE_PARAMETERS);
+using Entry = decltype(&reck2_next);
+#define INDEXED_BEGIN RECK2_STENCIL_BEGIN auto& run = *static_cast<regions::Run*>(f.work); auto& step = run.step;
+)";
+    const auto emit = [&](const char* name, const std::string& text) { out += stencil(name, text, "INDEXED_BEGIN"); };
+    emit("indexed_begin", "step.graph = Procedure;\nstep.masks = &g;\nstep.next = regions::Tail;\n"
+                          "step.work.begin(step.graph);\n" + Next);
+    emit("indexed_dispatch", R"(if (h.changed) [[unlikely]]
+    return regions::leave(step, run.procedures);
+step.cached = step.next != regions::Tail;
+if (step.cached) {
+    step.child = step.next;
+    step.next = regions::Tail;
+} else {
+    step.child = step.work.pop(step.graph, f.limit);
+    if (step.child == regions::Tail)
+        RECK2_GO(reck2_other);
+    if (step.child == regions::Limit) [[unlikely]]
+        return regions::leave(step, run.procedures);
+}
+const auto sections = reinterpret_cast<const Entry* const*>(reck2_children);
+RECK2_GO(sections[step.child / regions::RegionSize][step.child % regions::RegionSize]);)");
+    emit("indexed_tail", "step.again = step.work.tail(step.graph);\n" + Next);
+    emit("indexed_return", "step.graph = Procedure;\nstep.masks = &g;\nstep.child = V0;\n"
+                           "step.ports(run.children[V1]);\n" + Next);
+    emit("indexed_end", "return step.again;");
+    emit("indexed_visit", "h.at = V0;\nh.opened = 0;\nf.host->visited(h.at);\n" + Next);
+    emit("indexed_call", "step.call(run.children[V1], run.active);\n" + Next);
+    emit("indexed_kernel", "step.kernel(run.children[V1], run.active);\n" + Next);
+    std::string fill;
+    for (std::size_t i = 0; i < forms.size(); ++i) {
+        out += site_stencil(forms[i], i, true);
+        if (const char* const function = site_row(forms[i].function)->site.fill)
+            fill += std::format("    RECK2_FILL(Site_{}, {})\n", i, function);
+    }
+    // Use the same baseline bit scans as the other x86 stencils. Include this last,
+    // since it also changes the convention of the stencils that follow it.
+    return out + "RECK2_STENCIL_START {\n" + fill + "}\n"
+                 "#if defined(_M_IX86)\n#include \"reck2/blocks/stencil_large.hpp\"\n#endif\n";
+}
+
+std::string indexed_digits(std::span<const SiteForm> forms) {
+    Words text;
+    text.put(std::uint32_t{RECK2_INDEXED_REVISION});
+    text.put(std::string_view(indexed_source(forms)));
     return key_digits(text.words);
 }
 

@@ -29,12 +29,13 @@ public:
     Stitcher& operator=(const Stitcher&) = delete;
 
     // Why nothing can be stitched here; empty: it can.
-    const std::string& why_not() const { return why_not_; }
+    const std::string& why_not(bool indexed = false) const { return indexed && why_not_.empty() ? indexed_error_ : why_not_; }
 
     struct Made {
         std::vector<std::uint32_t> key;
         lean::native::Code code{};
         std::vector<std::uint32_t> by_call;  // blocks with a site that no stencil is there for
+        std::unique_ptr<lean::IndexedProgram> indexed;
         std::size_t operations = 0;
         std::size_t bytes = 0;
         double microseconds = 0;
@@ -44,8 +45,8 @@ public:
     const Made* make(const lean::Compiled& script, Sites& sites, const std::vector<std::uint32_t>& key);
 
 private:
-    std::string why_not_;
-    std::unique_ptr<StencilCode> code_;
+    std::string why_not_, indexed_error_;
+    std::unique_ptr<StencilCode> code_, indexed_;
     const bool counted_;
     std::vector<std::unique_ptr<const Made>> made_;
 };
