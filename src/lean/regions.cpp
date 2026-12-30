@@ -175,27 +175,43 @@ struct Printer {
         for (std::size_t base = 0; base < body.children.size(); base += size) {
             functions += std::format("void region_{}(Step& step) {{\n    constexpr Index RegionNumber = {};\n", region, base / size);
             regions += std::format("    region_{},\n", region++);
-            std::string cases;
+            // Branch on the kind of call. Identical cases share one copy of the code in this region.
+            std::map<std::string, std::string> cases;
+            std::string rows;
             for (auto n = base; n < std::min(body.children.size(), base + size); ++n) {
                 const Body::Child& c = body.children[n];
-                std::uint32_t refs = 0;
-                cases += std::format("        case Child_{}.ordinal: step.", n);
+                std::string kind;
+                std::uint32_t binding = 0;
                 if (c.procedure != None) {
-                    functions += std::format("    constexpr Index Graph_{} = {};\n", c.procedure, c.procedure);
-                    cases += std::format("subgraph(Child_{}, Graph_{}); break;\n", n, c.procedure);
+                    kind = "Subgraph";
+                    binding = c.procedure;
+                    cases[kind] = "subgraph(c, c.binding)";
                 } else if (const auto* shape = placement.site(c.behavior)) {
-                    cases += std::format("site<{}::site>(Child_{}, active); break;\n", site(c.behavior, *shape, refs), n);
+                    kind = site(c.behavior, *shape, binding);
+                    cases[kind] = "site<" + kind + "::site>(c, active)";
                 } else {
-                    cases += std::format("{}(Child_{}, active); break;\n", c.kernel ? "kernel" : "call", n);
+                    kind = c.kernel ? "Kernel" : "Call";
+                    cases[kind] = c.kernel ? "kernel(c, active)" : "call(c, active)";
                 }
                 const auto& block = source.behaviors[c.behavior];
                 const auto count = block.shape.outputs > KernelOutputs ||
                                    std::ranges::any_of(block.outputs, [&](auto io) { return placement.port(io) == None; })
                                        ? None : static_cast<std::uint32_t>(block.outputs.size());
-                functions += std::format("    static constexpr Child Child_{}{{{}, {}, {}, {}, {}}};\n", n, n, c.behavior, output, refs, count);
+                rows += std::format("        {{Kind::{}, {{{}, {}, {}, {}}}}},\n", kind, c.behavior, output, binding, count);
                 segment(body, c.segment);
             }
-            functions += "    [[maybe_unused]] std::uint64_t active = 0;\n    do {\n        switch (step.child) {\n" + cases +
+            std::string names, calls;
+            for (const auto& [kind, call] : cases) {
+                names += kind + ", ";
+                calls += std::format("        case Kind::{}: step.{}; break;\n", kind, call);
+            }
+            functions += "    enum class Kind : Index { " + names + "};\n"
+                         "    struct Entry { Kind kind; Child child; };\n"
+                         "    static constexpr Entry Children[] = {\n" + rows + "    };\n"
+                         "    [[maybe_unused]] std::uint64_t active = 0;\n"
+                         "    do {\n"
+                         "        const auto& [kind, c] = Children[step.child % RegionSize];\n"
+                         "        switch (kind) {\n" + calls +
                          "        }\n    } while (step.advance(RegionNumber));\n}\n";
         }
     }

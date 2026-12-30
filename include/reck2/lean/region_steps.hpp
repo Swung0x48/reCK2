@@ -32,8 +32,9 @@ struct Output {
 };
 
 struct Child {
-    Index ordinal, behavior, first;  // first output
-    Index refs, count;
+    Index behavior, first;  // behavior number and first output
+    Index binding;          // base of the site's refs or procedure of a child graph
+    Index count;            // outputs, or Tail for indexed port access
 };
 
 class Work {
@@ -130,7 +131,7 @@ struct Step {
         header.at = c.behavior;
         header.opened = 0;
         RECK2_VISITED(frame, c.behavior);
-        view.ref = c.refs ? frame.ref + c.refs : frame.ref;
+        view.ref = c.binding ? frame.ref + c.binding : frame.ref;
         again = function(view, c.behavior, opened);
         if (header.changed) [[unlikely]] {
             opened = header.opened;
