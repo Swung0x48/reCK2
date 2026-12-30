@@ -1,6 +1,6 @@
-# What `--unwatched` may change in the engine's state (hosts/tools/state_diff.py): place, object, reason; the first two
-# are patterns. Everything else is equal: activation and flags of every block, links, messages, execution lists,
-# arrays, the object set and the ids, the random state, the bodies and all of the physics.
+# What `--needs timeline` may change in the engine's state of the CK2 reference player (hosts/tools/state_diff.py): place,
+# object, reason; the first two are patterns. Everything else is equal: activation and flags of the other scripts' blocks,
+# links, messages, execution lists, arrays, the object set and the ids, the random state, the bodies and all of the physics.
 
 # Never set by an engine that does not draw, so they hold what the memory held before; and one reading of the computer.
 entities\.render extents  .  no picture
@@ -32,11 +32,33 @@ render_env\.pre callback .*  ^Render Context  TT Simple Shadow hands its callbac
 # Operations are worked out when a block reads them: these feed only replaced blocks.
 (heap_)?parameters\.value  < Get (Material List|Current|Element|Diffuse Color|Emissive Color) < Get Colors < lntro < AnimTrafo_MF Script  feeds Set Diffuse and Set Emissive
 
-# Require m_AgeOnly to match the tier and the two interaction masks, even in the second reference.
-# The draw count and input shortcut in the same word still have to match outside the draws tier.
+# Require m_AgeOnly to match the needs and the two interaction masks, even in the second reference.
+# The draw count and input shortcut in the same word still have to match.
 check particle aging
 
 # Particles that age but do not move. Their lives and the two lists they are in are compared.
 particles\.particle \d+  .  place, colour, size of a particle
 particles\.emitter \+(268|332|356)  .  padding in the object, never set
 entities\.(local box|world box|hierarchical box|node box)  ^3D Entity (Ball_Particle_Frame|P[CS]_.*Flame|P_Extra_Life_Particle|P_Extra_Point_(Ball_Hit)?Frame|P_Modul_18_Particle|FourFlames_Flame_[A-D]|I_Zone_Laterne_Frame)  the box round an emitter's particles, in the level and in the menu's
+
+# Two scripts are not executed. What follows belongs to them, to an object they write and only the picture or the
+# loudspeaker reads, or it is how long Ball_LightningSphere stays active.
+baseline\.byte \d  ^$  the hash of the first state: the two scripts carry a mark
+
+# The scripts: nothing in them runs, waits for a message, holds a handle or listens to a body.
+(behaviours|behaviour_manager|links|parameters|heap_parameters|opaque|messages|handle_blocks|listeners|contacts|objects|scenes)\..*  (^| < |^Behavior )(Sound_Manager|P_Extra_Life Anim Script)$  not executed
+contact_records\..*  ^$  touches Sound_Manager waits on for 0.3 s: is the ball rolling or did it only knock
+
+# What they wrote: whether a sound plays, and since when. Not Hit_Stone_Kuppel, which Gameplay_Tutorial waits for:
+# Sound_Manager only starts copies of the hits.
+sound\.(sound|source)  ^Wave Sound (Roll_\w+|Misc_(StartLevel|Checkpoint|Trafo|Fall|extraball|Lightning)|Menu_(click|load|dong)|Extra_Life_Blob|Music_(thunder|Highscore))$  played and stopped by Sound_Manager
+
+# Ball_LightningSphere stays active until Misc_Lightning is silent. Without a sound card that is when Sound_Manager stops it
+# for the next ball, and only if All_Balls ran first in that frame; here nobody stops it. Until then the script only asks
+# again every frame: its Wave Player's outputs lead nowhere, no script asks whether it is active, and New Ball restarts it
+# in either case. activity_diff.py: --without '^All_Balls: o(n|ff) Ball_LightningSphere$'
+(behaviours\.flags|behaviour_manager\.in blocks|scenes\.flags in scene \d+)  ^Behavior (Wave Player\(Wave Player\) < )?Ball_LightningSphere$  active for longer
+
+# The shadow under the extra life stays as it was loaded or hidden; the renderer keeps what is shown in the order it was shown.
+(objects\.flags and class|entities\.(moveable flags|node index))  ^3D Object P_Extra_Life_S(hadow|phere)$  shown by P_Extra_Life Anim Script
+entities\.node( children)?  ^3D Entity P_Extra_Life_MF$  the same list, from the parent

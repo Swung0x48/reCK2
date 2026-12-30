@@ -1,7 +1,7 @@
 """Are two runs' engine states the same, apart from a written list?
 
     BallanceMMOSimTool --studio-host --batch ... --snapshots 10000 --ss-cold 1 --ss-export DIR      (one run each)
-    python state_diff.py REF NEW --again REF2 --except state_exceptions.txt [MORE.txt ..]
+    python state_diff.py REF NEW --again REF2 --except state_exceptions.txt
 
 REF, NEW and REF2 are such folders, written by one executable; REF2 is a second run with REF's arguments. A place where
 REF and REF2 already differ (addresses, bytes never set) says nothing and is left out. Every other difference is
@@ -167,10 +167,6 @@ def fields(part, data, run=None):
             for k in range(0, len(emitter), 4): out[i, f'emitter +{k}'] = emitter[k:k + 4]
             if run and run.unseen is not None:
                 out[i, 'emitter +328'] = emitter_mode(emitter, run.unseen, f'{run.path}, frame {run.frame}, emitter {i}')
-            if pool < -1:                                  # --unwatched draws: the lives and nothing else
-                rest = e.data[e.at:]
-                out[i, 'lives'] = sorted(rest[k:k + 4] for k in range(0, len(rest), 4))
-                continue
             each = (len(e.data) - e.at) // pool if pool > 0 else 0
             impacts = Reader(e.data[-4:]).num('i') if pool > 0 else 0
             each = (len(e.data) - e.at - 12) // pool if pool > 0 and not impacts else each
@@ -239,7 +235,7 @@ def diff(a, b, runs):
     for i in names[0].keys() | names[1].keys():
         if names[0].get(i) != names[1].get(i): found['names', i, 'name', names[0].get(i) or names[1][i]] = tuple(n.get(i) for n in names)
     for part in a:
-        # A missing tier change can leave identical emitter bytes. Check both runs even then.
+        # A missing change of the needs can leave identical emitter bytes. Check both runs even then.
         if part == 'picture' or (part == 'particles' and runs[0].unseen is not None):
             x, y = (fields(part, s[part], run) for s, run in zip((a, b), runs))
         elif a[part] == b[part]: continue

@@ -148,8 +148,8 @@ function(reck2_join_engine)
     endif()
     if(RECK2_REFERENCE_PLAYER)
         target_compile_definitions(BallanceMMOSim PRIVATE BTS_CK2_REFERENCE)
-        target_include_directories(BallanceMMOSim PRIVATE ${RECK2_ROOT}/hosts/image ${RECK2_ROOT}/hosts/unwatched ${RECK2_ROOT}/include)
-        target_sources(BallanceMMOSim PRIVATE ${RECK2_ROOT}/hosts/unwatched/unwatched_blocks.cpp
+        target_include_directories(BallanceMMOSim PRIVATE ${RECK2_ROOT}/hosts/image ${RECK2_ROOT}/hosts/reference_needs ${RECK2_ROOT}/include)
+        target_sources(BallanceMMOSim PRIVATE ${RECK2_ROOT}/hosts/reference_needs/reference_needs.cpp
             ${RECK2_ROOT}/hosts/image/ck_script_image.cpp ${RECK2_ROOT}/hosts/image/ck_script_state.cpp
             ${RECK2_ROOT}/src/image/script_image.cpp ${RECK2_ROOT}/tools/ck-load/links_ck2.cpp)
     endif()
