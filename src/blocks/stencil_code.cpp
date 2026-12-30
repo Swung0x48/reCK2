@@ -258,7 +258,7 @@ lean::native::Function StencilCode::stitch(const Operations& script, std::size_t
     std::size_t at = 0;
     bool wide = false;
     std::vector<StackRange> ranges;
-    const auto place = [&](const StencilPart& part, bool jumps) {
+    const auto lay_out = [&](const StencilPart& part, bool jumps) {
         if (part.size > room - at || (jumps && JumpBytes > room - at - part.size))
             return false;
 #if defined(__aarch64__)
@@ -279,7 +279,7 @@ lean::native::Function StencilCode::stitch(const Operations& script, std::size_t
             const StencilRow& s = all_.rows[op.stencil];
             const bool jump = s.first.goes_on && (op.next != i + 1 || i + 1 == end);
             places.push_back({at, 0, jump});
-            if (!place(s.first, jump))
+            if (!lay_out(s.first, jump))
                 return false;
             wide |= s.wide;
         }
@@ -287,7 +287,7 @@ lean::native::Function StencilCode::stitch(const Operations& script, std::size_t
             const StencilPart& cold = all_.rows[script.list[i].stencil].cold;
             if (cold.size) {
                 places[i].cold = at;
-                if (!place(cold, cold.goes_on))
+                if (!lay_out(cold, cold.goes_on))
                     return false;
             }
         }
