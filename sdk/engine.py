@@ -67,7 +67,7 @@ def write_options(steps, file):
     file.write_text("".join(rows), encoding="utf-8")
 
 
-def recipe(studio, given, out, target, options=(), jobs=4, x86=False):
+def recipe(studio, given, out, target, options=(), jobs=4, x86=False, render=False):
     """Runs the recipe with the inputs of the table (given: what clones() returns), more CMake options and for another
     target than the player; without a target it ends when the sources are there. Its exit status."""
     sys.path.insert(0, str(out / "studio/engine/build"))
@@ -113,7 +113,7 @@ def recipe(studio, given, out, target, options=(), jobs=4, x86=False):
     if not target:  # the packages that Windows' configure step wants are not asked for
         build_engine.env_path = lambda name, default=None: default or name
     build_engine.FLAVOURS["x86soft"] = "x86"  # x64soft for the other machine; the Studio has none
-    sys.argv = ["build_engine.py", "--flavour", "x86soft" if x86 else "x64soft", "--out", str(out / "engine"), "--jobs", str(jobs), "--reuse-src"]
+    sys.argv = ["build_engine.py", "--flavour", "x86soft" if x86 else "render" if render else "x64soft", "--out", str(out / "engine"), "--jobs", str(jobs), "--reuse-src"]
     try:
         return build_engine.main()
     except OnlySources:
@@ -147,7 +147,9 @@ def main():
     p.add_argument("--reference", action="store_true")
     p.add_argument("--census", action="store_true", help="Build the counting CK2 player")
     p.add_argument("--target", default="ck_load")
-    p.add_argument("--x86", action="store_true")
+    flavor = p.add_mutually_exclusive_group()
+    flavor.add_argument("--x86", action="store_true")
+    flavor.add_argument("--render", action="store_true", help="Studio player with a hidden OpenGL window")
     p.add_argument("--sources", action="store_true")
     p.add_argument("--behavior-debug", action="store_true", help="Build the player with behavior diagnostics")
     p.add_argument("--jobs", type=int, default=6)
@@ -164,7 +166,7 @@ def main():
     if not (out / "studio").exists():
         export(studio, out, mode)
     if a.sources:
-        return recipe(studio, given, out, None)
+        return recipe(studio, given, out, None, render=a.render)
     options = [f"-DCMAKE_PROJECT_BallanceMMO_INCLUDE={(RECK2 / 'sdk/engine.cmake').as_posix()}",
                f"-DRECK2_OWN_CLASSES={'ON' if own else 'OFF'}", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
                f"-DCK_ENABLE_SCRIPT_ADAPTER={'ON' if own else 'OFF'}",
@@ -183,7 +185,7 @@ def main():
     log, table = out / "engine/build.log", out / "missing.tsv"
     for old in (log, table):  # of an earlier run
         old.unlink(missing_ok=True)
-    status = recipe(studio, given, out, a.target, options, a.jobs, a.x86)
+    status = recipe(studio, given, out, a.target, options, a.jobs, a.x86, a.render)
     missing = missing_names(log) if status and log.exists() else {}
     if missing:
         rows = "".join(f"{name}\t{' '.join(sorted(who))}\n" for name, who in sorted(missing.items()))

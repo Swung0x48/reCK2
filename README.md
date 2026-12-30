@@ -69,6 +69,7 @@ python sdk/engine.py --studio <checkout of BallanceTASStudio> --out <folder> --t
 |---|---|
 | `--target` | `BallanceMMOSimTool` (the player), `reck2_aot`, `ck_load`, `ck_graphs`, ... |
 | `--x86` | 32-bit |
+| `--render` | x64 Studio player with a hidden OpenGL window |
 | `--reference` | the same world with CK2's own script classes, to compare against |
 
 Outside sources are fetched at the commits named in [`sdk/inputs.txt`](sdk/inputs.txt).
@@ -76,8 +77,11 @@ Outside sources are fetched at the commits named in [`sdk/inputs.txt`](sdk/input
 **Compile a game's scripts.**
 
 ```
-reck2_aot --game <game folder> <output folder> --needs replay
+reck2_aot --game <game folder> <output folder> --needs timeline,replay
 ```
+
+The player updates the view by default for client and timeline. Pure replay and simulation leave it off.
+See [view updates and library selection](hosts/README.md#updating-the-view-between-steps).
 
 **Embed it in your own program.** See [`skills/reck2-host-integration`](skills/reck2-host-integration/SKILL.md).
 
