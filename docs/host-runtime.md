@@ -187,6 +187,8 @@ Add these configure options to the host command, using absolute paths.
 
 The existing CK2Static target selects the script implementation. There is no Studio
 player or kernel catalog in this build. Leave the adapter off for the ordinary interpreter check.
+Add `-DCK_ENABLE_SCRIPT_ADAPTER=ON` to build the optional simulation adapter and exercise
+the runtime probe with `ck_runtime --expect-runtime`.
 
 ## Checking dependencies
 
@@ -204,5 +206,6 @@ Keep the native CK save paths, world store and rollback code unchanged.
 
 The player uses separate simulation and Studio adapters.
 A clean standalone MMO build does not establish full Studio independence.
-The frozen and counting builds measure the old interpreter with separate recipes.
+The reference and counting builds use CK2's interpreter with the same host commits.
+The [build table](../hosts/README.md#building) lists the configuration and patches for each one.
 Neither those builds nor the SDK comparison tool prove a standalone host build.

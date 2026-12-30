@@ -1,6 +1,6 @@
 # 新播放器：补丁和门槛
 
-新播放器是 BallanceTASStudio 的无头播放器（`BallanceMMOSimTool`），脚本一侧的类换成 reCK2 自己的。它由 [`sdk/engine.py`](../../sdk/engine.py) 构建：宿主取两个 `reck2` 分支上 [`sdk/inputs.txt`](../../sdk/inputs.txt) 固定的提交，库打上 [`order.txt`](../../sdk/patches/order.txt) 里的补丁。reCK2 库用同一工作树。冻结的对照播放器用 `ReferenceStudio` 和 `ReferenceMMO`，见 [构建说明](../../hosts/README.md)。
+新播放器是 BallanceTASStudio 的无头播放器（`BallanceMMOSimTool`），脚本一侧的类换成 reCK2 自己的。它由 [`sdk/engine.py`](../../sdk/engine.py) 构建：宿主取两个 `reck2` 分支上 [`sdk/inputs.txt`](../../sdk/inputs.txt) 固定的提交，库打上 [`order.txt`](../../sdk/patches/order.txt) 里的补丁。reCK2 库用同一工作树。CK2 对照用同一对宿主提交，构建时加 `--reference --target BallanceMMOSimTool`，见 [构建说明](../../hosts/README.md)。
 
 ```sh
 python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --mimalloc MIMALLOC --out OUT --target BallanceMMOSimTool
@@ -97,7 +97,7 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --mim
 - 数的和计时的是同一个可执行文件。
 - 图体为了省时间不去看的睡着的子行为本来就没有跑，不算。
 
-对照的次数来自计数版播放器。用 `sdk/inputs.py --census` 取 `CensusStudio` 和 `CensusMMO`，另打 [CK2 计数补丁](../../hosts/own/census/engine.diff)。每次进入 CK2 的 `CKBehavior::Execute` 都按行为编号和名称记一次，包括菜单和隐藏帧。
+对照的次数来自计数版播放器。用 `sdk/engine.py --census` 构建 CK2 对照，另打 [CK2 计数补丁](../../hosts/own/census/engine.diff)。每次进入 CK2 的 `CKBehavior::Execute` 都按行为编号和名称记一次，包括菜单和隐藏帧。
 
 [`runs_diff.py`](../../hosts/own/runs_diff.py) 比较两份 `runs.tsv`，列出次数不同的行为。
 
@@ -150,7 +150,7 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --mim
 
 ## 编译选项
 
-新播放器和 `sdk/engine.py` 编的其他工具在 MSVC 上用 `/Zi /O2 /Ob2 /DNDEBUG`，调试信息照旧有；冻结的参考播放器和 `--reference` 还是 CMake 的 `/Zi /O2 /Ob1 /DNDEBUG`，它的选项记在 [`n1-handles.md`](n1-handles.md)。不一样是有意的：`/Ob1` 只内联写着 `inline` 的函数，而载入时走的许多小函数没有写；参考只用来给出结果，不必快。结果应当一样，由 37 份参考判断。GCC 和 Clang 的 `-O2 -g` 不压住内联，没有要改的。印出来的脚本库用 `cl /O2` 编，那本来就是 `/Ob2`；它们文件头里的选项一行不写内联，因为那不影响结果，也不影响两边能不能装在一起。
+新播放器和 `sdk/engine.py` 编的其他工具在 MSVC 上用 `/Zi /O2 /Ob2 /DNDEBUG`，调试信息照旧有；对照播放器和 SDK 对照 还是 CMake 的 `/Zi /O2 /Ob1 /DNDEBUG`，它的选项记在 [`n1-handles.md`](n1-handles.md)。不一样是有意的：`/Ob1` 只内联写着 `inline` 的函数，而载入时走的许多小函数没有写；参考只用来给出结果，不必快。结果应当一样，由 37 份参考判断。GCC 和 Clang 的 `-O2 -g` 不压住内联，没有要改的。印出来的脚本库用 `cl /O2` 编，那本来就是 `/Ob2`；它们文件头里的选项一行不写内联，因为那不影响结果，也不影响两边能不能装在一起。
 
 ## 现成的凸包
 
@@ -201,7 +201,7 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --mim
 | `snap` | 从快照接着跑和没退过一样（上面“快照”） | SR01、HS01、HS12，带和不带核函数；再加 `fall`、`pause`；一共退 64 次 |
 | `objects` | 每个对象的编号，和公开的 API 答它什么：两个播放器的 `--dump-objects` 每一项都相同（[`load-dump.md`](../spec/load-dump.md) §8；下面“行按需要起名”说的几处另有对照） | SR01、HS01、HS12，各在 `client`、`timeline`、`replay`；关卡读完时和跑完时各一份，由 `runs` 的那几次顺带写 |
 
-**行按需要起名（2026-12-25）。** `client` 是四样都要（不给选项），`timeline` 是 camera+random，`replay` 是一样都不要；每一组在每一种检查里放一次。播放器只有 `--needs`，还认旧选项的树，门槛在构建以前就判为不过，说要把 main 合进去。冻结的对照播放器有它自己的选项和几档，它数好的次数和转储存在那些名字下面；哪一组对哪一个，只写在门槛工具的一处（`newplayer.py` 的 `STORED`）。
+**行按需要起名（2026-12-25）。** `client` 是四样都要（不给选项），`timeline` 是 camera+random，`replay` 是一样都不要；每一组在每一种检查里放一次。播放器只有 `--needs`，还认旧选项的树，门槛在构建以前就判为不过，说要把 main 合进去。CK2 对照播放器有它自己的选项和几档，它数好的次数和转储存在那些名字下面；哪一组对哪一个，只写在门槛工具的一处（`newplayer.py` 的 `STORED`）。
 
 - `timeline` 和对照播放器里不执行同样那些脚本的一档比。只差一样，每个风扇脚本里的图 PlaySound（哪个风扇在响）：新播放器不要声音就不问，对照的那一档还问。这张图和它里面的行为，次数和对照给 `replay` 的那一档比；风扇的脚本什么时候停、转储里这些对象的样子，也和那一档比（门槛工具的 `expected_counts`、`expected_dump`）。HS12 上是 143 个行为。
 - 对照的播放器把省掉的块换成别的函数，转储里看得到；新播放器的编译遍不动块（[`native-code.md`](../spec/native-code.md) 第 9 节）。所以在 `timeline`、`replay` 里，一种块如果在对照的 `client` 那次全都装着自己原型的函数，新播放器里也必须是；别的种类（图上改过的在里面）照对照的比。另有一个块：P_Extra_Life Anim Script 两边都不执行，对照的播放器把里面一个 Set Position 换成了 Nop 的函数，这里也要求是它自己的。
@@ -278,7 +278,7 @@ python sdk/engine.py --studio STUDIO --bmmo BMMO --ck2 CK2 --vxmath VXMATH --mim
 
 **过了没有（2026-12-24，测得）。** 换到新的 CK2 以后，按新的一组参考（[`new-ck2-references.md`](../measurements/new-ck2-references.md)），两台机器每一行又都全部相同；接上的积木块现在是 432（`timeline` 427，`replay` 423）；2026-12-26 起 `timeline` 410、`replay` 406，因为有编译遍顶替的块不再接（以前跑到一次就接上一张表，里面没有核函数）。下面是换以前那一次。Windows：当时的五档带和不带核函数、`check+k` 各 37 份全部相同，`runs` 18 次全部相同，`graphs` 640 次全部相同；Linux（AMD）同样，没有 `graphs`。每个行为的次数在 SR01、HS01、HS12 上是 250 万、318 万、1016 万次（换空块），0 个行为不同。种了两个错：管理器丢掉一次激活请求，输出和次数都相同，`activity.txt` 六次全报出（SR01 从第 13 帧起停用的次序不同）；`Gameplay_Ingame` 图体里一条弧接到前一个孩子，输出一个字节不变，次数六次全报出（27–30 个行为，例如 `SetPhysicsForce` 多跑一次）。同一天加上 `objects`，两台机器各 6 份全部相同。给它种的错在开发机上用同一个比较看的，不是一次门槛：`TT Sky` 的局部参数少报一个，三份记录的输出和次数都相同，六份转储都不同，点名 `TT Sky` 的 `local value 3` 和那个参数的 `owner`。
 
-**对照什么时候重跑：** 只有它的文件变了才重跑（对照用的宿主和库提交、`hosts/ck2`、`sdk/reference`、小图及其用例、`unwatched`、`image` 和 `image` 带的两个源文件，还有 [`hosts/tools/reference-set.txt`](../../hosts/tools/reference-set.txt) 说的参考；文档不算）。新播放器的门槛先看这一点。
+**对照什么时候重跑：** 只有它的文件变了才重跑（共用的宿主和库提交、SDK 构建脚本和补丁、`hosts/ck2`、文件和凸包存储、小图及其用例、`unwatched`、`image` 和 `image` 带的两个源文件，还有 [`hosts/tools/reference-set.txt`](../../hosts/tools/reference-set.txt) 说的参考；文档不算）。新播放器的门槛先看这一点。
 
 ### 32 位的和 Mac 上的
 
