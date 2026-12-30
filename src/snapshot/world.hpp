@@ -140,6 +140,7 @@ struct World {
     struct Restored { CKQWORD native, original; };
     std::map<CK_ID, Restored> restored;
     std::vector<Bytes> geometry;
+    std::map<std::pair<CK_ID, CK_ID>, Bytes> channel_uvs;   // by mesh and material: channels come and go
     std::vector<CKParameter*> indirect;
     std::unordered_map<void*, Argument> arguments;
     std::span<const Section> managers;

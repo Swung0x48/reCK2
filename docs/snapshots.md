@@ -60,7 +60,8 @@ the callback. Do not reenter CK.
   settings, logical wave state and picture data. Camera settings include
   the current view and projection and how 3D sprites face the camera.
   Picture data includes 2D geometry, materials, lights, texture settings,
-  fog and mesh values.
+  fog and mesh values. The material channels and groups of a mesh, which
+  drawing changes, are put back through the mesh's own calls.
   Unknown needs keep all four.
 * Keep authored resources, application data and script declarations stable.
   This includes names, parameter enable settings and editor flags.
