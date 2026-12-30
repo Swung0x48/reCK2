@@ -9,7 +9,10 @@ using CKSNAPSHOT = CKQWORD; // zero is invalid
 enum CKSnapshotResult : CKDWORD {
     CKSNAPSHOT_OK, CKSNAPSHOT_BUSY, CKSNAPSHOT_REFUSED, CKSNAPSHOT_LOST
 };
-enum CKSnapshotFlags : CKDWORD { CKSNAPSHOT_VERIFY = 1 };
+enum CKSnapshotFlags : CKDWORD {
+    CKSNAPSHOT_VERIFY = 1,    // Load: capture again and compare
+    CKSNAPSHOT_ANY_LIFE = 2   // Compare: accept another object under the same ID when everything else is equal
+};
 
 // All rows and their strings are borrowed during the call. Do not reenter CK.
 struct CKSnapshotRow {
@@ -62,7 +65,8 @@ public:
     virtual CKSnapshotResult Free(CKSNAPSHOT snapshot) = 0;
     virtual CKQWORD GetSize(CKSNAPSHOT snapshot) = 0;
     // FALSE for a difference or invalid number. GetLastErrorText says where.
-    virtual CKBOOL Compare(CKSNAPSHOT a, CKSNAPSHOT b) = 0;
+    // Two runs of the same frames create their objects anew: compare those with CKSNAPSHOT_ANY_LIFE.
+    virtual CKBOOL Compare(CKSNAPSHOT a, CKSNAPSHOT b, CKDWORD flags = 0) = 0;
     virtual CKSTRING GetLastErrorText() const = 0;
 };
 

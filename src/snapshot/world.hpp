@@ -161,14 +161,14 @@ struct Image {
 void capture(World& world, Image& into);
 std::string check(World& world, const Image& from, Changes& changes);
 void restore(World& world, const Image& from, const Changes& changes);
-std::string compare(World& world, const Image& a, const Image& b);
+std::string compare(World& world, const Image& a, const Image& b, bool lives = true);
 
 void take_objects(World& world, Objects& into);
 std::string check_objects(World& world, const Objects& from, Changes& changes);
 void put_flags(CKContext& ck, const Objects& from);
 void clear_cells(CKContext& ck, const std::vector<CK_ID>& ids);
 void put_objects(World& world, const Objects& from, const Changes& changes);
-std::string compare_objects(const Objects& a, const Objects& b);
+std::string compare_objects(const Objects& a, const Objects& b, bool lives);
 
 void save_support(std::vector<Section>& sections, Issues& issues);
 std::string read_support(const std::vector<Section>& sections, bool apply);

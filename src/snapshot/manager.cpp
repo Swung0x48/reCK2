@@ -140,10 +140,11 @@ public:
         return size;
     }
 
-    CKBOOL Compare(CKSNAPSHOT a, CKSNAPSHOT b) override {
+    CKBOOL Compare(CKSNAPSHOT a, CKSNAPSHOT b, CKDWORD flags) override {
         return run([&] {
+            if (flags & ~static_cast<CKDWORD>(CKSNAPSHOT_ANY_LIFE)) return fail("unknown compare flags");
             if (!images_.contains(a) || !images_.contains(b)) return fail("invalid snapshot number");
-            error_ = compare(*world_, images_.at(a), images_.at(b));
+            error_ = compare(*world_, images_.at(a), images_.at(b), !(flags & CKSNAPSHOT_ANY_LIFE));
             return error_.empty() ? CKSNAPSHOT_OK : CKSNAPSHOT_REFUSED;
         }) == CKSNAPSHOT_OK;
     }

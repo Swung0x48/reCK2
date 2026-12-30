@@ -33,6 +33,9 @@ the world and rebuild it. Only **OK** permits resuming at the saved point.
 Pass `CKSNAPSHOT_VERIFY` to Load to capture again and compare. Ordinary loads
 skip this step. `Compare(a, b)` returns true on equality and reports the first
 difference through `GetLastErrorText()`. Copy the text before another call.
+An object made again under its old ID counts as a difference. Pass
+`CKSNAPSHOT_ANY_LIFE` to compare two runs of the same frames, where scripts
+make such objects anew. Everything else is still compared.
 
 Numbers belong to one live world. Clearing the context, replacing the level,
 editing script structure or changing the support set invalidates them.

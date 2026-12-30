@@ -148,7 +148,9 @@ bool objects(CKContext& ck, CKSnapshotManager* m, CKSnapshotManager* second) {
     ck.DestroyObject(old.Id, CK_DESTROY_FREEID);
     auto* replacement = ck.CreateObject(CKCID_OBJECT, "first");
     REQUIRE(replacement->GetID() == old.Id && !m->Compare(saved, m->Save()));
+    REQUIRE(m->Compare(saved, m->Save(), CKSNAPSHOT_ANY_LIFE));
     replacement->SetName("replacement");
+    REQUIRE(!m->Compare(saved, m->Save(), CKSNAPSHOT_ANY_LIFE));
     REQUIRE(replacement->GetID() == old.Id);
     auto before = m->Save();
     auto replaced = ck.GetObjectHandle(old.Id);
