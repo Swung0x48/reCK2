@@ -7,7 +7,7 @@ namespace {
 // These records must match before the first write. Content follows them.
 constexpr Part guards[] = {
     {"array columns", columns}, {"attributes", attributes},
-    {"scene membership or initial conditions", scene_layout}, {"message types", message_layout},
+    {"current scene or attached scripts", scene_layout}, {"message types", message_layout},
     {"indirect parameters or dependency options", dependencies},
     {"render bindings", render_layout}, {"mesh layout", mesh_layout}
 };
@@ -16,7 +16,8 @@ constexpr Part content[] = {
     {"time", time}, {"arrays", arrays}, {"groups", groups}, {"scenes", scenes},
     {"heap values", heap}, {"recipients and messages", messages}, {"wave sounds", waves},
     {"motion", motion}, {"3D entities", entities}, {"2D entities", screens}, {"cameras", cameras},
-    {"lights", lights}, {"materials", materials}, {"textures", textures}, {"meshes", meshes}
+    {"lights", lights}, {"materials", materials}, {"textures", textures}, {"meshes", meshes},
+    {"render callbacks", render_callbacks}
 };
 
 std::string difference(const char* name, const Bytes& a, const Bytes& b) {
@@ -32,7 +33,7 @@ CKQWORD Image::size() const {
     bytes += sizeof(objects.last) + (objects.free.size() + objects.dynamic.size()) * sizeof(CK_ID);
     bytes += objects.flags.size() * sizeof(CKDWORD);
     for (auto& [key, recipe] : objects.recipes)
-        bytes += sizeof(key) + sizeof(recipe.array) + sizeof(recipe.type) + recipe.name.size();
+        bytes += sizeof(key) + sizeof(recipe.array) + sizeof(recipe.type) + sizeof(recipe.cid) + recipe.name.size();
     for (auto& part : parts) bytes += part.size();
     for (auto& section : managers) bytes += section.bytes.size();
     return bytes;
@@ -41,6 +42,10 @@ CKQWORD Image::size() const {
 void capture(World& world, Image& into) {
     world.scripts.take(into.scripts);
     take_objects(world, into.objects);
+    for (auto& handle : into.scripts.frame.objects)
+        if (auto it = world.restored.find(handle.Id);
+            it != world.restored.end() && it->second.native == handle.Lifetime)
+            handle.Lifetime = it->second.original;
     into.parts.reserve(std::size(guards) + std::size(content));
     for (auto list : {std::span<const Part>(guards), std::span<const Part>(content)}) {
         for (auto& part : list) {
@@ -53,7 +58,9 @@ void capture(World& world, Image& into) {
 std::string check(World& world, const Image& from, Changes& changes) {
     if (auto issue = check_objects(world, from.objects, changes); !issue.empty()) return issue;
     if (auto why = world.scripts.check_values(from.scripts, changes.create)) return *why;
-    if (!own::fits(*world.ck.GetBehaviorManager(), from.scripts.frame)) return "an active object was replaced";
+    for (const auto& handle : from.scripts.frame.objects)
+        if (!world.ck.GetObjectByHandle(handle) && !from.objects.recipes.contains(handle.Id))
+            return "active object " + std::to_string(handle.Id) + " was replaced";
     size_t i = 0;
     for (auto& part : guards) {
         Bytes current;
@@ -66,14 +73,31 @@ std::string check(World& world, const Image& from, Changes& changes) {
 
 void restore(World& world, const Image& from, const Changes& changes) {
     put_objects(world, from.objects, changes);
-    if (auto why = world.scripts.put_back(from.scripts)) throw std::runtime_error(*why);
-    size_t i = std::size(guards);
-    for (auto& part : content) {
-        Archive io(from.parts[i++]);
+    put_flags(world.ck, from.objects);
+    auto frame = from.scripts.frame;
+    for (auto& handle : frame.objects) handle = world.ck.GetObjectHandle(handle.Id);
+    auto scripts = [&] {
+        if (auto why = world.scripts.put_back(from.scripts, frame)) throw std::runtime_error(*why);
+    };
+    scripts();
+    auto transfer = [&](const Part& part) {
+        Archive io(from.parts[std::size(guards) + (&part - content)]);
         part.transfer(world, io);
         io.finish();
-    }
+    };
+    for (const auto& part : content)
+        if (part.transfer != render_callbacks) transfer(part);
+
     if (auto why = read_support(from.managers, true); !why.empty()) throw std::runtime_error(why);
+    // Rebuilding external controllers can set a pose, activate a port or
+    // consume random numbers. Finish with the unmodified CK records.
+    if (!from.managers.empty()) {
+        scripts();
+        for (const auto& part : content)
+            if (part.transfer == entities || part.transfer == time) transfer(part);
+        put_flags(world.ck, from.objects);
+    }
+    transfer(content[std::size(content) - 1]);
     for (auto& section : from.managers)
         if (section.support) section.support->Loaded();
 }

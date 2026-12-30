@@ -269,6 +269,17 @@ public:
     std::uint32_t entry_count() const;
     Ref entry(std::uint32_t index) const;
 
+    // Walk live roots in entry order without looking up every parameter.
+    template<class Visit>
+    void each_root(Visit visit) const {
+        for (std::uint32_t i = 0; i < slots_.size(); ++i) {
+            const auto& slot = slots_[i];
+            if (slot.kind != Kind::Behavior || !slot.entry) continue;
+            const auto& b = *static_cast<const Behavior*>(slot.entry);
+            if (!b.parent) visit(BehaviorId{i, slot.generation}, b);
+        }
+    }
+
     // The root above a behavior: the last one up the parent chain (the
     // behavior itself when it has no parent). Empty for an invalid handle.
     BehaviorId root_of(BehaviorId id) const;

@@ -121,8 +121,13 @@ private:
     using Map = ScriptSnapshot::Map;
     using Item = ScriptSnapshot::Item;
 
+    struct Target {
+        std::byte* at;
+        program::ParamId sized;
+    };
     std::optional<Difference> match(const Map& map, const FindValue& find, std::span<const std::uint32_t> creating,
-                                    std::vector<program::Ref>* entries) const;
+                                    std::vector<Target>* targets) const;
+    bool current(const Map& layout) const;
     const std::shared_ptr<const Map>& map();
     std::shared_ptr<const Map> make_map() const;
 
@@ -130,6 +135,13 @@ private:
     Nodes& nodes_;
     Indirect indirect_;
     std::shared_ptr<const Map> map_;  // the last one made
+    std::vector<ScriptSnapshot::Root> roots_;
+    std::uint64_t edits_ = 0, places_ = 0;
+
+    // The second pass can reuse resolved destinations if no code moved them.
+    std::shared_ptr<const Map> source_;
+    std::vector<Target> targets_;
+    std::uint64_t bound_edits_ = 0, bound_places_ = 0;
 };
 
 }  // namespace reck2::own

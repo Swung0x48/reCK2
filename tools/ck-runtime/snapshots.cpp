@@ -146,11 +146,22 @@ bool objects(CKContext& ck, CKSnapshotManager* m, CKSnapshotManager* second) {
     REQUIRE(!ck.GetObjectByHandle(old) && ck.GetObject(old.Id));
     REQUIRE(m->Load(saved, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK);
     ck.DestroyObject(old.Id, CK_DESTROY_FREEID);
-    auto* replacement = ck.CreateObject(CKCID_OBJECT, "replacement");
+    auto* replacement = ck.CreateObject(CKCID_OBJECT, "first");
+    REQUIRE(replacement->GetID() == old.Id && !m->Compare(saved, m->Save()));
+    replacement->SetName("replacement");
     REQUIRE(replacement->GetID() == old.Id);
     auto before = m->Save();
+    auto replaced = ck.GetObjectHandle(old.Id);
+    REQUIRE(m->Load(saved, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK);
+    REQUIRE(!ck.GetObjectByHandle(replaced) && !std::strcmp(ck.GetObject(old.Id)->GetName(), "first"));
+    REQUIRE(m->Load(before, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK);
+    replacement = ck.GetObject(old.Id);
+    REQUIRE(!std::strcmp(replacement->GetName(), "replacement"));
+    replacement->SetAppData(m);
+    auto held = m->Save();
     REQUIRE(m->Load(saved) == CKSNAPSHOT_REFUSED && std::strstr(m->GetLastErrorText(), "first"));
-    REQUIRE(m->Compare(before, m->Save()));
+    REQUIRE(m->Compare(held, m->Save()));
+    replacement->SetAppData(nullptr);
 
     CKParameterTypeDesc type;
     type.Guid = CKGUID(50, 1);

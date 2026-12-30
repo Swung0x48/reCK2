@@ -59,13 +59,17 @@ the callback. Do not reenter CK.
   Unknown needs keep all four.
 * Keep authored resources, application data and script declarations stable.
   This includes names, parameter enable settings and editor flags.
-  A changed scene membership, initial condition, column layout, attribute
-  binding, dependency option, mesh layout or callback binding can prevent
-  loading. Drawing caches and device resources are outside the snapshot.
-* Plain CK objects and simple parameter cells owned by a data array can be
-  removed or recreated in vacant slots. Recreated objects get new native
-  lifetimes. Old handles stay stale. An occupied ID with a different lifetime
-  or an unsupported birth or deletion causes a refusal.
+  A changed column layout, attribute binding, dependency option or mesh
+  layout can prevent loading. Scene membership, initial values and render
+  callbacks with resolvable arguments are restored. Keep callback code
+  loaded. Drawing caches and device resources are outside the snapshot.
+* A plain CKObject, CKBeObject, CKGroup, CKMaterial or CK2dEntity without
+  scripts, attributes or application data can be recreated. So can ordinary
+  parameter cells owned by a table. Reuse requires a recipe for both lives.
+  Recreated objects get fresh native lifetimes. Old handles stay stale.
+  Other births and deaths cause a named refusal.
+* CK saves the VxMath control word on the context thread. Hosts feed input
+  frames, frame deltas, host clocks and their own random streams.
 
 ## Declaring manager state
 
