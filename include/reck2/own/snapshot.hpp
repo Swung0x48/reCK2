@@ -23,6 +23,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -99,11 +100,14 @@ public:
 
     // `into` keeps its memory for the next one.
     void take(ScriptSnapshot& into);
+    const std::vector<program::ParamId>& addresses() { return map()->addresses; }
     // Whether the scripts are those of `from`.
     std::optional<Difference> check(const ScriptSnapshot& from);
     // The value a CK_ID names now; empty: none.
     using FindValue = std::function<program::ParamId(std::uint32_t object)>;
-    // Why it is refused, before anything was written.
+    // Match the value layout without writing. Only planned, plain CK cells may be absent.
+    std::optional<Difference> check_values(const ScriptSnapshot& from, const FindValue& find,
+                                           std::span<const std::uint32_t> creating);
     std::optional<Difference> put_back(const ScriptSnapshot& from, const FindValue& find = {});
 
     // A value made again with its old CK_ID is the same one.
@@ -113,6 +117,8 @@ private:
     using Map = ScriptSnapshot::Map;
     using Item = ScriptSnapshot::Item;
 
+    std::optional<Difference> match(const Map& map, const FindValue& find, std::span<const std::uint32_t> creating,
+                                    std::vector<program::Ref>* entries) const;
     const std::shared_ptr<const Map>& map();
     std::shared_ptr<const Map> make_map() const;
 

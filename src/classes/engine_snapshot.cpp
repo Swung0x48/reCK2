@@ -48,6 +48,12 @@ std::optional<std::string> EngineSnapshots::check(const EngineSnapshot& from) {
     return say(engine_.scripts.module, scripts_.check(from.scripts));
 }
 
+std::optional<std::string> EngineSnapshots::check_values(const EngineSnapshot& from, std::span<const CK_ID> creating) {
+    return say(engine_.scripts.module, scripts_.check_values(from.scripts, [this](std::uint32_t object) {
+        return entry_as<program::Kind::Param>(engine_, ck_.GetObject(object));
+    }, creating));
+}
+
 std::optional<std::string> EngineSnapshots::put_back(const EngineSnapshot& from) {
     CKBehaviorManager& manager = *ck_.GetBehaviorManager();
     if (!fits(manager, from.frame))
@@ -66,6 +72,12 @@ std::optional<std::string> EngineSnapshots::compare(const EngineSnapshot& a, con
     if (const std::optional<Difference> d = ScriptSnapshots::compare(a.scripts, b.scripts))
         return say(engine_.scripts.module, d);
     return same(a.frame, b.frame) ? std::nullopt : std::optional<std::string>("the frame record differs");
+}
+
+void EngineSnapshots::indirect(std::vector<CKParameter*>& out) {
+    out.clear();
+    for (const auto id : scripts_.addresses())
+        if (auto* object = engine_.object(id)) out.push_back(static_cast<CKParameter*>(object));
 }
 
 std::vector<CKParameter*> EngineSnapshots::addresses(const EngineSnapshot& of) const {

@@ -188,6 +188,32 @@ std::optional<Difference> ScriptSnapshots::check(const ScriptSnapshot& from) {
     return Difference{Difference::What::Script, root.id, Kind::Behavior, b ? b->object_id : 0};
 }
 
+std::optional<Difference> ScriptSnapshots::check_values(const ScriptSnapshot& from, const FindValue& find,
+                                                         std::span<const std::uint32_t> creating) {
+    if (from.map_ == map()) return {};
+    return match(*from.map_, find, creating, nullptr);
+}
+
+std::optional<Difference> ScriptSnapshots::match(const Map& map, const FindValue& find,
+                                                 std::span<const std::uint32_t> creating,
+                                                 std::vector<Ref>* entries) const {
+    for (const Item& item : map.items) {
+        Ref e = item.entry;
+        if (!nodes_.has(e) && item.kind == Kind::Param && find)
+            e = find(item.object);
+        if (!e && item.kind == Kind::Param && std::ranges::find(creating, item.object) != creating.end())
+            continue;
+        const program::Param* const p = m_.param(m_.as_param(e));
+        const ParamValue* const v = nodes_.value(m_.as_param(e));
+        const bool there = item.at ? state_of(nodes_, e, item.kind).size() == item.bytes
+                                   : v && (v->kind == ValueKind::Sized || plain_buffer(m_, m_.as_param(e)));
+        if (!there || (p && p->type != item.type))
+            return Difference{Difference::What::Gone, item.entry, item.kind, item.object};
+        if (entries) entries->push_back(e);
+    }
+    return {};
+}
+
 std::optional<Difference> ScriptSnapshots::put_back(const ScriptSnapshot& from, const FindValue& find) {
     if (const std::optional<Difference> d = check(from))
         return d;
@@ -208,18 +234,8 @@ std::optional<Difference> ScriptSnapshots::put_back(const ScriptSnapshot& from, 
     // First all places, then the first write.
     std::vector<Ref> entries;
     entries.reserve(map.items.size());
-    for (const Item& item : map.items) {
-        Ref e = item.entry;
-        if (!nodes_.has(e) && item.kind == Kind::Param && find)
-            e = find(item.object);
-        const program::Param* const p = m_.param(m_.as_param(e));
-        const ParamValue* const v = nodes_.value(m_.as_param(e));
-        const bool there = item.at ? state_of(nodes_, e, item.kind).size() == item.bytes
-                                   : v && (v->kind == ValueKind::Sized || plain_buffer(m_, m_.as_param(e)));
-        if (!there || (p && p->type != item.type))
-            return Difference{Difference::What::Gone, item.entry, item.kind, item.object};
-        entries.push_back(e);
-    }
+    if (auto d = match(map, find, {}, &entries))
+        return d;
     for (std::size_t i = 0; i < entries.size(); ++i) {
         const Item& item = map.items[i];
         if (item.at)

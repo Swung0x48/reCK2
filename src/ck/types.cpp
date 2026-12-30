@@ -477,6 +477,10 @@ CKParameterManager::~CKParameterManager() {
         delete m_RegisteredTypes[i];
 }
 
+int CKParameterManager::GetParameterTypesCount() {
+    return m_RegisteredTypes.Size();
+}
+
 // CKParameterManager.cpp GetParameterTypeDescription: the record, NULL out of
 // range or for an unregistered GUID.
 CKParameterTypeDesc* CKParameterManager::GetParameterTypeDescription(int type) {
