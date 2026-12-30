@@ -80,22 +80,23 @@ struct Printer {
         procedures += std::format("    {{{}, {}, {}}},\n", parent.graph, parent.child, region);
         constexpr auto size = native::regions::RegionSize;
         for (std::size_t base = 0; base < body.children.size(); base += size) {
-            functions += std::format("void region_{}(Step& step) {{\n", region);
+            functions += std::format("void region_{}(Step& step) {{\n    constexpr Index RegionNumber = {};\n", region, base / size);
             regions += std::format("    region_{},\n", region++);
             std::string cases;
             for (auto n = base; n < std::min(body.children.size(), base + size); ++n) {
                 const Body::Child& c = body.children[n];
-                functions += std::format("    constexpr Child Child_{}{{{}, {}, {}}};\n", n, n, c.behavior, output);
-                cases += std::format("    case Child_{}.ordinal: return step.", n);
+                functions += std::format("    static constexpr Child Child_{}{{{}, {}, {}}};\n", n, n, c.behavior, output);
+                cases += std::format("        case Child_{}.ordinal: step.", n);
                 if (c.procedure != None) {
                     functions += std::format("    constexpr Index Graph_{} = {};\n", c.procedure, c.procedure);
-                    cases += std::format("subgraph(Child_{}, Graph_{});\n", n, c.procedure);
+                    cases += std::format("subgraph(Child_{}, Graph_{}); break;\n", n, c.procedure);
                 } else {
-                    cases += std::format("{}(Child_{});\n", c.kernel ? "kernel" : "call", n);
+                    cases += std::format("{}(Child_{}); break;\n", c.kernel ? "kernel" : "call", n);
                 }
                 segment(body, c.segment);
             }
-            functions += "    switch (step.child) {\n" + cases + "    }\n}\n";
+            functions += "    do {\n        switch (step.child) {\n" + cases +
+                         "        }\n    } while (step.advance(RegionNumber));\n}\n";
         }
     }
 };
