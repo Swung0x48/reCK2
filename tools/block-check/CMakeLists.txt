@@ -12,7 +12,7 @@ add_executable(block-check EXCLUDE_FROM_ALL ${BLOCK_CHECK}/main.cpp ${BLOCK_CHEC
 # The random numbers it seeds and counts are the engine's.
 target_compile_options(block-check PRIVATE "$<IF:$<BOOL:${MSVC}>,/FI,SHELL:-include >${HOST}/sim/studio_rand.h")
 target_include_directories(block-check PRIVATE ${HOST} ${BALLANCED}/Managers/ParameterOperations
-    ${BALLANCED}/BuildingBlocks/X87Kernels)
+    ${BALLANCED}/BuildingBlocks ${BALLANCED}/BuildingBlocks/X87Kernels)
 target_link_libraries(block-check PRIVATE reck2_block_kernels BallanceMMO::BallancedHeadless)
 if(MSVC)
     # The CK headers bind string literals to char*.

@@ -5,6 +5,7 @@
 
 #include <vector>
 
+#include "reck2/blocks/buffer_local.hpp"
 #include "reck2/lean/in_layout.hpp"
 #include "reck2/own/engine.hpp"
 #include "reck2/own/own_host.hpp"
@@ -27,6 +28,11 @@ struct Sites {
         std::uint32_t ref = 0;
     };
     std::vector<Value> values;
+    struct Buffer {
+        Value source;
+        BufferLocal local;
+    };
+    std::vector<Buffer> buffers;
     bool regions = false;  // indexed code binds a separate slice of refs per site
     const lean::IndexedProgram* stitched = nullptr;
 };

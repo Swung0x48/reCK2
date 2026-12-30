@@ -36,6 +36,12 @@ The counter records every entry to `CKBehavior::Execute`, including menu calls a
 Use `--script-image check` to compare incremental reads with a full read after each tick.
 The state files from `--ss-export` are for `state_diff.py` only. Restores use in-memory snapshots.
 
+TT Simple Shadow and TT Extra convert old pointer locals to buffers on attach and load.
+All builds use the same blocks. Script snapshots include the two buffers. Studio separately
+recreates missing shadow materials by ID. TT Extra's compiled site binds the local buffer
+and has a new script key. Strict playback needs rebuilt libraries for scripts with that site.
+For a missing script, use `--interpret-only` to interpret it or `--interpret` to allow stitching.
+
 ## Player support in `own/`
 
 | Files | Purpose |

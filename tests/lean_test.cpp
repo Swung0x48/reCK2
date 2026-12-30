@@ -2317,6 +2317,9 @@ int main(int argc, char** argv) {
                   const native::Library library{native::LibraryFormat, "engine", "options", "needs", "an edit", "a pass(1)", rows, nullptr};
                   const reck2::lean::Head head{"engine", "options", "needs", "an edit", "a pass(1)"};
                   RECK2_CHECK(t, reck2::lean::why_refused(library, head).empty());
+                  RECK2_CHECK(t, reck2::lean::compatible_engine("71ebc2c1343c-windows-amd64-msvc", "760710e7fbb6-windows-amd64-msvc"));
+                  RECK2_CHECK(t, !reck2::lean::compatible_engine("71ebc2c1343c-windows-x86-msvc", "760710e7fbb6-windows-amd64-msvc"));
+                  RECK2_CHECK(t, !reck2::lean::compatible_engine("760710e7fbb6-windows-amd64-msvc", "71ebc2c1343c-windows-amd64-msvc"));
                   RECK2_CHECK(t, reck2::lean::why_refused(library, {"engine2", "options", "needs"}).starts_with("its line engine is another from byte 6"));
                   RECK2_CHECK(t, reck2::lean::why_refused(library, {"engine", "options more", "needs"}).starts_with("its line options "));
                   RECK2_CHECK(t, reck2::lean::why_refused(library, {"engine", "options", "Needs"}).starts_with("its line needs "));

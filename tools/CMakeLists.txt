@@ -25,11 +25,7 @@ set(reck2_stencils ${PROJECT_SOURCE_DIR}/src/blocks/stencils)
 file(GLOB tables CONFIGURE_DEPENDS ${reck2_stencils}/*.inc)
 foreach(table IN LISTS tables)
     cmake_path(GET table STEM system)
-    set(sites ${reck2_stencils}/sites.txt)
-    if(system MATCHES "-x86$")  # and the sites of blocks that keep a pointer in a parameter
-        list(APPEND sites ${reck2_stencils}/sites-x86.txt)
-    endif()
-    add_test(NAME reck2_stencils_${system} COMMAND reck2-stencils ${sites} ${table})
+    add_test(NAME reck2_stencils_${system} COMMAND reck2-stencils ${reck2_stencils}/sites.txt ${table})
 endforeach()
 
 # The trace line reader, shared by the replay and reck2-proto-check.

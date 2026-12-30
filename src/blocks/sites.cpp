@@ -42,8 +42,23 @@ public:
             for (const CKBlockLink::Copy* c = link.copies + o.first; c != link.copies + o.first + o.count; ++c)
                 shape.out.back().copies.push_back(place({c->to, c->bytes}));
         }
-        for (std::uint32_t i = 0; i < link.locals; ++i)
-            shape.local.push_back({place(link.local[i]), {}, 0, false, {}});
+        const bool extra = row.guid == program::Guid{0x36106bd9, 0x51813906};
+        if (extra && link.locals < 2)
+            return std::nullopt;
+        for (std::uint32_t i = 0; i < link.locals; ++i) {
+            if (extra && i == 1) {
+                CKParameterLocal* const local = block->GetLocalParameter(1);
+                if (!local || local->GetGUID() != CKPGUID_VOIDBUF || local->IsMyselfParameter())
+                    return std::nullopt;
+                const auto index = static_cast<std::uint32_t>(refs_.size());
+                refs_.push_back(nullptr);
+                to_.buffers.push_back({{own::Access::id(local), index},
+                                       {local->GetWriteDataPtr(), local->GetDataSize(), block->GetID()}});
+                shape.local.push_back({{Place::Where::Ref, index, sizeof(BufferLocal)}, {}, 0, false, {}});
+            } else {
+                shape.local.push_back({place(link.local[i]), {}, 0, false, {}});
+            }
+        }
         shape.target = place(link.target);
         shape.target_class = static_cast<std::uint32_t>(link.target_class);
         if (row.site.manager != program::Guid{}) {
@@ -103,7 +118,7 @@ private:
 
 Sites sites_of(const lean::Instance<own::OwnHost>& script, const own::Engine& engine) {
     const lean::Source& source = script.compiled->source;
-    Sites out{lean::InLayout(*script.compiled), {}, {}, {}};
+    Sites out{lean::InLayout(*script.compiled), {}, {}, {}, {}};
     out.regions = lean::needs_regions(*script.compiled);
     for (std::uint32_t b = 0; b < source.behaviors.size(); ++b) {
         const lean::Source::Function& function = source.behaviors[b].function;
@@ -129,6 +144,9 @@ Sites sites_of(const lean::Instance<own::OwnHost>& script, const own::Engine& en
         }
         out.placement.sites.emplace(b, *std::move(shape));
     }
+    // Install the references after the vector has finished growing.
+    for (auto& buffer : out.buffers)
+        out.refs[buffer.source.ref] = &buffer.local;
     return out;
 }
 

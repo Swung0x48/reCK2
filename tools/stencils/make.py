@@ -2,7 +2,7 @@
 
     python tools/stencils/make.py --program reck2-stencils --sources DIR [--toolchain FILE] [--clang DIR]
                                   [--sysroot DIR] [--target TRIPLE] [--work DIR] [--check] [--raw]
-                                  [--features NAME,... --out FILE]
+                                  [--features NAME,... --out FILE] [--replace-site NAME OLD_TABLE]
     python tools/stencils/make.py --program reck2-stencils --kit DIR ...
 
 compiles the source that --program (this folder's stencils.cpp) writes for src/blocks/stencils/sites.txt, and writes
@@ -23,6 +23,10 @@ out, that of the toolchain's compiler, if it is one.
 --sysroot, --target: what Clang is told of the system, if not what the toolchain file has (CMAKE_SYSROOT,
 CMAKE_CXX_COMPILER_TARGET).
 
+--replace-site: recompile the named site against a previous table on the same target. Use only when the engine
+ABI and every other site are unchanged. The site keeps its index and the other rows retain their code, fixups
+and stack information. The previous original table is needed again for --check.
+
 For a CPU that is not in CPUS below there is no table, since nobody has said what its relocations mean. The result is a
 raw set, <system>-<cpu>.raw.txt in --work: the code and Clang's relocations as they are, for whoever wants to say it. No engine
 takes one. --raw: one of a CPU that is there.
@@ -34,8 +38,7 @@ windows_x64_avx2()), whose result the host gives to the Shelf. No other compiler
 results or how things are laid out belongs to the engine, and comes from its options.
 
 When a site has no stencil yet, its line is in the log of the player, and in the file sites.txt beside scripts that were
-printed (--print-modules, reck2_aot --game): put it into sites.txt here, or into sites-x86.txt when only
-32-bit programs have it, in which a pointer in a parameter has another size.
+printed (--print-modules, reck2_aot --game): put it into sites.txt here.
 
 On Windows and macOS too the code is compiled for ELF, with the C++ rules of the system: COFF has no relocation for a
 constant inside an instruction, and one reader of objects is enough. Each system has its own table: objects are laid
@@ -61,7 +64,7 @@ FLAGS = ["-std=c++20", "-O2", "-w", "-ffp-contract=off", "-fno-exceptions", "-Xc
 FIXED_PLACE = ["-Xclang", "-mrelocation-model", "-Xclang", "static"]
 FLAGS_ELF = [*FIXED_PLACE, "-fno-pie", "-fplt", "-fno-stack-protector"]
 FLAGS_WINDOWS = [*FIXED_PLACE, "-D_DLL", "-D_MT", "-fms-extensions", "-fms-compatibility", "-fdelayed-template-parsing", "-fno-autolink"]
-FLAGS_APPLE = ["-fno-stack-protector", "-fvisibility=hidden", "-fvisibility-inlines-hidden", "-mno-outline", "-Xclang", "-fno-split-cold-code"]
+FLAGS_APPLE = ["-fno-stack-protector", "-fvisibility=hidden", "-fvisibility-inlines-hidden", "-mno-outline"]
 # x18 is the system's on Android; a frame in every function that calls something (check_frames); no guards at
 # the way into a function, which nothing here jumps to but by an address in the code.
 FLAGS_ARM = ["-ffixed-x18", "-fno-omit-frame-pointer", "-momit-leaf-frame-pointer", "-mno-outline", "-mno-outline-atomics",
@@ -305,7 +308,14 @@ def table(o, names, said, wide, cpu):
         if re.match(r"\.(ctors|init_array|CRT)", s["name"]):
             sys.exit(f"something is to run at the start of the program: {s['name']}")
     # What they refer to is shared: code first, then a page's border, then data. The sources of the sites have more.
-    needed = set(stencils) | {s for n, s, _ in o.symbols if n == "reck2_start"}
+    old = None
+    if said.get("base"):
+        import replace
+        old = replace.read(said["base"], said, said["site"])
+        stencils = {i: v for i, v in stencils.items() if v[0].removeprefix("stencil_") in old["new"]}
+    needed = set(stencils)
+    if not old:
+        needed |= {s for n, s, _ in o.symbols if n == "reck2_start"}
     ahead = list(needed)
     while ahead:
         for *_, (_, section, _), _ in o.relocations.get(ahead.pop(), []):
@@ -313,10 +323,18 @@ def table(o, names, said, wide, cpu):
                 needed.add(section)
                 ahead.append(section)
     support, place = bytearray(), {}
+    if old:
+        support = old["text"]
+        # Only the engine table is shared between the new and existing code.
+        engine, = {s for n, s, _ in o.symbols if s in needed and ("?engine@blocks@reck2" in n or "6blocks6engineE" in n)}
+        at = old["engine"] - old["executable"]
+        if o.content(engine) != old["data"][at:at + o.sections[engine]["size"]]:
+            sys.exit("the destination of the engine table does not fit")
+        place[engine] = old["engine"]
 
     def put(which):
         for i, s in enumerate(o.sections):
-            if i in needed and i not in stencils and which(s):
+            if i in needed and i not in stencils and i not in place and which(s):
                 support.extend(b"\0" * (-len(support) % max(1, s["align"])))
                 place[i] = len(support)
                 support.extend(o.content(i))
@@ -326,9 +344,13 @@ def table(o, names, said, wide, cpu):
     undefined = [n for n in undefined if not re.match(r"reck2_[vblh]\d+$", n)]
     if unknown := [n for n in undefined if n.removeprefix("__imp_") not in IMPORTS]:
         sys.exit(f"the stencils call what stitch.cpp does not know: {unknown}")
-    imports, own_holes = [], []
+    imports, own_holes = (old["imports"], old["relocations"]) if old else ([], [])
     jumps = {}
     for n in undefined:  # the jump, and 8 bytes behind its begin the address
+        previous = next((at - 8 for at, name in imports if name == IMPORTS[n.removeprefix("__imp_")]), None)
+        if previous is not None:
+            jumps[n] = previous
+            continue
         jumps[n] = len(support)
         imports.append((len(support) + 8, IMPORTS[n.removeprefix("__imp_")]))
         code, own = cpu.import_jump(len(support))
@@ -336,11 +358,15 @@ def table(o, names, said, wide, cpu):
         support.extend(code + b"\0" * (16 - len(code)))
     support.extend(b"\0" * (-len(support) % cpu.page))
     executable = len(support)
+    if old:
+        if executable != old["executable"]:
+            sys.exit("the new site support needs another page")
+        support.extend(old["data"])
 
     def stack(i, size, begin=0):
         rows = sorted((v, int(m[1])) for n, s, v in o.symbols if s == i and v < size and (m := Stack.LABEL.match(n)))
         return [(begin + at, depth) for at, depth in rows]
-    support_stack = []
+    support_stack = old["support_stack"] if old else []
     for i in sorted(place, key=place.get):
         support_stack += stack(i, o.sections[i]["size"], place[i])
         if support_stack and support_stack[-1][1]:
@@ -383,10 +409,11 @@ def table(o, names, said, wide, cpu):
     parts = {}
     for i, (name, cold) in stencils.items():
         parts.setdefault(name, {})[cold] = i
-    if set(parts) != {"stencil_" + n for n in names}:
+    output = [n for n in names if n in old["new"]] if old else names
+    if set(parts) != {"stencil_" + n for n in output}:
         sys.exit(f"stencils and names differ: {set(parts) ^ {'stencil_' + n for n in names}}")
     code, all_holes, all_stack, rows = bytearray(), [], [], []
-    for name in names:
+    for name in output:
         row = []
         for cold in (False, True):
             i = parts["stencil_" + name].get(cold)
@@ -403,7 +430,11 @@ def table(o, names, said, wide, cpu):
     support_holes = own_holes + [(place[i] + at, add, what, how, n) for i in place for at, add, what, how, n in holes(i, None)]
     if astray := {(o.sections[i]["name"], h[2], h[4]) for i in place for h in holes(i, None) if h[2] != "Support"}:
         sys.exit(f"holes outside of the stencils: {sorted(astray)}")
-    start = next(place[s] + v for n, s, v in o.symbols if n == "reck2_start")
+    if old:
+        rows, code, all_holes, all_stack = replace.merge(old, names, rows, code, all_holes, all_stack)
+        start = old["start"]
+    else:
+        start = next(place[s] + v for n, s, v in o.symbols if n == "reck2_start")
 
     def listed(items, width):
         items = list(items)
@@ -544,7 +575,6 @@ class Cpu:
     checks: tuple = ()      # of the object, on a system that does not keep the rules
     page: int = 4096
     short_jumps: bool = False  # some do not reach from a stencil to its cold part
-    sites: tuple = ("sites.txt",)
     masks: int = 64         # with fewer bits there are stencils for larger graphs
 
 
@@ -554,7 +584,7 @@ X64 = Cpu("x86_64", [], import_jump=jump_from_here, alone=bit_alone("Absolute64"
           # R_X86_64_64, _PC32, _PLT32, _32, _32S
           kinds={1: "Absolute64", 2: "Relative32", 4: "Relative32", 10: "Absolute32", 11: "Absolute32"})
 X86 = Cpu("i686", FLAGS_X86, import_jump=jump_from_address, alone=bit_alone("Absolute32"), compile=compiled_by_llvm_text,
-          sites=("sites.txt", "sites-x86.txt"), masks=32, **X86_TEXT,
+          masks=32, **X86_TEXT,
           kinds={1: "Absolute32", 2: "Relative32", 4: "Relative32"})  # R_386_32, _PC32, _PLT32
 ARM64 = Cpu("aarch64", FLAGS_ARM, import_jump=jump_by_x16, alone=number_alone, frames=framed, checks=(check_x18,),
             comment=r"\s+(//|#(?!\S)).*", ends=r"\s+(b|br|ret|brk|udf)(\s|$)", trap="\tbrk\t#1", last_jump=lambda code: 4,
@@ -570,7 +600,7 @@ def headers_of_apple(build):
     """The SDK, which this clang does not look for when it makes an ELF object."""
     sdk = build.sysroot or build.run("xcrun", "--show-sdk-path").strip()
     own = build.run(build.clang / "clang", "-print-resource-dir").strip()
-    return ["-isysroot", sdk, "-nostdinc++", "-isystem", f"{sdk}/usr/include/c++/v1", "-isystem", f"{own}/include",
+    return ["-isysroot", str(sdk), "-nostdinc++", "-isystem", f"{sdk}/usr/include/c++/v1", "-isystem", f"{own}/include",
             "-isystem", f"{sdk}/usr/include"]
 
 
@@ -655,6 +685,8 @@ class Build:
         self.arguments = list(arguments(kit))
         self.compiler = re.sub(r"^Android \((\d+).*?\) (clang version \S+)", r"Android \2, build \1",
                                run(self.clang / "clang", "--version").splitlines()[0]).split(" (")[0]
+        if system == "darwin" and self.compiler.startswith("Apple clang"):
+            self.flags += ["-Xclang", "-fno-split-cold-code"]  # Apple Clang only
 
     def asked_of_processor(self, features):
         """All that Clang may use with these, as the words of FEATURES in its order."""
@@ -779,6 +811,7 @@ def main():
     p.add_argument("--target")
     p.add_argument("--work", type=Path, default=Path("stencils"))
     p.add_argument("--check", action="store_true")
+    p.add_argument("--replace-site", nargs=2, metavar=("NAME", "OLD_TABLE"), help="regenerate one site with an unchanged engine ABI")
     p.add_argument("--raw", action="store_true")
     p.add_argument("--features", type=lambda text: text.split(","), default=[])
     p.add_argument("--out", type=Path)
@@ -795,13 +828,18 @@ def main():
     a.work.mkdir(parents=True, exist_ok=True)
     build = Build(a, a.kit or configured(a.sources.resolve(), a.toolchain and a.toolchain.resolve(), a.work / "engine"))
     raw = a.raw or not build.cpu
-    sites = [HERE / name for name in (build.cpu.sites if build.cpu else ("sites.txt",))]
+    sites = [HERE / "sites.txt"]
     source, fixed = run(a.program, *sites, "--digits").split()
     said = {"engine": build.engine, "options": build.options, "source": source, "fixed": fixed, "compiler": build.compiler,
             "function": re.sub(r"\W", "_", a.out.stem) if a.out else "stencil_set",
             "include": '#include "reck2/blocks/stencil_set.hpp"\n\n' if a.out else "",
             "features": f',\n        "{" ".join(build.features)}"' if build.features else "",
             "forms": [line for f in sites for line in f.read_text(encoding="utf-8").splitlines()]}
+    if a.replace_site:
+        if raw or a.features:
+            p.error("--replace-site is for built-in tables")
+        said["site"], previous = a.replace_site
+        said["base"], indexed_base = Path(previous).read_text(encoding="utf-8").split("namespace reck2::blocks::indexed {")
     made, report = (raw_set if raw else made_table)(build, run(a.program, *sites), said)
     if not raw:
         # Compile in isolation: support layout, references and patch order of existing rows stay fixed.
@@ -809,6 +847,8 @@ def main():
         source, fixed = run(*args, "--digits").split()
         build.work = a.work / "indexed"
         build.work.mkdir(exist_ok=True)
+        if a.replace_site:
+            said["base"] = indexed_base
         extra, checks = made_table(build, run(*args), dict(said, source=source, fixed=fixed, include=""))
         made += "\n" + extra.replace("namespace reck2::blocks", "namespace reck2::blocks::indexed")
         report.extend(["indexed: " + checks[0], *checks[1:]])

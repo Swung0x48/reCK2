@@ -12,6 +12,7 @@
 #include <cstdarg>
 #include <cstdio>
 
+#include "reck2/blocks/buffer_local.hpp"
 #include "reck2/blocks/engine_table.hpp"
 #include "reck2/lean/native.hpp"
 
