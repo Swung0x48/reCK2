@@ -7,8 +7,8 @@ Pass the same needs string used for script execution. Null requests all
 outputs. Creation leaves CK's manager table and initialization order alone.
 
 Create the service on the context thread, connect the managers in that world
-and use it between frames. Keep host data separately, keyed by snapshot
-number. Destroy the service before closing its context.
+and use it between frames. The host can declare its own state too, or keep it
+separately, keyed by snapshot number. Destroy the service before closing its context.
 
 ```cpp
 auto* m = CKCreateSnapshotManager(context, needs);
@@ -79,8 +79,9 @@ the callback. Do not reenter CK.
 
 ## Declaring manager state
 
-Register once with `AddSupport(owner, support)`. Pass null for a manager with
-no state. An active external manager that makes neither declaration blocks
+Register once with `AddSupport(owner, support)`. Pass null support for a
+manager with no state. Pass null as the owner for one support of the host itself,
+which claims no parameters and must outlive the service. An active external manager that makes neither declaration blocks
 Save. After retirement, declare the manager again before use. Keep the support
 object alive with its owner. Its `Owns` method may claim
 specific opaque parameters. It must then preserve their contents and rebuild

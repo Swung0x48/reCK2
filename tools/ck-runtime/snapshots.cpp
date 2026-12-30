@@ -35,6 +35,13 @@ struct Extra final : CKBaseManager, CKSnapshotSupport {
     void Loaded() override { ++loads; }
 };
 
+struct Counter final : CKSnapshotSupport {   // the host's own state
+    int value = 0;
+    CKSTRING Save(CKSnapshotWriter& out) const override { out.Write(&value, sizeof(value)); return nullptr; }
+    CKSTRING Check(CKSnapshotReader& in) const override { int read; in.Read(&read, sizeof(read)); return nullptr; }
+    CKSTRING Load(CKSnapshotReader& in) override { in.Read(&value, sizeof(value)); return nullptr; }
+};
+
 int step(const CKBehaviorContext& context) {
     auto& b = *context.Behavior;
     CKSnapshotResult status;
@@ -211,6 +218,12 @@ bool objects(CKContext& ck, CKSnapshotManager* m, CKSnapshotManager* second) {
         if (!std::strcmp(row.aspect, "random")) *static_cast<bool*>(out) = row.supported != FALSE;
     }, &random);
     REQUIRE(!random);
+    Counter host;
+    REQUIRE(m->AddSupport(nullptr, &host) == CKSNAPSHOT_OK && m->AddSupport(nullptr, &host) == CKSNAPSHOT_REFUSED);
+    REQUIRE(m->AddSupport(nullptr, nullptr) == CKSNAPSHOT_REFUSED);
+    auto counted = m->Save();
+    host.value = 7;
+    REQUIRE(counted && m->Load(counted, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK && host.value == 0);
     auto number_only = m->Save();
     ck.SetRandomSeed(123);
     REQUIRE(number_only && m->Load(number_only) == CKSNAPSHOT_OK && ck.GetRandomSeed() == 123);

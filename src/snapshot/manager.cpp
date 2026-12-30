@@ -80,11 +80,11 @@ public:
         if (!refresh()) return CKSNAPSHOT_REFUSED;
         if (lost_) return CKSNAPSHOT_LOST;
         retire();
-        if (!owner || m_Context->GetManagerByGuid(owner->GetGuid()) != owner || builtin(owner))
-            return fail("expected an active external manager");
+        if (owner ? m_Context->GetManagerByGuid(owner->GetGuid()) != owner || builtin(owner) : !support)
+            return fail("expected an active external manager, or the host's own support");
         if (std::ranges::find(owners_, owner, &Section::owner) != owners_.end())
-            return fail("manager already declared");
-        owners_.push_back({owner->GetGuid(), owner, support, {}});
+            return fail(owner ? "manager already declared" : "the host's support is already declared");
+        owners_.push_back({owner ? owner->GetGuid() : CKGUID(), owner, support, {}});
         world_.reset();
         images_.clear();
         error_.clear();
@@ -172,7 +172,7 @@ private:
     // Look up the saved GUID before dereferencing any borrowed pointer.
     void retire() {
         if (std::erase_if(owners_, [&](const Section& s) {
-                return m_Context->GetManagerByGuid(s.guid) != s.owner;
+                return s.owner && m_Context->GetManagerByGuid(s.guid) != s.owner;
             })) {
             images_.clear();
             world_.reset();

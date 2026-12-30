@@ -56,6 +56,7 @@ public:
     virtual void GetCapabilities(CKSnapshotSink sink, void* user) const = 0;
     virtual CKSnapshotResult FindUnsupported(CKSnapshotSink sink, void* user) = 0;
     // Null support explicitly declares a manager with no state to restore.
+    // Null owner declares the state of the host itself, once. It owns no parameters and outlives this service.
     virtual CKSnapshotResult AddSupport(CKBaseManager* owner, CKSnapshotSupport* support) = 0;
 
     // Call between frames, on the context thread. Save returns zero on failure.

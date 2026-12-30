@@ -114,8 +114,7 @@ std::string compare(World& world, const Image& a, const Image& b, bool lives) {
     }
     for (size_t k = 0; k < a.managers.size(); ++k) {
         auto& section = a.managers[k];
-        auto name = section.owner->GetName();
-        if (auto why = difference(name ? name : "manager", section.bytes, b.managers[k].bytes); !why.empty())
+        if (auto why = difference(section.name(), section.bytes, b.managers[k].bytes); !why.empty())
             return why;
     }
     return {};

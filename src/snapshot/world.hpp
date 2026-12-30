@@ -93,9 +93,15 @@ using Issues = std::vector<Issue>;
 
 struct Section {
     CKGUID guid;
-    CKBaseManager* owner;
+    CKBaseManager* owner;   // null: the host
     CKSnapshotSupport* support;
     Bytes bytes;
+
+    const char* name() const {
+        if (!owner) return "host";
+        const char* own = owner->GetName();
+        return own ? own : "manager";
+    }
 };
 
 struct Recipe {
