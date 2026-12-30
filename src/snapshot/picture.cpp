@@ -39,36 +39,10 @@ struct Material : RCKMaterial {
     static void bindings(RCKMaterial& m, Archive& io) {
         auto fn = reinterpret_cast<uintptr_t>(m.*&Material::m_Callback);
         auto arg = reinterpret_cast<uintptr_t>(m.*&Material::m_CallbackArgument);
-        io(fn, arg);
-    }
-};
-
-// A callback is a constraint on this live world. Never install an old address.
-void callbacks(Archive& io, CKCallbacksContainer* container) {
-    if (!io.count(container != nullptr)) return;
-    auto binding = [&](VxCallBack& cb) {
-        auto fn = reinterpret_cast<uintptr_t>(cb.callback);
-        auto arg = reinterpret_cast<uintptr_t>(cb.argument);
-        io(fn, arg);
-    };
-    for (auto* list : {&container->m_PreCallBacks, &container->m_PostCallBacks}) {
-        int n = io.count(list->Size());
-        for (int i = 0; i < n; ++i) {
-            binding((*list)[i]);
-            io((*list)[i].temp);
+        if (fn || arg) {
+            io.count(m.GetID());
+            io(fn, arg);
         }
-    }
-    if (io.count(container->m_Callback != nullptr)) binding(*container->m_Callback);
-}
-
-struct Render : RCKRenderObject {
-    static void bindings(RCKRenderObject& o, Archive& io) { callbacks(io, o.*&Render::m_Callbacks); }
-};
-
-struct Mesh : RCKMesh {
-    static void bindings(RCKMesh& m, Archive& io) {
-        callbacks(io, m.*&Mesh::m_RenderCallbacks);
-        callbacks(io, m.*&Mesh::m_SubMeshCallbacks);
     }
 };
 
@@ -80,15 +54,9 @@ void render_layout(World& world, Archive& io) {
     each<RCK3dEntity>(ck, CKCID_3DENTITY, [&](RCK3dEntity& e) { io.count(e.m_SceneGraphNode != nullptr); });
     each<RCKRenderContext>(ck, CKCID_RENDERCONTEXT, [&](RCKRenderContext& c) {
         io.count(c.m_RenderedScene != nullptr);
-        if (!world.needs.picture) return;
-        callbacks(io, &c.m_PreRenderCallBacks);
-        callbacks(io, &c.m_PostRenderCallBacks);
-        callbacks(io, &c.m_PostSpriteRenderCallBacks);
     });
-    if (!world.needs.picture) return;
-    each<RCKRenderObject>(ck, CKCID_RENDEROBJECT, [&](auto& o) { Render::bindings(o, io); });
-    each<RCKMesh>(ck, CKCID_MESH, [&](auto& m) { Mesh::bindings(m, io); });
-    each<RCKMaterial>(ck, CKCID_MATERIAL, [&](auto& m) { Material::bindings(m, io); });
+    if (world.needs.picture)
+        each<RCKMaterial>(ck, CKCID_MATERIAL, [&](auto& m) { Material::bindings(m, io); });
 }
 
 void cameras(World& world, Archive& io) {

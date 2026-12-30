@@ -30,7 +30,7 @@ python sdk/engine.py --studio STUDIO --bmmo MMO --out OUT
 
 The player and AOT printer share BallanceMMO's game recipe in `sim/ck_script_adapter.cpp`.
 It selects graphics, sound, camera and random draws and applies the game's edits.
-The CK2 players use `unwatched/` for substitutes and `image/` for snapshots.
+The CK2 players use `reference_needs/` for substitutes and `image/` for snapshots.
 They keep the redirected explosion links in CK2's original order for object dumps.
 The counter records every entry to `CKBehavior::Execute`, including menu calls and nested graphs.
 Use `--script-image check` to compare incremental reads with a full read after each tick.
@@ -137,20 +137,19 @@ and the end and game clocks in done.json to separate solo runs with `--trace`. W
 With `--pair-menu`, a second context fails to load a composition and is closed, then a fresh neighbor stays in
 the menu. Only the first world has outputs. These checks do not use snapshots, custom maps or the 2002 DLL.
 
-## The reference player's tiers
+## The reference player's needs
 
-The reference player has an older option, `--unwatched`, with tiers of its own. The player does not take it.
+It takes three sets and no other. Its view update follows the table above. With `--snapshots` it always updates
+the whole view, so that states can be compared with those of a full run.
 
-| Tier | Equals | Promise |
-|---|---|---|
-| off | `--needs client` | everything, byte for byte |
-| `age` | | picture and sound left out; outputs byte for byte |
-| `draws` | | `age` without the particles themselves |
-| `skip` | `--needs timeline` | `age` without two scripts and the mouse lookup |
-| `none` | `--needs replay` | the result of the run only |
+| Set | Promise |
+|---|---|
+| `client`, or no `--needs` | everything, byte for byte |
+| `timeline` | picture, sound, two scripts and the mouse lookup left out; outputs byte for byte |
+| `replay` | the result of the run only |
 
-Only `none` disables loading bitmap and sound data through CKContext in the reference player.
-Use [replay_diff.py](tools/replay_diff.py) for this tier. It allows differences in camera position
+Only `replay` disables loading bitmap and sound data through CKContext in the reference player.
+Use [replay_diff.py](tools/replay_diff.py) for it. It allows differences in camera position
 and direction and still compares camera yaw, inputs, forces, events and the end result.
 
 Rules of the comparison: [`docs/impl/own-player-gate.md`](../docs/impl/own-player-gate.md).

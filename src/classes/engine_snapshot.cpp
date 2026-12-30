@@ -75,8 +75,12 @@ std::optional<std::string> EngineSnapshots::check_values(const EngineSnapshot& f
 }
 
 std::optional<std::string> EngineSnapshots::put_back(const EngineSnapshot& from) {
+    return put_back(from, from.frame);
+}
+
+std::optional<std::string> EngineSnapshots::put_back(const EngineSnapshot& from, const FrameRecord& frame) {
     CKBehaviorManager& manager = *ck_.GetBehaviorManager();
-    if (!fits(manager, from.frame))
+    if (!fits(manager, frame))
         return "an active object of the frame record is gone";
     engine_.touched({});
     if (const std::optional<Difference> d =
@@ -84,7 +88,7 @@ std::optional<std::string> EngineSnapshots::put_back(const EngineSnapshot& from)
             return entry_as<program::Kind::Param>(engine_, ck_.GetObject(object));
         }))
         return say(engine_.scripts.module, d);
-    own::put_back(manager, from.frame);
+    own::put_back(manager, frame);
     return {};
 }
 
@@ -94,10 +98,15 @@ std::optional<std::string> EngineSnapshots::compare(const EngineSnapshot& a, con
     return same(a.frame, b.frame) ? std::nullopt : std::optional<std::string>("the frame record differs");
 }
 
-void EngineSnapshots::indirect(std::vector<CKParameter*>& out) {
+void EngineSnapshots::indirect(std::vector<CKParameter*>& out, const EngineSnapshot* saved) {
+    // Only plain parameters may be created or removed. Load checks their
+    // layout separately and checks this list against the saved IDs and types.
     out.clear();
-    for (const auto id : scripts_.addresses())
+    const auto& ids = saved ? saved->scripts.addresses() : scripts_.addresses();
+    for (const auto id : ids) {
+        if (!engine_.scripts.nodes.value(id)) continue;
         if (auto* object = engine_.object(id)) out.push_back(static_cast<CKParameter*>(object));
+    }
 }
 
 std::vector<CKParameter*> EngineSnapshots::addresses(const EngineSnapshot& of) const {

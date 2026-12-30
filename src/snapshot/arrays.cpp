@@ -34,6 +34,19 @@ void string_cell(Archive& io, CKUINTPTR& cell) {
 
 }  // namespace
 
+void clear_cells(CKContext& ck, const std::vector<CK_ID>& ids) {
+    each<CKDataArray>(ck, CKCID_DATAARRAY, [&](CKDataArray& a) {
+        for (int i = 0; i < a.GetColumnCount(); ++i) {
+            if (a.GetColumnType(i) != CKARRAYTYPE_PARAMETER) continue;
+            for (int r = 0; r < a.GetRowCount(); ++r) {
+                auto& cell = (*a.m_DataMatrix[r])[i];
+                auto* param = reinterpret_cast<CKParameter*>(cell);
+                if (param && std::ranges::find(ids, param->GetID()) != ids.end()) cell = 0;
+            }
+        }
+    });
+}
+
 void arrays(World& world, Archive& io) {
     each<CKDataArray>(world.ck, CKCID_DATAARRAY, [&](CKDataArray& a) {
         int rows = io.count(a.GetRowCount());

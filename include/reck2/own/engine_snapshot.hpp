@@ -47,12 +47,13 @@ public:
     // between edited a script or deleted a value.
     std::optional<std::string> check(const EngineSnapshot& from);
     std::optional<std::string> put_back(const EngineSnapshot& from);
+    std::optional<std::string> put_back(const EngineSnapshot& from, const FrameRecord& frame);
     std::optional<std::string> check_values(const EngineSnapshot& from, std::span<const CK_ID> creating);
     // Where two snapshots of this context part first.
     std::optional<std::string> compare(const EngineSnapshot& a, const EngineSnapshot& b) const;
 
     // All indirect values in the current layout, including nulls. Does not settle sleepers.
-    void indirect(std::vector<CKParameter*>& out);
+    void indirect(std::vector<CKParameter*>& out, const EngineSnapshot* saved = nullptr);
     static bool indirect_parent(CKParameterManager& types, const CKParameterTypeDesc* type);
 
     // The parameters whose value is an address, but for those that are null: what they lead to is not in the snapshot.

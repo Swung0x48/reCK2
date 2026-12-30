@@ -94,7 +94,7 @@ function(reck2_join_engine)
             ${snapshot}/manager.cpp ${snapshot}/support.cpp ${snapshot}/image.cpp
             ${snapshot}/objects.cpp ${snapshot}/parameters.cpp ${snapshot}/arrays.cpp
             ${snapshot}/messages.cpp ${snapshot}/scene.cpp ${snapshot}/entities.cpp
-            ${snapshot}/motion.cpp ${snapshot}/picture.cpp ${snapshot}/mesh.cpp)
+            ${snapshot}/motion.cpp ${snapshot}/callbacks.cpp ${snapshot}/picture.cpp ${snapshot}/mesh.cpp)
         target_link_libraries(reck2_snapshots PRIVATE CK2Static reck2 VxMathStatic)
         target_include_directories(reck2_snapshots PRIVATE
             ${CMAKE_SOURCE_DIR}/submodule/Ballanced/Source/RenderEngine/include
@@ -148,8 +148,8 @@ function(reck2_join_engine)
     endif()
     if(RECK2_REFERENCE_PLAYER)
         target_compile_definitions(BallanceMMOSim PRIVATE BTS_CK2_REFERENCE)
-        target_include_directories(BallanceMMOSim PRIVATE ${RECK2_ROOT}/hosts/image ${RECK2_ROOT}/hosts/unwatched ${RECK2_ROOT}/include)
-        target_sources(BallanceMMOSim PRIVATE ${RECK2_ROOT}/hosts/unwatched/unwatched_blocks.cpp
+        target_include_directories(BallanceMMOSim PRIVATE ${RECK2_ROOT}/hosts/image ${RECK2_ROOT}/hosts/reference_needs ${RECK2_ROOT}/include)
+        target_sources(BallanceMMOSim PRIVATE ${RECK2_ROOT}/hosts/reference_needs/reference_needs.cpp
             ${RECK2_ROOT}/hosts/image/ck_script_image.cpp ${RECK2_ROOT}/hosts/image/ck_script_state.cpp
             ${RECK2_ROOT}/src/image/script_image.cpp ${RECK2_ROOT}/tools/ck-load/links_ck2.cpp)
     endif()

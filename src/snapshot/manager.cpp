@@ -50,24 +50,27 @@ public:
         row("CKParameter", true, "plain data, collections, curves and state chunks");
         row("indirect values", false, "non-null opaque values need an owning manager");
         row("CKObject", true, "allocator, world flags and plain object lifetimes");
+        row("births and deaths", true, "plain objects, BeObjects, groups, materials and 2D entities without scripts, attributes or app data");
         row("table cells", true, "ordinary owned parameter cells can be made again");
-        row("other lifetimes", false, "deleted objects without a recipe and reused IDs");
+        row("other lifetimes", false, "both lives of a reused ID need a recipe");
         row("other classes", false, "unknown classes have no CK record");
         row("resources", false, "authored assets, names and application data must remain stable");
         row("temporary message parameters", false, "releasing a message can delete its parameters");
         row("CKBeObject", true, "priority, waiting, execution time and messages");
         row("CKGroup", true, "ordered membership");
         row("CKDataArray", true, "rows and cells with the same column layout");
-        row("CKScene", true, "descriptor flags with unchanged membership and initial conditions");
+        row("CKScene", true, "membership, descriptor flags and initial values");
         row("attributes and dependencies", false, "checked for changes before loading");
         row("CKTimeManager", true, "simulation time and limits");
+        row("x87", true, "VxMath control word on the context thread");
         row("CK3dEntity", true, "hierarchy, transforms, flags and bounds");
         row("motion", true, "curves and animation cursors with unchanged keyframes");
         row("CKCamera", needs_.camera, "follows camera needs");
         row("picture", needs_.picture, "2D entities, materials, lights, textures, scene and mesh values");
         row("CKWaveSound", needs_.sound, "logical fields only, device state belongs to its manager");
         row("random", needs_.random, "context sequence");
-        row("drawing", false, "render callbacks and device resources are not restored");
+        row("render callbacks", needs_.picture, "code stays loaded and arguments must be resolvable");
+        row("drawing", false, "drawing caches and device resources are outside CK state");
         row("other managers", false, "must declare support or no state");
         row("module globals", false, "CK cannot discover DLL globals or function-local static state");
     }
@@ -182,7 +185,8 @@ private:
                m == ck.m_TimeManager || m == ck.m_PathManager || m == ck.GetManagerByGuid(RENDER_MANAGER_GUID);
     }
 
-    CKSnapshotResult inspect(Image* image, CKSnapshotSink sink = nullptr, void* user = nullptr) {
+    CKSnapshotResult inspect(Image* image, CKSnapshotSink sink = nullptr, void* user = nullptr,
+                             const own::EngineSnapshot* saved = nullptr) {
         Issues issues;
         auto& ck = *m_Context;
         auto* level = ck.GetObject(ck.m_CurrentLevel);
@@ -196,7 +200,7 @@ private:
         world_->managers = owners_;
         unsupported_objects(ck, issues);
         temporary_parameters(ck, issues);
-        parameters(*world_, issues);
+        parameters(*world_, issues, saved);
         if (image && (issues.empty() || sink)) {
             image->managers = owners_;
             save_support(image->managers, issues);
@@ -221,8 +225,8 @@ private:
             if (flags & ~static_cast<CKDWORD>(CKSNAPSHOT_VERIFY)) return fail("unknown load flags");
             auto image = images_.find(number);
             if (image == images_.end()) return fail("invalid snapshot number");
-            if (auto code = inspect(nullptr); code != CKSNAPSHOT_OK) return code;
             const Image& from = image->second;
+            if (auto code = inspect(nullptr, nullptr, nullptr, &from.scripts); code != CKSNAPSHOT_OK) return code;
             Changes changes;
             if (auto why = check(*world_, from, changes); !why.empty()) return fail(why);
             if (!apply) return CKSNAPSHOT_OK;

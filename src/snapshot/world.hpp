@@ -8,6 +8,7 @@
 #include <map>
 #include <span>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace reck2::snapshot {
 
@@ -101,10 +102,10 @@ struct Recipe {
     std::string name;
     CK_ID array = 0;
     CKGUID type;
+    CK_CLASSID cid = CKCID_OBJECT;
 };
 
 struct ClassList {
-    CKQWORD tail = 0;
     std::vector<CK_ID> ids;
     std::vector<CKQWORD> lives;
     std::vector<std::string> names;
@@ -124,6 +125,12 @@ struct Changes {
     std::vector<CK_ID> create;
 };
 
+struct Argument {
+    enum Kind : unsigned char { Number, Object, Manager, Buffer, Pointee };
+    Kind kind = Number;
+    CK_ID key = 0;
+};
+
 struct World {
     explicit World(CKContext& context) : ck(context), scripts(context) {}
     CKContext& ck;
@@ -134,6 +141,7 @@ struct World {
     std::map<CK_ID, Restored> restored;
     std::vector<Bytes> geometry;
     std::vector<CKParameter*> indirect;
+    std::unordered_map<void*, Argument> arguments;
     std::span<const Section> managers;
 };
 
@@ -157,6 +165,8 @@ std::string compare(World& world, const Image& a, const Image& b);
 
 void take_objects(World& world, Objects& into);
 std::string check_objects(World& world, const Objects& from, Changes& changes);
+void put_flags(CKContext& ck, const Objects& from);
+void clear_cells(CKContext& ck, const std::vector<CK_ID>& ids);
 void put_objects(World& world, const Objects& from, const Changes& changes);
 std::string compare_objects(const Objects& a, const Objects& b);
 
@@ -164,7 +174,7 @@ void save_support(std::vector<Section>& sections, Issues& issues);
 std::string read_support(const std::vector<Section>& sections, bool apply);
 void unsupported_objects(CKContext& ck, Issues& issues);
 void temporary_parameters(CKContext& ck, Issues& issues);
-void parameters(World& world, Issues& issues);
+void parameters(World& world, Issues& issues, const own::EngineSnapshot* saved);
 void heap(World& world, Archive& io);
 void dependencies(World& world, Archive& io);
 void arrays(World& world, Archive& io);
@@ -186,6 +196,7 @@ void materials(World& world, Archive& io);
 void textures(World& world, Archive& io);
 void mesh_layout(World& world, Archive& io);
 void meshes(World& world, Archive& io);
+void render_callbacks(World& world, Archive& io);
 void render_layout(World& world, Archive& io);
 
 }  // namespace reck2::snapshot

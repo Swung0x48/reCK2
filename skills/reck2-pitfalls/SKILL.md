@@ -28,8 +28,8 @@ description: The traps and standing rules of the reCK2 repository: what must be 
   (`nothing`) promises the result, not every byte.
 - Keep the **reference outputs** fixed. Both players use the host commits in `sdk/inputs.txt`.
   The CK2 reference uses its own script classes and the reference patches in `sdk/patches/order.txt`.
-  Check the outputs and counts when moving either host. Keep its `--unwatched` tiers
-  (`off`, `age`, `draws`, `skip`, `none`).
+  Check the outputs and counts when moving either host. Keep its `--needs`
+  (`client`, `timeline`, `replay`).
 - A changed expectation is changed in one named place and said aloud, never by leaving a field out quietly.
 - The fixed records do not reach every path: about a third of the JIT's holes are never executed by them, and a
   random test of large graphs found a bug they never showed. Add a constructed case rather than trusting green rows.

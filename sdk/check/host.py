@@ -24,6 +24,8 @@ def check_source(file):
         code = line.partition("//")[0]
         if file.name in SNAPSHOT and file.parent.name in {"host", "sim"}:
             code = re.sub(r'reck2::own::EngineSnapshots?\b|reck2/own/engine_snapshot\.hpp', '', code)
+        if file.name == "snapshot_adapter.hpp":
+            code = re.sub(r'reck2/(?:CKSnapshotManager|CKBehaviorRuntime)\.h|RECK2_HOST_API_AVAILABLE', '', code)
         if file.name in ADAPTER:
             code = re.sub(r'reck2/CKBehaviorRuntime\.h|RECK2_HOST_API_(AVAILABLE|VERSION)\b', '', code)
         if file.name == "CMakeLists.txt" or file.suffix == ".cmake":

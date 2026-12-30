@@ -88,6 +88,14 @@ void entities(World& world, Archive& io) {
     }
     each<RCKRenderContext>(ck, CKCID_RENDERCONTEXT, [&](RCKRenderContext& context) {
         if (context.m_RenderedScene) View::transfer(world, *context.m_RenderedScene, io);
+        if (!world.needs.camera) return;
+        // The view update tests boxes against these. It copies the camera's settings only after they change.
+        io(context.m_Perspective, context.m_Zoom, context.m_Fov, context.m_NearPlane, context.m_FarPlane,
+           context.m_ProjectionUpdated, context.m_ProjectionMatrix, context.m_ViewMatrix);
+        if (io.loading()) {
+            context.SetProjectionTransformationMatrix(context.m_ProjectionMatrix);
+            context.SetViewTransformationMatrix(context.m_ViewMatrix);
+        }
     });
 }
 

@@ -1,4 +1,5 @@
 #include "world.hpp"
+#include "VxFPUControlWord.h"
 
 namespace reck2::snapshot {
 
@@ -8,6 +9,7 @@ namespace {
 // themselves are always accessed as their real types.
 struct Clock : CKTimeManager {
     static void transfer(CKTimeManager& t, Archive& io) {
+        // DeltaTimeFree samples the wall clock. A fixed step comes from the host limits.
         io(t.*&Clock::m_MainTickCount, t.*&Clock::m_PlayTime, t.*&Clock::m_DeltaTime,
            t.*&Clock::m_LimitFrameRate, t.*&Clock::m_LimitBehRate, t.*&Clock::m_MaximumDeltaTime,
            t.*&Clock::m_MinimumDeltaTime, t.*&Clock::m_LimitOptions, t.*&Clock::m_LimitFPSDeltaTime,
@@ -36,6 +38,9 @@ struct Scene : CKScene {
 
 void time(World& world, Archive& io) {
     auto& ck = world.ck;
+    auto control = VxGetFPUControlWord();
+    io(control);
+    if (io.loading()) VxSetFPUControlWord(control);
     Clock::transfer(*ck.GetTimeManager(), io);
     if (world.needs.random) io(ck.m_RandomState);
     io(ck.m_Playing, ck.m_Reseted, ck.m_BehaviorContext.DeltaTime,
@@ -80,29 +85,79 @@ void attributes(World& world, Archive& io) {
 void scene_layout(World& world, Archive& io) {
     io.count(id(world.ck.GetCurrentScene()));
     each<CKBeObject>(world.ck, CKCID_BEOBJECT, [&](CKBeObject& o) {
-        int n = io.count(o.GetScriptCount());
+        int n = o.GetScriptCount();
+        if (!n) return;
+        io.count(o.GetID());
+        io.count(n);
         for (int i = 0; i < n; ++i) io.count(id(o.GetScript(i)));
     });
-    each<CKScene>(world.ck, CKCID_SCENE, [&](CKScene& scene) {
-        io.count(scene.GetObjectCount());
-        for (auto it = scene.GetObjectIterator(); !it.End(); it++) {
-            io.count(it.GetObjectID());
-            auto* initial = it.GetObjectDesc()->m_InitialValue;
-            const int n = io.count(initial ? initial->ConvertToBuffer(nullptr) : 0);
-            if (n > 0) {
-                Bytes bytes(n);
-                initial->ConvertToBuffer(bytes.data());
-                io.bytes(bytes.data(), n);
-            }
-        }
-    });
 }
+
+namespace {
+
+using Member = std::pair<CK_ID, CKSceneObjectDesc*>;
+
+std::vector<Member> members(CKScene& scene) {
+    std::vector<Member> result;
+    result.reserve(scene.GetObjectCount());
+    for (auto it = scene.GetObjectIterator(); !it.End(); it++)
+        result.emplace_back(it.GetObjectID(), it.GetObjectDesc());
+    std::ranges::sort(result, {}, &Member::first);
+    return result;
+}
+
+void initial(Archive& io, CKSceneObjectDesc& desc) {
+    auto*& chunk = desc.m_InitialValue;
+    int size = chunk ? chunk->ConvertToBuffer(nullptr) : 0;
+    int n = io.count(size);
+    if (!n && !size) return;
+    Bytes saved(n);
+    if (!io.loading()) chunk->ConvertToBuffer(saved.data());
+    io.bytes(saved.data(), n);
+    if (!io.loading()) return;
+    if (n == size) {
+        Bytes live(n);
+        chunk->ConvertToBuffer(live.data());
+        if (saved == live) return;
+    }
+    if (chunk) DeleteCKStateChunk(chunk);
+    chunk = n ? CreateCKStateChunk(CK_CLASSID(0), nullptr) : nullptr;
+    if (n && (!chunk || !chunk->ConvertFromBuffer(saved.data())))
+        throw std::runtime_error("scene initial value");
+}
+
+}  // namespace
 
 void scenes(World& world, Archive& io) {
     if (auto* level = world.ck.GetCurrentLevel()) Level::transfer(*level, io);
     each<CKScene>(world.ck, CKCID_SCENE, [&](CKScene& scene) {
-        for (auto it = scene.GetObjectIterator(); !it.End(); it++)
-            io(it.GetObjectDesc()->m_Flags);
+        auto live = members(scene);
+        int n = io.count(static_cast<int>(live.size()));
+        size_t cursor = 0;
+        auto remove = [&] {
+            auto* o = static_cast<CKSceneObject*>(world.ck.GetObject(live[cursor++].first));
+            if (o) scene.RemoveObjectFromScene(o, FALSE);
+        };
+        for (int i = 0; i < n; ++i) {
+            CK_ID key = io.loading() ? 0 : live[i].first;
+            io(key);
+            while (cursor < live.size() && live[cursor].first < key) remove();
+            CKSceneObjectDesc* desc;
+            if (cursor < live.size() && live[cursor].first == key) {
+                // Insertion can rehash the scene table and invalidate earlier pointers.
+                desc = io.loading() ? scene.GetSceneObjectDesc(static_cast<CKSceneObject*>(world.ck.GetObject(key)))
+                                    : live[cursor].second;
+                ++cursor;
+            } else {
+                auto* o = static_cast<CKSceneObject*>(world.ck.GetObject(key));
+                scene.AddObjectToScene(o, FALSE);
+                desc = scene.GetSceneObjectDesc(o);
+            }
+            if (!desc) throw std::runtime_error("scene member " + std::to_string(key));
+            io(desc->m_Flags);
+            initial(io, *desc);
+        }
+        while (cursor < live.size()) remove();
         if (world.needs.camera) Scene::camera(scene, io);
         if (world.needs.picture) Scene::environment(scene, io);
     });

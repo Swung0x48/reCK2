@@ -1,4 +1,4 @@
-#include "unwatched_blocks.h"
+#include "reference_needs.h"
 
 #include <algorithm>
 #include <cstring>
@@ -10,17 +10,9 @@
 #include "ParticleGuids.h"
 #include "ParticleManager.h"
 
-// TT Sky's own state, as the snapshots read it (Sky.cpp, BallanceTASStudio's patch 0009).
-struct BtsSkyImage {
-    int exists;
-    float effect;
-    VxMatrix projmat;
-    CK_ID entity, orientation;
-    int is_on;
-};
-void BtsSkyGet(CKBehavior *block, BtsSkyImage *out);
+#include "TT_Gravity_RT/Behaviors/SkyState.h"
 
-namespace unwatched {
+namespace reference_needs {
 namespace {
 
 // One input, one output, but like the original it does nothing at all, and keeps its input, without a target.
@@ -46,8 +38,8 @@ int work_when_triggered(const CKBehaviorContext &context) {
 bool text(const CKBehaviorContext &) { return true; }
 bool shadow(const CKBehaviorContext &context) { return context.CurrentRenderContext && context.Behavior->GetTarget(); }
 bool sky(const CKBehaviorContext &context) {   // its entity goes when the script is deactivated: restart, quit
-    BtsSkyImage image;
-    BtsSkyGet(context.Behavior, &image);
+    SkyImage image;
+    GetSkyImage(context.Behavior, &image);
     return image.entity != 0;
 }
 bool proximity(const CKBehaviorContext &context) {
@@ -98,7 +90,7 @@ struct row {
     CKGUID block;
     CKBEHAVIORFCT stand_in;    // null: the function of Virtools' own Nop
     const char *graphs[2];     // only inside graphs of these names, a root script or one in it; none: everywhere
-    bool replay = false;       // only in the REPLAY tier
+    bool replay = false;       // only for a replay
     bool (*only)(CKBehavior *) = nullptr;   // only blocks it says yes to after a load; the others keep their kernel
 };
 
@@ -132,7 +124,7 @@ const row kTable[] = {
     {CKGUID(0x7f0517c2, 0x52cc76bb), work_when_triggered<shadow>, {}},   // TT Simple Shadow: On makes a material
     {CKGUID(0x36691920, 0x3b261630), work_when_triggered<sky>, {}},      // TT Sky: On makes a mesh and an entity
 
-    // Only for a replay. Particles: in the other tiers the blocks stay the original's and the particle manager lets the
+    // Only for a replay. Particles: for a timeline the blocks stay the original's and the particle manager lets the
     // particles age unseen. When the last particle is dead the block ends; that frame hangs on the draws.
     {POINTSYSTEM_GUID, no_particles, {}, true},
     {PLANARSYSTEM_GUID, no_particles, {}, true},
@@ -144,13 +136,13 @@ const row kTable[] = {
 
 struct skipped {
     const char *script;   // its name; with a * at the end, how the names of several begin
-    bool replay;   // only in the REPLAY tier
+    bool replay;   // only for a replay
 };
 
-// The root scripts that are not executed. In SKIP one is here when nothing it writes is read by a script outside this
+// The root scripts that are not executed. For a timeline one is here when nothing it writes is read by a script outside this
 // list, except by one whose own outputs lead nowhere, and it takes no random number, sends no message, starts no script,
 // makes and deletes no object. That exception is Ball_LightningSphere: it asks whether Misc_Lightning still plays, which
-// Sound_Manager also stops, and may stay active for longer. REPLAY leaves out everything that only draws or sounds.
+// Sound_Manager also stops, and may stay active for longer. A replay leaves out everything that only draws or sounds.
 // Those looked at and kept: docs/measurements/script-strip.md and script-replay-tier.md.
 const skipped kSkipped[] = {
     {"Sound_Manager", false},              // rolling, hits, effects: waits for messages and touches, sets gains, plays
@@ -181,8 +173,8 @@ const CKGUID kManager(0x5be3a1c7, 0x2f904d68);
 
 class manager : public CKBaseManager {
 public:
-    manager(CKContext *context, tier wanted)
-        : CKBaseManager(context, kManager, const_cast<CKSTRING>("Unwatched Blocks")), tier_(wanted) {
+    manager(CKContext *context, bool replay)
+        : CKBaseManager(context, kManager, const_cast<CKSTRING>("Reference Needs")), replay_(replay) {
         context->RegisterNewManager(this);
     }
     CKDWORD GetValidFunctionsMask() override { return CKMANAGER_FUNC_PostLoad; }
@@ -208,7 +200,7 @@ public:
                 if (r->only && !r->only(block)) ask_again_.push_back(handle);
                 else if (block->GetFunction() != stand_in(*r)) block->SetFunction(stand_in(*r));
             }
-            if (tier_ >= SKIP && is_skipped(block)) block->ModifyFlags(CKBEHAVIOR_SKIPPED, 0);
+            if (is_skipped(block)) block->ModifyFlags(CKBEHAVIOR_SKIPPED, 0);
         }
         return CK_OK;
     }
@@ -229,7 +221,7 @@ private:
     bool is_skipped(CKBehavior *script) const {
         if (script->GetType() != CKBEHAVIORTYPE_SCRIPT || !script->GetName()) return false;
         for (const skipped &s : kSkipped)
-            if ((tier_ == REPLAY || !s.replay) && matches(script->GetName(), s.script)) return true;
+            if ((replay_ || !s.replay) && matches(script->GetName(), s.script)) return true;
         return false;
     }
 
@@ -238,7 +230,7 @@ private:
         if (!block->IsUsingFunction()) return nullptr;
         const CKGUID guid = block->GetPrototypeGuid();
         for (const row &r : kTable)
-            if (guid == r.block && (!r.replay || tier_ == REPLAY) && (!r.graphs[0] || inside(block, r))) return &r;
+            if (guid == r.block && (!r.replay || replay_) && (!r.graphs[0] || inside(block, r))) return &r;
         return nullptr;
     }
     static CKBEHAVIORFCT stand_in(const row &r) {
@@ -251,7 +243,7 @@ private:
         return false;
     }
 
-    tier tier_;
+    bool replay_;
     CKQWORD newest_ = 0;   // the lifetime of the last block looked at
     std::vector<CKObjectHandle> ask_again_;   // blocks their row's `only` has said no to: a script may give them another target
 };
@@ -260,18 +252,18 @@ manager *of(CKContext *context) { return static_cast<manager *>(context->GetMana
 
 }  // namespace
 
-void install(CKContext *context, tier wanted) {
+void install(CKContext *context, bool replay) {
     if (of(context)) return;
     auto *particles = ParticleManager::GetManager(context);
-    particles->SetUnseen(TRUE, wanted == DRAWS);
+    particles->SetUnseen(TRUE);
     // Their bounds decide which score balls the view update turns toward the camera.
-    particles->SetKeepSpriteBounds(wanted != REPLAY);
-    if (auto *fonts = static_cast<CKFontManager *>(context->GetManagerByGuid(FONT_MANAGER_GUID))) fonts->SetMousePickingEnabled(wanted < SKIP);
-    context->SetLoadBitmapData(wanted != REPLAY);
-    context->SetLoadSoundData(wanted != REPLAY);
-    new manager(context, wanted);   // the context's from here on
+    particles->SetKeepSpriteBounds(!replay);
+    if (auto *fonts = static_cast<CKFontManager *>(context->GetManagerByGuid(FONT_MANAGER_GUID))) fonts->SetMousePickingEnabled(FALSE);
+    context->SetLoadBitmapData(!replay);
+    context->SetLoadSoundData(!replay);
+    new manager(context, replay);   // the context's from here on
 }
 
 int missed(CKContext *context) { return of(context) ? of(context)->missed() : 0; }
 
-}  // namespace unwatched
+}  // namespace reference_needs
