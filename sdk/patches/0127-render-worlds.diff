@@ -1,24 +1,46 @@
 What the render engine kept for the process belongs to its manager, its entries or the call: several contexts run at once.
 
 diff --git a/submodule/Ballanced/Source/RenderEngine/include/RCKRenderManager.h b/submodule/Ballanced/Source/RenderEngine/include/RCKRenderManager.h
-index 2cfeacb..b77ee17 100644
+index 2cfeacb..cc3a4c8 100644
 --- a/submodule/Ballanced/Source/RenderEngine/include/RCKRenderManager.h
 +++ b/submodule/Ballanced/Source/RenderEngine/include/RCKRenderManager.h
-@@ -55,6 +55,12 @@ public:
+@@ -5,6 +5,7 @@
+ #include "XSHashTable.h"
+ #include "CKRenderEngineTypes.h"
+ #include "CKRenderEngineEnums.h"
++#include "CKContext.h"
+ #include "CKRenderManager.h"
+ #include "CKSceneGraph.h"
+ #include "RCKRasterizerObjectStates.h"
+@@ -55,6 +56,17 @@ public:
      int AddEffect(const VxEffectDescription &NewEffect) override;
  
      CKMaterial *GetDefaultMaterial();
 +
-+    // Whether a material became transparent or opaque since the last drawn frame: meshes classify themselves again.
-+    CKBOOL m_UpdateTransparency = FALSE;
++    // A material became transparent or opaque: meshes classify themselves again until the frame is drawn, and always in a
++    // context without a render manager.
++    static void MaterialChanged(CKContext *context) {
++        if (auto *manager = static_cast<RCKRenderManager *>(context->GetRenderManager())) manager->m_UpdateTransparency = TRUE;
++    }
++    static CKBOOL MaterialsChanged(CKContext *context) {
++        auto *manager = static_cast<RCKRenderManager *>(context->GetRenderManager());
++        return !manager || manager->m_UpdateTransparency;
++    }
 +
-+    // What RCKMesh::GetFaceVertex gives for a face or corner that does not exist.
-+    VxVector m_NoFaceVertex;
      // Reverse lookup in this manager's context-local texture entries.
      CKTexture *FindTextureObject(CKRasterizerContext *Context, CKDWORD ObjectIndex);
  
+@@ -240,6 +252,8 @@ public:
+     // Context-owned state follows the existing manager layout.
+     CKRenderSettingsState *m_Settings = nullptr;
+     CKRenderDiagnosticsContext *m_Diagnostics = nullptr;
++    CKBOOL m_UpdateTransparency = FALSE;
++    VxVector m_NoFaceVertex; // What RCKMesh::GetFaceVertex gives for a face or corner that does not exist
+ };
+ 
+ #endif // RCKRENDERMANAGER_H
 diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKMaterial.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKMaterial.cpp
-index 89659fd..8d700a9 100644
+index 89659fd..d7977a1 100644
 --- a/submodule/Ballanced/Source/RenderEngine/src/CKMaterial.cpp
 +++ b/submodule/Ballanced/Source/RenderEngine/src/CKMaterial.cpp
 @@ -276,10 +276,6 @@ CK_CLASSID RCKMaterial::m_ClassID = CKCID_MATERIAL;
@@ -37,7 +59,7 @@ index 89659fd..8d700a9 100644
      m_Flags = (m_Flags & ~0x20u) | batchFlag;
      if (wasAlphaTransparent != IsAlphaTransparent())
 -        g_UpdateTransparency = TRUE;
-+        static_cast<RCKRenderManager *>(m_Context->GetRenderManager())->m_UpdateTransparency = TRUE;
++        RCKRenderManager::MaterialChanged(m_Context);
      return CK_OK;
  }
  
@@ -46,7 +68,7 @@ index 89659fd..8d700a9 100644
  
      if (wasAlphaTransparent != IsAlphaTransparent())
 -        g_UpdateTransparency = TRUE;
-+        static_cast<RCKRenderManager *>(m_Context->GetRenderManager())->m_UpdateTransparency = TRUE;
++        RCKRenderManager::MaterialChanged(m_Context);
      return CK_OK;
  }
  
@@ -55,7 +77,7 @@ index 89659fd..8d700a9 100644
  void RCKMaterial::SetDestBlend(VXBLEND_MODE BlendMode) {
      if (BlendMode != m_DestBlend) {
 -        g_UpdateTransparency = TRUE;
-+        static_cast<RCKRenderManager *>(m_Context->GetRenderManager())->m_UpdateTransparency = TRUE;
++        RCKRenderManager::MaterialChanged(m_Context);
      }
      m_DestBlend = BlendMode;
  }
@@ -64,7 +86,7 @@ index 89659fd..8d700a9 100644
      }
      if (oldZWrite != ZWriteEnabled()) {
 -        g_UpdateTransparency = TRUE;
-+        static_cast<RCKRenderManager *>(m_Context->GetRenderManager())->m_UpdateTransparency = TRUE;
++        RCKRenderManager::MaterialChanged(m_Context);
      }
  }
  
@@ -73,7 +95,7 @@ index 89659fd..8d700a9 100644
      // Notify transparency change
      if (oldFlags != (m_Flags & 0xFF)) {
 -        g_UpdateTransparency = TRUE;
-+        static_cast<RCKRenderManager *>(m_Context->GetRenderManager())->m_UpdateTransparency = TRUE;
++        RCKRenderManager::MaterialChanged(m_Context);
      }
  }
  
@@ -82,12 +104,12 @@ index 89659fd..8d700a9 100644
      // Notify transparency change
      if (oldFlags != (m_Flags & 0xFF)) {
 -        g_UpdateTransparency = TRUE;
-+        static_cast<RCKRenderManager *>(m_Context->GetRenderManager())->m_UpdateTransparency = TRUE;
++        RCKRenderManager::MaterialChanged(m_Context);
      }
  }
  
 diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKMesh.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKMesh.cpp
-index f155f80..6046da7 100644
+index f155f80..ff43bf4 100644
 --- a/submodule/Ballanced/Source/RenderEngine/src/CKMesh.cpp
 +++ b/submodule/Ballanced/Source/RenderEngine/src/CKMesh.cpp
 @@ -36,7 +36,6 @@
@@ -103,18 +125,20 @@ index f155f80..6046da7 100644
  
      // Check if transparency is up to date and not forcing update
 -    if (!(m_Flags & VXMESH_TRANSPARENCYUPTODATE) || g_UpdateTransparency) {
-+    if (!(m_Flags & VXMESH_TRANSPARENCYUPTODATE) || static_cast<RCKRenderManager *>(m_Context->GetRenderManager())->m_UpdateTransparency) {
++    if (!(m_Flags & VXMESH_TRANSPARENCYUPTODATE) || RCKRenderManager::MaterialsChanged(m_Context)) {
          // Set TRANSPARENCYUPTODATE flag
          m_Flags |= VXMESH_TRANSPARENCYUPTODATE;
  
-@@ -3506,13 +3505,16 @@ CKWORD RCKMesh::GetFaceChannelMask(int FaceIndex) {
+@@ -3506,13 +3505,18 @@ CKWORD RCKMesh::GetFaceChannelMask(int FaceIndex) {
  
  // Match IDA at 0x1001c7b7 - no bounds checking in original
  VxVector &RCKMesh::GetFaceVertex(int FaceIndex, int VIndex) {
 -    static VxVector fallback(0.0f, 0.0f, 0.0f);
 -    fallback = VxVector(0.0f, 0.0f, 0.0f);
 +    auto none = [this]() -> VxVector & {
-+        VxVector &vertex = static_cast<RCKRenderManager *>(m_Context->GetRenderManager())->m_NoFaceVertex;
++        static VxVector alone; // of contexts without a render manager
++        auto *manager = static_cast<RCKRenderManager *>(m_Context->GetRenderManager());
++        VxVector &vertex = manager ? manager->m_NoFaceVertex : alone;
 +        vertex = VxVector(0.0f, 0.0f, 0.0f);
 +        return vertex;
 +    };
@@ -128,7 +152,7 @@ index f155f80..6046da7 100644
      return m_Vertices[vertexIndex].m_Position;
  }
  
-@@ -4154,24 +4156,16 @@ static int ProgressiveMeshFaceDegeneracySteps(const CKProgressiveMesh *pm, CKWOR
+@@ -4154,24 +4158,16 @@ static int ProgressiveMeshFaceDegeneracySteps(const CKProgressiveMesh *pm, CKWOR
      return count;
  }
  
@@ -155,7 +179,7 @@ index f155f80..6046da7 100644
  }
  
  CKERROR RCKMesh::CreatePM() {
-@@ -4340,7 +4334,7 @@ CKERROR RCKMesh::CreatePM() {
+@@ -4340,7 +4336,7 @@ CKERROR RCKMesh::CreatePM() {
      m_ProgressiveMesh->m_VertexCount = vertexCount;
  
      // Match IDA at 0x1002508d: sub_1002404E(this->m_ProgressiveMesh, this)
@@ -164,7 +188,7 @@ index f155f80..6046da7 100644
      {
          XArray<ProgressiveMeshFaceSortEntry> tmp;
          tmp.Resize(finalFaceCount);
-@@ -4351,12 +4345,11 @@ CKERROR RCKMesh::CreatePM() {
+@@ -4351,12 +4347,11 @@ CKERROR RCKMesh::CreatePM() {
              tmp[i].idx[0] = (CKWORD) a;
              tmp[i].idx[1] = (CKWORD) b;
              tmp[i].idx[2] = (CKWORD) c;
@@ -178,7 +202,7 @@ index f155f80..6046da7 100644
  
          for (int i = 0; i < finalFaceCount; ++i) {
              SetFaceVertexIndex(i, tmp[i].idx[0], tmp[i].idx[1], tmp[i].idx[2]);
-@@ -5178,7 +5171,7 @@ int RCKMesh::RenderGroupWithChannels(RCKRenderContext *dev, CKMaterialGroup *gro
+@@ -5178,7 +5173,7 @@ int RCKMesh::RenderGroupWithChannels(RCKRenderContext *dev, CKMaterialGroup *gro
                              ++CKRenderPerfCurrent().SoftwarePrimitiveEntries;
                              CKRenderPerfCurrent().TotalGroupIndices += (CKDWORD)prim->m_Indices.Size();
                          );
@@ -187,7 +211,7 @@ index f155f80..6046da7 100644
  #if CKRE_ENABLE_MESH_DIAGNOSTICS
                          const int meshLogLimit = CKRenderDiagnosticsSettings(m_Context).MeshLog.DrawLimit;
  #else
-@@ -5250,7 +5243,7 @@ int RCKMesh::RenderGroupWithChannels(RCKRenderContext *dev, CKMaterialGroup *gro
+@@ -5250,7 +5245,7 @@ int RCKMesh::RenderGroupWithChannels(RCKRenderContext *dev, CKMaterialGroup *gro
                          );
                          CKDWORD startIndex = (prim->m_IndexBufferOffset >= 0) ? (CKDWORD)prim->m_IndexBufferOffset : 0;
                          CKDWORD ib = (prim->m_IndexBufferOffset >= 0) ? m_IndexBuffer : 0;
@@ -196,7 +220,7 @@ index f155f80..6046da7 100644
  #if CKRE_ENABLE_MESH_DIAGNOSTICS
                          const int meshLogLimit = CKRenderDiagnosticsSettings(m_Context).MeshLog.DrawLimit;
  #else
-@@ -6743,7 +6736,7 @@ CKBOOL RCKMesh::CheckHWIndexBuffer(CKRasterizerContext *rst) {
+@@ -6743,7 +6738,7 @@ CKBOOL RCKMesh::CheckHWIndexBuffer(CKRasterizerContext *rst) {
      }
  
      CKDWORD currentOffset = 0;
