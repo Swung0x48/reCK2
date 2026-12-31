@@ -300,7 +300,7 @@ lean::native::Function StencilCode::stitch(const Operations& script, std::size_t
     if (first < script.list.size() && !section(script.list.size()))
         return nullptr;
 
-    // The whole pool fits the entrance's direct call on both x86 and ARM64.
+    // The whole block fits the entrance's direct call on both x86 and ARM64.
     const std::size_t entrance = aligned(at, 16);
     at = aligned(entrance + EntranceBytes, 64);
     struct Lists {
