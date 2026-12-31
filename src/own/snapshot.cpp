@@ -182,9 +182,10 @@ std::shared_ptr<const ScriptSnapshot::Map> ScriptSnapshots::make_map() const {
 
 void ScriptSnapshots::take(ScriptSnapshot& into) {
     into.map_ = map();
-    into.state_.resize(into.map_->bytes);
-    for (const ScriptSnapshot::Piece& p : into.map_->pieces)
-        std::memcpy(into.state_.data() + p.offset, p.at, p.bytes);
+    into.state_.clear();
+    into.state_.reserve(into.map_->bytes);
+    for (const ScriptSnapshot::Piece& p : into.map_->pieces)  // each begins where the one before it ends
+        into.state_.insert(into.state_.end(), p.at, p.at + p.bytes);
     into.sized_.clear();
     into.ends_.clear();
     for (const ParamValue* const v : into.map_->sized) {

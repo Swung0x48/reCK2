@@ -266,6 +266,8 @@ private:
     std::uint32_t gone_port_ = 0;
     Countdown gone_countdown_;
     std::uint64_t places_ = 0;
+    std::vector<Node*> wide_;  // for rebuild_indexes, as of `listed_`
+    std::uint64_t listed_ = UINT64_MAX;
     std::vector<program::Ref> moved_;  // not told yet
     std::vector<Follower*> followers_;
 };
