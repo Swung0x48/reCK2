@@ -144,6 +144,10 @@ std::shared_ptr<const ScriptSnapshot::Map> ScriptSnapshots::make_map(bool again)
         }
     };
 
+    const auto first = [](const auto& list, std::size_t n) {
+        const auto part = std::span(list).first(n);
+        return std::vector(part.begin(), part.end());
+    };
     if (again) {
         map.roots = map_->roots;
         map.pieces = map_->pieces;
@@ -151,9 +155,9 @@ std::shared_ptr<const ScriptSnapshot::Map> ScriptSnapshots::make_map(bool again)
         map.items = map_->items;
         map.script_sized = map_->script_sized;
         map.script_addresses = map_->script_addresses;
-        map.sized.assign(map_->sized.begin(), map_->sized.begin() + map.script_sized);
-        map.sized_ids.assign(map_->sized_ids.begin(), map_->sized_ids.begin() + map.script_sized);
-        map.addresses.assign(map_->addresses.begin(), map_->addresses.begin() + map.script_addresses);
+        map.sized = first(map_->sized, map.script_sized);
+        map.sized_ids = first(map_->sized_ids, map.script_sized);
+        map.addresses = first(map_->addresses, map.script_addresses);
         map.arenas = map_->arenas;
     }
     const auto belongs = [&](ParamId id) {
@@ -378,7 +382,7 @@ std::optional<Difference> ScriptSnapshots::compare(const ScriptSnapshot& a, cons
         std::vector<const Item*> list;
         for (const std::vector<Item>* const items : {map.items.get(), &map.loose})
             for (const Item& item : *items) list.push_back(&item);
-        std::ranges::inplace_merge(list, list.begin() + map.items->size(), {}, [](const Item* i) { return i->entry.index; });
+        std::ranges::inplace_merge(list, list.begin() + std::ssize(*map.items), {}, [](const Item* i) { return i->entry.index; });
         return list;
     };
     const auto items_a = all(*a.map_), items_b = all(*b.map_);
