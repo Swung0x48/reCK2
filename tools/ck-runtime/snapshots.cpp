@@ -66,8 +66,8 @@ struct Listed final : CKSnapshotSupport {
         return found;
     }
     CKSTRING Save(CKSnapshotWriter& out) const override {
-        if (version != out.GetScriptVersion()) {
-            version = out.GetScriptVersion();
+        if (version != out.GetBehaviorVersion()) {
+            version = out.GetBehaviorVersion();
             blocks = search();
             ++searches;
         }
@@ -267,7 +267,7 @@ bool objects(CKContext& ck, CKSnapshotManager* m, CKSnapshotManager* second) {
     return true;
 }
 
-// Every edit of the scripts between two saves reaches a list that was kept.
+// Every edit of the behaviors between two saves reaches a list that was kept.
 bool lists(CKContext& ck, CKSnapshotManager* m) {
     Listed listed(ck);
     REQUIRE(m->AddSupport(nullptr, &listed) == CKSNAPSHOT_OK);

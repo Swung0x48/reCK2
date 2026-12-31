@@ -13,7 +13,7 @@ public:
         out_.bytes(const_cast<void*>(data), n);
         return TRUE;
     }
-    CKQWORD GetScriptVersion() const override { return scripts_; }
+    CKQWORD GetBehaviorVersion() const override { return scripts_; }
     std::span<const unsigned char> written() const { return out_.written(); }
     bool bad = false;
 private:

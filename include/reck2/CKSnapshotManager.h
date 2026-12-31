@@ -27,10 +27,10 @@ using CKSnapshotSink = void (*)(const CKSnapshotRow&, void*);
 class CKSnapshotWriter {
 public:
     virtual CKBOOL Write(const void* data, CKDWORD bytes) = 0;
-    // Since 1.1. Another number after every edit of this context's scripts: a behavior, link or parameter created,
+    // Since 1.1. Another number after every edit of the context's behaviors: a behavior, link or parameter created,
     // deleted, loaded or edited, a prototype or function set. Never zero. Values and activation do not count. A support
     // can keep the list of its blocks while the number stays.
-    virtual CKQWORD GetScriptVersion() const = 0;
+    virtual CKQWORD GetBehaviorVersion() const = 0;
 };
 
 class CKSnapshotReader {

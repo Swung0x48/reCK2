@@ -97,8 +97,8 @@ DLL globals or function-local static state. The owning manager must account
 for any such state that affects replay.
 
 A support that saves the state of certain blocks can keep their list instead of
-walking over all behaviors every time. `GetScriptVersion()` of the writer
-(since 1.1) is another number after every edit of the context's scripts: a
+walking over all behaviors every time. `GetBehaviorVersion()` of the writer
+(since 1.1) is another number after every edit of the context's behaviors: a
 behavior, link or parameter created, deleted, loaded or edited, a prototype or
 function set. It never repeats in a context, not even after a clear. Parameter
 values and activation leave it alone, so ask those at every save.
