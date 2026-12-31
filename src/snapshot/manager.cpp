@@ -66,7 +66,7 @@ public:
         row("CK3dEntity", true, "hierarchy, transforms, flags and bounds");
         row("motion", true, "curves and animation cursors with unchanged keyframes");
         row("CKCamera", needs_.camera, "follows camera needs");
-        row("picture", needs_.picture, "2D entities, materials, lights, textures, scene and mesh values");
+        row("picture", needs_.picture, "materials, lights, textures, scene and mesh values");
         row("CKWaveSound", needs_.sound, "logical fields only, device state belongs to its manager");
         row("random", needs_.random, "context sequence");
         row("render callbacks", needs_.picture, "code stays loaded and arguments must be resolvable");
@@ -80,11 +80,11 @@ public:
         if (!refresh()) return CKSNAPSHOT_REFUSED;
         if (lost_) return CKSNAPSHOT_LOST;
         retire();
-        if (!owner || m_Context->GetManagerByGuid(owner->GetGuid()) != owner || builtin(owner))
-            return fail("expected an active external manager");
+        if (owner ? m_Context->GetManagerByGuid(owner->GetGuid()) != owner || builtin(owner) : !support)
+            return fail("expected an active external manager, or the host's own support");
         if (std::ranges::find(owners_, owner, &Section::owner) != owners_.end())
-            return fail("manager already declared");
-        owners_.push_back({owner->GetGuid(), owner, support, {}});
+            return fail(owner ? "manager already declared" : "the host's support is already declared");
+        owners_.push_back({owner ? owner->GetGuid() : CKGUID(), owner, support, {}});
         world_.reset();
         images_.clear();
         error_.clear();
@@ -140,10 +140,11 @@ public:
         return size;
     }
 
-    CKBOOL Compare(CKSNAPSHOT a, CKSNAPSHOT b) override {
+    CKBOOL Compare(CKSNAPSHOT a, CKSNAPSHOT b, CKDWORD flags) override {
         return run([&] {
+            if (flags & ~static_cast<CKDWORD>(CKSNAPSHOT_ANY_LIFE)) return fail("unknown compare flags");
             if (!images_.contains(a) || !images_.contains(b)) return fail("invalid snapshot number");
-            error_ = compare(*world_, images_.at(a), images_.at(b));
+            error_ = compare(*world_, images_.at(a), images_.at(b), !(flags & CKSNAPSHOT_ANY_LIFE));
             return error_.empty() ? CKSNAPSHOT_OK : CKSNAPSHOT_REFUSED;
         }) == CKSNAPSHOT_OK;
     }
@@ -171,7 +172,7 @@ private:
     // Look up the saved GUID before dereferencing any borrowed pointer.
     void retire() {
         if (std::erase_if(owners_, [&](const Section& s) {
-                return m_Context->GetManagerByGuid(s.guid) != s.owner;
+                return s.owner && m_Context->GetManagerByGuid(s.guid) != s.owner;
             })) {
             images_.clear();
             world_.reset();

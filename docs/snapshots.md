@@ -7,8 +7,8 @@ Pass the same needs string used for script execution. Null requests all
 outputs. Creation leaves CK's manager table and initialization order alone.
 
 Create the service on the context thread, connect the managers in that world
-and use it between frames. Keep host data separately, keyed by snapshot
-number. Destroy the service before closing its context.
+and use it between frames. The host can declare its own state too, or keep it
+separately, keyed by snapshot number. Destroy the service before closing its context.
 
 ```cpp
 auto* m = CKCreateSnapshotManager(context, needs);
@@ -33,6 +33,9 @@ the world and rebuild it. Only **OK** permits resuming at the saved point.
 Pass `CKSNAPSHOT_VERIFY` to Load to capture again and compare. Ordinary loads
 skip this step. `Compare(a, b)` returns true on equality and reports the first
 difference through `GetLastErrorText()`. Copy the text before another call.
+An object made again under its old ID counts as a difference. Pass
+`CKSNAPSHOT_ANY_LIFE` to compare two runs of the same frames, where scripts
+make such objects anew. Everything else is still compared.
 
 Numbers belong to one live world. Clearing the context, replacing the level,
 editing script structure or changing the support set invalidates them.
@@ -53,11 +56,13 @@ the callback. Do not reenter CK.
 * The manager keeps scripts, scheduling, plain parameter values, collections,
   curves, state chunks, time, messages, groups, data rows, scene flags,
   transforms, bounds, animation cursors, object flags and allocation order.
+  Scripts read where 2D entities stand, so their geometry is always kept.
 * The needs supplied at creation select the random sequence, camera
   settings, logical wave state and picture data. Camera settings include
   the current view and projection and how 3D sprites face the camera.
-  Picture data includes 2D geometry, materials, lights, texture settings,
-  fog and mesh values.
+  Picture data includes materials, lights, texture settings,
+  fog and mesh values. The material channels and groups of a mesh, which
+  drawing changes, are put back through the mesh's own calls.
   Unknown needs keep all four.
 * Keep authored resources, application data and script declarations stable.
   This includes names, parameter enable settings and editor flags.
@@ -75,8 +80,9 @@ the callback. Do not reenter CK.
 
 ## Declaring manager state
 
-Register once with `AddSupport(owner, support)`. Pass null for a manager with
-no state. An active external manager that makes neither declaration blocks
+Register once with `AddSupport(owner, support)`. Pass null support for a
+manager with no state. Pass null as the owner for one support of the host itself,
+which claims no parameters and must outlive the service. An active external manager that makes neither declaration blocks
 Save. After retirement, declare the manager again before use. Keep the support
 object alive with its owner. Its `Owns` method may claim
 specific opaque parameters. It must then preserve their contents and rebuild

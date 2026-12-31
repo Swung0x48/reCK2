@@ -55,7 +55,7 @@ std::string read_support(const std::vector<Section>& sections, bool apply) {
         Reader in(section.bytes);
         auto error = apply ? section.support->Load(in) : section.support->Check(in);
         if (error || in.bad || in.Remaining())
-            return std::string(section.owner->GetName() ? section.owner->GetName() : "manager") + " " +
+            return std::string(section.name()) + " " +
                    (error ? error : "invalid section read");
     }
     return {};

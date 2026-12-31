@@ -50,7 +50,8 @@ public:
     std::optional<std::string> put_back(const EngineSnapshot& from, const FrameRecord& frame);
     std::optional<std::string> check_values(const EngineSnapshot& from, std::span<const CK_ID> creating);
     // Where two snapshots of this context part first.
-    std::optional<std::string> compare(const EngineSnapshot& a, const EngineSnapshot& b) const;
+    // Without `lives` an object may be another one under the same ID.
+    std::optional<std::string> compare(const EngineSnapshot& a, const EngineSnapshot& b, bool lives = true) const;
 
     // All indirect values in the current layout, including nulls. Does not settle sleepers.
     void indirect(std::vector<CKParameter*>& out, const EngineSnapshot* saved = nullptr);

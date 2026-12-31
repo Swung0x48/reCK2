@@ -243,7 +243,7 @@ void put_flags(CKContext& ck, const Objects& from) {
     });
 }
 
-std::string compare_objects(const Objects& a, const Objects& b) {
+std::string compare_objects(const Objects& a, const Objects& b, bool lives) {
     if (a.recipes.size() != b.recipes.size()) return "object recipes";
     for (auto& [key, x] : a.recipes) {
         auto it = b.recipes.find(key);
@@ -259,7 +259,7 @@ std::string compare_objects(const Objects& a, const Objects& b) {
         if (x.ids != y.ids || x.names != y.names)
             return "object list of class " + std::to_string(c);
         for (size_t i = 0; i < x.ids.size(); ++i)
-            if (x.lives[i] != y.lives[i])
+            if (lives && x.lives[i] != y.lives[i])
                 return label(x.ids[i], x.names[i].c_str()) + " changed lifetime";
     }
     return a.flags == b.flags ? "" : "object flags";

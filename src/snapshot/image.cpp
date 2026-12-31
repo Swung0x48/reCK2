@@ -102,9 +102,9 @@ void restore(World& world, const Image& from, const Changes& changes) {
         if (section.support) section.support->Loaded();
 }
 
-std::string compare(World& world, const Image& a, const Image& b) {
-    if (auto why = world.scripts.compare(a.scripts, b.scripts)) return *why;
-    if (auto why = compare_objects(a.objects, b.objects); !why.empty()) return why;
+std::string compare(World& world, const Image& a, const Image& b, bool lives) {
+    if (auto why = world.scripts.compare(a.scripts, b.scripts, lives)) return *why;
+    if (auto why = compare_objects(a.objects, b.objects, lives); !why.empty()) return why;
     size_t i = 0;
     for (auto list : {std::span<const Part>(guards), std::span<const Part>(content)}) {
         for (auto& part : list) {
@@ -114,8 +114,7 @@ std::string compare(World& world, const Image& a, const Image& b) {
     }
     for (size_t k = 0; k < a.managers.size(); ++k) {
         auto& section = a.managers[k];
-        auto name = section.owner->GetName();
-        if (auto why = difference(name ? name : "manager", section.bytes, b.managers[k].bytes); !why.empty())
+        if (auto why = difference(section.name(), section.bytes, b.managers[k].bytes); !why.empty())
             return why;
     }
     return {};

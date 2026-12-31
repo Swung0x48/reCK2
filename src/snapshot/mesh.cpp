@@ -15,34 +15,99 @@ struct Mesh : RCKMesh {
         io.count((m.*&Mesh::m_LineIndices).Size());
         auto* weights = m.*&Mesh::m_VertexWeights;
         io.count(weights ? weights->Size() : -1);
-        auto& channels = m.*&Mesh::m_MaterialChannels;
-        io.count(channels.Size());
-        for (int i = 0; i < channels.Size(); ++i) {
-            io.count(id(channels[i].m_Material));
-            io.count(channels[i].m_UVs != nullptr);
-        }
-        auto& groups = m.*&Mesh::m_MaterialGroups;
-        io.count(groups.Size());
-        for (int i = 0; i < groups.Size(); ++i) io.count(groups[i] ? id(groups[i]->m_Material) : 0);
     }
 
-    static void transfer(RCKMesh& m, Archive& io, std::vector<Bytes>& base, size_t& index) {
+    // Drawing changes both lists: a shadow is a channel of the floors under it, and the first draw builds the groups.
+    static std::vector<CK_ID> materials(RCKMesh& m, bool grouped) {
+        std::vector<CK_ID> list;
+        auto& channels = m.*&Mesh::m_MaterialChannels;
+        auto& groups = m.*&Mesh::m_MaterialGroups;
+        if (grouped)
+            for (int i = 0; i < groups.Size(); ++i) list.push_back(groups[i] ? id(groups[i]->m_Material) : 0);
+        else
+            for (int i = 0; i < channels.Size(); ++i) list.push_back(id(channels[i].m_Material));
+        return list;
+    }
+
+    static std::vector<CK_ID> saved(Archive& io, std::vector<CK_ID> list) {
+        list.resize(io.count(static_cast<int>(list.size())));
+        io.bytes(list.data(), list.size() * sizeof(CK_ID));
+        return list;
+    }
+
+    // The channels before the first other one stay as they are.
+    static void put_channels(CKContext& ck, RCKMesh& m, Archive& io) {
+        auto now = materials(m, false);
+        auto want = saved(io, now);
+        size_t same = std::ranges::mismatch(now, want).in1 - now.begin();
+        for (size_t i = now.size(); i > same; --i) m.RemoveChannel(static_cast<int>(i) - 1);
+        for (size_t i = same; i < want.size(); ++i) m.AddChannel(static_cast<CKMaterial*>(ck.GetObject(want[i])), FALSE);
+        if (materials(m, false) != want) throw std::runtime_error("could not put back the material channels of a mesh");
+    }
+
+    static void write_groups(CKContext& ck, RCKMesh& m, const std::vector<CK_ID>& want) {
+        auto& groups = m.*&Mesh::m_MaterialGroups;
+        for (size_t i = 0; i < want.size(); ++i) {
+            auto* material = static_cast<RCKMaterial*>(ck.GetObject(want[i]));
+            if (i == static_cast<size_t>(groups.Size())) groups.PushBack(new CKMaterialGroup(material));
+            else if (groups[i]) groups[i]->m_Material = material;
+        }
+    }
+
+    // The faces of each material and, with several materials, a copy of their vertices. The mesh builds them from its
+    // faces as for a first draw and drops the groups that no face uses.
+    static void put_groups(CKContext& ck, RCKMesh& m, Archive& io, bool built, bool changed) {
+        auto now = materials(m, true);
+        auto want = saved(io, now);
+        auto& groups = m.*&Mesh::m_MaterialGroups;
+        auto flags = m.*&Mesh::m_Flags;
+        bool copies = false;
+        for (int i = 0; i < groups.Size(); ++i) copies |= groups[i] && groups[i]->m_RemapData;
+        if (now == want && (!(flags & VXMESH_OPTIMIZED) || (built && !(changed && copies)))) return;
+        auto valid = m.*&Mesh::m_Valid;
+        auto mask = m.*&Mesh::m_FaceChannelMask;
+        XArray<CKFace> faces = m.*&Mesh::m_Faces;
+        write_groups(ck, m, want);
+        m.*&Mesh::m_Flags &= ~VXMESH_OPTIMIZED;
+        m.GetMaterialCount();
+        if (!(flags & VXMESH_OPTIMIZED)) {  // not drawn yet: with the groups that no face uses
+            write_groups(ck, m, want);
+            m.*&Mesh::m_Faces = faces;
+        }
+        if (materials(m, true) != want) throw std::runtime_error("could not put back the material groups of a mesh");
+        m.*&Mesh::m_Flags = flags;
+        m.*&Mesh::m_Valid = valid;
+        m.*&Mesh::m_FaceChannelMask = mask;
+    }
+
+    static void transfer(World& world, RCKMesh& m, Archive& io, size_t& index) {
+        auto& base = world.geometry;
+        bool built = m.*&Mesh::m_Flags & VXMESH_OPTIMIZED;
+        bool changed = false;
+        put_channels(world.ck, m, io);
         io(m.*&Mesh::m_Flags, m.*&Mesh::m_BaryCenter, m.*&Mesh::m_Radius, m.*&Mesh::m_LocalBox,
            m.*&Mesh::m_Valid, m.*&Mesh::m_DrawFlags, m.*&Mesh::m_FaceChannelMask);
         // Only large arrays share storage. Direct vertex edits need no notification.
+        auto shared = [&](Bytes& first, unsigned char* bytes, size_t n) {
+            bool same = !io.loading() && first.size() == n && !std::memcmp(bytes, first.data(), n);
+            io(same);
+            if (!same) {
+                io.bytes(bytes, n);
+                changed = true;
+            } else if (io.loading()) {
+                if (first.size() != n) throw std::runtime_error("mesh baseline changed");
+                if (std::memcmp(bytes, first.data(), n)) {
+                    std::memcpy(bytes, first.data(), n);
+                    changed = true;
+                }
+            }
+        };
         auto bulk = [&](auto* data, int count) {
             size_t n = count * sizeof(*data);
             if (!n) return;
             auto* bytes = reinterpret_cast<unsigned char*>(data);
             if (index == base.size()) base.emplace_back(bytes, bytes + n);
-            auto& first = base[index++];
-            bool same = !io.loading() && first.size() == n && !std::memcmp(bytes, first.data(), n);
-            io(same);
-            if (!same) io.bytes(bytes, n);
-            else if (io.loading()) {
-                if (first.size() != n) throw std::runtime_error("mesh baseline changed");
-                if (std::memcmp(bytes, first.data(), n)) std::memcpy(bytes, first.data(), n);
-            }
+            shared(base[index++], bytes, n);
         };
         auto array = [&](auto& a) { bulk(a.Begin(), a.Size()); };
         auto& vertices = m.*&Mesh::m_Vertices;
@@ -52,11 +117,19 @@ struct Mesh : RCKMesh {
         array(m.*&Mesh::m_FaceVertexIndices);
         array(m.*&Mesh::m_LineIndices);
         if (auto* weights = m.*&Mesh::m_VertexWeights) array(*weights);
+        if (io.loading()) put_groups(world.ck, m, io, built, changed);
+        else saved(io, materials(m, true));
         auto& channels = m.*&Mesh::m_MaterialChannels;
         for (int i = 0; i < channels.Size(); ++i) {
             auto& ch = channels[i];
             io(ch.m_Flags, ch.m_SourceBlend, ch.m_DestBlend);
-            if (ch.m_UVs) bulk(ch.m_UVs, vertices.Size());
+            if (ch.m_UVs) {
+                auto* bytes = reinterpret_cast<unsigned char*>(ch.m_UVs);
+                size_t n = vertices.Size() * sizeof(*ch.m_UVs);
+                auto [first, added] = world.channel_uvs.try_emplace({m.GetID(), id(ch.m_Material)});
+                if (added) first->second.assign(bytes, bytes + n);
+                shared(first->second, bytes, n);
+            }
             auto*& faces = ch.m_FaceIndices;
             int count = io.count(faces ? faces->Size() : -1);
             if (io.loading()) {
@@ -89,7 +162,7 @@ void mesh_layout(World& world, Archive& io) {
 void meshes(World& world, Archive& io) {
     if (!world.needs.picture) return;
     size_t index = 0;
-    each<RCKMesh>(world.ck, CKCID_MESH, [&](auto& m) { Mesh::transfer(m, io, world.geometry, index); });
+    each<RCKMesh>(world.ck, CKCID_MESH, [&](auto& m) { Mesh::transfer(world, m, io, index); });
 }
 
 }  // namespace reck2::snapshot

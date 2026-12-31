@@ -13,8 +13,8 @@ std::optional<std::string> say(const program::Module& m, const std::optional<Dif
     return d ? std::optional(text(m, *d)) : std::nullopt;
 }
 
-bool same(const FrameRecord& a, const FrameRecord& b) {
-    const auto one = [](const CKObjectHandle& x, const CKObjectHandle& y) { return x.Id == y.Id && x.Lifetime == y.Lifetime; };
+bool same(const FrameRecord& a, const FrameRecord& b, bool lives) {
+    const auto one = [&](const CKObjectHandle& x, const CKObjectHandle& y) { return x.Id == y.Id && (!lives || x.Lifetime == y.Lifetime); };
     if (!std::ranges::equal(a.objects, b.objects, one) || a.next_frame.Size() != b.next_frame.Size())
         return false;
     auto j = b.next_frame.Begin();
@@ -92,10 +92,10 @@ std::optional<std::string> EngineSnapshots::put_back(const EngineSnapshot& from,
     return {};
 }
 
-std::optional<std::string> EngineSnapshots::compare(const EngineSnapshot& a, const EngineSnapshot& b) const {
+std::optional<std::string> EngineSnapshots::compare(const EngineSnapshot& a, const EngineSnapshot& b, bool lives) const {
     if (const std::optional<Difference> d = ScriptSnapshots::compare(a.scripts, b.scripts))
         return say(engine_.scripts.module, d);
-    return same(a.frame, b.frame) ? std::nullopt : std::optional<std::string>("the frame record differs");
+    return same(a.frame, b.frame, lives) ? std::nullopt : std::optional<std::string>("the frame record differs");
 }
 
 void EngineSnapshots::indirect(std::vector<CKParameter*>& out, const EngineSnapshot* saved) {

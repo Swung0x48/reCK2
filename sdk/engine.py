@@ -15,8 +15,9 @@ Use a new DIR after changing a pin, a patch or the choice of player.
 
 The Studio recipe supplies the configure options. resolved.py exports the pinned NeMo2 modules beside Player. The commit of every
 source is that of inputs.txt. It is taken out of the first clone that holds it: the one given here for BallanceMMO, CK2,
-VxMath or mimalloc, else STUDIO/third_party/BallanceMMO-x87, CK2, VxMath and mimalloc; then the submodules of
-BallanceMMO's clone or a clone by input name in STUDIO/third_party. Nothing of the engine is copied into this repository. sdk/check/check.py uses the same sources.
+VxMath or mimalloc, else a clone by input name in STUDIO/third_party/engine, where the Studio's fetch_sources.py puts them;
+then the submodules of BallanceMMO's clone. Without that folder STUDIO/third_party is searched the same way, with
+BallanceMMO in BallanceMMO-x87. Nothing of the engine is copied into this repository. sdk/check/check.py uses the same sources.
 --x86: a 32-bit program, on Windows only; BTS_VCPKG_INSTALLED_X86 names its packages.
 --behavior-debug: build the player with optional behavior counts and verification. Off by default.
 --sources: nothing is configured or built. DIR/engine/src holds the sources, the same for every system, and
@@ -27,7 +28,6 @@ DIR/engine/options.cmake the options the recipe configures them with: what tools
 import argparse
 import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -38,88 +38,63 @@ import resolved
 RECK2 = Path(__file__).resolve().parents[1]
 
 
-def export(studio, out, mode="own"):
-    """The SDK comparison uses only the common patches."""
+def patches(mode):
+    """The library patches of patches/order.txt for a mode: own, reference, census, or sdk for only the common ones."""
+    rows = [line.split() for line in (RECK2 / "sdk/patches/order.txt").read_text(encoding="utf-8").splitlines()
+            if line and not line.startswith("#")]
+    return [RECK2 / path for path, *modes in rows if not modes or mode in modes]
+
+
+def options(mode, src, allocator="mimalloc", collect_on_exit=False, behavior_debug=False):
+    """The CMake options that join reCK2 to the engine whose sources are in src."""
+    own = mode == "own"
+    found = [f"-DCMAKE_PROJECT_BallanceMMO_INCLUDE={(RECK2 / 'sdk/engine.cmake').as_posix()}",
+             f"-DRECK2_OWN_CLASSES={'ON' if own else 'OFF'}", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+             f"-DCK_ENABLE_SCRIPT_ADAPTER={'ON' if own else 'OFF'}",
+             f"-DRECK2_REFERENCE_PLAYER={'ON' if mode in ('reference', 'census') else 'OFF'}",
+             f"-DRECK2_VXMATH_DIR={(src / 'submodule/Ballanced/Source/VxMath').as_posix()}"]
+    if own:
+        found.append(f"-DRECK2_BEHAVIOR_DEBUG={'ON' if behavior_debug else 'OFF'}")
+    if os.name == "nt" and own:
+        # CMake's own with /Ob1, which inlines only what says `inline`: here the compiler chooses, as GCC and Clang do anyway.
+        found += [f"-DCMAKE_{language}_FLAGS_RELWITHDEBINFO=/Zi /O2 /Ob2 /DNDEBUG" for language in ("C", "CXX")]
+    if own:
+        found += [f"-DRECK2_ALLOCATOR={allocator}", f"-DRECK2_ALLOCATOR_COLLECT_ON_EXIT={'ON' if collect_on_exit else 'OFF'}",
+                  f"-DRECK2_MIMALLOC_DIR={(src / 'submodule/mimalloc').as_posix()}"]
+    if os.name == "nt":  # CMake's own is /INCREMENTAL, whose jump table slows the scripts by a tenth
+        found.append("-DCMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO=/debug /INCREMENTAL:NO")
+    return found
+
+
+def export(studio, out):
+    """The pinned Studio, whose recipe and host the build uses."""
     inputs.export_studio(studio, out / "studio")
-    for line in (RECK2 / "sdk/patches/order.txt").read_text(encoding="utf-8").splitlines():
-        if line and not line.startswith("#"):
-            path, *modes = line.split()
-            if not modes or mode in modes:
-                shutil.copy2(RECK2 / path, out / "studio/engine/patches/common")
+
+
+def sources(studio):
+    folder = studio / "third_party/engine"
+    return folder if folder.is_dir() else studio / "third_party"
 
 
 def clones(studio, bmmo=None, ck2=None, vxmath=None, mimalloc=None):
-    """{name: clone} of the inputs that are not the Studio's: the folders given, else those in its third_party."""
-    found = {"BallanceMMO": bmmo or studio / "third_party/BallanceMMO-x87", "CK2": ck2 or studio / "third_party/CK2",
-             "VxMath": vxmath or studio / "third_party/VxMath", "mimalloc": mimalloc or studio / "third_party/mimalloc"}
+    """{name: clone} of the inputs that are not the Studio's: the folders given, else those of sources()."""
+    folder = sources(studio)
+    host = folder / ("BallanceMMO" if folder.name == "engine" else "BallanceMMO-x87")
+    found = {"BallanceMMO": bmmo or host, "CK2": ck2 or folder / "CK2", "VxMath": vxmath or folder / "VxMath",
+             "mimalloc": mimalloc or folder / "mimalloc"}
     return {name: clone.resolve() for name, clone in found.items()}
 
 
-class OnlySources(Exception):
-    """The recipe is about to configure and was asked for the sources alone."""
-
-
-def write_options(steps, file):
-    """The recipe's own options for the engine, out of its configure step, as a file for cmake -C."""
-    rows = [f'set({name} "{value}" CACHE STRING "")\n' for name, value in re.findall(r"-D((?:BMMO|BUILD)_\w+)=([^\s\"]+)", steps)]
-    if not rows:
-        sys.exit("the recipe configures the engine without an option that this knows")
-    file.write_text("".join(rows), encoding="utf-8")
-
-
-def recipe(studio, given, out, target, options=(), jobs=4, x86=False, render=False):
-    """Runs the recipe with the inputs of the table (given: what clones() returns), more CMake options and for another
+def recipe(studio, given, out, target, options=(), jobs=4, x86=False, render=False, mode="own"):
+    """Runs the recipe with the inputs of the table (given: what clones() returns), these CMake options and for another
     target than the player; without a target it ends when the sources are there. Its exit status."""
     sys.path.insert(0, str(out / "studio/engine/build"))
     import build_engine
-    bmmo = given["BallanceMMO"]
-    build_engine.BMMO, build_engine.SDL = bmmo, studio / "third_party/SDL"
-    run, git = subprocess.run, build_engine.git
-    export_tree, tree_hash = build_engine.export_tree, build_engine.tree_hash
-    pins = inputs.INPUTS
-    table = {i.place: (i.name, i.commit) for i in pins}
-
-    def export_ours(repo, commit, dest, prefix, log):
-        # On macOS the recipe also exports SDL from its own root.
-        if repo == bmmo and not prefix:
-            resolved.export_engine(git, table, given, studio / "third_party", dest, log, allocator=True)
-        else:
-            export_tree(repo, commit, dest, prefix, log)
-
-    # The recipe takes the commit that is checked out; a clone may hold several.
-    build_engine.git = lambda repo, *args: (
-        table["."][1].encode() if (repo, *args) == (bmmo, "rev-parse", "HEAD") else git(repo, *args))
-    # Both the build id and the stamp that says whether the sources can be used again are made of these hashes.
-    ours = "".join(f"{i.name} {i.commit}\n" for i in pins).encode()
-    build_engine.tree_hash = lambda files, prefix=b"": tree_hash(files, prefix + ours)
-    build_engine.export_tree = export_ours
-
-    def changed(command, *args, **kwargs):
-        if not target and (command[0] == "cmd" or "-S" in command):
-            steps = Path(command[2]).read_text() if command[0] == "cmd" else " ".join(command)
-            write_options(steps, out / "engine/options.cmake")
-            raise OnlySources
-        if command[0] == "cmd":  # Windows: the steps are in a batch file
-            steps = Path(command[2])
-            steps.write_text(steps.read_text().replace(" -G Ninja", " -G Ninja " + subprocess.list2cmdline(options))
-                             .replace("--target BallanceMMOSimTool", f"--target {target}"))
-        elif "BallanceMMOSimTool" in command:
-            command = [target if a == "BallanceMMOSimTool" else a for a in command]
-        elif "-S" in command:
-            command = [*command, *options]
-        return run(command, *args, **kwargs)
-
-    build_engine.subprocess.run = changed
-    if not target:  # the packages that Windows' configure step wants are not asked for
-        build_engine.env_path = lambda name, default=None: default or name
     build_engine.FLAVOURS["x86soft"] = "x86"  # x64soft for the other machine; the Studio has none
-    sys.argv = ["build_engine.py", "--flavour", "x86soft" if x86 else "render" if render else "x64soft", "--out", str(out / "engine"), "--jobs", str(jobs), "--reuse-src"]
-    try:
-        return build_engine.main()
-    except OnlySources:
-        return 0
-    finally:
-        build_engine.subprocess.run = run
+    flavor = "x86soft" if x86 else "render" if render else "x64soft"
+    return build_engine.main(["--flavour", flavor, "--out", str(out / "engine"), "--jobs", str(jobs), "--reuse-src"],
+                             mode=mode, given=given, sources=sources(studio), sdl=studio / "third_party/SDL",
+                             options=list(options), target=target)
 
 
 def missing_names(log):
@@ -160,32 +135,17 @@ def main():
         a.target = "BallanceMMOSimTool"
     elif a.reference:
         mode = "reference" if a.target == "BallanceMMOSimTool" else "sdk"
-    own = mode == "own"
     studio, out = a.studio.resolve(), a.out.resolve()
     given = clones(studio, a.bmmo, a.ck2, a.vxmath, a.mimalloc)
     if not (out / "studio").exists():
-        export(studio, out, mode)
+        export(studio, out)
     if a.sources:
-        return recipe(studio, given, out, None, render=a.render)
-    options = [f"-DCMAKE_PROJECT_BallanceMMO_INCLUDE={(RECK2 / 'sdk/engine.cmake').as_posix()}",
-               f"-DRECK2_OWN_CLASSES={'ON' if own else 'OFF'}", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
-               f"-DCK_ENABLE_SCRIPT_ADAPTER={'ON' if own else 'OFF'}",
-               f"-DRECK2_REFERENCE_PLAYER={'ON' if mode in ('reference', 'census') else 'OFF'}",
-               f"-DRECK2_VXMATH_DIR={(out / 'engine/src/submodule/Ballanced/Source/VxMath').as_posix()}"]
-    if own:
-        options.append(f"-DRECK2_BEHAVIOR_DEBUG={'ON' if a.behavior_debug else 'OFF'}")
-    if os.name == "nt" and own:
-        # CMake's own with /Ob1, which inlines only what says `inline`: here the compiler chooses, as GCC and Clang do anyway.
-        options += [f"-DCMAKE_{language}_FLAGS_RELWITHDEBINFO=/Zi /O2 /Ob2 /DNDEBUG" for language in ("C", "CXX")]
-    if own:
-        options += [f"-DRECK2_ALLOCATOR={a.allocator}", f"-DRECK2_ALLOCATOR_COLLECT_ON_EXIT={'ON' if a.collect_on_exit else 'OFF'}",
-                    f"-DRECK2_MIMALLOC_DIR={(out / 'engine/src/submodule/mimalloc').as_posix()}"]
-    if os.name == "nt":  # CMake's own is /INCREMENTAL, whose jump table slows the scripts by a tenth
-        options.append("-DCMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO=/debug /INCREMENTAL:NO")
+        return recipe(studio, given, out, None, render=a.render, mode=mode)
     log, table = out / "engine/build.log", out / "missing.tsv"
     for old in (log, table):  # of an earlier run
         old.unlink(missing_ok=True)
-    status = recipe(studio, given, out, a.target, options, a.jobs, a.x86, a.render)
+    status = recipe(studio, given, out, a.target, options(mode, out / "engine/src", a.allocator, a.collect_on_exit, a.behavior_debug),
+                    a.jobs, a.x86, a.render, mode)
     missing = missing_names(log) if status and log.exists() else {}
     if missing:
         rows = "".join(f"{name}\t{' '.join(sorted(who))}\n" for name, who in sorted(missing.items()))
