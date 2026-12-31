@@ -1,5 +1,7 @@
 # 脚本状态的连续块：保存、恢复、比较（第一版）
 
+> 代码已在 2026-12-30 删除（`src/image/`、`hosts/image/`、补丁 `ck2/0105` 和 `ck2/0111-script-image`），由 [内存快照](../snapshots.md) 代替。本文留作记录。
+
 [`script-goal.md`](script-goal.md) 第 7 步的第一版，现在就能配 CK 自己的解释器用。状态仍在 CK 的对象里；另有一块连续内存是它的副本，跟着 CK2 的通知更新，没人动过的东西不再看。数字在 [`../measurements/script-image.md`](../measurements/script-image.md)，怎么装见 [`../../hosts/README.md`](../../hosts/README.md)。
 
 ## 1. 块里有什么
