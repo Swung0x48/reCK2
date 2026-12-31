@@ -20,8 +20,8 @@ namespace reck2::blocks {
 class StencilCode;
 struct StencilSet;
 
-// Its code lies in blocks of memory. When one is full, what no script has any more goes, a block with the last of its code,
-// and the next one begins.
+// Its code lies in blocks of memory. When one is full, what no script has any more goes, and the next one is filled: one that
+// has emptied, else a new one.
 class Stitcher {
 public:
     // `stencils`: whose they are, and whether this processor can run them, is looked at here, and they are there for as long as this is; null: there are none.
@@ -61,7 +61,7 @@ private:
 
     const StencilSet* const stencils_;
     std::string why_not_, indexed_error_;
-    std::shared_ptr<Block> block_;  // the one that is being filled
+    std::vector<std::shared_ptr<Block>> blocks_;  // the last one is being filled
     const bool counted_;
     mutable std::mutex making_;  // one script at a time; what is made is never written again
     std::vector<std::shared_ptr<const Made>> made_;

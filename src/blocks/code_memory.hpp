@@ -16,7 +16,7 @@ public:
     // Whole pages to be written by this thread before it does anything else. Null when there are none left.
     std::byte* take(std::size_t bytes);
     std::size_t remaining() const;
-    void discard(std::byte* pages);  // the last, unpublished script, after seal
+    void discard(std::byte* from);  // to the end, whole pages, after seal: nobody runs them
     // These pages of it, of `Page` bytes, are data: never run, and written for as long as they are there.
     static bool data(std::byte* pages, std::size_t bytes);
     // From here on these pages of it are run and no longer written. False: the system does not allow that.

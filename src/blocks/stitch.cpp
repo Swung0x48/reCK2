@@ -73,8 +73,8 @@ static std::string open_set(const StencilSet* stencils, std::unique_ptr<StencilC
 }
 
 Stitcher::Stitcher(const StencilSet* stencils, bool counted)
-    : stencils_(stencils), block_(std::make_shared<Block>()), counted_(counted) {
-    why_not_ = open_set(stencils_, block_->compact);
+    : stencils_(stencils), counted_(counted) {
+    why_not_ = open_set(stencils_, blocks_.emplace_back(std::make_shared<Block>())->compact);
 }
 Stitcher::~Stitcher() = default;
 
@@ -133,12 +133,21 @@ const Stitcher::Made* Stitcher::make(const lean::Compiled& script, Sites& sites,
     made->key = key;
     if (sites.regions)
         made->indexed = std::make_unique<lean::IndexedProgram>();
-    std::shared_ptr<Block> block = block_;
-    StencilCode* code = family(*block, sites.regions);
+    StencilCode* code = blocks_.empty() ? nullptr : family(*blocks_.back(), sites.regions);
+    bool fresh = false;
     const auto next_block = [&] {
-        std::erase_if(made_, [](const auto& m) { return m.use_count() == 1; });  // only here one more can get it
-        block = std::make_shared<Block>();
-        code = family(*block, sites.regions);
+        const auto unused = [](const auto& it) { return it.use_count() == 1; };  // only here one more can get it
+        std::erase_if(made_, unused);
+        // On a Mac the data of the second family's support cannot become code.
+        std::erase_if(blocks_, [&](const auto& b) { return unused(b) && (!b->compact || b->indexed); });
+        if (const auto empty = std::ranges::find_if(blocks_, unused); empty != blocks_.end()) {
+            (*empty)->compact->clear();
+            std::swap(*empty, blocks_.back());
+        } else {
+            blocks_.push_back(std::make_shared<Block>());
+        }
+        code = family(*blocks_.back(), sites.regions);
+        fresh = true;
     };
     if (!code)
         next_block();
@@ -149,13 +158,13 @@ const Stitcher::Made* Stitcher::make(const lean::Compiled& script, Sites& sites,
     const auto operations = sites.regions ? indexed_operations(script, sites.placement, *code, counted_, *made->indexed)
                                           : operations_of(script, sites.placement, *code, counted_);
     lean::native::Function run = code->stitch(operations, made->cost.bytes);
-    if (!run && block == block_) {
+    if (!run && !fresh) {
         next_block();
         run = code ? code->stitch(operations, made->cost.bytes) : nullptr;
     }
     if (!run)
         return nullptr;
-    made->block = block_ = block;
+    made->block = blocks_.back();
     made->cost.operations = operations.list.size();
     made->cost.by_call = made->by_call.size();
     made->code = {made->key, run, nullptr};
