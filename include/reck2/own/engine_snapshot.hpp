@@ -41,6 +41,10 @@ public:
     // The host gave an object it made again the number it had (its m_ID).
     void renumbered(CKObject& object);
 
+    // Another number after every edit of the context's scripts and every entry that came, went or moved; never zero.
+    // Both counters only rise, for as long as the engine lives, a ClearAll included.
+    std::uint64_t version() const { return engine_.scripts.module.edits() + engine_.scripts.nodes.places() + 1; }
+
     // `into` keeps its memory for the next one.
     void take(EngineSnapshot& into);
     // These say what is wrong, before they write anything. The second put_back can refuse too, if the host's code in

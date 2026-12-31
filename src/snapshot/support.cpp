@@ -6,18 +6,19 @@ namespace {
 
 class Writer final : public CKSnapshotWriter {
 public:
-    explicit Writer(Bytes& data) : data_(data) {}
+    Writer(Bytes& buffer, CKQWORD scripts) : out_(buffer), scripts_(scripts) {}
     CKBOOL Write(const void* data, CKDWORD n) override {
-        if ((n && !data) || n > UINT32_MAX - data_.size() || n > data_.max_size() - data_.size())
-            bad = true;
+        if ((n && !data) || n > UINT32_MAX - written().size()) bad = true;
         if (bad) return FALSE;
-        auto* p = static_cast<const unsigned char*>(data);
-        if (n) data_.insert(data_.end(), p, p + n);
+        out_.bytes(const_cast<void*>(data), n);
         return TRUE;
     }
+    CKQWORD GetScriptVersion() const override { return scripts_; }
+    std::span<const unsigned char> written() const { return out_.written(); }
     bool bad = false;
 private:
-    Bytes& data_;
+    Archive out_;
+    CKQWORD scripts_;
 };
 
 class Reader final : public CKSnapshotReader {
@@ -38,14 +39,15 @@ private:
 
 }  // namespace
 
-void save_support(std::vector<Section>& sections, Issues& issues) {
+void save_support(World& world, std::vector<Section>& sections, Issues& issues) {
     for (auto& section : sections) {
         if (!section.support) continue;
-        Writer out(section.bytes);
+        Writer out(world.buffer, world.scripts.version());
         if (auto error = section.support->Save(out))
             issues.push_back({nullptr, section.owner, error});
         else if (out.bad)
             issues.push_back({nullptr, section.owner, "invalid section write"});
+        section.bytes.assign(out.written().begin(), out.written().end());
     }
 }
 

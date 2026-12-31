@@ -4,7 +4,10 @@
 
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <memory>
+#include <string>
+#include <vector>
 
 namespace {
 
@@ -40,6 +43,38 @@ struct Counter final : CKSnapshotSupport {   // the host's own state
     CKSTRING Save(CKSnapshotWriter& out) const override { out.Write(&value, sizeof(value)); return nullptr; }
     CKSTRING Check(CKSnapshotReader& in) const override { int read; in.Read(&read, sizeof(read)); return nullptr; }
     CKSTRING Load(CKSnapshotReader& in) override { in.Read(&value, sizeof(value)); return nullptr; }
+};
+
+// Keeps a list of the blocks of one prototype for as long as the scripts are the same, as the building blocks do, and
+// fails the save when the list is not what a walk over all behaviors finds.
+struct Listed final : CKSnapshotSupport {
+    explicit Listed(CKContext& ck) : context(ck) {}
+    CKContext& context;
+    const CKGUID mine{77, 1};
+    mutable CKQWORD version = 0;
+    mutable std::vector<CK_ID> blocks;
+    mutable int searches = 0;
+
+    std::vector<CK_ID> search() const {
+        std::vector<CK_ID> found;
+        const int n = context.GetObjectsCountByClassID(CKCID_BEHAVIOR);
+        const CK_ID* ids = context.GetObjectsListByClassID(CKCID_BEHAVIOR);
+        for (int i = 0; i < n; ++i) {
+            auto* b = static_cast<CKBehavior*>(context.GetObject(ids[i]));
+            if (b->IsUsingFunction() && b->GetPrototypeGuid() == mine) found.push_back(ids[i]);
+        }
+        return found;
+    }
+    CKSTRING Save(CKSnapshotWriter& out) const override {
+        if (version != out.GetScriptVersion()) {
+            version = out.GetScriptVersion();
+            blocks = search();
+            ++searches;
+        }
+        return blocks == search() ? nullptr : "the list of blocks is stale";
+    }
+    CKSTRING Check(CKSnapshotReader&) const override { return nullptr; }
+    CKSTRING Load(CKSnapshotReader&) override { return nullptr; }
 };
 
 int step(const CKBehaviorContext& context) {
@@ -232,6 +267,64 @@ bool objects(CKContext& ck, CKSnapshotManager* m, CKSnapshotManager* second) {
     return true;
 }
 
+// Every edit of the scripts between two saves reaches a list that was kept.
+bool lists(CKContext& ck, CKSnapshotManager* m) {
+    Listed listed(ck);
+    REQUIRE(m->AddSupport(nullptr, &listed) == CKSNAPSHOT_OK);
+    auto block = [&](CKGUID prototype) {
+        auto* b = static_cast<CKBehavior*>(ck.CreateObject(CKCID_BEHAVIOR, "block"));
+        b->UseFunction();
+        b->SetPrototypeGuid(prototype);
+        return b;
+    };
+    auto saves = [&](size_t count) { return m->Save() && listed.blocks.size() == count; };
+    REQUIRE(saves(0));
+    auto* a = block(listed.mine);
+    REQUIRE(saves(1));
+    auto* other = block(CKGUID(77, 2));
+    REQUIRE(saves(1));
+    other->SetPrototypeGuid(listed.mine);
+    REQUIRE(saves(2));
+    a->UseGraph();
+    REQUIRE(saves(1));
+    a->UseFunction();
+    a->SetPrototypeGuid(listed.mine);
+    REQUIRE(saves(2));
+    auto* copy = static_cast<CKBehavior*>(ck.CopyObject(a));
+    REQUIRE(copy && saves(3));
+    ck.DestroyObject(other);
+    REQUIRE(saves(2));
+
+    std::string path = (std::filesystem::temp_directory_path() / "reck2-listed.nmo").string();
+    auto* file = ck.CreateCKFile();
+    auto* loaded = CreateCKObjectArray();
+    REQUIRE(file->StartSave(path.data()) == CK_OK);
+    file->SaveObject(a);
+    REQUIRE(file->EndSave() == CK_OK && file->Load(path.data(), loaded) == CK_OK && saves(3));
+    DeleteCKObjectArray(loaded);
+    ck.DeleteCKFile(file);
+
+    // What runs is not part of the list, and a quiet frame needs no search.
+    const int searches = listed.searches;
+    a->Activate(TRUE, FALSE);
+    REQUIRE(ck.Process() == CK_OK && saves(3) && listed.searches == searches);
+
+    // Members of a scene come and go in one table.
+    auto* level = ck.GetCurrentLevel();
+    auto* here = static_cast<CKGroup*>(ck.CreateObject(CKCID_GROUP, "here"));
+    auto* later = static_cast<CKGroup*>(ck.CreateObject(CKCID_GROUP, "later"));
+    auto* scene = level->GetLevelScene();
+    level->AddObject(here);
+    auto first = m->Save();
+    level->RemoveObject(here);
+    level->AddObject(later);
+    auto second = m->Save();
+    REQUIRE(first && second && !m->Compare(first, second));
+    REQUIRE(m->Load(first, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK && here->IsInScene(scene) && !later->IsInScene(scene));
+    REQUIRE(m->Load(second, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK && !here->IsInScene(scene) && later->IsInScene(scene));
+    return true;
+}
+
 }  // namespace
 
 int main() {
@@ -244,7 +337,7 @@ int main() {
     ok = ok && first && second &&
          first->AddSupport(CKGetBehaviorRuntime(a), nullptr) == CKSNAPSHOT_OK &&
          second->AddSupport(CKGetBehaviorRuntime(b), nullptr) == CKSNAPSHOT_OK &&
-         objects(*a, first, second) && play(*b, second);
+         objects(*a, first, second) && lists(*a, first) && play(*b, second);
     CKDestroySnapshotManager(second);
     if (b) CKCloseContext(b);
     if (a) CKCloseContext(a);

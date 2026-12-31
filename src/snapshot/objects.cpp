@@ -72,7 +72,8 @@ void world_objects(CKContext& ck, const Directory& classes, F visit) {
 
 // A table owns its ordinary parameter cells. A shortcut, a parameter
 // with destinations or an indirect value needs more than this recipe.
-void recipes(CKContext& ck, std::map<CK_ID, Recipe>& out) {
+template<class F>
+void each_recipe(CKContext& ck, F visit) {
     // Only classes whose complete mutable state is in the world records
     // can be made from class and name. Keep resource identities strict.
     for (auto cid : {CKCID_OBJECT, CKCID_BEOBJECT, CKCID_GROUP, CKCID_MATERIAL, CKCID_2DENTITY}) {
@@ -84,7 +85,7 @@ void recipes(CKContext& ck, std::map<CK_ID, Recipe>& out) {
                 auto* b = static_cast<CKBeObject*>(o);
                 if (b->GetScriptCount() || b->GetAttributeCount()) continue;
             }
-            out.emplace(list[i], Recipe{o->GetName() ? o->GetName() : "", 0, CKGUID(), cid});
+            visit(list[i], o->GetName(), 0, CKGUID(), cid);
         }
     }
     each<CKDataArray>(ck, CKCID_DATAARRAY, [&](CKDataArray& a) {
@@ -101,10 +102,31 @@ void recipes(CKContext& ck, std::map<CK_ID, Recipe>& out) {
                     p->GetGUID() != g || p->GetDestinationCount() || p->GetAppData() ||
                     own::Access::value(*p).kind == own::ValueKind::Address ||
                     (g != CKPGUID_STRING && p->GetDataSize() != type->DefaultSize)) continue;
-                out.emplace(p->GetID(), Recipe{p->GetName() ? p->GetName() : "", a.GetID(), g, CKCID_PARAMETEROUT});
+                visit(p->GetID(), p->GetName(), a.GetID(), g, CKCID_PARAMETEROUT);
             }
         }
     });
+}
+
+// Nothing tells of a new name, application data or a table's cell. The last
+// recipes serve again only if a walk finds each of them as it was.
+const std::shared_ptr<const Recipes>& recipes(World& world) {
+    if (world.recipes) {
+        auto& walk = world.recipes->walk;
+        size_t n = 0;
+        bool same = true;
+        each_recipe(world.ck, [&](CK_ID key, const char* name, CK_ID array, CKGUID type, CK_CLASSID cid) {
+            same = same && n < walk.size() && walk[n]->first == key && walk[n]->second.cid == cid &&
+                   walk[n]->second.array == array && walk[n]->second.type == type && walk[n]->second.name == (name ? name : "");
+            ++n;
+        });
+        if (same && n == walk.size()) return world.recipes;
+    }
+    auto now = std::make_shared<Recipes>();
+    each_recipe(world.ck, [&](CK_ID key, const char* name, CK_ID array, CKGUID type, CK_CLASSID cid) {
+        now->walk.push_back(&*now->all.emplace(key, Recipe{name ? name : "", array, type, cid}).first);
+    });
+    return world.recipes = std::move(now);
 }
 
 }  // namespace
@@ -132,10 +154,11 @@ void take_objects(World& world, Objects& into) {
     refresh(world);
     auto& om = *world.ck.m_ObjectManager;
     into.classes = world.directory;
-    recipes(world.ck, into.recipes);
+    into.recipes = recipes(world);
     into.last = om.m_ObjectCount;
     into.free = copy(om.m_FreeObjectIDs);
     into.dynamic = copy(om.m_DynamicObjects);
+    into.flags.reserve(om.m_ObjectCount);
     world_objects(world.ck, into.classes, [&](CKObject& object) {
         into.flags.push_back(object.GetObjectFlags() & ~CK_OBJECT_NAMESHARED);
     });
@@ -144,8 +167,9 @@ void take_objects(World& world, Objects& into) {
 std::string check_objects(World& world, const Objects& from, Changes& changes) {
     refresh(world);
     if (world.directory.size() != from.classes.size()) return "registered classes changed";
-    std::map<CK_ID, Recipe> current;
-    recipes(world.ck, current);
+    const auto now = recipes(world);
+    const auto& current = now->all;
+    const auto& wanted = from.recipes->all;
     for (int c = 1; c < world.directory.size(); ++c) {
         if (world.directory[c] == from.classes[c]) continue;
         auto& saved = *from.classes[c];
@@ -162,9 +186,9 @@ std::string check_objects(World& world, const Objects& from, Changes& changes) {
             }
             // The incoming and outgoing lives are planned independently.
             // Require a recipe on both sides of a reused number.
-            if (world.ck.GetObject(key) && (!current.contains(key) || !from.recipes.contains(key)))
+            if (world.ck.GetObject(key) && (!current.contains(key) || !wanted.contains(key)))
                 return label(key, saved.names[i].c_str()) + " ID was reused by an unsupported object";
-            if (!from.recipes.contains(key)) return label(key, saved.names[i].c_str()) + " was deleted";
+            if (!wanted.contains(key)) return label(key, saved.names[i].c_str()) + " was deleted";
             changes.create.push_back(key);
         }
         for (size_t i = 0; i < live.ids.size(); ++i) {
@@ -175,7 +199,8 @@ std::string check_objects(World& world, const Objects& from, Changes& changes) {
             changes.destroy.push_back(key);
         }
     }
-    for (auto& [key, recipe] : from.recipes) {
+    if (now == from.recipes) return {};
+    for (auto& [key, recipe] : wanted) {
         if (!world.ck.GetObject(key) || std::ranges::find(changes.create, key) != changes.create.end()) continue;
         auto it = current.find(key);
         if (it == current.end() || it->second.cid != recipe.cid || it->second.array != recipe.array || it->second.type != recipe.type ||
@@ -206,7 +231,7 @@ void put_objects(World& world, const Objects& from, const Changes& changes) {
         om.m_ObjectCount = from.last;
         om.m_FreeObjectIDs.Resize(0);
         for (CK_ID key : changes.create) {
-            auto& recipe = from.recipes.at(key);
+            auto& recipe = from.recipes->all.at(key);
             auto name = recipe.name.empty() ? nullptr : recipe.name.c_str();
             om.m_FreeObjectIDs.PushBack(key);
             CKObject* object;
@@ -239,15 +264,18 @@ void put_flags(CKContext& ck, const Objects& from) {
     world_objects(ck, from.classes, [&](CKObject& object) {
         auto flags = from.flags[i++];
         // A name can be shared or copied. Only CK owns its storage.
-        object.ModifyObjectFlags(flags & ~CK_OBJECT_NAMESHARED, ~flags & ~CK_OBJECT_NAMESHARED);
+        if ((object.GetObjectFlags() ^ flags) & ~CK_OBJECT_NAMESHARED)
+            object.ModifyObjectFlags(flags & ~CK_OBJECT_NAMESHARED, ~flags & ~CK_OBJECT_NAMESHARED);
     });
 }
 
 std::string compare_objects(const Objects& a, const Objects& b, bool lives) {
-    if (a.recipes.size() != b.recipes.size()) return "object recipes";
-    for (auto& [key, x] : a.recipes) {
-        auto it = b.recipes.find(key);
-        if (it == b.recipes.end() || it->second.cid != x.cid || it->second.name != x.name || it->second.type != x.type ||
+    auto& others = b.recipes->all;
+    if (a.recipes->all.size() != others.size()) return "object recipes";
+    for (auto& [key, x] : a.recipes->all) {
+        if (a.recipes == b.recipes) break;
+        auto it = others.find(key);
+        if (it == others.end() || it->second.cid != x.cid || it->second.name != x.name || it->second.type != x.type ||
             it->second.array != x.array) return label(key, x.name.c_str()) + " recipe";
     }
     if (a.last != b.last || a.free != b.free || a.dynamic != b.dynamic) return "object allocator";
