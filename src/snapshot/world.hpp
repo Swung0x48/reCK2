@@ -177,6 +177,10 @@ struct World {
     std::vector<std::pair<size_t, size_t>> arrays;   // where each lies in it, and its size
     std::map<std::pair<CK_ID, CK_ID>, Bytes> channel_uvs;   // by mesh and material: channels come and go
     std::span<CKParameter* const> indirect;
+    enum class Keeper : unsigned char { Nobody, Heap, Manager };
+    std::vector<CKParameter*> asked;   // the indirect parameters ...
+    std::vector<Keeper> keepers;       // ... who keeps the value of each ...
+    CKQWORD asked_at = 0;              // ... and the version of the scripts at which that was found
     std::unordered_map<void*, Argument> arguments;
     std::span<const Section> managers;
     // The last results. Each is compared with the world before it serves again.
@@ -215,7 +219,8 @@ void put_objects(World& world, const Objects& from, const Changes& changes);
 std::string compare_objects(const Objects& a, const Objects& b, bool lives);
 
 void save_support(World& world, std::vector<Section>& sections, Issues& issues);
-std::string read_support(const std::vector<Section>& sections, bool apply);
+// `own_only`: whether each Load left alone what is not its support's.
+std::string read_support(const std::vector<Section>& sections, bool apply, bool* own_only = nullptr);
 void unsupported_objects(CKContext& ck, Issues& issues);
 void temporary_parameters(CKContext& ck, Issues& issues);
 void parameters(World& world, Issues& issues, const own::EngineSnapshot* saved);

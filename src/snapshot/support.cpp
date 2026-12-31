@@ -32,7 +32,8 @@ public:
         left_ = left_.subspan(n);
         return TRUE;
     }
-    bool bad = false;
+    void OwnStateOnly() override { own_only = true; }
+    bool bad = false, own_only = false;
 private:
     std::span<const unsigned char> left_;
 };
@@ -51,7 +52,8 @@ void save_support(World& world, std::vector<Section>& sections, Issues& issues) 
     }
 }
 
-std::string read_support(const std::vector<Section>& sections, bool apply) {
+std::string read_support(const std::vector<Section>& sections, bool apply, bool* own_only) {
+    if (own_only) *own_only = true;
     for (auto& section : sections) {
         if (!section.support) continue;
         Reader in(section.bytes);
@@ -59,6 +61,7 @@ std::string read_support(const std::vector<Section>& sections, bool apply) {
         if (error || in.bad || in.Remaining())
             return std::string(section.name()) + " " +
                    (error ? error : "invalid section read");
+        if (own_only) *own_only &= in.own_only;
     }
     return {};
 }

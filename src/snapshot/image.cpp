@@ -93,10 +93,11 @@ void restore(World& world, const Image& from, const Changes& changes) {
     for (const auto& part : content)
         if (part.transfer != render_callbacks) transfer(part);
 
-    if (auto why = read_support(from.managers, true); !why.empty()) throw std::runtime_error(why);
+    bool own_only;
+    if (auto why = read_support(from.managers, true, &own_only); !why.empty()) throw std::runtime_error(why);
     // Rebuilding external controllers can set a pose, activate a port or
     // consume random numbers. Finish with the unmodified CK records.
-    if (!from.managers.empty()) {
+    if (!own_only) {
         scripts();
         for (const auto& part : content)
             if (part.transfer == entities || part.transfer == time) transfer(part);

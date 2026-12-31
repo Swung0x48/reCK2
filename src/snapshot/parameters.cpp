@@ -51,21 +51,36 @@ void chunk(CKParameter& p, Archive& io) {
 }  // namespace
 
 void parameters(World& world, Issues& issues, const own::EngineSnapshot* saved) {
+    using Keeper = World::Keeper;
     world.indirect = world.scripts.indirect(saved);
+    const auto version = world.scripts.version();
+    if (world.asked_at != version || !std::ranges::equal(world.asked, world.indirect)) {
+        world.asked.assign(world.indirect.begin(), world.indirect.end());
+        world.keepers.clear();
+        for (auto* p : world.asked) {
+            auto g = p->GetGUID();
+            auto keeper = Keeper::Nobody;
+            if (dependency(g) || g == CKPGUID_OBJECTARRAY || g == CKPGUID_2DCURVE || g == CKPGUID_STATECHUNK)
+                keeper = Keeper::Heap;
+            else for (auto& section : world.managers) {
+                if (!section.support || !section.support->Owns(p)) continue;
+                if (keeper == Keeper::Manager)
+                    issues.push_back({p, section.owner, "more than one manager claims this parameter"});
+                keeper = Keeper::Manager;
+            }
+            world.keepers.push_back(keeper);
+        }
+        world.asked_at = issues.empty() ? version : 0;
+    }
+    auto keeper = world.keepers.begin();
     for (auto* p : world.indirect) {
-        auto g = p->GetGUID();
-        if (dependency(g) || g == CKPGUID_OBJECTARRAY || g == CKPGUID_2DCURVE || g == CKPGUID_STATECHUNK) {
-            if (!pointer<void>(*p))
-                issues.push_back({p, nullptr, "missing CK value storage"});
-            continue;
-        }
-        CKBaseManager* owner = nullptr;
-        for (auto& section : world.managers) {
-            if (!section.support || !section.support->Owns(p)) continue;
-            if (owner) issues.push_back({p, section.owner, "more than one manager claims this parameter"});
-            owner = section.owner;
-        }
-        if (!owner && std::ranges::any_of(value(*p), [](auto b) { return b != 0; })) {
+        switch (*keeper++) {
+        case Keeper::Manager: break;
+        case Keeper::Heap:
+            if (!pointer<void>(*p)) issues.push_back({p, nullptr, "missing CK value storage"});
+            break;
+        case Keeper::Nobody:
+            if (std::ranges::all_of(value(*p), [](auto b) { return b == 0; })) break;
             std::string reason = "non-null indirect value without a manager";
             if (auto* parent = p->GetOwner()) reason += " on " + label(parent->GetID(), parent->GetName());
             issues.push_back({p, nullptr, std::move(reason)});
