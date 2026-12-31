@@ -18,8 +18,9 @@ struct Mesh : RCKMesh {
     }
 
     // Drawing changes both lists: a shadow is a channel of the floors under it, and the first draw builds the groups.
-    static std::vector<CK_ID> materials(RCKMesh& m, bool grouped) {
-        std::vector<CK_ID> list;
+    using List = std::vector<CK_ID>;
+    static const List& materials(RCKMesh& m, bool grouped, List& list) {
+        list.clear();
         auto& channels = m.*&Mesh::m_MaterialChannels;
         auto& groups = m.*&Mesh::m_MaterialGroups;
         if (grouped)
@@ -29,20 +30,24 @@ struct Mesh : RCKMesh {
         return list;
     }
 
-    static std::vector<CK_ID> saved(Archive& io, std::vector<CK_ID> list) {
+    static void transfer(Archive& io, List& list) {
         list.resize(io.count(static_cast<int>(list.size())));
         io.bytes(list.data(), list.size() * sizeof(CK_ID));
-        return list;
     }
 
     // The channels before the first other one stay as they are.
-    static void put_channels(CKContext& ck, RCKMesh& m, Archive& io) {
-        auto now = materials(m, false);
-        auto want = saved(io, now);
+    static void put_channels(World& world, RCKMesh& m, Archive& io) {
+        auto& ck = world.ck;
+        auto& now = world.now;
+        auto& want = world.want;
+        materials(m, false, now);
+        if (!io.loading()) return transfer(io, now);
+        transfer(io, want);
+        if (now == want) return;
         size_t same = std::ranges::mismatch(now, want).in1 - now.begin();
         for (size_t i = now.size(); i > same; --i) m.RemoveChannel(static_cast<int>(i) - 1);
         for (size_t i = same; i < want.size(); ++i) m.AddChannel(static_cast<CKMaterial*>(ck.GetObject(want[i])), FALSE);
-        if (materials(m, false) != want) throw std::runtime_error("could not put back the material channels of a mesh");
+        if (materials(m, false, now) != want) throw std::runtime_error("could not put back the material channels of a mesh");
     }
 
     static void write_groups(CKContext& ck, RCKMesh& m, const std::vector<CK_ID>& want) {
@@ -56,9 +61,13 @@ struct Mesh : RCKMesh {
 
     // The faces of each material and, with several materials, a copy of their vertices. The mesh builds them from its
     // faces as for a first draw and drops the groups that no face uses.
-    static void put_groups(CKContext& ck, RCKMesh& m, Archive& io, bool built, bool changed) {
-        auto now = materials(m, true);
-        auto want = saved(io, now);
+    static void put_groups(World& world, RCKMesh& m, Archive& io, bool built, bool changed) {
+        auto& ck = world.ck;
+        auto& now = world.now;
+        auto& want = world.want;
+        materials(m, true, now);
+        if (!io.loading()) return transfer(io, now);
+        transfer(io, want);
         auto& groups = m.*&Mesh::m_MaterialGroups;
         auto flags = m.*&Mesh::m_Flags;
         bool copies = false;
@@ -74,21 +83,20 @@ struct Mesh : RCKMesh {
             write_groups(ck, m, want);
             m.*&Mesh::m_Faces = faces;
         }
-        if (materials(m, true) != want) throw std::runtime_error("could not put back the material groups of a mesh");
+        if (materials(m, true, now) != want) throw std::runtime_error("could not put back the material groups of a mesh");
         m.*&Mesh::m_Flags = flags;
         m.*&Mesh::m_Valid = valid;
         m.*&Mesh::m_FaceChannelMask = mask;
     }
 
     static void transfer(World& world, RCKMesh& m, Archive& io, size_t& index) {
-        auto& base = world.geometry;
         bool built = m.*&Mesh::m_Flags & VXMESH_OPTIMIZED;
         bool changed = false;
-        put_channels(world.ck, m, io);
+        put_channels(world, m, io);
         io(m.*&Mesh::m_Flags, m.*&Mesh::m_BaryCenter, m.*&Mesh::m_Radius, m.*&Mesh::m_LocalBox,
            m.*&Mesh::m_Valid, m.*&Mesh::m_DrawFlags, m.*&Mesh::m_FaceChannelMask);
         // Only large arrays share storage. Direct vertex edits need no notification.
-        auto shared = [&](Bytes& first, unsigned char* bytes, size_t n) {
+        auto shared = [&](std::span<const unsigned char> first, unsigned char* bytes, size_t n) {
             bool same = !io.loading() && first.size() == n && !std::memcmp(bytes, first.data(), n);
             io(same);
             if (!same) {
@@ -106,8 +114,12 @@ struct Mesh : RCKMesh {
             size_t n = count * sizeof(*data);
             if (!n) return;
             auto* bytes = reinterpret_cast<unsigned char*>(data);
-            if (index == base.size()) base.emplace_back(bytes, bytes + n);
-            shared(base[index++], bytes, n);
+            if (index == world.arrays.size()) {
+                world.arrays.emplace_back(world.geometry.size(), n);
+                world.geometry.insert(world.geometry.end(), bytes, bytes + n);
+            }
+            auto [at, size] = world.arrays[index++];
+            shared({world.geometry.data() + at, size}, bytes, n);
         };
         auto array = [&](auto& a) { bulk(a.Begin(), a.Size()); };
         auto& vertices = m.*&Mesh::m_Vertices;
@@ -117,8 +129,7 @@ struct Mesh : RCKMesh {
         array(m.*&Mesh::m_FaceVertexIndices);
         array(m.*&Mesh::m_LineIndices);
         if (auto* weights = m.*&Mesh::m_VertexWeights) array(*weights);
-        if (io.loading()) put_groups(world.ck, m, io, built, changed);
-        else saved(io, materials(m, true));
+        put_groups(world, m, io, built, changed);
         auto& channels = m.*&Mesh::m_MaterialChannels;
         for (int i = 0; i < channels.Size(); ++i) {
             auto& ch = channels[i];
