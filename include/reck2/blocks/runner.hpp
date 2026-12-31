@@ -95,6 +95,8 @@ public:
     void prepare() override;
     std::int32_t run(program::BehaviorId behavior, float delta) override;
     void touched(program::BehaviorId behavior) override;
+    void at_rest(std::vector<program::BehaviorId>& scripts) const override;
+    void put_to_rest(std::span<const program::BehaviorId> scripts) override;
     bool waits(program::BehaviorId script, own::Waiting& waiting) override;
     void slept(program::BehaviorId script, std::uint64_t turns) override;
 

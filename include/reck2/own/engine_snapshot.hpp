@@ -29,6 +29,8 @@ namespace reck2::own {
 struct EngineSnapshot {
     ScriptSnapshot scripts;
     FrameRecord frame;
+    // ScriptRunner::at_rest. No state: it only saves the look at every graph.
+    std::vector<program::BehaviorId> at_rest;
 
     std::size_t bytes() const;
 };

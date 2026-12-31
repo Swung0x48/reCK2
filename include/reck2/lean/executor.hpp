@@ -519,6 +519,14 @@ public:
         }
         return instance.at_rest;
     }
+    // The state is again one the instance was at rest in. Only native code goes by that alone: a body still looks for
+    // itself.
+    void put_to_rest(Instance<Host>& instance) {
+        if (!instance.native || instance.shared)
+            return;
+        instance.since = Instance<Host>::Since::Ran;  // the next message takes at_rest back
+        instance.at_rest = true;
+    }
     // False: it was left on the way.
     bool run_native(Instance<Host>& instance, Behavior& graph);
     // Of the native code of the top frame: Executes of a block of its script, by its number.

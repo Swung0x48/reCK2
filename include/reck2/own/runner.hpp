@@ -8,6 +8,8 @@
 // frame and call.
 
 #include <cstdint>
+#include <span>
+#include <vector>
 
 #include "reck2/program/ids.hpp"
 
@@ -47,6 +49,11 @@ public:
     // the state of all behaviors is about to be written, by a snapshot put back (engine_snapshot.hpp), between two
     // frames; everything lies where it lay.
     virtual void touched(program::BehaviorId behavior) = 0;
+
+    // For a snapshot, between two frames: the scripts whose last run left nothing over, as far as the runner knows. It
+    // is told them again after touched({}), once exactly the state they had then is back.
+    virtual void at_rest(std::vector<program::BehaviorId>& /*scripts*/) const {}
+    virtual void put_to_rest(std::span<const program::BehaviorId> /*scripts*/) {}
 
     // Whether this script, which just ran and stays active, waits for something and has nothing else to do: until then
     // every Execute of it would write nothing but the countdowns named in `waiting`. The phase goes past it then
