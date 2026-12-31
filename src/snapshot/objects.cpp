@@ -43,7 +43,16 @@ void refresh(World& world) {
         now->ids = copy(list);
         now->lives.reserve(list.Size());
         now->names.reserve(list.Size());
+        size_t old = 0;
         for (auto key : now->ids) {
+            if (previous) {
+                while (old < previous->ids.size() && previous->ids[old] != key) ++old;
+                if (old < previous->ids.size() && previous->lives[old] == lifetime(world, key)) {
+                    now->lives.push_back(previous->lives[old]);
+                    now->names.push_back(previous->names[old]);
+                    continue;
+                }
+            }
             auto* object = ck.GetObject(key);
             if (!object || object->GetClassID() != c) throw std::runtime_error("inconsistent CK class list");
             now->lives.push_back(lifetime(world, key));
@@ -224,12 +233,17 @@ void put_objects(World& world, const Objects& from, const Changes& changes) {
         world.listed.clear();
         if (!changes.destroy.empty()) {
             clear_cells(ck, changes.destroy);
+            // Going through the world for whoever refers to an object takes long. For a table's cell there is nobody:
+            // a source or destination is an edit of a script, and every ID kept as a value is put back after this.
             auto ids = changes.destroy;
+            const auto others = std::ranges::partition(ids, [&](CK_ID key) { return world.recipes->all.at(key).array != 0; });
+            const int cells = static_cast<int>(others.begin() - ids.begin());
             for (CK_ID key : ids) {
                 world.directory[ck.GetObject(key)->GetClassID()].reset();
                 world.restored.erase(key);
             }
-            if (om.DeleteObjects(ids.data(), static_cast<int>(ids.size()), 0, CK_DESTROY_FREEID) != CK_OK)
+            if ((cells && om.DeleteObjects(ids.data(), cells, 0, CK_DESTROY_FREEID | CK_DESTROY_NONOTIFY) != CK_OK) ||
+                (!others.empty() && om.DeleteObjects(others.data(), static_cast<int>(others.size()), 0, CK_DESTROY_FREEID) != CK_OK))
                 throw std::runtime_error("CK could not remove the outgoing objects");
             for (CK_ID key : ids)
                 if (ck.GetObject(key)) throw std::runtime_error("could not destroy " + label(key, nullptr));

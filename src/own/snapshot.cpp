@@ -156,24 +156,26 @@ std::shared_ptr<const ScriptSnapshot::Map> ScriptSnapshots::make_map(bool again)
         map.addresses.assign(map_->addresses.begin(), map_->addresses.begin() + map.script_addresses);
         map.arenas = map_->arenas;
     }
-    std::vector<Ref> loose;
-    for (std::uint32_t i = 0; i < m_.entry_count(); ++i) {
-        const Ref e = m_.entry(i);
-        const Kind kind = m_.kind(e).value_or(Kind::Prototype);
-        if (kind == Kind::Param && !m_.param(m_.as_param(e))->owner) {
-            loose.push_back(e);
-        } else if (!again) {
+    const auto belongs = [&](ParamId id) {
+        const auto* const p = m_.param(id);
+        return p && p->owner;
+    };
+    if (!again) {
+        for (std::uint32_t i = 0; i < m_.entry_count(); ++i) {
+            const Ref e = m_.entry(i);
+            const Kind kind = m_.kind(e).value_or(Kind::Prototype);
             if (kind == Kind::Behavior && !m_.behavior(m_.as_behavior(e))->parent)
                 map.roots.push_back({m_.as_behavior(e), m_.behavior(m_.as_behavior(e))->structure_version});
-            add(e, kind, items);
+            if (kind != Kind::Param || belongs(m_.as_param(e)))
+                add(e, kind, items);
         }
-    }
-    if (!again) {
         map.script_sized = map.sized.size();
         map.script_addresses = map.addresses.size();
     }
-    for (const Ref e : loose)
-        add(e, Kind::Param, map.loose);
+    nodes_.each_value([&](ParamId id) {
+        if (!belongs(id))
+            add(id, Kind::Param, map.loose);
+    });
     map.edits = m_.edits();
     map.places = nodes_.places();
     map.script_places = nodes_.script_places();
@@ -328,8 +330,13 @@ std::optional<Difference> ScriptSnapshots::put_back(const ScriptSnapshot& from, 
         // loose value has, which gets its own below.
         for (const ScriptSnapshot::Piece& p : map.pieces)
             std::memcpy(p.at, from.state_.data() + p.offset, p.bytes);
-        for (std::uint32_t i = 0; i < map.script_sized; ++i)
-            nodes_.assign(map.sized_ids[i], sized(i));
+        for (std::uint32_t i = 0; i < map.script_sized; ++i) {
+            const auto bytes = sized(i);
+            if (const ParamValue& v = *map.sized[i]; v.size == static_cast<std::int32_t>(bytes.size()))
+                std::ranges::copy(bytes, v.data.get());
+            else
+                nodes_.assign(map.sized_ids[i], bytes);
+        }
     } else {
         put(*map.items, targets);
     }

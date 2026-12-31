@@ -71,9 +71,10 @@ void arrays(World& world, Archive& io) {
         }
         io(a.m_KeyColumn, a.m_Order, a.m_ColumnIndex);
         for (int r = 0; r < rows; ++r) {
+            auto& row = *a.m_DataMatrix[r];
             for (int i = 0; i < cols; ++i) {
-                CKUINTPTR& cell = (*a.m_DataMatrix[r])[i];
-                switch (a.GetColumnType(i)) {
+                CKUINTPTR& cell = row[i];
+                switch (a.m_FormatArray[i]->m_Type) {
                 case CKARRAYTYPE_STRING: string_cell(io, cell); break;
                 case CKARRAYTYPE_PARAMETER: {
                     auto* param = reinterpret_cast<CKParameter*>(cell);

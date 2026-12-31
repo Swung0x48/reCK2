@@ -181,6 +181,14 @@ public:
         return p && p->alone;
     }
 
+    // Calls f(program::ParamId) for every value there is, by entry number.
+    template <typename F>
+    void each_value(const F& f) const {
+        for (std::uint32_t i = 0; i < slots_.size(); ++i)
+            if (slots_[i].generation && slots_[i].kind == program::Kind::Param)
+                f(program::ParamId{i, slots_[i].generation});
+    }
+
     bool has(program::Ref id) const { return id.index < slots_.size() && slots_[id.index].generation == id.generation; }
 
     // The initial state of a new entry: nothing runs, a countdown of 1, an empty value.
