@@ -11,6 +11,6 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKContext.cpp b/submodule/Ballan
 +        if (!m_BehaviorManager->ScriptsReady())
 +            return CKERR_SCRIPTSWAIT;
 +
-         VxTimeProfiler profiler;
+         CKProfileTimer profiler(m_ProfilingEnabled);
  
          PreProcessFrame();
