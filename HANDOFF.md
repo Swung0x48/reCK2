@@ -46,7 +46,7 @@
 
 **脚本自己跑在 reCK2 的数据上了。** 一个根脚本的状态在一块内存里，布局是编译结果的一部分；大小固定的参数值住在不搬家的竞技场里；精简码经 `OwnHost` 直接在上面跑，以前那份抄来的记录（`StoreHost`）没有了；积木块的核函数配的是我们的类，地址表凭通知收走、用到再填。三份轨迹照抄效果和跑真核函数都是零差异。写在 [`lean-code.md`](docs/spec/lean-code.md) §5.1 和 [`block-table.md`](docs/spec/block-table.md) 第 3 节。带帧循环的宿主有了，见开头。还没有的：有一种写入还没有人说（§10）。**没了结的性能缺陷：** 重放里每次执行的记账比以前的 `StoreHost` 慢约 11%（测得），原因没有证实，数和量法在 §10。
 
-**新播放器能存、能退快照了。** 脚本那一半由 reCK2 存取，世界那一半照旧是宿主的；退回以后接着跑，和没退过的一样。谁管什么、退回的次序和还拒绝的，在 [`own-player-gate.md`](docs/impl/own-player-gate.md) 的“快照”。还没有的：和界面连着时的快照、写到文件里的状态、只退几个脚本。
+**新播放器能存、能退快照了。** 整个世界由 reCK2 的 `CKSnapshotManager` 存取，放在内存里（[`snapshots.md`](docs/snapshots.md)）；退回以后接着跑，和没退过的一样。怎么检查在 [`own-player-gate.md`](docs/impl/own-player-gate.md) 的“快照”。还没有的：写到文件里的状态、只退几个脚本。
 
 **印出来的代码有了宿主，全部脚本由它执行。** 打印程序（`src/lean/print_cpp.cpp`）把一个脚本的函数体和它的积木块印成一份 C++，写法、钥匙和还没折掉的在 [`native-code.md`](docs/spec/native-code.md)。编好的脚本放在一个库里，它是普通的 CK 插件，引擎装好以后自己去读它的表，头合适才收，按结构查；经一张函数表用引擎（第 4 节）。`reck2_aot --game` 从游戏的文件一次做成每组需要的库，不用玩；运行中才有的脚本由播放器印（`--print-modules DIR`），`reck2_aot --compile` 编译。引擎里的宿主是 `src/blocks/printed.cpp` 和 `shelf.cpp`，播放器从程序旁边的 `CompiledBehaviors` 或 `--modules DIR` 装载；一个能印的脚本没有代码时批处理停下，除非给 `--interpret`。门槛工具每一组需要做一个库，写在 [`own-player-gate.md`](docs/impl/own-player-gate.md)。四个玩法脚本、Event_handler 和 PC_TwoFlames_MF 在 SR01、HS01、HS12 上由模块执行，结果和每个行为的次数都相同（实测，换空块，MSVC），每次执行的时间是函数体的 40% 到 83%（实测，第 5 节的表）；哪些子行为开着只有一个家，在图的记录里（[`lean-code.md`](docs/spec/lean-code.md) §5.1）。执行中被人写了或改了、循环到了上限、就地代码出了异常，就在半路交给通用精简码跑完，以后再由印出来的代码执行（第 6 节；播放器的 `--leave-every`、`--edit-every` 是给门槛强制走这条路的）。门槛里有由模块执行的几行：37 份 `timeline`、三份 `client` 和 `replay`、强制离开、编辑、计数、快照，小图也是，两个系统都过；那里每个脚本都由印出的代码执行，凸包也读现成的，例外只有三个 Ball_Explosion，原因写在 [`own-player-gate.md`](docs/impl/own-player-gate.md)。
 
@@ -65,7 +65,7 @@
 | N1 CK API 的把手层，19 种积木块真跑 | 做完 | [`n1-handles.md`](docs/impl/n1-handles.md) |
 | 脚本执行对照 | 对照和计数构建运行 CK2 自己的图解释器。预编译、拼接执行和核函数的检查由 reCK2 播放器承担。 | [构建](hosts/README.md)、[门禁](docs/impl/own-player-gate.md) |
 | 积木块表和核函数 | 核函数由 reCK2 播放器运行。参考播放器执行原来的积木块函数。 | [积木块表](docs/spec/block-table.md) |
-| 脚本状态的保存、恢复、比较 | 参考播放器保留 `--script-image`。 | [脚本映像](docs/impl/script-image.md) |
+| 整个世界的保存、恢复、比较 | reCK2 播放器用内存快照；参考播放器用 `--export-states` 只写出状态供比较。 | [快照](docs/snapshots.md)、[构建](hosts/README.md) |
 | doyaGu 已有什么、怎么用 | 查完（只读代码） | [`upstream.md`](docs/impl/upstream.md) |
 | N2 世界状态 | W1、W3–W7 做完，只有手写测试；W0、W2、W8–W15 没做 | [`n2-world.md`](docs/impl/n2-world.md) |
 | N3 精简码 | 播放器与轨迹重放都用 reCK2 的脚本状态。CK2 对照端独立解释图。 | [精简码](docs/spec/lean-code.md) |

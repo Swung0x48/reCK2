@@ -66,7 +66,6 @@ reck2_input(RECK2_VXMATH_DIR VxMath)
 add_library(reck2
     src/codec/binary.cpp
     src/codec/text.cpp
-    src/image/script_image.cpp
     src/interp/interpreter.cpp
     src/interp/kernel.cpp
     src/interp/manager.cpp

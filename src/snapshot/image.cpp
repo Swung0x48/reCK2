@@ -21,7 +21,7 @@ constexpr Part content[] = {
 };
 
 std::string difference(const char* name, const Bytes& a, const Bytes& b) {
-    if (a == b) return {};
+    if (&a == &b || a == b) return {};
     auto first = std::ranges::mismatch(a, b).in1 - a.begin();
     return std::string(name) + " at byte " + std::to_string(first);
 }
@@ -32,9 +32,9 @@ CKQWORD Image::size() const {
     CKQWORD bytes = scripts.bytes() + CKQWORD(scripts.frame.next_frame.Size()) * (sizeof(CK_ID) + sizeof(int));
     bytes += sizeof(objects.last) + (objects.free.size() + objects.dynamic.size()) * sizeof(CK_ID);
     bytes += objects.flags.size() * sizeof(CKDWORD);
-    for (auto& [key, recipe] : objects.recipes)
+    for (auto& [key, recipe] : objects.recipes->all)
         bytes += sizeof(key) + sizeof(recipe.array) + sizeof(recipe.type) + sizeof(recipe.cid) + recipe.name.size();
-    for (auto& part : parts) bytes += part.size();
+    for (auto& part : parts) bytes += part->size();
     for (auto& section : managers) bytes += section.bytes.size();
     return bytes;
 }
@@ -46,34 +46,39 @@ void capture(World& world, Image& into) {
         if (auto it = world.restored.find(handle.Id);
             it != world.restored.end() && it->second.native == handle.Lifetime)
             handle.Lifetime = it->second.original;
-    into.parts.reserve(std::size(guards) + std::size(content));
+    // Snapshots share the bytes of a part that is as it was in the last one.
+    world.parts.resize(std::size(guards) + std::size(content));
+    auto last = world.parts.begin();
     for (auto list : {std::span<const Part>(guards), std::span<const Part>(content)}) {
         for (auto& part : list) {
-            Archive io(into.parts.emplace_back());
+            Archive io(world.buffer);
             part.transfer(world, io);
+            auto now = io.written();
+            if (!*last || !std::ranges::equal(**last, now)) *last = std::make_shared<Bytes>(now.begin(), now.end());
+            ++last;
         }
     }
+    into.parts = world.parts;
 }
 
 std::string check(World& world, const Image& from, Changes& changes) {
     if (auto issue = check_objects(world, from.objects, changes); !issue.empty()) return issue;
     if (auto why = world.scripts.check_values(from.scripts, changes.create)) return *why;
     for (const auto& handle : from.scripts.frame.objects)
-        if (!world.ck.GetObjectByHandle(handle) && !from.objects.recipes.contains(handle.Id))
+        if (!world.ck.GetObjectByHandle(handle) && !from.objects.recipes->all.contains(handle.Id))
             return "active object " + std::to_string(handle.Id) + " was replaced";
     size_t i = 0;
     for (auto& part : guards) {
-        Bytes current;
-        Archive io(current);
+        Archive io(world.buffer);
         part.transfer(world, io);
-        if (current != from.parts[i++]) return std::string(part.name) + " changed";
+        if (!std::ranges::equal(io.written(), *from.parts[i++])) return std::string(part.name) + " changed";
     }
     return read_support(from.managers, false);
 }
 
 void restore(World& world, const Image& from, const Changes& changes) {
     put_objects(world, from.objects, changes);
-    put_flags(world.ck, from.objects);
+    put_flags(world, from.objects);
     auto frame = from.scripts.frame;
     for (auto& handle : frame.objects) handle = world.ck.GetObjectHandle(handle.Id);
     auto scripts = [&] {
@@ -81,7 +86,7 @@ void restore(World& world, const Image& from, const Changes& changes) {
     };
     scripts();
     auto transfer = [&](const Part& part) {
-        Archive io(from.parts[std::size(guards) + (&part - content)]);
+        Archive io(*from.parts[std::size(guards) + (&part - content)]);
         part.transfer(world, io);
         io.finish();
     };
@@ -95,7 +100,7 @@ void restore(World& world, const Image& from, const Changes& changes) {
         scripts();
         for (const auto& part : content)
             if (part.transfer == entities || part.transfer == time) transfer(part);
-        put_flags(world.ck, from.objects);
+        put_flags(world, from.objects);
     }
     transfer(content[std::size(content) - 1]);
     for (auto& section : from.managers)
@@ -108,7 +113,7 @@ std::string compare(World& world, const Image& a, const Image& b, bool lives) {
     size_t i = 0;
     for (auto list : {std::span<const Part>(guards), std::span<const Part>(content)}) {
         for (auto& part : list) {
-            if (auto why = difference(part.name, a.parts[i], b.parts[i]); !why.empty()) return why;
+            if (auto why = difference(part.name, *a.parts[i], *b.parts[i]); !why.empty()) return why;
             ++i;
         }
     }

@@ -89,6 +89,11 @@ void Node::track_delays() {
             index->delayed.set(i, true);
 }
 
+// Whether a list of the record can need more than one word. An index of delays follows the links.
+static bool wide(const NodeShape& s) {
+    return s.masks > 1 || s.inputs > SparseSet::Width || s.outputs > SparseSet::Width || s.links > SparseSet::Width;
+}
+
 void Node::rebuild_index() {
     const auto& s = record->shape;
     if (s.masks <= 1 && s.inputs <= SparseSet::Width && s.outputs <= SparseSet::Width && !index)
@@ -117,11 +122,19 @@ void Node::rebuild_index() {
         track_delays();
 }
 
+// Only a wide record ever gets an index, and it gets another shape only where `places_` tells.
 void Nodes::rebuild_indexes() {
-    for (const Slot& s : slots_)
-        if (s.generation && s.kind == Kind::Behavior)
-            if (auto* node = static_cast<Node*>(s.at); node->index)
-                node->rebuild_index();
+    if (listed_ != places_) {
+        wide_.clear();
+        for (const Slot& s : slots_)
+            if (s.generation && s.kind == Kind::Behavior)
+                if (auto* node = static_cast<Node*>(s.at); node->index || wide(node->record->shape))
+                    wide_.push_back(node);
+        listed_ = places_;
+    }
+    for (Node* const node : wide_)
+        if (node->index)
+            node->rebuild_index();
 }
 
 Nodes::Nodes(const Nodes& o) : slots_(o.slots_) {

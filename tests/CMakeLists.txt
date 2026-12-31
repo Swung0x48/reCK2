@@ -6,7 +6,6 @@ function(reck2_add_test name)
 endfunction()
 
 reck2_add_test(codec_test)
-reck2_add_test(image_test)
 reck2_add_test(interp_test)
 
 # What engines keep for later runs is the host's.

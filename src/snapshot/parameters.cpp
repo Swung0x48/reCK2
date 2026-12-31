@@ -51,7 +51,7 @@ void chunk(CKParameter& p, Archive& io) {
 }  // namespace
 
 void parameters(World& world, Issues& issues, const own::EngineSnapshot* saved) {
-    world.scripts.indirect(world.indirect, saved);
+    world.indirect = world.scripts.indirect(saved);
     for (auto* p : world.indirect) {
         auto g = p->GetGUID();
         if (dependency(g) || g == CKPGUID_OBJECTARRAY || g == CKPGUID_2DCURVE || g == CKPGUID_STATECHUNK) {

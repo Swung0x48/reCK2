@@ -198,12 +198,6 @@ The plain build must complete first, with no injected CMake project, library pat
 generated SDK or provider include directories. The scan runs outside the build.
 It checks source names, then Ninja commands and actual header dependencies.
 
-The only implementation-type exception is Studio's existing script snapshot seam.
-The owner is in `studio_snapshot.h`. Its value and operation declarations are in `studio_ck_state.h`
-and the corresponding definitions in `studio_ck_state.cpp`.
-The exception covers just the existing engine snapshot header and types.
-Keep the native CK save paths, world store and rollback code unchanged.
-
 The player uses separate simulation and Studio adapters.
 A clean standalone MMO build does not establish full Studio independence.
 The reference and counting builds use CK2's interpreter with the same host commits.

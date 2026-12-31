@@ -41,6 +41,10 @@ public:
     // The host gave an object it made again the number it had (its m_ID).
     void renumbered(CKObject& object);
 
+    // Another number after every edit of the context's scripts and every entry that came, went or moved; never zero.
+    // Both counters only rise, for as long as the engine lives, a ClearAll included.
+    std::uint64_t version() const { return engine_.scripts.module.edits() + engine_.scripts.nodes.places() + 1; }
+
     // `into` keeps its memory for the next one.
     void take(EngineSnapshot& into);
     // These say what is wrong, before they write anything. The second put_back can refuse too, if the host's code in
@@ -53,8 +57,8 @@ public:
     // Without `lives` an object may be another one under the same ID.
     std::optional<std::string> compare(const EngineSnapshot& a, const EngineSnapshot& b, bool lives = true) const;
 
-    // All indirect values in the current layout, including nulls. Does not settle sleepers.
-    void indirect(std::vector<CKParameter*>& out, const EngineSnapshot* saved = nullptr);
+    // All indirect values in the current layout, including nulls. Does not settle sleepers. Good until the next call.
+    const std::vector<CKParameter*>& indirect(const EngineSnapshot* saved = nullptr);
     static bool indirect_parent(CKParameterManager& types, const CKParameterTypeDesc* type);
 
     // The parameters whose value is an address, but for those that are null: what they lead to is not in the snapshot.
@@ -64,6 +68,8 @@ private:
     CKContext& ck_;
     Engine& engine_;
     ScriptSnapshots scripts_;
+    std::vector<CKParameter*> indirect_;
+    std::uint64_t listed_ = 0;  // the version whose layout they are of; 0: of another one
 };
 
 }  // namespace reck2::own

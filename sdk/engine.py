@@ -7,7 +7,7 @@
 
 builds the program TARGET, ck_load or the player, in DIR/engine/build: the other CK2 implementation less its script
 classes, compiled against the CK SDK, with reCK2's library in their place (engine.cmake). --reference builds the same
-world with CK2's own script classes. The CK2 player also includes snapshots and stand-ins for --needs.
+world with CK2's own script classes. The CK2 player can also export its states, and has stand-ins for --needs.
 --census adds per-behavior counts to that player. Use one output directory per configuration.
 When only the link fails, DIR/missing.tsv lists the names it misses and who asks for them. Virtual members nobody calls
 by name (Load, Save, Copy, PostLoad and the like) are not among them.

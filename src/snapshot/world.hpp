@@ -37,26 +37,27 @@ void each(CKContext& ck, CK_CLASSID type, F visit) {
 // list serves both directions. Only the manager can supply a read buffer.
 class Archive {
 public:
-    explicit Archive(Bytes& out) : out_(&out) {}
+    // The buffer only grows, so parts that share one seldom allocate.
+    explicit Archive(Bytes& buffer) : out_(&buffer) {}
     explicit Archive(const Bytes& in) : in_(in) {}
     bool loading() const { return !out_; }
+    std::span<const unsigned char> written() const { return {out_->data(), used_}; }
 
     void bytes(void* data, size_t n) {
-        if (!n) return;
-        if (out_) {
-            auto* first = static_cast<unsigned char*>(data);
-            out_->insert(out_->end(), first, first + n);
-        } else {
-            if (n > in_.size()) throw std::runtime_error("short CK record");
-            std::memcpy(data, in_.data(), n);
-            in_ = in_.subspan(n);
-        }
+        if (n) std::memcpy(out_ ? take(n) : data, out_ ? data : read(n), n);
     }
 
     template<class... T>
     void operator()(T&... fields) {
         static_assert((!std::is_pointer_v<T> && ...));
-        (bytes(&fields, sizeof(fields)), ...);
+        constexpr size_t n = (sizeof(T) + ...);
+        if (out_) {
+            auto* to = take(n);
+            ((std::memcpy(to, &fields, sizeof(T)), to += sizeof(T)), ...);
+        } else {
+            auto* from = read(n);
+            ((std::memcpy(&fields, from, sizeof(T)), from += sizeof(T)), ...);
+        }
     }
 
     int count(int n) { (*this)(n); return n; }
@@ -79,8 +80,23 @@ public:
         if (!in_.empty()) throw std::runtime_error("extra bytes in CK record");
     }
 
+    // Room for `n` bytes, until the next field.
+    unsigned char* take(size_t n) {
+        if (n > out_->size() - used_) out_->resize((std::max)(2 * out_->size(), used_ + n));
+        used_ += n;
+        return out_->data() + used_ - n;
+    }
+
 private:
+    const unsigned char* read(size_t n) {
+        if (n > in_.size()) throw std::runtime_error("short CK record");
+        auto* from = in_.data();
+        in_ = in_.subspan(n);
+        return from;
+    }
+
     Bytes* out_ = nullptr;
+    size_t used_ = 0;
     std::span<const unsigned char> in_;
 };
 
@@ -111,6 +127,11 @@ struct Recipe {
     CK_CLASSID cid = CKCID_OBJECT;
 };
 
+struct Recipes {
+    std::map<CK_ID, Recipe> all;
+    std::vector<const std::pair<const CK_ID, Recipe>*> walk;  // as the objects are gone through
+};
+
 struct ClassList {
     std::vector<CK_ID> ids;
     std::vector<CKQWORD> lives;
@@ -123,7 +144,7 @@ struct Objects {
     int last = 0;
     std::vector<CK_ID> free, dynamic;
     std::vector<CKDWORD> flags;
-    std::map<CK_ID, Recipe> recipes;
+    std::shared_ptr<const Recipes> recipes;
 };
 
 struct Changes {
@@ -137,6 +158,12 @@ struct Argument {
     CK_ID key = 0;
 };
 
+// The members of a scene as its table has them, and their order by ID.
+struct SceneOrder {
+    std::vector<CK_ID> table;
+    std::vector<int> sorted;
+};
+
 struct World {
     explicit World(CKContext& context) : ck(context), scripts(context) {}
     CKContext& ck;
@@ -145,11 +172,21 @@ struct World {
     Directory directory;
     struct Restored { CKQWORD native, original; };
     std::map<CK_ID, Restored> restored;
-    std::vector<Bytes> geometry;
+    // The large arrays of the meshes, as the first snapshot found them, one after the other.
+    Bytes geometry;
+    std::vector<std::pair<size_t, size_t>> arrays;   // where each lies in it, and its size
     std::map<std::pair<CK_ID, CK_ID>, Bytes> channel_uvs;   // by mesh and material: channels come and go
-    std::vector<CKParameter*> indirect;
+    std::span<CKParameter* const> indirect;
     std::unordered_map<void*, Argument> arguments;
     std::span<const Section> managers;
+    // The last results. Each is compared with the world before it serves again.
+    std::vector<std::shared_ptr<const Bytes>> parts;
+    std::shared_ptr<const Recipes> recipes;
+    std::map<CK_ID, SceneOrder> scenes;
+    Directory listed;                 // the class lists ...
+    std::vector<CKObject*> objects;   // ... whose objects outside the scripts these are
+    Bytes buffer;   // for one Archive at a time
+    std::vector<CK_ID> now, want;   // of one mesh at a time
 };
 
 struct Part {
@@ -160,7 +197,7 @@ struct Part {
 struct Image {
     own::EngineSnapshot scripts;
     Objects objects;
-    std::vector<Bytes> parts;
+    std::vector<std::shared_ptr<const Bytes>> parts;
     std::vector<Section> managers;
     CKQWORD size() const;
 };
@@ -172,12 +209,12 @@ std::string compare(World& world, const Image& a, const Image& b, bool lives = t
 
 void take_objects(World& world, Objects& into);
 std::string check_objects(World& world, const Objects& from, Changes& changes);
-void put_flags(CKContext& ck, const Objects& from);
+void put_flags(World& world, const Objects& from);
 void clear_cells(CKContext& ck, const std::vector<CK_ID>& ids);
 void put_objects(World& world, const Objects& from, const Changes& changes);
 std::string compare_objects(const Objects& a, const Objects& b, bool lives);
 
-void save_support(std::vector<Section>& sections, Issues& issues);
+void save_support(World& world, std::vector<Section>& sections, Issues& issues);
 std::string read_support(const std::vector<Section>& sections, bool apply);
 void unsupported_objects(CKContext& ck, Issues& issues);
 void temporary_parameters(CKContext& ck, Issues& issues);

@@ -14,8 +14,8 @@ simulation. IVP exposes the contact comparator query. physics_RT owns surface re
 
 Use a separate output folder per build. Start with the following command and add
 the options in the table. The [patch list](../sdk/patches/order.txt) identifies
-which patches each build adds to the unmarked ones. Studio's switches and its
-access to the snapshots' state are patches 0006 and 0009 of the pinned Studio commit.
+which patches each build adds to the unmarked ones. Studio's switches are
+patch 0006 of the pinned Studio commit.
 
 ```sh
 python sdk/engine.py --studio STUDIO --bmmo MMO --out OUT
@@ -30,11 +30,11 @@ python sdk/engine.py --studio STUDIO --bmmo MMO --out OUT
 
 The player and AOT printer share BallanceMMO's game recipe in `sim/ck_script_adapter.cpp`.
 It selects graphics, sound, camera and random draws and applies the game's edits.
-The CK2 players use `reference_needs/` for substitutes and `image/` for snapshots.
+The CK2 players use `reference_needs/` for substitutes and `states/` to write their states.
 They keep the redirected explosion links in CK2's original order for object dumps.
 The counter records every entry to `CKBehavior::Execute`, including menu calls and nested graphs.
-Use `--script-image check` to compare incremental reads with a full read after each tick.
-The state files from `--ss-export` are for `state_diff.py` only. Restores use in-memory snapshots.
+They take no snapshots. `--export-states MS DIR` writes the world at the first frame of the level and
+then once every MS of game time, for `state_diff.py`. No engine reads these files.
 
 TT Simple Shadow and TT Extra convert old pointer locals to buffers on attach and load.
 All builds use the same blocks. Script snapshots include the two buffers. Studio separately
@@ -139,7 +139,7 @@ the menu. Only the first world has outputs. These checks do not use snapshots, c
 
 ## The reference player's needs
 
-It takes three sets and no other. Its view update follows the table above. With `--snapshots` it always updates
+It takes three sets and no other. Its view update follows the table above. With `--export-states` it always updates
 the whole view, so that states can be compared with those of a full run.
 
 | Set | Promise |

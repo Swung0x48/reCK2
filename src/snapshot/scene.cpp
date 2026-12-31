@@ -1,6 +1,8 @@
 #include "world.hpp"
 #include "VxFPUControlWord.h"
 
+#include <numeric>
+
 namespace reck2::snapshot {
 
 namespace {
@@ -50,7 +52,16 @@ void time(World& world, Archive& io) {
 void groups(World& world, Archive& io) {
     each<CKGroup>(world.ck, CKCID_GROUP, [&](CKGroup& group) {
         const int n = io.count(group.GetObjectCount());
-        if (io.loading()) group.Clear();
+        if (io.loading()) {
+            auto saved = io;
+            bool same = n == group.GetObjectCount();
+            for (int i = 0; i < n && same; ++i) same = saved.count(0) == static_cast<int>(id(group.GetObject(i)));
+            if (same) {
+                io = saved;
+                return;
+            }
+            group.Clear();
+        }
         for (int i = 0; i < n; ++i) {
             CKBeObject* member = io.loading() ? nullptr : group.GetObject(i);
             io.object(world.ck, member);
@@ -97,28 +108,43 @@ namespace {
 
 using Member = std::pair<CK_ID, CKSceneObjectDesc*>;
 
-std::vector<Member> members(CKScene& scene) {
-    std::vector<Member> result;
-    result.reserve(scene.GetObjectCount());
+// By ID. The table is walked every time, since nothing tells of a new member.
+// It is sorted again only if it lists other members or in another order.
+std::vector<Member> members(World& world, CKScene& scene) {
+    auto& order = world.scenes[scene.GetID()];
+    std::vector<Member> table;
+    table.reserve(scene.GetObjectCount());
     for (auto it = scene.GetObjectIterator(); !it.End(); it++)
-        result.emplace_back(it.GetObjectID(), it.GetObjectDesc());
-    std::ranges::sort(result, {}, &Member::first);
+        table.emplace_back(it.GetObjectID(), it.GetObjectDesc());
+    if (!std::ranges::equal(table, order.table, {}, &Member::first)) {
+        order.table.clear();
+        for (auto& member : table) order.table.push_back(member.first);
+        order.sorted.resize(table.size());
+        std::iota(order.sorted.begin(), order.sorted.end(), 0);
+        std::ranges::sort(order.sorted, {}, [&](int i) { return order.table[i]; });
+    }
+    std::vector<Member> result;
+    result.reserve(table.size());
+    for (int i : order.sorted) result.push_back(table[i]);
     return result;
 }
 
-void initial(Archive& io, CKSceneObjectDesc& desc) {
+void initial(World& world, Archive& io, CKSceneObjectDesc& desc) {
     auto*& chunk = desc.m_InitialValue;
     int size = chunk ? chunk->ConvertToBuffer(nullptr) : 0;
     int n = io.count(size);
     if (!n && !size) return;
+    if (!io.loading()) {
+        chunk->ConvertToBuffer(io.take(n));
+        return;
+    }
     Bytes saved(n);
-    if (!io.loading()) chunk->ConvertToBuffer(saved.data());
     io.bytes(saved.data(), n);
-    if (!io.loading()) return;
     if (n == size) {
-        Bytes live(n);
-        chunk->ConvertToBuffer(live.data());
-        if (saved == live) return;
+        Archive live(world.buffer);
+        auto* bytes = live.take(n);
+        chunk->ConvertToBuffer(bytes);
+        if (!std::memcmp(saved.data(), bytes, n)) return;
     }
     if (chunk) DeleteCKStateChunk(chunk);
     chunk = n ? CreateCKStateChunk(CK_CLASSID(0), nullptr) : nullptr;
@@ -131,12 +157,14 @@ void initial(Archive& io, CKSceneObjectDesc& desc) {
 void scenes(World& world, Archive& io) {
     if (auto* level = world.ck.GetCurrentLevel()) Level::transfer(*level, io);
     each<CKScene>(world.ck, CKCID_SCENE, [&](CKScene& scene) {
-        auto live = members(scene);
+        auto live = members(world, scene);
+        bool edited = false;
         int n = io.count(static_cast<int>(live.size()));
         size_t cursor = 0;
         auto remove = [&] {
             auto* o = static_cast<CKSceneObject*>(world.ck.GetObject(live[cursor++].first));
             if (o) scene.RemoveObjectFromScene(o, FALSE);
+            edited = true;
         };
         for (int i = 0; i < n; ++i) {
             CK_ID key = io.loading() ? 0 : live[i].first;
@@ -144,18 +172,19 @@ void scenes(World& world, Archive& io) {
             while (cursor < live.size() && live[cursor].first < key) remove();
             CKSceneObjectDesc* desc;
             if (cursor < live.size() && live[cursor].first == key) {
-                // Insertion can rehash the scene table and invalidate earlier pointers.
-                desc = io.loading() ? scene.GetSceneObjectDesc(static_cast<CKSceneObject*>(world.ck.GetObject(key)))
-                                    : live[cursor].second;
+                // An edit moves entries of the scene table.
+                desc = edited ? scene.GetSceneObjectDesc(static_cast<CKSceneObject*>(world.ck.GetObject(key)))
+                              : live[cursor].second;
                 ++cursor;
             } else {
                 auto* o = static_cast<CKSceneObject*>(world.ck.GetObject(key));
                 scene.AddObjectToScene(o, FALSE);
+                edited = true;
                 desc = scene.GetSceneObjectDesc(o);
             }
             if (!desc) throw std::runtime_error("scene member " + std::to_string(key));
             io(desc->m_Flags);
-            initial(io, *desc);
+            initial(world, io, *desc);
         }
         while (cursor < live.size()) remove();
         if (world.needs.camera) Scene::camera(scene, io);

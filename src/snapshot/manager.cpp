@@ -204,13 +204,13 @@ private:
         parameters(*world_, issues, saved);
         if (image && (issues.empty() || sink)) {
             image->managers = owners_;
-            save_support(image->managers, issues);
+            save_support(*world_, image->managers, issues);
         }
         for (auto& issue : issues) {
             auto* o = issue.object;
             auto* m = issue.manager;
             if (error_.empty()) {
-                error_ = o ? label(o->GetID(), o->GetName()) : m->GetName() ? m->GetName() : "manager";
+                error_ = o ? label(o->GetID(), o->GetName()) : !m ? "host" : m->GetName() ? m->GetName() : "manager";
                 error_ += " " + issue.reason;
             }
             if (sink) {
