@@ -6,6 +6,8 @@
 //
 // - Where the pieces are and which entry's state lies where in them is the Map. The copies taken while no entry came,
 //   went or moved share one. A copy put back after that goes entry by entry.
+// - Values that belong to no script (an array's cells) come and go while a level runs. They have a list of their own:
+//   as long as only they changed, everything else is still a copy per piece, and the next Map takes it over.
 // - A script is known by its root's handle and structure version (Module::touch): a copy goes back only to the scripts it
 //   was taken from, unedited. A value outside the scripts (an array's cell, an attribute's) can have gone and been made
 //   again with its old CK_ID; it is found by that then.
@@ -64,15 +66,21 @@ private:
         std::uint32_t bytes;
     };
     struct Map {
-        std::uint64_t edits = 0;   // Module::edits, Nodes::places when it was made
+        std::uint64_t edits = 0;   // Module::edits, Nodes::places and script_places when it was made
         std::uint64_t places = 0;
+        std::uint64_t script_places = 0;
         std::vector<Root> roots;   // by entry number, as the items
         std::vector<Piece> pieces;
         std::uint32_t bytes = 0;
-        std::vector<Item> items;
+        std::shared_ptr<const std::vector<Item>> items;    // of the scripts
+        std::vector<Item> loose;                           // the values that belong to none
+        // Of the scripts first, as many as the counts say; then the loose ones.
         std::vector<const ParamValue*> sized;
         std::vector<program::ParamId> sized_ids;
         std::vector<program::ParamId> addresses;
+        std::size_t script_sized = 0, script_addresses = 0;
+        std::vector<std::shared_ptr<ValueArena>> arenas;   // whose chunks are pieces: these stay
+        bool separate = false;                             // a piece for each value
     };
 
     std::shared_ptr<const Map> map_;
@@ -128,11 +136,12 @@ private:
         std::byte* at;
         program::ParamId sized;
     };
-    std::optional<Difference> match(const Map& map, const FindValue& find, std::span<const std::uint32_t> creating,
-                                    std::vector<Target>* targets) const;
+    std::optional<Difference> match(std::span<const Item> items, const FindValue& find,
+                                    std::span<const std::uint32_t> creating, std::vector<Target>* targets) const;
     bool current(const Map& layout) const;
+    bool fits(const Map& layout) const;  // for the scripts, not for the loose values
     const std::shared_ptr<const Map>& map();
-    std::shared_ptr<const Map> make_map() const;
+    std::shared_ptr<const Map> make_map(bool again) const;  // `again`: the last one, with the loose values of today
 
     const program::Module& m_;
     Nodes& nodes_;
@@ -140,11 +149,6 @@ private:
     std::shared_ptr<const Map> map_;  // the last one made
     std::vector<ScriptSnapshot::Root> roots_;
     std::uint64_t edits_ = 0, places_ = 0;
-
-    // The second pass can reuse resolved destinations if no code moved them.
-    std::shared_ptr<const Map> source_;
-    std::vector<Target> targets_;
-    std::uint64_t bound_edits_ = 0, bound_places_ = 0;
 };
 
 }  // namespace reck2::own

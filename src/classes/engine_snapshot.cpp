@@ -102,8 +102,8 @@ const std::vector<CKParameter*>& EngineSnapshots::indirect(const EngineSnapshot*
     // Only plain parameters may be created or removed. Load checks their
     // layout separately and checks this list against the saved IDs and types.
     const bool today = !saved || scripts_.in_place(saved->scripts);
-    if (today && listed_ == version()) return indirect_;
-    listed_ = today ? version() : 0;
+    if (today && listed_ == layout()) return indirect_;
+    listed_ = today ? layout() : 0;
     indirect_.clear();
     const auto& ids = saved ? saved->scripts.addresses() : scripts_.addresses();
     for (const auto id : ids) {

@@ -30,8 +30,10 @@ void Engine::release(Ref entry, const CKObject& object) {
     if (this->object(entry) != &object)
         return;
     objects_[entry.index] = {};
+    const auto* const value = scripts.module.param(scripts.module.as_param(entry));
+    const bool loose = value && !value->owner;
     scripts.module.free_entry(entry);
-    scripts.nodes.remove(entry);
+    scripts.nodes.remove(entry, loose);
 }
 
 void Engine::moved(std::span<const Ref> entries) {

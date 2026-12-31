@@ -180,7 +180,7 @@ struct World {
     enum class Keeper : unsigned char { Nobody, Heap, Manager };
     std::vector<CKParameter*> asked;   // the indirect parameters ...
     std::vector<Keeper> keepers;       // ... who keeps the value of each ...
-    CKQWORD asked_at = 0;              // ... and the version of the scripts at which that was found
+    CKQWORD asked_at = 0;              // ... and the layout in which that was found
     std::unordered_map<void*, Argument> arguments;
     std::span<const Section> managers;
     // The last results. Each is compared with the world before it serves again.

@@ -78,7 +78,6 @@ std::string check(World& world, const Image& from, Changes& changes) {
 
 void restore(World& world, const Image& from, const Changes& changes) {
     put_objects(world, from.objects, changes);
-    put_flags(world, from.objects);
     auto frame = from.scripts.frame;
     for (auto& handle : frame.objects) handle = world.ck.GetObjectHandle(handle.Id);
     auto scripts = [&] {
@@ -92,6 +91,7 @@ void restore(World& world, const Image& from, const Changes& changes) {
     };
     for (const auto& part : content)
         if (part.transfer != render_callbacks) transfer(part);
+    put_flags(world, from.objects);
 
     bool own_only;
     if (auto why = read_support(from.managers, true, &own_only); !why.empty()) throw std::runtime_error(why);

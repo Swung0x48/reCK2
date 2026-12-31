@@ -122,15 +122,15 @@ void Node::rebuild_index() {
         track_delays();
 }
 
-// Only a wide record ever gets an index, and it gets another shape only where `places_` tells.
+// Only a wide record ever gets an index, and it gets another shape only where `script_places` tells.
 void Nodes::rebuild_indexes() {
-    if (listed_ != places_) {
+    if (listed_ != script_places()) {
         wide_.clear();
         for (const Slot& s : slots_)
             if (s.generation && s.kind == Kind::Behavior)
                 if (auto* node = static_cast<Node*>(s.at); node->index || wide(node->record->shape))
                     wide_.push_back(node);
-        listed_ = places_;
+        listed_ = script_places();
     }
     for (Node* const node : wide_)
         if (node->index)
@@ -216,6 +216,7 @@ void Nodes::add(const Module& m, Ref entry) {
     drop(s);
     s = {*m.kind(entry), entry.generation, nullptr};
     ++places_;
+    loose_ += s.kind == Kind::Param;
     switch (s.kind) {
     case Kind::Behavior: {
         Node& node = *nodes_.add();
@@ -239,10 +240,11 @@ void Nodes::add(const Module& m, Ref entry) {
 }
 
 // Ends the state in a slot; what lies in the record of a behavior that goes gets a place of its own.
-void Nodes::drop(Slot& s) {
+void Nodes::drop(Slot& s, bool loose) {
     if (s.generation == 0)
         return;
     ++places_;
+    loose_ += loose;
     switch (s.kind) {
     case Kind::Behavior: {
         auto* const node = static_cast<Node*>(s.at);
@@ -284,9 +286,9 @@ void Nodes::drop(Slot& s) {
     s = {};
 }
 
-void Nodes::remove(Ref entry) {
+void Nodes::remove(Ref entry, bool loose) {
     if (has(entry))
-        drop(slots_[entry.index]);
+        drop(slots_[entry.index], loose);
     tell();
 }
 
@@ -409,6 +411,7 @@ void Nodes::settle(program::ParamId id, ValueKind kind) {
     ParamValue& v = *value(id);
     v.kind = kind;
     ++places_;
+    loose_ += v.size == 0;
     const bool fixed_size = kind == ValueKind::Fixed;
     const std::shared_ptr<ValueArena> to = fixed_size ? arena_ : nullptr;
     if (static_cast<bool>(v.arena) == fixed_size && v.size != 0)
@@ -427,9 +430,11 @@ void Nodes::resize(program::ParamId id, std::int32_t bytes) {
     ParamValue& v = *value(id);
     if (bytes == v.size)
         return;
-    v.resize(bytes);
-    if (v.kind == ValueKind::Fixed)
+    if (v.kind == ValueKind::Fixed) {
         ++places_;
+        loose_ += v.size == 0;
+    }
+    v.resize(bytes);
     moved_.push_back(id);
     tell();
 }

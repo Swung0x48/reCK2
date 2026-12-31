@@ -53,8 +53,8 @@ void chunk(CKParameter& p, Archive& io) {
 void parameters(World& world, Issues& issues, const own::EngineSnapshot* saved) {
     using Keeper = World::Keeper;
     world.indirect = world.scripts.indirect(saved);
-    const auto version = world.scripts.version();
-    if (world.asked_at != version || !std::ranges::equal(world.asked, world.indirect)) {
+    const auto layout = world.scripts.layout();
+    if (world.asked_at != layout || !std::ranges::equal(world.asked, world.indirect)) {
         world.asked.assign(world.indirect.begin(), world.indirect.end());
         world.keepers.clear();
         for (auto* p : world.asked) {
@@ -70,7 +70,7 @@ void parameters(World& world, Issues& issues, const own::EngineSnapshot* saved) 
             }
             world.keepers.push_back(keeper);
         }
-        world.asked_at = issues.empty() ? version : 0;
+        world.asked_at = issues.empty() ? layout : 0;
     }
     auto keeper = world.keepers.begin();
     for (auto* p : world.indirect) {
