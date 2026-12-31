@@ -1,7 +1,7 @@
 Contexts on several threads run operations: the last value read is kept by those that look at it, the list that stands for a missing one per thread.
 
 diff --git a/submodule/Ballanced/Source/Managers/ParameterOperations/ParameterOperationFunctions.cpp b/submodule/Ballanced/Source/Managers/ParameterOperations/ParameterOperationFunctions.cpp
-index a3fbbab..a66aa4e 100644
+index a3fbbab..9da0777 100644
 --- a/submodule/Ballanced/Source/Managers/ParameterOperations/ParameterOperationFunctions.cpp
 +++ b/submodule/Ballanced/Source/Managers/ParameterOperations/ParameterOperationFunctions.cpp
 @@ -19,8 +19,10 @@ VxRect rect_tmp;
@@ -13,7 +13,7 @@ index a3fbbab..a66aa4e 100644
 +thread_local XObjectArray xarray_tmp; // An operation can add to it
 +// What was read last. Nobody looks at it but the operations that declare one of their own; contexts on several threads
 +// would all write it.
-+static const struct { void operator=(const void *) const {} } _p;
++const struct { void operator=(const void *) const {} } _p;
  
  //=============================================================================
  // Helper: Resolve the real source CKParameter behind a CKParameterIn

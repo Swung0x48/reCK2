@@ -154,10 +154,12 @@ const lean::native::Code* Shelf::stitched(Missing& missing, const GraphRunner::I
             stitcher_ = Stitcher::shared(stencil_set(), head_, runner_.counted());
         }
     }
-    missing.stitched = stitcher_->make(*script.compiled, sites, missing.key);
-    if (missing.stitched)
-        return &missing.stitched->code;
-    const auto& why = stitcher_->why_not(sites.regions);
+    if (const Stitcher::Made* const made = stitcher_->make(*script.compiled, sites, missing.key)) {
+        missing.stitched = made->cost;
+        return &made->code;
+    }
+    missing.stitched.reset();
+    const std::string why = stitcher_->why_not(sites.regions);
     missing.not_stitched = why.empty() ? "there is no room for more code" : why;
     return nullptr;
 }

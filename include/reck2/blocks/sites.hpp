@@ -3,6 +3,7 @@
 // What a script made of reCK2's classes is printed with (lean/print_cpp.hpp): its own layout, and of every block that
 // can have a site the shape, read from its wiring as links are (link.hpp).
 
+#include <memory>
 #include <vector>
 
 #include "reck2/blocks/buffer_local.hpp"
@@ -35,6 +36,7 @@ struct Sites {
     std::vector<Buffer> buffers;
     bool regions = false;  // indexed code binds a separate slice of refs per site
     const lean::IndexedProgram* stitched = nullptr;
+    std::shared_ptr<const void> code;  // what was stitched for it is there as long as somebody has this
 };
 
 // `script`: with its records in its block (OwnHost::pack). The shapes and addresses hold until the script or a type
