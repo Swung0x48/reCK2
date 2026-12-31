@@ -303,6 +303,7 @@ bool lists(CKContext& ck, CKSnapshotManager* m) {
     REQUIRE(file->EndSave() == CK_OK && file->Load(path.data(), loaded) == CK_OK && saves(3));
     DeleteCKObjectArray(loaded);
     ck.DeleteCKFile(file);
+    std::filesystem::remove(path);
 
     // What runs is not part of the list, and a quiet frame needs no search.
     const int searches = listed.searches;
