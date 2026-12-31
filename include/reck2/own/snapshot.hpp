@@ -148,7 +148,7 @@ private:
     Indirect indirect_;
     std::shared_ptr<const Map> map_;  // the last one made
     std::vector<ScriptSnapshot::Root> roots_;
-    std::uint64_t edits_ = 0, places_ = 0;
+    std::uint64_t edits_ = 0, script_places_ = 0;  // of roots_
 };
 
 }  // namespace reck2::own

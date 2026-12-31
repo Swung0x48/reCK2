@@ -73,7 +73,7 @@ std::string check(World& world, const Image& from, Changes& changes) {
         part.transfer(world, io);
         if (!std::ranges::equal(io.written(), *from.parts[i++])) return std::string(part.name) + " changed";
     }
-    return read_support(from.managers, false);
+    return read_support(world, from.managers, false);
 }
 
 void restore(World& world, const Image& from, const Changes& changes) {
@@ -94,7 +94,7 @@ void restore(World& world, const Image& from, const Changes& changes) {
     put_flags(world, from.objects);
 
     bool own_only;
-    if (auto why = read_support(from.managers, true, &own_only); !why.empty()) throw std::runtime_error(why);
+    if (auto why = read_support(world, from.managers, true, &own_only); !why.empty()) throw std::runtime_error(why);
     // Rebuilding external controllers can set a pose, activate a port or
     // consume random numbers. Finish with the unmodified CK records.
     if (!own_only) {

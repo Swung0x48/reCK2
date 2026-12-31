@@ -80,6 +80,14 @@ public:
         if (!in_.empty()) throw std::runtime_error("extra bytes in CK record");
     }
 
+    // The next `n` bytes of the record where they lie.
+    const unsigned char* read(size_t n) {
+        if (n > in_.size()) throw std::runtime_error("short CK record");
+        auto* from = in_.data();
+        in_ = in_.subspan(n);
+        return from;
+    }
+
     // Room for `n` bytes, until the next field.
     unsigned char* take(size_t n) {
         if (n > out_->size() - used_) out_->resize((std::max)(2 * out_->size(), used_ + n));
@@ -88,13 +96,6 @@ public:
     }
 
 private:
-    const unsigned char* read(size_t n) {
-        if (n > in_.size()) throw std::runtime_error("short CK record");
-        auto* from = in_.data();
-        in_ = in_.subspan(n);
-        return from;
-    }
-
     Bytes* out_ = nullptr;
     size_t used_ = 0;
     std::span<const unsigned char> in_;
@@ -180,7 +181,7 @@ struct World {
     enum class Keeper : unsigned char { Nobody, Heap, Manager };
     std::vector<CKParameter*> asked;   // the indirect parameters ...
     std::vector<Keeper> keepers;       // ... who keeps the value of each ...
-    CKQWORD asked_at = 0;              // ... and the layout in which that was found
+    CKQWORD asked_at = 0;              // ... and the version of the scripts at which that was found
     std::unordered_map<void*, Argument> arguments;
     std::span<const Section> managers;
     // The last results. Each is compared with the world before it serves again.
@@ -220,7 +221,7 @@ std::string compare_objects(const Objects& a, const Objects& b, bool lives);
 
 void save_support(World& world, std::vector<Section>& sections, Issues& issues);
 // `own_only`: whether each Load left alone what is not its support's.
-std::string read_support(const std::vector<Section>& sections, bool apply, bool* own_only = nullptr);
+std::string read_support(const World& world, const std::vector<Section>& sections, bool apply, bool* own_only = nullptr);
 void unsupported_objects(CKContext& ck, Issues& issues);
 void temporary_parameters(CKContext& ck, Issues& issues);
 void parameters(World& world, Issues& issues, const own::EngineSnapshot* saved);

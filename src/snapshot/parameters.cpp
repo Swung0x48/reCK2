@@ -22,6 +22,26 @@ T* pointer(CKParameter& p) {
     return result;
 }
 
+// The points as they are: writing a chunk and reading it makes them anew and measures the curve.
+struct CurvePoint : CK2dCurvePoint {
+    static CK2dCurve*& curve(CK2dCurvePoint& p) { return p.*&CurvePoint::m_Curve; }
+};
+struct Curve : CK2dCurve {
+    static void transfer(CK2dCurve& curve, Archive& io) {
+        auto& points = curve.*&Curve::m_ControlPoints;
+        const int n = io.count(points.Size());
+        if (io.loading()) points.Resize(n);
+        for (auto& live : points) {
+            auto point = live;
+            CurvePoint::curve(point) = nullptr;
+            io.bytes(&point, sizeof(point));
+            CurvePoint::curve(point) = &curve;
+            if (io.loading()) live = point;
+        }
+        io(curve.*&Curve::m_Length, curve.*&Curve::FittingCoef);
+    }
+};
+
 void chunk(CKParameter& p, Archive& io) {
     auto save_load = p.GetParameterType()->SaveLoadFunction;
     CKStateChunk* data = nullptr;
@@ -53,24 +73,32 @@ void chunk(CKParameter& p, Archive& io) {
 void parameters(World& world, Issues& issues, const own::EngineSnapshot* saved) {
     using Keeper = World::Keeper;
     world.indirect = world.scripts.indirect(saved);
-    const auto layout = world.scripts.layout();
-    if (world.asked_at != layout || !std::ranges::equal(world.asked, world.indirect)) {
-        world.asked.assign(world.indirect.begin(), world.indirect.end());
-        world.keepers.clear();
-        for (auto* p : world.asked) {
-            auto g = p->GetGUID();
-            auto keeper = Keeper::Nobody;
-            if (dependency(g) || g == CKPGUID_OBJECTARRAY || g == CKPGUID_2DCURVE || g == CKPGUID_STATECHUNK)
-                keeper = Keeper::Heap;
-            else for (auto& section : world.managers) {
-                if (!section.support || !section.support->Owns(p)) continue;
-                if (keeper == Keeper::Manager)
-                    issues.push_back({p, section.owner, "more than one manager claims this parameter"});
-                keeper = Keeper::Manager;
+    // What was found for a parameter of a script holds until an edit. Others can be new ones at an old address.
+    const auto version = world.scripts.version();
+    if (world.asked_at != version) world.asked.clear();
+    world.asked_at = version;
+    world.asked.resize(world.indirect.size());
+    world.keepers.resize(world.indirect.size());
+    for (size_t i = 0; i < world.asked.size(); ++i) {
+        auto* p = world.indirect[i];
+        if (world.asked[i] == p) continue;
+        auto g = p->GetGUID();
+        auto keeper = Keeper::Nobody;
+        bool twice = false;
+        if (dependency(g) || g == CKPGUID_OBJECTARRAY || g == CKPGUID_2DCURVE || g == CKPGUID_STATECHUNK)
+            keeper = Keeper::Heap;
+        else for (auto& section : world.managers) {
+            if (!section.support || !section.support->Owns(p)) continue;
+            if (keeper == Keeper::Manager) {
+                issues.push_back({p, section.owner, "more than one manager claims this parameter"});
+                twice = true;
             }
-            world.keepers.push_back(keeper);
+            keeper = Keeper::Manager;
         }
-        world.asked_at = issues.empty() ? layout : 0;
+        auto* owner = p->GetOwner();
+        const bool stays = !twice && owner && (owner->GetClassID() == CKCID_BEHAVIOR || owner->GetClassID() == CKCID_PARAMETEROPERATION);
+        world.asked[i] = stays ? p : nullptr;
+        world.keepers[i] = keeper;
     }
     auto keeper = world.keepers.begin();
     for (auto* p : world.indirect) {
@@ -110,7 +138,9 @@ void heap(World& world, Archive& io) {
             int n = io.count(ids.Size());
             if (io.loading()) ids.Resize(n);
             io.bytes(ids.Begin(), n * sizeof(CK_ID));
-        } else if (g == CKPGUID_2DCURVE || g == CKPGUID_STATECHUNK) {
+        } else if (g == CKPGUID_2DCURVE) {
+            Curve::transfer(*pointer<CK2dCurve>(*p), io);
+        } else if (g == CKPGUID_STATECHUNK) {
             chunk(*p, io);
         }
     }

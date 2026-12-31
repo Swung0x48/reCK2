@@ -23,7 +23,7 @@ private:
 
 class Reader final : public CKSnapshotReader {
 public:
-    explicit Reader(const Bytes& data) : left_(data) {}
+    Reader(const Bytes& data, CKQWORD scripts) : left_(data), scripts_(scripts) {}
     CKDWORD Remaining() const override { return static_cast<CKDWORD>(left_.size()); }
     CKBOOL Read(void* data, CKDWORD n) override {
         if ((n && !data) || n > Remaining()) bad = true;
@@ -32,10 +32,12 @@ public:
         left_ = left_.subspan(n);
         return TRUE;
     }
+    CKQWORD GetBehaviorVersion() const override { return scripts_; }
     void OwnStateOnly() override { own_only = true; }
     bool bad = false, own_only = false;
 private:
     std::span<const unsigned char> left_;
+    CKQWORD scripts_;
 };
 
 }  // namespace
@@ -52,11 +54,11 @@ void save_support(World& world, std::vector<Section>& sections, Issues& issues) 
     }
 }
 
-std::string read_support(const std::vector<Section>& sections, bool apply, bool* own_only) {
+std::string read_support(const World& world, const std::vector<Section>& sections, bool apply, bool* own_only) {
     if (own_only) *own_only = true;
     for (auto& section : sections) {
         if (!section.support) continue;
-        Reader in(section.bytes);
+        Reader in(section.bytes, world.scripts.version());
         auto error = apply ? section.support->Load(in) : section.support->Check(in);
         if (error || in.bad || in.Remaining())
             return std::string(section.name()) + " " +

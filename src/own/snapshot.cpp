@@ -248,15 +248,16 @@ void ScriptSnapshots::take(ScriptSnapshot& into) {
 std::optional<Difference> ScriptSnapshots::check(const ScriptSnapshot& from) {
     if (fits(*from.map_)) return {};
     // Checking structure needs only the roots. Build a full map on the next capture.
-    if ((!map_ || !current(*map_)) && (edits_ != m_.edits() || places_ != nodes_.places())) {
+    const bool mapped = map_ && fits(*map_);
+    if (!mapped && (edits_ != m_.edits() || script_places_ != nodes_.script_places())) {
         roots_.clear();
         m_.each_root([&](program::BehaviorId id, const program::Behavior& b) {
             roots_.push_back({id, b.structure_version});
         });
         edits_ = m_.edits();
-        places_ = nodes_.places();
+        script_places_ = nodes_.script_places();
     }
-    const auto& roots = map_ && current(*map_) ? map_->roots : roots_;
+    const auto& roots = mapped ? map_->roots : roots_;
     const auto [then, today] = std::ranges::mismatch(from.map_->roots, roots);
     if (then == from.map_->roots.end() && today == roots.end()) return {};
     const ScriptSnapshot::Root& root = then != from.map_->roots.end() ? *then : *today;

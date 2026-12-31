@@ -37,6 +37,9 @@ class CKSnapshotReader {
 public:
     virtual CKDWORD Remaining() const = 0;
     virtual CKBOOL Read(void* data, CKDWORD bytes) = 0;
+    // Since 1.2. The number of CKSnapshotWriter now, or zero: not known. A list kept since a save with the same number
+    // serves here too.
+    virtual CKQWORD GetBehaviorVersion() const { return 0; }
     // Since 1.2. A Load says so if it wrote nothing but state of its own and the parameters it owns. When all of them
     // do, CK's own records are not put back a second time after them.
     virtual void OwnStateOnly() {}
