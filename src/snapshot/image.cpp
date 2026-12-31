@@ -20,9 +20,10 @@ constexpr Part content[] = {
     {"render callbacks", render_callbacks}
 };
 
-std::string difference(const char* name, const Bytes& a, const Bytes& b) {
+std::string difference(const char* name, const SharedBytes& a, const SharedBytes& b) {
     if (&a == &b || a == b) return {};
-    auto first = std::ranges::mismatch(a, b).in1 - a.begin();
+    const auto x = a.flat(), y = b.flat();
+    auto first = std::ranges::mismatch(x, y).in1 - x.begin();
     return std::string(name) + " at byte " + std::to_string(first);
 }
 
@@ -30,8 +31,8 @@ std::string difference(const char* name, const Bytes& a, const Bytes& b) {
 
 CKQWORD Image::size() const {
     CKQWORD bytes = scripts.bytes() + CKQWORD(scripts.frame.next_frame.Size()) * (sizeof(CK_ID) + sizeof(int));
-    bytes += sizeof(objects.last) + (objects.free.size() + objects.dynamic.size()) * sizeof(CK_ID);
-    bytes += objects.flags.size() * sizeof(CKDWORD);
+    bytes += sizeof(objects.last) + (objects.free->size() + objects.dynamic->size()) * sizeof(CK_ID);
+    bytes += objects.flags->size() * sizeof(CKDWORD);
     for (auto& [key, recipe] : objects.recipes->all)
         bytes += sizeof(key) + sizeof(recipe.array) + sizeof(recipe.type) + sizeof(recipe.cid) + recipe.name.size();
     for (auto& part : parts) bytes += part->size();
@@ -54,7 +55,8 @@ void capture(World& world, Image& into) {
             Archive io(world.buffer);
             part.transfer(world, io);
             auto now = io.written();
-            if (!*last || !std::ranges::equal(**last, now)) *last = std::make_shared<Bytes>(now.begin(), now.end());
+            if (!*last) *last = std::make_shared<SharedBytes>();
+            if (!(**last == now)) *last = std::make_shared<SharedBytes>(now, **last);
             ++last;
         }
     }
@@ -71,14 +73,13 @@ std::string check(World& world, const Image& from, Changes& changes) {
     for (auto& part : guards) {
         Archive io(world.buffer);
         part.transfer(world, io);
-        if (!std::ranges::equal(io.written(), *from.parts[i++])) return std::string(part.name) + " changed";
+        if (!(*from.parts[i++] == io.written())) return std::string(part.name) + " changed";
     }
-    return read_support(from.managers, false);
+    return read_support(world, from.managers, false);
 }
 
 void restore(World& world, const Image& from, const Changes& changes) {
     put_objects(world, from.objects, changes);
-    put_flags(world, from.objects);
     auto frame = from.scripts.frame;
     for (auto& handle : frame.objects) handle = world.ck.GetObjectHandle(handle.Id);
     auto scripts = [&] {
@@ -92,11 +93,13 @@ void restore(World& world, const Image& from, const Changes& changes) {
     };
     for (const auto& part : content)
         if (part.transfer != render_callbacks) transfer(part);
+    put_flags(world, from.objects);
 
-    if (auto why = read_support(from.managers, true); !why.empty()) throw std::runtime_error(why);
+    bool own_only;
+    if (auto why = read_support(world, from.managers, true, &own_only); !why.empty()) throw std::runtime_error(why);
     // Rebuilding external controllers can set a pose, activate a port or
     // consume random numbers. Finish with the unmodified CK records.
-    if (!from.managers.empty()) {
+    if (!own_only) {
         scripts();
         for (const auto& part : content)
             if (part.transfer == entities || part.transfer == time) transfer(part);
@@ -105,6 +108,9 @@ void restore(World& world, const Image& from, const Changes& changes) {
     transfer(content[std::size(content) - 1]);
     for (auto& section : from.managers)
         if (section.support) section.support->Loaded();
+    world.parts = from.parts;
+    world.sections.clear();
+    for (auto& section : from.managers) world.sections.push_back(section.bytes);
 }
 
 std::string compare(World& world, const Image& a, const Image& b, bool lives) {

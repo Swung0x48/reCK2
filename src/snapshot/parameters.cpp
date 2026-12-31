@@ -22,6 +22,26 @@ T* pointer(CKParameter& p) {
     return result;
 }
 
+// The points as they are: writing a chunk and reading it makes them anew and measures the curve.
+struct CurvePoint : CK2dCurvePoint {
+    static CK2dCurve*& curve(CK2dCurvePoint& p) { return p.*&CurvePoint::m_Curve; }
+};
+struct Curve : CK2dCurve {
+    static void transfer(CK2dCurve& curve, Archive& io) {
+        auto& points = curve.*&Curve::m_ControlPoints;
+        const int n = io.count(points.Size());
+        if (io.loading()) points.Resize(n);
+        for (auto& live : points) {
+            auto point = live;
+            CurvePoint::curve(point) = nullptr;
+            io.bytes(&point, sizeof(point));
+            CurvePoint::curve(point) = &curve;
+            if (io.loading()) live = point;
+        }
+        io(curve.*&Curve::m_Length, curve.*&Curve::FittingCoef);
+    }
+};
+
 void chunk(CKParameter& p, Archive& io) {
     auto save_load = p.GetParameterType()->SaveLoadFunction;
     CKStateChunk* data = nullptr;
@@ -51,25 +71,44 @@ void chunk(CKParameter& p, Archive& io) {
 }  // namespace
 
 void parameters(World& world, Issues& issues, const own::EngineSnapshot* saved) {
+    using Keeper = World::Keeper;
     world.indirect = world.scripts.indirect(saved);
-    for (auto* p : world.indirect) {
+    const auto find = [&](CKParameter* p) {
         auto g = p->GetGUID();
-        if (dependency(g) || g == CKPGUID_OBJECTARRAY || g == CKPGUID_2DCURVE || g == CKPGUID_STATECHUNK) {
-            if (!pointer<void>(*p))
-                issues.push_back({p, nullptr, "missing CK value storage"});
-            continue;
-        }
-        CKBaseManager* owner = nullptr;
+        if (dependency(g) || g == CKPGUID_OBJECTARRAY || g == CKPGUID_2DCURVE || g == CKPGUID_STATECHUNK) return Keeper::Heap;
+        auto keeper = Keeper::Nobody;
         for (auto& section : world.managers) {
             if (!section.support || !section.support->Owns(p)) continue;
-            if (owner) issues.push_back({p, section.owner, "more than one manager claims this parameter"});
-            owner = section.owner;
+            if (keeper == Keeper::Manager)
+                issues.push_back({p, section.owner, "more than one manager claims this parameter"});
+            keeper = Keeper::Manager;
         }
-        if (!owner && std::ranges::any_of(value(*p), [](auto b) { return b != 0; })) {
-            std::string reason = "non-null indirect value without a manager";
-            if (auto* parent = p->GetOwner()) reason += " on " + label(parent->GetID(), parent->GetName());
-            issues.push_back({p, nullptr, std::move(reason)});
+        return keeper;
+    };
+    // What was found for a parameter of a script holds until an edit. Others can be new ones at an old address.
+    const auto version = world.scripts.version();
+    if (world.asked_at != version) world.asked.clear();
+    world.asked_at = version;
+    world.asked.resize(world.indirect.size());
+    world.keepers.resize(world.indirect.size());
+    for (size_t i = 0; i < world.asked.size(); ++i) {
+        auto* p = world.indirect[i];
+        if (world.asked[i] != p) {
+            const auto before = issues.size();
+            world.keepers[i] = find(p);
+            auto* owner = p->GetOwner();
+            const bool stays = issues.size() == before && owner &&
+                               (owner->GetClassID() == CKCID_BEHAVIOR || owner->GetClassID() == CKCID_PARAMETEROPERATION);
+            world.asked[i] = stays ? p : nullptr;
         }
+        if (world.keepers[i] == Keeper::Heap && !pointer<void>(*p))
+            issues.push_back({p, nullptr, "missing CK value storage"});
+        if (world.keepers[i] != Keeper::Nobody || std::ranges::all_of(value(*p), [](auto b) { return b == 0; })) continue;
+        // A manager can have come to own it since: only a refusal needs the answer of today.
+        if (world.keepers[i] = find(p); world.keepers[i] != Keeper::Nobody) continue;
+        std::string reason = "non-null indirect value without a manager";
+        if (auto* parent = p->GetOwner()) reason += " on " + label(parent->GetID(), parent->GetName());
+        issues.push_back({p, nullptr, std::move(reason)});
     }
 }
 
@@ -95,7 +134,9 @@ void heap(World& world, Archive& io) {
             int n = io.count(ids.Size());
             if (io.loading()) ids.Resize(n);
             io.bytes(ids.Begin(), n * sizeof(CK_ID));
-        } else if (g == CKPGUID_2DCURVE || g == CKPGUID_STATECHUNK) {
+        } else if (g == CKPGUID_2DCURVE) {
+            Curve::transfer(*pointer<CK2dCurve>(*p), io);
+        } else if (g == CKPGUID_STATECHUNK) {
             chunk(*p, io);
         }
     }

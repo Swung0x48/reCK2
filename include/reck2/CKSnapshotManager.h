@@ -2,7 +2,7 @@
 #pragma once
 #include "CKAll.h"
 
-#define RECK2_SNAPSHOT_API_VERSION 0x00010001u
+#define RECK2_SNAPSHOT_API_VERSION 0x00010002u
 
 using CKSNAPSHOT = CKQWORD; // zero is invalid
 
@@ -37,11 +37,18 @@ class CKSnapshotReader {
 public:
     virtual CKDWORD Remaining() const = 0;
     virtual CKBOOL Read(void* data, CKDWORD bytes) = 0;
+    // Since 1.2. The number of CKSnapshotWriter now, or zero: not known. A list kept since a save with the same number
+    // serves here too.
+    virtual CKQWORD GetBehaviorVersion() const { return 0; }
+    // Since 1.2. A Load says so if it wrote nothing but state of its own and the parameters it owns. When all of them
+    // do, CK's own records are not put back a second time after them.
+    virtual void OwnStateOnly() {}
 };
 
 // Owned by the registering manager. Return null on success, otherwise a
 // borrowed error string. Check must consume the same section as Load.
-// Owns covers the parameter's value and everything reachable through it.
+// Owns covers the parameter's value and everything reachable through it. A yes for a parameter of a behavior holds until
+// an edit of the behaviors: it is not asked again before.
 class CKSnapshotSupport {
 public:
     virtual CKBOOL Owns(CKParameter* parameter) const { return FALSE; }

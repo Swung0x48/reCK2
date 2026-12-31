@@ -41,11 +41,12 @@ public:
     // The host gave an object it made again the number it had (its m_ID).
     void renumbered(CKObject& object);
 
-    // Another number after every edit of the context's scripts and every entry that came, went or moved; never zero.
-    // Both counters only rise, for as long as the engine lives, a ClearAll included.
-    std::uint64_t version() const { return engine_.scripts.module.edits() + engine_.scripts.nodes.places() + 1; }
+    // Another number after every edit of the context's scripts and every entry of theirs that came, went or moved; never
+    // zero. Both counters only rise, for as long as the engine lives, a ClearAll included.
+    std::uint64_t version() const { return engine_.scripts.module.edits() + engine_.scripts.nodes.script_places() + 1; }
+    // ... and of the values that belong to no script.
+    std::uint64_t layout() const { return engine_.scripts.module.edits() + engine_.scripts.nodes.places() + 1; }
 
-    // `into` keeps its memory for the next one.
     void take(EngineSnapshot& into);
     // These say what is wrong, before they write anything. The second put_back can refuse too, if the host's code in
     // between edited a script or deleted a value.
@@ -69,7 +70,7 @@ private:
     Engine& engine_;
     ScriptSnapshots scripts_;
     std::vector<CKParameter*> indirect_;
-    std::uint64_t listed_ = 0;  // the version whose layout they are of; 0: of another one
+    std::uint64_t listed_ = 0;  // the layout they are of; 0: of another one
 };
 
 }  // namespace reck2::own

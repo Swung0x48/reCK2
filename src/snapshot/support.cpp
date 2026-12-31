@@ -23,42 +23,50 @@ private:
 
 class Reader final : public CKSnapshotReader {
 public:
-    explicit Reader(const Bytes& data) : left_(data) {}
-    CKDWORD Remaining() const override { return static_cast<CKDWORD>(left_.size()); }
+    Reader(const SharedBytes& data, CKQWORD scripts) : data_(data), scripts_(scripts) {}
+    CKDWORD Remaining() const override { return static_cast<CKDWORD>(data_.size() - at_); }
     CKBOOL Read(void* data, CKDWORD n) override {
         if ((n && !data) || n > Remaining()) bad = true;
         if (bad) return FALSE;
-        if (n) std::memcpy(data, left_.data(), n);
-        left_ = left_.subspan(n);
+        data_.read(at_, data, n);
+        at_ += n;
         return TRUE;
     }
-    bool bad = false;
+    CKQWORD GetBehaviorVersion() const override { return scripts_; }
+    void OwnStateOnly() override { own_only = true; }
+    bool bad = false, own_only = false;
 private:
-    std::span<const unsigned char> left_;
+    const SharedBytes& data_;
+    size_t at_ = 0;
+    CKQWORD scripts_;
 };
 
 }  // namespace
 
 void save_support(World& world, std::vector<Section>& sections, Issues& issues) {
-    for (auto& section : sections) {
+    world.sections.resize(sections.size());
+    for (size_t i = 0; i < sections.size(); ++i) {
+        auto& section = sections[i];
         if (!section.support) continue;
         Writer out(world.buffer, world.scripts.version());
         if (auto error = section.support->Save(out))
             issues.push_back({nullptr, section.owner, error});
         else if (out.bad)
             issues.push_back({nullptr, section.owner, "invalid section write"});
-        section.bytes.assign(out.written().begin(), out.written().end());
+        section.bytes = world.sections[i] = SharedBytes(out.written(), world.sections[i]);
     }
 }
 
-std::string read_support(const std::vector<Section>& sections, bool apply) {
+std::string read_support(const World& world, const std::vector<Section>& sections, bool apply, bool* own_only) {
+    if (own_only) *own_only = true;
     for (auto& section : sections) {
         if (!section.support) continue;
-        Reader in(section.bytes);
+        Reader in(section.bytes, world.scripts.version());
         auto error = apply ? section.support->Load(in) : section.support->Check(in);
         if (error || in.bad || in.Remaining())
             return std::string(section.name()) + " " +
                    (error ? error : "invalid section read");
+        if (own_only) *own_only &= in.own_only;
     }
     return {};
 }

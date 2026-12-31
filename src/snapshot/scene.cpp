@@ -138,17 +138,16 @@ void initial(World& world, Archive& io, CKSceneObjectDesc& desc) {
         chunk->ConvertToBuffer(io.take(n));
         return;
     }
-    Bytes saved(n);
-    io.bytes(saved.data(), n);
+    auto* saved = io.read(n);
     if (n == size) {
         Archive live(world.buffer);
         auto* bytes = live.take(n);
         chunk->ConvertToBuffer(bytes);
-        if (!std::memcmp(saved.data(), bytes, n)) return;
+        if (!std::memcmp(saved, bytes, n)) return;
     }
     if (chunk) DeleteCKStateChunk(chunk);
     chunk = n ? CreateCKStateChunk(CK_CLASSID(0), nullptr) : nullptr;
-    if (n && (!chunk || !chunk->ConvertFromBuffer(saved.data())))
+    if (n && (!chunk || !chunk->ConvertFromBuffer(const_cast<unsigned char*>(saved))))
         throw std::runtime_error("scene initial value");
 }
 

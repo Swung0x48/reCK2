@@ -95,71 +95,124 @@ bool ScriptSnapshots::current(const Map& layout) const {
     return layout.edits == m_.edits() && layout.places == nodes_.places();
 }
 
+bool ScriptSnapshots::fits(const Map& layout) const {
+    return layout.edits == m_.edits() && layout.script_places == nodes_.script_places();
+}
+
 const std::shared_ptr<const ScriptSnapshot::Map>& ScriptSnapshots::map() {
     if (!map_ || !current(*map_))
-        map_ = make_map();
+        map_ = make_map(map_ && !map_->separate && fits(*map_));
     return map_;
 }
 
-std::shared_ptr<const ScriptSnapshot::Map> ScriptSnapshots::make_map() const {
+std::shared_ptr<const ScriptSnapshot::Map> ScriptSnapshots::make_map(bool again) const {
     auto made = std::make_shared<Map>();
     Map& map = *made;
-    map.edits = m_.edits();
-    map.places = nodes_.places();
-    // The block of every record and the chunks of every arena, once each: sorted by address, in which order they are
-    // found again.
-    std::vector<std::span<std::byte>> memory;
+    std::vector<Item> items;
+    std::vector<std::span<std::byte>> memory;  // the block of every record, and the words that are alone
     const Block* block = nullptr;
-    const ValueArena* arena = nullptr;
-    bool separate = false;
-    for (std::uint32_t i = 0; i < m_.entry_count(); ++i) {
-        const Ref e = m_.entry(i);
-        const Kind kind = m_.kind(e).value_or(Kind::Prototype);
-        if (kind == Kind::Behavior && !m_.behavior(m_.as_behavior(e))->parent)
-            map.roots.push_back({m_.as_behavior(e), m_.behavior(m_.as_behavior(e))->structure_version});
-        const ParamValue* const v = nodes_.value(m_.as_param(e));
-        const program::Guid type = v ? m_.param(m_.as_param(e))->type : program::Guid{};
-        const bool plain = v && v->kind == ValueKind::Address && plain_buffer(m_, m_.as_param(e));
-        if (v && !plain && (v->kind == ValueKind::Address || (indirect_ && indirect_(m_.as_param(e))))) {
-            map.addresses.push_back(m_.as_param(e));
-            separate |= v->kind == ValueKind::Fixed;
-            continue;
+    const auto add = [&](Ref e, Kind kind, std::vector<Item>& to) {
+        const ParamId id = m_.as_param(e);
+        ParamValue* const v = nodes_.value(id);
+        const program::Guid type = v ? m_.param(id)->type : program::Guid{};
+        const bool plain = v && v->kind == ValueKind::Address && plain_buffer(m_, id);
+        if (v && !plain && (v->kind == ValueKind::Address || (indirect_ && indirect_(id)))) {
+            map.addresses.push_back(id);
+            map.separate |= v->kind == ValueKind::Fixed;
+            return;
         }
         if (v && (plain || v->kind == ValueKind::Sized)) {
-            map.items.push_back({e, kind, object_of(m_, e, kind), type, nullptr, static_cast<std::uint32_t>(map.sized.size()), 0});
+            to.push_back({e, kind, object_of(m_, e, kind), type, nullptr, static_cast<std::uint32_t>(map.sized.size()), 0});
             map.sized.push_back(v);
-            map.sized_ids.push_back(m_.as_param(e));
-            continue;
+            map.sized_ids.push_back(id);
+            return;
         }
         const std::span<std::byte> state = state_of(nodes_, e, kind);
         if (state.empty())
-            continue;
-        map.items.push_back({e, kind, object_of(m_, e, kind), type, state.data(), 0, static_cast<std::uint32_t>(state.size())});
+            return;
+        to.push_back({e, kind, object_of(m_, e, kind), type, state.data(), 0, static_cast<std::uint32_t>(state.size())});
         if (kind == Kind::Behavior) {
             const Block& of = nodes_.find(m_.as_behavior(e))->memory;
             if (!block || *block != of)
                 memory.emplace_back(of.get(), block_bytes(of));
             block = &of;
         } else if (kind == Kind::Param) {
-            if (arena != v->arena.get())
-                v->arena->each_chunk([&](std::span<std::byte> chunk) { memory.push_back(chunk); });
-            arena = v->arena.get();
+            if ((map.arenas.empty() || map.arenas.back() != v->arena) && std::ranges::find(map.arenas, v->arena) == map.arenas.end())
+                map.arenas.push_back(v->arena);
         } else {
             memory.push_back(state);
         }
+    };
+
+    const auto first = [](const auto& list, std::size_t n) {
+        const auto part = std::span(list).first(n);
+        return std::vector(part.begin(), part.end());
+    };
+    if (again) {
+        map.roots = map_->roots;
+        map.pieces = map_->pieces;
+        map.bytes = map_->bytes;
+        map.items = map_->items;
+        map.script_sized = map_->script_sized;
+        map.script_addresses = map_->script_addresses;
+        map.sized = first(map_->sized, map.script_sized);
+        map.sized_ids = first(map_->sized_ids, map.script_sized);
+        map.addresses = first(map_->addresses, map.script_addresses);
+        map.arenas = map_->arenas;
     }
+    const auto belongs = [&](ParamId id) {
+        const auto* const p = m_.param(id);
+        return p && p->owner;
+    };
+    if (!again) {
+        for (std::uint32_t i = 0; i < m_.entry_count(); ++i) {
+            const Ref e = m_.entry(i);
+            const Kind kind = m_.kind(e).value_or(Kind::Prototype);
+            if (kind == Kind::Behavior && !m_.behavior(m_.as_behavior(e))->parent)
+                map.roots.push_back({m_.as_behavior(e), m_.behavior(m_.as_behavior(e))->structure_version});
+            if (kind != Kind::Param || belongs(m_.as_param(e)))
+                add(e, kind, items);
+        }
+        map.script_sized = map.sized.size();
+        map.script_addresses = map.addresses.size();
+    }
+    nodes_.each_value([&](ParamId id) {
+        if (!belongs(id))
+            add(id, Kind::Param, map.loose);
+    });
+    map.edits = m_.edits();
+    map.places = nodes_.places();
+    map.script_places = nodes_.script_places();
+
     // A custom pointer subtype in a fixed arena precludes copying the
     // whole arena. Build pieces only for the individual plain values.
-    if (separate) {
-        for (auto& item : map.items) {
-            if (!item.at) continue;
-            item.offset = map.bytes;
-            map.pieces.push_back({item.at, item.bytes, item.offset});
-            map.bytes += item.bytes;
-        }
+    if (map.separate) {
+        if (again)  // the first such value: nothing of the last map serves
+            return make_map(false);
+        for (std::vector<Item>* const list : {&items, &map.loose})
+            for (Item& item : *list) {
+                if (!item.at) continue;
+                item.offset = map.bytes;
+                map.pieces.push_back({item.at, item.bytes, item.offset});
+                map.bytes += item.bytes;
+            }
+        map.items = std::make_shared<const std::vector<Item>>(std::move(items));
         return made;
     }
     const std::less<> before;
+    const auto lies_in = [&](const std::byte* at, const ScriptSnapshot::Piece& p) {
+        return !before(at, p.at) && before(at, p.at + p.bytes);
+    };
+    // A chunk only gets more in use: what the last map has of it stays where it is in the copies.
+    for (const auto& arena : map.arenas)
+        arena->each_chunk([&](std::span<std::byte> chunk) {
+            for (const ScriptSnapshot::Piece& p : map.pieces)
+                if (!chunk.empty() && lies_in(chunk.data(), p))
+                    chunk = chunk.subspan(std::min<std::size_t>(p.bytes, chunk.size()));
+            if (!chunk.empty())
+                memory.push_back(chunk);
+        });
+    // Once each, sorted by address, in which order they are found again.
     std::ranges::sort(memory, before, [](std::span<std::byte> s) { return s.data(); });
     const auto twice = std::ranges::unique(memory, {}, [](std::span<std::byte> s) { return s.data(); });
     memory.erase(twice.begin(), twice.end());
@@ -167,48 +220,52 @@ std::shared_ptr<const ScriptSnapshot::Map> ScriptSnapshots::make_map() const {
         map.pieces.push_back({s.data(), static_cast<std::uint32_t>(s.size()), map.bytes});
         map.bytes += static_cast<std::uint32_t>(s.size());
     }
-    const auto lies_in = [&](const std::byte* at, const ScriptSnapshot::Piece& p) {
-        return !before(at, p.at) && before(at, p.at + p.bytes);
-    };
-    auto piece = map.pieces.begin();
-    for (Item& item : map.items) {
-        if (!item.at)
-            continue;
-        if (!lies_in(item.at, *piece))
-            piece = std::ranges::upper_bound(map.pieces, item.at, before, &ScriptSnapshot::Piece::at) - 1;
-        item.offset = piece->offset + static_cast<std::uint32_t>(item.at - piece->at);
-    }
+    auto pieces = map.pieces;
+    std::ranges::sort(pieces, before, &ScriptSnapshot::Piece::at);
+    auto piece = pieces.begin();
+    for (std::vector<Item>* const list : {&items, &map.loose})
+        for (Item& item : *list) {
+            if (!item.at)
+                continue;
+            if (!lies_in(item.at, *piece))
+                piece = std::ranges::upper_bound(pieces, item.at, before, &ScriptSnapshot::Piece::at) - 1;
+            item.offset = piece->offset + static_cast<std::uint32_t>(item.at - piece->at);
+        }
+    if (!again)
+        map.items = std::make_shared<const std::vector<Item>>(std::move(items));
     return made;
 }
 
 void ScriptSnapshots::take(ScriptSnapshot& into) {
     into.map_ = map();
-    into.state_.clear();
-    into.state_.reserve(into.map_->bytes);
+    SharedBytes::Writer state(last_.state_);
     for (const ScriptSnapshot::Piece& p : into.map_->pieces)  // each begins where the one before it ends
-        into.state_.insert(into.state_.end(), p.at, p.at + p.bytes);
-    into.sized_.clear();
-    into.ends_.clear();
+        state.add(p.at, p.bytes);
+    into.state_ = state.finish();
+    buffer_.clear();
+    sizes_.clear();
     for (const ParamValue* const v : into.map_->sized) {
-        const auto* const at = reinterpret_cast<const std::byte*>(v->data.get());
-        into.sized_.insert(into.sized_.end(), at, at + v->size);
-        into.ends_.push_back(static_cast<std::uint32_t>(into.sized_.size()));
+        buffer_.insert(buffer_.end(), v->data.get(), v->data.get() + v->size);
+        sizes_.push_back(static_cast<std::uint32_t>(buffer_.size()));
     }
+    into.sized_ = SharedBytes(buffer_, last_.sized_);
+    into.ends_ = last_.ends_ && *last_.ends_ == sizes_ ? last_.ends_ : std::make_shared<const std::vector<std::uint32_t>>(sizes_);
+    last_ = into;
 }
 
 std::optional<Difference> ScriptSnapshots::check(const ScriptSnapshot& from) {
-    if (in_place(from)) return {};
-    // Recreating a table cell invalidates the copy addresses. Checking
-    // structure needs only the roots. Build a full map on the next capture.
-    if ((!map_ || !current(*map_)) && (edits_ != m_.edits() || places_ != nodes_.places())) {
+    if (fits(*from.map_)) return {};
+    // Checking structure needs only the roots. Build a full map on the next capture.
+    const bool mapped = map_ && fits(*map_);
+    if (!mapped && (edits_ != m_.edits() || script_places_ != nodes_.script_places())) {
         roots_.clear();
         m_.each_root([&](program::BehaviorId id, const program::Behavior& b) {
             roots_.push_back({id, b.structure_version});
         });
         edits_ = m_.edits();
-        places_ = nodes_.places();
+        script_places_ = nodes_.script_places();
     }
-    const auto& roots = map_ && current(*map_) ? map_->roots : roots_;
+    const auto& roots = mapped ? map_->roots : roots_;
     const auto [then, today] = std::ranges::mismatch(from.map_->roots, roots);
     if (then == from.map_->roots.end() && today == roots.end()) return {};
     const ScriptSnapshot::Root& root = then != from.map_->roots.end() ? *then : *today;
@@ -219,13 +276,15 @@ std::optional<Difference> ScriptSnapshots::check(const ScriptSnapshot& from) {
 std::optional<Difference> ScriptSnapshots::check_values(const ScriptSnapshot& from, const FindValue& find,
                                                          std::span<const std::uint32_t> creating) {
     if (in_place(from)) return {};
-    return match(*from.map_, find, creating, nullptr);
+    if (!fits(*from.map_))
+        if (auto d = match(*from.map_->items, find, creating, nullptr)) return d;
+    return match(from.map_->loose, find, creating, nullptr);
 }
 
-std::optional<Difference> ScriptSnapshots::match(const Map& map, const FindValue& find,
+std::optional<Difference> ScriptSnapshots::match(std::span<const Item> items, const FindValue& find,
                                                  std::span<const std::uint32_t> creating,
                                                  std::vector<Target>* targets) const {
-    for (const Item& item : map.items) {
+    for (const Item& item : items) {
         auto missing = [&] { return Difference{Difference::What::Gone, item.entry, item.kind, item.object}; };
         Ref e = item.entry;
         if (item.kind == Kind::Param) {
@@ -254,73 +313,91 @@ std::optional<Difference> ScriptSnapshots::put_back(const ScriptSnapshot& from, 
     if (const std::optional<Difference> d = check(from))
         return d;
     const Map& map = *from.map_;
-    const auto sized = [&from](std::uint32_t number) {
-        const std::uint32_t begin = number == 0 ? 0 : from.ends_[number - 1];
-        return std::span(reinterpret_cast<const std::uint8_t*>(from.sized_.data()) + begin, from.ends_[number] - begin);
+    // The bytes of a value with a size of its own.
+    const auto assign = [&](ParamId id, ParamValue& v, std::uint32_t number) {
+        const auto& ends = *from.ends_;
+        const std::uint32_t begin = number == 0 ? 0 : ends[number - 1], size = ends[number] - begin;
+        if (v.size != static_cast<std::int32_t>(size))
+            nodes_.resize(id, static_cast<std::int32_t>(size));
+        from.sized_.read(begin, v.data.get(), size);
     };
-    if (in_place(from)) {
-        for (const ScriptSnapshot::Piece& p : map.pieces)
-            std::memcpy(p.at, from.state_.data() + p.offset, p.bytes);
-        for (std::uint32_t i = 0; i < map.sized_ids.size(); ++i)
-            nodes_.assign(map.sized_ids[i], sized(i));
-        nodes_.rebuild_indexes();
-        return {};
-    }
+    const auto put = [&](const std::vector<Item>& items, const std::vector<Target>& targets) {
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            if (!items[i].at)
+                assign(targets[i].sized, *nodes_.value(targets[i].sized), items[i].offset);
+            else
+                from.state_.read(items[i].offset, targets[i].at, items[i].bytes);
+        }
+    };
     // First all places, then the first write.
-    if (source_ != from.map_ || bound_edits_ != m_.edits() || bound_places_ != nodes_.places()) {
-        source_.reset();
-        targets_.clear();
-        targets_.reserve(map.items.size());
-        if (auto d = match(map, find, {}, &targets_)) return d;
-        source_ = from.map_;
-        bound_edits_ = m_.edits();
-        bound_places_ = nodes_.places();
+    const bool fit = fits(map);
+    std::vector<Target> targets, loose;
+    if (!fit)
+        if (auto d = match(*map.items, find, {}, &targets)) return d;
+    if (auto d = match(map.loose, find, {}, &loose)) return d;
+    if (fit) {
+        // This writes where a loose value was, too: into its place, into one nobody has now, or into one that another
+        // loose value has, which gets its own below.
+        for (const ScriptSnapshot::Piece& p : map.pieces)
+            from.state_.read(p.offset, p.at, p.bytes);
+        for (std::uint32_t i = 0; i < map.script_sized; ++i)
+            assign(map.sized_ids[i], *map.sized[i], i);
+    } else {
+        put(*map.items, targets);
     }
-    for (std::size_t i = 0; i < targets_.size(); ++i) {
-        const Item& item = map.items[i];
-        if (item.at)
-            std::memcpy(targets_[i].at, from.state_.data() + item.offset, item.bytes);
-        else
-            nodes_.assign(targets_[i].sized, sized(item.offset));
-    }
+    put(map.loose, loose);
     nodes_.rebuild_indexes();
+    last_ = from;
     return {};
 }
 
 std::optional<Difference> ScriptSnapshots::compare(const ScriptSnapshot& a, const ScriptSnapshot& b) {
-    if (a.map_ == b.map_ && a.state_ == b.state_ && a.ends_ == b.ends_ && a.sized_ == b.sized_)
+    if (a.map_ == b.map_ && a.state_ == b.state_ && *a.ends_ == *b.ends_ && a.sized_ == b.sized_)
         return {};
     const auto [ra, rb] = std::ranges::mismatch(a.map_->roots, b.map_->roots);
     if (ra != a.map_->roots.end() || rb != b.map_->roots.end())
         return Difference{Difference::What::Script, ra != a.map_->roots.end() ? ra->id : rb->id, Kind::Behavior, 0};
-    const auto content = [](const ScriptSnapshot& s, const Item& item) {
+    struct Flat {
+        std::vector<unsigned char> state, sized;
+        const std::vector<std::uint32_t>& ends;
+    };
+    const Flat fa{a.state_.flat(), a.sized_.flat(), *a.ends_}, fb{b.state_.flat(), b.sized_.flat(), *b.ends_};
+    const auto content = [](const Flat& s, const Item& item) {
         if (item.at)
-            return std::span(s.state_).subspan(item.offset, item.bytes);
-        const std::uint32_t begin = item.offset == 0 ? 0 : s.ends_[item.offset - 1];
-        return std::span(s.sized_).subspan(begin, s.ends_[item.offset] - begin);
+            return std::span(s.state).subspan(item.offset, item.bytes);
+        const std::uint32_t begin = item.offset == 0 ? 0 : s.ends[item.offset - 1];
+        return std::span(s.sized).subspan(begin, s.ends[item.offset] - begin);
     };
     // Both lists go by entry number. A value made again with its old CK_ID has another entry: such are paired after.
     const auto part = [&](const Item& x, const Item& y) -> std::optional<Difference> {
-        const auto ca = content(a, x);
-        const auto cb = content(b, y);
+        const auto ca = content(fa, x);
+        const auto cb = content(fb, y);
         const auto [da, db] = std::ranges::mismatch(ca, cb);
         if (da == ca.end() && db == cb.end())
             return {};
         return Difference{ca.size() == cb.size() || !x.at ? Difference::What::State : Difference::What::Gone, x.entry, x.kind,
                           x.object, static_cast<std::uint32_t>(da - ca.begin())};
     };
+    const auto all = [](const Map& map) {
+        std::vector<const Item*> list;
+        for (const std::vector<Item>* const items : {map.items.get(), &map.loose})
+            for (const Item& item : *items) list.push_back(&item);
+        std::ranges::inplace_merge(list, list.begin() + std::ssize(*map.items), {}, [](const Item* i) { return i->entry.index; });
+        return list;
+    };
+    const auto items_a = all(*a.map_), items_b = all(*b.map_);
     std::vector<const Item*> only_a, only_b;
-    auto ia = a.map_->items.begin();
-    auto ib = b.map_->items.begin();
-    while (ia != a.map_->items.end() || ib != b.map_->items.end()) {
-        if (ib == b.map_->items.end() || (ia != a.map_->items.end() && ia->entry.index < ib->entry.index)) {
-            only_a.push_back(&*ia++);
-        } else if (ia == a.map_->items.end() || ia->entry.index > ib->entry.index) {
-            only_b.push_back(&*ib++);
-        } else if (ia->entry != ib->entry) {
-            only_a.push_back(&*ia++);
-            only_b.push_back(&*ib++);
-        } else if (const auto d = part(*ia++, *ib++)) {
+    auto ia = items_a.begin();
+    auto ib = items_b.begin();
+    while (ia != items_a.end() || ib != items_b.end()) {
+        if (ib == items_b.end() || (ia != items_a.end() && (*ia)->entry.index < (*ib)->entry.index)) {
+            only_a.push_back(*ia++);
+        } else if (ia == items_a.end() || (*ia)->entry.index > (*ib)->entry.index) {
+            only_b.push_back(*ib++);
+        } else if ((*ia)->entry != (*ib)->entry) {
+            only_a.push_back(*ia++);
+            only_b.push_back(*ib++);
+        } else if (const auto d = part(**ia++, **ib++)) {
             return d;
         }
     }

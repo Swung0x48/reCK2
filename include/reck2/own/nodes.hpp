@@ -181,12 +181,20 @@ public:
         return p && p->alone;
     }
 
+    // Calls f(program::ParamId) for every value there is, by entry number.
+    template <typename F>
+    void each_value(const F& f) const {
+        for (std::uint32_t i = 0; i < slots_.size(); ++i)
+            if (slots_[i].generation && slots_[i].kind == program::Kind::Param)
+                f(program::ParamId{i, slots_[i].generation});
+    }
+
     bool has(program::Ref id) const { return id.index < slots_.size() && slots_[id.index].generation == id.generation; }
 
     // The initial state of a new entry: nothing runs, a countdown of 1, an empty value.
     void add(const program::Module& m, program::Ref entry);
-    // Ends the state of an entry that goes.
-    void remove(program::Ref entry);
+    // Ends the state of an entry that goes. `loose`: a value that belongs to no script.
+    void remove(program::Ref entry, bool loose = false);
     // After an edit of the lists of `b`.
     void level(const program::Module& m, program::BehaviorId b);
     // After any edits: every entry, the freed ones included. The new entries.
@@ -197,6 +205,8 @@ public:
     // Another number whenever an entry came or went, or a record, a port's word, a countdown or a value of a fixed size
     // lies elsewhere.
     std::uint64_t places() const { return places_; }
+    // ... but for a value that came, or one that belonged to no script and went. One that comes to a script edits it.
+    std::uint64_t script_places() const { return places_ - loose_; }
 
     // What the type of a value says of it, and so where its bytes lie (value.hpp). For whoever knows the types, before
     // the value has any.
@@ -248,7 +258,7 @@ private:
     void leave(const Node& node);
     template <typename T, typename Word>
     void put(T& entry, Word* T::*where, program::Pool<Word>& own, Word* place);
-    void drop(Slot& s);
+    void drop(Slot& s, bool loose = false);
     void number(Node& graph);
     void let_go(Node& graph);
     void tell();
@@ -266,6 +276,7 @@ private:
     std::uint32_t gone_port_ = 0;
     Countdown gone_countdown_;
     std::uint64_t places_ = 0;
+    std::uint64_t loose_ = 0;  // how many of them script_places leaves out
     std::vector<Node*> wide_;  // for rebuild_indexes, as of `listed_`
     std::uint64_t listed_ = UINT64_MAX;
     std::vector<program::Ref> moved_;  // not told yet

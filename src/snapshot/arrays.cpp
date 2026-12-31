@@ -18,9 +18,10 @@ namespace {
 
 void string_cell(Archive& io, CKUINTPTR& cell) {
     char* text = reinterpret_cast<char*>(cell);
-    int n = io.count(text ? static_cast<int>(std::strlen(text)) + 1 : 0);
+    const int size = text ? static_cast<int>(std::strlen(text)) + 1 : 0;
+    const int n = io.count(size);
     if (io.loading()) {
-        if (text && n && std::strlen(text) + 1 == n) {
+        if (n && n == size) {
             io.bytes(text, n);
             return;
         }
@@ -70,9 +71,10 @@ void arrays(World& world, Archive& io) {
         }
         io(a.m_KeyColumn, a.m_Order, a.m_ColumnIndex);
         for (int r = 0; r < rows; ++r) {
+            auto& row = *a.m_DataMatrix[r];
             for (int i = 0; i < cols; ++i) {
-                CKUINTPTR& cell = (*a.m_DataMatrix[r])[i];
-                switch (a.GetColumnType(i)) {
+                CKUINTPTR& cell = row[i];
+                switch (a.m_FormatArray[i]->m_Type) {
                 case CKARRAYTYPE_STRING: string_cell(io, cell); break;
                 case CKARRAYTYPE_PARAMETER: {
                     auto* param = reinterpret_cast<CKParameter*>(cell);
