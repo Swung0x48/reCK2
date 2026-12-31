@@ -116,7 +116,7 @@ private:
     std::filesystem::path prints_;
     std::set<std::string> sites_;  // of what was printed
     const StencilSet* const stencils_;
-    std::unique_ptr<Stitcher> stitcher_;
+    std::shared_ptr<Stitcher> stitcher_;
     std::string stencils_refused_;
 };
 

@@ -6,11 +6,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
 #include "reck2/blocks/sites.hpp"
 #include "reck2/lean/cache.hpp"
+#include "reck2/lean/library.hpp"
 #include "reck2/lean/native.hpp"
 
 namespace reck2::blocks {
@@ -18,7 +20,7 @@ namespace reck2::blocks {
 class StencilCode;
 struct StencilSet;
 
-// One for each engine; it owns the memory its code lies in.
+// It owns the memory its code lies in.
 class Stitcher {
 public:
     // `stencils`: whose they are, and whether this processor can run them, is looked at here, and they are there for as long as this is; null: there are none.
@@ -28,7 +30,11 @@ public:
     Stitcher(const Stitcher&) = delete;
     Stitcher& operator=(const Stitcher&) = delete;
 
-    // Why nothing can be stitched here; empty: it can.
+    // The one of this process for engines of this head, on whatever threads: scripts of one key that could run out of one
+    // library are stitched once. It goes with the last engine that has it. `head`, `counted`: see Shelf's head_of.
+    static std::shared_ptr<Stitcher> shared(const StencilSet* stencils, const lean::Head& head, bool counted);
+
+    // Why nothing can be stitched here; empty: it can. `indexed`: known once such a script was asked for.
     const std::string& why_not(bool indexed = false) const { return indexed && why_not_.empty() ? indexed_error_ : why_not_; }
 
     struct Made {
@@ -48,6 +54,7 @@ private:
     std::string why_not_, indexed_error_;
     std::unique_ptr<StencilCode> code_, indexed_;
     const bool counted_;
+    std::mutex making_;  // one script at a time; what is made is never written again
     std::vector<std::unique_ptr<const Made>> made_;
 };
 

@@ -458,6 +458,16 @@ int main(int argc, char** argv) {
                   RECK2_CHECK(t, why(&table) == "its stencils need what this processor does not have: sse3x");
               });
 
+    suite.run("engines of one head share what is stitched, for as long as one of them is there", [](reck2::test::Suite& t) {
+        using reck2::blocks::Stitcher;
+        const auto of = [](const char* needs) { return Stitcher::shared(nullptr, reck2::blocks::head_of(needs, false), false); };
+        auto first = of("nothing");
+        const std::weak_ptr<Stitcher> gone = first;
+        RECK2_CHECK(t, of("nothing") == first && of("random") != first);
+        first.reset();
+        RECK2_CHECK(t, gone.expired());
+    });
+
     suite.run("what stencils need of the processor is looked for among what it is said to have", [](reck2::test::Suite& t) {
         using reck2::blocks::missing_features;
         constexpr std::uint32_t All = ~std::uint32_t(0);

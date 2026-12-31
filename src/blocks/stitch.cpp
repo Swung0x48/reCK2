@@ -73,9 +73,29 @@ Stitcher::Stitcher(const StencilSet* stencils, bool counted) : counted_(counted)
 }
 Stitcher::~Stitcher() = default;
 
+std::shared_ptr<Stitcher> Stitcher::shared(const StencilSet* stencils, const lean::Head& head, bool counted) {
+    struct Kept {
+        const StencilSet* stencils;
+        lean::Head head;
+        std::weak_ptr<Stitcher> stitcher;
+    };
+    static std::mutex guard;
+    static std::vector<Kept> kept;
+    const std::lock_guard lock(guard);
+    std::erase_if(kept, [](const Kept& k) { return k.stitcher.expired(); });
+    for (const Kept& k : kept)
+        if (k.stencils == stencils && k.head == head)
+            if (auto stitcher = k.stitcher.lock())
+                return stitcher;
+    auto stitcher = std::make_shared<Stitcher>(stencils, counted);
+    kept.push_back({stencils, head, stitcher});
+    return stitcher;
+}
+
 const Stitcher::Made* Stitcher::make(const lean::Compiled& script, Sites& sites, const std::vector<std::uint32_t>& key) try {
     if (!why_not_.empty() || sites.refs.size() > INT32_MAX / sizeof(void*))
         return nullptr;
+    const std::lock_guard lock(making_);
     const auto take_out = [&sites](const Made& made) {
         for (const std::uint32_t block : made.by_call)
             sites.placement.sites.erase(block);

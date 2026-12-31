@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <format>
 #include <fstream>
+#include <mutex>
 #include <sstream>
 #include <system_error>
 #include <utility>
@@ -70,6 +71,9 @@ std::string print_script(const fs::path& folder, const lean::Head& head, const s
 }
 
 const lean::native::Library* load_library(const std::string& file, std::string& wrong) {
+    // CK's list of plugins is the process's, and worlds that start together all bring their libraries to it.
+    static std::mutex plugin_list;
+    const std::lock_guard lock(plugin_list);
     CKPluginManager& plugins = *CKGetPluginManager();
     const CKSTRING path = const_cast<CKSTRING>(file.c_str());
     if (const CKERROR result = plugins.RegisterPlugin(path); result != CK_OK && result != CKERR_ALREADYPRESENT) {
@@ -144,10 +148,10 @@ void Shelf::note_sites(const GraphRunner::Instance& script, const Sites& sites) 
 
 const lean::native::Code* Shelf::stitched(Missing& missing, const GraphRunner::Instance& script, Sites& sites) {
     if (!stitcher_) {
-        stitcher_ = std::make_unique<Stitcher>(stencils_, runner_.counted());
+        stitcher_ = Stitcher::shared(stencils_, head_, runner_.counted());
         if (stencils_ && stencils_ != stencil_set() && !stitcher_->why_not().empty()) {
             stencils_refused_ = stitcher_->why_not();
-            stitcher_ = std::make_unique<Stitcher>(stencil_set(), runner_.counted());
+            stitcher_ = Stitcher::shared(stencil_set(), head_, runner_.counted());
         }
     }
     missing.stitched = stitcher_->make(*script.compiled, sites, missing.key);
