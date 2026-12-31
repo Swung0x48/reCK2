@@ -82,12 +82,11 @@ Use `reck2_aot --compile` separately. The engine starts no thread.
 - **Edits at run time are caught, not forbidden.** A script whose structure changes leaves compiled code and is looked
   up again; under `Ask` the host hears of it at the next tick boundary.
 - **No threads.** The engine starts none. Many instances in one process are expected; state belongs to a context or a
-  runner, not to the process (the one exception is the program's `new`/`delete`).
+  runner, not to the process (the exceptions are the program's `new`/`delete` and stitched code).
 - **Several headless worlds.** One game directory. Register plugins before the first world runs. Worlds take turns
   on one thread or run on a host thread each. A world is on one thread at a time. Create and close them in any order,
-  shut down after the last context. Drawing and sound devices are not covered. Each world that stitches takes 64 MB of
-  addresses (16 MB on 32 bits) in the low 2 GB for its code. On Windows x64 27 fit; the scripts of the next one are
-  interpreted, with the same results. Use `const auto turn = engine.enter();` around direct calls through
+  shut down after the last context. Drawing and sound devices are not covered. Worlds share
+  the code stitched for them, in blocks of 16 MB that are filled again when no script has what is in them. Use `const auto turn = engine.enter();` around direct calls through
   the context or physics manager. The host must finish the turn before a handoff or close. A turn restores
   the caller's x87 selection even on error. See the batch checks in `hosts/README.md`.
 - **Ending.** Take the engine down the ordinary way; libraries are CK plugins and are unloaded with it.
