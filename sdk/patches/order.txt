@@ -1,5 +1,5 @@
 # Library patches for sdk/engine.py. The Studio recipe applies common patches in filename order.
-# Studio brings its own patches with its commit. 0122 extends its 0009.
+# Studio brings its own patches with its commit.
 # Unmarked patches are common. The SDK comparison uses those alone.
 # own = reCK2, reference = CK2 player (including census), census = additional counting hook.
 sdk/patches/0101-script-profile.diff
@@ -11,7 +11,6 @@ hosts/ck2/0111-script-image.diff reference census
 sdk/patches/0112-host-needs.diff
 hosts/ck2/0112-skipped-scripts.diff reference census
 sdk/patches/0119-public-calls.diff own
-sdk/patches/0122-restored-objects.diff
 sdk/patches/0123-part-times.diff
 sdk/patches/0124-scripts-wait.diff own
 sdk/patches/0125-messages-wake.diff own
