@@ -1,0 +1,121 @@
+The reference player writes its world into files (hosts/states).
+
+diff --git a/submodule/Ballanced/Source/BuildingBlocks/TT_Toolbox_RT/TimeManager.h b/submodule/Ballanced/Source/BuildingBlocks/TT_Toolbox_RT/TimeManager.h
+--- a/submodule/Ballanced/Source/BuildingBlocks/TT_Toolbox_RT/TimeManager.h
++++ b/submodule/Ballanced/Source/BuildingBlocks/TT_Toolbox_RT/TimeManager.h
+@@ -10,2 +10,3 @@
+ {
++    friend class CKStateExport;
+ public:
+diff --git a/submodule/Ballanced/Source/CK2/include/CKBeObject.h b/submodule/Ballanced/Source/CK2/include/CKBeObject.h
+--- a/submodule/Ballanced/Source/CK2/include/CKBeObject.h
++++ b/submodule/Ballanced/Source/CK2/include/CKBeObject.h
+@@ -65,2 +65,3 @@
+ {
++    friend class CKStateExport;
+     friend class CKBehavior;
+diff --git a/submodule/Ballanced/Source/CK2/include/CKBehavior.h b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
+--- a/submodule/Ballanced/Source/CK2/include/CKBehavior.h
++++ b/submodule/Ballanced/Source/CK2/include/CKBehavior.h
+@@ -162,2 +162,3 @@
+ {
++    friend class CKStateExport;
+     friend class CKBehaviorManager;
+diff --git a/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h b/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
+--- a/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
++++ b/submodule/Ballanced/Source/CK2/include/CKBehaviorLink.h
+@@ -43,2 +43,3 @@
+ {
++    friend class CKStateExport;
+     friend class CKBehavior;
+diff --git a/submodule/Ballanced/Source/CK2/include/CKMessage.h b/submodule/Ballanced/Source/CK2/include/CKMessage.h
+--- a/submodule/Ballanced/Source/CK2/include/CKMessage.h
++++ b/submodule/Ballanced/Source/CK2/include/CKMessage.h
+@@ -37,2 +37,3 @@
+ {
++    friend class CKStateExport;
+     friend class CKMessageManager;
+diff --git a/submodule/Ballanced/Source/CK2/include/CKMessageManager.h b/submodule/Ballanced/Source/CK2/include/CKMessageManager.h
+--- a/submodule/Ballanced/Source/CK2/include/CKMessageManager.h
++++ b/submodule/Ballanced/Source/CK2/include/CKMessageManager.h
+@@ -63,2 +63,3 @@
+ {
++    friend class CKStateExport;
+     friend class CKMessage;
+diff --git a/submodule/Ballanced/Source/CK2/include/CKParameter.h b/submodule/Ballanced/Source/CK2/include/CKParameter.h
+--- a/submodule/Ballanced/Source/CK2/include/CKParameter.h
++++ b/submodule/Ballanced/Source/CK2/include/CKParameter.h
+@@ -23,2 +23,3 @@
+ {
++    friend class CKStateExport;
+     friend class CKParameterIn;
+diff --git a/submodule/Ballanced/Source/CK2/include/CKScene.h b/submodule/Ballanced/Source/CK2/include/CKScene.h
+--- a/submodule/Ballanced/Source/CK2/include/CKScene.h
++++ b/submodule/Ballanced/Source/CK2/include/CKScene.h
+@@ -108,2 +108,3 @@
+ {
++    friend class CKStateExport;
+     friend class CKSceneObject;
+diff --git a/submodule/Ballanced/Source/CK2/include/CKTimeManager.h b/submodule/Ballanced/Source/CK2/include/CKTimeManager.h
+--- a/submodule/Ballanced/Source/CK2/include/CKTimeManager.h
++++ b/submodule/Ballanced/Source/CK2/include/CKTimeManager.h
+@@ -69,2 +69,3 @@
+ {
++    friend class CKStateExport;
+ public:
+diff --git a/submodule/Ballanced/Source/RenderEngine/include/RCK2dEntity.h b/submodule/Ballanced/Source/RenderEngine/include/RCK2dEntity.h
+--- a/submodule/Ballanced/Source/RenderEngine/include/RCK2dEntity.h
++++ b/submodule/Ballanced/Source/RenderEngine/include/RCK2dEntity.h
+@@ -16,2 +16,3 @@
+ class RCK2dEntity : public RCKRenderObject {
++    friend class CKStateExport;
+     friend class CKRenderedScene;
+diff --git a/submodule/Ballanced/Source/RenderEngine/include/RCKCamera.h b/submodule/Ballanced/Source/RenderEngine/include/RCKCamera.h
+--- a/submodule/Ballanced/Source/RenderEngine/include/RCKCamera.h
++++ b/submodule/Ballanced/Source/RenderEngine/include/RCKCamera.h
+@@ -7,2 +7,3 @@
+ class RCKCamera : public RCK3dEntity {
++    friend class CKStateExport;
+ public:
+diff --git a/submodule/Ballanced/Source/RenderEngine/include/RCKLight.h b/submodule/Ballanced/Source/RenderEngine/include/RCKLight.h
+--- a/submodule/Ballanced/Source/RenderEngine/include/RCKLight.h
++++ b/submodule/Ballanced/Source/RenderEngine/include/RCKLight.h
+@@ -9,2 +9,3 @@
+ class RCKLight : public RCK3dEntity {
++    friend class CKStateExport;
+ public:
+diff --git a/submodule/Ballanced/Source/RenderEngine/include/RCKMaterial.h b/submodule/Ballanced/Source/RenderEngine/include/RCKMaterial.h
+--- a/submodule/Ballanced/Source/RenderEngine/include/RCKMaterial.h
++++ b/submodule/Ballanced/Source/RenderEngine/include/RCKMaterial.h
+@@ -42,2 +42,3 @@
+ class RCKMaterial : public CKMaterial {
++    friend class CKStateExport;
+     // Allow RCKRenderContext to access protected members for batch rendering
+diff --git a/submodule/Ballanced/Source/RenderEngine/include/RCKMesh.h b/submodule/Ballanced/Source/RenderEngine/include/RCKMesh.h
+--- a/submodule/Ballanced/Source/RenderEngine/include/RCKMesh.h
++++ b/submodule/Ballanced/Source/RenderEngine/include/RCKMesh.h
+@@ -20,2 +20,3 @@
+ class RCKMesh : public CKMesh {
++    friend class CKStateExport;
+     // Friend function for ray intersection (needs access to protected members)
+diff --git a/submodule/Ballanced/Source/RenderEngine/include/RCKRenderObject.h b/submodule/Ballanced/Source/RenderEngine/include/RCKRenderObject.h
+--- a/submodule/Ballanced/Source/RenderEngine/include/RCKRenderObject.h
++++ b/submodule/Ballanced/Source/RenderEngine/include/RCKRenderObject.h
+@@ -8,2 +8,3 @@
+ class RCKRenderObject : public CKRenderObject {
++    friend class CKStateExport;
+     friend struct CKSceneGraphNode;
+diff --git a/submodule/Ballanced/Source/RenderEngine/include/RCKTargetCamera.h b/submodule/Ballanced/Source/RenderEngine/include/RCKTargetCamera.h
+--- a/submodule/Ballanced/Source/RenderEngine/include/RCKTargetCamera.h
++++ b/submodule/Ballanced/Source/RenderEngine/include/RCKTargetCamera.h
+@@ -7,2 +7,3 @@
+ class RCKTargetCamera : public RCKCamera {
++    friend class CKStateExport;
+ public:
+diff --git a/submodule/Ballanced/Source/RenderEngine/include/RCKTargetLight.h b/submodule/Ballanced/Source/RenderEngine/include/RCKTargetLight.h
+--- a/submodule/Ballanced/Source/RenderEngine/include/RCKTargetLight.h
++++ b/submodule/Ballanced/Source/RenderEngine/include/RCKTargetLight.h
+@@ -7,2 +7,3 @@
+ class RCKTargetLight : public RCKLight {
++    friend class CKStateExport;
+ public:

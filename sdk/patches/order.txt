@@ -6,6 +6,7 @@ sdk/patches/0101-script-profile.diff
 hosts/ck2/0102-ck2-profile.diff reference census
 sdk/patches/0105-flag-word-private.diff own
 sdk/patches/0110-array-reshaped.diff own
+hosts/ck2/0111-state-export.diff reference census
 sdk/patches/0112-host-needs.diff
 hosts/ck2/0112-skipped-scripts.diff reference census
 sdk/patches/0119-public-calls.diff own

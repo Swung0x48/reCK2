@@ -1,6 +1,6 @@
 """Are two runs' engine states the same, apart from a written list?
 
-    BallanceMMOSimTool --studio-host --batch ... --snapshots 10000 --ss-cold 1 --ss-export DIR      (one run each)
+    BallanceMMOSimTool --studio-host --batch ... --export-states 10000 DIR      (the CK2 reference player, one run each)
     python state_diff.py REF NEW --again REF2 --except state_exceptions.txt
 
 REF, NEW and REF2 are such folders, written by one executable; REF2 is a second run with REF's arguments. A place where
@@ -38,12 +38,9 @@ class Reader:
 
 def read_state(path, sizes):
     r = Reader(path.read_bytes())
-    r.blob('Q')                                            # build id
-    r.take(8)
-    s = {'baseline': r.take(8), 'frame': r.take(8), 'host': r.blob('Q'), 'object_count': r.take(4), 'object_diff': r.blob('Q')}
+    s = {'baseline': r.take(8), 'frame': r.take(8), 'host': r.blob('Q')}
     s.update({p: r.blob('Q') for p in PARTS})
     s['picture'] = b''.join(s.pop(p) for p in PICTURE)
-    s['unrestorable'] = r.blob('Q')
     s['new_names'] = b''.join(r.take(4) + r.blob('Q') for _ in range(r.num('Q')))
     s['initial_conditions'] = r.take(8)
     for p in ('physics', 'physics_queue'): s[p] = r.blob('Q')
@@ -51,10 +48,9 @@ def read_state(path, sizes):
     for p in ('forces', 'joints', 'handle_blocks'): s[p] = r.blob('Q')
     s['lifetimes'] = b''.join(r.blob('Q') + r.take(8) for _ in range(r.num('Q')))
     for p in ('listeners', 'contacts', 'springs', 'contact_records'): s[p] = r.blob('Q')
-    s['surfaces'] = b''.join(r.blob('Q') + r.take(17) for _ in range(r.num('Q')))
+    s['surfaces'] = b''.join(r.blob('Q') + r.take(16) for _ in range(r.num('Q')))
     s['physics_globals'], s['x87'], s['rand'], s['ticks'] = r.take(sizes[0]), r.take(sizes[1]), r.take(4), r.take(8)
     s['births'] = r.data[r.at:]
-    del s['object_diff']                                   # the part `objects` has the same
     s['forces'] = b''.join(s['forces'][k:k + 4] + s['forces'][k + 8:k + 64] for k in range(0, len(s['forces']), 64))   # 4 of 64 unused
     return s
 
@@ -131,9 +127,8 @@ def fields(part, data, run=None):
             types = r.ids(columns)
             out[i, 'rows'] = rows
             for row in range(rows):
-                for c, t in enumerate(types):              # 3 = string, 5 = parameter (CK_ARRAYTYPE)
-                    out[i, f'cell {row},{c}'] = (r.take(1) + r.blob() if t == 3 else
-                                                 (r.blob() if r.num() else b'') if t == 5 else r.take(4))
+                for c, t in enumerate(types):              # 3 = string (CK_ARRAYTYPE)
+                    out[i, f'cell {row},{c}'] = r.take(1) + r.blob() if t == 3 else r.take(4)
     elif part == 'entities':
         for _ in range(r.num('i')):
             i = r.num()
