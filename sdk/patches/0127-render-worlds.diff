@@ -1,0 +1,352 @@
+What the render engine kept for the process belongs to its manager, its entries or the call: several contexts run at once.
+
+diff --git a/submodule/Ballanced/Source/RenderEngine/include/RCKRenderManager.h b/submodule/Ballanced/Source/RenderEngine/include/RCKRenderManager.h
+index 2cfeacb..b77ee17 100644
+--- a/submodule/Ballanced/Source/RenderEngine/include/RCKRenderManager.h
++++ b/submodule/Ballanced/Source/RenderEngine/include/RCKRenderManager.h
+@@ -55,6 +55,12 @@ public:
+     int AddEffect(const VxEffectDescription &NewEffect) override;
+ 
+     CKMaterial *GetDefaultMaterial();
++
++    // Whether a material became transparent or opaque since the last drawn frame: meshes classify themselves again.
++    CKBOOL m_UpdateTransparency = FALSE;
++
++    // What RCKMesh::GetFaceVertex gives for a face or corner that does not exist.
++    VxVector m_NoFaceVertex;
+     // Reverse lookup in this manager's context-local texture entries.
+     CKTexture *FindTextureObject(CKRasterizerContext *Context, CKDWORD ObjectIndex);
+ 
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKMaterial.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKMaterial.cpp
+index 89659fd..8d700a9 100644
+--- a/submodule/Ballanced/Source/RenderEngine/src/CKMaterial.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CKMaterial.cpp
+@@ -276,10 +276,6 @@ CK_CLASSID RCKMaterial::m_ClassID = CKCID_MATERIAL;
+ // Global Variables
+ //=============================================================================
+ 
+-// This flag is set when transparency-related properties change
+-// It signals the render engine to update transparency sorting
+-CKBOOL g_UpdateTransparency = FALSE;
+-
+ // Fog projection mode (from IDA: dword_10090CD0)
+ // Mode 0: Direct fog values (default)
+ // Mode 1: Projected fog values (z/w based)
+@@ -836,7 +832,7 @@ CKERROR RCKMaterial::Load(CKStateChunk *chunk, CKFile *file) {
+ 
+     m_Flags = (m_Flags & ~0x20u) | batchFlag;
+     if (wasAlphaTransparent != IsAlphaTransparent())
+-        g_UpdateTransparency = TRUE;
++        static_cast<RCKRenderManager *>(m_Context->GetRenderManager())->m_UpdateTransparency = TRUE;
+     return CK_OK;
+ }
+ 
+@@ -946,7 +942,7 @@ CKERROR RCKMaterial::Copy(CKObject &o, CKDependenciesContext &context) {
+     m_EffectParameter = src->m_EffectParameter;
+ 
+     if (wasAlphaTransparent != IsAlphaTransparent())
+-        g_UpdateTransparency = TRUE;
++        static_cast<RCKRenderManager *>(m_Context->GetRenderManager())->m_UpdateTransparency = TRUE;
+     return CK_OK;
+ }
+ 
+@@ -1320,7 +1316,7 @@ VXBLEND_MODE RCKMaterial::GetSourceBlend() {
+  */
+ void RCKMaterial::SetDestBlend(VXBLEND_MODE BlendMode) {
+     if (BlendMode != m_DestBlend) {
+-        g_UpdateTransparency = TRUE;
++        static_cast<RCKRenderManager *>(m_Context->GetRenderManager())->m_UpdateTransparency = TRUE;
+     }
+     m_DestBlend = BlendMode;
+ }
+@@ -1386,7 +1382,7 @@ void RCKMaterial::EnableZWrite(CKBOOL ZWrite) {
+         m_Flags &= ~2;
+     }
+     if (oldZWrite != ZWriteEnabled()) {
+-        g_UpdateTransparency = TRUE;
++        static_cast<RCKRenderManager *>(m_Context->GetRenderManager())->m_UpdateTransparency = TRUE;
+     }
+ }
+ 
+@@ -1420,7 +1416,7 @@ void RCKMaterial::EnableAlphaBlend(CKBOOL Blend) {
+ 
+     // Notify transparency change
+     if (oldFlags != (m_Flags & 0xFF)) {
+-        g_UpdateTransparency = TRUE;
++        static_cast<RCKRenderManager *>(m_Context->GetRenderManager())->m_UpdateTransparency = TRUE;
+     }
+ }
+ 
+@@ -2385,7 +2381,7 @@ void RCKMaterial::EnableAlphaTest(CKBOOL Enable) {
+ 
+     // Notify transparency change
+     if (oldFlags != (m_Flags & 0xFF)) {
+-        g_UpdateTransparency = TRUE;
++        static_cast<RCKRenderManager *>(m_Context->GetRenderManager())->m_UpdateTransparency = TRUE;
+     }
+ }
+ 
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKMesh.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKMesh.cpp
+index f155f80..6046da7 100644
+--- a/submodule/Ballanced/Source/RenderEngine/src/CKMesh.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CKMesh.cpp
+@@ -36,7 +36,6 @@
+ #include <math.h>
+ 
+ // External global for transparency update flag
+-extern CKBOOL g_UpdateTransparency;
+ 
+ // External VxMath normal building functions
+ extern void (*g_BuildNormalsFunc)(CKFace *, CKWORD *, int, VxVertex *, int);
+@@ -539,7 +538,7 @@ CKBOOL RCKMesh::IsTransparent() {
+     }
+ 
+     // Check if transparency is up to date and not forcing update
+-    if (!(m_Flags & VXMESH_TRANSPARENCYUPTODATE) || g_UpdateTransparency) {
++    if (!(m_Flags & VXMESH_TRANSPARENCYUPTODATE) || static_cast<RCKRenderManager *>(m_Context->GetRenderManager())->m_UpdateTransparency) {
+         // Set TRANSPARENCYUPTODATE flag
+         m_Flags |= VXMESH_TRANSPARENCYUPTODATE;
+ 
+@@ -3506,13 +3505,16 @@ CKWORD RCKMesh::GetFaceChannelMask(int FaceIndex) {
+ 
+ // Match IDA at 0x1001c7b7 - no bounds checking in original
+ VxVector &RCKMesh::GetFaceVertex(int FaceIndex, int VIndex) {
+-    static VxVector fallback(0.0f, 0.0f, 0.0f);
+-    fallback = VxVector(0.0f, 0.0f, 0.0f);
++    auto none = [this]() -> VxVector & {
++        VxVector &vertex = static_cast<RCKRenderManager *>(m_Context->GetRenderManager())->m_NoFaceVertex;
++        vertex = VxVector(0.0f, 0.0f, 0.0f);
++        return vertex;
++    };
+     if (FaceIndex < 0 || FaceIndex >= m_Faces.Size() || VIndex < 0 || VIndex >= 3)
+-        return fallback;
++        return none();
+     int vertexIndex = m_FaceVertexIndices[FaceIndex * 3 + VIndex];
+     if (vertexIndex < 0 || vertexIndex >= m_Vertices.Size())
+-        return fallback;
++        return none();
+     return m_Vertices[vertexIndex].m_Position;
+ }
+ 
+@@ -4154,24 +4156,16 @@ static int ProgressiveMeshFaceDegeneracySteps(const CKProgressiveMesh *pm, CKWOR
+     return count;
+ }
+ 
+-static int ProgressiveMeshCompareFaces(const CKProgressiveMesh *pm, const CKWORD *aIdx, const CKWORD *bIdx) {
+-    const int aSteps = ProgressiveMeshFaceDegeneracySteps(pm, aIdx[0], aIdx[1], aIdx[2]);
+-    const int bSteps = ProgressiveMeshFaceDegeneracySteps(pm, bIdx[0], bIdx[1], bIdx[2]);
+-    return bSteps - aSteps;
+-}
+-
+-// IDA: global dword_10090CBC + CompareFunction (0x10023E4B) used by sub_1002404E.
+-static const CKProgressiveMesh *g_ProgressiveMeshCompareContext = nullptr;
+-
+ struct ProgressiveMeshFaceSortEntry {
+     CKWORD idx[3];
++    int steps; // ProgressiveMeshFaceDegeneracySteps
+     CKFace face;
+ };
+ 
+ static int ProgressiveMeshCompareFunctionWrapper(const void *lhs, const void *rhs) {
+     const auto *a = static_cast<const ProgressiveMeshFaceSortEntry *>(lhs);
+     const auto *b = static_cast<const ProgressiveMeshFaceSortEntry *>(rhs);
+-    return ProgressiveMeshCompareFaces(g_ProgressiveMeshCompareContext, a->idx, b->idx);
++    return b->steps - a->steps;
+ }
+ 
+ CKERROR RCKMesh::CreatePM() {
+@@ -4340,7 +4334,7 @@ CKERROR RCKMesh::CreatePM() {
+     m_ProgressiveMesh->m_VertexCount = vertexCount;
+ 
+     // Match IDA at 0x1002508d: sub_1002404E(this->m_ProgressiveMesh, this)
+-    // Sort faces using CompareFunction (0x10023E4B) with a global PM context (dword_10090CBC).
++    // Sort faces using CompareFunction (0x10023E4B).
+     {
+         XArray<ProgressiveMeshFaceSortEntry> tmp;
+         tmp.Resize(finalFaceCount);
+@@ -4351,12 +4345,11 @@ CKERROR RCKMesh::CreatePM() {
+             tmp[i].idx[0] = (CKWORD) a;
+             tmp[i].idx[1] = (CKWORD) b;
+             tmp[i].idx[2] = (CKWORD) c;
++            tmp[i].steps = ProgressiveMeshFaceDegeneracySteps(m_ProgressiveMesh, tmp[i].idx[0], tmp[i].idx[1], tmp[i].idx[2]);
+             tmp[i].face = m_Faces[i];
+         }
+ 
+-        g_ProgressiveMeshCompareContext = m_ProgressiveMesh;
+         ::qsort(tmp.Begin(), tmp.Size(), sizeof(ProgressiveMeshFaceSortEntry), ProgressiveMeshCompareFunctionWrapper);
+-        g_ProgressiveMeshCompareContext = nullptr;
+ 
+         for (int i = 0; i < finalFaceCount; ++i) {
+             SetFaceVertexIndex(i, tmp[i].idx[0], tmp[i].idx[1], tmp[i].idx[2]);
+@@ -5178,7 +5171,7 @@ int RCKMesh::RenderGroupWithChannels(RCKRenderContext *dev, CKMaterialGroup *gro
+                             ++CKRenderPerfCurrent().SoftwarePrimitiveEntries;
+                             CKRenderPerfCurrent().TotalGroupIndices += (CKDWORD)prim->m_Indices.Size();
+                         );
+-                        int &s_meshDrawLogCount = CKRenderContextLogLimits().MeshDraw;
++                        int &s_meshDrawLogCount = CKRenderContextLogLimits(m_Context).MeshDraw;
+ #if CKRE_ENABLE_MESH_DIAGNOSTICS
+                         const int meshLogLimit = CKRenderDiagnosticsSettings(m_Context).MeshLog.DrawLimit;
+ #else
+@@ -5250,7 +5243,7 @@ int RCKMesh::RenderGroupWithChannels(RCKRenderContext *dev, CKMaterialGroup *gro
+                         );
+                         CKDWORD startIndex = (prim->m_IndexBufferOffset >= 0) ? (CKDWORD)prim->m_IndexBufferOffset : 0;
+                         CKDWORD ib = (prim->m_IndexBufferOffset >= 0) ? m_IndexBuffer : 0;
+-                        int &s_meshDrawLogCount = CKRenderContextLogLimits().ChannelMeshDraw;
++                        int &s_meshDrawLogCount = CKRenderContextLogLimits(m_Context).ChannelMeshDraw;
+ #if CKRE_ENABLE_MESH_DIAGNOSTICS
+                         const int meshLogLimit = CKRenderDiagnosticsSettings(m_Context).MeshLog.DrawLimit;
+ #else
+@@ -6743,7 +6736,7 @@ CKBOOL RCKMesh::CheckHWIndexBuffer(CKRasterizerContext *rst) {
+     }
+ 
+     CKDWORD currentOffset = 0;
+-    int &s_indexRangeLogCount = CKRenderContextLogLimits().IndexRange;
++    int &s_indexRangeLogCount = CKRenderContextLogLimits(m_Context).IndexRange;
+ 
+     // Copy indices for each material group
+     for (int i = 0; i < m_MaterialGroups.Size(); i++) {
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKRenderContext.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKRenderContext.cpp
+index 2580645..3fbae55 100644
+--- a/submodule/Ballanced/Source/RenderEngine/src/CKRenderContext.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CKRenderContext.cpp
+@@ -353,7 +353,7 @@ static CK_RENDER_FLAGS ApplyFrameRateLimitOptions(CK_RENDER_FLAGS Flags, CKTimeM
+         resolved = static_cast<CK_RENDER_FLAGS>(resolved & ~CK_RENDER_WAITVBL);
+     }
+ 
+-    int &s_PresentSyncLogCount = CKRenderContextLogLimits().PresentSync;
++    int &s_PresentSyncLogCount = CKRenderContextLogLimits(TimeManager->m_Context).PresentSync;
+     if (PresentSyncLogEnabled() && s_PresentSyncLogCount < 64) {
+         CK_LOG_FMT("PresentSync",
+                    "limitOptions=0x%X frameRateMode=0x%X inputFlags=0x%X resolvedFlags=0x%X waitVbl=%d",
+@@ -366,10 +366,10 @@ static CK_RENDER_FLAGS ApplyFrameRateLimitOptions(CK_RENDER_FLAGS Flags, CKTimeM
+ 
+ static void LogPresentFrameRateState(const char *stage, CK_RENDER_FLAGS inputFlags, CK_RENDER_FLAGS resolvedFlags,
+                                      CKTimeManager *timeManager) {
+-    if (!PresentSyncLogEnabled())
++    if (!PresentSyncLogEnabled() || !timeManager)
+         return;
+ 
+-    int &s_PresentFrameLogCount = CKRenderContextLogLimits().PresentFrames;
++    int &s_PresentFrameLogCount = CKRenderContextLogLimits(timeManager->m_Context).PresentFrames;
+     if (s_PresentFrameLogCount >= 64)
+         return;
+ 
+@@ -2688,7 +2688,7 @@ void RCKRenderContext::AttachViewpointToCamera(CKCamera *cam) {
+         const VxMatrix &worldMat = cam->GetWorldMatrix();
+         m_RenderedScene->m_RootEntity->SetWorldMatrix(worldMat);
+ 
+-        int &s_attachLogCount = CKRenderContextLogLimits().CameraAttach;
++        int &s_attachLogCount = CKRenderContextLogLimits(m_Context).CameraAttach;
+         if (CameraAttachLogEnabled(m_Context) && s_attachLogCount < 16) {
+             CK3dEntity *target = cam->GetClassID() == CKCID_TARGETCAMERA ? cam->GetTarget() : nullptr;
+             int aspectWidth = 0;
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKRenderContextDiagnostics.h b/submodule/Ballanced/Source/RenderEngine/src/CKRenderContextDiagnostics.h
+index 8c79b9d..8d1bf98 100644
+--- a/submodule/Ballanced/Source/RenderEngine/src/CKRenderContextDiagnostics.h
++++ b/submodule/Ballanced/Source/RenderEngine/src/CKRenderContextDiagnostics.h
+@@ -15,6 +15,4 @@ struct CKRenderLogLimits {
+     int PresentSync, PresentFrames, CameraAttach, SceneCamera, AttachedCamera, TargetCamera;
+     int MeshDraw, ChannelMeshDraw, IndexRange;
+ };
+-inline CKRenderLogLimits &CKRenderContextLogLimits() {
+-    return CKRenderDiagnosticState<CKRenderLogLimits>(CK_DIAGNOSTIC_LOG_LIMITS);
+-}
++CKRenderLogLimits &CKRenderContextLogLimits(CKContext *context);
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKRenderManager.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKRenderManager.cpp
+index 4992d3d..84c3904 100644
+--- a/submodule/Ballanced/Source/RenderEngine/src/CKRenderManager.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CKRenderManager.cpp
+@@ -231,6 +231,11 @@ const CKRenderDiagnosticHandle *CKRenderDiagnosticsForContext(CKContext *context
+     return manager && manager->m_Diagnostics ? manager->m_Diagnostics->Handle() : nullptr;
+ }
+ 
++CKRenderLogLimits &CKRenderContextLogLimits(CKContext *context) {
++    CKRenderDiagnosticScope scope(CKRenderDiagnosticsForContext(context));
++    return CKRenderDiagnosticState<CKRenderLogLimits>(CK_DIAGNOSTIC_LOG_LIMITS);
++}
++
+ CKERROR CKGetRenderDiagnostics(CKContext *context, CKRenderDiagnosticsSnapshot *snapshot, CKDWORD size) {
+     const auto *diagnostics = CKRenderDiagnosticsForContext(context);
+     if (!diagnostics || !snapshot || size != sizeof(*snapshot)) return CKERR_INVALIDPARAMETER;
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKRenderedScene.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKRenderedScene.cpp
+index 8db9b75..665830f 100644
+--- a/submodule/Ballanced/Source/RenderEngine/src/CKRenderedScene.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CKRenderedScene.cpp
+@@ -24,7 +24,6 @@
+ 
+ #include <string.h>
+ 
+-extern int g_UpdateTransparency;
+ extern int g_FogProjectionMode;
+ 
+ static CKDWORD FloatRenderState(float value)
+@@ -254,8 +253,8 @@ CKERROR CKRenderedScene::Draw(CK_RENDER_FLAGS Flags) {
+         rc->m_RasterizerContext->SetTransformMatrix(VXMATRIX_WORLD, VxMatrix::Identity());
+         rc->SetViewTransformationMatrix(rootEntity->GetInverseWorldMatrix());
+ 
+-        int &s_camLogCount = CKRenderContextLogLimits().SceneCamera;
+-        int &s_attachedCamLogCount = CKRenderContextLogLimits().AttachedCamera;
++        int &s_camLogCount = CKRenderContextLogLimits(m_Context).SceneCamera;
++        int &s_attachedCamLogCount = CKRenderContextLogLimits(m_Context).AttachedCamera;
+         const bool cameraLog = RenderedSceneCameraLogEnabled(m_Context);
+         if (cameraLog && s_camLogCount < 60 && (s_camLogCount < 5 || s_camLogCount % 20 == 0)) {
+             const VxMatrix &invW = rootEntity->GetInverseWorldMatrix();
+@@ -492,7 +491,7 @@ CKERROR CKRenderedScene::Draw(CK_RENDER_FLAGS Flags) {
+         const CKERROR deviceStatus = rc->m_RasterizerContext->GetDeviceStatus();
+         const CKERROR error = deviceStatus != CK_OK ? deviceStatus : CKERR_INVALIDOPERATION;
+         rc->RecordFrameRenderError(error);
+-        g_UpdateTransparency = FALSE;
++        rc->m_RenderManager->m_UpdateTransparency = FALSE;
+         CK_FRAME_COST_END_RENDER_FRAME();
+         return error;
+     }
+@@ -500,7 +499,7 @@ CKERROR CKRenderedScene::Draw(CK_RENDER_FLAGS Flags) {
+         const CKERROR deviceStatus = rc->m_RasterizerContext->GetDeviceStatus();
+         const CKERROR error = deviceStatus != CK_OK ? deviceStatus : CKERR_INVALIDOPERATION;
+         rc->RecordFrameRenderError(error);
+-        g_UpdateTransparency = FALSE;
++        rc->m_RenderManager->m_UpdateTransparency = FALSE;
+         CK_FRAME_COST_END_RENDER_FRAME();
+         return error;
+     }
+@@ -558,7 +557,7 @@ CKERROR CKRenderedScene::Draw(CK_RENDER_FLAGS Flags) {
+         rc->m_Stats.SkinTime);
+     rc->m_Stats.SpriteTime -= rc->m_Stats.SpriteCallbacksTime;
+ 
+-    g_UpdateTransparency = FALSE;
++    rc->m_RenderManager->m_UpdateTransparency = FALSE;
+ #if CKRE_ENABLE_RENDER_STATS
+     CKRenderPerfLogAndReset();
+ #endif
+@@ -693,7 +692,7 @@ void CKRenderedScene::PrepareCameras(CK_RENDER_FLAGS flags) {
+         if (camera && camera->GetClassID() == CKCID_TARGETCAMERA) {
+             CK3dEntity *target = camera->GetTarget();
+             if (target) {
+-                int &s_targetCameraLogCount = CKRenderContextLogLimits().TargetCamera;
++                int &s_targetCameraLogCount = CKRenderContextLogLimits(m_Context).TargetCamera;
+                 if (s_targetCameraLogCount < 24 && (s_targetCameraLogCount < 8 || s_targetCameraLogCount % 4 == 0)) {
+                     const VxMatrix &camW = ((RCKCamera *)camera)->GetWorldMatrix();
+                     const VxMatrix &targetW = ((RCK3dEntity *)target)->GetWorldMatrix();
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/NvStripifier.cpp b/submodule/Ballanced/Source/RenderEngine/src/NvStripifier.cpp
+index 9a1af3b..144524f 100644
+--- a/submodule/Ballanced/Source/RenderEngine/src/NvStripifier.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/NvStripifier.cpp
+@@ -369,14 +369,12 @@ static void AppendJoinedSequence(XArray<CKWORD> &outIndices, const XArray<CKWORD
+ }
+ 
+ // ============================================================================
+-// NvStripInfo::Build (0x834) - Uses STATIC local variables!
++// NvStripInfo::Build (0x834)
+ // ============================================================================
+ void NvStripInfo::Build(XArray<NvEdgeInfo *> &edgeBuckets, XArray<NvFaceInfo *> &allFaces) {
+-    // CRITICAL: Binary uses static local variables
+-    static XArray<NvFaceInfo *> forwardFaces;
+-    static XArray<NvFaceInfo *> backwardFaces;
+-    static XArray<CKWORD> scratchIndices;
+-    static XArray<NvFaceInfo *> tempAllFaces;
++    XArray<NvFaceInfo *> forwardFaces;
++    XArray<NvFaceInfo *> backwardFaces;
++    XArray<CKWORD> scratchIndices;
+ 
+     Faces.Resize(0);
+ 

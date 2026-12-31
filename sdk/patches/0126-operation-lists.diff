@@ -1,0 +1,1593 @@
+An operation keeps the lists it reads in its call: contexts on several threads ran them in the same static ones.
+
+diff --git a/submodule/Ballanced/Source/Managers/ParameterOperations/ParameterOperationFunctions.cpp b/submodule/Ballanced/Source/Managers/ParameterOperations/ParameterOperationFunctions.cpp
+index a3fbbab..f66749f 100644
+--- a/submodule/Ballanced/Source/Managers/ParameterOperations/ParameterOperationFunctions.cpp
++++ b/submodule/Ballanced/Source/Managers/ParameterOperations/ParameterOperationFunctions.cpp
+@@ -11,16 +11,14 @@
+ #endif
+ 
+ //=============================================================================
+-// Canonical Global Temporaries (as per mode instructions)
++// What a missing operand reads as
+ //=============================================================================
+-VxMatrix mat_tmp;
+-VxQuaternion quaternion_tmp;
+-VxRect rect_tmp;
+-VxBbox box_tmp;
+-Vx2DVector vector2d_tmp;
+-VxVector vector_tmp;
+-XObjectArray xarray_tmp;
+-void *_p;
++const VxMatrix mat_tmp;
++const VxQuaternion quaternion_tmp;
++const VxRect rect_tmp;
++const VxBbox box_tmp;
++const Vx2DVector vector2d_tmp;
++const VxVector vector_tmp;
+ 
+ //=============================================================================
+ // Helper: Resolve the real source CKParameter behind a CKParameterIn
+@@ -31,25 +29,23 @@ static CKParameter *GetSourceParameter(CKParameterIn *pin)
+ }
+ 
+ //=============================================================================
+-// Helper: Read raw data pointer from CKParameterIn, update _p side effect
++// Helper: Read raw data pointer from CKParameterIn
+ //=============================================================================
+ static void *ReadDataPtr(CKParameterIn *pin)
+ {
+     CKParameter *src = GetSourceParameter(pin);
+     void *ptr = src ? src->GetReadDataPtr(TRUE) : NULL;
+-    _p = ptr;
+     return ptr;
+ }
+ 
+ //=============================================================================
+-// Helper: Read float from CKParameterIn, update _p side effect
++// Helper: Read float from CKParameterIn
+ // Returns pointer to float data, or NULL if unavailable
+ //=============================================================================
+ static float *ReadFloatPtr(CKParameterIn *pin)
+ {
+     CKParameter *src = pin->GetRealSource();
+     float *ptr = src ? (float *)src->GetReadDataPtr(TRUE) : NULL;
+-    _p = ptr;
+     return ptr;
+ }
+ 
+@@ -60,13 +56,12 @@ static float ReadFloat(CKParameterIn *pin)
+ }
+ 
+ //=============================================================================
+-// Helper: Read int from CKParameterIn, update _p side effect
++// Helper: Read int from CKParameterIn
+ //=============================================================================
+ static int *ReadIntPtr(CKParameterIn *pin)
+ {
+     CKParameter *src = pin->GetRealSource();
+     int *ptr = src ? (int *)src->GetReadDataPtr(TRUE) : NULL;
+-    _p = ptr;
+     return ptr;
+ }
+ 
+@@ -77,49 +72,45 @@ static int ReadInt(CKParameterIn *pin)
+ }
+ 
+ //=============================================================================
+-// Helper: Read CK_ID from CKParameterIn, update _p side effect
++// Helper: Read CK_ID from CKParameterIn
+ //=============================================================================
+ static CK_ID ReadObjectID(CKParameterIn *pin)
+ {
+     CKParameter *src = pin->GetRealSource();
+     CK_ID *ptr = src ? (CK_ID *)src->GetReadDataPtr(TRUE) : NULL;
+-    _p = ptr;
+     return ptr ? *ptr : 0;
+ }
+ 
+ //=============================================================================
+-// Helper: Read VxVector* from CKParameterIn, update _p side effect
++// Helper: Read VxVector* from CKParameterIn
+ // Falls back to global vector_tmp if NULL
+ //=============================================================================
+-static VxVector *ReadVectorPtr(CKParameterIn *pin)
++static const VxVector *ReadVectorPtr(CKParameterIn *pin)
+ {
+     CKParameter *src = pin->GetRealSource();
+     VxVector *ptr = src ? (VxVector *)src->GetReadDataPtr(TRUE) : NULL;
+-    _p = ptr;
+     return ptr ? ptr : &vector_tmp;
+ }
+ 
+ //=============================================================================
+-// Helper: Read Vx2DVector* from CKParameterIn, update _p side effect
++// Helper: Read Vx2DVector* from CKParameterIn
+ // Falls back to global vector2d_tmp if NULL
+ //=============================================================================
+-static Vx2DVector *Read2DVectorPtr(CKParameterIn *pin)
++static const Vx2DVector *Read2DVectorPtr(CKParameterIn *pin)
+ {
+     CKParameter *src = pin->GetRealSource();
+     Vx2DVector *ptr = src ? (Vx2DVector *)src->GetReadDataPtr(TRUE) : NULL;
+-    _p = ptr;
+     return ptr ? ptr : &vector2d_tmp;
+ }
+ 
+ //=============================================================================
+-// Helper: Read VxQuaternion* from CKParameterIn, update _p side effect
++// Helper: Read VxQuaternion* from CKParameterIn
+ // Falls back to global quaternion_tmp if NULL
+ //=============================================================================
+-static VxQuaternion *ReadQuaternionPtr(CKParameterIn *pin)
++static const VxQuaternion *ReadQuaternionPtr(CKParameterIn *pin)
+ {
+     CKParameter *src = pin->GetRealSource();
+     VxQuaternion *ptr = src ? (VxQuaternion *)src->GetReadDataPtr(TRUE) : NULL;
+-    _p = ptr;
+     return ptr ? ptr : &quaternion_tmp;
+ }
+ 
+@@ -635,7 +626,7 @@ void CKFloatGetRadius3dEntity(CKContext *context, CKParameterOut *res, CKParamet
+ // Gets X component of Euler angles (VxVector)
+ void CKFloatGetXEuler(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxVector *vec = ReadVectorPtr(p1);
++    const VxVector *vec = ReadVectorPtr(p1);
+     *(float *)res->GetWriteDataPtr() = vec->x;
+ }
+ 
+@@ -644,7 +635,7 @@ void CKFloatGetXEuler(CKContext *context, CKParameterOut *res, CKParameterIn *p1
+ // Gets Y component of Euler angles (VxVector)
+ void CKFloatGetYEuler(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxVector *vec = ReadVectorPtr(p1);
++    const VxVector *vec = ReadVectorPtr(p1);
+     *(float *)res->GetWriteDataPtr() = vec->y;
+ }
+ 
+@@ -653,7 +644,7 @@ void CKFloatGetYEuler(CKContext *context, CKParameterOut *res, CKParameterIn *p1
+ // Gets Z component of Euler angles (VxVector)
+ void CKFloatGetZEuler(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxVector *vec = ReadVectorPtr(p1);
++    const VxVector *vec = ReadVectorPtr(p1);
+     *(float *)res->GetWriteDataPtr() = vec->z;
+ }
+ 
+@@ -662,7 +653,7 @@ void CKFloatGetZEuler(CKContext *context, CKParameterOut *res, CKParameterIn *p1
+ // Gets X component of 2D vector
+ void CKFloatGetX2dVector(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    Vx2DVector *vec = Read2DVectorPtr(p1);
++    const Vx2DVector *vec = Read2DVectorPtr(p1);
+     *(float *)res->GetWriteDataPtr() = vec->x;
+ }
+ 
+@@ -671,7 +662,7 @@ void CKFloatGetX2dVector(CKContext *context, CKParameterOut *res, CKParameterIn
+ // Gets Y component of 2D vector
+ void CKFloatGetY2dVector(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    Vx2DVector *vec = Read2DVectorPtr(p1);
++    const Vx2DVector *vec = Read2DVectorPtr(p1);
+     *(float *)res->GetWriteDataPtr() = vec->y;
+ }
+ 
+@@ -680,7 +671,7 @@ void CKFloatGetY2dVector(CKContext *context, CKParameterOut *res, CKParameterIn
+ // Gets X component of quaternion
+ void CKFloatGetXQuaternion(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxQuaternion *quat = ReadQuaternionPtr(p1);
++    const VxQuaternion *quat = ReadQuaternionPtr(p1);
+     *(float *)res->GetWriteDataPtr() = quat->x;
+ }
+ 
+@@ -689,7 +680,7 @@ void CKFloatGetXQuaternion(CKContext *context, CKParameterOut *res, CKParameterI
+ // Gets Y component of quaternion
+ void CKFloatGetYQuaternion(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxQuaternion *quat = ReadQuaternionPtr(p1);
++    const VxQuaternion *quat = ReadQuaternionPtr(p1);
+     *(float *)res->GetWriteDataPtr() = quat->y;
+ }
+ 
+@@ -698,7 +689,7 @@ void CKFloatGetYQuaternion(CKContext *context, CKParameterOut *res, CKParameterI
+ // Gets Z component of quaternion
+ void CKFloatGetZQuaternion(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxQuaternion *quat = ReadQuaternionPtr(p1);
++    const VxQuaternion *quat = ReadQuaternionPtr(p1);
+     *(float *)res->GetWriteDataPtr() = quat->z;
+ }
+ 
+@@ -707,7 +698,7 @@ void CKFloatGetZQuaternion(CKContext *context, CKParameterOut *res, CKParameterI
+ // Gets W component of quaternion
+ void CKFloatGetWQuaternion(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxQuaternion *quat = ReadQuaternionPtr(p1);
++    const VxQuaternion *quat = ReadQuaternionPtr(p1);
+     *(float *)res->GetWriteDataPtr() = quat->w;
+ }
+ 
+@@ -1000,7 +991,7 @@ void CKFloatGetLength2dCurve(CKContext *context, CKParameterOut *res, CKParamete
+     if (!param)
+         return;
+ 
+-    _p = param->GetReadDataPtr(TRUE);
++    void *_p = param->GetReadDataPtr(TRUE);
+     if (!_p)
+         return;
+ 
+@@ -1022,7 +1013,7 @@ void CKFloatGetY2dCurveFloat(CKContext *context, CKParameterOut *res, CKParamete
+     if (!param1)
+         return;
+ 
+-    _p = param1->GetReadDataPtr(TRUE);
++    void *_p = param1->GetReadDataPtr(TRUE);
+     if (!_p)
+         return;
+ 
+@@ -1060,7 +1051,7 @@ void CKFloatGetLengthAnimation(CKContext *context, CKParameterOut *res, CKParame
+ // Computes magnitude (length) of a 3D vector
+ void CKFloatGetMagnitudeVector(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxVector *vec = ReadVectorPtr(p1);
++    const VxVector *vec = ReadVectorPtr(p1);
+     float magSq = vec->x * vec->x + vec->y * vec->y + vec->z * vec->z;
+     *(float *)res->GetWriteDataPtr() = sqrtf(magSq);
+ }
+@@ -1070,7 +1061,7 @@ void CKFloatGetMagnitudeVector(CKContext *context, CKParameterOut *res, CKParame
+ // Computes magnitude (length) of a 2D vector
+ void CKFloatGetMagnitude2dVector(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    Vx2DVector *vec = Read2DVectorPtr(p1);
++    const Vx2DVector *vec = Read2DVectorPtr(p1);
+     float magSq = vec->x * vec->x + vec->y * vec->y;
+     *(float *)res->GetWriteDataPtr() = sqrtf(magSq);
+ }
+@@ -1509,6 +1500,7 @@ void CKIntGetTypeObject(CKContext *context, CKParameterOut *res, CKParameterIn *
+ // XObjectArray parameter is stored directly as pointer, not CK_ID
+ void CKIntGetCountObjectArray(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
++    XObjectArray none;
+     XObjectArray *arr = NULL;
+     CKParameter *src = GetSourceParameter(p1);
+     if (src)
+@@ -1935,13 +1927,11 @@ void CKBoolCollisionBoxVector(CKContext *context, CKParameterOut *res, CKParamet
+ {
+     // Read box from p1
+     void *ptr1 = ReadDataPtr(p1);
+-    _p = ptr1;
+-    float *box = ptr1 ? (float *)ptr1 : (float *)&box_tmp;
++    const float *box = ptr1 ? (const float *)ptr1 : (const float *)&box_tmp;
+ 
+     // Read vector from p2
+     void *ptr2 = ReadDataPtr(p2);
+-    _p = ptr2;
+-    float *vec = ptr2 ? (float *)ptr2 : (float *)&vector_tmp;
++    const float *vec = ptr2 ? (const float *)ptr2 : (const float *)&vector_tmp;
+ 
+     // Box layout: Max(x,y,z), Min(x,y,z) -> v[0-2]=Max, v[3-5]=Min
+     // Check if point is inside box
+@@ -1959,13 +1949,11 @@ void CKBoolCollisionBoxBox(CKContext *context, CKParameterOut *res, CKParameterI
+ {
+     // Read box1 from p1
+     void *ptr1 = ReadDataPtr(p1);
+-    _p = ptr1;
+-    float *box1 = ptr1 ? (float *)ptr1 : (float *)&box_tmp;
++    const float *box1 = ptr1 ? (const float *)ptr1 : (const float *)&box_tmp;
+ 
+     // Read box2 from p2
+     void *ptr2 = ReadDataPtr(p2);
+-    _p = ptr2;
+-    float *box2 = ptr2 ? (float *)ptr2 : (float *)&box_tmp;
++    const float *box2 = ptr2 ? (const float *)ptr2 : (const float *)&box_tmp;
+ 
+     // Box layout: Max(x,y,z), Min(x,y,z) -> v[0-2]=Max, v[3-5]=Min
+     // box1: Max1.x=box1[0], Max1.y=box1[1], Max1.z=box1[2]
+@@ -1984,10 +1972,9 @@ void CKBoolCollisionBoxBox(CKContext *context, CKParameterOut *res, CKParameterI
+ void CKBoolCollisionBox3dEntity(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     // p1 = VxBbox (6 floats: min.x, min.y, min.z, max.x, max.y, max.z)
+-    float *bbox = (float *)ReadDataPtr(p1);
+-    _p = bbox;
++    const float *bbox = (float *)ReadDataPtr(p1);
+     if (!bbox)
+-        bbox = (float *)&box_tmp;
++        bbox = (const float *)&box_tmp;
+ 
+     CK_ID id = ReadObjectID(p2);
+     CK3dEntity *entity = (CK3dEntity *)context->GetObject(id);
+@@ -2242,8 +2229,7 @@ void CKVectorPerSecondVector(CKContext *context, CKParameterOut *res, CKParamete
+ void CKVectorOppositeVector(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     void *ptr = ReadDataPtr(p1);
+-    _p = ptr;
+-    float *vec = ptr ? (float *)ptr : (float *)&vector_tmp;
++    const float *vec = ptr ? (const float *)ptr : (const float *)&vector_tmp;
+ 
+     float x = -vec[0];
+     float y = -vec[1];
+@@ -2261,12 +2247,10 @@ void CKVectorOppositeVector(CKContext *context, CKParameterOut *res, CKParameter
+ void CKVectorAddVectorVector(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     void *ptr2 = ReadDataPtr(p2);
+-    _p = ptr2;
+-    float *vec2 = ptr2 ? (float *)ptr2 : (float *)&vector_tmp;
++    const float *vec2 = ptr2 ? (const float *)ptr2 : (const float *)&vector_tmp;
+ 
+     void *ptr1 = ReadDataPtr(p1);
+-    _p = ptr1;
+-    float *vec1 = ptr1 ? (float *)ptr1 : (float *)&vector_tmp;
++    const float *vec1 = ptr1 ? (const float *)ptr1 : (const float *)&vector_tmp;
+ 
+     float x = vec1[0] + vec2[0];
+     float y = vec1[1] + vec2[1];
+@@ -2284,12 +2268,10 @@ void CKVectorAddVectorVector(CKContext *context, CKParameterOut *res, CKParamete
+ void CKVectorSubtractVectorVector(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     void *ptr2 = ReadDataPtr(p2);
+-    _p = ptr2;
+-    float *vec2 = ptr2 ? (float *)ptr2 : (float *)&vector_tmp;
++    const float *vec2 = ptr2 ? (const float *)ptr2 : (const float *)&vector_tmp;
+ 
+     void *ptr1 = ReadDataPtr(p1);
+-    _p = ptr1;
+-    float *vec1 = ptr1 ? (float *)ptr1 : (float *)&vector_tmp;
++    const float *vec1 = ptr1 ? (const float *)ptr1 : (const float *)&vector_tmp;
+ 
+     float x = vec1[0] - vec2[0];
+     float y = vec1[1] - vec2[1];
+@@ -2307,12 +2289,10 @@ void CKVectorSubtractVectorVector(CKContext *context, CKParameterOut *res, CKPar
+ void CKVectorDivideVectorVector(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     void *ptr2 = ReadDataPtr(p2);
+-    _p = ptr2;
+-    float *vec2 = ptr2 ? (float *)ptr2 : (float *)&vector_tmp;
++    const float *vec2 = ptr2 ? (const float *)ptr2 : (const float *)&vector_tmp;
+ 
+     void *ptr1 = ReadDataPtr(p1);
+-    _p = ptr1;
+-    float *vec1 = ptr1 ? (float *)ptr1 : (float *)&vector_tmp;
++    const float *vec1 = ptr1 ? (const float *)ptr1 : (const float *)&vector_tmp;
+ 
+     float x = vec1[0] / vec2[0];
+     float y = vec1[1] / vec2[1];
+@@ -2330,12 +2310,10 @@ void CKVectorDivideVectorVector(CKContext *context, CKParameterOut *res, CKParam
+ void CKVectorMultiplyVectorVector(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     void *ptr2 = ReadDataPtr(p2);
+-    _p = ptr2;
+-    float *vec2 = ptr2 ? (float *)ptr2 : (float *)&vector_tmp;
++    const float *vec2 = ptr2 ? (const float *)ptr2 : (const float *)&vector_tmp;
+ 
+     void *ptr1 = ReadDataPtr(p1);
+-    _p = ptr1;
+-    float *vec1 = ptr1 ? (float *)ptr1 : (float *)&vector_tmp;
++    const float *vec1 = ptr1 ? (const float *)ptr1 : (const float *)&vector_tmp;
+ 
+     float x = vec1[0] * vec2[0];
+     float y = vec1[1] * vec2[1];
+@@ -2353,12 +2331,10 @@ void CKVectorMultiplyVectorVector(CKContext *context, CKParameterOut *res, CKPar
+ void CKVectorCrossProductVectorVector(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     void *ptr2 = ReadDataPtr(p2);
+-    _p = ptr2;
+-    float *vec2 = ptr2 ? (float *)ptr2 : (float *)&vector_tmp;
++    const float *vec2 = ptr2 ? (const float *)ptr2 : (const float *)&vector_tmp;
+ 
+     void *ptr1 = ReadDataPtr(p1);
+-    _p = ptr1;
+-    float *vec1 = ptr1 ? (float *)ptr1 : (float *)&vector_tmp;
++    const float *vec1 = ptr1 ? (const float *)ptr1 : (const float *)&vector_tmp;
+ 
+     // Cross product formula: (y1*z2 - z1*y2, z1*x2 - x1*z2, x1*y2 - y1*x2)
+     float x = vec1[1] * vec2[2] - vec1[2] * vec2[1];
+@@ -2463,8 +2439,7 @@ void CKVectorMultiplyVectorFloat(CKContext *context, CKParameterOut *res, CKPara
+     float scale = ReadFloat(p2);
+ 
+     void *ptr = ReadDataPtr(p1);
+-    _p = ptr;
+-    float *vec = ptr ? (float *)ptr : (float *)&vector_tmp;
++    const float *vec = ptr ? (const float *)ptr : (const float *)&vector_tmp;
+ 
+     float x = vec[0] * scale;
+     float y = vec[1] * scale;
+@@ -2509,8 +2484,7 @@ void CKVectorDivideVectorFloat(CKContext *context, CKParameterOut *res, CKParame
+     HandleDivByZeroFloat(&divisor, context, res);
+ 
+     void *ptr = ReadDataPtr(p1);
+-    _p = ptr;
+-    float *vec = ptr ? (float *)ptr : (float *)&vector_tmp;
++    const float *vec = ptr ? (const float *)ptr : (const float *)&vector_tmp;
+ 
+     float invDiv = 1.0f / divisor;
+     float x = vec[0] * invDiv;
+@@ -2530,7 +2504,6 @@ void CKVectorMultiplyVectorMatrix(CKContext *context, CKParameterOut *res, CKPar
+ {
+     // Read matrix from p2
+     void *matPtr = ReadDataPtr(p2);
+-    _p = matPtr;
+     VxMatrix mat;
+     if (matPtr)
+         memcpy(&mat, matPtr, sizeof(VxMatrix));
+@@ -2539,8 +2512,7 @@ void CKVectorMultiplyVectorMatrix(CKContext *context, CKParameterOut *res, CKPar
+ 
+     // Read vector from p1
+     void *vecPtr = ReadDataPtr(p1);
+-    _p = vecPtr;
+-    VxVector *vec = vecPtr ? (VxVector *)vecPtr : (VxVector *)&vector_tmp;
++    const VxVector *vec = vecPtr ? (const VxVector *)vecPtr : (const VxVector *)&vector_tmp;
+ 
+     // Transform vector by matrix
+     VxVector *result = (VxVector *)res->GetWriteDataPtr();
+@@ -2624,15 +2596,13 @@ void CKVectorTransformVector3dEntity(CKContext *context, CKParameterOut *res, CK
+ // Transform 2D screen coordinates to 3D world coordinates at given depth
+ void CKVectorTransform2dVectorFloat(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    float *p2D = (float *)ReadDataPtr(p1);
+-    _p = p2D;
++    const float *p2D = (float *)ReadDataPtr(p1);
+     if (!p2D)
+-        p2D = (float *)&vector2d_tmp;
++        p2D = (const float *)&vector2d_tmp;
+     float screenX = p2D[0];
+     float screenY = p2D[1];
+ 
+     float *pDepth = (float *)ReadDataPtr(p2);
+-    _p = pDepth;
+     float depth = pDepth ? *pDepth : 0.0f;
+ 
+     CKRenderContext *rc = context->GetPlayerRenderContext();
+@@ -2830,13 +2800,11 @@ void CKVectorGetCenter3dEntity(CKContext *context, CKParameterOut *res, CKParame
+ // opfunc_ea=0x24B4B250
+ void CKQuaternionDivideQuaternionQuaternion(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxQuaternion *q1 = (VxQuaternion *)ReadDataPtr(p1);
+-    _p = q1;
++    const VxQuaternion *q1 = (VxQuaternion *)ReadDataPtr(p1);
+     if (!q1)
+         q1 = &quaternion_tmp;
+ 
+-    VxQuaternion *q2 = (VxQuaternion *)ReadDataPtr(p2);
+-    _p = q2;
++    const VxQuaternion *q2 = (VxQuaternion *)ReadDataPtr(p2);
+     if (!q2)
+         q2 = &quaternion_tmp;
+ 
+@@ -2848,13 +2816,11 @@ void CKQuaternionDivideQuaternionQuaternion(CKContext *context, CKParameterOut *
+ // opfunc_ea=0x24B4B1A0
+ void CKQuaternionMultiplyQuaternionQuaternion(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxQuaternion *q1 = (VxQuaternion *)ReadDataPtr(p1);
+-    _p = q1;
++    const VxQuaternion *q1 = (VxQuaternion *)ReadDataPtr(p1);
+     if (!q1)
+         q1 = &quaternion_tmp;
+ 
+-    VxQuaternion *q2 = (VxQuaternion *)ReadDataPtr(p2);
+-    _p = q2;
++    const VxQuaternion *q2 = (VxQuaternion *)ReadDataPtr(p2);
+     if (!q2)
+         q2 = &quaternion_tmp;
+ 
+@@ -2868,8 +2834,7 @@ void CKQuaternionMultiplyQuaternionQuaternion(CKContext *context, CKParameterOut
+ void CKVectorGetXMatrix(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     void *matPtr = ReadDataPtr(p1);
+-    _p = matPtr;
+-    float *mat = matPtr ? (float *)matPtr : (float *)&mat_tmp;
++    const float *mat = matPtr ? (const float *)matPtr : (const float *)&mat_tmp;
+ 
+     // Matrix layout: row-major, X axis is elements [0,1,2]
+     VxVector result;
+@@ -2885,8 +2850,7 @@ void CKVectorGetXMatrix(CKContext *context, CKParameterOut *res, CKParameterIn *
+ void CKVectorGetYMatrix(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     void *matPtr = ReadDataPtr(p1);
+-    _p = matPtr;
+-    float *mat = matPtr ? (float *)matPtr : (float *)&mat_tmp;
++    const float *mat = matPtr ? (const float *)matPtr : (const float *)&mat_tmp;
+ 
+     // Matrix layout: row-major, Y axis is elements [4,5,6]
+     VxVector result;
+@@ -2902,8 +2866,7 @@ void CKVectorGetYMatrix(CKContext *context, CKParameterOut *res, CKParameterIn *
+ void CKVectorGetZMatrix(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     void *matPtr = ReadDataPtr(p2);  // Note: reads from p2 based on decompilation
+-    _p = matPtr;
+-    float *mat = matPtr ? (float *)matPtr : (float *)&mat_tmp;
++    const float *mat = matPtr ? (const float *)matPtr : (const float *)&mat_tmp;
+ 
+     // Matrix layout: row-major, Z axis is elements [8,9,10]
+     VxVector result;
+@@ -2919,8 +2882,7 @@ void CKVectorGetZMatrix(CKContext *context, CKParameterOut *res, CKParameterIn *
+ void CKVectorGetPosMatrix(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     void *matPtr = ReadDataPtr(p1);
+-    _p = matPtr;
+-    float *mat = matPtr ? (float *)matPtr : (float *)&mat_tmp;
++    const float *mat = matPtr ? (const float *)matPtr : (const float *)&mat_tmp;
+ 
+     // Copy matrix to local buffer (as per decompilation)
+     VxMatrix localMat;
+@@ -2940,8 +2902,7 @@ void CKVectorGetPosMatrix(CKContext *context, CKParameterOut *res, CKParameterIn
+ void CKVectorGetScaleMatrix(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     void *matPtr = ReadDataPtr(p1);
+-    _p = matPtr;
+-    float *mat = matPtr ? (float *)matPtr : (float *)&mat_tmp;
++    const float *mat = matPtr ? (const float *)matPtr : (const float *)&mat_tmp;
+ 
+     // Copy matrix to local buffer
+     float localMat[16];
+@@ -2964,9 +2925,8 @@ void CKVectorGetScaleMatrix(CKContext *context, CKParameterOut *res, CKParameter
+ void CKVectorGetCenterBox(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     void *boxPtr = ReadDataPtr(p1);
+-    _p = boxPtr;
+     // VxBbox layout: v[0-2] = Max, v[3-5] = Min
+-    float *box = boxPtr ? (float *)boxPtr : (float *)&box_tmp;
++    const float *box = boxPtr ? (const float *)boxPtr : (const float *)&box_tmp;
+ 
+     float *result = (float *)res->GetWriteDataPtr();
+     // Center = (Max + Min) * 0.5
+@@ -2981,13 +2941,12 @@ void CKVectorGetCenterBox(CKContext *context, CKParameterOut *res, CKParameterIn
+ void CKVectorGetMinBox(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     void *boxPtr = ReadDataPtr(p1);
+-    _p = boxPtr;
+     // VxBbox layout: v[0-2] = Max, v[3-5] = Min
+-    int *box = boxPtr ? (int *)boxPtr : (int *)&box_tmp;
++    const int *box = boxPtr ? (const int *)boxPtr : (const int *)&box_tmp;
+ 
+     int *result = (int *)res->GetWriteDataPtr();
+     // Copy Min (elements 3,4,5)
+-    int *minPtr = box + 3;
++    const int *minPtr = box + 3;
+     result[0] = minPtr[0];
+     result[1] = minPtr[1];
+     result[2] = minPtr[2];
+@@ -2999,9 +2958,8 @@ void CKVectorGetMinBox(CKContext *context, CKParameterOut *res, CKParameterIn *p
+ void CKVectorGetMaxBox(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     void *boxPtr = ReadDataPtr(p1);
+-    _p = boxPtr;
+     // VxBbox layout: v[0-2] = Max, v[3-5] = Min
+-    int *box = boxPtr ? (int *)boxPtr : (int *)&box_tmp;
++    const int *box = boxPtr ? (const int *)boxPtr : (const int *)&box_tmp;
+ 
+     int *result = (int *)res->GetWriteDataPtr();
+     // Copy Max (elements 0,1,2)
+@@ -3016,9 +2974,8 @@ void CKVectorGetMaxBox(CKContext *context, CKParameterOut *res, CKParameterIn *p
+ void CKVectorGetScaleBox(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     void *boxPtr = ReadDataPtr(p1);
+-    _p = boxPtr;
+     // VxBbox layout: v[0-2] = Max, v[3-5] = Min
+-    float *box = boxPtr ? (float *)boxPtr : (float *)&box_tmp;
++    const float *box = boxPtr ? (const float *)boxPtr : (const float *)&box_tmp;
+ 
+     // Compute dimensions: Max - Min
+     float scaleX = box[0] - box[3];
+@@ -3286,8 +3243,7 @@ void CKVectorSetXVectorFloat(CKContext *context, CKParameterOut *res, CKParamete
+ {
+     // Read vector from p1
+     void *vecPtr = ReadDataPtr(p1);
+-    _p = vecPtr;
+-    float *vec = vecPtr ? (float *)vecPtr : (float *)&vector_tmp;
++    const float *vec = vecPtr ? (const float *)vecPtr : (const float *)&vector_tmp;
+ 
+     // Read new X value from p2
+     float newX = ReadFloat(p2);
+@@ -3306,8 +3262,7 @@ void CKVectorSetYVectorFloat(CKContext *context, CKParameterOut *res, CKParamete
+ {
+     // Read vector from p1
+     void *vecPtr = ReadDataPtr(p1);
+-    _p = vecPtr;
+-    float *vec = vecPtr ? (float *)vecPtr : (float *)&vector_tmp;
++    const float *vec = vecPtr ? (const float *)vecPtr : (const float *)&vector_tmp;
+ 
+     // Read new Y value from p2
+     float newY = ReadFloat(p2);
+@@ -3326,8 +3281,7 @@ void CKVectorSetZVectorFloat(CKContext *context, CKParameterOut *res, CKParamete
+ {
+     // Read vector from p1
+     void *vecPtr = ReadDataPtr(p1);
+-    _p = vecPtr;
+-    float *vec = vecPtr ? (float *)vecPtr : (float *)&vector_tmp;
++    const float *vec = vecPtr ? (const float *)vecPtr : (const float *)&vector_tmp;
+ 
+     // Read new Z value from p2
+     float newZ = ReadFloat(p2);
+@@ -3346,13 +3300,11 @@ void CKVectorSetVector2DVector(CKContext *context, CKParameterOut *res, CKParame
+ {
+     // Read 2D vector from p2 (X and Y)
+     void *vec2dPtr = ReadDataPtr(p2);
+-    _p = vec2dPtr;
+-    int *vec2d = vec2dPtr ? (int *)vec2dPtr : (int *)&vector2d_tmp;
++    const int *vec2d = vec2dPtr ? (const int *)vec2dPtr : (const int *)&vector2d_tmp;
+ 
+     // Read 3D vector from p1 (for Z component)
+     void *vec3dPtr = ReadDataPtr(p1);
+-    _p = vec3dPtr;
+-    int *vec3d = vec3dPtr ? (int *)vec3dPtr : (int *)&vector_tmp;
++    const int *vec3d = vec3dPtr ? (const int *)vec3dPtr : (const int *)&vector_tmp;
+ 
+     // Write result: (2d.x, 2d.y, 3d.z)
+     int *result = (int *)res->GetWriteDataPtr();
+@@ -3365,8 +3317,7 @@ void CKVectorSetVector2DVector(CKContext *context, CKParameterOut *res, CKParame
+ // opfunc_ea=0x24B4B080
+ void CKQuaternionSetMatrix(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxMatrix *mat = (VxMatrix *)ReadDataPtr(p1);
+-    _p = mat;
++    const VxMatrix *mat = (VxMatrix *)ReadDataPtr(p1);
+     if (!mat)
+         mat = &mat_tmp;
+ 
+@@ -3379,10 +3330,9 @@ void CKQuaternionSetMatrix(CKContext *context, CKParameterOut *res, CKParameterI
+ // opfunc_ea=0x24B4B110
+ void CKQuaternionSetEuler(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    float *euler = (float *)ReadDataPtr(p1);
+-    _p = euler;
++    const float *euler = (float *)ReadDataPtr(p1);
+     if (!euler)
+-        euler = (float *)&vector_tmp;
++        euler = (const float *)&vector_tmp;
+ 
+     VxQuaternion quat(0, 0, 0, 1);
+     quat.FromEulerAngles(euler[0], euler[1], euler[2]);
+@@ -3394,7 +3344,6 @@ void CKQuaternionSetEuler(CKContext *context, CKParameterOut *res, CKParameterIn
+ void CKColorSetRedColorFloat2(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     float *floatPtr = (float *)ReadDataPtr(p2);
+-    _p = floatPtr;
+     float newValue = floatPtr ? *floatPtr : 0.0f;
+ 
+     VxColor color(0, 0, 0, 0);
+@@ -3411,7 +3360,6 @@ void CKColorSetRedColorFloat2(CKContext *context, CKParameterOut *res, CKParamet
+ void CKColorSetGreenColorFloat2(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     float *floatPtr = (float *)ReadDataPtr(p2);
+-    _p = floatPtr;
+     float newValue = floatPtr ? *floatPtr : 0.0f;
+ 
+     VxColor color(0, 0, 0, 0);
+@@ -3428,7 +3376,6 @@ void CKColorSetGreenColorFloat2(CKContext *context, CKParameterOut *res, CKParam
+ void CKColorSetBlueColorFloat2(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     float *floatPtr = (float *)ReadDataPtr(p2);
+-    _p = floatPtr;
+     float newValue = floatPtr ? *floatPtr : 0.0f;
+ 
+     VxColor color(0, 0, 0, 0);
+@@ -3445,7 +3392,6 @@ void CKColorSetBlueColorFloat2(CKContext *context, CKParameterOut *res, CKParame
+ void CKColorSetAlphaColorFloat2(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     float *floatPtr = (float *)ReadDataPtr(p2);
+-    _p = floatPtr;
+     float newValue = floatPtr ? *floatPtr : 0.0f;
+ 
+     VxColor color(0, 0, 0, 0);
+@@ -3461,8 +3407,7 @@ void CKColorSetAlphaColorFloat2(CKContext *context, CKParameterOut *res, CKParam
+ // opfunc_ea=0x24B4B300
+ void CKEulerSetMatrix(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxMatrix *mat = (VxMatrix *)ReadDataPtr(p1);
+-    _p = mat;
++    const VxMatrix *mat = (VxMatrix *)ReadDataPtr(p1);
+     if (!mat)
+         mat = &mat_tmp;
+ 
+@@ -3476,8 +3421,7 @@ void CKEulerSetMatrix(CKContext *context, CKParameterOut *res, CKParameterIn *p1
+ // opfunc_ea=0x24B4B380
+ void CKEulerSetQuaternion(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxQuaternion *quat = (VxQuaternion *)ReadDataPtr(p1);
+-    _p = quat;
++    const VxQuaternion *quat = (VxQuaternion *)ReadDataPtr(p1);
+     if (!quat)
+         quat = &quaternion_tmp;
+ 
+@@ -3540,13 +3484,11 @@ void CKRectTransformRect2dVector(CKContext *context, CKParameterOut *res, CKPara
+ {
+     CKRenderContext *rc = context->GetPlayerRenderContext();
+ 
+-    VxRect *srcRect = (VxRect *)ReadDataPtr(p1);
+-    _p = srcRect;
++    const VxRect *srcRect = (VxRect *)ReadDataPtr(p1);
+     if (!srcRect)
+         srcRect = &rect_tmp;
+ 
+-    Vx2DVector *srcSize = (Vx2DVector *)ReadDataPtr(p2);
+-    _p = srcSize;
++    const Vx2DVector *srcSize = (Vx2DVector *)ReadDataPtr(p2);
+     if (!srcSize)
+         srcSize = &vector2d_tmp;
+ 
+@@ -3568,13 +3510,11 @@ void CKRectTransformRectRect(CKContext *context, CKParameterOut *res, CKParamete
+ {
+     CKRenderContext *rc = context->GetPlayerRenderContext();
+ 
+-    VxRect *srcRect = (VxRect *)ReadDataPtr(p1);
+-    _p = srcRect;
++    const VxRect *srcRect = (VxRect *)ReadDataPtr(p1);
+     if (!srcRect)
+         srcRect = &rect_tmp;
+ 
+-    VxRect *srcScreen = (VxRect *)ReadDataPtr(p2);
+-    _p = srcScreen;
++    const VxRect *srcScreen = (VxRect *)ReadDataPtr(p2);
+     if (!srcScreen)
+         srcScreen = &rect_tmp;
+ 
+@@ -3628,13 +3568,11 @@ void CKRectGetBox3dEntity(CKContext *context, CKParameterOut *res, CKParameterIn
+ // opfunc_ea=0x24B4B940
+ void CKRectSetLeftRectFloat(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxRect *srcRect = (VxRect *)ReadDataPtr(p1);
+-    _p = srcRect;
++    const VxRect *srcRect = (VxRect *)ReadDataPtr(p1);
+     if (!srcRect)
+         srcRect = &rect_tmp;
+ 
+     float *floatPtr = (float *)ReadDataPtr(p2);
+-    _p = floatPtr;
+     float newValue = floatPtr ? *floatPtr : 0.0f;
+ 
+     VxRect *result = (VxRect *)res->GetWriteDataPtr();
+@@ -3648,13 +3586,11 @@ void CKRectSetLeftRectFloat(CKContext *context, CKParameterOut *res, CKParameter
+ // opfunc_ea=0x24B4BA10
+ void CKRectSetTopRectFloat(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxRect *srcRect = (VxRect *)ReadDataPtr(p1);
+-    _p = srcRect;
++    const VxRect *srcRect = (VxRect *)ReadDataPtr(p1);
+     if (!srcRect)
+         srcRect = &rect_tmp;
+ 
+     float *floatPtr = (float *)ReadDataPtr(p2);
+-    _p = floatPtr;
+     float newValue = floatPtr ? *floatPtr : 0.0f;
+ 
+     VxRect *result = (VxRect *)res->GetWriteDataPtr();
+@@ -3668,13 +3604,11 @@ void CKRectSetTopRectFloat(CKContext *context, CKParameterOut *res, CKParameterI
+ // opfunc_ea=0x24B4BAE0
+ void CKRectSetRightRectFloat(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxRect *srcRect = (VxRect *)ReadDataPtr(p1);
+-    _p = srcRect;
++    const VxRect *srcRect = (VxRect *)ReadDataPtr(p1);
+     if (!srcRect)
+         srcRect = &rect_tmp;
+ 
+     float *floatPtr = (float *)ReadDataPtr(p2);
+-    _p = floatPtr;
+     float newValue = floatPtr ? *floatPtr : 0.0f;
+ 
+     VxRect *result = (VxRect *)res->GetWriteDataPtr();
+@@ -3688,13 +3622,11 @@ void CKRectSetRightRectFloat(CKContext *context, CKParameterOut *res, CKParamete
+ // opfunc_ea=0x24B4BBB0
+ void CKRectSetBottomRectFloat(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxRect *srcRect = (VxRect *)ReadDataPtr(p1);
+-    _p = srcRect;
++    const VxRect *srcRect = (VxRect *)ReadDataPtr(p1);
+     if (!srcRect)
+         srcRect = &rect_tmp;
+ 
+     float *floatPtr = (float *)ReadDataPtr(p2);
+-    _p = floatPtr;
+     float newValue = floatPtr ? *floatPtr : 0.0f;
+ 
+     VxRect *result = (VxRect *)res->GetWriteDataPtr();
+@@ -3708,8 +3640,7 @@ void CKRectSetBottomRectFloat(CKContext *context, CKParameterOut *res, CKParamet
+ // opfunc_ea=0x24B4BC80
+ void CKRectSetWidthRectFloat(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxRect *srcRect = (VxRect *)ReadDataPtr(p1);
+-    _p = srcRect;
++    const VxRect *srcRect = (VxRect *)ReadDataPtr(p1);
+     if (!srcRect)
+         srcRect = &rect_tmp;
+ 
+@@ -3717,7 +3648,6 @@ void CKRectSetWidthRectFloat(CKContext *context, CKParameterOut *res, CKParamete
+     *result = *srcRect;
+ 
+     float *floatPtr = (float *)ReadDataPtr(p2);
+-    _p = floatPtr;
+     float width = floatPtr ? *floatPtr : 0.0f;
+ 
+     result->right = result->left + width;
+@@ -3727,8 +3657,7 @@ void CKRectSetWidthRectFloat(CKContext *context, CKParameterOut *res, CKParamete
+ // opfunc_ea=0x24B4BD50
+ void CKRectSetHeightRectFloat(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxRect *srcRect = (VxRect *)ReadDataPtr(p1);
+-    _p = srcRect;
++    const VxRect *srcRect = (VxRect *)ReadDataPtr(p1);
+     if (!srcRect)
+         srcRect = &rect_tmp;
+ 
+@@ -3736,7 +3665,6 @@ void CKRectSetHeightRectFloat(CKContext *context, CKParameterOut *res, CKParamet
+     *result = *srcRect;
+ 
+     float *floatPtr = (float *)ReadDataPtr(p2);
+-    _p = floatPtr;
+     float height = floatPtr ? *floatPtr : 0.0f;
+ 
+     result->bottom = result->top + height;
+@@ -3746,16 +3674,14 @@ void CKRectSetHeightRectFloat(CKContext *context, CKParameterOut *res, CKParamet
+ // opfunc_ea=0x24B4BE20
+ void CKRectSetCenterRect2dVector(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxRect *srcRect = (VxRect *)ReadDataPtr(p1);
+-    _p = srcRect;
++    const VxRect *srcRect = (VxRect *)ReadDataPtr(p1);
+     if (!srcRect)
+         srcRect = &rect_tmp;
+ 
+     VxRect *result = (VxRect *)res->GetWriteDataPtr();
+     *result = *srcRect;
+ 
+-    Vx2DVector *center = (Vx2DVector *)ReadDataPtr(p2);
+-    _p = center;
++    const Vx2DVector *center = (Vx2DVector *)ReadDataPtr(p2);
+     if (!center)
+         center = &vector2d_tmp;
+ 
+@@ -3772,8 +3698,7 @@ void CKRectSetCenterRect2dVector(CKContext *context, CKParameterOut *res, CKPara
+ // opfunc_ea=0x24B4BFE0
+ void CK2dVectorOpposite2dVector(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    Vx2DVector *v = (Vx2DVector *)ReadDataPtr(p1);
+-    _p = v;
++    const Vx2DVector *v = (Vx2DVector *)ReadDataPtr(p1);
+     if (!v)
+         v = &vector2d_tmp;
+ 
+@@ -3786,13 +3711,11 @@ void CK2dVectorOpposite2dVector(CKContext *context, CKParameterOut *res, CKParam
+ // opfunc_ea=0x24B4C050
+ void CK2dVectorAdd2dVector2dVector(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    Vx2DVector *v2 = (Vx2DVector *)ReadDataPtr(p2);
+-    _p = v2;
++    const Vx2DVector *v2 = (Vx2DVector *)ReadDataPtr(p2);
+     if (!v2)
+         v2 = &vector2d_tmp;
+ 
+-    Vx2DVector *v1 = (Vx2DVector *)ReadDataPtr(p1);
+-    _p = v1;
++    const Vx2DVector *v1 = (Vx2DVector *)ReadDataPtr(p1);
+     if (!v1)
+         v1 = &vector2d_tmp;
+ 
+@@ -3805,13 +3728,11 @@ void CK2dVectorAdd2dVector2dVector(CKContext *context, CKParameterOut *res, CKPa
+ // opfunc_ea=0x24B4C100
+ void CK2dVectorSubtract2dVector2dVector(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    Vx2DVector *v2 = (Vx2DVector *)ReadDataPtr(p2);
+-    _p = v2;
++    const Vx2DVector *v2 = (Vx2DVector *)ReadDataPtr(p2);
+     if (!v2)
+         v2 = &vector2d_tmp;
+ 
+-    Vx2DVector *v1 = (Vx2DVector *)ReadDataPtr(p1);
+-    _p = v1;
++    const Vx2DVector *v1 = (Vx2DVector *)ReadDataPtr(p1);
+     if (!v1)
+         v1 = &vector2d_tmp;
+ 
+@@ -3824,13 +3745,11 @@ void CK2dVectorSubtract2dVector2dVector(CKContext *context, CKParameterOut *res,
+ // opfunc_ea=0x24B4C1B0
+ void CK2dVectorMultiply2dVector2dVector(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    Vx2DVector *v2 = (Vx2DVector *)ReadDataPtr(p2);
+-    _p = v2;
++    const Vx2DVector *v2 = (Vx2DVector *)ReadDataPtr(p2);
+     if (!v2)
+         v2 = &vector2d_tmp;
+ 
+-    Vx2DVector *v1 = (Vx2DVector *)ReadDataPtr(p1);
+-    _p = v1;
++    const Vx2DVector *v1 = (Vx2DVector *)ReadDataPtr(p1);
+     if (!v1)
+         v1 = &vector2d_tmp;
+ 
+@@ -3843,13 +3762,11 @@ void CK2dVectorMultiply2dVector2dVector(CKContext *context, CKParameterOut *res,
+ // opfunc_ea=0x24B4C260
+ void CK2dVectorDivide2dVector2dVector(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    Vx2DVector *v2 = (Vx2DVector *)ReadDataPtr(p2);
+-    _p = v2;
++    const Vx2DVector *v2 = (Vx2DVector *)ReadDataPtr(p2);
+     if (!v2)
+         v2 = &vector2d_tmp;
+ 
+-    Vx2DVector *v1 = (Vx2DVector *)ReadDataPtr(p1);
+-    _p = v1;
++    const Vx2DVector *v1 = (Vx2DVector *)ReadDataPtr(p1);
+     if (!v1)
+         v1 = &vector2d_tmp;
+ 
+@@ -3927,11 +3844,9 @@ void CK2dVectorRandom(CKContext *context, CKParameterOut *res, CKParameterIn *p1
+ void CK2dVectorMultiply2dVectorFloat(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     float *floatPtr = (float *)ReadDataPtr(p2);
+-    _p = floatPtr;
+     float scale = floatPtr ? *floatPtr : 0.0f;
+ 
+-    Vx2DVector *v = (Vx2DVector *)ReadDataPtr(p1);
+-    _p = v;
++    const Vx2DVector *v = (Vx2DVector *)ReadDataPtr(p1);
+     if (!v)
+         v = &vector2d_tmp;
+ 
+@@ -3945,13 +3860,11 @@ void CK2dVectorMultiply2dVectorFloat(CKContext *context, CKParameterOut *res, CK
+ void CK2dVectorDivide2dVectorFloat(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     float *floatPtr = (float *)ReadDataPtr(p2);
+-    _p = floatPtr;
+     float divisor = floatPtr ? *floatPtr : 0.0f;
+ 
+     HandleDivByZeroFloat(&divisor, context, res);
+ 
+-    Vx2DVector *v = (Vx2DVector *)ReadDataPtr(p1);
+-    _p = v;
++    const Vx2DVector *v = (Vx2DVector *)ReadDataPtr(p1);
+     if (!v)
+         v = &vector2d_tmp;
+ 
+@@ -3988,7 +3901,6 @@ void CK2dVectorGetSize2dEntity(CKContext *context, CKParameterOut *res, CKParame
+ void CK2dVectorGetCurvePosFloat2dCurve(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     CK2dCurve **curvePtr = (CK2dCurve **)ReadDataPtr(p2);
+-    _p = curvePtr;
+     if (!curvePtr)
+         return;
+     CK2dCurve *curve = *curvePtr;
+@@ -3996,7 +3908,6 @@ void CK2dVectorGetCurvePosFloat2dCurve(CKContext *context, CKParameterOut *res,
+         return;
+ 
+     float *stepPtr = (float *)ReadDataPtr(p1);
+-    _p = stepPtr;
+     float step = stepPtr ? *stepPtr : 0.0f;
+ 
+     Vx2DVector *result = (Vx2DVector *)res->GetWriteDataPtr();
+@@ -4082,7 +3993,6 @@ void CK2dVectorGetVertexUvsMeshInt(CKContext *context, CKParameterOut *res, CKPa
+     {
+         Vx2DVector *result = (Vx2DVector *)res->GetWriteDataPtr();
+         int *indexPtr = (int *)ReadDataPtr(p2);
+-        _p = indexPtr;
+         int index = indexPtr ? *indexPtr : 0;
+         mesh->GetVertexTextureCoordinates(index, &result->x, &result->y, -1);
+     }
+@@ -4092,8 +4002,7 @@ void CK2dVectorGetVertexUvsMeshInt(CKContext *context, CKParameterOut *res, CKPa
+ // opfunc_ea=0x24B4C940
+ void CK2dVectorGetPosRect(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxRect *rect = (VxRect *)ReadDataPtr(p1);
+-    _p = rect;
++    const VxRect *rect = (VxRect *)ReadDataPtr(p1);
+     if (!rect)
+         rect = &rect_tmp;
+ 
+@@ -4106,8 +4015,7 @@ void CK2dVectorGetPosRect(CKContext *context, CKParameterOut *res, CKParameterIn
+ // opfunc_ea=0x24B4C850
+ void CK2dVectorGetCenterRect(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxRect *rect = (VxRect *)ReadDataPtr(p1);
+-    _p = rect;
++    const VxRect *rect = (VxRect *)ReadDataPtr(p1);
+     if (!rect)
+         rect = &rect_tmp;
+ 
+@@ -4120,8 +4028,7 @@ void CK2dVectorGetCenterRect(CKContext *context, CKParameterOut *res, CKParamete
+ // opfunc_ea=0x24B4C8D0
+ void CK2dVectorGetSizeRect(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxRect *rect = (VxRect *)ReadDataPtr(p1);
+-    _p = rect;
++    const VxRect *rect = (VxRect *)ReadDataPtr(p1);
+     if (!rect)
+         rect = &rect_tmp;
+ 
+@@ -4134,8 +4041,7 @@ void CK2dVectorGetSizeRect(CKContext *context, CKParameterOut *res, CKParameterI
+ // opfunc_ea=0x24B4C9A0
+ void CK2dVectorGetBRRect(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxRect *rect = (VxRect *)ReadDataPtr(p1);
+-    _p = rect;
++    const VxRect *rect = (VxRect *)ReadDataPtr(p1);
+     if (!rect)
+         rect = &rect_tmp;
+ 
+@@ -4188,13 +4094,11 @@ void CK2dVectorSetIntInt(CKContext *context, CKParameterOut *res, CKParameterIn
+ // opfunc_ea=0x24B4CA90
+ void CK2dVectorSetX2dVectorFloat(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    Vx2DVector *v = (Vx2DVector *)ReadDataPtr(p1);
+-    _p = v;
++    const Vx2DVector *v = (Vx2DVector *)ReadDataPtr(p1);
+     if (!v)
+         v = &vector2d_tmp;
+ 
+     float *xPtr = (float *)ReadDataPtr(p2);
+-    _p = xPtr;
+     float newX = xPtr ? *xPtr : 0.0f;
+ 
+     Vx2DVector *result = (Vx2DVector *)res->GetWriteDataPtr();
+@@ -4206,13 +4110,11 @@ void CK2dVectorSetX2dVectorFloat(CKContext *context, CKParameterOut *res, CKPara
+ // opfunc_ea=0x24B4CB40
+ void CK2dVectorSetY2dVectorFloat(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    Vx2DVector *v = (Vx2DVector *)ReadDataPtr(p1);
+-    _p = v;
++    const Vx2DVector *v = (Vx2DVector *)ReadDataPtr(p1);
+     if (!v)
+         v = &vector2d_tmp;
+ 
+     float *yPtr = (float *)ReadDataPtr(p2);
+-    _p = yPtr;
+     float newY = yPtr ? *yPtr : 0.0f;
+ 
+     Vx2DVector *result = (Vx2DVector *)res->GetWriteDataPtr();
+@@ -4224,8 +4126,7 @@ void CK2dVectorSetY2dVectorFloat(CKContext *context, CKParameterOut *res, CKPara
+ // opfunc_ea=0x24B4CBF0
+ void CK2dVectorSetVector(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxVector *v = (VxVector *)ReadDataPtr(p1);
+-    _p = v;
++    const VxVector *v = (VxVector *)ReadDataPtr(p1);
+     if (!v)
+         v = &vector_tmp;
+ 
+@@ -4238,14 +4139,12 @@ void CK2dVectorSetVector(CKContext *context, CKParameterOut *res, CKParameterIn
+ // opfunc_ea=0x24B4D000
+ void CKMatrixAddMatrixMatrix(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxMatrix *m1 = (VxMatrix *)ReadDataPtr(p1);
+-    _p = m1;
++    const VxMatrix *m1 = (VxMatrix *)ReadDataPtr(p1);
+     if (!m1)
+         m1 = &mat_tmp;
+     VxMatrix mat1 = *m1;
+ 
+-    VxMatrix *m2 = (VxMatrix *)ReadDataPtr(p2);
+-    _p = m2;
++    const VxMatrix *m2 = (VxMatrix *)ReadDataPtr(p2);
+     if (!m2)
+         m2 = &mat_tmp;
+     VxMatrix mat2 = *m2;
+@@ -4262,14 +4161,12 @@ void CKMatrixAddMatrixMatrix(CKContext *context, CKParameterOut *res, CKParamete
+ // opfunc_ea=0x24B4D0E0
+ void CKMatrixSubtractMatrixMatrix(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxMatrix *m1 = (VxMatrix *)ReadDataPtr(p1);
+-    _p = m1;
++    const VxMatrix *m1 = (VxMatrix *)ReadDataPtr(p1);
+     if (!m1)
+         m1 = &mat_tmp;
+     VxMatrix mat1 = *m1;
+ 
+-    VxMatrix *m2 = (VxMatrix *)ReadDataPtr(p2);
+-    _p = m2;
++    const VxMatrix *m2 = (VxMatrix *)ReadDataPtr(p2);
+     if (!m2)
+         m2 = &mat_tmp;
+     VxMatrix mat2 = *m2;
+@@ -4286,14 +4183,12 @@ void CKMatrixSubtractMatrixMatrix(CKContext *context, CKParameterOut *res, CKPar
+ // opfunc_ea=0x24B4D1C0
+ void CKMatrixMultiplyMatrixMatrix(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxMatrix *m1 = (VxMatrix *)ReadDataPtr(p1);
+-    _p = m1;
++    const VxMatrix *m1 = (VxMatrix *)ReadDataPtr(p1);
+     if (!m1)
+         m1 = &mat_tmp;
+     VxMatrix mat1 = *m1;
+ 
+-    VxMatrix *m2 = (VxMatrix *)ReadDataPtr(p2);
+-    _p = m2;
++    const VxMatrix *m2 = (VxMatrix *)ReadDataPtr(p2);
+     if (!m2)
+         m2 = &mat_tmp;
+     VxMatrix mat2 = *m2;
+@@ -4307,14 +4202,12 @@ void CKMatrixMultiplyMatrixMatrix(CKContext *context, CKParameterOut *res, CKPar
+ // opfunc_ea=0x24B4D2A0
+ void CKMatrixDivideMatrixMatrix(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxMatrix *m1 = (VxMatrix *)ReadDataPtr(p1);
+-    _p = m1;
++    const VxMatrix *m1 = (VxMatrix *)ReadDataPtr(p1);
+     if (!m1)
+         m1 = &mat_tmp;
+     VxMatrix mat1 = *m1;
+ 
+-    VxMatrix *m2 = (VxMatrix *)ReadDataPtr(p2);
+-    _p = m2;
++    const VxMatrix *m2 = (VxMatrix *)ReadDataPtr(p2);
+     if (!m2)
+         m2 = &mat_tmp;
+     VxMatrix mat2 = *m2;
+@@ -4331,8 +4224,7 @@ void CKMatrixDivideMatrixMatrix(CKContext *context, CKParameterOut *res, CKParam
+ // opfunc_ea=0x24B4D390
+ void CKMatrixInverseMatrix(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxMatrix *m = (VxMatrix *)ReadDataPtr(p1);
+-    _p = m;
++    const VxMatrix *m = (VxMatrix *)ReadDataPtr(p1);
+     if (!m)
+         m = &mat_tmp;
+     VxMatrix mat = *m;
+@@ -4346,14 +4238,12 @@ void CKMatrixInverseMatrix(CKContext *context, CKParameterOut *res, CKParameterI
+ // opfunc_ea=0x24B4D420
+ void CKMatrixMultiplyMatrixFloat(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxMatrix *m = (VxMatrix *)ReadDataPtr(p1);
+-    _p = m;
++    const VxMatrix *m = (VxMatrix *)ReadDataPtr(p1);
+     if (!m)
+         m = &mat_tmp;
+     VxMatrix mat = *m;
+ 
+     float *scalarPtr = (float *)ReadDataPtr(p2);
+-    _p = scalarPtr;
+     float scalar = scalarPtr ? *scalarPtr : 0.0f;
+ 
+     float *pMat = (float *)&mat;
+@@ -4428,8 +4318,7 @@ void CKVectorSetMatrix(CKContext *context, CKParameterOut *res, CKParameterIn *p
+ // opfunc_ea=0x24B4D630
+ void CKMatrixSetQuaternion(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxQuaternion *q = (VxQuaternion *)ReadDataPtr(p1);
+-    _p = q;
++    const VxQuaternion *q = (VxQuaternion *)ReadDataPtr(p1);
+     if (!q)
+         q = &quaternion_tmp;
+ 
+@@ -4441,8 +4330,7 @@ void CKMatrixSetQuaternion(CKContext *context, CKParameterOut *res, CKParameterI
+ // opfunc_ea=0x24B4D5D0
+ void CKMatrixSetEuler(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+-    VxVector *euler = (VxVector *)ReadDataPtr(p1);
+-    _p = euler;
++    const VxVector *euler = (VxVector *)ReadDataPtr(p1);
+     if (!euler)
+         euler = &vector_tmp;
+ 
+@@ -4458,7 +4346,7 @@ void CKVectorSetXMatrix(CKContext *context, CKParameterOut *res, CKParameterIn *
+     VxMatrix *srcMat = (VxMatrix *)ReadDataPtr(p2);
+     memcpy(result, srcMat, sizeof(VxMatrix));
+ 
+-    VxVector *xAxis = (VxVector *)ReadDataPtr(p1);
++    const VxVector *xAxis = (VxVector *)ReadDataPtr(p1);
+     if (!xAxis)
+         xAxis = &vector_tmp;
+     (*result)[0][0] = xAxis->x;
+@@ -4474,7 +4362,7 @@ void CKVectorSetYMatrix(CKContext *context, CKParameterOut *res, CKParameterIn *
+     VxMatrix *srcMat = (VxMatrix *)ReadDataPtr(p2);
+     memcpy(result, srcMat, sizeof(VxMatrix));
+ 
+-    VxVector *yAxis = (VxVector *)ReadDataPtr(p1);
++    const VxVector *yAxis = (VxVector *)ReadDataPtr(p1);
+     if (!yAxis)
+         yAxis = &vector_tmp;
+     (*result)[1][0] = yAxis->x;
+@@ -4490,7 +4378,7 @@ void CKVectorSetZMatrix(CKContext *context, CKParameterOut *res, CKParameterIn *
+     VxMatrix *srcMat = (VxMatrix *)ReadDataPtr(p2);
+     memcpy(result, srcMat, sizeof(VxMatrix));
+ 
+-    VxVector *zAxis = (VxVector *)ReadDataPtr(p1);
++    const VxVector *zAxis = (VxVector *)ReadDataPtr(p1);
+     if (!zAxis)
+         zAxis = &vector_tmp;
+     (*result)[2][0] = zAxis->x;
+@@ -4506,7 +4394,7 @@ void CKVectorSetPosMatrix(CKContext *context, CKParameterOut *res, CKParameterIn
+     VxMatrix *srcMat = (VxMatrix *)ReadDataPtr(p2);
+     memcpy(result, srcMat, sizeof(VxMatrix));
+ 
+-    VxVector *pos = (VxVector *)ReadDataPtr(p1);
++    const VxVector *pos = (VxVector *)ReadDataPtr(p1);
+     if (!pos)
+         pos = &vector_tmp;
+     (*result)[3][0] = pos->x;
+@@ -4602,7 +4490,6 @@ void CKColorRandom(CKContext *context, CKParameterOut *res, CKParameterIn *p1, C
+ void CKColorMultiplyFloatColor(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     float *pScalar = (float *)ReadDataPtr(p1);
+-    _p = pScalar;
+     float scalar = pScalar ? *pScalar : 0.0f;
+ 
+     VxColor c(0, 0, 0, 0);
+@@ -4730,7 +4617,6 @@ void CKColorGetVertexColorMeshInt(CKContext *context, CKParameterOut *res, CKPar
+     {
+         int index = 0;
+         int *pIndex = (int *)ReadDataPtr(p2);
+-        _p = pIndex;
+         if (pIndex)
+             index = *pIndex;
+ 
+@@ -4755,7 +4641,6 @@ void CKColorGetVertexSpecularColorMeshInt(CKContext *context, CKParameterOut *re
+     {
+         int index = 0;
+         int *pIndex = (int *)ReadDataPtr(p2);
+-        _p = pIndex;
+         if (pIndex)
+             index = *pIndex;
+ 
+@@ -4776,11 +4661,9 @@ void CKColorGetVertexSpecularColorMeshInt(CKContext *context, CKParameterOut *re
+ void CKColorRainbowFloatFloat(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     float *pHue = (float *)ReadDataPtr(p1);
+-    _p = pHue;
+     float hue = pHue ? *pHue : 0.0f;
+ 
+     float *pIntensity = (float *)ReadDataPtr(p2);
+-    _p = pIntensity;
+     float intensity = pIntensity ? *pIntensity : 0.0f;
+ 
+     float r = 0.0f, g = 0.0f, b = 0.0f;
+@@ -4842,7 +4725,6 @@ void CKColorRainbowFloatFloat(CKContext *context, CKParameterOut *res, CKParamet
+ void CKColorSetRedColorFloat(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     float *pVal = (float *)ReadDataPtr(p2);
+-    _p = pVal;
+     float newRed = pVal ? *pVal : 0.0f;
+ 
+     VxColor c(0, 0, 0, 0);
+@@ -4861,7 +4743,6 @@ void CKColorSetRedColorFloat(CKContext *context, CKParameterOut *res, CKParamete
+ void CKColorSetGreenColorFloat(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     float *pVal = (float *)ReadDataPtr(p2);
+-    _p = pVal;
+     float newGreen = pVal ? *pVal : 0.0f;
+ 
+     VxColor c(0, 0, 0, 0);
+@@ -4880,7 +4761,6 @@ void CKColorSetGreenColorFloat(CKContext *context, CKParameterOut *res, CKParame
+ void CKColorSetBlueColorFloat(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     float *pVal = (float *)ReadDataPtr(p2);
+-    _p = pVal;
+     float newBlue = pVal ? *pVal : 0.0f;
+ 
+     VxColor c(0, 0, 0, 0);
+@@ -4899,7 +4779,6 @@ void CKColorSetBlueColorFloat(CKContext *context, CKParameterOut *res, CKParamet
+ void CKColorSetAlphaColorFloat(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     float *pVal = (float *)ReadDataPtr(p2);
+-    _p = pVal;
+     float newAlpha = pVal ? *pVal : 0.0f;
+ 
+     VxColor c(0, 0, 0, 0);
+@@ -5002,15 +4881,13 @@ void CKBoxAddBoxBox(CKContext *context, CKParameterOut *res, CKParameterIn *p1,
+ {
+     float *result = (float *)res->GetWriteDataPtr();
+ 
+-    float *box1 = (float *)ReadDataPtr(p1);
+-    _p = box1;
++    const float *box1 = (float *)ReadDataPtr(p1);
+     if (!box1)
+-        box1 = (float *)&box_tmp;
++        box1 = (const float *)&box_tmp;
+ 
+-    float *box2 = (float *)ReadDataPtr(p2);
+-    _p = box2;
++    const float *box2 = (float *)ReadDataPtr(p2);
+     if (!box2)
+-        box2 = (float *)&box_tmp;
++        box2 = (const float *)&box_tmp;
+ 
+     // Copy box1 to result
+     memcpy(result, box1, sizeof(VxBbox));
+@@ -5031,15 +4908,13 @@ void CKBoxSubtractBoxBox(CKContext *context, CKParameterOut *res, CKParameterIn
+ {
+     float *result = (float *)res->GetWriteDataPtr();
+ 
+-    float *box1 = (float *)ReadDataPtr(p1);
+-    _p = box1;
++    const float *box1 = (float *)ReadDataPtr(p1);
+     if (!box1)
+-        box1 = (float *)&box_tmp;
++        box1 = (const float *)&box_tmp;
+ 
+-    float *box2 = (float *)ReadDataPtr(p2);
+-    _p = box2;
++    const float *box2 = (float *)ReadDataPtr(p2);
+     if (!box2)
+-        box2 = (float *)&box_tmp;
++        box2 = (const float *)&box_tmp;
+ 
+     // Copy box1 to result
+     memcpy(result, box1, sizeof(VxBbox));
+@@ -5133,21 +5008,20 @@ void CKIdGetGroupTypeGroup(CKContext *context, CKParameterOut *res, CKParameterI
+ void CKObjectArrayAddObjectArrayObject(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     // Read ObjectArray from p1
++    XObjectArray none;
+     XObjectArray *arr = NULL;
+     CKParameter *src = GetSourceParameter(p1);
+     if (src)
+     {
+         XObjectArray **arrPtr = (XObjectArray **)src->GetReadDataPtr(TRUE);
+-        _p = arrPtr;
+         if (arrPtr)
+             arr = *arrPtr;
+         else
+-            arr = &xarray_tmp;
++            arr = &none;
+     }
+     else
+     {
+-        _p = NULL;
+-        arr = &xarray_tmp;
++        arr = &none;
+     }
+ 
+     // Read object ID from p2
+@@ -5172,21 +5046,20 @@ void CKObjectArrayAddObjectArrayObject(CKContext *context, CKParameterOut *res,
+ void CKObjectArraySubtractObjectArrayObject(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     // Read ObjectArray from p1
++    XObjectArray none;
+     XObjectArray *arr = NULL;
+     CKParameter *src = GetSourceParameter(p1);
+     if (src)
+     {
+         XObjectArray **arrPtr = (XObjectArray **)src->GetReadDataPtr(TRUE);
+-        _p = arrPtr;
+         if (arrPtr)
+             arr = *arrPtr;
+         else
+-            arr = &xarray_tmp;
++            arr = &none;
+     }
+     else
+     {
+-        _p = NULL;
+-        arr = &xarray_tmp;
++        arr = &none;
+     }
+ 
+     // Read object ID from p2
+@@ -5210,21 +5083,20 @@ void CKObjectArraySubtractObjectArrayObject(CKContext *context, CKParameterOut *
+ void CKBoolIsInObjectArrayObject(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     // Read ObjectArray from p1
++    XObjectArray none;
+     XObjectArray *arr = NULL;
+     CKParameter *src = GetSourceParameter(p1);
+     if (src)
+     {
+         XObjectArray **arrPtr = (XObjectArray **)src->GetReadDataPtr(TRUE);
+-        _p = arrPtr;
+         if (arrPtr)
+             arr = *arrPtr;
+         else
+-            arr = &xarray_tmp;
++            arr = &none;
+     }
+     else
+     {
+-        _p = NULL;
+-        arr = &xarray_tmp;
++        arr = &none;
+     }
+ 
+     // Read object ID from p2
+@@ -5247,17 +5119,16 @@ void CKBoolIsInObjectArrayObject(CKContext *context, CKParameterOut *res, CKPara
+ // Union of two ObjectArrays: copies p2, then appends ids from p1 that are not present in p2.
+ void CKObjectArrayAddObjectArrayObjectArray(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
++    XObjectArray none;
+     // Read first array
+     CKParameter *src1 = GetSourceParameter(p1);
+     XObjectArray **arr1Ptr = src1 ? (XObjectArray **)src1->GetReadDataPtr(TRUE) : NULL;
+-    _p = arr1Ptr;
+-    XObjectArray *arr1 = arr1Ptr ? *arr1Ptr : &xarray_tmp;
++    XObjectArray *arr1 = arr1Ptr ? *arr1Ptr : &none;
+     
+     // Read second array
+     CKParameter *src2 = GetSourceParameter(p2);
+     XObjectArray **arr2Ptr = src2 ? (XObjectArray **)src2->GetReadDataPtr(TRUE) : NULL;
+-    _p = arr2Ptr;
+-    XObjectArray *arr2 = arr2Ptr ? *arr2Ptr : &xarray_tmp;
++    XObjectArray *arr2 = arr2Ptr ? *arr2Ptr : &none;
+     
+     // Get result array
+     XObjectArray **resArrPtr = (XObjectArray **)res->GetWriteDataPtr();
+@@ -5283,17 +5154,16 @@ void CKObjectArrayAddObjectArrayObjectArray(CKContext *context, CKParameterOut *
+ // Subtraction of two ObjectArrays - result contains objects from arr1 that are NOT in arr2
+ void CKObjectArraySubtractObjectArrayObjectArray(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
++    XObjectArray none;
+     // Read first array
+     CKParameter *src1 = GetSourceParameter(p1);
+     XObjectArray **arr1Ptr = src1 ? (XObjectArray **)src1->GetReadDataPtr(TRUE) : NULL;
+-    _p = arr1Ptr;
+-    XObjectArray *arr1 = arr1Ptr ? *arr1Ptr : &xarray_tmp;
++    XObjectArray *arr1 = arr1Ptr ? *arr1Ptr : &none;
+     
+     // Read second array
+     CKParameter *src2 = GetSourceParameter(p2);
+     XObjectArray **arr2Ptr = src2 ? (XObjectArray **)src2->GetReadDataPtr(TRUE) : NULL;
+-    _p = arr2Ptr;
+-    XObjectArray *arr2 = arr2Ptr ? *arr2Ptr : &xarray_tmp;
++    XObjectArray *arr2 = arr2Ptr ? *arr2Ptr : &none;
+     
+     // Get result array
+     XObjectArray **resArrPtr = (XObjectArray **)res->GetWriteDataPtr();
+@@ -5316,17 +5186,16 @@ void CKObjectArraySubtractObjectArrayObjectArray(CKContext *context, CKParameter
+ // Intersection of two ObjectArrays - result contains objects that are in BOTH arrays
+ void CKObjectArrayMultiplyObjectArrayObjectArray(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
++    XObjectArray none;
+     // Read first array
+     CKParameter *src1 = GetSourceParameter(p1);
+     XObjectArray **arr1Ptr = src1 ? (XObjectArray **)src1->GetReadDataPtr(TRUE) : NULL;
+-    _p = arr1Ptr;
+-    XObjectArray *arr1 = arr1Ptr ? *arr1Ptr : &xarray_tmp;
++    XObjectArray *arr1 = arr1Ptr ? *arr1Ptr : &none;
+     
+     // Read second array
+     CKParameter *src2 = GetSourceParameter(p2);
+     XObjectArray **arr2Ptr = src2 ? (XObjectArray **)src2->GetReadDataPtr(TRUE) : NULL;
+-    _p = arr2Ptr;
+-    XObjectArray *arr2 = arr2Ptr ? *arr2Ptr : &xarray_tmp;
++    XObjectArray *arr2 = arr2Ptr ? *arr2Ptr : &none;
+     
+     // Get result array
+     XObjectArray **resArrPtr = (XObjectArray **)res->GetWriteDataPtr();
+@@ -5588,8 +5457,7 @@ void CKObjectWindowPick2dVector(CKContext *context, CKParameterOut *res, CKParam
+     
+     // Read 2D vector position
+     CKParameter *src = GetSourceParameter(p1);
+-    Vx2DVector *pos = src ? (Vx2DVector *)src->GetReadDataPtr(TRUE) : NULL;
+-    _p = pos;
++    const Vx2DVector *pos = src ? (Vx2DVector *)src->GetReadDataPtr(TRUE) : NULL;
+     if (!pos)
+         pos = &vector2d_tmp;
+     
+@@ -5656,21 +5524,20 @@ void CKObjectGetElementObjectArrayInt(CKContext *context, CKParameterOut *res, C
+     int index = ReadInt(p2);
+ 
+     // Read ObjectArray from p1
++    XObjectArray none;
+     XObjectArray *arr = NULL;
+     CKParameter *src = GetSourceParameter(p1);
+     if (src)
+     {
+         XObjectArray **arrPtr = (XObjectArray **)src->GetReadDataPtr(TRUE);
+-        _p = arrPtr;
+         if (arrPtr)
+             arr = *arrPtr;
+         else
+-            arr = &xarray_tmp;
++            arr = &none;
+     }
+     else
+     {
+-        _p = NULL;
+-        arr = &xarray_tmp;
++        arr = &none;
+     }
+ 
+     // Get the object at the index
+@@ -6177,7 +6044,6 @@ void CKBoolSetInt(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CK
+ {
+     CKParameter *src = GetSourceParameter(p1);
+     int *ptr = src ? (int *)src->GetReadDataPtr(TRUE) : NULL;
+-    _p = ptr;
+     if (ptr)
+     {
+         int val = *ptr;
+@@ -6196,7 +6062,6 @@ void CKIntSetBool(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CK
+ {
+     CKParameter *src = GetSourceParameter(p1);
+     CKBYTE *ptr = src ? (CKBYTE *)src->GetReadDataPtr(TRUE) : NULL;
+-    _p = ptr;
+     if (ptr)
+     {
+         CKBOOL val = (*ptr != 0);
+@@ -6215,7 +6080,6 @@ void CKFloatSetBool(CKContext *context, CKParameterOut *res, CKParameterIn *p1,
+ {
+     CKParameter *src = GetSourceParameter(p1);
+     CKBYTE *ptr = src ? (CKBYTE *)src->GetReadDataPtr(TRUE) : NULL;
+-    _p = ptr;
+     float result;
+     if (!ptr || !*ptr)
+         result = 0.0f;
+@@ -6453,8 +6317,8 @@ void CKAnimationGetAnimationCharacterString(CKContext *context, CKParameterOut *
+ void CKQuaternionFromRotation(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     CKParameter *src1 = GetSourceParameter(p1);
+-    _p = src1 ? src1->GetReadDataPtr(TRUE) : NULL;
+-    VxVector *axis = (VxVector *)_p;
++    void *_p = src1 ? src1->GetReadDataPtr(TRUE) : NULL;
++    const VxVector *axis = (VxVector *)_p;
+     if (!axis)
+         axis = &vector_tmp;
+ 
+@@ -6896,15 +6760,14 @@ void CKBoolEqualStringString(CKContext *context, CKParameterOut *res, CKParamete
+ // Checks if two object arrays contain the same elements (order independent)
+ void CKBoolEqualObjectArrayObjectArray(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
++    XObjectArray none;
+     CKParameter *src1 = GetSourceParameter(p1);
+     XObjectArray **arr1_ptr = src1 ? (XObjectArray **)src1->GetReadDataPtr(TRUE) : NULL;
+-    _p = arr1_ptr;
+-    XObjectArray *arr1 = arr1_ptr ? *arr1_ptr : &xarray_tmp;
++    XObjectArray *arr1 = arr1_ptr ? *arr1_ptr : &none;
+     
+     CKParameter *src2 = GetSourceParameter(p2);
+     XObjectArray **arr2_ptr = src2 ? (XObjectArray **)src2->GetReadDataPtr(TRUE) : NULL;
+-    _p = arr2_ptr;
+-    XObjectArray *arr2 = arr2_ptr ? *arr2_ptr : &xarray_tmp;
++    XObjectArray *arr2 = arr2_ptr ? *arr2_ptr : &none;
+ 
+     if (arr1->Size() != arr2->Size())
+     {
+@@ -6932,7 +6795,7 @@ void CKBoolEqualObjectArrayObjectArray(CKContext *context, CKParameterOut *res,
+ void CKBoolEqualIntFloat(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     CKParameter *src1 = GetSourceParameter(p1);
+-    _p = src1 ? src1->GetReadDataPtr(TRUE) : NULL;
++    void *_p = src1 ? src1->GetReadDataPtr(TRUE) : NULL;
+     int intVal = _p ? *(int *)_p : 0;
+     
+     CKParameter *src2 = GetSourceParameter(p2);
+@@ -6948,7 +6811,7 @@ void CKBoolEqualIntFloat(CKContext *context, CKParameterOut *res, CKParameterIn
+ void CKBoolNotEqualIntFloat(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     CKParameter *src1 = GetSourceParameter(p1);
+-    _p = src1 ? src1->GetReadDataPtr(TRUE) : NULL;
++    void *_p = src1 ? src1->GetReadDataPtr(TRUE) : NULL;
+     int intVal = _p ? *(int *)_p : 0;
+     
+     CKParameter *src2 = GetSourceParameter(p2);
+@@ -6964,7 +6827,7 @@ void CKBoolNotEqualIntFloat(CKContext *context, CKParameterOut *res, CKParameter
+ void CKBoolEqualBoolBool(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     CKParameter *src1 = GetSourceParameter(p1);
+-    _p = src1 ? src1->GetReadDataPtr(TRUE) : NULL;
++    void *_p = src1 ? src1->GetReadDataPtr(TRUE) : NULL;
+     CKBOOL b1 = _p ? (*(CKBYTE *)_p != 0) : FALSE;
+     
+     CKParameter *src2 = GetSourceParameter(p2);
+@@ -6980,7 +6843,7 @@ void CKBoolEqualBoolBool(CKContext *context, CKParameterOut *res, CKParameterIn
+ void CKBoolNotEqualBoolBool(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     CKParameter *src1 = GetSourceParameter(p1);
+-    _p = src1 ? src1->GetReadDataPtr(TRUE) : NULL;
++    void *_p = src1 ? src1->GetReadDataPtr(TRUE) : NULL;
+     CKBOOL b1 = _p ? (*(CKBYTE *)_p != 0) : FALSE;
+     
+     CKParameter *src2 = GetSourceParameter(p2);
+@@ -7124,12 +6987,10 @@ void CKBoolEqualMatrixMatrix(CKContext *context, CKParameterOut *res, CKParamete
+ {
+     CKParameter *src2 = GetSourceParameter(p2);
+     void *d2 = src2 ? src2->GetReadDataPtr(TRUE) : NULL;
+-    _p = d2;
+     const void *mat2 = d2 ? d2 : &mat_tmp;
+     
+     CKParameter *src1 = GetSourceParameter(p1);
+     void *d1 = src1 ? src1->GetReadDataPtr(TRUE) : NULL;
+-    _p = d1;
+     const void *mat1 = d1 ? d1 : &mat_tmp;
+     
+     *(CKBOOL *)res->GetWriteDataPtr() = (memcmp(mat1, mat2, 64) == 0);
+@@ -7142,12 +7003,10 @@ void CKBoolNotEqualMatrixMatrix(CKContext *context, CKParameterOut *res, CKParam
+ {
+     CKParameter *src2 = GetSourceParameter(p2);
+     void *d2 = src2 ? src2->GetReadDataPtr(TRUE) : NULL;
+-    _p = d2;
+     const void *mat2 = d2 ? d2 : &mat_tmp;
+     
+     CKParameter *src1 = GetSourceParameter(p1);
+     void *d1 = src1 ? src1->GetReadDataPtr(TRUE) : NULL;
+-    _p = d1;
+     const void *mat1 = d1 ? d1 : &mat_tmp;
+     
+     *(CKBOOL *)res->GetWriteDataPtr() = (memcmp(mat1, mat2, 64) != 0);
