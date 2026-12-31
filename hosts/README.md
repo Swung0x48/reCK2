@@ -118,11 +118,13 @@ A trace-only client batch also uses this path. Use `full` for presentation,
 custom maps or reusable picture snapshots. The shared host owns the update.
 Studio selects the policy for its records.
 
-## Checking two worlds
+## Checking several worlds
 
 Use one game directory. The host starts the engine and registers the plugins before creating the first context.
-Create, load and close worlds only between turns, with every other world idle. Close in either order. Only the
-last release shuts down CK. Run one world at a time on one host thread. There is no support for concurrent execution.
+Worlds may take turns on one thread, or each runs on a host thread of its own. Either way one world is on one
+thread at a time, and worlds are created, loaded and closed in any order, also while others run. Only the last
+release shuts down CK. This holds for a headless host on the stock levels without drawing or sound devices.
+Register and swap plugins and script libraries' directories only before the first world and after the last.
 
 A headless engine starts with the game at 24-bit precision. Its first hull, even one from the store, selects
 64 bits. Use `const auto turn = engine.enter();` around a batch of direct CK or physics calls, including
@@ -136,6 +138,14 @@ ordinary binary results and done.json in OUT, the second in OUT/pair. Compare tr
 and the end and game clocks in done.json to separate solo runs with `--trace`. Wall times have no meaning here.
 With `--pair-menu`, a second context fails to load a composition and is closed, then a fresh neighbor stays in
 the menu. Only the first world has outputs. These checks do not use snapshots, custom maps or the 2002 DLL.
+
+Add `--at-once ROUNDS`, and `--with LEVEL RAW` for each further recording, to play every recording on a thread of its
+own, ROUNDS times, each time in a new world. The worlds of an even round start together. In an odd round each starts
+as soon as its last one has closed. The later rounds are compared with the first inside the program, and the first with
+a run alone, made last. Any difference is a failure. The run alone of recording N writes OUT/N: compare its trace.bin,
+events.bin, level.bin and runs.tsv with those of another process (`--trace --script-profile runs`). With
+`--snapshots MS --ss-gate SEED` every world also saves and restores its own snapshots meanwhile. A world also says how
+many scripts its first round interpreted: with `--interpret` it is 0.
 
 ## The reference player's needs
 

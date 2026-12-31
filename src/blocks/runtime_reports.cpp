@@ -26,7 +26,7 @@ void missing(const Shelf::Missing& m, CKBehaviorSink sink, void* user) {
         row.value = m.stitched->bytes;
         sink(row, user);
         row.metric = "by_call";
-        row.value = m.stitched->by_call.size();
+        row.value = m.stitched->by_call;
         sink(row, user);
     } else if (!m.not_stitched.empty()) {
         row.metric = "not_stitched";

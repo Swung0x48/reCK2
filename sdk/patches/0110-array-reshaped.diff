@@ -12,9 +12,9 @@ index ae7b5bd..af30add 100644
  #include "CKFile.h"
  #include "CKGroup.h"
  #include "CKSortPointers.h"
-@@ -141,7 +142,12 @@ CKUINTPTR CKDataArray::g_Value = 0;
- CKUINTPTR CKDataArray::g_ValueSize = 0;
- ArraySortFunction CKDataArray::g_SortFunction = nullptr;
+@@ -141,7 +142,12 @@ thread_local CKUINTPTR CKDataArray::g_Value = 0;
+ thread_local CKUINTPTR CKDataArray::g_ValueSize = 0;
+ thread_local ArraySortFunction CKDataArray::g_SortFunction = nullptr;
  
 +// An array is no part of a script's graph, but code made from one may keep the address of a cell. So the behavior
 +// manager is told (ArrayReshaped) when its rows or columns are added, removed, reordered or change type, or when another

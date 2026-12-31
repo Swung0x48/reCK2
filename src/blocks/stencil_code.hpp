@@ -31,9 +31,10 @@ public:
     std::string open(const void* engine);
     std::optional<std::uint32_t> find(std::span<const std::uint32_t> words) const override;
     std::optional<std::uint32_t> large() const override { return large_; }  // asked for every operation of a script
-    // It is written, then run, and stays as it is until the end of this object: whoever still has it may still be in it. Null:
-    // there is no room.
+    // It is written, then run, and stays as it is until `clear` or the end of this object: whoever still has it may still be in
+    // it. Null: there is no room.
     lean::native::Function stitch(const lean::Operations& script, std::size_t& bytes);
+    void clear();  // of all scripts. Nothing else is in the memory
 
 private:
     bool finish(std::byte* code, std::size_t bytes, std::size_t table, bool reached);
@@ -43,6 +44,7 @@ private:
     std::shared_ptr<CodeMemory> memory_;
     std::deque<KnownFrames> frames_;  // gone before the memory is
     std::byte* support_ = nullptr;
+    std::size_t support_bytes_ = 0;
     std::map<std::vector<std::uint32_t>, std::uint32_t> forms_;  // by words: the stencil
     std::optional<std::uint32_t> large_;  // where large_stencils() begin in the set
 };

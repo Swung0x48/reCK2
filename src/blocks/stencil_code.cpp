@@ -203,10 +203,11 @@ std::string StencilCode::open(const void* engine) {
     const std::vector<std::byte> table = frame_table(ranges, std::nullopt, all_.executable, table_at);
     if (table_at > memory_->remaining() || table.size() > memory_->remaining() - table_at)
         return "there is no memory for unwind information";
-    support_ = memory_->take(table_at + table.size());
+    support_bytes_ = table_at + table.size();
+    support_ = memory_->take(support_bytes_);
     if (!support_)
         return "there is no memory for code";
-    if (!CodeMemory::data(support_ + all_.executable, table_at + table.size() - all_.executable)) {
+    if (!CodeMemory::data(support_ + all_.executable, support_bytes_ - all_.executable)) {
         CodeMemory::seal(support_, all_.executable);
         return "there is no memory for stencil data";
     }
@@ -240,6 +241,12 @@ bool StencilCode::finish(std::byte* code, std::size_t bytes, std::size_t table, 
         return true;
     frames_.pop_back();
     return false;
+}
+
+void StencilCode::clear() {
+    while (frames_.size() > 1)  // the first are the support's
+        frames_.pop_back();
+    memory_->discard(support_ + support_bytes_);
 }
 
 lean::native::Function StencilCode::stitch(const Operations& script, std::size_t& bytes) {
@@ -300,7 +307,7 @@ lean::native::Function StencilCode::stitch(const Operations& script, std::size_t
     if (first < script.list.size() && !section(script.list.size()))
         return nullptr;
 
-    // The whole pool fits the entrance's direct call on both x86 and ARM64.
+    // The whole block fits the entrance's direct call on both x86 and ARM64.
     const std::size_t entrance = aligned(at, 16);
     at = aligned(entrance + EntranceBytes, 64);
     struct Lists {

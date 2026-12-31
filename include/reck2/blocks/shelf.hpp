@@ -57,8 +57,8 @@ public:
         std::string why;
         std::optional<Fallback> runs;  // what it runs by, as the host chose; none: it waits for that
         bool waits = false;
-        const Stitcher::Made* stitched = nullptr;  // its code, with Fallback::Stitch
-        std::string not_stitched;                  // else why there is none
+        std::optional<Stitcher::Cost> stitched;  // of its code, with Fallback::Stitch
+        std::string not_stitched;                // else why there is none
         std::vector<program::BehaviorId> scripts{};  // those that are so; empty: none is now. One may be gone since
     };
     // Serves the runner, and outlives its frames. Made when the runner's table of changes has run for the first file, whose
@@ -116,7 +116,7 @@ private:
     std::filesystem::path prints_;
     std::set<std::string> sites_;  // of what was printed
     const StencilSet* const stencils_;
-    std::unique_ptr<Stitcher> stitcher_;
+    std::shared_ptr<Stitcher> stitcher_;
     std::string stencils_refused_;
 };
 

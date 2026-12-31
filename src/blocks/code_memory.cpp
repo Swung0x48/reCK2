@@ -24,8 +24,8 @@ namespace reck2::blocks {
 
 namespace {
 
-// Of addresses. What is not taken costs nothing, but a 32-bit program has few of them.
-constexpr std::size_t Reserved = sizeof(void*) == 4 ? 16u << 20 : 64u << 20;
+// Of addresses. What is not taken costs nothing, but there are few below 2 GB.
+constexpr std::size_t Reserved = 16u << 20;
 static_assert(Reserved < (1u << 27));  // even the entrance's ARM64 bl reaches the entire pool
 #if defined(__aarch64__)
 constexpr std::size_t Page = 16384;  // Android has machines with pages of 4 KB and of 16 KB
@@ -99,10 +99,12 @@ CodeMemory::~CodeMemory() {
 }
 std::size_t CodeMemory::remaining() const { return first_ ? Reserved - used_ : 0; }
 
-void CodeMemory::discard(std::byte* pages) {
-    const auto start = static_cast<std::size_t>(pages - first_);
+void CodeMemory::discard(std::byte* from) {
+    const auto start = whole_pages(static_cast<std::size_t>(from - first_));
+    if (start >= used_)
+        return;
 #if defined(_WIN32)
-    if (!VirtualFree(pages, used_ - start, MEM_DECOMMIT))
+    if (!VirtualFree(first_ + start, used_ - start, MEM_DECOMMIT))
         return;
 #endif
     used_ = start;

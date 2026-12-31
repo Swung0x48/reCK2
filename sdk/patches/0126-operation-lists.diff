@@ -1,0 +1,82 @@
+Contexts on several threads run operations: the last value read is kept by those that look at it, the list that stands for a missing one per thread.
+
+diff --git a/submodule/Ballanced/Source/Managers/ParameterOperations/ParameterOperationFunctions.cpp b/submodule/Ballanced/Source/Managers/ParameterOperations/ParameterOperationFunctions.cpp
+index a3fbbab..9da0777 100644
+--- a/submodule/Ballanced/Source/Managers/ParameterOperations/ParameterOperationFunctions.cpp
++++ b/submodule/Ballanced/Source/Managers/ParameterOperations/ParameterOperationFunctions.cpp
+@@ -19,8 +19,10 @@ VxRect rect_tmp;
+ VxBbox box_tmp;
+ Vx2DVector vector2d_tmp;
+ VxVector vector_tmp;
+-XObjectArray xarray_tmp;
+-void *_p;
++thread_local XObjectArray xarray_tmp; // An operation can add to it
++// What was read last. Nobody looks at it but the operations that declare one of their own; contexts on several threads
++// would all write it.
++const struct { void operator=(const void *) const {} } _p;
+ 
+ //=============================================================================
+ // Helper: Resolve the real source CKParameter behind a CKParameterIn
+@@ -1000,7 +1002,7 @@ void CKFloatGetLength2dCurve(CKContext *context, CKParameterOut *res, CKParamete
+     if (!param)
+         return;
+ 
+-    _p = param->GetReadDataPtr(TRUE);
++    void *_p = param->GetReadDataPtr(TRUE);
+     if (!_p)
+         return;
+ 
+@@ -1022,7 +1024,7 @@ void CKFloatGetY2dCurveFloat(CKContext *context, CKParameterOut *res, CKParamete
+     if (!param1)
+         return;
+ 
+-    _p = param1->GetReadDataPtr(TRUE);
++    void *_p = param1->GetReadDataPtr(TRUE);
+     if (!_p)
+         return;
+ 
+@@ -6453,7 +6455,7 @@ void CKAnimationGetAnimationCharacterString(CKContext *context, CKParameterOut *
+ void CKQuaternionFromRotation(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     CKParameter *src1 = GetSourceParameter(p1);
+-    _p = src1 ? src1->GetReadDataPtr(TRUE) : NULL;
++    void *_p = src1 ? src1->GetReadDataPtr(TRUE) : NULL;
+     VxVector *axis = (VxVector *)_p;
+     if (!axis)
+         axis = &vector_tmp;
+@@ -6932,7 +6934,7 @@ void CKBoolEqualObjectArrayObjectArray(CKContext *context, CKParameterOut *res,
+ void CKBoolEqualIntFloat(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     CKParameter *src1 = GetSourceParameter(p1);
+-    _p = src1 ? src1->GetReadDataPtr(TRUE) : NULL;
++    void *_p = src1 ? src1->GetReadDataPtr(TRUE) : NULL;
+     int intVal = _p ? *(int *)_p : 0;
+     
+     CKParameter *src2 = GetSourceParameter(p2);
+@@ -6948,7 +6950,7 @@ void CKBoolEqualIntFloat(CKContext *context, CKParameterOut *res, CKParameterIn
+ void CKBoolNotEqualIntFloat(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     CKParameter *src1 = GetSourceParameter(p1);
+-    _p = src1 ? src1->GetReadDataPtr(TRUE) : NULL;
++    void *_p = src1 ? src1->GetReadDataPtr(TRUE) : NULL;
+     int intVal = _p ? *(int *)_p : 0;
+     
+     CKParameter *src2 = GetSourceParameter(p2);
+@@ -6964,7 +6966,7 @@ void CKBoolNotEqualIntFloat(CKContext *context, CKParameterOut *res, CKParameter
+ void CKBoolEqualBoolBool(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     CKParameter *src1 = GetSourceParameter(p1);
+-    _p = src1 ? src1->GetReadDataPtr(TRUE) : NULL;
++    void *_p = src1 ? src1->GetReadDataPtr(TRUE) : NULL;
+     CKBOOL b1 = _p ? (*(CKBYTE *)_p != 0) : FALSE;
+     
+     CKParameter *src2 = GetSourceParameter(p2);
+@@ -6980,7 +6982,7 @@ void CKBoolEqualBoolBool(CKContext *context, CKParameterOut *res, CKParameterIn
+ void CKBoolNotEqualBoolBool(CKContext *context, CKParameterOut *res, CKParameterIn *p1, CKParameterIn *p2)
+ {
+     CKParameter *src1 = GetSourceParameter(p1);
+-    _p = src1 ? src1->GetReadDataPtr(TRUE) : NULL;
++    void *_p = src1 ? src1->GetReadDataPtr(TRUE) : NULL;
+     CKBOOL b1 = _p ? (*(CKBYTE *)_p != 0) : FALSE;
+     
+     CKParameter *src2 = GetSourceParameter(p2);

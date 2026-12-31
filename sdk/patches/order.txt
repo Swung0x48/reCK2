@@ -13,4 +13,6 @@ sdk/patches/0119-public-calls.diff own
 sdk/patches/0123-part-times.diff
 sdk/patches/0124-scripts-wait.diff own
 sdk/patches/0125-messages-wake.diff own
+sdk/patches/0126-operation-lists.diff
+sdk/patches/0127-render-worlds.diff
 hosts/own/census/engine.diff census
