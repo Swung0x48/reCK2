@@ -242,6 +242,15 @@ void GraphRunner::touched(program::BehaviorId behavior) {
         driver_.touched(engine_.scripts.nodes.find(behavior), nullptr);
 }
 
+void GraphRunner::at_rest(std::vector<program::BehaviorId>& scripts) const {
+    driver_.each_at_rest([&](program::BehaviorId script) { scripts.push_back(script); });
+}
+
+void GraphRunner::put_to_rest(std::span<const program::BehaviorId> scripts) {
+    for (const program::BehaviorId script : scripts)
+        driver_.put_to_rest(script);
+}
+
 void GraphRunner::freed(program::Ref entry) {
     const own::Nodes& nodes = engine_.scripts.nodes;
     const auto gone = [this](const void* state) {

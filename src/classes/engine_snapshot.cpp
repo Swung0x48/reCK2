@@ -27,7 +27,7 @@ bool same(const FrameRecord& a, const FrameRecord& b, bool lives) {
 }  // namespace
 
 std::size_t EngineSnapshot::bytes() const {
-    return scripts.bytes() + frame.objects.size() * sizeof(frame.objects[0]);
+    return scripts.bytes() + frame.objects.size() * sizeof(frame.objects[0]) + at_rest.size() * sizeof(at_rest[0]);
 }
 
 std::weak_ptr<const std::uint64_t> EngineSnapshots::generation(CKContext& context) {
@@ -62,6 +62,9 @@ void EngineSnapshots::take(EngineSnapshot& into) {
     engine_.sleepers.settle();
     scripts_.take(into.scripts);
     into.frame = frame_record(*ck_.GetBehaviorManager());
+    into.at_rest.clear();
+    if (engine_.runner)
+        engine_.runner->at_rest(into.at_rest);
 }
 
 std::optional<std::string> EngineSnapshots::check(const EngineSnapshot& from) {
@@ -89,6 +92,8 @@ std::optional<std::string> EngineSnapshots::put_back(const EngineSnapshot& from,
         }))
         return say(engine_.scripts.module, d);
     own::put_back(manager, frame);
+    if (engine_.runner)
+        engine_.runner->put_to_rest(from.at_rest);
     return {};
 }
 

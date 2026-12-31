@@ -180,6 +180,17 @@ public:
             instance.at_rest = false;  // its bodies do not keep that up
         return true;
     }
+    // Between two Executes: the graphs that are known to be at rest, and the same of such a state that was put back.
+    template <typename F>
+    void each_at_rest(const F& f) const {
+        for (const std::unique_ptr<Made>& made : instances_)
+            if (made && made->at_rest)
+                f(made->graph);
+    }
+    void put_to_rest(Id graph) {
+        if (Instance<Host>* const made = instance(graph))
+            executor_.put_to_rest(*made);
+    }
     // The instance the graph has now; none: nullptr.
     Instance<Host>* instance(Behavior& graph) const { return installed(graph); }
     // The same by the graph's name alone.
