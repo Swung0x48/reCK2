@@ -2,7 +2,7 @@
 # Nested dependencies follow their parent commits. engine.py adds mimalloc separately.
 #
 # Pending rows name the repository, commit, pull request when open and topic.
-# CK2 0e1b4cd339c2ba38f759d00ca1b4154cb85746b0 worlds-at-once
+# CK2 3e425a2095849de44e5c1495d6a8e1d5d2a24685 worlds-slim
 # CK2 1c187312377f63de2f21edb0f36fc5e846b75ab0 studio-patches
 # CK2 989af086ca9a24318e53484da673d53e3891e360 feat/set-sub-behavior-order
 # CK2 746450fcabfc69d10054996be3faa7f7b97a6df6 feat/output-value-only
@@ -10,7 +10,7 @@
 # The library base is sdl, except main for physics_RT and master for ivp.
 # CKBuildingBlocks 47e0e38af9cc8e3122090338b342eee16e35a76b #10 feat/optional-mouse-picking
 # The pending tips join the open and proposed topics. Unnumbered topics await publication.
-# CKBuildingBlocks 2c859a58143b5932c4c3dec4f887a3bcd4f87ce0 worlds-at-once
+# CKBuildingBlocks c8a49fc3df04d8642ba2c33cf78dee40699d2930 worlds-slim
 # CKBuildingBlocks 567211719e3a84cc657592c76e53c80d4d54c721 snapshot-speed
 # CKBuildingBlocks 6b97ac28e540bcb1f3e4bcc503030cfacae16ad2 studio-patches
 # CKBuildingBlocks 3e7c74d55845f560ebe5173063d18afebca20ba8 fix/sky-projection-state
@@ -23,7 +23,7 @@
 # physics_RT 140592a3c8edd249bc9479b80a60d08487563b3b fix/physicalize-count-width
 # physics_RT 2620efd0aebc8e5af8b517bb2b48d29c02da46a7 perf/optional-lookup-timing
 # physics_RT 966b31eaac91c3e3dcebec8e3288158058c14207 perf/convex-cache
-# ivp 2879cf1c6bec81fa0a17b2f37ce377ec74de0858 worlds-at-once
+# ivp d108b44f189d5d5d7aec7e8d6a0e709b0149c757 worlds-slim
 # ivp 10ec3d293375210519733dc0165cbe89deb30481 reck2/pending
 # IVP #7 includes the separate triangle normal fix from #6.
 # ivp b9de3eb86a4866fd6a9da0de44bd322c5378b2fd #6 fix/triangle-normal
