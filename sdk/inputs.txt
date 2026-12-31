@@ -10,6 +10,7 @@
 # The library base is sdl, except main for physics_RT and master for ivp.
 # CKBuildingBlocks 47e0e38af9cc8e3122090338b342eee16e35a76b #10 feat/optional-mouse-picking
 # The pending tips join the open and proposed topics. Unnumbered topics await publication.
+# CKBuildingBlocks f56c19be202af4377b52dc394b8c66098952820a restore-speed
 # CKBuildingBlocks c8a49fc3df04d8642ba2c33cf78dee40699d2930 worlds-slim
 # CKBuildingBlocks 567211719e3a84cc657592c76e53c80d4d54c721 snapshot-speed
 # CKBuildingBlocks 6b97ac28e540bcb1f3e4bcc503030cfacae16ad2 studio-patches
@@ -18,6 +19,7 @@
 # CKBuildingBlocks bc33e53572646bc38e275a495e18c320c9813dcc perf/unseen-particles
 # CKBuildingBlocks ecd75860edf43b07d09ac3795b4338565d9fb35b perf/x87-block-arithmetic
 # CKBuildingBlocks 6b415ce792aaec1325257e5f983392cf0a9ea6e8 perf/particle-bounds
+# physics_RT 153f58202da77212e2078cd2f0972f23540140f5 restore-speed
 # physics_RT b2f4dd52878903c44fc1f25654ee1ad62957f941 snapshot-speed
 # physics_RT 49e5c2e50bf1d659691b0906c037c786520b22bc snapshot-plugins
 # physics_RT 140592a3c8edd249bc9479b80a60d08487563b3b fix/physicalize-count-width
@@ -29,14 +31,14 @@
 # ivp b9de3eb86a4866fd6a9da0de44bd322c5378b2fd #6 fix/triangle-normal
 # ivp 20e338d911deec8572182d8bae14edc3605a7c7d #7 x87/certified-fast-path
 # name               repository on GitHub          commit                                    its place in the engine's sources
-BallanceTASStudio    Swung0x48/BallanceTASStudio   3918d9a11f483718cd76a852bcac041e4e1faae7  -
-BallanceMMO          Swung0x48/BallanceMMO         456074e3724d2ebd9d5ad55b1fb34d4aa50078f5  .
+BallanceTASStudio    Swung0x48/BallanceTASStudio   6e63afa56d523f40ee7ca5d56b9fa13f12409dc2  -
+BallanceMMO          Swung0x48/BallanceMMO         5266d2379c6ef740c7f7017b158a748d9acb4caf  .
 Ballanced            doyaGu/Ballanced              0b9b65a031658d01f7ab921482e7a1646429dbeb  submodule/Ballanced
 NeMo2                doyaGu/NeMo2                  ead3819bbb55d5cf958d6e13ae21ac7445aca157  submodule/Ballanced/Source/NeMo2
 CK2                  Swung0x48/CK2                 3e425a2095849de44e5c1495d6a8e1d5d2a24685  submodule/Ballanced/Source/CK2
 VxMath               doyaGu/VxMath                 1c6499df3f6a7cbdb468bbea5b9e834df39fe183  submodule/Ballanced/Source/VxMath
-BuildingBlocks       Swung0x48/CKBuildingBlocks    c8a49fc3df04d8642ba2c33cf78dee40699d2930  submodule/Ballanced/Source/BuildingBlocks
-physics_RT           Swung0x48/physics_RT          b2f4dd52878903c44fc1f25654ee1ad62957f941  submodule/Ballanced/Source/BuildingBlocks/physics_RT
+BuildingBlocks       Swung0x48/CKBuildingBlocks    f56c19be202af4377b52dc394b8c66098952820a  submodule/Ballanced/Source/BuildingBlocks
+physics_RT           Swung0x48/physics_RT          153f58202da77212e2078cd2f0972f23540140f5  submodule/Ballanced/Source/BuildingBlocks/physics_RT
 ivp                  Swung0x48/source-physics      d108b44f189d5d5d7aec7e8d6a0e709b0149c757  submodule/Ballanced/Source/BuildingBlocks/physics_RT/ivp
 RenderEngine         doyaGu/CKRenderEngine         59b2f76a8ec4358fd178047facf2c379f24301c3  submodule/Ballanced/Source/RenderEngine
 Player               doyaGu/BallancePlayer         b0453a77976cf364dd18f6d4c33b977789edc543  submodule/Ballanced/Source/Player
