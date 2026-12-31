@@ -10,9 +10,6 @@ import re
 import subprocess
 
 
-# One existing script snapshot seam, including its declarations. No other
-# implementation name is allowed there. The world snapshot has no exception.
-SNAPSHOT = {"studio_ck_state.h", "studio_ck_state.cpp", "studio_snapshot.h"}
 ADAPTER = {"ck_script_adapter.cpp", "studio_script_adapter.cpp"}
 SCRIPT = re.compile(r"reck2::|reck2[/\\]|reck2_|(?:GraphRunner|EngineSnapshots?|OwnHost)\b", re.I)
 HELPERS = re.compile(r'^\s*#\s*include\s*[<"](script_edits\.h|host_needs\.h|kept_stores\.h|dump\.hpp|allocator\.h)[">]')
@@ -22,8 +19,6 @@ PROVIDER = re.compile(r'(?i)(?:^|[/\\ ="])(?:reck2(?:-sdk)?[/\\]|(?:lib)?reck2[.
 def check_source(file):
     for n, line in enumerate(file.read_text(encoding="utf8", errors="replace").splitlines(), 1):
         code = line.partition("//")[0]
-        if file.name in SNAPSHOT and file.parent.name in {"host", "sim"}:
-            code = re.sub(r'reck2::own::EngineSnapshots?\b|reck2/own/engine_snapshot\.hpp', '', code)
         if file.name == "snapshot_adapter.hpp":
             code = re.sub(r'reck2/(?:CKSnapshotManager|CKBehaviorRuntime)\.h|RECK2_HOST_API_AVAILABLE', '', code)
         if file.name in ADAPTER:
