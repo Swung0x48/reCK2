@@ -145,7 +145,7 @@ as soon as its last one has closed. The later rounds are compared with the first
 a run alone, made last. Any difference is a failure. The run alone of recording N writes OUT/N: compare its trace.bin,
 events.bin, level.bin and runs.tsv with those of another process (`--trace --script-profile runs`). With
 `--snapshots MS --ss-gate SEED` every world also saves and restores its own snapshots meanwhile. A world also says how
-many scripts its first round interpreted: with `--interpret` it is 0 while there is room for code (about 27 worlds).
+many scripts its first round interpreted: with `--interpret` it is 0.
 
 ## The reference player's needs
 
