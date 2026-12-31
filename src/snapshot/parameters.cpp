@@ -73,6 +73,18 @@ void chunk(CKParameter& p, Archive& io) {
 void parameters(World& world, Issues& issues, const own::EngineSnapshot* saved) {
     using Keeper = World::Keeper;
     world.indirect = world.scripts.indirect(saved);
+    const auto find = [&](CKParameter* p) {
+        auto g = p->GetGUID();
+        if (dependency(g) || g == CKPGUID_OBJECTARRAY || g == CKPGUID_2DCURVE || g == CKPGUID_STATECHUNK) return Keeper::Heap;
+        auto keeper = Keeper::Nobody;
+        for (auto& section : world.managers) {
+            if (!section.support || !section.support->Owns(p)) continue;
+            if (keeper == Keeper::Manager)
+                issues.push_back({p, section.owner, "more than one manager claims this parameter"});
+            keeper = Keeper::Manager;
+        }
+        return keeper;
+    };
     // What was found for a parameter of a script holds until an edit. Others can be new ones at an old address.
     const auto version = world.scripts.version();
     if (world.asked_at != version) world.asked.clear();
@@ -81,38 +93,22 @@ void parameters(World& world, Issues& issues, const own::EngineSnapshot* saved) 
     world.keepers.resize(world.indirect.size());
     for (size_t i = 0; i < world.asked.size(); ++i) {
         auto* p = world.indirect[i];
-        if (world.asked[i] == p) continue;
-        auto g = p->GetGUID();
-        auto keeper = Keeper::Nobody;
-        bool twice = false;
-        if (dependency(g) || g == CKPGUID_OBJECTARRAY || g == CKPGUID_2DCURVE || g == CKPGUID_STATECHUNK)
-            keeper = Keeper::Heap;
-        else for (auto& section : world.managers) {
-            if (!section.support || !section.support->Owns(p)) continue;
-            if (keeper == Keeper::Manager) {
-                issues.push_back({p, section.owner, "more than one manager claims this parameter"});
-                twice = true;
-            }
-            keeper = Keeper::Manager;
+        if (world.asked[i] != p) {
+            const auto before = issues.size();
+            world.keepers[i] = find(p);
+            auto* owner = p->GetOwner();
+            const bool stays = issues.size() == before && owner &&
+                               (owner->GetClassID() == CKCID_BEHAVIOR || owner->GetClassID() == CKCID_PARAMETEROPERATION);
+            world.asked[i] = stays ? p : nullptr;
         }
-        auto* owner = p->GetOwner();
-        const bool stays = !twice && owner && (owner->GetClassID() == CKCID_BEHAVIOR || owner->GetClassID() == CKCID_PARAMETEROPERATION);
-        world.asked[i] = stays ? p : nullptr;
-        world.keepers[i] = keeper;
-    }
-    auto keeper = world.keepers.begin();
-    for (auto* p : world.indirect) {
-        switch (*keeper++) {
-        case Keeper::Manager: break;
-        case Keeper::Heap:
-            if (!pointer<void>(*p)) issues.push_back({p, nullptr, "missing CK value storage"});
-            break;
-        case Keeper::Nobody:
-            if (std::ranges::all_of(value(*p), [](auto b) { return b == 0; })) break;
-            std::string reason = "non-null indirect value without a manager";
-            if (auto* parent = p->GetOwner()) reason += " on " + label(parent->GetID(), parent->GetName());
-            issues.push_back({p, nullptr, std::move(reason)});
-        }
+        if (world.keepers[i] == Keeper::Heap && !pointer<void>(*p))
+            issues.push_back({p, nullptr, "missing CK value storage"});
+        if (world.keepers[i] != Keeper::Nobody || std::ranges::all_of(value(*p), [](auto b) { return b == 0; })) continue;
+        // A manager can have come to own it since: only a refusal needs the answer of today.
+        if (world.keepers[i] = find(p); world.keepers[i] != Keeper::Nobody) continue;
+        std::string reason = "non-null indirect value without a manager";
+        if (auto* parent = p->GetOwner()) reason += " on " + label(parent->GetID(), parent->GetName());
+        issues.push_back({p, nullptr, std::move(reason)});
     }
 }
 

@@ -47,8 +47,8 @@ public:
 
 // Owned by the registering manager. Return null on success, otherwise a
 // borrowed error string. Check must consume the same section as Load.
-// Owns covers the parameter's value and everything reachable through it. The answer depends only on what the parameter
-// is and where it belongs, never on its value: it is asked again after an edit of the behaviors.
+// Owns covers the parameter's value and everything reachable through it. A yes for a parameter of a behavior holds until
+// an edit of the behaviors: it is not asked again before.
 class CKSnapshotSupport {
 public:
     virtual CKBOOL Owns(CKParameter* parameter) const { return FALSE; }
