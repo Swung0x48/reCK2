@@ -78,7 +78,7 @@ std::string check(World& world, const Image& from, Changes& changes) {
 
 void restore(World& world, const Image& from, const Changes& changes) {
     put_objects(world, from.objects, changes);
-    put_flags(world.ck, from.objects);
+    put_flags(world, from.objects);
     auto frame = from.scripts.frame;
     for (auto& handle : frame.objects) handle = world.ck.GetObjectHandle(handle.Id);
     auto scripts = [&] {
@@ -100,7 +100,7 @@ void restore(World& world, const Image& from, const Changes& changes) {
         scripts();
         for (const auto& part : content)
             if (part.transfer == entities || part.transfer == time) transfer(part);
-        put_flags(world.ck, from.objects);
+        put_flags(world, from.objects);
     }
     transfer(content[std::size(content) - 1]);
     for (auto& section : from.managers)

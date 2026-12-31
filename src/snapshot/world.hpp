@@ -80,12 +80,14 @@ public:
         if (!in_.empty()) throw std::runtime_error("extra bytes in CK record");
     }
 
-private:
+    // Room for `n` bytes, until the next field.
     unsigned char* take(size_t n) {
         if (n > out_->size() - used_) out_->resize((std::max)(2 * out_->size(), used_ + n));
         used_ += n;
         return out_->data() + used_ - n;
     }
+
+private:
     const unsigned char* read(size_t n) {
         if (n > in_.size()) throw std::runtime_error("short CK record");
         auto* from = in_.data();
@@ -170,16 +172,21 @@ struct World {
     Directory directory;
     struct Restored { CKQWORD native, original; };
     std::map<CK_ID, Restored> restored;
-    std::vector<Bytes> geometry;
+    // The large arrays of the meshes, as the first snapshot found them, one after the other.
+    Bytes geometry;
+    std::vector<std::pair<size_t, size_t>> arrays;   // where each lies in it, and its size
     std::map<std::pair<CK_ID, CK_ID>, Bytes> channel_uvs;   // by mesh and material: channels come and go
-    std::vector<CKParameter*> indirect;
+    std::span<CKParameter* const> indirect;
     std::unordered_map<void*, Argument> arguments;
     std::span<const Section> managers;
     // The last results. Each is compared with the world before it serves again.
     std::vector<std::shared_ptr<const Bytes>> parts;
     std::shared_ptr<const Recipes> recipes;
     std::map<CK_ID, SceneOrder> scenes;
+    Directory listed;                 // the class lists ...
+    std::vector<CKObject*> objects;   // ... whose objects outside the scripts these are
     Bytes buffer;   // for one Archive at a time
+    std::vector<CK_ID> now, want;   // of one mesh at a time
 };
 
 struct Part {
@@ -202,7 +209,7 @@ std::string compare(World& world, const Image& a, const Image& b, bool lives = t
 
 void take_objects(World& world, Objects& into);
 std::string check_objects(World& world, const Objects& from, Changes& changes);
-void put_flags(CKContext& ck, const Objects& from);
+void put_flags(World& world, const Objects& from);
 void clear_cells(CKContext& ck, const std::vector<CK_ID>& ids);
 void put_objects(World& world, const Objects& from, const Changes& changes);
 std::string compare_objects(const Objects& a, const Objects& b, bool lives);

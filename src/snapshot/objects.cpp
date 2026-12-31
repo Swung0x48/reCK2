@@ -63,11 +63,18 @@ bool script(int c) {
            c == CKCID_PARAMETEROPERATION;
 }
 
+// An object stays where it is for as long as it lives, and the class lists tell of every other life.
 template<class F>
-void world_objects(CKContext& ck, const Directory& classes, F visit) {
-    for (int c = 1; c < classes.size(); ++c)
-        if (!script(c))
-            for (auto key : classes[c]->ids) visit(*ck.GetObject(key));
+void world_objects(World& world, const Directory& classes, F visit) {
+    refresh(world);
+    if (world.listed != classes || world.listed != world.directory) {
+        world.objects.clear();
+        for (int c = 1; c < classes.size(); ++c)
+            if (!script(c))
+                for (auto key : classes[c]->ids) world.objects.push_back(world.ck.GetObject(key));
+        world.listed = classes;
+    }
+    for (auto* object : world.objects) visit(*object);
 }
 
 // A table owns its ordinary parameter cells. A shortcut, a parameter
@@ -159,7 +166,7 @@ void take_objects(World& world, Objects& into) {
     into.free = copy(om.m_FreeObjectIDs);
     into.dynamic = copy(om.m_DynamicObjects);
     into.flags.reserve(om.m_ObjectCount);
-    world_objects(world.ck, into.classes, [&](CKObject& object) {
+    world_objects(world, into.classes, [&](CKObject& object) {
         into.flags.push_back(object.GetObjectFlags() & ~CK_OBJECT_NAMESHARED);
     });
 }
@@ -214,6 +221,7 @@ void put_objects(World& world, const Objects& from, const Changes& changes) {
     auto& ck = world.ck;
     auto& om = *ck.m_ObjectManager;
     if (!changes.destroy.empty() || !changes.create.empty()) {
+        world.listed.clear();
         if (!changes.destroy.empty()) {
             clear_cells(ck, changes.destroy);
             auto ids = changes.destroy;
@@ -259,9 +267,9 @@ void put_objects(World& world, const Objects& from, const Changes& changes) {
     assign(om.m_DynamicObjects, from.dynamic);
 }
 
-void put_flags(CKContext& ck, const Objects& from) {
+void put_flags(World& world, const Objects& from) {
     size_t i = 0;
-    world_objects(ck, from.classes, [&](CKObject& object) {
+    world_objects(world, from.classes, [&](CKObject& object) {
         auto flags = from.flags[i++];
         // A name can be shared or copied. Only CK owns its storage.
         if ((object.GetObjectFlags() ^ flags) & ~CK_OBJECT_NAMESHARED)

@@ -52,7 +52,16 @@ void time(World& world, Archive& io) {
 void groups(World& world, Archive& io) {
     each<CKGroup>(world.ck, CKCID_GROUP, [&](CKGroup& group) {
         const int n = io.count(group.GetObjectCount());
-        if (io.loading()) group.Clear();
+        if (io.loading()) {
+            auto saved = io;
+            bool same = n == group.GetObjectCount();
+            for (int i = 0; i < n && same; ++i) same = saved.count(0) == static_cast<int>(id(group.GetObject(i)));
+            if (same) {
+                io = saved;
+                return;
+            }
+            group.Clear();
+        }
         for (int i = 0; i < n; ++i) {
             CKBeObject* member = io.loading() ? nullptr : group.GetObject(i);
             io.object(world.ck, member);
@@ -120,19 +129,22 @@ std::vector<Member> members(World& world, CKScene& scene) {
     return result;
 }
 
-void initial(Archive& io, CKSceneObjectDesc& desc) {
+void initial(World& world, Archive& io, CKSceneObjectDesc& desc) {
     auto*& chunk = desc.m_InitialValue;
     int size = chunk ? chunk->ConvertToBuffer(nullptr) : 0;
     int n = io.count(size);
     if (!n && !size) return;
+    if (!io.loading()) {
+        chunk->ConvertToBuffer(io.take(n));
+        return;
+    }
     Bytes saved(n);
-    if (!io.loading()) chunk->ConvertToBuffer(saved.data());
     io.bytes(saved.data(), n);
-    if (!io.loading()) return;
     if (n == size) {
-        Bytes live(n);
-        chunk->ConvertToBuffer(live.data());
-        if (saved == live) return;
+        Archive live(world.buffer);
+        auto* bytes = live.take(n);
+        chunk->ConvertToBuffer(bytes);
+        if (!std::memcmp(saved.data(), bytes, n)) return;
     }
     if (chunk) DeleteCKStateChunk(chunk);
     chunk = n ? CreateCKStateChunk(CK_CLASSID(0), nullptr) : nullptr;
@@ -172,7 +184,7 @@ void scenes(World& world, Archive& io) {
             }
             if (!desc) throw std::runtime_error("scene member " + std::to_string(key));
             io(desc->m_Flags);
-            initial(io, *desc);
+            initial(world, io, *desc);
         }
         while (cursor < live.size()) remove();
         if (world.needs.camera) Scene::camera(scene, io);
