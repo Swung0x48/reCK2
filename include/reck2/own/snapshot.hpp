@@ -71,6 +71,7 @@ private:
         std::uint32_t bytes = 0;
         std::vector<Item> items;
         std::vector<const ParamValue*> sized;
+        std::vector<program::ParamId> sized_ids;
         std::vector<program::ParamId> addresses;
     };
 
@@ -105,6 +106,8 @@ public:
     // `into` keeps its memory for the next one.
     void take(ScriptSnapshot& into);
     const std::vector<program::ParamId>& addresses() { return map()->addresses; }
+    // Whether nothing came, went or moved since it was taken.
+    bool in_place(const ScriptSnapshot& from) const { return from.map_ == map_ && current(*from.map_); }
     // Whether the scripts are those of `from`.
     std::optional<Difference> check(const ScriptSnapshot& from);
     // The value a CK_ID names now; empty: none.

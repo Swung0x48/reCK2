@@ -98,15 +98,19 @@ std::optional<std::string> EngineSnapshots::compare(const EngineSnapshot& a, con
     return same(a.frame, b.frame, lives) ? std::nullopt : std::optional<std::string>("the frame record differs");
 }
 
-void EngineSnapshots::indirect(std::vector<CKParameter*>& out, const EngineSnapshot* saved) {
+const std::vector<CKParameter*>& EngineSnapshots::indirect(const EngineSnapshot* saved) {
     // Only plain parameters may be created or removed. Load checks their
     // layout separately and checks this list against the saved IDs and types.
-    out.clear();
+    const bool today = !saved || scripts_.in_place(saved->scripts);
+    if (today && listed_ == version()) return indirect_;
+    listed_ = today ? version() : 0;
+    indirect_.clear();
     const auto& ids = saved ? saved->scripts.addresses() : scripts_.addresses();
     for (const auto id : ids) {
         if (!engine_.scripts.nodes.value(id)) continue;
-        if (auto* object = engine_.object(id)) out.push_back(static_cast<CKParameter*>(object));
+        if (auto* object = engine_.object(id)) indirect_.push_back(static_cast<CKParameter*>(object));
     }
+    return indirect_;
 }
 
 std::vector<CKParameter*> EngineSnapshots::addresses(const EngineSnapshot& of) const {

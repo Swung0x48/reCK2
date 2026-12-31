@@ -128,6 +128,7 @@ std::shared_ptr<const ScriptSnapshot::Map> ScriptSnapshots::make_map() const {
         if (v && (plain || v->kind == ValueKind::Sized)) {
             map.items.push_back({e, kind, object_of(m_, e, kind), type, nullptr, static_cast<std::uint32_t>(map.sized.size()), 0});
             map.sized.push_back(v);
+            map.sized_ids.push_back(m_.as_param(e));
             continue;
         }
         const std::span<std::byte> state = state_of(nodes_, e, kind);
@@ -196,7 +197,7 @@ void ScriptSnapshots::take(ScriptSnapshot& into) {
 }
 
 std::optional<Difference> ScriptSnapshots::check(const ScriptSnapshot& from) {
-    if (from.map_ == map_ && current(*from.map_)) return {};
+    if (in_place(from)) return {};
     // Recreating a table cell invalidates the copy addresses. Checking
     // structure needs only the roots. Build a full map on the next capture.
     if ((!map_ || !current(*map_)) && (edits_ != m_.edits() || places_ != nodes_.places())) {
@@ -217,7 +218,7 @@ std::optional<Difference> ScriptSnapshots::check(const ScriptSnapshot& from) {
 
 std::optional<Difference> ScriptSnapshots::check_values(const ScriptSnapshot& from, const FindValue& find,
                                                          std::span<const std::uint32_t> creating) {
-    if (from.map_ == map_ && current(*from.map_)) return {};
+    if (in_place(from)) return {};
     return match(*from.map_, find, creating, nullptr);
 }
 
@@ -257,12 +258,11 @@ std::optional<Difference> ScriptSnapshots::put_back(const ScriptSnapshot& from, 
         const std::uint32_t begin = number == 0 ? 0 : from.ends_[number - 1];
         return std::span(reinterpret_cast<const std::uint8_t*>(from.sized_.data()) + begin, from.ends_[number] - begin);
     };
-    if (from.map_ == map_ && current(map)) {
+    if (in_place(from)) {
         for (const ScriptSnapshot::Piece& p : map.pieces)
             std::memcpy(p.at, from.state_.data() + p.offset, p.bytes);
-        for (const Item& item : map.items)
-            if (!item.at)
-                nodes_.assign({item.entry.index, item.entry.generation}, sized(item.offset));
+        for (std::uint32_t i = 0; i < map.sized_ids.size(); ++i)
+            nodes_.assign(map.sized_ids[i], sized(i));
         nodes_.rebuild_indexes();
         return {};
     }
