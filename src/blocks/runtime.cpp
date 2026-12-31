@@ -79,7 +79,13 @@ public:
         }
         needs_ = options.needs ? options.needs : "";
         // Even without kernel calls the runner uses this catalog to identify functions.
-        reck2_all_kernels(all);
+        // Making it also fills the tables that sources keep for their functions: once, for every world.
+        static const std::vector<Kernel> made = [] {
+            std::vector<Kernel> kernels;
+            reck2_all_kernels(kernels);
+            return kernels;
+        }();
+        all = made;
 #else
         if (options.kernels || options.fallback != CKBR_INTERPRET || options.leaveEvery || options.faultEvery)
             return fail("Unsupported behavior options", CKERR_NOTIMPLEMENTED);
