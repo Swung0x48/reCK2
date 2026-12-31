@@ -163,7 +163,7 @@ function(reck2_operation_sources source out)
     string(REPLACE "]" "${close}" text "${text}")
     string(FIND "${text}" "\nvoid CK" at)
     string(SUBSTRING "${text}" 0 ${at} head)
-    string(REGEX MATCHALL "\n[A-Za-z0-9_]+ [*]?[a-z0-9_]+${semicolon}" variables "${head}")
+    string(REGEX MATCHALL "\n(const )?[A-Za-z0-9_]+ [*]?[a-z0-9_]+${semicolon}" variables "${head}")
     set(helpers)  # the last one first: a helper uses only those before it
     string(FIND "${head}" "\nstatic " at)
     while(at GREATER -1)
