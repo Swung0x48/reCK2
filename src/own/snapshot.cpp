@@ -113,7 +113,7 @@ std::shared_ptr<const ScriptSnapshot::Map> ScriptSnapshots::make_map(bool again)
     const Block* block = nullptr;
     const auto add = [&](Ref e, Kind kind, std::vector<Item>& to) {
         const ParamId id = m_.as_param(e);
-        const ParamValue* const v = nodes_.value(id);
+        ParamValue* const v = nodes_.value(id);
         const program::Guid type = v ? m_.param(id)->type : program::Guid{};
         const bool plain = v && v->kind == ValueKind::Address && plain_buffer(m_, id);
         if (v && !plain && (v->kind == ValueKind::Address || (indirect_ && indirect_(id)))) {
@@ -234,17 +234,19 @@ std::shared_ptr<const ScriptSnapshot::Map> ScriptSnapshots::make_map(bool again)
 
 void ScriptSnapshots::take(ScriptSnapshot& into) {
     into.map_ = map();
-    into.state_.clear();
-    into.state_.reserve(into.map_->bytes);
+    SharedBytes::Writer state(last_.state_);
     for (const ScriptSnapshot::Piece& p : into.map_->pieces)  // each begins where the one before it ends
-        into.state_.insert(into.state_.end(), p.at, p.at + p.bytes);
-    into.sized_.clear();
-    into.ends_.clear();
+        state.add(p.at, p.bytes);
+    into.state_ = state.finish();
+    buffer_.clear();
+    sizes_.clear();
     for (const ParamValue* const v : into.map_->sized) {
-        const auto* const at = reinterpret_cast<const std::byte*>(v->data.get());
-        into.sized_.insert(into.sized_.end(), at, at + v->size);
-        into.ends_.push_back(static_cast<std::uint32_t>(into.sized_.size()));
+        buffer_.insert(buffer_.end(), v->data.get(), v->data.get() + v->size);
+        sizes_.push_back(static_cast<std::uint32_t>(buffer_.size()));
     }
+    into.sized_ = SharedBytes(buffer_, last_.sized_);
+    into.ends_ = last_.ends_ && *last_.ends_ == sizes_ ? last_.ends_ : std::make_shared<const std::vector<std::uint32_t>>(sizes_);
+    last_ = into;
 }
 
 std::optional<Difference> ScriptSnapshots::check(const ScriptSnapshot& from) {
@@ -307,16 +309,20 @@ std::optional<Difference> ScriptSnapshots::put_back(const ScriptSnapshot& from, 
     if (const std::optional<Difference> d = check(from))
         return d;
     const Map& map = *from.map_;
-    const auto sized = [&from](std::uint32_t number) {
-        const std::uint32_t begin = number == 0 ? 0 : from.ends_[number - 1];
-        return std::span(reinterpret_cast<const std::uint8_t*>(from.sized_.data()) + begin, from.ends_[number] - begin);
+    // The bytes of a value with a size of its own.
+    const auto assign = [&](ParamId id, ParamValue& v, std::uint32_t number) {
+        const auto& ends = *from.ends_;
+        const std::uint32_t begin = number == 0 ? 0 : ends[number - 1], size = ends[number] - begin;
+        if (v.size != static_cast<std::int32_t>(size))
+            nodes_.resize(id, static_cast<std::int32_t>(size));
+        from.sized_.read(begin, v.data.get(), size);
     };
     const auto put = [&](const std::vector<Item>& items, const std::vector<Target>& targets) {
         for (std::size_t i = 0; i < items.size(); ++i) {
             if (!items[i].at)
-                nodes_.assign(targets[i].sized, sized(items[i].offset));
+                assign(targets[i].sized, *nodes_.value(targets[i].sized), items[i].offset);
             else
-                std::memcpy(targets[i].at, from.state_.data() + items[i].offset, items[i].bytes);
+                from.state_.read(items[i].offset, targets[i].at, items[i].bytes);
         }
     };
     // First all places, then the first write.
@@ -329,38 +335,39 @@ std::optional<Difference> ScriptSnapshots::put_back(const ScriptSnapshot& from, 
         // This writes where a loose value was, too: into its place, into one nobody has now, or into one that another
         // loose value has, which gets its own below.
         for (const ScriptSnapshot::Piece& p : map.pieces)
-            std::memcpy(p.at, from.state_.data() + p.offset, p.bytes);
-        for (std::uint32_t i = 0; i < map.script_sized; ++i) {
-            const auto bytes = sized(i);
-            if (const ParamValue& v = *map.sized[i]; v.size == static_cast<std::int32_t>(bytes.size()))
-                std::ranges::copy(bytes, v.data.get());
-            else
-                nodes_.assign(map.sized_ids[i], bytes);
-        }
+            from.state_.read(p.offset, p.at, p.bytes);
+        for (std::uint32_t i = 0; i < map.script_sized; ++i)
+            assign(map.sized_ids[i], *map.sized[i], i);
     } else {
         put(*map.items, targets);
     }
     put(map.loose, loose);
     nodes_.rebuild_indexes();
+    last_ = from;
     return {};
 }
 
 std::optional<Difference> ScriptSnapshots::compare(const ScriptSnapshot& a, const ScriptSnapshot& b) {
-    if (a.map_ == b.map_ && a.state_ == b.state_ && a.ends_ == b.ends_ && a.sized_ == b.sized_)
+    if (a.map_ == b.map_ && a.state_ == b.state_ && *a.ends_ == *b.ends_ && a.sized_ == b.sized_)
         return {};
     const auto [ra, rb] = std::ranges::mismatch(a.map_->roots, b.map_->roots);
     if (ra != a.map_->roots.end() || rb != b.map_->roots.end())
         return Difference{Difference::What::Script, ra != a.map_->roots.end() ? ra->id : rb->id, Kind::Behavior, 0};
-    const auto content = [](const ScriptSnapshot& s, const Item& item) {
+    struct Flat {
+        std::vector<unsigned char> state, sized;
+        const std::vector<std::uint32_t>& ends;
+    };
+    const Flat fa{a.state_.flat(), a.sized_.flat(), *a.ends_}, fb{b.state_.flat(), b.sized_.flat(), *b.ends_};
+    const auto content = [](const Flat& s, const Item& item) {
         if (item.at)
-            return std::span(s.state_).subspan(item.offset, item.bytes);
-        const std::uint32_t begin = item.offset == 0 ? 0 : s.ends_[item.offset - 1];
-        return std::span(s.sized_).subspan(begin, s.ends_[item.offset] - begin);
+            return std::span(s.state).subspan(item.offset, item.bytes);
+        const std::uint32_t begin = item.offset == 0 ? 0 : s.ends[item.offset - 1];
+        return std::span(s.sized).subspan(begin, s.ends[item.offset] - begin);
     };
     // Both lists go by entry number. A value made again with its old CK_ID has another entry: such are paired after.
     const auto part = [&](const Item& x, const Item& y) -> std::optional<Difference> {
-        const auto ca = content(a, x);
-        const auto cb = content(b, y);
+        const auto ca = content(fa, x);
+        const auto cb = content(fb, y);
         const auto [da, db] = std::ranges::mismatch(ca, cb);
         if (da == ca.end() && db == cb.end())
             return {};

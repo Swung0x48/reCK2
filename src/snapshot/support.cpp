@@ -23,34 +23,37 @@ private:
 
 class Reader final : public CKSnapshotReader {
 public:
-    Reader(const Bytes& data, CKQWORD scripts) : left_(data), scripts_(scripts) {}
-    CKDWORD Remaining() const override { return static_cast<CKDWORD>(left_.size()); }
+    Reader(const SharedBytes& data, CKQWORD scripts) : data_(data), scripts_(scripts) {}
+    CKDWORD Remaining() const override { return static_cast<CKDWORD>(data_.size() - at_); }
     CKBOOL Read(void* data, CKDWORD n) override {
         if ((n && !data) || n > Remaining()) bad = true;
         if (bad) return FALSE;
-        if (n) std::memcpy(data, left_.data(), n);
-        left_ = left_.subspan(n);
+        data_.read(at_, data, n);
+        at_ += n;
         return TRUE;
     }
     CKQWORD GetBehaviorVersion() const override { return scripts_; }
     void OwnStateOnly() override { own_only = true; }
     bool bad = false, own_only = false;
 private:
-    std::span<const unsigned char> left_;
+    const SharedBytes& data_;
+    size_t at_ = 0;
     CKQWORD scripts_;
 };
 
 }  // namespace
 
 void save_support(World& world, std::vector<Section>& sections, Issues& issues) {
-    for (auto& section : sections) {
+    world.sections.resize(sections.size());
+    for (size_t i = 0; i < sections.size(); ++i) {
+        auto& section = sections[i];
         if (!section.support) continue;
         Writer out(world.buffer, world.scripts.version());
         if (auto error = section.support->Save(out))
             issues.push_back({nullptr, section.owner, error});
         else if (out.bad)
             issues.push_back({nullptr, section.owner, "invalid section write"});
-        section.bytes.assign(out.written().begin(), out.written().end());
+        section.bytes = world.sections[i] = SharedBytes(out.written(), world.sections[i]);
     }
 }
 

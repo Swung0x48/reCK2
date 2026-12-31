@@ -13,6 +13,7 @@
 namespace reck2::snapshot {
 
 using Bytes = std::vector<unsigned char>;
+using own::SharedBytes;
 
 struct Needs {
     bool picture = true, sound = true, camera = true, random = true;
@@ -39,12 +40,14 @@ class Archive {
 public:
     // The buffer only grows, so parts that share one seldom allocate.
     explicit Archive(Bytes& buffer) : out_(&buffer) {}
-    explicit Archive(const Bytes& in) : in_(in) {}
+    explicit Archive(const SharedBytes& in) : from_(&in), in_(in.from(0)) {}
     bool loading() const { return !out_; }
     std::span<const unsigned char> written() const { return {out_->data(), used_}; }
 
     void bytes(void* data, size_t n) {
-        if (n) std::memcpy(out_ ? take(n) : data, out_ ? data : read(n), n);
+        if (!n) return;
+        if (out_) std::memcpy(take(n), data, n);
+        else std::memcpy(data, read(n), n);
     }
 
     template<class... T>
@@ -77,15 +80,22 @@ public:
     }
 
     void finish() const {
-        if (!in_.empty()) throw std::runtime_error("extra bytes in CK record");
+        if (at_ != from_->size()) throw std::runtime_error("extra bytes in CK record");
     }
 
-    // The next `n` bytes of the record where they lie.
+    // The next `n` bytes of the record, in one piece until the next field.
     const unsigned char* read(size_t n) {
-        if (n > in_.size()) throw std::runtime_error("short CK record");
-        auto* from = in_.data();
-        in_ = in_.subspan(n);
-        return from;
+        at_ += n;
+        if (n < in_.size()) {
+            auto* from = in_.data();
+            in_ = in_.subspan(n);
+            return from;
+        }
+        if (at_ > from_->size()) throw std::runtime_error("short CK record");
+        joined_.resize(n);
+        from_->read(at_ - n, joined_.data(), n);
+        in_ = from_->from(at_);
+        return joined_.data();
     }
 
     // Room for `n` bytes, until the next field.
@@ -98,7 +108,10 @@ public:
 private:
     Bytes* out_ = nullptr;
     size_t used_ = 0;
-    std::span<const unsigned char> in_;
+    const SharedBytes* from_ = nullptr;
+    size_t at_ = 0;
+    std::span<const unsigned char> in_;   // what follows, as far as it lies in one piece
+    Bytes joined_;                        // a field that does not
 };
 
 struct Issue {
@@ -112,7 +125,7 @@ struct Section {
     CKGUID guid;
     CKBaseManager* owner;   // null: the host
     CKSnapshotSupport* support;
-    Bytes bytes;
+    SharedBytes bytes;
 
     const char* name() const {
         if (!owner) return "host";
@@ -143,8 +156,8 @@ using Directory = std::vector<std::shared_ptr<const ClassList>>;
 struct Objects {
     Directory classes;
     int last = 0;
-    std::vector<CK_ID> free, dynamic;
-    std::vector<CKDWORD> flags;
+    std::shared_ptr<const std::vector<CK_ID>> free, dynamic;
+    std::shared_ptr<const std::vector<CKDWORD>> flags;
     std::shared_ptr<const Recipes> recipes;
 };
 
@@ -185,7 +198,12 @@ struct World {
     std::unordered_map<void*, Argument> arguments;
     std::span<const Section> managers;
     // The last results. Each is compared with the world before it serves again.
-    std::vector<std::shared_ptr<const Bytes>> parts;
+    // A snapshot shares with them what is the same, and a restore makes them those of its snapshot.
+    std::vector<std::shared_ptr<const SharedBytes>> parts;
+    std::vector<SharedBytes> sections;   // of the supports
+    std::shared_ptr<const std::vector<CK_ID>> free, dynamic;
+    std::shared_ptr<const std::vector<CKDWORD>> flags;
+    std::vector<CKDWORD> flags_now;      // room for them
     std::shared_ptr<const Recipes> recipes;
     std::map<CK_ID, SceneOrder> scenes;
     Directory listed;                 // the class lists ...
@@ -202,7 +220,7 @@ struct Part {
 struct Image {
     own::EngineSnapshot scripts;
     Objects objects;
-    std::vector<std::shared_ptr<const Bytes>> parts;
+    std::vector<std::shared_ptr<const SharedBytes>> parts;
     std::vector<Section> managers;
     CKQWORD size() const;
 };

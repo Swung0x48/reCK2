@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "reck2/own/nodes.hpp"
+#include "reck2/own/shared_bytes.hpp"
 
 namespace reck2::own {
 
@@ -38,7 +39,7 @@ class ScriptSnapshots;
 
 class ScriptSnapshot {
 public:
-    std::size_t bytes() const { return state_.size() + sized_.size() + ends_.size() * sizeof(ends_[0]); }
+    std::size_t bytes() const { return state_.size() + sized_.size() + (ends_ ? ends_->size() * sizeof(std::uint32_t) : 0); }
     // The values that are addresses.
     const std::vector<program::ParamId>& addresses() const { return map_->addresses; }
 
@@ -75,7 +76,7 @@ private:
         std::shared_ptr<const std::vector<Item>> items;    // of the scripts
         std::vector<Item> loose;                           // the values that belong to none
         // Of the scripts first, as many as the counts say; then the loose ones.
-        std::vector<const ParamValue*> sized;
+        std::vector<ParamValue*> sized;
         std::vector<program::ParamId> sized_ids;
         std::vector<program::ParamId> addresses;
         std::size_t script_sized = 0, script_addresses = 0;
@@ -84,9 +85,9 @@ private:
     };
 
     std::shared_ptr<const Map> map_;
-    std::vector<std::byte> state_;     // the pieces
-    std::vector<std::byte> sized_;     // the values of `sized` one after the other
-    std::vector<std::uint32_t> ends_;  // of each in it
+    SharedBytes state_;  // the pieces
+    SharedBytes sized_;  // the values of `sized` one after the other
+    std::shared_ptr<const std::vector<std::uint32_t>> ends_;  // of each in it
 };
 
 // Where two states part.
@@ -111,7 +112,7 @@ public:
     explicit ScriptSnapshots(Scripts& scripts, Indirect indirect = {})
         : m_(scripts.module), nodes_(scripts.nodes), indirect_(std::move(indirect)) {}
 
-    // `into` keeps its memory for the next one.
+    // Shares with the last one taken or put back what is the same.
     void take(ScriptSnapshot& into);
     const std::vector<program::ParamId>& addresses() { return map()->addresses; }
     // Whether nothing came, went or moved since it was taken.
@@ -147,6 +148,9 @@ private:
     Nodes& nodes_;
     Indirect indirect_;
     std::shared_ptr<const Map> map_;  // the last one made
+    ScriptSnapshot last_;             // the last one taken or put back
+    std::vector<unsigned char> buffer_;
+    std::vector<std::uint32_t> sizes_;
     std::vector<ScriptSnapshot::Root> roots_;
     std::uint64_t edits_ = 0, script_places_ = 0;  // of roots_
 };

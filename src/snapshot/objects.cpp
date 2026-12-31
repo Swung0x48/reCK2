@@ -14,6 +14,15 @@ std::vector<CK_ID> copy(XObjectArray& list) {
     return {list.Begin(), list.End()};
 }
 
+// `last` stays as it is if it is what `now` lists.
+template<class T>
+void share(std::shared_ptr<const std::vector<T>>& last, std::span<const T> now) {
+    if (!last || !std::ranges::equal(*last, now)) last = std::make_shared<const std::vector<T>>(now.begin(), now.end());
+}
+void share(std::shared_ptr<const std::vector<CK_ID>>& last, XObjectArray& now) {
+    share<CK_ID>(last, {now.Begin(), static_cast<size_t>(now.Size())});
+}
+
 void assign(XObjectArray& list, const std::vector<CK_ID>& ids) {
     list.Resize(static_cast<int>(ids.size()));
     if (!ids.empty()) std::copy(ids.begin(), ids.end(), list.Begin());
@@ -172,12 +181,16 @@ void take_objects(World& world, Objects& into) {
     into.classes = world.directory;
     into.recipes = recipes(world);
     into.last = om.m_ObjectCount;
-    into.free = copy(om.m_FreeObjectIDs);
-    into.dynamic = copy(om.m_DynamicObjects);
-    into.flags.reserve(om.m_ObjectCount);
+    share(world.free, om.m_FreeObjectIDs);
+    share(world.dynamic, om.m_DynamicObjects);
+    world.flags_now.clear();
     world_objects(world, into.classes, [&](CKObject& object) {
-        into.flags.push_back(object.GetObjectFlags() & ~CK_OBJECT_NAMESHARED);
+        world.flags_now.push_back(object.GetObjectFlags() & ~CK_OBJECT_NAMESHARED);
     });
+    share<CKDWORD>(world.flags, world.flags_now);
+    into.free = world.free;
+    into.dynamic = world.dynamic;
+    into.flags = world.flags;
 }
 
 std::string check_objects(World& world, const Objects& from, Changes& changes) {
@@ -277,14 +290,17 @@ void put_objects(World& world, const Objects& from, const Changes& changes) {
             assign(om.m_ClassLists[c], from.classes[c]->ids);
             world.directory[c] = from.classes[c];
         }
-    assign(om.m_FreeObjectIDs, from.free);
-    assign(om.m_DynamicObjects, from.dynamic);
+    assign(om.m_FreeObjectIDs, *from.free);
+    assign(om.m_DynamicObjects, *from.dynamic);
+    world.free = from.free;
+    world.dynamic = from.dynamic;
+    world.flags = from.flags;
 }
 
 void put_flags(World& world, const Objects& from) {
     size_t i = 0;
     world_objects(world, from.classes, [&](CKObject& object) {
-        auto flags = from.flags[i++];
+        auto flags = (*from.flags)[i++];
         // A name can be shared or copied. Only CK owns its storage.
         if ((object.GetObjectFlags() ^ flags) & ~CK_OBJECT_NAMESHARED)
             object.ModifyObjectFlags(flags & ~CK_OBJECT_NAMESHARED, ~flags & ~CK_OBJECT_NAMESHARED);
@@ -300,7 +316,7 @@ std::string compare_objects(const Objects& a, const Objects& b, bool lives) {
         if (it == others.end() || it->second.cid != x.cid || it->second.name != x.name || it->second.type != x.type ||
             it->second.array != x.array) return label(key, x.name.c_str()) + " recipe";
     }
-    if (a.last != b.last || a.free != b.free || a.dynamic != b.dynamic) return "object allocator";
+    if (a.last != b.last || *a.free != *b.free || *a.dynamic != *b.dynamic) return "object allocator";
     if (a.classes.size() != b.classes.size()) return "class count";
     for (int c = 1; c < a.classes.size(); ++c) {
         if (a.classes[c] == b.classes[c]) continue;
@@ -312,7 +328,7 @@ std::string compare_objects(const Objects& a, const Objects& b, bool lives) {
             if (lives && x.lives[i] != y.lives[i])
                 return label(x.ids[i], x.names[i].c_str()) + " changed lifetime";
     }
-    return a.flags == b.flags ? "" : "object flags";
+    return *a.flags == *b.flags ? "" : "object flags";
 }
 
 }  // namespace reck2::snapshot
