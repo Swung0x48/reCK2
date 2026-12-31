@@ -56,10 +56,11 @@ the callback. Do not reenter CK.
 * The manager keeps scripts, scheduling, plain parameter values, collections,
   curves, state chunks, time, messages, groups, data rows, scene flags,
   transforms, bounds, animation cursors, object flags and allocation order.
+  Scripts read where 2D entities stand, so their geometry is always kept.
 * The needs supplied at creation select the random sequence, camera
   settings, logical wave state and picture data. Camera settings include
   the current view and projection and how 3D sprites face the camera.
-  Picture data includes 2D geometry, materials, lights, texture settings,
+  Picture data includes materials, lights, texture settings,
   fog and mesh values. The material channels and groups of a mesh, which
   drawing changes, are put back through the mesh's own calls.
   Unknown needs keep all four.

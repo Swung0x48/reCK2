@@ -66,7 +66,7 @@ public:
         row("CK3dEntity", true, "hierarchy, transforms, flags and bounds");
         row("motion", true, "curves and animation cursors with unchanged keyframes");
         row("CKCamera", needs_.camera, "follows camera needs");
-        row("picture", needs_.picture, "2D entities, materials, lights, textures, scene and mesh values");
+        row("picture", needs_.picture, "materials, lights, textures, scene and mesh values");
         row("CKWaveSound", needs_.sound, "logical fields only, device state belongs to its manager");
         row("random", needs_.random, "context sequence");
         row("render callbacks", needs_.picture, "code stays loaded and arguments must be resolvable");

@@ -58,7 +58,6 @@ void graph(CKContext& ck, Archive& io, CKSceneGraphNode& n, CKSceneGraphNode* ro
 }  // namespace
 
 void screens(World& world, Archive& io) {
-    if (!world.needs.picture) return;
     each<RCK2dEntity>(world.ck, CKCID_2DENTITY, [&](RCK2dEntity& e) { Screen::transfer(world.ck, e, io); });
 }
 
