@@ -116,5 +116,25 @@ int main() {
         RECK2_CHECK(t, use() == places);
     });
 
+    suite.run("a write of some bytes marks every small block it reaches, and one of none marks nothing",
+              [](reck2::test::Suite& t) {
+                  Heap heap(Area::Changing);
+                  Copies copies(heap, std::make_shared<Cells>());
+                  const std::uint8_t* const at = made(heap, 2000, 1);
+                  const std::uint8_t* const edge = at + SmallBlock - reinterpret_cast<std::uintptr_t>(at) % SmallBlock;
+                  const std::vector<std::uint8_t> two(8, 2);
+                  copies.take(false);
+                  write(edge - 4, two.data(), 8);
+                  RECK2_CHECK(t, !copies.unmarked());
+                  copies.take(false);
+                  std::memcpy(lend(edge + SmallBlock - 1, 2), two.data(), 2);
+                  RECK2_CHECK(t, !copies.unmarked());
+                  copies.take(false);
+                  write(edge, two.data(), 0);
+                  lend(edge, 0);
+                  *const_cast<std::uint8_t*>(edge) = 3;
+                  RECK2_CHECK(t, copies.unmarked() == reinterpret_cast<const std::byte*>(edge));
+              });
+
     return suite.finish();
 }

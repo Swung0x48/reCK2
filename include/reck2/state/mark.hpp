@@ -5,7 +5,7 @@
 // (copies.hpp), and what is written past them is lost to the next one.
 //
 //   write(&record->flags, record->flags | bit)    a value
-//   write(at, from, bytes)                        so many bytes
+//   write(at, from, bytes)                        so many bytes, wherever they lie
 //
 // Foreign code gets a writable address, by its own interface (CKParameter::GetWriteDataPtr). That is lend(): the place is
 // marked at that moment, and the address is good until the next copy. Nobody else calls it.
@@ -42,15 +42,13 @@ inline void mark_block(Marks& marks, std::size_t block) {
 inline void mark(const void* at) {
     mark_block(marks_of(at), reinterpret_cast<std::uintptr_t>(at) % ChunkBytes / SmallBlock);
 }
-// Something no larger than the strictest alignment has to lie in one small block. A value does (Heap::add), and a word.
-inline constexpr std::size_t MostAligned = 16;
 inline void mark(const void* at, std::size_t bytes) {
-    mark(at);
-    if (bytes <= MostAligned)
+    if (bytes == 0)
         return;
+    mark(at);
     const std::size_t begin = reinterpret_cast<std::uintptr_t>(at) % ChunkBytes;
     std::size_t block = begin / SmallBlock;
-    for (const std::size_t last = bytes == 0 ? block : (begin + bytes - 1) / SmallBlock; block < last;) [[unlikely]] {
+    for (const std::size_t last = (begin + bytes - 1) / SmallBlock; block < last;) [[unlikely]] {
         if (++block == ChunkBytes / SmallBlock) {
             marks_of(at).rest = 1;
             return;
@@ -59,10 +57,14 @@ inline void mark(const void* at, std::size_t bytes) {
     }
 }
 
+inline constexpr std::size_t MostAligned = 16;  // the strictest alignment
 template <typename T>
 inline void write(const T* at, const std::type_identity_t<T>& value) {
     static_assert(sizeof(T) > MostAligned || sizeof(T) <= alignof(T), "can lie in two small blocks: write its words");
-    mark(at, sizeof(T));
+    if constexpr (sizeof(T) <= MostAligned)
+        mark(at);
+    else
+        mark(at, sizeof(T));
     *const_cast<T*>(at) = value;
 }
 // The two may overlap.
