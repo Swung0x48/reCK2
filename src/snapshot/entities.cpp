@@ -64,6 +64,11 @@ void entity(CKContext& ck, RCK3dEntity& e, CKSceneGraphNode* root, Archive& io) 
     io.objects(ck, e.m_Children);
     io(e.m_LocalMatrix, e.m_WorldMatrix, e.m_InverseWorldMatrix, e.m_MoveableFlags, e.m_3dEntityFlags,
        e.m_LocalBoundingBox, e.m_WorldBoundingBox, e.m_HierarchicalBox, e.m_RenderExtents, e.m_Place);
+    // Only an entity that is followed has a matrix of its last frame. The manager writes it anew before each frame.
+    if (io.loading() && !(e.m_3dEntityFlags & CK_3DENTITY_UPDATELASTFRAME)) {
+        delete e.m_LastFrameMatrix;
+        e.m_LastFrameMatrix = nullptr;
+    }
     io.object(ck, e.m_CurrentMesh);
     if (e.m_SceneGraphNode) graph(ck, io, *e.m_SceneGraphNode, root);
 }
