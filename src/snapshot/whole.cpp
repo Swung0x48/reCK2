@@ -180,6 +180,7 @@ struct Group : CKGroup {
         io.objects(MEMBER(Group, o, m_ObjectArray));
         io.skip(MEMBER(Group, o, m_CommonClassId));      // worked out anew when asked for
         io.skip(MEMBER(Group, o, m_ClassIdUpdated));
+        io.gap(o.*&Group::m_GroupIndex, *(&o + 1));
     }
 };
 
@@ -301,9 +302,16 @@ struct Screen : RCK2dEntity {
     }
 };
 
+struct Bitmap : RCKSprite {
+    static void copy(RCKSprite& o, Copier& io) {
+        Screen::copy(o, io);
+        io.skip(MEMBER(Bitmap, o, m_VideoFormatDesc));   // the format of its copy on the device: one made again has none yet
+    }
+};
+
 struct Text : RCKSpriteText {
     static void copy(RCKSpriteText& o, Copier& io) {
-        Screen::copy(o, io);
+        Bitmap::copy(o, io);
         io.text(MEMBER(Text, o, m_Text));
         io.text(MEMBER(Text, o, m_FontName));
     }
@@ -487,7 +495,7 @@ void copy(World& world, CKObject& o, WholeObject& to) {
     case CKCID_2DENTITY: return one<RCK2dEntity, Screen::copy>(o, to);
     case CKCID_SPRITE: {
         Copier io(to, static_cast<RCKSprite*>(&o), sizeof(RCKSprite));
-        return Screen::copy(static_cast<RCKSprite&>(o), io);
+        return Bitmap::copy(static_cast<RCKSprite&>(o), io);
     }
     case CKCID_SPRITETEXT: return one<RCKSpriteText, Text::copy>(o, to);
     case CKCID_3DENTITY: return entity(static_cast<RCK3dEntity&>(o));
