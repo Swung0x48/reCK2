@@ -34,6 +34,8 @@ class CKParameter {
 public:
     CKParameter() = default;
     RECK2_INLINE CKParameter(::CKParameter* p, const std::byte* at, int bytes) : real(p), data(at), size(bytes) {}
+    // For the parameter operation a block runs (RECK2_SITE_OPERATION), which is no block's source.
+    RECK2_INLINE void* GetReadDataPtr(CKBOOL update = TRUE) { return Lend(CKLoan::Edit, update); }
 };
 class CKParameterIn {
     ::CKBehavior* const block;
@@ -89,6 +91,7 @@ public:
     RECK2_INLINE CKParameterOut(::CKBehavior* b, const std::byte* at, Refs refs, int number) : block(b), s(at), ref(refs), i(number) {}
     RECK2_INLINE CKGUID GetGUID() const { return out_type(i); }
     RECK2_INLINE CK_CLASSID GetParameterClassID() const { return out_class(i); }
+    RECK2_INLINE void* GetWriteDataPtr() { return Lend(CKLoan::Write); }  // as CKParameter's
     RECK2_INLINE void DataChanged() { out_size(i) != 0 ? send(s, ref, i) : real()->DataChanged(); }
     RECK2_INLINE CKERROR SetValue(const void* from, int size = 0) {
         if (out_size(i) == 0 || (size > 0 && size != out_size(i)))

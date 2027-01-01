@@ -89,7 +89,8 @@ def main():
     wrong, unit, members = [], [], set()
     for name in classes:
         theirs = public_part((a.headers / f"{name}.h").read_text(encoding="utf-8", errors="replace"), name)
-        ours = public_part((a.own / f"{name}.h").read_text(encoding="utf-8"), name)
+        own = (a.own / f"{name}.h").read_text(encoding="utf-8")
+        ours = public_part(own.replace("CK_RAW_ADDRESSES:", "public:"), name)  # but for blocks (reck2/blocks/lend.hpp)
         for declaration in theirs:
             members.add(key(name, declaration))
             unit.append(named(name, declaration).replace("{}", str(len(unit))))
