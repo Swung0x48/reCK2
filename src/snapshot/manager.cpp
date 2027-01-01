@@ -158,6 +158,7 @@ public:
         return run([&] {
             if (flags & ~static_cast<CKDWORD>(CKSNAPSHOT_ANY_LIFE)) return fail("unknown compare flags");
             if (!images_.contains(a) || !images_.contains(b)) return fail("invalid snapshot number");
+            writing_ = true;   // a support may put both states into the world to compare them
             error_ = compare(*world_, images_.at(a), images_.at(b), !(flags & CKSNAPSHOT_ANY_LIFE), false);
             return error_.empty() ? CKSNAPSHOT_OK : CKSNAPSHOT_REFUSED;
         }) == CKSNAPSHOT_OK;

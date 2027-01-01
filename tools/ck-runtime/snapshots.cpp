@@ -44,6 +44,7 @@ struct Extra final : CKBaseManager, CKSnapshotSupport {
 
 struct Counter final : CKSnapshotSupport {   // the host's own state
     int value = 0;
+    CKBOOL SameState(CKSnapshotReader&, CKSnapshotReader&) override { throw std::bad_alloc(); }
     CKSTRING Save(CKSnapshotWriter& out) const override { out.Write(&value, sizeof(value)); return nullptr; }
     CKSTRING Check(CKSnapshotReader& in) const override { int read; in.Read(&read, sizeof(read)); return nullptr; }
     CKSTRING Load(CKSnapshotReader& in) override { in.Read(&value, sizeof(value)); return nullptr; }
@@ -345,6 +346,21 @@ bool whole(CKContext& ck, const char* needs, bool finds) {
     return !finds || (std::strstr(m->GetLastErrorText(), "scores") && std::strstr(m->GetLastErrorText(), "m_Name"));
 }
 
+// A support that fails while it compares may have left another state in the world.
+bool comparing(CKContext& ck) {
+    std::unique_ptr<CKSnapshotManager, decltype(&CKDestroySnapshotManager)> m(CKCreateSnapshotManager(&ck, "nothing"),
+                                                                              CKDestroySnapshotManager);
+    Counter host;
+    REQUIRE(m && m->AddSupport(CKGetBehaviorRuntime(&ck), nullptr) == CKSNAPSHOT_OK);
+    REQUIRE(m->AddSupport(nullptr, &host) == CKSNAPSHOT_OK);
+    auto a = m->Save();
+    ++host.value;
+    auto b = m->Save();
+    REQUIRE(a && b && !m->Compare(a, 0) && m->Check(a) == CKSNAPSHOT_OK);
+    REQUIRE(!m->Compare(a, b) && m->Check(a) == CKSNAPSHOT_LOST);
+    return true;
+}
+
 }  // namespace
 
 int main() {
@@ -358,6 +374,7 @@ int main() {
          first->AddSupport(CKGetBehaviorRuntime(a), nullptr) == CKSNAPSHOT_OK &&
          second->AddSupport(CKGetBehaviorRuntime(b), nullptr) == CKSNAPSHOT_OK &&
          objects(*a, first, second) && lists(*a, first) && whole(*a, "nothing", false) && whole(*a, "nothing+whole", true) &&
+         comparing(*a) &&
          play(*b, second);
     CKDestroySnapshotManager(second);
     if (b) CKCloseContext(b);

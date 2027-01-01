@@ -66,7 +66,7 @@ public:
     virtual CKSTRING Load(CKSnapshotReader& in) = 0;
     virtual void Loaded() {}
     // Since 1.3. Compare asks when two sections differ in their bytes: whether both are the same state all the same.
-    // The context is as it was afterwards. A Load with CKSNAPSHOT_VERIFY does not ask.
+    // The context is as it was afterwards; if that cannot be said, throw, and the context counts as lost. A Load with CKSNAPSHOT_VERIFY does not ask.
     virtual CKBOOL SameState(CKSnapshotReader& a, CKSnapshotReader& b) { return FALSE; }
 };
 
@@ -88,7 +88,8 @@ public:
     virtual CKSnapshotResult Load(CKSNAPSHOT snapshot, CKDWORD flags = 0) = 0;
     virtual CKSnapshotResult Free(CKSNAPSHOT snapshot) = 0;
     virtual CKQWORD GetSize(CKSNAPSHOT snapshot) = 0;
-    // FALSE for a difference or invalid number. GetLastErrorText says where.
+    // FALSE for a difference or invalid number. GetLastErrorText says where. Also if comparing failed half way: then
+    // every later call gives CKSNAPSHOT_LOST.
     // Two runs of the same frames create their objects anew: compare those with CKSNAPSHOT_ANY_LIFE.
     virtual CKBOOL Compare(CKSNAPSHOT a, CKSNAPSHOT b, CKDWORD flags = 0) = 0;
     virtual CKSTRING GetLastErrorText() const = 0;
