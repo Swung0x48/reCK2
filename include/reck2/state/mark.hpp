@@ -42,8 +42,12 @@ inline void mark_block(Marks& marks, std::size_t block) {
 inline void mark(const void* at) {
     mark_block(marks_of(at), reinterpret_cast<std::uintptr_t>(at) % ChunkBytes / SmallBlock);
 }
+// Something no larger than the strictest alignment has to lie in one small block. A value does (Heap::add), and a word.
+inline constexpr std::size_t MostAligned = 16;
 inline void mark(const void* at, std::size_t bytes) {
     mark(at);
+    if (bytes <= MostAligned)
+        return;
     const std::size_t begin = reinterpret_cast<std::uintptr_t>(at) % ChunkBytes;
     std::size_t block = begin / SmallBlock;
     for (const std::size_t last = bytes == 0 ? block : (begin + bytes - 1) / SmallBlock; block < last;) [[unlikely]] {
@@ -57,10 +61,8 @@ inline void mark(const void* at, std::size_t bytes) {
 
 template <typename T>
 inline void write(const T* at, const std::type_identity_t<T>& value) {
-    if constexpr (sizeof(T) <= alignof(T))
-        mark(at);  // it lies in one small block
-    else
-        mark(at, sizeof(T));
+    static_assert(sizeof(T) > MostAligned || sizeof(T) <= alignof(T), "can lie in two small blocks: write its words");
+    mark(at, sizeof(T));
     *const_cast<T*>(at) = value;
 }
 // The two may overlap.

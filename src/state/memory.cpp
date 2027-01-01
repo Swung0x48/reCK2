@@ -10,7 +10,6 @@ namespace reck2::state {
 namespace {
 
 constexpr std::align_val_t ChunkAlign{ChunkBytes};
-constexpr std::size_t MostAligned = 16;
 
 // A place in a list of freed ones: the chunk's number and how many words the place is from its beginning. No place is 0.
 constexpr unsigned WordBits = std::bit_width(ChunkBytes / 4 - 1);

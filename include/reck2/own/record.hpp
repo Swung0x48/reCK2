@@ -86,7 +86,9 @@ struct RunBits {
 private:
     void write(const Bit& bit, bool on) const {
         const auto before = *bit.word;
-        state::write(bit.word, on ? before | bit.mask : before & ~bit.mask);
+        if (((before & bit.mask) != 0) == on)
+            return;
+        state::write(bit.word, before ^ bit.mask);
         if (wide && (before == 0) != (*bit.word == 0)) [[unlikely]]
             summarize(bit);
     }
