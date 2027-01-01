@@ -90,7 +90,7 @@ differs, at which byte of it, and the member if it is one the copy follows:
 `3D Object Ball_Wood #42202 at byte 480`. A byte with no name is an offset in
 the class. What the needs leave out is left out here too.
 
-It takes megabytes and some ten milliseconds a snapshot. It does not see what a
+It takes some 20 MB and ten milliseconds a snapshot. It does not see what a
 support keeps (its section is compared as always), pixels, device resources or
 module globals.
 
