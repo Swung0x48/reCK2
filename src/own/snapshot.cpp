@@ -49,8 +49,11 @@ std::span<const std::byte> state_of(const Nodes& nodes, Ref entry, Kind kind) {
         if (const Arc* const a = nodes.find(program::LinkId{entry.index, entry.generation}); a && a->alone)
             return {bytes_of(a->down), sizeof(*a->down)};
         break;
-    case Kind::Param:
     case Kind::ParamIn:
+        if (const std::uint32_t* const bits = nodes.bits({entry.index, entry.generation}))
+            return {bytes_of(bits), sizeof(*bits)};
+        break;
+    case Kind::Param:
     case Kind::Operation:
     case Kind::Prototype: break;
     }
@@ -62,6 +65,7 @@ std::uint32_t object_of(const program::Module& m, Ref e, Kind kind) {
     case Kind::Behavior: return m.behavior(m.as_behavior(e))->object_id;
     case Kind::Io: return m.io(m.as_io(e))->object_id;
     case Kind::Link: return m.link(m.as_link(e))->object_id;
+    case Kind::ParamIn: return m.param_in(m.as_param_in(e))->object_id;
     default: return m.param(m.as_param(e))->object_id;
     }
 }
@@ -471,7 +475,7 @@ std::optional<Difference> ScriptSnapshots::compare(const ScriptSnapshot& a, cons
         a.read(x, bytes_a);
         b.read(y, bytes_b);
         const auto [da, db] = std::ranges::mismatch(bytes_a, bytes_b);
-        if (da == bytes_a.end() && db == bytes_b.end())
+        if (da == bytes_a.end() && db == bytes_b.end() && (x.kind != Kind::Param || a.value(x).bits() == b.value(y).bits()))
             return {};
         return Difference{bytes_a.size() == bytes_b.size() || x.kind == Kind::Param ? Difference::What::State : Difference::What::Gone,
                           x.entry, x.kind, x.object, static_cast<std::uint32_t>(da - bytes_a.begin())};

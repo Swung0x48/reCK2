@@ -215,6 +215,27 @@ int main() {
                   RECK2_CHECK(t, !s.snapshots.put_back(before) && nodes.value(parameter)->data()[0] == 4);
               });
 
+    suite.run("Whether a parameter is enabled comes back, also entry by entry, and is compared",
+              [](reck2::test::Suite& t) {
+                  Counting s(true);
+                  const auto create = [&] { return s.context->CreateObject(CKCID_PARAMETERIN, const_cast<char*>("other")); };
+                  CKParameterIn* const in = s.scripts[0].counter->GetInputParameter(0);
+                  CKParameterLocal* const local = s.scripts[0].script->GetLocalParameter(0);
+                  EngineSnapshot before, after;
+                  s.snapshots.take(before);
+                  for (const bool by_entry : {false, true}) {
+                      if (by_entry)
+                          create();  // the lists of the snapshot no longer fit
+                      for (const int which : {0, 1}) {
+                          which ? local->Enable(FALSE) : in->Enable(FALSE);
+                          s.snapshots.take(after);
+                          const std::optional<std::string> why = s.snapshots.compare(before, after);
+                          RECK2_CHECK(t, why && why->starts_with(which ? "parameter" : "input parameter"));
+                          RECK2_CHECK(t, !s.snapshots.put_back(before) && in->IsEnabled() && local->IsEnabled());
+                      }
+                  }
+              });
+
     suite.run("The frame record comes back with its order and with the entry whose requests cancel out",
               [](reck2::test::Suite& t) {
                   Scene s;
