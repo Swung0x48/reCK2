@@ -1,5 +1,6 @@
 #include "reck2/state/copies.hpp"
 
+#include <cstring>
 #include <memory>
 #include <vector>
 
@@ -94,6 +95,25 @@ int main() {
         RECK2_CHECK(t, seen[1] == 3);
         copies.put_back(before, true, nobody);
         RECK2_CHECK(t, holds(at, 2000, 1));
+    });
+
+    suite.run("a heap that is put back to before its first use begins anew", [](reck2::test::Suite& t) {
+        Heap heap(Area::Changing);
+        Copies copies(heap, std::make_shared<Cells>());
+        copies.take(false);
+        const Copy empty = copies.last();
+        const auto use = [&heap] {
+            const std::uint8_t* const freed = made(heap, 40, 1);
+            std::vector<const std::uint8_t*> places;
+            for (const std::size_t bytes : {std::size_t{4}, std::size_t{40}, std::size_t{300}, ChunkBytes / 2, ChunkBytes / 2, 2 * ChunkBytes})
+                places.push_back(made(heap, bytes, 2));
+            heap.remove(freed, 40);
+            return places;
+        };
+        const std::vector<const std::uint8_t*> places = use();
+        copies.put_back(empty, true, nobody);
+        RECK2_CHECK(t, heap.used() == 0);
+        RECK2_CHECK(t, use() == places);
     });
 
     return suite.finish();

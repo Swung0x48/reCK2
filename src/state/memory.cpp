@@ -64,7 +64,7 @@ void Heap::fill(const void* at, std::uint8_t with, std::size_t bytes) {
 
 const void* Heap::cut(std::size_t bytes) {
     constexpr std::size_t Begin = FirstSaved * SmallBlock + MostAligned;
-    if (chunks_.empty()) {
+    if (!begun()) {
         Chunk& first = unused(1);
         constexpr std::size_t end = (Begin + sizeof(Lists) + MostAligned - 1) / MostAligned * MostAligned;
         fill(first.bytes() + Begin, 0, sizeof(Lists));
@@ -93,7 +93,7 @@ const void* Heap::cut(std::size_t bytes) {
 const void* Heap::add(std::size_t bytes) {
     const Size size = size_of(bytes);
     const void* at = nullptr;
-    if (const std::uint32_t freed = chunks_.empty() ? 0 : lists().free[size.list]; freed != 0) {
+    if (const std::uint32_t freed = begun() ? lists().free[size.list] : 0; freed != 0) {
         at = chunks_[freed >> WordBits]->bytes() + std::size_t{freed & (ChunkBytes / 4 - 1)} * 4;
         write(&lists().free[size.list], *static_cast<const std::uint32_t*>(at));
     } else {

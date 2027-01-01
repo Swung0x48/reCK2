@@ -80,6 +80,8 @@ private:
     };
     static Size size_of(std::size_t bytes);
 
+    // Chunk 0 has the lists. It can be there and unused: a copy from before the heap's first use was put back.
+    bool begun() const { return !chunks_.empty() && chunks_[0]->used != 0; }
     const Lists& lists() const { return *reinterpret_cast<const Lists*>(chunks_[0]->bytes() + FirstSaved * SmallBlock + 16); }
     Chunk& unused(std::uint32_t segments);
     const void* cut(std::size_t bytes);
