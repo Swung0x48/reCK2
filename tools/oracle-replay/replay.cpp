@@ -781,7 +781,7 @@ bool Replayer::install(const Record& r, int num, RootState& rs) {
 
 // Times::empty_cache_ns, filled_cache_ns and link_ns, for this root as it is now.
 void Replayer::time_compiling(const RootState& rs) {
-    own::Node* const graph = vm_.store.nodes().find(rs.root);
+    own::Node* const graph = vm_.store.nodes().kept(rs.root);
     if (!graph || !own::OwnGraph(vm_.module, vm_.store.nodes()).is_graph(*graph))
         return;
     Times& t = *s_.times;

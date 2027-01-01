@@ -40,7 +40,7 @@ std::string lean_text(const reck2::program::Module& m) {
     std::string text;
     for (std::uint32_t n = 0; n < m.entry_count(); ++n) {
         const BehaviorId b = m.as_behavior(m.entry(n));
-        reck2::own::Node* const graph = nodes.find(b);
+        reck2::own::Node* const graph = nodes.kept(b);
         if (!graph || !graphs.is_graph(*graph) || m.behavior(m.behavior(b)->parent))
             continue;
         const reck2::own::OwnReading r = reck2::own::read(m, nodes, *graph, {}, {});

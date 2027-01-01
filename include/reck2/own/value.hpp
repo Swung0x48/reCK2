@@ -65,8 +65,12 @@ struct ReleaseValue {
     void operator()(std::uint8_t* at) const;
 };
 
+// Its bytes are written through Nodes, which marks them (marks.hpp).
 struct ParamValue {
-    std::unique_ptr<std::uint8_t[], ReleaseValue> data;  // CKParameter's buffer; none for size 0
+private:
+    std::unique_ptr<std::uint8_t[], ReleaseValue> data_;  // first: read together with the size
+
+public:
     std::int32_t size = 0;
     ValueKind kind = ValueKind::Sized;
     bool owed = false;                  // a countdown of a script that sleeps: it is behind (sleepers.hpp)
@@ -74,13 +78,16 @@ struct ParamValue {
     std::uint32_t bits = 0;             // the state bits of its flag word (program::object_flags::state_mask)
     std::shared_ptr<ValueArena> arena;  // where its bytes go; null: each time an allocation of its own
 
-    std::span<std::uint8_t> bytes() const { return {data.get(), static_cast<std::size_t>(size)}; }
+    const std::uint8_t* data() const { return data_.get(); }  // CKParameter's buffer; none for size 0
+    std::span<const std::uint8_t> bytes() const { return {data(), static_cast<std::size_t>(size)}; }
 
-    // For Nodes, which says so to whoever has the address: its resize and assign.
+private:
+    friend class Nodes;
+
     void resize(std::int32_t bytes);
     void assign(std::span<const std::uint8_t> from) {
         resize(static_cast<std::int32_t>(from.size()));
-        std::copy(from.begin(), from.end(), data.get());
+        std::copy(from.begin(), from.end(), data_.get());
     }
 };
 

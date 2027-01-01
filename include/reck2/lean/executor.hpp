@@ -634,7 +634,7 @@ private:
             on ? host_.add_flags(graph, program::behavior_flags::Active) : host_.drop_flags(graph, program::behavior_flags::Active);
     }
     // Of the children of a body's graph.
-    static own::ChildMasks& masks(Linked& linked, const Behavior& graph) {
+    static own::ChildMasks& masks(Linked& linked, Behavior& graph) {
         if constexpr (OwnsState<Host>)
             return Host::masks(graph);
         else
@@ -648,7 +648,7 @@ private:
 
     // rest.hpp
     bool input_on(const Instance<Host>& instance, const Body& body) const;
-    bool ready(const Instance<Host>& instance, Linked& linked, const Behavior& behavior);
+    bool ready(const Instance<Host>& instance, Linked& linked, Behavior& behavior);
     // The number among Body::delays of a link; None: not one of them.
     static std::uint32_t delay_number(const Instance<Host>& instance, const Body& body, const Link* link);
     static bool queued_by_body(const Instance<Host>& instance, std::uint32_t graph, const Link* link);

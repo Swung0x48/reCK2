@@ -100,11 +100,11 @@ Store::Store(const Store& o)
 
 void Store::find_state(const Slot& s, program::Ref entry) {
     if (s.kind == Kind::Behavior)
-        static_cast<BehaviorRecord*>(s.state)->node = nodes_->find(program::BehaviorId{entry.index, entry.generation});
+        static_cast<BehaviorRecord*>(s.state)->node = nodes_->kept(program::BehaviorId{entry.index, entry.generation});
     else if (s.kind == Kind::Io)
-        static_cast<IoRecord*>(s.state)->port = nodes_->find(program::IoId{entry.index, entry.generation});
+        static_cast<IoRecord*>(s.state)->port = nodes_->kept(program::IoId{entry.index, entry.generation});
     else if (s.kind == Kind::Link)
-        static_cast<LinkRecord*>(s.state)->arc = nodes_->find(program::LinkId{entry.index, entry.generation});
+        static_cast<LinkRecord*>(s.state)->arc = nodes_->kept(program::LinkId{entry.index, entry.generation});
 }
 
 bool Store::operator==(const Store& o) const {
@@ -261,7 +261,7 @@ std::optional<std::span<const std::uint8_t>> Store::value(program::ParamId id) c
 
 std::span<std::uint8_t> Store::value_mut(program::ParamId id) {
     const own::ParamValue* s = param(id);
-    return s ? s->bytes() : std::span<std::uint8_t>{};
+    return s ? std::span(nodes_->write(id), static_cast<std::size_t>(s->size)) : std::span<std::uint8_t>{};
 }
 
 bool Store::set_value_raw(program::ParamId id, std::span<const std::uint8_t> bytes) {

@@ -17,7 +17,7 @@ GraphDriver::~GraphDriver() {
 }
 
 const lean::Instance<own::OwnHost>* GraphDriver::instance(program::BehaviorId graph) const {
-    own::Node* const node = nodes_.find(graph);
+    own::Node* const node = nodes_.kept(graph);
     return node ? driver_.instance(*node) : nullptr;
 }
 
@@ -50,7 +50,7 @@ void GraphDriver::reading(program::Ref entry) {
 // The store has a graph's two lists as CK has them; here they are the words of its links and the stack of its node.
 void GraphDriver::show_lists(program::BehaviorId graph) {
     state::BehaviorRecord* const record = interp_.store().behavior(graph);
-    const own::Node* const node = nodes_.find(graph);
+    const own::Node* const node = nodes_.kept(graph);
     if (!record || !node)
         return;
     record->stack = node->stack;

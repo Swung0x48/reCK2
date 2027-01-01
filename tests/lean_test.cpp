@@ -135,7 +135,7 @@ private:
         again = call(behavior);
         if (native::at<native::Header>(memory.get(), native::HeaderAt).changed != 0)
             return 0;
-        const reck2::own::Node& node = *script_.records.behaviors[behavior];
+        reck2::own::Node& node = *script_.records.behaviors[behavior];
         std::uint64_t opened = 0;
         for (std::uint32_t i = 0; i < node.record->shape.outputs; ++i)
             opened |= std::uint64_t{std::exchange(node.record->outputs()[i], 0u) != 0} << i;
@@ -500,7 +500,7 @@ void random_program(World& w, std::uint32_t seed, std::size_t more = 0) {
 // The script's graph as the compiler gets it.
 reck2::lean::Source source(World& w, reck2::lean::Options options = {}) {
     w.store.sync(w.m);
-    return reck2::own::read(w.m, w.store.nodes(), *w.store.nodes().find(w.script), {}, options).source;
+    return reck2::own::read(w.m, w.store.nodes(), *w.store.nodes().kept(w.script), {}, options).source;
 }
 
 // A layout that puts everything one after the other, and every block that may have a site into one.
@@ -609,7 +609,7 @@ void random_stitched(reck2::test::Suite& t, std::size_t more) {
             w->before_frame = [w](int f) {
                 for (std::uint32_t i = 0; f % 3 == 2 && i < w->m.entry_count(); ++i)
                     if (const LinkId l = w->m.as_link(w->m.entry(i)); l && w->m.link(l)->initial_delay == 1)
-                        if (auto* const node = w->store.nodes().find(l); node && node->down)
+                        if (auto* const node = w->store.nodes().kept(l); node && node->down)
                             node->down->left = 2;
             };
         }
@@ -2178,7 +2178,7 @@ int main(int argc, char** argv) {
                   for (int f = 0; f < Frames; ++f) {
                       if (f == 5)  // somebody gives the link with a delay of 1 another turn
                           for (World* w : {&reference, &generic, &body, &printed})
-                              w->store.nodes().find(link)->down->left = 2;
+                              w->store.nodes().kept(link)->down->left = 2;
                       const std::int32_t ret = reference.frame(f);
                       for (World* w : {&generic, &body, &printed}) {
                           RECK2_CHECK(t, w->frame(f) == ret);

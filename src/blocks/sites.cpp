@@ -71,7 +71,7 @@ public:
             return std::nullopt;
         for (const program::Ref entry : link.values) {
             const program::ParamId parameter{entry.index, entry.generation};
-            if (const auto at = std::find(refs_.begin() + first_, refs_.end(), nodes_.value(parameter)->data.get()); at != refs_.end())
+            if (const auto at = std::find(refs_.begin() + first_, refs_.end(), nodes_.value(parameter)->data()); at != refs_.end())
                 to_.values.push_back({parameter, static_cast<std::uint32_t>(at - refs_.begin())});
         }
         return shape;

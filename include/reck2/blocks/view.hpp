@@ -20,6 +20,7 @@
 
 #include "reck2/blocks/link.hpp"
 #include "reck2/lean/kernel_call.hpp"
+#include "reck2/own/engine.hpp"
 #include "reck2/own/record.hpp"
 #include "reck2/own/value.hpp"
 #include "reck2/program/flags.hpp"
@@ -34,13 +35,13 @@ public:
         const auto* const v = static_cast<const CKParameterValue*>(p);
         return v && !(v->node_->object_flags & program::object_flags::ParamOutParamOp) ? v : nullptr;
     }
-    const void* data() const { return value_->data.get(); }
+    void* data() const { return engine_->scripts.nodes.write(*value_); }  // CKParameter::GetReadDataPtr
     // CKParameter::GetValue into a T.
     template <class T>
     bool copy_to(T* buf) const {
         if (value_->size != static_cast<int>(sizeof(T)))
             return false;
-        std::memcpy(static_cast<void*>(buf), value_->data.get(), sizeof(T));
+        std::memcpy(static_cast<void*>(buf), value_->data(), sizeof(T));
         return true;
     }
 };
@@ -55,7 +56,7 @@ public:
     }
     void* GetReadDataPtr() {
         const CKParameterValue* source = CKParameterValue::stored(GetRealSource());
-        return source ? const_cast<void*>(source->data()) : ::CKParameterIn::GetReadDataPtr();
+        return source ? source->data() : ::CKParameterIn::GetReadDataPtr();
     }
 };
 
@@ -66,13 +67,13 @@ public:
             ::CKParameterOut::DataChanged();
     }
     int GetDataSize() { return value_->size; }
-    void* GetWriteDataPtr() { return value_->data.get(); }
+    void* GetWriteDataPtr() { return engine_->scripts.nodes.write(*value_); }
 };
 
 class CKParameterLocal final : public ::CKParameterLocal {
 public:
     int GetDataSize() { return value_->size; }
-    void* GetReadDataPtr(CKBOOL = TRUE) { return value_->data.get(); }
+    void* GetReadDataPtr(CKBOOL = TRUE) { return engine_->scripts.nodes.write(*value_); }
 };
 
 class CKParameterManager final : public ::CKParameterManager {
@@ -134,6 +135,13 @@ class CKBehavior final : public ::CKBehavior {
             bits_->set_active(false);
     }
 
+    own::Marks& marks() const { return engine_->scripts.nodes.marks(); }
+    // ... of which a block gets the address to write.
+    void* address(const Operand& o) const {
+        marks().add(o.data, o.size);
+        return o.data;
+    }
+
     // A value of a T's size, in and out of a parameter's own memory.
     template <class T>
     static bool read(const Operand* o, T* buf) {
@@ -143,9 +151,10 @@ class CKBehavior final : public ::CKBehavior {
         return true;
     }
     template <class T>
-    static bool write(const Operand* o, const T* buf, int size) {
+    bool write(const Operand* o, const T* buf, int size) const {
         if (!o || !buf || o->size != sizeof(T) || (size > 0 && size != static_cast<int>(sizeof(T))))
             return false;
+        marks().add(o->data, sizeof(T));
         std::memcpy(o->data, static_cast<const void*>(buf), sizeof(T));
         return true;
     }
@@ -215,7 +224,7 @@ public:
         const Operand* o = output(pos);
         if (!write(o, buf, size))
             return ::CKBehavior::SetOutputParameterValue(pos, buf, size);
-        link_->send(*o);
+        link_->send(marks(), *o);
         return CK_OK;
     }
     CKERROR SetOutputParameterObject(int pos, CKObject* object) {
@@ -223,12 +232,12 @@ public:
         const CK_ID id = object ? object->GetID() : 0;
         if (!write(o, &id, 0))
             return ::CKBehavior::SetOutputParameterObject(pos, object);
-        link_->send(*o);
+        link_->send(marks(), *o);
         return CK_OK;
     }
     void* GetOutputParameterWriteDataPtr(int pos) {
         const Operand* o = output(pos);
-        return o ? o->data : ::CKBehavior::GetOutputParameterWriteDataPtr(pos);
+        return o ? address(*o) : ::CKBehavior::GetOutputParameterWriteDataPtr(pos);
     }
     CKParameterOut* GetOutputParameter(int pos) { return static_cast<CKParameterOut*>(::CKBehavior::GetOutputParameter(pos)); }
 
@@ -251,7 +260,7 @@ public:
     }
     void* GetLocalParameterWriteDataPtr(int pos) {
         const Operand* o = local(pos);
-        return o ? o->data : ::CKBehavior::GetLocalParameterWriteDataPtr(pos);
+        return o ? address(*o) : ::CKBehavior::GetLocalParameterWriteDataPtr(pos);
     }
     CKParameterLocal* GetLocalParameter(int pos) { return static_cast<CKParameterLocal*>(::CKBehavior::GetLocalParameter(pos)); }
 

@@ -71,7 +71,7 @@ void CKBehaviorIO::Activate(CKBOOL Active) {
         engine_->sleepers.wake(node_->owner);
     else if (CKBehavior* const owner = GetOwner())
         Access::before_output(*owner);
-    engine_->scripts.nodes.find(id_)->set(Active != FALSE);
+    engine_->scripts.nodes.write(id_)->set(Active != FALSE);
 }
 
 CKDWORD CKBehaviorIO::GetObjectFlags() {
@@ -85,7 +85,7 @@ void CKBehaviorIO::ModifyObjectFlags(CKDWORD add, CKDWORD remove) {
         // One that is in no list, as while a file is loaded, is no script's: the edit that puts it into one says so.
         if (node_->owner || !engine_->scripts.nodes.alone(id_))
             engine_->touched(node_->owner);
-        engine_->scripts.nodes.find(id_)->set(open != 0);
+        engine_->scripts.nodes.write(id_)->set(open != 0);
     }
     m_ObjectFlags = flags & ~(of::IoTypeMask | of::IoActive);
 }
@@ -152,12 +152,12 @@ int CKBehaviorLink::GetActivationDelay() {
 
 void CKBehaviorLink::SetActivationDelay(int delay) {
     WakeScript();
-    state_->left = static_cast<std::int16_t>(delay);
+    engine_->scripts.nodes.write(id_)->down->left = static_cast<std::int16_t>(delay);
 }
 
 void CKBehaviorLink::ResetActivationDelay() {
     WakeScript();
-    state_->left = node_->initial_delay;
+    engine_->scripts.nodes.write(id_)->down->left = node_->initial_delay;
 }
 
 // One taken out of its graph while it is counted down keeps its countdown, and nobody counts it.

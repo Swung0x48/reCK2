@@ -55,11 +55,11 @@ void ParamValue::resize(std::int32_t bytes) {
     if (bytes == size)
         return;
     size = bytes;
-    data.reset();
+    data_.reset();
     if (bytes <= 0)
         return;
     const auto n = static_cast<std::size_t>(bytes);
-    data = {arena ? arena->add(n) : new std::uint8_t[n](), ReleaseValue{arena, n}};
+    data_ = {arena ? arena->add(n) : new std::uint8_t[n](), ReleaseValue{arena, n}};
 }
 
 }  // namespace reck2::own

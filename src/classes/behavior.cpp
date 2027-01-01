@@ -49,6 +49,7 @@ void Access::set_flags(CKBehavior& b, CKDWORD flags) {
     constexpr std::uint32_t Here = reck2::own::RecordFlags & ~RunBits::Flags;
     if ((flags ^ static_cast<CKDWORD>(b.state_->flags)) & Here)
         b.engine_->sleepers.wake(b.id_);
+    b.engine_->scripts.nodes.mark(b.id_);
     if (flags & (bf::ActivateNextFrame | bf::DeactivateNextFrame))
         b.engine_->sleepers.ask();
     // The reference interpreter keeps bits of its own in the word.
@@ -321,11 +322,17 @@ bool read(const Operand* o, void* buf) {
     CKBlockLink::copy(buf, o->data, o->size);
     return true;
 }
-bool write(const Operand* o, const void* buf, int size) {
+bool write(reck2::own::Marks& marks, const Operand* o, const void* buf, int size) {
     if (!o || !buf || (size > 0 && static_cast<std::uint32_t>(size) != o->size))
         return false;
+    marks.add(o->data, o->size);
     CKBlockLink::copy(o->data, buf, o->size);
     return true;
+}
+// A block, or whoever asks, can write through it, whatever it was asked for.
+void* address(reck2::own::Marks& marks, const Operand& o) {
+    marks.add(o.data, o.size);
+    return o.data;
 }
 bool read_id(const Operand* o, CK_ID& id) {
     return o && o->size == sizeof id && read(o, &id);
@@ -342,7 +349,7 @@ CKERROR CKBehavior::GetInputParameterValue(int pos, void* buf) {
 
 void* CKBehavior::GetInputParameterReadDataPtr(int pos) {
     if (const Operand* const o = link_ ? link_->input_at(pos) : nullptr)
-        return o->data;
+        return address(engine_->scripts.nodes.marks(), *o);
     CKParameterIn* const in = listed<CKParameterIn>(*engine_, node_->input_params, pos);
     return in ? in->GetReadDataPtr() : nullptr;
 }
@@ -372,8 +379,8 @@ CKERROR CKBehavior::GetOutputParameterValue(int pos, void* buf) {
 }
 
 CKERROR CKBehavior::SetOutputParameterValue(int pos, const void* buf, int size) {
-    if (const Operand* const o = link_ ? link_->output_at(pos) : nullptr; write(o, buf, size)) {
-        link_->send(*o);
+    if (const Operand* const o = link_ ? link_->output_at(pos) : nullptr; write(engine_->scripts.nodes.marks(), o, buf, size)) {
+        link_->send(engine_->scripts.nodes.marks(), *o);
         return CK_OK;
     }
     CKParameterOut* const p = listed<CKParameterOut>(*engine_, node_->output_params, pos);
@@ -382,7 +389,7 @@ CKERROR CKBehavior::SetOutputParameterValue(int pos, const void* buf, int size) 
 
 void* CKBehavior::GetOutputParameterWriteDataPtr(int pos) {
     if (const Operand* const o = link_ ? link_->output_at(pos) : nullptr)
-        return o->data;
+        return address(engine_->scripts.nodes.marks(), *o);
     CKParameterOut* const p = listed<CKParameterOut>(*engine_, node_->output_params, pos);
     return p ? p->GetWriteDataPtr() : nullptr;
 }
@@ -414,7 +421,7 @@ CKERROR CKBehavior::GetLocalParameterValue(int pos, void* buf) {
 }
 
 CKERROR CKBehavior::SetLocalParameterValue(int pos, const void* buf, int size) {
-    if (write(link_ ? link_->local_at(pos) : nullptr, buf, size))
+    if (write(engine_->scripts.nodes.marks(), link_ ? link_->local_at(pos) : nullptr, buf, size))
         return CK_OK;
     CKParameterLocal* const p = listed<CKParameterLocal>(*engine_, node_->local_params, pos);
     return p ? p->SetValue(buf, size) : CKERR_INVALIDPARAMETER;
@@ -422,14 +429,14 @@ CKERROR CKBehavior::SetLocalParameterValue(int pos, const void* buf, int size) {
 
 void* CKBehavior::GetLocalParameterWriteDataPtr(int pos) {
     if (const Operand* const o = link_ ? link_->local_at(pos) : nullptr)
-        return o->data;
+        return address(engine_->scripts.nodes.marks(), *o);
     CKParameterLocal* const p = listed<CKParameterLocal>(*engine_, node_->local_params, pos);
     return p ? p->GetWriteDataPtr() : nullptr;
 }
 
 void* CKBehavior::GetLocalParameterReadDataPtr(int pos) {
     if (const Operand* const o = link_ ? link_->local_at(pos) : nullptr)
-        return o->data;
+        return address(engine_->scripts.nodes.marks(), *o);
     CKParameterLocal* const p = listed<CKParameterLocal>(*engine_, node_->local_params, pos);
     return p ? p->GetReadDataPtr() : nullptr;
 }
@@ -490,7 +497,7 @@ void CKBehavior::Reset() {
     std::fill_n(state_->inputs(), state_->shape.inputs + state_->shape.outputs, 0u);
     if (state_->shape.masks > 1 || state_->shape.links > reck2::own::SparseSet::Width ||
         state_->shape.inputs > reck2::own::SparseSet::Width || state_->shape.outputs > reck2::own::SparseSet::Width)
-        engine_->scripts.nodes.find(id_)->rebuild_index();
+        engine_->scripts.nodes.kept(id_)->rebuild_index();
     bits_->set_waiting(false);
     state_->flags &= ~(bf::ResetNextFrame | bf::DeactivateNextFrame | bf::ActivateNextFrame);
     state_->flags |= bf::LaunchedOnce;
@@ -516,6 +523,7 @@ void CKBehavior::TellRunner() {
 }
 
 void CKBehavior::WakeScript() {
+    engine_->scripts.nodes.mark(id_);
     engine_->sleepers.wake(id_);
 }
 

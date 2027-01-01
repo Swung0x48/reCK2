@@ -124,7 +124,7 @@ struct BehaviorRecord : BehaviorState {
 };
 
 struct IoRecord {
-    const own::Port* port = nullptr;
+    own::Port* port = nullptr;
     bool input = false;  // CKBehaviorIO::GetType() == CK_BEHAVIORIO_IN
     BehaviorRecord* owner = nullptr;
     std::vector<LinkRecord*> links;
@@ -133,7 +133,7 @@ struct IoRecord {
 };
 
 struct LinkRecord {
-    const own::Arc* arc = nullptr;
+    own::Arc* arc = nullptr;
     std::uint32_t triggered = 0;     // m_OldFlags but for InDelayedList, which is down->waiting
     std::uint32_t object_flags = 0;
 

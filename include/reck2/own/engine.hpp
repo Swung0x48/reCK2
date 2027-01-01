@@ -44,10 +44,12 @@ struct Engine final : Follower {
     Sleepers sleepers{*this};
     // For the members of the classes, before they write the scheduler's state of `b`; empty: that of all.
     void touched(program::BehaviorId b) {
-        if (b)
+        if (b) {
+            scripts.nodes.mark(b);
             sleepers.wake(b);
-        else
+        } else {
             sleepers.order_changed();
+        }
         if (runner)
             runner->touched(b);
     }

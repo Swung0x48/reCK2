@@ -29,16 +29,16 @@ void change_all(reck2::own::Scripts& scripts) {
     reck2::own::Nodes& nodes = scripts.nodes;
     for (std::uint32_t i = 0; i < m.entry_count(); ++i) {
         const reck2::program::Ref e = m.entry(i);
-        if (const reck2::own::Node* const n = nodes.find(m.as_behavior(e)))
+        if (reck2::own::Node* const n = nodes.write(m.as_behavior(e)))
             n->bits.set_active(!n->bits.active.on());
-        if (std::uint32_t* const word = nodes.port(m.as_io(e)))
-            *word ^= reck2::own::PortActive;
-        if (reck2::own::Countdown* const down = nodes.countdown(m.as_link(e)))
-            down->waiting ^= 1;
+        if (reck2::own::Port* const port = nodes.write(m.as_io(e)))
+            *port->word ^= reck2::own::PortActive;
+        if (reck2::own::Arc* const arc = nodes.write(m.as_link(e)))
+            arc->down->waiting ^= 1;
         if (reck2::own::ParamValue* const v = nodes.value(m.as_param(e)); v && v->kind != reck2::own::ValueKind::Address) {
             if (v->kind == reck2::own::ValueKind::Sized)
                 nodes.resize(m.as_param(e), v->size + 1);
-            for (std::uint8_t& byte : v->bytes())
+            for (std::uint8_t& byte : std::span(nodes.write(*v), static_cast<std::size_t>(v->size)))
                 byte ^= 0xFF;
         }
     }

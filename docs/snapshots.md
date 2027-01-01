@@ -126,3 +126,10 @@ bytes of each part serve again while they are right. The first two go by the
 counters of the script engine and by CK's lifetimes. Nothing announces a new
 name, a scene flag or a moved entity, so the others are compared with the world
 at every save. Contexts without a snapshot do none of this.
+
+The scripts' records and values announce every write, by a mark on the memory written (`include/reck2/own/marks.hpp`).
+So a save copies only what was written since the last save or load, and a load of the same snapshot writes only that
+back. Running a script marks everything the script can write. A parameter's address is marked when CK hands it out,
+for reading too, and is good until the next save: **code outside the blocks must not keep it and write through it
+later.** `GetWriteDataPtr` again in each frame is enough. Load with `CKSNAPSHOT_VERIFY` goes by no mark and finds
+such a write, and with `whole` so does every Save: `written without a mark: parameter 43136`.

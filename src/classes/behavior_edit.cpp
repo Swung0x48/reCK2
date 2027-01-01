@@ -87,6 +87,7 @@ CKERROR CKBehavior::InitFctPtrFromPrototype(CKBehaviorPrototype* proto) {
     desc.has_function = d.function != nullptr;
     desc.has_callback = d.callback != nullptr;
     pg::init_fct_ptr_from_prototype(engine_->scripts.module, id_, import(*engine_, *proto), desc);
+    engine_->scripts.nodes.mark(id_);
     state_->flags |= desc.behavior_flags & reck2::own::RecordFlags & ~reck2::own::RunBits::Flags;
     bits_->set(desc.behavior_flags, true);
     callback_ = d.callback;
@@ -349,7 +350,7 @@ CKERROR CKBehavior::AddSubBehaviorLink(CKBehaviorLink* cbkl) {
     if (!cbkl || !pg::add_sub_behavior_link(engine_->scripts.module, id_, Access::id(cbkl)))
         return CKERR_INVALIDPARAMETER;
     engine_->level(id_);
-    engine_->scripts.nodes.find(Access::id(cbkl))->wait(false);
+    engine_->scripts.nodes.write(Access::id(cbkl))->wait(false);
     return CK_OK;
 }
 

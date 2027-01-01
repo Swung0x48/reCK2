@@ -13,6 +13,8 @@
 
 #include "CKAll.h"
 
+#include "reck2/own/marks.hpp"
+
 // What a run by a kernel reads of it lies in one cache line.
 struct alignas(64) CKBlockLink {
     // What CK does after an output is written: the bytes also go here, in CKParameterOut::DataChanged's order, the
@@ -63,9 +65,11 @@ struct alignas(64) CKBlockLink {
             std::memcpy(to, from, bytes);
     }
     // CKParameterOut::DataChanged of an output.
-    void send(const Operand& o) const {
-        for (const Copy *c = copies + o.first, *end = c + o.count; c != end; ++c)
+    void send(reck2::own::Marks& marks, const Operand& o) const {
+        for (const Copy *c = copies + o.first, *end = c + o.count; c != end; ++c) {
+            marks.add(c->to, c->bytes);
             copy(c->to, o.data, c->bytes);
+        }
     }
 
 private:

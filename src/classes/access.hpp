@@ -87,10 +87,19 @@ struct Access {
     static void settle(CKParameter& p);
     static ParamValue& value(CKParameter& p) { return *p.value_; }
     // ... for whoever reads or writes the bytes: a countdown of a script that sleeps is behind (own/sleepers.hpp).
-    static ParamValue& current(CKParameter& p) {
-        if (const program::Ref owner = p.node_->owner; p.value_->owed)
-            p.engine_->sleepers.wake({owner.index, owner.generation});
+    static const ParamValue& current(CKParameter& p) {
+        if (p.value_->owed)
+            wake_owner(p);
         return *p.value_;
+    }
+    static std::uint8_t* write(CKParameter& p) {
+        if (p.value_->owed)
+            wake_owner(p);
+        return p.engine_->scripts.nodes.write(*p.value_);
+    }
+    static void wake_owner(CKParameter& p) {
+        const program::Ref owner = p.node_->owner;
+        p.engine_->sleepers.wake({owner.index, owner.generation});
     }
     // The value of the parameter's type at the start.
     static void start_value(CKParameter& p);

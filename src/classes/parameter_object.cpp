@@ -105,10 +105,10 @@ CKStateChunk* CKParameter::Save(CKFile* file, CKDWORD flags) {
         if (type_->Guid == CKPGUID_PARAMETERTYPE) {  // a type's number is another one in another program
             CKParameterType type = -1;
             if (value_->size >= static_cast<int>(sizeof type))
-                std::memcpy(&type, value_->data.get(), sizeof type);
+                std::memcpy(&type, value_->data(), sizeof type);
             chunk->WriteGuid(m_Context->GetParameterManager()->ParameterTypeToGuid(type));
         } else {
-            chunk->WriteBuffer(value_->size, Access::current(*this).data.get());
+            chunk->WriteBuffer(value_->size, GetReadDataPtr(FALSE));
         }
     }
     if (GetClassID() == CKCID_PARAMETER)
@@ -219,9 +219,9 @@ CKERROR CKParameter::RemapDependencies(CKDependenciesContext& context) {
     pg::touch_entry(m, id_);
     if (GetParameterClassID() && value_->size >= static_cast<int>(sizeof(CK_ID))) {
         CK_ID id;
-        std::memcpy(&id, value_->data.get(), sizeof id);
+        std::memcpy(&id, value_->data(), sizeof id);
         id = context.RemapID(id);
-        std::memcpy(value_->data.get(), &id, sizeof id);
+        std::memcpy(Access::write(*this), &id, sizeof id);
     } else if (GetGUID() == CKPGUID_OBJECTARRAY) {
         XObjectArray* objects = nullptr;
         CKParameter::GetValue(&objects, FALSE);

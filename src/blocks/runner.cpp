@@ -200,7 +200,7 @@ void GraphRunner::ran_on_the_spot(own::Node& graph) {
 
 std::int32_t GraphRunner::run(program::BehaviorId behavior, float) {
     Instance* const made = driver_.instance(behavior);
-    own::Node* const node = made ? made->root : engine_.scripts.nodes.find(behavior);
+    own::Node* const node = made ? made->root : engine_.scripts.nodes.kept(behavior);
     if (!node)
         return CKBR_OK;
     if (!made && !host_.is_graph(*node)) {  // one that has an instance is a graph
@@ -327,7 +327,7 @@ bool GraphRunner::rests(const Instance& script, std::uint32_t procedure, own::Wa
             const own::ParamValue* const value = counter < locals.size() ? engine_.scripts.nodes.value(locals[counter]) : nullptr;
             std::int32_t left = 0;
             if (value && !value->wired && value->size == static_cast<std::int32_t>(sizeof left))
-                std::memcpy(&left, value->data.get(), sizeof left);
+                std::memcpy(&left, value->data(), sizeof left);
             if (left <= 1)
                 return false;
             waiting.count({locals[counter], {}}, static_cast<std::uint64_t>(left));

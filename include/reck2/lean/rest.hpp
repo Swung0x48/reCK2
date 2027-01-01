@@ -143,7 +143,7 @@ void Executor<Host>::check_rest(const Instance<Host>& in, const Linked& linked, 
 // Whether a graph can start its body; its marks of the last Execute are then
 // off, as CheckIOsActivation leaves them.
 template <typename Host>
-bool Executor<Host>::ready(const Instance<Host>& in, Linked& linked, const Behavior& behavior) {
+bool Executor<Host>::ready(const Instance<Host>& in, Linked& linked, Behavior& behavior) {
     Rest& rest = linked.rest;
     if (rest.start == Rest::Start::Look) {
         ++generic_.looks;

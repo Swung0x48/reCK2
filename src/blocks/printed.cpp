@@ -254,7 +254,7 @@ std::uint64_t PrintedScript::kernel(std::uint32_t behavior, bool& again) {
     again = PrintedScript::call(behavior);
     if (header().changed != 0)
         return 0;  // who goes on looks at the ports
-    const own::Node& node = *script_.records.behaviors[behavior];
+    own::Node& node = *script_.records.behaviors[behavior];
     std::uint64_t opened = 0;
     for (std::uint32_t i = 0; i < node.record->shape.outputs; ++i)
         opened |= std::uint64_t{std::exchange(node.record->outputs()[i], 0u) != 0} << i;
@@ -277,14 +277,14 @@ bool PrintedScript::moved(program::ParamId value) {
     const own::ParamValue& now = *all_.engine_.scripts.nodes.value(value);
     for (auto& buffer : sites_.buffers)
         if (buffer.source.parameter == value) {
-            buffer.local.data = now.data.get();
+            buffer.local.data = const_cast<std::uint8_t*>(now.data());
             buffer.local.size = now.size;
         }
     for (std::size_t i = 0; i < sites_.values.size(); ++i)
         if (sites_.values[i].parameter == value) {
             if (now.size != sizes_[i])
                 return false;
-            sites_.refs[sites_.values[i].ref] = now.data.get();
+            sites_.refs[sites_.values[i].ref] = const_cast<std::uint8_t*>(now.data());
         }
     return true;
 }

@@ -122,13 +122,13 @@ void Sleepers::write_down(Sleeper& s) {
         return;
     s.since += turns;
     for (const Waiting::Count& c : s.counts) {
-        if (const ParamValue* const v = engine_.scripts.nodes.value(c.value)) {
+        if (ParamValue* const v = engine_.scripts.nodes.value(c.value)) {
             std::int32_t left;
-            std::memcpy(&left, v->data.get(), sizeof left);
+            std::memcpy(&left, v->data(), sizeof left);
             left -= static_cast<std::int32_t>(turns);
-            std::memcpy(v->data.get(), &left, sizeof left);
-        } else if (Countdown* const down = engine_.scripts.nodes.countdown(c.link)) {
-            down->left = static_cast<std::int16_t>(down->left - static_cast<std::int16_t>(turns));
+            std::memcpy(engine_.scripts.nodes.write(*v), &left, sizeof left);
+        } else if (Arc* const arc = engine_.scripts.nodes.write(c.link)) {
+            arc->down->left = static_cast<std::int16_t>(arc->down->left - static_cast<std::int16_t>(turns));
         }
     }
     if (engine_.runner)

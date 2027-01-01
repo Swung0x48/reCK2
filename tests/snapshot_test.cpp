@@ -169,7 +169,7 @@ int main() {
                       s.nodes.add(s.module, p);
                       s.nodes.settle(p, ValueKind::Fixed);
                       s.nodes.resize(p, 4);
-                      s.nodes.value(p)->data[3] = byte;
+                      s.nodes.write(p)[3] = byte;
                       return p;
                   };
                   const ParamId first = cell(7);
@@ -185,9 +185,32 @@ int main() {
                   const std::optional<Difference> other = ScriptSnapshots::compare(from, now);
                   RECK2_CHECK(t, other && other->what == Difference::What::State && other->object == 70 && other->byte == 3);
                   RECK2_CHECK(t, !snapshots.put_back(from, [&](std::uint32_t id) { return id == 70 ? again : ParamId{}; }));
-                  RECK2_CHECK(t, s.nodes.value(again)->data[3] == 7);
+                  RECK2_CHECK(t, s.nodes.value(again)->data()[3] == 7);
                   snapshots.take(now);
                   RECK2_CHECK(t, !ScriptSnapshots::compare(from, now));
+              });
+
+    suite.run("A copy takes what was written through a door; a second look finds what went around it",
+              [](reck2::test::Suite& t) {
+                  Counting s(true);
+                  s.start();
+                  s.run(4);
+                  const auto& nodes = Access::engine(s.context.get()).scripts.nodes;
+                  const auto parameter = Access::id(s.scripts[0].script->GetLocalParameter(0));
+                  EngineSnapshot before, after;
+                  s.snapshots.take(before);
+                  const int changed = 5;
+                  s.scripts[0].script->GetLocalParameter(0)->SetValue(&changed);
+                  s.snapshots.take(after);
+                  RECK2_CHECK(t, s.snapshots.compare(before, after));
+                  RECK2_CHECK(t, !s.snapshots.put_back(before) && nodes.value(parameter)->data()[0] == 4);
+                  const_cast<std::uint8_t*>(nodes.value(parameter)->data())[0] = 5;
+                  s.snapshots.take(after);
+                  RECK2_CHECK(t, !s.snapshots.compare(before, after));
+                  s.snapshots.look_at_all();
+                  s.snapshots.take(after);
+                  RECK2_CHECK(t, s.snapshots.compare(before, after));
+                  RECK2_CHECK(t, !s.snapshots.put_back(before) && nodes.value(parameter)->data()[0] == 4);
               });
 
     suite.run("The frame record comes back with its order and with the entry whose requests cancel out",

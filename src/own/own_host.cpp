@@ -16,7 +16,7 @@ std::vector<State*> OwnGraph::all(const std::vector<Id>& ids) const {
     std::vector<State*> list;
     list.reserve(ids.size());
     for (const Id id : ids)
-        if (State* const s = nodes_.find(id))
+        if (State* const s = nodes_.kept(id))
             list.push_back(s);
     return list;
 }
@@ -79,7 +79,7 @@ std::vector<Arc*> OwnGraph::links(const Io& io) const {
 
 Node* OwnGraph::owner(const Io& io) const {
     const program::Io* const p = m_.io(io.id);
-    return p ? nodes_.find(p->owner) : nullptr;
+    return p ? nodes_.kept(p->owner) : nullptr;
 }
 
 bool OwnGraph::is_input(const Io& io) const {
@@ -90,12 +90,12 @@ bool OwnGraph::is_input(const Io& io) const {
 
 Port* OwnGraph::start(const Link& l) const {
     const program::Link* const p = m_.link(l.id);
-    return p ? nodes_.find(p->start) : nullptr;
+    return p ? nodes_.kept(p->start) : nullptr;
 }
 
 Port* OwnGraph::end(const Link& l) const {
     const program::Link* const p = m_.link(l.id);
-    return p ? nodes_.find(p->end) : nullptr;
+    return p ? nodes_.kept(p->end) : nullptr;
 }
 
 std::int16_t OwnGraph::delay(const Link& l) const {
@@ -192,7 +192,7 @@ bool OwnHost::ready(const lean::Instance<OwnHost>& in, const lean::LinkedBody<Ow
     const auto settled = [&](lean::GenericIndex::Target* target) {
         const Node& b = *in.records.behaviors[target->sub->behavior];
         const auto count = b.record->shape.outputs;
-        const auto* words = b.record->outputs();
+        const auto* words = b.output(0);
         const bool open = count > SparseSet::Width ? !b.index->outputs.empty()
             : std::any_of(words, words + count, [](std::uint32_t word) { return word != 0; });
         target->pending = open || (b.record->flags & program::behavior_flags::Reserved0);
@@ -332,7 +332,7 @@ bool OwnHost::any_delayed(const Behavior& graph) {
     if (graph.index && graph.index->tracks_delays)
         return !graph.index->delayed.empty();
     std::uint32_t any = 0;
-    const Countdown* const first = graph.record->countdowns();
+    const Countdown* const first = graph.countdown(0);
     for (std::uint32_t i = 0; i < graph.record->shape.links; ++i)
         any |= std::bit_cast<std::uint32_t>(first[i]);  // whole words: the compiler takes several at a time
     return std::bit_cast<Countdown>(any).waiting != 0;
@@ -368,7 +368,7 @@ void OwnHost::pack(const lean::Instance<OwnHost>& script) {
             placed.push_back({script.records.behaviors[b], layout.records[b]});
     const auto is_there = [&root](const Nodes::Placed& p) {
         return p.node->memory == root.memory &&
-               p.node->memory.get() + p.at == reinterpret_cast<const std::byte*>(p.node->record);
+               p.node->memory.get() + p.at == reinterpret_cast<const std::byte*>(static_cast<const NodeRecord*>(p.node->record));
     };
     if (!std::all_of(placed.begin(), placed.end(), is_there))
         own_.pack(placed, layout.bytes);

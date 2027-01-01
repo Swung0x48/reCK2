@@ -109,11 +109,12 @@ public:
     static void add_flags(Behavior& b, std::uint32_t bits) { b.add_flags(bits); }
     static void drop_flags(Behavior& b, std::uint32_t bits) { b.drop_flags(bits); }
     static std::size_t slot(Id id) { return id.index; }
-    static void set_on(const Behavior& b, bool on) {
+    static void set_on(Behavior& b, bool on) {
         if (b.bits.active.on() != on)
             b.bits.set_active(on);
     }
-    static ChildMasks& masks(const Behavior& graph) { return *graph.masks; }
+    static ChildMasks& masks(Behavior& graph) { return *graph.masks; }
+    static const ChildMasks& masks(const Behavior& graph) { return *graph.masks; }
     static bool active(const Io& io) { return *io.word != 0; }
     static void set_active(Io& io, bool on) { io.set(on); }
 
@@ -171,7 +172,7 @@ public:
     void loop_limit_hit(const Behavior& graph) { calls_.looped(graph); }
 
     static Id id(const Behavior& b) { return b.id; }
-    Behavior* find(Id id) const { return nodes_.find(id); }
+    Behavior* find(Id id) const { return nodes_.kept(id); }
     static std::size_t slot(const Behavior& b) { return b.id.index; }
     static bool lives(const Behavior& b) { return static_cast<bool>(b.id); }
     std::size_t root(const Behavior& b) const { return m_.root_of(b.id).index; }

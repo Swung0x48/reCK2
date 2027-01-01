@@ -80,7 +80,7 @@ CKERROR CKParameter::GetValue(void* buf, CKBOOL) {
         return CKERR_INVALIDPARAMETER;
     if (value_->size == 0)
         return CKERR_NOTINITIALIZED;
-    std::memcpy(buf, Access::current(*this).data.get(), static_cast<std::size_t>(value_->size));
+    std::memcpy(buf, Access::current(*this).data(), static_cast<std::size_t>(value_->size));
     return CK_OK;
 }
 
@@ -91,7 +91,7 @@ CKERROR CKParameter::SetValue(const void* buf, int size) {
     if (value_->size == 0)
         return CKERR_NOTINITIALIZED;
     if (buf)
-        std::memmove(value_->data.get(), buf, static_cast<std::size_t>(value_->size));
+        std::memmove(engine_->scripts.nodes.write(*value_), buf, static_cast<std::size_t>(value_->size));
     return CK_OK;
 }
 
@@ -116,12 +116,13 @@ int CKParameter::GetDataSize() {
     return value_->size;
 }
 
+// By CK's own type somebody can write through it.
 void* CKParameter::GetReadDataPtr(CKBOOL) {
-    return Access::current(*this).data.get();
+    return Access::write(*this);
 }
 
 void* CKParameter::GetWriteDataPtr() {
-    return Access::current(*this).data.get();
+    return Access::write(*this);
 }
 
 CKERROR CKParameter::SetStringValue(CKSTRING Value) {
@@ -163,6 +164,8 @@ void CKParameter::SetType(CKParameterType type) {
     pg::set_param_type(engine_->scripts.module, id_, guid(next->Guid));
     if (!stays)
         Access::start_value(*this);
+    else if (!node_->owner)
+        engine_->scripts.nodes.retyped(id_);
 }
 
 CKGUID CKParameter::GetGUID() {

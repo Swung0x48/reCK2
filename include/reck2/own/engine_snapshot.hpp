@@ -50,6 +50,7 @@ public:
     std::uint64_t layout() const { return engine_.scripts.module.edits() + engine_.scripts.nodes.places() + 1; }
 
     void take(EngineSnapshot& into);
+    void look_at_all() { scripts_.look_at_all(); }  // (snapshot.hpp)
     // These say what is wrong, before they write anything. The second put_back can refuse too, if the host's code in
     // between edited a script or deleted a value.
     std::optional<std::string> check(const EngineSnapshot& from);

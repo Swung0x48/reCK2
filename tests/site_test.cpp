@@ -123,7 +123,7 @@ struct Scene {
         return runs == ran.end() ? 0 : runs->second.first.by[i] + runs->second.edited.by[i];
     }
     const reck2::lean::Instance<reck2::own::OwnHost>& instance() const { return *runner->driver().instance(node()); }
-    reck2::own::Node& node() const { return *engine().scripts.nodes.find(Access::id(script)); }
+    reck2::own::Node& node() const { return *engine().scripts.nodes.kept(Access::id(script)); }
     reck2::own::Engine& engine() const { return Access::engine(context.get()); }
 
 private:

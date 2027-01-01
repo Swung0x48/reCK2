@@ -27,7 +27,7 @@ void point(Node& child, Node& graph, std::size_t number) {
     ChildMasks& m = graph.masks[number / ChildMasks::Children];
     const std::uint64_t mask = std::uint64_t{1} << number % ChildMasks::Children;
     child.graph = &graph;
-    child.bits = {{&m.active, mask}, {&m.waiting, mask}, graph.record->shape.masks > 1 ? &graph : nullptr};
+    child.bits = RunBits{{&m.active, mask}, {&m.waiting, mask}, graph.record->shape.masks > 1 ? &graph : nullptr};
 }
 
 // ... and are what they were at the last place, which has none of it any more. No graph: in its own flags.
@@ -62,11 +62,11 @@ void RunBits::summarize(const Bit& bit) const {
 }
 
 std::uint32_t Node::place(const std::uint32_t* port) const {
-    return number(port, static_cast<const std::uint32_t*>(record->inputs()), record->shape.inputs + record->shape.outputs);
+    return number(port, this->port(0), record->shape.inputs + record->shape.outputs);
 }
 
 std::uint32_t Node::place(const Countdown* countdown) const {
-    return number(countdown, static_cast<const Countdown*>(record->countdowns()), record->shape.links);
+    return number(countdown, this->countdown(0), record->shape.links);
 }
 
 void Node::port_changed(std::uint32_t n, bool on) const {
@@ -193,16 +193,16 @@ Nodes::Nodes(const Nodes& o) : slots_(o.slots_) {
         const Node& from = *o.find(to.id);
         for (std::size_t i = 0; i < to.children.size(); ++i)
             if (const Node* const child = o.find(to.children[i]); child && child->graph == &from)
-                point(*find(to.children[i]), to, i);
+                point(*kept(to.children[i]), to, i);
         for (std::size_t i = 0; i < to.ports.size(); ++i)
             if (o.port(to.ports[i]) == from.port(i))
-                if (Port* const p = find(to.ports[i])) {
+                if (Port* const p = kept(to.ports[i])) {
                     p->word = to.port(i);
                     p->wide = to.index ? &to : nullptr;
                 }
         for (std::size_t i = 0; i < to.links.size(); ++i)
             if (o.countdown(to.links[i]) == from.countdown(i))
-                if (Arc* const a = find(to.links[i])) {
+                if (Arc* const a = kept(to.links[i])) {
                     a->down = to.countdown(i);
                     a->graph = &to;
                 }
@@ -233,7 +233,10 @@ void Nodes::add(const Module& m, Ref entry) {
     case Kind::Io: s.at = ports_.add({words_.add(), m.as_io(entry), true}); break;
     case Kind::Link: s.at = arcs_.add({countdowns_.add(), m.as_link(entry), true}); break;
     case Kind::ParamIn: s.at = words_.add(); break;
-    case Kind::Param: s.at = values_.add(); break;
+    case Kind::Param:
+        s.at = values_.add();
+        value_changed(entry);
+        break;
     case Kind::Operation: break;
     case Kind::Prototype: s = {}; break;
     }
@@ -255,7 +258,7 @@ void Nodes::drop(Slot& s, bool loose) {
             auto& children = graph->children;
             const auto at = children.erase(std::ranges::find(children, node->id));
             for (auto i = static_cast<std::size_t>(at - children.begin()); i < children.size(); ++i)  // one place down
-                if (Node* const child = find(children[i]); child && child->graph == graph)
+                if (Node* const child = kept(children[i]); child && child->graph == graph)
                     move(*child, graph, i);
         }
         nodes_.remove(node);
@@ -279,7 +282,13 @@ void Nodes::drop(Slot& s, bool loose) {
         break;
     }
     case Kind::ParamIn: words_.remove(static_cast<std::uint32_t*>(s.at)); break;
-    case Kind::Param: values_.remove(static_cast<ParamValue*>(s.at)); break;
+    case Kind::Param: {
+        auto* const v = static_cast<ParamValue*>(s.at);
+        write(*v);  // its place is filled
+        value_changed({static_cast<std::uint32_t>(&s - slots_.data()), s.generation});
+        values_.remove(v);
+        break;
+    }
     case Kind::Operation:
     case Kind::Prototype: break;
     }
@@ -294,9 +303,9 @@ void Nodes::remove(Ref entry, bool loose) {
 
 // Moves the state of a port or a link to `place`; nullptr: one of its own.
 template <typename T, typename Word>
-void Nodes::put(T& entry, Word* T::*where, program::Pool<Word>& own, Word* place) {
+void Nodes::put(T& entry, StateAt<Word> T::*where, program::Pool<Word>& own, Word* place) {
     Word* const to = place ? place : own.add();
-    *to = *(entry.*where);
+    *to = *static_cast<Word*>(entry.*where);
     if (entry.alone)
         own.remove(entry.*where);
     entry.*where = to;
@@ -311,10 +320,10 @@ void Nodes::put(T& entry, Word* T::*where, program::Pool<Word>& own, Word* place
 // What lies in the record of `node` and no list of it has any more.
 void Nodes::leave(const Node& node) {
     for (const program::IoId id : node.ports)
-        if (Port* const p = find(id); p && node.place(p->word) != program::NoIndex)
+        if (Port* const p = kept(id); p && node.place(p->word) != program::NoIndex)
             put(*p, &Port::word, words_, static_cast<std::uint32_t*>(nullptr));
     for (const program::LinkId id : node.links)
-        if (Arc* const a = find(id); a && node.place(a->down) != program::NoIndex)
+        if (Arc* const a = kept(id); a && node.place(a->down) != program::NoIndex)
             put(*a, &Arc::down, countdowns_, static_cast<Countdown*>(nullptr));
 }
 
@@ -322,13 +331,13 @@ void Nodes::leave(const Node& node) {
 void Nodes::number(Node& graph) {
     let_go(graph);
     for (std::size_t i = 0; i < graph.children.size(); ++i)
-        if (Node* const child = find(graph.children[i]); child && !child->graph)
+        if (Node* const child = kept(graph.children[i]); child && !child->graph)
             move(*child, &graph, i);
 }
 
 void Nodes::let_go(Node& graph) {
     for (const program::BehaviorId id : graph.children)
-        if (Node* const child = find(id); child && child->graph == &graph)
+        if (Node* const child = kept(id); child && child->graph == &graph)
             move(*child, nullptr, 0);
 }
 
@@ -348,7 +357,7 @@ bool Nodes::lists(const Node& node, const program::Behavior& b) const {
 
 void Nodes::level(const Module& m, program::BehaviorId id) {
     const program::Behavior* const b = m.behavior(id);
-    Node* const node = find(id);
+    Node* const node = kept(id);
     if (!b || !node || lists(*node, *b))
         return;
     ++places_;
@@ -366,11 +375,11 @@ void Nodes::level(const Module& m, program::BehaviorId id) {
     node->children = live(b->children);
     for (const program::BehaviorId child : node->children)
         if (const program::Behavior* const c = m.behavior(child); c && c->parent == id)
-            move(*find(child), nullptr, 0);
+            move(*kept(child), nullptr, 0);
     node->rebuild_index();
     number(*node);
     for (std::size_t i = 0; i < node->ports.size(); ++i)
-        if (Port* const p = find(node->ports[i]); p && node->place(p->word) == program::NoIndex) {
+        if (Port* const p = kept(node->ports[i]); p && node->place(p->word) == program::NoIndex) {
             put(*p, &Port::word, words_, node->port(i));
             if (shape.inputs > SparseSet::Width || shape.outputs > SparseSet::Width) {
                 p->wide = node;
@@ -378,7 +387,7 @@ void Nodes::level(const Module& m, program::BehaviorId id) {
             }
         }
     for (std::size_t i = 0; i < node->links.size(); ++i)
-        if (Arc* const a = find(node->links[i]); a && node->place(a->down) == program::NoIndex) {
+        if (Arc* const a = kept(node->links[i]); a && node->place(a->down) == program::NoIndex) {
             put(*a, &Arc::down, countdowns_, node->countdown(i));
             a->graph = node;
         }
@@ -411,6 +420,7 @@ void Nodes::settle(program::ParamId id, ValueKind kind) {
     ParamValue& v = *value(id);
     v.kind = kind;
     ++places_;
+    value_changed(id);
     loose_ += v.size == 0;
     const bool fixed_size = kind == ValueKind::Fixed;
     const std::shared_ptr<ValueArena> to = fixed_size ? arena_ : nullptr;
@@ -419,9 +429,10 @@ void Nodes::settle(program::ParamId id, ValueKind kind) {
     v.arena = to;
     if (v.size == 0)
         return;
-    const auto from = std::exchange(v.data, {});  // it had bytes before anybody knew its type
+    const auto from = std::exchange(v.data_, {});  // it had bytes before anybody knew its type
     v.size = 0;
     v.assign({from.get(), from.get_deleter().bytes});
+    write(v);
     moved_.push_back(id);
     tell();
 }
@@ -433,15 +444,18 @@ void Nodes::resize(program::ParamId id, std::int32_t bytes) {
     if (v.kind == ValueKind::Fixed) {
         ++places_;
         loose_ += v.size == 0;
+        value_changed(id);
     }
+    write(v);  // the place it leaves, and the one it gets
     v.resize(bytes);
+    write(v);
     moved_.push_back(id);
     tell();
 }
 
 void Nodes::assign(program::ParamId id, std::span<const std::uint8_t> bytes) {
     resize(id, static_cast<std::int32_t>(bytes.size()));
-    std::ranges::copy(bytes, value(id)->data.get());
+    std::ranges::copy(bytes, write(id));
 }
 
 Nodes::FileValues::FileValues(Nodes& nodes)
@@ -460,15 +474,15 @@ Block Nodes::pack(std::span<const Placed> records, std::size_t bytes) {
         std::memcpy(block.get() + at, from, NodeRecord::bytes(from->shape));
         node->lies_at(reinterpret_cast<NodeRecord*>(block.get() + at));
         for (std::size_t i = 0; i < node->children.size(); ++i)
-            if (Node* const child = find(node->children[i]); child && child->graph == node)
+            if (Node* const child = kept(node->children[i]); child && child->graph == node)
                 point(*child, *node, i);
         for (std::size_t i = 0; i < node->ports.size(); ++i)
-            if (Port* const p = find(node->ports[i]); p && p->word == from->inputs() + i) {
+            if (Port* const p = kept(node->ports[i]); p && p->word == from->inputs() + i) {
                 p->word = node->port(i);
                 moved_.push_back(p->id);
             }
         for (std::size_t i = 0; i < node->links.size(); ++i)
-            if (Arc* const a = find(node->links[i]); a && a->down == from->countdowns() + i) {
+            if (Arc* const a = kept(node->links[i]); a && a->down == from->countdowns() + i) {
                 a->down = node->countdown(i);
                 moved_.push_back(a->id);
             }
@@ -476,6 +490,143 @@ Block Nodes::pack(std::span<const Placed> records, std::size_t bytes) {
     }
     tell();
     return block;
+}
+
+void Nodes::value_changed(Ref id) {
+    constexpr std::size_t Most = 8192;
+    if (changed_values_.size() == Most) {
+        forgotten_ += Most / 2;
+        changed_values_.erase(changed_values_.begin(), changed_values_.begin() + Most / 2);
+    }
+    changed_values_.push_back({id.index, id.generation});
+}
+
+std::optional<std::span<const program::ParamId>> Nodes::value_changes(std::uint64_t since) const {
+    if (since < forgotten_)
+        return {};
+    return std::span(changed_values_).subspan(static_cast<std::size_t>(since - forgotten_));
+}
+
+// ---- who writes
+
+Node* Nodes::write(program::BehaviorId id) {
+    Node* const node = kept(id);
+    if (node) {
+        marks_.add(node->record, NodeRecord::bytes(node->record->shape));
+        marks_.add(node->bits.active.word, sizeof(ChildMasks));
+    }
+    return node;
+}
+
+Port* Nodes::write(program::IoId id) {
+    Port* const port = kept(id);
+    if (port)
+        marks_.add(port->word, sizeof(std::uint32_t));
+    return port;
+}
+
+Arc* Nodes::write(program::LinkId id) {
+    Arc* const arc = kept(id);
+    if (arc)
+        marks_.add(arc->down, sizeof(Countdown));
+    return arc;
+}
+
+void Nodes::open(const Module& m, Node& script) {
+    script.opened = marks_.cleared();
+    if (!script.reach)
+        script.reach = std::make_unique<Reach>();
+    Reach& reach = *script.reach;
+    if (reach.edits != m.edits() || reach.places != script_places()) {
+        find_reach(m, script.id, reach);
+        reach.edits = m.edits();
+        reach.places = script_places();
+    }
+    if (reach.all)
+        marks_.add_all();
+    else
+        marks_.add(reach.memory, reach.objects);
+}
+
+void Nodes::find_reach(const Module& m, program::BehaviorId root, Reach& to) const {
+    to.all = false;
+    to.memory.clear();
+    to.objects.clear();
+    const auto add = [&](const void* at, std::size_t bytes) {
+        Marks::places(at, bytes, [&to](Marks::Place p) { to.memory.push_back(p); });
+    };
+    std::vector<program::ParamId> values;
+    const auto read = [&](program::ParamInId id) {
+        const program::ParamIn* in = m.param_in(id);
+        for (std::size_t steps = 0; in && in->is_shared() && steps < slots_.size(); ++steps)
+            in = m.param_in(m.as_param_in(in->source));
+        if (in)
+            values.push_back(m.as_param(in->source));
+    };
+    const Block* last = nullptr;
+    std::vector<program::BehaviorId> behaviors{root};
+    for (std::size_t i = 0; i < behaviors.size() && !to.all; ++i) {
+        const program::Behavior& b = *m.behavior(behaviors[i]);
+        const Node* const node = find(behaviors[i]);
+        if (!node) {
+            to.all = true;
+            break;
+        }
+        if (!last || *last != node->memory)
+            add(node->memory.get(), block_bytes(node->memory));
+        last = &node->memory;
+        add(node->bits.active.word, sizeof(ChildMasks));
+        for (const auto* const ports : {&b.inputs, &b.outputs})
+            for (const program::IoId id : *ports)
+                if (const Port* const port = find(id); port && port->alone)
+                    add(port->word, sizeof *port->word);
+        for (const program::LinkId id : b.links) {
+            if (const Arc* const arc = find(id); arc && arc->alone)
+                add(arc->down, sizeof *arc->down);
+            const program::Link* const link = m.link(id);
+            const program::Io* const end = link ? m.io(link->end) : nullptr;
+            to.all |= end && end->owner && end->owner != behaviors[i] && m.behavior(end->owner) &&
+                      m.behavior(end->owner)->parent != behaviors[i];
+        }
+        for (const program::BehaviorId id : b.children)
+            if (const program::Behavior* const child = m.behavior(id)) {
+                to.all |= child->parent != behaviors[i];
+                behaviors.push_back(id);
+            }
+        values.insert(values.end(), b.output_params.begin(), b.output_params.end());
+        values.insert(values.end(), b.local_params.begin(), b.local_params.end());
+        for (const program::ParamInId id : b.input_params)
+            read(id);
+        read(b.target);
+        for (const program::OperationId id : b.operations)
+            if (const program::Operation* const o = m.operation(id)) {
+                values.push_back(o->out);
+                read(o->in1);
+                read(o->in2);
+            }
+    }
+    for (std::size_t i = 0; i < values.size() && !to.all; ++i) {
+        const program::Param* const p = m.param(values[i]);
+        const ParamValue* const v = value(values[i]);
+        if (!p || !v)
+            continue;
+        to.all |= !p->owner;
+        if (v->kind == ValueKind::Fixed)
+            add(v->data(), static_cast<std::size_t>(v->size));
+        else if (v->kind == ValueKind::Address)  // a plain buffer; a string is marked when its address is given away
+            to.objects.push_back(Marks::object_place(v));
+        values.insert(values.end(), p->destinations.begin(), p->destinations.end());
+    }
+    for (std::vector<Marks::Place>* const list : {&to.memory, &to.objects}) {  // each word once
+        std::ranges::sort(*list, {}, &Marks::Place::word);
+        std::vector<Marks::Place> once;
+        for (const Marks::Place& p : *list)
+            if (!once.empty() && once.back().word == p.word)
+                once.back().bits |= p.bits;
+            else
+                once.push_back(p);
+        *list = std::move(once);
+    }
 }
 
 void Nodes::tell() {
