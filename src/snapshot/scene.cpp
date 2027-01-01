@@ -2,6 +2,7 @@
 #include "VxFPUControlWord.h"
 
 #include <numeric>
+#include <ranges>
 
 namespace reck2::snapshot {
 
@@ -28,6 +29,7 @@ struct Level : CKLevel {
 };
 
 struct Scene : CKScene {
+    static CKSODHash& table(CKScene& s) { return s.*&Scene::m_SceneObjects; }
     static void camera(CKScene& s, Archive& io) { io(s.*&Scene::m_StartingCamera); }
     static void environment(CKScene& s, Archive& io) {
         io(s.*&Scene::m_EnvironmentSettings, s.*&Scene::m_BackgroundColor, s.*&Scene::m_BackgroundTexture,
@@ -129,6 +131,29 @@ std::vector<Member> members(World& world, CKScene& scene) {
     return result;
 }
 
+// A scene that starts goes through its members in the order of the table: by buckets, and in a bucket the last one added
+// comes first. So taking members out and putting others in does not give the saved order back.
+void table_order(World& world, Archive& io, CKScene& scene) {
+    auto& table = Scene::table(scene);
+    const auto& live = world.scenes[scene.GetID()].table;
+    const int now = table.Index(~CK_ID(0)) + 1;   // buckets: a power of two, and the hash of an ID is the ID
+    int buckets = now;
+    auto order = live;
+    io(buckets);
+    order.resize(io.count(static_cast<int>(order.size())));
+    io.bytes(order.data(), order.size() * sizeof(CK_ID));
+    if (!io.loading() || (buckets == now && order == live)) return;
+    CKSODHash again(buckets);
+    for (CK_ID key : std::views::reverse(order)) {
+        auto* desc = table.FindPtr(key);
+        if (!desc) throw std::runtime_error("scene member " + std::to_string(key));
+        again.Insert(key, *desc);
+    }
+    table = std::move(again);
+    members(world, scene);
+    if (order != live) throw std::runtime_error("order of the scene's members");
+}
+
 void initial(World& world, Archive& io, CKSceneObjectDesc& desc) {
     auto*& chunk = desc.m_InitialValue;
     int size = chunk ? chunk->ConvertToBuffer(nullptr) : 0;
@@ -186,6 +211,8 @@ void scenes(World& world, Archive& io) {
             initial(world, io, *desc);
         }
         while (cursor < live.size()) remove();
+        if (edited) members(world, scene);
+        table_order(world, io, scene);
         if (world.needs.camera) Scene::camera(scene, io);
         if (world.needs.picture) Scene::environment(scene, io);
     });

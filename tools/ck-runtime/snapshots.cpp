@@ -330,6 +330,30 @@ bool lists(CKContext& ck, CKSnapshotManager* m) {
     REQUIRE(first && second && !m->Compare(first, second));
     REQUIRE(m->Load(first, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK && here->IsInScene(scene) && !later->IsInScene(scene));
     REQUIRE(m->Load(second, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK && !here->IsInScene(scene) && later->IsInScene(scene));
+
+    // They keep their order, which goes by who came last, and by how large the table has grown.
+    const auto order = [&] {
+        std::vector<CK_ID> ids;
+        for (auto it = scene->GetObjectIterator(); !it.End(); it++) ids.push_back(it.GetObjectID());
+        return ids;
+    };
+    std::vector<CKGroup*> many;
+    for (int i = 0; i < 300; ++i) many.push_back(static_cast<CKGroup*>(ck.CreateObject(CKCID_GROUP, "many")));
+    for (int i = 0; i < 300; i += 32) level->AddObject(many[i]);   // of one bucket, as long as the table is small
+    first = m->Save();
+    const auto before = order();
+    for (int i = 0; i < 300; i += 32) level->RemoveObject(many[i]);
+    for (int i = 288; i >= 0; i -= 32) level->AddObject(many[i]);
+    second = m->Save();
+    const auto after = order();
+    REQUIRE(first && second && before != after && !m->Compare(first, second));
+    REQUIRE(m->Load(first, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK && order() == before);
+    REQUIRE(m->Load(second, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK && order() == after);
+    for (auto* group : many) level->AddObject(group);
+    const auto grown = order();
+    auto third = m->Save();
+    REQUIRE(third && m->Load(first, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK && order() == before);
+    REQUIRE(m->Load(third, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK && order() == grown);
     return true;
 }
 
