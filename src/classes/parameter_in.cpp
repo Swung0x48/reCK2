@@ -153,12 +153,13 @@ CKBOOL CKParameterIn::IsEnabled() {
 }
 
 CKDWORD CKParameterIn::GetObjectFlags() {
-    return m_ObjectFlags | (node_->object_flags & ProgramFlags) | *bits_;
+    return CKObject::GetObjectFlags() | (node_->object_flags & ProgramFlags) | *bits_;
 }
 
 void CKParameterIn::ModifyObjectFlags(CKDWORD add, CKDWORD remove) {
     const CKDWORD flags = (GetObjectFlags() | add) & ~remove;
     pg::set_object_flags(engine_->scripts.module, id_, ProgramFlags, flags);
     Enable(!(flags & of::ParamDisabled));
-    m_ObjectFlags = flags & ~(ProgramFlags | of::ParamDisabled);
+    const CKDWORD mine = flags & ~(ProgramFlags | of::ParamDisabled);
+    CKObject::ModifyObjectFlags(mine, ~mine);
 }

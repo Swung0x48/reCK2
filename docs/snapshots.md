@@ -125,8 +125,9 @@ Script layouts, class lists, object recipes, the order of scene members and the
 bytes of each part serve again while they are right. Who the objects are (class
 lists, free and dynamic IDs, recipes) goes by two counters: that of the script
 engine's edits, and one that CK raises at a birth or death, a new name and the like
-(`CKObjectsChanged`, `sdk/patches/0129`). Nothing announces an object's flags or a
-scene's, so those are compared with the world at every save. Contexts without a
+(`CKObjectsChanged`, `sdk/patches/0129`). An object's flag word has one writer,
+`CKObject::ModifyObjectFlags`, which marks the object's ID (`sdk/patches/0130`); only marked words are
+read and written back. Nothing announces a scene's flags, so those are compared with the world at every save. Contexts without a
 snapshot do none of this.
 
 The scripts' records and values announce every write, by a mark on the memory written (`include/reck2/own/marks.hpp`).

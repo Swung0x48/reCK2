@@ -1,0 +1,118 @@
+CKObject's flag word has one writer, ModifyObjectFlags, and that says so (CKObjectFlagsWritten): a save and a restore then look
+at the objects alone that were written, born or deleted (src/snapshot/objects.cpp). The word is private now, so a write
+past it does not compile; only CKObject::SetName still sets its bit for a shared name, which no snapshot keeps.
+
+CKObject.h is a header the building blocks are compiled with: with this patch the engine has another name, and the tables
+of stencils are to be made again.
+
+diff --git a/submodule/Ballanced/Source/CK2/include/CKObject.h b/submodule/Ballanced/Source/CK2/include/CKObject.h
+--- a/submodule/Ballanced/Source/CK2/include/CKObject.h
++++ b/submodule/Ballanced/Source/CK2/include/CKObject.h
+@@ -4,6 +4,10 @@
+ #include "CKDefines.h"
+ #include "CKDefines2.h"
+ #include "CKContext.h"
++
++// For snapshots: the flag word of the object with this ID may be another one now, or the ID another object's. Defined by
++// reCK2 (src/classes/manager.cpp).
++void CKObjectFlagsWritten(CKContext *context, CK_ID id);
+ 
+ class CKFile;
+ class CKDependenciesContext;
+@@ -197,6 +201,8 @@
+     {
+         m_ObjectFlags |= add;
+         m_ObjectFlags &= ~remove;
++        if (m_Context)
++            CKObjectFlagsWritten(m_Context, m_ID);
+     }
+ 
+     //--------------------------------------------------------
+@@ -242,7 +248,7 @@
+     CK_ID m_ID;
+     char *m_Name;
+ 
+-protected:
++private:
+     CKDWORD m_ObjectFlags; // read with GetObjectFlags, written with ModifyObjectFlags
+ 
+ public:
+diff --git a/submodule/Ballanced/Source/CK2/src/CKObject.cpp b/submodule/Ballanced/Source/CK2/src/CKObject.cpp
+--- a/submodule/Ballanced/Source/CK2/src/CKObject.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKObject.cpp
+@@ -44,11 +44,11 @@
+ }
+ 
+ void CKObject::Show(CK_OBJECT_SHOWOPTION show) {
+-    m_ObjectFlags &= ~(CK_OBJECT_VISIBLE | CK_OBJECT_HIERACHICALHIDE);
++    CKObject::ModifyObjectFlags(0, CK_OBJECT_VISIBLE | CK_OBJECT_HIERACHICALHIDE);
+     if (show == CKSHOW) {
+-        m_ObjectFlags |= CK_OBJECT_VISIBLE;
++        CKObject::ModifyObjectFlags(CK_OBJECT_VISIBLE, 0);
+     } else if (show == CKHIERARCHICALHIDE) {
+-        m_ObjectFlags |= CK_OBJECT_HIERACHICALHIDE;
++        CKObject::ModifyObjectFlags(CK_OBJECT_HIERACHICALHIDE, 0);
+     }
+ }
+ 
+@@ -105,14 +105,12 @@
+ CKERROR CKObject::Load(CKStateChunk *chunk, CKFile *file) {
+     chunk->StartRead();
+     if (chunk->SeekIdentifier(CK_STATESAVE_OBJECTHIDDEN)) {
+-        m_ObjectFlags &= ~(CK_OBJECT_VISIBLE | CK_OBJECT_HIERACHICALHIDE);
++        CKObject::ModifyObjectFlags(0, CK_OBJECT_VISIBLE | CK_OBJECT_HIERACHICALHIDE);
+     } else {
+         if (chunk->SeekIdentifier(CK_STATESAVE_OBJECTHIERAHIDDEN)) {
+-            m_ObjectFlags &= ~CK_OBJECT_VISIBLE;
+-            m_ObjectFlags |= CK_OBJECT_HIERACHICALHIDE;
+-        } else {
+-            m_ObjectFlags &= ~CK_OBJECT_HIERACHICALHIDE;
+-            m_ObjectFlags |= CK_OBJECT_VISIBLE;
++            CKObject::ModifyObjectFlags(CK_OBJECT_HIERACHICALHIDE, CK_OBJECT_VISIBLE);
++        } else {
++            CKObject::ModifyObjectFlags(CK_OBJECT_VISIBLE, CK_OBJECT_HIERACHICALHIDE);
+         }
+     }
+     return CK_OK;
+@@ -167,8 +165,8 @@
+     if (this == &o)
+         return CK_OK;
+ 
+-    m_ObjectFlags &= ~(CK_OBJECT_VISIBLE | CK_OBJECT_HIERACHICALHIDE);
+-    m_ObjectFlags |= o.m_ObjectFlags & (CK_OBJECT_VISIBLE | CK_OBJECT_HIERACHICALHIDE);
++    CKObject::ModifyObjectFlags(0, CK_OBJECT_VISIBLE | CK_OBJECT_HIERACHICALHIDE);
++    CKObject::ModifyObjectFlags(o.m_ObjectFlags & (CK_OBJECT_VISIBLE | CK_OBJECT_HIERACHICALHIDE), 0);
+ 
+     CKDWORD dependencies = context.GetClassDependencies(CKObject::m_ClassID);
+     CK_CLASSID cid = GetClassID();
+diff --git a/submodule/Ballanced/Source/CK2/src/CKObjectManager.cpp b/submodule/Ballanced/Source/CK2/src/CKObjectManager.cpp
+--- a/submodule/Ballanced/Source/CK2/src/CKObjectManager.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKObjectManager.cpp
+@@ -382,6 +382,7 @@
+         id = m_ObjectCount;
+     }
+     m_ObjectSlots[id] = {iObject, lifetime};
++    CKObjectFlagsWritten(m_Context, id);
+     CKObjectsChanged(m_Context);
+     return id;
+ }
+@@ -409,6 +410,7 @@
+ 
+     // CK2.dll nulls the object pointer
+     m_ObjectSlots[id] = {};
++    CKObjectFlagsWritten(m_Context, id);
+     CKObjectsChanged(m_Context);
+ 
+     // CK2.dll removes from hash tables if they have entries
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp b/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp
+--- a/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp
+@@ -361,7 +361,7 @@
+ // IDA: 0x1005cabb - Internal Pick method used by RCKRenderContext::_Pick2D
+ CK2dEntity *RCK2dEntity::Pick(const Vx2DVector &pt, CKBOOL ignoreUnpickable) {
+     // Hierarchical hiding prunes this entire subtree; ordinary hiding only skips self.
+-    if (m_ObjectFlags & CK_OBJECT_HIERACHICALHIDE)
++    if (GetObjectFlags() & CK_OBJECT_HIERACHICALHIDE)
+         return nullptr;
+ 
+     // IDA line 16-24: Recursively check children in reverse order (back to front)

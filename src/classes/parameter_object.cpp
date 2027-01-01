@@ -83,7 +83,7 @@ CKStateChunk* CKParameter::Save(CKFile* file, CKDWORD flags) {
     chunk->AddChunkAndDelete(base);
     chunk->WriteIdentifier(CK_STATESAVE_PARAMETEROUT_VAL);
     chunk->WriteGuid(GetGUID());
-    if (m_ObjectFlags & CK_OBJECT_ONLYFORFILEREFERENCE) {
+    if (GetObjectFlags() & CK_OBJECT_ONLYFORFILEREFERENCE) {
         // its type and no value
     } else if ((node_->object_flags & of::ParamOutParamOp) || !type_) {
         chunk->WriteDword(Nothing);
@@ -128,7 +128,7 @@ CKERROR CKParameter::Load(CKStateChunk* chunk, CKFile* file) {
     const bool setting = local && chunk->SeekIdentifier(CK_STATESAVE_PARAMETEROUT_ISSETTING);
     pg::set_object_flags(engine_->scripts.module, id_, of::ParamThis | of::ParamOutSettings,
                          (myself ? of::ParamThis : 0) | (setting ? of::ParamOutSettings : 0));
-    m_ObjectFlags &= ~static_cast<CKDWORD>(CK_PARAMETEROUT_DELETEAFTERUSE);
+    MessageDeleteAfterUse(FALSE);
     Enable(TRUE);
     if (!chunk->SeekIdentifier(CK_STATESAVE_PARAMETEROUT_VAL))
         return CK_OK;

@@ -33,7 +33,7 @@ CKQWORD Image::size() const {
     CKQWORD bytes = scripts.bytes() + CKQWORD(scripts.frame.next_frame.Size()) * (sizeof(CK_ID) + sizeof(int));
     auto& who = *objects.who;
     bytes += sizeof(who.last) + who.free.size() + who.dynamic.size();
-    bytes += objects.flags->size() * sizeof(CKDWORD);
+    bytes += objects.flags.size();
     for (size_t i = 0; i < entities.size(); ++i) bytes += entities[i].size();
     for (auto* recipe : who.recipes->all)
         bytes += sizeof(recipe->key) + sizeof(recipe->array) + sizeof(recipe->type) + sizeof(recipe->cid) + recipe->name.size();
@@ -46,7 +46,7 @@ void look_at_all(World& world) {
     world.scripts.look_at_all();
     world.entities.look_at_all = true;
     world.who.reset();
-    world.objects.clear();
+    world.flags.look_at_all = true;
 }
 
 void capture(World& world, Image& into) {

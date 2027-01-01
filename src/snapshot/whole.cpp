@@ -128,9 +128,9 @@ void chunk(Copier& io, CKStateChunk* c) {
 struct Object : CKObject {
     static void copy(CKObject& o, Copier& io) {
         io.gap(o.*&Object::m_ID, o.*&Object::m_Name);
-        io.gap(o.*&Object::m_ObjectFlags, o.*&Object::m_Context);
+        io.gap(o.*&Object::m_Name, o.*&Object::m_Context);   // the flag word, out of reach, and padding
         io.text(MEMBER(Object, o, m_Name));
-        io.instead(MEMBER(Object, o, m_ObjectFlags));
+        io.mark("m_ObjectFlags");
         io.value(o.GetObjectFlags() & ~CK_OBJECT_NAMESHARED);   // a name can be shared or copied
     }
 };

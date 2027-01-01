@@ -75,7 +75,7 @@ void CKBehaviorIO::Activate(CKBOOL Active) {
 }
 
 CKDWORD CKBehaviorIO::GetObjectFlags() {
-    return m_ObjectFlags | (node_->object_flags & of::IoTypeMask) | *state_;
+    return CKObject::GetObjectFlags() | (node_->object_flags & of::IoTypeMask) | *state_;
 }
 
 void CKBehaviorIO::ModifyObjectFlags(CKDWORD add, CKDWORD remove) {
@@ -87,7 +87,8 @@ void CKBehaviorIO::ModifyObjectFlags(CKDWORD add, CKDWORD remove) {
             engine_->touched(node_->owner);
         engine_->scripts.nodes.write(id_)->set(open != 0);
     }
-    m_ObjectFlags = flags & ~(of::IoTypeMask | of::IoActive);
+    const CKDWORD mine = flags & ~(of::IoTypeMask | of::IoActive);
+    CKObject::ModifyObjectFlags(mine, ~mine);
 }
 
 // The flags of files before version 2: 1 input, 2 output, 0x100 active.
@@ -192,11 +193,12 @@ void CKBehaviorLink::SetFlags(CKDWORD flags) {
 
 // "Reserved" is the program's. Nothing in CK2 or a block writes "activated last frame"; it stays in CKObject's word.
 CKDWORD CKBehaviorLink::GetObjectFlags() {
-    return m_ObjectFlags | (node_->object_flags & of::LinkReserved);
+    return CKObject::GetObjectFlags() | (node_->object_flags & of::LinkReserved);
 }
 
 void CKBehaviorLink::ModifyObjectFlags(CKDWORD add, CKDWORD remove) {
     const CKDWORD flags = (GetObjectFlags() | add) & ~remove;
     pg::set_object_flags(engine_->scripts.module, id_, of::LinkReserved, flags);
-    m_ObjectFlags = flags & ~of::LinkReserved;
+    const CKDWORD mine = flags & ~of::LinkReserved;
+    CKObject::ModifyObjectFlags(mine, ~mine);
 }
