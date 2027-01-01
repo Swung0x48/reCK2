@@ -183,8 +183,8 @@ public:
     // Between two Executes: the graphs that are known to be at rest, and the same of such a state that was put back.
     template <typename F>
     void each_at_rest(const F& f) const {
-        for (const std::unique_ptr<Made>& made : instances_)
-            if (made && made->at_rest)
+        for (const Made* const made : installed_)
+            if (made->at_rest)
                 f(made->graph);
     }
     void put_to_rest(Id graph) {
@@ -207,6 +207,7 @@ private:
 
         typename Host::Watch watch;
         std::size_t slot = 0;
+        std::size_t place = 0;  // in installed_
         Id graph{};
         std::vector<std::size_t> roots;  // of its behaviors, by slot
         bool in_users = false;
@@ -249,6 +250,7 @@ private:
     Options options_;
     Executor<Host> executor_;
     std::vector<std::unique_ptr<Made>> instances_;       // by the graph's slot; none: to be made
+    std::vector<Made*> installed_;                       // those of them that there are, in no order
     std::vector<std::unique_ptr<Made>> out_;             // taken out, but a frame may use them still
     Users<const void*, Made> users_;                     // the instances that use a record
     std::bitset<1 << 16> named_;  // by bit_of, the keys of users_ and a few more: most edits are of no record in use
@@ -415,6 +417,8 @@ typename Driver<Host>::Made& Driver<Host>::install(Behavior& graph, std::span<Be
         if (instances_[made.slot])
             take_out(*instances_[made.slot]);
         instances_[made.slot] = std::move(owned);
+        made.place = installed_.size();
+        installed_.push_back(&made);
     }
     const Clock::time_point linked = Clock::now();
     if (code)
@@ -435,6 +439,9 @@ void Driver<Host>::take_out(Made& made) {
     let_go(made);
     if (!is_installed(made))
         return;  // out already
+    installed_[made.place] = installed_.back();
+    installed_[made.place]->place = made.place;
+    installed_.pop_back();
     if (executing())
         out_.push_back(std::move(instances_[made.slot]));
     instances_[made.slot].reset();
@@ -600,9 +607,8 @@ void Driver<Host>::touched(const void* record, const Behavior* owner) {
         users_.each(record, [&](Made& user) { executor_.forget(user, owner ? owner : record); });
         return;
     }
-    for (const std::unique_ptr<Made>& made : instances_)
-        if (made)
-            executor_.forget(*made);
+    for (Made* const made : installed_)
+        executor_.forget(*made);
 }
 
 template <typename Host>
@@ -614,9 +620,8 @@ void Driver<Host>::reading(const void* record) {
         users_.each(record, [&](Made& user) { executor_.write_out(user); });
         return;
     }
-    for (const std::unique_ptr<Made>& made : instances_)
-        if (made)
-            executor_.write_out(*made);
+    for (Made* const made : installed_)
+        executor_.write_out(*made);
 }
 
 template <typename Host>
