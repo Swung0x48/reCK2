@@ -40,9 +40,7 @@ RECK2_METHOD(void, CKScene, Activate, (CKSceneObject* o, CKBOOL reset), (o, rese
 RECK2_METHOD(void, CKScene, DeActivate, (CKSceneObject* o), (o))
 RECK2_FUNCTION(CKBOOL, CKIsChildClassOf_object, CKIsChildClassOf, (CKObject* o, CK_CLASSID c), (o, c))
 RECK2_FUNCTION(const VxVector&, VxVector_axis0, VxVector::axis0, (), ())
-#if defined(VX_X87_GAME)  // inline without the x87
-RECK2_FUNCTION(void, Vx3DRotateVector, Vx3DRotateVector, (VxVector* to, const VxMatrix& m, const VxVector* v), (to, m, v))
-#endif
+RECK2_FUNCTION(void, Vx3DMatrixFromRotation, Vx3DMatrixFromRotation, (VxMatrix& to, const VxVector& axis, float angle), (to, axis, angle))
 #if defined(_MSC_VER) && defined(_M_IX86)  // inline elsewhere
 RECK2_FUNCTION(void, VxQuaternionSinCos, VxQuaternionSinCos, (double angle, double& sine, double& cosine), (angle, sine, cosine))
 #endif
@@ -54,7 +52,6 @@ RECK2_FUNCTION(float, VxParameterMath_Subtract, VxParameterMath::Subtract, (floa
 #endif
 
 #if defined(VX_X87_GAME)  // the engine's x87 arithmetic and what is written on it
-RECK2_FUNCTION(void, vx_x87_matrix_from_rotation, vx_x87_matrix_from_rotation, (float* m, const float* axis, float angle), (m, axis, angle))
 RECK2_FUNCTION(VxVector, X87FollowStep, X87FollowStep, (const X87Follow& in), (in))
 RECK2_FUNCTION(VxVector, X87OrbitStep, X87OrbitStep, (const VxVector& position, const VxMatrix& rotation), (position, rotation))
 RECK2_FUNCTION(VxVector, X87FlyAwayStep, X87FlyAwayStep, (const X87Flight& in), (in))
