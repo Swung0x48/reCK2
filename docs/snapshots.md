@@ -122,10 +122,12 @@ values and activation leave it alone, so ask those at every save.
 ## What the service keeps between two saves
 
 Script layouts, class lists, object recipes, the order of scene members and the
-bytes of each part serve again while they are right. The first two go by the
-counters of the script engine and by CK's lifetimes. Nothing announces a new
-name, a scene flag or a moved entity, so the others are compared with the world
-at every save. Contexts without a snapshot do none of this.
+bytes of each part serve again while they are right. Who the objects are (class
+lists, free and dynamic IDs, recipes) goes by two counters: that of the script
+engine's edits, and one that CK raises at a birth or death, a new name and the like
+(`CKObjectsChanged`, `sdk/patches/0129`). Nothing announces an object's flags or a
+scene's, so those are compared with the world at every save. Contexts without a
+snapshot do none of this.
 
 The scripts' state lies in memory of its own (`include/reck2/state/memory.hpp`), in chunks that stay where they are. A
 save copies the small blocks of 256 bytes that were written since the last save or load, and takes over the others from
@@ -142,3 +144,8 @@ frame, or calls `SetValue`. Nothing at run time notices one that is kept, and wh
 to the next load. Load with `CKSNAPSHOT_VERIFY` goes by no mark and finds such a write, and with `whole` so does every Save
 and Load: `written without a mark: the state of the parameter 43136 differs from byte 0`. For the building blocks' sources
 `tools/lent-addresses/check.py` looks for it, with every test run. It has a table of those that may, with the reasons.
+
+A 3D entity that is written puts itself on a list of the render manager (`RCK3dEntity::Written`, `sdk/patches/0128`), so
+a save reads and a load writes those on the list alone. The list of moved entities and the scene graph's root, which are small, are taken
+every time. A new function of the render engine that writes what a snapshot keeps of an entity has to call it; the
+patch says how to find all of them. A miss shows as for the scripts: `written without a mark: A02_Halfpipe_01 #42717`.

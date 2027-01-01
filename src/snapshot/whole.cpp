@@ -282,6 +282,7 @@ struct Entity : RCK3dEntity {
             for (int i = 0; i < list->Size(); ++i) io.value(id((*list)[i]));
         io.instead(MEMBER(Entity, o, m_LastFrameMatrix));
         if (o.*&Entity::m_LastFrameMatrix) io.value(*(o.*&Entity::m_LastFrameMatrix));
+        io.skip(MEMBER(Entity, o, m_Written));   // for snapshots
         io.instead(MEMBER(Entity, o, m_SceneGraphNode));
         if (o.*&Entity::m_SceneGraphNode) Node::copy(*(o.*&Entity::m_SceneGraphNode), io);
     }

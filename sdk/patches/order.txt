@@ -15,4 +15,6 @@ sdk/patches/0124-scripts-wait.diff own
 sdk/patches/0125-messages-wake.diff own
 sdk/patches/0126-operation-lists.diff
 sdk/patches/0127-render-worlds.diff
+sdk/patches/0128-entity-writes.diff own
+sdk/patches/0129-objects-changed.diff own
 hosts/own/census/engine.diff census

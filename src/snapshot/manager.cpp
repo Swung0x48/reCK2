@@ -108,7 +108,15 @@ public:
             if (auto code = inspect(&image); code != CKSNAPSHOT_OK) return code;
             if (auto why = unmarked(); !why.empty()) return fail(why);
             capture(*world_, image);
-            if (needs_.whole) image.whole = take_whole(*world_);
+            if (needs_.whole) {
+                image.whole = take_whole(*world_);
+                // Here a write without a mark shows at once.
+                Image again;
+                look_at_all(*world_);
+                capture(*world_, again);
+                again.managers = image.managers;
+                if (auto why = compare(*world_, image, again); !why.empty()) return fail("written without a mark: " + why);
+            }
             // A context's private sequence starts at a random 64-bit offset.
             // No process counter, address or draw from the gameplay RNG.
             if (!next_) {
@@ -210,7 +218,7 @@ private:
                 issues.push_back({nullptr, manager, "manager has not declared snapshot support"});
         }
         world_->managers = owners_;
-        unsupported_objects(ck, issues);
+        unsupported_objects(*world_, issues);
         temporary_parameters(ck, issues);
         parameters(*world_, issues, saved);
         if (image && (issues.empty() || sink)) {
@@ -248,7 +256,7 @@ private:
             restore(*world_, from, changes);
             if (flags & CKSNAPSHOT_VERIFY) {
                 Image again;
-                world_->scripts.look_at_all();
+                look_at_all(*world_);
                 if (inspect(&again) != CKSNAPSHOT_OK) return fail(error_);
                 capture(*world_, again);
                 auto why = compare(*world_, from, again);

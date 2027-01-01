@@ -1,0 +1,183 @@
+CK2 tells when something changes that decides who the objects are (src/CKObjectsChanged.h): births and deaths, names,
+which are dynamic, and whether one has application data, attributes or scripts. While it says nothing, a snapshot shares
+all of that with the last one, and a restore leaves it alone (src/snapshot/objects.cpp). One call in each function that
+writes it, and no change of what anything does. Found by making the members const over all sources of an engine.
+
+An object's flag word is not in it. CKObject::ModifyObjectFlags lies in a header that the building blocks are compiled
+with, so a call there wants the tables of stencils made anew.
+
+diff --git a/submodule/Ballanced/Source/CK2/src/CKObject.cpp b/submodule/Ballanced/Source/CK2/src/CKObject.cpp
+--- a/submodule/Ballanced/Source/CK2/src/CKObject.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKObject.cpp
+@@ -1,5 +1,6 @@
+ #include "CKObject.h"
+ #include "CKObjectManager.h"
++#include "CKObjectsChanged.h"
+ #include "CKStateChunk.h"
+ 
+ CK_CLASSID CKObject::m_ClassID = CKCID_OBJECT;
+@@ -26,6 +27,7 @@
+         delete[] m_Name;
+ 
+     m_Name = newName;
++    CKObjectsChanged(m_Context);
+     if (newShared) {
+         m_ObjectFlags |= CK_OBJECT_NAMESHARED;
+     } else {
+diff --git a/submodule/Ballanced/Source/CK2/src/CKObjectManager.cpp b/submodule/Ballanced/Source/CK2/src/CKObjectManager.cpp
+--- a/submodule/Ballanced/Source/CK2/src/CKObjectManager.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKObjectManager.cpp
+@@ -1,4 +1,5 @@
+ #include "CKObjectManager.h"
++#include "CKObjectsChanged.h"
+ 
+ #include "CKContext.h"
+ #include "CKSceneObject.h"
+@@ -76,6 +77,7 @@
+ }
+ 
+ CKERROR CKObjectManager::DeleteAllObjects() {
++    CKObjectsChanged(m_Context);
+     for (CK_CLASSID cid = 0; cid < g_MaxClassID; ++cid) {
+         m_ClassLists[cid].Clear();
+     }
+@@ -97,6 +99,7 @@
+ }
+ 
+ CKERROR CKObjectManager::ClearAllObjects() {
++    CKObjectsChanged(m_Context);
+     // Bit array to track protected objects during cleanup
+     XBitArray objectsToKeep;
+     objectsToKeep.CheckSize(m_ObjectCount + 1);
+@@ -379,6 +382,7 @@
+         id = m_ObjectCount;
+     }
+     m_ObjectSlots[id] = {iObject, lifetime};
++    CKObjectsChanged(m_Context);
+     return id;
+ }
+ 
+@@ -405,6 +409,7 @@
+ 
+     // CK2.dll nulls the object pointer
+     m_ObjectSlots[id] = {};
++    CKObjectsChanged(m_Context);
+ 
+     // CK2.dll removes from hash tables if they have entries
+     if (m_ObjectAppData.Size() > 0)
+@@ -641,6 +646,7 @@
+         if (!iObject->IsDynamic()) {
+             iObject->ModifyObjectFlags(CK_OBJECT_DYNAMIC, 0);
+             m_DynamicObjects.PushBack(iObject->GetID());
++            CKObjectsChanged(m_Context);
+         }
+     }
+ }
+@@ -650,6 +656,7 @@
+         if (iObject->IsDynamic()) {
+             iObject->ModifyObjectFlags(0, CK_OBJECT_DYNAMIC);
+             m_DynamicObjects.Remove(iObject->GetID());
++            CKObjectsChanged(m_Context);
+         }
+     }
+ }
+@@ -755,6 +762,8 @@
+ }
+ 
+ void CKObjectManager::SetObjectAppData(CK_ID id, void *arg) {
++    if (arg || GetObjectAppData(id))
++        CKObjectsChanged(m_Context);
+     m_ObjectAppData[id] = arg;
+ }
+ 
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp b/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp
+--- a/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp
+@@ -8,6 +8,7 @@
+ #include "CKGroup.h"
+ #include "CKParameterOut.h"
+ #include "CKMessage.h"
++#include "CKObjectsChanged.h"
+ 
+ extern thread_local CKBOOL WarningForOlderVersion;
+ 
+@@ -84,6 +85,7 @@
+     CKAttributeVal attrVal = {AttribType, parameter};
+     const int count = m_Attributes.Size();
+     m_Attributes.Insert(AttribType, attrVal);
++    CKObjectsChanged(m_Context);
+     am->AddAttributeToObject(AttribType, this);
+     return count != m_Attributes.Size();
+ }
+@@ -98,6 +100,7 @@
+ 
+     m_Context->GetAttributeManager()->RemoveAttributeFromObject(AttribType, this);
+     m_Attributes.Remove(AttribType);
++    CKObjectsChanged(m_Context);
+     m_Context->DestroyObject(paramToDestroy);
+     return TRUE;
+ }
+@@ -156,6 +159,7 @@
+         m_Context->DestroyObject((*it).Parameter);
+     }
+     m_Attributes.Clear();
++    CKObjectsChanged(m_Context);
+ }
+ 
+ CKERROR CKBeObject::AddScript(CKBehavior *script) {
+@@ -193,6 +197,7 @@
+ 
+     // Add script to array
+     m_ScriptArray->PushBack(script);
++    CKObjectsChanged(m_Context);
+ 
+     // Maintain script order
+     SortScripts();
+@@ -236,6 +241,7 @@
+         RemoveFromSelfScenes(script);
+ 
+     m_ScriptArray->RemoveAt(pos);
++    CKObjectsChanged(m_Context);
+     if (m_ScriptArray->IsEmpty()) {
+         delete m_ScriptArray;
+         m_ScriptArray = nullptr;
+@@ -320,6 +326,7 @@
+         if (script && !(script->GetFlags() & CKBEHAVIOR_SCRIPT)) {
+             WarningForOlderVersion = TRUE;
+             it = m_ScriptArray->Remove(it);
++            CKObjectsChanged(m_Context);
+         } else {
+             ++it;
+         }
+@@ -477,6 +484,7 @@
+     CKAttributeManager *am = context->GetAttributeManager();
+ 
+     if (file) {
++        CKObjectsChanged(m_Context);
+         // Cleanup existing scripts
+         if (m_ScriptArray) {
+             delete m_ScriptArray;
+@@ -766,6 +774,7 @@
+ 
+         // Copy scripts from source
+         if (beo->m_ScriptArray && beo->m_ScriptArray->Size() > 0) {
++            CKObjectsChanged(m_Context);
+             m_ScriptArray = new XObjectPointerArray();
+             if (!m_ScriptArray)
+                 return CKERR_OUTOFMEMORY;
+diff --git a/submodule/Ballanced/Source/CK2/src/CKObjectsChanged.h b/submodule/Ballanced/Source/CK2/src/CKObjectsChanged.h
+new file mode 100644
+--- /dev/null
++++ b/submodule/Ballanced/Source/CK2/src/CKObjectsChanged.h
+@@ -0,0 +1,11 @@
++#ifndef CKOBJECTSCHANGED_H
++#define CKOBJECTSCHANGED_H
++
++class CKContext;
++
++// For snapshots: whoever writes what decides who the objects are calls this, before or after the write. That is which live,
++// under which IDs, and which are dynamic; the name of an object and whether it has application data, attributes or
++// scripts. Defined by reCK2 (src/classes/manager.cpp).
++void CKObjectsChanged(CKContext *context);
++
++#endif // CKOBJECTSCHANGED_H

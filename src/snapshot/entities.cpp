@@ -57,23 +57,103 @@ void graph(CKContext& ck, Archive& io, CKSceneGraphNode& n, CKSceneGraphNode* ro
 
 }  // namespace
 
+namespace {
+
+void entity(CKContext& ck, RCK3dEntity& e, CKSceneGraphNode* root, Archive& io) {
+    io.object(ck, e.m_Parent);
+    io.objects(ck, e.m_Children);
+    io(e.m_LocalMatrix, e.m_WorldMatrix, e.m_InverseWorldMatrix, e.m_MoveableFlags, e.m_3dEntityFlags,
+       e.m_LocalBoundingBox, e.m_WorldBoundingBox, e.m_HierarchicalBox, e.m_RenderExtents, e.m_Place);
+    io.object(ck, e.m_CurrentMesh);
+    if (e.m_SceneGraphNode) graph(ck, io, *e.m_SceneGraphNode, root);
+}
+
+RCKRenderManager* renderer(World& world) {
+    return static_cast<RCKRenderManager*>(world.ck.GetManagerByGuid(RENDER_MANAGER_GUID));
+}
+
+// Calls f(number) for each entity that can differ from its last record, and has the render manager list anew.
+template<class F>
+void each_written(World& world, F f) {
+    auto& e = world.entities;
+    Directory lists;
+    for (int c = 1; c < world.who->classes.size(); ++c)
+        if (CKIsChildClassOf(c, CKCID_3DENTITY)) lists.push_back(world.who->classes[c]);
+    auto* manager = renderer(world);
+    bool all = !manager || manager->m_WrittenTaken != e.taken || e.look_at_all;
+    if (lists != e.lists) {
+        all = true;
+        e.lists = std::move(lists);
+        e.all.clear();
+        e.number.clear();
+        each<RCK3dEntity>(world.ck, CKCID_3DENTITY, [&](RCK3dEntity& entity) {
+            e.number.emplace(&entity, static_cast<CKDWORD>(e.all.size()));
+            e.all.push_back(&entity);
+        });
+        e.records.shorten(e.all.size());
+    }
+    if (all)
+        for (CKDWORD i = 0; i < e.all.size(); ++i) f(i);
+    else
+        for (auto* entity : manager->m_WrittenEntities) f(e.number.at(entity));
+    e.look_at_all = false;
+    if (!manager) return;
+    for (auto* entity : manager->m_WrittenEntities) entity->m_Written = FALSE;
+    manager->m_WrittenEntities.Resize(0);
+    e.taken = ++manager->m_WrittenTaken;
+}
+
+}  // namespace
+
+void take_entities(World& world, EntityRecords& into) {
+    auto& e = world.entities;
+    auto* manager = renderer(world);
+    each_written(world, [&](CKDWORD i) {
+        Archive io(world.buffer);
+        entity(world.ck, *e.all[i], manager ? &manager->m_SceneGraphRootNode : nullptr, io);
+        const auto now = io.written();
+        if (i >= e.records.size() || !std::ranges::equal(e.records[i], now))
+            e.records.set(i, std::make_shared<const Bytes>(now.begin(), now.end()));
+    });
+    into = e.records;
+}
+
+void put_entities(World& world, const EntityRecords& from) {
+    auto& e = world.entities;
+    auto* manager = renderer(world);
+    const auto put = [&](size_t i) {
+        Archive io(from[i]);
+        entity(world.ck, *e.all[i], manager ? &manager->m_SceneGraphRootNode : nullptr, io);
+        io.finish();
+    };
+    each_written(world, put);
+    e.records.each_other(from, put);
+    e.records = from;
+}
+
+std::string compare_entities(const Image& a, const Image& b) {
+    size_t i = 0;
+    auto& classes = a.objects.who->classes;
+    for (int c = 1; c < classes.size(); ++c) {
+        if (!CKIsChildClassOf(c, CKCID_3DENTITY)) continue;
+        auto& list = *classes[c];
+        for (size_t k = 0; k < list.ids.size(); ++k, ++i)
+            if (!a.entities.shares(b.entities, i) && a.entities[i] != b.entities[i])
+                return label(list.ids[k], list.names[k]->c_str()) + " at byte " +
+                       std::to_string(std::ranges::mismatch(a.entities[i], b.entities[i]).in1 - a.entities[i].begin()) + " of its record";
+    }
+    return {};
+}
+
 void screens(World& world, Archive& io) {
     each<RCK2dEntity>(world.ck, CKCID_2DENTITY, [&](RCK2dEntity& e) { Screen::transfer(world.ck, e, io); });
 }
 
-void entities(World& world, Archive& io) {
+// What belongs to no single entity.
+void scene_graph(World& world, Archive& io) {
     auto& ck = world.ck;
-    auto* manager = static_cast<RCKRenderManager*>(ck.GetManagerByGuid(RENDER_MANAGER_GUID));
-    auto* root = manager ? &manager->m_SceneGraphRootNode : nullptr;
-    each<RCK3dEntity>(ck, CKCID_3DENTITY, [&](RCK3dEntity& e) {
-        io.object(ck, e.m_Parent);
-        io.objects(ck, e.m_Children);
-        io(e.m_LocalMatrix, e.m_WorldMatrix, e.m_InverseWorldMatrix, e.m_MoveableFlags, e.m_3dEntityFlags,
-           e.m_LocalBoundingBox, e.m_WorldBoundingBox, e.m_HierarchicalBox, e.m_RenderExtents, e.m_Place);
-        io.object(ck, e.m_CurrentMesh);
-        if (e.m_SceneGraphNode) graph(ck, io, *e.m_SceneGraphNode, root);
-    });
-    if (manager) {
+    if (auto* manager = renderer(world)) {
+        auto* root = &manager->m_SceneGraphRootNode;
         io.objects(ck, manager->m_MovedEntities);
         io.objects(ck, manager->m_Entities);
         graph(ck, io, *root, root);

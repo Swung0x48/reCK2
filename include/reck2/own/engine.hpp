@@ -99,6 +99,10 @@ public:
     // Observers that outlive ClearAll can distinguish even two empty worlds.
     std::shared_ptr<std::uint64_t> generation;
 
+    // Counts what decides who the objects are, and no script's edit: births and deaths, names, which are dynamic, their
+    // application data, attributes and scripts. CK tells of it (CKObjectsChanged, sdk/patches/0129).
+    std::uint64_t objects_changed = 0;
+
     // Keep the optional owner out of the frame data and destroy it first.
     std::unique_ptr<ScriptRunner> interpreter;
 };

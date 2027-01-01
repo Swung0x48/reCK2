@@ -1,0 +1,514 @@
+Every write of what a snapshot keeps of a 3D entity says so: RCK3dEntity::Written puts the entity on a list of the render
+manager, once until somebody empties the list. A save and a restore then look at the entities on it alone
+(src/snapshot/entities.cpp). Calls and two members, no change of what anything does.
+
+Another function that writes such a member, or one of a scene graph node, has to call Written for that entity too. All
+writes of today were found by making the members const. These need no call of their own:
+- the constructors, since an entity that is new is taken whole, and the destructor;
+- those that end in WorldMatrixChanged, LocalMatrixChanged or WorldPositionChanged of the same entity, which call it:
+  Translate, SetPosition, SetOrientation, SetQuaternion, SetScale, Construct*Matrix*, Set*Matrix, ChangeReferential,
+  RCKBodyPart::FitToJoint, RCKSprite3D::UpdateOrientation, CKRenderedScene::PrepareCameras;
+- the drawing functions that call ModifyMoveableFlags, UpdateBox or SetFlags of the node for the same entity anyway;
+- what only the root node and the manager's other lists hold: a snapshot takes those every time.
+
+diff --git a/submodule/Ballanced/Source/RenderEngine/include/CKSceneGraph.h b/submodule/Ballanced/Source/RenderEngine/include/CKSceneGraph.h
+--- a/submodule/Ballanced/Source/RenderEngine/include/CKSceneGraph.h
++++ b/submodule/Ballanced/Source/RenderEngine/include/CKSceneGraph.h
+@@ -60,10 +60,13 @@
+     CKBOOL CheckHierarchyFrustum();
+     CKBOOL IsAllOutsideFrustum() const;
+ 
++    // RCK3dEntity::Written of its entity. The root node has none: a snapshot takes that one every time.
++    void Written();
++
+     // Flags helpers
+     CKDWORD GetFlags() const { return m_Flags; }
+-    void SetFlags(CKDWORD flags) { m_Flags |= flags; }
+-    void ClearFlags(CKDWORD flags) { m_Flags &= ~flags; }
++    void SetFlags(CKDWORD flags) { m_Flags |= flags; Written(); }
++    void ClearFlags(CKDWORD flags) { m_Flags &= ~flags; Written(); }
+     void SetFlagState(CKDWORD flags, CKBOOL enabled) { enabled ? SetFlags(flags) : ClearFlags(flags); }
+     CKBOOL HasAnyFlags(CKDWORD flags) const { return (m_Flags & flags) != 0; }
+     CKBOOL HasAllFlags(CKDWORD flags) const { return (m_Flags & flags) == flags; }
+diff --git a/submodule/Ballanced/Source/RenderEngine/include/RCK3dEntity.h b/submodule/Ballanced/Source/RenderEngine/include/RCK3dEntity.h
+--- a/submodule/Ballanced/Source/RenderEngine/include/RCK3dEntity.h
++++ b/submodule/Ballanced/Source/RenderEngine/include/RCK3dEntity.h
+@@ -66,6 +66,11 @@
+     // Save the current world matrix as the last frame matrix
+     void SaveLastFrameMatrix();
+     
++    // For snapshots: whoever writes one of the members from m_Parent to m_RenderExtents, but for m_Meshes, or a member of
++    // the scene graph node calls this for that entity, before or after the write. The render manager lists it once.
++    void Written() { if (!m_Written) ListWritten(); }
++    void ListWritten();
++
+     // Place hierarchy management
+     void UpdatePlace(CK_ID placeId);
+ 
+@@ -117,6 +122,8 @@
+     VxRect m_RenderExtents;
+     // Offset 0x1A4: Scene graph node for render ordering
+     CKSceneGraphNode *m_SceneGraphNode;
++    // In the render manager's list
++    CKBOOL m_Written = FALSE;
+ };
+ 
+ #endif // RCK3DENTITY_H
+diff --git a/submodule/Ballanced/Source/RenderEngine/include/RCKRenderManager.h b/submodule/Ballanced/Source/RenderEngine/include/RCKRenderManager.h
+--- a/submodule/Ballanced/Source/RenderEngine/include/RCKRenderManager.h
++++ b/submodule/Ballanced/Source/RenderEngine/include/RCKRenderManager.h
+@@ -253,6 +253,8 @@
+     CKRenderSettingsState *m_Settings = nullptr;
+     CKRenderDiagnosticsContext *m_Diagnostics = nullptr;
+     CKBOOL m_UpdateTransparency = FALSE;
++    XArray<RCK3dEntity *> m_WrittenEntities; // Since a snapshot last emptied it (RCK3dEntity::Written) ...
++    CKDWORD m_WrittenTaken = 0;              // ... and how often one did
+     VxVector m_NoFaceVertex; // What RCKMesh::GetFaceVertex gives for a face or corner that does not exist
+ };
+ 
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CK3dEntity.cpp b/submodule/Ballanced/Source/RenderEngine/src/CK3dEntity.cpp
+--- a/submodule/Ballanced/Source/RenderEngine/src/CK3dEntity.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CK3dEntity.cpp
+@@ -548,6 +548,7 @@
+         // Get Place object for presence check
+         CKObject *placeObject = m_Context->GetObject(m_Place);
+ 
++        Written();
+         // Build entity flags (stored in m_3dEntityFlags)
+         // Based on IDA: conditionally sets/clears presence indicator bits
+         // CK_3DENTITY_PARENTVALID (0x20000) - has parent
+@@ -758,6 +759,14 @@
+     if (renderManager) {
+         renderManager->UnregisterLastFrameEntity(this);
+         while (renderManager->m_MovedEntities.Remove(this)) {}
++        renderManager->m_WrittenEntities.Remove(this);
++    }
++}
++
++void RCK3dEntity::ListWritten() {
++    if (RCKRenderManager *renderManager = (RCKRenderManager *) m_Context->GetRenderManager()) {
++        renderManager->m_WrittenEntities.PushBack(this);
++        m_Written = TRUE;
+     }
+ }
+ 
+@@ -818,6 +827,7 @@
+     // Remove from old parent's children array
+     if (m_Parent) {
+         m_Parent->m_Children.Remove(this);
++        m_Parent->Written();
+     }
+ 
+     // Remove this node from its current scene graph parent (if it has one)
+@@ -827,11 +837,13 @@
+ 
+     // Set new parent
+     m_Parent = parent;
++    Written();
+ 
+     // Add to new parent
+     if (parent) {
+         // Add to parent's children array
+         parent->m_Children.PushBack(this);
++        parent->Written();
+         // Add to parent's scene graph node
+         if (parent->m_SceneGraphNode && m_SceneGraphNode) {
+             parent->m_SceneGraphNode->AddNode(m_SceneGraphNode);
+@@ -1036,6 +1048,7 @@
+ void RCK3dEntity::SetFlags(CKDWORD Flags) {
+     const CKDWORD oldUpdateLastFrame = m_3dEntityFlags & CK_3DENTITY_UPDATELASTFRAME;
+     m_3dEntityFlags = Flags;
++    Written();
+ 
+     const CKBOOL updateLastFrame = (m_3dEntityFlags & CK_3DENTITY_UPDATELASTFRAME) != 0;
+     RCKRenderManager *rm = (RCKRenderManager *) m_Context->GetRenderManager();
+@@ -1057,6 +1070,7 @@
+ }
+ 
+ void RCK3dEntity::SetPickable(CKBOOL Pick) {
++    Written();
+     if (Pick) {
+         m_MoveableFlags |= VX_MOVEABLE_PICKABLE;
+     } else {
+@@ -1069,6 +1083,7 @@
+ }
+ 
+ void RCK3dEntity::SetRenderChannels(CKBOOL RenderChannels) {
++    Written();
+     if (RenderChannels) {
+         m_MoveableFlags |= VX_MOVEABLE_RENDERCHANNELS;
+     } else {
+@@ -1105,6 +1120,7 @@
+ }
+ 
+ void RCK3dEntity::SetRenderAsTransparent(CKBOOL Trans) {
++    Written();
+     if (Trans) {
+         m_MoveableFlags |= VX_MOVEABLE_RENDERLAST;
+     } else {
+@@ -1153,6 +1169,7 @@
+     // Apply flag changes
+     m_MoveableFlags &= ~Remove;
+     m_MoveableFlags |= Add;
++    Written();
+ 
+     // Check if visibility-related flags changed
+     if (((Remove | Add) & (VX_MOVEABLE_VISIBLE | VX_MOVEABLE_HIERARCHICALHIDE)) != 0) {
+@@ -1217,6 +1234,7 @@
+     }
+ 
+     m_CurrentMesh = (RCKMesh *) m;
++    Written();
+ 
+     // Changing mesh invalidates cached boxes/skin update state.
+     m_MoveableFlags &= ~VX_MOVEABLE_UPTODATE;
+@@ -1661,6 +1679,7 @@
+     m_Meshes.Check();
+     if (m_CurrentMesh && m_CurrentMesh->IsToBeDeleted()) {
+         m_CurrentMesh = nullptr;
++        Written();
+     }
+ 
+     if (m_ObjectAnimations) {
+@@ -1782,6 +1801,7 @@
+     CK_ID placeId = m_Place;
+     placeId = context.RemapID(placeId);
+     m_Place = placeId;
++    Written();
+ 
+     // Remap meshes if flag 1 set
+     if (classDeps & 1) {
+@@ -2090,6 +2110,7 @@
+ - Else: propagate LocalMatrixChanged to children (so they move with parent)
+ *************************************************/
+ void RCK3dEntity::WorldMatrixChanged(int updateChildren, int keepScale) {
++    Written();
+     // Invalidate scene graph node's bounding box
+     if (m_SceneGraphNode) {
+         m_SceneGraphNode->InvalidateBox(keepScale);
+@@ -2132,6 +2153,7 @@
+             if (child && !(child->m_MoveableFlags & VX_MOVEABLE_DONTUPDATEFROMPARENT)) {
+                 // Child's local = OurInverse * Child's World
+                 Vx3DMultiplyMatrix(child->m_LocalMatrix, m_InverseWorldMatrix, child->m_WorldMatrix);
++                child->Written();
+             }
+         }
+     } else {
+@@ -2157,6 +2179,7 @@
+ - Propagates changes to children similar to WorldMatrixChanged
+ *************************************************/
+ void RCK3dEntity::LocalMatrixChanged(int updateChildren, int keepScale) {
++    Written();
+     // Invalidate scene graph node's bounding box
+     if (m_SceneGraphNode) {
+         m_SceneGraphNode->InvalidateBox(keepScale);
+@@ -2194,6 +2217,7 @@
+             RCK3dEntity *child = (RCK3dEntity *) *it;
+             if (child && !(child->m_MoveableFlags & VX_MOVEABLE_DONTUPDATEFROMPARENT)) {
+                 Vx3DMultiplyMatrix(child->m_LocalMatrix, m_InverseWorldMatrix, child->m_WorldMatrix);
++                child->Written();
+             }
+         }
+     } else {
+@@ -2220,6 +2244,7 @@
+ - Propagates changes to children similar to WorldMatrixChanged
+ *************************************************/
+ void RCK3dEntity::WorldPositionChanged(int updateChildren, int keepScale) {
++    Written();
+     // Invalidate scene graph node's bounding box
+     if (m_SceneGraphNode) {
+         m_SceneGraphNode->InvalidateBox(keepScale);
+@@ -2287,6 +2312,7 @@
+             if (child && (child->m_MoveableFlags & VX_MOVEABLE_DONTUPDATEFROMPARENT) == 0) {
+                 // Child's local = OurInverse * Child's World
+                 Vx3DMultiplyMatrix(child->m_LocalMatrix, m_InverseWorldMatrix, child->m_WorldMatrix);
++                child->Written();
+             }
+         }
+     } else {
+@@ -2323,6 +2349,7 @@
+     // IDA: UpdatePlace at 0x100092C3
+     // Set this entity's place and recursively update all children
+     m_Place = placeId;
++    Written();
+ 
+     for (CKObject **it = m_Children.Begin(); it != m_Children.End(); ++it) {
+         RCK3dEntity *child = (RCK3dEntity *) *it;
+@@ -2754,6 +2781,7 @@
+         RCK3dEntity *mutableThis = const_cast<RCK3dEntity *>(this);
+         mutableThis->m_MoveableFlags |= VX_MOVEABLE_INVERSEWORLDMATVALID;
+         Vx3DInverseMatrix(mutableThis->m_InverseWorldMatrix, m_WorldMatrix);
++        mutableThis->Written();
+     }
+     return m_InverseWorldMatrix;
+ }
+@@ -2996,6 +3024,7 @@
+ *************************************************/
+ void RCK3dEntity::UpdateBox(CKBOOL World) {
+     (void) World; // Original implementation ignores this parameter (IDA: 0x10006113)
++    Written();
+ 
+     if ((m_MoveableFlags & VX_MOVEABLE_USERBOX) != 0) {
+         m_MoveableFlags |= VX_MOVEABLE_BOXVALID;
+@@ -3035,6 +3064,7 @@
+ 
+ CKBOOL RCK3dEntity::SetBoundingBox(const VxBbox *BBox, CKBOOL Local) {
+     // IDA: ?SetBoundingBox@RCK3dEntity@@UAEHPBUVxBbox@@H@Z @ 0x10009181
++    Written();
+     if (BBox) {
+         if (Local) {
+             m_LocalBoundingBox = *BBox;
+@@ -3075,6 +3105,7 @@
+ 
+     const VxMatrix &invWorld = GetInverseWorldMatrix();
+     m_HierarchicalBox.TransformFrom(worldBox, invWorld);
++    Written();
+     return m_HierarchicalBox;
+ }
+ 
+@@ -3148,6 +3179,7 @@
+ 
+     // Call base class Show
+     CKObject::Show(show);
++    Written();
+ 
+     m_MoveableFlags &= ~VX_MOVEABLE_HIERARCHICALHIDE;
+ 
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKCharacter.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKCharacter.cpp
+--- a/submodule/Ballanced/Source/RenderEngine/src/CKCharacter.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CKCharacter.cpp
+@@ -1600,11 +1600,13 @@
+     }
+ 
+     m_MoveableFlags &= ~VX_MOVEABLE_CHARACTERRENDERED;
++    Written();
+     m_Context->AddProfileTime(CK_PROFILE_ANIMATIONTIME, profiler.Current());
+ }
+ 
+ void RCKCharacter::SetAutomaticProcess(CKBOOL process) {
+     // Based on decompilation at 0x10010FE9
++    Written();
+     if (process) {
+         m_3dEntityFlags |= CK_3DENTITY_CHARACTERDOPROCESS;
+     } else {
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKGrid.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKGrid.cpp
+--- a/submodule/Ballanced/Source/RenderEngine/src/CKGrid.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CKGrid.cpp
+@@ -76,6 +76,7 @@
+     }
+ 
+     m_MoveableFlags |= 4;
++    Written();
+ }
+ 
+ /**
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKObjectAnimation.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKObjectAnimation.cpp
+--- a/submodule/Ballanced/Source/RenderEngine/src/CKObjectAnimation.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CKObjectAnimation.cpp
+@@ -2170,6 +2170,7 @@
+         }
+ 
+         m_Entity->m_LocalMatrix = localMatrix;
++        m_Entity->Written();
+ 
+         // Notify matrix change if not driven by character animation
+         if (!anim || !anim->GetCharacter())
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKRenderManager.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKRenderManager.cpp
+--- a/submodule/Ballanced/Source/RenderEngine/src/CKRenderManager.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CKRenderManager.cpp
+@@ -502,6 +502,7 @@
+     for (RCK3dEntity **it = (RCK3dEntity **) m_MovedEntities.Begin();
+          it != (RCK3dEntity **) m_MovedEntities.End(); ++it) {
+         (*it)->m_MoveableFlags |= VX_MOVEABLE_RESERVED2;
++        (*it)->Written();
+     }
+ 
+     // Clear extents for all render contexts
+@@ -877,6 +878,7 @@
+     for (RCK3dEntity **it = (RCK3dEntity **) m_MovedEntities.Begin();
+          it != (RCK3dEntity **) m_MovedEntities.End(); ++it) {
+         RCK3dEntity *entity = *it;
++        entity->Written();
+         if ((entity->GetMoveableFlags() & VX_MOVEABLE_RESERVED2) != 0) {
+             // Entity was moved this frame, clear both flags
+             entity->m_MoveableFlags &= ~(VX_MOVEABLE_HASMOVED | VX_MOVEABLE_RESERVED2);
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKRenderObject.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKRenderObject.cpp
+--- a/submodule/Ballanced/Source/RenderEngine/src/CKRenderObject.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CKRenderObject.cpp
+@@ -20,6 +20,7 @@
+             if (!entity->m_SceneGraphNode)
+                 return;
+         }
++        entity->Written();
+         if (dev->m_Start) {
+             entity->m_SceneGraphNode->m_RenderContextMask = m_InRenderContext;
+         } else {
+@@ -36,6 +37,7 @@
+         RCK3dEntity *entity = (RCK3dEntity *) this;
+         if (!entity->m_SceneGraphNode)
+             return;
++        entity->Written();
+         if (dev->m_Start)
+             entity->m_SceneGraphNode->m_RenderContextMask = m_InRenderContext;
+         else
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKSceneGraph.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKSceneGraph.cpp
+--- a/submodule/Ballanced/Source/RenderEngine/src/CKSceneGraph.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CKSceneGraph.cpp
+@@ -189,6 +189,7 @@
+ 
+     if (node->m_Entity->IsToBeRenderedLast()) {
+         node->m_TimeFpsCalc = rc->m_TimeFpsCalc;
++        node->Written();
+         root->AddTransparentObject(node);
+     } else {
+         rc->m_Stats.SceneTraversalTime += rc->m_SceneTraversalTimeProfiler.Current();
+@@ -225,10 +226,16 @@
+ 
+         child->m_Parent = nullptr;
+         child->m_Index = 0;
++        child->Written();
+     }
+ 
+     m_Children.Clear();
+     m_ChildToBeParsedCount = 0;
++}
++
++void CKSceneGraphNode::Written() {
++    if (m_Entity)
++        m_Entity->Written();
+ }
+ 
+ // =====================================================
+@@ -246,6 +253,7 @@
+ 
+     // Add to children array
+     m_Children.PushBack(node);
++    Written();
+ 
+     // Invalidate bounding box
+     node->InvalidateBox(TRUE);
+@@ -285,6 +293,7 @@
+     }
+ 
+     node->m_Parent = nullptr;
++    node->Written();
+ 
+     // Decrement child to be parsed count if node was in parsed section
+     if (removeIndex < m_ChildToBeParsedCount)
+@@ -297,6 +306,7 @@
+     int newIndex = removeIndex;
+     for (CKSceneGraphNode **it = m_Children.Begin() + newIndex; it < m_Children.End(); ++it) {
+         (*it)->m_Index = newIndex++;
++        (*it)->Written();
+     }
+ 
+     // Update priorities
+@@ -322,9 +332,12 @@
+         for (int i = child->m_Index; i < last; ++i) {
+             parent->m_Children[i] = parent->m_Children[i + 1];
+             parent->m_Children[i]->m_Index = i;
++            parent->m_Children[i]->Written();
+         }
+         parent->m_Children[last] = child;
+         child->m_Index = last;
++        child->Written();
++        parent->Written();
+     }
+ }
+ 
+@@ -377,6 +390,7 @@
+ 
+         // Update entity mask up the hierarchy
+         for (CKSceneGraphNode *node = this; node != nullptr; node = node->m_Parent) {
++            node->Written();
+             CKDWORD oldEntityMask = node->m_EntityMask;
+             node->m_EntityMask = node->m_RenderContextMask;
+ 
+@@ -425,7 +439,9 @@
+                     m_Parent->m_Children[m_Index] = other;
+                     m_Parent->m_Children[swapIndex] = this;
+                     other->m_Index = m_Index;
++                    other->Written();
+                     m_Index = swapIndex;
++                    Written();
+                 }
+                 ++m_Parent->m_ChildToBeParsedCount;
+                 if (updateParent && m_Parent->m_Parent)
+@@ -444,7 +460,9 @@
+                 m_Parent->m_Children[m_Index] = other;
+                 m_Parent->m_Children[swapIndex] = this;
+                 other->m_Index = m_Index;
++                other->Written();
+                 m_Index = swapIndex;
++                Written();
+             }
+             --m_Parent->m_ChildToBeParsedCount;
+             if (updateParent && m_Parent->m_Parent)
+@@ -472,6 +490,7 @@
+     }
+ 
+     m_MaxPriority = newMaxPriority;
++    Written();
+     if (!m_Parent) {
+         return;
+     }
+@@ -540,6 +559,8 @@
+                 int prevIndex = (*curr)->m_Index;
+                 (*curr)->m_Index = (*prev)->m_Index;
+                 (*prev)->m_Index = prevIndex;
++                (*curr)->Written();
++                (*prev)->Written();
+ 
+                 noSwaps = FALSE;
+             }
+@@ -608,6 +629,7 @@
+ 
+     if (m_Entity->GetClassID() == CKCID_CHARACTER)
+         m_Entity->m_MoveableFlags |= VX_MOVEABLE_CHARACTERRENDERED;
++    Written();
+ 
+     // CK2_3D.dll NoTestsTraversal @ 0x10077fb4 tests the current entity with m_RenderContextMask.
+     if ((m_RenderContextMask & dev->m_MaskFree) != 0 && m_Entity->IsToBeRendered()) {
+@@ -848,6 +870,7 @@
+ }
+ 
+ CKDWORD CKSceneGraphNode::Rebuild() {
++    Written();
+     int childCount = m_Children.Size();
+     m_EntityMask = m_RenderContextMask;
+ 
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKSprite3D.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKSprite3D.cpp
+--- a/submodule/Ballanced/Source/RenderEngine/src/CKSprite3D.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CKSprite3D.cpp
+@@ -311,6 +311,7 @@
+ 
+     m_Material = src->m_Material;
+     m_LocalBoundingBox = src->m_LocalBoundingBox;
++    Written();
+     m_Offset = src->m_Offset;
+     m_Rect = src->m_Rect;
+     m_Mode = src->m_Mode;
+@@ -343,6 +344,7 @@
+ 
+     // Invalidate scene graph bounding box
+     m_MoveableFlags &= ~VX_MOVEABLE_UPTODATE;
++    Written();
+     if (m_SceneGraphNode)
+         m_SceneGraphNode->InvalidateBox(TRUE);
+ }
+@@ -371,6 +373,7 @@
+ 
+     // Invalidate scene graph bounding box
+     m_MoveableFlags &= ~VX_MOVEABLE_UPTODATE;
++    Written();
+     if (m_SceneGraphNode)
+         m_SceneGraphNode->InvalidateBox(TRUE);
+ }
+@@ -449,6 +452,7 @@
+     if (!(m_MoveableFlags & VX_MOVEABLE_UPTODATE) && World) {
+         m_WorldBoundingBox.TransformFrom(m_LocalBoundingBox, m_WorldMatrix);
+         m_MoveableFlags |= VX_MOVEABLE_BOXVALID | VX_MOVEABLE_UPTODATE;
++        Written();
+     }
+ }
+ 

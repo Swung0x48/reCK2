@@ -86,6 +86,11 @@ void CKBehaviorManager::MessageCame(CKBeObject* to) {
         engine_->sleepers.wake_for_message(Access::id(to->GetScript(i)));
 }
 
+// Called by CK's sources (sdk/patches/0129).
+void CKObjectsChanged(CKContext* context) {
+    ++Access::engine(context).objects_changed;
+}
+
 CKERROR CKBehaviorManager::PreLoad() {
     return CK_OK;
 }
