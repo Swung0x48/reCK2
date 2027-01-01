@@ -110,10 +110,11 @@ public:
             if (needs_.whole) {
                 image.whole = take_whole(*world_);
                 // Here a write without a mark shows at once.
-                own::EngineSnapshot again;
-                world_->scripts.look_at_all();
-                world_->scripts.take(again);
-                if (auto why = world_->scripts.compare(image.scripts, again)) return fail("written without a mark: " + *why);
+                Image again;
+                look_at_all(*world_);
+                capture(*world_, again);
+                again.managers = image.managers;
+                if (auto why = compare(*world_, image, again); !why.empty()) return fail("written without a mark: " + why);
             }
             // A context's private sequence starts at a random 64-bit offset.
             // No process counter, address or draw from the gameplay RNG.
@@ -247,7 +248,7 @@ private:
             restore(*world_, from, changes);
             if (flags & CKSNAPSHOT_VERIFY) {
                 Image again;
-                world_->scripts.look_at_all();
+                look_at_all(*world_);
                 if (inspect(&again) != CKSNAPSHOT_OK) return fail(error_);
                 capture(*world_, again);
                 auto why = compare(*world_, from, again);

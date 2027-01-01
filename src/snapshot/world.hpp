@@ -10,6 +10,8 @@
 #include <stdexcept>
 #include <unordered_map>
 
+class RCK3dEntity;
+
 namespace reck2::snapshot {
 
 using Bytes = std::vector<unsigned char>;
@@ -42,6 +44,7 @@ public:
     // The buffer only grows, so parts that share one seldom allocate.
     explicit Archive(Bytes& buffer) : out_(&buffer) {}
     explicit Archive(const SharedBytes& in) : from_(&in), in_(in.from(0)) {}
+    explicit Archive(const Bytes& in) : in_(in) {}
     bool loading() const { return !out_; }
     std::span<const unsigned char> written() const { return {out_->data(), used_}; }
 
@@ -81,18 +84,18 @@ public:
     }
 
     void finish() const {
-        if (at_ != from_->size()) throw std::runtime_error("extra bytes in CK record");
+        if (from_ ? at_ != from_->size() : !in_.empty()) throw std::runtime_error("extra bytes in CK record");
     }
 
     // The next `n` bytes of the record, in one piece until the next field.
     const unsigned char* read(size_t n) {
         at_ += n;
-        if (n < in_.size()) {
+        if (n < in_.size() || (!from_ && n == in_.size())) {
             auto* from = in_.data();
             in_ = in_.subspan(n);
             return from;
         }
-        if (at_ > from_->size()) throw std::runtime_error("short CK record");
+        if (!from_ || at_ > from_->size()) throw std::runtime_error("short CK record");
         joined_.resize(n);
         from_->read(at_ - n, joined_.data(), n);
         in_ = from_->from(at_);
@@ -109,7 +112,7 @@ public:
 private:
     Bytes* out_ = nullptr;
     size_t used_ = 0;
-    const SharedBytes* from_ = nullptr;
+    const SharedBytes* from_ = nullptr;   // null: all of it is in in_
     size_t at_ = 0;
     std::span<const unsigned char> in_;   // what follows, as far as it lies in one piece
     Bytes joined_;                        // a field that does not
@@ -179,6 +182,19 @@ struct SceneOrder {
     std::vector<int> sorted;
 };
 
+// A record for each entity. Those that were not written since the last snapshot are shared with it.
+using EntityRecords = own::SharedList<Bytes>;
+
+// The entities, and what was last taken of them or put back.
+struct Entities {
+    Directory lists;   // the class lists that `all` is of
+    std::vector<RCK3dEntity*> all;
+    std::unordered_map<const RCK3dEntity*, CKDWORD> number;   // of each in `all`
+    EntityRecords records;
+    CKDWORD taken = 0;   // the render manager's count of then: another one says that somebody else emptied its list
+    bool look_at_all = true;
+};
+
 struct World {
     explicit World(CKContext& context) : ck(context), scripts(context) {}
     CKContext& ck;
@@ -207,6 +223,7 @@ struct World {
     std::vector<CKDWORD> flags_now;      // room for them
     std::shared_ptr<const Recipes> recipes;
     std::map<CK_ID, SceneOrder> scenes;
+    Entities entities;
     Directory listed;                 // the class lists ...
     std::vector<CKObject*> objects;   // ... whose objects outside the scripts these are
     Bytes buffer;   // for one Archive at a time
@@ -232,12 +249,15 @@ using Whole = std::vector<WholeObject>;
 struct Image {
     own::EngineSnapshot scripts;
     Objects objects;
+    EntityRecords entities;
     std::vector<std::shared_ptr<const SharedBytes>> parts;
     std::vector<Section> managers;
     std::shared_ptr<const Whole> whole;   // null: not asked for
     CKQWORD size() const;
 };
 
+// The next take or restore goes by no mark.
+void look_at_all(World& world);
 void capture(World& world, Image& into);
 std::string check(World& world, const Image& from, Changes& changes);
 void restore(World& world, const Image& from, const Changes& changes);
@@ -271,7 +291,10 @@ void time(World& world, Archive& io);
 void message_layout(World& world, Archive& io);
 void messages(World& world, Archive& io);
 void waves(World& world, Archive& io);
-void entities(World& world, Archive& io);
+void take_entities(World& world, EntityRecords& into);
+void put_entities(World& world, const EntityRecords& from);
+std::string compare_entities(const Image& a, const Image& b);
+void scene_graph(World& world, Archive& io);
 void motion(World& world, Archive& io);
 void screens(World& world, Archive& io);
 void cameras(World& world, Archive& io);

@@ -15,7 +15,7 @@ constexpr Part guards[] = {
 constexpr Part content[] = {
     {"time", time}, {"arrays", arrays}, {"groups", groups}, {"scenes", scenes},
     {"heap values", heap}, {"recipients and messages", messages}, {"wave sounds", waves},
-    {"motion", motion}, {"3D entities", entities}, {"2D entities", screens}, {"cameras", cameras},
+    {"motion", motion}, {"scene graph", scene_graph}, {"2D entities", screens}, {"cameras", cameras},
     {"lights", lights}, {"materials", materials}, {"textures", textures}, {"meshes", meshes},
     {"render callbacks", render_callbacks}
 };
@@ -33,11 +33,17 @@ CKQWORD Image::size() const {
     CKQWORD bytes = scripts.bytes() + CKQWORD(scripts.frame.next_frame.Size()) * (sizeof(CK_ID) + sizeof(int));
     bytes += sizeof(objects.last) + (objects.free->size() + objects.dynamic->size()) * sizeof(CK_ID);
     bytes += objects.flags->size() * sizeof(CKDWORD);
+    for (size_t i = 0; i < entities.size(); ++i) bytes += entities[i].size();
     for (auto& [key, recipe] : objects.recipes->all)
         bytes += sizeof(key) + sizeof(recipe.array) + sizeof(recipe.type) + sizeof(recipe.cid) + recipe.name.size();
     for (auto& part : parts) bytes += part->size();
     for (auto& section : managers) bytes += section.bytes.size();
     return bytes;
+}
+
+void look_at_all(World& world) {
+    world.scripts.look_at_all();
+    world.entities.look_at_all = true;
 }
 
 void capture(World& world, Image& into) {
@@ -47,6 +53,7 @@ void capture(World& world, Image& into) {
         if (auto it = world.restored.find(handle.Id);
             it != world.restored.end() && it->second.native == handle.Lifetime)
             handle.Lifetime = it->second.original;
+    take_entities(world, into.entities);
     // Snapshots share the bytes of a part that is as it was in the last one.
     world.parts.resize(std::size(guards) + std::size(content));
     auto last = world.parts.begin();
@@ -87,6 +94,7 @@ void restore(World& world, const Image& from, const Changes& changes) {
     };
     scripts();
     auto transfer = [&](const Part& part) {
+        if (part.transfer == scene_graph) put_entities(world, from.entities);
         Archive io(*from.parts[std::size(guards) + (&part - content)]);
         part.transfer(world, io);
         io.finish();
@@ -102,7 +110,7 @@ void restore(World& world, const Image& from, const Changes& changes) {
     if (!own_only) {
         scripts();
         for (const auto& part : content)
-            if (part.transfer == entities || part.transfer == time) transfer(part);
+            if (part.transfer == scene_graph || part.transfer == time) transfer(part);
         put_flags(world, from.objects);
     }
     transfer(content[std::size(content) - 1]);
@@ -116,6 +124,7 @@ void restore(World& world, const Image& from, const Changes& changes) {
 std::string compare(World& world, const Image& a, const Image& b, bool lives) {
     if (auto why = world.scripts.compare(a.scripts, b.scripts, lives)) return *why;
     if (auto why = compare_objects(a.objects, b.objects, lives); !why.empty()) return why;
+    if (auto why = compare_entities(a, b); !why.empty()) return why;
     size_t i = 0;
     for (auto list : {std::span<const Part>(guards), std::span<const Part>(content)}) {
         for (auto& part : list) {
