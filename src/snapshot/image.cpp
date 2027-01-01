@@ -31,11 +31,12 @@ std::string difference(const char* name, const SharedBytes& a, const SharedBytes
 
 CKQWORD Image::size() const {
     CKQWORD bytes = scripts.bytes() + CKQWORD(scripts.frame.next_frame.Size()) * (sizeof(CK_ID) + sizeof(int));
-    bytes += sizeof(objects.last) + (objects.free->size() + objects.dynamic->size()) * sizeof(CK_ID);
+    auto& who = *objects.who;
+    bytes += sizeof(who.last) + who.free.size() + who.dynamic.size();
     bytes += objects.flags->size() * sizeof(CKDWORD);
     for (size_t i = 0; i < entities.size(); ++i) bytes += entities[i].size();
-    for (auto& [key, recipe] : objects.recipes->all)
-        bytes += sizeof(key) + sizeof(recipe.array) + sizeof(recipe.type) + sizeof(recipe.cid) + recipe.name.size();
+    for (auto* recipe : who.recipes->all)
+        bytes += sizeof(recipe->key) + sizeof(recipe->array) + sizeof(recipe->type) + sizeof(recipe->cid) + recipe->name.size();
     for (auto& part : parts) bytes += part->size();
     for (auto& section : managers) bytes += section.bytes.size();
     return bytes;
@@ -44,6 +45,8 @@ CKQWORD Image::size() const {
 void look_at_all(World& world) {
     world.scripts.look_at_all();
     world.entities.look_at_all = true;
+    world.who.reset();
+    world.objects.clear();
 }
 
 void capture(World& world, Image& into) {
@@ -74,7 +77,7 @@ std::string check(World& world, const Image& from, Changes& changes) {
     if (auto issue = check_objects(world, from.objects, changes); !issue.empty()) return issue;
     if (auto why = world.scripts.check_values(from.scripts, changes.create)) return *why;
     for (const auto& handle : from.scripts.frame.objects)
-        if (!world.ck.GetObjectByHandle(handle) && !from.objects.recipes->all.contains(handle.Id))
+        if (!world.ck.GetObjectByHandle(handle) && !from.objects.who->recipes->find(handle.Id))
             return "active object " + std::to_string(handle.Id) + " was replaced";
     size_t i = 0;
     for (auto& part : guards) {

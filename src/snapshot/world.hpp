@@ -6,9 +6,11 @@
 #include <algorithm>
 #include <cstring>
 #include <map>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <unordered_map>
+#include <unordered_set>
 
 class RCK3dEntity;
 
@@ -138,31 +140,43 @@ struct Section {
     }
 };
 
+// How to make an object again. The world keeps one of each kind, so equal ones are one and the same.
 struct Recipe {
-    std::string name;
+    CK_ID key = 0;
     CK_ID array = 0;
     CKGUID type;
     CK_CLASSID cid = CKCID_OBJECT;
+    std::string name;
+    struct Less { bool operator()(const Recipe& a, const Recipe& b) const; };
 };
 
+// As the objects were gone through.
 struct Recipes {
-    std::map<CK_ID, Recipe> all;
-    std::vector<const std::pair<const CK_ID, Recipe>*> walk;  // as the objects are gone through
+    std::vector<CK_ID> keys;
+    std::vector<const Recipe*> all;
+    const Recipe* find(CK_ID key) const;
 };
 
 struct ClassList {
     std::vector<CK_ID> ids;
     std::vector<CKQWORD> lives;
-    std::vector<std::string> names;
+    std::vector<const std::string*> names;   // in World::names, for messages: as they were when the object was first seen
 };
 using Directory = std::vector<std::shared_ptr<const ClassList>>;
 
-struct Objects {
+// Who the objects are. Snapshots share it until that changes.
+struct Identity {
     Directory classes;
     int last = 0;
-    std::shared_ptr<const std::vector<CK_ID>> free, dynamic;
-    std::shared_ptr<const std::vector<CKDWORD>> flags;
+    bool allocator = false;      // whether these two are of the same time
+    SharedBytes free, dynamic;   // lists of IDs
     std::shared_ptr<const Recipes> recipes;
+    bool operator==(const Identity&) const = default;
+};
+
+struct Objects {
+    std::shared_ptr<const Identity> who;
+    std::shared_ptr<const std::vector<CKDWORD>> flags;
 };
 
 struct Changes {
@@ -200,7 +214,19 @@ struct World {
     CKContext& ck;
     own::EngineSnapshots scripts;
     Needs needs;
-    Directory directory;
+    std::shared_ptr<const Identity> who;   // the last result ...
+    struct Counters {
+        std::uint64_t objects = 0, edits = 0;
+        bool operator==(const Counters&) const = default;
+    } counted;                             // ... and the counters it is good for
+    bool supported = false;                // it has no object of a class that is not supported
+    std::unordered_set<std::string> names;
+    std::set<Recipe, Recipe::Less> recipes;
+    struct Found {
+        std::shared_ptr<const ClassList> list;
+        std::vector<CKObject*> objects;
+    };
+    std::vector<Found> objects;            // by class: where the objects outside the scripts are
     struct Restored { CKQWORD native, original; };
     std::map<CK_ID, Restored> restored;
     // The large arrays of the meshes, as the first snapshot found them, one after the other.
@@ -218,14 +244,10 @@ struct World {
     // A snapshot shares with them what is the same, and a restore makes them those of its snapshot.
     std::vector<std::shared_ptr<const SharedBytes>> parts;
     std::vector<SharedBytes> sections;   // of the supports
-    std::shared_ptr<const std::vector<CK_ID>> free, dynamic;
     std::shared_ptr<const std::vector<CKDWORD>> flags;
     std::vector<CKDWORD> flags_now;      // room for them
-    std::shared_ptr<const Recipes> recipes;
     std::map<CK_ID, SceneOrder> scenes;
     Entities entities;
-    Directory listed;                 // the class lists ...
-    std::vector<CKObject*> objects;   // ... whose objects outside the scripts these are
     Bytes buffer;   // for one Archive at a time
     std::vector<CK_ID> now, want;   // of one mesh at a time
 };
@@ -269,14 +291,14 @@ std::string compare_whole(const Whole& a, const Whole& b);
 void take_objects(World& world, Objects& into);
 std::string check_objects(World& world, const Objects& from, Changes& changes);
 void put_flags(World& world, const Objects& from);
-void clear_cells(CKContext& ck, const std::vector<CK_ID>& ids);
+void clear_cells(CKDataArray& table, const std::vector<CK_ID>& ids);
 void put_objects(World& world, const Objects& from, const Changes& changes);
 std::string compare_objects(const Objects& a, const Objects& b, bool lives);
 
 void save_support(World& world, std::vector<Section>& sections, Issues& issues);
 // `own_only`: whether each Load left alone what is not its support's.
 std::string read_support(const World& world, const std::vector<Section>& sections, bool apply, bool* own_only = nullptr);
-void unsupported_objects(CKContext& ck, Issues& issues);
+void unsupported_objects(World& world, Issues& issues);
 void temporary_parameters(CKContext& ck, Issues& issues);
 void parameters(World& world, Issues& issues, const own::EngineSnapshot* saved);
 void heap(World& world, Archive& io);

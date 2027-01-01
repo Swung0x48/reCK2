@@ -211,7 +211,7 @@ private:
                 issues.push_back({nullptr, manager, "manager has not declared snapshot support"});
         }
         world_->managers = owners_;
-        unsupported_objects(ck, issues);
+        unsupported_objects(*world_, issues);
         temporary_parameters(ck, issues);
         parameters(*world_, issues, saved);
         if (image && (issues.empty() || sink)) {

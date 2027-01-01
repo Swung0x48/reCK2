@@ -1,31 +1,38 @@
 #include "world.hpp"
 #include "../classes/access.hpp"
 
+#include <tuple>
+
 namespace reck2::snapshot {
 
 std::string label(CK_ID key, const char* name) {
     return (name && *name ? std::string(name) : "object") + " #" + std::to_string(key);
 }
 
+bool Recipe::Less::operator()(const Recipe& a, const Recipe& b) const {
+    const auto all = [](const Recipe& r) { return std::tie(r.key, r.array, r.type.d1, r.type.d2, r.cid, r.name); };
+    return all(a) < all(b);
+}
+
+const Recipe* Recipes::find(CK_ID key) const {
+    const auto at = std::ranges::find(keys, key);
+    return at != keys.end() ? all[at - keys.begin()] : nullptr;
+}
+
 namespace {
 
-std::vector<CK_ID> copy(XObjectArray& list) {
-    if (!list.Size()) return {};
-    return {list.Begin(), list.End()};
+// `last` stays as it is where it is what `now` lists.
+void share(SharedBytes& last, XObjectArray& now) {
+    last = SharedBytes({reinterpret_cast<const unsigned char*>(now.Begin()), now.Size() * sizeof(CK_ID)}, last);
 }
 
-// `last` stays as it is if it is what `now` lists.
-template<class T>
-void share(std::shared_ptr<const std::vector<T>>& last, std::span<const T> now) {
-    if (!last || !std::ranges::equal(*last, now)) last = std::make_shared<const std::vector<T>>(now.begin(), now.end());
+void assign(XObjectArray& list, const SharedBytes& ids) {
+    list.Resize(static_cast<int>(ids.size() / sizeof(CK_ID)));
+    ids.read(0, list.Begin(), ids.size());
 }
-void share(std::shared_ptr<const std::vector<CK_ID>>& last, XObjectArray& now) {
-    share<CK_ID>(last, {now.Begin(), static_cast<size_t>(now.Size())});
-}
-
 void assign(XObjectArray& list, const std::vector<CK_ID>& ids) {
     list.Resize(static_cast<int>(ids.size()));
-    if (!ids.empty()) std::copy(ids.begin(), ids.end(), list.Begin());
+    std::ranges::copy(ids, list.Begin());
 }
 
 CKQWORD lifetime(const World& world, CK_ID key) {
@@ -34,40 +41,44 @@ CKQWORD lifetime(const World& world, CK_ID key) {
     return it != world.restored.end() && it->second.native == native ? it->second.original : native;
 }
 
+// How many entries both lists begin with.
+size_t same_start(const ClassList& a, const ClassList& b) {
+    const auto ids = std::ranges::mismatch(a.ids, b.ids).in1 - a.ids.begin();
+    return std::mismatch(a.lives.begin(), a.lives.begin() + ids, b.lives.begin()).first - a.lives.begin();
+}
+
 // CK appends a registration and compacts a deletion without reordering
 // survivors. Even a replacement with the same ID changes the tail lifetime.
-// Rebuild only changed classes. A restore also drops the affected cache.
-void refresh(World& world) {
+// Rebuild only changed classes, from the first entry that is another one.
+void class_lists(World& world, Directory& classes) {
     auto& ck = world.ck;
     auto& lists = ck.m_ObjectManager->m_ClassLists;
-    world.directory.resize(lists.Size());
+    classes.resize(lists.Size());
     for (int c = 0; c < lists.Size(); ++c) {
         auto& list = lists[c];
-        auto& previous = world.directory[c];
-        if (previous && static_cast<size_t>(list.Size()) == previous->ids.size() &&
-            (!list.Size() || lifetime(world, list.Back()) == previous->lives.back()))
+        auto& previous = classes[c];
+        const size_t n = list.Size();
+        if (previous && n == previous->ids.size() && (!n || lifetime(world, list.Back()) == previous->lives.back()))
             continue;
 
         auto now = std::make_shared<ClassList>();
-        now->ids = copy(list);
-        now->lives.reserve(list.Size());
-        now->names.reserve(list.Size());
-        size_t old = 0;
-        for (auto key : now->ids) {
-            if (previous) {
-                while (old < previous->ids.size() && previous->ids[old] != key) ++old;
-                if (old < previous->ids.size() && previous->lives[old] == lifetime(world, key)) {
-                    now->lives.push_back(previous->lives[old]);
-                    now->names.push_back(previous->names[old]);
-                    continue;
-                }
-            }
+        if (n) now->ids.assign(list.Begin(), list.End());
+        now->lives.reserve(n);
+        now->names.reserve(n);
+        if (previous) {
+            size_t same = std::ranges::mismatch(now->ids, previous->ids).in1 - now->ids.begin();
+            while (same && lifetime(world, now->ids[same - 1]) != previous->lives[same - 1]) --same;   // one that came last
+            now->lives.assign(previous->lives.begin(), previous->lives.begin() + same);
+            now->names.assign(previous->names.begin(), previous->names.begin() + same);
+        }
+        for (size_t i = now->lives.size(); i < n; ++i) {
+            const CK_ID key = now->ids[i];
             auto* object = ck.GetObject(key);
             if (!object || object->GetClassID() != c) throw std::runtime_error("inconsistent CK class list");
             now->lives.push_back(lifetime(world, key));
             auto name = object->GetName();
             if (!name || !*name) name = CKClassIDToString(c);
-            now->names.emplace_back(name ? name : "");
+            now->names.push_back(&*world.names.emplace(name ? name : "").first);
         }
         previous = std::move(now);
     }
@@ -81,18 +92,24 @@ bool script(int c) {
            c == CKCID_PARAMETEROPERATION;
 }
 
-// An object stays where it is for as long as it lives, and the class lists tell of every other life.
-template<class F>
-void world_objects(World& world, const Directory& classes, F visit) {
-    refresh(world);
-    if (world.listed != classes || world.listed != world.directory) {
-        world.objects.clear();
-        for (int c = 1; c < classes.size(); ++c)
-            if (!script(c))
-                for (auto key : classes[c]->ids) world.objects.push_back(world.ck.GetObject(key));
-        world.listed = classes;
+// The objects outside the scripts that `classes` lists, which must be those of now and the lists of every other time
+// have been given too: one that is in both lists with the same life then stayed where it is.
+void find_objects(World& world, const Directory& classes) {
+    world.objects.resize(classes.size());
+    for (int c = 1; c < classes.size(); ++c) {
+        auto& found = world.objects[c];
+        if (script(c) || found.list == classes[c]) continue;
+        auto& ids = classes[c]->ids;
+        found.objects.resize(found.list ? same_start(*found.list, *classes[c]) : 0);
+        for (size_t i = found.objects.size(); i < ids.size(); ++i) found.objects.push_back(world.ck.GetObject(ids[i]));
+        found.list = classes[c];
     }
-    for (auto* object : world.objects) visit(*object);
+}
+
+template<class F>
+void each_object(const World& world, F visit) {
+    for (auto& found : world.objects)
+        for (auto* object : found.objects) visit(*object);
 }
 
 // A table owns its ordinary parameter cells. A shortcut, a parameter
@@ -133,30 +150,61 @@ void each_recipe(CKContext& ck, F visit) {
     });
 }
 
-// Nothing tells of a new name, application data or a table's cell. The last
-// recipes serve again only if a walk finds each of them as it was.
-const std::shared_ptr<const Recipes>& recipes(World& world) {
-    if (world.recipes) {
-        auto& walk = world.recipes->walk;
-        size_t n = 0;
-        bool same = true;
-        each_recipe(world.ck, [&](CK_ID key, const char* name, CK_ID array, CKGUID type, CK_CLASSID cid) {
-            same = same && n < walk.size() && walk[n]->first == key && walk[n]->second.cid == cid &&
-                   walk[n]->second.array == array && walk[n]->second.type == type && walk[n]->second.name == (name ? name : "");
-            ++n;
-        });
-        if (same && n == walk.size()) return world.recipes;
-    }
+// The last ones serve again as far as the walk finds them in much the same order.
+std::shared_ptr<const Recipes> recipes(World& world, const std::shared_ptr<const Recipes>& last) {
     auto now = std::make_shared<Recipes>();
+    const auto add = [&](const Recipe* r) {
+        now->keys.push_back(r->key);
+        now->all.push_back(r);
+    };
+    size_t next = 0;
     each_recipe(world.ck, [&](CK_ID key, const char* name, CK_ID array, CKGUID type, CK_CLASSID cid) {
-        now->walk.push_back(&*now->all.emplace(key, Recipe{name ? name : "", array, type, cid}).first);
+        if (!name) name = "";
+        const auto is = [&](const Recipe* r) {
+            return r->key == key && r->array == array && r->type == type && r->cid == cid && r->name == name;
+        };
+        for (size_t i = next; last && i < (std::min)(next + 16, last->all.size()); ++i)
+            if (last->keys[i] == key && is(last->all[i])) {
+                next = i + 1;
+                return add(last->all[i]);
+            }
+        add(&*world.recipes.insert({key, array, type, cid, name}).first);
     });
-    return world.recipes = std::move(now);
+    if (last && last->all == now->all) return last;
+    return now;
+}
+
+World::Counters counters(World& world) {
+    return {own::Access::engine(&world.ck).objects_changed, world.scripts.version()};
+}
+
+// Who the objects are. Whatever decides it says so when it changes (CKObjectsChanged, or an edit of a script).
+// `allocator`: with the two lists that a snapshot keeps and nobody else asks for.
+const std::shared_ptr<const Identity>& identity(World& world, bool allocator) {
+    const auto now = counters(world);
+    if (world.who && world.counted == now && (world.who->allocator || !allocator)) return world.who;
+    auto& om = *world.ck.m_ObjectManager;
+    auto who = world.who ? *world.who : Identity{};
+    class_lists(world, who.classes);
+    who.last = om.m_ObjectCount;
+    who.allocator = allocator;
+    if (allocator) {
+        share(who.free, om.m_FreeObjectIDs);
+        share(who.dynamic, om.m_DynamicObjects);
+    }
+    who.recipes = recipes(world, who.recipes);
+    find_objects(world, who.classes);
+    world.counted = now;
+    if (!world.who || who != *world.who) world.who = std::make_shared<const Identity>(std::move(who));
+    return world.who;
 }
 
 }  // namespace
 
-void unsupported_objects(CKContext& ck, Issues& issues) {
+void unsupported_objects(World& world, Issues& issues) {
+    if (world.who && world.counted == counters(world) && world.supported) return;
+    const auto before = issues.size();
+    auto& ck = world.ck;
     auto& lists = ck.m_ObjectManager->m_ClassLists;
     for (int c = 1; c < lists.Size(); ++c) {
         if (!lists[c].Size() || script(c)) continue;
@@ -173,133 +221,128 @@ void unsupported_objects(CKContext& ck, Issues& issues) {
         for (int i = 0; i < lists[c].Size(); ++i)
             issues.push_back({ck.GetObject(lists[c][i]), nullptr, "unsupported class " + std::to_string(c)});
     }
+    world.supported = issues.size() == before;
 }
 
 void take_objects(World& world, Objects& into) {
-    refresh(world);
-    auto& om = *world.ck.m_ObjectManager;
-    into.classes = world.directory;
-    into.recipes = recipes(world);
-    into.last = om.m_ObjectCount;
-    share(world.free, om.m_FreeObjectIDs);
-    share(world.dynamic, om.m_DynamicObjects);
+    into.who = identity(world, true);
     world.flags_now.clear();
-    world_objects(world, into.classes, [&](CKObject& object) {
+    each_object(world, [&](CKObject& object) {
         world.flags_now.push_back(object.GetObjectFlags() & ~CK_OBJECT_NAMESHARED);
     });
-    share<CKDWORD>(world.flags, world.flags_now);
-    into.free = world.free;
-    into.dynamic = world.dynamic;
+    if (!world.flags || *world.flags != world.flags_now) world.flags = std::make_shared<const std::vector<CKDWORD>>(world.flags_now);
     into.flags = world.flags;
 }
 
 std::string check_objects(World& world, const Objects& from, Changes& changes) {
-    refresh(world);
-    if (world.directory.size() != from.classes.size()) return "registered classes changed";
-    const auto now = recipes(world);
-    const auto& current = now->all;
-    const auto& wanted = from.recipes->all;
-    for (int c = 1; c < world.directory.size(); ++c) {
-        if (world.directory[c] == from.classes[c]) continue;
-        auto& saved = *from.classes[c];
-        auto& live = *world.directory[c];
-        if (live.ids == saved.ids && live.lives == saved.lives) continue;
-
-        std::vector<CKQWORD> present(world.ck.m_ObjectManager->m_ObjectCount + 1);
-        for (size_t i = 0; i < live.ids.size(); ++i) present[live.ids[i]] = live.lives[i];
-        for (size_t i = 0; i < saved.ids.size(); ++i) {
-            CK_ID key = saved.ids[i];
-            if (key < present.size() && present[key] == saved.lives[i]) {
-                present[key] = 0;
+    const auto now = identity(world, false);
+    if (now == from.who) return {};
+    if (now->classes.size() != from.who->classes.size()) return "registered classes changed";
+    for (int c = 1; c < now->classes.size(); ++c) {
+        if (now->classes[c] == from.who->classes[c]) continue;
+        auto& saved = *from.who->classes[c];
+        auto& live = *now->classes[c];
+        // The saved ones that live come in the order of `live`; what lies between them was born.
+        std::vector<size_t> born;
+        size_t k = same_start(saved, live);
+        for (size_t i = k; i < saved.ids.size(); ++i) {
+            const CK_ID key = saved.ids[i];
+            if (lifetime(world, key) == saved.lives[i]) {
+                while (k < live.ids.size() && live.ids[k] != key) born.push_back(k++);
+                if (k++ == live.ids.size()) return "the order of class " + std::to_string(c) + " changed";
                 continue;
             }
             // The incoming and outgoing lives are planned independently.
             // Require a recipe on both sides of a reused number.
-            if (world.ck.GetObject(key) && (!current.contains(key) || !wanted.contains(key)))
-                return label(key, saved.names[i].c_str()) + " ID was reused by an unsupported object";
-            if (!wanted.contains(key)) return label(key, saved.names[i].c_str()) + " was deleted";
+            const char* name = saved.names[i]->c_str();
+            if (world.ck.GetObject(key) && (!now->recipes->find(key) || !from.who->recipes->find(key)))
+                return label(key, name) + " ID was reused by an unsupported object";
+            if (!from.who->recipes->find(key)) return label(key, name) + " was deleted";
             changes.create.push_back(key);
         }
-        for (size_t i = 0; i < live.ids.size(); ++i) {
-            CK_ID key = live.ids[i];
-            if (!present[key]) continue;
-            if (!current.contains(key))
-                return label(key, live.names[i].c_str()) + " was created after Save";
-            changes.destroy.push_back(key);
+        while (k < live.ids.size()) born.push_back(k++);
+        for (size_t i : born) {
+            if (!now->recipes->find(live.ids[i])) return label(live.ids[i], live.names[i]->c_str()) + " was created after Save";
+            changes.destroy.push_back(live.ids[i]);
         }
     }
-    if (now == from.recipes) return {};
-    for (auto& [key, recipe] : wanted) {
-        if (!world.ck.GetObject(key) || std::ranges::find(changes.create, key) != changes.create.end()) continue;
-        auto it = current.find(key);
-        if (it == current.end() || it->second.cid != recipe.cid || it->second.array != recipe.array || it->second.type != recipe.type ||
-            it->second.name != recipe.name)
-            return label(key, recipe.name.c_str()) + " changed its owner, type or name";
+    if (now->recipes == from.who->recipes) return {};
+    size_t next = 0;
+    for (auto* recipe : from.who->recipes->all) {
+        auto& live = now->recipes->all;
+        if (next < live.size() && live[next] == recipe) {
+            ++next;
+            continue;
+        }
+        if (auto at = std::ranges::find(live, recipe); at != live.end()) {
+            next = at - live.begin() + 1;
+            continue;
+        }
+        if (world.ck.GetObject(recipe->key) && std::ranges::find(changes.create, recipe->key) == changes.create.end())
+            return label(recipe->key, recipe->name.c_str()) + " changed its owner, type or name";
     }
     return {};
 }
 
 void put_objects(World& world, const Objects& from, const Changes& changes) {
+    world.flags = from.flags;
+    auto& who = *from.who;
+    if (world.who == from.who) return;
     auto& ck = world.ck;
     auto& om = *ck.m_ObjectManager;
-    if (!changes.destroy.empty() || !changes.create.empty()) {
-        world.listed.clear();
-        if (!changes.destroy.empty()) {
-            clear_cells(ck, changes.destroy);
-            // Going through the world for whoever refers to an object takes long. For a table's cell there is nobody:
-            // a source or destination is an edit of a script, and every ID kept as a value is put back after this.
-            auto ids = changes.destroy;
-            const auto others = std::ranges::partition(ids, [&](CK_ID key) { return world.recipes->all.at(key).array != 0; });
-            const int cells = static_cast<int>(others.begin() - ids.begin());
-            for (CK_ID key : ids) {
-                world.directory[ck.GetObject(key)->GetClassID()].reset();
-                world.restored.erase(key);
-            }
-            if ((cells && om.DeleteObjects(ids.data(), cells, 0, CK_DESTROY_FREEID | CK_DESTROY_NONOTIFY) != CK_OK) ||
-                (!others.empty() && om.DeleteObjects(others.data(), static_cast<int>(others.size()), 0, CK_DESTROY_FREEID) != CK_OK))
-                throw std::runtime_error("CK could not remove the outgoing objects");
-            for (CK_ID key : ids)
-                if (ck.GetObject(key)) throw std::runtime_error("could not destroy " + label(key, nullptr));
-        }
-        // The allocator has already held every target ID in this context.
-        // Allocate directly into a vacant slot, with a fresh native lifetime.
-        om.m_ObjectCount = from.last;
-        om.m_FreeObjectIDs.Resize(0);
-        for (CK_ID key : changes.create) {
-            auto& recipe = from.recipes->all.at(key);
-            auto name = recipe.name.empty() ? nullptr : recipe.name.c_str();
-            om.m_FreeObjectIDs.PushBack(key);
-            CKObject* object;
-            if (recipe.array) {
-                auto* cell = ck.CreateCKParameterOut(name, recipe.type);
-                if (cell) cell->SetOwner(ck.GetObject(recipe.array));
-                object = cell;
-            } else {
-                object = ck.CreateObject(recipe.cid, name, CK_OBJECTCREATION_NONAMECHECK);
-            }
-            if (id(object) != key) throw std::runtime_error("could not create " + label(key, name));
-            world.directory[recipe.cid].reset();
-            auto& list = *from.classes[recipe.cid];
-            auto offset = std::ranges::find(list.ids, key) - list.ids.begin();
-            world.restored[key] = {ck.GetObjectHandle(key).Lifetime, list.lives[offset]};
-        }
+    if (!changes.destroy.empty()) {
+        std::set<CK_ID> tables;
+        for (CK_ID key : changes.destroy) tables.insert(world.who->recipes->find(key)->array);
+        tables.erase(0);
+        for (CK_ID table : tables) clear_cells(*static_cast<CKDataArray*>(ck.GetObject(table)), changes.destroy);
+        // Going through the world for whoever refers to an object takes long. For a table's cell there is nobody:
+        // a source or destination is an edit of a script, and every ID kept as a value is put back after this.
+        auto ids = changes.destroy;
+        const auto others = std::ranges::partition(ids, [&](CK_ID key) { return world.who->recipes->find(key)->array != 0; });
+        const int cells = static_cast<int>(others.begin() - ids.begin());
+        for (CK_ID key : ids) world.restored.erase(key);
+        if (!others.empty() && om.DeleteObjects(others.data(), static_cast<int>(others.size()), 0, CK_DESTROY_FREEID) != CK_OK)
+            throw std::runtime_error("CK could not remove the outgoing objects");
+        om.m_DynamicObjects.Resize(0);   // CK would look for the cells in it, and it is filled below
+        if (cells && om.DeleteObjects(ids.data(), cells, 0, CK_DESTROY_FREEID | CK_DESTROY_NONOTIFY) != CK_OK)
+            throw std::runtime_error("CK could not remove the outgoing cells");
+        for (CK_ID key : ids)
+            if (ck.GetObject(key)) throw std::runtime_error("could not destroy " + label(key, nullptr));
     }
-    om.m_ObjectCount = from.last;
-    for (int c = 1; c < from.classes.size(); ++c)
-        if (world.directory[c] != from.classes[c]) {
-            assign(om.m_ClassLists[c], from.classes[c]->ids);
-            world.directory[c] = from.classes[c];
+    // The allocator has already held every target ID in this context.
+    // Allocate directly into a vacant slot, with a fresh native lifetime.
+    om.m_ObjectCount = who.last;
+    om.m_FreeObjectIDs.Resize(0);
+    for (CK_ID key : changes.create) {
+        auto& recipe = *who.recipes->find(key);
+        auto name = recipe.name.empty() ? nullptr : recipe.name.c_str();
+        om.m_FreeObjectIDs.PushBack(key);
+        CKObject* object;
+        if (recipe.array) {
+            auto* cell = ck.CreateCKParameterOut(name, recipe.type);
+            if (cell) cell->SetOwner(ck.GetObject(recipe.array));
+            object = cell;
+        } else {
+            object = ck.CreateObject(recipe.cid, name, CK_OBJECTCREATION_NONAMECHECK);
         }
-    assign(om.m_FreeObjectIDs, *from.free);
-    assign(om.m_DynamicObjects, *from.dynamic);
-    world.free = from.free;
-    world.dynamic = from.dynamic;
-    world.flags = from.flags;
+        if (id(object) != key) throw std::runtime_error("could not create " + label(key, name));
+        auto& list = *who.classes[recipe.cid];
+        auto offset = std::ranges::find(list.ids, key) - list.ids.begin();
+        world.restored[key] = {ck.GetObjectHandle(key).Lifetime, list.lives[offset]};
+    }
+    om.m_ObjectCount = who.last;
+    for (int c = 1; c < who.classes.size(); ++c)
+        if (world.who->classes[c] != who.classes[c]) assign(om.m_ClassLists[c], who.classes[c]->ids);
+    assign(om.m_FreeObjectIDs, who.free);
+    assign(om.m_DynamicObjects, who.dynamic);
+    find_objects(world, who.classes);
+    world.who = from.who;
+    world.counted = counters(world);
 }
 
 void put_flags(World& world, const Objects& from) {
     size_t i = 0;
-    world_objects(world, from.classes, [&](CKObject& object) {
+    each_object(world, [&](CKObject& object) {
         auto flags = (*from.flags)[i++];
         // A name can be shared or copied. Only CK owns its storage.
         if ((object.GetObjectFlags() ^ flags) & ~CK_OBJECT_NAMESHARED)
@@ -308,25 +351,21 @@ void put_flags(World& world, const Objects& from) {
 }
 
 std::string compare_objects(const Objects& a, const Objects& b, bool lives) {
-    auto& others = b.recipes->all;
-    if (a.recipes->all.size() != others.size()) return "object recipes";
-    for (auto& [key, x] : a.recipes->all) {
-        if (a.recipes == b.recipes) break;
-        auto it = others.find(key);
-        if (it == others.end() || it->second.cid != x.cid || it->second.name != x.name || it->second.type != x.type ||
-            it->second.array != x.array) return label(key, x.name.c_str()) + " recipe";
-    }
-    if (a.last != b.last || *a.free != *b.free || *a.dynamic != *b.dynamic) return "object allocator";
-    if (a.classes.size() != b.classes.size()) return "class count";
-    for (int c = 1; c < a.classes.size(); ++c) {
-        if (a.classes[c] == b.classes[c]) continue;
-        auto& x = *a.classes[c];
-        auto& y = *b.classes[c];
-        if (x.ids != y.ids || x.names != y.names)
-            return "object list of class " + std::to_string(c);
-        for (size_t i = 0; i < x.ids.size(); ++i)
-            if (lives && x.lives[i] != y.lives[i])
-                return label(x.ids[i], x.names[i].c_str()) + " changed lifetime";
+    auto &x = *a.who, &y = *b.who;
+    if (a.who != b.who) {
+        auto p = x.recipes->all, q = y.recipes->all;   // the rows of a table can have moved since
+        std::ranges::sort(p);
+        std::ranges::sort(q);
+        if (p != q) return "object recipes";
+        if (x.last != y.last || !(x.free == y.free) || !(x.dynamic == y.dynamic)) return "object allocator";
+        if (x.classes.size() != y.classes.size()) return "class count";
+        for (int c = 1; c < x.classes.size(); ++c) {
+            if (x.classes[c] == y.classes[c]) continue;
+            auto &p = *x.classes[c], &q = *y.classes[c];
+            if (p.ids != q.ids) return "object list of class " + std::to_string(c);
+            for (size_t i = 0; i < p.ids.size(); ++i)
+                if (lives && p.lives[i] != q.lives[i]) return label(p.ids[i], p.names[i]->c_str()) + " changed lifetime";
+        }
     }
     return *a.flags == *b.flags ? "" : "object flags";
 }

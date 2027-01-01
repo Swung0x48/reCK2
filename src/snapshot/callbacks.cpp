@@ -43,7 +43,7 @@ Argument identify(World& world, void* arg) {
         Argument target{Argument::Pointee, p->GetID()};
         if (resolve(ck, target) == arg) return cache[arg] = target;
     }
-    for (auto& list : world.directory)
+    for (auto& list : world.who->classes)
         for (CK_ID key : list->ids)
             if (ck.GetObject(key) == arg) return cache[arg] = {Argument::Object, key};
     throw std::runtime_error("unowned render callback argument");

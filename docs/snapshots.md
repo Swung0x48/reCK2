@@ -122,9 +122,12 @@ values and activation leave it alone, so ask those at every save.
 ## What the service keeps between two saves
 
 Script layouts, class lists, object recipes, the order of scene members and the
-bytes of each part serve again while they are right. The first two go by the
-counters of the script engine and by CK's lifetimes. Nothing announces a new
-name or a scene flag, so the others are compared with the world at every save. Contexts without a snapshot do none of this.
+bytes of each part serve again while they are right. Who the objects are (class
+lists, free and dynamic IDs, recipes) goes by two counters: that of the script
+engine's edits, and one that CK raises at a birth or death, a new name and the like
+(`CKObjectsChanged`, `sdk/patches/0129`). Nothing announces an object's flags or a
+scene's, so those are compared with the world at every save. Contexts without a
+snapshot do none of this.
 
 The scripts' records and values announce every write, by a mark on the memory written (`include/reck2/own/marks.hpp`).
 So a save copies only what was written since the last save or load, and a load of the same snapshot writes only that

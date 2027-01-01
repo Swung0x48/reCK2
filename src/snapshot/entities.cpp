@@ -77,8 +77,8 @@ template<class F>
 void each_written(World& world, F f) {
     auto& e = world.entities;
     Directory lists;
-    for (int c = 1; c < world.directory.size(); ++c)
-        if (CKIsChildClassOf(c, CKCID_3DENTITY)) lists.push_back(world.directory[c]);
+    for (int c = 1; c < world.who->classes.size(); ++c)
+        if (CKIsChildClassOf(c, CKCID_3DENTITY)) lists.push_back(world.who->classes[c]);
     auto* manager = renderer(world);
     bool all = !manager || manager->m_WrittenTaken != e.taken || e.look_at_all;
     if (lists != e.lists) {
@@ -133,12 +133,13 @@ void put_entities(World& world, const EntityRecords& from) {
 
 std::string compare_entities(const Image& a, const Image& b) {
     size_t i = 0;
-    for (int c = 1; c < a.objects.classes.size(); ++c) {
+    auto& classes = a.objects.who->classes;
+    for (int c = 1; c < classes.size(); ++c) {
         if (!CKIsChildClassOf(c, CKCID_3DENTITY)) continue;
-        auto& list = *a.objects.classes[c];
+        auto& list = *classes[c];
         for (size_t k = 0; k < list.ids.size(); ++k, ++i)
             if (!a.entities.shares(b.entities, i) && a.entities[i] != b.entities[i])
-                return label(list.ids[k], list.names[k].c_str()) + " at byte " +
+                return label(list.ids[k], list.names[k]->c_str()) + " at byte " +
                        std::to_string(std::ranges::mismatch(a.entities[i], b.entities[i]).in1 - a.entities[i].begin()) + " of its record";
     }
     return {};
