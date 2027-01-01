@@ -146,6 +146,11 @@ void Copies::take(bool known) {
         const Heap::Segment& s = heap_.segments()[n];
         const Range use = in_use(s);
         Number& root = last_.roots_[n];
+        if (use.first == use.last) {  // find() and write() go by the root
+            if (const Number was = std::exchange(root, 0); was != 0)
+                cells.drop(was, 2);
+            continue;
+        }
         const auto look = [&](std::size_t block) {
             const std::byte* const now = s.bytes() + block * SmallBlock;
             const bool saved = block >= use.first && block < use.last;

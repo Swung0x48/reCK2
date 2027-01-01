@@ -148,5 +148,23 @@ int main() {
         RECK2_CHECK(t, refused && heap.used() == 0);
     });
 
+    suite.run("a copy of a chunk that somebody else put back to unused says so", [](reck2::test::Suite& t) {
+        Heap heap(Area::Changing);
+        const auto cells = std::make_shared<Cells>();
+        Copies copies(heap, cells), other(heap, cells);
+        made(heap, 40, 1);
+        other.take(false);
+        const Copy early = other.last();
+        const std::size_t used = heap.used();
+        made(heap, 2 * ChunkBytes, 2);
+        copies.take(false);
+        other.put_back(early, false, nobody);
+        copies.take(false);
+        const Copy again = copies.last();
+        made(heap, 2 * ChunkBytes, 3);
+        copies.put_back(again, false, nobody);
+        RECK2_CHECK(t, heap.used() == used);
+    });
+
     return suite.finish();
 }
