@@ -229,11 +229,8 @@ struct Scene : CKScene {
             io.skip(MEMBER(Scene, o, m_FogDensity));
         }
         io.instead(MEMBER(Scene, o, m_SceneObjects));
-        // By ID: the table has an order of its own, and nobody sees it but by walking it.
-        std::vector<CKSceneObjectDesc*> list;
-        for (auto it = o.GetObjectIterator(); !it.End(); it++) list.push_back(it.GetObjectDesc());
-        std::ranges::sort(list, {}, &CKSceneObjectDesc::m_Object);
-        for (auto* d : list) {
+        for (auto it = o.GetObjectIterator(); !it.End(); it++) {   // a scene that starts goes by this order
+            auto* d = it.GetObjectDesc();
             io.value(d->m_Object);
             io.value(d->m_Flags);
             chunk(io, d->m_InitialValue);
@@ -610,6 +607,7 @@ void renderer(RCKRenderManager& m, Copier& io) {
     io.value(m.m_2DRootBackId), io.value(m.m_2DRootForeId), io.value(m.m_RenderContextMaskFree);
 }
 
+// Of the context what a frame can change. m_DestroyObjectFlag is not in it: every deletion sets it before reading it.
 void managers(World& world, Whole& all) {
     auto& ck = world.ck;
     const auto add = [&](const char* name) -> WholeObject& { return all.emplace_back(WholeObject{0, 0, name}); };
