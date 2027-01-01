@@ -17,6 +17,7 @@ using own::SharedBytes;
 
 struct Needs {
     bool picture = true, sound = true, camera = true, random = true;
+    bool whole = false;   // for tests: a complete copy with each snapshot (whole.cpp)
 };
 
 inline CK_ID id(CKObject* object) { return object ? object->GetID() : 0; }
@@ -217,11 +218,23 @@ struct Part {
     void (*transfer)(World&, Archive&);
 };
 
+// One object or manager of a complete copy (whole.cpp).
+struct WholeObject {
+    CK_ID id;
+    CK_CLASSID cid;
+    std::string name;
+    Bytes bytes = {};
+    using Member = std::pair<size_t, const char*>;   // from this byte on they are this member's
+    std::vector<Member> members = {};
+};
+using Whole = std::vector<WholeObject>;
+
 struct Image {
     own::EngineSnapshot scripts;
     Objects objects;
     std::vector<std::shared_ptr<const SharedBytes>> parts;
     std::vector<Section> managers;
+    std::shared_ptr<const Whole> whole;   // null: not asked for
     CKQWORD size() const;
 };
 
@@ -229,6 +242,9 @@ void capture(World& world, Image& into);
 std::string check(World& world, const Image& from, Changes& changes);
 void restore(World& world, const Image& from, const Changes& changes);
 std::string compare(World& world, const Image& a, const Image& b, bool lives = true);
+std::shared_ptr<const Whole> take_whole(World& world);
+// The first difference by object and member; empty: none.
+std::string compare_whole(const Whole& a, const Whole& b);
 
 void take_objects(World& world, Objects& into);
 std::string check_objects(World& world, const Objects& from, Changes& changes);

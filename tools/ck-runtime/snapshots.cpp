@@ -326,6 +326,19 @@ bool lists(CKContext& ck, CKSnapshotManager* m) {
     return true;
 }
 
+// The complete copy names a change that no record of a snapshot has.
+bool whole(CKContext& ck, const char* needs, bool finds) {
+    std::unique_ptr<CKSnapshotManager, decltype(&CKDestroySnapshotManager)> m(CKCreateSnapshotManager(&ck, needs),
+                                                                              CKDestroySnapshotManager);
+    REQUIRE(m && m->AddSupport(CKGetBehaviorRuntime(&ck), nullptr) == CKSNAPSHOT_OK);
+    auto* array = static_cast<CKDataArray*>(ck.CreateObject(CKCID_DATAARRAY, "scores"));
+    auto saved = m->Save();
+    REQUIRE(saved && m->Load(saved, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK);
+    array->SetName("points");
+    REQUIRE(m->Load(saved, CKSNAPSHOT_VERIFY) == (finds ? CKSNAPSHOT_LOST : CKSNAPSHOT_OK));
+    return !finds || (std::strstr(m->GetLastErrorText(), "scores") && std::strstr(m->GetLastErrorText(), "m_Name"));
+}
+
 }  // namespace
 
 int main() {
@@ -338,7 +351,8 @@ int main() {
     ok = ok && first && second &&
          first->AddSupport(CKGetBehaviorRuntime(a), nullptr) == CKSNAPSHOT_OK &&
          second->AddSupport(CKGetBehaviorRuntime(b), nullptr) == CKSNAPSHOT_OK &&
-         objects(*a, first, second) && lists(*a, first) && play(*b, second);
+         objects(*a, first, second) && lists(*a, first) && whole(*a, "nothing", false) && whole(*a, "nothing+whole", true) &&
+         play(*b, second);
     CKDestroySnapshotManager(second);
     if (b) CKCloseContext(b);
     if (a) CKCloseContext(a);

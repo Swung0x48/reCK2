@@ -12,6 +12,7 @@ Needs parse(const char* needs) {
     if (!needs || !*needs) return {};
     std::string_view words(needs);
     Needs result{false, false, false, false};
+    bool all = false;
     while (!words.empty()) {
         auto end = words.find('+');
         auto word = words.substr(0, end);
@@ -19,10 +20,12 @@ Needs parse(const char* needs) {
         else if (word == "sound") result.sound = true;
         else if (word == "camera" || word == "timeline") result.camera = true;
         else if (word == "random" || word == "simulation") result.random = true;
-        else if (word != "nothing" && word != "replay") return {};
+        else if (word == "whole") result.whole = true;
+        else if (word != "nothing" && word != "replay") all = true;
         if (end == words.npos) break;
         words.remove_prefix(end + 1);
     }
+    if (all) result.picture = result.sound = true;
     result.camera |= result.picture || result.sound;
     result.random |= result.camera;
     return result;
@@ -104,6 +107,7 @@ public:
             Image image;
             if (auto code = inspect(&image); code != CKSNAPSHOT_OK) return code;
             capture(*world_, image);
+            if (needs_.whole) image.whole = take_whole(*world_);
             // A context's private sequence starts at a random 64-bit offset.
             // No process counter, address or draw from the gameplay RNG.
             if (!next_) {
@@ -238,7 +242,10 @@ private:
                 Image again;
                 if (inspect(&again) != CKSNAPSHOT_OK) return fail(error_);
                 capture(*world_, again);
-                if (auto why = compare(*world_, from, again); !why.empty()) return fail(why);
+                auto why = compare(*world_, from, again);
+                if (from.whole)
+                    if (auto more = compare_whole(*from.whole, *take_whole(*world_)); !more.empty()) why += (why.empty() ? "" : "; ") + more;
+                if (!why.empty()) return fail(why);
             }
             return CKSNAPSHOT_OK;
         });

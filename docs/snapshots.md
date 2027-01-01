@@ -78,6 +78,22 @@ the callback. Do not reenter CK.
 * CK saves the VxMath control word on the context thread. Hosts feed input
   frames, frame deltas, host clocks and their own random streams.
 
+## A complete copy, for tests
+
+With `whole` among the needs (`"replay+whole"`) each snapshot also keeps a
+complete copy, and a Load with `CKSNAPSHOT_VERIFY` compares the world with it
+as well. The ordinary comparison takes the records of a snapshot again, so it
+cannot tell of a member that no record names. The copy goes the other way: it
+has every byte of every object and of CK's managers but for the members that
+`src/snapshot/whole.cpp` names with a reason. The error says which object
+differs, at which byte of it, and the member if it is one the copy follows:
+`3D Object Ball_Wood #42202 at byte 480`. A byte with no name is an offset in
+the class. What the needs leave out is left out here too.
+
+It takes megabytes and some ten milliseconds a snapshot. It does not see what a
+support keeps (its section is compared as always), pixels, device resources or
+module globals.
+
 ## Declaring manager state
 
 Register once with `AddSupport(owner, support)`. Pass null support for a
