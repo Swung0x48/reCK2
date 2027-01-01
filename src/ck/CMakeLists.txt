@@ -115,6 +115,7 @@ target_include_directories(reck2_tt_time_header SYSTEM INTERFACE ${RECK2_TT_TOOL
 # VxProcessor.cpp is what a table of stencils asks for the processor (src/blocks/stitch.cpp).
 add_library(reck2_ck_outside OBJECT
     ${RECK2_VXMATH_DIR}/src/XString.cpp
+    ${RECK2_VXMATH_DIR}/src/VxMatrixMath.cpp
     ${RECK2_VXMATH_DIR}/src/VxQuaternion.cpp
     ${RECK2_VXMATH_DIR}/src/VxVector.cpp
     ${RECK2_VXMATH_DIR}/src/VxIntersect_BoxBox.cpp
