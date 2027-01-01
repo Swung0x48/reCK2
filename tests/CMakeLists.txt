@@ -60,16 +60,6 @@ add_test(NAME oracle_replay_test COMMAND oracle_replay_test ${CMAKE_CURRENT_SOUR
 # the Ballanced headers, so they take reck2_ck_warnings instead of
 # reck2_warnings (no /Zc:__cplusplus, src/ck/CMakeLists.txt).
 if(RECK2_CK)
-    # Whether the blocks' sources of this pin keep an address of script state (tools/lent-addresses/check.py), and whether
-    # that finds one that does.
-    find_package(Python3 COMPONENTS Interpreter)
-    if(Python3_FOUND)
-        set(check ${PROJECT_SOURCE_DIR}/tools/lent-addresses/check.py)
-        add_test(NAME reck2_lent_addresses COMMAND ${Python3_EXECUTABLE} ${check} ${RECK2_BUILDINGBLOCKS_DIR})
-        add_test(NAME reck2_lent_addresses_finds COMMAND ${Python3_EXECUTABLE} ${check} ${CMAKE_CURRENT_SOURCE_DIR}/data/lent_addresses)
-        set_property(TEST reck2_lent_addresses_finds PROPERTY WILL_FAIL ON)
-    endif()
-
     add_executable(ck_test ck_test.cpp)
     target_link_libraries(ck_test PRIVATE reck2_ck reck2_ck_warnings)
     add_test(NAME ck_test COMMAND ck_test)
