@@ -192,7 +192,11 @@ CK_CLASSID CKParameter::GetParameterClassID() {
 
 void CKParameter::SetOwner(CKObject* o) {
     const pg::Ref owner = Access::entry(o);
-    owner_ = owner ? nullptr : o;
+    CKObject* const outside = owner ? nullptr : o;
+    if (owner_ != outside) {
+        owner_ = outside;
+        ++engine_->objects_changed;  // a snapshot knows an array's cell by its owner
+    }
     if (owner == node_->owner)
         return;
     pg::Module& m = engine_->scripts.module;

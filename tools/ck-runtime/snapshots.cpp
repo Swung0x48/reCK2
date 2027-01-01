@@ -237,6 +237,12 @@ bool objects(CKContext& ck, CKSnapshotManager* m, CKSnapshotManager* second) {
     REQUIRE(!table->GetRowCount() && m->Load(one, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK);
     int restored = 0;
     REQUIRE(table->GetRowCount() == 1 && table->GetElementValue(0, 0, &restored) && restored == number);
+    auto* cell = *reinterpret_cast<CKParameterOut**>(table->GetElement(0, 0));
+    auto* other = ck.CreateObject(CKCID_DATAARRAY, "other rows");
+    one = m->Save();
+    cell->SetOwner(other);
+    REQUIRE(one && m->Check(one) == CKSNAPSHOT_REFUSED && std::strstr(m->GetLastErrorText(), "its owner"));
+    cell->SetOwner(table);
     table->RemoveRow(0);
     REQUIRE(m->Load(one, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK);
 
