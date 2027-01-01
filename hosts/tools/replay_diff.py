@@ -48,6 +48,14 @@ def trace(a, b):
     return found
 
 
+def without_old_switches(done):
+    """A record made when the score ball's arithmetic was a switch, with it on, says the same as one made without the switch."""
+    quirks = done.get('quirks')
+    if isinstance(quirks, dict) and quirks.get('extra_x87') is True:
+        done['quirks'] = {k: v for k, v in quirks.items() if k != 'extra_x87'}
+    return done
+
+
 def differences(a, b):
     """what differs in the result of run b, lines; and in what is no result, {field: ticks}"""
     t = trace(a / 'trace.bin', b / 'trace.bin')
@@ -57,7 +65,7 @@ def differences(a, b):
         x, y = (p.read_bytes() if p.exists() else None for p in (a / f, b / f))
         if x is None and f != 'trace.txt': out.append(f'{f}: the reference has none')   # trace.txt: only with an option of its own
         elif x is not None and x != y: out.append(f'{f}: differs' if y is not None else f'{f}: missing')
-    p, q = (json.loads((d / 'done.json').read_text()) for d in (a, b))
+    p, q = (without_old_switches(json.loads((d / 'done.json').read_text())) for d in (a, b))
     out += [f'done.json {k}: {p.get(k)} / {q.get(k)}' for k in sorted(p | q) if k not in WALL_TIMES + PROGRAM and p.get(k) != q.get(k)]
     return out, {name: v[0] for name, v in t.items() if name in NOT_RESULT}
 
