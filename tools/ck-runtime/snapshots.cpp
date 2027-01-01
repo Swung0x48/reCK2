@@ -36,6 +36,10 @@ struct Extra final : CKBaseManager, CKSnapshotSupport {
         return fail ? "commit failed" : nullptr;
     }
     void Loaded() override { ++loads; }
+    CKBOOL SameState(CKSnapshotReader& a, CKSnapshotReader& b) override {   // the hundreds are only a way to write it
+        int x, y;
+        return a.Read(&x, sizeof(x)) && b.Read(&y, sizeof(y)) && x % 100 == y % 100;
+    }
 };
 
 struct Counter final : CKSnapshotSupport {   // the host's own state
@@ -150,6 +154,8 @@ bool play(CKContext& ck, CKSnapshotManager* m) {
     REQUIRE(m->Load(first, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK && extra->loads == 1);
     REQUIRE(group->GetObject(0) == array && array->GetRowCount() == 1);
     REQUIRE(m->Compare(next, run()));
+    extra->state += 100;
+    REQUIRE(m->Compare(next, m->Save()));
     script->CreateInput("another");
     REQUIRE(m->Check(first) == CKSNAPSHOT_REFUSED && !m->GetSize(next));
 

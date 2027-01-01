@@ -35,7 +35,8 @@ skip this step. `Compare(a, b)` returns true on equality and reports the first
 difference through `GetLastErrorText()`. Copy the text before another call.
 An object made again under its old ID counts as a difference. Pass
 `CKSNAPSHOT_ANY_LIFE` to compare two runs of the same frames, where scripts
-make such objects anew. Everything else is still compared.
+make such objects anew. Everything else is still compared. A support whose
+sections differ is asked whether they are the same state (`SameState`).
 
 Numbers belong to one live world. Clearing the context, replacing the level,
 editing script structure or changing the support set invalidates them.
@@ -104,8 +105,13 @@ object alive with its owner. Its `Owns` method may claim
 specific opaque parameters. It must then preserve their contents and rebuild
 their references, including transitions to or from null.
 
-Save writes deterministic bytes into a private section of at most
-`UINT32_MAX` bytes. Check and Load must each read the entire section. Return
+Save writes bytes into a private section of at most `UINT32_MAX` bytes. A Save
+right after a Load must write the same ones: `CKSNAPSHOT_VERIFY` compares them.
+If another way to the same state can give others, such as addresses, implement
+`SameState` (since 1.3), which `Compare` asks about two sections that differ.
+Check and Load must each read the entire section, or pass over it with `Skip`
+(since 1.3). Write long data with a stable place in the section: a snapshot
+shares each kilobyte that is as it was in the last one. Return
 null on success or a borrowed error string on failure. Save and Check must
 leave the world unchanged. Load runs after the CK records are back. After
 all managers load, `Loaded()` can discard derived caches. CK cannot discover
@@ -118,6 +124,10 @@ walking over all behaviors every time. `GetBehaviorVersion()` of the writer
 behavior, link or parameter created, deleted, loaded or edited, a prototype or
 function set. It never repeats in a context, not even after a clear. Parameter
 values and activation leave it alone, so ask those at every save.
+
+Physics saves the memory of its world as it is, 300 to 650 KB in the game's
+levels, and a Load puts it back at the same addresses. Nothing of the solver is
+taken down or built again (`physics-snapshots.md` of physics_RT).
 
 ## What the service keeps between two saves
 

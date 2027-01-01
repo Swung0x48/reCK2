@@ -6,18 +6,20 @@ namespace {
 
 class Writer final : public CKSnapshotWriter {
 public:
-    Writer(Bytes& buffer, CKQWORD scripts) : out_(buffer), scripts_(scripts) {}
+    Writer(const SharedBytes& last, CKQWORD scripts) : out_(last), scripts_(scripts) {}
     CKBOOL Write(const void* data, CKDWORD n) override {
-        if ((n && !data) || n > UINT32_MAX - written().size()) bad = true;
+        if ((n && !data) || n > UINT32_MAX - size_) bad = true;
         if (bad) return FALSE;
-        out_.bytes(const_cast<void*>(data), n);
+        out_.add(data, n);
+        size_ += n;
         return TRUE;
     }
     CKQWORD GetBehaviorVersion() const override { return scripts_; }
-    std::span<const unsigned char> written() const { return out_.written(); }
+    SharedBytes finish() { return out_.finish(); }
     bool bad = false;
 private:
-    Archive out_;
+    SharedBytes::Writer out_;
+    CKDWORD size_ = 0;
     CKQWORD scripts_;
 };
 
@@ -29,6 +31,12 @@ public:
         if ((n && !data) || n > Remaining()) bad = true;
         if (bad) return FALSE;
         data_.read(at_, data, n);
+        at_ += n;
+        return TRUE;
+    }
+    CKBOOL Skip(CKDWORD n) override {
+        if (n > Remaining()) bad = true;
+        if (bad) return FALSE;
         at_ += n;
         return TRUE;
     }
@@ -48,12 +56,12 @@ void save_support(World& world, std::vector<Section>& sections, Issues& issues) 
     for (size_t i = 0; i < sections.size(); ++i) {
         auto& section = sections[i];
         if (!section.support) continue;
-        Writer out(world.buffer, world.scripts.version());
+        Writer out(world.sections[i], world.scripts.version());
         if (auto error = section.support->Save(out))
             issues.push_back({nullptr, section.owner, error});
         else if (out.bad)
             issues.push_back({nullptr, section.owner, "invalid section write"});
-        section.bytes = world.sections[i] = SharedBytes(out.written(), world.sections[i]);
+        section.bytes = world.sections[i] = out.finish();
     }
 }
 
@@ -69,6 +77,12 @@ std::string read_support(const World& world, const std::vector<Section>& section
         if (own_only) *own_only &= in.own_only;
     }
     return {};
+}
+
+bool same_support(const World& world, const Section& a, const Section& b) {
+    if (a.bytes == b.bytes) return true;
+    Reader x(a.bytes, world.scripts.version()), y(b.bytes, world.scripts.version());
+    return a.support && a.support->SameState(x, y);
 }
 
 }  // namespace reck2::snapshot

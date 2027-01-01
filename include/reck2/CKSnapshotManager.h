@@ -2,7 +2,7 @@
 #pragma once
 #include "CKAll.h"
 
-#define RECK2_SNAPSHOT_API_VERSION 0x00010002u
+#define RECK2_SNAPSHOT_API_VERSION 0x00010003u
 
 using CKSNAPSHOT = CKQWORD; // zero is invalid
 
@@ -43,6 +43,15 @@ public:
     // Since 1.2. A Load says so if it wrote nothing but state of its own and the parameters it owns. When all of them
     // do, CK's own records are not put back a second time after them.
     virtual void OwnStateOnly() {}
+    // Since 1.3. Passes over bytes, for a Check that need not look at them.
+    virtual CKBOOL Skip(CKDWORD bytes) {
+        for (char unused[256]; bytes;) {
+            const CKDWORD n = bytes < sizeof(unused) ? bytes : CKDWORD(sizeof(unused));
+            if (!Read(unused, n)) return FALSE;
+            bytes -= n;
+        }
+        return TRUE;
+    }
 };
 
 // Owned by the registering manager. Return null on success, otherwise a
@@ -56,6 +65,9 @@ public:
     virtual CKSTRING Check(CKSnapshotReader& in) const = 0;
     virtual CKSTRING Load(CKSnapshotReader& in) = 0;
     virtual void Loaded() {}
+    // Since 1.3. Compare asks when two sections differ in their bytes: whether both are the same state all the same.
+    // The context is as it was afterwards. A Load with CKSNAPSHOT_VERIFY does not ask.
+    virtual CKBOOL SameState(CKSnapshotReader& a, CKSnapshotReader& b) { return FALSE; }
 };
 
 class CKSnapshotManager {
