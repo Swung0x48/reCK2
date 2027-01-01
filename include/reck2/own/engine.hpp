@@ -106,6 +106,11 @@ public:
     // The addresses blocks have on loan just now, where they are counted (CKLend::Count).
     int lent = 0;
 
+    // Which flag words of objects were written since a snapshot last looked, and which IDs went to another object: a bit
+    // for each ID (CKObjectFlagsWritten, sdk/patches/0130). And how often a snapshot did.
+    std::vector<std::uint64_t> flags_written;
+    std::uint64_t flags_taken = 0;
+
     // Keep the optional owner out of the frame data and destroy it first.
     std::unique_ptr<ScriptRunner> interpreter;
 };

@@ -219,20 +219,21 @@ CKBOOL CKParameter::IsEnabled() {
 
 void CKParameter::MessageDeleteAfterUse(CKBOOL act) {
     if (act)
-        m_ObjectFlags |= CK_PARAMETEROUT_DELETEAFTERUSE;
+        CKObject::ModifyObjectFlags(CK_PARAMETEROUT_DELETEAFTERUSE, 0);
     else
-        m_ObjectFlags &= ~static_cast<CKDWORD>(CK_PARAMETEROUT_DELETEAFTERUSE);
+        CKObject::ModifyObjectFlags(0, CK_PARAMETEROUT_DELETEAFTERUSE);
 }
 
 CKDWORD CKParameter::GetObjectFlags() {
-    return m_ObjectFlags | (node_->object_flags & ProgramFlags) | (value_->bits() & of::ParamDisabled);
+    return CKObject::GetObjectFlags() | (node_->object_flags & ProgramFlags) | (value_->bits() & of::ParamDisabled);
 }
 
 void CKParameter::ModifyObjectFlags(CKDWORD add, CKDWORD remove) {
     const CKDWORD flags = (GetObjectFlags() | add) & ~remove;
     pg::set_object_flags(engine_->scripts.module, id_, ProgramFlags, flags);
     Enable(!(flags & of::ParamDisabled));
-    m_ObjectFlags = flags & ~(ProgramFlags | of::ParamDisabled);
+    const CKDWORD mine = flags & ~(ProgramFlags | of::ParamDisabled);
+    CKObject::ModifyObjectFlags(mine, ~mine);
 }
 
 CKBOOL CKParameter::ForgetType(CKContext* context, CKParameterTypeDesc* type) {

@@ -177,7 +177,7 @@ struct Identity {
 
 struct Objects {
     std::shared_ptr<const Identity> who;
-    std::shared_ptr<const std::vector<CKDWORD>> flags;
+    SharedBytes flags;   // the flag word of each ID, 0 if no object outside the scripts has it
 };
 
 struct Changes {
@@ -210,6 +210,13 @@ struct Entities {
     bool look_at_all = true;
 };
 
+// The flag words as they were last taken or put back.
+struct Flags {
+    SharedBytes words;
+    std::uint64_t taken = 0;   // own::Engine::flags_taken of then, as in Entities
+    bool look_at_all = true;
+};
+
 struct World {
     explicit World(CKContext& context) : ck(context), scripts(context) {}
     CKContext& ck;
@@ -223,11 +230,6 @@ struct World {
     bool supported = false;                // it has no object of a class that is not supported
     std::unordered_set<std::string> names;
     std::set<Recipe, Recipe::Less> recipes;
-    struct Found {
-        std::shared_ptr<const ClassList> list;
-        std::vector<CKObject*> objects;
-    };
-    std::vector<Found> objects;            // by class: where the objects outside the scripts are
     struct Restored { CKQWORD native, original; };
     std::map<CK_ID, Restored> restored;
     // The large arrays of the meshes, as the first snapshot found them, one after the other.
@@ -245,8 +247,7 @@ struct World {
     // A snapshot shares with them what is the same, and a restore makes them those of its snapshot.
     std::vector<std::shared_ptr<const SharedBytes>> parts;
     std::vector<SharedBytes> sections;   // of the supports
-    std::shared_ptr<const std::vector<CKDWORD>> flags;
-    std::vector<CKDWORD> flags_now;      // room for them
+    Flags flags;
     std::map<CK_ID, SceneOrder> scenes;
     Entities entities;
     Bytes buffer;   // for one Archive at a time
@@ -294,6 +295,7 @@ std::string check_objects(World& world, const Objects& from, Changes& changes);
 void put_flags(World& world, const Objects& from);
 void clear_cells(CKDataArray& table, const std::vector<CK_ID>& ids);
 void put_objects(World& world, const Objects& from, const Changes& changes);
+void take_flags(World& world, SharedBytes& into);
 std::string compare_objects(const Objects& a, const Objects& b, bool lives);
 
 void save_support(World& world, std::vector<Section>& sections, Issues& issues);

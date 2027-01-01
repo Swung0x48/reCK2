@@ -86,9 +86,16 @@ void CKBehaviorManager::MessageCame(CKBeObject* to) {
         engine_->sleepers.wake_for_message(Access::id(to->GetScript(i)));
 }
 
-// Called by CK's sources (sdk/patches/0129).
+// Called by CK's sources (sdk/patches/0129 and 0130).
 void CKObjectsChanged(CKContext* context) {
     ++Access::engine(context).objects_changed;
+}
+
+void CKObjectFlagsWritten(CKContext* context, CK_ID id) {
+    auto& written = Access::engine(context).flags_written;
+    if (id / 64 >= written.size())
+        written.resize(2 * (id / 64 + 1));
+    written[id / 64] |= std::uint64_t{1} << id % 64;
 }
 
 CKERROR CKBehaviorManager::PreLoad() {

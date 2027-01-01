@@ -1,6 +1,8 @@
 #include "world.hpp"
 #include "../classes/access.hpp"
 
+#include <array>
+#include <bitset>
 #include <tuple>
 
 namespace reck2::snapshot {
@@ -92,24 +94,38 @@ bool script(int c) {
            c == CKCID_PARAMETEROPERATION;
 }
 
-// The objects outside the scripts that `classes` lists, which must be those of now and the lists of every other time
-// have been given too: one that is in both lists with the same life then stayed where it is.
-void find_objects(World& world, const Directory& classes) {
-    world.objects.resize(classes.size());
-    for (int c = 1; c < classes.size(); ++c) {
-        auto& found = world.objects[c];
-        if (script(c) || found.list == classes[c]) continue;
-        auto& ids = classes[c]->ids;
-        found.objects.resize(found.list ? same_start(*found.list, *classes[c]) : 0);
-        for (size_t i = found.objects.size(); i < ids.size(); ++i) found.objects.push_back(world.ck.GetObject(ids[i]));
-        found.list = classes[c];
+constexpr size_t InGrain = SharedBytes::Grain / sizeof(CKDWORD);   // flag words in a part that snapshots share
+using Words = std::array<CKDWORD, InGrain>;
+
+// Calls f(grain, bits) for the grains of `count` IDs with one whose word was written since the last snapshot, or that
+// went to another object; a bit says which. Those from the grain `had` on are new. None counts as written from then on.
+template<class F>
+void each_written(World& world, size_t count, size_t had, F f) {
+    auto& engine = own::Access::engine(&world.ck);
+    auto& last = world.flags;
+    const bool all = last.look_at_all || last.taken != engine.flags_taken;
+    std::bitset<InGrain> bits;
+    for (size_t g = 0; g * InGrain < count; ++g) {
+        if (all || g >= had) {
+            bits.set();
+        } else {
+            constexpr size_t Words64 = InGrain / 64;
+            const auto& written = engine.flags_written;
+            bits.reset();
+            for (size_t w = 0; w < Words64 && g * Words64 + w < written.size(); ++w)
+                if (const auto word = written[g * Words64 + w]) bits |= std::bitset<InGrain>(word) << 64 * w;
+        }
+        if (bits.any()) f(g, bits);
     }
+    std::ranges::fill(engine.flags_written, 0);
+    last.taken = ++engine.flags_taken;
+    last.look_at_all = false;
 }
 
-template<class F>
-void each_object(const World& world, F visit) {
-    for (auto& found : world.objects)
-        for (auto* object : found.objects) visit(*object);
+// The object whose flag word is in a snapshot, if there is one.
+CKObject* flagged(const World& world, size_t key) {
+    auto* object = world.ck.GetObject(static_cast<CK_ID>(key));
+    return object && !script(object->GetClassID()) ? object : nullptr;
 }
 
 // A table owns its ordinary parameter cells. A shortcut, a parameter
@@ -193,7 +209,6 @@ const std::shared_ptr<const Identity>& identity(World& world, bool allocator) {
         share(who.dynamic, om.m_DynamicObjects);
     }
     who.recipes = recipes(world, who.recipes);
-    find_objects(world, who.classes);
     world.counted = now;
     if (!world.who || who != *world.who) world.who = std::make_shared<const Identity>(std::move(who));
     return world.who;
@@ -226,12 +241,24 @@ void unsupported_objects(World& world, Issues& issues) {
 
 void take_objects(World& world, Objects& into) {
     into.who = identity(world, true);
-    world.flags_now.clear();
-    each_object(world, [&](CKObject& object) {
-        world.flags_now.push_back(object.GetObjectFlags() & ~CK_OBJECT_NAMESHARED);
+    take_flags(world, into.flags);
+}
+
+void take_flags(World& world, SharedBytes& into) {
+    auto& last = world.flags.words;
+    const size_t count = world.ck.m_ObjectManager->m_ObjectCount + 1, had = last.size() / SharedBytes::Grain;
+    last.resize((count + InGrain - 1) / InGrain * SharedBytes::Grain);
+    each_written(world, count, had, [&](size_t g, const auto& bits) {
+        Words words{};
+        if (g < had) last.read(g * SharedBytes::Grain, words.data(), sizeof(words));
+        for (size_t i = 0; i < InGrain; ++i) {
+            if (!bits[i]) continue;
+            auto* object = flagged(world, g * InGrain + i);
+            words[i] = object ? object->GetObjectFlags() & ~CK_OBJECT_NAMESHARED : 0;
+        }
+        last.put(g, words.data());
     });
-    if (!world.flags || *world.flags != world.flags_now) world.flags = std::make_shared<const std::vector<CKDWORD>>(world.flags_now);
-    into.flags = world.flags;
+    into = last;
 }
 
 std::string check_objects(World& world, const Objects& from, Changes& changes) {
@@ -285,7 +312,6 @@ std::string check_objects(World& world, const Objects& from, Changes& changes) {
 }
 
 void put_objects(World& world, const Objects& from, const Changes& changes) {
-    world.flags = from.flags;
     auto& who = *from.who;
     if (world.who == from.who) return;
     auto& ck = world.ck;
@@ -335,19 +361,25 @@ void put_objects(World& world, const Objects& from, const Changes& changes) {
         if (world.who->classes[c] != who.classes[c]) assign(om.m_ClassLists[c], who.classes[c]->ids);
     assign(om.m_FreeObjectIDs, who.free);
     assign(om.m_DynamicObjects, who.dynamic);
-    find_objects(world, who.classes);
     world.who = from.who;
     world.counted = counters(world);
 }
 
 void put_flags(World& world, const Objects& from) {
-    size_t i = 0;
-    each_object(world, [&](CKObject& object) {
-        auto flags = (*from.flags)[i++];
-        // A name can be shared or copied. Only CK owns its storage.
-        if ((object.GetObjectFlags() ^ flags) & ~CK_OBJECT_NAMESHARED)
-            object.ModifyObjectFlags(flags & ~CK_OBJECT_NAMESHARED, ~flags & ~CK_OBJECT_NAMESHARED);
-    });
+    const auto put = [&](size_t g, const auto& bits) {
+        Words words;
+        from.flags.read(g * SharedBytes::Grain, words.data(), sizeof(words));
+        for (size_t i = 0; i < InGrain; ++i) {
+            auto* object = bits[i] ? flagged(world, g * InGrain + i) : nullptr;
+            // A name can be shared or copied. Only CK owns its storage.
+            if (object && (object->GetObjectFlags() ^ words[i]) & ~CK_OBJECT_NAMESHARED)
+                object->ModifyObjectFlags(words[i] & ~CK_OBJECT_NAMESHARED, ~words[i] & ~CK_OBJECT_NAMESHARED);
+        }
+    };
+    auto& last = world.flags.words;
+    last.each_other(from.flags, [&](size_t g) { put(g, std::bitset<InGrain>().set()); });
+    each_written(world, from.flags.size() / sizeof(CKDWORD), last.size() / SharedBytes::Grain, put);
+    last = from.flags;
 }
 
 std::string compare_objects(const Objects& a, const Objects& b, bool lives) {
@@ -367,7 +399,10 @@ std::string compare_objects(const Objects& a, const Objects& b, bool lives) {
                 if (lives && p.lives[i] != q.lives[i]) return label(p.ids[i], p.names[i]->c_str()) + " changed lifetime";
         }
     }
-    return *a.flags == *b.flags ? "" : "object flags";
+    if (a.flags == b.flags) return {};
+    const auto p = a.flags.flat(), q = b.flags.flat();
+    const auto key = (std::ranges::mismatch(p, q).in1 - p.begin()) / sizeof(CKDWORD);
+    return label(static_cast<CK_ID>(key), nullptr) + " flags";
 }
 
 }  // namespace reck2::snapshot
