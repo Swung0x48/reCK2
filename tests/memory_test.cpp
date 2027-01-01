@@ -1,0 +1,100 @@
+#include "reck2/state/copies.hpp"
+
+#include <memory>
+#include <vector>
+
+#include "test.hpp"
+
+using namespace reck2::state;
+
+namespace {
+
+const std::uint8_t* made(Heap& heap, std::size_t bytes, std::uint8_t with) {
+    const auto* const at = static_cast<const std::uint8_t*>(heap.add(bytes));
+    write(at, std::vector<std::uint8_t>(bytes, with).data(), bytes);
+    return at;
+}
+bool holds(const std::uint8_t* at, std::size_t bytes, std::uint8_t what) {
+    for (std::size_t i = 0; i < bytes; ++i)
+        if (at[i] != what)
+            return false;
+    return true;
+}
+constexpr auto nobody = [](const std::byte*) {};
+
+}  // namespace
+
+int main() {
+    reck2::test::Suite suite;
+
+    suite.run("a thing that fits into a small block lies in one, aligned; what is freed serves the next of its size, all zero",
+              [](reck2::test::Suite& t) {
+                  Heap heap(Area::Changing);
+                  bool whole = true, aligned = true;
+                  for (std::size_t bytes = 1; bytes <= 300; ++bytes) {
+                      const auto at = reinterpret_cast<std::uintptr_t>(heap.add(bytes));
+                      whole = whole && (bytes > SmallBlock || at / SmallBlock == (at + bytes - 1) / SmallBlock);
+                      aligned = aligned && at % (bytes >= 16 ? 16 : bytes > 8 ? 16 : bytes > 4 ? 8 : 4) == 0;
+                  }
+                  RECK2_CHECK(t, whole && aligned);
+                  const std::uint8_t *const a = made(heap, 20, 1), *const b = made(heap, 20, 2);
+                  heap.remove(a, 20);
+                  heap.remove(b, 20);
+                  RECK2_CHECK(t, b[19] == FreedByte && heap.add(18) == b && holds(b, 20, 0) && heap.add(20) == a);
+              });
+
+    suite.run("a copy put back brings the heap back: its bytes, and who has which place", [](reck2::test::Suite& t) {
+        Heap heap(Area::Changing);
+        Copies copies(heap, std::make_shared<Cells>());
+        const std::uint8_t *const first = made(heap, 40, 1), *const long_one = made(heap, 5000, 2);
+        copies.take(false);
+        const Copy early = copies.last();
+
+        heap.remove(first, 40);
+        for (int i = 0; i < 30000; ++i)
+            made(heap, 100, 3);  // some chunks
+        const std::uint8_t* const large = made(heap, 3 * ChunkBytes, 4);
+        copies.take(true);
+        const Copy late = copies.last();
+        RECK2_CHECK(t, !late.shares(early));
+
+        copies.put_back(early, true, nobody);
+        RECK2_CHECK(t, holds(first, 40, 1) && holds(long_one, 5000, 2));
+        const std::uint8_t* const next = made(heap, 40, 5);
+        RECK2_CHECK(t, next > long_one && next < long_one + 6000);  // cut from where the end was then
+        RECK2_CHECK(t, made(heap, 3 * ChunkBytes, 6) == large);     // the chunk was never given back
+
+        copies.put_back(late, true, nobody);
+        RECK2_CHECK(t, holds(large, 3 * ChunkBytes, 4) && first[39] == FreedByte && made(heap, 40, 7) == first);
+        copies.put_back(early, false, nobody);
+        RECK2_CHECK(t, holds(first, 40, 1));
+        std::uint8_t was = 0;
+        late.read(heap, large, 2 * ChunkBytes, &was, 1);
+        RECK2_CHECK(t, was == 4);
+    });
+
+    suite.run("a copy takes what was written through the door, and the rest can be asked for", [](reck2::test::Suite& t) {
+        Heap heap(Area::Changing);
+        Copies copies(heap, std::make_shared<Cells>());
+        const std::uint8_t* const at = made(heap, 2000, 1);
+        copies.take(false);
+        const Copy before = copies.last();
+        RECK2_CHECK(t, !copies.unmarked());
+        write(at + 700, 2);
+        RECK2_CHECK(t, !copies.unmarked());
+        const_cast<std::uint8_t*>(at)[1500] = 3;
+        RECK2_CHECK(t, copies.unmarked() == reinterpret_cast<const std::byte*>(at + 1500));
+        copies.take(true);
+        std::uint8_t seen[2] = {};
+        copies.last().read(heap, at, 700, seen, 1);
+        copies.last().read(heap, at, 1500, seen + 1, 1);
+        RECK2_CHECK(t, seen[0] == 2 && seen[1] == 1);
+        copies.take(false);
+        copies.last().read(heap, at, 1500, seen + 1, 1);
+        RECK2_CHECK(t, seen[1] == 3);
+        copies.put_back(before, true, nobody);
+        RECK2_CHECK(t, holds(at, 2000, 1));
+    });
+
+    return suite.finish();
+}
