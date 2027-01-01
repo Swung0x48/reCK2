@@ -285,7 +285,8 @@ void look_at_all(World& world);
 void capture(World& world, Image& into);
 std::string check(World& world, const Image& from, Changes& changes);
 void restore(World& world, const Image& from, const Changes& changes);
-std::string compare(World& world, const Image& a, const Image& b, bool lives = true);
+// `exact`: a support's section by its bytes alone, without asking it.
+std::string compare(World& world, const Image& a, const Image& b, bool lives, bool exact);
 std::shared_ptr<const Whole> take_whole(World& world);
 // The first difference by object and member; empty: none.
 std::string compare_whole(const Whole& a, const Whole& b);
@@ -301,6 +302,7 @@ std::string compare_objects(const Objects& a, const Objects& b, bool lives);
 void save_support(World& world, std::vector<Section>& sections, Issues& issues);
 // `own_only`: whether each Load left alone what is not its support's.
 std::string read_support(const World& world, const std::vector<Section>& sections, bool apply, bool* own_only = nullptr);
+bool same_support(const World& world, const Section& a, const Section& b);
 void unsupported_objects(World& world, Issues& issues);
 void temporary_parameters(CKContext& ck, Issues& issues);
 void parameters(World& world, Issues& issues, const own::EngineSnapshot* saved);

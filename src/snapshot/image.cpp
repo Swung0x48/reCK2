@@ -124,7 +124,7 @@ void restore(World& world, const Image& from, const Changes& changes) {
     for (auto& section : from.managers) world.sections.push_back(section.bytes);
 }
 
-std::string compare(World& world, const Image& a, const Image& b, bool lives) {
+std::string compare(World& world, const Image& a, const Image& b, bool lives, bool exact) {
     if (auto why = world.scripts.compare(a.scripts, b.scripts, lives)) return *why;
     if (auto why = compare_objects(a.objects, b.objects, lives); !why.empty()) return why;
     if (auto why = compare_entities(a, b); !why.empty()) return why;
@@ -137,6 +137,7 @@ std::string compare(World& world, const Image& a, const Image& b, bool lives) {
     }
     for (size_t k = 0; k < a.managers.size(); ++k) {
         auto& section = a.managers[k];
+        if (!exact && same_support(world, section, b.managers[k])) continue;
         if (auto why = difference(section.name(), section.bytes, b.managers[k].bytes); !why.empty())
             return why;
     }

@@ -116,7 +116,7 @@ public:
                 look_at_all(*world_);
                 capture(*world_, again);
                 again.managers = image.managers;
-                if (auto why = compare(*world_, image, again); !why.empty()) return fail("written without a mark: " + why);
+                if (auto why = compare(*world_, image, again, true, true); !why.empty()) return fail("written without a mark: " + why);
             }
             // A context's private sequence starts at a random 64-bit offset.
             // No process counter, address or draw from the gameplay RNG.
@@ -158,7 +158,7 @@ public:
         return run([&] {
             if (flags & ~static_cast<CKDWORD>(CKSNAPSHOT_ANY_LIFE)) return fail("unknown compare flags");
             if (!images_.contains(a) || !images_.contains(b)) return fail("invalid snapshot number");
-            error_ = compare(*world_, images_.at(a), images_.at(b), !(flags & CKSNAPSHOT_ANY_LIFE));
+            error_ = compare(*world_, images_.at(a), images_.at(b), !(flags & CKSNAPSHOT_ANY_LIFE), false);
             return error_.empty() ? CKSNAPSHOT_OK : CKSNAPSHOT_REFUSED;
         }) == CKSNAPSHOT_OK;
     }
@@ -262,7 +262,7 @@ private:
                 look_at_all(*world_);
                 if (inspect(&again) != CKSNAPSHOT_OK) return fail(error_);
                 capture(*world_, again);
-                auto why = compare(*world_, from, again);
+                auto why = compare(*world_, from, again, true, true);
                 if (from.whole)
                     if (auto more = compare_whole(*from.whole, *take_whole(*world_)); !more.empty()) why += (why.empty() ? "" : "; ") + more;
                 if (!why.empty()) return fail(why);
