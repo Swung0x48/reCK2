@@ -4,6 +4,7 @@
 #include <cstring>
 #include <functional>
 #include <iterator>
+#include <stdexcept>
 #include <utility>
 
 namespace reck2::own {
@@ -149,7 +150,10 @@ struct ReleaseBlock {
 
 }  // namespace
 
+// Its ports, countdowns and masks are written by their own addresses.
 Block Nodes::new_block(std::size_t bytes) {
+    if (bytes > state::Heap::Most)
+        throw std::length_error("a script's record is larger than the memory of the state can mark");
     return Block(static_cast<const std::byte*>(records_.add(bytes)), ReleaseBlock{&records_, bytes});
 }
 
@@ -413,12 +417,14 @@ void Nodes::level(const Module& m, program::BehaviorId id) {
     Node* const node = kept(id);
     if (!b || !node || lists(*node, *b))
         return;
+    const NodeShape shape = shape_of(*b);
+    Block memory = new_block(NodeRecord::bytes(shape));  // if it throws, nothing has changed
     ++places_;
     let_go(*node);
     Node before = std::move(*node);  // keeps its record alive
     node->stack = std::move(before.stack);
-    const NodeShape shape = shape_of(*b);
-    new_record(*node, shape);
+    node->memory = std::move(memory);
+    node->lies_at(init_record(node->memory.get(), shape));
     state::write(&node->record->flags, before.record->flags);
     node->ports.reserve(b->inputs.size() + b->outputs.size());
     node->ports = b->inputs;

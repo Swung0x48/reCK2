@@ -11,7 +11,8 @@
 // marked at that moment, and the address is good until the next copy. Nobody else calls it.
 //
 // The state lies in chunks (memory.hpp) that are aligned to their size, so the marks, a bit for every small block, are
-// found from any address in one. An address that lies in none must not come here.
+// found from any address in one. An address that lies in none must not come here, nor one that lies behind the first
+// ChunkBytes of a large thing: what is written in parts is no larger than Heap::Most, and the rest from its beginning.
 //
 // Printed code and stencils are compiled against this file: it is a part of an engine's name.
 

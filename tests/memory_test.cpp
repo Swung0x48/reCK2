@@ -2,6 +2,7 @@
 
 #include <cstring>
 #include <memory>
+#include <new>
 #include <vector>
 
 #include "test.hpp"
@@ -135,6 +136,17 @@ int main() {
                   *const_cast<std::uint8_t*>(edge) = 3;
                   RECK2_CHECK(t, copies.unmarked() == reinterpret_cast<const std::byte*>(edge));
               });
+
+    suite.run("what is too large for a heap to count is refused", [](reck2::test::Suite& t) {
+        Heap heap(Area::Changing);
+        bool refused = false;
+        try {
+            heap.add(0xFFFF'FFFF);
+        } catch (const std::bad_alloc&) {
+            refused = true;
+        }
+        RECK2_CHECK(t, refused && heap.used() == 0);
+    });
 
     return suite.finish();
 }

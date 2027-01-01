@@ -38,8 +38,10 @@ void change_all(reck2::own::Scripts& scripts) {
         if (const reck2::own::ParamValue* const v = nodes.value(m.as_param(e)); v && v->kind() != reck2::own::ValueKind::Address) {
             if (v->kind() == reck2::own::ValueKind::Sized)
                 nodes.resize(m.as_param(e), v->size + 1);
-            for (const std::uint8_t& byte : v->bytes())
-                reck2::state::write(&byte, static_cast<std::uint8_t>(byte ^ 0xFF));
+            std::vector<std::uint8_t> other(v->bytes().begin(), v->bytes().end());
+            for (std::uint8_t& byte : other)
+                byte ^= 0xFF;
+            v->write(other.data());
         }
     }
 }

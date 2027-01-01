@@ -1,6 +1,7 @@
 #include "reck2/own/nodes.hpp"
 
 #include <algorithm>
+#include <stdexcept>
 #include <vector>
 
 #include "reck2/program/edit.hpp"
@@ -221,6 +222,24 @@ int main() {
         RECK2_CHECK(t, copy.port(p.out) == copy.find(p.a)->output(0) && copy.countdown(p.link)->left == 5);
         RECK2_CHECK(t, copy.value(p.local)->data() != n.value(p.local)->data() && copy.value(p.local)->data()[1] == 9);
     });
+
+    suite.run("a record in which not every address would lead to its marks is refused, and the old one stays",
+              [](reck2::test::Suite& t) {
+                  Graph p;
+                  Nodes n;
+                  n.level(p.m);
+                  n.kept(p.out)->set(true);
+                  for (std::size_t i = 0; i < reck2::state::Heap::Most / sizeof(std::uint32_t); ++i)
+                      p.m.add_output(p.a, "");
+                  bool refused = false;
+                  try {
+                      n.level(p.m);
+                  } catch (const std::length_error&) {
+                      refused = true;
+                  }
+                  RECK2_CHECK(t, refused && n.node(p.a)->shape == (NodeShape{1, 1, 0, 1}));
+                  RECK2_CHECK(t, n.port(p.out) == n.find(p.a)->output(0) && *n.port(p.out) == PortActive);
+              });
 
     return suite.finish();
 }

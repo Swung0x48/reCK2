@@ -50,7 +50,8 @@ public:
     Heap(const Heap&) = delete;
     Heap& operator=(const Heap&) = delete;
 
-    // All zero, aligned as an object of that size may need it, to 16 bytes at most. What goes there is written by write().
+    // All zero, aligned as an object of that size may need it, to 16 bytes at most. What goes there is written by write(),
+    // and if it is more than Most, from its beginning only.
     const void* add(std::size_t bytes);
     void remove(const void* at, std::size_t bytes);
 
@@ -70,7 +71,7 @@ public:
 
 private:
     static constexpr std::size_t Exact = 256;  // up to here every multiple of 4 is a size, above there are four to a doubling
-    static constexpr std::size_t Sizes = Exact / 4 + 4 * 24;
+    static constexpr std::size_t Sizes = Exact / 4 + 4 * 23;  // up to 2 GB, so Chunk::used can count it
     struct Lists {
         std::uint32_t current;      // the chunk that is cut from
         std::uint32_t free[Sizes];  // the place freed last, as link() says it; each names the next one. 0: none
