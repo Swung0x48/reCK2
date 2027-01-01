@@ -45,6 +45,7 @@ Chunk& Heap::unused(std::uint32_t segments) {
             return *c;
     if (chunks_.size() >> (32 - WordBits) != 0)
         throw std::bad_alloc();
+    // Before the chunk is there: if one of these throws, nothing is lost. They copy little, a chunk being so large.
     chunks_.reserve(chunks_.size() + 1);
     segments_.reserve(segments_.size() + segments);
     auto* const c = new (::operator new(segments * ChunkBytes, ChunkAlign)) Chunk{};

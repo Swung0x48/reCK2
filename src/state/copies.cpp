@@ -37,15 +37,13 @@ Number Cells::add() {
         n = free_.back();
         free_.pop_back();
     } else {
-        if (users_.size() == slabs_.size() * PerSlab) {
-            free_.reserve(users_.size() + PerSlab);
-            users_.reserve(users_.size() + PerSlab);
+        if (users_.size() == slabs_.size() * PerSlab)
             slabs_.push_back(std::make_unique_for_overwrite<Slab>());
-        }
         if (users_.empty())
             users_.push_back(1);  // number 0 is none
         n = static_cast<Number>(users_.size());
         users_.push_back(0);
+        free_.reserve(users_.capacity());  // drop() runs in destructors: it must not allocate
     }
     users_[n] = 1;
     return n;
