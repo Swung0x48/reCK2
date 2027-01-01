@@ -9,7 +9,8 @@ namespace reck2::snapshot {
 namespace {
 
 // Code stays loaded for the life of the world. Arguments can move when
-// objects or manager-owned buffers are recreated. Resolve them after Load.
+// objects or manager-owned buffers are recreated. Resolve them after Load. The address
+// of a value is none: blocks cannot keep one (reck2/blocks/lend.hpp).
 void* resolve(CKContext& ck, Argument ref) {
     switch (ref.kind) {
     case Argument::Number: return reinterpret_cast<void*>(uintptr_t(ref.key));
@@ -19,7 +20,6 @@ void* resolve(CKContext& ck, Argument ref) {
         auto* p = CKParameter::Cast(ck.GetObject(ref.key));
         if (!p) return nullptr;
         auto bytes = own::Access::value(*p).bytes();
-        if (ref.kind == Argument::Buffer) return own::Access::value(*p).lend();
         void* target = nullptr;
         if (bytes.size() >= sizeof(target)) std::memcpy(&target, bytes.data(), sizeof(target));
         return target;
@@ -38,8 +38,6 @@ Argument identify(World& world, void* arg) {
     for (int i = 0; i < ck.GetManagerCount(); ++i)
         if (ck.GetManager(i) == arg) return cache[arg] = {Argument::Manager, CK_ID(i)};
     for (auto* p : world.indirect) {
-        Argument data{Argument::Buffer, p->GetID()};
-        if (resolve(ck, data) == arg) return cache[arg] = data;
         Argument target{Argument::Pointee, p->GetID()};
         if (resolve(ck, target) == arg) return cache[arg] = target;
     }

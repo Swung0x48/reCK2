@@ -186,7 +186,7 @@ struct Changes {
 };
 
 struct Argument {
-    enum Kind : unsigned char { Number, Object, Manager, Buffer, Pointee };
+    enum Kind : unsigned char { Number, Object, Manager, Pointee };
     Kind kind = Number;
     CK_ID key = 0;
 };
