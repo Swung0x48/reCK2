@@ -1,5 +1,5 @@
 CKObject's flag word has one writer, ModifyObjectFlags, and that says so (CKObjectFlagsWritten): a save and a restore then look
-at the objects alone that were written, born or deleted (src/snapshot/objects.cpp). The word is private now, so a write
+at the objects alone that were written, born or deleted (src/snapshot/objects.cpp). A call that changes nothing says nothing. The word is private now, so a write
 past it does not compile; only CKObject::SetName still sets its bit for a shared name, which no snapshot keeps.
 
 CKObject.h is a header the building blocks are compiled with: with this patch the engine has another name, and the tables
@@ -19,16 +19,20 @@ diff --git a/submodule/Ballanced/Source/CK2/include/CKObject.h b/submodule/Balla
  
  class CKFile;
  class CKDependenciesContext;
-@@ -197,6 +201,8 @@
+@@ -197,6 +201,10 @@
      {
-         m_ObjectFlags |= add;
-         m_ObjectFlags &= ~remove;
+-        m_ObjectFlags |= add;
+-        m_ObjectFlags &= ~remove;
++        const CKDWORD flags = (m_ObjectFlags | add) & ~remove;
++        if (flags == m_ObjectFlags)
++            return;
++        m_ObjectFlags = flags;
 +        if (m_Context)
 +            CKObjectFlagsWritten(m_Context, m_ID);
      }
  
      //--------------------------------------------------------
-@@ -242,7 +248,7 @@
+@@ -242,7 +250,7 @@
      CK_ID m_ID;
      char *m_Name;
  

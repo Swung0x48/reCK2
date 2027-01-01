@@ -1772,7 +1772,7 @@ constexpr StencilImport Imports[] = {
 
 const StencilSet* stencil_set() {
     static constexpr StencilSet set = {
-        "241cfc095cb1-windows-amd64-msvc",
+        "c189f54b9965-windows-amd64-msvc",
         R"(/MD /fp:precise CK_LIB VXMATH_ENABLE_X87_EMULATION=1 VX_BACKEND_SDL3=1 VX_LIB VX_X87_GAME=1 RECK2_SORT="original" CKBB_X87_KERNELS=1 IVP_ENABLE_X87_EMULATION=1 IVP_X87_ARITHMETIC=1 IVP_X87_ARITHMETIC_TRANSCENDENTAL=1 IVP_X87_CERTIFICATES=1)",
         "d23f6544b493afba", "9d1982db9e16f70c",
         "clang version 22.1.3",
@@ -3424,7 +3424,7 @@ constexpr StencilImport Imports[] = {
 
 const StencilSet* stencil_set() {
     static constexpr StencilSet set = {
-        "241cfc095cb1-windows-amd64-msvc",
+        "c189f54b9965-windows-amd64-msvc",
         R"(/MD /fp:precise CK_LIB VXMATH_ENABLE_X87_EMULATION=1 VX_BACKEND_SDL3=1 VX_LIB VX_X87_GAME=1 RECK2_SORT="original" CKBB_X87_KERNELS=1 IVP_ENABLE_X87_EMULATION=1 IVP_X87_ARITHMETIC=1 IVP_X87_ARITHMETIC_TRANSCENDENTAL=1 IVP_X87_CERTIFICATES=1)",
         "15a8d0b12c6c5264", "b03bc11cf29edfc2",
         "clang version 22.1.3",
