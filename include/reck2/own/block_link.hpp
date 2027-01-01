@@ -34,8 +34,10 @@ struct alignas(64) CKBlockLink {
         CKObject* object = nullptr;  // the parameter itself; null: the block has none there
         bool operator==(const Operand&) const = default;
         void write(const void* from) const { put(data, from, size); }
-        // For the block, or whoever asks: whatever it asked for, it can write through it.
+        // For who asks with CK's raw functions: whatever it asked for, it can write through it.
         void* lend() const { return reck2::state::lend(data, size); }
+        // Nobody writes through the handle a block gets for reading.
+        void* lend(CKLoan how) const { return how == CKLoan::Read ? const_cast<void*>(data) : lend(); }
     };
 
     CKBEHAVIORFCT kernel = nullptr;  // what the block runs by; null: its own function

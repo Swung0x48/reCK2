@@ -35,7 +35,7 @@ public:
         const auto* const v = static_cast<const CKParameterValue*>(p);
         return v && !(v->node_->object_flags & program::object_flags::ParamOutParamOp) ? v : nullptr;
     }
-    void* data() const { return value_->lend(); }  // CKParameter::GetReadDataPtr
+    void* lend(CKLoan how) const { return how == CKLoan::Read ? const_cast<std::uint8_t*>(value_->data()) : value_->lend(); }
     // CKParameter::GetValue into a T.
     template <class T>
     bool copy_to(T* buf) const {
@@ -47,6 +47,12 @@ public:
 };
 
 class CKParameterIn final : public ::CKParameterIn {
+    friend struct ::CKLend;
+    void* Lend(CKLoan how) {
+        const CKParameterValue* source = CKParameterValue::stored(GetRealSource());
+        return source ? source->lend(how) : ::CKParameterIn::Lend(how);
+    }
+
 public:
     CKERROR GetValue(void* buf) { return ::CKParameterIn::GetValue(buf); }
     template <class T>
@@ -54,26 +60,30 @@ public:
         const CKParameterValue* source = CKParameterValue::stored(GetRealSource());
         return source && buf && source->copy_to(buf) ? CK_OK : ::CKParameterIn::GetValue(buf);
     }
-    void* GetReadDataPtr() {
-        const CKParameterValue* source = CKParameterValue::stored(GetRealSource());
-        return source ? source->data() : ::CKParameterIn::GetReadDataPtr();
-    }
 };
 
 class CKParameterOut final : public ::CKParameterOut {
+    friend struct ::CKLend;
+    void* Lend(CKLoan how, CKBOOL update = TRUE) {
+        return how == CKLoan::Write ? value_->lend() : ::CKParameterOut::Lend(how, update);
+    }
+
 public:
     void DataChanged() {
         if (!node_->destinations.empty())
             ::CKParameterOut::DataChanged();
     }
     int GetDataSize() { return value_->size; }
-    void* GetWriteDataPtr() { return value_->lend(); }
 };
 
 class CKParameterLocal final : public ::CKParameterLocal {
+    friend struct ::CKLend;
+    void* Lend(CKLoan how, CKBOOL update = TRUE) {
+        return how == CKLoan::Read ? const_cast<std::uint8_t*>(value_->data()) : ::CKParameterLocal::Lend(how, update);
+    }
+
 public:
     int GetDataSize() { return value_->size; }
-    void* GetReadDataPtr(CKBOOL = TRUE) { return value_->lend(); }
 };
 
 class CKParameterManager final : public ::CKParameterManager {
@@ -151,6 +161,20 @@ class CKBehavior final : public ::CKBehavior {
         return true;
     }
 
+    friend struct ::CKLend;
+    void* LendInput(CKLoan how, int pos) {
+        const Operand* o = input(pos);
+        return o ? o->lend(how) : ::CKBehavior::LendInput(how, pos);
+    }
+    void* LendOutput(CKLoan how, int pos) {
+        const Operand* o = output(pos);
+        return o ? o->lend(how) : ::CKBehavior::LendOutput(how, pos);
+    }
+    void* LendLocal(CKLoan how, int pos) {
+        const Operand* o = local(pos);
+        return o ? o->lend(how) : ::CKBehavior::LendLocal(how, pos);
+    }
+
 public:
     // Ports.
     int GetInputCount() { return static_cast<int>(state_->shape.inputs); }
@@ -192,10 +216,6 @@ public:
     CKERROR GetInputParameterValue(int pos, T* buf) {
         return read(input(pos), buf) ? CK_OK : ::CKBehavior::GetInputParameterValue(pos, buf);
     }
-    void* GetInputParameterReadDataPtr(int pos) {
-        const Operand* o = input(pos);
-        return o ? o->lend() : ::CKBehavior::GetInputParameterReadDataPtr(pos);
-    }
     CKObject* GetInputParameterObject(int pos) {
         CK_ID id = 0;
         return read(input(pos), &id) ? m_Context->GetObject(id) : ::CKBehavior::GetInputParameterObject(pos);
@@ -227,10 +247,6 @@ public:
         link_->send(*o);
         return CK_OK;
     }
-    void* GetOutputParameterWriteDataPtr(int pos) {
-        const Operand* o = output(pos);
-        return o ? o->lend() : ::CKBehavior::GetOutputParameterWriteDataPtr(pos);
-    }
     CKParameterOut* GetOutputParameter(int pos) { return static_cast<CKParameterOut*>(::CKBehavior::GetOutputParameter(pos)); }
 
     // Local parameters and settings.
@@ -245,14 +261,6 @@ public:
     template <class T>
     CKERROR SetLocalParameterValue(int pos, const T* buf, int size = 0) {
         return write(local(pos), buf, size) ? CK_OK : ::CKBehavior::SetLocalParameterValue(pos, buf, size);
-    }
-    void* GetLocalParameterReadDataPtr(int pos) {
-        const Operand* o = local(pos);
-        return o ? o->lend() : ::CKBehavior::GetLocalParameterReadDataPtr(pos);
-    }
-    void* GetLocalParameterWriteDataPtr(int pos) {
-        const Operand* o = local(pos);
-        return o ? o->lend() : ::CKBehavior::GetLocalParameterWriteDataPtr(pos);
     }
     CKParameterLocal* GetLocalParameter(int pos) { return static_cast<CKParameterLocal*>(::CKBehavior::GetLocalParameter(pos)); }
 

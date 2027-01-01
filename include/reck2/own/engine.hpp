@@ -103,6 +103,9 @@ public:
     // application data, attributes and scripts. CK tells of it (CKObjectsChanged, sdk/patches/0129).
     std::uint64_t objects_changed = 0;
 
+    // The addresses blocks have on loan just now, where they are counted (CKLend::Count).
+    int lent = 0;
+
     // Keep the optional owner out of the frame data and destroy it first.
     std::unique_ptr<ScriptRunner> interpreter;
 };

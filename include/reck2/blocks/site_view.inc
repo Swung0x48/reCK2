@@ -16,18 +16,24 @@ class CKBehavior;
 class CKContext;
 struct CKBehaviorContext;
 
-// The address of a value for the block's own code, whatever it was asked for: it can write through it.
-RECK2_INLINE void* lend(const std::byte* value, int size) { return reck2::state::lend(value, static_cast<std::size_t>(size)); }
+// The address of a value for the block's own code (reck2/blocks/lend.hpp).
+RECK2_INLINE void* lend(CKLoan how, const std::byte* value, int size) {
+    return how == CKLoan::Read ? const_cast<std::byte*>(value) : reck2::state::lend(value, static_cast<std::size_t>(size));
+}
 
 class CKParameter {
     ::CKParameter* real = nullptr;  // null where the shape has the value
     const std::byte* data = nullptr;
     int size = 0;
 
+    friend struct ::CKLend;
+    RECK2_INLINE void* Lend(CKLoan how, CKBOOL update = TRUE) {
+        return real ? ::CKLend::Parameter(real, how, update) : lend(how, data, size);
+    }
+
 public:
     CKParameter() = default;
     RECK2_INLINE CKParameter(::CKParameter* p, const std::byte* at, int bytes) : real(p), data(at), size(bytes) {}
-    RECK2_INLINE void* GetReadDataPtr(CKBOOL update = TRUE) { return real ? real->GetReadDataPtr(update) : lend(data, size); }
 };
 class CKParameterIn {
     ::CKBehavior* const block;
@@ -36,6 +42,11 @@ class CKParameterIn {
     CKParameter source;
 
     ::CKParameterIn* real() const { return block->GetInputParameter(i); }
+
+    friend struct ::CKLend;
+    RECK2_INLINE void* Lend(CKLoan how) {
+        return in_size(i) != 0 ? lend(how, data, in_size(i)) : ::CKLend::Parameter(real(), how);
+    }
 
 public:
     RECK2_INLINE CKParameterIn(::CKBehavior* b, const std::byte* at, int number)
@@ -48,7 +59,6 @@ public:
         source = CKParameter(own, data, in_size(i));
         return in_size(i) != 0 || own ? &source : nullptr;
     }
-    RECK2_INLINE void* GetReadDataPtr() { return in_size(i) != 0 ? lend(data, in_size(i)) : real()->GetReadDataPtr(); }
     template <typename T>
     RECK2_INLINE CKERROR GetValue(T* to) {
         if (in_size(i) == NoSource)
@@ -70,11 +80,15 @@ class CKParameterOut {
 
     ::CKParameterOut* real() const { return block->GetOutputParameter(i); }
 
+    friend struct ::CKLend;
+    RECK2_INLINE void* Lend(CKLoan how) {
+        return out_size(i) != 0 ? lend(how, out_at(s, ref, i), out_size(i)) : ::CKLend::Parameter(real(), how);
+    }
+
 public:
     RECK2_INLINE CKParameterOut(::CKBehavior* b, const std::byte* at, Refs refs, int number) : block(b), s(at), ref(refs), i(number) {}
     RECK2_INLINE CKGUID GetGUID() const { return out_type(i); }
     RECK2_INLINE CK_CLASSID GetParameterClassID() const { return out_class(i); }
-    RECK2_INLINE void* GetWriteDataPtr() { return out_size(i) != 0 ? lend(out_at(s, ref, i), out_size(i)) : real()->GetWriteDataPtr(); }
     RECK2_INLINE void DataChanged() { out_size(i) != 0 ? send(s, ref, i) : real()->DataChanged(); }
     RECK2_INLINE CKERROR SetValue(const void* from, int size = 0) {
         if (out_size(i) == 0 || (size > 0 && size != out_size(i)))
@@ -151,6 +165,18 @@ class CKBehavior {
     alignas(CKParameterIn) std::byte inputs[(Inputs ? Inputs : 1) * sizeof(CKParameterIn)];
     alignas(CKParameterOut) std::byte outputs[(Outputs ? Outputs : 1) * sizeof(CKParameterOut)];
 
+    friend struct ::CKLend;
+    RECK2_INLINE void* LendOutput(CKLoan how, int i) {
+        return out_size(i) != 0 ? lend(how, out_at(s, ref, i), out_size(i)) : ::CKLend::Output(block, how, i);
+    }
+    // Of the operation a block runs: its number 0 names the function and whether the arguments change places. No source
+    // with a site asks for another one in what it runs.
+    RECK2_INLINE void* LendLocal(CKLoan how, int) {
+        if (how != CKLoan::Read)
+            std::abort();
+        return const_cast<int*>(Operation);
+    }
+
 public:
     std::uint64_t opened = 0;
 
@@ -226,9 +252,6 @@ public:
         const CK_ID id = o ? o->GetID() : 0;
         return SetOutputParameterValue(i, &id);
     }
-    RECK2_INLINE void* GetOutputParameterWriteDataPtr(int i) {
-        return out_size(i) != 0 ? lend(out_at(s, ref, i), out_size(i)) : block->GetOutputParameterWriteDataPtr(i);
-    }
     RECK2_INLINE CKParameterOut* GetOutputParameter(int i) {
         return new (outputs + static_cast<std::size_t>(i) * sizeof(CKParameterOut)) CKParameterOut(block, s, ref, i);
     }
@@ -263,8 +286,6 @@ public:
         const CK_ID id = o ? o->GetID() : 0;
         return SetLocalParameterValue(i, &id);
     }
-    // Of the operation a block runs: its number 0 names the function and whether the arguments change places.
-    RECK2_INLINE void* GetLocalParameterReadDataPtr(int) { return const_cast<int*>(Operation); }
 
     CKBeObject* GetOwner() { return block->GetOwner(); }
     RECK2_INLINE CKBeObject* GetTarget() {

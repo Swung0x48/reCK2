@@ -1,4 +1,5 @@
 #include "world.hpp"
+#include "../classes/access.hpp"
 
 #include <map>
 #include <random>
@@ -212,6 +213,8 @@ private:
         auto* level = ck.GetObject(ck.m_CurrentLevel);
         if (level && level->GetClassID() != CKCID_LEVEL)
             issues.push_back({level, nullptr, "the current level ID was reused"});
+        if (own::Access::engine(&ck).lent != 0)  // counted in a test's build (CKLend::Count)
+            issues.push_back({nullptr, nullptr, "has lent a block the address of a value, which it still holds"});
         for (int i = 0; i < ck.GetManagerCount(); ++i) {
             auto* manager = ck.GetManager(i);
             if (!builtin(manager) && std::ranges::find(owners_, manager, &Section::owner) == owners_.end())

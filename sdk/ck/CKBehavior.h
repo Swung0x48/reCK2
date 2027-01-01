@@ -9,6 +9,7 @@
 #include "CKSceneObject.h"
 #include "XObjectArray.h"
 
+#include <reck2/blocks/lend.hpp>
 #include <reck2/own/record.hpp>
 #include <reck2/program/ids.hpp>
 
@@ -143,7 +144,9 @@ public:
     DLL_EXPORT CKParameterIn *ReplaceInputParameter(int pos, CKParameterIn *param);
     DLL_EXPORT int GetInputParameterCount();
     DLL_EXPORT CKERROR GetInputParameterValue(int pos, void *buf);
+CK_RAW_ADDRESSES:
     DLL_EXPORT void *GetInputParameterReadDataPtr(int pos);
+public:
     DLL_EXPORT CKObject *GetInputParameterObject(int pos);
     DLL_EXPORT CKBOOL IsInputParameterEnabled(int pos);
     DLL_EXPORT void EnableInputParameter(int pos, CKBOOL enable);
@@ -161,7 +164,9 @@ public:
     DLL_EXPORT int GetOutputParameterCount();
     DLL_EXPORT CKERROR GetOutputParameterValue(int pos, void *buf);
     DLL_EXPORT CKERROR SetOutputParameterValue(int pos, const void *buf, int size = 0);
+CK_RAW_ADDRESSES:
     DLL_EXPORT void *GetOutputParameterWriteDataPtr(int pos);
+public:
     DLL_EXPORT CKERROR SetOutputParameterObject(int pos, CKObject *obj);
     DLL_EXPORT CKObject *GetOutputParameterObject(int pos);
     DLL_EXPORT CKBOOL IsOutputParameterEnabled(int pos);
@@ -179,8 +184,10 @@ public:
     DLL_EXPORT int GetLocalParameterCount();
     DLL_EXPORT CKERROR GetLocalParameterValue(int pos, void *buf);
     DLL_EXPORT CKERROR SetLocalParameterValue(int pos, const void *buf, int size = 0);
+CK_RAW_ADDRESSES:
     DLL_EXPORT void *GetLocalParameterWriteDataPtr(int pos);
     DLL_EXPORT void *GetLocalParameterReadDataPtr(int pos);
+public:
     DLL_EXPORT CKObject *GetLocalParameterObject(int pos);
     DLL_EXPORT CKERROR SetLocalParameterObject(int pos, CKObject *obj);
     DLL_EXPORT CKBOOL IsLocalParameterSetting(int pos);
@@ -273,6 +280,11 @@ public:
 
 protected:                            // for the views the blocks' kernels are compiled against (reck2/blocks/view.hpp)
     friend struct reck2::own::Access; // reCK2's own code
+    friend struct CKLend;             // for blocks (reck2/blocks/lend.hpp)
+    friend reck2::blocks::EngineTable reck2::blocks::engine_table();
+    void *LendInput(CKLoan how, int pos);
+    void *LendOutput(CKLoan how, int pos);
+    void *LendLocal(CKLoan how, int pos);
 
     // What reCK2 keeps for its context: the table its entry and every other object is found in.
     reck2::own::Engine *engine_ = nullptr;

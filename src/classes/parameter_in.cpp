@@ -60,6 +60,11 @@ void* CKParameterIn::GetReadDataPtr() {
     return source ? source->GetReadDataPtr() : nullptr;
 }
 
+void* CKParameterIn::Lend(CKLoan how) {
+    CKParameter* const source = GetRealSource();
+    return source ? CKLend::Parameter(source, how) : nullptr;
+}
+
 CKParameterIn* CKParameterIn::GetSharedSource() {
     return node_->is_shared() ? object<CKParameterIn>(*engine_, node_->source) : nullptr;
 }

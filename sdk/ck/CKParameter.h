@@ -6,6 +6,7 @@
 
 #include "CKObject.h"
 
+#include <reck2/blocks/lend.hpp>
 #include <reck2/program/ids.hpp>
 
 namespace reck2::program {
@@ -31,8 +32,10 @@ public:
 
     // Data pointer
     DLL_EXPORT int GetDataSize();
+CK_RAW_ADDRESSES:
     virtual void *GetReadDataPtr(CKBOOL update = TRUE);
     virtual void *GetWriteDataPtr();
+public:
 
     // Conversion from / to string
     virtual CKERROR SetStringValue(CKSTRING Value);
@@ -97,6 +100,9 @@ protected:                            // as in CKBehavior.h
     friend struct reck2::own::Access; // reCK2's own code
     friend class CKParameterOut;
     friend class CKParameterLocal;
+    friend struct CKLend;             // for blocks (reck2/blocks/lend.hpp)
+    friend reck2::blocks::EngineTable reck2::blocks::engine_table();
+    void *Lend(CKLoan how, CKBOOL update = TRUE);
 
     // What reCK2 keeps for its context: the table its entry and every other object is found in.
     reck2::own::Engine *engine_ = nullptr;

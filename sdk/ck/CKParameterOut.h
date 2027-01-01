@@ -15,7 +15,9 @@ public:
     // Not in CK: SetValue, and no destination is told.
     DLL_EXPORT CKERROR SetValueOnly(const void *buf, int size = 0);
     virtual CKERROR CopyValue(CKParameter *param, CKBOOL UpdateParam = TRUE);
+CK_RAW_ADDRESSES:
     virtual void *GetReadDataPtr(CKBOOL update = TRUE);
+public:
     virtual int GetStringValue(char *Value, CKBOOL update = TRUE);
 
     // Destinations

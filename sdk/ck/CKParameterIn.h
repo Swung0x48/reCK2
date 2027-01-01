@@ -21,7 +21,9 @@ class CKParameterIn : public CKObject
 {
 public:
     CKERROR GetValue(void *buf);
+CK_RAW_ADDRESSES:
     void *GetReadDataPtr();
+public:
     CKParameterIn *GetSharedSource();
     CKParameter *GetRealSource();
     CKParameter *GetDirectSource();
@@ -73,8 +75,11 @@ public:
     CKDWORD GetObjectFlags();
     void ModifyObjectFlags(CKDWORD add, CKDWORD remove);
 
-private:
+protected:
     friend struct reck2::own::Access; // reCK2's own code
+    friend struct CKLend;             // for blocks (reck2/blocks/lend.hpp)
+    friend reck2::blocks::EngineTable reck2::blocks::engine_table();
+    void *Lend(CKLoan how);
 
     // What reCK2 keeps for its context: the table its entry and every other object is found in.
     reck2::own::Engine *engine_ = nullptr;

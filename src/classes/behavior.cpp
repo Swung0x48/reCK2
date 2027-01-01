@@ -347,6 +347,13 @@ void* CKBehavior::GetInputParameterReadDataPtr(int pos) {
     return in ? in->GetReadDataPtr() : nullptr;
 }
 
+void* CKBehavior::LendInput(CKLoan how, int pos) {
+    if (const Operand* const o = link_ ? link_->input_at(pos) : nullptr)
+        return o->lend(how);
+    CKParameterIn* const in = listed<CKParameterIn>(*engine_, node_->input_params, pos);
+    return in ? CKLend::Parameter(in, how) : nullptr;
+}
+
 CKObject* CKBehavior::GetInputParameterObject(int pos) {
     if (CK_ID id; read_id(link_ ? link_->input_at(pos) : nullptr, id))
         return m_Context->GetObject(id);
@@ -385,6 +392,13 @@ void* CKBehavior::GetOutputParameterWriteDataPtr(int pos) {
         return o->lend();
     CKParameterOut* const p = listed<CKParameterOut>(*engine_, node_->output_params, pos);
     return p ? p->GetWriteDataPtr() : nullptr;
+}
+
+void* CKBehavior::LendOutput(CKLoan how, int pos) {
+    if (const Operand* const o = link_ ? link_->output_at(pos) : nullptr)
+        return o->lend(how);
+    CKParameterOut* const p = listed<CKParameterOut>(*engine_, node_->output_params, pos);
+    return p ? CKLend::Parameter(p, how) : nullptr;
 }
 
 CKERROR CKBehavior::SetOutputParameterObject(int pos, CKObject* obj) {
@@ -432,6 +446,13 @@ void* CKBehavior::GetLocalParameterReadDataPtr(int pos) {
         return o->lend();
     CKParameterLocal* const p = listed<CKParameterLocal>(*engine_, node_->local_params, pos);
     return p ? p->GetReadDataPtr() : nullptr;
+}
+
+void* CKBehavior::LendLocal(CKLoan how, int pos) {
+    if (const Operand* const o = link_ ? link_->local_at(pos) : nullptr)
+        return o->lend(how);
+    CKParameterLocal* const p = listed<CKParameterLocal>(*engine_, node_->local_params, pos);
+    return p ? CKLend::Parameter(p, how) : nullptr;
 }
 
 CKObject* CKBehavior::GetLocalParameterObject(int pos) {

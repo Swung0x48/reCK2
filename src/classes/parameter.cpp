@@ -125,6 +125,16 @@ void* CKParameter::GetWriteDataPtr() {
     return Access::lend(*this);
 }
 
+void* CKParameter::Lend(CKLoan how, CKBOOL update) {
+    if (how == CKLoan::Read)
+        return const_cast<std::uint8_t*>(Access::read(*this, update != FALSE));
+    return how == CKLoan::Edit ? GetReadDataPtr(update) : GetWriteDataPtr();
+}
+
+int* CKLend::Count(CKObject* of) {
+    return of ? &Access::engine(of->GetCKContext()).lent : nullptr;
+}
+
 CKERROR CKParameter::SetStringValue(CKSTRING Value) {
     if (!type_ || !type_->Valid || !type_->StringFunction)
         return CKERR_INVALIDOPERATION;

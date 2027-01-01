@@ -18,7 +18,9 @@ public:
     virtual CKERROR SetValue(const void *buf, int size = 0);
     virtual CKERROR CopyValue(CKParameter *param, CKBOOL UpdateParam = TRUE);
 
+CK_RAW_ADDRESSES:
     virtual void *GetWriteDataPtr();
+public:
     virtual CKERROR SetStringValue(CKSTRING Value);
 
     CKParameterLocal(CKContext *Context, CKSTRING name = NULL, int type = -1);
