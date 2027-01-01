@@ -37,8 +37,8 @@
 # ivp b9de3eb86a4866fd6a9da0de44bd322c5378b2fd #6 fix/triangle-normal
 # ivp 20e338d911deec8572182d8bae14edc3605a7c7d #7 x87/certified-fast-path
 # name               repository on GitHub          commit                                    its place in the engine's sources
-BallanceTASStudio    Swung0x48/BallanceTASStudio   554765ab4c7e67132723f498d964f97fc4127212  -
-BallanceMMO          Swung0x48/BallanceMMO         6e705b4e61c498e75460f0327455c9b160f0a5e7  .
+BallanceTASStudio    Swung0x48/BallanceTASStudio   7eb8fb4a110d0a9251c7aa3e65ed772964135a92  -
+BallanceMMO          Swung0x48/BallanceMMO         e7935aa31c7552814d492209ca4e008b15e7b495  .
 Ballanced            doyaGu/Ballanced              0b9b65a031658d01f7ab921482e7a1646429dbeb  submodule/Ballanced
 NeMo2                doyaGu/NeMo2                  ead3819bbb55d5cf958d6e13ae21ac7445aca157  submodule/Ballanced/Source/NeMo2
 CK2                  Swung0x48/CK2                 37cf6d6eeab3162f32ee449861b590a3d5694aea  submodule/Ballanced/Source/CK2
