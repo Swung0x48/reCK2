@@ -46,9 +46,9 @@ int main() {
                   n.level(p.m);
                   const auto masks = [&p](const Nodes& of) { return *of.find(p.g)->masks; };
                   const auto on = [](const Nodes& of, BehaviorId id) { return of.find(id)->bits.active.on(); };
-                  n.write(p.g)->bits.set_active(true);
-                  n.write(b)->bits.set_active(true);
-                  n.write(p.a)->bits.set_waiting(true);
+                  n.kept(p.g)->bits.set_active(true);
+                  n.kept(b)->bits.set_active(true);
+                  n.kept(p.a)->bits.set_waiting(true);
                   RECK2_CHECK(t, n.node(p.g)->flags == behavior_flags::Active && n.node(b)->flags == 0);
                   RECK2_CHECK(t, masks(n).active == 0b10 && masks(n).waiting == 0b01);
                   RECK2_CHECK(t, n.find(b)->flags() == behavior_flags::Active);
@@ -59,10 +59,10 @@ int main() {
 
                   const Nodes::Placed placed[] = {{n.kept(p.g), 8}};
                   n.pack(placed, 8 + NodeRecord::bytes(n.node(p.g)->shape));
-                  n.write(p.a)->bits.set_active(true);
+                  n.kept(p.a)->bits.set_active(true);
                   RECK2_CHECK(t, masks(n).active == 0b11);
                   const Nodes copy(n);
-                  n.write(p.a)->bits.set_active(false);
+                  n.kept(p.a)->bits.set_active(false);
                   RECK2_CHECK(t, on(copy, p.a) && masks(copy).active == 0b11 && !on(n, p.a));
 
                   const PrototypeId kind = p.m.add_prototype({3, 4}, 1);
@@ -70,7 +70,7 @@ int main() {
                   for (int i = 0; i < 68; ++i)
                       more.push_back(p.m.add_block(p.g, kind, "More"));
                   n.level(p.m);
-                  n.write(more.back())->bits.set_active(true);
+                  n.kept(more.back())->bits.set_active(true);
                   const std::uint64_t sixth = std::uint64_t{1} << 5;
                   RECK2_CHECK(t, n.node(p.g)->shape.masks == 2 && n.find(p.g)->masks[1].active == sixth);
                   RECK2_CHECK(t, on(n, b) && n.find(p.a)->bits.waiting.on() && n.node(more[0])->shape.masks == 0);
@@ -93,12 +93,12 @@ int main() {
                   n.level(p.m);
                   n.resize(p.local, 4);
                   const std::uint8_t* const bytes = n.value(p.local)->data();
-                  n.write(p.a)->bits.set_active(true);
-                  *n.write(p.out)->word = PortActive;
+                  n.kept(p.a)->bits.set_active(true);
+                  n.kept(p.out)->set(true);
 
                   const IoId more = p.m.add_input(p.a, "More");
                   n.add(p.m, more);
-                  *n.write(more)->word = PortActive;
+                  n.kept(more)->set(true);
                   RECK2_CHECK(t, n.alone(more));
                   struct : Follower {
                       std::vector<Ref> all;
@@ -120,8 +120,9 @@ int main() {
                   Graph p;
                   Nodes n;
                   n.level(p.m);
-                  *n.write(p.in)->word = PortActive;
-                  *n.write(p.link)->down = {7, 1};
+                  n.kept(p.in)->set(true);
+                  n.kept(p.link)->set_left(7);
+        n.kept(p.link)->wait(true);
                   remove_io(p.m, p.a, IoDirection::In, 0);
                   remove_sub_behavior_link(p.m, p.g, p.link);
                   n.level(p.m);
@@ -134,7 +135,7 @@ int main() {
                   Graph p;
                   Nodes n;
                   n.level(p.m);
-                  *n.write(p.out)->word = PortActive;
+                  n.kept(p.out)->set(true);
                   remove_io(p.m, p.a, IoDirection::Out, 0);
                   p.m.free_entry(p.a);
                   n.level(p.m);
@@ -148,8 +149,9 @@ int main() {
                   n.level(p.m);
                   n.resize(p.local, 4);
                   const std::uint8_t* const bytes = n.value(p.local)->data();
-                  *n.write(p.out)->word = PortActive;
-                  *n.write(p.link)->down = {7, 1};
+                  n.kept(p.out)->set(true);
+                  n.kept(p.link)->set_left(7);
+        n.kept(p.link)->wait(true);
                   Node& g = *n.kept(p.g);
                   Node& a = *n.kept(p.a);
                   const std::uint32_t second = 16 + static_cast<std::uint32_t>(NodeRecord::bytes(g.record->shape));
@@ -161,7 +163,7 @@ int main() {
                   const Nodes::Placed placed[] = {{&g, 16}, {&a, second}};
                   const Block block = n.pack(placed, second + NodeRecord::bytes(a.record->shape));
                   RECK2_CHECK(t, follower.told == 5);  // two records, two ports, a link
-                  RECK2_CHECK(t, reinterpret_cast<std::byte*>(static_cast<NodeRecord*>(a.record)) == block.get() + second);
+                  RECK2_CHECK(t, reinterpret_cast<const std::byte*>(a.record) == block.get() + second);
                   RECK2_CHECK(t, n.port(p.out) == a.record->outputs() && *n.port(p.out) == PortActive);
                   RECK2_CHECK(t, n.countdown(p.link) == g.record->countdowns() && n.countdown(p.link)->left == 7);
 
@@ -171,7 +173,7 @@ int main() {
                   RECK2_CHECK(t, n.value(p.local)->data() == bytes);
               });
 
-    suite.run("a value of a fixed size lies in the arena and stays there; other values have allocations of their own",
+    suite.run("values of a fixed size lie side by side and stay there; others lie elsewhere",
               [](reck2::test::Suite& t) {
                   Module m;
                   Nodes n;
@@ -187,38 +189,33 @@ int main() {
                   const ParamId b = made(4, true);
                   const ParamId vector = made(12, true);
                   const ParamId text = made(4, false);
-                  RECK2_CHECK(t, at(b) == at(a) + 4 && at(vector) == at(a) + 16 && !n.value(text)->arena);
-                  RECK2_CHECK(t, n.value(a)->arena->values() == 3);
-                  std::uint8_t* const place = n.write(b);
-                  *place = 7;
-                  for (int i = 0; i < 5000; ++i)
+                  RECK2_CHECK(t, at(b) == at(a) + 4 && at(vector) == at(a) + 16);
+                  RECK2_CHECK(t, &reck2::state::marks_of(at(text)) != &reck2::state::marks_of(at(a)));
+                  const std::uint8_t* const place = at(b);
+                  reck2::state::write(place, 7);
+                  for (int i = 0; i < 70000; ++i)
                       made(16, true);  // more than a chunk
                   RECK2_CHECK(t, at(b) == place && *place == 7);
 
                   m.free_entry(a);
-                  const std::uint8_t* const freed = at(a);
+                  const std::uint8_t* const freed = at(vector);
                   n.remove(a);
-                  RECK2_CHECK(t, *freed == FreedByte);
-                  const ParamId next = made(4, true);
-                  RECK2_CHECK(t, at(next) == freed && *freed == 0);
-
-                  ParamId of_file;
-                  {
-                      const Nodes::FileValues scope(n);
-                      of_file = made(4, true);
-                  }
-                  RECK2_CHECK(t, n.value(of_file)->arena != n.value(b)->arena && n.value(of_file)->arena->values() == 1);
-                  RECK2_CHECK(t, n.value(made(4, true))->arena == n.value(b)->arena);
+                  m.free_entry(vector);
+                  n.remove(vector);
+                  RECK2_CHECK(t, freed[4] == reck2::state::FreedByte);
+                  const ParamId next = made(12, true);
+                  RECK2_CHECK(t, at(next) == freed && freed[4] == 0);
               });
 
     suite.run("a copy has the same state in other places", [](reck2::test::Suite& t) {
         Graph p;
         Nodes n;
         n.level(p.m);
-        *n.write(p.out)->word = PortActive;
-        *n.write(p.link)->down = {5, 1};
+        n.kept(p.out)->set(true);
+        n.kept(p.link)->set_left(5);
+        n.kept(p.link)->wait(true);
         n.resize(p.local, 2);
-        n.write(p.local)[1] = 9;
+        reck2::state::write(n.value(p.local)->data() + 1, 9);
         const Nodes copy(n);
         RECK2_CHECK(t, copy.port(p.out) != n.port(p.out) && *copy.port(p.out) == PortActive);
         RECK2_CHECK(t, copy.port(p.out) == copy.find(p.a)->output(0) && copy.countdown(p.link)->left == 5);

@@ -114,11 +114,11 @@ struct Printer {
             headers.emplace(row.kernel);
             sites += "namespace " + name + " {\n";
             for (std::size_t i = 0; i < shape.ports.size(); ++i)
-                sites += std::format("constexpr Input In_{}{{{}}};\n", i, shape.ports[i]);
+                sites += std::format("constexpr std::uint32_t In_{} = {};\n", i, shape.ports[i]);
             const auto value = [](const std::string&, const Place& p) {
                 return std::optional(std::pair(std::to_string(p.at), std::to_string(p.size)));
             };
-            sites += "}\n" + SiteText{name, function.name, value}.of(row, shape);
+            sites += "}\n" + SiteText{name, function.name, value, false, "InputBase[h.at] + "}.of(row, shape);
             if (row.site.fill)
                 fill += std::format("    RECK2_FILL({}, {})\n", name, row.site.fill);
         }
@@ -135,9 +135,7 @@ struct Printer {
                 "constexpr std::uint32_t InputBase[] = {";
         for (std::size_t i = 0; i < inputs.size(); ++i)
             text += std::format("{}{},", i % 24 == 0 ? "\n" : "", inputs[i]);
-        return text + "\n};\nstruct Input { std::uint32_t offset; };\nusing reck2::lean::native::at;\n"
-                      "template<class T> RECK2_INLINE T& at(State s, Input i) {\n"
-                      "    return at<T>(s, InputBase[at<Header>(s, HeaderAt).at] + i.offset);\n}\n" + sites + "}\n";
+        return text + "\n};\n" + sites + "}\n";
     }
 
     void segment(const Body& body, std::uint32_t pc) {

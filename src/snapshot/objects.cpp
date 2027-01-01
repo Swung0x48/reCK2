@@ -125,7 +125,7 @@ void each_recipe(CKContext& ck, F visit) {
                 auto* p = reinterpret_cast<CKParameterOut*>((*a.m_DataMatrix[r])[c]);
                 if (!p || p->GetClassID() != CKCID_PARAMETEROUT || p->GetOwner() != &a ||
                     p->GetGUID() != g || p->GetDestinationCount() || p->GetAppData() ||
-                    own::Access::value(*p).kind == own::ValueKind::Address ||
+                    own::Access::value(*p).kind() == own::ValueKind::Address ||
                     (g != CKPGUID_STRING && p->GetDataSize() != type->DefaultSize)) continue;
                 visit(p->GetID(), p->GetName(), a.GetID(), g, CKCID_PARAMETEROUT);
             }

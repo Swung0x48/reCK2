@@ -15,7 +15,7 @@
 #define RECK2_BIT_MODEL  // every hole is a pair of instructions, and holds one
 #endif
 #define RECK2_STATE_PARAMETERS                                                                                             \
-    const reck2::lean::native::Frame *frame, std::byte *s, std::uint64_t active, std::uint64_t first, std::uint64_t queued, \
+    const reck2::lean::native::Frame *frame, const std::byte *s, std::uint64_t active, std::uint64_t first, std::uint64_t queued, \
         std::uint64_t late, std::uint64_t opened, std::uint32_t depth, std::int32_t calls
 #define RECK2_STATE frame, s, active, first, queued, late, opened, depth, calls
 using Mask = std::uint64_t;
@@ -26,7 +26,7 @@ using Mask = std::uint64_t;
 // the frame lies on the stack, behind the return address, where the way in or a graph's call has put it.
 #define RECK2_CONVENTION fastcall
 #define RECK2_BIT_MODEL
-#define RECK2_STATE_PARAMETERS std::byte *s, std::uint32_t active, std::uint32_t first, std::uint32_t queued
+#define RECK2_STATE_PARAMETERS const std::byte *s, std::uint32_t active, std::uint32_t first, std::uint32_t queued
 #define RECK2_STATE s, active, first, queued
 using Mask = std::uint32_t;
 #define RECK2_FRAME static_cast<const reck2::lean::native::Frame* const*>(_AddressOfReturnAddress())[1]
@@ -69,9 +69,9 @@ using namespace reck2::lean::native;
 
 #define RECK2_STENCIL(name) extern "C" __attribute__((RECK2_CONVENTION)) bool stencil_##name(RECK2_STATE_PARAMETERS)
 #define RECK2_STENCIL_PLACES                                                                                   \
-    [[maybe_unused]] Header& h = at<Header>(s, HeaderAt);                                                      \
-    [[maybe_unused]] Graph& g = at<Graph>(s, GraphAt);                                                         \
-    [[maybe_unused]] Queue& q = at<Queue>(s, QueueAt);                                                         \
+    [[maybe_unused]] Header& h = at<Header>(f.scratch, HeaderAt);                                              \
+    [[maybe_unused]] const Graph& g = at<Graph>(s, GraphAt);                                                   \
+    [[maybe_unused]] Queue& q = at<Queue>(f.scratch, QueueAt);                                                 \
     [[maybe_unused]] const std::int32_t (&priority)[64] = *reinterpret_cast<const std::int32_t (*)[64]>(reck2_priorities); \
     [[maybe_unused]] bool again = false;
 #define RECK2_GO(where) [[clang::musttail]] return (where)(RECK2_STATE)
@@ -107,7 +107,7 @@ using namespace reck2::lean::native;
 #define RECK2_STENCIL_GRAPH                                                                                          \
     RECK2_INLINE bool run(const Frame& f) {                                                                          \
         std::uintptr_t frame = reinterpret_cast<std::uintptr_t>(&f);                                                 \
-        std::byte* s = f.s;                                                                                          \
+        const std::byte* s = f.s;                                                                                          \
         __asm__ volatile("subl $12, %%esp\n\tpushl %%eax\n\tcalll reck2_other\n\taddl $16, %%esp"                    \
                          : "+a"(frame), "+b"(s)::"ecx", "edx", "esi", "edi", "ebp", "xmm0", "xmm1", "xmm2", "xmm3", \
                            "xmm4", "xmm5", "xmm6", "xmm7", "memory", "cc");                                          \
@@ -117,9 +117,9 @@ using namespace reck2::lean::native;
 namespace reck2::lean::native {
 // The steps' functions for masks of 32 bits. The upper halves in the block are 0, and stay so.
 RECK2_INLINE void low(std::uint64_t& mask, std::uint32_t value) { reinterpret_cast<std::uint32_t&>(mask) = value; }
-RECK2_INLINE void save(Graph& g, Queue& q, std::uint32_t active, std::uint32_t first, std::uint32_t queued, std::uint32_t&,
+RECK2_INLINE void save(const Graph& g, Queue& q, std::uint32_t active, std::uint32_t first, std::uint32_t queued, std::uint32_t&,
                        std::uint64_t&, std::int32_t calls) {
-    low(g.active, active);
+    put(g.active, active);
     low(q.first, first);
     low(q.queued, queued);
     q.calls = calls;

@@ -35,7 +35,7 @@ public:
         const auto* const v = static_cast<const CKParameterValue*>(p);
         return v && !(v->node_->object_flags & program::object_flags::ParamOutParamOp) ? v : nullptr;
     }
-    void* data() const { return engine_->scripts.nodes.write(*value_); }  // CKParameter::GetReadDataPtr
+    void* data() const { return value_->lend(); }  // CKParameter::GetReadDataPtr
     // CKParameter::GetValue into a T.
     template <class T>
     bool copy_to(T* buf) const {
@@ -67,13 +67,13 @@ public:
             ::CKParameterOut::DataChanged();
     }
     int GetDataSize() { return value_->size; }
-    void* GetWriteDataPtr() { return engine_->scripts.nodes.write(*value_); }
+    void* GetWriteDataPtr() { return value_->lend(); }
 };
 
 class CKParameterLocal final : public ::CKParameterLocal {
 public:
     int GetDataSize() { return value_->size; }
-    void* GetReadDataPtr(CKBOOL = TRUE) { return engine_->scripts.nodes.write(*value_); }
+    void* GetReadDataPtr(CKBOOL = TRUE) { return value_->lend(); }
 };
 
 class CKParameterManager final : public ::CKParameterManager {
@@ -99,8 +99,8 @@ class CKBehavior final : public ::CKBehavior {
     const Operand* input(int pos) const { return link_ ? link_->input_at(pos) : nullptr; }
     const Operand* output(int pos) const { return link_ ? link_->output_at(pos) : nullptr; }
     const Operand* local(int pos) const { return link_ ? link_->local_at(pos) : nullptr; }
-    static void activate(std::uint32_t* port, CKBOOL active) {
-        *port = active ? *port | own::PortActive : *port & ~own::PortActive;
+    static void activate(const std::uint32_t* port, CKBOOL active) {
+        state::write(port, active ? *port | own::PortActive : *port & ~own::PortActive);
     }
     // The outputs this block has opened in the call that runs it now; null for
     // every other block. Only a running block switches its ports silently: who
@@ -135,13 +135,6 @@ class CKBehavior final : public ::CKBehavior {
             bits_->set_active(false);
     }
 
-    own::Marks& marks() const { return engine_->scripts.nodes.marks(); }
-    // ... of which a block gets the address to write.
-    void* address(const Operand& o) const {
-        marks().add(o.data, o.size);
-        return o.data;
-    }
-
     // A value of a T's size, in and out of a parameter's own memory.
     template <class T>
     static bool read(const Operand* o, T* buf) {
@@ -151,11 +144,10 @@ class CKBehavior final : public ::CKBehavior {
         return true;
     }
     template <class T>
-    bool write(const Operand* o, const T* buf, int size) const {
+    static bool write(const Operand* o, const T* buf, int size) {
         if (!o || !buf || o->size != sizeof(T) || (size > 0 && size != static_cast<int>(sizeof(T))))
             return false;
-        marks().add(o->data, sizeof(T));
-        std::memcpy(o->data, static_cast<const void*>(buf), sizeof(T));
+        state::write(o->data, buf, sizeof(T));
         return true;
     }
 
@@ -180,7 +172,7 @@ public:
     }
     void ActivateOutput(int pos, CKBOOL active = TRUE) {
         std::uint64_t* const bits = opened();
-        std::uint32_t* const port = bits ? Output(pos) : nullptr;
+        const std::uint32_t* const port = bits ? Output(pos) : nullptr;
         if (!port) {
             ::CKBehavior::ActivateOutput(pos, active);
         } else if (active) {
@@ -202,7 +194,7 @@ public:
     }
     void* GetInputParameterReadDataPtr(int pos) {
         const Operand* o = input(pos);
-        return o ? o->data : ::CKBehavior::GetInputParameterReadDataPtr(pos);
+        return o ? o->lend() : ::CKBehavior::GetInputParameterReadDataPtr(pos);
     }
     CKObject* GetInputParameterObject(int pos) {
         CK_ID id = 0;
@@ -224,7 +216,7 @@ public:
         const Operand* o = output(pos);
         if (!write(o, buf, size))
             return ::CKBehavior::SetOutputParameterValue(pos, buf, size);
-        link_->send(marks(), *o);
+        link_->send(*o);
         return CK_OK;
     }
     CKERROR SetOutputParameterObject(int pos, CKObject* object) {
@@ -232,12 +224,12 @@ public:
         const CK_ID id = object ? object->GetID() : 0;
         if (!write(o, &id, 0))
             return ::CKBehavior::SetOutputParameterObject(pos, object);
-        link_->send(marks(), *o);
+        link_->send(*o);
         return CK_OK;
     }
     void* GetOutputParameterWriteDataPtr(int pos) {
         const Operand* o = output(pos);
-        return o ? address(*o) : ::CKBehavior::GetOutputParameterWriteDataPtr(pos);
+        return o ? o->lend() : ::CKBehavior::GetOutputParameterWriteDataPtr(pos);
     }
     CKParameterOut* GetOutputParameter(int pos) { return static_cast<CKParameterOut*>(::CKBehavior::GetOutputParameter(pos)); }
 
@@ -256,11 +248,11 @@ public:
     }
     void* GetLocalParameterReadDataPtr(int pos) {
         const Operand* o = local(pos);
-        return o ? o->data : ::CKBehavior::GetLocalParameterReadDataPtr(pos);
+        return o ? o->lend() : ::CKBehavior::GetLocalParameterReadDataPtr(pos);
     }
     void* GetLocalParameterWriteDataPtr(int pos) {
         const Operand* o = local(pos);
-        return o ? address(*o) : ::CKBehavior::GetLocalParameterWriteDataPtr(pos);
+        return o ? o->lend() : ::CKBehavior::GetLocalParameterWriteDataPtr(pos);
     }
     CKParameterLocal* GetLocalParameter(int pos) { return static_cast<CKParameterLocal*>(::CKBehavior::GetLocalParameter(pos)); }
 

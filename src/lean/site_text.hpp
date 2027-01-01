@@ -19,6 +19,7 @@ struct SiteText {
     std::string stand_in;  // Source::Function::name
     Constant constant;
     bool holes = false;  // the constants are not known when the site is compiled (stencil_source.cpp)
+    std::string port_base{};  // what its ports' constants are to be added to
 
     std::string of(const BlockRow& row, const SiteShape& shape) const;
 };

@@ -24,7 +24,7 @@ public:
 
     // Of the value with this name.
     static std::string address(const std::string& name, const Place& place) {
-        return place.where == Where::State ? "s + " + name : std::format("static_cast<std::byte*>(ref[{}])", name);
+        return place.where == Where::State ? "s + " + name : std::format("static_cast<const std::byte*>(ref[{}])", name);
     }
     // A function of a constant number: a switch folds where a table does not.
     template <typename T, typename F>
@@ -49,7 +49,7 @@ public:
     // when the answers in it are small: no switch where one answer or a table will do.
     void inputs(const std::vector<SiteShape::Operand>& in) {
         using Operand = SiteShape::Operand;
-        constexpr const char* At = "std::byte* in_at([[maybe_unused]] State s, [[maybe_unused]] Refs ref, int i)";
+        constexpr const char* At = "const std::byte* in_at([[maybe_unused]] State s, [[maybe_unused]] Refs ref, int i)";
         const auto alike = [&](const Operand& o) { return has_place(o.place) && o.place.where == in[0].place.where; };
         if (!site_.holes && !in.empty() && std::ranges::all_of(in, alike)) {
             std::string list;
@@ -97,7 +97,7 @@ public:
         const auto places = [&](const char* what, const char* name, const std::vector<Operand>& list) {
             const auto called = [&](std::size_t i) { return std::format("{}_{}", name, i); };
             constants(name, list);
-            choice(std::format("std::byte* {}_at([[maybe_unused]] State s, [[maybe_unused]] Refs ref, int i)", what).c_str(), list, "return nullptr;",
+            choice(std::format("const std::byte* {}_at([[maybe_unused]] State s, [[maybe_unused]] Refs ref, int i)", what).c_str(), list, "return nullptr;",
                    [&](const Operand& o, std::size_t i) {
                        return has_place(o.place) ? std::format("return {};", address(called(i), o.place)) : "return nullptr;";
                    });
@@ -122,7 +122,7 @@ public:
         choice("void send([[maybe_unused]] State s, [[maybe_unused]] Refs ref, int i)", shape.out, "return;", [&](const Operand& o, std::size_t i) {
             std::string t;
             for (std::size_t n = 0; n < o.copies.size(); ++n)
-                t += std::format("std::memcpy({}, {}, {}_size); ", address(copy(i, n), o.copies[n]), address(std::format("pOut_{}", i), o.place), copy(i, n));
+                t += std::format("write({0}, {1}, {2}_size); ", address(copy(i, n), o.copies[n]), address(std::format("pOut_{}", i), o.place), copy(i, n));
             return t + "return;";
         });
         places("local", "pLocal", shape.local);
@@ -131,12 +131,12 @@ public:
         std::vector<std::string> ports;
         for (std::size_t i = 0; i < shape.ports.size(); ++i)
             ports.push_back(std::format("In_{}", i));
-        choice("std::uint32_t& port([[maybe_unused]] State s, int i)", ports, "RECK2_NOWHERE;",
-               [](const std::string& at, std::size_t) { return std::format("return at<std::uint32_t>(s, {});", at); });
+        choice("const std::uint32_t& port([[maybe_unused]] State s, [[maybe_unused]] const Header& h, int i)", ports, "RECK2_NOWHERE;",
+               [this](const std::string& at, std::size_t) { return std::format("return at<std::uint32_t>(s, {}{});", site_.port_base, at); });
         const bool manager = row.site.manager != program::Guid{};
         if (manager)
             out_ += lean::constant(site_.holes ? "ByAddress" : "std::uint32_t", "ManagerRef", (site_.holes ? "V" : "") + std::to_string(shape.manager));
-        out_ += std::format("RECK2_INLINE void* manager([[maybe_unused]] Refs ref) {{ return {}; }}\n", manager ? "ref[ManagerRef]" : "nullptr");
+        out_ += std::format("RECK2_INLINE void* manager([[maybe_unused]] Refs ref) {{ return {}; }}\n", manager ? "const_cast<void*>(ref[ManagerRef])" : "nullptr");
         out_ += std::format("inline constexpr int Operation[2] = {{0, {}}};  // which one, whether its arguments change places\n", shape.swapped ? 1 : 0);
         out_ += "#include \"reck2/blocks/site_view.inc\"\n";
         if (row.site.manager_class)

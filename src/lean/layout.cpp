@@ -5,6 +5,7 @@
 #include <unordered_set>
 
 #include "reck2/own/record.hpp"
+#include "reck2/state/memory.hpp"
 
 namespace reck2::lean {
 
@@ -98,9 +99,9 @@ std::uint32_t Layout::countdown(const Source& source, std::uint32_t link) const 
 Layout make_layout(const Source& source, std::span<const std::uint32_t> graphs) {
     Layout layout;
     layout.records.assign(source.behaviors.size(), None);
-    // Stencil displacements are signed. A script that does not fit runs on loose records.
-    constexpr std::uint64_t limit = INT32_MAX;
-    std::uint32_t at = Layout::HeaderBytes;
+    // Every word of it has to find its marks. A script that does not fit runs on loose records.
+    constexpr std::uint64_t limit = state::Heap::Most;
+    std::uint32_t at = 0;
     for (const std::uint32_t b : Order(source).list) {
         const Source::Behavior& s = source.behaviors[b];
         layout.records[b] = at;
@@ -109,15 +110,16 @@ Layout make_layout(const Source& source, std::span<const std::uint32_t> graphs) 
             return {};
         at += static_cast<std::uint32_t>(bytes);  // every record ends at a mask boundary
     }
-    if (graphs.size() > (limit - at) / Layout::QueueBytes)
+    layout.scratch = Layout::HeaderBytes;
+    if (graphs.size() > (INT32_MAX - layout.scratch) / Layout::QueueBytes)  // stencil displacements are signed
         return {};
     for (const std::uint32_t g : graphs) {
         const std::uint32_t record = layout.records[g];
         layout.graphs.push_back(
             record == None ? None
                            : record + static_cast<std::uint32_t>(own::NodeRecord::masks_at(source.behaviors[g].shape)));
-        layout.queues.push_back(at);
-        at += Layout::QueueBytes;
+        layout.queues.push_back(layout.scratch);
+        layout.scratch += Layout::QueueBytes;
     }
     layout.bytes = at;
     return layout;

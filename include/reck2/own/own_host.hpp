@@ -113,7 +113,6 @@ public:
         if (b.bits.active.on() != on)
             b.bits.set_active(on);
     }
-    static ChildMasks& masks(Behavior& graph) { return *graph.masks; }
     static const ChildMasks& masks(const Behavior& graph) { return *graph.masks; }
     static bool active(const Io& io) { return *io.word != 0; }
     static void set_active(Io& io, bool on) { io.set(on); }
@@ -137,7 +136,7 @@ public:
     static bool pass_delayed(Link& l) {
         if (l.down->left > 1 || l.down->waiting)
             return false;
-        l.down->left = 0;
+        l.set_left(0);
         return true;
     }
     void queue_link(const Behavior& graph, Link& l) const;

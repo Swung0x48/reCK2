@@ -2,6 +2,7 @@
 
 #include "reck2/CKSnapshotManager.h"
 #include "reck2/own/engine_snapshot.hpp"
+#include "reck2/own/shared_bytes.hpp"
 
 #include <algorithm>
 #include <cstring>

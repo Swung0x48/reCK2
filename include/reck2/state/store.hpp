@@ -129,7 +129,7 @@ struct IoRecord {
     BehaviorRecord* owner = nullptr;
     std::vector<LinkRecord*> links;
 
-    std::uint32_t& flags() const { return *port->word; }  // state bits of m_ObjectFlags (active)
+    std::uint32_t flags() const { return *port->word; }  // state bits of m_ObjectFlags (active)
 };
 
 struct LinkRecord {
@@ -137,12 +137,12 @@ struct LinkRecord {
     std::uint32_t triggered = 0;     // m_OldFlags but for InDelayedList, which is down->waiting
     std::uint32_t object_flags = 0;
 
-    own::Countdown& down() const { return *arc->down; }
+    const own::Countdown& down() const { return *arc->down; }
     LinkState state() const {
         return {down().left, triggered | (down().waiting ? program::link_old_flags::InDelayedList : 0u), object_flags};
     }
     LinkRecord& operator=(const LinkState& s) {
-        down().left = s.countdown;
+        arc->set_left(s.countdown);
         arc->wait((s.old_flags & program::link_old_flags::InDelayedList) != 0);
         triggered = s.old_flags & ~program::link_old_flags::InDelayedList;
         object_flags = s.object_flags;
@@ -239,12 +239,8 @@ public:
     const std::uint32_t* io(program::IoId id) const { return nodes_->port(id); }
     const LinkRecord* link(program::LinkId id) const { return find<LinkRecord>(id); }
     LinkRecord* link(program::LinkId id) { return find<LinkRecord>(id); }
-    std::uint32_t* param_in(program::ParamInId id) const { return nodes_->bits(id); }
+    const std::uint32_t* param_in(program::ParamInId id) const { return nodes_->bits(id); }
     const own::ParamValue* param(program::ParamId id) const { return nodes_->value(id); }
-    std::uint32_t* param_flags(program::ParamId id) {
-        own::ParamValue* s = nodes_->value(id);
-        return s ? &s->bits : nullptr;
-    }
     const OperationState* operation(program::OperationId id) const { return find<OperationState>(id); }
     OperationState* operation(program::OperationId id) { return find<OperationState>(id); }
 
@@ -266,9 +262,9 @@ public:
 
     // A parameter's value bytes; nullopt when it has no state.
     std::optional<std::span<const std::uint8_t>> value(program::ParamId id) const;
-    // The value for writing in place, as raw bytes; empty when it has no
+    // The value for a block to write in place (mark.hpp), as raw bytes; empty when it has no
     // state or the value is empty (use value() to tell the two apart).
-    std::span<std::uint8_t> value_mut(program::ParamId id);
+    std::span<std::uint8_t> lend_value(program::ParamId id);
     // Replaces the value bytes, without propagation; any size, an empty span
     // empties the value. Bytes of the same size are written in place. False
     // when it has no state.
@@ -340,8 +336,7 @@ private:
     own::Nodes* nodes_;
     std::vector<Slot> slots_;  // by entry number
     // Of a freed behavior: an Execute of it in progress still writes its flags.
-    own::NodeRecord gone_record_;
-    own::Node gone_ = own::nobody(gone_record_);
+    own::Node gone_ = nodes_->nobody();
     // One pool per kind: the scheduler reads the state of every link of a
     // graph and of its start at every Execute, so they lie side by side.
     program::Pool<BehaviorRecord> behaviors_;

@@ -19,7 +19,7 @@ void* resolve(CKContext& ck, Argument ref) {
         auto* p = CKParameter::Cast(ck.GetObject(ref.key));
         if (!p) return nullptr;
         auto bytes = own::Access::value(*p).bytes();
-        if (ref.kind == Argument::Buffer) return const_cast<std::uint8_t*>(bytes.data());  // never one that a snapshot copies by its bytes
+        if (ref.kind == Argument::Buffer) return own::Access::value(*p).lend();
         void* target = nullptr;
         if (bytes.size() >= sizeof(target)) std::memcpy(&target, bytes.data(), sizeof(target));
         return target;

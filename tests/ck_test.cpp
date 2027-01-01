@@ -152,7 +152,7 @@ int main() {
                   RECK2_CHECK(t, in->GetRealSource() == nullptr);
 
                   // The disabled bit is the state's, wherever it is asked for or written.
-                  *vm.store.param_in(pin) |= pg::object_flags::ParamDisabled;
+                  reck2::state::write(vm.store.param_in(pin), pg::object_flags::ParamDisabled);
                   RECK2_CHECK(t, !in->IsEnabled() && (in->GetObjectFlags() & CK_PARAMETERIN_DISABLED));
                   in->ModifyObjectFlags(0, CK_PARAMETERIN_DISABLED);
                   RECK2_CHECK(t, in->IsEnabled() && *vm.store.param_in(pin) == 0);

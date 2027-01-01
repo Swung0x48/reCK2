@@ -109,7 +109,7 @@ std::vector<std::uint8_t> item_value(const Module& m, const Store& store, const 
         const own::ParamValue* s = store.param(p);
         if (!s)
             break;
-        put_u32(v, s->bits);
+        put_u32(v, s->bits());
         v.insert(v.end(), s->bytes().begin(), s->bytes().end());
         break;
     }
@@ -253,25 +253,25 @@ bool load_item(const Module& m, Store& store, const ItemRef& item, std::span<con
     case ItemKind::OutputParam:
     case ItemKind::OperationOutput: {
         const program::ParamId p = m.as_param(item.entry);
-        std::uint32_t* flags = store.param_flags(p);
-        if (!flags)
+        const own::ParamValue* const param = store.param(p);
+        if (!param)
             return value.empty();
         const std::uint32_t f = r.flags(of::state_mask(program::Kind::Param));
         if (!r.ok)
             return false;
-        *flags = f;
+        param->set_bits(f);
         return store.set_value_raw(p, value.subspan(4));
     }
     case ItemKind::InputParam:
     case ItemKind::TargetParam:
     case ItemKind::OperationInput: {
-        std::uint32_t* s = store.param_in(m.as_param_in(item.entry));
+        const std::uint32_t* s = store.param_in(m.as_param_in(item.entry));
         if (!s)
             return value.empty();
         const std::uint32_t flags = r.flags(of::state_mask(program::Kind::ParamIn));
         if (!r.at_end())
             return false;
-        *s = flags;
+        write(s, flags);
         return true;
     }
     case ItemKind::Link: {

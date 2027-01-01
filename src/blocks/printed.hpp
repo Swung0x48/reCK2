@@ -50,7 +50,7 @@ protected:
 
     GraphRunner& runner() const;
     bool faulted();
-    lean::native::Header& header() const;
+    lean::native::Header& header();
 
 private:
     friend class Printed;

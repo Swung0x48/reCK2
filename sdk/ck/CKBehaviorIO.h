@@ -75,7 +75,7 @@ private:
     reck2::program::IoId id_;
     const reck2::program::Io *node_ = nullptr;
     // Its word, in the record of its behavior or alone.
-    std::uint32_t *state_ = nullptr;
+    const std::uint32_t *state_ = nullptr;
 };
 
 #endif // CKBEHAVIORIO_H

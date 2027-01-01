@@ -227,13 +227,10 @@ int CKBehavior::Execute(float delta) {
         return CKBR_GENERICERROR;
     CKBehaviorManager& manager = *context.GetBehaviorManager();
     manager.m_CurrentBehavior = this;
-    const reck2::program::Module& module = engine_->scripts.module;
     if (!node_->parent) {
         engine_->sleepers.wake_script(id_);  // somebody else than the phase runs it
-        engine_->scripts.nodes.open(module, id_);
     } else {  // its graph did not call it, and finds outputs open that it did not see
         engine_->touched(id_);
-        engine_->scripts.nodes.open(module, module.root_of(id_));
     }
     ++context.m_Stats.BehaviorsExecuted;
     std::optional<VxTimeProfiler> time;

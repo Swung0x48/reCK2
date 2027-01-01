@@ -85,17 +85,26 @@ struct Access {
     static void retype(CKParameterIn& p);
     // Its value has the place its type asks for (own/value.hpp).
     static void settle(CKParameter& p);
-    static ParamValue& value(CKParameter& p) { return *p.value_; }
+    static const ParamValue& value(CKParameter& p) { return *p.value_; }
+    static void wire(CKParameter& p) { p.engine_->scripts.nodes.wire(p.id_); }
+    static bool owed(CKParameter& p) { return p.engine_->scripts.nodes.owed(p.id_); }
     // ... for whoever reads or writes the bytes: a countdown of a script that sleeps is behind (own/sleepers.hpp).
     static const ParamValue& current(CKParameter& p) {
-        if (p.value_->owed)
+        if (owed(p))
             wake_owner(p);
         return *p.value_;
     }
-    static std::uint8_t* write(CKParameter& p) {
-        if (p.value_->owed)
+    // CKParameter::GetReadDataPtr for who only reads.
+    static const std::uint8_t* read(CKParameter& p, bool update) {
+        if (update && (p.node_->object_flags & program::object_flags::ParamOutParamOp))
+            static_cast<CKParameterOut&>(p).Update();
+        return current(p).data();
+    }
+    // CK's own way to a value: whoever asks can write through it.
+    static void* lend(CKParameter& p) {
+        if (owed(p))
             wake_owner(p);
-        return p.engine_->scripts.nodes.write(*p.value_);
+        return p.value_->lend();
     }
     static void wake_owner(CKParameter& p) {
         const program::Ref owner = p.node_->owner;
@@ -125,7 +134,7 @@ struct Access {
     // Set by whoever runs blocks by their kernels (blocks/kernels.hpp).
     static CKBlockLink*& link(CKBehavior& b) { return b.link_; }
     static const CKBehaviorPrototype::Declared& declared(const CKBehaviorPrototype& p) { return *p.declared_; }
-    static Countdown& countdown(CKBehaviorLink& l) { return *l.state_; }
+    static const Countdown& countdown(const CKBehaviorLink& l) { return *l.state_; }
     static void before_output(CKBehavior& b) { b.BeforeOutput(); }
 };
 

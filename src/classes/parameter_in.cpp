@@ -143,9 +143,9 @@ CKObject* CKParameterIn::GetOwner() {
 
 void CKParameterIn::Enable(CKBOOL act) {
     if (act)
-        *bits_ &= ~of::ParamDisabled;
+        reck2::state::write(bits_, *bits_ & ~of::ParamDisabled);
     else
-        *bits_ |= of::ParamDisabled;
+        reck2::state::write(bits_, *bits_ | of::ParamDisabled);
 }
 
 CKBOOL CKParameterIn::IsEnabled() {

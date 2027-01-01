@@ -307,8 +307,7 @@ CKERROR CKBehavior::Load(CKStateChunk* chunk, CKFile* file) {
         CKBehaviorPrototype* const proto = GetPrototype();
         if (proto && proto->IsRunTime())
             m_Context->m_RunTime = TRUE;
-        engine_->scripts.nodes.mark(id_);
-        state_->flags &= ~bf::LaunchedOnce;
+        reck2::state::write(&state_->flags, state_->flags & ~std::uint64_t{bf::LaunchedOnce});
         m.touch(id_);
         engine_->level(id_);
     }
@@ -416,8 +415,7 @@ CKERROR CKBehavior::Copy(CKObject& o, CKDependenciesContext& context) {
     copy.object_flags = node.object_flags;
     copy.structure_version = node.structure_version;
     node = std::move(copy);
-    engine_->scripts.nodes.mark(id_);
-    state_->flags = from.state_->flags;
+    reck2::state::write(&state_->flags, from.state_->flags);
     bits_->set_active(from.bits_->active.on());
     bits_->set_waiting(from.bits_->waiting.on());
     Access::bind(*this, from.function_, from.callback_, from.callback_mask_, from.callback_arg_);

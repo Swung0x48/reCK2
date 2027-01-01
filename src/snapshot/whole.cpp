@@ -414,10 +414,9 @@ void parameter(own::Nodes& nodes, CKParameter& p, Copier& io) {
     const auto* v = nodes.value(own::Access::id(&p));
     if (!v) return;
     io.mark("value");
-    // Not `wired`, since compiled code that came stays, nor `owed`, which goes with the sleepers.
-    io.value(v->kind), io.value(v->size), io.value(v->bits);
+    io.value(v->kind()), io.value(v->size), io.value(v->bits());
     const auto bytes = v->bytes();
-    if (v->kind != own::ValueKind::Address) return io.add(bytes.data(), bytes.size());
+    if (v->kind() != own::ValueKind::Address) return io.add(bytes.data(), bytes.size());
     io.value(std::ranges::any_of(bytes, [](auto b) { return b != 0; }));   // what it leads to can be made again
 }
 

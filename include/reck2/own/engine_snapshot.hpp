@@ -51,6 +51,7 @@ public:
 
     void take(EngineSnapshot& into);
     void look_at_all() { scripts_.look_at_all(); }  // (snapshot.hpp)
+    std::optional<std::string> unmarked();
     // These say what is wrong, before they write anything. The second put_back can refuse too, if the host's code in
     // between edited a script or deleted a value.
     std::optional<std::string> check(const EngineSnapshot& from);

@@ -156,7 +156,7 @@ int main() {
         store.behavior(e.g)->stack = {e.a};
         const Bytes text{'a', 'b', 'c', 'd', 0};
         RECK2_CHECK(t, store.set_value_raw(e.r, text));
-        *store.param_in(e.target) = object_flags::ParamDisabled;
+        reck2::state::write(store.param_in(e.target), object_flags::ParamDisabled);
         const Bytes wide{0, 0, 0x80, 0x3f, 9, 8};  // a value can change size
         RECK2_CHECK(t, store.set_value_raw(e.count, wide));
 
@@ -190,7 +190,7 @@ int main() {
         from.behavior(e.g)->delayed = {e.delayed};
         from.behavior(e.g)->stack = {e.s, e.a};
         RECK2_CHECK(t, from.set_value_raw(e.r, Bytes{'x', 'y', 'z', 0}));
-        *from.param_flags(e.r) = object_flags::ParamDisabled;
+        from.param(e.r)->set_bits(object_flags::ParamDisabled);
         const std::vector<ItemRef> items = walk(e.m, e.g);
         const std::vector<Item> want = *mirror(e.m, from, e.g);
         bool all = true;

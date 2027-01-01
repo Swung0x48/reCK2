@@ -16,35 +16,39 @@ class CKBehavior;
 class CKContext;
 struct CKBehaviorContext;
 
+// The address of a value for the block's own code, whatever it was asked for: it can write through it.
+RECK2_INLINE void* lend(const std::byte* value, int size) { return reck2::state::lend(value, static_cast<std::size_t>(size)); }
+
 class CKParameter {
     ::CKParameter* real = nullptr;  // null where the shape has the value
-    std::byte* data = nullptr;
+    const std::byte* data = nullptr;
+    int size = 0;
 
 public:
     CKParameter() = default;
-    RECK2_INLINE CKParameter(::CKParameter* p, std::byte* at) : real(p), data(at) {}
-    RECK2_INLINE void* GetReadDataPtr(CKBOOL update = TRUE) { return real ? real->GetReadDataPtr(update) : data; }
+    RECK2_INLINE CKParameter(::CKParameter* p, const std::byte* at, int bytes) : real(p), data(at), size(bytes) {}
+    RECK2_INLINE void* GetReadDataPtr(CKBOOL update = TRUE) { return real ? real->GetReadDataPtr(update) : lend(data, size); }
 };
 class CKParameterIn {
     ::CKBehavior* const block;
     const int i;
-    std::byte* const data;
+    const std::byte* const data;
     CKParameter source;
 
     ::CKParameterIn* real() const { return block->GetInputParameter(i); }
 
 public:
-    RECK2_INLINE CKParameterIn(::CKBehavior* b, std::byte* at, int number)
+    RECK2_INLINE CKParameterIn(::CKBehavior* b, const std::byte* at, int number)
         : block(b), i(number), data(at) {}
     RECK2_INLINE CKGUID GetGUID() const { return in_type(i); }
     RECK2_INLINE CKParameter* GetRealSource() {
         if (in_size(i) == NoSource)
             return nullptr;
         ::CKParameter* const own = in_size(i) != 0 ? nullptr : real()->GetRealSource();
-        source = CKParameter(own, data);
+        source = CKParameter(own, data, in_size(i));
         return in_size(i) != 0 || own ? &source : nullptr;
     }
-    RECK2_INLINE void* GetReadDataPtr() { return in_size(i) != 0 ? data : real()->GetReadDataPtr(); }
+    RECK2_INLINE void* GetReadDataPtr() { return in_size(i) != 0 ? lend(data, in_size(i)) : real()->GetReadDataPtr(); }
     template <typename T>
     RECK2_INLINE CKERROR GetValue(T* to) {
         if (in_size(i) == NoSource)
@@ -60,22 +64,22 @@ public:
 };
 class CKParameterOut {
     ::CKBehavior* const block;
-    std::byte* const s;
+    const std::byte* const s;
     const Refs ref;
     const int i;
 
     ::CKParameterOut* real() const { return block->GetOutputParameter(i); }
 
 public:
-    RECK2_INLINE CKParameterOut(::CKBehavior* b, std::byte* state, Refs refs, int number) : block(b), s(state), ref(refs), i(number) {}
+    RECK2_INLINE CKParameterOut(::CKBehavior* b, const std::byte* at, Refs refs, int number) : block(b), s(at), ref(refs), i(number) {}
     RECK2_INLINE CKGUID GetGUID() const { return out_type(i); }
     RECK2_INLINE CK_CLASSID GetParameterClassID() const { return out_class(i); }
-    RECK2_INLINE void* GetWriteDataPtr() { return out_size(i) != 0 ? out_at(s, ref, i) : real()->GetWriteDataPtr(); }
+    RECK2_INLINE void* GetWriteDataPtr() { return out_size(i) != 0 ? lend(out_at(s, ref, i), out_size(i)) : real()->GetWriteDataPtr(); }
     RECK2_INLINE void DataChanged() { out_size(i) != 0 ? send(s, ref, i) : real()->DataChanged(); }
     RECK2_INLINE CKERROR SetValue(const void* from, int size = 0) {
         if (out_size(i) == 0 || (size > 0 && size != out_size(i)))
             return real()->SetValue(from, size);
-        std::memcpy(out_at(s, ref, i), from, static_cast<std::size_t>(out_size(i)));
+        write(out_at(s, ref, i), from, static_cast<std::size_t>(out_size(i)));
         send(s, ref, i);
         return CK_OK;
     }
@@ -138,11 +142,11 @@ public:
 };
 
 class CKBehavior {
-    std::byte* const s;
+    const std::byte* const s;
     const Refs ref;
     ::CKBehavior* const block;
     ::CKContext* const context;
-    std::uint64_t& open;  // Header::opened: of `opened`, what no write from outside has put into the ports yet
+    reck2::lean::native::Header& h;  // its `opened`: of this one's, what no write from outside has put into the ports yet
     // Whoever asks for a parameter gets one of these; a site asks for few.
     alignas(CKParameterIn) std::byte inputs[(Inputs ? Inputs : 1) * sizeof(CKParameterIn)];
     alignas(CKParameterOut) std::byte outputs[(Outputs ? Outputs : 1) * sizeof(CKParameterOut)];
@@ -151,21 +155,21 @@ public:
     std::uint64_t opened = 0;
 
     RECK2_INLINE CKBehavior(const reck2::lean::native::Frame& f, std::uint32_t behavior)
-        : s(f.s), ref(f.ref), block(f.block[behavior]), context(f.context), open(at<reck2::lean::native::Header>(f.s, reck2::lean::native::HeaderAt).opened) {}
+        : s(f.s), ref(f.ref), block(f.block[behavior]), context(f.context), h(at<reck2::lean::native::Header>(f.scratch, reck2::lean::native::HeaderAt)) {}
 
     // Ports. An output is a bit of `opened`.
     RECK2_INLINE int GetInputCount() const { return Ports; }
     int GetOutputCount() { return block->GetOutputCount(); }
-    RECK2_INLINE CKBOOL IsInputActive(int i) const { return port(s, i) != 0; }
-    RECK2_INLINE void ActivateInput(int i, CKBOOL on = TRUE) { port(s, i) = on ? reck2::lean::native::PortOn : 0; }
+    RECK2_INLINE CKBOOL IsInputActive(int i) const { return port(s, h, i) != 0; }
+    RECK2_INLINE void ActivateInput(int i, CKBOOL on = TRUE) { set(port(s, h, i), on ? reck2::lean::native::PortOn : 0); }
     RECK2_INLINE void ActivateOutput(int i, CKBOOL on = TRUE) {
         const std::uint64_t bit = std::uint64_t{1} << i;
         if (on) {
             opened |= bit;
-            open |= bit;
+            h.opened |= bit;
         } else {
             opened &= ~bit;
-            open &= ~bit;
+            h.opened &= ~bit;
         }
     }
 
@@ -214,7 +218,7 @@ public:
             return CKERR_INVALIDPARAMETER;
         if (out_size(i) != sizeof(T) || (size > 0 && size != static_cast<int>(sizeof(T))))
             return block->SetOutputParameterValue(i, from, size);
-        std::memcpy(out_at(s, ref, i), static_cast<const void*>(from), sizeof(T));
+        write(out_at(s, ref, i), from, sizeof(T));
         send(s, ref, i);
         return CK_OK;
     }
@@ -223,7 +227,7 @@ public:
         return SetOutputParameterValue(i, &id);
     }
     RECK2_INLINE void* GetOutputParameterWriteDataPtr(int i) {
-        return out_size(i) != 0 ? out_at(s, ref, i) : block->GetOutputParameterWriteDataPtr(i);
+        return out_size(i) != 0 ? lend(out_at(s, ref, i), out_size(i)) : block->GetOutputParameterWriteDataPtr(i);
     }
     RECK2_INLINE CKParameterOut* GetOutputParameter(int i) {
         return new (outputs + static_cast<std::size_t>(i) * sizeof(CKParameterOut)) CKParameterOut(block, s, ref, i);
@@ -235,14 +239,19 @@ public:
     RECK2_INLINE CKERROR GetLocalParameterValue(int i, T* to) {
         if (local_size(i) != sizeof(T))
             return block->GetLocalParameterValue(i, to);
-        std::memcpy(static_cast<void*>(to), local_at(s, ref, i), sizeof(T));
+        if constexpr (std::is_same_v<T, reck2::blocks::BufferLocal>) {
+            const auto& place = at<reck2::blocks::BufferPlace>(local_at(s, ref, i), 0);
+            *to = {place.data ? reck2::state::lend(place.data, static_cast<std::size_t>(place.size)) : nullptr, place.size, place.owner};
+        } else {
+            std::memcpy(static_cast<void*>(to), local_at(s, ref, i), sizeof(T));
+        }
         return CK_OK;
     }
     template <typename T>
     RECK2_INLINE CKERROR SetLocalParameterValue(int i, const T* from, int size = 0) {
         if (local_size(i) != sizeof(T) || (size > 0 && size != static_cast<int>(sizeof(T))))
             return block->SetLocalParameterValue(i, from, size);
-        std::memcpy(local_at(s, ref, i), static_cast<const void*>(from), sizeof(T));
+        write(local_at(s, ref, i), from, sizeof(T));
         return CK_OK;
     }
     RECK2_INLINE CKObject* GetLocalParameterObject(int i) {

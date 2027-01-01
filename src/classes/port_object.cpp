@@ -145,12 +145,12 @@ CKERROR CKBehaviorLink::Load(CKStateChunk* chunk, CKFile* file) {
     };
     if (chunk->SeekIdentifier(CK_STATESAVE_BEHAV_LINK_NEWDATA)) {
         const CKDWORD delays = chunk->ReadDword();
-        engine_->scripts.nodes.write(id_)->down->left = static_cast<std::int16_t>(delays);
+        engine_->scripts.nodes.kept(id_)->set_left(static_cast<std::int16_t>(delays));
         next.initial_delay = static_cast<std::int16_t>(delays >> 16);
         read_ends();
     } else {  // the first files
         if (chunk->SeekIdentifier(CK_STATESAVE_BEHAV_LINK_CURDELAY))
-            engine_->scripts.nodes.write(id_)->down->left = static_cast<std::int16_t>(chunk->ReadInt());
+            engine_->scripts.nodes.kept(id_)->set_left(static_cast<std::int16_t>(chunk->ReadInt()));
         if (chunk->SeekIdentifier(CK_STATESAVE_BEHAV_LINK_IOS))
             read_ends();
         if (chunk->SeekIdentifier(CK_STATESAVE_BEHAV_LINK_DELAY))
@@ -218,8 +218,8 @@ CKERROR CKBehaviorLink::Copy(CKObject& o, CKDependenciesContext& context) {
     link.end = from.node_->end;
     link.initial_delay = from.node_->initial_delay;
     from.WakeScript();
-    reck2::own::Arc* const arc = engine_->scripts.nodes.write(id_);
-    arc->down->left = from.state_->left;
+    reck2::own::Arc* const arc = engine_->scripts.nodes.kept(id_);
+    arc->set_left(from.state_->left);
     arc->wait(from.state_->waiting != 0);
     return CK_OK;
 }

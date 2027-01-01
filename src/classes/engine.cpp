@@ -88,22 +88,22 @@ static std::uint16_t direct_ports(std::uint32_t count) {
 void Access::place(const Nodes& nodes, Ref entry, Kind kind, CKObject& o) {
     switch (kind) {
     case Kind::Behavior: {
-        Node* const node = nodes.kept(program::BehaviorId{entry.index, entry.generation});
+        const Node* const node = nodes.find(program::BehaviorId{entry.index, entry.generation});
         auto& b = static_cast<CKBehavior&>(o);
-        b.state_ = node ? static_cast<NodeRecord*>(node->record) : nullptr;
-        b.bits_ = node ? node->bits.address() : nullptr;
+        b.state_ = node ? node->record : nullptr;
+        b.bits_ = node ? &node->bits : nullptr;
         b.direct_inputs_ = node ? direct_ports(node->record->shape.inputs) : 0;
         b.direct_outputs_ = node ? direct_ports(node->record->shape.outputs) : 0;
         break;
     }
     case Kind::Io: {
-        Port* const port = nodes.kept(program::IoId{entry.index, entry.generation});
-        static_cast<CKBehaviorIO&>(o).state_ = port ? static_cast<std::uint32_t*>(port->word) : nullptr;
+        const Port* const port = nodes.find(program::IoId{entry.index, entry.generation});
+        static_cast<CKBehaviorIO&>(o).state_ = port ? port->word : nullptr;
         break;
     }
     case Kind::Link: {
-        Arc* const arc = nodes.kept(program::LinkId{entry.index, entry.generation});
-        static_cast<CKBehaviorLink&>(o).state_ = arc ? static_cast<Countdown*>(arc->down) : nullptr;
+        const Arc* const arc = nodes.find(program::LinkId{entry.index, entry.generation});
+        static_cast<CKBehaviorLink&>(o).state_ = arc ? arc->down : nullptr;
         break;
     }
     case Kind::Param: static_cast<CKParameter&>(o).value_ = nodes.value({entry.index, entry.generation}); break;
@@ -118,7 +118,7 @@ bool Access::placed(const Nodes& nodes, Ref entry, CKObject& o) {
     case CKCID_BEHAVIOR: {
         const Node* const node = nodes.find(program::BehaviorId{entry.index, entry.generation});
         const auto& b = static_cast<CKBehavior&>(o);
-        return b.state_ == nodes.node({entry.index, entry.generation}) && b.bits_ == (node ? node->bits.address() : nullptr) &&
+        return b.state_ == nodes.node({entry.index, entry.generation}) && b.bits_ == (node ? &node->bits : nullptr) &&
                b.direct_inputs_ == (node ? direct_ports(node->record->shape.inputs) : 0) &&
                b.direct_outputs_ == (node ? direct_ports(node->record->shape.outputs) : 0);
     }

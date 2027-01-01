@@ -82,7 +82,7 @@ private:
     reck2::program::ParamInId id_;
     const reck2::program::ParamIn *node_ = nullptr;
     CKParameterTypeDesc *type_ = nullptr;
-    std::uint32_t *bits_ = nullptr; // "disabled"
+    const std::uint32_t *bits_ = nullptr; // "disabled"
     CKObject *owner_ = nullptr;     // an owner that is no script object; the module has the others
 };
 

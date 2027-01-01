@@ -83,17 +83,17 @@ add_library(reck2
     src/lean/stencil_source.cpp
     src/lean/steps.cpp
     src/lean/text.cpp
-    src/own/blocks.cpp
     src/own/nodes.cpp
     src/own/own_host.cpp
     src/own/snapshot.cpp
-    src/own/value.cpp
     src/program/classes.cpp
     src/program/edit.cpp
     src/program/program.cpp
     src/program/sort.cpp
     src/sse/ops.cpp
+    src/state/copies.cpp
     src/state/edits.cpp
+    src/state/memory.cpp
     src/state/mirror.cpp
     src/state/store.cpp
     src/state/world.cpp

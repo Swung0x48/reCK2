@@ -45,7 +45,7 @@ bool computed(CKParameter* p) {
 
 Operand value_of(CKParameter* p) {
     Operand o;
-    o.data = p->GetReadDataPtr(FALSE);
+    o.data = own::Access::current(*p).data();
     o.size = o.data ? static_cast<std::uint32_t>(p->GetDataSize()) : 0;
     if (o.size == 0)
         o.data = nullptr;
@@ -68,7 +68,7 @@ void note_value(CKParameter* p, Link& link) {
 // The address goes into code: whoever wrote the value would not know that somebody else reads or counts it.
 Operand wire_to(CKParameter* p) {
     const Operand o = value_of(p);
-    own::Access::value(*p).wired = true;
+    own::Access::wire(*p);
     return o;
 }
 

@@ -53,7 +53,7 @@ public:
                 const auto index = static_cast<std::uint32_t>(refs_.size());
                 refs_.push_back(nullptr);
                 to_.buffers.push_back({{own::Access::id(local), index},
-                                       {local->GetWriteDataPtr(), local->GetDataSize(), block->GetID()}});
+                                       {own::Access::value(*local).data(), local->GetDataSize(), block->GetID()}});
                 shape.local.push_back({{Place::Where::Ref, index, sizeof(BufferLocal)}, {}, 0, false, {}});
             } else {
                 shape.local.push_back({place(link.local[i]), {}, 0, false, {}});
@@ -78,7 +78,7 @@ public:
     }
 
 private:
-    std::uint32_t ref(void* address) {
+    std::uint32_t ref(const void* address) {
         const std::ptrdiff_t at = std::find(refs_.begin() + first_, refs_.end(), address) - refs_.begin();
         if (at == std::ssize(refs_))
             refs_.push_back(address);
@@ -95,7 +95,7 @@ private:
         } bound = {};
         if (!local || local->GetDataSize() != static_cast<int>(sizeof bound))
             return false;
-        std::memcpy(&bound, local->GetReadDataPtr(FALSE), sizeof bound);
+        std::memcpy(&bound, own::Access::value(*local).data(), sizeof bound);
         const auto rows = lean::operation_table();
         const auto row = std::ranges::find_if(rows, [&](const lean::OperationRow& o) {
             return bound.function && bound.function == types_.GetOperationFunction(own::guid(o.operation), own::guid(o.result),
@@ -110,7 +110,7 @@ private:
     CKParameterManager& types_;
     const own::Nodes& nodes_;
     Sites& to_;
-    std::vector<void*>& refs_;
+    std::vector<const void*>& refs_;
     const std::ptrdiff_t first_;  // a region site has a contiguous slice, including its own aliases
 };
 

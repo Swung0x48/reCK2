@@ -116,7 +116,7 @@ std::span<std::uint8_t> Values::write_ptr(ParamId p) {
     const Param* q = m_.param(p);
     if (!q || is_myself_local(*q))
         return {};
-    return store_.value_mut(p);
+    return store_.lend_value(p);
 }
 
 // CKParameterLocal::SetValue (refuses "myself"), CKParameter::SetValue and
@@ -139,8 +139,8 @@ Result Values::set_value(ParamId p, const std::uint8_t* buf, std::int32_t size) 
     } else {
         if (current->empty())
             return Result::NotInitialized;
-        if (buf)  // memmove: buf may point into the store
-            std::memmove(store_.value_mut(p).data(), buf, current->size());
+        if (buf)  // it may point into the store
+            state::write(current->data(), buf, current->size());
     }
     if (out)
         data_changed(p);
@@ -164,18 +164,16 @@ void Values::copy_bytes(const TypeDesc& t, ParamId dest, ParamId src) {
     case CopyKind::Dword: {
         // CK_ParameterCopier_Dword copies four bytes whatever the sizes; a
         // shorter value on either side is undefined in CK and skipped here.
-        const std::span<std::uint8_t> to = store_.value_mut(dest);
-        if (to.size() >= 4 && from.size() >= 4)
-            std::memmove(to.data(), from.data(), 4);
+        if (const auto to = store_.value(dest); to && to->size() >= 4 && from.size() >= 4)
+            state::write(to->data(), from.data(), 4);
         break;
     }
     case CopyKind::Memcpy: {
         // CK_ParameterCopier_Memcpy copies dest->m_Size bytes; past the end of
         // a shorter source is undefined in CK and not copied here.
-        const std::span<std::uint8_t> to = store_.value_mut(dest);
-        const std::size_t n = std::min(to.size(), from.size());
-        if (n > 0)
-            std::memmove(to.data(), from.data(), n);
+        const auto to = store_.value(dest);
+        if (const std::size_t n = to ? std::min(to->size(), from.size()) : 0; n > 0)
+            state::write(to->data(), from.data(), n);
         break;
     }
     case CopyKind::Nope:

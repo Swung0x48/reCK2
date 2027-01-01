@@ -136,7 +136,7 @@ std::int32_t Interpreter::run_function(state::BehaviorRecord& b, const KernelFn&
 // is not listed twice.
 void Interpreter::queue_link(state::BehaviorState& graph, state::LinkRecord& link) {
     if (link.down().left == 0)
-        link.down().left = link.initial_delay;
+        link.arc->set_left(link.initial_delay);
     if (!link.down().waiting) {
         link.arc->wait(true);
         graph.delayed.push_back(link.id);
@@ -168,12 +168,12 @@ void Interpreter::walk_delayed(state::BehaviorState& graph) {
         if (!link)
             continue;
         link->triggered |= lf::TriggeredThisFrame;
-        link->down().left = static_cast<std::int16_t>(link->down().left - 1);  // SetActivationDelay stores a short
+        link->arc->set_left(static_cast<std::int16_t>(link->down().left - 1));  // SetActivationDelay stores a short
         if (link->down().left > 0) {
             delayed[remaining++] = l;
             continue;
         }
-        link->down().left = 0;
+        link->arc->set_left(0);
         link->arc->wait(false);
         if (!link->end)
             continue;
@@ -375,8 +375,8 @@ bool BlockContext::is_input_param_enabled(std::int32_t pos) const {
 
 // CKParameterIn::Enable.
 void BlockContext::enable_input_param(std::int32_t pos, bool enable) {
-    if (std::uint32_t* s = interp_.store_.param_in(input_param(pos)))
-        *s = enable ? (*s & ~of::ParamDisabled) : (*s | of::ParamDisabled);
+    if (const std::uint32_t* s = interp_.store_.param_in(input_param(pos)))
+        state::write(s, enable ? (*s & ~of::ParamDisabled) : (*s | of::ParamDisabled));
 }
 
 value::Result BlockContext::get_output_value(std::int32_t pos, std::span<std::uint8_t> buf) {
@@ -396,13 +396,13 @@ bool BlockContext::is_output_param_enabled(std::int32_t pos) const {
     if (!interp_.m_.param(p))
         return false;
     const own::ParamValue* s = interp_.store_.param(p);
-    return !s || (s->bits & of::ParamDisabled) == 0;
+    return !s || (s->bits() & of::ParamDisabled) == 0;
 }
 
 // CKParameter::Enable.
 void BlockContext::enable_output_param(std::int32_t pos, bool enable) {
-    if (std::uint32_t* s = interp_.store_.param_flags(output_param(pos)))
-        *s = enable ? (*s & ~of::ParamDisabled) : (*s | of::ParamDisabled);
+    if (const own::ParamValue* s = interp_.store_.param(output_param(pos)))
+        s->set_bits(enable ? s->bits() & ~of::ParamDisabled : s->bits() | of::ParamDisabled);
 }
 
 value::Result BlockContext::get_local_value(std::int32_t pos, std::span<std::uint8_t> buf) {

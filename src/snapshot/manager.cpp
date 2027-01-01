@@ -106,15 +106,9 @@ public:
         auto status = run([&] {
             Image image;
             if (auto code = inspect(&image); code != CKSNAPSHOT_OK) return code;
+            if (auto why = unmarked(); !why.empty()) return fail(why);
             capture(*world_, image);
-            if (needs_.whole) {
-                image.whole = take_whole(*world_);
-                // Here a write without a mark shows at once.
-                own::EngineSnapshot again;
-                world_->scripts.look_at_all();
-                world_->scripts.take(again);
-                if (auto why = world_->scripts.compare(image.scripts, again)) return fail("written without a mark: " + *why);
-            }
+            if (needs_.whole) image.whole = take_whole(*world_);
             // A context's private sequence starts at a random 64-bit offset.
             // No process counter, address or draw from the gameplay RNG.
             if (!next_) {
@@ -161,6 +155,12 @@ public:
     }
 
 private:
+    // With the complete copy: what was written past the door since the last Save or Load.
+    std::string unmarked() {
+        const auto why = needs_.whole ? world_->scripts.unmarked() : std::nullopt;
+        return why ? "written without a mark: " + *why : std::string();
+    }
+
     // Never touch the borrowed context after its script engine has gone.
     // The generation changes on ClearAll even without a current level.
     bool refresh() const {
@@ -242,6 +242,7 @@ private:
             Changes changes;
             if (auto why = check(*world_, from, changes); !why.empty()) return fail(why);
             if (!apply) return CKSNAPSHOT_OK;
+            if (auto why = unmarked(); !why.empty()) return fail(why);
 
             writing_ = true;
             restore(*world_, from, changes);

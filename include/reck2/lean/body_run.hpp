@@ -44,7 +44,7 @@ bool Executor<Host>::run_body(std::size_t base) {
                 word |= child_bit(arc % 64);
             }
         };
-        own::ChildMasks& home = masks(linked, *f->graph);
+        auto& home = masks(linked, *f->graph);
         // The frame's and the word of the children that are on, in registers from call to call.
         std::uint64_t first = f->first;
         std::uint64_t queued = f->queued;
@@ -55,7 +55,7 @@ bool Executor<Host>::run_body(std::size_t base) {
             if constexpr (!Wide) {
                 f->first = first;
                 f->queued = queued;
-                home.active = active;
+                put_mask(home.active, active);
                 f->depth = depth;
             }
         };
@@ -321,7 +321,7 @@ template <typename Host>
 void Executor<Host>::tail(Frame<Host>& f) {
     Linked& linked = *f.linked;
     Rest& rest = linked.rest;
-    own::ChildMasks& home = masks(linked, *f.graph);
+    auto& home = masks(linked, *f.graph);
     std::uint64_t on = home.active;
     const std::vector<Body::Delay>& delays = linked.body->delays;
     const Records<Host>& at = f.instance->records;
@@ -370,7 +370,7 @@ void Executor<Host>::tail(Frame<Host>& f) {
     if (linked.wide) {
         leave_on(*f.graph, !linked.wide->active.empty() || !linked.wide->waiting.empty() || any_delayed());
     } else {
-        home.active = on;
+        put_mask(home.active, on);
         leave_on(*f.graph, (on | home.waiting) != 0 || any_delayed());
     }
 }

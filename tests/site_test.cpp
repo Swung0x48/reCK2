@@ -172,14 +172,14 @@ private:
 class CodeRun final : native::Host {
 public:
     CodeRun(const Scene& scene, const reck2::blocks::Sites& sites, const native::Code& code)
-        : scene_(scene), sites_(sites), code_(code), state_(scene.node().memory.get()) {
+        : scene_(scene), sites_(sites), code_(code), state_(scene.node().memory.get()), scratch_(scene.instance().compiled->outline.layout.scratch) {
         for (const reck2::own::Node* const n : scene.instance().records.behaviors)
             blocks_.push_back(reck2::own::object<CKBehavior>(scene.engine(), n->id));
     }
     void frame() {
         scene_.context->m_BehaviorContext.DeltaTime = FrameTime;
         constexpr std::int32_t Limit = 100;
-        code_.run({state_, sites_.refs.data(), blocks_.data(), scene_.context.get(), this, Limit});
+        code_.run({state_, sites_.refs.data(), blocks_.data(), scene_.context.get(), this, scratch_.data(), Limit});
     }
     int calls = 0;
 
@@ -196,7 +196,8 @@ private:
     const Scene& scene_;
     const reck2::blocks::Sites& sites_;
     const native::Code& code_;
-    std::byte* state_;
+    const std::byte* state_;
+    std::vector<std::byte> scratch_;
     std::vector<CKBehavior*> blocks_;
 };
 

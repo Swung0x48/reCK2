@@ -17,8 +17,8 @@ const std::vector<StepRow>& step_table() {
         {"due", "(late & $0) != 0 && due(at<Countdown>(s, $1), $2)", {Delay, Countdown, Turns}},
         {"waits_any", "waits != 0", {}},
         {"turn", "turn(at<Countdown>(s, $0), waits)", {Countdown}},
-        {"set", "at<std::uint32_t>(s, $0) = PortOn;", {Port}},
-        {"clear", "at<std::uint32_t>(s, $0) = 0;", {Port}},
+        {"set", "set(at<std::uint32_t>(s, $0), PortOn);", {Port}},
+        {"clear", "set(at<std::uint32_t>(s, $0), 0);", {Port}},
         {"active", "active |= $0;", {Bit}},
         {"late", "late |= $0;", {Delay}},
         {"wait", "wait(at<Countdown>(s, $0), $1);", {Countdown, Turns}},
@@ -32,8 +32,8 @@ const std::vector<StepRow>& step_table() {
          "if (calls++ > f.limit) [[unlikely]]\n"
          "    return never_ends(f, q, Procedure, $0);",
          {Child}},
-        {"finish", "g.active = active;\nreturn (active | g.waiting) != 0;", {}},
-        {"finish_waits", "g.active = active;\nreturn (active | g.waiting | waits) != 0;", {}},
+        {"finish", "put(g.active, active);\nreturn (active | g.waiting) != 0;", {}},
+        {"finish_waits", "put(g.active, active);\nreturn (active | g.waiting | waits) != 0;", {}},
     };
     return table;
 }

@@ -113,7 +113,7 @@ OwnReading read(const Module& m, const Nodes& nodes, Node& graph, std::span<Node
 // The delayed branch of a link that fires (ck-scheduling.md 2.6): one that is counting down goes on.
 void OwnHost::queue_link(const Behavior&, Link& l) const {
     if (l.down->left == 0)
-        l.down->left = delay(l);
+        l.set_left(delay(l));
     if (!l.down->waiting)
         l.wait(true);
 }
@@ -311,11 +311,11 @@ void OwnHost::walk_delayed(Behavior& graph, lean::Generic* work) const {
     graph.each_delay([&](std::uint32_t i) {
         if (work)
             ++work->delays;
-        Countdown& down = *graph.countdown(i);
-        down.left = static_cast<std::int16_t>(down.left - 1);
+        const Countdown& down = *graph.countdown(i);
+        state::write(&down, {static_cast<std::int16_t>(down.left - 1), down.waiting});
         if (down.left > 0)
             return;
-        down = {0, 0};
+        state::write(&down, {0, 0});
         if (graph.index && graph.index->tracks_delays)
             graph.index->delayed.set(i, false);
         const Arc* const link = nodes_.find(graph.links[i]);
@@ -368,7 +368,7 @@ void OwnHost::pack(const lean::Instance<OwnHost>& script) {
             placed.push_back({script.records.behaviors[b], layout.records[b]});
     const auto is_there = [&root](const Nodes::Placed& p) {
         return p.node->memory == root.memory &&
-               p.node->memory.get() + p.at == reinterpret_cast<const std::byte*>(static_cast<const NodeRecord*>(p.node->record));
+               p.node->memory.get() + p.at == reinterpret_cast<const std::byte*>(p.node->record);
     };
     if (!std::all_of(placed.begin(), placed.end(), is_there))
         own_.pack(placed, layout.bytes);

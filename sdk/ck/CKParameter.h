@@ -105,7 +105,7 @@ protected:                            // as in CKBehavior.h
     const reck2::program::Param *node_ = nullptr;
     CKParameterTypeDesc *type_ = nullptr;
     // Its value and "disabled", wherever they lie. What may move them is decided with their home.
-    reck2::own::ParamValue *value_ = nullptr;
+    const reck2::own::ParamValue *value_ = nullptr;
     CKObject *owner_ = nullptr; // an owner that is no script object; the module has the others
 };
 

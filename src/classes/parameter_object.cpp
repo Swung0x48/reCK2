@@ -108,7 +108,7 @@ CKStateChunk* CKParameter::Save(CKFile* file, CKDWORD flags) {
                 std::memcpy(&type, value_->data(), sizeof type);
             chunk->WriteGuid(m_Context->GetParameterManager()->ParameterTypeToGuid(type));
         } else {
-            chunk->WriteBuffer(value_->size, GetReadDataPtr(FALSE));
+            chunk->WriteBuffer(value_->size, Access::lend(*this));  // it takes no const
         }
     }
     if (GetClassID() == CKCID_PARAMETER)
@@ -221,7 +221,7 @@ CKERROR CKParameter::RemapDependencies(CKDependenciesContext& context) {
         CK_ID id;
         std::memcpy(&id, value_->data(), sizeof id);
         id = context.RemapID(id);
-        std::memcpy(Access::write(*this), &id, sizeof id);
+        reck2::state::write(Access::current(*this).data(), &id, sizeof id);
     } else if (GetGUID() == CKPGUID_OBJECTARRAY) {
         XObjectArray* objects = nullptr;
         CKParameter::GetValue(&objects, FALSE);

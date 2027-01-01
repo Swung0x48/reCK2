@@ -24,7 +24,7 @@ NodeShape shape_of(const program::Behavior& b) {
 
 // The bits of a child are at its number in the masks of `graph` from now on, whatever they are there.
 void point(Node& child, Node& graph, std::size_t number) {
-    ChildMasks& m = graph.masks[number / ChildMasks::Children];
+    const ChildMasks& m = graph.masks[number / ChildMasks::Children];
     const std::uint64_t mask = std::uint64_t{1} << number % ChildMasks::Children;
     child.graph = &graph;
     child.bits = RunBits{{&m.active, mask}, {&m.waiting, mask}, graph.record->shape.masks > 1 ? &graph : nullptr};
@@ -137,7 +137,62 @@ void Nodes::rebuild_indexes() {
             node->rebuild_index();
 }
 
-Nodes::Nodes(const Nodes& o) : slots_(o.slots_) {
+// ---- where the state lies
+
+namespace {
+
+struct ReleaseBlock {
+    state::Heap* heap;
+    std::size_t bytes;
+    void operator()(const std::byte* at) const { heap->remove(at, bytes); }
+};
+
+}  // namespace
+
+Block Nodes::new_block(std::size_t bytes) {
+    return Block(static_cast<const std::byte*>(records_.add(bytes)), ReleaseBlock{&records_, bytes});
+}
+
+template <typename Word>
+const Word* Nodes::new_word(Word word) {
+    const auto* const at = static_cast<const Word*>(records_.add(sizeof(Word)));
+    state::write(at, word);
+    return at;
+}
+
+void Nodes::new_record(Node& node, const NodeShape& shape) {
+    const std::size_t bytes = NodeRecord::bytes(shape);
+    node.memory = new_block(bytes);
+    node.lies_at(init_record(node.memory.get(), shape));
+}
+
+const ParamValue* Nodes::new_value(ValueKind kind) {
+    const auto* const value = static_cast<const ParamValue*>(heap_of_values(kind).add(sizeof(ParamValue)));
+    value->set_kind(kind);
+    return value;
+}
+
+// Of another size than it has: new bytes, all zero.
+void Nodes::new_bytes(const ParamValue& value, std::int32_t size) {
+    state::Heap& heap = heap_of_bytes(value.kind());
+    if (value.at)
+        heap.remove(value.at, static_cast<std::size_t>(value.size));
+    const auto* const at = size > 0 ? static_cast<const std::uint8_t*>(heap.add(static_cast<std::size_t>(size))) : nullptr;
+    state::write(&value.at, at);
+    state::write(&value.size, size);
+}
+
+void Nodes::remove_value(const ParamValue* value) {
+    new_bytes(*value, 0);
+    heap_of_values(value->kind()).remove(value, sizeof(ParamValue));
+}
+
+Nodes::Nodes()
+    : gone_(init_record(records_.add(sizeof(NodeRecord)), {})), gone_port_(new_word(std::uint32_t{0})),
+      gone_countdown_(new_word(Countdown{})) {}
+
+Nodes::Nodes(const Nodes& o) : Nodes() {
+    slots_ = o.slots_;
     for (Slot& s : slots_) {
         if (s.generation == 0)
             continue;
@@ -150,10 +205,11 @@ Nodes::Nodes(const Nodes& o) : slots_(o.slots_) {
             to->ports = from.ports;
             to->links = from.links;
             to->children = from.children;
-            to->memory = new_block(NodeRecord::bytes(from.record->shape));
-            std::memcpy(to->memory.get(), from.record, NodeRecord::bytes(from.record->shape));
+            const std::size_t bytes = NodeRecord::bytes(from.record->shape);
+            to->memory = new_block(bytes);
+            state::write(to->memory.get(), from.record, bytes);
             to->graph = nullptr;
-            to->lies_at(reinterpret_cast<NodeRecord*>(to->memory.get()));
+            to->lies_at(reinterpret_cast<const NodeRecord*>(to->memory.get()));
             to->rebuild_index();
             s.at = to;
             break;
@@ -161,24 +217,25 @@ Nodes::Nodes(const Nodes& o) : slots_(o.slots_) {
         case Kind::Io: {
             Port port = *static_cast<const Port*>(s.at);
             port.wide = nullptr;
-            port.word = port.alone ? words_.add(*port.word) : nullptr;
+            port.word = port.alone ? new_word(*port.word) : nullptr;
             s.at = ports_.add(port);
             break;
         }
         case Kind::Link: {
             Arc arc = *static_cast<const Arc*>(s.at);
             arc.graph = nullptr;
-            arc.down = arc.alone ? countdowns_.add(*arc.down) : nullptr;
+            arc.down = arc.alone ? new_word(*arc.down) : nullptr;
             s.at = arcs_.add(arc);
             break;
         }
-        case Kind::ParamIn: s.at = words_.add(*static_cast<const std::uint32_t*>(s.at)); break;
+        case Kind::ParamIn: s.state = new_word(*static_cast<const std::uint32_t*>(s.state)); break;
         case Kind::Param: {
-            const auto& from = *static_cast<const ParamValue*>(s.at);
-            ParamValue* const to = values_.add();
-            to->assign(from.bytes());
-            to->bits = from.bits;
-            s.at = to;
+            const auto& from = *static_cast<const ParamValue*>(s.state);
+            const ParamValue* const to = new_value(from.kind());
+            new_bytes(*to, from.size);
+            to->write(from.at);
+            to->set_bits(from.bits());
+            s.state = to;
             break;
         }
         case Kind::Operation:
@@ -214,7 +271,7 @@ void Nodes::add(const Module& m, Ref entry) {
         slots_.resize(m.entry_count());
     Slot& s = slots_[entry.index];
     drop(s);
-    s = {*m.kind(entry), entry.generation, nullptr};
+    s = {*m.kind(entry), false, false, entry.generation, {nullptr}};
     ++places_;
     loose_ += s.kind == Kind::Param;
     switch (s.kind) {
@@ -223,18 +280,17 @@ void Nodes::add(const Module& m, Ref entry) {
         node.id = m.as_behavior(entry);
         NodeShape shape;
         shape.masks = shape_of(*m.behavior(node.id)).masks;
-        node.memory = new_block(NodeRecord::bytes(shape));
-        node.lies_at(init_record(node.memory.get(), shape));
+        new_record(node, shape);
         if (shape.masks > 1)
             node.rebuild_index();
         s.at = &node;
         break;
     }
-    case Kind::Io: s.at = ports_.add({words_.add(), m.as_io(entry), true}); break;
-    case Kind::Link: s.at = arcs_.add({countdowns_.add(), m.as_link(entry), true}); break;
-    case Kind::ParamIn: s.at = words_.add(); break;
+    case Kind::Io: s.at = ports_.add({new_word(std::uint32_t{0}), m.as_io(entry), true}); break;
+    case Kind::Link: s.at = arcs_.add({new_word(Countdown{}), m.as_link(entry), true}); break;
+    case Kind::ParamIn: s.state = new_word(std::uint32_t{0}); break;
     case Kind::Param:
-        s.at = values_.add();
+        s.state = new_value(ValueKind::Sized);
         value_changed(entry);
         break;
     case Kind::Operation: break;
@@ -262,33 +318,30 @@ void Nodes::drop(Slot& s, bool loose) {
                     move(*child, graph, i);
         }
         nodes_.remove(node);
-        node->lies_at(&gone_);
+        node->lies_at(gone_);
         break;
     }
     case Kind::Io: {
         auto* const port = static_cast<Port*>(s.at);
         if (port->alone)
-            words_.remove(port->word);
+            remove_word(port->word);
         ports_.remove(port);
-        port->word = &gone_port_;
+        port->word = gone_port_;
         break;
     }
     case Kind::Link: {
         auto* const arc = static_cast<Arc*>(s.at);
         if (arc->alone)
-            countdowns_.remove(arc->down);
+            remove_word(arc->down);
         arcs_.remove(arc);
-        arc->down = &gone_countdown_;
+        arc->down = gone_countdown_;
         break;
     }
-    case Kind::ParamIn: words_.remove(static_cast<std::uint32_t*>(s.at)); break;
-    case Kind::Param: {
-        auto* const v = static_cast<ParamValue*>(s.at);
-        write(*v);  // its place is filled
+    case Kind::ParamIn: remove_word(static_cast<const std::uint32_t*>(s.state)); break;
+    case Kind::Param:
         value_changed({static_cast<std::uint32_t>(&s - slots_.data()), s.generation});
-        values_.remove(v);
+        remove_value(static_cast<const ParamValue*>(s.state));
         break;
-    }
     case Kind::Operation:
     case Kind::Prototype: break;
     }
@@ -303,11 +356,11 @@ void Nodes::remove(Ref entry, bool loose) {
 
 // Moves the state of a port or a link to `place`; nullptr: one of its own.
 template <typename T, typename Word>
-void Nodes::put(T& entry, StateAt<Word> T::*where, program::Pool<Word>& own, Word* place) {
-    Word* const to = place ? place : own.add();
-    *to = *static_cast<Word*>(entry.*where);
+void Nodes::put(T& entry, const Word* T::*where, const Word* place) {
+    const Word* const to = place ? place : new_word(Word{});
+    state::write(to, *(entry.*where));
     if (entry.alone)
-        own.remove(entry.*where);
+        remove_word(entry.*where);
     entry.*where = to;
     entry.alone = !place;
     if constexpr (std::is_same_v<T, Port>)
@@ -321,10 +374,10 @@ void Nodes::put(T& entry, StateAt<Word> T::*where, program::Pool<Word>& own, Wor
 void Nodes::leave(const Node& node) {
     for (const program::IoId id : node.ports)
         if (Port* const p = kept(id); p && node.place(p->word) != program::NoIndex)
-            put(*p, &Port::word, words_, static_cast<std::uint32_t*>(nullptr));
+            put(*p, &Port::word, static_cast<const std::uint32_t*>(nullptr));
     for (const program::LinkId id : node.links)
         if (Arc* const a = kept(id); a && node.place(a->down) != program::NoIndex)
-            put(*a, &Arc::down, countdowns_, static_cast<Countdown*>(nullptr));
+            put(*a, &Arc::down, static_cast<const Countdown*>(nullptr));
 }
 
 // The children of `graph` have their bits where its list says; one that another list has stays there.
@@ -365,9 +418,8 @@ void Nodes::level(const Module& m, program::BehaviorId id) {
     Node before = std::move(*node);  // keeps its record alive
     node->stack = std::move(before.stack);
     const NodeShape shape = shape_of(*b);
-    node->memory = new_block(NodeRecord::bytes(shape));
-    node->lies_at(init_record(node->memory.get(), shape));
-    node->record->flags = before.record->flags;
+    new_record(*node, shape);
+    state::write(&node->record->flags, before.record->flags);
     node->ports.reserve(b->inputs.size() + b->outputs.size());
     node->ports = b->inputs;
     node->ports.insert(node->ports.end(), b->outputs.begin(), b->outputs.end());
@@ -380,7 +432,7 @@ void Nodes::level(const Module& m, program::BehaviorId id) {
     number(*node);
     for (std::size_t i = 0; i < node->ports.size(); ++i)
         if (Port* const p = kept(node->ports[i]); p && node->place(p->word) == program::NoIndex) {
-            put(*p, &Port::word, words_, node->port(i));
+            put(*p, &Port::word, node->port(i));
             if (shape.inputs > SparseSet::Width || shape.outputs > SparseSet::Width) {
                 p->wide = node;
                 node->port_changed(static_cast<std::uint32_t>(i), *p->word != 0);
@@ -388,7 +440,7 @@ void Nodes::level(const Module& m, program::BehaviorId id) {
         }
     for (std::size_t i = 0; i < node->links.size(); ++i)
         if (Arc* const a = kept(node->links[i]); a && node->place(a->down) == program::NoIndex) {
-            put(*a, &Arc::down, countdowns_, node->countdown(i));
+            put(*a, &Arc::down, node->countdown(i));
             a->graph = node;
         }
     leave(before);
@@ -417,52 +469,58 @@ std::vector<Ref> Nodes::level(const Module& m) {
 }
 
 void Nodes::settle(program::ParamId id, ValueKind kind) {
-    ParamValue& v = *value(id);
-    v.kind = kind;
+    const ParamValue& was = *value(id);
     ++places_;
     value_changed(id);
-    loose_ += v.size == 0;
-    const bool fixed_size = kind == ValueKind::Fixed;
-    const std::shared_ptr<ValueArena> to = fixed_size ? arena_ : nullptr;
-    if (static_cast<bool>(v.arena) == fixed_size && v.size != 0)
+    loose_ += was.size == 0;
+    if (was.kind() == kind)
         return;
-    v.arena = to;
-    if (v.size == 0)
+    if (&heap_of_values(was.kind()) == &heap_of_values(kind)) {
+        const std::uint8_t* const old = was.at;
+        const auto bytes = static_cast<std::size_t>(was.size);
+        state::Heap& from = heap_of_bytes(was.kind());
+        was.set_kind(kind);
+        if (bytes == 0)
+            return;
+        // It had some before anybody knew its type.
+        state::write(&was.at, static_cast<const std::uint8_t*>(heap_of_bytes(kind).add(bytes)));
+        was.write(old);
+        from.remove(old, bytes);
+        moved_.push_back(id);
+        tell();
         return;
-    const auto from = std::exchange(v.data_, {});  // it had bytes before anybody knew its type
-    v.size = 0;
-    v.assign({from.get(), from.get_deleter().bytes});
-    write(v);
+    }
+    const ParamValue& now = *new_value(kind);
+    now.set_bits(was.bits());
+    new_bytes(now, was.size);
+    now.write(was.at);
+    remove_value(&was);
+    place(id, now);
+}
+
+void Nodes::place(program::ParamId id, const ParamValue& value) {
+    slots_[id.index].state = &value;
     moved_.push_back(id);
     tell();
 }
 
 void Nodes::resize(program::ParamId id, std::int32_t bytes) {
-    ParamValue& v = *value(id);
+    const ParamValue& v = *value(id);
     if (bytes == v.size)
         return;
-    if (v.kind == ValueKind::Fixed) {
+    if (v.kind() == ValueKind::Fixed) {
         ++places_;
         loose_ += v.size == 0;
         value_changed(id);
     }
-    write(v);  // the place it leaves, and the one it gets
-    v.resize(bytes);
-    write(v);
+    new_bytes(v, bytes);
     moved_.push_back(id);
     tell();
 }
 
 void Nodes::assign(program::ParamId id, std::span<const std::uint8_t> bytes) {
     resize(id, static_cast<std::int32_t>(bytes.size()));
-    std::ranges::copy(bytes, write(id));
-}
-
-Nodes::FileValues::FileValues(Nodes& nodes)
-    : nodes_(nodes), outer_(std::exchange(nodes.arena_, std::make_shared<ValueArena>())) {}
-
-Nodes::FileValues::~FileValues() {
-    nodes_.arena_ = std::move(outer_);
+    value(id)->write(bytes.data());
 }
 
 Block Nodes::pack(std::span<const Placed> records, std::size_t bytes) {
@@ -470,9 +528,10 @@ Block Nodes::pack(std::span<const Placed> records, std::size_t bytes) {
     Block block = new_block(bytes);
     for (const auto& [node, at] : records) {
         const Block old = std::exchange(node->memory, block);
-        NodeRecord* const from = node->record;
-        std::memcpy(block.get() + at, from, NodeRecord::bytes(from->shape));
-        node->lies_at(reinterpret_cast<NodeRecord*>(block.get() + at));
+        const NodeRecord* const from = node->record;
+        const std::size_t size = NodeRecord::bytes(from->shape);
+        state::write(block.get() + at, from, size);
+        node->lies_at(reinterpret_cast<const NodeRecord*>(block.get() + at));
         for (std::size_t i = 0; i < node->children.size(); ++i)
             if (Node* const child = kept(node->children[i]); child && child->graph == node)
                 point(*child, *node, i);
@@ -507,125 +566,46 @@ std::optional<std::span<const program::ParamId>> Nodes::value_changes(std::uint6
     return std::span(changed_values_).subspan(static_cast<std::size_t>(since - forgotten_));
 }
 
-// ---- who writes
+// ---- what a block can write
 
-Node* Nodes::write(program::BehaviorId id) {
-    Node* const node = kept(id);
-    if (node) {
-        marks_.add(node->record, NodeRecord::bytes(node->record->shape));
-        marks_.add(node->bits.active.word, sizeof(ChildMasks));
-    }
-    return node;
-}
-
-Port* Nodes::write(program::IoId id) {
-    Port* const port = kept(id);
-    if (port)
-        marks_.add(port->word, sizeof(std::uint32_t));
-    return port;
-}
-
-Arc* Nodes::write(program::LinkId id) {
-    Arc* const arc = kept(id);
-    if (arc)
-        marks_.add(arc->down, sizeof(Countdown));
-    return arc;
-}
-
-void Nodes::open(const Module& m, Node& script) {
-    script.opened = marks_.cleared();
-    if (!script.reach)
-        script.reach = std::make_unique<Reach>();
-    Reach& reach = *script.reach;
+void Nodes::mark_reach(const Module& m, Node& block) {
+    if (!block.reach)
+        block.reach = std::make_unique<Reach>();
+    Reach& reach = *block.reach;
     if (reach.edits != m.edits() || reach.places != script_places()) {
-        find_reach(m, script.id, reach);
+        find_reach(m, block.id, reach);
         reach.edits = m.edits();
         reach.places = script_places();
     }
-    if (reach.all)
-        marks_.add_all();
-    else
-        marks_.add(reach.memory, reach.objects);
+    for (const ParamValue* const v : reach.values)
+        if (v->at && !no_reach_)
+            state::mark(v->at, static_cast<std::size_t>(v->size));
+    reach.marked = cleared_;
 }
 
-void Nodes::find_reach(const Module& m, program::BehaviorId root, Reach& to) const {
-    to.all = false;
-    to.memory.clear();
-    to.objects.clear();
-    const auto add = [&](const void* at, std::size_t bytes) {
-        Marks::places(at, bytes, [&to](Marks::Place p) { to.memory.push_back(p); });
-    };
-    std::vector<program::ParamId> values;
-    const auto read = [&](program::ParamInId id) {
-        const program::ParamIn* in = m.param_in(id);
+void Nodes::find_reach(const Module& m, program::BehaviorId id, Reach& to) const {
+    to.values.clear();
+    const program::Behavior* const b = m.behavior(id);
+    if (!b)
+        return;
+    std::vector<program::ParamId> ids(b->output_params);
+    ids.insert(ids.end(), b->local_params.begin(), b->local_params.end());
+    const auto read = [&](program::ParamInId from) {
+        const program::ParamIn* in = m.param_in(from);
         for (std::size_t steps = 0; in && in->is_shared() && steps < slots_.size(); ++steps)
             in = m.param_in(m.as_param_in(in->source));
         if (in)
-            values.push_back(m.as_param(in->source));
+            ids.push_back(m.as_param(in->source));
     };
-    const Block* last = nullptr;
-    std::vector<program::BehaviorId> behaviors{root};
-    for (std::size_t i = 0; i < behaviors.size() && !to.all; ++i) {
-        const program::Behavior& b = *m.behavior(behaviors[i]);
-        const Node* const node = find(behaviors[i]);
-        if (!node) {
-            to.all = true;
-            break;
+    for (const program::ParamInId in : b->input_params)
+        read(in);
+    read(b->target);
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        const program::Param* const p = m.param(ids[i]);
+        if (const ParamValue* const v = value(ids[i]); p && v && std::ranges::find(to.values, v) == to.values.end()) {
+            to.values.push_back(v);
+            ids.insert(ids.end(), p->destinations.begin(), p->destinations.end());
         }
-        if (!last || *last != node->memory)
-            add(node->memory.get(), block_bytes(node->memory));
-        last = &node->memory;
-        add(node->bits.active.word, sizeof(ChildMasks));
-        for (const auto* const ports : {&b.inputs, &b.outputs})
-            for (const program::IoId id : *ports)
-                if (const Port* const port = find(id); port && port->alone)
-                    add(port->word, sizeof *port->word);
-        for (const program::LinkId id : b.links) {
-            if (const Arc* const arc = find(id); arc && arc->alone)
-                add(arc->down, sizeof *arc->down);
-            const program::Link* const link = m.link(id);
-            const program::Io* const end = link ? m.io(link->end) : nullptr;
-            to.all |= end && end->owner && end->owner != behaviors[i] && m.behavior(end->owner) &&
-                      m.behavior(end->owner)->parent != behaviors[i];
-        }
-        for (const program::BehaviorId id : b.children)
-            if (const program::Behavior* const child = m.behavior(id)) {
-                to.all |= child->parent != behaviors[i];
-                behaviors.push_back(id);
-            }
-        values.insert(values.end(), b.output_params.begin(), b.output_params.end());
-        values.insert(values.end(), b.local_params.begin(), b.local_params.end());
-        for (const program::ParamInId id : b.input_params)
-            read(id);
-        read(b.target);
-        for (const program::OperationId id : b.operations)
-            if (const program::Operation* const o = m.operation(id)) {
-                values.push_back(o->out);
-                read(o->in1);
-                read(o->in2);
-            }
-    }
-    for (std::size_t i = 0; i < values.size() && !to.all; ++i) {
-        const program::Param* const p = m.param(values[i]);
-        const ParamValue* const v = value(values[i]);
-        if (!p || !v)
-            continue;
-        to.all |= !p->owner;
-        if (v->kind == ValueKind::Fixed)
-            add(v->data(), static_cast<std::size_t>(v->size));
-        else if (v->kind == ValueKind::Address)  // a plain buffer; a string is marked when its address is given away
-            to.objects.push_back(Marks::object_place(v));
-        values.insert(values.end(), p->destinations.begin(), p->destinations.end());
-    }
-    for (std::vector<Marks::Place>* const list : {&to.memory, &to.objects}) {  // each word once
-        std::ranges::sort(*list, {}, &Marks::Place::word);
-        std::vector<Marks::Place> once;
-        for (const Marks::Place& p : *list)
-            if (!once.empty() && once.back().word == p.word)
-                once.back().bits |= p.bits;
-            else
-                once.push_back(p);
-        *list = std::move(once);
     }
 }
 

@@ -13,26 +13,29 @@
 
 #include "CKAll.h"
 
-#include "reck2/own/marks.hpp"
+#include "reck2/state/mark.hpp"
 
 // What a run by a kernel reads of it lies in one cache line.
 struct alignas(64) CKBlockLink {
     // What CK does after an output is written: the bytes also go here, in CKParameterOut::DataChanged's order, the
     // destinations of destinations included.
     struct Copy {
-        void* to = nullptr;
+        const void* to = nullptr;
         std::uint32_t bytes = 0;
         bool operator==(const Copy&) const = default;
     };
     // One parameter. data is null when only the class's own functions do it right: no source, a source an operation
     // computes, a value that changes size, a destination whose type has a copy function of its own.
     struct Operand {
-        void* data = nullptr;
+        const void* data = nullptr;
         std::uint32_t size = 0;
         std::uint32_t first = 0;  // outputs: copies[first, first + count)
         std::uint32_t count = 0;
         CKObject* object = nullptr;  // the parameter itself; null: the block has none there
         bool operator==(const Operand&) const = default;
+        void write(const void* from) const { put(data, from, size); }
+        // For the block, or whoever asks: whatever it asked for, it can write through it.
+        void* lend() const { return reck2::state::lend(data, size); }
     };
 
     CKBEHAVIORFCT kernel = nullptr;  // what the block runs by; null: its own function
@@ -64,12 +67,16 @@ struct alignas(64) CKBlockLink {
         else
             std::memcpy(to, from, bytes);
     }
+    static void put(const void* to, const void* from, std::uint32_t bytes) {
+        if (bytes == sizeof(CKDWORD))
+            reck2::state::write(to, from, sizeof(CKDWORD));
+        else
+            reck2::state::write(to, from, bytes);
+    }
     // CKParameterOut::DataChanged of an output.
-    void send(reck2::own::Marks& marks, const Operand& o) const {
-        for (const Copy *c = copies + o.first, *end = c + o.count; c != end; ++c) {
-            marks.add(c->to, c->bytes);
-            copy(c->to, o.data, c->bytes);
-        }
+    void send(const Operand& o) const {
+        for (const Copy *c = copies + o.first, *end = c + o.count; c != end; ++c)
+            put(c->to, o.data, c->bytes);
     }
 
 private:

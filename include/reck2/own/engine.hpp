@@ -35,21 +35,16 @@ struct Engine final : Follower {
 
     Scripts scripts;
 
-    // While a file is loaded: the values of its parameters lie together.
-    std::optional<Nodes::FileValues> file;
-
     // The current runner can also belong to the host or a tool.
     ScriptRunner* runner = nullptr;
     // Which of them the script phase goes past.
     Sleepers sleepers{*this};
     // For the members of the classes, before they write the scheduler's state of `b`; empty: that of all.
     void touched(program::BehaviorId b) {
-        if (b) {
-            scripts.nodes.mark(b);
+        if (b)
             sleepers.wake(b);
-        } else {
+        else
             sleepers.order_changed();
-        }
         if (runner)
             runner->touched(b);
     }

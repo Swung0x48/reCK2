@@ -72,7 +72,7 @@ struct Step {
     const Output* outputs;
     const Target* targets;
     Frame view;
-    Graph* masks = nullptr;
+    const Graph* masks = nullptr;
     Index graph = 0, child = 0, down = Tail;
     bool returning = false, again = false;
     std::uint64_t opened = 0;
@@ -153,7 +153,7 @@ struct Step {
         if (to.port == Tail || to.number / Width != child / Width || to.number >= work.free_below || *work.calls > frame.limit)
             return Tail;
         ++*work.calls;
-        at<std::uint32_t>(frame.s, to.port) = PortOn;
+        set(at<std::uint32_t>(frame.s, to.port), PortOn);
         return to.number;
     }
 
@@ -171,7 +171,7 @@ struct Step {
             }
             if (next != Tail)
                 active |= std::uint64_t{1} << (next % Width);
-            masks[word].active = active;
+            put(masks[word].active, active);
             if ((before == 0) != (active == 0))
                 work.summarize(graph, word, active != 0);
         }
@@ -214,7 +214,7 @@ inline bool leave(Step& s, const Procedure* procedures) {
 // graph consumes C++ stack. A leave completes the innermost graph first, then each suspended call.
 inline bool execute(const Frame& f, const Procedure* procedures, const Region* regions,
                     const Output* outputs, const Target* targets) {
-    Step s{f, *static_cast<Work*>(f.work), at<Header>(f.s, HeaderAt), outputs, targets, f};
+    Step s{f, *static_cast<Work*>(f.work), at<Header>(f.scratch, HeaderAt), outputs, targets, f};
     const auto enter = [&] {
         s.work.begin(s.graph);
         s.child = s.work.pop(s.graph, f.limit);

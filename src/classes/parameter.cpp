@@ -67,7 +67,7 @@ void Access::start_value(CKParameter& p) {
 }
 
 CKObject* CKParameter::GetValueObject(CKBOOL update) {
-    const void* const data = GetReadDataPtr(update);
+    const void* const data = Access::read(*this, update != FALSE);
     if (!data || value_->size < static_cast<int>(sizeof(CK_ID)))
         return nullptr;
     CK_ID id;
@@ -91,7 +91,7 @@ CKERROR CKParameter::SetValue(const void* buf, int size) {
     if (value_->size == 0)
         return CKERR_NOTINITIALIZED;
     if (buf)
-        std::memmove(engine_->scripts.nodes.write(*value_), buf, static_cast<std::size_t>(value_->size));
+        value_->write(buf);
     return CK_OK;
 }
 
@@ -118,11 +118,11 @@ int CKParameter::GetDataSize() {
 
 // By CK's own type somebody can write through it.
 void* CKParameter::GetReadDataPtr(CKBOOL) {
-    return Access::write(*this);
+    return Access::lend(*this);
 }
 
 void* CKParameter::GetWriteDataPtr() {
-    return Access::write(*this);
+    return Access::lend(*this);
 }
 
 CKERROR CKParameter::SetStringValue(CKSTRING Value) {
@@ -198,13 +198,13 @@ CKObject* CKParameter::GetOwner() {
 
 void CKParameter::Enable(CKBOOL act) {
     if (act)
-        value_->bits &= ~of::ParamDisabled;
+        value_->set_bits(value_->bits() & ~of::ParamDisabled);
     else
-        value_->bits |= of::ParamDisabled;
+        value_->set_bits(value_->bits() | of::ParamDisabled);
 }
 
 CKBOOL CKParameter::IsEnabled() {
-    return !(value_->bits & of::ParamDisabled);
+    return !(value_->bits() & of::ParamDisabled);
 }
 
 void CKParameter::MessageDeleteAfterUse(CKBOOL act) {
@@ -215,7 +215,7 @@ void CKParameter::MessageDeleteAfterUse(CKBOOL act) {
 }
 
 CKDWORD CKParameter::GetObjectFlags() {
-    return m_ObjectFlags | (node_->object_flags & ProgramFlags) | (value_->bits & of::ParamDisabled);
+    return m_ObjectFlags | (node_->object_flags & ProgramFlags) | (value_->bits() & of::ParamDisabled);
 }
 
 void CKParameter::ModifyObjectFlags(CKDWORD add, CKDWORD remove) {
@@ -373,7 +373,7 @@ void CKParameterLocal::SetAsMyselfParameter(CKBOOL act) {
             SetGUID(CKPGUID_BEOBJECT);
         if (GetDataSize() >= static_cast<int>(sizeof(CK_ID))) {
             const CK_ID id = target ? target->GetID() : 0;
-            std::memcpy(CKParameter::GetWriteDataPtr(), &id, sizeof id);
+            reck2::state::write(Access::current(*this).data(), &id, sizeof id);
         }
     }
     pg::set_object_flags(engine_->scripts.module, id_, of::ParamThis, act ? of::ParamThis : 0);

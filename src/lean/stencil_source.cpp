@@ -299,7 +299,7 @@ std::string stencil_source(std::span<const SiteForm> forms) {
         out += step_stencil(static_cast<Step>(i), true);
     out += begin_stencil(true) + next_stencil(true);
     const std::string half = std::format("at<std::uint32_t>(s, {})", hole(0));
-    out += stencil("load_half", std::format("one = {};\n{}", half, Next)) + stencil("store_half", std::format("{} = one;\n{}", half, Next));
+    out += stencil("load_half", std::format("one = {};\n{}", half, Next)) + stencil("store_half", std::format("set({}, one);\n{}", half, Next));
     return out + "#endif\n";
 }
 
@@ -327,10 +327,10 @@ std::string indexed_source(std::span<const SiteForm> forms) {
 #undef RECK2_STATE_PARAMETERS
 #undef RECK2_STATE
 #if defined(__x86_64__) || defined(__aarch64__)
-#define RECK2_STATE_PARAMETERS const Frame* frame, std::byte* s
+#define RECK2_STATE_PARAMETERS const Frame* frame, const std::byte* s
 #define RECK2_STATE frame, s
 #else
-#define RECK2_STATE_PARAMETERS std::byte* s
+#define RECK2_STATE_PARAMETERS const std::byte* s
 #define RECK2_STATE s
 #endif
 extern "C" __attribute__((RECK2_CONVENTION)) bool reck2_next(RECK2_STATE_PARAMETERS);

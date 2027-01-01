@@ -25,12 +25,12 @@ std::uint32_t myself_id(const Module& m, const program::Param& p) {
     return owner->owner_object;
 }
 
-void put_myself_id(const Module& m, const program::Param& p, std::span<std::uint8_t> value) {
+void put_myself_id(const Module& m, const program::Param& p, std::span<const std::uint8_t> value) {
     if (value.size() < 4)
         return;
     const std::uint32_t object = myself_id(m, p);
     for (std::size_t i = 0; i < 4; ++i)
-        value[i] = static_cast<std::uint8_t>(object >> (8 * i));
+        write(&value[i], static_cast<std::uint8_t>(object >> (8 * i)));
 }
 
 // The state of one record into another; its program part stays. Compiled code has the stack in the node.
@@ -126,7 +126,7 @@ bool Store::operator==(const Store& o) const {
         slots_,
         [&](program::ParamId p) {
             const own::ParamValue &a = *nodes_->value(p), &b = *o.nodes_->value(p);
-            same = same && a.bits == b.bits && std::ranges::equal(a.bytes(), b.bytes());
+            same = same && a.bits() == b.bits() && std::ranges::equal(a.bytes(), b.bytes());
         },
         [&](program::ParamInId in) { same = same && *nodes_->bits(in) == *o.nodes_->bits(in); });
     return same;
@@ -150,7 +150,7 @@ void Store::sync(const Module& m, const ParamInit& init) {
         if (init)
             nodes_->assign(m.as_param(e), init(m.as_param(e), *p).bytes);
         if (p->cls == program::ParamClass::Local && (p->object_flags & program::object_flags::ParamThis))
-            put_myself_id(m, *p, value_mut(m.as_param(e)));
+            put_myself_id(m, *p, *value(m.as_param(e)));
     }
     slots_.resize(m.entry_count());
     for (std::uint32_t i = 0; i < m.entry_count(); ++i) {
@@ -248,9 +248,9 @@ bool Store::restore(const Store& saved) {
         [&](program::ParamId p) {
             const own::ParamValue& from = *saved.nodes_->value(p);
             nodes_->assign(p, from.bytes());
-            nodes_->value(p)->bits = from.bits;
+            nodes_->value(p)->set_bits(from.bits());
         },
-        [&](program::ParamInId in) { *nodes_->bits(in) = *saved.nodes_->bits(in); });
+        [&](program::ParamInId in) { state::write(nodes_->bits(in), *saved.nodes_->bits(in)); });
     return true;
 }
 
@@ -259,9 +259,9 @@ std::optional<std::span<const std::uint8_t>> Store::value(program::ParamId id) c
     return s ? std::optional<std::span<const std::uint8_t>>(s->bytes()) : std::nullopt;
 }
 
-std::span<std::uint8_t> Store::value_mut(program::ParamId id) {
+std::span<std::uint8_t> Store::lend_value(program::ParamId id) {
     const own::ParamValue* s = param(id);
-    return s ? std::span(nodes_->write(id), static_cast<std::size_t>(s->size)) : std::span<std::uint8_t>{};
+    return s ? std::span(static_cast<std::uint8_t*>(s->lend()), static_cast<std::size_t>(s->size)) : std::span<std::uint8_t>{};
 }
 
 bool Store::set_value_raw(program::ParamId id, std::span<const std::uint8_t> bytes) {

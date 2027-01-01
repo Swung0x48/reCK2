@@ -86,14 +86,11 @@ void CKBehaviorManager::MessageCame(CKBeObject* to) {
         engine_->sleepers.wake_for_message(Access::id(to->GetScript(i)));
 }
 
-// Around everything a file brings (CKFile::LoadFileData), also when it cannot be read.
 CKERROR CKBehaviorManager::PreLoad() {
-    engine_->file.emplace(engine_->scripts.nodes);
     return CK_OK;
 }
 
 CKERROR CKBehaviorManager::PostLoad() {
     engine_->sleepers.order_changed();  // a file's scripts say for themselves what they are, objects in the list too
-    engine_->file.reset();
     return CK_OK;
 }

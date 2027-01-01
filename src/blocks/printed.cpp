@@ -58,7 +58,7 @@ public:
     void bind(native::Frame& frame, const lean::IndexedProgram* program) {
         frame.work = static_cast<Work*>(this);
         if (program) {
-            auto& header = native::at<native::Header>(frame.s, native::HeaderAt);
+            auto& header = native::at<native::Header>(frame.scratch, native::HeaderAt);
             run_.emplace(native::regions::Run{
                 {frame, *this, header, program->outputs.data(), program->targets.data(), frame},
                 program->children.data(), program->procedures.data()});
@@ -122,9 +122,10 @@ public:
             const auto& links = source.behaviors[body.procedure->graph].links;
             node.each_delay([&](Index i) {
                 auto& arc = *script_.records.links[links[i]];
-                if (--arc.down->left > 0)
+                arc.set_left(static_cast<std::int16_t>(arc.down->left - 1));
+                if (arc.down->left > 0)
                     return;
-                arc.down->left = 0;
+                arc.set_left(0);
                 arc.wait(false);
                 const auto to = source.links[links[i]].end;
                 if (to != lean::None) {
@@ -158,7 +159,7 @@ public:
             case Target::Delay: {
                 auto& arc = *script_.records.links[t.number];
                 if (!arc.down->left)
-                    arc.down->left = script_.compiled->source.links[t.number].delay;
+                    arc.set_left(script_.compiled->source.links[t.number].delay);
                 if (!arc.down->waiting)
                     arc.wait(true);
                 break;
@@ -198,7 +199,7 @@ private:
 };
 
 PrintedScript::PrintedScript(Printed& all, Instance& script, Sites sites, const native::Code& code)
-    : NativeCode(script.records.behaviors[0]->memory), all_(all), root_(script.records.behaviors[0]->id),
+    : NativeCode(script.records.behaviors[0]->memory, script.compiled->outline.layout.scratch), all_(all), root_(script.records.behaviors[0]->id),
       run_(code.run), script_(script), sites_(std::move(sites)) {
     for (const own::Node* const n : script_.records.behaviors) {
         // An edit can make a previously indexed graph compact. Native code writes countdowns directly.
@@ -208,7 +209,7 @@ PrintedScript::PrintedScript(Printed& all, Instance& script, Sites sites, const 
     }
     for (const Sites::Value& v : sites_.values)
         sizes_.push_back(all_.engine_.scripts.nodes.value(v.parameter)->size);
-    frame_ = {memory.get(), sites_.refs.data(), blocks_.data(), &all_.ck_, this, 0};
+    frame_ = {memory.get(), sites_.refs.data(), blocks_.data(), &all_.ck_, this, scratch(), 0};
     if (sites_.regions) {
         indexed_ = std::make_unique<Indexed>(script_, runner().driver().bind_indexed(script_));
         indexed_->bind(frame_, sites_.stitched);
@@ -233,8 +234,8 @@ GraphRunner& PrintedScript::runner() const {
     return all_.runner_;
 }
 
-native::Header& PrintedScript::header() const {
-    return native::at<native::Header>(memory.get(), native::HeaderAt);
+native::Header& PrintedScript::header() {
+    return native::at<native::Header>(scratch(), native::HeaderAt);
 }
 
 bool PrintedScript::run(std::int32_t limit) {
@@ -257,7 +258,7 @@ std::uint64_t PrintedScript::kernel(std::uint32_t behavior, bool& again) {
     own::Node& node = *script_.records.behaviors[behavior];
     std::uint64_t opened = 0;
     for (std::uint32_t i = 0; i < node.record->shape.outputs; ++i)
-        opened |= std::uint64_t{std::exchange(node.record->outputs()[i], 0u) != 0} << i;
+        opened |= std::uint64_t{native::take(*node.output(i))} << i;
     return opened;
 }
 
@@ -277,14 +278,14 @@ bool PrintedScript::moved(program::ParamId value) {
     const own::ParamValue& now = *all_.engine_.scripts.nodes.value(value);
     for (auto& buffer : sites_.buffers)
         if (buffer.source.parameter == value) {
-            buffer.local.data = const_cast<std::uint8_t*>(now.data());
+            buffer.local.data = now.data();
             buffer.local.size = now.size;
         }
     for (std::size_t i = 0; i < sites_.values.size(); ++i)
         if (sites_.values[i].parameter == value) {
             if (now.size != sizes_[i])
                 return false;
-            sites_.refs[sites_.values[i].ref] = const_cast<std::uint8_t*>(now.data());
+            sites_.refs[sites_.values[i].ref] = now.data();
         }
     return true;
 }

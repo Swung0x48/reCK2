@@ -39,12 +39,12 @@ struct ByHand {
     static inline std::function<void()> site;            // instead of the call: what a site does that opens output 0 first
     static inline std::uint64_t bit = 0;                 // as a child
     static inline std::uint64_t wakes = 0;               // other children, switched on before it runs
-    static inline void* const* ref = nullptr;            // Frame::ref of the last run
+    static inline const void* const* ref = nullptr;            // Frame::ref of the last run
     static bool run(const reck2::lean::native::Frame& f) {
         namespace native = reck2::lean::native;
-        native::Header& h = native::at<native::Header>(f.s, native::HeaderAt);
-        native::Graph& g = native::at<native::Graph>(f.s, graph);
-        native::save(g, native::at<native::Queue>(f.s, queue), g.active | wakes, 0, 0, 0, 0, 0);
+        native::Header& h = native::at<native::Header>(f.scratch, native::HeaderAt);
+        const native::Graph& g = native::at<native::Graph>(f.s, graph);
+        native::save(g, native::at<native::Queue>(f.scratch, queue), g.active | wakes, 0, 0, 0, 0, 0);
         h.at = behavior;
         ref = f.ref;
         if (faults)
@@ -57,8 +57,8 @@ struct ByHand {
         const bool again = f.host->call(behavior);
         if (h.changed != 0)
             return f.host->left(0, child, 0, again);
-        native::at<std::uint32_t>(f.s, output) = 0;
-        g.active = again ? bit : 0;
+        native::set(native::at<std::uint32_t>(f.s, output), 0);
+        native::put(g.active, again ? bit : 0);
         return again;
     }
     static inline const reck2::lean::native::Code code{{}, run, [] {}};

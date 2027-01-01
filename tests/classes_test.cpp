@@ -283,7 +283,7 @@ int main() {
                   RECK2_CHECK(t, out->GetLink(0) == link[2] && out->GetLink(1) == link[0] && out->GetLink(2) == link[1]);
 
                   RECK2_CHECK(t, !link[0]->IsActivationPending());
-                  reck2::own::Access::countdown(*link[0]).waiting = 1;
+                  reck2::state::write(&reck2::own::Access::countdown(*link[0]), {1, 1});
                   RECK2_CHECK(t, link[0]->IsActivationPending());
                   script->RemoveSubBehaviorLink(link[0]);
                   RECK2_CHECK(t, !link[0]->IsActivationPending());
@@ -383,27 +383,6 @@ int main() {
                   RECK2_CHECK(t, f.frame() == Log({"|", "a"}) && !c->IsActive());
                   RECK2_CHECK(t, f.frame() == Log({"|", "a", "b"}));
               });
-
-    suite.run("What a file brings has its values together", [](reck2::test::Suite& t) {
-        const ContextPtr c = open();
-        CKBehaviorManager& m = *c->GetBehaviorManager();
-        const auto arena = [&] {
-            auto* const p = static_cast<CKParameterLocal*>(c->CreateObject(CKCID_PARAMETERLOCAL));
-            p->SetGUID(CKPGUID_INT);
-            return reck2::own::Access::engine(c.get()).scripts.nodes.value(reck2::own::Access::id(p))->arena;
-        };
-        const auto before = arena();
-        RECK2_CHECK(t, m.GetValidFunctionsMask() & CKMANAGER_FUNC_PreLoad);
-        RECK2_CHECK(t, m.GetValidFunctionsMask() & CKMANAGER_FUNC_PostLoad);
-        m.PreLoad();
-        const auto first = arena();
-        RECK2_CHECK(t, first != before && arena() == first);
-        m.PostLoad();
-        RECK2_CHECK(t, arena() == before);
-        m.PreLoad();
-        RECK2_CHECK(t, arena() != first);
-        m.PostLoad();
-    });
 
     suite.run("Nobody asks for a time when nobody wants it", [](reck2::test::Suite& t) {
         // Here a clock answers 1 ms whenever it is read (src/ck/vx_time.cpp).

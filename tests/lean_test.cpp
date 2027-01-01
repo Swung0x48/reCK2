@@ -121,11 +121,11 @@ public:
     // so that the fault changes nothing.
     PrintedScript(Driver& driver, const Instance& script, const native::Code& code, std::uint64_t leave_every, bool by_fault,
                   std::uint64_t& places)
-        : NativeCode(script.records.behaviors[0]->memory), driver_(driver), script_(script), code_(code),
+        : NativeCode(script.records.behaviors[0]->memory, script.compiled->outline.layout.scratch), driver_(driver), script_(script), code_(code),
           leave_every_(leave_every), by_fault_(by_fault), places_(places) {}
 
     bool run(std::int32_t limit) override {
-        const native::Frame frame{memory.get(), nullptr, nullptr, nullptr, this, limit};
+        const native::Frame frame{memory.get(), nullptr, nullptr, nullptr, this, scratch(), limit};
         bool active = false;
         return guarded(code_.run, frame, active) ? active : driver_.native_faulted(0);
     }
@@ -133,12 +133,12 @@ public:
 private:
     std::uint64_t kernel(std::uint32_t behavior, bool& again) override {
         again = call(behavior);
-        if (native::at<native::Header>(memory.get(), native::HeaderAt).changed != 0)
+        if (native::at<native::Header>(scratch(), native::HeaderAt).changed != 0)
             return 0;
         reck2::own::Node& node = *script_.records.behaviors[behavior];
         std::uint64_t opened = 0;
         for (std::uint32_t i = 0; i < node.record->shape.outputs; ++i)
-            opened |= std::uint64_t{std::exchange(node.record->outputs()[i], 0u) != 0} << i;
+            opened |= std::uint64_t{native::take(*node.output(i))} << i;
         return opened;
     }
     bool call(std::uint32_t behavior) override {
@@ -214,7 +214,7 @@ public:
             return true;  // it deleted itself
         const std::uint32_t flags = block.node->flags();
         for (std::uint32_t i = 0; i < block.node->record->shape.outputs; ++i)
-            if (std::uint32_t& port = block.node->record->outputs()[i]; std::exchange(port, 0) != 0)
+            if (native::take(*block.node->output(i)))
                 result.opened |= std::uint64_t{1} << i;
         result.again = (flags & bf::Active) != 0;
         if (((before ^ flags) & bf::WaitsForMessage) != 0)
@@ -610,7 +610,7 @@ void random_stitched(reck2::test::Suite& t, std::size_t more) {
                 for (std::uint32_t i = 0; f % 3 == 2 && i < w->m.entry_count(); ++i)
                     if (const LinkId l = w->m.as_link(w->m.entry(i)); l && w->m.link(l)->initial_delay == 1)
                         if (auto* const node = w->store.nodes().kept(l); node && node->down)
-                            node->down->left = 2;
+                            node->set_left(2);
             };
         }
         stitched.lean.emplace(stitched.m, stitched.interp, stitched.cache);
@@ -1653,7 +1653,7 @@ int main(int argc, char** argv) {
                         t,
                         [=](World& w) {
                             const auto late = std::make_shared<LinkId>();
-                            const auto write = [&w, late, left] { w.store.link(*late)->down().left = static_cast<std::int16_t>(left); };
+                            const auto write = [&w, late, left] { w.store.link(*late)->arc->set_left(static_cast<std::int16_t>(left)); };
                             const BehaviorId a = w.block(w.script, "A", 0, 1, [&w, write, when](BlockContext& c) {
                                 ++w.runs;
                                 if (w.runs == when)
@@ -2178,7 +2178,7 @@ int main(int argc, char** argv) {
                   for (int f = 0; f < Frames; ++f) {
                       if (f == 5)  // somebody gives the link with a delay of 1 another turn
                           for (World* w : {&reference, &generic, &body, &printed})
-                              w->store.nodes().kept(link)->down->left = 2;
+                              w->store.nodes().kept(link)->set_left(2);
                       const std::int32_t ret = reference.frame(f);
                       for (World* w : {&generic, &body, &printed}) {
                           RECK2_CHECK(t, w->frame(f) == ret);

@@ -86,9 +86,8 @@
 
 #include "reck2/lean/cache.hpp"
 #include "reck2/lean/kernel_call.hpp"
-#include "reck2/lean/native.hpp"
+#include "reck2/lean/native_steps.hpp"
 #include "reck2/lean/reader.hpp"
-#include "reck2/own/blocks.hpp"
 #include "reck2/own/record.hpp"
 #include "reck2/program/flags.hpp"
 
@@ -252,7 +251,8 @@ struct LinkedBody {
 // (Driver::prepare) and the driver starts it.
 class NativeCode {
 public:
-    explicit NativeCode(own::Block block) : memory(std::move(block)) {}
+    NativeCode(std::shared_ptr<const std::byte[]> block, std::size_t scratch_bytes)
+        : memory(std::move(block)), scratch_((scratch_bytes + sizeof(std::uint64_t) - 1) / sizeof(std::uint64_t)) {}
     virtual ~NativeCode() = default;
     // An Execute of the script from where its records say it stands; they say it again afterwards. Whether it stays
     // active. `limit`: native::Frame::limit.
@@ -262,7 +262,12 @@ public:
     virtual std::uint64_t interrupted() { return 0; }
 
     // The script's block. An edit during a run may take every record out of it.
-    const own::Block memory;
+    const std::shared_ptr<const std::byte[]> memory;
+    // What it works with during an Execute: native::Header and the Queues, where the script's layout says.
+    std::byte* scratch() { return reinterpret_cast<std::byte*>(scratch_.data()); }
+
+private:
+    std::vector<std::uint64_t> scratch_;
 };
 
 // By what an Execute from outside ran: by native code, or why not.
@@ -615,10 +620,10 @@ private:
     void drop_frames(std::size_t depth, std::size_t late);
     void check_top();
     static native::Header& header(const Instance<Host>& in) {
-        return *reinterpret_cast<native::Header*>(in.native->memory.get() + native::HeaderAt);
+        return *reinterpret_cast<native::Header*>(in.native->scratch() + native::HeaderAt);
     }
     static const native::Queue& queue(const Instance<Host>& in, std::uint32_t graph) {
-        return *reinterpret_cast<const native::Queue*>(in.native->memory.get() + in.compiled->outline.layout.queues[graph]);
+        return *reinterpret_cast<const native::Queue*>(in.native->scratch() + in.compiled->outline.layout.queues[graph]);
     }
 
     // body_run.hpp
@@ -634,12 +639,14 @@ private:
             on ? host_.add_flags(graph, program::behavior_flags::Active) : host_.drop_flags(graph, program::behavior_flags::Active);
     }
     // Of the children of a body's graph.
-    static own::ChildMasks& masks(Linked& linked, Behavior& graph) {
+    static auto& masks(Linked& linked, Behavior& graph) {
         if constexpr (OwnsState<Host>)
-            return Host::masks(graph);
+            return Host::masks(std::as_const(graph));
         else
             return linked.masks;
     }
+    static void put_mask(std::uint64_t& mask, std::uint64_t now) { mask = now; }
+    static void put_mask(const std::uint64_t& mask, std::uint64_t now) { native::put(mask, now); }
     // The outputs of a child that is called by its kernel, between their ports
     // and a KernelResult.
     std::uint64_t collect(const Linked& linked, const typename Linked::Child& child);

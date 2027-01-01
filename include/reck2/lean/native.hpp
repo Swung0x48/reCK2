@@ -4,7 +4,10 @@
 // (print_cpp.hpp) writes is compiled against this file. The records here are
 // the scheduler state of a script's block; the interpreted bodies of a host
 // that owns its scripts work on the same ones. Where each record, port and
-// countdown lies in the block is the host's (Placement, print_cpp.hpp).
+// countdown lies in the block is the host's (Placement, print_cpp.hpp). The
+// block is saved state: it is read through const and written through the door
+// (state/mark.hpp). What lasts only as long as an Execute lies elsewhere, in
+// the scratch memory: Header, and a Queue per graph.
 
 #include <cstddef>
 #include <cstdint>
@@ -20,14 +23,14 @@ struct Header {
     std::uint32_t changed = 0;  // not 0: printed code cannot go on in this execution, the host does (Host::left)
     std::uint64_t opened = 0;   // what that site has opened so far and is not in its ports yet
 };
-inline constexpr std::uint32_t HeaderAt = 0;  // a script's block begins with it
+inline constexpr std::uint32_t HeaderAt = 0;  // the scratch memory begins with it
 // Which children of a graph are on, bit n: its body's child n; own::ChildMasks (own/record.hpp), in the graph's record.
 struct Graph {
     std::uint64_t active = 0;
     std::uint64_t waiting = 0;  // for a message
 };
 // Of a link with a delay, in its graph's record: own::Countdown (own/record.hpp).
-struct Countdown {
+struct alignas(4) Countdown {
     std::int16_t left = 1;
     std::uint16_t waiting = 0;  // 1: the graph counts it down
 };
@@ -68,11 +71,12 @@ protected:
 };
 
 struct Frame {
-    std::byte* s;                // the script's block
-    void* const* ref;            // the addresses behind Place::Where::Ref
+    const std::byte* s;          // the script's block; first, as the way into a stitched script reads it (code_frames.cpp)
+    const void* const* ref;      // the addresses behind Place::Where::Ref
     ::CKBehavior* const* block;  // by behavior number
     ::CKContext* context;
     Host* host;
+    std::byte* scratch;
     std::int32_t limit;          // calls of children in one Execute of a graph
     void* work = nullptr;        // per-invocation storage for indexed code; unused by compact code
 };

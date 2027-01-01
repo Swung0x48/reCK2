@@ -92,7 +92,7 @@ public:
         if (static_cast<std::uint32_t>(pos) >= direct_outputs_)
             return ActivateWide(pos, active, false);
         BeforeOutput();
-        state_->outputs()[pos] = active ? reck2::own::PortActive : 0;
+        reck2::state::write(state_->outputs() + pos, active ? reck2::own::PortActive : 0);
     }
     DLL_EXPORT CKBOOL IsOutputActive(int pos)
     {
@@ -115,7 +115,7 @@ public:
             return ActivateWide(pos, active, true);
         if (m_Context->m_BehaviorManager->m_CurrentBehavior != this)
             WakeScript();
-        state_->inputs()[pos] = active ? reck2::own::PortActive : 0;
+        reck2::state::write(state_->inputs() + pos, active ? reck2::own::PortActive : 0);
     }
     DLL_EXPORT CKBOOL IsInputActive(int pos)
     {
@@ -280,7 +280,7 @@ protected:                            // for the views the blocks' kernels are c
     reck2::program::BehaviorId id_;
     const reck2::program::Behavior *node_ = nullptr;
     // Its record, alone or in its script's block; there from the constructor on.
-    reck2::own::NodeRecord *state_ = nullptr;
+    const reck2::own::NodeRecord *state_ = nullptr;
     const reck2::own::RunBits *bits_ = nullptr; // whether it is on, whether it waits for a message
     // Of a block: where its values are, while that holds (reck2/own/block_link.hpp). The value members ask it first.
     CKBlockLink *link_ = nullptr;
@@ -309,11 +309,11 @@ protected:                            // for the views the blocks' kernels are c
     // Somebody else than the block switches an input: its script may sleep (reck2/own/sleepers.hpp).
     DLL_EXPORT void WakeScript();
 
-    std::uint32_t *Input(int pos) const
+    const std::uint32_t *Input(int pos) const
     {
         return static_cast<std::uint32_t>(pos) < state_->shape.inputs ? state_->inputs() + pos : nullptr;
     }
-    std::uint32_t *Output(int pos) const
+    const std::uint32_t *Output(int pos) const
     {
         return static_cast<std::uint32_t>(pos) < state_->shape.outputs ? state_->outputs() + pos : nullptr;
     }

@@ -19,7 +19,7 @@ namespace reck2::blocks {
 
 struct Sites {
     lean::InLayout placement;
-    std::vector<void*> refs;  // Frame::ref: the addresses the shapes name
+    std::vector<const void*> refs;  // Frame::ref: the addresses the shapes name
 
     // What the shapes and the addresses were read from (Link::entries): they hold while none of it changes or ends.
     std::vector<program::Ref> entries;
@@ -31,7 +31,7 @@ struct Sites {
     std::vector<Value> values;
     struct Buffer {
         Value source;
-        BufferLocal local;
+        BufferPlace local;
     };
     std::vector<Buffer> buffers;
     bool regions = false;  // indexed code binds a separate slice of refs per site

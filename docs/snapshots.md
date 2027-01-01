@@ -127,9 +127,18 @@ counters of the script engine and by CK's lifetimes. Nothing announces a new
 name, a scene flag or a moved entity, so the others are compared with the world
 at every save. Contexts without a snapshot do none of this.
 
-The scripts' records and values announce every write, by a mark on the memory written (`include/reck2/own/marks.hpp`).
-So a save copies only what was written since the last save or load, and a load of the same snapshot writes only that
-back. Running a script marks everything the script can write. A parameter's address is marked when CK hands it out,
-for reading too, and is good until the next save: **code outside the blocks must not keep it and write through it
-later.** `GetWriteDataPtr` again in each frame is enough. Load with `CKSNAPSHOT_VERIFY` goes by no mark and finds
-such a write, and with `whole` so does every Save: `written without a mark: parameter 43136`.
+The scripts' state lies in memory of its own (`include/reck2/state/memory.hpp`), in chunks that stay where they are. A
+save copies the small blocks of 256 bytes that were written since the last save or load, and takes over the others from
+that one. A load of the same snapshot writes back only those. What an array's cell was made of goes back with the rest, who
+has which place included.
+
+Nobody gets a pointer to write with. State is handed out as `const`, and `write(at, value)` or `write(at, from, bytes)`
+(`include/reck2/state/mark.hpp`) marks the place and stores. That is the rule for all code of reCK2, and for what it prints and
+stitches: a write that goes around it does not compile. Foreign code asks CK for an address (`GetWriteDataPtr`, and
+`GetReadDataPtr`, as its type lets a block write). That is `lend`: the value is marked once, at that moment.
+
+**So code outside the reviewed libraries must not keep an address of script state across a frame.** It asks again in each
+frame, or calls `SetValue`. Nothing at run time notices one that is kept, and what is written through it after a save is lost
+to the next load. Load with `CKSNAPSHOT_VERIFY` goes by no mark and finds such a write, and with `whole` so does every Save
+and Load: `written without a mark: the state of the parameter 43136 differs from byte 0`. For the building blocks' sources
+`tools/lent-addresses/check.py` looks for it, with every test run. It has a table of those that may, with the reasons.

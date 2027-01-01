@@ -78,7 +78,7 @@ private:
     reck2::program::LinkId id_;
     const reck2::program::Link *node_ = nullptr;
     // Its countdown, in the record of its graph or alone.
-    reck2::own::Countdown *state_ = nullptr;
+    const reck2::own::Countdown *state_ = nullptr;
 };
 
 #endif // CKBEHAVIORLINK_H

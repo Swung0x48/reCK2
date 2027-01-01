@@ -74,10 +74,10 @@ constexpr bool is_last(Step step) { return step >= Step::Finish; }
 
 // Steps that are more than a text with constants.
 inline constexpr std::string_view BeginText =  // the variables of a graph's Execute
-    "std::byte* const s = f.s;\n"
-    "[[maybe_unused]] Header& h = at<Header>(s, HeaderAt);\n"
-    "Graph& g = at<Graph>(s, GraphAt);\n"
-    "Queue& q = at<Queue>(s, QueueAt);\n"
+    "const std::byte* const s = f.s;\n"
+    "[[maybe_unused]] Header& h = at<Header>(f.scratch, HeaderAt);\n"
+    "const Graph& g = at<Graph>(s, GraphAt);\n"
+    "Queue& q = at<Queue>(f.scratch, QueueAt);\n"
     "std::uint64_t active = g.active, first = 0, queued = 0, late = 0;\n"
     "[[maybe_unused]] std::uint64_t opened = 0;\n"
     "[[maybe_unused]] bool again = false;\n"

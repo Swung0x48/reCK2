@@ -169,7 +169,7 @@ int main() {
                       s.nodes.add(s.module, p);
                       s.nodes.settle(p, ValueKind::Fixed);
                       s.nodes.resize(p, 4);
-                      s.nodes.write(p)[3] = byte;
+                      reck2::state::write(s.nodes.value(p)->data() + 3, byte);
                       return p;
                   };
                   const ParamId first = cell(7);
@@ -204,7 +204,9 @@ int main() {
                   s.snapshots.take(after);
                   RECK2_CHECK(t, s.snapshots.compare(before, after));
                   RECK2_CHECK(t, !s.snapshots.put_back(before) && nodes.value(parameter)->data()[0] == 4);
+                  RECK2_CHECK(t, !s.snapshots.unmarked());
                   const_cast<std::uint8_t*>(nodes.value(parameter)->data())[0] = 5;
+                  RECK2_CHECK(t, s.snapshots.unmarked());
                   s.snapshots.take(after);
                   RECK2_CHECK(t, !s.snapshots.compare(before, after));
                   s.snapshots.look_at_all();

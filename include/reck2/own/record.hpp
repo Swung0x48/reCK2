@@ -14,6 +14,7 @@
 //   puts it back. Whoever moves one points the node's objects at the new place (sdk/ck).
 // - What nobody can see afterwards has no place here: the order in which links wait (all that are due open their ports
 //   and nothing else, whichever comes first), the stack of blocks still to run, marks for a profile.
+// - A record is read through const, and its words are written through state::write (state/mark.hpp).
 // - A parameter's value is not here, and neither is its "disabled" bit: blocks set that from their settings or an
 //   attribute's type, only in their callbacks, and running one never changes it.
 
@@ -25,6 +26,7 @@
 
 #include "reck2/own/sparse_set.hpp"
 #include "reck2/program/flags.hpp"
+#include "reck2/state/mark.hpp"
 
 namespace reck2::own {
 
@@ -43,7 +45,7 @@ inline constexpr std::uint32_t RecordFlags =
     program::behavior_flags::ResetNextFrame | program::behavior_flags::Skipped |
     program::behavior_flags::LaunchedOnce;
 
-struct Countdown {
+struct alignas(4) Countdown {
     std::int16_t left = 1;      // CKBehaviorLink::GetActivationDelay
     std::uint16_t waiting = 0;  // 1: the graph counts it down
 };
@@ -51,7 +53,7 @@ struct Countdown {
 // Whether a node is on and whether it waits for a message, wherever that is said; who reads or writes it goes by these.
 struct Node;
 struct Bit {
-    std::uint64_t* word = nullptr;
+    const std::uint64_t* word = nullptr;
     std::uint64_t mask = 0;
 
     bool on() const { return (*word & mask) != 0; }
@@ -84,7 +86,7 @@ struct RunBits {
 private:
     void write(const Bit& bit, bool on) const {
         const auto before = *bit.word;
-        *bit.word = on ? before | bit.mask : before & ~bit.mask;
+        state::write(bit.word, on ? before | bit.mask : before & ~bit.mask);
         if (wide && (before == 0) != (*bit.word == 0)) [[unlikely]]
             summarize(bit);
     }
@@ -112,10 +114,12 @@ struct NodeRecord {
     std::uint64_t flags = 0;  // of RecordFlags; a whole word, as a node in no list has its RunBits here
     NodeShape shape;
 
-    std::uint32_t* inputs() { return reinterpret_cast<std::uint32_t*>(this + 1); }
-    std::uint32_t* outputs() { return inputs() + shape.inputs; }
-    Countdown* countdowns() { return reinterpret_cast<Countdown*>(outputs() + shape.outputs); }
-    ChildMasks* masks() { return reinterpret_cast<ChildMasks*>(reinterpret_cast<std::byte*>(this) + masks_at(shape)); }
+    const std::uint32_t* inputs() const { return reinterpret_cast<const std::uint32_t*>(this + 1); }
+    const std::uint32_t* outputs() const { return inputs() + shape.inputs; }
+    const Countdown* countdowns() const { return reinterpret_cast<const Countdown*>(outputs() + shape.outputs); }
+    const ChildMasks* masks() const {
+        return reinterpret_cast<const ChildMasks*>(reinterpret_cast<const std::byte*>(this) + masks_at(shape));
+    }
 
     // Offsets in a record of that shape.
     static constexpr std::size_t port_at(std::size_t n) { return sizeof(NodeRecord) + n * sizeof(std::uint32_t); }
@@ -141,18 +145,15 @@ struct NodeRecord {
 };
 
 static_assert(sizeof(NodeRecord) == 24 && alignof(NodeRecord) == 8 && std::is_trivially_copyable_v<NodeRecord>);
-static_assert(sizeof(Countdown) == 4 && alignof(Countdown) <= 4 && std::is_trivially_copyable_v<Countdown>);
+static_assert(sizeof(Countdown) == 4 && alignof(Countdown) == 4 && std::is_trivially_copyable_v<Countdown>);
 
-// The record of a node nobody has run, in the NodeRecord::bytes(shape) bytes at `memory`.
-inline NodeRecord* init_record(void* memory, const NodeShape& shape) {
-    std::memset(memory, 0, NodeRecord::bytes(shape));  // what aligns the masks too: records are compared as bytes
-    auto* const record = new (memory) NodeRecord{0, shape};
-    for (std::size_t i = 0; i < std::size_t{shape.inputs} + shape.outputs; ++i)
-        new (record->inputs() + i) std::uint32_t{0};
+// The record of a node nobody has run, in the NodeRecord::bytes(shape) bytes at `memory`, which are new and zero: what
+// aligns the masks too, as records are compared as bytes.
+inline const NodeRecord* init_record(const void* memory, const NodeShape& shape) {
+    const auto* const record = static_cast<const NodeRecord*>(memory);
+    state::write(record, {0, shape});
     for (std::uint32_t i = 0; i < shape.links; ++i)
-        new (record->countdowns() + i) Countdown{};
-    for (std::uint32_t i = 0; i < shape.masks; ++i)
-        new (record->masks() + i) ChildMasks{};
+        state::write(record->countdowns() + i, {});
     return record;
 }
 

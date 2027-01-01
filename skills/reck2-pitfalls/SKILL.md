@@ -43,6 +43,9 @@ description: The traps and standing rules of the reCK2 repository: what must be 
 - A new library needs the owner's yes, a pin, its license checked, and a line in the README's acknowledgments in the
   same commit.
 - After moving a pin, check the module kit and stencil tables. The engine name depends on source content.
+- After merging upstream into the blocks, run `tools/lent-addresses/check.py` on their sources (the test `reck2_lent_addresses`
+  does): no source may keep an address of script state past the call, or write through one it asked for reading. What it
+  finds is fixed there, or goes into its table with the reason.
 
 ## Design rules that are easy to break
 

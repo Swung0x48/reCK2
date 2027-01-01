@@ -11,16 +11,21 @@
 // number in the graph's list: a list is leveled after every edit, before a script runs. Of two lists that name a child
 // the one of its parent has it, else the one that had it first; the other graph runs without a body (OwnHost::has_children).
 //
-// A record is loose at first, in memory of its own (blocks.hpp). pack() puts those of one script side by side into its
-// block. A value is somewhere else and stays there, whatever happens to its script (value.hpp).
+// A record is loose at first, in a block of its own. pack() puts those of one script side by side into its block. A value is
+// somewhere else and stays there, whatever happens to its script (value.hpp).
+//
+// The state lies in heaps of the world's memory (state/memory.hpp): the records with the words of ports, links and input
+// parameters, the values, the strings, and what says of every value where it is. Copies of these heaps are what a snapshot
+// has (snapshot.hpp). Everything else here is no state: which entries there are, and where the state of each lies.
 //
 // Where a record, a port's word or a countdown lies now is in one small object per entry (Node, Port, Arc), which stays
 // where it is as long as the entry lives. Whoever follows those need not hear of moves; whoever keeps the address itself
 // is told (Follower).
 //
-// Whoever writes says so first: write() gives what it writes through and marks it (marks.hpp), open() marks all that
-// running a script can write, for the code that runs it.
+// State is const for everybody. Whoever writes goes through the door (state/mark.hpp), and so do the members here that
+// write. What a block can reach that runs code of its own is marked before the call: reach().
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -28,12 +33,11 @@
 #include <span>
 #include <vector>
 
-#include "reck2/own/blocks.hpp"
-#include "reck2/own/marks.hpp"
 #include "reck2/own/record.hpp"
 #include "reck2/own/value.hpp"
 #include "reck2/program/program.hpp"
 #include "reck2/program/stable.hpp"
+#include "reck2/state/memory.hpp"
 
 namespace reck2::own {
 
@@ -45,53 +49,24 @@ struct NodeIndex {
     bool tracks_delays = false;
 };
 
-// An address of state that hands its const on: through a const Node nothing of its record can be written.
-template <typename T>
-class StateAt {
-public:
-    StateAt(T* at = nullptr) : at_(at) {}
-    operator T*() { return at_; }
-    operator const T*() const { return at_; }
-    T* operator->() { return at_; }
-    const T* operator->() const { return at_; }
+// The block records lie in: that of one loose record, or that of a whole script. Whatever lies in it holds it, so it goes
+// with the last record that leaves it, by an edit, a new block or its end.
+using Block = std::shared_ptr<const std::byte[]>;
 
-private:
-    T* at_;
-};
-
-// The same for the bits that lie in a graph's record.
-class NodeBits : RunBits {
-public:
-    NodeBits() = default;
-    NodeBits(const RunBits& bits) : RunBits(bits) {}
-    // For CKBehavior, which writes by them once it has said so.
-    const RunBits* address() const { return this; }
-
-    using RunBits::active;
-    using RunBits::Flags;
-    using RunBits::flags;
-    using RunBits::waiting;
-    using RunBits::word_number;
-    void set_active(bool on) { RunBits::set_active(on); }
-    void set_waiting(bool on) { RunBits::set_waiting(on); }
-    void set(std::uint32_t flags, bool on) { RunBits::set(flags, on); }
-};
-
-// What running a script can write, by the places of its marks: its records, the values of its blocks and operations with
-// their destinations, and those it reads, which a block gets by address too.
+// What a block of code can write without a word to anybody: the values of its parameters, those it reads and the
+// destinations included.
 struct Reach {
-    std::uint64_t edits = 0, places = 0;  // Module::edits and Nodes::script_places when it was found
-    bool all = false;                     // it leads into another script, or to a value that belongs to none
-    std::vector<Marks::Place> memory, objects;
+    std::uint64_t edits = UINT64_MAX, places = 0;  // Module::edits and Nodes::script_places when it was found
+    std::uint64_t marked = 0;                      // Nodes::cleared when it was marked last
+    std::vector<const ParamValue*> values;
 };
 
 // The state of a behavior.
 struct Node {
-    StateAt<NodeRecord> record;  // never null; of one that is gone: nobody's
-    NodeBits bits;               // in the masks of `graph`; without one in the node's own flags
-    StateAt<ChildMasks> masks;   // of a graph: those of the record
-    program::BehaviorId id;        // empty: gone
-    std::uint64_t opened = 0;      // of a script: Marks::cleared when Nodes::open marked what it can write
+    const NodeRecord* record = nullptr;  // never null; of one that is gone: nobody's
+    RunBits bits;                        // in the masks of `graph`; without one in the node's own flags
+    const ChildMasks* masks = nullptr;   // of a graph: those of the record
+    program::BehaviorId id;              // empty: gone
     // Of a graph that generic code runs: what is still to do, the top last.
     std::vector<program::BehaviorId> stack;
 
@@ -101,7 +76,7 @@ struct Node {
     std::vector<program::BehaviorId> children;  // by their numbers in the masks
     Node* graph = nullptr;
     std::unique_ptr<NodeIndex> index;
-    std::unique_ptr<Reach> reach;  // of a script
+    std::unique_ptr<Reach> reach;
 
     void rebuild_index();
     void port_changed(std::uint32_t place, bool on) const;
@@ -123,7 +98,7 @@ struct Node {
                     f(i);
     }
 
-    void lies_at(NodeRecord* at) {
+    void lies_at(const NodeRecord* at) {
         record = at;
         masks = at->masks();
         if (!graph)
@@ -132,46 +107,30 @@ struct Node {
     // All that behavior_flags::StateMask names.
     std::uint32_t flags() const { return static_cast<std::uint32_t>(record->flags) | bits.flags(); }
     void add_flags(std::uint32_t flags) {
-        record->flags |= flags & ~RunBits::Flags;
+        state::write(&record->flags, record->flags | (flags & ~RunBits::Flags));
         bits.set(flags, true);
     }
     void drop_flags(std::uint32_t flags) {
-        record->flags &= ~std::uint64_t{flags & ~RunBits::Flags};
+        state::write(&record->flags, record->flags & ~std::uint64_t{flags & ~RunBits::Flags});
         bits.set(flags, false);
     }
 
-    std::uint32_t* port(std::size_t i) { return record->inputs() + i; }
-    Countdown* countdown(std::size_t i) { return record->countdowns() + i; }
-    const std::uint32_t* port(std::size_t i) const { return inside<std::uint32_t>(NodeRecord::port_at(i)); }
+    const std::uint32_t* port(std::size_t i) const { return record->inputs() + i; }
     const std::uint32_t* output(std::size_t i) const { return port(record->shape.inputs + i); }
-    const Countdown* countdown(std::size_t i) const { return inside<Countdown>(NodeRecord::countdown_at(record->shape, i)); }
+    const Countdown* countdown(std::size_t i) const { return record->countdowns() + i; }
     // Which word of the record; NoIndex: it lies elsewhere.
     std::uint32_t place(const std::uint32_t* port) const;
     std::uint32_t place(const Countdown* countdown) const;
-
-private:
-    template <typename T>
-    const T* inside(std::size_t offset) const {
-        const NodeRecord* const at = record;
-        return reinterpret_cast<const T*>(reinterpret_cast<const std::byte*>(at) + offset);
-    }
 };
 
-// What stands for a node that is gone: its state is in `record`.
-inline Node nobody(NodeRecord& record) {
-    Node node;
-    node.lies_at(&record);
-    return node;
-}
-
 struct Port {
-    StateAt<std::uint32_t> word;
+    const std::uint32_t* word = nullptr;
     program::IoId id;
     bool alone = false;  // in no record
     Node* wide = nullptr;  // only for a list of more than one word of ports
 
     void write(std::uint32_t flags) {
-        *word = flags;
+        state::write(word, flags);
         if (wide)
             wide->port_changed(wide->place(word), flags != 0);
     }
@@ -179,13 +138,14 @@ struct Port {
 };
 
 struct Arc {
-    StateAt<Countdown> down;
+    const Countdown* down = nullptr;
     program::LinkId id;
     bool alone = false;
     Node* graph = nullptr;
 
+    void set_left(std::int16_t left) { state::write(down, {left, down->waiting}); }
     void wait(bool on) {
-        down->waiting = on;
+        state::write(down, {down->left, static_cast<std::uint16_t>(on)});
         if (graph && graph->index && graph->index->tracks_delays)
             graph->index->delayed.set(graph->place(down), on);
     }
@@ -203,7 +163,7 @@ protected:
 
 class Nodes {
 public:
-    Nodes() = default;
+    Nodes();
     Nodes(const Nodes& o);  // the state, in places of its own, every record loose
     Nodes& operator=(const Nodes&) = delete;
 
@@ -217,53 +177,43 @@ public:
     // ... and where it lies now.
     const NodeRecord* node(program::BehaviorId id) const {
         const Node* const n = find(id);
-        return n ? static_cast<const NodeRecord*>(n->record) : nullptr;
+        return n ? n->record : nullptr;
     }
     const std::uint32_t* port(program::IoId id) const {
         const Port* const p = find(id);
-        return p ? static_cast<const std::uint32_t*>(p->word) : nullptr;
+        return p ? p->word : nullptr;
     }
     const Countdown* countdown(program::LinkId id) const {
         const Arc* const a = find(id);
-        return a ? static_cast<const Countdown*>(a->down) : nullptr;
+        return a ? a->down : nullptr;
     }
-    // For who keeps the address and marks what is written through it in another way: the instances of the runner, by
-    // open() before every run, and the objects of sdk/ck, by write() in the members that write.
+    // The same for who changes it. They stay where they are while the entry lives.
     Node* kept(program::BehaviorId id) const { return at<Node>(id, program::Kind::Behavior); }
     Port* kept(program::IoId id) const { return at<Port>(id, program::Kind::Io); }
     Arc* kept(program::LinkId id) const { return at<Arc>(id, program::Kind::Link); }
-    ParamValue* value(program::ParamId id) const { return at<ParamValue>(id, program::Kind::Param); }
+    // Where this lies, only settle() and place() change.
+    const ParamValue* value(program::ParamId id) const { return saved_at<ParamValue>(id, program::Kind::Param); }
     // An input parameter has no value; its state is the bits of its flag word.
-    std::uint32_t* bits(program::ParamInId id) const { return at<std::uint32_t>(id, program::Kind::ParamIn); }
+    const std::uint32_t* bits(program::ParamInId id) const { return saved_at<std::uint32_t>(id, program::Kind::ParamIn); }
 
-    // To write the state of an entry: its record with the bits its graph has of it, its word, its bytes.
-    Node* write(program::BehaviorId id);
-    Port* write(program::IoId id);
-    Arc* write(program::LinkId id);
-    std::uint8_t* write(program::ParamId id) { return write(*value(id)); }
-    // A value of a size of its own has its mark where it says that size.
-    std::uint8_t* write(ParamValue& v) {
-        if (!marks_.all()) {
-            if (v.kind == ValueKind::Fixed)
-                marks_.add(v.data(), static_cast<std::size_t>(v.size));
-            else
-                marks_.add_object(&v);
-        }
-        return v.data_.get();
+    // Before code of its own runs for a block: marks what it can write. Once is enough until the marks are taken away.
+    void reach(const program::Module& m, Node& block) {
+        if (cleared_ != 0 && !(block.reach && block.reach->marked == cleared_)) [[unlikely]]
+            mark_reach(m, block);
     }
-    // For who has the address already (kept).
-    void mark(program::BehaviorId id) {
-        if (!marks_.all())
-            write(id);
-    }
-    // Before code runs that writes the state of this script by itself. Once is enough until the marks are taken away;
-    // after an edit they are not asked.
-    void open(const program::Module& m, program::BehaviorId script) {
-        if (Node* const node = kept(script); node && node->opened != marks_.cleared())
-            open(m, *node);
-    }
-    Marks& marks() { return marks_; }
-    const Marks& marks() const { return marks_; }
+    // For tests: no more such marks. They would hide a write that forgot its own.
+    void leave_out_reach() { no_reach_ = true; }
+    // For copies: the marks were taken away. Gives the number of this time; as long as cleared() is that, nobody else has
+    // taken them. 0: nobody ever has, and a world without snapshots pays nothing for reach().
+    std::uint64_t clear() { return ++cleared_; }
+    std::uint64_t cleared() const { return cleared_; }
+
+    // What compiled code and the sleepers know of a value, which is no state of the world's. owed: a countdown of a script
+    // that sleeps, it is behind (sleepers.hpp). wired: some block's code has read it by address, it is never owed.
+    bool owed(program::ParamId id) const { return slots_[id.index].owed; }
+    void owe(program::ParamId id, bool on) { slots_[id.index].owed = on; }
+    bool wired(program::ParamId id) const { return slots_[id.index].wired; }
+    void wire(program::ParamId id) { slots_[id.index].wired = true; }
 
     // Whether no list has the port or the link.
     template <typename T>
@@ -278,6 +228,13 @@ public:
         for (std::uint32_t i = 0; i < slots_.size(); ++i)
             if (slots_[i].generation && slots_[i].kind == program::Kind::Param)
                 f(program::ParamId{i, slots_[i].generation});
+    }
+
+    // What stands for a node that is gone: whoever still writes its state writes here.
+    Node nobody() {
+        Node node;
+        node.lies_at(init_record(others_.add(sizeof(NodeRecord)), {}));
+        return node;
     }
 
     bool has(program::Ref id) const { return id.index < slots_.size() && slots_[id.index].generation == id.generation; }
@@ -303,9 +260,15 @@ public:
     std::uint64_t value_changes() const { return forgotten_ + changed_values_.size(); }
     std::optional<std::span<const program::ParamId>> value_changes(std::uint64_t since) const;
 
-    // What the type of a value says of it, and so where its bytes lie (value.hpp). For whoever knows the types, before
-    // the value has any.
+    // What the type of a value says of it, and so where it lies (value.hpp). For whoever knows the types.
     void settle(program::ParamId id, ValueKind kind);
+    // The value of an entry that was made anew is the one that lies there, after a copy was put back.
+    void place(program::ParamId id, const ParamValue& value);
+    // A copy was put back: these values have other bytes or another size now, as far as anybody is here to know them.
+    void moved(std::span<const program::ParamId> values) {
+        moved_.insert(moved_.end(), values.begin(), values.end());
+        tell();
+    }
     // A value that belongs to no script has another type of the same kind.
     void retyped(program::ParamId id) {
         ++places_, ++loose_;
@@ -314,18 +277,6 @@ public:
     // Another size gives the value new bytes, all zero, in another place, and says so; the same size keeps them.
     void resize(program::ParamId id, std::int32_t bytes);
     void assign(program::ParamId id, std::span<const std::uint8_t> bytes);
-    // Values settled from now on lie in an arena of their own, until the scope ends: those of one file.
-    class FileValues {
-    public:
-        explicit FileValues(Nodes& nodes);
-        ~FileValues();
-        FileValues(const FileValues&) = delete;
-        FileValues& operator=(const FileValues&) = delete;
-
-    private:
-        Nodes& nodes_;
-        std::shared_ptr<ValueArena> outer_;
-    };
 
     // Where pack() puts a record.
     struct Placed {
@@ -336,12 +287,21 @@ public:
     // record that lay in another block leaves it.
     Block pack(std::span<const Placed> records, std::size_t bytes);
 
+    // What a snapshot copies.
+    static constexpr std::size_t Saved = 4;
+    std::array<const state::Heap*, Saved> saved() const { return {&records_, &fixed_, &strings_, &values_}; }
+    const state::Heap& values() const { return values_; }
+
 private:
     // One entry number. Generation 0: it has no state.
     struct Slot {
         program::Kind kind = program::Kind::Prototype;
+        bool owed = false, wired = false;
         std::uint32_t generation = 0;
-        void* at = nullptr;
+        union {
+            void* at = nullptr;  // a Node, Port or Arc
+            const void* state;   // a ParamValue, or the bits of an input parameter
+        };
     };
 
     template <typename T>
@@ -351,36 +311,58 @@ private:
         const Slot& s = slots_[id.index];
         return s.generation == id.generation && s.kind == kind ? static_cast<T*>(s.at) : nullptr;
     }
+    template <typename T>
+    const T* saved_at(program::Ref id, program::Kind kind) const {
+        if (id.index >= slots_.size())
+            return nullptr;
+        const Slot& s = slots_[id.index];
+        return s.generation == id.generation && s.kind == kind ? static_cast<const T*>(s.state) : nullptr;
+    }
 
+    void tell();
     bool lists(const Node& node, const program::Behavior& b) const;  // what `b` lists
     std::vector<program::BehaviorId> live(const std::vector<program::BehaviorId>& children) const;
-    void take(Node& node, const NodeRecord& from);
     void leave(const Node& node);
     template <typename T, typename Word>
-    void put(T& entry, StateAt<Word> T::*where, program::Pool<Word>& own, Word* place);
+    void put(T& entry, const Word* T::*where, const Word* place);
     void drop(Slot& s, bool loose = false);
     void number(Node& graph);
     void let_go(Node& graph);
-    void tell();
     void value_changed(program::Ref id);
-    void open(const program::Module& m, Node& script);
-    void find_reach(const program::Module& m, program::BehaviorId root, Reach& to) const;
+    void mark_reach(const program::Module& m, Node& block);
+    void find_reach(const program::Module& m, program::BehaviorId block, Reach& to) const;
 
+    Block new_block(std::size_t bytes);
+    void new_record(Node& node, const NodeShape& shape);
+    // A word of a port or an input parameter, or a countdown, that lies in no record.
+    template <typename Word>
+    const Word* new_word(Word word);
+    template <typename Word>
+    void remove_word(const Word* word) { records_.remove(word, sizeof(Word)); }
+    state::Heap& heap_of_values(ValueKind kind) { return kind == ValueKind::Address ? others_ : values_; }
+    state::Heap& heap_of_bytes(ValueKind kind) {
+        return kind == ValueKind::Fixed ? fixed_ : kind == ValueKind::Sized ? strings_ : others_;
+    }
+    void new_bytes(const ParamValue& value, std::int32_t size);
+    const ParamValue* new_value(ValueKind kind);
+    void remove_value(const ParamValue* value);
+
+    // First, so that they go last.
+    state::Heap records_{state::Area::Changing};
+    state::Heap fixed_{state::Area::Changing}, strings_{state::Area::Changing}, values_{state::Area::Changing};
+    state::Heap others_{state::Area::Derived};  // the values that are addresses
     std::vector<Slot> slots_;  // by entry number
     program::Pool<Node> nodes_;
     program::Pool<Port> ports_;
     program::Pool<Arc> arcs_;
-    program::Pool<std::uint32_t> words_;  // of ports alone, and the bits of input parameters
-    program::Pool<Countdown> countdowns_;
-    program::Pool<ParamValue> values_;
-    std::shared_ptr<ValueArena> arena_ = std::make_shared<ValueArena>();  // outside a file: what code makes
     // The state of what is gone, for who has not heard yet: nothing in it is ever set.
-    NodeRecord gone_;
-    std::uint32_t gone_port_ = 0;
-    Countdown gone_countdown_;
+    const NodeRecord* gone_;
+    const std::uint32_t* gone_port_;
+    const Countdown* gone_countdown_;
     std::uint64_t places_ = 0;
     std::uint64_t loose_ = 0;  // how many of them script_places leaves out
-    Marks marks_;
+    std::uint64_t cleared_ = 0;
+    bool no_reach_ = false;
     std::vector<program::ParamId> changed_values_;
     std::uint64_t forgotten_ = 0;  // how many were in it before
     std::vector<Node*> wide_;  // for rebuild_indexes, as of `listed_`

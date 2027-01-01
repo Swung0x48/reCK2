@@ -67,6 +67,11 @@ void EngineSnapshots::take(EngineSnapshot& into) {
         engine_.runner->at_rest(into.at_rest);
 }
 
+std::optional<std::string> EngineSnapshots::unmarked() {
+    engine_.sleepers.settle();
+    return scripts_.unmarked();
+}
+
 std::optional<std::string> EngineSnapshots::check(const EngineSnapshot& from) {
     return say(engine_.scripts.module, scripts_.check(from.scripts));
 }

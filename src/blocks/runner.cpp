@@ -326,7 +326,7 @@ bool GraphRunner::rests(const Instance& script, std::uint32_t procedure, own::Wa
             const std::vector<program::ParamId>& locals = engine_.scripts.module.behavior(block.id)->local_params;
             const own::ParamValue* const value = counter < locals.size() ? engine_.scripts.nodes.value(locals[counter]) : nullptr;
             std::int32_t left = 0;
-            if (value && !value->wired && value->size == static_cast<std::int32_t>(sizeof left))
+            if (value && !engine_.scripts.nodes.wired(locals[counter]) && value->size == static_cast<std::int32_t>(sizeof left))
                 std::memcpy(&left, value->data(), sizeof left);
             if (left <= 1)
                 return false;
@@ -423,6 +423,7 @@ int GraphRunner::execute(const Target& block) {
         ++ordinary_kernels_;
 #endif
     }
+    engine_.scripts.nodes.reach(engine_.scripts.module, *block.node);
     manager_.m_CurrentBehavior = b;
     ck_.m_BehaviorContext.Behavior = b;
     int result = CKBR_OK;
@@ -442,8 +443,10 @@ bool GraphRunner::run_kernel(const Target& block, lean::KernelResult& result) {
     manager_.m_CurrentBehavior = static_cast<CKBehavior*>(block.object);
     const bool outer = std::exchange(in_kernel_, true);
     const bool done = block.kernel && kernels_->ready(*static_cast<Kernels::Linked*>(block.kernel));
-    if (done)
+    if (done) {
+        engine_.scripts.nodes.reach(engine_.scripts.module, *block.node);
         static_cast<view::CKBehavior*>(static_cast<CKBehavior*>(block.object))->Run(result);
+    }
     in_kernel_ = outer;
     return done;
 }
