@@ -137,14 +137,19 @@ has which place included.
 
 Nobody gets a pointer to write with. State is handed out as `const`, and `write(at, value)` or `write(at, from, bytes)`
 (`include/reck2/state/mark.hpp`) marks the place and stores. That is the rule for all code of reCK2, and for what it prints and
-stitches: a write that goes around it does not compile. Foreign code asks CK for an address (`GetWriteDataPtr`, and
-`GetReadDataPtr`, as its type lets a block write). That is `lend`: the value is marked once, at that moment.
+stitches: a write that goes around it does not compile.
 
-**So code outside the reviewed libraries must not keep an address of script state across a frame.** It asks again in each
-frame, or calls `SetValue`. Nothing at run time notices one that is kept, and what is written through it after a save is lost
-to the next load. Load with `CKSNAPSHOT_VERIFY` goes by no mark and finds such a write, and with `whole` so does every Save
-and Load: `written without a mark: the state of the parameter 43136 differs from byte 0`. For the building blocks' sources
-`tools/lent-addresses/check.py` looks for it, with every test run. It has a table of those that may, with the reasons.
+A building block does want an address. It gets a handle (`CKLent.h` of CKBuildingBlocks, `include/reck2/blocks/lend.hpp`):
+`CKWrite<T>(parameter)` marks the value at that moment, `CKRead<T>(parameter)` gives a `const` one and marks nothing. A handle can be
+dereferenced, but not copied, moved or made a pointer, so an address does not outlive the call. CK's raw calls
+(`GetWriteDataPtr` and the like) are hidden from the block libraries. What is left to care is a pointer into the value,
+`&handle->field`: it must not outlive the handle.
+
+**Code outside the block libraries still has the raw calls and must not keep an address of script state across a frame.** It asks
+again in each frame, or calls `SetValue`. The value is marked once, when CK hands the address out, for reading too. Nothing at run
+time notices an address that is kept, and what is written through it after a save is lost to the next load. Load with
+`CKSNAPSHOT_VERIFY` goes by no mark and finds such a write, and with `whole` so does every Save and Load:
+`written without a mark: the state of the parameter 43136 differs from byte 0`.
 
 A 3D entity that is written puts itself on a list of the render manager (`RCK3dEntity::Written`, `sdk/patches/0128`), so
 a save reads and a load writes those on the list alone. The list of moved entities and the scene graph's root, which are small, are taken

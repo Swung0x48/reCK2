@@ -43,6 +43,10 @@ description: The traps and standing rules of the reCK2 repository: what must be 
 - A new library needs the owner's yes, a pin, its license checked, and a line in the README's acknowledgments in the
   same commit.
 - After moving a pin, check the module kit and stencil tables. The engine name depends on source content.
+- Blocks ask for a value's address through the handles of `CKLent.h`. Merging upstream into CKBuildingBlocks or physics_RT,
+  take upstream's version of the lines that conflict over it, then run `python tools/lent-addresses/convert.py FOLDER`. It
+  converts the usual forms and leaves the rest, which the compiler then refuses, since the raw calls are hidden from
+  blocks. Repair those by hand and say so in a comment; the lines marked `by hand` in the old version show how.
 
 ## Design rules that are easy to break
 
