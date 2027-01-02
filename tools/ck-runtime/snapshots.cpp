@@ -639,6 +639,20 @@ bool pending_dynamic(CKContext& ck) {
     return true;
 }
 
+// An object that is made again has an empty name or none, as it had.
+bool empty_names(CKContext& ck) {
+    const Service service(ck, "nothing");
+    auto* m = service.m.get();
+    const CK_ID named = ck.CreateObject(CKCID_OBJECT, const_cast<CKSTRING>(""))->GetID();
+    const CK_ID nameless = ck.CreateObject(CKCID_OBJECT)->GetID();
+    REQUIRE(ck.GetObject(named)->GetName() && !ck.GetObject(nameless)->GetName());
+    const auto saved = m->Save();
+    for (const CK_ID key : {named, nameless}) ck.DestroyObject(key, CK_DESTROY_FREEID);
+    REQUIRE(saved && m->Load(saved, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK);
+    REQUIRE(ck.GetObject(named)->GetName() && !*ck.GetObject(named)->GetName() && !ck.GetObject(nameless)->GetName());
+    return true;
+}
+
 }  // namespace
 
 int main() {
@@ -653,7 +667,7 @@ int main() {
          second->AddSupport(CKGetBehaviorRuntime(b), nullptr) == CKSNAPSHOT_OK &&
          objects(*a, first, second) && lists(*a, first) && whole(*a, "nothing", false) && whole(*a, "nothing+whole", true) &&
          comparing(*a) && guarded(*a) && memory(*a) &&
-         pending_dynamic(*a) &&
+         pending_dynamic(*a) && empty_names(*a) &&
          play(*b, second);
     CKDestroySnapshotManager(second);
     if (b) CKCloseContext(b);

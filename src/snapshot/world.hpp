@@ -152,6 +152,7 @@ struct Recipe {
     CK_ID array = 0;
     CKGUID type;
     CK_CLASSID cid = CKCID_OBJECT;
+    bool named = false;   // an empty name is not the same as none
     std::string name;
     struct Less { bool operator()(const Recipe& a, const Recipe& b) const; };
 };

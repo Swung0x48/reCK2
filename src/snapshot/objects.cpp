@@ -12,7 +12,7 @@ std::string label(CK_ID key, const char* name) {
 }
 
 bool Recipe::Less::operator()(const Recipe& a, const Recipe& b) const {
-    const auto all = [](const Recipe& r) { return std::tie(r.key, r.array, r.type.d1, r.type.d2, r.cid, r.name); };
+    const auto all = [](const Recipe& r) { return std::tie(r.key, r.array, r.type.d1, r.type.d2, r.cid, r.named, r.name); };
     return all(a) < all(b);
 }
 
@@ -194,9 +194,12 @@ std::shared_ptr<const Recipes> recipes(World& world, const std::shared_ptr<const
     each_recipe(world.ck, [&](CK_ID key, CK_ID array) {
         return known && !engine.objects_altered.has(key) && again(key, [&](const Recipe& r) { return r.array == array; });
     }, [&](CK_ID key, const char* name, CK_ID array, CKGUID type, CK_CLASSID cid) {
-        if (!name) name = "";
-        if (!again(key, [&](const Recipe& r) { return r.array == array && r.type == type && r.cid == cid && r.name == name; }))
-            add(&*world.recipes.insert({key, array, type, cid, name}).first);
+        const bool named = name != nullptr;
+        if (!named) name = "";
+        if (!again(key, [&](const Recipe& r) {
+                return r.array == array && r.type == type && r.cid == cid && r.named == named && r.name == name;
+            }))
+            add(&*world.recipes.insert({key, array, type, cid, named, name}).first);
     });
     engine.objects_altered.clear();
     world.altered_taken = ++engine.altered_taken;
@@ -365,7 +368,7 @@ void put_objects(World& world, const Objects& from, const Changes& changes) {
     om.m_FreeObjectIDs.Resize(0);
     for (CK_ID key : changes.create) {
         auto& recipe = *who.recipes->find(key);
-        auto name = recipe.name.empty() ? nullptr : recipe.name.c_str();
+        auto name = recipe.named ? recipe.name.c_str() : nullptr;
         om.m_FreeObjectIDs.PushBack(key);
         CKObject* object;
         if (recipe.array) {
