@@ -23,4 +23,5 @@ sdk/patches/0132-world-memory.diff own
 sdk/patches/0133-mesh-writes.diff own
 sdk/patches/0134-objects-altered.diff own
 sdk/patches/0135-screen-writes.diff own
+sdk/patches/0136-flag-word-public.diff own
 hosts/own/census/engine.diff census

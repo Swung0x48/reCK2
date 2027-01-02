@@ -426,6 +426,41 @@ bool guarded(CKContext& ck) {
     return true;
 }
 
+// A host's own class may use what CKBeObject has for it.
+struct Kept : CKBeObject {
+    static auto& priority(CKBeObject& o) { return o.*&Kept::m_Priority; }
+    static auto& waiting(CKBeObject& o) { return o.*&Kept::m_Waiting; }
+    static auto& time(CKBeObject& o) { return o.*&Kept::m_LastExecutionTime; }
+};
+
+// A description of a scene's member is a value: a copy has flags of its own.
+bool descriptions(CKSnapshotManager* m, CKScene& scene, CKSceneObject* object) {
+    auto* const there = scene.GetSceneObjectDesc(object);
+    const CKDWORD was = there->m_Flags;
+    CKSceneObjectDesc copy = *there, made(object, nullptr, was);
+    REQUIRE(copy == *there && made == copy && copy.m_Global == was);
+    copy.m_Flags = 0;
+    REQUIRE(there->m_Global == was && copy != *there);
+    there->m_Global = CK_SCENEOBJECT_START_LEAVE;
+    REQUIRE(there->m_Flags == CK_SCENEOBJECT_START_LEAVE && made.m_Flags == was);
+    *there = made;
+    REQUIRE(there->m_Flags == was && scene.GetObjectFlags(object) == (CK_SCENEOBJECT_FLAGS) was);
+    made.Init(object);
+    REQUIRE(made.m_Object == object->GetID() && made.m_Flags == (CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET));
+    return true;
+}
+
+// The flag word of a parameter has the bits of its script, whoever asks.
+bool parameter_flags(CKSnapshotManager* m, CKContext& ck) {
+    auto* const p = static_cast<CKParameterOut*>(ck.CreateObject(CKCID_PARAMETEROUT, "flags"));
+    CKObject* const o = p;
+    o->m_ObjectFlags |= CK_PARAMETEROUT_SETTINGS;
+    REQUIRE((p->GetObjectFlags() & CK_PARAMETEROUT_SETTINGS) && (p->m_ObjectFlags & CK_PARAMETEROUT_SETTINGS));
+    p->m_ObjectFlags &= ~CK_PARAMETEROUT_SETTINGS;
+    REQUIRE(!(o->m_ObjectFlags & CK_PARAMETEROUT_SETTINGS) && o->m_ObjectFlags == p->GetObjectFlags());
+    return ck.DestroyObject(p) == CK_OK;
+}
+
 // What lies in the world's memory comes back with it, and every write of it has its mark: the complete copy makes the next
 // Save look for one without.
 bool memory(CKContext& ck) {
@@ -447,8 +482,10 @@ bool memory(CKContext& ck) {
         table->SetElementStringValue(i, 1, const_cast<CKSTRING>(std::to_string(number).c_str()));
         table->SetElementValue(i, 2, &number);
     }
+    REQUIRE(descriptions(m.get(), *scene, group) && parameter_flags(m.get(), ck));
+    const auto member = [&]() -> CKSceneObjectDesc& { return *scene->GetSceneObjectDesc(group); };
     const auto state = [&] {
-        std::string all = std::to_string(scene->GetObjectFlags(group)) + ' ' + std::to_string(table->GetKeyColumn()) + ' ' +
+        std::string all = std::to_string(group->GetObjectFlags()) + ' ' + std::to_string(group->GetLastExecutionTime()) + ' ' + std::to_string(scene->GetObjectFlags(group)) + ' ' + std::to_string(table->GetKeyColumn()) + ' ' +
                           std::to_string(group->GetPriority()) + ' ' + std::to_string(group->IsWaitingForMessages()) + ' ' +
                           std::to_string(group->GetObjectCount()) + ' ' + std::to_string(group->GetLastFrameMessageCount());
         for (int r = 0; r < table->GetRowCount(); ++r)
@@ -497,6 +534,16 @@ bool memory(CKContext& ck) {
         [&] { table->SetKeyColumn(1); },
         [&] { group->SetPriority(12); },
         [&] { group->SetAsWaitingForMessages(); },
+        [&] { Kept::priority(*group) += 3; },
+        [&] { *&Kept::priority(*group) = 5; },
+        [&] { ++Kept::waiting(*group); },
+        [&] { Kept::time(*group) = 0.5f; },
+        [&] { member().m_Flags = CK_SCENEOBJECT_START_LEAVE; },
+        [&] { member().m_Global |= CK_SCENEOBJECT_START_LEAVE; },
+        [&] { *&member().m_Global = CK_SCENEOBJECT_START_LEAVE; },
+        [&] { member() = CKSceneObjectDesc(group, nullptr, CK_SCENEOBJECT_START_LEAVE); },
+        [&] { group->m_ObjectFlags ^= CK_OBJECT_VISIBLE; },
+        [&] { *&group->m_ObjectFlags ^= CK_OBJECT_VISIBLE; },
         [&] { group->AddObject(table); },
     };
     for (const auto& write : writes) {

@@ -1,0 +1,226 @@
+CKObject::m_ObjectFlags is public again, as a number to the source (CKObjectFlagWord), so that a host written for CK2 compiles as
+it is. Whoever writes it says so to the snapshots, as with ModifyObjectFlags, and of a port, a link or a parameter it has
+the bits that reCK2's classes hold. CKObject's own functions use the word itself, so they cost what they did.
+
+diff --git a/submodule/Ballanced/Source/CK2/include/CKObject.h b/submodule/Ballanced/Source/CK2/include/CKObject.h
+--- a/submodule/Ballanced/Source/CK2/include/CKObject.h
++++ b/submodule/Ballanced/Source/CK2/include/CKObject.h
+@@ -4,6 +4,7 @@
+ #include "CKDefines.h"
+ #include "CKDefines2.h"
+ #include "CKContext.h"
++#include "CKWorldMemory.h"
+ 
+ // For snapshots: the flag word of the object with this ID may be another one now, or the ID another object's. Defined by
+ // reCK2 (src/classes/manager.cpp).
+@@ -12,6 +13,28 @@ void CKObjectFlagsWritten(CKContext *context, CK_ID id);
+ class CKFile;
+ class CKDependenciesContext;
+ 
++// CKObject's flag word, read and written as the number that it was. Whoever writes it says so to the snapshots, as
++// ModifyObjectFlags does. Of a port, a link or a parameter it has the script's bits too, which are not in the word.
++// CKObject itself uses the word. Get, Set and Lend are defined by reCK2 (src/classes/manager.cpp).
++class CKObjectFlagWord : public CKNumber<CKObjectFlagWord, CKDWORD>
++{
++public:
++    using CKNumber<CKObjectFlagWord, CKDWORD>::operator=;
++    CKObjectFlagWord &operator=(const CKObjectFlagWord &o) { return *this = o.Get(); }
++
++    CKDWORD Get() const;
++    void Set(CKDWORD flags);
++    CKDWORD *Lend(); // without the script's bits
++
++private:
++    friend class CKObject;
++    CKObjectFlagWord() = default;
++    CKObjectFlagWord(const CKObjectFlagWord &) = delete; // it finds its object by its own address
++    CKObject &Object() const;
++
++    CKDWORD m_Word;
++};
++
+ typedef enum CK_OBJECT_SHOWOPTION
+ {
+     CKHIDE             = 0,
+@@ -95,7 +118,7 @@ public:
+ 
+     See also: IsHiddenByParent,Show,IsHierarchicallyHide
+     *************************************************/
+-    virtual CKBOOL IsVisible() { return (m_ObjectFlags & CK_OBJECT_VISIBLE) ? CKSHOW : CKHIDE; }
++    virtual CKBOOL IsVisible() { return (m_ObjectFlags.m_Word & CK_OBJECT_VISIBLE) ? CKSHOW : CKHIDE; }
+ 
+     /*************************************************
+     Summary:  Returns whether this object is hidden (and also hides its children).
+@@ -110,7 +133,7 @@ public:
+ 
+     See also: Show,IsVisible,IsHiddenByParent,CK3dEntity,CK2dEntity,CK_OBJECT_FLAGS
+     *************************************************/
+-    CKBOOL IsHierarchicallyHide() { return (m_ObjectFlags & CK_OBJECT_HIERACHICALHIDE) ? TRUE : FALSE; }
++    CKBOOL IsHierarchicallyHide() { return (m_ObjectFlags.m_Word & CK_OBJECT_HIERACHICALHIDE) ? TRUE : FALSE; }
+ 
+     /**************************************************
+     Summary: Returns a pointer to the owner CKContext
+@@ -160,7 +183,7 @@ public:
+ 
+     See also: CK_OBJECT_FLAGS,ModifyObjectFlags
+     *************************************************/
+-    CKDWORD GetObjectFlags() { return m_ObjectFlags; }
++    CKDWORD GetObjectFlags() { return m_ObjectFlags.m_Word; }
+ 
+     /*************************************************
+     Summary: Returns if the current object is dynamic (can be deleted or created at runtime).
+@@ -171,7 +194,7 @@ public:
+ 
+     See also: CK_OBJECT_FLAGS,ModifyObjectFlags,Dynamic Objects
+     *************************************************/
+-    CKBOOL IsDynamic() { return ((m_ObjectFlags & CK_OBJECT_DYNAMIC) == CK_OBJECT_DYNAMIC); }
++    CKBOOL IsDynamic() { return ((m_ObjectFlags.m_Word & CK_OBJECT_DYNAMIC) == CK_OBJECT_DYNAMIC); }
+ 
+     /*************************************************
+     Summary: Returns if the current object is to be deleted.
+@@ -183,7 +206,7 @@ public:
+ 
+     See also: CK_OBJECT_FLAGS,ModifyObjectFlags
+     *************************************************/
+-    CKBOOL IsToBeDeleted() { return (m_ObjectFlags & CK_OBJECT_TOBEDELETED); }
++    CKBOOL IsToBeDeleted() { return (m_ObjectFlags.m_Word & CK_OBJECT_TOBEDELETED); }
+ 
+     /*************************************************
+     Summary: Adds or Removes flags for this object.
+@@ -199,10 +222,10 @@ public:
+     *************************************************/
+     void ModifyObjectFlags(CKDWORD add, CKDWORD remove)
+     {
+-        const CKDWORD flags = (m_ObjectFlags | add) & ~remove;
+-        if (flags == m_ObjectFlags)
++        const CKDWORD flags = (m_ObjectFlags.m_Word | add) & ~remove;
++        if (flags == m_ObjectFlags.m_Word)
+             return;
+-        m_ObjectFlags = flags;
++        m_ObjectFlags.m_Word = flags;
+         if (m_Context)
+             CKObjectFlagsWritten(m_Context, m_ID);
+     }
+@@ -249,18 +272,14 @@ public:
+ public:
+     CK_ID m_ID;
+     char *m_Name;
+-
+-private:
+-    CKDWORD m_ObjectFlags; // read with GetObjectFlags, written with ModifyObjectFlags
+-
+-public:
++    CKObjectFlagWord m_ObjectFlags;
+     CKContext *m_Context;
+ 
+     // Flags access
+-    CKBOOL IsUpToDate() { return (m_ObjectFlags & CK_OBJECT_UPTODATE); }
+-    CKBOOL IsPrivate() { return (m_ObjectFlags & CK_OBJECT_PRIVATE); }
+-    CKBOOL IsNotToBeSaved() { return (m_ObjectFlags & CK_OBJECT_NOTTOBESAVED); }
+-    CKBOOL IsInterfaceObj() { return (m_ObjectFlags & CK_OBJECT_INTERFACEOBJ); }
++    CKBOOL IsUpToDate() { return (m_ObjectFlags.m_Word & CK_OBJECT_UPTODATE); }
++    CKBOOL IsPrivate() { return (m_ObjectFlags.m_Word & CK_OBJECT_PRIVATE); }
++    CKBOOL IsNotToBeSaved() { return (m_ObjectFlags.m_Word & CK_OBJECT_NOTTOBESAVED); }
++    CKBOOL IsInterfaceObj() { return (m_ObjectFlags.m_Word & CK_OBJECT_INTERFACEOBJ); }
+ 
+     // Util access to CKContext functions
+     CKERROR CKDestroyObject(CKObject *obj, CKDWORD Flags = 0, CKDependencies *depoptions = NULL) { return m_Context->DestroyObject(obj, Flags, depoptions); }
+diff --git a/submodule/Ballanced/Source/CK2/src/CKObject.cpp b/submodule/Ballanced/Source/CK2/src/CKObject.cpp
+--- a/submodule/Ballanced/Source/CK2/src/CKObject.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKObject.cpp
+@@ -23,15 +23,15 @@ void CKObject::SetName(CKSTRING Name, CKBOOL shared) {
+         }
+     }
+ 
+-    if ((m_ObjectFlags & CK_OBJECT_NAMESHARED) == 0)
++    if ((m_ObjectFlags.m_Word & CK_OBJECT_NAMESHARED) == 0)
+         delete[] m_Name;
+ 
+     m_Name = newName;
+     CKObjectsChanged(m_Context, m_ID);
+     if (newShared) {
+-        m_ObjectFlags |= CK_OBJECT_NAMESHARED;
++        m_ObjectFlags.m_Word |= CK_OBJECT_NAMESHARED;
+     } else {
+-        m_ObjectFlags &= ~CK_OBJECT_NAMESHARED;
++        m_ObjectFlags.m_Word &= ~CK_OBJECT_NAMESHARED;
+     }
+ }
+ 
+@@ -63,7 +63,7 @@ int CKObject::CanBeHide() {
+ CKObject::CKObject(CKContext *Context, CKSTRING name) {
+     m_Name = nullptr;
+     m_ID = 0;
+-    m_ObjectFlags = CK_OBJECT_VISIBLE;
++    m_ObjectFlags.m_Word = CK_OBJECT_VISIBLE;
+     m_Context = Context;
+ 
+     if (name) {
+@@ -79,7 +79,7 @@ CKObject::~CKObject() {
+     if (m_Context) {
+         m_Context->m_ObjectManager->UnRegisterObject(m_ID);
+     }
+-    if ((m_ObjectFlags & CK_OBJECT_NAMESHARED) == 0)
++    if ((m_ObjectFlags.m_Word & CK_OBJECT_NAMESHARED) == 0)
+         delete[] m_Name;
+ }
+ 
+@@ -95,9 +95,9 @@ CKStateChunk *CKObject::Save(CKFile *file, CKDWORD flags) {
+     chunk->StartWrite();
+     chunk->SetDataVersion(CHUNK_DEV_2_1);
+     chunk->CheckSize(GetMemoryOccupation());
+-    if (m_ObjectFlags & CK_OBJECT_HIERACHICALHIDE)
++    if (m_ObjectFlags.m_Word & CK_OBJECT_HIERACHICALHIDE)
+         chunk->WriteIdentifier(CK_STATESAVE_OBJECTHIERAHIDDEN);
+-    else if (!(m_ObjectFlags & CK_OBJECT_VISIBLE))
++    else if (!(m_ObjectFlags.m_Word & CK_OBJECT_VISIBLE))
+         chunk->WriteIdentifier(CK_STATESAVE_OBJECTHIDDEN);
+     return chunk;
+ }
+@@ -127,7 +127,7 @@ void CKObject::CheckPostDeletion() { /* Empty */ }
+ int CKObject::GetMemoryOccupation() {
+     // Object itself + owned name string (if any).
+     const int base = static_cast<int>(sizeof(CKObject));
+-    if (m_Name && !(m_ObjectFlags & CK_OBJECT_NAMESHARED)) {
++    if (m_Name && !(m_ObjectFlags.m_Word & CK_OBJECT_NAMESHARED)) {
+         return base + 1 + static_cast<int>(strlen(m_Name));
+     }
+ 
+@@ -139,7 +139,7 @@ CKBOOL CKObject::IsObjectUsed(CKObject *obj, CK_CLASSID cid) {
+ }
+ 
+ CKERROR CKObject::PrepareDependencies(CKDependenciesContext &context) {
+-    if (context.m_Mode == CK_DEPENDENCIES_SAVE && (m_ObjectFlags & CK_OBJECT_NOTTOBESAVED))
++    if (context.m_Mode == CK_DEPENDENCIES_SAVE && (m_ObjectFlags.m_Word & CK_OBJECT_NOTTOBESAVED))
+         return CKERR_INCOMPATIBLEPARAMETERS;
+ 
+     if (!context.m_DynamicObjects.IsEmpty()) {
+@@ -166,7 +166,7 @@ CKERROR CKObject::Copy(CKObject &o, CKDependenciesContext &context) {
+         return CK_OK;
+ 
+     CKObject::ModifyObjectFlags(0, CK_OBJECT_VISIBLE | CK_OBJECT_HIERACHICALHIDE);
+-    CKObject::ModifyObjectFlags(o.m_ObjectFlags & (CK_OBJECT_VISIBLE | CK_OBJECT_HIERACHICALHIDE), 0);
++    CKObject::ModifyObjectFlags(o.m_ObjectFlags.m_Word & (CK_OBJECT_VISIBLE | CK_OBJECT_HIERACHICALHIDE), 0);
+ 
+     CKDWORD dependencies = context.GetClassDependencies(CKObject::m_ClassID);
+     CK_CLASSID cid = GetClassID();
+@@ -180,7 +180,7 @@ CKERROR CKObject::Copy(CKObject &o, CKDependenciesContext &context) {
+                 name << context.m_CopyAppendString;
+                 SetName(name.Str());
+             } else {
+-                SetName(o.GetName(), (o.m_ObjectFlags & CK_OBJECT_NAMESHARED) != 0);
++                SetName(o.GetName(), (o.m_ObjectFlags.m_Word & CK_OBJECT_NAMESHARED) != 0);
+             }
+         } else {
+             // Case 2: Unique name is required
+@@ -202,8 +202,8 @@ CKERROR CKObject::Copy(CKObject &o, CKDependenciesContext &context) {
+             SetName(name.Str());
+         } else {
+             // Special handling for shared names, parameters, etc.
+-            if ((m_ObjectFlags & CK_OBJECT_NAMESHARED) || cid == CKCID_PARAMETEROUT || cid == CKCID_PARAMETERIN) {
+-                SetName(o.GetName(), (o.m_ObjectFlags & CK_OBJECT_NAMESHARED) != 0);
++            if ((m_ObjectFlags.m_Word & CK_OBJECT_NAMESHARED) || cid == CKCID_PARAMETEROUT || cid == CKCID_PARAMETERIN) {
++                SetName(o.GetName(), (o.m_ObjectFlags.m_Word & CK_OBJECT_NAMESHARED) != 0);
+             }
+         }
+     }

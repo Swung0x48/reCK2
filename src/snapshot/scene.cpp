@@ -251,7 +251,7 @@ void find_places(World& world, const std::vector<CK_ID>& made, bool joined) {
     if (!joined) return;
     each<CKScene>(world.ck, CKCID_SCENE, [&](CKScene& scene) {
         for (auto it = scene.GetObjectIterator(); !it.End(); it++)
-            it.GetObjectDesc()->m_Flags.Bind(CKWorldValue<CKDWORD>(Scene::flags(scene).find(it.GetObjectID())));
+            it.GetObjectDesc()->m_Flags.Bind(Scene::flags(scene).find(it.GetObjectID()));
     });
 }
 

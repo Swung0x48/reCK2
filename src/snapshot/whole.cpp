@@ -128,7 +128,7 @@ void chunk(Copier& io, CKStateChunk* c) {
 struct Object : CKObject {
     static void copy(CKObject& o, Copier& io) {
         io.gap(o.*&Object::m_ID, o.*&Object::m_Name);
-        io.gap(o.*&Object::m_Name, o.*&Object::m_Context);   // the flag word, out of reach, and padding
+        io.gap(o.*&Object::m_Name, o.*&Object::m_Context);   // the flag word and padding
         io.text(MEMBER(Object, o, m_Name));
         io.mark("m_ObjectFlags");
         io.value(o.GetObjectFlags() & ~CK_OBJECT_NAMESHARED);   // a name can be shared or copied
@@ -234,7 +234,7 @@ struct Scene : CKScene {
         for (auto it = o.GetObjectIterator(); !it.End(); it++) {   // a scene that starts goes by this order
             auto* d = it.GetObjectDesc();
             io.value(d->m_Object);
-            io.value(d->m_Flags);
+            io.value(d->m_Flags.Get());
             io.value(d->m_Flags.Place());
             chunk(io, d->m_InitialValue);
         }

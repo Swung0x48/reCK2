@@ -1,5 +1,5 @@
 CKObject's flag word is out of reach: it does not hold the script bits of a port or a parameter, which reCK2's classes
-answer themselves, so everybody else asks through GetObjectFlags and ModifyObjectFlags. From hosts/ck2/0105, without the
+answer themselves, so the engine asks through GetObjectFlags and ModifyObjectFlags (0136 gives it back to hosts). From hosts/ck2/0105, without the
 listener.
 
 diff --git a/submodule/Ballanced/Source/CK2/include/CKObject.h b/submodule/Ballanced/Source/CK2/include/CKObject.h

@@ -1,6 +1,6 @@
 Three kinds of state lie in the world's memory now (reCK2's state/memory.hpp; include/CKWorldMemory.h), so a snapshot copies
 and puts back the small blocks of them that were written, and nothing else:
-- the flag word a scene has for each member: a word for each CK_ID (state/by_id.hpp), which a CKSceneObjectDesc stands for;
+- the flag word a scene has for each member: a word for each CK_ID (state/by_id.hpp), where the CKSceneObjectDesc of a member has its flags;
 - the rows of a data array, their cells, the texts in them, and what the array says of its order and its key column;
 - the priority of a CKBeObject, whether it waits for messages, and its last execution time, by CK_ID too.
 All of it is const, and written through the door that marks it (state/mark.hpp). CKWorldValue is a value that lies there.
@@ -9,10 +9,12 @@ What is written for CK2 compiles as it is: a row, the list of rows and the three
 the XSArray, the XArray and the numbers that they were. Whoever gets something to write through it (a cell, a row's cells,
 the list's entries, a field's address) has it marked at that moment. The const ones of those functions do not mark, and CK2
 reads its arrays through them. Left out is what would give a row another number of cells than the array has columns.
+The flags of a CKSceneObjectDesc and the three fields of a CKBeObject are numbers to the source as well. A description
+that is no member's has its own flags, and a copy is always such a one; only the table of a scene, which moves its entries
+about, copies them with their place (CKSceneMember).
 
 Which members a scene or a group has, and the initial values of a scene, stay where they were. They seldom change, and
-whoever changes them says so (CKScenesChanged, CKGroupsChanged). What anything does is as before, but for
-CKSceneObjectDesc::ReadState and Init, which nobody called.
+whoever changes them says so (CKScenesChanged, CKGroupsChanged). What anything does is as before.
 
 CKBeObject.h, CKSceneObjectDesc.h and CKDataArray.h are headers the building blocks are compiled with: with this patch the
 engine has another name, and the tables of stencils are to be made again.
@@ -28,15 +30,21 @@ diff --git a/submodule/Ballanced/Source/CK2/include/CKBeObject.h b/submodule/Bal
  #include "XObjectArray.h"
  #include "XBitArray.h"
  #include "XNHashTable.h"
-@@ -174,11 +175,11 @@ protected:
+@@ -174,11 +175,17 @@ protected:
      XBitArray m_Groups;
      XObjectPointerArray *m_ScriptArray;
      XArray<CKMessage *> *m_LastFrameMessages;
 -    int m_Waiting;
 -    int m_Priority;
 -    float m_LastExecutionTime;
-+    // In the world's memory
-+    const reck2::state::ObjectState *m_ObjectState; // in the world's memory: priority, waiting, last execution time
++    // All of them are in the world's memory: this is where.
++    union
++    {
++        const reck2::state::ObjectState *m_ObjectState;
++        CKObjectStateValue<int, &reck2::state::ObjectState::waiting> m_Waiting;
++        CKObjectStateValue<int, &reck2::state::ObjectState::priority> m_Priority;
++        CKObjectStateValue<float, &reck2::state::ObjectState::last_execution_time> m_LastExecutionTime;
++    };
      XAttributeList m_Attributes;
  
 +    void InitState();
@@ -318,6 +326,15 @@ diff --git a/submodule/Ballanced/Source/CK2/include/CKDataArray.h b/submodule/Ba
 diff --git a/submodule/Ballanced/Source/CK2/include/CKScene.h b/submodule/Ballanced/Source/CK2/include/CKScene.h
 --- a/submodule/Ballanced/Source/CK2/include/CKScene.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKScene.h
+@@ -5,7 +5,7 @@
+ #include "CKSceneObjectDesc.h"
+ #include "XHashTable.h"
+ 
+-typedef XHashTable<CKSceneObjectDesc, CK_ID> CKSODHash;
++typedef XHashTable<CKSceneMember, CK_ID> CKSODHash;
+ typedef CKSODHash::Iterator CKSODHashIt;
+ 
+ /*************************************************
 @@ -245,7 +245,12 @@ public:
  
  protected:
@@ -334,7 +351,7 @@ diff --git a/submodule/Ballanced/Source/CK2/include/CKScene.h b/submodule/Ballan
 diff --git a/submodule/Ballanced/Source/CK2/include/CKSceneObjectDesc.h b/submodule/Ballanced/Source/CK2/include/CKSceneObjectDesc.h
 --- a/submodule/Ballanced/Source/CK2/include/CKSceneObjectDesc.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKSceneObjectDesc.h
-@@ -2,6 +2,7 @@
+@@ -2,32 +2,68 @@
  #define CKSCENEOBJECTDESC_H
  
  #include "CKObject.h"
@@ -342,68 +359,104 @@ diff --git a/submodule/Ballanced/Source/CK2/include/CKSceneObjectDesc.h b/submod
  
  /////////////////////////////////////////////////////
  // All private
-@@ -13,36 +14,22 @@ public:
+ 
++// The flags of a member. Of one that is in a scene they are in the world's memory, any other one has its own.
++// A copy has its own.
++class CKSceneObjectFlags : public CKNumber<CKSceneObjectFlags, CKDWORD>
++{
++public:
++    CKSceneObjectFlags() : m_At(NULL), m_Own(0) {}
++    CKSceneObjectFlags(const CKSceneObjectFlags &o) : m_At(NULL), m_Own(o.Get()) {}
++    using CKNumber<CKSceneObjectFlags, CKDWORD>::operator=;
++    CKSceneObjectFlags &operator=(const CKSceneObjectFlags &o) { return *this = o.Get(); }
++    void Bind(const CKDWORD *at) { m_At = at; }
++    const CKDWORD *Place() const { return m_At; }
++
++    CKDWORD Get() const { return m_At ? *m_At : m_Own; }
++    void Set(CKDWORD flags)
++    {
++        if (m_At)
++            reck2::state::write(m_At, flags);
++        else
++            m_Own = flags;
++    }
++    CKDWORD *Lend() { return m_At ? static_cast<CKDWORD *>(reck2::state::lend(m_At, sizeof(*m_At))) : &m_Own; }
++
++private:
++    const CKDWORD *m_At;
++    CKDWORD m_Own;
++};
++
+ class CKSceneObjectDesc
+ {
+ public:
+-    CKSceneObjectDesc()
++    CKSceneObjectDesc() : m_Global()
      {
          m_Object = 0;
          m_InitialValue = NULL;
--        m_Global = 0;
+         m_Global = 0;
      };
  
 -    CKSceneObjectDesc(CKObject *obj, CKStateChunk *initialValue = NULL, CKDWORD flags = 0)
--    {
--        m_Object = obj ? obj->GetID() : 0;
--        m_InitialValue = initialValue;
--        m_Flags = flags;
--    }
-+    // `flags`: the place of its word in the world's memory
-+    CKSceneObjectDesc(CK_ID obj, CKStateChunk *initialValue, const CKDWORD *flags)
-+        : m_Object(obj), m_InitialValue(initialValue), m_Flags(flags) {}
++    CKSceneObjectDesc(CKObject *obj, CKStateChunk *initialValue = NULL, CKDWORD flags = 0) : m_Global()
+     {
+         m_Object = obj ? obj->GetID() : 0;
+         m_InitialValue = initialValue;
+         m_Flags = flags;
+     }
  
 -    CKSceneObjectDesc(const CKSceneObjectDesc &desc)
-+    CKSceneObjectDesc(const CKSceneObjectDesc &) = default;
++    CKSceneObjectDesc(const CKSceneObjectDesc &desc) : m_Global()
++    {
++        m_Object = desc.m_Object;
++        m_InitialValue = desc.m_InitialValue;
++        m_Global = desc.m_Global;
++    }
++
 +    CKSceneObjectDesc &operator=(const CKSceneObjectDesc &desc)
      {
          m_Object = desc.m_Object;
          m_InitialValue = desc.m_InitialValue;
--        m_Global = desc.m_Global;
--    }
--
--    friend bool operator==(const CKSceneObjectDesc &lhs, const CKSceneObjectDesc &rhs) {
--        return lhs.m_Object == rhs.m_Object
--            && lhs.m_InitialValue == rhs.m_InitialValue
--            && lhs.m_Global == rhs.m_Global;
-+        m_Flags.Bind(desc.m_Flags);
+         m_Global = desc.m_Global;
 +        return *this;
      }
  
--    friend bool operator!=(const CKSceneObjectDesc &lhs, const CKSceneObjectDesc &rhs) {
--        return !(lhs == rhs);
--    }
--
--    CKERROR ReadState(CKStateChunk *chunk);
-     void Clear();
--    void Init(CKObject *obj = NULL);
- 
-     CKDWORD ActiveAtStart() { return m_Flags & CK_SCENEOBJECT_START_ACTIVATE; }
-     CKDWORD DeActiveAtStart() { return m_Flags & CK_SCENEOBJECT_START_DEACTIVATE; }
-@@ -52,11 +39,7 @@ public:
- 
-     CK_ID m_Object;
+     friend bool operator==(const CKSceneObjectDesc &lhs, const CKSceneObjectDesc &rhs) {
+@@ -54,9 +90,26 @@ public:
      CKStateChunk *m_InitialValue;
--    union
--    {
+     union
+     {
 -        CKDWORD m_Global;
 -        CKDWORD m_Flags;
--    };
-+    CKWorldValue<CKDWORD> m_Flags;
++        CKSceneObjectFlags m_Global;
++        CKSceneObjectFlags m_Flags;
+     };
  };
  
++// As the table of a scene has it: a copy of one is the same member, so its flags are in the same place.
++class CKSceneMember : public CKSceneObjectDesc
++{
++public:
++    CKSceneMember() {}
++    CKSceneMember(const CKSceneObjectDesc &desc) : CKSceneObjectDesc(desc) {}
++    CKSceneMember(const CKSceneMember &member) : CKSceneObjectDesc(member) { m_Flags.Bind(member.m_Flags.Place()); }
++    using CKSceneObjectDesc::operator=;
++    CKSceneMember &operator=(const CKSceneMember &member)
++    {
++        m_Flags.Bind(NULL);
++        CKSceneObjectDesc::operator=(member);
++        m_Flags.Bind(member.m_Flags.Place());
++        return *this;
++    }
++};
++
  #endif // CKSCENEOBJECTDESC_H
 diff --git a/submodule/Ballanced/Source/CK2/include/CKWorldMemory.h b/submodule/Ballanced/Source/CK2/include/CKWorldMemory.h
 new file mode 100644
 --- /dev/null
 +++ b/submodule/Ballanced/Source/CK2/include/CKWorldMemory.h
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,160 @@
 +#ifndef CKWORLDMEMORY_H
 +#define CKWORLDMEMORY_H
 +
@@ -421,38 +474,69 @@ new file mode 100644
 +// What lies there of each CKBeObject.
 +reck2::state::ById<reck2::state::ObjectState> &CKWorldObjectStates(CKContext *context);
 +
-+// Stands for a value that lies there: it is read and written as the value itself would be.
++// Stands for a number of type T that is kept where a host must not write without saying so. It is read and written as the
++// number itself would be. Self has Get, Set and Lend: Lend gives the address, to write there until the next snapshot.
++template <class Self, class T>
++class CKNumber
++{
++public:
++    operator T() const { return Me().Get(); }
++    Self &operator=(const T &value) { Me().Set(value); return Me(); }
++    template <class O> Self &operator+=(const O &o) { return *this = (T)(Me().Get() + o); }
++    template <class O> Self &operator-=(const O &o) { return *this = (T)(Me().Get() - o); }
++    template <class O> Self &operator*=(const O &o) { return *this = (T)(Me().Get() * o); }
++    template <class O> Self &operator/=(const O &o) { return *this = (T)(Me().Get() / o); }
++    template <class O> Self &operator%=(const O &o) { return *this = (T)(Me().Get() % o); }
++    template <class O> Self &operator|=(const O &o) { return *this = (T)(Me().Get() | o); }
++    template <class O> Self &operator&=(const O &o) { return *this = (T)(Me().Get() & o); }
++    template <class O> Self &operator^=(const O &o) { return *this = (T)(Me().Get() ^ o); }
++    Self &operator<<=(int count) { return *this = (T)(Me().Get() << count); }
++    Self &operator>>=(int count) { return *this = (T)(Me().Get() >> count); }
++    Self &operator++() { return *this += 1; }
++    Self &operator--() { return *this -= 1; }
++    T operator++(int) { const T was = Me().Get(); ++*this; return was; }
++    T operator--(int) { const T was = Me().Get(); --*this; return was; }
++    T *operator&() { return Me().Lend(); }
++
++private:
++    Self &Me() { return static_cast<Self &>(*this); }
++    const Self &Me() const { return static_cast<const Self &>(*this); }
++};
++
++// A value in the world's memory.
 +template <class T>
-+class CKWorldValue
++class CKWorldValue : public CKNumber<CKWorldValue<T>, T>
 +{
 +public:
 +    explicit CKWorldValue(const T *at = NULL) : m_At(at) {}
 +    CKWorldValue(const CKWorldValue &) = default; // the same place
++    using CKNumber<CKWorldValue<T>, T>::operator=;
++    CKWorldValue &operator=(const CKWorldValue &o) { return *this = o.Get(); } // the value, not the place
 +    void Bind(const CKWorldValue &o) { m_At = o.m_At; }
 +    const T *Place() const { return m_At; }
 +
-+    operator T() const { return *m_At; }
-+    const CKWorldValue &operator=(const T &value) const { reck2::state::write(m_At, value); return *this; }
-+    const CKWorldValue &operator=(const CKWorldValue &o) const { return *this = *o.m_At; } // the value, not the place
-+    const CKWorldValue &operator+=(const T &o) const { return *this = *m_At + o; }
-+    const CKWorldValue &operator-=(const T &o) const { return *this = *m_At - o; }
-+    const CKWorldValue &operator*=(const T &o) const { return *this = *m_At * o; }
-+    const CKWorldValue &operator/=(const T &o) const { return *this = *m_At / o; }
-+    const CKWorldValue &operator%=(const T &o) const { return *this = *m_At % o; }
-+    const CKWorldValue &operator|=(const T &bits) const { return *this = *m_At | bits; }
-+    const CKWorldValue &operator&=(const T &bits) const { return *this = *m_At & bits; }
-+    const CKWorldValue &operator^=(const T &bits) const { return *this = *m_At ^ bits; }
-+    const CKWorldValue &operator<<=(int count) const { return *this = *m_At << count; }
-+    const CKWorldValue &operator>>=(int count) const { return *this = *m_At >> count; }
-+    const CKWorldValue &operator++() const { return *this += 1; }
-+    const CKWorldValue &operator--() const { return *this -= 1; }
-+    T operator++(int) const { const T was = *m_At; ++*this; return was; }
-+    T operator--(int) const { const T was = *m_At; --*this; return was; }
-+    // The value's address, to write there until the next snapshot: marked now. Place() is the one to read.
-+    T *operator&() const { return static_cast<T *>(reck2::state::lend(m_At, sizeof(T))); }
++    T Get() const { return *m_At; }
++    void Set(const T &value) { reck2::state::write(m_At, value); }
++    T *Lend() { return static_cast<T *>(reck2::state::lend(m_At, sizeof(T))); }
 +
 +private:
 +    const T *m_At;
++};
++
++// A value of an object's state there. It holds no more than where that state is.
++template <class T, T reck2::state::ObjectState::*Member>
++class CKObjectStateValue : public CKNumber<CKObjectStateValue<T, Member>, T>
++{
++public:
++    using CKNumber<CKObjectStateValue<T, Member>, T>::operator=;
++    CKObjectStateValue &operator=(const CKObjectStateValue &o) { return *this = o.Get(); }
++
++    T Get() const { return m_State->*Member; }
++    void Set(const T &value) { reck2::state::write(&(m_State->*Member), value); }
++    T *Lend() { return static_cast<T *>(reck2::state::lend(&(m_State->*Member), sizeof(T))); }
++
++private:
++    const reck2::state::ObjectState *m_State;
 +};
 +
 +// What XArray and XSArray can do without another number of entries, for a class that has Size() and two Begin(): a const
@@ -837,7 +921,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
 -        CKDataRow *row = m_DataMatrix[i];
 -        CKUINTPTR &element = (*row)[c];
 +        const CKDataRow *row = Rows()[i];
-+        const Cell element(&(*row)[c]);
++        Cell element(&(*row)[c]);
  
          switch (oldType) {
          case CKARRAYTYPE_INT: {
@@ -943,7 +1027,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
 -        } else {
 -            *element = 0;
 -        }
-+        const Cell element(&(*dataRow)[c]);
++        Cell element(&(*dataRow)[c]);
 +        const CKUINTPTR oldText = element;
 +        element = value ? NewText(static_cast<char *>(value)) : 0;
 +        DeleteText(oldText);
@@ -972,7 +1056,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
 +    const CKDataRow *dataRow = Rows()[i];
      ColumnFormat *format = m_FormatArray[c];
 -    CKUINTPTR &element = (*dataRow)[c];
-+    const Cell element(&(*dataRow)[c]);
++    Cell element(&(*dataRow)[c]);
  
      switch (format->m_Type) {
      case CKARRAYTYPE_STRING: {
@@ -1006,7 +1090,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
 -    CKDataRow *dataRow = m_DataMatrix[i];
 -    CKUINTPTR &element = (*dataRow)[c];
 +    const CKDataRow *dataRow = Rows()[i];
-+    const Cell element(&(*dataRow)[c]);
++    Cell element(&(*dataRow)[c]);
  
 -    CKParameter *param = reinterpret_cast<CKParameter *>(element);
 +    CKParameter *param = reinterpret_cast<CKParameter *>((CKUINTPTR) element);
@@ -1064,7 +1148,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
          }
 -        delete[] reinterpret_cast<char *>((*dataRow)[c]);
 -        (*dataRow)[c] = reinterpret_cast<CKUINTPTR>(CKStrdup(svalue));
-+        const Cell element(&(*dataRow)[c]);
++        Cell element(&(*dataRow)[c]);
 +        const CKUINTPTR oldText = element;
 +        element = NewText(svalue);
 +        DeleteText(oldText);
@@ -1101,7 +1185,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
  
                  ColumnFormat *fmt = m_FormatArray[col];
 -                CKUINTPTR &element = (*row)[col];
-+                const Cell element(&(*row)[col]);
++                Cell element(&(*row)[col]);
                  switch (fmt->m_Type) {
                  case CKARRAYTYPE_INT:
                      element = static_cast<CKUINTPTR>(atoi(token));
@@ -1293,7 +1377,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
      for (int col = 0; col < m_FormatArray.Size(); ++col) {
          ColumnFormat *fmt = m_FormatArray[col];
 -        CKUINTPTR &element = (*row)[col];
-+        const Cell element(&(*row)[col]);
++        Cell element(&(*row)[col]);
  
          switch (fmt->m_Type) {
          case CKARRAYTYPE_STRING:
@@ -1363,7 +1447,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
  
          for (int col = 0; col < m_FormatArray.Size(); ++col) {
 -            CKUINTPTR &element = (*row)[col];
-+            const Cell element(&(*row)[col]);
++            Cell element(&(*row)[col]);
              ColumnFormat *fmt = m_FormatArray[col];
  
              switch (fmt->m_Type) {
@@ -1451,7 +1535,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
 -        CKDataRow *row = m_DataMatrix[i];
 -        CKUINTPTR &element = (*row)[c];
 +        const CKDataRow *row = Rows()[i];
-+        const Cell element(&(*row)[c]);
++        Cell element(&(*row)[c]);
  
          if (isFloat) {
              float current = ScalarToFloat(element);
@@ -1681,7 +1765,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
              for (int colIdx = 0; colIdx < m_FormatArray.Size(); ++colIdx) {
                  ColumnFormat *fmt = m_FormatArray[colIdx];
 -                CKUINTPTR &element = (*newRow)[colIdx];
-+                const Cell element(&std::as_const(*newRow)[colIdx]);
++                Cell element(&std::as_const(*newRow)[colIdx]);
  
                  switch (fmt->m_Type) {
                  case CKARRAYTYPE_INT:
@@ -1712,7 +1796,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
  
 -            CKUINTPTR &element = (*row)[col];
 -            CKParameter *param = (CKParameter *) element;
-+            const Cell element(&(*row)[col]);
++            Cell element(&(*row)[col]);
 +            CKParameter *param = (CKParameter *) (CKUINTPTR) element;
  
              if (param) {
@@ -1735,7 +1819,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
          for (int colIdx = 0; colIdx < paramColumns.Size(); ++colIdx) {
              int paramCol = paramColumns[colIdx];
 -            CKUINTPTR &element = (*row)[paramCol];
-+            const Cell element(&(*row)[paramCol]);
++            Cell element(&(*row)[paramCol]);
  
 -            CKParameterOut *param = (CKParameterOut *) element;
 +            CKParameterOut *param = (CKParameterOut *) (CKUINTPTR) element;
@@ -1752,7 +1836,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
          for (int colIdx = 0; colIdx < objectColumns.Size(); ++colIdx) {
              int objectCol = objectColumns[colIdx];
 -            CKUINTPTR &objectId = (*row)[objectCol];
-+            const Cell objectId(&(*row)[objectCol]);
++            Cell objectId(&(*row)[objectCol]);
  
 -            if (!m_Context->GetObject((CK_ID)objectId)) {
 +            if (objectId && !m_Context->GetObject((CK_ID)objectId)) {
@@ -1808,7 +1892,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
              for (int colIdx = 0; colIdx < m_FormatArray.Size(); ++colIdx) {
                  ColumnFormat *format = m_FormatArray[colIdx];
 -                CKUINTPTR &element = (*row)[colIdx];
-+                const Cell element(&(*row)[colIdx]);
++                Cell element(&(*row)[colIdx]);
  
                  switch (format->m_Type) {
                  case CKARRAYTYPE_OBJECT: {
@@ -1831,7 +1915,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
              for (int colIdx = 0; colIdx < m_FormatArray.Size(); ++colIdx) {
                  ColumnFormat *format = m_FormatArray[colIdx];
 -                CKUINTPTR &element = (*row)[colIdx];
-+                const Cell element(&(*row)[colIdx]);
++                Cell element(&(*row)[colIdx]);
  
                  switch (format->m_Type) {
                  case CKARRAYTYPE_OBJECT: {
@@ -2118,15 +2202,31 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKScene.cpp b/submodule/Ballance
          }
  
          // Store flags with ACTIVE bit cleared (object starts inactive until explicitly activated)
-@@ -134,6 +136,7 @@ void CKScene::RemoveObject(CKSceneObject *o) {
+@@ -124,6 +126,12 @@ void CKScene::AddObject(CKSceneObject *o) {
+     }
+ }
  
-     desc->Clear();
++// The word of an ID that is no member is 0.
++static void Forget(CKSceneObjectDesc &desc) {
++    desc.Clear();
++    desc.m_Flags = 0;
++}
++
+ void CKScene::RemoveObject(CKSceneObject *o) {
+     if (!o)
+         return;
+@@ -132,8 +140,9 @@ void CKScene::RemoveObject(CKSceneObject *o) {
+     if (!desc)
+         return;
+ 
+-    desc->Clear();
++    Forget(*desc);
      m_SceneObjects.Remove(o->GetID());
 +    CKScenesChanged(m_Context);
  
      o->RemoveSceneIn(this);
  
-@@ -146,6 +149,7 @@ void CKScene::RemoveObject(CKSceneObject *o) {
+@@ -146,6 +155,7 @@ void CKScene::RemoveObject(CKSceneObject *o) {
  }
  
  void CKScene::RemoveAllObjects() {
@@ -2134,7 +2234,16 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKScene.cpp b/submodule/Ballance
      const CKBOOL canUpdateMembership = (m_Context != nullptr) && !m_Context->IsInClearAll();
      for (CKSODHashIt it = m_SceneObjects.Begin(); it != m_SceneObjects.End(); ++it) {
          if (canUpdateMembership) {
-@@ -323,7 +327,7 @@ void CKScene::SetObjectFlags(CKSceneObject *o, CK_SCENEOBJECT_FLAGS flags) {
+@@ -154,7 +164,7 @@ void CKScene::RemoveAllObjects() {
+                 ((CKSceneObject *)obj)->RemoveSceneIn(this);
+         }
+         CKSceneObjectDesc &desc = *it;
+-        desc.Clear();
++        Forget(desc);
+     }
+     m_SceneObjects.Clear();
+ }
+@@ -323,7 +333,7 @@ void CKScene::SetObjectFlags(CKSceneObject *o, CK_SCENEOBJECT_FLAGS flags) {
  CK_SCENEOBJECT_FLAGS CKScene::GetObjectFlags(CKSceneObject *o) {
      CKSceneObjectDesc *desc = GetSceneObjectDesc(o);
      if (desc)
@@ -2143,7 +2252,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKScene.cpp b/submodule/Ballance
      return (CK_SCENEOBJECT_FLAGS) 0;
  }
  
-@@ -345,6 +349,7 @@ CKBOOL CKScene::SetObjectInitialValue(CKSceneObject *o, CKStateChunk *chunk) {
+@@ -345,6 +355,7 @@ CKBOOL CKScene::SetObjectInitialValue(CKSceneObject *o, CKStateChunk *chunk) {
      delete desc->m_InitialValue;
      if (chunk) chunk->CloseChunk();
      desc->m_InitialValue = chunk;
@@ -2151,7 +2260,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKScene.cpp b/submodule/Ballance
      return TRUE;
  }
  
-@@ -524,9 +529,10 @@ CKERROR CKScene::Merge(CKScene *mergedScene, CKLevel *fromLevel) {
+@@ -524,9 +535,10 @@ CKERROR CKScene::Merge(CKScene *mergedScene, CKLevel *fromLevel) {
              CKSceneObjectDesc *newDesc = AddObjectDesc(obj);
              if (!newDesc) continue;
  
@@ -2163,7 +2272,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKScene.cpp b/submodule/Ballance
  
              if (fromLevel) {
                  CKLevel *currentLevel = m_Context->GetCurrentLevel();
-@@ -701,9 +707,10 @@ void CKScene::Launch() {
+@@ -701,9 +713,10 @@ void CKScene::Launch() {
      }
  }
  
@@ -2176,7 +2285,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKScene.cpp b/submodule/Ballance
      m_EnvironmentSettings = CK_SCENE_USEENVIRONMENTSETTINGS;
      m_SceneGlobalIndex = m_Context->m_ObjectManager->GetSceneGlobalIndex();
      m_Scenes.Set(m_SceneGlobalIndex);
-@@ -846,14 +853,17 @@ CKERROR CKScene::Load(CKStateChunk *chunk, CKFile *file) {
+@@ -846,14 +859,17 @@ CKERROR CKScene::Load(CKStateChunk *chunk, CKFile *file) {
              if (remainingDwords < 0 || descCount > remainingDwords)
                  return CKERR_INVALIDPARAMETER;
  
@@ -2198,7 +2307,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKScene.cpp b/submodule/Ballance
              }
  
              CKAttributeManager *am = m_Context->GetAttributeManager();
-@@ -879,12 +889,11 @@ CKERROR CKScene::Load(CKStateChunk *chunk, CKFile *file) {
+@@ -879,12 +895,11 @@ CKERROR CKScene::Load(CKStateChunk *chunk, CKFile *file) {
  
              if (dataVersion >= 8) {
                  for (int i = 0; i < descCount; ++i) {
@@ -2213,7 +2322,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKScene.cpp b/submodule/Ballance
                      CKDWORD flags = chunk->ReadDword();
                      desc->m_Flags = flags & CK_SCENEOBJECT_ACTIVE;
                      if (flags & 2) {
-@@ -900,10 +909,10 @@ CKERROR CKScene::Load(CKStateChunk *chunk, CKFile *file) {
+@@ -900,10 +915,10 @@ CKERROR CKScene::Load(CKStateChunk *chunk, CKFile *file) {
  
              if (descCount > 0) {
                  for (int i = 0; i < descCount; ++i) {
@@ -2226,7 +2335,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKScene.cpp b/submodule/Ballance
                          obj->AddSceneIn(this);
                      }
                  }
-@@ -951,6 +960,7 @@ CKERROR CKScene::Load(CKStateChunk *chunk, CKFile *file) {
+@@ -951,11 +966,12 @@ CKERROR CKScene::Load(CKStateChunk *chunk, CKFile *file) {
  }
  
  void CKScene::PreDelete() {
@@ -2234,7 +2343,13 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKScene.cpp b/submodule/Ballance
      for (CKSODHashIt it = m_SceneObjects.Begin(); it != m_SceneObjects.End(); ++it) {
          CKSceneObject *obj = (CKSceneObject *) m_Context->GetObject(it.GetKey());
          if (obj) obj->RemoveSceneIn(this);
-@@ -1005,6 +1015,7 @@ CKERROR CKScene::RemapDependencies(CKDependenciesContext &context) {
+         CKSceneObjectDesc &desc = *it;
+-        desc.Clear();
++        Forget(desc);
+     }
+ }
+ 
+@@ -1005,6 +1021,7 @@ CKERROR CKScene::RemapDependencies(CKDependenciesContext &context) {
      m_StartingCamera = context.RemapID(m_StartingCamera);
  
      CKSODHash remappedSceneObjects;
@@ -2242,21 +2357,39 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKScene.cpp b/submodule/Ballance
  
      // Clear scene membership bits from currently referenced objects before remapping IDs.
      for (CKSODHashIt it = m_SceneObjects.Begin(); it != m_SceneObjects.End(); ++it) {
-@@ -1029,10 +1040,9 @@ CKERROR CKScene::RemapDependencies(CKDependenciesContext &context) {
+@@ -1019,31 +1036,36 @@ CKERROR CKScene::RemapDependencies(CKDependenciesContext &context) {
+         CK_ID remappedObject = srcDesc.m_Object;
+         remappedObject = context.RemapID(remappedObject);
+         if (!remappedObject) {
+-            srcDesc.Clear();
++            Forget(srcDesc);
+             continue;
+         }
+ 
+         if (remappedSceneObjects.Find(remappedObject) != remappedSceneObjects.End()) {
+             // Keep first descriptor for duplicate remaps and dispose the current one.
+-            srcDesc.Clear();
++            Forget(srcDesc);
              continue;
          }
  
 -        CKSceneObjectDesc remappedDesc;
--        remappedDesc.m_Object = remappedObject;
++        CKSceneMember remappedDesc;
+         remappedDesc.m_Object = remappedObject;
 -        remappedDesc.m_Flags = srcDesc.m_Flags;
--        remappedDesc.m_InitialValue = srcDesc.m_InitialValue;
-+        CKSceneObjectDesc remappedDesc(remappedObject, srcDesc.m_InitialValue, m_SceneObjectFlags.at(remappedObject));
+         remappedDesc.m_InitialValue = srcDesc.m_InitialValue;
++        remappedDesc.m_Flags.Bind(m_SceneObjectFlags.at(remappedObject));
 +        remappedFlags.PushBack(remappedObject);
 +        remappedFlags.PushBack(srcDesc.m_Flags);
          srcDesc.m_InitialValue = nullptr;
  
          if (remappedDesc.m_InitialValue)
-@@ -1044,6 +1054,9 @@ CKERROR CKScene::RemapDependencies(CKDependenciesContext &context) {
+             remappedDesc.m_InitialValue->RemapObjects(m_Context, &context);
+ 
+         remappedSceneObjects.Insert(remappedObject, remappedDesc);
+-        srcDesc.Clear();
++        Forget(srcDesc);
+     }
  
      m_SceneObjects.Clear();
      m_SceneObjects = remappedSceneObjects;
@@ -2266,7 +2399,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKScene.cpp b/submodule/Ballance
  
      for (CKSODHashIt it = m_SceneObjects.Begin(); it != m_SceneObjects.End(); ++it) {
          CKObject *obj = m_Context->GetObject(it.GetKey());
-@@ -1068,12 +1081,8 @@ CKERROR CKScene::Copy(CKObject &o, CKDependenciesContext &context) {
+@@ -1068,12 +1090,8 @@ CKERROR CKScene::Copy(CKObject &o, CKDependenciesContext &context) {
          for (CKSODHashIt it = scene.m_SceneObjects.Begin(); it != scene.m_SceneObjects.End(); ++it) {
              const CKSceneObjectDesc &srcDesc = *it;
  
@@ -2281,15 +2414,18 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKScene.cpp b/submodule/Ballance
          }
      }
  
-@@ -1143,6 +1152,7 @@ void CKScene::CheckSceneObjectList() {
+@@ -1141,8 +1159,9 @@ void CKScene::CheckSceneObjectList() {
+         CKSODHashIt it = m_SceneObjects.Find(objID);
+         if (it != m_SceneObjects.End()) {
              CKSceneObjectDesc &desc = *it;
-             desc.Clear();
+-            desc.Clear();
++            Forget(desc);
              m_SceneObjects.Remove(objID);
 +            CKScenesChanged(m_Context);
          }
      }
  }
-@@ -1165,10 +1175,17 @@ CKSceneObjectDesc *CKScene::AddObjectDesc(CKSceneObject *o) {
+@@ -1165,10 +1184,20 @@ CKSceneObjectDesc *CKScene::AddObjectDesc(CKSceneObject *o) {
          }
      }
  
@@ -2308,76 +2444,12 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKScene.cpp b/submodule/Ballance
 +    if (CKSceneObjectDesc *there = m_SceneObjects.FindPtr(id))
 +        return there;
 +    CKScenesChanged(m_Context);
-+    CKSceneObjectDesc desc(id, initialValue, m_SceneObjectFlags.at(id));
++    CKSceneMember desc;
++    desc.m_Object = id;
++    desc.m_InitialValue = initialValue;
++    desc.m_Flags.Bind(m_SceneObjectFlags.at(id));
 +    desc.m_Flags = flags;
 +    return m_SceneObjects.InsertUnique(id, desc);
- }
-diff --git a/submodule/Ballanced/Source/CK2/src/CKSceneObjectDesc.cpp b/submodule/Ballanced/Source/CK2/src/CKSceneObjectDesc.cpp
---- a/submodule/Ballanced/Source/CK2/src/CKSceneObjectDesc.cpp
-+++ b/submodule/Ballanced/Source/CK2/src/CKSceneObjectDesc.cpp
-@@ -2,62 +2,11 @@
- 
- #include "CKStateChunk.h"
- 
--CKERROR CKSceneObjectDesc::ReadState(CKStateChunk *chunk) {
--    if (!chunk)
--        return CKERR_INVALIDPARAMETER;
--
--    chunk->StartRead();
--
--    // Read object information
--    if (chunk->SeekIdentifier(CK_STATESAVE_SCENEOBJECTDESCALL)) {
--        m_Object = chunk->ReadObjectID();
--
--        // Clean existing state
--        delete m_InitialValue;
--
--        // Read initial value chunk
--        m_InitialValue = chunk->ReadSubChunk();
--
--        // Read and discard deprecated chunk
--        CKStateChunk* deprecated = chunk->ReadSubChunk();
--        delete deprecated;
--
--        // Read flags
--        if (chunk->SeekIdentifier(2)) {
--            m_Flags = (unsigned short) chunk->ReadInt();
--            chunk->ReadInt();
--        } else {
--            m_Flags = chunk->ReadInt();
--        }
--
--        // Convert legacy flags exactly like CK2.dll:
--        // keep a copy of old bits (1/2) before clamping to ACTIVE.
--        const CKDWORD legacyFlags = m_Flags;
--        m_Flags &= CK_SCENEOBJECT_ACTIVE;
--
--        if (legacyFlags & 2)
--            m_Flags |= CK_SCENEOBJECT_START_RESET;
--
--        if (legacyFlags & 1)
--            m_Flags |= CK_SCENEOBJECT_START_ACTIVATE;
--        else
--            m_Flags |= CK_SCENEOBJECT_START_DEACTIVATE;
--    }
--
--    return CK_OK;
--}
--
- void CKSceneObjectDesc::Clear() {
-     if (m_InitialValue) {
-         delete m_InitialValue;
-     }
-     m_InitialValue = nullptr;
-     m_Object = 0;
--    m_Flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
--}
--
--void CKSceneObjectDesc::Init(CKObject *obj) {
--    m_Object = obj ? obj->GetID() : 0;
--    m_InitialValue = nullptr;
--    m_Flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
-+    m_Flags = 0;
  }
 diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKPlace.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKPlace.cpp
 --- a/submodule/Ballanced/Source/RenderEngine/src/CKPlace.cpp

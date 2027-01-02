@@ -140,8 +140,8 @@ bytes of each part serve again while they are right. Who the objects are (class
 lists, free and dynamic IDs, recipes) goes by two counters: that of the script
 engine's edits, and one that CK raises at a birth or death, a new name and the like
 (`CKObjectsChanged`, `sdk/patches/0129`), which says what object it is about. An object's flag word has one writer,
-`CKObject::ModifyObjectFlags`, which marks the object's ID (`sdk/patches/0130`); only marked words are
-read and written back. Contexts without a snapshot do none of this.
+`CKObject::ModifyObjectFlags`, which marks the object's ID (`sdk/patches/0130`); `m_ObjectFlags`, which a host may write
+as a number, goes through it (`sdk/patches/0136`). Only marked words are read and written back. Contexts without a snapshot do none of this.
 
 What a snapshot is refused for (attributes, attached scripts, message types, columns of arrays, scene graph nodes, sizes of
 meshes) is looked at again only when whoever writes it says that it changed (`sdk/patches/0131`). Dependency options are

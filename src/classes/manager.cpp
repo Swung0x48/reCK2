@@ -1,6 +1,9 @@
 // CKBehaviorManager: the lists of objects. The frame loop is in frame.cpp.
 
 #include "access.hpp"
+
+#include <cstddef>
+
 #ifdef RECK2_ENGINE_RUNTIME
 #include "../blocks/runtime.hpp"
 #endif
@@ -128,6 +131,40 @@ reck2::state::ById<reck2::state::ObjectState>& CKWorldObjectStates(CKContext* co
 void CKObjectFlagsWritten(CKContext* context, CK_ID id) {
     Access::engine(context).flags_written.set(id);
 }
+
+#ifdef RECK2_ENGINE_RUNTIME  // CK2's headers without the patches do not have it
+CKObject& CKObjectFlagWord::Object() const {
+    const auto* const at = reinterpret_cast<const char*>(this) - offsetof(CKObject, m_ObjectFlags);
+    return *const_cast<CKObject*>(reinterpret_cast<const CKObject*>(at));
+}
+
+// Calls f with the object as the class whose GetObjectFlags and ModifyObjectFlags know all of its bits.
+template <typename F>
+static auto with_all_flags(CKObject& o, const F& f) {
+    switch (o.GetClassID()) {
+    case CKCID_BEHAVIORIO: return f(static_cast<CKBehaviorIO&>(o));
+    case CKCID_BEHAVIORLINK: return f(static_cast<CKBehaviorLink&>(o));
+    case CKCID_PARAMETERIN: return f(static_cast<CKParameterIn&>(o));
+    case CKCID_PARAMETER:
+    case CKCID_PARAMETEROUT:
+    case CKCID_PARAMETERLOCAL: return f(static_cast<CKParameter&>(o));
+    default: return f(o);
+    }
+}
+
+CKDWORD CKObjectFlagWord::Get() const {
+    return with_all_flags(Object(), [](auto& o) { return o.GetObjectFlags(); });
+}
+
+void CKObjectFlagWord::Set(CKDWORD flags) {
+    with_all_flags(Object(), [&](auto& o) { o.ModifyObjectFlags(flags, ~flags); });
+}
+
+CKDWORD* CKObjectFlagWord::Lend() {
+    CKObjectFlagsWritten(Object().m_Context, Object().m_ID);
+    return &m_Word;
+}
+#endif
 
 CKERROR CKBehaviorManager::PreLoad() {
     return CK_OK;
