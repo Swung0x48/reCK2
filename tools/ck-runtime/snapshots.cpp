@@ -686,6 +686,13 @@ bool first_activity(CKContext& ck) {
     return true;
 }
 
+// An object of no context has nobody to tell of a write.
+bool no_context() {
+    CKObject object(nullptr);
+    *&object.m_ObjectFlags ^= CK_OBJECT_VISIBLE;
+    return !object.IsVisible();
+}
+
 }  // namespace
 
 int main() {
@@ -700,7 +707,7 @@ int main() {
          second->AddSupport(CKGetBehaviorRuntime(b), nullptr) == CKSNAPSHOT_OK &&
          objects(*a, first, second) && lists(*a, first) && whole(*a, "nothing", false) && whole(*a, "nothing+whole", true) &&
          comparing(*a) && guarded(*a) && memory(*a) &&
-         pending_dynamic(*a) && empty_names(*a) && owner_then(*a) && first_activity(*a) &&
+         pending_dynamic(*a) && empty_names(*a) && owner_then(*a) && first_activity(*a) && no_context() &&
          play(*b, second);
     CKDestroySnapshotManager(second);
     if (b) CKCloseContext(b);

@@ -161,7 +161,8 @@ void CKObjectFlagWord::Set(CKDWORD flags) {
 }
 
 CKDWORD* CKObjectFlagWord::Lend() {
-    CKObjectFlagsWritten(Object().m_Context, Object().m_ID);
+    if (CKContext* const context = Object().m_Context)
+        CKObjectFlagsWritten(context, Object().m_ID);
     return &m_Word;
 }
 #endif
