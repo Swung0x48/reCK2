@@ -7,9 +7,9 @@ from state_diff import diff
 
 
 def snapshot(age, draws=0, few_inputs=0, interactors=0, deflectors=0):
-    emitter = bytearray(336)
+    emitter = bytearray(344)
     struct.pack_into('<II', emitter, 252, interactors, deflectors)
-    struct.pack_into('<hBB', emitter, 328, draws, age, few_inputs)
+    struct.pack_into('<hBB', emitter, 340, draws, age, few_inputs)
     # No pool, live or free head, or impacts.
     data = struct.pack('<I', len(emitter)) + emitter + struct.pack('<iiii', -1, -1, -1, 0)
     return {'particles': struct.pack('<II', 1, len(data)) + data}

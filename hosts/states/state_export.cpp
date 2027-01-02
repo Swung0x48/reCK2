@@ -761,7 +761,7 @@ void CKStateExport::particles(Writer &w) {
         };
         std::memset(one.data() + 4, 0, sizeof(void *));   // the virtual table
         clear(em->particles), clear(em->m_BackPool), clear(em->m_Pool), clear(em->m_Context), clear(em->m_Impacts);
-        clear(em->m_RenderParticlesCallback);
+        clear(em->m_RenderParticlesCallback), clear(em->m_Changes);
         if (em->m_PlaceDraws) {
             e.put(-2 - em->m_MaximumParticles), e.raw(em->GetLives(), em->particleCount * sizeof(float));
         } else {

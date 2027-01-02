@@ -58,7 +58,7 @@ def read_state(path, sizes):
 def emitter_mode(emitter, unseen, owner):
     """The 64-bit emitter word holds a short draw count and two independent flags."""
     interactors, deflectors = struct.unpack_from('<II', emitter, 252)
-    draws, age, few_inputs = struct.unpack_from('<hBB', emitter, 328)
+    draws, age, few_inputs = struct.unpack_from('<hBB', emitter, 340)
     # ConfigureStorage caches the manager's policy only for independent emitters.
     expected = int(unseen and not interactors and not deflectors)
     if age != expected:
@@ -161,7 +161,7 @@ def fields(part, data, run=None):
             emitter, pool = e.blob(), e.num('i')
             for k in range(0, len(emitter), 4): out[i, f'emitter +{k}'] = emitter[k:k + 4]
             if run and run.unseen is not None:
-                out[i, 'emitter +328'] = emitter_mode(emitter, run.unseen, f'{run.path}, frame {run.frame}, emitter {i}')
+                out[i, 'emitter +340'] = emitter_mode(emitter, run.unseen, f'{run.path}, frame {run.frame}, emitter {i}')
             each = (len(e.data) - e.at) // pool if pool > 0 else 0
             impacts = Reader(e.data[-4:]).num('i') if pool > 0 else 0
             each = (len(e.data) - e.at - 12) // pool if pool > 0 and not impacts else each
