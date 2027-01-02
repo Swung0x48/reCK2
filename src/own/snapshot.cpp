@@ -373,8 +373,7 @@ std::optional<Difference> ScriptSnapshots::match(const Item& item, const FindVal
     return {};
 }
 
-void ScriptSnapshots::put_item(const ScriptSnapshot& from, const Item& item, Ref to) {
-    std::vector<std::uint8_t> bytes;
+void ScriptSnapshots::put_item(const ScriptSnapshot& from, const Item& item, Ref to, std::vector<std::uint8_t>& bytes) {
     from.read(item, bytes);
     if (item.kind == Kind::Param) {
         const ParamId id = m_.as_param(to);
@@ -382,7 +381,9 @@ void ScriptSnapshots::put_item(const ScriptSnapshot& from, const Item& item, Ref
         nodes_.value(id)->set_bits(from.value(item).bits());
     } else {
         const std::span<const std::byte> state = state_of(nodes_, to, item.kind);
-        state::write(state.data(), bytes.data(), bytes.size());
+        // There are thousands of input parameters, and hardly one was enabled or disabled since.
+        if (item.kind != Kind::ParamIn || std::memcmp(state.data(), bytes.data(), bytes.size()) != 0)
+            state::write(state.data(), bytes.data(), bytes.size());
     }
 }
 
@@ -447,12 +448,13 @@ std::optional<Difference> ScriptSnapshots::put_back(const ScriptSnapshot& from, 
         put_whole(from, loose);
     } else {
         look_at_all();
+        std::vector<std::uint8_t> bytes;
         for (const Item& item : from.inside_->items)
-            put_item(from, item, fit ? item.entry : scripts[static_cast<std::size_t>(&item - from.inside_->items.data())]);
+            put_item(from, item, fit ? item.entry : scripts[static_cast<std::size_t>(&item - from.inside_->items.data())], bytes);
         auto next = away.begin();
         for (std::uint32_t n = 0; n < from.loose_->items.size(); ++n) {
             const bool is_away = next != away.end() && *next == n;
-            put_item(from, from.loose_->items[n], is_away ? loose[static_cast<std::size_t>(next++ - away.begin())] : from.loose_->items[n].entry);
+            put_item(from, from.loose_->items[n], is_away ? loose[static_cast<std::size_t>(next++ - away.begin())] : from.loose_->items[n].entry, bytes);
         }
     }
     nodes_.rebuild_indexes();

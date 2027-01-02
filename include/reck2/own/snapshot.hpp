@@ -157,7 +157,8 @@ private:
     // Whether there is a loose value that the snapshot of the last away() does not know and that is none of `found`.
     bool has_others(std::span<const program::Ref> found);
     void put_whole(const ScriptSnapshot& from, std::span<const program::Ref> found);
-    void put_item(const ScriptSnapshot& from, const Item& item, program::Ref to);
+    // `bytes`: room that the items share.
+    void put_item(const ScriptSnapshot& from, const Item& item, program::Ref to, std::vector<std::uint8_t>& bytes);
 
     const program::Module& m_;
     Nodes& nodes_;
