@@ -1,0 +1,2 @@
+# The differences between CK2's public headers with and without the patches that are wanted (signatures.py):
+# header, the declaration without them, the one with them (- for none, as signatures.py prints them), reason. Tabs between.

@@ -12,7 +12,8 @@ In DIR it
   1. takes the engine with the patches of sdk/patches/order.txt and configures it (../engine.py);
   2. makes the SDK folder from the CK2 headers of that tree (make_sdk.cmake);
   3. looks for script bits asked of a CKObject's flag word, which has none of them any more;
-  4. checks the members (members.py) and compiles every unit that sees CK2 against the SDK folder (compile_check.py).
+  4. checks the members (members.py) and compiles every unit that sees CK2 against the SDK folder (compile_check.py);
+  5. compares the public interface of those headers with the one before the patches (signatures.py).
 known.tsv says what is not expected to compile, and why. A second run uses the tree that is there.
 
 The reference image uses CK2's own classes. The RECK2_CK build checks src/ck and src/classes against sdk/ck.
@@ -96,6 +97,8 @@ def main():
                               "--database", build / "compile_commands.json", "--from", theirs, "--to", sdk.as_posix(),
                               "--known", HERE / "known.tsv", "--log", out / f"{a.compiler or 'compile'}.log",
                               "--compiler", a.compiler]).returncode
+    clone = engine.clones(a.studio.resolve(), a.bmmo, a.ck2, a.vxmath, a.mimalloc)["CK2"]
+    failed += subprocess.run([sys.executable, HERE / "signatures.py", "--ck2", clone, "--headers", theirs]).returncode
     print("CHECK FAILED" if failed else "CHECK OK")
     return 1 if failed else 0
 
