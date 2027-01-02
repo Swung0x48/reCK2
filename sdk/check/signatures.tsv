@@ -1,2 +1,60 @@
 # The differences between CK2's public headers with and without the patches that are wanted (signatures.py):
 # header, the declaration without them, the one with them (- for none, as signatures.py prints them), reason. Tabs between.
+CKDataArray.h	typedef XSArray<CKUINTPTR> CKDataRow	class CKDataRow : public CKWorldArray<CKDataRow, CKUINTPTR>	the cells lie in the world's memory; an XSArray to the source, but that a const one gives const cells, and nothing adds or removes cells of one row (InsertColumn and RemoveColumn do)
+CKDataArray.h	typedef XArray<CKDataRow *> CKDataMatrix	class CKDataMatrix : public CKWorldArray<CKDataMatrix, CKDataRow *>	the list lies in the world's memory; an XArray to the source, but that a const one gives const entries, and a copy is an XArray<CKDataRow *>
+CKDataArray.h	CKDataArray: int m_KeyColumn	CKDataArray: CKWorldValue<int> m_KeyColumn	the value lies in the world's memory; read, assigned, compared and passed as the number. No int & binds to it, auto is no copy of the number, and printf needs a cast
+CKDataArray.h	CKDataArray: CKBOOL m_Order	CKDataArray: CKWorldValue<CKBOOL> m_Order	the value lies in the world's memory; read, assigned, compared and passed as the number. No int & binds to it, auto is no copy of the number, and printf needs a cast
+CKDataArray.h	CKDataArray: int m_ColumnIndex	CKDataArray: CKWorldValue<int> m_ColumnIndex	the value lies in the world's memory; read, assigned, compared and passed as the number. No int & binds to it, auto is no copy of the number, and printf needs a cast
+CKDataArray.h	-	CKDataRow: CKDataRow()	of XSArray, or so that a row stands for one
+CKDataArray.h	-	CKDataRow: CKDataRow(const CKDataRow &row)	of XSArray, or so that a row stands for one
+CKDataArray.h	-	CKDataRow: CKDataRow(const XSArray<CKUINTPTR> &cells)	of XSArray, or so that a row stands for one
+CKDataArray.h	-	CKDataRow: ~CKDataRow()	of XSArray, or so that a row stands for one
+CKDataArray.h	-	CKDataRow: CKDataRow &operator=(const CKDataRow &row)	of XSArray, or so that a row stands for one
+CKDataArray.h	-	CKDataRow: operatorXSArray<CKUINTPTR>() const	of XSArray, or so that a row stands for one
+CKDataArray.h	-	CKDataRow: int Size() const	of XSArray, or so that a row stands for one
+CKDataArray.h	-	CKDataRow: CKUINTPTR *Begin()	of XSArray, or so that a row stands for one
+CKDataArray.h	-	CKDataRow: const CKUINTPTR *Begin() const	of XSArray, or so that a row stands for one
+CKDataArray.h	-	CKDataRow: using CKWorldArray::Swap	of XSArray, or so that a row stands for one
+CKDataArray.h	-	CKDataRow: void Swap(CKDataRow &row)	of XSArray, or so that a row stands for one
+CKDataArray.h	-	CKDataRow: int GetMemoryOccupation(CKBOOL addstatic = FALSE) const	of XSArray, or so that a row stands for one
+CKDataArray.h	-	CKDataRow: static void *operatornew(size_t) = delete	the rows lie in the world's memory: only the array makes and deletes them
+CKDataArray.h	-	CKDataRow: static void operatordelete(void *) = delete	the rows lie in the world's memory: only the array makes and deletes them
+CKDataArray.h	-	CKDataMatrix: CKDataMatrix(CKDataArray *array, reck2::state::Heap &heap)	added: made by the array alone
+CKDataArray.h	-	CKDataMatrix: CKDataMatrix(const CKDataMatrix &) = delete	a list of rows is copied as an XArray<CKDataRow *>
+CKDataArray.h	-	CKDataMatrix: CKDataMatrix &operator=(const CKDataMatrix &rows)	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: CKDataMatrix &operator=(const XArray<CKDataRow *> &rows)	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: operatorXArray<CKDataRow *>() const	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: CKDataMatrix &operator+=(const XArray<CKDataRow *> &rows)	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: CKDataMatrix &operator-=(const XArray<CKDataRow *> &rows)	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: int Size() const	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: bool IsEmpty() const	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: int Allocated() const	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: Iterator Begin()	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: ConstIterator Begin() const	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: void Clear()	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: void Compact()	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: void Reserve(int size)	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: void Resize(int size)	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: void Expand(int e = 1)	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: void Compress(int e = 1)	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: void PushBack(CKDataRow *row)	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: void PushFront(CKDataRow *row)	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: void Insert(int pos, CKDataRow *row)	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: void Insert(ConstIterator at, CKDataRow *row)	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: void Move(ConstIterator at, ConstIterator from)	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: CKDataRow *PopBack()	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: void PopFront()	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: Iterator RemoveAt(int pos)	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: CKBOOL RemoveAt(unsigned int pos, CKDataRow *&old)	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: CKBOOL EraseAt(int pos)	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: Iterator Remove(ConstIterator at)	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: Iterator Remove(CKDataRow *row)	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: CKBOOL Erase(CKDataRow *row)	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: void FastRemoveAt(int pos)	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: void FastRemove(ConstIterator at)	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: void FastRemove(CKDataRow *row)	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: using CKWorldArray::Swap	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: void Swap(CKDataMatrix &rows)	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataMatrix: int GetMemoryOccupation(CKBOOL addstatic = FALSE) const	of XArray, or so that the list stands for one
+CKDataArray.h	-	CKDataArray: const CKUINTPTR *GetElement(size_t i, size_t c) const	added: to read without a mark
+CKDataArray.h	-	CKDataArray: const CKDataRow *GetRow(int n) const	added: to read without a mark
