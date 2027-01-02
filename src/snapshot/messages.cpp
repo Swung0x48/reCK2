@@ -1,4 +1,5 @@
 #include "world.hpp"
+#include "../classes/access.hpp"
 
 namespace reck2::snapshot {
 
@@ -117,6 +118,9 @@ void message_layout(World& world, Archive& io) {
         int length = io.count(name ? static_cast<int>(std::strlen(name)) : 0);
         io.bytes(const_cast<char*>(name), length);
     }
+}
+World::Key message_layout_key(World& world) {
+    return {own::Access::engine(&world.ck).message_names_changed + 1, CKQWORD(world.ck.GetMessageManager()->GetMessageTypeCount())};
 }
 
 void messages(World& world, Archive& io) {

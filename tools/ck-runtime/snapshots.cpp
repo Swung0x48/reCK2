@@ -363,6 +363,68 @@ bool lists(CKContext& ck, CKSnapshotManager* m) {
     return true;
 }
 
+// What a snapshot is refused for is looked at again only when something says that it changed: each of these has to.
+bool guarded(CKContext& ck) {
+    std::unique_ptr<CKSnapshotManager, decltype(&CKDestroySnapshotManager)> m(CKCreateSnapshotManager(&ck, "nothing"),
+                                                                              CKDestroySnapshotManager);
+    REQUIRE(m && m->AddSupport(CKGetBehaviorRuntime(&ck), nullptr) == CKSNAPSHOT_OK);
+    auto& attributes = *ck.GetAttributeManager();
+    auto& messages = *ck.GetMessageManager();
+    auto* level = static_cast<CKLevel*>(ck.GetCurrentLevel());
+    auto* scene = level->GetLevelScene();
+    auto* table = static_cast<CKDataArray*>(ck.CreateObject(CKCID_DATAARRAY, "guarded"));
+    table->InsertColumn(-1, CKARRAYTYPE_INT, "a");
+    table->InsertColumn(-1, CKARRAYTYPE_FLOAT, "b");
+    const auto type = attributes.RegisterNewAttributeType("guarded", CKGUID());
+    const auto message = messages.AddMessageType("guarded");
+    REQUIRE(table->SetAttribute(type));
+    CKBehavior* scripts[2];
+    for (auto*& script : scripts) {
+        script = static_cast<CKBehavior*>(ck.CreateObject(CKCID_BEHAVIOR, "guarded"));
+        script->SetType(CKBEHAVIORTYPE_SCRIPT);
+        script->UseGraph();
+        REQUIRE(table->AddScript(script) == CK_OK);
+    }
+    const auto saved = m->Save();
+    REQUIRE(saved && m->Load(saved) == CKSNAPSHOT_OK);
+    const auto refused = [&](const char* why) {
+        return m->Check(saved) == CKSNAPSHOT_REFUSED && std::strstr(m->GetLastErrorText(), why);
+    };
+    table->SetColumnName(1, "c");
+    REQUIRE(refused("array columns"));
+    table->SetColumnName(1, "b");
+    REQUIRE(m->Check(saved) == CKSNAPSHOT_OK);
+    table->MoveColumn(0, -1);
+    REQUIRE(refused("array columns"));
+    table->MoveColumn(1, 0);
+    table->SetColumnType(0, CKARRAYTYPE_FLOAT);
+    REQUIRE(refused("array columns"));
+    table->SetColumnType(0, CKARRAYTYPE_INT);
+    table->InsertColumn(-1, CKARRAYTYPE_INT, "d");
+    REQUIRE(refused("array columns"));
+    table->RemoveColumn(2);
+    messages.RenameMessageType(message, "renamed");
+    REQUIRE(refused("message types"));
+    messages.RenameMessageType(message, "guarded");
+    REQUIRE(m->Check(saved) == CKSNAPSHOT_OK);
+    level->AddObject(table);   // the list of an attribute has the members of the current scene
+    REQUIRE(table->IsInScene(scene) && refused("attributes"));
+    level->RemoveObject(table);
+    REQUIRE(m->Check(saved) == CKSNAPSHOT_OK);
+    table->RemoveAttribute(type);
+    REQUIRE(m->Check(saved) == CKSNAPSHOT_REFUSED);
+    table->SetAttribute(type);
+    REQUIRE(m->Check(saved) == CKSNAPSHOT_OK);
+    table->RemoveScript(scripts[0]->GetID());
+    REQUIRE(m->Check(saved) == CKSNAPSHOT_REFUSED);
+    table->AddScript(scripts[0]);   // now the last one
+    REQUIRE(m->Check(saved) == CKSNAPSHOT_REFUSED);
+    messages.AddMessageType("another");
+    const auto now = m->Save();
+    REQUIRE(now && m->Load(now, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK);
+    return true;
+}
+
 // The complete copy names a change that no record of a snapshot has.
 bool whole(CKContext& ck, const char* needs, bool finds) {
     std::unique_ptr<CKSnapshotManager, decltype(&CKDestroySnapshotManager)> m(CKCreateSnapshotManager(&ck, needs),
@@ -404,7 +466,7 @@ int main() {
          first->AddSupport(CKGetBehaviorRuntime(a), nullptr) == CKSNAPSHOT_OK &&
          second->AddSupport(CKGetBehaviorRuntime(b), nullptr) == CKSNAPSHOT_OK &&
          objects(*a, first, second) && lists(*a, first) && whole(*a, "nothing", false) && whole(*a, "nothing+whole", true) &&
-         comparing(*a) &&
+         comparing(*a) && guarded(*a) &&
          play(*b, second);
     CKDestroySnapshotManager(second);
     if (b) CKCloseContext(b);

@@ -1,4 +1,5 @@
 #include "world.hpp"
+#include "../classes/access.hpp"
 
 namespace reck2::snapshot {
 
@@ -13,6 +14,7 @@ void columns(World& world, Archive& io) {
         }
     });
 }
+World::Key columns_key(World& world) { return {own::Access::engine(&world.ck).columns_changed + 1}; }
 
 namespace {
 

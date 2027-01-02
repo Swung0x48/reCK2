@@ -112,17 +112,22 @@ void parameters(World& world, Issues& issues, const own::EngineSnapshot* saved) 
     }
 }
 
-void dependencies(World& world, Archive& io) {
+void indirect(World& world, Archive& io) {
     for (auto* p : world.indirect) {
         io.count(p->GetID());
         auto g = p->GetGUID();
         io(g);
-        if (dependency(g)) {
-            auto& options = *pointer<CKDependencies>(*p);
-            io(options.m_Flags);
-            int n = io.count(options.Size());
-            io.bytes(options.Begin(), n * sizeof(CKDWORD));
-        }
+    }
+}
+World::Key indirect_key(World& world) { return {world.scripts.listed()}; }
+
+void dependencies(World& world, Archive& io) {
+    for (auto* p : world.indirect) {
+        if (!dependency(p->GetGUID())) continue;
+        auto& options = *pointer<CKDependencies>(*p);
+        io(options.m_Flags);
+        int n = io.count(options.Size());
+        io.bytes(options.Begin(), n * sizeof(CKDWORD));
     }
 }
 

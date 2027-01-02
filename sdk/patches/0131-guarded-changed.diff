@@ -1,0 +1,351 @@
+CK2 and the render engine tell when something changes for which a snapshot is refused (src/CKGuardedChanged.h): the attributes
+of objects and the lists of who has one, the scripts attached to an object, the names of the message types, the columns of
+the data arrays, and which entities have a scene graph node. While they say nothing, a snapshot shares its record of them with
+the last one, and a restore takes them for right without a look (src/snapshot/image.cpp). One call in each function that
+writes one, and no change of what anything does. A test's snapshot, which has a complete copy, looks all the same.
+
+diff --git a/submodule/Ballanced/Source/CK2/src/CKAttributeManager.cpp b/submodule/Ballanced/Source/CK2/src/CKAttributeManager.cpp
+--- a/submodule/Ballanced/Source/CK2/src/CKAttributeManager.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKAttributeManager.cpp
+@@ -1,4 +1,5 @@
+ #include "CKAttributeManager.h"
++#include "CKGuardedChanged.h"
+ 
+ #include "CKContext.h"
+ #include "CKFile.h"
+@@ -66,6 +67,7 @@ CKAttributeType CKAttributeManager::RegisterNewAttributeType(CKSTRING Name, CKGU
+     desc->CreatorDll = nullptr;
+ 
+     m_AttributeInfos[freeSlot] = desc;
++    CKAttributesChanged(m_Context);
+     return freeSlot;
+ }
+ 
+@@ -93,6 +95,7 @@ void CKAttributeManager::UnRegisterAttribute(CKAttributeType AttribType) {
+ 
+     delete attrDesc;
+     m_AttributeInfos[AttribType] = nullptr;
++    CKAttributesChanged(m_Context);
+ }
+ 
+ void CKAttributeManager::UnRegisterAttribute(CKSTRING atname) {
+@@ -486,6 +489,7 @@ CKAttributeCategory CKAttributeManager::GetAttributeCategoryIndex(CKAttributeTyp
+ }
+ 
+ void CKAttributeManager::AddAttributeToObject(CKAttributeType AttribType, CKBeObject *beo) {
++    CKAttributesChanged(m_Context);
+     if (AttribType < 0 || AttribType >= m_AttributeInfoCount || !m_AttributeInfos)
+         return;
+     if (!m_AttributeInfos[AttribType] || !beo)
+@@ -506,6 +510,7 @@ void CKAttributeManager::AddAttributeToObject(CKAttributeType AttribType, CKBeOb
+ }
+ 
+ void CKAttributeManager::RemoveAttributeFromObject(CKAttributeType AttribType, CKBeObject *beo) {
++    CKAttributesChanged(m_Context);
+     if (AttribType < 0 || AttribType >= m_AttributeInfoCount || !m_AttributeInfos || !beo)
+         return;
+ 
+@@ -531,8 +536,8 @@ void CKAttributeManager::RefreshList(CKObject *obj, CKScene *scene) {
+             CKAttributeType type = beo->GetAttributeType(i);
+             if (type >= 0 && type < m_AttributeInfoCount) {
+                 CKAttributeDesc *desc = m_AttributeInfos[type];
+-                if (desc)
+-                    desc->AttributeList.AddIfNotHere(beo);
++                if (desc && desc->AttributeList.AddIfNotHere(beo))
++                    CKAttributesChanged(m_Context);
+             }
+         }
+     }
+@@ -550,6 +555,7 @@ CKPluginEntry *CKAttributeManager::GetCreatorDll(int pos) {
+ }
+ 
+ void CKAttributeManager::NewActiveScene(CKScene *scene) {
++    CKAttributesChanged(m_Context);
+     for (int i = 0; i < m_AttributeInfoCount; ++i) {
+         CKAttributeDesc *desc = m_AttributeInfos[i];
+         if (!desc)
+@@ -577,8 +583,8 @@ void CKAttributeManager::ObjectAddedToScene(CKBeObject *beo, CKScene *scene) {
+             CKAttributeType type = beo->GetAttributeType(i);
+             if (type != -1) {
+                 CKAttributeDesc *desc = m_AttributeInfos[type];
+-                if (desc)
+-                    desc->AttributeList.AddIfNotHere(beo);
++                if (desc && desc->AttributeList.AddIfNotHere(beo))
++                    CKAttributesChanged(m_Context);
+             }
+         }
+     }
+@@ -602,7 +608,8 @@ void CKAttributeManager::ObjectRemovedFromScene(CKBeObject *beo, CKScene *scene)
+         if (!attrDesc)
+             continue;
+ 
+-        attrDesc->AttributeList.Remove(beo);
++        if (attrDesc->AttributeList.Remove(beo))
++            CKAttributesChanged(m_Context);
+     }
+ }
+ 
+@@ -663,6 +670,7 @@ CKAttributeManager::~CKAttributeManager() {
+ }
+ 
+ CKERROR CKAttributeManager::PreClearAll() {
++    CKAttributesChanged(m_Context);
+     delete[] m_ConversionTable;
+     m_ConversionTable = nullptr;
+     m_ConversionTableCount = 0;
+diff --git a/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp b/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp
+--- a/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp
+@@ -9,6 +9,7 @@
+ #include "CKParameterOut.h"
+ #include "CKMessage.h"
+ #include "CKObjectsChanged.h"
++#include "CKGuardedChanged.h"
+ 
+ extern thread_local CKBOOL WarningForOlderVersion;
+ 
+@@ -86,6 +87,7 @@ CKBOOL CKBeObject::SetAttribute(CKAttributeType AttribType, CK_ID parameter) {
+     const int count = m_Attributes.Size();
+     m_Attributes.Insert(AttribType, attrVal);
+     CKObjectsChanged(m_Context);
++    CKAttributesChanged(m_Context);
+     am->AddAttributeToObject(AttribType, this);
+     return count != m_Attributes.Size();
+ }
+@@ -101,6 +103,7 @@ CKBOOL CKBeObject::RemoveAttribute(CKAttributeType AttribType) {
+     m_Context->GetAttributeManager()->RemoveAttributeFromObject(AttribType, this);
+     m_Attributes.Remove(AttribType);
+     CKObjectsChanged(m_Context);
++    CKAttributesChanged(m_Context);
+     m_Context->DestroyObject(paramToDestroy);
+     return TRUE;
+ }
+@@ -160,6 +163,7 @@ void CKBeObject::RemoveAllAttributes() {
+     }
+     m_Attributes.Clear();
+     CKObjectsChanged(m_Context);
++    CKAttributesChanged(m_Context);
+ }
+ 
+ CKERROR CKBeObject::AddScript(CKBehavior *script) {
+@@ -242,6 +246,7 @@ CKBehavior *CKBeObject::RemoveScript(int pos) {
+ 
+     m_ScriptArray->RemoveAt(pos);
+     CKObjectsChanged(m_Context);
++    CKScriptsChanged(m_Context);
+     if (m_ScriptArray->IsEmpty()) {
+         delete m_ScriptArray;
+         m_ScriptArray = nullptr;
+@@ -327,6 +332,7 @@ void CKBeObject::ApplyPatchForOlderVersion(int NbObject, CKFileObject *FileObjec
+             WarningForOlderVersion = TRUE;
+             it = m_ScriptArray->Remove(it);
+             CKObjectsChanged(m_Context);
++            CKScriptsChanged(m_Context);
+         } else {
+             ++it;
+         }
+@@ -485,6 +491,7 @@ CKERROR CKBeObject::Load(CKStateChunk *chunk, CKFile *file) {
+ 
+     if (file) {
+         CKObjectsChanged(m_Context);
++        CKScriptsChanged(m_Context);
+         // Cleanup existing scripts
+         if (m_ScriptArray) {
+             delete m_ScriptArray;
+@@ -628,6 +635,7 @@ CKERROR CKBeObject::Load(CKStateChunk *chunk, CKFile *file) {
+                                 if ((*it).Parameter != paramId) {
+                                     m_Context->DestroyObject((*it).Parameter);
+                                     (*it).Parameter = paramId;
++                                    CKAttributesChanged(m_Context);
+                                 }
+                                 break;
+                             }
+@@ -669,6 +677,8 @@ void CKBeObject::PreDelete() {
+     for (XAttributeList::Iterator it = m_Attributes.Begin(); it != m_Attributes.End(); ++it) {
+         am->RemoveAttributeFromObject((*it).AttribType, this);
+     }
++    if (m_Attributes.Size() > 0) CKAttributesChanged(m_Context);
++    if (m_ScriptArray) CKScriptsChanged(m_Context);
+     m_Attributes.Clear();
+ }
+ 
+@@ -745,9 +755,13 @@ CKERROR CKBeObject::RemapDependencies(CKDependenciesContext &context) {
+ 
+     CKDWORD classDeps = context.GetClassDependencies(m_ClassID);
+     if (classDeps & 1) {
+-        if (m_ScriptArray) m_ScriptArray->Remap(context);
++        if (m_ScriptArray) {
++            m_ScriptArray->Remap(context);
++            CKScriptsChanged(m_Context);
++        }
+     }
+     if (classDeps & 2) {
++        CKAttributesChanged(m_Context);
+         for (XAttributeList::Iterator it = m_Attributes.Begin(); it != m_Attributes.End(); ++it) {
+             (*it).Parameter = context.RemapID((*it).Parameter);
+         }
+@@ -775,6 +789,7 @@ CKERROR CKBeObject::Copy(CKObject &o, CKDependenciesContext &context) {
+         // Copy scripts from source
+         if (beo->m_ScriptArray && beo->m_ScriptArray->Size() > 0) {
+             CKObjectsChanged(m_Context);
++            CKScriptsChanged(m_Context);
+             m_ScriptArray = new XObjectPointerArray();
+             if (!m_ScriptArray)
+                 return CKERR_OUTOFMEMORY;
+@@ -906,6 +921,7 @@ void CKBeObject::RemoveFromSelfScenes(CKSceneObject *o) {
+ void CKBeObject::SortScripts() {
+     if (m_ScriptArray) {
+         m_ScriptArray->BubbleSort(CKBehavior::BehaviorPrioritySort);
++        CKScriptsChanged(m_Context);
+     }
+ }
+ 
+diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp
+--- a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp
+@@ -1,4 +1,5 @@
+ #include "CKDataArray.h"
++#include "CKGuardedChanged.h"
+ 
+ #include "CKBehaviorManager.h"
+ #include "CKFile.h"
+@@ -148,6 +149,7 @@ thread_local ArraySortFunction CKDataArray::g_SortFunction = nullptr;
+ // A text gets a new buffer each time: keep the address of the cell, never the pointer in it.
+ void CKDataArray::InsertColumn(int cdest, CK_ARRAYTYPE type, CKSTRING name, CKGUID paramGuid) {
+     m_Context->GetBehaviorManager()->ArrayReshaped(this);
++    CKColumnsChanged(m_Context);
+     if (!name) return;
+     if (cdest >= m_FormatArray.Size()) return;
+ 
+@@ -209,6 +211,7 @@ void CKDataArray::InsertColumn(int cdest, CK_ARRAYTYPE type, CKSTRING name, CKGU
+ 
+ void CKDataArray::MoveColumn(int csrc, int cdest) {
+     m_Context->GetBehaviorManager()->ArrayReshaped(this);
++    CKColumnsChanged(m_Context);
+     const int colCount = m_FormatArray.Size();
+ 
+     if (csrc < 0 || csrc >= colCount)
+@@ -233,6 +236,7 @@ void CKDataArray::MoveColumn(int csrc, int cdest) {
+ 
+ void CKDataArray::RemoveColumn(int c) {
+     m_Context->GetBehaviorManager()->ArrayReshaped(this);
++    CKColumnsChanged(m_Context);
+     if (c < 0 || c >= m_FormatArray.Size()) return;
+ 
+     // Update sorting state if needed
+@@ -287,6 +291,7 @@ void CKDataArray::SetColumnName(int c, CKSTRING name) {
+     if (!fmt) return;
+     delete[] fmt->m_Name;
+     fmt->m_Name = CKStrdup(name);
++    CKColumnsChanged(m_Context);
+ }
+ 
+ CKSTRING CKDataArray::GetColumnName(int c) {
+@@ -304,6 +309,7 @@ void CKDataArray::SetColumnType(int c, CK_ARRAYTYPE newType, CKGUID paramGuid) {
+     if (oldType == newType && (oldType != CKARRAYTYPE_PARAMETER || format->m_ParameterType == paramGuid)) return;
+ 
+     format->m_Type = newType;
++    CKColumnsChanged(m_Context);
+     switch (newType) {
+     case CKARRAYTYPE_INT:
+         format->m_SortFunction = ArrayIntComp;
+@@ -1304,6 +1310,7 @@ void CKDataArray::DataDelete(CKBOOL Params) {
+         }
+     }
+     m_FormatArray.Clear();
++    CKColumnsChanged(m_Context);
+ }
+ 
+ CKBOOL CKDataArray::GetHighest(int c, int &row) {
+@@ -1753,6 +1760,7 @@ CKDataArray::CKDataArray(CKContext *Context, CKSTRING Name) : CKBeObject(Context
+     m_KeyColumn = -1;
+     m_Order = FALSE;
+     m_ColumnIndex = 0;
++    CKColumnsChanged(m_Context);
+ }
+ 
+ CKDataArray::~CKDataArray() {
+@@ -1882,6 +1890,7 @@ CKStateChunk *CKDataArray::Save(CKFile *file, CKDWORD flags) {
+ 
+ CKERROR CKDataArray::Load(CKStateChunk *chunk, CKFile *file) {
+     m_Context->GetBehaviorManager()->ArrayReshaped(this);
++    CKColumnsChanged(m_Context);
+     if (!chunk)
+         return CKERR_INVALIDPARAMETER;
+ 
+@@ -2314,6 +2323,7 @@ CKERROR CKDataArray::Copy(CKObject &o, CKDependenciesContext &context) {
+ 
+     // DLL: Resize format array to match source, then copy-construct each format
+     m_FormatArray.Resize(src->m_FormatArray.Size());
++    CKColumnsChanged(m_Context);
+     for (int i = 0; i < src->m_FormatArray.Size(); ++i) {
+         ColumnFormat *newFormat = new ColumnFormat(*src->m_FormatArray[i]);
+         m_FormatArray[i] = newFormat;
+diff --git a/submodule/Ballanced/Source/CK2/src/CKGuardedChanged.h b/submodule/Ballanced/Source/CK2/src/CKGuardedChanged.h
+new file mode 100644
+--- /dev/null
++++ b/submodule/Ballanced/Source/CK2/src/CKGuardedChanged.h
+@@ -0,0 +1,13 @@
++#ifndef CKGUARDEDCHANGED_H
++#define CKGUARDEDCHANGED_H
++
++class CKContext;
++
++// For snapshots, which are refused once one of these is another than it was: whoever writes it says so, before or after the
++// write. Defined by reCK2 (src/classes/manager.cpp).
++void CKAttributesChanged(CKContext *context);   // the attributes of objects, and the lists of the objects that have one
++void CKScriptsChanged(CKContext *context);      // which scripts an object has, in which order
++void CKMessageNamesChanged(CKContext *context); // the names of the message types there are
++void CKColumnsChanged(CKContext *context);      // which data arrays there are, and the name and type of each column
++
++#endif // CKGUARDEDCHANGED_H
+diff --git a/submodule/Ballanced/Source/CK2/src/CKMessageManager.cpp b/submodule/Ballanced/Source/CK2/src/CKMessageManager.cpp
+--- a/submodule/Ballanced/Source/CK2/src/CKMessageManager.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKMessageManager.cpp
+@@ -1,4 +1,5 @@
+ #include "CKMessageManager.h"
++#include "CKGuardedChanged.h"
+ 
+ #include "CKFile.h"
+ #include "CKBehavior.h"
+@@ -47,7 +48,10 @@ int CKMessageManager::GetMessageTypeCount() {
+ 
+ void CKMessageManager::RenameMessageType(CKMessageType MsgType, CKSTRING NewName) {
+     if (MsgType >= 0 && MsgType < m_RegisteredMessageTypes.Size())
++    {
+         m_RegisteredMessageTypes[MsgType] = NewName ? NewName : "";
++        CKMessageNamesChanged(m_Context);
++    }
+ }
+ 
+ void CKMessageManager::RenameMessageType(CKSTRING OldName, CKSTRING NewName) {
+diff --git a/submodule/Ballanced/Source/RenderEngine/include/RCKRenderManager.h b/submodule/Ballanced/Source/RenderEngine/include/RCKRenderManager.h
+--- a/submodule/Ballanced/Source/RenderEngine/include/RCKRenderManager.h
++++ b/submodule/Ballanced/Source/RenderEngine/include/RCKRenderManager.h
+@@ -255,6 +255,7 @@ public:
+     CKBOOL m_UpdateTransparency = FALSE;
+     XArray<RCK3dEntity *> m_WrittenEntities; // Since a snapshot last emptied it (RCK3dEntity::Written) ...
+     CKDWORD m_WrittenTaken = 0;              // ... and how often one did
++    CKDWORD m_NodesChanged = 0;              // For snapshots: how often an entity got or lost its scene graph node
+     VxVector m_NoFaceVertex; // What RCKMesh::GetFaceVertex gives for a face or corner that does not exist
+ };
+ 
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKRenderManager.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKRenderManager.cpp
+--- a/submodule/Ballanced/Source/RenderEngine/src/CKRenderManager.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CKRenderManager.cpp
+@@ -1146,6 +1146,7 @@ void RCKRenderManager::RegisterDefaultEffects() {
+ // =====================================================
+ 
+ CKSceneGraphNode *RCKRenderManager::CreateNode(RCK3dEntity *entity) {
++    ++m_NodesChanged;
+     CKSceneGraphNode *node = new CKSceneGraphNode(entity);
+     if (node) {
+         m_SceneGraphRootNode.AddNode(node);
+@@ -1156,6 +1157,7 @@ CKSceneGraphNode *RCKRenderManager::CreateNode(RCK3dEntity *entity) {
+ void RCKRenderManager::DeleteNode(CKSceneGraphNode *node) {
+     if (!node)
+         return;
++    ++m_NodesChanged;
+ 
+     CKTransparentObject *entry = m_SceneGraphRootNode.m_TransparentObjects.Begin();
+     while (entry != m_SceneGraphRootNode.m_TransparentObjects.End()) {

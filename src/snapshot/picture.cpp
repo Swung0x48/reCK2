@@ -4,6 +4,7 @@
 #include "RCKMaterial.h"
 #include "RCKMesh.h"
 #include "RCKRenderContext.h"
+#include "RCKRenderManager.h"
 
 namespace reck2::snapshot {
 
@@ -49,9 +50,16 @@ struct Material : RCKMaterial {
 }  // namespace
 
 void render_layout(World& world, Archive& io) {
+    each<RCK3dEntity>(world.ck, CKCID_3DENTITY, [&](RCK3dEntity& e) { io.count(e.m_SceneGraphNode != nullptr); });
+}
+World::Key render_layout_key(World& world) {
+    auto* manager = static_cast<RCKRenderManager*>(world.ck.GetManagerByGuid(RENDER_MANAGER_GUID));
+    return {manager ? CKQWORD(manager->m_NodesChanged) + 1 : 0};
+}
+
+void render_bindings(World& world, Archive& io) {
     auto& ck = world.ck;
     io.count(ck.GetManagerByGuid(RENDER_MANAGER_GUID) != nullptr);
-    each<RCK3dEntity>(ck, CKCID_3DENTITY, [&](RCK3dEntity& e) { io.count(e.m_SceneGraphNode != nullptr); });
     each<RCKRenderContext>(ck, CKCID_RENDERCONTEXT, [&](RCKRenderContext& c) {
         io.count(c.m_RenderedScene != nullptr);
     });

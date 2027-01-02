@@ -6,10 +6,12 @@ namespace {
 
 // These records must match before the first write. Content follows them.
 constexpr Part guards[] = {
-    {"array columns", columns}, {"attributes", attributes},
-    {"current scene or attached scripts", scene_layout}, {"message types", message_layout},
-    {"indirect parameters or dependency options", dependencies},
-    {"render bindings", render_layout}, {"mesh layout", mesh_layout}
+    {"array columns", columns, columns_key}, {"attributes", attributes, attributes_key},
+    {"current scene or attached scripts", scene_layout, scene_layout_key},
+    {"message types", message_layout, message_layout_key},
+    {"indirect parameters", indirect, indirect_key}, {"dependency options", dependencies},
+    {"scene graph nodes", render_layout, render_layout_key}, {"render bindings", render_bindings},
+    {"mesh layout", mesh_layout}
 };
 
 constexpr Part content[] = {
@@ -25,6 +27,18 @@ std::string difference(const char* name, const SharedBytes& a, const SharedBytes
     const auto x = a.flat(), y = b.flat();
     auto first = std::ranges::mismatch(x, y).in1 - x.begin();
     return std::string(name) + " at byte " + std::to_string(first);
+}
+
+// The part as it is now, and its bytes are those of the last one if they are the same.
+const std::shared_ptr<const SharedBytes>& take(World& world, const Part& part, size_t number) {
+    auto& last = world.parts[number];
+    const auto key = part.key ? part.key(world) : World::Key{};
+    if (last && key != World::Key{} && key == world.keys[number]) return last;
+    Archive io(world.buffer);
+    part.transfer(world, io);
+    if (!last || !(*last == io.written())) last = std::make_shared<SharedBytes>(io.written(), last ? *last : SharedBytes());
+    world.keys[number] = key;
+    return last;
 }
 
 }  // namespace
@@ -47,6 +61,18 @@ void look_at_all(World& world) {
     world.entities.look_at_all = true;
     world.who.reset();
     world.flags.look_at_all = true;
+    std::ranges::fill(world.keys, World::Key{});
+}
+
+std::string unannounced(World& world) {
+    for (size_t i = 0; i < world.parts.size() && i < std::size(guards); ++i) {
+        auto& part = guards[i];
+        if (!part.key || world.keys[i] == World::Key{} || part.key(world) != world.keys[i]) continue;
+        Archive io(world.buffer);
+        part.transfer(world, io);
+        if (!(*world.parts[i] == io.written())) return std::string(part.name) + " changed, and no counter says so";
+    }
+    return {};
 }
 
 void capture(World& world, Image& into) {
@@ -59,16 +85,10 @@ void capture(World& world, Image& into) {
     take_entities(world, into.entities);
     // Snapshots share the bytes of a part that is as it was in the last one.
     world.parts.resize(std::size(guards) + std::size(content));
-    auto last = world.parts.begin();
+    world.keys.resize(world.parts.size());
+    size_t number = 0;
     for (auto list : {std::span<const Part>(guards), std::span<const Part>(content)}) {
-        for (auto& part : list) {
-            Archive io(world.buffer);
-            part.transfer(world, io);
-            auto now = io.written();
-            if (!*last) *last = std::make_shared<SharedBytes>();
-            if (!(**last == now)) *last = std::make_shared<SharedBytes>(now, **last);
-            ++last;
-        }
+        for (auto& part : list) take(world, part, number++);
     }
     into.parts = world.parts;
 }
@@ -81,9 +101,9 @@ std::string check(World& world, const Image& from, Changes& changes) {
             return "active object " + std::to_string(handle.Id) + " was replaced";
     size_t i = 0;
     for (auto& part : guards) {
-        Archive io(world.buffer);
-        part.transfer(world, io);
-        if (!(*from.parts[i++] == io.written())) return std::string(part.name) + " changed";
+        auto& now = take(world, part, i);
+        auto& then = from.parts[i++];
+        if (now != then && !(*now == *then)) return std::string(part.name) + " changed";
     }
     return read_support(world, from.managers, false);
 }

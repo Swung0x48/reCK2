@@ -1,4 +1,5 @@
 #include "world.hpp"
+#include "../classes/access.hpp"
 #include "VxFPUControlWord.h"
 
 #include <numeric>
@@ -95,6 +96,8 @@ void attributes(World& world, Archive& io) {
     }
 }
 
+World::Key attributes_key(World& world) { return {own::Access::engine(&world.ck).attributes_changed + 1}; }
+
 void scene_layout(World& world, Archive& io) {
     io.count(id(world.ck.GetCurrentScene()));
     each<CKBeObject>(world.ck, CKCID_BEOBJECT, [&](CKBeObject& o) {
@@ -104,6 +107,9 @@ void scene_layout(World& world, Archive& io) {
         io.count(n);
         for (int i = 0; i < n; ++i) io.count(id(o.GetScript(i)));
     });
+}
+World::Key scene_layout_key(World& world) {
+    return {own::Access::engine(&world.ck).scripts_changed + 1, id(world.ck.GetCurrentScene())};
 }
 
 namespace {

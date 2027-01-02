@@ -5,6 +5,7 @@
 #include "reck2/own/shared_bytes.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <map>
 #include <set>
@@ -246,6 +247,8 @@ struct World {
     // The last results. Each is compared with the world before it serves again.
     // A snapshot shares with them what is the same, and a restore makes them those of its snapshot.
     std::vector<std::shared_ptr<const SharedBytes>> parts;
+    using Key = std::array<CKQWORD, 2>;
+    std::vector<Key> keys;               // Part::key of each of them when it was taken
     std::vector<SharedBytes> sections;   // of the supports
     Flags flags;
     std::map<CK_ID, SceneOrder> scenes;
@@ -257,6 +260,8 @@ struct World {
 struct Part {
     const char* name;
     void (*transfer)(World&, Archive&);
+    // Counters: the part is as it was as long as they are. Null, or all zero: it is looked at every time.
+    World::Key (*key)(World&) = nullptr;
 };
 
 // One object or manager of a complete copy (whole.cpp).
@@ -285,6 +290,8 @@ void look_at_all(World& world);
 void capture(World& world, Image& into);
 std::string check(World& world, const Image& from, Changes& changes);
 void restore(World& world, const Image& from, const Changes& changes);
+// For tests: the guard that is another one although its counters are not; empty: none.
+std::string unannounced(World& world);
 // `exact`: a support's section by its bytes alone, without asking it.
 std::string compare(World& world, const Image& a, const Image& b, bool lives, bool exact);
 std::shared_ptr<const Whole> take_whole(World& world);
@@ -307,15 +314,21 @@ void unsupported_objects(World& world, Issues& issues);
 void temporary_parameters(CKContext& ck, Issues& issues);
 void parameters(World& world, Issues& issues, const own::EngineSnapshot* saved);
 void heap(World& world, Archive& io);
+void indirect(World& world, Archive& io);
+World::Key indirect_key(World& world);
 void dependencies(World& world, Archive& io);
 void arrays(World& world, Archive& io);
 void columns(World& world, Archive& io);
+World::Key columns_key(World& world);
 void groups(World& world, Archive& io);
 void attributes(World& world, Archive& io);
+World::Key attributes_key(World& world);
 void scene_layout(World& world, Archive& io);
+World::Key scene_layout_key(World& world);
 void scenes(World& world, Archive& io);
 void time(World& world, Archive& io);
 void message_layout(World& world, Archive& io);
+World::Key message_layout_key(World& world);
 void messages(World& world, Archive& io);
 void waves(World& world, Archive& io);
 void take_entities(World& world, EntityRecords& into);
@@ -332,5 +345,7 @@ void mesh_layout(World& world, Archive& io);
 void meshes(World& world, Archive& io);
 void render_callbacks(World& world, Archive& io);
 void render_layout(World& world, Archive& io);
+World::Key render_layout_key(World& world);
+void render_bindings(World& world, Archive& io);
 
 }  // namespace reck2::snapshot

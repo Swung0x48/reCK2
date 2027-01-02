@@ -167,8 +167,9 @@ public:
 private:
     // With the complete copy: what was written past the door since the last Save or Load.
     std::string unmarked() {
-        const auto why = needs_.whole ? world_->scripts.unmarked() : std::nullopt;
-        return why ? "written without a mark: " + *why : std::string();
+        if (!needs_.whole) return {};
+        if (const auto why = world_->scripts.unmarked()) return "written without a mark: " + *why;
+        return unannounced(*world_);
     }
 
     // Never touch the borrowed context after its script engine has gone.

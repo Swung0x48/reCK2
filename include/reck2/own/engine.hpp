@@ -102,6 +102,8 @@ public:
     // Counts what decides who the objects are, and no script's edit: births and deaths, names, which are dynamic, their
     // application data, attributes and scripts. CK tells of it (CKObjectsChanged, sdk/patches/0129).
     std::uint64_t objects_changed = 0;
+    // The same for what a snapshot is refused for once it is another than then (sdk/patches/0131).
+    std::uint64_t attributes_changed = 0, scripts_changed = 0, message_names_changed = 0, columns_changed = 0;
 
     // The addresses blocks have on loan just now, where they are counted (CKLend::Count).
     int lent = 0;
