@@ -197,7 +197,7 @@ struct Table : CKDataArray {
         io.value(o.GetRowCount());
         for (int r = 0; r < o.GetRowCount(); ++r)
             for (int c = 0; c < o.GetColumnCount(); ++c) {
-                const CKUINTPTR cell = (*(o.*&Table::m_DataMatrix)[r])[c];
+                const CKUINTPTR cell = *std::as_const(o).GetElement(r, c);
                 const auto type = o.GetColumnType(c);
                 if (type == CKARRAYTYPE_PARAMETER) io.value(id(reinterpret_cast<CKParameter*>(cell)));
                 else if (type != CKARRAYTYPE_STRING) io.value(static_cast<CKDWORD>(cell));   // 32 meaningful bits

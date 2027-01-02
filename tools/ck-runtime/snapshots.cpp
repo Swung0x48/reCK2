@@ -459,6 +459,7 @@ bool memory(CKContext& ck) {
             }
         return all;
     };
+    CKDataRow* const row = table->GetRow(11);
     const auto saved = m->Save();
     const auto was = state();
     REQUIRE(saved);
@@ -469,6 +470,17 @@ bool memory(CKContext& ck) {
         [&] { table->SetElementValue(7, 0, &number); },
         [&] { table->SetElementStringValue(8, 0, const_cast<CKSTRING>("77")); },
         [&] { *table->GetElement(9, 0) = 78; },
+        // As a host writes to the array itself, for CK2's own types.
+        [&] { (*table->GetRow(10))[0] = 79; },
+        [&] { (*row)[0] = 80; },
+        [&] { for (CKUINTPTR* cell = row->Begin(); cell != row->Begin() + 1; ++cell) *cell = 81; },
+        [&] { std::swap((*row)[2], (*table->GetRow(12))[2]); },
+        [&] { row->Swap(*table->GetRow(12)); },
+        [&] { std::swap(table->m_DataMatrix[1], table->m_DataMatrix[30]); },
+        [&] { table->m_DataMatrix.PushBack(table->m_DataMatrix.PopBack()); table->m_DataMatrix.Move(table->m_DataMatrix.Begin(), table->m_DataMatrix.End() - 1); },
+        [&] { table->m_DataMatrix.Insert(3, table->m_DataMatrix.PopBack()); },
+        [&] { table->m_KeyColumn = 0; },
+        [&] { *&table->m_KeyColumn = 2; },
         [&] { table->SetElementStringValue(7, 1, const_cast<CKSTRING>("a text that is longer than the one before")); },
         [&] { table->SetElementValue(7, 1, nullptr); },
         [&] { table->SetElementValue(7, 2, &number); },

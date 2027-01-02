@@ -9,7 +9,7 @@ namespace {
 template<class F>
 void each_cell(CKDataArray& a, CK_ARRAYTYPE type, F f) {
     for (int c = 0; c < a.GetColumnCount(); ++c)
-        for (int r = 0; a.GetColumnType(c) == type && r < a.GetRowCount(); ++r) f((*a.m_DataMatrix[r])[c]);
+        for (int r = 0; a.GetColumnType(c) == type && r < a.GetRowCount(); ++r) f(*std::as_const(a).GetElement(r, c));
 }
 
 }  // namespace
@@ -55,7 +55,7 @@ void array_cells(World& world, const EachStored& f) {
         for (int r = 0; r < a.GetRowCount(); ++r)
             for (int c = 0; c < a.GetColumnCount(); ++c) {
                 const auto where = "the cell in row " + std::to_string(r) + ", column " + std::to_string(c) + " of " + whose;
-                const CKUINTPTR& cell = (*a.m_DataMatrix[r])[c];
+                const CKUINTPTR& cell = *std::as_const(a).GetElement(r, c);
                 const auto type = a.GetColumnType(c);
                 const auto* text = type == CKARRAYTYPE_STRING ? reinterpret_cast<const char*>(cell) : nullptr;
                 // Of a number or an object 32 bits are its own. Which text or parameter it is: the text, cell_parameters().

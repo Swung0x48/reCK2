@@ -2,7 +2,7 @@
 
 // A list in a world's memory (memory.hpp). What its owner keeps is one address that never changes; the length, where the
 // entries are and the entries are saved state, so a copy that is put back brings the list back as it was. The entries can
-// only be read, and are changed by the functions here.
+// only be read, and are changed by the functions here; lend() is for an interface that has to give them out.
 
 #include <cstddef>
 #include <cstdint>
@@ -24,9 +24,12 @@ public:
     List& operator=(const List&) = delete;
 
     int size() const { return head_->size; }
+    int room() const { return head_->room; }
     const T& operator[](int i) const { return head_->at[i]; }
     const T* begin() const { return head_->at; }
     const T* end() const { return head_->at + head_->size; }
+    // The entries, to write them: state::lend.
+    T* lend() { return static_cast<T*>(state::lend(head_->at, bytes(head_->size))); }
 
     void set(int i, const T& value) { put(i, {&value, 1}); }
     void assign(std::span<const T> values) {

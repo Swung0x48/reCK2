@@ -158,7 +158,7 @@ void each_recipe(CKContext& ck, Stands stands, F visit) {
             if (!type || (!own::fixed_size(*type) && g != CKPGUID_STRING) ||
                 own::EngineSnapshots::indirect_parent(types, type)) continue;
             for (int r = 0; r < a.GetRowCount(); ++r) {
-                auto* p = reinterpret_cast<CKParameterOut*>((*a.m_DataMatrix[r])[c]);
+                auto* p = reinterpret_cast<CKParameterOut*>(*std::as_const(a).GetElement(r, c));
                 if (p && stands(p->GetID(), a.GetID())) continue;
                 if (!p || p->GetClassID() != CKCID_PARAMETEROUT || p->GetOwner() != &a ||
                     p->GetGUID() != g || p->GetDestinationCount() || (app_data && p->GetAppData()) ||

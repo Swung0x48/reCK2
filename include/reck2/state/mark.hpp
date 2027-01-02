@@ -11,8 +11,9 @@
 // (lean::native::own_state): whoever runs it has marked all of them (PrintedScript::run, src/blocks), and no copy is taken
 // while it runs. The values it writes come through this door as all others do.
 //
-// Foreign code gets a writable address, by its own interface (CKParameter::GetWriteDataPtr, CKDataArray::GetElement). That is
-// lend(): the place is marked at that moment, and the address is good until the next copy. Nobody else calls it.
+// Foreign code gets a writable address, by its own interface (CKParameter::GetWriteDataPtr; an array's cells, rows and
+// fields). That is lend(): the place is marked at that moment, and the address is good until the next copy. Nobody else
+// calls it.
 //
 // The state lies in chunks (memory.hpp) that are aligned to their size, so the marks, a bit for every small block, are
 // found from any address in one. An address that lies in none must not come here, nor one that lies behind the first
