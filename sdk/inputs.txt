@@ -41,7 +41,7 @@
 # ivp 20e338d911deec8572182d8bae14edc3605a7c7d #7 x87/certified-fast-path
 # name               repository on GitHub          commit                                    its place in the engine's sources
 BallanceTASStudio    Swung0x48/BallanceTASStudio   03eced300e98817e321b828e842d72cf87076b03  -
-BallanceMMO          Swung0x48/BallanceMMO         4933747ea0577dbadad2e32172a9ad48bed508c2  .
+BallanceMMO          Swung0x48/BallanceMMO         c9db9ddd185d8f25422df1224b72ae35c36a41f2  .
 Ballanced            doyaGu/Ballanced              0b9b65a031658d01f7ab921482e7a1646429dbeb  submodule/Ballanced
 NeMo2                doyaGu/NeMo2                  ead3819bbb55d5cf958d6e13ae21ac7445aca157  submodule/Ballanced/Source/NeMo2
 CK2                  Swung0x48/CK2                 37cf6d6eeab3162f32ee449861b590a3d5694aea  submodule/Ballanced/Source/CK2
