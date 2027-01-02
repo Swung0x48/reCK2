@@ -328,6 +328,8 @@ std::string compare_objects(const Objects& a, const Objects& b, bool lives);
 // What lies in the world's memory: calls f(whose it is in words, where, how many bytes, what it means there), by kind.
 using EachStored = std::function<void(const std::string& whose, const void* at, size_t bytes, std::string_view value)>;
 void scene_flags(World& world, const EachStored& f);
+// After the world's memory was put back: objects that were made, and members if any joined a scene, ask where theirs lies.
+void find_places(World& world, const std::vector<CK_ID>& made, bool joined);
 void array_cells(World& world, const EachStored& f);
 void object_states(World& world, const EachStored& f);
 void take_memory(World& world, state::Copy& into);

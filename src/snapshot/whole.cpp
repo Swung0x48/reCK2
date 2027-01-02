@@ -238,6 +238,7 @@ struct Scene : CKScene {
             auto* d = it.GetObjectDesc();
             io.value(d->m_Object);
             io.value(d->m_Flags);
+            io.value(d->m_Flags.Place());
             chunk(io, d->m_InitialValue);
         }
         io.plain(MEMBER(Scene, o, m_AddObjectList));

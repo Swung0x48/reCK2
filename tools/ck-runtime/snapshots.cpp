@@ -496,6 +496,26 @@ bool memory(CKContext& ck) {
         REQUIRE(m->Load(changed, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK && state() == now);
         REQUIRE(m->Load(saved) == CKSNAPSHOT_OK && state() == was);
     }
+    // Groups that are made again, in a memory that came another way, have their state where the snapshot has it.
+    std::vector<CK_ID> born;
+    for (int i = 0; i < 100; ++i) {
+        auto* late = static_cast<CKGroup*>(ck.CreateObject(CKCID_GROUP, "late"));
+        level->AddObject(late);
+        late->SetPriority(i);
+        born.push_back(late->GetID());
+    }
+    const auto later = m->Save();
+    REQUIRE(later && m->Load(saved, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK && !ck.GetObject(born[0]));
+    for (int i = 0; i < 300; ++i) table->AddRow();
+    REQUIRE(m->Load(later, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK);
+    for (int i = 0; i < 100; ++i) {
+        auto* late = static_cast<CKGroup*>(ck.GetObject(born[i]));
+        REQUIRE(late->GetPriority() == i && late->IsInScene(scene));
+        late->SetPriority(i + 1);
+        scene->DeActivate(late);
+    }
+    REQUIRE(m->Save() && m->Load(later, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK);
+    for (int i = 0; i < 100; ++i) REQUIRE(static_cast<CKGroup*>(ck.GetObject(born[i]))->GetPriority() == i);
     // The order that XArray::Move gives: in front of the row that is named, and at the end for -1.
     const auto order = [&] {
         std::vector<int> all;

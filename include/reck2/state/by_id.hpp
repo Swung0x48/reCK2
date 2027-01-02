@@ -1,8 +1,8 @@
 #pragma once
 
 // A T for each number, in a world's memory (memory.hpp): for what there is one of for an object's CK_ID. All bytes are 0
-// until they are written. A T stays where it is, whatever came and goes, so its address can be kept as long as the list
-// lives. An object made again under its number finds there what a copy that was put back has of it.
+// until they are written. A T stays where it is, whatever came and goes, so its address can be kept until a copy is put
+// back. Then whoever came since asks again, for the copy has the T where it was in its own time.
 
 #include <cstddef>
 #include <cstdint>

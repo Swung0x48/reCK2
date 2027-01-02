@@ -123,6 +123,7 @@ void restore(World& world, const Image& from, const Changes& changes) {
         if (auto why = world.scripts.put_back(from.scripts, frame)) throw std::runtime_error(*why);
     };
     scripts();
+    bool joined = false;   // members can have joined a scene
     auto transfer = [&](const Part& part) {
         if (part.transfer == scene_graph) put_entities(world, from.entities);
         const size_t number = std::size(guards) + (&part - content);
@@ -130,12 +131,14 @@ void restore(World& world, const Image& from, const Changes& changes) {
         Archive io(*from.parts[number]);
         part.transfer(world, io);
         io.finish();
+        joined |= part.transfer == scenes;
         if (!part.key) return;
         world.parts[number] = from.parts[number];
         world.keys[number] = part.key(world);
     };
     auto memory = [&] {
         put_memory(world, from.memory);
+        find_places(world, changes.create, joined);
         auto& part = *std::ranges::find_if(content, [](auto& p) { return p.transfer == cell_parameters; });
         const size_t number = std::size(guards) + (&part - content);
         world.keys[number] = {};
