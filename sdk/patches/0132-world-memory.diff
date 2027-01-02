@@ -5,8 +5,9 @@ and puts back the small blocks of them that were written, and nothing else:
 - the priority of a CKBeObject, whether it waits for messages, and its last execution time, by CK_ID too.
 All of it is const, and written through the door that marks it (state/mark.hpp). CKWorldValue is a value that lies there.
 
-A cell is no longer writable from outside: GetRow, InsertRow, FindRow and GetElement give something to read. Which members
-a scene or a group has, and the initial values of a scene, stay where they were. They seldom change, and whoever changes them
+What GetRow, InsertRow and FindRow give can only be read, and a row cannot be copied. GetElement gives a cell to write, as
+ever: it is marked when it is handed out, and what the array itself only reads is read without that. Which members a scene
+or a group has, and the initial values of a scene, stay where they were. They seldom change, and whoever changes them
 says so (CKScenesChanged, CKGroupsChanged). What anything does is as before, but for CKSceneObjectDesc::ReadState and Init,
 which nobody called.
 
@@ -42,7 +43,7 @@ diff --git a/submodule/Ballanced/Source/CK2/include/CKBeObject.h b/submodule/Bal
 diff --git a/submodule/Ballanced/Source/CK2/include/CKDataArray.h b/submodule/Ballanced/Source/CK2/include/CKDataArray.h
 --- a/submodule/Ballanced/Source/CK2/include/CKDataArray.h
 +++ b/submodule/Ballanced/Source/CK2/include/CKDataArray.h
-@@ -2,8 +2,23 @@
+@@ -2,8 +2,25 @@
  #define CKDATAARRAY_H
  
  #include "CKBeObject.h"
@@ -50,10 +51,12 @@ diff --git a/submodule/Ballanced/Source/CK2/include/CKDataArray.h b/submodule/Ba
  
 -typedef XSArray<CKUINTPTR> CKDataRow;
 +// The rows lie in the world's memory, with their cells and the texts that these point to. A row can only be read: cells are
-+// written by the functions of CKDataArray.
++// written by the functions of CKDataArray, or at what its GetElement gives.
 +class CKDataRow
 +{
 +public:
++    CKDataRow(const CKDataRow &) = delete; // a cell written so has no mark
++    CKDataRow &operator=(const CKDataRow &) = delete;
 +    int Size() const { return m_Size; }
 +    const CKUINTPTR *Begin() const { return m_Cells; }
 +    const CKUINTPTR *End() const { return m_Cells + m_Size; }
@@ -67,7 +70,7 @@ diff --git a/submodule/Ballanced/Source/CK2/include/CKDataArray.h b/submodule/Ba
  
  typedef int (*ArraySortFunction)(CKDataRow *, CKDataRow *);
  
-@@ -41,7 +56,20 @@ public:
+@@ -41,7 +58,20 @@ public:
      ArrayEqualFunction m_EqualFunction;
  };
  
@@ -89,16 +92,7 @@ diff --git a/submodule/Ballanced/Source/CK2/include/CKDataArray.h b/submodule/Ba
  
  typedef XSArray<ColumnFormat *> CKFormatArray;
  
-@@ -90,7 +118,7 @@ public:
-     // Elements Functions
- 
-     // Get the element pointer of the specified case
--    DLL_EXPORT CKUINTPTR *GetElement(size_t i, size_t c);
-+    DLL_EXPORT const CKUINTPTR *GetElement(size_t i, size_t c);
-     // Use to get an int, a float, a string or an object ID
-     DLL_EXPORT CKBOOL GetElementValue(int i, int c, void *value);
-     // Use to get an CKObject
-@@ -229,9 +257,17 @@ public:
+@@ -229,9 +259,17 @@ public:
  
      CKFormatArray m_FormatArray;
      CKDataMatrix m_DataMatrix;
@@ -525,34 +519,48 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
              } else if (newType == CKARRAYTYPE_OBJECT) {
                  CK_ID objectId = 0;
                  if (param->GetParameterClassID()) {
-@@ -509,7 +520,7 @@ int CKDataArray::GetColumnCount() {
+@@ -509,19 +520,24 @@ int CKDataArray::GetColumnCount() {
      return m_FormatArray.Size();
  }
  
 -CKUINTPTR *CKDataArray::GetElement(size_t i, size_t c) {
-+const CKUINTPTR *CKDataArray::GetElement(size_t i, size_t c) {
-     if (i >= (size_t)m_DataMatrix.Size())
+-    if (i >= (size_t)m_DataMatrix.Size())
+-        return nullptr;
+-    CKDataRow *row = m_DataMatrix[(int)i];
+-    if (!row)
++// The cell, to read it. Null if there is none.
++static const CKUINTPTR *FindCell(const CKDataMatrix &rows, size_t i, size_t c) {
++    if (i >= (size_t)rows.Size())
          return nullptr;
-     CKDataRow *row = m_DataMatrix[(int)i];
-@@ -521,7 +532,7 @@ CKUINTPTR *CKDataArray::GetElement(size_t i, size_t c) {
+-    if (c >= (size_t)row->Size())
++    const CKDataRow *row = rows[(int)i];
++    if (!row || c >= (size_t)row->Size())
+         return nullptr;
+     return &(*row)[(int)c];
  }
  
++// Whoever calls this may write the cell: it is marked now. What only reads it uses FindCell.
++CKUINTPTR *CKDataArray::GetElement(size_t i, size_t c) {
++    const CKUINTPTR *cell = FindCell(m_DataMatrix, i, c);
++    return cell ? static_cast<CKUINTPTR *>(reck2::state::lend(cell, sizeof(*cell))) : nullptr;
++}
++
  CKBOOL CKDataArray::GetElementValue(int i, int c, void *value) {
 -    CKUINTPTR *element = GetElement(i, c);
-+    const CKUINTPTR *element = GetElement(i, c);
++    const CKUINTPTR *element = FindCell(m_DataMatrix, i, c);
      if (!element || !value) return FALSE;
  
      switch (GetColumnType(c)) {
-@@ -551,7 +562,7 @@ CKBOOL CKDataArray::GetElementValue(int i, int c, void *value) {
+@@ -551,7 +567,7 @@ CKBOOL CKDataArray::GetElementValue(int i, int c, void *value) {
  }
  
  CKObject *CKDataArray::GetElementObject(int i, int c) {
 -    CKUINTPTR *element = GetElement(i, c);
-+    const CKUINTPTR *element = GetElement(i, c);
++    const CKUINTPTR *element = FindCell(m_DataMatrix, i, c);
      if (!element) return nullptr;
      return m_Context->GetObject((CK_ID)(*element));
  }
-@@ -568,15 +579,10 @@ CKBOOL CKDataArray::SetElementValue(int i, int c, void *value, int size) {
+@@ -568,15 +584,10 @@ CKBOOL CKDataArray::SetElementValue(int i, int c, void *value, int size) {
  
      switch (format->m_Type) {
      case CKARRAYTYPE_STRING: {
@@ -572,7 +580,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
          break;
      }
  
-@@ -591,12 +597,11 @@ CKBOOL CKDataArray::SetElementValue(int i, int c, void *value, int size) {
+@@ -591,12 +602,11 @@ CKBOOL CKDataArray::SetElementValue(int i, int c, void *value, int size) {
      default: {
          // CKARRAYTYPE_INT, CKARRAYTYPE_FLOAT, CKARRAYTYPE_OBJECT
          // The API expects callers to pass pointers to 32-bit scalars.
@@ -586,7 +594,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
          break;
      }
      }
-@@ -613,7 +618,7 @@ CKBOOL CKDataArray::SetElementValueFromParameter(int i, int c, CKParameter *pout
+@@ -613,7 +623,7 @@ CKBOOL CKDataArray::SetElementValueFromParameter(int i, int c, CKParameter *pout
  
      CKDataRow *dataRow = m_DataMatrix[i];
      ColumnFormat *format = m_FormatArray[c];
@@ -595,7 +603,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
  
      switch (format->m_Type) {
      case CKARRAYTYPE_STRING: {
-@@ -622,17 +627,18 @@ CKBOOL CKDataArray::SetElementValueFromParameter(int i, int c, CKParameter *pout
+@@ -622,17 +632,18 @@ CKBOOL CKDataArray::SetElementValueFromParameter(int i, int c, CKParameter *pout
              char *newStr = new char[strLen];
              pout->GetStringValue(newStr, strLen);
  
@@ -618,7 +626,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
          if (existingParam) {
              existingParam->CopyValue(pout, TRUE);
          }
-@@ -674,9 +680,9 @@ CKBOOL CKDataArray::PasteShortcut(int i, int c, CKParameter *pout) {
+@@ -674,9 +685,9 @@ CKBOOL CKDataArray::PasteShortcut(int i, int c, CKParameter *pout) {
          return FALSE;
  
      CKDataRow *dataRow = m_DataMatrix[i];
@@ -630,16 +638,16 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
      if (param && param->GetOwner() == this) {
          m_Context->DestroyObject(param, CK_DESTROY_TEMPOBJECT);
      }
-@@ -687,7 +693,7 @@ CKBOOL CKDataArray::PasteShortcut(int i, int c, CKParameter *pout) {
+@@ -687,7 +698,7 @@ CKBOOL CKDataArray::PasteShortcut(int i, int c, CKParameter *pout) {
  
  CKParameterOut *CKDataArray::RemoveShortcut(int i, int c) {
      m_Context->GetBehaviorManager()->ArrayReshaped(this);
 -    CKUINTPTR *element = GetElement(i, c);
-+    const CKUINTPTR *element = GetElement(i, c);
++    const CKUINTPTR *element = FindCell(m_DataMatrix, i, c);
      if (!element)
          return nullptr;
  
-@@ -699,7 +705,7 @@ CKParameterOut *CKDataArray::RemoveShortcut(int i, int c) {
+@@ -699,7 +710,7 @@ CKParameterOut *CKDataArray::RemoveShortcut(int i, int c) {
      CKParameterOut *newParam = (CKParameterOut *) m_Context->CopyObject(originalParam);
      if (newParam) {
          newParam->SetOwner(this);
@@ -648,7 +656,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
      }
  
      return originalParam;
-@@ -725,7 +731,7 @@ CKBOOL CKDataArray::SetElementStringValue(int i, int c, CKSTRING svalue) {
+@@ -725,7 +736,7 @@ CKBOOL CKDataArray::SetElementStringValue(int i, int c, CKSTRING svalue) {
                  return FALSE;
              }
          }
@@ -657,7 +665,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
          return TRUE;
      }
  
-@@ -742,7 +748,7 @@ CKBOOL CKDataArray::SetElementStringValue(int i, int c, CKSTRING svalue) {
+@@ -742,7 +753,7 @@ CKBOOL CKDataArray::SetElementStringValue(int i, int c, CKSTRING svalue) {
                  return FALSE;
              }
          }
@@ -666,7 +674,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
          return TRUE;
      }
  
-@@ -757,14 +763,16 @@ CKBOOL CKDataArray::SetElementStringValue(int i, int c, CKSTRING svalue) {
+@@ -757,14 +768,16 @@ CKBOOL CKDataArray::SetElementStringValue(int i, int c, CKSTRING svalue) {
                  return FALSE;
              }
          }
@@ -686,16 +694,16 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
          return FALSE;
      }
  
-@@ -863,7 +871,7 @@ int CKDataArray::GetStringValue(CKUINTPTR key, int c, char *svalue, int svalueSi
+@@ -863,7 +876,7 @@ int CKDataArray::GetStringValue(CKUINTPTR key, int c, char *svalue, int svalueSi
  }
  
  int CKDataArray::GetElementStringValue(int i, int c, char *svalue, int svalueSize) {
 -    CKUINTPTR *element = GetElement(i, c);
-+    const CKUINTPTR *element = GetElement(i, c);
++    const CKUINTPTR *element = FindCell(m_DataMatrix, i, c);
      if (!element) return 0;
      return GetStringValue(*element, c, svalue, svalueSize);
  }
-@@ -931,7 +939,7 @@ CKBOOL CKDataArray::LoadElements(CKSTRING filename, CKBOOL append, int column) {
+@@ -931,7 +944,7 @@ CKBOOL CKDataArray::LoadElements(CKSTRING filename, CKBOOL append, int column) {
                  }
  
                  ColumnFormat *fmt = m_FormatArray[col];
@@ -704,7 +712,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
                  switch (fmt->m_Type) {
                  case CKARRAYTYPE_INT:
                      element = static_cast<CKUINTPTR>(atoi(token));
-@@ -940,8 +948,8 @@ CKBOOL CKDataArray::LoadElements(CKSTRING filename, CKBOOL append, int column) {
+@@ -940,8 +953,8 @@ CKBOOL CKDataArray::LoadElements(CKSTRING filename, CKBOOL append, int column) {
                      element = FloatToScalar(static_cast<float>(atof(token)));
                      break;
                  case CKARRAYTYPE_STRING:
@@ -715,7 +723,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
                      break;
                  case CKARRAYTYPE_OBJECT: {
                      CKObject *obj = m_Context->GetObjectByNameAndParentClass(token, CKCID_OBJECT, nullptr);
-@@ -949,7 +957,7 @@ CKBOOL CKDataArray::LoadElements(CKSTRING filename, CKBOOL append, int column) {
+@@ -949,7 +962,7 @@ CKBOOL CKDataArray::LoadElements(CKSTRING filename, CKBOOL append, int column) {
                      break;
                  }
                  case CKARRAYTYPE_PARAMETER: {
@@ -724,7 +732,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
                      if (param) {
                          param->SetStringValue(token);
                      }
-@@ -1007,7 +1015,7 @@ CKBOOL CKDataArray::WriteElements(CKSTRING filename, int column, int number, CKB
+@@ -1007,7 +1020,7 @@ CKBOOL CKDataArray::WriteElements(CKSTRING filename, int column, int number, CKB
                  break;
  
              case CKARRAYTYPE_STRING: {
@@ -733,7 +741,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
                  if (str) {
                      fprintf(file, "%s", str);
                  }
-@@ -1023,7 +1031,7 @@ CKBOOL CKDataArray::WriteElements(CKSTRING filename, int column, int number, CKB
+@@ -1023,7 +1036,7 @@ CKBOOL CKDataArray::WriteElements(CKSTRING filename, int column, int number, CKB
              }
  
              case CKARRAYTYPE_PARAMETER: {
@@ -742,7 +750,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
                  if (param) {
                      char text[256];
                      text[0] = '\0';
-@@ -1058,8 +1066,7 @@ void CKDataArray::AddRow() {
+@@ -1058,8 +1071,7 @@ void CKDataArray::AddRow() {
          m_Order = FALSE;
      }
  
@@ -752,7 +760,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
  
      for (int i = 0; i < m_FormatArray.Size(); ++i) {
          ColumnFormat *fmt = m_FormatArray[i];
-@@ -1067,12 +1074,12 @@ void CKDataArray::AddRow() {
+@@ -1067,12 +1079,12 @@ void CKDataArray::AddRow() {
              CKParameterOut *param = m_Context->CreateCKParameterOut(nullptr, fmt->m_ParameterType, IsDynamic());
              if (param) {
                  param->SetOwner(this);
@@ -768,7 +776,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
          }
      }
  
-@@ -1089,8 +1096,7 @@ CKDataRow *CKDataArray::InsertRow(int n) {
+@@ -1089,8 +1101,7 @@ CKDataRow *CKDataArray::InsertRow(int n) {
          return nullptr;
      }
  
@@ -778,7 +786,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
  
      for (int i = 0; i < m_FormatArray.Size(); ++i) {
          ColumnFormat *fmt = m_FormatArray[i];
-@@ -1099,12 +1105,12 @@ CKDataRow *CKDataArray::InsertRow(int n) {
+@@ -1099,12 +1110,12 @@ CKDataRow *CKDataArray::InsertRow(int n) {
              CKParameterOut *param = m_Context->CreateCKParameterOut(nullptr, fmt->m_ParameterType, IsDynamic());
              if (param) {
                  param->SetOwner(this);
@@ -794,7 +802,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
          }
      }
  
-@@ -1185,15 +1191,15 @@ void CKDataArray::RemoveRow(int n) {
+@@ -1185,15 +1196,15 @@ void CKDataArray::RemoveRow(int n) {
  
      for (int col = 0; col < m_FormatArray.Size(); ++col) {
          ColumnFormat *fmt = m_FormatArray[col];
@@ -813,7 +821,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
              if (param && param->GetOwner() == this) {
                  m_Context->DestroyObject(param, CK_DESTROY_TEMPOBJECT);
              }
-@@ -1208,7 +1214,7 @@ void CKDataArray::RemoveRow(int n) {
+@@ -1208,7 +1219,7 @@ void CKDataArray::RemoveRow(int n) {
      }
  
      m_DataMatrix.RemoveAt(n);
@@ -822,7 +830,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
  }
  
  void CKDataArray::MoveRow(int rsrc, int rdst) {
-@@ -1221,20 +1227,10 @@ void CKDataArray::MoveRow(int rsrc, int rdst) {
+@@ -1221,20 +1232,10 @@ void CKDataArray::MoveRow(int rsrc, int rdst) {
      if (rsrc == rdst)
          return;
  
@@ -847,7 +855,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
  }
  
  void CKDataArray::SwapRows(int i1, int i2) {
-@@ -1248,8 +1244,8 @@ void CKDataArray::SwapRows(int i1, int i2) {
+@@ -1248,8 +1249,8 @@ void CKDataArray::SwapRows(int i1, int i2) {
          return;
  
      CKDataRow *temp = m_DataMatrix[i1];
@@ -858,7 +866,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
  }
  
  void CKDataArray::Clear(CKBOOL Params) {
-@@ -1260,17 +1256,17 @@ void CKDataArray::Clear(CKBOOL Params) {
+@@ -1260,17 +1261,17 @@ void CKDataArray::Clear(CKBOOL Params) {
          CKDataRow *row = m_DataMatrix[i];
  
          for (int col = 0; col < m_FormatArray.Size(); ++col) {
@@ -879,7 +887,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
                  if (param) {
                      if (Params) {
                          if (param->GetOwner() == this) {
-@@ -1290,8 +1286,7 @@ void CKDataArray::Clear(CKBOOL Params) {
+@@ -1290,8 +1291,7 @@ void CKDataArray::Clear(CKBOOL Params) {
              }
          }
  
@@ -889,7 +897,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
      }
      m_DataMatrix.Clear();
  
-@@ -1472,7 +1467,7 @@ void CKDataArray::ColumnTransform(int c, CK_BINARYOPERATOR op, CKDWORD value) {
+@@ -1472,7 +1472,7 @@ void CKDataArray::ColumnTransform(int c, CK_BINARYOPERATOR op, CKDWORD value) {
  
      for (int i = 0; i < m_DataMatrix.Size(); ++i) {
          CKDataRow *row = m_DataMatrix[i];
@@ -898,7 +906,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
  
          if (isFloat) {
              float current = ScalarToFloat(element);
-@@ -1565,7 +1560,7 @@ void CKDataArray::ColumnsOperate(int c1, CK_BINARYOPERATOR op, int c2, int cr) {
+@@ -1565,7 +1565,7 @@ void CKDataArray::ColumnsOperate(int c1, CK_BINARYOPERATOR op, int c2, int cr) {
              result = static_cast<CKDWORD>(ires);
          }
  
@@ -907,7 +915,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
      }
  }
  
-@@ -1582,7 +1577,9 @@ void CKDataArray::Sort(int c, CKBOOL ascending) {
+@@ -1582,7 +1582,9 @@ void CKDataArray::Sort(int c, CKBOOL ascending) {
      g_Order = ascending;
      g_SortFunction = m_FormatArray[c]->m_SortFunction;
  
@@ -918,7 +926,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
  
      m_Order = ascending;
      m_ColumnIndex = c;
-@@ -1650,8 +1647,8 @@ CKDWORD CKDataArray::Sum(int c) {
+@@ -1650,8 +1652,8 @@ CKDWORD CKDataArray::Sum(int c) {
          float floatSum = 0.0f;
          for (CKDataMatrix::Iterator it = m_DataMatrix.Begin(); it != m_DataMatrix.End(); ++it) {
              CKDataRow *row = *it;
@@ -929,7 +937,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
  
              if (c < (end - begin)) {
                  floatSum += ScalarToFloat(begin[c]);
-@@ -1682,8 +1679,8 @@ CKDWORD CKDataArray::Product(int c) {
+@@ -1682,8 +1684,8 @@ CKDWORD CKDataArray::Product(int c) {
          float floatProduct = 1.0f;
          for (CKDataMatrix::Iterator it = m_DataMatrix.Begin(); it != m_DataMatrix.End(); ++it) {
              CKDataRow *row = *it;
@@ -940,7 +948,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
  
              if (c < (end - begin)) {
                  floatProduct *= ScalarToFloat(begin[c]);
-@@ -1707,8 +1704,8 @@ int CKDataArray::GetCount(int c, CK_COMPOPERATOR op, CKUINTPTR key, int size) {
+@@ -1707,8 +1709,8 @@ int CKDataArray::GetCount(int c, CK_COMPOPERATOR op, CKUINTPTR key, int size) {
      ArrayEqualFunction equalFunc = m_FormatArray[c]->m_EqualFunction;
      int count = 0;
  
@@ -951,7 +959,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
  
      while (current != end) {
          if (equalFunc(*current)) {
-@@ -1756,7 +1753,12 @@ void CKDataArray::CreateGroup(int mc, CK_COMPOPERATOR op, CKUINTPTR key, int siz
+@@ -1756,7 +1758,12 @@ void CKDataArray::CreateGroup(int mc, CK_COMPOPERATOR op, CKUINTPTR key, int siz
      }
  }
  
@@ -965,7 +973,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
      m_KeyColumn = -1;
      m_Order = FALSE;
      m_ColumnIndex = 0;
-@@ -1765,6 +1767,39 @@ CKDataArray::CKDataArray(CKContext *Context, CKSTRING Name) : CKBeObject(Context
+@@ -1765,6 +1772,39 @@ CKDataArray::CKDataArray(CKContext *Context, CKSTRING Name) : CKBeObject(Context
  
  CKDataArray::~CKDataArray() {
      DataDelete(FALSE);
@@ -1005,7 +1013,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
  }
  
  CK_CLASSID CKDataArray::GetClassID() {
-@@ -1781,7 +1816,7 @@ void CKDataArray::PreSave(CKFile *file, CKDWORD flags) {
+@@ -1781,7 +1821,7 @@ void CKDataArray::PreSave(CKFile *file, CKDWORD flags) {
  
      for (CKDataMatrix::Iterator it = m_DataMatrix.Begin(); it != m_DataMatrix.End(); ++it) {
          CKDataRow *row = *it;
@@ -1014,7 +1022,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
  
          for (int col = 0; col < columnCount; ++col) {
              ColumnFormat *fmt = m_FormatArray[col];
-@@ -1835,7 +1870,7 @@ CKStateChunk *CKDataArray::Save(CKFile *file, CKDWORD flags) {
+@@ -1835,7 +1875,7 @@ CKStateChunk *CKDataArray::Save(CKFile *file, CKDWORD flags) {
                  break;
  
              case CKARRAYTYPE_STRING: {
@@ -1023,7 +1031,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
                  chunk->WriteString(str ? str : (char *) "");
                  break;
              }
-@@ -1847,7 +1882,7 @@ CKStateChunk *CKDataArray::Save(CKFile *file, CKDWORD flags) {
+@@ -1847,7 +1887,7 @@ CKStateChunk *CKDataArray::Save(CKFile *file, CKDWORD flags) {
              }
  
              case CKARRAYTYPE_PARAMETER: {
@@ -1032,7 +1040,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
                  if (file) {
                      chunk->WriteObject(param);
                  } else {
-@@ -1955,12 +1990,11 @@ CKERROR CKDataArray::Load(CKStateChunk *chunk, CKFile *file) {
+@@ -1955,12 +1995,11 @@ CKERROR CKDataArray::Load(CKStateChunk *chunk, CKFile *file) {
          m_DataMatrix.Reserve(rowCount);
  
          for (int rowIdx = 0; rowIdx < rowCount; ++rowIdx) {
@@ -1047,7 +1055,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
  
                  switch (fmt->m_Type) {
                  case CKARRAYTYPE_INT:
-@@ -1976,7 +2010,8 @@ CKERROR CKDataArray::Load(CKStateChunk *chunk, CKFile *file) {
+@@ -1976,7 +2015,8 @@ CKERROR CKDataArray::Load(CKStateChunk *chunk, CKFile *file) {
                  case CKARRAYTYPE_STRING: {
                      char *str = nullptr;
                      chunk->ReadString(&str);
@@ -1057,7 +1065,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
                      break;
                  }
  
-@@ -2043,8 +2078,8 @@ void CKDataArray::PostLoad() {
+@@ -2043,8 +2083,8 @@ void CKDataArray::PostLoad() {
              if (fmt->m_Type != CKARRAYTYPE_PARAMETER)
                  continue;
  
@@ -1068,7 +1076,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
  
              if (param) {
                  if (!param->GetOwner()) {
-@@ -2053,6 +2088,7 @@ void CKDataArray::PostLoad() {
+@@ -2053,6 +2093,7 @@ void CKDataArray::PostLoad() {
              } else {
                  CKParameterOut *newParam = m_Context->CreateCKParameterOut(nullptr, fmt->m_ParameterType);
                  if (newParam) {
@@ -1076,7 +1084,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
                      newParam->SetOwner(this);
                      element = (CKUINTPTR) newParam;
                  }
-@@ -2078,9 +2114,9 @@ void CKDataArray::CheckPreDeletion() {
+@@ -2078,9 +2119,9 @@ void CKDataArray::CheckPreDeletion() {
  
          for (int colIdx = 0; colIdx < paramColumns.Size(); ++colIdx) {
              int paramCol = paramColumns[colIdx];
@@ -1088,7 +1096,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
              if (!param)
                  continue;
  
-@@ -2112,9 +2148,9 @@ void CKDataArray::CheckPostDeletion() {
+@@ -2112,9 +2153,9 @@ void CKDataArray::CheckPostDeletion() {
  
          for (int colIdx = 0; colIdx < objectColumns.Size(); ++colIdx) {
              int objectCol = objectColumns[colIdx];
@@ -1100,7 +1108,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
                  objectId = 0; // Clear invalid reference
              }
          }
-@@ -2135,12 +2171,12 @@ int CKDataArray::GetMemoryOccupation() {
+@@ -2135,12 +2176,12 @@ int CKDataArray::GetMemoryOccupation() {
          }
      }
  
@@ -1115,7 +1123,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
      }
  
      return size;
-@@ -2168,7 +2204,7 @@ CKBOOL CKDataArray::IsObjectUsed(CKObject *o, CK_CLASSID cid) {
+@@ -2168,7 +2209,7 @@ CKBOOL CKDataArray::IsObjectUsed(CKObject *o, CK_CLASSID cid) {
          for (int pcol = 0; pcol < paramObjectColumns.Size(); ++pcol) {
              int col = paramObjectColumns[pcol];
              CKUINTPTR element = (*dataRow)[col];
@@ -1124,7 +1132,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
              if (param) {
                  CK_ID *idPtr = (CK_ID *) param->GetReadDataPtr();
                  if (idPtr && *idPtr == targetId) {
-@@ -2218,7 +2254,7 @@ CKERROR CKDataArray::PrepareDependencies(CKDependenciesContext &context) {
+@@ -2218,7 +2259,7 @@ CKERROR CKDataArray::PrepareDependencies(CKDependenciesContext &context) {
  
              for (int colIdx = 0; colIdx < m_FormatArray.Size(); ++colIdx) {
                  ColumnFormat *format = m_FormatArray[colIdx];
@@ -1133,7 +1141,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
  
                  switch (format->m_Type) {
                  case CKARRAYTYPE_OBJECT: {
-@@ -2233,7 +2269,7 @@ CKERROR CKDataArray::PrepareDependencies(CKDependenciesContext &context) {
+@@ -2233,7 +2274,7 @@ CKERROR CKDataArray::PrepareDependencies(CKDependenciesContext &context) {
                  }
  
                  case CKARRAYTYPE_PARAMETER: {
@@ -1142,7 +1150,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
                      // DLL: Check if param is owned by this (IsStateActive returns owner)
                      if (param && param->GetOwner() == this) {
                          param->PrepareDependencies(context);
-@@ -2278,7 +2314,7 @@ CKERROR CKDataArray::RemapDependencies(CKDependenciesContext &context) {
+@@ -2278,7 +2319,7 @@ CKERROR CKDataArray::RemapDependencies(CKDependenciesContext &context) {
  
              for (int colIdx = 0; colIdx < m_FormatArray.Size(); ++colIdx) {
                  ColumnFormat *format = m_FormatArray[colIdx];
@@ -1151,7 +1159,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
  
                  switch (format->m_Type) {
                  case CKARRAYTYPE_OBJECT: {
-@@ -2291,7 +2327,7 @@ CKERROR CKDataArray::RemapDependencies(CKDependenciesContext &context) {
+@@ -2291,7 +2332,7 @@ CKERROR CKDataArray::RemapDependencies(CKDependenciesContext &context) {
  
                  case CKARRAYTYPE_PARAMETER: {
                      // Clear shortcuts when their source was part of the dependency map but failed remap.
@@ -1160,7 +1168,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
                      CKBOOL hadMapping = param ? context.IsDependenciesHere(param->GetID()) : FALSE;
                      CKObject *newParam = context.Remap(param);
                      if (newParam || hadMapping)
-@@ -2329,9 +2365,9 @@ CKERROR CKDataArray::Copy(CKObject &o, CKDependenciesContext &context) {
+@@ -2329,9 +2370,9 @@ CKERROR CKDataArray::Copy(CKObject &o, CKDependenciesContext &context) {
          m_FormatArray[i] = newFormat;
      }
  
@@ -1173,7 +1181,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
  
      if (!(classDeps & 2))
          return CK_OK;
-@@ -2342,10 +2378,9 @@ CKERROR CKDataArray::Copy(CKObject &o, CKDependenciesContext &context) {
+@@ -2342,10 +2383,9 @@ CKERROR CKDataArray::Copy(CKObject &o, CKDependenciesContext &context) {
  
      for (int rowIdx = 0; rowIdx < srcRowCount; ++rowIdx) {
          CKDataRow *srcRow = src->GetRow(rowIdx);
@@ -1186,7 +1194,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ball
  
          for (int colIdx = 0; colIdx < columnCount; ++colIdx) {
              ColumnFormat *fmt = m_FormatArray[colIdx];
-@@ -2353,24 +2388,24 @@ CKERROR CKDataArray::Copy(CKObject &o, CKDependenciesContext &context) {
+@@ -2353,24 +2393,24 @@ CKERROR CKDataArray::Copy(CKObject &o, CKDependenciesContext &context) {
  
              // DLL: Only STRING type is deep-copied, all others are raw DWORD copy
              if (fmt->m_Type == CKARRAYTYPE_STRING) {

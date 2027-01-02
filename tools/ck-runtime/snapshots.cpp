@@ -468,6 +468,7 @@ bool memory(CKContext& ck) {
         [&] { scene->SetObjectFlags(group, CK_SCENEOBJECT_START_LEAVE); },
         [&] { table->SetElementValue(7, 0, &number); },
         [&] { table->SetElementStringValue(8, 0, const_cast<CKSTRING>("77")); },
+        [&] { *table->GetElement(9, 0) = 78; },
         [&] { table->SetElementStringValue(7, 1, const_cast<CKSTRING>("a text that is longer than the one before")); },
         [&] { table->SetElementValue(7, 1, nullptr); },
         [&] { table->SetElementValue(7, 2, &number); },
