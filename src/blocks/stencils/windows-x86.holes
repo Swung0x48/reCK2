@@ -2,17 +2,17 @@
 # (lean_test wrong-hole). A port, a bit of a child, the queue, and what the game's scripts do not show: a link that is
 # counting down (due), equal priorities (queue_sorted).
 take 0
-set 1
+set 0
 not_queued 0
 waiting 0
 queue_sorted 2
 queue 1
 due 3
 # Where registers have 32 bits, the steps of a graph with more children than that.
-due 2
+due 7
 large_next 3
 large_queue 2
 large_due 9
 large_not_queued 2
 load_half 0
-store_half 1
+store_half 0
