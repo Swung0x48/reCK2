@@ -63,7 +63,8 @@ macro(reck2_engine_kit)
     set(ballanced ${CMAKE_SOURCE_DIR}/submodule/Ballanced/Source)
     reck2_module_kit(${ballanced}/BuildingBlocks ${ballanced}/Managers/ParameterOperations/ParameterOperationFunctions.cpp
         ${CMAKE_BINARY_DIR}/reck2-sdk ${ballanced}/VxMath/include ${ballanced}/BuildingBlocks/X87Kernels
-        ${ballanced}/BuildingBlocks/physics_RT/ivp/ivp_utility)
+        ${ballanced}/BuildingBlocks/physics_RT/ivp/ivp_utility
+        ${VXMATH_SIMDE_INCLUDE_DIR})  # empty where VxMath needs none
     reck2_built_in_stencils(reck2_engine_table)
     reck2_stencils_name(name)
     set(target "STENCILS ${name}\n")

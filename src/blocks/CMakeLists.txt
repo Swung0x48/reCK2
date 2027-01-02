@@ -259,11 +259,13 @@ function(reck2_module_kit root operations)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${table})
     file(READ ${table} table_text)
     string(REGEX MATCHALL "\"[^\"\n]+[.]cpp\", ([{][}]|[A-Za-z]+), [{]\"" rows "${table_text}")
-    # Every file that decides what a site does: what a library is compiled from, and this one, which cuts it out.
+    # Every file that decides what a site does: what a library and a stencil are compiled from, and this one, which cuts it
+    # out. First those that printed text includes (src/lean), since no file here says so; what they include is added below.
     set(read ${CMAKE_CURRENT_FUNCTION_LIST_FILE} ${operations} ${reck2}include/reck2/blocks/library.hpp
         ${reck2}include/reck2/blocks/module.hpp ${reck2}include/reck2/blocks/site_view.hpp
-        ${reck2}include/reck2/blocks/counted.hpp ${reck2}include/reck2/blocks/stencil.hpp
-        ${reck2}include/reck2/blocks/stencil_large.hpp)
+        ${reck2}include/reck2/blocks/site_view.inc ${reck2}include/reck2/blocks/counted.hpp
+        ${reck2}include/reck2/blocks/stencil.hpp ${reck2}include/reck2/blocks/stencil_large.hpp
+        ${reck2}include/reck2/lean/indexed_stencils.hpp ${reck2}include/reck2/lean/region_steps.hpp)
     set(libraries ParameterOperationsStatic)
     foreach(row IN LISTS rows)
         string(REGEX REPLACE "^\"([^\"]+)\".*" "\\1" source ${row})
