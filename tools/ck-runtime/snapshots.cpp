@@ -617,6 +617,28 @@ bool comparing(CKContext& ck) {
     return true;
 }
 
+// The service that the cases below ask.
+struct Service {
+    std::unique_ptr<CKSnapshotManager, decltype(&CKDestroySnapshotManager)> m;
+    Service(CKContext& ck, const char* needs) : m(CKCreateSnapshotManager(&ck, needs), CKDestroySnapshotManager) {
+        if (m) m->AddSupport(CKGetBehaviorRuntime(&ck), nullptr);
+    }
+};
+
+// The next frame would delete what a load has just put back.
+bool pending_dynamic(CKContext& ck) {
+    const Service service(ck, "nothing");
+    auto* m = service.m.get();
+    const auto saved = m->Save();
+    REQUIRE(saved);
+    ck.DestroyAllDynamicObjects();
+    CKSnapshotResult status;
+    const bool refused = !m->Save(&status) && status == CKSNAPSHOT_BUSY && m->Load(saved) == CKSNAPSHOT_BUSY;
+    REQUIRE(ck.m_ObjectManager->PostProcess() == CK_OK && refused);
+    REQUIRE(m->Save());
+    return true;
+}
+
 }  // namespace
 
 int main() {
@@ -631,6 +653,7 @@ int main() {
          second->AddSupport(CKGetBehaviorRuntime(b), nullptr) == CKSNAPSHOT_OK &&
          objects(*a, first, second) && lists(*a, first) && whole(*a, "nothing", false) && whole(*a, "nothing+whole", true) &&
          comparing(*a) && guarded(*a) && memory(*a) &&
+         pending_dynamic(*a) &&
          play(*b, second);
     CKDestroySnapshotManager(second);
     if (b) CKCloseContext(b);

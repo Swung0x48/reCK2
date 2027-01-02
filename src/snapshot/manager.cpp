@@ -295,11 +295,12 @@ private:
             error_ = "CK is executing or loading";
             return CKSNAPSHOT_BUSY;
         }
-        for (auto& list : ck.m_ObjectManager->m_DeferredDeletions)
-            if (list.Size()) {
-                error_ = "pending deletions";
-                return CKSNAPSHOT_BUSY;
-            }
+        auto& objects = *ck.m_ObjectManager;
+        if (objects.m_NeedDeleteAllDynamicObjects ||
+            std::ranges::any_of(objects.m_DeferredDeletions, [](auto& list) { return list.Size() != 0; })) {
+            error_ = "pending deletions";
+            return CKSNAPSHOT_BUSY;
+        }
         active_ = true;
         struct Reset {
             Manager& manager;
