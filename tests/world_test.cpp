@@ -474,6 +474,11 @@ int main(int argc, char** argv) {
                   if (!RECK2_CHECK(t, array && array->GetColumnType(1) == CKARRAYTYPE_STRING)) return;
                   RECK2_CHECK(t, array->GetElement(2, 0) == nullptr && array->GetColumnType(2) == 0);
 
+                  const CKDataRow* line = array->GetRow(0);
+                  RECK2_CHECK(t, line && line->Size() == 2 && (*line)[0] == 0 &&
+                                     std::strcmp(reinterpret_cast<const char*>((*line)[1]), "abc") == 0);
+                  RECK2_CHECK(t, !array->GetRow(2) && !array->GetRow(-1));
+
                   // A value of 4 bytes, all ones: zero-extended into the word
                   // from a parameter (which clears the sort), sign-extended
                   // from a text (which does not).

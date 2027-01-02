@@ -88,6 +88,7 @@ public:
 class ArrayHandle final : public WorldHandle<CKDataArray> {
 public:
     using WorldHandle::WorldHandle;
+    CKDataRow read_row;  // what GetRow gave last
 };
 
 // A 3D entity (CKCID_3DENTITY, CKCID_3DOBJECT; entity.cpp, graph-bytecode.md

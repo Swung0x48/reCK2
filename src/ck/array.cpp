@@ -68,6 +68,24 @@ CKUINTPTR* CKDataArray::GetElement(size_t i, size_t c) {
     return &a.cells[i][c];
 }
 
+// CKDataArray.cpp GetRow: NULL out of range. A record's row is no CKDataRow, so
+// this is a copy of it, good until the next call and only to read: what is
+// written to it is lost. Get Cell, the one block here that calls it, reads.
+CKDataRow* CKDataArray::GetRow(int n) {
+    const reck2::state::ArrayRow& a = array_row(m_Context, m_ID);
+    if (n < 0 || static_cast<std::size_t>(n) >= a.cells.size())
+        return nullptr;
+    for (const std::uint32_t type : a.column_types)
+        if (type == CKARRAYTYPE_PARAMETER)
+            reck2::ck::fatal("CKDataArray::GetRow with a parameter column");
+    const auto& cells = a.cells[static_cast<std::size_t>(n)];
+    CKDataRow& row = static_cast<reck2::ck::ArrayHandle*>(this)->read_row;
+    row.Resize(static_cast<int>(cells.size()));
+    for (std::size_t c = 0; c < cells.size(); ++c)
+        row[static_cast<unsigned>(c)] = cells[c];
+    return &row;
+}
+
 // CKDataArray.cpp SetElementValueFromParameter: FALSE without a parameter or
 // out of range; a write to the sorted column clears m_Order; an int, float
 // or object cell takes the first 4 bytes of the value zero-extended, and
