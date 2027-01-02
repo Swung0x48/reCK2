@@ -142,9 +142,9 @@ RECK2_INLINE constexpr int target_size(int i) {
     }
 }
 inline constexpr CK_CLASSID TargetClass = 0;
-RECK2_INLINE const std::uint32_t& port([[maybe_unused]] State s, [[maybe_unused]] const Header& h, int i) {
+RECK2_INLINE std::uint32_t& port([[maybe_unused]] State s, [[maybe_unused]] const Header& h, int i) {
     switch (i) {
-    case 0: return at<std::uint32_t>(s, In_0);
+    case 0: return own_state<std::uint32_t>(s, In_0);
     default: RECK2_NOWHERE;
     }
 }
@@ -159,7 +159,7 @@ namespace Graph_2 {
 inline bool run(const Frame& f) {
     const std::byte* const s = f.s;
     [[maybe_unused]] Header& h = at<Header>(f.scratch, HeaderAt);
-    const Graph& g = at<Graph>(s, GraphAt);
+    Graph& g = own_state<Graph>(s, GraphAt);
     Queue& q = at<Queue>(f.scratch, QueueAt);
     std::uint64_t active = g.active, first = 0, queued = 0, late = 0;
     [[maybe_unused]] std::uint64_t opened = 0;
@@ -167,8 +167,8 @@ inline bool run(const Frame& f) {
     std::uint32_t depth = 0;
     std::int32_t calls = 0;
     static constexpr std::int32_t priority[] = {Binary_Switch_3::Priority, Block_4::Priority, };
-    if (take(at<std::uint32_t>(s, Graph_2::In_io3))) {
-        set(at<std::uint32_t>(s, Binary_Switch_3::In_0), PortOn);
+    if (take(own_state<std::uint32_t>(s, Graph_2::In_io3))) {
+        own_state<std::uint32_t>(s, Binary_Switch_3::In_0) = PortOn;
         active |= Binary_Switch_3::Bit;
     }
     first = active;
@@ -201,7 +201,7 @@ Binary_Switch_3:
         return f.host->left(Procedure, Binary_Switch_3::Child, h.opened, again);
     active = again ? active | Binary_Switch_3::Bit : active & ~Binary_Switch_3::Bit;
     if ((opened & Binary_Switch_3::Opened_0) != 0) {
-        wait(at<Countdown>(s, Graph_2::Delay_0::CountdownAt), Graph_2::Delay_0::Turns);
+        wait(own_state<Countdown>(s, Graph_2::Delay_0::CountdownAt), Graph_2::Delay_0::Turns);
     }
     if ((opened & Binary_Switch_3::Opened_1) != 0) {
         late |= Graph_2::Delay_1::Bit;
@@ -216,27 +216,27 @@ Block_4:
     if (h.changed != 0) [[unlikely]]
         return f.host->left(Procedure, Block_4::Child, 0, again);
     active = again ? active | Block_4::Bit : active & ~Block_4::Bit;
-    set(at<std::uint32_t>(s, Block_4::Out_0), 0);
+    own_state<std::uint32_t>(s, Block_4::Out_0) = 0;
     goto next;
 tail:
     if (late != 0) {
-        if ((late & Graph_2::Delay_1::Bit) != 0 && due(at<Countdown>(s, Graph_2::Delay_1::CountdownAt), Graph_2::Delay_1::Turns)) {
-            set(at<std::uint32_t>(s, Block_4::In_io8), PortOn);
+        if ((late & Graph_2::Delay_1::Bit) != 0 && due(own_state<Countdown>(s, Graph_2::Delay_1::CountdownAt), Graph_2::Delay_1::Turns)) {
+            own_state<std::uint32_t>(s, Block_4::In_io8) = PortOn;
             active |= Block_4::Bit;
         }
     }
     std::uint32_t waits = at<Countdown>(s, Graph_2::Delay_0::CountdownAt).waiting | at<Countdown>(s, Graph_2::Delay_1::CountdownAt).waiting;
     if (waits != 0) {
         waits = 0;
-        if (turn(at<Countdown>(s, Graph_2::Delay_0::CountdownAt), waits)) {
-            set(at<std::uint32_t>(s, Graph_2::Out_0), PortOn);
+        if (turn(own_state<Countdown>(s, Graph_2::Delay_0::CountdownAt), waits)) {
+            own_state<std::uint32_t>(s, Graph_2::Out_0) = PortOn;
         }
-        if (turn(at<Countdown>(s, Graph_2::Delay_1::CountdownAt), waits)) {
-            set(at<std::uint32_t>(s, Block_4::In_io8), PortOn);
+        if (turn(own_state<Countdown>(s, Graph_2::Delay_1::CountdownAt), waits)) {
+            own_state<std::uint32_t>(s, Block_4::In_io8) = PortOn;
             active |= Block_4::Bit;
         }
     }
-    put(g.active, active);
+    g.active = active;
     return (active | g.waiting | waits) != 0;
 }
 }
@@ -244,15 +244,15 @@ namespace Graph_0 {
 inline bool run(const Frame& f) {
     const std::byte* const s = f.s;
     [[maybe_unused]] Header& h = at<Header>(f.scratch, HeaderAt);
-    const Graph& g = at<Graph>(s, GraphAt);
+    Graph& g = own_state<Graph>(s, GraphAt);
     Queue& q = at<Queue>(f.scratch, QueueAt);
     std::uint64_t active = g.active, first = 0, queued = 0, late = 0;
     [[maybe_unused]] std::uint64_t opened = 0;
     [[maybe_unused]] bool again = false;
     std::uint32_t depth = 0;
     std::int32_t calls = 0;
-    if (take(at<std::uint32_t>(s, Graph_0::In_io0))) {
-        set(at<std::uint32_t>(s, Block_1::In_io1), PortOn);
+    if (take(own_state<std::uint32_t>(s, Graph_0::In_io0))) {
+        own_state<std::uint32_t>(s, Block_1::In_io1) = PortOn;
         active |= Block_1::Bit;
     }
     first = active;
@@ -281,8 +281,8 @@ Block_1:
     if (h.changed != 0) [[unlikely]]
         return f.host->left(Procedure, Block_1::Child, 0, again);
     active = again ? active | Block_1::Bit : active & ~Block_1::Bit;
-    if (take(at<std::uint32_t>(s, Block_1::Out_0))) {
-        set(at<std::uint32_t>(s, Graph_2::In_io3), PortOn);
+    if (take(own_state<std::uint32_t>(s, Block_1::Out_0))) {
+        own_state<std::uint32_t>(s, Graph_2::In_io3) = PortOn;
         active |= Graph_2::Bit;
         if (((first | queued) & Graph_2::Bit) == 0) {
             q.child[depth++] = Graph_2::Child, queued |= Graph_2::Bit;
@@ -298,10 +298,10 @@ Graph_2:
     if (h.changed != 0) [[unlikely]]
         return f.host->left(Procedure, Graph_2::Child, 0, again);
     active = again ? active | Graph_2::Bit : active & ~Graph_2::Bit;
-    set(at<std::uint32_t>(s, Graph_2::Out_0), 0);
+    own_state<std::uint32_t>(s, Graph_2::Out_0) = 0;
     goto next;
 tail:
-    put(g.active, active);
+    g.active = active;
     return (active | g.waiting) != 0;
 }
 }

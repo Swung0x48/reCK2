@@ -298,8 +298,8 @@ std::string stencil_source(std::span<const SiteForm> forms) {
     for (std::size_t i = 0; i < step_table().size(); ++i)
         out += step_stencil(static_cast<Step>(i), true);
     out += begin_stencil(true) + next_stencil(true);
-    const std::string half = std::format("at<std::uint32_t>(s, {})", hole(0));
-    out += stencil("load_half", std::format("one = {};\n{}", half, Next)) + stencil("store_half", std::format("set({}, one);\n{}", half, Next));
+    const std::string half = std::format("own_state<std::uint32_t>(s, {})", hole(0));
+    out += stencil("load_half", std::format("one = {};\n{}", half, Next)) + stencil("store_half", std::format("{} = one;\n{}", half, Next));
     return out + "#endif\n";
 }
 

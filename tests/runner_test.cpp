@@ -39,11 +39,12 @@ struct ByHand {
     static inline std::function<void()> site;            // instead of the call: what a site does that opens output 0 first
     static inline std::uint64_t bit = 0;                 // as a child
     static inline std::uint64_t wakes = 0;               // other children, switched on before it runs
+    static inline std::uint32_t opens = 0;               // an output of the script that it opens; 0: none
     static inline const void* const* ref = nullptr;            // Frame::ref of the last run
     static bool run(const reck2::lean::native::Frame& f) {
         namespace native = reck2::lean::native;
         native::Header& h = native::at<native::Header>(f.scratch, native::HeaderAt);
-        const native::Graph& g = native::at<native::Graph>(f.s, graph);
+        native::Graph& g = native::own_state<native::Graph>(f.s, graph);
         native::save(g, native::at<native::Queue>(f.scratch, queue), g.active | wakes, 0, 0, 0, 0, 0);
         h.at = behavior;
         ref = f.ref;
@@ -57,8 +58,10 @@ struct ByHand {
         const bool again = f.host->call(behavior);
         if (h.changed != 0)
             return f.host->left(0, child, 0, again);
-        native::set(native::at<std::uint32_t>(f.s, output), 0);
-        native::put(g.active, again ? bit : 0);
+        native::own_state<std::uint32_t>(f.s, output) = 0;
+        if (opens != 0)
+            native::own_state<std::uint32_t>(f.s, opens) = native::PortOn;
+        g.active = again ? bit : 0;
         return again;
     }
     static inline const reck2::lean::native::Code code{{}, run, [] {}};
@@ -469,9 +472,16 @@ int main() {
                   CKBehavior* const a = s.block("a");
                   CKBehavior* const b = s.block("b");
                   s.link(s.script->GetInput(0), a->GetInput(0), 0);
+                  // The first output lies more than a small block behind the script's flags and before the masks.
+                  while (s.script->GetInputCount() < 63)
+                      s.script->CreateInput(const_cast<char*>("In"));
+                  while (s.script->GetOutputCount() < 63)
+                      s.script->CreateOutput(const_cast<char*>("Out"));
                   s.runner->use_printed([find = ByHand::find(a)](const auto& script, auto& sites, const auto& name) {
                       const auto* const code = find(script, sites, name);
                       ByHand::wakes = ByHand::bit ^ 3;  // of two children
+                      const reck2::own::Node& root = *script.records.behaviors[0];
+                      ByHand::opens = static_cast<std::uint32_t>(reinterpret_cast<const std::byte*>(root.output(0)) - root.memory.get());
                       return code;
                   });
                   bool seen = false;
@@ -496,7 +506,18 @@ int main() {
                   RECK2_CHECK(t, a->IsActive() && !b->IsActive() && s.script->IsActive());
                   seen = false;
                   RECK2_CHECK(t, s.frame() == "a" && seen && natives() == 2 && !s.script->IsActive());
+                  // That code marks nothing itself: the script's records were marked when it ran again after the copy.
+                  RECK2_CHECK(t, s.script->IsOutputActive(0) && !snapshots.unmarked());
+                  RECK2_CHECK(t, !snapshots.put_back(now) && !s.script->IsOutputActive(0) && a->IsActive() && !b->IsActive());
+                  RECK2_CHECK(t, s.frame() == "a" && natives() == 3 && s.script->IsOutputActive(0) && !snapshots.unmarked());
+                  // Somebody else's write without a mark is found, in a script that has not run since the copy.
+                  snapshots.take(now);
+                  const auto& engine = reck2::own::Access::engine(a->GetCKContext());
+                  const std::uint32_t& port = *engine.scripts.nodes.find(reck2::own::Access::id(s.script))->output(0);
+                  const_cast<std::uint32_t&>(port) = 0;
+                  RECK2_CHECK(t, snapshots.unmarked());
                   ByHand::wakes = 0;
+                  ByHand::opens = 0;
               });
 
     suite.run("Printed code is left when its script is written or edited under it, when a test says so and at a fault: the "

@@ -67,23 +67,23 @@ template <typename T>
 RECK2_INLINE T& at(std::byte* scratch, Offset offset) {
     return *reinterpret_cast<T*>(scratch + offset);
 }
+// The same of the script's own records, to write. Only the script's code asks for it: they are marked as a whole before it
+// runs (PrintedScript::run). Everybody else has them as const, and the steps below do not take that.
+template <typename T>
+RECK2_INLINE T& own_state(const std::byte* s, Offset offset) {
+    return const_cast<T&>(at<T>(s, offset));
+}
 using state::write;
-RECK2_INLINE void set(const std::uint32_t& port, std::uint32_t to) { write(&port, to); }
-RECK2_INLINE bool take(const std::uint32_t& port) {
+RECK2_INLINE bool take(std::uint32_t& port) {
     if (port == 0)
         return false;
-    set(port, 0);
+    port = 0;
     return true;
 }
-// Which children are on. Nearly always it is what it was, and then the block stays unwritten.
-RECK2_INLINE void put(const std::uint64_t& mask, std::uint64_t now) {
-    if (mask != now)
-        write(&mask, now);
-}
 // What the code holds in registers goes into the block before a child runs.
-RECK2_INLINE void save(const Graph& g, Queue& q, std::uint64_t active, std::uint64_t first, std::uint64_t queued, std::uint32_t depth,
+RECK2_INLINE void save(Graph& g, Queue& q, std::uint64_t active, std::uint64_t first, std::uint64_t queued, std::uint32_t depth,
                        std::uint64_t late, std::int32_t calls) {
-    put(g.active, active);
+    g.active = active;
     q.first = first;
     q.queued = queued;
     q.depth = depth;
@@ -97,28 +97,31 @@ inline bool never_ends(const Frame& f, Queue& q, std::uint32_t graph, std::uint8
     return f.host->never_ends(graph);
 }
 // A link with a delay fires: one that counts down already goes on.
-RECK2_INLINE void wait(const Countdown& link, int turns) {
-    write(&link, {link.left == 0 ? static_cast<std::int16_t>(turns) : link.left, 1});
+RECK2_INLINE void wait(Countdown& link, int turns) {
+    if (link.left == 0)
+        link.left = static_cast<std::int16_t>(turns);
+    link.waiting = 1;
 }
 // Whether a link with a delay of 1 that fired is over in the same Execute. Not one that counts down already, by whatever
 // somebody wrote into it: that waits like one with a longer delay.
-RECK2_INLINE bool due(const Countdown& link, int turns) {
+RECK2_INLINE bool due(Countdown& link, int turns) {
     if (link.left > 1 || link.waiting != 0) {
         wait(link, turns);
         return false;
     }
-    write(&link, {0, link.waiting});
+    link.left = 0;
     return true;
 }
 // One turn of a link; whether its wait is over. waits: set if it goes on.
-RECK2_INLINE bool turn(const Countdown& link, std::uint32_t& waits) {
+RECK2_INLINE bool turn(Countdown& link, std::uint32_t& waits) {
     if (link.waiting == 0)
         return false;
-    const auto left = static_cast<std::int16_t>(link.left - 1);
-    const bool goes_on = left > 0;
-    write(&link, {goes_on ? left : std::int16_t{0}, goes_on ? link.waiting : std::uint16_t{0}});
-    waits |= goes_on ? 1u : 0u;
-    return !goes_on;
+    if (--link.left > 0) {
+        waits = 1;
+        return false;
+    }
+    link = {0, 0};
+    return true;
 }
 // The stack of a graph whose children have different priorities: sorted, the next one last.
 template <std::size_t N>

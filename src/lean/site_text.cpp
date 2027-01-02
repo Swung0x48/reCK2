@@ -131,8 +131,8 @@ public:
         std::vector<std::string> ports;
         for (std::size_t i = 0; i < shape.ports.size(); ++i)
             ports.push_back(std::format("In_{}", i));
-        choice("const std::uint32_t& port([[maybe_unused]] State s, [[maybe_unused]] const Header& h, int i)", ports, "RECK2_NOWHERE;",
-               [this](const std::string& at, std::size_t) { return std::format("return at<std::uint32_t>(s, {}{});", site_.port_base, at); });
+        choice("std::uint32_t& port([[maybe_unused]] State s, [[maybe_unused]] const Header& h, int i)", ports, "RECK2_NOWHERE;",
+               [this](const std::string& at, std::size_t) { return std::format("return own_state<std::uint32_t>(s, {}{});", site_.port_base, at); });
         const bool manager = row.site.manager != program::Guid{};
         if (manager)
             out_ += lean::constant(site_.holes ? "ByAddress" : "std::uint32_t", "ManagerRef", (site_.holes ? "V" : "") + std::to_string(shape.manager));

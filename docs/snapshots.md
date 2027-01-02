@@ -147,7 +147,9 @@ has which place included.
 
 Nobody gets a pointer to write with. State is handed out as `const`, and `write(at, value)` or `write(at, from, bytes)`
 (`include/reck2/state/mark.hpp`) marks the place and stores. That is the rule for all code of reCK2, and for what it prints and
-stitches: a write that goes around it does not compile.
+stitches: a write that goes around it does not compile. There is one exception. The code of a script writes its own ports, the
+masks of its children and its countdowns as plain words, since all records of the script are marked when the code runs for the
+first time after a save or load. That takes one comparison a run, and a save compares some 20 to 60 KB more with the last copy.
 
 A building block does want an address. It gets a handle (`CKLent.h` of CKBuildingBlocks, `include/reck2/blocks/lend.hpp`):
 `CKWrite<T>(parameter)` marks the value at that moment, `CKRead<T>(parameter)` gives a `const` one and marks nothing. A handle can be

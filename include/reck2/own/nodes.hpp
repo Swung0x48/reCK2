@@ -23,7 +23,8 @@
 // is told (Follower).
 //
 // State is const for everybody. Whoever writes goes through the door (state/mark.hpp), and so do the members here that
-// write. What a block can reach that runs code of its own is marked before the call: reach().
+// write. What a block can reach that runs code of its own is marked before the call: reach(). So are all records of a script
+// before its printed or stitched code runs (PrintedScript::run).
 
 #include <array>
 #include <cstddef>

@@ -190,7 +190,7 @@ public:
     RECK2_INLINE int GetInputCount() const { return Ports; }
     int GetOutputCount() { return block->GetOutputCount(); }
     RECK2_INLINE CKBOOL IsInputActive(int i) const { return port(s, h, i) != 0; }
-    RECK2_INLINE void ActivateInput(int i, CKBOOL on = TRUE) { set(port(s, h, i), on ? reck2::lean::native::PortOn : 0); }
+    RECK2_INLINE void ActivateInput(int i, CKBOOL on = TRUE) { port(s, h, i) = on ? reck2::lean::native::PortOn : 0; }
     RECK2_INLINE void ActivateOutput(int i, CKBOOL on = TRUE) {
         const std::uint64_t bit = std::uint64_t{1} << i;
         if (on) {

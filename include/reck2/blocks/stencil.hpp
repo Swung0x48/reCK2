@@ -70,7 +70,7 @@ using namespace reck2::lean::native;
 #define RECK2_STENCIL(name) extern "C" __attribute__((RECK2_CONVENTION)) bool stencil_##name(RECK2_STATE_PARAMETERS)
 #define RECK2_STENCIL_PLACES                                                                                   \
     [[maybe_unused]] Header& h = at<Header>(f.scratch, HeaderAt);                                              \
-    [[maybe_unused]] const Graph& g = at<Graph>(s, GraphAt);                                                   \
+    [[maybe_unused]] Graph& g = own_state<Graph>(s, GraphAt);                                                  \
     [[maybe_unused]] Queue& q = at<Queue>(f.scratch, QueueAt);                                                 \
     [[maybe_unused]] const std::int32_t (&priority)[64] = *reinterpret_cast<const std::int32_t (*)[64]>(reck2_priorities); \
     [[maybe_unused]] bool again = false;
@@ -117,9 +117,9 @@ using namespace reck2::lean::native;
 namespace reck2::lean::native {
 // The steps' functions for masks of 32 bits. The upper halves in the block are 0, and stay so.
 RECK2_INLINE void low(std::uint64_t& mask, std::uint32_t value) { reinterpret_cast<std::uint32_t&>(mask) = value; }
-RECK2_INLINE void save(const Graph& g, Queue& q, std::uint32_t active, std::uint32_t first, std::uint32_t queued, std::uint32_t&,
+RECK2_INLINE void save(Graph& g, Queue& q, std::uint32_t active, std::uint32_t first, std::uint32_t queued, std::uint32_t&,
                        std::uint64_t&, std::int32_t calls) {
-    put(g.active, active);
+    low(g.active, active);
     low(q.first, first);
     low(q.queued, queued);
     q.calls = calls;

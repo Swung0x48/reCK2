@@ -111,6 +111,14 @@ bool guarded(native::Function function, const native::Frame& frame, bool& active
 }
 #endif
 
+// Whether the port was on; it is off then.
+bool take(const std::uint32_t* port) {
+    if (*port == 0)
+        return false;
+    reck2::state::write(port, 0);
+    return true;
+}
+
 // Runs printed or stitched code that has no sites, as the runner of the game does (src/blocks/printed.cpp).
 class PrintedScript final : public reck2::lean::NativeCode, native::Host {
 public:
@@ -138,7 +146,7 @@ private:
         reck2::own::Node& node = *script_.records.behaviors[behavior];
         std::uint64_t opened = 0;
         for (std::uint32_t i = 0; i < node.record->shape.outputs; ++i)
-            opened |= std::uint64_t{native::take(*node.output(i))} << i;
+            opened |= std::uint64_t{take(node.output(i))} << i;
         return opened;
     }
     bool call(std::uint32_t behavior) override {
@@ -214,7 +222,7 @@ public:
             return true;  // it deleted itself
         const std::uint32_t flags = block.node->flags();
         for (std::uint32_t i = 0; i < block.node->record->shape.outputs; ++i)
-            if (native::take(*block.node->output(i)))
+            if (take(block.node->output(i)))
                 result.opened |= std::uint64_t{1} << i;
         result.again = (flags & bf::Active) != 0;
         if (((before ^ flags) & bf::WaitsForMessage) != 0)

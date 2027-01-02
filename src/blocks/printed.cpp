@@ -239,6 +239,11 @@ native::Header& PrintedScript::header() {
 }
 
 bool PrintedScript::run(std::int32_t limit) {
+    // Its code writes its records without a word to anybody (native::own_state).
+    if (const std::uint64_t now = all_.engine_.scripts.nodes.cleared(); marked_ != now) [[unlikely]] {
+        state::mark(memory.get(), script_.compiled->outline.layout.bytes);
+        marked_ = now;
+    }
     bool active = false;
     frame_.limit = limit;
     return guarded(run_, frame_, active) ? active : faulted();
@@ -258,7 +263,10 @@ std::uint64_t PrintedScript::kernel(std::uint32_t behavior, bool& again) {
     own::Node& node = *script_.records.behaviors[behavior];
     std::uint64_t opened = 0;
     for (std::uint32_t i = 0; i < node.record->shape.outputs; ++i)
-        opened |= std::uint64_t{native::take(*node.output(i))} << i;
+        if (const std::uint32_t& port = *node.output(i); port != 0) {
+            opened |= std::uint64_t{1} << i;
+            state::write(&port, 0);
+        }
     return opened;
 }
 

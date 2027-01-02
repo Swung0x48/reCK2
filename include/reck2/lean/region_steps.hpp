@@ -72,7 +72,7 @@ struct Step {
     const Output* outputs;
     const Target* targets;
     Frame view;
-    const Graph* masks = nullptr;
+    Graph* masks = nullptr;
     Index graph = 0, child = 0, down = Tail;
     bool returning = false, again = false;
     std::uint64_t opened = 0;
@@ -116,7 +116,7 @@ struct Step {
             return;
         }
         for (Index i = 0; i < c.count; ++i)
-            if (take(at<std::uint32_t>(frame.s, outputs[c.first + i].port)))
+            if (take(own_state<std::uint32_t>(frame.s, outputs[c.first + i].port)))
                 opened |= std::uint64_t{1} << i;
         finish(c, active, false);
     }
@@ -153,7 +153,7 @@ struct Step {
         if (to.port == Tail || to.number / Width != child / Width || to.number >= work.free_below || *work.calls > frame.limit)
             return Tail;
         ++*work.calls;
-        set(at<std::uint32_t>(frame.s, to.port), PortOn);
+        own_state<std::uint32_t>(frame.s, to.port) = PortOn;
         return to.number;
     }
 
@@ -171,7 +171,7 @@ struct Step {
             }
             if (next != Tail)
                 active |= std::uint64_t{1} << (next % Width);
-            put(masks[word].active, active);
+            masks[word].active = active;
             if ((before == 0) != (active == 0))
                 work.summarize(graph, word, active != 0);
         }
@@ -232,7 +232,7 @@ inline bool execute(const Frame& f, const Procedure* procedures, const Region* r
             s.child = p.child;
             s.returning = true;
         } else {
-            s.masks = &at<Graph>(f.s, p.masks);
+            s.masks = &own_state<Graph>(f.s, p.masks);
             regions[p.first + s.child / RegionSize](s);
             if (s.down != Tail) {
                 s.graph = s.down;
