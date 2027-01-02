@@ -42,7 +42,7 @@ int guarded(CKBEHAVIORFCT function, CKBehavior& block, const CKBehaviorContext& 
 void sleep_in_scene(CKContext& context, CKBehavior* script) {
     CKScene* const scene = context.GetCurrentScene();
     if (CKSceneObjectDesc* const desc = scene && script ? scene->GetSceneObjectDesc(script) : nullptr)
-        desc->m_Global &= ~static_cast<CKDWORD>(CK_SCENEOBJECT_ACTIVE);
+        desc->m_Flags &= ~static_cast<CKDWORD>(CK_SCENEOBJECT_ACTIVE);
 }
 
 }  // namespace

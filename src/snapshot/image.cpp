@@ -15,8 +15,9 @@ constexpr Part guards[] = {
 };
 
 constexpr Part content[] = {
-    {"time", time}, {"arrays", arrays}, {"groups", groups}, {"scenes", scenes},
-    {"heap values", heap}, {"recipients and messages", messages}, {"wave sounds", waves},
+    {"time", time}, {"parameters in arrays", cell_parameters, cell_parameters_key}, {"groups", groups, groups_key},
+    {"scene settings", scene_settings}, {"scenes", scenes, scenes_key},
+    {"heap values", heap}, {"messages", messages}, {"wave sounds", waves},
     {"motion", motion}, {"scene graph", scene_graph}, {"2D entities", screens}, {"cameras", cameras},
     {"lights", lights}, {"materials", materials}, {"textures", textures}, {"meshes", meshes},
     {"render callbacks", render_callbacks}
@@ -53,6 +54,7 @@ CKQWORD Image::size() const {
         bytes += sizeof(recipe->key) + sizeof(recipe->array) + sizeof(recipe->type) + sizeof(recipe->cid) + recipe->name.size();
     for (auto& part : parts) bytes += part->size();
     for (auto& section : managers) bytes += section.bytes.size();
+    bytes += memory.bytes();
     return bytes;
 }
 
@@ -61,7 +63,9 @@ void look_at_all(World& world) {
     world.entities.look_at_all = true;
     world.who.reset();
     world.flags.look_at_all = true;
+    world.memory.look_at_all = true;
     std::ranges::fill(world.keys, World::Key{});
+    world.versions.clear();
 }
 
 std::string unannounced(World& world) {
@@ -83,6 +87,7 @@ void capture(World& world, Image& into) {
             it != world.restored.end() && it->second.native == handle.Lifetime)
             handle.Lifetime = it->second.original;
     take_entities(world, into.entities);
+    take_memory(world, into.memory);
     // Snapshots share the bytes of a part that is as it was in the last one.
     world.parts.resize(std::size(guards) + std::size(content));
     world.keys.resize(world.parts.size());
@@ -118,12 +123,27 @@ void restore(World& world, const Image& from, const Changes& changes) {
     scripts();
     auto transfer = [&](const Part& part) {
         if (part.transfer == scene_graph) put_entities(world, from.entities);
-        Archive io(*from.parts[std::size(guards) + (&part - content)]);
+        const size_t number = std::size(guards) + (&part - content);
+        if (part.key && world.parts[number] == from.parts[number] && world.keys[number] == part.key(world)) return;
+        Archive io(*from.parts[number]);
         part.transfer(world, io);
         io.finish();
+        if (!part.key) return;
+        world.parts[number] = from.parts[number];
+        world.keys[number] = part.key(world);
+    };
+    auto memory = [&] {
+        put_memory(world, from.memory);
+        auto& part = *std::ranges::find_if(content, [](auto& p) { return p.transfer == cell_parameters; });
+        const size_t number = std::size(guards) + (&part - content);
+        world.keys[number] = {};
+        if (!world.restored.empty()) return transfer(part);
+        world.parts[number] = from.parts[number];
+        world.keys[number] = part.key(world);
     };
     for (const auto& part : content)
-        if (part.transfer != render_callbacks) transfer(part);
+        if (part.transfer != render_callbacks && part.transfer != cell_parameters) transfer(part);
+    memory();
     put_flags(world, from.objects);
 
     bool own_only;
@@ -133,15 +153,15 @@ void restore(World& world, const Image& from, const Changes& changes) {
     if (!own_only) {
         scripts();
         for (const auto& part : content)
-            if (part.transfer == scene_graph || part.transfer == time) transfer(part);
+            if (part.transfer == scene_graph || part.transfer == time || part.transfer == scenes) transfer(part);
+        memory();
         put_flags(world, from.objects);
     }
     transfer(content[std::size(content) - 1]);
     for (auto& section : from.managers)
         if (section.support) section.support->Loaded();
     world.parts = from.parts;
-    world.sections.clear();
-    for (auto& section : from.managers) world.sections.push_back(section.bytes);
+    have_support(world, from.managers);
 }
 
 std::string compare(World& world, const Image& a, const Image& b, bool lives, bool exact) {
@@ -155,6 +175,7 @@ std::string compare(World& world, const Image& a, const Image& b, bool lives, bo
             ++i;
         }
     }
+    if (auto why = compare_memory(world, a, b); !why.empty()) return why;
     for (size_t k = 0; k < a.managers.size(); ++k) {
         auto& section = a.managers[k];
         if (!exact && same_support(world, section, b.managers[k])) continue;

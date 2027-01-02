@@ -159,6 +159,9 @@ struct BeObject : CKBeObject {
     static void copy(CKBeObject& o, Copier& io) {
         SceneObject::copy(o, io);
         io.gap(o.*&BeObject::m_LastExecutionTime, o.*&BeObject::m_Attributes);
+        io.value(int(o.*&BeObject::m_Waiting));
+        io.value(int(o.*&BeObject::m_Priority));
+        io.value(float(o.*&BeObject::m_LastExecutionTime));
         io.bits(MEMBER(BeObject, o, m_Groups));
         io.instead(MEMBER(BeObject, o, m_ScriptArray));
         io.value(o.GetScriptCount());
@@ -192,6 +195,7 @@ struct Table : CKDataArray {
             io.value(o.GetColumnType(c));
             io.value(o.GetColumnParameterGuid(c));
         }
+        for (int value : {int(o.m_KeyColumn), int(o.m_Order), int(o.m_ColumnIndex)}) io.value(value);
         io.instead(MEMBER(Table, o, m_DataMatrix));
         io.value(o.GetRowCount());
         for (int r = 0; r < o.GetRowCount(); ++r)

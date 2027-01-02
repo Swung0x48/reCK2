@@ -273,7 +273,7 @@ CKStateChunk* CKBehavior::Save(CKFile* file, CKDWORD flags) {
     CKScene* const scene = file->m_SceneSaved ? nullptr : m_Context->GetCurrentScene();
     if (const CKSceneObjectDesc* const desc = scene ? scene->GetSceneObjectDesc(this) : nullptr) {
         chunk->WriteIdentifier(CK_STATESAVE_BEHAVIORSINGLEACTIVITY);
-        chunk->WriteDword(desc->m_Global | (desc->m_InitialValue ? CK_SCENEOBJECT_INTERNAL_IC : 0));
+        chunk->WriteDword(desc->m_Flags | (desc->m_InitialValue ? CK_SCENEOBJECT_INTERNAL_IC : 0));
     }
     chunk->CloseChunk();
     return chunk;

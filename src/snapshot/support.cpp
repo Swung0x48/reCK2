@@ -51,24 +51,57 @@ private:
 
 }  // namespace
 
+namespace {
+
+bool stands(const World& world, const Section& section, size_t i) {
+    return i < world.versions.size() && world.versions[i] && world.versions[i] == section.support->GetStateVersion();
+}
+
+}  // namespace
+
 void save_support(World& world, std::vector<Section>& sections, Issues& issues) {
     world.sections.resize(sections.size());
+    world.versions.resize(sections.size());
     for (size_t i = 0; i < sections.size(); ++i) {
         auto& section = sections[i];
         if (!section.support) continue;
+        if (stands(world, section, i)) {
+            section.bytes = world.sections[i];
+            continue;
+        }
         Writer out(world.sections[i], world.scripts.version());
-        if (auto error = section.support->Save(out))
-            issues.push_back({nullptr, section.owner, error});
-        else if (out.bad)
-            issues.push_back({nullptr, section.owner, "invalid section write"});
+        const auto error = section.support->Save(out);
+        if (error || out.bad) issues.push_back({nullptr, section.owner, error ? error : "invalid section write"});
         section.bytes = world.sections[i] = out.finish();
+        world.versions[i] = error || out.bad ? 0 : section.support->GetStateVersion();
     }
+}
+
+void have_support(World& world, const std::vector<Section>& sections) {
+    world.sections.clear();
+    world.versions.clear();
+    for (auto& section : sections) {
+        world.sections.push_back(section.bytes);
+        world.versions.push_back(section.support ? section.support->GetStateVersion() : 0);
+    }
+}
+
+std::string unannounced_support(World& world) {
+    for (size_t i = 0; i < world.managers.size(); ++i) {
+        auto& section = world.managers[i];
+        if (!section.support || !stands(world, section, i)) continue;
+        Writer out(world.sections[i], world.scripts.version());
+        if (section.support->Save(out) || out.bad || !(out.finish() == world.sections[i]))
+            return std::string(section.name()) + " changed, and its number does not say so";
+    }
+    return {};
 }
 
 std::string read_support(const World& world, const std::vector<Section>& sections, bool apply, bool* own_only) {
     if (own_only) *own_only = true;
-    for (auto& section : sections) {
-        if (!section.support) continue;
+    for (size_t i = 0; i < sections.size(); ++i) {
+        auto& section = sections[i];
+        if (!section.support || (stands(world, section, i) && section.bytes == world.sections[i])) continue;
         Reader in(section.bytes, world.scripts.version());
         auto error = apply ? section.support->Load(in) : section.support->Check(in);
         if (error || in.bad || in.Remaining())

@@ -95,7 +95,7 @@ function(reck2_join_engine)
             ${snapshot}/objects.cpp ${snapshot}/parameters.cpp ${snapshot}/arrays.cpp
             ${snapshot}/messages.cpp ${snapshot}/scene.cpp ${snapshot}/entities.cpp
             ${snapshot}/motion.cpp ${snapshot}/callbacks.cpp ${snapshot}/picture.cpp ${snapshot}/mesh.cpp
-            ${snapshot}/whole.cpp)
+            ${snapshot}/memory.cpp ${snapshot}/whole.cpp)
         target_link_libraries(reck2_snapshots PRIVATE CK2Static reck2 VxMathStatic)
         target_include_directories(reck2_snapshots PRIVATE
             ${CMAKE_SOURCE_DIR}/submodule/Ballanced/Source/RenderEngine/include

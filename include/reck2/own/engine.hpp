@@ -23,6 +23,8 @@
 #include "reck2/own/runner.hpp"
 #include "reck2/own/sleepers.hpp"
 #include "reck2/program/program.hpp"
+#include "reck2/state/by_id.hpp"
+#include "reck2/state/object_state.hpp"
 
 class CKObject;
 
@@ -104,6 +106,15 @@ public:
     std::uint64_t objects_changed = 0;
     // The same for what a snapshot is refused for once it is another than then (sdk/patches/0131).
     std::uint64_t attributes_changed = 0, scripts_changed = 0, message_names_changed = 0, columns_changed = 0;
+    // ... and for what it takes anew and puts back then.
+    std::uint64_t scenes_changed = 0, groups_changed = 0;
+    std::uint64_t arrays_reshaped = 0;  // CKBehaviorManager::ArrayReshaped
+
+    // State of the world that is no script's (CKWorldMemory, sdk/patches/0132), and how often a snapshot took the marks of
+    // what was written there.
+    state::Heap world{state::Area::Changing};
+    state::ById<state::ObjectState> object_states{world};
+    std::uint64_t world_taken = 0;
 
     // The addresses blocks have on loan just now, where they are counted (CKLend::Count).
     int lent = 0;

@@ -86,7 +86,7 @@ void CKBehaviorManager::MessageCame(CKBeObject* to) {
         engine_->sleepers.wake_for_message(Access::id(to->GetScript(i)));
 }
 
-// Called by CK's sources (sdk/patches/0129 to 0131).
+// Called by CK's sources (sdk/patches/0129 to 0132).
 void CKObjectsChanged(CKContext* context) {
     ++Access::engine(context).objects_changed;
 }
@@ -105,6 +105,22 @@ void CKMessageNamesChanged(CKContext* context) {
 
 void CKColumnsChanged(CKContext* context) {
     ++Access::engine(context).columns_changed;
+}
+
+void CKScenesChanged(CKContext* context) {
+    ++Access::engine(context).scenes_changed;
+}
+
+void CKGroupsChanged(CKContext* context) {
+    ++Access::engine(context).groups_changed;
+}
+
+reck2::state::Heap& CKWorldMemory(CKContext* context) {
+    return Access::engine(context).world;
+}
+
+reck2::state::ById<reck2::state::ObjectState>& CKWorldObjectStates(CKContext* context) {
+    return Access::engine(context).object_states;
 }
 
 void CKObjectFlagsWritten(CKContext* context, CK_ID id) {

@@ -72,7 +72,9 @@ CKERROR CKBehaviorManager::SequenceDeleted(CK_ID*, int) {
 }
 
 // No code is linked to the cells of an array yet.
-void CKBehaviorManager::ArrayReshaped(CKDataArray*) {}
+void CKBehaviorManager::ArrayReshaped(CKDataArray*) {
+    ++engine_->arrays_reshaped;
+}
 
 void CKDebugContext::Clear() {
     CurrentObject = nullptr;

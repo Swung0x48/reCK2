@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -237,7 +238,7 @@ bool objects(CKContext& ck, CKSnapshotManager* m, CKSnapshotManager* second) {
     REQUIRE(!table->GetRowCount() && m->Load(one, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK);
     int restored = 0;
     REQUIRE(table->GetRowCount() == 1 && table->GetElementValue(0, 0, &restored) && restored == number);
-    auto* cell = *reinterpret_cast<CKParameterOut**>(table->GetElement(0, 0));
+    auto* cell = reinterpret_cast<CKParameterOut*>(*table->GetElement(0, 0));
     auto* other = ck.CreateObject(CKCID_DATAARRAY, "other rows");
     one = m->Save();
     cell->SetOwner(other);
@@ -425,6 +426,89 @@ bool guarded(CKContext& ck) {
     return true;
 }
 
+// What lies in the world's memory comes back with it, and every write of it has its mark: the complete copy makes the next
+// Save look for one without.
+bool memory(CKContext& ck) {
+    std::unique_ptr<CKSnapshotManager, decltype(&CKDestroySnapshotManager)> m(CKCreateSnapshotManager(&ck, "nothing+whole"),
+                                                                              CKDestroySnapshotManager);
+    REQUIRE(m && m->AddSupport(CKGetBehaviorRuntime(&ck), nullptr) == CKSNAPSHOT_OK);
+    auto* level = ck.GetCurrentLevel();
+    auto* scene = level->GetLevelScene();
+    auto* table = static_cast<CKDataArray*>(ck.CreateObject(CKCID_DATAARRAY, "kept"));
+    auto* group = static_cast<CKGroup*>(ck.CreateObject(CKCID_GROUP, "kept"));
+    table->InsertColumn(-1, CKARRAYTYPE_INT, "number");
+    table->InsertColumn(-1, CKARRAYTYPE_STRING, "text");
+    table->InsertColumn(-1, CKARRAYTYPE_PARAMETER, "parameter", CKPGUID_INT);
+    level->AddObject(group);
+    for (int i = 0; i < 40; ++i) {
+        table->InsertRow();
+        int number = 40 - i;
+        table->SetElementValue(i, 0, &number);
+        table->SetElementStringValue(i, 1, const_cast<CKSTRING>(std::to_string(number).c_str()));
+        table->SetElementValue(i, 2, &number);
+    }
+    const auto state = [&] {
+        std::string all = std::to_string(scene->GetObjectFlags(group)) + ' ' + std::to_string(table->GetKeyColumn()) + ' ' +
+                          std::to_string(group->GetPriority()) + ' ' + std::to_string(group->IsWaitingForMessages()) + ' ' +
+                          std::to_string(group->GetObjectCount()) + ' ' + std::to_string(group->GetLastFrameMessageCount());
+        for (int r = 0; r < table->GetRowCount(); ++r)
+            for (int c = 0; c < 3; ++c) {
+                char text[64] = {};
+                table->GetElementStringValue(r, c, text, sizeof(text));
+                all += std::string(" ") + text;
+            }
+        return all;
+    };
+    const auto saved = m->Save();
+    const auto was = state();
+    REQUIRE(saved);
+    int number = 1000;
+    const std::function<void()> writes[] = {
+        [&] { scene->ModifyObjectFlags(group, CK_SCENEOBJECT_START_LEAVE, 0); },
+        [&] { scene->SetObjectFlags(group, CK_SCENEOBJECT_START_LEAVE); },
+        [&] { table->SetElementValue(7, 0, &number); },
+        [&] { table->SetElementStringValue(8, 0, const_cast<CKSTRING>("77")); },
+        [&] { table->SetElementStringValue(7, 1, const_cast<CKSTRING>("a text that is longer than the one before")); },
+        [&] { table->SetElementValue(7, 1, nullptr); },
+        [&] { table->SetElementValue(7, 2, &number); },
+        [&] { table->ColumnTransform(0, CKADD, 3); },
+        [&] { table->Sort(0, TRUE); },
+        [&] { table->MoveRow(3, 20); },
+        [&] { table->MoveRow(20, 3); },
+        [&] { table->MoveRow(3, -1); },
+        [&] { table->SwapRows(1, 2); },
+        [&] { table->RemoveRow(5); },
+        [&] { table->InsertRow(9); },
+        [&] { for (int i = 0; i < 300; ++i) table->AddRow(); },
+        [&] { table->Clear(); },
+        [&] { table->SetKeyColumn(1); },
+        [&] { group->SetPriority(12); },
+        [&] { group->SetAsWaitingForMessages(); },
+        [&] { group->AddObject(table); },
+    };
+    for (const auto& write : writes) {
+        write();
+        const auto now = state();
+        const auto changed = m->Save();   // refused if it finds a write without a mark
+        REQUIRE(changed && !m->Compare(saved, changed));
+        REQUIRE(m->Load(saved, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK && state() == was);
+        REQUIRE(m->Compare(saved, m->Save()));
+        REQUIRE(m->Load(changed, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK && state() == now);
+        REQUIRE(m->Load(saved) == CKSNAPSHOT_OK && state() == was);
+    }
+    // The order that XArray::Move gives: in front of the row that is named, and at the end for -1.
+    const auto order = [&] {
+        std::vector<int> all;
+        for (int r = 0; r < 5; ++r) all.push_back(static_cast<int>(*table->GetElement(r, 0)));
+        return all;
+    };
+    table->MoveRow(0, 3);
+    REQUIRE((order() == std::vector{39, 38, 40, 37, 36}));
+    table->MoveRow(2, 0);
+    REQUIRE((order() == std::vector{40, 39, 38, 37, 36}));
+    return m->Load(saved, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK && state() == was;
+}
+
 // The complete copy names a change that no record of a snapshot has.
 bool whole(CKContext& ck, const char* needs, bool finds) {
     std::unique_ptr<CKSnapshotManager, decltype(&CKDestroySnapshotManager)> m(CKCreateSnapshotManager(&ck, needs),
@@ -466,7 +550,7 @@ int main() {
          first->AddSupport(CKGetBehaviorRuntime(a), nullptr) == CKSNAPSHOT_OK &&
          second->AddSupport(CKGetBehaviorRuntime(b), nullptr) == CKSNAPSHOT_OK &&
          objects(*a, first, second) && lists(*a, first) && whole(*a, "nothing", false) && whole(*a, "nothing+whole", true) &&
-         comparing(*a) && guarded(*a) &&
+         comparing(*a) && guarded(*a) && memory(*a) &&
          play(*b, second);
     CKDestroySnapshotManager(second);
     if (b) CKCloseContext(b);

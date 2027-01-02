@@ -166,7 +166,7 @@ CKERROR CKBehaviorManager::Execute(float delta) {
             leave_out(*object, i, sleepers);
         if (timed) {
             const float elapsed = scripts->Current();
-            object->m_LastExecutionTime += script_times(*object) + elapsed;  // both, as in CK
+            object->m_LastExecutionTime = object->m_LastExecutionTime + (script_times(*object) + elapsed);  // both, as in CK
             context.m_Stats.BehaviorCodeExecution += elapsed;
         }
     }

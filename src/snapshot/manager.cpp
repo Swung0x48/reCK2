@@ -169,7 +169,9 @@ private:
     std::string unmarked() {
         if (!needs_.whole) return {};
         if (const auto why = world_->scripts.unmarked()) return "written without a mark: " + *why;
-        return unannounced(*world_);
+        if (const auto why = unmarked_memory(*world_); !why.empty()) return "written without a mark: " + why;
+        if (auto why = unannounced(*world_); !why.empty()) return why;
+        return unannounced_support(*world_);
     }
 
     // Never touch the borrowed context after its script engine has gone.

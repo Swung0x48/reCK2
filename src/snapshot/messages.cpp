@@ -43,18 +43,15 @@ struct Queue {
 struct Recipient : CKBeObject {
     static void transfer(CKBeObject& b, Queue& queue) {
         auto& io = queue.io;
-        io(b.*&Recipient::m_Waiting, b.*&Recipient::m_Priority, b.*&Recipient::m_LastExecutionTime);
         auto*& list = b.*&Recipient::m_LastFrameMessages;
         int n = io.count(list ? list->Size() : 0);
-        if (io.loading()) {
-            (b.*&Recipient::RemoveAllLastFrameMessage)();
-            if (n && !list) list = new XArray<CKMessage*>;
-        }
+        if (io.loading() && n && !list) list = new XArray<CKMessage*>;
         for (int i = 0; i < n; ++i) {
             if (io.loading()) list->PushBack(queue.entry(nullptr));
             else queue.entry((*list)[i]);
         }
     }
+    static void clear(CKBeObject& b) { (b.*&Recipient::RemoveAllLastFrameMessage)(); }
 };
 
 struct Messages : CKMessageManager {
@@ -100,7 +97,11 @@ struct Messages : CKMessageManager {
             if (io.loading()) received.PushBack(queue.entry(nullptr));
             else queue.entry(received[i]);
         }
-        io.objects(queue.ck, m.*&Messages::m_LastFrameObjects);
+        // Nobody else has a message of the last frame.
+        auto& recipients = m.*&Messages::m_LastFrameObjects;
+        for (int i = 0; io.loading() && i < recipients.Size(); ++i) Recipient::clear(static_cast<CKBeObject&>(*recipients[i]));
+        io.objects(queue.ck, recipients);
+        for (int i = 0; i < recipients.Size(); ++i) Recipient::transfer(static_cast<CKBeObject&>(*recipients[i]), queue);
     }
 };
 
@@ -125,8 +126,16 @@ World::Key message_layout_key(World& world) {
 
 void messages(World& world, Archive& io) {
     Queue queue{world.ck, io};
-    each<CKBeObject>(world.ck, CKCID_BEOBJECT, [&](CKBeObject& b) { Recipient::transfer(b, queue); });
     Messages::transfer(*world.ck.GetMessageManager(), queue);
+}
+
+void object_states(World& world, const EachStored& f) {
+    const auto& states = own::Access::engine(&world.ck).object_states;
+    each<CKBeObject>(world.ck, CKCID_BEOBJECT, [&](CKBeObject& b) {
+        const auto* state = states.find(b.GetID());
+        f("the priority or waiting of " + label(b.GetID(), b.GetName()), state, sizeof(*state),
+          {reinterpret_cast<const char*>(state), sizeof(*state)});
+    });
 }
 
 }  // namespace reck2::snapshot

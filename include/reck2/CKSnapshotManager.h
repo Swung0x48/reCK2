@@ -2,7 +2,7 @@
 #pragma once
 #include "CKAll.h"
 
-#define RECK2_SNAPSHOT_API_VERSION 0x00010003u
+#define RECK2_SNAPSHOT_API_VERSION 0x00010004u
 
 using CKSNAPSHOT = CKQWORD; // zero is invalid
 
@@ -68,6 +68,10 @@ public:
     // Since 1.3. Compare asks when two sections differ in their bytes: whether both are the same state all the same.
     // The context is as it was afterwards; if that cannot be said, throw, and the context counts as lost. A Load with CKSNAPSHOT_VERIFY does not ask.
     virtual CKBOOL SameState(CKSnapshotReader& a, CKSnapshotReader& b) { return FALSE; }
+    // Since 1.4. Another number whenever Save may write other bytes than it did, or Check say something else of them; zero:
+    // not known. As long as it stays, the service asks for no Save, and for no Check or Load of the section it has. Both are
+    // asked for all the same when a test wants it (docs/snapshots.md).
+    virtual CKQWORD GetStateVersion() const { return 0; }
 };
 
 class CKSnapshotManager {

@@ -30,6 +30,7 @@ struct Level : CKLevel {
 };
 
 struct Scene : CKScene {
+    static auto& flags(CKScene& s) { return s.*&Scene::m_SceneObjectFlags; }
     static CKSODHash& table(CKScene& s) { return s.*&Scene::m_SceneObjects; }
     static void camera(CKScene& s, Archive& io) { io(s.*&Scene::m_StartingCamera); }
     static void environment(CKScene& s, Archive& io) {
@@ -73,6 +74,8 @@ void groups(World& world, Archive& io) {
         }
     });
 }
+
+World::Key groups_key(World& world) { return {own::Access::engine(&world.ck).groups_changed + 1}; }
 
 void attributes(World& world, Archive& io) {
     each<CKBeObject>(world.ck, CKCID_BEOBJECT, [&](CKBeObject& object) {
@@ -184,8 +187,23 @@ void initial(World& world, Archive& io, CKSceneObjectDesc& desc) {
 
 }  // namespace
 
-void scenes(World& world, Archive& io) {
+void scene_settings(World& world, Archive& io) {
     if (auto* level = world.ck.GetCurrentLevel()) Level::transfer(*level, io);
+    if (!world.needs.camera) return;
+    each<CKScene>(world.ck, CKCID_SCENE, [&](CKScene& scene) {
+        Scene::camera(scene, io);
+        if (world.needs.picture) Scene::environment(scene, io);
+    });
+}
+
+World::Key scenes_key(World& world) {
+    CKQWORD members = 0;   // CKSceneObjectIterator::RemoveAt says nothing
+    each<CKScene>(world.ck, CKCID_SCENE, [&](CKScene& scene) { members += scene.GetObjectCount(); });
+    return {own::Access::engine(&world.ck).scenes_changed + 1, members};
+}
+
+// Their flags lie in the world's memory, which is put back after this.
+void scenes(World& world, Archive& io) {
     each<CKScene>(world.ck, CKCID_SCENE, [&](CKScene& scene) {
         auto live = members(world, scene);
         bool edited = false;
@@ -213,14 +231,21 @@ void scenes(World& world, Archive& io) {
                 desc = scene.GetSceneObjectDesc(o);
             }
             if (!desc) throw std::runtime_error("scene member " + std::to_string(key));
-            io(desc->m_Flags);
             initial(world, io, *desc);
         }
         while (cursor < live.size()) remove();
         if (edited) members(world, scene);
         table_order(world, io, scene);
-        if (world.needs.camera) Scene::camera(scene, io);
-        if (world.needs.picture) Scene::environment(scene, io);
+    });
+}
+
+void scene_flags(World& world, const EachStored& f) {
+    each<CKScene>(world.ck, CKCID_SCENE, [&](CKScene& scene) {
+        Scene::flags(scene).each([&](CK_ID key, const CKDWORD& flags) {
+            if (flags)
+                f("the flags of #" + std::to_string(key) + " in " + label(scene.GetID(), scene.GetName()), &flags, sizeof(flags),
+                  {reinterpret_cast<const char*>(&flags), sizeof(flags)});
+        });
     });
 }
 

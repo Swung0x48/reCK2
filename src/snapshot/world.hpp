@@ -3,14 +3,17 @@
 #include "reck2/CKSnapshotManager.h"
 #include "reck2/own/engine_snapshot.hpp"
 #include "reck2/own/shared_bytes.hpp"
+#include "reck2/state/copies.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <set>
 #include <span>
 #include <stdexcept>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -218,8 +221,16 @@ struct Flags {
     bool look_at_all = true;
 };
 
+// The last copy of own::Engine::world.
+struct Memory {
+    explicit Memory(const state::Heap& heap) : copies(heap, std::make_shared<state::Cells>()) {}
+    state::Copies copies;
+    std::uint64_t taken = 0;   // own::Engine::world_taken of then, as in Entities
+    bool look_at_all = true;
+};
+
 struct World {
-    explicit World(CKContext& context) : ck(context), scripts(context) {}
+    explicit World(CKContext& context);
     CKContext& ck;
     own::EngineSnapshots scripts;
     Needs needs;
@@ -250,7 +261,9 @@ struct World {
     using Key = std::array<CKQWORD, 2>;
     std::vector<Key> keys;               // Part::key of each of them when it was taken
     std::vector<SharedBytes> sections;   // of the supports
+    std::vector<CKQWORD> versions;       // CKSnapshotSupport::GetStateVersion of each when its section was that
     Flags flags;
+    Memory memory;
     std::map<CK_ID, SceneOrder> scenes;
     Entities entities;
     Bytes buffer;   // for one Archive at a time
@@ -279,6 +292,7 @@ struct Image {
     own::EngineSnapshot scripts;
     Objects objects;
     EntityRecords entities;
+    state::Copy memory;
     std::vector<std::shared_ptr<const SharedBytes>> parts;
     std::vector<Section> managers;
     std::shared_ptr<const Whole> whole;   // null: not asked for
@@ -306,9 +320,26 @@ void put_objects(World& world, const Objects& from, const Changes& changes);
 void take_flags(World& world, SharedBytes& into);
 std::string compare_objects(const Objects& a, const Objects& b, bool lives);
 
+// What lies in the world's memory: calls f(whose it is in words, where, how many bytes, what it means there), by kind.
+using EachStored = std::function<void(const std::string& whose, const void* at, size_t bytes, std::string_view value)>;
+void scene_flags(World& world, const EachStored& f);
+void array_cells(World& world, const EachStored& f);
+void object_states(World& world, const EachStored& f);
+void take_memory(World& world, state::Copy& into);
+void put_memory(World& world, const state::Copy& from);
+// By what lies there, if they differ in any byte. They are put into the world for it, one after the other.
+std::string compare_memory(World& world, const Image& a, const Image& b);
+// For tests: what was written without a mark since the last take or put; empty: nothing.
+std::string unmarked_memory(World& world);
+
 void save_support(World& world, std::vector<Section>& sections, Issues& issues);
-// `own_only`: whether each Load left alone what is not its support's.
+// Passes over those whose state is that of the section by their own word. `own_only`: whether each Load left alone what is
+// not its support's.
 std::string read_support(const World& world, const std::vector<Section>& sections, bool apply, bool* own_only = nullptr);
+// After a load: the sections are the state of their supports.
+void have_support(World& world, const std::vector<Section>& sections);
+// For tests: the support that would write other bytes although its number is the same; empty: none.
+std::string unannounced_support(World& world);
 bool same_support(const World& world, const Section& a, const Section& b);
 void unsupported_objects(World& world, Issues& issues);
 void temporary_parameters(CKContext& ck, Issues& issues);
@@ -317,15 +348,19 @@ void heap(World& world, Archive& io);
 void indirect(World& world, Archive& io);
 World::Key indirect_key(World& world);
 void dependencies(World& world, Archive& io);
-void arrays(World& world, Archive& io);
+void cell_parameters(World& world, Archive& io);
+World::Key cell_parameters_key(World& world);
 void columns(World& world, Archive& io);
 World::Key columns_key(World& world);
 void groups(World& world, Archive& io);
+World::Key groups_key(World& world);
 void attributes(World& world, Archive& io);
 World::Key attributes_key(World& world);
 void scene_layout(World& world, Archive& io);
 World::Key scene_layout_key(World& world);
+void scene_settings(World& world, Archive& io);
 void scenes(World& world, Archive& io);
+World::Key scenes_key(World& world);
 void time(World& world, Archive& io);
 void message_layout(World& world, Archive& io);
 World::Key message_layout_key(World& world);
