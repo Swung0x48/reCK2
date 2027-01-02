@@ -5,6 +5,7 @@
 
 A host is one source for CK2 and for reCK2, so what it can name has to stay: every function, method, field, type and
 enumerator that a header declares for everybody, with its parameters and their defaults, its type and its constness.
+So has what it declares for classes made from its own: a protected member is compared as well, and says that it is one.
 The headers without patches are those of the commit in sdk/inputs.txt, from the clone; the patched ones are in the
 sources that sdk/engine.py makes. The classes of sdk/ck take the place of some of CK2's: members.py compares those.
 
@@ -54,6 +55,8 @@ def words(ts):
 
 def name_of(ts):
     """What a declaration declares: the word before its parameters, its operator, or its last word."""
+    if ts[0] == "using":  # a name of a base, operators included
+        return " ".join(ts)
     if "operator" in ts:
         i = ts.index("operator")
         return " ".join(ts[i:ts.index("(", i + 2)])
@@ -81,47 +84,51 @@ def counts(head):
     return head and (head[0] != "friend" or "(" in head)
 
 
-def declarations(ts, scope="", public=True):
-    """Yields (scope, name, text) of everything public in these tokens."""
+def declarations(ts, scope="", access="public"):
+    """Yields (scope, name, text) of everything in these tokens that is not private; of what is protected, text says so."""
+    def declared(name, text):
+        return scope, name, f"protected {text}" if access == "protected" else text
+
     i, start = 0, 0
     while i < len(ts):
         t = ts[i]
         if t in ("public", "protected", "private") and ts[i + 1] == ":" and i == start:
-            public = t == "public"
+            access = t
             i = start = i + 2
         elif t in "([" and len(t) == 1:
             i = skip(ts, i)
         elif t == ";":
             head = [x for x in ts[start:i] if x not in IGNORED]
-            if public and counts(head):
-                yield scope, name_of(head), words(head)
+            if access != "private" and counts(head):
+                yield declared(name_of(head), words(head))
             i = start = i + 1
         elif t == "{":
             head, body, i = [x for x in ts[start:i] if x not in IGNORED], ts[i + 1:skip(ts, i) - 1], skip(ts, i)
             kind = next((x for x in head if x in ("class", "struct", "union", "enum", "namespace")), None)
             if not head or head[0].startswith('"'):  # extern "C"
-                yield from declarations(body, scope, public)
+                yield from declarations(body, scope, access)
                 start = i
             elif kind and "(" not in head:
                 after = ts[i:ts.index(";", i)] if kind != "namespace" else []
                 k = head.index(kind)
                 name = head[k + 1] if len(head) > k + 1 else after[0] if after else ""
                 inner = f"{scope}{name}: " if name else scope
-                if public and kind != "namespace":
-                    yield scope, name or kind, words(head + after)
-                if public and kind == "enum":
+                if access != "private" and kind != "namespace":
+                    yield declared(name or kind, words(head + after))
+                if access != "private" and kind == "enum":
                     for row in re.split(r" ?, ?", words(body)):
                         if row:
                             yield inner, row.split()[0], row
-                elif public:
-                    yield from declarations(body, inner, kind != "class")
+                elif access != "private":
+                    # A union without a name has the access that it stands in itself.
+                    yield from declarations(body, inner, "private" if kind == "class" else "public" if name else access)
                 i = start = i + len(after) + (kind != "namespace")
             elif "=" in head and "(" not in head:  # a field's value: up to the semicolon
                 continue
             else:  # a function with its body
                 head = without_initializers(head)
-                if public and counts(head):
-                    yield scope, name_of(head), words(head)
+                if access != "private" and counts(head):
+                    yield declared(name_of(head), words(head))
                 i += i < len(ts) and ts[i] == ";"
                 start = i
         else:

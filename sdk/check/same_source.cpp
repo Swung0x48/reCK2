@@ -136,3 +136,75 @@ int fields(CKDataArray *array, CKDataArray *other, const CKDataArray *read) {
         return !array->m_Order;
     return array->m_Order ? array->m_KeyColumn : -array->m_ColumnIndex;
 }
+
+// A scene's description of a member: a value of its own, and the flags are one number with two names.
+int describe(CKScene *scene, CKSceneObject *object, CKStateChunk *chunk) {
+    CKSceneObjectDesc none, whole(object), started(object, chunk, CK_SCENEOBJECT_START_ACTIVATE), copy(started);
+    CKSceneObjectDesc nobody(NULL, NULL, 0);
+    none.Init();
+    none.Init(object);
+    none.m_Global = 0;
+    none.m_Flags |= CK_SCENEOBJECT_ACTIVE;
+    none.m_Flags &= ~CK_SCENEOBJECT_ACTIVE;
+    whole.m_Global = none.m_Flags;
+    whole.m_Flags = started.m_Global;
+    copy = whole;
+    if (copy == started || copy != whole || nobody.ReadState(chunk) != CK_OK)
+        return 0;
+    copy.Clear();
+
+    CKSceneObjectDesc *there = scene->GetSceneObjectDesc(object);
+    const CKSceneObjectDesc before = *there;
+    there->m_Global ^= CK_SCENEOBJECT_ACTIVE;
+    there->m_Flags = before.m_Flags;
+    *there = before;
+    CKDWORD *word = &there->m_Flags;
+    *word = before.m_Global;
+    CKDWORD flags = there->m_Global;
+    flags |= there->m_Flags | there->ActiveAtStart() | there->IsActive();
+    for (CKSceneObjectIterator it = scene->GetObjectIterator(); !it.End(); it++)
+        flags += it.GetObjectDesc()->m_Flags;
+    CKSODHash members;
+    members.Insert(object->GetID(), before);
+    const CKSceneObjectDesc *found = members.FindPtr(object->GetID());
+    XHashTable<CKSceneObjectDesc, CK_ID> own;
+    own.Insert(object->GetID(), *there);
+    return (int) flags + (found != NULL) + (there->m_Object == object->GetID()) + (there->m_InitialValue == chunk);
+}
+
+// An object's flags are a number, whatever it is.
+CKBOOL flag_word(CKObject *object, CKParameterOut *parameter, CKBehaviorIO *port) {
+    object->m_ObjectFlags |= CK_OBJECT_NOTTOBESAVED;
+    object->m_ObjectFlags &= ~CK_OBJECT_NOTTOBESAVED;
+    object->m_ObjectFlags = object->m_ObjectFlags ^ CK_OBJECT_VISIBLE;
+    object->m_ObjectFlags = parameter->m_ObjectFlags;
+    parameter->m_ObjectFlags |= CK_PARAMETEROUT_SETTINGS;
+    const CKDWORD flags = object->m_ObjectFlags;
+    CKDWORD *word = &object->m_ObjectFlags;
+    *word = flags;
+    if (object->m_ObjectFlags & CK_OBJECT_PRIVATE)
+        return FALSE;
+    return (port->m_ObjectFlags & CK_BEHAVIORIO_IN) != 0 && !(object->m_ObjectFlags == flags);
+}
+
+// What classes made from CK2's may use.
+class Entity : public CKBeObject {
+public:
+    Entity(CKContext *context) : CKBeObject(context, (CKSTRING) "entity") {
+        m_ObjectFlags = CK_OBJECT_VISIBLE;
+        m_Priority = 10;
+        m_Waiting = 0;
+        m_LastExecutionTime = 0.0f;
+    }
+    float spend(float time, const Entity &other) {
+        m_LastExecutionTime += time;
+        ++m_Waiting;
+        m_Waiting--;
+        if (m_Waiting > 0 || m_Priority != other.m_Priority)
+            m_Priority = other.m_Priority;
+        int *priority = &m_Priority;
+        *priority += 1;
+        return m_LastExecutionTime * 2.0f;
+    }
+};
+CKObject *entity(CKContext *context) { return new Entity(context); }

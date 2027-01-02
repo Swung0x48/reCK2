@@ -58,3 +58,50 @@ CKDataArray.h	-	CKDataMatrix: void Swap(CKDataMatrix &rows)	of XArray, or so tha
 CKDataArray.h	-	CKDataMatrix: int GetMemoryOccupation(CKBOOL addstatic = FALSE) const	of XArray, or so that the list stands for one
 CKDataArray.h	-	CKDataArray: const CKUINTPTR *GetElement(size_t i, size_t c) const	added: to read without a mark
 CKDataArray.h	-	CKDataArray: const CKDataRow *GetRow(int n) const	added: to read without a mark
+CKBeObject.h	CKBeObject: protected int m_Waiting	CKBeObject: protected CKObjectStateValue<int, &reck2::state::ObjectState::waiting> m_Waiting	the value lies in the world's memory; read, assigned, compared and passed as the number. No reference binds to it, auto does not copy it, and printf needs a cast
+CKBeObject.h	CKBeObject: protected int m_Priority	CKBeObject: protected CKObjectStateValue<int, &reck2::state::ObjectState::priority> m_Priority	the value lies in the world's memory; read, assigned, compared and passed as the number. No reference binds to it, auto does not copy it, and printf needs a cast
+CKBeObject.h	CKBeObject: protected float m_LastExecutionTime	CKBeObject: protected CKObjectStateValue<float, &reck2::state::ObjectState::last_execution_time> m_LastExecutionTime	the value lies in the world's memory; read, assigned, compared and passed as the number. No reference binds to it, auto does not copy it, and printf needs a cast
+CKBeObject.h	-	CKBeObject: protected union	added: where the three values lie in the world's memory, one pointer for all of them
+CKBeObject.h	-	CKBeObject: protected const reck2::state::ObjectState *m_ObjectState	added: where the three values lie in the world's memory, one pointer for all of them
+CKBeObject.h	-	CKBeObject: protected void InitState()	added: where the three values lie in the world's memory, one pointer for all of them
+CKContext.h	-	struct CKScriptProfile	added: times of scripts and of the parts of a frame, for hosts that measure
+CKContext.h	-	struct CKPartTimes	added: times of scripts and of the parts of a frame, for hosts that measure
+CKContext.h	-	CKContext: void SetScriptProfile(CKScriptProfile *profile)	added: times of scripts and of the parts of a frame, for hosts that measure
+CKContext.h	-	CKContext: CKScriptProfile *GetScriptProfile() const	added: times of scripts and of the parts of a frame, for hosts that measure
+CKContext.h	-	CKContext: void SetPartTimes(CKPartTimes *times)	added: times of scripts and of the parts of a frame, for hosts that measure
+CKContext.h	-	CKContext: CKPartTimes *GetPartTimes() const	added: times of scripts and of the parts of a frame, for hosts that measure
+CKContext.h	-	CKContext: CKScriptProfile *m_ScriptProfile	added: times of scripts and of the parts of a frame, for hosts that measure
+CKContext.h	-	CKContext: CKPartTimes *m_PartTimes	added: times of scripts and of the parts of a frame, for hosts that measure
+CKEnums.h	-	CK_BEHAVIOR_FLAGS: CKBEHAVIOR_SKIPPED = 0x00000800	added: a script whose run a host left out
+CKObject.h	CKObject: CKDWORD m_ObjectFlags	CKObject: CKObjectFlagWord m_ObjectFlags	who writes it says so to the snapshots; read, assigned, compared and passed as the number. No reference binds to it, auto is refused, and printf needs a cast
+CKObject.h	-	void CKObjectFlagsWritten(CKContext *context, CK_ID id)	added: tells the snapshots which flag words to look at
+CKObject.h	-	class CKObjectFlagWord : public CKNumber<CKObjectFlagWord, CKDWORD>	added: the type that stands for the flag word
+CKObject.h	-	CKObjectFlagWord: using CKNumber<CKObjectFlagWord, CKDWORD>::operator=	added: the type that stands for the flag word
+CKObject.h	-	CKObjectFlagWord: CKObjectFlagWord &operator=(const CKObjectFlagWord &o)	added: the type that stands for the flag word
+CKObject.h	-	CKObjectFlagWord: CKDWORD Get() const	added: the type that stands for the flag word
+CKObject.h	-	CKObjectFlagWord: void Set(CKDWORD flags)	added: the type that stands for the flag word
+CKObject.h	-	CKObjectFlagWord: CKDWORD *Lend()	added: the type that stands for the flag word
+CKScene.h	typedef XHashTable<CKSceneObjectDesc, CK_ID> CKSODHash	typedef XHashTable<CKSceneMember, CK_ID> CKSODHash	a member's flags lie in the world's memory, and the table copies them with their place; a CKSceneObjectDesc to the source
+CKScene.h	-	CKScene: protected CKSceneObjectDesc *InsertObjectDesc(CK_ID id, CKStateChunk *initialValue, CKDWORD flags)	added: the members' flags in the world's memory, and the one place that puts a member there
+CKScene.h	-	CKScene: protected reck2::state::ById<CKDWORD> m_SceneObjectFlags	added: the members' flags in the world's memory, and the one place that puts a member there
+CKSceneObjectDesc.h	CKSceneObjectDesc: CKDWORD m_Global	CKSceneObjectDesc: CKSceneObjectFlags m_Global	the value lies in the world's memory; read, assigned, compared and passed as the number. No reference binds to it, auto does not copy it, and printf needs a cast
+CKSceneObjectDesc.h	CKSceneObjectDesc: CKDWORD m_Flags	CKSceneObjectDesc: CKSceneObjectFlags m_Flags	the value lies in the world's memory; read, assigned, compared and passed as the number. No reference binds to it, auto does not copy it, and printf needs a cast
+CKSceneObjectDesc.h	-	class CKSceneObjectFlags : public CKNumber<CKSceneObjectFlags, CKDWORD>	added: the type that stands for a member's flags
+CKSceneObjectDesc.h	-	CKSceneObjectFlags: CKSceneObjectFlags()	added: the type that stands for a member's flags
+CKSceneObjectDesc.h	-	CKSceneObjectFlags: CKSceneObjectFlags(const CKSceneObjectFlags &o)	added: the type that stands for a member's flags
+CKSceneObjectDesc.h	-	CKSceneObjectFlags: using CKNumber<CKSceneObjectFlags, CKDWORD>::operator=	added: the type that stands for a member's flags
+CKSceneObjectDesc.h	-	CKSceneObjectFlags: CKSceneObjectFlags &operator=(const CKSceneObjectFlags &o)	added: the type that stands for a member's flags
+CKSceneObjectDesc.h	-	CKSceneObjectFlags: void Bind(const CKDWORD *at)	added: the type that stands for a member's flags
+CKSceneObjectDesc.h	-	CKSceneObjectFlags: const CKDWORD *Place() const	added: the type that stands for a member's flags
+CKSceneObjectDesc.h	-	CKSceneObjectFlags: CKDWORD Get() const	added: the type that stands for a member's flags
+CKSceneObjectDesc.h	-	CKSceneObjectFlags: void Set(CKDWORD flags)	added: the type that stands for a member's flags
+CKSceneObjectDesc.h	-	CKSceneObjectFlags: CKDWORD *Lend()	added: the type that stands for a member's flags
+CKSceneObjectDesc.h	-	CKSceneObjectDesc: CKSceneObjectDesc &operator=(const CKSceneObjectDesc &desc)	CK2 has it from the compiler; written out, since the flags are of a class
+CKSceneObjectDesc.h	-	class CKSceneMember : public CKSceneObjectDesc	added: a description in a scene's table, whose copy is the same member
+CKSceneObjectDesc.h	-	CKSceneMember: CKSceneMember()	added: a description in a scene's table, whose copy is the same member
+CKSceneObjectDesc.h	-	CKSceneMember: CKSceneMember(const CKSceneObjectDesc &desc)	added: a description in a scene's table, whose copy is the same member
+CKSceneObjectDesc.h	-	CKSceneMember: CKSceneMember(const CKSceneMember &member)	added: a description in a scene's table, whose copy is the same member
+CKSceneObjectDesc.h	-	CKSceneMember: using CKSceneObjectDesc::operator=	added: a description in a scene's table, whose copy is the same member
+CKSceneObjectDesc.h	-	CKSceneMember: CKSceneMember &operator=(const CKSceneMember &member)	added: a description in a scene's table, whose copy is the same member
+CKScriptProfile.h	-	a new header	added: times of scripts and of the parts of a frame, for hosts that measure
+CKWorldMemory.h	-	a new header	added: how the other headers reach the world's memory, and the classes that stand for values there
