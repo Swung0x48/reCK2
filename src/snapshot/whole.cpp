@@ -381,6 +381,8 @@ struct Mesh : RCKMesh {
         }
         io.instead(MEMBER(Mesh, o, m_MaterialGroups));
         for (auto* group : o.*&Mesh::m_MaterialGroups) io.value(group ? id(group->m_Material) : 0);
+        io.skip(MEMBER(Mesh, o, m_Written));   // for snapshots
+        io.gap(o.*&Mesh::m_Written, *(&o + 1));
         io.skip(MEMBER(Mesh, o, m_VertexBufferReady));   // the next draw fills its buffers again
         io.skip(MEMBER(Mesh, o, m_IndexBufferReady));
         io.skip(MEMBER(Mesh, o, m_RenderCallbacks));     // part "render callbacks"

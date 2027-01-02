@@ -1,6 +1,7 @@
 #include "world.hpp"
 #include "RCKMesh.h"
 #include "RCKMaterial.h"
+#include "RCKRenderManager.h"
 
 namespace reck2::snapshot {
 
@@ -89,13 +90,13 @@ struct Mesh : RCKMesh {
         m.*&Mesh::m_FaceChannelMask = mask;
     }
 
-    static void transfer(World& world, RCKMesh& m, Archive& io, size_t& index) {
+    static void transfer(World& world, RCKMesh& m, Archive& io) {
         bool built = m.*&Mesh::m_Flags & VXMESH_OPTIMIZED;
         bool changed = false;
         put_channels(world, m, io);
         io(m.*&Mesh::m_Flags, m.*&Mesh::m_BaryCenter, m.*&Mesh::m_Radius, m.*&Mesh::m_LocalBox,
            m.*&Mesh::m_Valid, m.*&Mesh::m_DrawFlags, m.*&Mesh::m_FaceChannelMask);
-        // Only large arrays share storage. Direct vertex edits need no notification.
+        // Only large arrays share storage.
         auto shared = [&](std::span<const unsigned char> first, unsigned char* bytes, size_t n) {
             bool same = !io.loading() && first.size() == n && !std::memcmp(bytes, first.data(), n);
             io(same);
@@ -110,16 +111,14 @@ struct Mesh : RCKMesh {
                 }
             }
         };
+        auto& geometry = world.geometry[m.GetID()];
+        size_t index = 0;
         auto bulk = [&](auto* data, int count) {
             size_t n = count * sizeof(*data);
             if (!n) return;
             auto* bytes = reinterpret_cast<unsigned char*>(data);
-            if (index == world.arrays.size()) {
-                world.arrays.emplace_back(world.geometry.size(), n);
-                world.geometry.insert(world.geometry.end(), bytes, bytes + n);
-            }
-            auto [at, size] = world.arrays[index++];
-            shared({world.geometry.data() + at, size}, bytes, n);
+            if (index == geometry.size()) geometry.emplace_back(bytes, bytes + n);
+            shared(geometry[index++], bytes, n);
         };
         auto array = [&](auto& a) { bulk(a.Begin(), a.Size()); };
         auto& vertices = m.*&Mesh::m_Vertices;
@@ -163,6 +162,17 @@ struct Mesh : RCKMesh {
     }
 };
 
+RCKRenderManager* renderer(World& world) {
+    return static_cast<RCKRenderManager*>(world.ck.GetManagerByGuid(RENDER_MANAGER_GUID));
+}
+
+template<class F>
+void each_written(World& world, F f) {
+    auto* manager = renderer(world);
+    snapshot::each_written(world, world.meshes, CKCID_MESH, manager ? &manager->m_WrittenMeshes : nullptr,
+                           manager ? &manager->m_WrittenMeshesTaken : nullptr, f);
+}
+
 }  // namespace
 
 void mesh_layout(World& world, Archive& io) {
@@ -170,10 +180,41 @@ void mesh_layout(World& world, Archive& io) {
         each<RCKMesh>(world.ck, CKCID_MESH, [&](auto& mesh) { Mesh::layout(mesh, io); });
 }
 
-void meshes(World& world, Archive& io) {
+// The sizes change by a write, and a mesh that is written comes into the list. One that is there already can be written again.
+World::Key mesh_layout_key(World& world) {
+    auto* manager = renderer(world);
+    return {world.needs.picture && manager && !manager->m_WrittenMeshes.Size() ? CKQWORD(manager->m_MeshesListed) + 1 : 0};
+}
+
+void take_meshes(World& world, Records& into) {
     if (!world.needs.picture) return;
-    size_t index = 0;
-    each<RCKMesh>(world.ck, CKCID_MESH, [&](auto& m) { Mesh::transfer(world, m, io, index); });
+    auto& last = world.meshes;
+    each_written(world, [&](CKDWORD i) {
+        Archive io(world.buffer);
+        Mesh::transfer(world, *last.all[i], io);
+        const auto now = io.written();
+        if (i >= last.records.size() || !std::ranges::equal(last.records[i], now))
+            last.records.set(i, std::make_shared<const Bytes>(now.begin(), now.end()));
+    });
+    into = last.records;
+}
+
+void put_meshes(World& world, const Records& from) {
+    if (!world.needs.picture) return;
+    auto& last = world.meshes;
+    const auto put = [&](size_t i) {
+        Archive io(from[i]);
+        Mesh::transfer(world, *last.all[i], io);
+        io.finish();
+    };
+    each_written(world, put);
+    last.records.each_other(from, put);
+    last.records = from;
+    // Putting one back writes through its own functions, which say so.
+    if (auto* manager = renderer(world)) {
+        for (auto* mesh : manager->m_WrittenMeshes) mesh->m_Written = FALSE;
+        manager->m_WrittenMeshes.Resize(0);
+    }
 }
 
 }  // namespace reck2::snapshot

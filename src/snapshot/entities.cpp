@@ -77,40 +77,16 @@ RCKRenderManager* renderer(World& world) {
     return static_cast<RCKRenderManager*>(world.ck.GetManagerByGuid(RENDER_MANAGER_GUID));
 }
 
-// Calls f(number) for each entity that can differ from its last record, and has the render manager list anew.
 template<class F>
 void each_written(World& world, F f) {
-    auto& e = world.entities;
-    Directory lists;
-    for (int c = 1; c < world.who->classes.size(); ++c)
-        if (CKIsChildClassOf(c, CKCID_3DENTITY)) lists.push_back(world.who->classes[c]);
     auto* manager = renderer(world);
-    bool all = !manager || manager->m_WrittenTaken != e.taken || e.look_at_all;
-    if (lists != e.lists) {
-        all = true;
-        e.lists = std::move(lists);
-        e.all.clear();
-        e.number.clear();
-        each<RCK3dEntity>(world.ck, CKCID_3DENTITY, [&](RCK3dEntity& entity) {
-            e.number.emplace(&entity, static_cast<CKDWORD>(e.all.size()));
-            e.all.push_back(&entity);
-        });
-        e.records.shorten(e.all.size());
-    }
-    if (all)
-        for (CKDWORD i = 0; i < e.all.size(); ++i) f(i);
-    else
-        for (auto* entity : manager->m_WrittenEntities) f(e.number.at(entity));
-    e.look_at_all = false;
-    if (!manager) return;
-    for (auto* entity : manager->m_WrittenEntities) entity->m_Written = FALSE;
-    manager->m_WrittenEntities.Resize(0);
-    e.taken = ++manager->m_WrittenTaken;
+    snapshot::each_written(world, world.entities, CKCID_3DENTITY, manager ? &manager->m_WrittenEntities : nullptr,
+                           manager ? &manager->m_WrittenTaken : nullptr, f);
 }
 
 }  // namespace
 
-void take_entities(World& world, EntityRecords& into) {
+void take_entities(World& world, Records& into) {
     auto& e = world.entities;
     auto* manager = renderer(world);
     each_written(world, [&](CKDWORD i) {
@@ -123,7 +99,7 @@ void take_entities(World& world, EntityRecords& into) {
     into = e.records;
 }
 
-void put_entities(World& world, const EntityRecords& from) {
+void put_entities(World& world, const Records& from) {
     auto& e = world.entities;
     auto* manager = renderer(world);
     const auto put = [&](size_t i) {
@@ -136,16 +112,17 @@ void put_entities(World& world, const EntityRecords& from) {
     e.records = from;
 }
 
-std::string compare_entities(const Image& a, const Image& b) {
+std::string compare_records(const Image& a, const Image& b, Records Image::*of, CK_CLASSID base) {
+    const auto &x = a.*of, &y = b.*of;
     size_t i = 0;
     auto& classes = a.objects.who->classes;
-    for (int c = 1; c < classes.size(); ++c) {
-        if (!CKIsChildClassOf(c, CKCID_3DENTITY)) continue;
+    for (int c = 1; c < classes.size() && i < x.size(); ++c) {
+        if (c != base && !CKIsChildClassOf(c, base)) continue;
         auto& list = *classes[c];
         for (size_t k = 0; k < list.ids.size(); ++k, ++i)
-            if (!a.entities.shares(b.entities, i) && a.entities[i] != b.entities[i])
+            if (!x.shares(y, i) && x[i] != y[i])
                 return label(list.ids[k], list.names[k]->c_str()) + " at byte " +
-                       std::to_string(std::ranges::mismatch(a.entities[i], b.entities[i]).in1 - a.entities[i].begin()) + " of its record";
+                       std::to_string(std::ranges::mismatch(x[i], y[i]).in1 - x[i].begin()) + " of its record";
     }
     return {};
 }

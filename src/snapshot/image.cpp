@@ -11,7 +11,7 @@ constexpr Part guards[] = {
     {"message types", message_layout, message_layout_key},
     {"indirect parameters", indirect, indirect_key}, {"dependency options", dependencies},
     {"scene graph nodes", render_layout, render_layout_key}, {"render bindings", render_bindings},
-    {"mesh layout", mesh_layout}
+    {"mesh layout", mesh_layout, mesh_layout_key}
 };
 
 constexpr Part content[] = {
@@ -19,7 +19,7 @@ constexpr Part content[] = {
     {"scene settings", scene_settings}, {"scenes", scenes, scenes_key},
     {"heap values", heap}, {"messages", messages}, {"wave sounds", waves},
     {"motion", motion}, {"scene graph", scene_graph}, {"2D entities", screens}, {"cameras", cameras},
-    {"lights", lights}, {"materials", materials}, {"textures", textures}, {"meshes", meshes},
+    {"lights", lights}, {"materials", materials}, {"textures", textures},
     {"render callbacks", render_callbacks}
 };
 
@@ -49,9 +49,9 @@ CKQWORD Image::size() const {
     auto& who = *objects.who;
     bytes += sizeof(who.last) + who.free.size() + who.dynamic.size();
     bytes += objects.flags.size();
-    for (size_t i = 0; i < entities.size(); ++i) bytes += entities[i].size();
-    for (auto* recipe : who.recipes->all)
-        bytes += sizeof(recipe->key) + sizeof(recipe->array) + sizeof(recipe->type) + sizeof(recipe->cid) + recipe->name.size();
+    for (auto* records : {&entities, &meshes})
+        for (size_t i = 0; i < records->size(); ++i) bytes += (*records)[i].size();
+    bytes += who.recipes->bytes;
     for (auto& part : parts) bytes += part->size();
     for (auto& section : managers) bytes += section.bytes.size();
     bytes += memory.bytes();
@@ -60,7 +60,7 @@ CKQWORD Image::size() const {
 
 void look_at_all(World& world) {
     world.scripts.look_at_all();
-    world.entities.look_at_all = true;
+    world.entities.look_at_all = world.meshes.look_at_all = true;
     world.who.reset();
     world.flags.look_at_all = true;
     world.memory.look_at_all = true;
@@ -87,6 +87,7 @@ void capture(World& world, Image& into) {
             it != world.restored.end() && it->second.native == handle.Lifetime)
             handle.Lifetime = it->second.original;
     take_entities(world, into.entities);
+    take_meshes(world, into.meshes);
     take_memory(world, into.memory);
     // Snapshots share the bytes of a part that is as it was in the last one.
     world.parts.resize(std::size(guards) + std::size(content));
@@ -143,6 +144,7 @@ void restore(World& world, const Image& from, const Changes& changes) {
     };
     for (const auto& part : content)
         if (part.transfer != render_callbacks && part.transfer != cell_parameters) transfer(part);
+    put_meshes(world, from.meshes);
     memory();
     put_flags(world, from.objects);
 
@@ -167,7 +169,8 @@ void restore(World& world, const Image& from, const Changes& changes) {
 std::string compare(World& world, const Image& a, const Image& b, bool lives, bool exact) {
     if (auto why = world.scripts.compare(a.scripts, b.scripts, lives)) return *why;
     if (auto why = compare_objects(a.objects, b.objects, lives); !why.empty()) return why;
-    if (auto why = compare_entities(a, b); !why.empty()) return why;
+    if (auto why = compare_records(a, b, &Image::entities, CKCID_3DENTITY); !why.empty()) return why;
+    if (auto why = compare_records(a, b, &Image::meshes, CKCID_MESH); !why.empty()) return why;
     size_t i = 0;
     for (auto list : {std::span<const Part>(guards), std::span<const Part>(content)}) {
         for (auto& part : list) {

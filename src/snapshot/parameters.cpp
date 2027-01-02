@@ -91,6 +91,7 @@ void parameters(World& world, Issues& issues, const own::EngineSnapshot* saved) 
     world.asked_at = version;
     world.asked.resize(world.indirect.size());
     world.keepers.resize(world.indirect.size());
+    world.in_heap.clear();
     for (size_t i = 0; i < world.asked.size(); ++i) {
         auto* p = world.indirect[i];
         if (world.asked[i] != p) {
@@ -101,8 +102,10 @@ void parameters(World& world, Issues& issues, const own::EngineSnapshot* saved) 
                                (owner->GetClassID() == CKCID_BEHAVIOR || owner->GetClassID() == CKCID_PARAMETEROPERATION);
             world.asked[i] = stays ? p : nullptr;
         }
-        if (world.keepers[i] == Keeper::Heap && !pointer<void>(*p))
-            issues.push_back({p, nullptr, "missing CK value storage"});
+        if (world.keepers[i] == Keeper::Heap) {
+            world.in_heap.push_back(p);
+            if (!pointer<void>(*p)) issues.push_back({p, nullptr, "missing CK value storage"});
+        }
         if (world.keepers[i] != Keeper::Nobody || std::ranges::all_of(value(*p), [](auto b) { return b == 0; })) continue;
         // A manager can have come to own it since: only a refusal needs the answer of today.
         if (world.keepers[i] = find(p); world.keepers[i] != Keeper::Nobody) continue;
@@ -122,7 +125,7 @@ void indirect(World& world, Archive& io) {
 World::Key indirect_key(World& world) { return {world.scripts.listed()}; }
 
 void dependencies(World& world, Archive& io) {
-    for (auto* p : world.indirect) {
+    for (auto* p : world.in_heap) {
         if (!dependency(p->GetGUID())) continue;
         auto& options = *pointer<CKDependencies>(*p);
         io(options.m_Flags);
@@ -132,7 +135,7 @@ void dependencies(World& world, Archive& io) {
 }
 
 void heap(World& world, Archive& io) {
-    for (auto* p : world.indirect) {
+    for (auto* p : world.in_heap) {
         auto g = p->GetGUID();
         if (g == CKPGUID_OBJECTARRAY) {
             auto& ids = *pointer<XObjectArray>(*p);

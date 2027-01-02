@@ -132,13 +132,14 @@ CKObject* flagged(const World& world, size_t key) {
 // with destinations or an indirect value needs more than this recipe.
 template<class F>
 void each_recipe(CKContext& ck, F visit) {
+    const bool app_data = ck.m_ObjectManager->m_ObjectAppData.Size() != 0;
     // Only classes whose complete mutable state is in the world records
     // can be made from class and name. Keep resource identities strict.
     for (auto cid : {CKCID_OBJECT, CKCID_BEOBJECT, CKCID_GROUP, CKCID_MATERIAL, CKCID_2DENTITY}) {
         auto& list = ck.m_ObjectManager->m_ClassLists[cid];
         for (int i = 0; i < list.Size(); ++i) {
             auto* o = ck.GetObject(list[i]);
-            if (o->GetAppData()) continue;
+            if (app_data && o->GetAppData()) continue;
             if (cid != CKCID_OBJECT) {
                 auto* b = static_cast<CKBeObject*>(o);
                 if (b->GetScriptCount() || b->GetAttributeCount()) continue;
@@ -157,7 +158,7 @@ void each_recipe(CKContext& ck, F visit) {
             for (int r = 0; r < a.GetRowCount(); ++r) {
                 auto* p = reinterpret_cast<CKParameterOut*>((*a.m_DataMatrix[r])[c]);
                 if (!p || p->GetClassID() != CKCID_PARAMETEROUT || p->GetOwner() != &a ||
-                    p->GetGUID() != g || p->GetDestinationCount() || p->GetAppData() ||
+                    p->GetGUID() != g || p->GetDestinationCount() || (app_data && p->GetAppData()) ||
                     own::Access::value(*p).kind() == own::ValueKind::Address ||
                     (g != CKPGUID_STRING && p->GetDataSize() != type->DefaultSize)) continue;
                 visit(p->GetID(), p->GetName(), a.GetID(), g, CKCID_PARAMETEROUT);
@@ -172,6 +173,7 @@ std::shared_ptr<const Recipes> recipes(World& world, const std::shared_ptr<const
     const auto add = [&](const Recipe* r) {
         now->keys.push_back(r->key);
         now->all.push_back(r);
+        now->bytes += sizeof(r->key) + sizeof(r->array) + sizeof(r->type) + sizeof(r->cid) + r->name.size();
     };
     size_t next = 0;
     each_recipe(world.ck, [&](CK_ID key, const char* name, CK_ID array, CKGUID type, CK_CLASSID cid) {

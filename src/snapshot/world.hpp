@@ -18,6 +18,7 @@
 #include <unordered_set>
 
 class RCK3dEntity;
+class RCKMesh;
 
 namespace reck2::snapshot {
 
@@ -159,6 +160,7 @@ struct Recipe {
 struct Recipes {
     std::vector<CK_ID> keys;
     std::vector<const Recipe*> all;
+    size_t bytes = 0;   // of what they say
     const Recipe* find(CK_ID key) const;
 };
 
@@ -201,15 +203,16 @@ struct SceneOrder {
     std::vector<int> sorted;
 };
 
-// A record for each entity. Those that were not written since the last snapshot are shared with it.
-using EntityRecords = own::SharedList<Bytes>;
+// A record for each entity or mesh. Those that were not written since the last snapshot are shared with it.
+using Records = own::SharedList<Bytes>;
 
-// The entities, and what was last taken of them or put back.
-struct Entities {
+// The objects of a class whose writers say so, and what was last taken of them or put back.
+template<class T>
+struct Written {
     Directory lists;   // the class lists that `all` is of
-    std::vector<RCK3dEntity*> all;
-    std::unordered_map<const RCK3dEntity*, CKDWORD> number;   // of each in `all`
-    EntityRecords records;
+    std::vector<T*> all;
+    std::unordered_map<const T*, CKDWORD> number;   // of each in `all`
+    Records records;
     CKDWORD taken = 0;   // the render manager's count of then: another one says that somebody else emptied its list
     bool look_at_all = true;
 };
@@ -217,7 +220,7 @@ struct Entities {
 // The flag words as they were last taken or put back.
 struct Flags {
     SharedBytes words;
-    std::uint64_t taken = 0;   // own::Engine::flags_taken of then, as in Entities
+    std::uint64_t taken = 0;   // own::Engine::flags_taken of then, as in Written
     bool look_at_all = true;
 };
 
@@ -225,7 +228,7 @@ struct Flags {
 struct Memory {
     explicit Memory(const state::Heap& heap) : copies(heap, std::make_shared<state::Cells>()) {}
     state::Copies copies;
-    std::uint64_t taken = 0;   // own::Engine::world_taken of then, as in Entities
+    std::uint64_t taken = 0;   // own::Engine::world_taken of then, as in Written
     bool look_at_all = true;
 };
 
@@ -244,11 +247,10 @@ struct World {
     std::set<Recipe, Recipe::Less> recipes;
     struct Restored { CKQWORD native, original; };
     std::map<CK_ID, Restored> restored;
-    // The large arrays of the meshes, as the first snapshot found them, one after the other.
-    Bytes geometry;
-    std::vector<std::pair<size_t, size_t>> arrays;   // where each lies in it, and its size
+    std::map<CK_ID, std::vector<Bytes>> geometry;   // the large arrays of each mesh, as the first snapshot found them
     std::map<std::pair<CK_ID, CK_ID>, Bytes> channel_uvs;   // by mesh and material: channels come and go
     std::span<CKParameter* const> indirect;
+    std::vector<CKParameter*> in_heap;   // those of them whose value CK keeps in a place of its own
     enum class Keeper : unsigned char { Nobody, Heap, Manager };
     std::vector<CKParameter*> asked;   // the indirect parameters ...
     std::vector<Keeper> keepers;       // ... who keeps the value of each ...
@@ -265,7 +267,8 @@ struct World {
     Flags flags;
     Memory memory;
     std::map<CK_ID, SceneOrder> scenes;
-    Entities entities;
+    Written<RCK3dEntity> entities;
+    Written<RCKMesh> meshes;
     Bytes buffer;   // for one Archive at a time
     std::vector<CK_ID> now, want;   // of one mesh at a time
 };
@@ -291,7 +294,7 @@ using Whole = std::vector<WholeObject>;
 struct Image {
     own::EngineSnapshot scripts;
     Objects objects;
-    EntityRecords entities;
+    Records entities, meshes;
     state::Copy memory;
     std::vector<std::shared_ptr<const SharedBytes>> parts;
     std::vector<Section> managers;
@@ -332,6 +335,39 @@ std::string compare_memory(World& world, const Image& a, const Image& b);
 // For tests: what was written without a mark since the last take or put; empty: nothing.
 std::string unmarked_memory(World& world);
 
+// The first record that differs, of the objects below a class.
+std::string compare_records(const Image& a, const Image& b, Records Image::*of, CK_CLASSID base);
+
+// Calls f(number) for each object of the class that can differ from its last record. `listed` has those that say so, since
+// somebody emptied it, and `taken` how often that was; null: there is no render manager.
+template<class T, class F>
+void each_written(World& world, Written<T>& last, CK_CLASSID base, XArray<T*>* listed, CKDWORD* taken, F f) {
+    Directory lists;
+    for (int c = 1; c < world.who->classes.size(); ++c)
+        if (c == base || CKIsChildClassOf(c, base)) lists.push_back(world.who->classes[c]);
+    bool all = !listed || *taken != last.taken || last.look_at_all;
+    if (lists != last.lists) {
+        all = true;
+        last.lists = std::move(lists);
+        last.all.clear();
+        last.number.clear();
+        each<T>(world.ck, base, [&](T& object) {
+            last.number.emplace(&object, static_cast<CKDWORD>(last.all.size()));
+            last.all.push_back(&object);
+        });
+        last.records.shorten(last.all.size());
+    }
+    if (all)
+        for (CKDWORD i = 0; i < last.all.size(); ++i) f(i);
+    else
+        for (auto* object : *listed) f(last.number.at(object));
+    last.look_at_all = false;
+    if (!listed) return;
+    for (auto* object : *listed) object->m_Written = FALSE;
+    listed->Resize(0);
+    last.taken = ++*taken;
+}
+
 void save_support(World& world, std::vector<Section>& sections, Issues& issues);
 // Passes over those whose state is that of the section by their own word. `own_only`: whether each Load left alone what is
 // not its support's.
@@ -366,9 +402,8 @@ void message_layout(World& world, Archive& io);
 World::Key message_layout_key(World& world);
 void messages(World& world, Archive& io);
 void waves(World& world, Archive& io);
-void take_entities(World& world, EntityRecords& into);
-void put_entities(World& world, const EntityRecords& from);
-std::string compare_entities(const Image& a, const Image& b);
+void take_entities(World& world, Records& into);
+void put_entities(World& world, const Records& from);
 void scene_graph(World& world, Archive& io);
 void motion(World& world, Archive& io);
 void screens(World& world, Archive& io);
@@ -377,7 +412,9 @@ void lights(World& world, Archive& io);
 void materials(World& world, Archive& io);
 void textures(World& world, Archive& io);
 void mesh_layout(World& world, Archive& io);
-void meshes(World& world, Archive& io);
+World::Key mesh_layout_key(World& world);
+void take_meshes(World& world, Records& into);
+void put_meshes(World& world, const Records& from);
 void render_callbacks(World& world, Archive& io);
 void render_layout(World& world, Archive& io);
 World::Key render_layout_key(World& world);

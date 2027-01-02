@@ -2309,7 +2309,7 @@ constexpr StencilImport Imports[] = {
 
 const StencilSet* stencil_set() {
     static constexpr StencilSet set = {
-        "996f8f9201c7-linux-aarch64-itanium",
+        "5952c7860592-linux-aarch64-itanium",
         R"(-ffp-contract=off -fno-fast-math -fexcess-precision=standard -fno-strict-aliasing CK_LIB VXMATH_ENABLE_X87_EMULATION=1 VX_BACKEND_SDL3=1 VX_SIMD_USE_SIMDE=1 VX_LIB VX_X87_GAME=1 RECK2_SORT="original" CKBB_X87_KERNELS=1 IVP_ENABLE_X87_EMULATION=1 IVP_X87_ARITHMETIC=1 IVP_X87_ARITHMETIC_TRANSCENDENTAL=1 IVP_X87_CERTIFICATES=1)",
         "3ab6a269872dd618", "57dc7f4d6837a99d",
         "clang version 23.1.5",
@@ -4530,7 +4530,7 @@ constexpr StencilImport Imports[] = {
 
 const StencilSet* stencil_set() {
     static constexpr StencilSet set = {
-        "996f8f9201c7-linux-aarch64-itanium",
+        "5952c7860592-linux-aarch64-itanium",
         R"(-ffp-contract=off -fno-fast-math -fexcess-precision=standard -fno-strict-aliasing CK_LIB VXMATH_ENABLE_X87_EMULATION=1 VX_BACKEND_SDL3=1 VX_SIMD_USE_SIMDE=1 VX_LIB VX_X87_GAME=1 RECK2_SORT="original" CKBB_X87_KERNELS=1 IVP_ENABLE_X87_EMULATION=1 IVP_X87_ARITHMETIC=1 IVP_X87_ARITHMETIC_TRANSCENDENTAL=1 IVP_X87_CERTIFICATES=1)",
         "bb3c6e8aaa2b5e99", "bdb4cb9e097b06ba",
         "clang version 23.1.5",

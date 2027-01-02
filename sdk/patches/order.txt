@@ -20,4 +20,5 @@ sdk/patches/0129-objects-changed.diff own
 sdk/patches/0130-flag-writes.diff own
 sdk/patches/0131-guarded-changed.diff own
 sdk/patches/0132-world-memory.diff own
+sdk/patches/0133-mesh-writes.diff own
 hosts/own/census/engine.diff census

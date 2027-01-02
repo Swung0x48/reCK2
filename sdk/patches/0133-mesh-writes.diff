@@ -1,0 +1,786 @@
+Every write of what a snapshot with a picture keeps of a mesh says so, as 0128 has it for the entities: RCKMesh::Written puts
+the mesh on a list of the render manager, once until somebody empties the list, and a save and a restore look at the meshes on
+it alone (src/snapshot/mesh.cpp). Calls and a few members, no change of what anything does.
+
+Every function of RCKMesh calls it that may write one of the members from m_Flags to m_Valid, or that gives an address to write
+one through: GetPositionsPtr and its like, GetFaceVertex. Such an address is good until the next snapshot, as that of a
+parameter's value is. The constructor calls it too. Another function that writes such a member has to.
+
+diff --git a/submodule/Ballanced/Source/RenderEngine/include/RCKMesh.h b/submodule/Ballanced/Source/RenderEngine/include/RCKMesh.h
+--- a/submodule/Ballanced/Source/RenderEngine/include/RCKMesh.h
++++ b/submodule/Ballanced/Source/RenderEngine/include/RCKMesh.h
+@@ -199,6 +199,11 @@ public:
+     ~RCKMesh() override;
+     CK_CLASSID GetClassID() override;
+ 
++    // For snapshots: whoever may write one of the members from m_Flags to m_Valid, or hands out an address to write one
++    // through, calls this before or after the write. The render manager lists the mesh once.
++    void Written() { if (!m_Written) ListWritten(); }
++    void ListWritten();
++
+     void PreSave(CKFile *file, CKDWORD flags) override;
+     CKStateChunk *Save(CKFile *file, CKDWORD flags) override;
+     CKERROR Load(CKStateChunk *chunk, CKFile *file) override;
+@@ -271,6 +276,9 @@ protected:
+     CKProgressiveMesh *m_ProgressiveMesh;
+     CKCallbacksContainer *m_RenderCallbacks;
+     CKCallbacksContainer *m_SubMeshCallbacks;
++
++public:
++    CKBOOL m_Written = FALSE; // In the render manager's list
+ };
+ 
+ #endif // RCKMESH_H
+diff --git a/submodule/Ballanced/Source/RenderEngine/include/RCKRenderManager.h b/submodule/Ballanced/Source/RenderEngine/include/RCKRenderManager.h
+--- a/submodule/Ballanced/Source/RenderEngine/include/RCKRenderManager.h
++++ b/submodule/Ballanced/Source/RenderEngine/include/RCKRenderManager.h
+@@ -255,6 +255,9 @@ public:
+     CKBOOL m_UpdateTransparency = FALSE;
+     XArray<RCK3dEntity *> m_WrittenEntities; // Since a snapshot last emptied it (RCK3dEntity::Written) ...
+     CKDWORD m_WrittenTaken = 0;              // ... and how often one did
++    XArray<RCKMesh *> m_WrittenMeshes;       // The same of meshes (RCKMesh::Written)
++    CKDWORD m_WrittenMeshesTaken = 0;
++    CKDWORD m_MeshesListed = 0;              // How often a mesh came into that list
+     CKDWORD m_NodesChanged = 0;              // For snapshots: how often an entity got or lost its scene graph node
+     VxVector m_NoFaceVertex; // What RCKMesh::GetFaceVertex gives for a face or corner that does not exist
+ };
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKMesh.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKMesh.cpp
+--- a/submodule/Ballanced/Source/RenderEngine/src/CKMesh.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CKMesh.cpp
+@@ -118,11 +118,13 @@ static CKBOOL CKMeshChannelEffectCanFold(CKMaterial *material) {
+ }
+ 
+ void RCKMesh::BindMonoPassTextureChannels(RCKRenderContext *dev) {
++    Written();
+     if (dev)
+         BindMonoPassTextureChannelsChecked(dev);
+ }
+ 
+ CKDWORD RCKMesh::BindMonoPassTextureChannelsChecked(RCKRenderContext *dev, int effectStagePrefix) {
++    Written();
+     CKRasterizerContext *rst = dev->m_RasterizerContext;
+     CKWORD failedChannels = 0;
+     CKBOOL deferSuffix = FALSE;
+@@ -193,6 +195,7 @@ CKVBuffer *RCKMesh::GetVBuffer(CKMaterialGroup *group) const {
+ }
+ 
+ void RCKMesh::DeleteVBuffer(CKMaterialGroup *group) {
++    Written();
+     if (!group || !group->m_RemapData)
+         return;
+     delete reinterpret_cast<CKVBuffer *>(group->m_RemapData);
+@@ -200,6 +203,7 @@ void RCKMesh::DeleteVBuffer(CKMaterialGroup *group) {
+ }
+ 
+ void RCKMesh::ResetMaterialGroup(CKMaterialGroup *group, int a2) {
++    Written();
+     if (!group)
+         return;
+ 
+@@ -223,6 +227,7 @@ void RCKMesh::ResetMaterialGroup(CKMaterialGroup *group, int a2) {
+ }
+ 
+ void RCKMesh::UpdateHasValidPrimitives(CKMaterialGroup *group) {
++    Written();
+     if (!group)
+         return;
+     group->m_HasValidPrimitives = 0;
+@@ -453,6 +458,15 @@ RCKMesh::RCKMesh(CKContext *Context, CKSTRING name) : CKMesh(Context, name) {
+     m_VertexBufferStride = 0;
+     m_VertexBufferVertexCount = 0;
+     m_VertexBufferWrapAware = FALSE;
++    Written();
++}
++
++void RCKMesh::ListWritten() {
++    if (RCKRenderManager *renderManager = (RCKRenderManager *) m_Context->GetRenderManager()) {
++        renderManager->m_WrittenMeshes.PushBack(this);
++        ++renderManager->m_MeshesListed;
++        m_Written = TRUE;
++    }
+ }
+ 
+ // Destructor
+@@ -480,6 +494,8 @@ RCKMesh::~RCKMesh() {
+     m_ProgressiveMesh = nullptr;
+ 
+     InvalidateHardwareBuffers(FALSE);
++    if (RCKRenderManager *renderManager = (RCKRenderManager *) m_Context->GetRenderManager())
++        renderManager->m_WrittenMeshes.Remove(this);
+ }
+ 
+ void RCKMesh::GetRasterizerBufferState(RCKMeshBufferState &State) const {
+@@ -518,6 +534,7 @@ CK_CLASSID RCKMesh::GetClassID() {
+ 
+ // Show/Hide mesh
+ void RCKMesh::Show(CK_OBJECT_SHOWOPTION show) {
++    Written();
+     // Match IDA at 0x1001cdc3
+     CKObject::Show(show);
+ 
+@@ -539,6 +556,7 @@ CKBOOL RCKMesh::IsTransparent() {
+ 
+     // Check if transparency is up to date and not forcing update
+     if (!(m_Flags & VXMESH_TRANSPARENCYUPTODATE) || RCKRenderManager::MaterialsChanged(m_Context)) {
++        Written();
+         // Set TRANSPARENCYUPTODATE flag
+         m_Flags |= VXMESH_TRANSPARENCYUPTODATE;
+ 
+@@ -564,6 +582,7 @@ CKBOOL RCKMesh::IsTransparent() {
+ }
+ 
+ void RCKMesh::SetTransparent(CKBOOL Transparency) {
++    Written();
+     // Match IDA at 0x1001cf05
+     if (Transparency) {
+         m_Flags |= VXMESH_FORCETRANSPARENCY;
+@@ -574,6 +593,7 @@ void RCKMesh::SetTransparent(CKBOOL Transparency) {
+ 
+ // Wrap mode methods
+ void RCKMesh::SetWrapMode(VXTEXTURE_WRAPMODE Mode) {
++    Written();
+     // Match IDA at 0x1001ce5b
+     // Bit 0 of Mode = WRAPU (0x100), Bit 1 = WRAPV (0x200)
+     if ((Mode & VXTEXTUREWRAP_U) != 0) {
+@@ -603,6 +623,7 @@ VXTEXTURE_WRAPMODE RCKMesh::GetWrapMode() {
+ 
+ // Lighting mode methods
+ void RCKMesh::SetLitMode(VXMESH_LITMODE Mode) {
++    Written();
+     // Match IDA at 0x1001ce04
+     if (Mode) {
+         m_Flags &= ~VXMESH_PRELITMODE;
+@@ -623,6 +644,7 @@ CKDWORD RCKMesh::GetFlags() {
+ }
+ 
+ void RCKMesh::SetFlags(CKDWORD Flags) {
++    Written();
+     // Match IDA at 0x1001cd80
+     m_Flags = Flags;
+     // Update object transparency flag based on mesh transparency flag
+@@ -635,11 +657,13 @@ void RCKMesh::SetFlags(CKDWORD Flags) {
+ 
+ // Vertex data access methods
+ void *RCKMesh::GetPositionsPtr(CKDWORD *Stride) {
++    Written();
+     *Stride = sizeof(VxVertex);
+     return m_Vertices.Begin();
+ }
+ 
+ void *RCKMesh::GetNormalsPtr(CKDWORD *Stride) {
++    Written();
+     // Match IDA at 0x1001c3b4
+     *Stride = sizeof(VxVertex);
+     if (m_Vertices.Size() > 0) {
+@@ -650,6 +674,7 @@ void *RCKMesh::GetNormalsPtr(CKDWORD *Stride) {
+ }
+ 
+ void *RCKMesh::GetColorsPtr(CKDWORD *Stride) {
++    Written();
+     // Match IDA at 0x1001c130
+     if (m_VertexColors.Size() == 0) {
+         return nullptr;
+@@ -659,6 +684,7 @@ void *RCKMesh::GetColorsPtr(CKDWORD *Stride) {
+ }
+ 
+ void *RCKMesh::GetSpecularColorsPtr(CKDWORD *Stride) {
++    Written();
+     // Match IDA at 0x1001c1f7
+     *Stride = sizeof(VxColors);
+     if (m_VertexColors.Size() > 0) {
+@@ -669,6 +695,7 @@ void *RCKMesh::GetSpecularColorsPtr(CKDWORD *Stride) {
+ }
+ 
+ void *RCKMesh::GetTextureCoordinatesPtr(CKDWORD *Stride, int channel) {
++    Written();
+     // Match IDA at 0x1001c59a
+     if (!Stride) {
+         return nullptr;
+@@ -705,6 +732,7 @@ void *RCKMesh::GetTextureCoordinatesPtr(CKDWORD *Stride, int channel) {
+ 
+ // Vertex manipulation notifications
+ void RCKMesh::VertexMove() {
++    Written();
+     // Match IDA at 0x1001e115
+     m_Flags &= ~(VXMESH_BOUNDINGUPTODATE | VXMESH_PROCEDURALPOS);
+     m_Flags |= VXMESH_POS_CHANGED;
+@@ -712,6 +740,7 @@ void RCKMesh::VertexMove() {
+ }
+ 
+ void RCKMesh::UVChanged() {
++    Written();
+     // Match IDA at 0x1001e14e
+     m_Flags &= ~VXMESH_PROCEDURALUV;
+     m_Flags |= VXMESH_UV_CHANGED;
+@@ -719,6 +748,7 @@ void RCKMesh::UVChanged() {
+ }
+ 
+ void RCKMesh::NormalChanged() {
++    Written();
+     // Match IDA at 0x1001e175
+     m_Flags &= ~VXMESH_GENNORMALS;
+     m_Flags |= VXMESH_NORMAL_CHANGED;
+@@ -726,6 +756,7 @@ void RCKMesh::NormalChanged() {
+ }
+ 
+ void RCKMesh::ColorChanged() {
++    Written();
+     // Match IDA at 0x1001e1ae
+     m_Flags |= VXMESH_COLOR_CHANGED;
+     m_Valid = FALSE;
+@@ -733,6 +764,7 @@ void RCKMesh::ColorChanged() {
+ 
+ // Normal building methods
+ void RCKMesh::BuildNormals() {
++    Written();
+     // Match IDA at 0x1001e39e
+     if (m_Faces.Size() == 0) return;
+     if (m_Vertices.Size() == 0) return;
+@@ -748,6 +780,7 @@ void RCKMesh::BuildNormals() {
+ }
+ 
+ void RCKMesh::BuildFaceNormals() {
++    Written();
+     // Match IDA at 0x1001e42e
+     if (m_Faces.Size() == 0) return;
+     if (m_Vertices.Size() == 0) return;
+@@ -762,6 +795,7 @@ void RCKMesh::BuildFaceNormals() {
+ 
+ // Vertex count management
+ CKBOOL RCKMesh::SetVertexCount(int Count) {
++    Written();
+     // Match IDA at 0x1001be5f
+     if (Count < 0) {
+         Count = 0;
+@@ -882,6 +916,7 @@ int RCKMesh::GetVertexCount() {
+ 
+ // Vertex position methods
+ void RCKMesh::SetVertexPosition(int Index, VxVector *Vector) {
++    Written();
+     if (Index >= 0 && Index < m_Vertices.Size()) {
+         m_Vertices[Index].m_Position = *Vector;
+         VertexMove();
+@@ -896,6 +931,7 @@ void RCKMesh::GetVertexPosition(int Index, VxVector *Vector) {
+ 
+ // Vertex normal methods
+ void RCKMesh::SetVertexNormal(int Index, VxVector *Vector) {
++    Written();
+     if (Index >= 0 && Index < m_Vertices.Size()) {
+         m_Vertices[Index].m_Normal = *Vector;
+         NormalChanged();
+@@ -910,6 +946,7 @@ void RCKMesh::GetVertexNormal(int Index, VxVector *Vector) {
+ 
+ // Vertex color methods
+ void RCKMesh::SetVertexColor(int Index, CKDWORD Color) {
++    Written();
+     if (Index >= 0 && Index < m_VertexColors.Size()) {
+         m_VertexColors[Index].Color = Color;
+         ColorChanged();
+@@ -927,6 +964,7 @@ CKDWORD RCKMesh::GetVertexColor(int Index) {
+ // Vertex texture coordinate methods
+ // Match IDA at 0x1001c3f3
+ void RCKMesh::SetVertexTextureCoordinates(int Index, float u, float v, int channel) {
++    Written();
+     if (Index >= 0 && Index < m_Vertices.Size()) {
+         if (channel >= 0) {
+             if (channel < m_MaterialChannels.Size()) {
+@@ -966,6 +1004,7 @@ void RCKMesh::GetVertexTextureCoordinates(int Index, float *u, float *v, int cha
+ 
+ // Face count management
+ CKBOOL RCKMesh::SetFaceCount(int Count) {
++    Written();
+     // Match IDA at 0x1001c646
+     if (Count < 0) {
+         Count = 0;
+@@ -1003,6 +1042,7 @@ int RCKMesh::GetFaceCount() {
+ 
+ // Face vertex index methods
+ void RCKMesh::SetFaceVertexIndex(int FaceIndex, int Vertex1, int Vertex2, int Vertex3) {
++    Written();
+     // Match IDA at 0x1001c70d
+     if (FaceIndex >= 0 && FaceIndex < m_Faces.Size()) {
+         if (Vertex1 < 0 || Vertex1 > 0xFFFF || Vertex2 < 0 || Vertex2 > 0xFFFF || Vertex3 < 0 || Vertex3 > 0xFFFF)
+@@ -1029,6 +1069,7 @@ void RCKMesh::GetFaceVertexIndex(int FaceIndex, int &Vertex1, int &Vertex2, int
+ // Face material methods
+ // Match IDA at 0x1001c892
+ void RCKMesh::SetFaceMaterial(int FaceIndex, CKMaterial *Mat) {
++    Written();
+     if (FaceIndex >= 0 && FaceIndex < m_Faces.Size()) {
+         const int matGroupIndex = GetMaterialGroupIndex(Mat, TRUE);
+         if (matGroupIndex != m_Faces[FaceIndex].m_MatIndex)
+@@ -1049,6 +1090,7 @@ CKMaterial *RCKMesh::GetFaceMaterial(int Index) {
+ 
+ // Face indices access
+ CKWORD *RCKMesh::GetFacesIndices() {
++    Written();
+     return m_FaceVertexIndices.Begin();
+ }
+ 
+@@ -1080,6 +1122,7 @@ void RCKMesh::GetBaryCenter(VxVector *Vector) {
+ // Line operations
+ // Match IDA at 0x1001e2cd
+ CKBOOL RCKMesh::SetLineCount(int Count) {
++    Written();
+     if (Count < 0) {
+         Count = 0;
+     }
+@@ -1098,6 +1141,7 @@ int RCKMesh::GetLineCount() {
+ 
+ // Match IDA at 0x1001e30e
+ void RCKMesh::SetLine(int LineIndex, int VIndex1, int VIndex2) {
++    Written();
+     if (LineIndex < 0 || LineIndex >= GetLineCount())
+         return;
+     if (VIndex1 < 0 || VIndex1 > 0xFFFF || VIndex2 < 0 || VIndex2 > 0xFFFF)
+@@ -1115,11 +1159,13 @@ void RCKMesh::GetLine(int LineIndex, int *VIndex1, int *VIndex2) {
+ }
+ 
+ CKWORD *RCKMesh::GetLineIndices() {
++    Written();
+     return m_LineIndices.Begin();
+ }
+ 
+ // Vertex weight system
+ void RCKMesh::SetVertexWeightsCount(int count) {
++    Written();
+     if (count <= 0) {
+         if (m_VertexWeights) {
+             delete m_VertexWeights;
+@@ -1151,6 +1197,7 @@ int RCKMesh::GetVertexWeightsCount() {
+ }
+ 
+ void RCKMesh::SetVertexWeight(int index, float w) {
++    Written();
+     // Match IDA at 0x1001f5dd
+     if (m_VertexWeights && index >= 0 && index < m_VertexWeights->Size()) {
+         (*m_VertexWeights)[index] = w;
+@@ -1167,6 +1214,7 @@ float RCKMesh::GetVertexWeight(int index) {
+ 
+ // Mesh operations
+ void RCKMesh::Clean(CKBOOL KeepVertices) {
++    Written();
+     // Match IDA at 0x1001f09a
+     m_Faces.Clear();
+     m_FaceVertexIndices.Clear();
+@@ -1194,6 +1242,7 @@ void RCKMesh::Clean(CKBOOL KeepVertices) {
+ }
+ 
+ void RCKMesh::InverseWinding() {
++    Written();
+     // Match IDA at 0x1001eaf1
+     int faceCount = m_Faces.Size();
+     int secondVertexOffset = 1; // Start at index 1 (second vertex of first face)
+@@ -1249,6 +1298,7 @@ static void MeshRemapMorphVertices(CKContext *context, CKMesh *mesh,
+ }
+ 
+ void RCKMesh::Consolidate() {
++    Written();
+     const int vertexCount = m_Vertices.Size();
+     const int faceCount = m_Faces.Size();
+     int retainedFaces = 0;
+@@ -1344,6 +1394,7 @@ void RCKMesh::Consolidate() {
+ }
+ 
+ void RCKMesh::UnOptimize() {
++    Written();
+     // Native 0x1002a980 invalidates ordinary groups and transparency.
+     m_Flags &= ~(VXMESH_OPTIMIZED | VXMESH_TRANSPARENCYUPTODATE);
+     // PM groups also depend on face material assignments. Rebuild the current
+@@ -1543,6 +1594,7 @@ int RCKMesh::GetPMGeoMorphStep() {
+  * @return 0 on success, -1 on error
+  */
+ int RCKMesh::ILoadVertices(CKStateChunk *chunk, CKDWORD *loadFlags) {
++    Written();
+     if (chunk->GetDataVersion() < 9)
+         return -1;
+ 
+@@ -1994,6 +2046,7 @@ static void LoadLegacyMesh(RCKMesh &mesh, CKStateChunk *chunk) {
+ }
+ 
+ CKERROR RCKMesh::Load(CKStateChunk *chunk, CKFile *file) {
++    Written();
+     if (!chunk)
+         return CKERR_INVALIDPARAMETER;
+ 
+@@ -2424,6 +2477,7 @@ CKERROR RCKMesh::PrepareDependencies(CKDependenciesContext &context) {
+ }
+ 
+ CKERROR RCKMesh::RemapDependencies(CKDependenciesContext &context) {
++    Written();
+     // Call base class first - matches IDA at 0x10028d3c
+     CKERROR result = CKBeObject::RemapDependencies(context);
+     if (result != CK_OK)
+@@ -2452,6 +2506,7 @@ CKERROR RCKMesh::RemapDependencies(CKDependenciesContext &context) {
+ }
+ 
+ CKERROR RCKMesh::Copy(CKObject &o, CKDependenciesContext &context) {
++    Written();
+     if (&o == this)
+         return CK_OK;
+ 
+@@ -2795,6 +2850,7 @@ CKDWORD RCKMesh::GetSaveFlags() {
+ }
+ 
+ void RCKMesh::UpdateBoundingVolumes(CKBOOL force) {
++    Written();
+     // Match IDA at 0x1001f1c4
+     // IDA version always computes (no early return based on flag check)
+     // The 'force' parameter is passed but not used in the original
+@@ -2852,6 +2908,7 @@ void RCKMesh::UpdateBoundingVolumes(CKBOOL force) {
+ 
+ // Material channel management
+ int RCKMesh::AddChannel(CKMaterial *material, CKBOOL CopySrcUv) {
++    Written();
+     // Match IDA at 0x1001d034
+     if (!material)
+         return -1;
+@@ -2906,6 +2963,7 @@ int RCKMesh::AddChannel(CKMaterial *material, CKBOOL CopySrcUv) {
+ }
+ 
+ void RCKMesh::RemoveChannel(CKMaterial *material) {
++    Written();
+     int index = GetChannelByMaterial(material);
+     if (index >= 0) {
+         RemoveChannel(index);
+@@ -2913,6 +2971,7 @@ void RCKMesh::RemoveChannel(CKMaterial *material) {
+ }
+ 
+ void RCKMesh::RemoveChannel(int index) {
++    Written();
+     // Match IDA at 0x1001d2a9
+     if (index >= 0 && index < m_MaterialChannels.Size()) {
+         VxMaterialChannel &channel = m_MaterialChannels[index];
+@@ -2945,6 +3004,7 @@ int RCKMesh::GetChannelByMaterial(CKMaterial *material) {
+ }
+ 
+ void RCKMesh::DeleteRenderGroup() {
++    Written();
+     // Match IDA at 0x1001e1d8
+     for (int i = 0; i < m_MaterialGroups.Size(); ++i) {
+         CKMaterialGroup *group = m_MaterialGroups[i];
+@@ -2971,12 +3031,14 @@ int RCKMesh::GetMaterialGroupIndex(CKMaterial *mat, CKBOOL create) {
+ 
+ // Match IDA at 0x1002ac70
+ int RCKMesh::CreateNewMaterialGroup(CKMaterial *mat) {
++    Written();
+     CKMaterialGroup *group = new CKMaterialGroup(mat);
+     m_MaterialGroups.PushBack(group);
+     return m_MaterialGroups.Size() - 1;
+ }
+ 
+ void RCKMesh::DestroyPM() {
++    Written();
+     // Match IDA at 0x10025637
+     if (!m_ProgressiveMesh)
+         return;
+@@ -3083,6 +3145,7 @@ void CKRETestInterpolatePMGeoMorphVertex(VxVertex *result, float t, const VxVert
+ }
+ 
+ void RCKMesh::BuildRenderMesh() {
++    Written();
+     // Match IDA at 0x100257b1
+     // Check if object is up-to-date; if so, nothing to do
+     if (GetObjectFlags() & CK_OBJECT_UPTODATE)
+@@ -3340,6 +3403,7 @@ int RCKMesh::GetModifierVertexCount() {
+ }
+ 
+ void RCKMesh::ModifierVertexMove(CKBOOL RebuildNormals, CKBOOL RebuildFaceNormals) {
++    Written();
+     // Match IDA at 0x1001e0a5
+     if (GetLitMode()) {
+         if (RebuildNormals) {
+@@ -3364,11 +3428,13 @@ int RCKMesh::GetModifierUVCount(int channel) {
+ }
+ 
+ void RCKMesh::ModifierUVMove() {
++    Written();
+     UVChanged();
+ }
+ 
+ // Match IDA at 0x1001c16a
+ void RCKMesh::SetVertexSpecularColor(int Index, CKDWORD Color) {
++    Written();
+     if (Index >= 0 && Index < m_VertexColors.Size()) {
+         m_VertexColors[Index].Specular = Color;
+         ColorChanged();
+@@ -3385,6 +3451,7 @@ CKDWORD RCKMesh::GetVertexSpecularColor(int Index) {
+ 
+ // Match IDA at 0x1001e865
+ void RCKMesh::TranslateVertices(VxVector *Vector) {
++    Written();
+     CKDWORD stride;
+     int vertexCount = GetModifierVertexCount();
+     if (vertexCount <= 0)
+@@ -3403,6 +3470,7 @@ void RCKMesh::TranslateVertices(VxVector *Vector) {
+ 
+ // Match IDA at 0x1001e4ac
+ void RCKMesh::ScaleVertices(VxVector *Vector, VxVector *Pivot) {
++    Written();
+     CKDWORD stride;
+     int vertexCount = GetModifierVertexCount();
+     if (vertexCount <= 0)
+@@ -3466,12 +3534,14 @@ void RCKMesh::ScaleVertices(VxVector *Vector, VxVector *Pivot) {
+ 
+ // Match IDA at 0x1001e792
+ void RCKMesh::ScaleVertices3f(float X, float Y, float Z, VxVector *Pivot) {
++    Written();
+     VxVector scale(X, Y, Z);
+     ScaleVertices(&scale, Pivot);
+ }
+ 
+ // Match IDA at 0x1001e7c8
+ void RCKMesh::RotateVertices(VxVector *Vector, float Angle) {
++    Written();
+     CKDWORD stride;
+     int vertexCount = GetModifierVertexCount();
+     if (vertexCount <= 0)
+@@ -3505,6 +3575,7 @@ CKWORD RCKMesh::GetFaceChannelMask(int FaceIndex) {
+ 
+ // Match IDA at 0x1001c7b7 - no bounds checking in original
+ VxVector &RCKMesh::GetFaceVertex(int FaceIndex, int VIndex) {
++    Written();
+     auto none = [this]() -> VxVector & {
+         static VxVector alone; // of contexts without a render manager
+         auto *manager = static_cast<RCKRenderManager *>(m_Context->GetRenderManager());
+@@ -3521,6 +3592,7 @@ VxVector &RCKMesh::GetFaceVertex(int FaceIndex, int VIndex) {
+ }
+ 
+ CKBYTE *RCKMesh::GetFaceNormalsPtr(CKDWORD *Stride) {
++    Written();
+     if (Stride) *Stride = sizeof(CKFace);
+     if (m_Faces.Size() > 0) {
+         return (CKBYTE *) &m_Faces[0].m_Normal;
+@@ -3530,6 +3602,7 @@ CKBYTE *RCKMesh::GetFaceNormalsPtr(CKDWORD *Stride) {
+ 
+ // Match IDA at 0x1001c958
+ void RCKMesh::SetFaceMaterialEx(int *FaceIndices, int FaceCount, CKMaterial *Mat) {
++    Written();
+     CKWORD matGroupIndex = (CKWORD) GetMaterialGroupIndex(Mat, TRUE);
+     for (int i = 0; i < FaceCount; ++i) {
+         int faceIndex = FaceIndices[i];
+@@ -3542,6 +3615,7 @@ void RCKMesh::SetFaceMaterialEx(int *FaceIndices, int FaceCount, CKMaterial *Mat
+ 
+ // Match IDA at 0x1001cbee
+ void RCKMesh::SetFaceChannelMask(int FaceIndex, CKWORD ChannelMask) {
++    Written();
+     if (FaceIndex < 0 || FaceIndex >= m_Faces.Size())
+         return;
+     CKWORD maskDelta = m_Faces[FaceIndex].m_ChannelMask ^ ChannelMask;
+@@ -3551,6 +3625,7 @@ void RCKMesh::SetFaceChannelMask(int FaceIndex, CKWORD ChannelMask) {
+ 
+ // Match IDA at 0x1001c9bf
+ void RCKMesh::ReplaceMaterial(CKMaterial *oldMat, CKMaterial *newMat) {
++    Written();
+     if (oldMat == newMat)
+         return;
+ 
+@@ -3591,6 +3666,7 @@ void RCKMesh::ReplaceMaterial(CKMaterial *oldMat, CKMaterial *newMat) {
+ 
+ // Match IDA at 0x1001cc4e
+ void RCKMesh::ChangeFaceChannelMask(int FaceIndex, CKWORD AddChannelMask, CKWORD RemoveChannelMask) {
++    Written();
+     if (FaceIndex < 0 || FaceIndex >= m_Faces.Size())
+         return;
+     CKWORD updatedMask = ~RemoveChannelMask & (AddChannelMask | m_Faces[FaceIndex].m_ChannelMask);
+@@ -3601,6 +3677,7 @@ void RCKMesh::ChangeFaceChannelMask(int FaceIndex, CKWORD AddChannelMask, CKWORD
+ 
+ // Match IDA at 0x1001cb8a
+ void RCKMesh::ApplyGlobalMaterial(CKMaterial *Mat) {
++    Written();
+     CKWORD matGroupIndex = (CKWORD) GetMaterialGroupIndex(Mat, TRUE);
+     for (CKFace *i = m_Faces.Begin(); i < m_Faces.End(); ++i)
+         i->m_MatIndex = matGroupIndex;
+@@ -3660,6 +3737,7 @@ static void MeshDuplicateSkinVertices(CKContext *context, CKMesh *mesh,
+ }
+ 
+ void RCKMesh::DissociateAllFaces() {
++    Written();
+     const int indexCount = m_FaceVertexIndices.Size();
+     // A pure line mesh has no shared triangle corners to dissociate.
+     if (!indexCount)
+@@ -3730,6 +3808,7 @@ void RCKMesh::DissociateAllFaces() {
+ }
+ 
+ void RCKMesh::CreateLineStrip(int StartingLine, int Count, int StartingVertexIndex) {
++    Written();
+     if (Count <= 0) return;
+     for (int i = 0; i < Count; i++) {
+         SetLine(StartingLine + i, StartingVertexIndex + i, StartingVertexIndex + i + 1);
+@@ -3741,6 +3820,7 @@ int RCKMesh::GetChannelCount() {
+ }
+ 
+ void RCKMesh::RemoveChannelByMaterial(CKMaterial *Mat) {
++    Written();
+     if (!Mat)
+         return;
+     for (int channel = 0; channel < m_MaterialChannels.Size();) {
+@@ -3753,6 +3833,7 @@ void RCKMesh::RemoveChannelByMaterial(CKMaterial *Mat) {
+ 
+ // Match IDA at 0x1001d31e
+ void RCKMesh::ActivateChannel(int Index, CKBOOL Active) {
++    Written();
+     if (Index >= 0 && Index < m_MaterialChannels.Size()) {
+         if (Active) {
+             m_MaterialChannels[Index].m_Flags |= VXCHANNEL_ACTIVE;
+@@ -3771,6 +3852,7 @@ CKBOOL RCKMesh::IsChannelActive(int Index) {
+ 
+ // Match IDA at 0x1001d391
+ void RCKMesh::ActivateAllChannels(CKBOOL Active) {
++    Written();
+     for (int i = 0; i < m_MaterialChannels.Size(); ++i) {
+         if (Active) {
+             m_MaterialChannels[i].m_Flags |= VXCHANNEL_ACTIVE;
+@@ -3782,6 +3864,7 @@ void RCKMesh::ActivateAllChannels(CKBOOL Active) {
+ 
+ // Match IDA at 0x1001d454
+ void RCKMesh::LitChannel(int Index, CKBOOL Lit) {
++    Written();
+     if (Index >= 0 && Index < m_MaterialChannels.Size()) {
+         if (Lit) {
+             // Lit = TRUE means unlit mode off (clear bit)
+@@ -3807,6 +3890,7 @@ CKDWORD RCKMesh::GetChannelFlags(int Index) {
+ 
+ // Match IDA at 0x1001d549
+ void RCKMesh::SetChannelFlags(int Index, CKDWORD Flags) {
++    Written();
+     if (Index >= 0 && Index < m_MaterialChannels.Size()) {
+         if (Flags & VXCHANNEL_SAMEUV) {
+             // Delete UV array if using same UV
+@@ -3851,6 +3935,7 @@ VXBLEND_MODE RCKMesh::GetChannelDestBlend(int Index) {
+ 
+ // Match IDA at 0x1001d6f9
+ void RCKMesh::SetChannelMaterial(int Index, CKMaterial *Mat) {
++    Written();
+     if (Index >= 0 && Index < m_MaterialChannels.Size()) {
+         m_MaterialChannels[Index].m_Material = Mat;
+     }
+@@ -3858,6 +3943,7 @@ void RCKMesh::SetChannelMaterial(int Index, CKMaterial *Mat) {
+ 
+ // Match IDA at 0x1001d76a
+ void RCKMesh::SetChannelSourceBlend(int Index, VXBLEND_MODE BlendMode) {
++    Written();
+     if (Index >= 0 && Index < m_MaterialChannels.Size()) {
+         m_MaterialChannels[Index].m_SourceBlend = BlendMode;
+     }
+@@ -3865,6 +3951,7 @@ void RCKMesh::SetChannelSourceBlend(int Index, VXBLEND_MODE BlendMode) {
+ 
+ // Match IDA at 0x1001d7de
+ void RCKMesh::SetChannelDestBlend(int Index, VXBLEND_MODE BlendMode) {
++    Written();
+     if (Index >= 0 && Index < m_MaterialChannels.Size()) {
+         m_MaterialChannels[Index].m_DestBlend = BlendMode;
+     }
+@@ -3949,6 +4036,7 @@ CKERROR RCKMesh::Render(CKRenderContext *Dev, CK3dEntity *Mov) {
+ }
+ 
+ float *RCKMesh::GetVertexWeightsPtr() {
++    Written();
+     return m_VertexWeights ? m_VertexWeights->Begin() : nullptr;
+ }
+ 
+@@ -4171,6 +4259,7 @@ static int ProgressiveMeshCompareFunctionWrapper(const void *lhs, const void *rh
+ }
+ 
+ CKERROR RCKMesh::CreatePM() {
++    Written();
+     // Match IDA at 0x100247a6: Check for PATCHMESH
+     if (CKIsChildClassOf(this, CKCID_PATCHMESH))
+         return CKERR_INVALIDPARAMETER;
+@@ -4409,6 +4498,7 @@ CKBOOL RCKMesh::IsPM() {
+ // DefaultRender - Main mesh rendering function
+ //--------------------------------------------
+ int RCKMesh::DefaultRender(RCKRenderContext *rc, RCK3dEntity *ent) {
++    Written();
+     CK_CONTEXT_DIAGNOSTIC_SCOPE(m_Context);
+     CKMeshContextScope contextScope(rc);
+     CKMeshRenderScope renderScope(this, m_ActiveTextureChannels, m_MaterialChannels, m_DrawFlags);
+@@ -4919,6 +5009,7 @@ int RCKMesh::DefaultRender(RCKRenderContext *rc, RCK3dEntity *ent) {
+ // IDA: 0x10022829 (1864 bytes)
+ //--------------------------------------------
+ int RCKMesh::RenderGroup(RCKRenderContext *dev, CKMaterialGroup *group, RCK3dEntity *ent, VxDrawPrimitiveData *data) {
++    Written();
+     CKMeshContextScope contextScope(dev);
+     CKMeshRenderScope renderScope(this, m_ActiveTextureChannels, m_MaterialChannels, m_DrawFlags);
+     renderScope.KeepActiveChannels();
+@@ -4928,6 +5019,7 @@ int RCKMesh::RenderGroup(RCKRenderContext *dev, CKMaterialGroup *group, RCK3dEnt
+ int RCKMesh::RenderGroupWithChannels(RCKRenderContext *dev, CKMaterialGroup *group,
+                                      RCK3dEntity *ent, VxDrawPrimitiveData *data,
+                                      CKBOOL localChannels) {
++    Written();
+     CK_CONTEXT_DIAGNOSTIC_SCOPE(m_Context);
+     class ActiveChannelsScope {
+     public:
+@@ -5357,6 +5449,7 @@ int RCKMesh::RenderGroupWithChannels(RCKRenderContext *dev, CKMaterialGroup *gro
+ int RCKMesh::RenderMonoPassFallback(RCKRenderContext *dev, CKMaterialGroup *group,
+                                    RCK3dEntity *ent, VxDrawPrimitiveData *baseData,
+                                    CKWORD failedChannels) {
++    Written();
+     CKRasterizerContext *rst = dev->m_RasterizerContext;
+     CKRenderContextStateGuard state(rst);
+     const CKDWORD baseCull = dev->GetRasterizerRenderState(VXRENDERSTATE_CULLMODE);
+@@ -5461,12 +5554,14 @@ int RCKMesh::RenderMonoPassFallback(RCKRenderContext *dev, CKMaterialGroup *grou
+ }
+ 
+ int RCKMesh::RenderChannels(RCKRenderContext *dev, RCK3dEntity *ent, VxDrawPrimitiveData *data, int fogEnable) {
++    Written();
+     return RenderChannelsForGroup(dev, ent, data, fogEnable, nullptr, 0);
+ }
+ 
+ int RCKMesh::RenderChannelsForGroup(RCKRenderContext *dev, RCK3dEntity *ent,
+                                    VxDrawPrimitiveData *data, int fogEnable,
+                                    CKMaterialGroup *group, int providerPrefix) {
++    Written();
+     CK_CONTEXT_DIAGNOSTIC_SCOPE(m_Context);
+     CK_RENDER_PERF_DECLARE_ENABLED(renderStats);
+     CK_RENDER_PERF_DECLARE_TIMER(perfStart, renderStats);
+@@ -5704,6 +5799,7 @@ int RCKMesh::RenderChannelsForGroup(RCKRenderContext *dev, RCK3dEntity *ent,
+ // IDA: 0x1001f898 (4171 bytes)
+ //--------------------------------------------
+ int RCKMesh::CreateRenderGroups() {
++    Written();
+     // Set mono-material flag initially and invalidate
+     m_Flags |= VXMESH_MONOMATERIAL;
+     m_Valid = 0;
+@@ -6022,6 +6118,7 @@ int RCKMesh::CreateRenderGroups() {
+ // Builds per-channel index lists for faces that use each material channel
+ //--------------------------------------------
+ void RCKMesh::UpdateChannelIndices() {
++    Written();
+     if (m_ProgressiveMesh) {
+         const int lodCount = m_ProgressiveMesh->m_Reserved;
+         for (int c = 0; c < m_MaterialChannels.Size(); ++c) {
+@@ -6166,6 +6263,7 @@ CKBOOL RCKMesh::CreateHardwareVertexBuffer(CKRasterizerContext *rst, CKDWORD ver
+ CKBOOL RCKMesh::CheckHWVertexBuffer(RCKRenderContext *renderContext,
+                                     CKRasterizerContext *rst,
+                                     VxDrawPrimitiveData *data) {
++    Written();
+     if (!renderContext || renderContext->m_RasterizerContext != rst ||
+         !rst || !data || data->VertexCount <= 0)
+         return FALSE;
+@@ -6629,6 +6727,7 @@ CKBOOL RCKMesh::CheckHWVertexBuffer(RCKRenderContext *renderContext,
+ // Returns TRUE if hardware IB was created/updated successfully
+ //--------------------------------------------
+ CKBOOL RCKMesh::CheckHWIndexBuffer(CKRasterizerContext *rst) {
++    Written();
+     CK_CONTEXT_DIAGNOSTIC_SCOPE(m_Context);
+     if (!rst)
+         return FALSE;
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKPatchMesh.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKPatchMesh.cpp
+--- a/submodule/Ballanced/Source/RenderEngine/src/CKPatchMesh.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CKPatchMesh.cpp
+@@ -1230,6 +1230,7 @@ int RCKPatchMesh::GetIterationCount() {
+  * largest functions in CK2_3D.dll.
+  */
+ void RCKPatchMesh::BuildRenderMesh() {
++    Written();
+     // Early exit conditions
+     if ((m_PatchFlags & CK_PATCHMESH_UPTODATE) != 0)
+         return;
+@@ -2006,6 +2007,7 @@ int RCKPatchMesh::GetPatchCornerForVertex(const CKPatch &patch, int vertexIndex)
+ }
+ 
+ void *RCKPatchMesh::GetTextureChannelPtr(int textureChannel, CKDWORD *strideOut) const {
++    const_cast<RCKPatchMesh *>(this)->Written(); // whoever has the address can write
+     if (!strideOut)
+         return nullptr;
+     if (textureChannel < 0 || textureChannel >= m_TexturePatches.Size())
