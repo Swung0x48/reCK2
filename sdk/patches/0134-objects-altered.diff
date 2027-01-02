@@ -58,7 +58,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp b/submodule/Balla
              CKScriptsChanged(m_Context);
          } else {
              ++it;
-@@ -495,7 +495,7 @@ CKERROR CKBeObject::Load(CKStateChunk *chunk, CKFile *file) {
+@@ -491,7 +491,7 @@ CKERROR CKBeObject::Load(CKStateChunk *chunk, CKFile *file) {
      CKAttributeManager *am = context->GetAttributeManager();
  
      if (file) {
@@ -67,7 +67,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp b/submodule/Balla
          CKScriptsChanged(m_Context);
          // Cleanup existing scripts
          if (m_ScriptArray) {
-@@ -793,7 +793,7 @@ CKERROR CKBeObject::Copy(CKObject &o, CKDependenciesContext &context) {
+@@ -789,7 +789,7 @@ CKERROR CKBeObject::Copy(CKObject &o, CKDependenciesContext &context) {
  
          // Copy scripts from source
          if (beo->m_ScriptArray && beo->m_ScriptArray->Size() > 0) {

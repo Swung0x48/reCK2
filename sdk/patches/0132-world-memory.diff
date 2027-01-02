@@ -24,7 +24,7 @@ diff --git a/submodule/Ballanced/Source/CK2/include/CKBeObject.h b/submodule/Bal
  #include "XObjectArray.h"
  #include "XBitArray.h"
  #include "XNHashTable.h"
-@@ -174,11 +175,13 @@ protected:
+@@ -174,11 +175,11 @@ protected:
      XBitArray m_Groups;
      XObjectPointerArray *m_ScriptArray;
      XArray<CKMessage *> *m_LastFrameMessages;
@@ -32,9 +32,7 @@ diff --git a/submodule/Ballanced/Source/CK2/include/CKBeObject.h b/submodule/Bal
 -    int m_Priority;
 -    float m_LastExecutionTime;
 +    // In the world's memory
-+    CKWorldValue<int> m_Waiting;
-+    CKWorldValue<int> m_Priority;
-+    CKWorldValue<float> m_LastExecutionTime;
++    const reck2::state::ObjectState *m_ObjectState; // in the world's memory: priority, waiting, last execution time
      XAttributeList m_Attributes;
  
 +    void InitState();
@@ -253,46 +251,71 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp b/submodule/Balla
              executed = TRUE;
              beh->Execute(delta);
 -            m_LastExecutionTime += beh->GetLastExecutionTime();
-+            m_LastExecutionTime = m_LastExecutionTime + beh->GetLastExecutionTime();
++            reck2::state::write(&m_ObjectState->last_execution_time, m_ObjectState->last_execution_time + beh->GetLastExecutionTime());
          }
      }
  
-@@ -296,10 +296,9 @@ CKMessage *CKBeObject::GetLastFrameMessage(int pos) {
+@@ -274,11 +274,11 @@ int CKBeObject::GetScriptCount() {
+ }
+ 
+ int CKBeObject::GetPriority() {
+-    return m_Priority;
++    return m_ObjectState->priority;
+ }
+ 
+ void CKBeObject::SetPriority(int priority) {
+-    m_Priority = priority;
++    reck2::state::write(&m_ObjectState->priority, priority);
+     CKScene *scene = m_Context->GetCurrentScene();
+     if (IsInScene(scene))
+         m_Context->m_BehaviorManager->SortObjects();
+@@ -296,15 +296,14 @@ CKMessage *CKBeObject::GetLastFrameMessage(int pos) {
  
  void CKBeObject::SetAsWaitingForMessages(CKBOOL wait) {
      if (wait) {
 -        ++m_Waiting;
-+        m_Waiting = m_Waiting + 1;
++        reck2::state::write(&m_ObjectState->waiting, m_ObjectState->waiting + 1);
      } else {
 -        --m_Waiting;
 -        if (m_Waiting < 0) m_Waiting = 0;
-+        m_Waiting = m_Waiting > 0 ? m_Waiting - 1 : 0;
++        reck2::state::write(&m_ObjectState->waiting, m_ObjectState->waiting > 0 ? m_ObjectState->waiting - 1 : 0);
      }
  }
  
-@@ -339,20 +338,26 @@ void CKBeObject::ApplyPatchForOlderVersion(int NbObject, CKFileObject *FileObjec
+ CKBOOL CKBeObject::IsWaitingForMessages() {
+-    return m_Waiting > 0;
++    return m_ObjectState->waiting > 0;
+ }
+ 
+ int CKBeObject::CallBehaviorCallbackFunction(CKDWORD Message, CKGUID *behguid) {
+@@ -320,7 +319,7 @@ int CKBeObject::CallBehaviorCallbackFunction(CKDWORD Message, CKGUID *behguid) {
+ }
+ 
+ float CKBeObject::GetLastExecutionTime() {
+-    return m_LastExecutionTime;
++    return m_ObjectState->last_execution_time;
+ }
+ 
+ void CKBeObject::ApplyPatchForOlderVersion(int NbObject, CKFileObject *FileObjects) {
+@@ -339,20 +338,22 @@ void CKBeObject::ApplyPatchForOlderVersion(int NbObject, CKFileObject *FileObjec
      }
  }
  
--CKBeObject::CKBeObject() : CKSceneObject(::GetCKContext(0), nullptr) {
--    m_ScriptArray = nullptr;
--    m_LastFrameMessages = nullptr;
 +void CKBeObject::InitState() {
-+    const reck2::state::ObjectState *state = CKWorldObjectStates(m_Context).at(m_ID);
-+    m_Waiting.Bind(CKWorldValue<int>(&state->waiting));
-+    m_Priority.Bind(CKWorldValue<int>(&state->priority));
-+    m_LastExecutionTime.Bind(CKWorldValue<float>(&state->last_execution_time));
-     m_Waiting = 0;
-     m_LastExecutionTime = 0.0f;
-     m_Priority = 0;
- }
- 
-+CKBeObject::CKBeObject() : CKSceneObject(::GetCKContext(0), nullptr) {
-+    m_ScriptArray = nullptr;
-+    m_LastFrameMessages = nullptr;
-+    InitState();
++    m_ObjectState = CKWorldObjectStates(m_Context).at(m_ID);
++    const reck2::state::ObjectState none{};
++    reck2::state::write(m_ObjectState, &none, sizeof(none));
 +}
 +
+ CKBeObject::CKBeObject() : CKSceneObject(::GetCKContext(0), nullptr) {
+     m_ScriptArray = nullptr;
+     m_LastFrameMessages = nullptr;
+-    m_Waiting = 0;
+-    m_LastExecutionTime = 0.0f;
+-    m_Priority = 0;
++    InitState();
+ }
+ 
  CKBeObject::CKBeObject(CKContext *Context, CKSTRING name) : CKSceneObject(Context, name) {
      m_ScriptArray = nullptr;
      m_LastFrameMessages = nullptr;
@@ -303,6 +326,49 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKBeObject.cpp b/submodule/Balla
  }
  
  CKBeObject::~CKBeObject() {
+@@ -403,10 +404,10 @@ CKStateChunk *CKBeObject::Save(CKFile *file, CKDWORD flags) {
+         }
+ 
+         // Save priority data
+-        if (m_Priority != 0) {
++        if (m_ObjectState->priority != 0) {
+             chunk->WriteIdentifier(CK_STATESAVE_DATAS);
+             chunk->WriteDword(0x10000000); // Version identifier
+-            chunk->WriteInt(m_Priority);
++            chunk->WriteInt(m_ObjectState->priority);
+         }
+     }
+ 
+@@ -518,14 +519,14 @@ CKERROR CKBeObject::Load(CKStateChunk *chunk, CKFile *file) {
+                 chunk->ReadInt();
+                 chunk->ReadInt();
+                 chunk->ReadInt();
+-                m_Priority = chunk->ReadInt();
+-                m_Waiting = FALSE;
++                reck2::state::write(&m_ObjectState->priority, chunk->ReadInt());
++                reck2::state::write(&m_ObjectState->waiting, 0);
+             } else if (versionFlag & 0x10000000) {
+-                m_Priority = chunk->ReadInt();
+-                m_Waiting = FALSE;
++                reck2::state::write(&m_ObjectState->priority, chunk->ReadInt());
++                reck2::state::write(&m_ObjectState->waiting, 0);
+             } else {
+-                m_Priority = 0;
+-                m_Waiting = FALSE;
++                reck2::state::write(&m_ObjectState->priority, 0);
++                reck2::state::write(&m_ObjectState->waiting, 0);
+             }
+         }
+     } else {
+@@ -974,7 +975,7 @@ void CKBeObject::ApplyOwner() {
+ }
+ 
+ void CKBeObject::ResetExecutionTime() {
+-    m_LastExecutionTime = 0.0f;
++    reck2::state::write(&m_ObjectState->last_execution_time, 0.0f);
+     if (m_ScriptArray) {
+         XObjectPointerArray &array = *m_ScriptArray;
+         for (int i = 0; i < array.Size(); ++i) {
 diff --git a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp b/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp
 --- a/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKDataArray.cpp
@@ -1350,6 +1416,18 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKGuardedChanged.h b/submodule/B
 +void CKGroupsChanged(CKContext *context);       // which groups there are, and their members
 +
  #endif // CKGUARDEDCHANGED_H
+diff --git a/submodule/Ballanced/Source/CK2/src/CKLevel.cpp b/submodule/Ballanced/Source/CK2/src/CKLevel.cpp
+--- a/submodule/Ballanced/Source/CK2/src/CKLevel.cpp
++++ b/submodule/Ballanced/Source/CK2/src/CKLevel.cpp
+@@ -365,7 +365,7 @@ void CKLevel::ApplyPatchForOlderVersion(int NbObject, CKFileObject *FileObjects)
+ CKLevel::CKLevel(CKContext *Context, CKSTRING name) : CKBeObject(Context, name) {
+     m_CurrentScene = 0;
+     m_DefaultScene = 0;
+-    m_Priority = 32000;
++    reck2::state::write(&m_ObjectState->priority, 32000);
+     m_NextActiveScene = 0;
+     m_IsReseted = 0;
+     CreateLevelScene();
 diff --git a/submodule/Ballanced/Source/CK2/src/CKScene.cpp b/submodule/Ballanced/Source/CK2/src/CKScene.cpp
 --- a/submodule/Ballanced/Source/CK2/src/CKScene.cpp
 +++ b/submodule/Ballanced/Source/CK2/src/CKScene.cpp
@@ -1412,7 +1490,7 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKScene.cpp b/submodule/Ballance
  
              if (fromLevel) {
                  CKLevel *currentLevel = m_Context->GetCurrentLevel();
-@@ -701,7 +707,8 @@ void CKScene::Launch() {
+@@ -701,9 +707,10 @@ void CKScene::Launch() {
      }
  }
  
@@ -1420,8 +1498,11 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKScene.cpp b/submodule/Ballance
 +CKScene::CKScene(CKContext *Context, CKSTRING name)
 +    : CKBeObject(Context, name), m_SceneObjectFlags(CKWorldMemory(Context)) {
      m_Level = 0;
-     m_Priority = 30000;
+-    m_Priority = 30000;
++    reck2::state::write(&m_ObjectState->priority, 30000);
      m_EnvironmentSettings = CK_SCENE_USEENVIRONMENTSETTINGS;
+     m_SceneGlobalIndex = m_Context->m_ObjectManager->GetSceneGlobalIndex();
+     m_Scenes.Set(m_SceneGlobalIndex);
 @@ -846,14 +853,17 @@ CKERROR CKScene::Load(CKStateChunk *chunk, CKFile *file) {
              if (remainingDwords < 0 || descCount > remainingDwords)
                  return CKERR_INVALIDPARAMETER;
@@ -1625,3 +1706,15 @@ diff --git a/submodule/Ballanced/Source/CK2/src/CKSceneObjectDesc.cpp b/submodul
 -    m_Flags = CK_SCENEOBJECT_START_ACTIVATE | CK_SCENEOBJECT_START_RESET;
 +    m_Flags = 0;
  }
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKPlace.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKPlace.cpp
+--- a/submodule/Ballanced/Source/RenderEngine/src/CKPlace.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CKPlace.cpp
+@@ -38,7 +38,7 @@ static void AddPortalEntry(XSArray<CKPortalEntry> &portals, CKPlace *place, CK3d
+ RCKPlace::RCKPlace(CKContext *Context, CKSTRING name) : RCK3dEntity(Context, name) {
+     m_Level = 0;
+     m_Camera = 0;
+-    m_Priority = 20000;
++    reck2::state::write(&m_ObjectState->priority, 20000);
+     m_ClippingRect.Clear();
+ }
+ 

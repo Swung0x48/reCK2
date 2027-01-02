@@ -166,7 +166,13 @@ CKERROR CKBehaviorManager::Execute(float delta) {
             leave_out(*object, i, sleepers);
         if (timed) {
             const float elapsed = scripts->Current();
-            object->m_LastExecutionTime = object->m_LastExecutionTime + (script_times(*object) + elapsed);  // both, as in CK
+            const float time = script_times(*object) + elapsed;  // both, as in CK
+            [time](auto& of) {  // an engine's objects have it in the world's memory (sdk/patches/0132), plain CK2's have not
+                if constexpr (requires { of.m_ObjectState; })
+                    reck2::state::write(&of.m_ObjectState->last_execution_time, of.m_ObjectState->last_execution_time + time);
+                else
+                    of.m_LastExecutionTime += time;
+            }(*object);
             context.m_Stats.BehaviorCodeExecution += elapsed;
         }
     }

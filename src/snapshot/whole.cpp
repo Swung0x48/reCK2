@@ -158,10 +158,7 @@ struct Message : CKMessage {
 struct BeObject : CKBeObject {
     static void copy(CKBeObject& o, Copier& io) {
         SceneObject::copy(o, io);
-        io.gap(o.*&BeObject::m_LastExecutionTime, o.*&BeObject::m_Attributes);
-        io.value(int(o.*&BeObject::m_Waiting));
-        io.value(int(o.*&BeObject::m_Priority));
-        io.value(float(o.*&BeObject::m_LastExecutionTime));
+        io.value(*(o.*&BeObject::m_ObjectState));   // and its address is among the object's own bytes
         io.bits(MEMBER(BeObject, o, m_Groups));
         io.instead(MEMBER(BeObject, o, m_ScriptArray));
         io.value(o.GetScriptCount());

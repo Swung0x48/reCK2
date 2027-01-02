@@ -30,11 +30,7 @@ struct Level : CKLevel {
 };
 
 struct BeObject : CKBeObject {
-    static void find_state(CKBeObject& o, const state::ObjectState& state) {
-        (o.*&BeObject::m_Waiting).Bind(CKWorldValue<int>(&state.waiting));
-        (o.*&BeObject::m_Priority).Bind(CKWorldValue<int>(&state.priority));
-        (o.*&BeObject::m_LastExecutionTime).Bind(CKWorldValue<float>(&state.last_execution_time));
-    }
+    static auto& state(CKBeObject& o) { return o.*&BeObject::m_ObjectState; }
 };
 
 struct Scene : CKScene {
@@ -251,7 +247,7 @@ void find_places(World& world, const std::vector<CK_ID>& made, bool joined) {
     auto& states = own::Access::engine(&world.ck).object_states;
     for (CK_ID key : made)
         if (auto* o = world.ck.GetObject(key); CKIsChildClassOf(o, CKCID_BEOBJECT))
-            BeObject::find_state(*static_cast<CKBeObject*>(o), *states.find(key));
+            BeObject::state(*static_cast<CKBeObject*>(o)) = states.find(key);
     if (!joined) return;
     each<CKScene>(world.ck, CKCID_SCENE, [&](CKScene& scene) {
         for (auto it = scene.GetObjectIterator(); !it.End(); it++)
