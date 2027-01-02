@@ -155,8 +155,9 @@ has which place included.
 
 Three kinds of CK's own state lie in a memory of the same sort, the world's (`CKWorldMemory`, `sdk/patches/0132`): the flag word a
 scene has for each member, the rows, cells and texts of the data arrays, and for each `CKBeObject` its priority and whether it
-waits for messages. What there is one of for each object is found by its `CK_ID` (`include/reck2/state/by_id.hpp`), so an object that was
-made again finds it. Rows come from `include/reck2/state/list.hpp`. `GetRow` and `GetElement` of an array give something to
+waits for messages. What there is one of for each object is found by its `CK_ID` (`include/reck2/state/by_id.hpp`), and the object keeps
+the address. A load that makes an object again, or puts one into a scene, asks for the address anew once the memory is back
+(`find_places`). Rows come from `include/reck2/state/list.hpp`. `GetRow` and `GetElement` of an array give something to
 read. Write a cell with `SetElementValue` and the like.
 
 Nobody gets a pointer to write with. State is handed out as `const`, and `write(at, value)` or `write(at, from, bytes)`
