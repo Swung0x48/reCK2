@@ -50,7 +50,7 @@ public:
     }
     void clear() {
         if (head_->at)
-            heap_.remove(head_->at, head_->room * sizeof(T));
+            heap_.remove(head_->at, bytes(head_->room));
         write(&head_->at, nullptr);
         write(&head_->size, 0);
         write(&head_->room, 0);
@@ -58,12 +58,12 @@ public:
     void reserve(int room) {
         if (room <= head_->room)
             return;
-        const T* const made = static_cast<const T*>(heap_.add(room * sizeof(T)));
-        const std::size_t used = head_->size * sizeof(T);
+        const T* const made = static_cast<const T*>(heap_.add(bytes(room)));
+        const std::size_t used = bytes(head_->size);
         if (used)
             write(made, head_->at, used);
         if (head_->at)
-            heap_.remove(head_->at, head_->room * sizeof(T));
+            heap_.remove(head_->at, bytes(head_->room));
         write(&head_->at, made);
         write(&head_->room, room);
     }
@@ -74,12 +74,14 @@ private:
         std::int32_t size, room;
     };
 
+    static std::size_t bytes(int count) { return static_cast<std::size_t>(count) * sizeof(T); }
+
     // The marks of something large are found from its beginning alone.
     void put(int i, std::span<const T> values) {
         if (values.empty())
             return;
-        if (head_->room * sizeof(T) > Heap::Most) [[unlikely]]
-            mark(head_->at, (i + values.size()) * sizeof(T));
+        if (bytes(head_->room) > Heap::Most) [[unlikely]]
+            mark(head_->at, bytes(i) + values.size_bytes());
         else
             mark(head_->at + i, values.size_bytes());
         std::memmove(const_cast<T*>(head_->at + i), values.data(), values.size_bytes());

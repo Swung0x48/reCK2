@@ -209,7 +209,7 @@ int main() {
             }
         }
         RECK2_CHECK(t, same && marked && want.size() > 100);
-        while (list.size() * sizeof(std::uint64_t) <= Heap::Most + 1000)  // its marks are found from its beginning alone
+        while (static_cast<std::size_t>(list.size()) * sizeof(std::uint64_t) <= Heap::Most + 1000)  // its marks are found from its beginning alone
             list.push_back(1);
         copies.take(false);
         list.set(list.size() - 1, 2);
