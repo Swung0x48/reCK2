@@ -1,5 +1,10 @@
+#include "reck2/state/by_id.hpp"
 #include "reck2/state/copies.hpp"
+#include "reck2/state/list.hpp"
 
+#include <cstdint>
+#include <random>
+#include <algorithm>
 #include <cstring>
 #include <memory>
 #include <new>
@@ -164,6 +169,53 @@ int main() {
         made(heap, 2 * ChunkBytes, 3);
         copies.put_back(again, false, nobody);
         RECK2_CHECK(t, heap.used() == used);
+    });
+
+    suite.run("a list and what there is by number mark every write, and come back with a copy", [](reck2::test::Suite& t) {
+        Heap heap(Area::Changing);
+        reck2::state::List<std::uint64_t> list(heap);
+        reck2::state::ById<std::uint32_t> words(heap);
+        std::vector<std::uint64_t> want;
+        std::vector<std::uint32_t> want_words(5000);
+        Copies copies(heap, std::make_shared<Cells>());
+        copies.take(false);
+        Copy kept = copies.last();
+        auto kept_want = want;
+        auto kept_words = want_words;
+        std::minstd_rand random(1);
+        bool same = true, marked = true;
+        for (std::uint32_t step = 0; step < 4000; ++step) {
+            const auto at = [&](std::size_t n) { return static_cast<int>(random() % n); };
+            switch (random() % 8) {
+            case 0: case 1: case 2: list.push_back(step), want.push_back(step); break;
+            case 3: { const int i = at(want.size() + 1); list.insert(i, step), want.insert(want.begin() + i, step); break; }
+            case 4: if (!want.empty()) { const int i = at(want.size()); list.erase(i), want.erase(want.begin() + i); } break;
+            case 5: if (!want.empty()) { const int i = at(want.size()); list.set(i, step), want[static_cast<std::size_t>(i)] = step; } break;
+            case 6: { const int i = at(want_words.size()); write(words.at(static_cast<std::uint32_t>(i)), step), want_words[static_cast<std::size_t>(i)] = step; break; }
+            case 7: if (step % 97 == 0) { std::ranges::reverse(want); list.assign(want); } break;
+            }
+            if (step % 100 == 99) {
+                marked = marked && !copies.unmarked();
+                if (step % 300 == 99) {
+                    copies.put_back(kept, true, nobody);
+                    want = kept_want, want_words = kept_words;
+                } else {
+                    copies.take(true);
+                    kept = copies.last(), kept_want = want, kept_words = want_words;
+                }
+                same = same && std::ranges::equal(list, want);
+                for (std::uint32_t i = 0; i < want_words.size(); ++i)
+                    same = same && (words.find(i) ? *words.find(i) : 0) == want_words[i];
+            }
+        }
+        RECK2_CHECK(t, same && marked && want.size() > 100);
+        while (list.size() * sizeof(std::uint64_t) <= Heap::Most + 1000)  // its marks are found from its beginning alone
+            list.push_back(1);
+        copies.take(false);
+        list.set(list.size() - 1, 2);
+        RECK2_CHECK(t, !copies.unmarked());
+        copies.put_back(copies.last(), true, nobody);
+        RECK2_CHECK(t, list[list.size() - 1] == 1);
     });
 
     return suite.finish();

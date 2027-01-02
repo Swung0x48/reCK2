@@ -125,6 +125,10 @@ behavior, link or parameter created, deleted, loaded or edited, a prototype or
 function set. It never repeats in a context, not even after a clear. Parameter
 values and activation leave it alone, so ask those at every save.
 
+A support that knows when its state changes can say so with `GetStateVersion()` (since 1.4): another number whenever
+`Save` may write other bytes than it did. While the number stays, the service saves the same section again without a call,
+and a Load of a snapshot with that section asks neither for `Check` nor for `Load`. Zero means that nobody knows, and is the default.
+
 Physics saves the memory of its world as it is, 300 to 650 KB in the game's
 levels, and a Load puts it back at the same addresses. Nothing of the solver is
 taken down or built again (`physics-snapshots.md` of physics_RT).
@@ -135,15 +139,25 @@ Script layouts, class lists, object recipes, the order of scene members and the
 bytes of each part serve again while they are right. Who the objects are (class
 lists, free and dynamic IDs, recipes) goes by two counters: that of the script
 engine's edits, and one that CK raises at a birth or death, a new name and the like
-(`CKObjectsChanged`, `sdk/patches/0129`). An object's flag word has one writer,
+(`CKObjectsChanged`, `sdk/patches/0129`), which says what object it is about. An object's flag word has one writer,
 `CKObject::ModifyObjectFlags`, which marks the object's ID (`sdk/patches/0130`); only marked words are
-read and written back. Nothing announces a scene's flags, so those are compared with the world at every save. Contexts without a
-snapshot do none of this.
+read and written back. Contexts without a snapshot do none of this.
+
+What a snapshot is refused for (attributes, attached scripts, message types, columns of arrays, scene graph nodes, sizes of
+meshes) is looked at again only when whoever writes it says that it changed (`sdk/patches/0131`). Dependency options are
+looked at every time. The members of scenes and groups, the initial values of a scene and the 2D entities are taken and put
+back in the same way: whole, when one of their writers said something. `Part::key` in `src/snapshot/world.hpp` is the counter of each.
 
 The scripts' state lies in memory of its own (`include/reck2/state/memory.hpp`), in chunks that stay where they are. A
 save copies the small blocks of 256 bytes that were written since the last save or load, and takes over the others from
 that one. A load of the same snapshot writes back only those. What an array's cell was made of goes back with the rest, who
 has which place included.
+
+Three kinds of CK's own state lie in a memory of the same sort, the world's (`CKWorldMemory`, `sdk/patches/0132`): the flag word a
+scene has for each member, the rows, cells and texts of the data arrays, and for each `CKBeObject` its priority and whether it
+waits for messages. What there is one of for each object is found by its `CK_ID` (`include/reck2/state/by_id.hpp`), so an object that was
+made again finds it. Rows come from `include/reck2/state/list.hpp`. `GetRow` and `GetElement` of an array give something to
+read. Write a cell with `SetElementValue` and the like.
 
 Nobody gets a pointer to write with. State is handed out as `const`, and `write(at, value)` or `write(at, from, bytes)`
 (`include/reck2/state/mark.hpp`) marks the place and stores. That is the rule for all code of reCK2, and for what it prints and
@@ -165,5 +179,6 @@ time notices an address that is kept, and what is written through it after a sav
 
 A 3D entity that is written puts itself on a list of the render manager (`RCK3dEntity::Written`, `sdk/patches/0128`), so
 a save reads and a load writes those on the list alone. The list of moved entities and the scene graph's root, which are small, are taken
-every time. A new function of the render engine that writes what a snapshot keeps of an entity has to call it; the
+every time. Meshes do the same (`RCKMesh::Written`, `sdk/patches/0133`). `GetPositionsPtr` and the other calls that give an address
+into a mesh count as writes of it, and the address is good until the next save or load. A new function of the render engine that writes what a snapshot keeps of an entity has to call it; the
 patch says how to find all of them. A miss shows as for the scripts: `written without a mark: A02_Halfpipe_01 #42717`.
