@@ -288,6 +288,23 @@ void take_flags(World& world, SharedBytes& into) {
     into = last;
 }
 
+// The first recipe that the other list does not have, apart from those of `known`. Both are in much the same order.
+static const Recipe* only_in(const std::vector<const Recipe*>& list, const std::vector<const Recipe*>& other,
+                             const std::vector<CK_ID>& known) {
+    size_t next = 0;
+    for (auto* recipe : list) {
+        if (next < other.size() && other[next] == recipe) {
+            ++next;
+            continue;
+        }
+        if (std::ranges::find(known, recipe->key) != known.end()) continue;
+        const auto at = std::ranges::find(other, recipe);
+        if (at == other.end()) return recipe;
+        next = at - other.begin() + 1;
+    }
+    return nullptr;
+}
+
 std::string check_objects(World& world, const Objects& from, Changes& changes) {
     const auto now = identity(world, false);
     if (now == from.who) return {};
@@ -321,21 +338,12 @@ std::string check_objects(World& world, const Objects& from, Changes& changes) {
         }
     }
     if (now->recipes == from.who->recipes) return {};
-    size_t next = 0;
-    for (auto* recipe : from.who->recipes->all) {
-        auto& live = now->recipes->all;
-        if (next < live.size() && live[next] == recipe) {
-            ++next;
-            continue;
-        }
-        if (auto at = std::ranges::find(live, recipe); at != live.end()) {
-            next = at - live.begin() + 1;
-            continue;
-        }
-        if (world.ck.GetObject(recipe->key) && std::ranges::find(changes.create, recipe->key) == changes.create.end())
-            return label(recipe->key, recipe->name.c_str()) + " changed its owner, type or name";
-    }
-    return {};
+    // Who lives on has the same recipe then and now, or has none both times.
+    auto& saved = from.who->recipes->all;
+    auto& live = now->recipes->all;
+    auto* other = only_in(saved, live, changes.create);
+    if (!other) other = only_in(live, saved, changes.destroy);
+    return other ? label(other->key, other->name.c_str()) + " changed its owner, type or name" : std::string();
 }
 
 void put_objects(World& world, const Objects& from, const Changes& changes) {

@@ -653,6 +653,24 @@ bool empty_names(CKContext& ck) {
     return true;
 }
 
+// A cell of an array that belonged to somebody else at the save.
+bool owner_then(CKContext& ck) {
+    const Service service(ck, "nothing");
+    auto* m = service.m.get();
+    auto* table = static_cast<CKDataArray*>(ck.CreateObject(CKCID_DATAARRAY, "owner"));
+    table->InsertColumn(-1, CKARRAYTYPE_PARAMETER, "number", CKPGUID_INT);
+    table->AddRow();
+    int number = 1;
+    table->SetElementValue(0, 0, &number);
+    auto* cell = reinterpret_cast<CKParameterOut*>(*table->GetElement(0, 0));
+    cell->SetOwner(ck.CreateObject(CKCID_DATAARRAY, "other owner"));
+    const auto saved = m->Save();
+    REQUIRE(saved && m->Check(saved) == CKSNAPSHOT_OK);
+    cell->SetOwner(table);
+    REQUIRE(m->Check(saved) == CKSNAPSHOT_REFUSED && std::strstr(m->GetLastErrorText(), "its owner"));
+    return true;
+}
+
 }  // namespace
 
 int main() {
@@ -667,7 +685,7 @@ int main() {
          second->AddSupport(CKGetBehaviorRuntime(b), nullptr) == CKSNAPSHOT_OK &&
          objects(*a, first, second) && lists(*a, first) && whole(*a, "nothing", false) && whole(*a, "nothing+whole", true) &&
          comparing(*a) && guarded(*a) && memory(*a) &&
-         pending_dynamic(*a) && empty_names(*a) &&
+         pending_dynamic(*a) && empty_names(*a) && owner_then(*a) &&
          play(*b, second);
     CKDestroySnapshotManager(second);
     if (b) CKCloseContext(b);
