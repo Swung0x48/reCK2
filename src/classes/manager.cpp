@@ -87,8 +87,10 @@ void CKBehaviorManager::MessageCame(CKBeObject* to) {
 }
 
 // Called by CK's sources (sdk/patches/0129 to 0132).
-void CKObjectsChanged(CKContext* context) {
-    ++Access::engine(context).objects_changed;
+void CKObjectsChanged(CKContext* context, CK_ID id) {
+    auto& engine = Access::engine(context);
+    ++engine.objects_changed;
+    engine.objects_altered.set(id);
 }
 
 void CKAttributesChanged(CKContext* context) {
@@ -124,10 +126,7 @@ reck2::state::ById<reck2::state::ObjectState>& CKWorldObjectStates(CKContext* co
 }
 
 void CKObjectFlagsWritten(CKContext* context, CK_ID id) {
-    auto& written = Access::engine(context).flags_written;
-    if (id / 64 >= written.size())
-        written.resize(2 * (id / 64 + 1));
-    written[id / 64] |= std::uint64_t{1} << id % 64;
+    Access::engine(context).flags_written.set(id);
 }
 
 CKERROR CKBehaviorManager::PreLoad() {

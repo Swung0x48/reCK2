@@ -1,0 +1,337 @@
+The same for the 2D entities, which are few: every write of what a snapshot keeps of one counts in the render manager
+(RCK2dEntity::Written), and while the count stays, a save and a restore leave them all alone. A new function of RCK2dEntity or
+of a class below it that writes a member other than m_VtxPos and m_SrcRect has to call it.
+
+diff --git a/submodule/Ballanced/Source/RenderEngine/include/RCK2dEntity.h b/submodule/Ballanced/Source/RenderEngine/include/RCK2dEntity.h
+--- a/submodule/Ballanced/Source/RenderEngine/include/RCK2dEntity.h
++++ b/submodule/Ballanced/Source/RenderEngine/include/RCK2dEntity.h
+@@ -47,6 +47,9 @@ public:
+     ~RCK2dEntity() override;
+     CK_CLASSID GetClassID() override;
+ 
++    // For snapshots: whoever writes one of the members below but m_VtxPos and m_SrcRect calls this, before or after the write.
++    void Written();
++
+     void PreSave(CKFile *file, CKDWORD flags) override;
+     CKStateChunk *Save(CKFile *file, CKDWORD flags) override;
+     CKERROR Load(CKStateChunk *chunk, CKFile *file) override;
+diff --git a/submodule/Ballanced/Source/RenderEngine/include/RCKRenderManager.h b/submodule/Ballanced/Source/RenderEngine/include/RCKRenderManager.h
+--- a/submodule/Ballanced/Source/RenderEngine/include/RCKRenderManager.h
++++ b/submodule/Ballanced/Source/RenderEngine/include/RCKRenderManager.h
+@@ -258,6 +258,7 @@ public:
+     XArray<RCKMesh *> m_WrittenMeshes;       // The same of meshes (RCKMesh::Written)
+     CKDWORD m_WrittenMeshesTaken = 0;
+     CKDWORD m_MeshesListed = 0;              // How often a mesh came into that list
++    CKDWORD m_ScreenWrites = 0;              // For snapshots: how often a 2D entity was written (RCK2dEntity::Written)
+     CKDWORD m_NodesChanged = 0;              // For snapshots: how often an entity got or lost its scene graph node
+     VxVector m_NoFaceVertex; // What RCKMesh::GetFaceVertex gives for a face or corner that does not exist
+ };
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp b/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp
+--- a/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CK2dEntity.cpp
+@@ -3,6 +3,7 @@
+ 
+ #include "RCK2dEntity.h"
+ #include "RCKRenderContext.h"
++#include "RCKRenderManager.h"
+ #include "CKSprite.h"
+ #include "CKDebugLogger.h"
+ #include "CKRenderDrawAnnotation.h"
+@@ -46,6 +47,11 @@ static void CK2dSetDrawAnnotation(RCKRenderContext *dev,
+ 
+ CK_CLASSID RCK2dEntity::m_ClassID = CKCID_2DENTITY;
+ 
++void RCK2dEntity::Written() {
++    if (RCKRenderManager *renderManager = (RCKRenderManager *) m_Context->GetRenderManager())
++        ++renderManager->m_ScreenWrites;
++}
++
+ CK_CLASSID RCK2dEntity::GetClassID() {
+     return m_ClassID;
+ }
+@@ -63,9 +69,11 @@ RCK2dEntity::RCK2dEntity(CKContext *Context, CKSTRING name) : RCKRenderObject(Co
+     m_HomogeneousRect = nullptr;
+     m_ZOrder = 0;
+     m_Material = nullptr;
++    Written();
+ }
+ 
+ RCK2dEntity::~RCK2dEntity() {
++    Written();
+     if (m_HomogeneousRect)
+         delete m_HomogeneousRect;
+     m_Children.Clear();
+@@ -90,6 +98,7 @@ CKERROR RCK2dEntity::GetPosition(Vx2DVector &vect, CKBOOL hom, CK2dEntity *ref)
+ }
+ 
+ void RCK2dEntity::SetPosition(const Vx2DVector &vect, CKBOOL hom, CKBOOL KeepChildren, CK2dEntity *ref) {
++    Written();
+     if (hom) {
+         if ((m_Flags & CK_2DENTITY_USEHOMOGENEOUSCOORD) && m_HomogeneousRect) {
+             m_HomogeneousRect->Move(vect);
+@@ -127,6 +136,7 @@ CKERROR RCK2dEntity::GetSize(Vx2DVector &vect, CKBOOL hom) {
+ }
+ 
+ void RCK2dEntity::SetSize(const Vx2DVector &vect, CKBOOL hom, CKBOOL KeepChildren) {
++    Written();
+     if (hom) {
+         if ((m_Flags & CK_2DENTITY_USEHOMOGENEOUSCOORD) && m_HomogeneousRect) {
+             m_HomogeneousRect->SetSize(vect);
+@@ -143,6 +153,7 @@ void RCK2dEntity::SetSize(const Vx2DVector &vect, CKBOOL hom, CKBOOL KeepChildre
+ }
+ 
+ void RCK2dEntity::SetRect(const VxRect &rect, CKBOOL KeepChildren) {
++    Written();
+     const VxRect oldRect = m_Rect;
+     const VxRect newRect = rect;
+ 
+@@ -224,6 +235,7 @@ void RCK2dEntity::GetRect(VxRect &rect) {
+ }
+ 
+ CKERROR RCK2dEntity::SetHomogeneousRect(const VxRect &rect, CKBOOL KeepChildren) {
++    Written();
+     if (!(m_Flags & CK_2DENTITY_USEHOMOGENEOUSCOORD) || !m_HomogeneousRect)
+         return CKERR_INVALIDPARAMETER;
+ 
+@@ -278,6 +290,7 @@ void RCK2dEntity::GetHomogeneousRelativeRect(VxRect &rect) {
+ }
+ 
+ void RCK2dEntity::SetSourceRect(VxRect &rect) {
++    Written();
+     m_SourceRect = rect;
+ }
+ 
+@@ -286,6 +299,7 @@ void RCK2dEntity::GetSourceRect(VxRect &rect) {
+ }
+ 
+ void RCK2dEntity::UseSourceRect(CKBOOL Use) {
++    Written();
+     if (Use)
+         m_Flags |= CK_2DENTITY_USESRCRECT;
+     else
+@@ -297,6 +311,7 @@ CKBOOL RCK2dEntity::IsUsingSourceRect() {
+ }
+ 
+ void RCK2dEntity::SetPickable(CKBOOL Pick) {
++    Written();
+     if (Pick)
+         m_Flags &= ~CK_2DENTITY_NOTPICKABLE;
+     else
+@@ -309,6 +324,7 @@ CKBOOL RCK2dEntity::IsPickable() {
+ 
+ // IDA: sub_1005E1EE - recursively set/clear background flag
+ void RCK2dEntity::HierarchySetBackground(CKBOOL back) {
++    Written();
+     if (back)
+         m_Flags |= CK_2DENTITY_BACKGROUND;
+     else
+@@ -321,6 +337,7 @@ void RCK2dEntity::HierarchySetBackground(CKBOOL back) {
+ }
+ 
+ void RCK2dEntity::SetBackground(CKBOOL back) {
++    Written();
+     CKRenderContext *rc = m_Context->GetPlayerRenderContext();
+     CK2dEntity *foregroundRoot = nullptr;
+     CK2dEntity *backgroundRoot = nullptr;
+@@ -348,6 +365,7 @@ CKBOOL RCK2dEntity::IsBackground() {
+ }
+ 
+ void RCK2dEntity::SetClipToParent(CKBOOL clip) {
++    Written();
+     if (clip)
+         m_Flags |= CK_2DENTITY_CLIPTOPARENT;
+     else
+@@ -429,6 +447,7 @@ CK2dEntity *RCK2dEntity::Pick(const Vx2DVector &pt, CKBOOL ignoreUnpickable) {
+ }
+ 
+ void RCK2dEntity::SetFlags(CKDWORD Flags) {
++    Written();
+     m_Flags = Flags;
+ 
+     // Keep homogeneous-rect storage consistent with the flag.
+@@ -445,6 +464,7 @@ void RCK2dEntity::SetFlags(CKDWORD Flags) {
+ }
+ 
+ void RCK2dEntity::ModifyFlags(CKDWORD add, CKDWORD remove) {
++    Written();
+     m_Flags |= add;
+     m_Flags &= ~remove;
+ 
+@@ -466,6 +486,7 @@ CKDWORD RCK2dEntity::GetFlags() {
+ }
+ 
+ void RCK2dEntity::EnableRatioOffset(CKBOOL Ratio) {
++    Written();
+     if (Ratio)
+         m_Flags |= CK_2DENTITY_RATIOOFFSET;
+     else
+@@ -477,6 +498,7 @@ CKBOOL RCK2dEntity::IsRatioOffset() {
+ }
+ 
+ CKBOOL RCK2dEntity::SetParent(CK2dEntity *parent) {
++    Written();
+     // IDA: 0x1005dd22
+     RCK2dEntity *newParent = (RCK2dEntity *) parent;
+ 
+@@ -601,6 +623,7 @@ CK2dEntity *RCK2dEntity::HierarchyParser(CK2dEntity *current) const {
+ }
+ 
+ void RCK2dEntity::SetMaterial(CKMaterial *mat) {
++    Written();
+     m_Material = mat;
+ }
+ 
+@@ -609,6 +632,7 @@ CKMaterial *RCK2dEntity::GetMaterial() {
+ }
+ 
+ void RCK2dEntity::SetHomogeneousCoordinates(CKBOOL Coord) {
++    Written();
+     if (Coord) {
+         if (!(m_Flags & CK_2DENTITY_USEHOMOGENEOUSCOORD)) {
+             VxRect relativeRect;
+@@ -638,6 +662,7 @@ CKBOOL RCK2dEntity::IsHomogeneousCoordinates() {
+ }
+ 
+ void RCK2dEntity::EnableClipToCamera(CKBOOL Clip) {
++    Written();
+     if (Clip)
+         m_Flags |= CK_2DENTITY_CLIPTOCAMERAVIEW;
+     else
+@@ -710,6 +735,7 @@ CKBOOL RCK2dEntity::UpdateExtents(CKRenderContext *dev) {
+     if (m_Flags & CK_2DENTITY_USEHOMOGENEOUSCOORD) {
+         if (m_Flags & CK_2DENTITY_UPDATEHOMOGENEOUSCOORD) {
+             // Update homogeneous rect from screen rect
++            Written();
+             m_Flags &= ~CK_2DENTITY_UPDATEHOMOGENEOUSCOORD;
+             VxRect relRect;
+             GetHomogeneousRelativeRect(relRect);
+@@ -724,6 +750,7 @@ CKBOOL RCK2dEntity::UpdateExtents(CKRenderContext *dev) {
+             VxRect relRect;
+             GetHomogeneousRelativeRect(relRect);
+             rect.TransformFromHomogeneous(relRect);
++            Written();
+             m_Rect = rect;
+         } else {
+             rect = m_Rect;
+@@ -1130,6 +1157,7 @@ CKBOOL RCK2dEntity::IsToBeRendered() {
+ }
+ 
+ void RCK2dEntity::SetZOrder(int Z) {
++    Written();
+     m_ZOrder = Z;
+ 
+     // IDA: sub_1005d3ed - sort parent's children or root's children after Z change
+@@ -1151,6 +1179,7 @@ int RCK2dEntity::GetZOrder() {
+ }
+ 
+ CKERROR RCK2dEntity::Load(CKStateChunk *chunk, CKFile *file) {
++    Written();
+     if (!chunk) return CKERR_INVALIDPARAMETER;
+ 
+     CKERROR err = CKBeObject::Load(chunk, file);
+@@ -1217,6 +1246,7 @@ CKERROR RCK2dEntity::Load(CKStateChunk *chunk, CKFile *file) {
+                 m_Flags |= CK_2DENTITY_RESERVED3;
+                 Show(CKHIDE);
+             }
++            Written();
+             m_Flags &= ~CK_2DENTITY_UPDATEHOMOGENEOUSCOORD;
+             m_Flags |= CK_2DENTITY_STICKTOP | CK_2DENTITY_STICKLEFT;
+         }
+@@ -1276,6 +1306,7 @@ CKERROR RCK2dEntity::Load(CKStateChunk *chunk, CKFile *file) {
+ }
+ 
+ void RCK2dEntity::PostLoad(void) {
++    Written();
+     // IDA: 0x1005f7b1
+     if (m_Parent) {
+         ((RCK2dEntity *) m_Parent)->m_Children.PushBack((CK2dEntity *) this);
+@@ -1372,6 +1403,7 @@ CKStateChunk *RCK2dEntity::Save(CKFile *file, CKDWORD flags) {
+ }
+ 
+ void RCK2dEntity::PreDelete() {
++    Written();
+     // IDA: 0x1005c8e1
+     CKBeObject::PreDelete();
+ 
+@@ -1422,6 +1454,7 @@ void RCK2dEntity::PreDelete() {
+ }
+ 
+ void RCK2dEntity::CheckPreDeletion() {
++    Written();
+     // IDA: 0x1005f755
+     CKObject::CheckPreDeletion();
+     if (m_Material) {
+@@ -1464,6 +1497,7 @@ CKERROR RCK2dEntity::PrepareDependencies(CKDependenciesContext &context) {
+ }
+ 
+ CKERROR RCK2dEntity::RemapDependencies(CKDependenciesContext &context) {
++    Written();
+     // IDA: 0x1005fb2d
+     CKERROR err = CKBeObject::RemapDependencies(context);
+     if (err != CK_OK)
+@@ -1489,6 +1523,7 @@ CKERROR RCK2dEntity::RemapDependencies(CKDependenciesContext &context) {
+ }
+ 
+ CKERROR RCK2dEntity::Copy(CKObject &o, CKDependenciesContext &context) {
++    Written();
+     // IDA: 0x1005fbc6
+     if (this == &o)
+         return CK_OK;
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKRenderedScene.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKRenderedScene.cpp
+--- a/submodule/Ballanced/Source/RenderEngine/src/CKRenderedScene.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CKRenderedScene.cpp
+@@ -137,6 +137,7 @@ void CKRenderedScene::RemoveObject(CKRenderObject *obj) {
+         if (!ent2d->GetParent()) {
+             CK2dEntity *root2D = m_RenderContext->Get2dRoot(ent2d->IsBackground());
+             ((RCK2dEntity *) root2D)->m_Children.Remove(ent2d);
++            ((RCK2dEntity *) root2D)->Written();
+         }
+     }
+ }
+@@ -150,9 +151,11 @@ void CKRenderedScene::DetachAll() {
+     if (m_Context->IsInClearAll() || !rm->m_RenderContexts.IsHere(rc->m_ID)) {
+         if (rm->m_2DRootBack) {
+             ((RCK2dEntity *) rm->m_2DRootBack)->m_Children.Clear();
++            ++rm->m_ScreenWrites;
+         }
+         if (rm->m_2DRootFore) {
+             ((RCK2dEntity *) rm->m_2DRootFore)->m_Children.Clear();
++            ++rm->m_ScreenWrites;
+         }
+     }
+ 
+diff --git a/submodule/Ballanced/Source/RenderEngine/src/CKSprite.cpp b/submodule/Ballanced/Source/RenderEngine/src/CKSprite.cpp
+--- a/submodule/Ballanced/Source/RenderEngine/src/CKSprite.cpp
++++ b/submodule/Ballanced/Source/RenderEngine/src/CKSprite.cpp
+@@ -189,6 +189,7 @@ CKSprite *RCKSprite::CreateInstance(CKContext *Context) {
+ // ==================== CKSprite methods ====================
+ 
+ CKBOOL RCKSprite::Create(int Width, int Height, int BPP, int Slot) {
++    Written();
+     int oldWidth = m_BitmapData.m_Width;
+     int oldHeight = m_BitmapData.m_Height;
+ 
+@@ -210,6 +211,7 @@ CKBOOL RCKSprite::Create(int Width, int Height, int BPP, int Slot) {
+ }
+ 
+ CKBOOL RCKSprite::LoadImage(CKSTRING Name, int Slot) {
++    Written();
+     if (!Name) return FALSE;
+ 
+     XString filename(Name);
+@@ -707,6 +709,7 @@ CKERROR RCKSprite::Load(CKStateChunk *chunk, CKFile *file) {
+ }
+ 
+ void RCKSprite::RestoreInitialSize() {
++    Written();
+     Vx2DVector size((float) GetWidth(), (float) GetHeight());
+     m_Rect.SetSize(size);
+ }
+@@ -727,6 +730,7 @@ CKERROR RCKSprite::RemapDependencies(CKDependenciesContext &context) {
+ }
+ 
+ CKBOOL RCKSprite::LoadMovie(CKSTRING Name, int width, int height, int Bpp) {
++    Written();
+     if (!Name) return FALSE;
+ 
+     XString filename(Name);

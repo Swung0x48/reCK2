@@ -196,6 +196,7 @@ void CKParameter::SetOwner(CKObject* o) {
     if (owner_ != outside) {
         owner_ = outside;
         ++engine_->objects_changed;  // a snapshot knows an array's cell by its owner
+        engine_->objects_altered.set(m_ID);
     }
     if (owner == node_->owner)
         return;

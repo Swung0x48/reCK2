@@ -110,14 +110,14 @@ void each_written(World& world, size_t count, size_t had, F f) {
             bits.set();
         } else {
             constexpr size_t Words64 = InGrain / 64;
-            const auto& written = engine.flags_written;
+            const auto& written = engine.flags_written.words;
             bits.reset();
             for (size_t w = 0; w < Words64 && g * Words64 + w < written.size(); ++w)
                 if (const auto word = written[g * Words64 + w]) bits |= std::bitset<InGrain>(word) << 64 * w;
         }
         if (bits.any()) f(g, bits);
     }
-    std::ranges::fill(engine.flags_written, 0);
+    engine.flags_written.clear();
     last.taken = ++engine.flags_taken;
     last.look_at_all = false;
 }
@@ -130,14 +130,16 @@ CKObject* flagged(const World& world, size_t key) {
 
 // A table owns its ordinary parameter cells. A shortcut, a parameter
 // with destinations or an indirect value needs more than this recipe.
-template<class F>
-void each_recipe(CKContext& ck, F visit) {
+// `stands`, asked for the ID and the array: whether the last recipe for it still holds. Then it has been taken.
+template<class Stands, class F>
+void each_recipe(CKContext& ck, Stands stands, F visit) {
     const bool app_data = ck.m_ObjectManager->m_ObjectAppData.Size() != 0;
     // Only classes whose complete mutable state is in the world records
     // can be made from class and name. Keep resource identities strict.
     for (auto cid : {CKCID_OBJECT, CKCID_BEOBJECT, CKCID_GROUP, CKCID_MATERIAL, CKCID_2DENTITY}) {
         auto& list = ck.m_ObjectManager->m_ClassLists[cid];
         for (int i = 0; i < list.Size(); ++i) {
+            if (stands(list[i], 0)) continue;
             auto* o = ck.GetObject(list[i]);
             if (app_data && o->GetAppData()) continue;
             if (cid != CKCID_OBJECT) {
@@ -157,6 +159,7 @@ void each_recipe(CKContext& ck, F visit) {
                 own::EngineSnapshots::indirect_parent(types, type)) continue;
             for (int r = 0; r < a.GetRowCount(); ++r) {
                 auto* p = reinterpret_cast<CKParameterOut*>((*a.m_DataMatrix[r])[c]);
+                if (p && stands(p->GetID(), a.GetID())) continue;
                 if (!p || p->GetClassID() != CKCID_PARAMETEROUT || p->GetOwner() != &a ||
                     p->GetGUID() != g || p->GetDestinationCount() || (app_data && p->GetAppData()) ||
                     own::Access::value(*p).kind() == own::ValueKind::Address ||
@@ -167,7 +170,8 @@ void each_recipe(CKContext& ck, F visit) {
     });
 }
 
-// The last ones serve again as far as the walk finds them in much the same order.
+// The last ones serve again as far as the walk finds them in much the same order. Of an object that nobody altered since,
+// its ID is enough.
 std::shared_ptr<const Recipes> recipes(World& world, const std::shared_ptr<const Recipes>& last) {
     auto now = std::make_shared<Recipes>();
     const auto add = [&](const Recipe* r) {
@@ -176,18 +180,26 @@ std::shared_ptr<const Recipes> recipes(World& world, const std::shared_ptr<const
         now->bytes += sizeof(r->key) + sizeof(r->array) + sizeof(r->type) + sizeof(r->cid) + r->name.size();
     };
     size_t next = 0;
-    each_recipe(world.ck, [&](CK_ID key, const char* name, CK_ID array, CKGUID type, CK_CLASSID cid) {
-        if (!name) name = "";
-        const auto is = [&](const Recipe* r) {
-            return r->key == key && r->array == array && r->type == type && r->cid == cid && r->name == name;
-        };
+    const auto again = [&](CK_ID key, auto is) {
         for (size_t i = next; last && i < (std::min)(next + 16, last->all.size()); ++i)
-            if (last->keys[i] == key && is(last->all[i])) {
+            if (last->keys[i] == key && is(*last->all[i])) {
                 next = i + 1;
-                return add(last->all[i]);
+                add(last->all[i]);
+                return true;
             }
-        add(&*world.recipes.insert({key, array, type, cid, name}).first);
+        return false;
+    };
+    auto& engine = own::Access::engine(&world.ck);
+    const bool known = last && world.altered_taken == engine.altered_taken && world.counted.edits == world.scripts.version();
+    each_recipe(world.ck, [&](CK_ID key, CK_ID array) {
+        return known && !engine.objects_altered.has(key) && again(key, [&](const Recipe& r) { return r.array == array; });
+    }, [&](CK_ID key, const char* name, CK_ID array, CKGUID type, CK_CLASSID cid) {
+        if (!name) name = "";
+        if (!again(key, [&](const Recipe& r) { return r.array == array && r.type == type && r.cid == cid && r.name == name; }))
+            add(&*world.recipes.insert({key, array, type, cid, name}).first);
     });
+    engine.objects_altered.clear();
+    world.altered_taken = ++engine.altered_taken;
     if (last && last->all == now->all) return last;
     return now;
 }

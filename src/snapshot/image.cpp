@@ -18,7 +18,7 @@ constexpr Part content[] = {
     {"time", time}, {"parameters in arrays", cell_parameters, cell_parameters_key}, {"groups", groups, groups_key},
     {"scene settings", scene_settings}, {"scenes", scenes, scenes_key},
     {"heap values", heap}, {"messages", messages}, {"wave sounds", waves},
-    {"motion", motion}, {"scene graph", scene_graph}, {"2D entities", screens}, {"cameras", cameras},
+    {"motion", motion}, {"scene graph", scene_graph}, {"2D entities", screens, screens_key}, {"cameras", cameras},
     {"lights", lights}, {"materials", materials}, {"textures", textures},
     {"render callbacks", render_callbacks}
 };
@@ -69,8 +69,8 @@ void look_at_all(World& world) {
 }
 
 std::string unannounced(World& world) {
-    for (size_t i = 0; i < world.parts.size() && i < std::size(guards); ++i) {
-        auto& part = guards[i];
+    for (size_t i = 0; i < world.parts.size(); ++i) {
+        auto& part = i < std::size(guards) ? guards[i] : content[i - std::size(guards)];
         if (!part.key || world.keys[i] == World::Key{} || part.key(world) != world.keys[i]) continue;
         Archive io(world.buffer);
         part.transfer(world, io);

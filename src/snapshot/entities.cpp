@@ -131,6 +131,11 @@ void screens(World& world, Archive& io) {
     each<RCK2dEntity>(world.ck, CKCID_2DENTITY, [&](RCK2dEntity& e) { Screen::transfer(world.ck, e, io); });
 }
 
+World::Key screens_key(World& world) {
+    auto* manager = renderer(world);
+    return {manager ? CKQWORD(manager->m_ScreenWrites) + 1 : 0};
+}
+
 // What belongs to no single entity.
 void scene_graph(World& world, Archive& io) {
     auto& ck = world.ck;

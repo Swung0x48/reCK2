@@ -242,6 +242,7 @@ struct World {
         std::uint64_t objects = 0, edits = 0;
         bool operator==(const Counters&) const = default;
     } counted;                             // ... and the counters it is good for
+    std::uint64_t altered_taken = 0;       // own::Engine::altered_taken of then
     bool supported = false;                // it has no object of a class that is not supported
     std::unordered_set<std::string> names;
     std::set<Recipe, Recipe::Less> recipes;
@@ -307,7 +308,7 @@ void look_at_all(World& world);
 void capture(World& world, Image& into);
 std::string check(World& world, const Image& from, Changes& changes);
 void restore(World& world, const Image& from, const Changes& changes);
-// For tests: the guard that is another one although its counters are not; empty: none.
+// For tests: the part that is another one although its counters are not; empty: none.
 std::string unannounced(World& world);
 // `exact`: a support's section by its bytes alone, without asking it.
 std::string compare(World& world, const Image& a, const Image& b, bool lives, bool exact);
@@ -407,6 +408,7 @@ void put_entities(World& world, const Records& from);
 void scene_graph(World& world, Archive& io);
 void motion(World& world, Archive& io);
 void screens(World& world, Archive& io);
+World::Key screens_key(World& world);
 void cameras(World& world, Archive& io);
 void lights(World& world, Archive& io);
 void materials(World& world, Archive& io);

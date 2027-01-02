@@ -147,8 +147,9 @@ const std::shared_ptr<const ScriptSnapshot::Loose>& ScriptSnapshots::layout() {
     bool changed = false;
     if (const auto changes = scripts_stay ? nodes_.value_changes(loose_->value_changes) : std::nullopt) {
         const std::vector<ParamId> ids(changes->begin(), changes->end());
+        // The next layout asks for a loose one again anyway.
         for (const ParamId id : ids)
-            changed |= nodes_.has(id) && kind_changes(id);
+            changed |= nodes_.has(id) && kind_changes(id) && m_.param(id)->owner;
     } else {
         nodes_.each_value([&](ParamId id) { changed |= kind_changes(id); });
     }
