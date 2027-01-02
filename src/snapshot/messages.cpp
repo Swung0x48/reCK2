@@ -129,13 +129,22 @@ void messages(World& world, Archive& io) {
     Messages::transfer(*world.ck.GetMessageManager(), queue);
 }
 
+static void object_state(World& world, CK_ID key, const char* name, const EachStored& f) {
+    const auto* state = own::Access::engine(&world.ck).object_states.find(key);
+    f("the priority or waiting of " + label(key, name), state, sizeof(*state),
+      {reinterpret_cast<const char*>(state), sizeof(*state)});
+}
+
 void object_states(World& world, const EachStored& f) {
-    const auto& states = own::Access::engine(&world.ck).object_states;
-    each<CKBeObject>(world.ck, CKCID_BEOBJECT, [&](CKBeObject& b) {
-        const auto* state = states.find(b.GetID());
-        f("the priority or waiting of " + label(b.GetID(), b.GetName()), state, sizeof(*state),
-          {reinterpret_cast<const char*>(state), sizeof(*state)});
-    });
+    each<CKBeObject>(world.ck, CKCID_BEOBJECT, [&](CKBeObject& b) { object_state(world, b.GetID(), b.GetName(), f); });
+}
+
+void object_states(World& world, const Identity& who, const EachStored& f) {
+    for (int c = 1; c < who.classes.size(); ++c) {
+        if (c != CKCID_BEOBJECT && !CKIsChildClassOf(c, CKCID_BEOBJECT)) continue;
+        const auto& list = *who.classes[c];
+        for (size_t i = 0; i < list.ids.size(); ++i) object_state(world, list.ids[i], list.names[i]->c_str(), f);
+    }
 }
 
 }  // namespace reck2::snapshot

@@ -333,6 +333,8 @@ void scene_flags(World& world, const EachStored& f);
 void find_places(World& world, const std::vector<CK_ID>& made, bool joined);
 void array_cells(World& world, const EachStored& f);
 void object_states(World& world, const EachStored& f);
+// The same for the objects of another time, when the memory is that time's.
+void object_states(World& world, const Identity& who, const EachStored& f);
 void take_memory(World& world, state::Copy& into);
 void put_memory(World& world, const state::Copy& from);
 // By what lies there, if they differ in any byte. They are put into the world for it, one after the other.

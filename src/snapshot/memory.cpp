@@ -38,7 +38,7 @@ void put_memory(World& world, const state::Copy& from) {
 
 std::string compare_memory(World& world, const Image& a, const Image& b) {
     if (a.memory.shares(b.memory)) return {};
-    // What lies there is found by the scenes and arrays of today.
+    // What a scene or an array has there is found by those of today, so they have to be the same.
     Archive io(world.buffer);
     columns(world, io);
     for (auto c : {CKCID_SCENE, CKCID_DATAARRAY})
@@ -47,13 +47,16 @@ std::string compare_memory(World& world, const Image& a, const Image& b) {
     state::Copy now;
     take_memory(world, now);
     using Stored = std::vector<std::pair<std::string, std::string>>;
-    const auto stored = [&](const state::Copy& copy) {
-        put_memory(world, copy);
+    const auto stored = [&](const Image& image) {
+        put_memory(world, image.memory);
         Stored all;
-        each_stored(world, [&](const std::string& whose, const void*, size_t, std::string_view value) { all.emplace_back(whose, value); });
+        const EachStored add = [&](const std::string& whose, const void*, size_t, std::string_view value) { all.emplace_back(whose, value); };
+        scene_flags(world, add);
+        array_cells(world, add);
+        object_states(world, *image.objects.who, add);
         return all;
     };
-    const Stored x = stored(a.memory), y = stored(b.memory);
+    const Stored x = stored(a), y = stored(b);
     put_memory(world, now);
     const auto [p, q] = std::ranges::mismatch(x, y);
     return p != x.end() ? p->first : q != y.end() ? q->first : "";

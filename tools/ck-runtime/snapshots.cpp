@@ -693,6 +693,22 @@ bool no_context() {
     return !object.IsVisible();
 }
 
+// Two snapshots are compared by the objects that they have, whoever lives now.
+bool compared_later(CKContext& ck) {
+    const Service service(ck, "nothing");
+    auto* m = service.m.get();
+    auto* group = static_cast<CKGroup*>(ck.CreateObject(CKCID_GROUP, "compared"));
+    const auto a = m->Save();
+    group->SetAsWaitingForMessages();
+    const auto b = m->Save();
+    REQUIRE(a && b && !m->Compare(a, b));
+    ck.DestroyObject(group);
+    REQUIRE(!m->Compare(a, b) && std::strstr(m->GetLastErrorText(), "waiting of compared"));
+    for (int i = 0; i < 300; ++i) ck.CreateObject(CKCID_GROUP, "came later");   // the snapshots have no place for them
+    REQUIRE(!m->Compare(a, b) && m->Compare(a, a));
+    return true;
+}
+
 }  // namespace
 
 int main() {
@@ -707,7 +723,7 @@ int main() {
          second->AddSupport(CKGetBehaviorRuntime(b), nullptr) == CKSNAPSHOT_OK &&
          objects(*a, first, second) && lists(*a, first) && whole(*a, "nothing", false) && whole(*a, "nothing+whole", true) &&
          comparing(*a) && guarded(*a) && memory(*a) &&
-         pending_dynamic(*a) && empty_names(*a) && owner_then(*a) && first_activity(*a) && no_context() &&
+         pending_dynamic(*a) && empty_names(*a) && owner_then(*a) && first_activity(*a) && no_context() && compared_later(*a) &&
          play(*b, second);
     CKDestroySnapshotManager(second);
     if (b) CKCloseContext(b);
