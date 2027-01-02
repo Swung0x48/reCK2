@@ -646,7 +646,11 @@ private:
             return linked.masks;
     }
     static void put_mask(std::uint64_t& mask, std::uint64_t now) { mask = now; }
-    static void put_mask(const std::uint64_t& mask, std::uint64_t now) { native::put(mask, now); }
+    // Nearly always it is what it was, and then the block stays unwritten.
+    static void put_mask(const std::uint64_t& mask, std::uint64_t now) {
+        if (mask != now)
+            state::write(&mask, now);
+    }
     // The outputs of a child that is called by its kernel, between their ports
     // and a KernelResult.
     std::uint64_t collect(const Linked& linked, const typename Linked::Child& child);

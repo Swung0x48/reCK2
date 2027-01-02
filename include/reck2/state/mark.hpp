@@ -7,6 +7,10 @@
 //   write(&record->flags, record->flags | bit)    a value
 //   write(at, from, bytes)                        so many bytes, wherever they lie
 //
+// The code printed or stitched for a script writes the script's own records without a mark for each write
+// (lean::native::own_state): whoever runs it has marked all of them (PrintedScript::run, src/blocks), and no copy is taken
+// while it runs. The values it writes come through this door as all others do.
+//
 // Foreign code gets a writable address, by its own interface (CKParameter::GetWriteDataPtr). That is lend(): the place is
 // marked at that moment, and the address is good until the next copy. Nobody else calls it.
 //

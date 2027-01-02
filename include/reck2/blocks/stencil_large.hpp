@@ -20,10 +20,10 @@ struct LargeBitHole {
 };
 // `active`, which lies in the block here.
 struct InBlock64 {
-    const std::uint64_t& word;
+    std::uint64_t& word;
     RECK2_INLINE operator std::uint64_t() const { return word; }
-    RECK2_INLINE void operator=(std::uint64_t now) const { put(word, now); }
-    RECK2_INLINE void operator|=(std::uint64_t bits) const { put(word, word | bits); }
+    RECK2_INLINE void operator=(std::uint64_t now) const { word = now; }
+    RECK2_INLINE void operator|=(std::uint64_t bits) const { word |= bits; }
 };
 #define RECK2_HOLE(n)                                     \
     extern "C" const char reck2_l##n[], reck2_h##n[];     \

@@ -10,18 +10,18 @@ const std::vector<StepRow>& step_table() {
     using enum Arg::What;
     static const std::vector<StepRow> table = {
         {"test", "at<std::uint32_t>(s, $0) != 0", {Port}},
-        {"take", "take(at<std::uint32_t>(s, $0))", {Port}},
+        {"take", "take(own_state<std::uint32_t>(s, $0))", {Port}},
         {"opened", "(opened & $0) != 0", {Opened}},
         {"not_queued", "((first | queued) & $0) == 0", {Bit}},
         {"late_any", "late != 0", {}},
-        {"due", "(late & $0) != 0 && due(at<Countdown>(s, $1), $2)", {Delay, Countdown, Turns}},
+        {"due", "(late & $0) != 0 && due(own_state<Countdown>(s, $1), $2)", {Delay, Countdown, Turns}},
         {"waits_any", "waits != 0", {}},
-        {"turn", "turn(at<Countdown>(s, $0), waits)", {Countdown}},
-        {"set", "set(at<std::uint32_t>(s, $0), PortOn);", {Port}},
-        {"clear", "set(at<std::uint32_t>(s, $0), 0);", {Port}},
+        {"turn", "turn(own_state<Countdown>(s, $0), waits)", {Countdown}},
+        {"set", "own_state<std::uint32_t>(s, $0) = PortOn;", {Port}},
+        {"clear", "own_state<std::uint32_t>(s, $0) = 0;", {Port}},
         {"active", "active |= $0;", {Bit}},
         {"late", "late |= $0;", {Delay}},
-        {"wait", "wait(at<Countdown>(s, $0), $1);", {Countdown, Turns}},
+        {"wait", "wait(own_state<Countdown>(s, $0), $1);", {Countdown, Turns}},
         {"queue", "q.child[depth++] = $0, queued |= $1;", {Child, Bit}},
         {"queue_sorted", "queue_one(q, depth, priority, $0), queued |= $1;", {Child, Bit}},
         {"first", "first = active;", {}},
@@ -32,8 +32,8 @@ const std::vector<StepRow>& step_table() {
          "if (calls++ > f.limit) [[unlikely]]\n"
          "    return never_ends(f, q, Procedure, $0);",
          {Child}},
-        {"finish", "put(g.active, active);\nreturn (active | g.waiting) != 0;", {}},
-        {"finish_waits", "put(g.active, active);\nreturn (active | g.waiting | waits) != 0;", {}},
+        {"finish", "g.active = active;\nreturn (active | g.waiting) != 0;", {}},
+        {"finish_waits", "g.active = active;\nreturn (active | g.waiting | waits) != 0;", {}},
     };
     return table;
 }
@@ -75,7 +75,7 @@ std::string child_text(const ChildCall& call, const std::string& name) {
         // What an ordinary call opened is handed over as a site does it.
         const std::string on = joined(call.inputs, [&](std::size_t i) { return std::format("at<std::uint32_t>(s, {}::In_{})", name, i); });
         const std::string taken = joined(call.outputs, [&](std::size_t i) {
-            return std::format("(take(at<std::uint32_t>(s, {0}::Out_{1})) ? {0}::Opened_{1} : 0)", name, i);
+            return std::format("(take(own_state<std::uint32_t>(s, {0}::Out_{1})) ? {0}::Opened_{1} : 0)", name, i);
         });
         out = at + "h.opened = 0;\n" + std::format("if (({}) == 0) {{\n", on) + site + "} else {\n" + ordinary +
               std::format("h.opened = opened = {};\n}}\n", taken);

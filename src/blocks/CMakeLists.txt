@@ -201,6 +201,10 @@ function(reck2_operation_sources source out)
                 string(APPEND used "static ${variable}\n")
             endif()
         endforeach()
+        # What GetReadDataPtr gives is const to a site (site_view.inc). So are the operation's pointers to it: a write through
+        # one does not compile.
+        string(REGEX REPLACE "([A-Za-z0-9_]+ ?[*])(ptr|Read[A-Za-z0-9]*Ptr)([^A-Za-z0-9_])" "const \\1\\2\\3" code "${code}")
+        string(REGEX REPLACE "[(]([A-Za-z0-9_]+ ?[*])[)]([a-z0-9]+->GetReadDataPtr|Read[A-Za-z0-9]*Ptr)[(]" "(const \\1)\\2(" code "${code}")
         set(code "// Generated: ${name} of the engine's operations.\n${used}#define static static RECK2_INLINE\n${code}\n#undef static\n")
         string(REPLACE "${semicolon}" ";" code "${code}")
         string(REPLACE "${open}" "[" code "${code}")

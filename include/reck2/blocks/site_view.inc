@@ -35,7 +35,7 @@ public:
     CKParameter() = default;
     RECK2_INLINE CKParameter(::CKParameter* p, const std::byte* at, int bytes) : real(p), data(at), size(bytes) {}
     // For the parameter operation a block runs (RECK2_SITE_OPERATION), which is no block's source.
-    RECK2_INLINE void* GetReadDataPtr(CKBOOL update = TRUE) { return Lend(CKLoan::Edit, update); }
+    RECK2_INLINE const void* GetReadDataPtr(CKBOOL update = TRUE) { return Lend(CKLoan::Read, update); }
 };
 class CKParameterIn {
     ::CKBehavior* const block;
@@ -190,7 +190,7 @@ public:
     RECK2_INLINE int GetInputCount() const { return Ports; }
     int GetOutputCount() { return block->GetOutputCount(); }
     RECK2_INLINE CKBOOL IsInputActive(int i) const { return port(s, h, i) != 0; }
-    RECK2_INLINE void ActivateInput(int i, CKBOOL on = TRUE) { set(port(s, h, i), on ? reck2::lean::native::PortOn : 0); }
+    RECK2_INLINE void ActivateInput(int i, CKBOOL on = TRUE) { port(s, h, i) = on ? reck2::lean::native::PortOn : 0; }
     RECK2_INLINE void ActivateOutput(int i, CKBOOL on = TRUE) {
         const std::uint64_t bit = std::uint64_t{1} << i;
         if (on) {

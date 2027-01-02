@@ -76,7 +76,7 @@ constexpr bool is_last(Step step) { return step >= Step::Finish; }
 inline constexpr std::string_view BeginText =  // the variables of a graph's Execute
     "const std::byte* const s = f.s;\n"
     "[[maybe_unused]] Header& h = at<Header>(f.scratch, HeaderAt);\n"
-    "const Graph& g = at<Graph>(s, GraphAt);\n"
+    "Graph& g = own_state<Graph>(s, GraphAt);\n"
     "Queue& q = at<Queue>(f.scratch, QueueAt);\n"
     "std::uint64_t active = g.active, first = 0, queued = 0, late = 0;\n"
     "[[maybe_unused]] std::uint64_t opened = 0;\n"
