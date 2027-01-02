@@ -230,6 +230,16 @@ const std::shared_ptr<const Identity>& identity(World& world, bool allocator) {
 
 }  // namespace
 
+std::string unannounced_objects(World& world) {
+    if (!world.who || world.counted != counters(world)) return {};
+    auto classes = world.who->classes;
+    class_lists(world, classes);
+    auto now = recipes(world, nullptr)->all, then = world.who->recipes->all;
+    std::ranges::sort(now), std::ranges::sort(then);   // a row that moved changes the order alone
+    const bool same = classes == world.who->classes && now == then;
+    return same ? std::string() : "an object came, went or got another name, and nobody said so";
+}
+
 void unsupported_objects(World& world, Issues& issues) {
     if (world.who && world.counted == counters(world) && world.supported) return;
     const auto before = issues.size();

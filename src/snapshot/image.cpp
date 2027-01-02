@@ -69,6 +69,7 @@ void look_at_all(World& world) {
 }
 
 std::string unannounced(World& world) {
+    if (auto why = unannounced_objects(world); !why.empty()) return why;
     for (size_t i = 0; i < world.parts.size(); ++i) {
         auto& part = i < std::size(guards) ? guards[i] : content[i - std::size(guards)];
         if (!part.key || world.keys[i] == World::Key{} || part.key(world) != world.keys[i]) continue;

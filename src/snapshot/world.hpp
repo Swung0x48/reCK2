@@ -310,6 +310,7 @@ std::string check(World& world, const Image& from, Changes& changes);
 void restore(World& world, const Image& from, const Changes& changes);
 // For tests: the part that is another one although its counters are not; empty: none.
 std::string unannounced(World& world);
+std::string unannounced_objects(World& world);
 // `exact`: a support's section by its bytes alone, without asking it.
 std::string compare(World& world, const Image& a, const Image& b, bool lives, bool exact);
 std::shared_ptr<const Whole> take_whole(World& world);
