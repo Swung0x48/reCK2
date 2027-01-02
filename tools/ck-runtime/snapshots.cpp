@@ -671,6 +671,21 @@ bool owner_then(CKContext& ck) {
     return true;
 }
 
+// The complete copy has the activity an object begins with, not only that there is one.
+bool first_activity(CKContext& ck) {
+    const Service service(ck, "nothing+whole");
+    auto* m = service.m.get();
+    auto* group = static_cast<CKGroup*>(ck.CreateObject(CKCID_GROUP, "activity"));
+    auto& objects = *ck.m_ObjectManager;
+    objects.AddSingleObjectActivity(group, CK_SCENEOBJECT_START_ACTIVATE);
+    const auto saved = m->Save();
+    REQUIRE(saved && m->Load(saved, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_OK);
+    objects.AddSingleObjectActivity(group, CK_SCENEOBJECT_START_DEACTIVATE);
+    REQUIRE(m->Load(saved, CKSNAPSHOT_VERIFY) == CKSNAPSHOT_LOST);
+    REQUIRE(std::strstr(m->GetLastErrorText(), "m_SingleObjectActivities"));
+    return true;
+}
+
 }  // namespace
 
 int main() {
@@ -685,7 +700,7 @@ int main() {
          second->AddSupport(CKGetBehaviorRuntime(b), nullptr) == CKSNAPSHOT_OK &&
          objects(*a, first, second) && lists(*a, first) && whole(*a, "nothing", false) && whole(*a, "nothing+whole", true) &&
          comparing(*a) && guarded(*a) && memory(*a) &&
-         pending_dynamic(*a) && empty_names(*a) && owner_then(*a) &&
+         pending_dynamic(*a) && empty_names(*a) && owner_then(*a) && first_activity(*a) &&
          play(*b, second);
     CKDestroySnapshotManager(second);
     if (b) CKCloseContext(b);

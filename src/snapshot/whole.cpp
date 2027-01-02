@@ -557,7 +557,10 @@ struct Allocator : CKObjectManager {
         io.bits(MEMBER(Allocator, m, m_SceneGlobalIndex));
         io.bits(MEMBER(Allocator, m, m_GroupGlobalIndex));
         io.instead(MEMBER(Allocator, m, m_SingleObjectActivities));
-        io.sorted(keys(m.*&Allocator::m_SingleObjectActivities), [](CK_ID key) { return key; });
+        std::map<CK_ID, CKDWORD> activities;
+        auto& table = m.*&Allocator::m_SingleObjectActivities;
+        for (auto it = table.Begin(); it != table.End(); ++it) activities[it.GetKey()] = *it;
+        for (auto [key, flags] : activities) io.value(key), io.value(flags);
     }
 };
 
