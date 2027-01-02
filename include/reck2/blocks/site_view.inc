@@ -35,7 +35,7 @@ public:
     CKParameter() = default;
     RECK2_INLINE CKParameter(::CKParameter* p, const std::byte* at, int bytes) : real(p), data(at), size(bytes) {}
     // For the parameter operation a block runs (RECK2_SITE_OPERATION), which is no block's source.
-    RECK2_INLINE void* GetReadDataPtr(CKBOOL update = TRUE) { return Lend(CKLoan::Edit, update); }
+    RECK2_INLINE const void* GetReadDataPtr(CKBOOL update = TRUE) { return Lend(CKLoan::Read, update); }
 };
 class CKParameterIn {
     ::CKBehavior* const block;
