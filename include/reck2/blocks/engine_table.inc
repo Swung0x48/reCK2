@@ -5,8 +5,6 @@
 //   RECK2_METHOD(result, class, name, (parameters), (arguments))
 //   RECK2_FUNCTION(result, slot, name, (parameters), (arguments))   also of a static member
 //   RECK2_CONSTRUCTOR(class, (parameters), (arguments)), RECK2_DESTRUCTOR(class)
-//
-// GetElement says its own type: an engine's is const (sdk/patches/0132), plain CK2's is not.
 
 // reCK2's script classes, for a value that has no place (Place, lean/print_cpp.hpp).
 RECK2_METHOD(CKERROR, CKBehavior, GetInputParameterValue, (int i, void* to), (i, to))
@@ -36,7 +34,8 @@ RECK2_METHOD(CKBehavior*, CKBeObject, GetScript, (int i), (i))
 RECK2_METHOD(int, CKBeObject, GetLastFrameMessageCount, (), ())
 RECK2_METHOD(CKMessage*, CKBeObject, GetLastFrameMessage, (int i), (i))
 RECK2_METHOD(CK_ARRAYTYPE, CKDataArray, GetColumnType, (int column), (column))
-RECK2_METHOD(decltype(static_cast<CKDataArray*>(nullptr)->GetElement(0, 0)), CKDataArray, GetElement, (size_t row, size_t column), (row, column))
+RECK2_METHOD(CKUINTPTR*, CKDataArray, GetElement, (size_t row, size_t column), (row, column))
+RECK2_METHOD(CKDataRow*, CKDataArray, GetRow, (int row), (row))
 RECK2_METHOD(int, CKGroup, GetObjectCount, (), ())
 RECK2_METHOD(CKBeObject*, CKGroup, GetObject, (int i), (i))
 RECK2_METHOD(void, CKScene, Activate, (CKSceneObject* o, CKBOOL reset), (o, reset))

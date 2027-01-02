@@ -75,8 +75,8 @@ constexpr BlockRow Table[] = {
     // StreamingEventV2: every port, local parameter 0, output parameter 0.
     {"Streaming Event", {0x1f0b52bf, 0x4c3342dd}, 0x00020000, 0, 0, Wait::None, {0, {Own, Own, Own, Own}}, Local, "Logics/Behaviors/StreamingEvent.cpp", StreamingFunctions, {"StreamingEventV2"}},
     // ArrayGetElement: GetTarget (reads the target parameter's real source
-    // with update), GetInputParameterValue 0 and 1, the array's GetElement and
-    // GetColumnType, GetOutputParameter(0) with GetGUID, GetParameterClassID,
+    // with update), GetInputParameterValue 0 and 1, the array's GetRow (only
+    // read) and GetColumnType, GetOutputParameter(0) with GetGUID, GetParameterClassID,
     // SetValue or CopyValue from a parameter the array holds,
     // CKContext::GetObject, CKIsChildClassOf, port 0, ActivateOutput 0 or 1.
     {"Get Cell", {0x33b99f51, 0x07d95c45}, 0x00010000, Array, 0, Wait::None, FirstTwo, Local, "Logics/Behaviors/ArrayGetElement.cpp", {}, {"ArrayGetElement", nullptr, {}, nullptr, false, true}},
